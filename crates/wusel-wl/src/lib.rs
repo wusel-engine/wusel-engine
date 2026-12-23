@@ -22,33 +22,44 @@
 //! | [`building`], [`warehouse`], [`site`] | `Building`, `InputQueue`, `Warehouse`, `ConstructionSite`, `DismantleSite` |
 //! | [`production`], [`training`], [`military`] | `ProductionSite`, `ProductionProgram`, `TrainingSite`, `MilitarySite` |
 //! | [`soldier`] | `Soldier`, `Battle` |
+//! | [`ship`], [`fleet`] | `Ship`, `PortDock`, `ShipFleet` with its schedule, `ExpeditionBootstrap` |
+//! | [`ferry`] | `Ferry`, `FerryFleet`, `Waterway` |
+//! | [`market`] | `Market`, `TradeAgreement`, the carriers of a caravan |
+//! | [`script`] | the Lua interface, win conditions |
 //! | [`player`], [`order`], [`start`] | `Player`, the player commands, the starting conditions |
 //!
 //! What is different on purpose:
 //!
 //! - Every random number and every search has an order that does not depend on
-//!   the machine; some searches visit a node only once where the original
-//!   counted it several times.
+//!   the machine. Searches come past the nodes as often as in the original
+//!   ([`ground::Ground::visits`]); only the houses that attackers come from
+//!   are taken from near to far.
 //! - Requests are compared with whole numbers of 64 bits, and the chances of
 //!   hunting animals come from a small table.
 //! - A warehouse that is destroyed sends at most 500 workers of a kind away;
 //!   the rest is lost instead of waiting for ever in a house that is gone.
-//! - Ships, ferries, markets and naval warfare are not there yet.
+//! - Naval warfare (soldiers on ships, battles at sea, landings) is not there
+//!   yet; the original has it switched off unless a match asks for it.
 
 pub mod arena;
 pub mod bob;
 pub mod building;
 pub mod critter;
+pub mod diary;
 pub mod economy;
+pub mod ferry;
+pub mod fleet;
 pub mod ground;
 pub mod immovable;
+pub mod market;
 pub mod military;
-pub mod save_layout;
 pub mod order;
 pub mod player;
 pub mod production;
 pub mod road;
-mod ship;
+pub mod save_layout;
+pub mod script;
+pub mod ship;
 pub mod site;
 pub mod soldier;
 pub mod start;
@@ -60,6 +71,7 @@ pub mod work;
 
 pub use arena::Id;
 pub use order::Order;
+pub use script::Script;
 pub use start::Seat;
 pub use state::{Note, STEP_MS, State};
 

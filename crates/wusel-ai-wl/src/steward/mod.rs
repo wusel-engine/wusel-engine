@@ -15,6 +15,7 @@
 //! | roads | [`roads`] |
 //! | new land, garrisons, attacks | [`army`] |
 //! | geologists, houses of no use | [`upkeep`] |
+//! | offers of others | [`trade`] |
 //!
 //! It has something to do in every tick, but only one thing, so no tick takes
 //! long. What it cannot do yet: ships, ferries, and buildings that stand on
@@ -26,6 +27,7 @@ pub mod land;
 pub mod plan;
 pub mod roads;
 pub mod town;
+pub mod trade;
 pub mod upkeep;
 
 use book::{Book, Role};
@@ -241,6 +243,7 @@ impl Mind {
                 memory.attacked += 1;
                 vec![order]
             }),
+            16 if every(10) && !s.trades().is_empty() => trade::answer(eyes!()).into_iter().collect(),
             _ => Vec::new(),
         };
         self.memory = memory;

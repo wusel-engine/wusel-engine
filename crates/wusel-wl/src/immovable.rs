@@ -11,7 +11,7 @@ use crate::arena::Id;
 use crate::ground::{Kind, Pt};
 use crate::state::{Note, State, What};
 use serde::{Deserialize, Serialize};
-use wusel_formats_wl::growth::probability_to_grow;
+use wusel_formats_wl::growth::{PRECISION, probability_to_grow};
 use wusel_formats_wl::model::{ImmovableId, Object, TerrainAffinity, WareId, Wares};
 use wusel_formats_wl::program::{AnimationId, Become, Bob, FULL, ImmovableAction, immovable_animation_time};
 
@@ -41,7 +41,7 @@ pub struct Immovable {
     pub delivered: Option<Wares>,
 }
 
-/// The chance in [`FULL`] to grow on this node.
+/// The chance in [`PRECISION`] to grow on this node.
 pub fn growth(state: &State, affinity: &TerrainAffinity, p: Pt) -> u32 {
     let around = state.ground.terrains_around(p).map(|t| &state.data.terrains[t.index()]);
     probability_to_grow(affinity, around)
@@ -102,6 +102,9 @@ impl State {
             }
             Some(Become::Bob(Bob::Worker(kind))) => {
                 self.create_worker(owner, kind, at, None);
+            }
+            Some(Become::Bob(Bob::Ship(kind))) if owner > 0 => {
+                self.create_ship(owner, kind, at);
             }
             Some(Become::Bob(Bob::Ship(_))) | None => {}
         }
@@ -196,8 +199,8 @@ impl State {
     }
 
     fn grows(&mut self, affinity: Option<&TerrainAffinity>, p: Pt) -> bool {
-        let chance = affinity.map_or(u32::from(FULL), |a| growth(self, a, p));
-        self.rand(FULL.into()) < chance
+        let chance = affinity.map_or(PRECISION, |a| growth(self, a, p));
+        self.rand(PRECISION) < chance
     }
 
     fn seed(&mut self, at: Pt, parent: ImmovableId, child: ImmovableId, proximity: u16) {

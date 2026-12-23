@@ -11,6 +11,9 @@ use crate::arena::Id;
 use crate::building::{Former, Use};
 use crate::economy::{Policy, Priority};
 use crate::ground::{Dir, Kind, Pt, caps};
+use crate::market::Deal;
+use crate::script::screen::Screen;
+use crate::ship::Goal;
 use crate::soldier::Preference;
 use crate::state::{Class, State, What, class, number};
 use serde::{Deserialize, Serialize};
@@ -52,11 +55,43 @@ pub enum Order {
     Peace { player: u8, on: bool },
     /// Everything burns.
     GiveUp,
+    /// A port begins to collect for an expedition, or stops it.
+    Expedition(Id),
+    /// Something more for it, or not after all.
+    Luggage { port: Id, item: Item, add: bool },
+    /// Ships on an expedition: straight on, or stop.
+    Course { ship: Id, dir: Option<Dir> },
+    Around { ship: Id, clockwise: bool },
+    Sail { ship: Id, goal: Option<Goal> },
+    /// Builds a port where it is.
+    Land(Id),
+    /// Back home.
+    Return(Id),
+    Sink(Id),
+    /// A ship or a warehouse.
+    Rename { id: Id, name: String },
+    /// How many ships the shipyards build for a fleet.
+    Fleet { fleet: Id, ships: u32 },
+    /// How many ferries shall wait for work.
+    Ferries { boats: Id, ferries: u32 },
+    /// What the player of a campaign sees, for its script.
+    Screen(Box<Screen>),
+    /// They have read this part of the story.
+    Read(u32),
+    /// A trade. `gives`, `wants`: in each batch. `batches`: `None`: for ever.
+    Offer { market: Id, to: u8, gives: Vec<(WareId, u32)>, wants: Vec<(WareId, u32)>, batches: Option<u32> },
+    Deal { trade: u32, deal: Deal },
+    /// How much a market collects for a trade that rests.
+    Share { market: Id, trade: u32, item: Item, wanted: u32 },
 }
 
 impl State {
     fn mine(&self, player: u8, id: Id) -> bool {
         player > 0 && self.owner(id) == player
+    }
+
+    fn my_ship(&self, player: u8, id: Id) -> bool {
+        self.mine(player, id) && self.as_ship(id).is_some()
     }
 
     fn my_building(&self, player: u8, id: Id) -> bool {
@@ -157,8 +192,12 @@ impl State {
                     return true;
                 }
                 let b = self.building(*building);
-                let (Some(n), true) = (b.queue(*item), b.production().is_some()) else { return false };
+                let collects = b.production().is_some() || self.dock_of(*building).is_some();
+                let (Some(n), true) = (b.queue(*item), collects) else { return false };
                 self.want_in_queue(*building, n, *wanted);
+                if let Some(d) = self.dock_of(*building) {
+                    self.check_expedition(d);
+                }
                 true
             }
             Order::Priority { building, ware, priority } => {
@@ -232,10 +271,83 @@ impl State {
                 true
             }
             Order::GiveUp => {
+                if std::mem::replace(&mut self.players[usize::from(player)].gave_up, true) {
+                    return false;
+                }
+                let time = self.time;
+                if let Some(s) = self.script.as_mut().filter(|s| s.ending(player).is_none()) {
+                    s.endings.push(crate::script::Ending { player, won: false, time, about: String::new() });
+                }
                 let all: Vec<Id> = self.things.iter().filter(|(_, t)| t.owner == player && matches!(t.what, What::Building(_) | What::Flag(_))).map(|t| t.0).collect();
                 all.into_iter().for_each(|id| self.destroy_soon(id));
                 true
             }
+            Order::Expedition(building) => {
+                if !self.my_building(player, *building) {
+                    return false;
+                }
+                if let Use::Construction(s) = &mut self.building_mut(*building).part {
+                    s.settings.expedition ^= true;
+                    return true;
+                }
+                self.toggle_expedition(*building)
+            }
+            Order::Luggage { port, item, add } => self.my_building(player, *port) && self.known_item(*item) && self.expedition_item(*port, *item, *add),
+            Order::Course { ship, dir } => {
+                let fits = self.my_ship(player, *ship) && self.may_command(*ship) && dir.is_none_or(|d| self.open_water(*ship)[d as usize]);
+                if fits {
+                    self.set_course(*ship, *dir);
+                }
+                fits
+            }
+            Order::Around { ship, clockwise } => {
+                let fits = self.my_ship(player, *ship) && self.may_command(*ship);
+                if fits {
+                    self.sail_around(*ship, *clockwise);
+                }
+                fits
+            }
+            Order::Sail { ship, goal } => self.my_ship(player, *ship) && self.may_command(*ship) && self.send_ship(*ship, *goal),
+            Order::Land(ship) => self.my_ship(player, *ship) && self.land_here(*ship),
+            Order::Return(ship) => self.my_ship(player, *ship) && self.cancel_voyage(*ship),
+            Order::Sink(ship) => self.my_ship(player, *ship) && self.sink_ship(*ship),
+            Order::Rename { id, name } => {
+                const MOST: usize = 40;
+                let name: String = name.trim().chars().filter(|c| !c.is_control()).take(MOST).collect();
+                if name.is_empty() || !self.mine(player, *id) {
+                    return false;
+                }
+                if self.as_ship(*id).is_some() {
+                    self.ship_mut(*id).name = name;
+                    return true;
+                }
+                let house = self.is_warehouse(*id) || self.as_market(*id).is_some();
+                if house {
+                    self.name_warehouse(*id, name);
+                }
+                house
+            }
+            Order::Fleet { fleet, ships } => {
+                let fits = self.fleet(*fleet).is_some_and(|f| f.player == player);
+                if fits {
+                    self.set_fleet_target(*fleet, *ships);
+                }
+                fits
+            }
+            Order::Ferries { boats, ferries } => {
+                let fits = self.boats.get(*boats).is_some_and(|b| b.player == player);
+                if fits {
+                    self.set_boats_target(*boats, *ferries);
+                }
+                fits
+            }
+            Order::Screen(screen) => self.see_screen(player, screen),
+            Order::Read(tale) => self.tale_read(player, *tale),
+            Order::Offer { market, to, gives, wants, batches } => {
+                self.my_building(player, *market) && self.offer_trade(*market, *to, gives, wants, *batches).is_some()
+            }
+            Order::Deal { trade, deal } => self.deal(player, *trade, *deal),
+            Order::Share { market, trade, item, wanted } => self.my_building(player, *market) && self.want_for_trade(player, *market, *trade, *item, *wanted),
         }
     }
 
@@ -268,14 +380,14 @@ impl State {
     /// What may be burnt.
     fn removable(&self, building: Id) -> bool {
         let b = self.building(building);
-        b.site().is_some() || self.data.buildings[b.kind.index()].destructible
+        !b.blocked && (b.site().is_some() || self.data.buildings[b.kind.index()].destructible)
     }
 
     pub fn may_dismantle(&self, building: Id) -> bool {
         let b = self.building(building);
         let d = &self.data.buildings[b.kind.index()];
         let enhanced = self.enhancement_of(b.kind).is_some_and(|e| !e.1.is_empty());
-        b.site().is_none() && d.destructible && (d.return_on_dismantle.is_some() || enhanced)
+        !b.blocked && b.site().is_none() && d.destructible && (d.return_on_dismantle.is_some() || enhanced)
     }
 
     fn bulldoze(&mut self, id: Id, all: bool) -> bool {
@@ -327,7 +439,7 @@ impl State {
         done
     }
 
-    fn enhance(&mut self, player: u8, building: Id, into: BuildingId, keep: bool) -> bool {
+    pub(crate) fn enhance(&mut self, player: u8, building: Id, into: BuildingId, keep: bool) -> bool {
         if !self.players[usize::from(player)].buildings[into.index()] {
             return false;
         }
@@ -353,7 +465,7 @@ impl State {
     }
 
     /// The building becomes a site, for a better one or for none.
-    fn replace(&mut self, player: u8, building: Id, into: Option<BuildingId>, keep: bool) {
+    pub(crate) fn replace(&mut self, player: u8, building: Id, into: Option<BuildingId>, keep: bool) {
         let b = self.building(building);
         let (at, former) = (b.at, b.former.clone());
         let mut workers = b.base.workers.clone();

@@ -27,6 +27,13 @@ mod pattern;
 mod value;
 mod vm;
 
+/// The kinds of parts of a stored [`Lua`], for the test that writes down its layout.
+#[doc(hidden)]
+pub mod saved {
+    pub use crate::compile::{One, Op, Two, Up};
+    pub use crate::vm::Cell;
+}
+
 pub use library::written;
 pub use value::{Object, Ref, Table, Text, Value};
 pub use vm::{Args, Error, Host, Lua, Nobody, Result, Resumed, Status};

@@ -5,10 +5,14 @@
 mod book;
 mod house;
 mod land;
+mod market;
 mod menus;
 mod news;
 mod numbers;
+mod rich;
+mod sea;
 mod stock;
+mod story;
 
 use crate::act::{Act, Subject, Sure, Topic};
 use crate::art::Image;
@@ -35,10 +39,13 @@ impl Page {
 pub fn page(ask: &Ask) -> Option<Page> {
     match &ask.window.topic {
         Topic::Place(p) => land::place(ask, *p),
-        Topic::RoadPlace { flag } => Some(land::road(ask, *flag)),
+        Topic::RoadPlace { flag, from, water } => Some(land::road(ask, *flag, *from, *water)),
         Topic::Building(id) => house::building(ask, *id),
         Topic::Economy(flag) => stock::economy(ask, *flag),
         Topic::Attack(id) => land::attack(ask, *id),
+        Topic::Ship(id) => sea::ship(ask, *id),
+        Topic::Ships => Some(sea::ships(ask)),
+        Topic::Luggage(port) => sea::luggage(ask, *port),
         Topic::Sure(sure) => question(ask, sure),
         Topic::MainMenu => Some(menus::main(ask)),
         Topic::MapMenu => Some(menus::map(ask)),
@@ -56,11 +63,14 @@ pub fn page(ask: &Ask) -> Option<Page> {
         Topic::Statistics => Some(numbers::general(ask)),
         Topic::Encyclopedia => Some(book::book(ask)),
         Topic::World(n) => Some(land::world(ask, *n)),
+        Topic::Story(n) => story::story(ask, *n),
+        Topic::Extend(n) => market::extend(ask, *n),
     }
 }
 
 pub use land::first_tab;
 pub use menus::toolbar;
+pub use rich::rich;
 
 /// What an entry of the encyclopedia says, for a player's tribe.
 pub fn is_known(ask: &Ask, subject: Subject) -> bool {
@@ -86,6 +96,8 @@ pub fn plain(text: &str) -> String {
 
 fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
     let gone = |id: &wusel_wl::Id| ask.state.as_building(*id).is_none_or(|_| !ask.rules(ask.state.owner(*id)));
+    let ship = |id: &wusel_wl::Id| ask.state.as_ship(*id).filter(|_| ask.rules(ask.state.owner(*id)));
+    let named;
     let keep = ask.window.value != 0;
     let mut extra = None;
     let (title, body, act) = match sure {
@@ -108,6 +120,18 @@ fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
                 extra = Some("Any wares left in the building will be dropped out by the builder, increasing the enhancing time");
             }
             ("Enhance building?", "Do you really want to enhance this building?", Act::Order(Order::Enhance { building: *id, into: *into, keep }))
+        }
+        Sure::Sink(id) => {
+            named = ask.f("Do you really want to sink %s?", &[&ship(id)?.name]);
+            ("Sink the ship?", named.as_str(), Act::Order(Order::Sink(*id)))
+        }
+        Sure::EndExpedition(id) => {
+            ship(id)?;
+            ("Cancel expedition?", "Do you really want to cancel the active expedition?", Act::Order(Order::Return(*id)))
+        }
+        Sure::CancelTrade(id) => {
+            ask.state.trade(*id)?;
+            ("Cancel?", "Do you really want to cancel this trade agreement?", Act::Order(Order::Deal { trade: *id, deal: wusel_wl::market::Deal::Cancel }))
         }
         Sure::Resign => ("Resign?", "Do you really want to give up and become a spectator?", Act::Order(Order::GiveUp)),
         Sure::Leave => ("Exit Game", "Are you sure you wish to exit this game?", Act::Leave),

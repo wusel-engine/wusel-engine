@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use wusel_formats_wl::map::Map;
-use wusel_formats_wl::model::{Data, Item};
+use wusel_formats_wl::model::{BuildingId, Data, Item};
 use wusel_formats_wl::{Files, Options, load};
 use wusel_wl::ground::{Dir, Pt, Steps, Wish, caps};
 use wusel_wl::state::What;
@@ -77,6 +77,11 @@ pub fn stock(s: &State, player: u8, ware: &str) -> u32 {
 pub fn build(s: &mut State, player: u8, name: &str) -> Option<Pt> {
     let kind = s.data.building(name).unwrap_or_else(|| panic!("no building {name}"));
     let home = s.as_building(headquarters(s, player)).unwrap().at;
+    build_near(s, player, kind, home)
+}
+
+/// The same for the building at `home`.
+pub fn build_near(s: &mut State, player: u8, kind: BuildingId, home: Pt) -> Option<Pt> {
     let door = s.ground.next(home, Dir::SE);
     for radius in 2..20 {
         for p in s.ground.size.around(home, radius).collect::<Vec<_>>() {

@@ -6,6 +6,7 @@ mod s1;
 mod s2;
 mod s3;
 pub(crate) mod s4;
+mod wl;
 
 use crate::{Language, Text, files::Files, texts::opening};
 use serde::{Deserialize, Serialize};
@@ -57,7 +58,8 @@ pub struct Campaign {
     /// A few sentences.
     pub story: Option<Text>,
     /// The player's people: `roman`, `viking`, `maya`, `trojan`, `dark`,
-    /// `egyptian`, `asian`, `amazon`. `None` if it changes, see
+    /// `egyptian`, `asian`, `amazon`; Widelands' `barbarians`, `empire`,
+    /// `atlanteans`, `frisians`. `None` if it changes, see
     /// [`Mission::tribe`], or if the game has only one.
     pub tribe: Option<String>,
     /// What the original lets the player choose; empty = no choice.
@@ -133,8 +135,7 @@ pub fn of(game: GameId, folder: Option<&Path>, language: Language) -> Vec<Campai
         GameId::S2 => s2::campaigns(files, language),
         GameId::S3 => s3::campaigns(files, language),
         GameId::S4 => s4::campaigns(files, language),
-        // (they need the scripts of their maps)
-        GameId::Wl => Vec::new(),
+        GameId::Wl => wl::campaigns(files, language),
     };
     for c in &mut list {
         // The story so far is the best introduction to a campaign.

@@ -15,7 +15,7 @@ use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEv
 use wusel_match::{
     GameId,
     ai::{self, Computer},
-    setup::{Device, Place as Start, Problem, Setup, Tribe, Wish},
+    setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
 };
 use wusel_ui::{
     node::{Column, Len, Sign},
@@ -35,6 +35,8 @@ pub struct Free {
     pub shown: Option<Picture>,
     /// Nobody chose the map: it may change when more people come.
     pub auto: bool,
+    /// What was chosen for a map of Widelands.
+    pub wl: Option<WlGame>,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -220,6 +222,7 @@ impl Menu {
                         let fixed = new.places.iter().map(|p| p.tribe.filter(|_| p.fixed)).collect();
                         old.set_map(new.map, fixed);
                         old.goods = new.goods;
+                        old.wl = new.wl.map(|map| old.wl.or(self.at.free.wl).map_or(map, |wishes| wishes.on(map)));
                         for (n, p) in new.places.iter().enumerate() {
                             old.places[n].team = p.team;
                             if p.closed {
@@ -475,8 +478,26 @@ impl Menu {
                 let names = self.world.presets.iter().map(|p| self.preset_name(p).into()).collect();
                 out.push(entry("rules-preset", "rules-word", Value::Choice { names, at: self.world.preset }));
             }
-            let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
-            out.push(entry("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }));
+            if let Some(wl) = &s.wl {
+                let choice = |all: Vec<u8>, names: &[&str], what: &str, at: u8| Value::Choice {
+                    at: all.iter().position(|n| *n == at).unwrap_or(0),
+                    names: all.iter().map(|n| self.t(&format!("wl-{what}-{}", names[usize::from(*n)].replace('_', "-"))).into()).collect(),
+                };
+                out.push(entry("wl-goal", "wl-goal", choice(wl.goals(), &WL_GOALS, "goal", wl.goal)));
+                if let Some(e) = out.last_mut() {
+                    e.help = format!("{} {}", self.t(&format!("wl-goal-{}-help", wl.goal_name().replace('_', "-"))), e.help).into();
+                }
+                if wl.timed() {
+                    out.push(entry("wl-minutes", "wl-minutes", Value::Slider { v: wl.minutes.into(), from: 10.0, to: 600.0, step: 10.0, unit: self.t("wl-minutes-unit").into() }));
+                }
+                out.push(entry("wl-start", "wl-start", choice(wl.starts(), &WL_STARTS, "start", wl.start)));
+                if wl.can_be_peaceful() {
+                    out.push(entry("wl-peaceful", "wl-peaceful", Value::Switch(wl.peaceful)));
+                }
+            } else {
+                let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
+                out.push(entry("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }));
+            }
             if self.world.together() || self.world.people.len() > 1 {
                 out.push(entry("shared", "shared", Value::Switch(s.shared)));
             }
@@ -604,6 +625,10 @@ impl Menu {
             }
             (What::Choose(n), "rules-preset") => self.use_preset(*n),
             (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
+            (What::Choose(n), "wl-goal") => self.change_wl(|w| w.goal = w.goals().get(*n).copied().unwrap_or(w.goal)),
+            (What::Choose(n), "wl-start") => self.change_wl(|w| w.start = w.starts().get(*n).copied().unwrap_or(w.start)),
+            (What::Slide(v), "wl-minutes") => self.change_wl(|w| w.minutes = v.round().clamp(0.0, 6000.0) as u16),
+            (What::Switch(on), "wl-peaceful") => self.change_wl(|w| w.peaceful = *on),
             (What::Choose(n), "level-of-mission") => self.change(|s| s.difficulty = *n as u8),
             (What::Switch(on), "shared") => self.change(|s| s.set_shared(*on)),
             (w, _) if name.starts_with("opt:") => {
@@ -620,6 +645,17 @@ impl Menu {
             }
             _ => _ = self.follow(ui, e, name),
         }
+    }
+
+    fn change_wl(&mut self, f: impl Fn(&mut WlGame)) {
+        self.change(|s| {
+            if let Some(w) = &mut s.wl {
+                f(w);
+                *w = w.fitting();
+            }
+        });
+        // (kept while maps of other games are looked at)
+        self.at.free.wl = self.world.setup.as_ref().and_then(|s| s.wl);
     }
 
     pub(crate) fn begin(&mut self, ui: &mut Ui) {

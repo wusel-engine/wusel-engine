@@ -420,6 +420,7 @@ impl Eyes {
                     }
                 }
             }
+            Job::Ship(s) => out.push(Sprite { place, ..self.object(id, b.at, owner, self.index.ship(s.kind, b.animation), time) }),
             Job::Critter(c) => out.push(Sprite { place, ..self.object(id, b.at, 0, self.index.critter(c.kind, b.animation), time) }),
         }
     }

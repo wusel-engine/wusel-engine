@@ -9,7 +9,7 @@
 
 use crate::ai::{self, Computer};
 use crate::mixed::Mixed;
-use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, options};
+use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
@@ -143,6 +143,94 @@ pub struct Setup {
     /// The changed numbers of buildings and units, from the host's preset. A
     /// campaign mission is played with the original ones.
     pub changes: AllChanges,
+    /// What a match of Widelands is about; the maps of other games have none.
+    pub wl: Option<WlGame>,
+}
+
+/// What a match of Widelands is about, and what everybody begins with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WlGame {
+    /// A number of [`WL_GOALS`].
+    pub goal: u8,
+    /// A number of [`WL_STARTS`].
+    pub start: u8,
+    /// For the goals that end after a time.
+    pub minutes: u16,
+    /// Nobody can attack anybody.
+    pub peaceful: bool,
+    /// The map has artifacts to find, and ports with a sea between them.
+    pub artifacts: bool,
+    pub seafaring: bool,
+}
+
+/// The files of Widelands' win conditions, in its own order. Never change it.
+pub const WL_GOALS: [&str; 8] =
+    ["collectors", "wood_gnome", "artifacts", "territorial_time", "territorial_lord", "hq_hunter", "defeat_all", "endless_game"];
+
+/// The files of what a tribe begins with. Never change the order.
+pub const WL_STARTS: [&str; 8] =
+    ["headquarters", "village", "fortified_village", "trading_outpost", "struggling_outpost", "poor_hamlet", "discovery", "new_world"];
+
+impl Default for WlGame {
+    /// Until one is left, with a headquarters.
+    fn default() -> WlGame {
+        WlGame { goal: 6, start: 0, minutes: 240, peaceful: false, artifacts: false, seafaring: false }
+    }
+}
+
+impl WlGame {
+    fn name(all: &[&'static str], n: u8) -> &'static str {
+        all.get(usize::from(n)).copied().unwrap_or(all[0])
+    }
+
+    pub fn goal_name(&self) -> &'static str {
+        WlGame::name(&WL_GOALS, self.goal)
+    }
+
+    pub fn start_name(&self) -> &'static str {
+        WlGame::name(&WL_STARTS, self.start)
+    }
+
+    /// The numbers of the goals this map allows.
+    pub fn goals(&self) -> Vec<u8> {
+        (0u8..).zip(WL_GOALS).filter(|g| g.1 != "artifacts" || self.artifacts).map(|g| g.0).collect()
+    }
+
+    /// What everybody can begin with here. (Those with ships are not there
+    /// yet.)
+    pub fn starts(&self) -> Vec<u8> {
+        let no_headquarters = ["fortified_village", "poor_hamlet"];
+        let fits = |s: &&str| !["discovery", "new_world"].contains(s) && (self.goal_name() != "hq_hunter" || !no_headquarters.contains(s));
+        (0u8..).zip(WL_STARTS).filter(|s| fits(&s.1)).map(|s| s.0).collect()
+    }
+
+    /// Whether the goal ends after [`WlGame::minutes`].
+    pub fn timed(&self) -> bool {
+        ["collectors", "wood_gnome", "territorial_time"].contains(&self.goal_name())
+    }
+
+    /// Whether nobody needs to fight for the goal.
+    pub fn can_be_peaceful(&self) -> bool {
+        !["hq_hunter", "defeat_all"].contains(&self.goal_name())
+    }
+
+    /// Without what does not go together.
+    pub fn fitting(mut self) -> WlGame {
+        if !self.goals().contains(&self.goal) {
+            self.goal = WlGame::default().goal;
+        }
+        if !self.starts().contains(&self.start) {
+            self.start = 0;
+        }
+        self.minutes = self.minutes.clamp(10, 24 * 60);
+        self.peaceful &= self.can_be_peaceful();
+        self
+    }
+
+    /// The same wishes for another map.
+    pub fn on(self, map: WlGame) -> WlGame {
+        WlGame { artifacts: map.artifacts, seafaring: map.seafaring, ..self }.fitting()
+    }
 }
 
 /// A map's file, read by its game's reader.
@@ -267,7 +355,12 @@ impl Setup {
                 Ok(Setup::new(about, vec![None; s1_parties(world).into()], host, games))
             }
             // (the tribes in the file are proposals)
-            MapData::Wl(m) => Ok(Setup::new(about, vec![None; m.info.players.len()], host, games)),
+            MapData::Wl(m) => {
+                let mut s = Setup::new(about, vec![None; m.info.players.len()], host, games);
+                let has = |tag: &str| m.info.tags.iter().any(|t| t == tag);
+                s.wl = Some(WlGame { artifacts: has("artifacts"), seafaring: has("seafaring"), ..WlGame::default() });
+                Ok(s)
+            }
         }
     }
 
@@ -327,7 +420,32 @@ impl Setup {
                 }
                 players
             }
-            MapData::Wl(_) => return Err("this version cannot play the campaigns of Widelands yet".into()),
+            MapData::Wl(m) => {
+                // the first place is the player's, the others have a computer player or stand there
+                files::scenario_folder(mission)?;
+                let tribe = |p: &wusel_formats_wl::map::Player| {
+                    let number = p.tribe.as_deref().and_then(|name| WL_TRIBES.iter().position(|t| *t == name)).unwrap_or(0);
+                    Tribe { game: GameId::Wl, number: number as u8 }
+                };
+                self.set_map(self.map.clone(), m.info.players.iter().map(|p| Some(tribe(p))).collect());
+                for (i, (place, p)) in self.places.iter_mut().zip(&m.info.players).enumerate() {
+                    let level = |n: u8| ai::opponent(tribe(p), 0).map(|c| Computer { level: n.min(c.level), ..c });
+                    place.computer = match p.ai.as_deref() {
+                        _ if i == 0 => None,
+                        Some("empty") => None,
+                        Some("very_weak") => level(1),
+                        Some("weak") => level(2),
+                        _ => ai::opponent(tribe(p), 0),
+                    };
+                    (place.fixed, place.closed) = (true, false);
+                }
+                (self.campaign, self.shared) = (true, true);
+                (self.mission, self.difficulty) = (Some((campaign.into(), mission.into())), difficulty);
+                for p in &mut self.people {
+                    p.place = Some(1);
+                }
+                return Ok(());
+            }
         };
         self.set_map(self.map.clone(), players.iter().map(|p| Some(p.0)).collect());
         for (p, (_, computer)) in self.places.iter_mut().zip(players).skip(1) {
@@ -968,20 +1086,51 @@ impl Setup {
         Ok(game.into())
     }
 
+    /// A scenario of Widelands: everybody is there, its script does the rest.
+    fn begin_scenario(&self, map: &WlMap, name: &str, book: &Rulebook, seed: u64) -> Result<Match, String> {
+        use wusel_wl::script::{Main, sources};
+        let folder = files::scenario_folder(name)?;
+        let data = book.wl(&folder)?;
+        let tribe = |n: u8| data.tribes.iter().position(|t| t.name == WL_TRIBES[usize::from(n) % WL_TRIBES.len()]).unwrap_or(0) as u16;
+        let seat = |n: &u8| Some(wusel_wl::Seat { tribe: tribe(*n), start: wusel_wl::start::NO_START, team: 0 });
+        let seats: Vec<_> = self.numbers(GameId::Wl)?.iter().map(seat).collect();
+        let mut state = wusel_wl::State::new(data, map, &seats, seed)?;
+        let path = "map:scripting/init.lua".to_string();
+        let sources = sources(&files::widelands()?.files, Some(&folder), &path);
+        state.begin_script(sources, &Main::Map { path, player: 1, difficulty: u32::from(self.difficulty) + 1, kept: files::kept() })?;
+        let mut m = Match::from(state);
+        m.scenario = folder;
+        Ok(m)
+    }
+
     fn begin_wl(&self, map: &WlMap, book: &Rulebook, seed: u64) -> Result<Match, String> {
-        let data = book.wl()?;
+        if let Some((_, name)) = self.mission.as_ref().filter(|_| self.campaign) {
+            return self.begin_scenario(map, name, book, seed);
+        }
+        let data = book.wl("")?;
         let (numbers, teams) = (self.numbers(GameId::Wl)?, self.teams());
+        let rules = self.wl.unwrap_or_default().fitting();
+        let begins = format!("/{}.lua", rules.start_name());
         // everybody in their own team is nobody's friend
         let team = |i: usize| if teams.iter().filter(|t| **t == teams[i]).count() > 1 { teams[i] } else { 0 };
         let seat = |i: usize| {
             let name = WL_TRIBES[usize::from(numbers[i]) % WL_TRIBES.len()];
             let tribe = data.tribes.iter().position(|t| t.name == name).ok_or_else(|| format!("Widelands' files have no {name}"))?;
-            // with a headquarters
-            let start = data.tribes[tribe].starting_conditions.iter().position(|c| c.script.contains("headquarters")).unwrap_or(0);
+            let start = data.tribes[tribe].starting_conditions.iter().position(|c| c.script.ends_with(&begins)).unwrap_or(0);
             Ok(wusel_wl::Seat { tribe: tribe as u16, start: start as u16, team: team(i) })
         };
         let seats = (0..self.places.len()).map(|i| self.taken(i as u8 + 1).then(|| seat(i)).transpose()).collect::<Result<Vec<_>, String>>()?;
-        Ok(wusel_wl::State::new(data, map, &seats, seed)?.into())
+        let mut state = wusel_wl::State::new(data, map, &seats, seed)?;
+        if rules.peaceful {
+            state.forbid_war();
+        }
+        // (without the files the last one left still wins)
+        if let Ok(own) = crate::files::widelands() {
+            let path = format!("scripting/win_conditions/{}.lua", rules.goal_name());
+            let sources = wusel_wl::script::sources(&own.files, None, &path);
+            state.begin_script(sources, &wusel_wl::script::Main::Win { path, minutes: rules.minutes.into() })?;
+        }
+        Ok(state.into())
     }
 
     /// Begin the match on a map of Settlers IV. `path` is the map's file: a

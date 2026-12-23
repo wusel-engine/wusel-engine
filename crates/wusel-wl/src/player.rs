@@ -10,6 +10,7 @@
 use crate::arena::Id;
 use crate::building::Former;
 use crate::ground::{Dir, Kind, Pt, caps};
+use crate::ship::Goal;
 use crate::state::{Class, Note, State, What};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{BuildingId, BuildingSize, ImmovableId, ResourceId, WareId, WorkerId};
@@ -24,6 +25,7 @@ pub enum News {
     /// A geologist put up this sign.
     Resource(ResourceId, ImmovableId),
     NewWarehouse(BuildingId),
+    NewMarket(BuildingId),
     /// The site finds nothing any more.
     OutOfResource(BuildingId),
     /// The first soldier is there.
@@ -34,10 +36,45 @@ pub enum News {
     SiteTaken(BuildingId),
     /// Something of the start had no room.
     NoRoom,
+    /// Of a script, with marks for [`crate::script::words`].
     Text {
         title: String,
         text: String,
+        /// To be seen at once.
+        popup: bool,
     },
+    Sea(Sea),
+    /// Of a shipyard far from the water.
+    NoShore(BuildingId),
+    /// The other player, and one's own market.
+    Trade { told: crate::market::Told, other: u8, market: String },
+}
+
+/// What happens to ships and ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sea {
+    NewShip,
+    /// Everything is on board; it waits for orders.
+    Expedition,
+    /// Land lies ahead.
+    Coast,
+    /// It is where it began to sail around an island.
+    Around,
+    /// A port can stand here; the second one: that was known before.
+    SpaceFound,
+    SpaceSeen,
+    /// Somebody else was faster.
+    SpaceLost,
+    /// The new port is gone before everything was unloaded.
+    SiteLost,
+    /// Where the player sent it.
+    Arrived,
+    GoalGone,
+    NoWay,
+    /// Something is in the way between the ports.
+    FleetSplit,
+    /// For a new port's dock.
+    WaterwayGone,
 }
 
 impl News {
@@ -73,6 +110,10 @@ pub struct Player {
     pub tribe: u16,
     /// The starting condition of the tribe.
     pub start: u16,
+    /// What a scenario calls it, otherwise empty.
+    pub name: String,
+    /// The map's place for this player.
+    pub home: Option<Pt>,
     /// 0: alone.
     pub team: u8,
     /// Whom it does not attack although they are no friends.
@@ -92,6 +133,19 @@ pub struct Player {
     /// By ware, since the beginning.
     pub produced: Vec<u32>,
     pub consumed: Vec<u32>,
+    pub gave_up: bool,
+    /// The whole map lies open.
+    pub sees_all: bool,
+    /// Nobody finds it in the statistics.
+    pub hidden: bool,
+    /// Nodes that a script shows it, sorted.
+    revealed: Vec<u32>,
+    /// Where its ships found room for a port.
+    pub spaces: Vec<Pt>,
+    /// Names for ships that are not in use yet, as positions, and how many
+    /// ships there were.
+    ship_names: Vec<u16>,
+    ships: u32,
 }
 
 impl State {
@@ -110,13 +164,19 @@ impl State {
             produced: vec![0; self.data.wares.len()],
             consumed: vec![0; self.data.wares.len()],
             names: (0..self.data.tribes[usize::from(tribe)].warehouse_names.len() as u16).collect(),
+            ship_names: (0..self.data.ships[self.data.tribes[usize::from(tribe)].ship.index()].names.len() as u16).collect(),
             ..Default::default()
         }
     }
 
     pub fn hostile(&self, a: u8, b: u8) -> bool {
         let (Some(p), Some(q)) = (self.players.get(usize::from(a)), self.players.get(usize::from(b))) else { return false };
-        a != b && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
+        a != b && !self.peaceful && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
+    }
+
+    /// Nobody attacks anybody in this match, and nobody can change that.
+    pub fn forbid_war(&mut self) {
+        self.peaceful = true;
     }
 
     /// Without any warehouse.
@@ -160,6 +220,29 @@ impl State {
         (self.players[usize::from(owner)].names.swap_remove(i), 0)
     }
 
+    pub(crate) fn pick_ship_name(&mut self, owner: u8) -> String {
+        let kind = self.tribe(owner).ship;
+        let me = &mut self.players[usize::from(owner)];
+        me.ships += 1;
+        let (left, n) = (me.ship_names.len() as u32, me.ships);
+        if left == 0 {
+            return format!("Ship {n}");
+        }
+        let i = self.rand(left) as usize;
+        let name = self.players[usize::from(owner)].ship_names.swap_remove(i);
+        self.data.ships[kind.index()].names.get(usize::from(name)).cloned().unwrap_or_default()
+    }
+
+    /// A port stands there now: whoever wanted to go there goes to its dock.
+    pub(crate) fn forget_space(&mut self, owner: u8, at: Pt, dock: Id) {
+        self.players[usize::from(owner)].spaces.retain(|p| *p != at);
+        let there = Some(Goal::Space(at));
+        let ships: Vec<Id> = self.things.iter().filter(|(id, t)| t.owner == owner && self.as_ship(*id).is_some_and(|s| s.goal == there)).map(|t| t.0).collect();
+        for s in ships {
+            self.set_goal(s, Some(Goal::Dock(dock)));
+        }
+    }
+
     pub(crate) fn produced(&mut self, owner: u8, ware: WareId) {
         if let Some(n) = self.players[usize::from(owner)].produced.get_mut(ware.index()) {
             *n += 1;
@@ -172,7 +255,11 @@ impl State {
         }
     }
 
-    pub(crate) fn every_step(&mut self) {}
+    pub(crate) fn every_step(&mut self) {
+        if self.time.is_multiple_of(crate::diary::PAUSE) && self.script.is_some() {
+            self.count_points();
+        }
+    }
 
     // ------------------------------------------------------------ messages
 
@@ -226,6 +313,31 @@ impl State {
         }
     }
 
+    /// A script shows a node or hides it again; `forget`: as if it had never
+    /// been seen.
+    pub(crate) fn reveal_field(&mut self, player: u8, p: Pt, on: bool, forget: bool) {
+        let i = self.ground.size.index(p);
+        let now = self.time.max(1);
+        let q = &mut self.players[usize::from(player)];
+        match (q.revealed.binary_search(&(i as u32)), on) {
+            (Err(at), true) => {
+                q.revealed.insert(at, i as u32);
+                q.seers[i] += 1;
+            }
+            (Ok(at), false) => {
+                q.revealed.remove(at);
+                q.seers[i] -= 1;
+                if q.seers[i] == 0 {
+                    q.seen[i] = now;
+                }
+            }
+            _ => {}
+        }
+        if forget && !on && q.seers[i] == 0 {
+            q.seen[i] = 0;
+        }
+    }
+
     /// Itself and its team.
     fn friends(&self, player: u8) -> impl Iterator<Item = &Player> {
         let me = &self.players[usize::from(player)];
@@ -236,12 +348,12 @@ impl State {
     /// Somebody looks there now.
     pub fn sees(&self, player: u8, p: Pt) -> bool {
         let i = self.ground.size.index(p);
-        self.friends(player).any(|q| q.seers[i] > 0)
+        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.seers[i] > 0)
     }
 
     pub fn explored(&self, player: u8, p: Pt) -> bool {
         let i = self.ground.size.index(p);
-        self.friends(player).any(|q| q.seers[i] > 0 || q.seen[i] > 0)
+        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.seers[i] > 0 || q.seen[i] > 0)
     }
 
     pub fn last_seen(&self, player: u8, p: Pt) -> u32 {
@@ -411,6 +523,15 @@ impl State {
     /// Whatever is in the way: here it is. The last of `former` is the
     /// building itself.
     pub(crate) fn force_building(&mut self, owner: u8, p: Pt, former: Vec<Former>) -> Id {
+        self.force(owner, p, former, false)
+    }
+
+    /// As a building site, for an expedition.
+    pub(crate) fn force_site(&mut self, owner: u8, p: Pt, former: Vec<Former>) -> Id {
+        self.force(owner, p, former, true)
+    }
+
+    fn force(&mut self, owner: u8, p: Pt, mut former: Vec<Former>, construct: bool) -> Id {
         let kind = former.iter().rev().find_map(|f| if let Former::Building(b) = f { Some(*b) } else { None }).expect("a building");
         let over = self.data.buildings[kind.index()].built_over;
         for (i, q) in self.nodes_of(p, kind).into_iter().enumerate() {
@@ -428,7 +549,10 @@ impl State {
         }
         let door = self.ground.next(p, Dir::SE);
         self.force_flag(owner, door);
-        self.create_building(owner, p, kind, false, former)
+        if construct {
+            former.pop();
+        }
+        self.create_building(owner, p, kind, construct, former)
     }
 
     /// A scout goes to the flag, if one is at home.

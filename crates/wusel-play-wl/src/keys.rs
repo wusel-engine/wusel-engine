@@ -5,10 +5,11 @@
 
 use crate::options::PadStyle;
 use wusel_input::action::{Action, Actions, Context, Use};
-use wusel_input::bindings::Bindings;
+use wusel_input::bindings::{Bindings, Slot};
 use wusel_input::chord::Chord;
 use wusel_input::controls::Controls;
 use wusel_input::defaults::{Game, Profile};
+use wusel_input::kind::PadKind;
 
 /// Actions only this game has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,7 +123,59 @@ impl Default for Keys {
     }
 }
 
+/// What the original calls the keys that its tutorials speak of.
+const NAMES: [(&str, Row); 26] = {
+    use Action::*;
+    use Row::{A, O};
+    [
+        ("buildhelp", A(BuildingSites)),
+        ("minimap", A(MinimapView)),
+        ("encyclopedia", O(Own::Help)),
+        ("fullscreen", A(Fullscreen)),
+        ("screenshot", A(Screenshot)),
+        ("save", A(QuickSave)),
+        ("load", A(QuickLoad)),
+        ("exit", O(Own::Quit)),
+        ("zoom_reset", A(ZoomReset)),
+        ("game_showhide_census", O(Own::Names)),
+        ("game_showhide_stats", O(Own::Status)),
+        ("game_showhide_soldiers", O(Own::Levels)),
+        ("game_stats_general", A(Statistics)),
+        ("game_stats_wares", O(Own::WareNumbers)),
+        ("game_stats_buildings", O(Own::BuildingNumbers)),
+        ("game_stats_stock", A(GoodsMenu)),
+        ("game_stats_soldiers", O(Own::SoldierNumbers)),
+        ("game_objectives", O(Own::Objectives)),
+        ("game_diplomacy", O(Own::Players)),
+        ("game_messages", A(Messages)),
+        ("game_speed_up", A(Faster)),
+        ("game_speed_down", A(Slower)),
+        ("game_speed_reset", A(NormalSpeed)),
+        ("game_pause", A(Pause)),
+        ("game_hq", A(GoHome)),
+        ("game_msg_goto", O(Own::NewsPlace)),
+    ]
+};
+
 impl Keys {
+    /// The key for something, by the original's name for it, as it is written
+    /// on a keyboard.
+    pub fn shown(&self, name: &str, bindings: &Bindings) -> String {
+        // (all steps of the speed have the same key here)
+        let name = name.trim_end_matches("_fast").trim_end_matches("_slow");
+        if name == "selectall" {
+            return "Ctrl+A".into();
+        }
+        let Some((_, row)) = NAMES.iter().find(|n| n.0 == name) else { return "?".into() };
+        let (context, action) = match *row {
+            Row::A(a @ (Action::Fullscreen | Action::Screenshot)) => (Context::Global, a),
+            Row::A(a) => (Context::Match, a),
+            Row::O(own) => (Context::Match, self.action(own)),
+        };
+        let chord = bindings.hint(context, action, Slot::KeysAndMouse).or(bindings.hint(context, action, Slot::Pad));
+        chord.map_or("–".into(), |c| c.label(&Default::default(), PadKind::Xbox))
+    }
+
     pub fn action(&self, own: Own) -> Action {
         let place = OWN.iter().position(|o| o.0 == own).unwrap_or(0);
         self.own[place]
@@ -186,6 +239,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn keys_of_the_tutorials() {
+        let keys = Keys::default();
+        let bindings = keys.bindings(PadStyle::Mouse, false, false);
+        let all = ["buildhelp", "game_showhide_census", "game_speed_up_fast", "game_messages", "encyclopedia", "nothing"];
+        assert_eq!(all.map(|n| keys.shown(n, &bindings)), ["Space", "C", "Page Up", "N", "F1", "?"]);
     }
 
     #[test]

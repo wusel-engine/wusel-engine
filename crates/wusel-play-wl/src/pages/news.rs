@@ -13,7 +13,8 @@ use crate::ask::{Ask, clock, fill};
 use crate::node::*;
 use wusel_formats_wl::model::{BuildingKind, MilitaryMessages};
 use wusel_wl::Order;
-use wusel_wl::player::{Message, News};
+use wusel_wl::market::Told;
+use wusel_wl::player::{Message, News, Sea};
 
 /// What a message is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub enum Sort {
     Seafaring,
     Warfare,
     Scenario,
+    Trade,
     Other,
 }
 
@@ -42,6 +44,7 @@ impl Sort {
             Sort::Seafaring => "images/wui/buildings/start_expedition.png",
             Sort::Warfare => "images/wui/messages/messages_warfare.png",
             Sort::Scenario => "images/wui/menus/objectives.png",
+            Sort::Trade => "images/wui/menus/diplomacy.png",
             Sort::Other => "images/ui_basic/menu_help.png",
         }
     }
@@ -71,6 +74,10 @@ pub fn key(m: &Message) -> u32 {
         News::SiteTaken(b) => 9 << 16 | u32::from(b.0),
         News::NoRoom => 10 << 16,
         News::Text { title, .. } => 11 << 16 | title.len() as u32,
+        News::Sea(s) => 12 << 16 | *s as u32,
+        News::NoShore(b) => 13 << 16 | u32::from(b.0),
+        News::NewMarket(b) => 14 << 16 | u32::from(b.0),
+        News::Trade { told, other, .. } => 15 << 16 | (*told as u32) << 8 | u32::from(*other),
     };
     [m.time, at, sort].into_iter().fold(0x811c_9dc5, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(13))
 }
@@ -131,9 +138,75 @@ pub fn paper(ask: &Ask, m: &Message) -> Paper {
             heading: ask.t("No room"),
             body: ask.t("Some of your starting buildings didn’t have enough room and weren’t built. You are at a disadvantage with this; consider restarting this map with a fair starting condition."),
         },
-        News::Text { title, text } => {
-            Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title: title.clone(), heading: String::new(), body: text.clone() }
+        News::Sea(s) => {
+            let [title, heading, body, icon] = at_sea(*s);
+            let icon = if icon.is_empty() { ask.ship_icon() } else { Image::file(icon) };
+            let title = match title.split_once('|') {
+                Some((context, english)) => ask.texts.in_context(context, english),
+                None => ask.t(title),
+            };
+            Paper { sort: Sort::Seafaring, icon, title, heading: ask.t(heading), body: ask.t(body) }
         }
+        News::NoShore(b) => {
+            let (heading, body) = if ask.data().buildings[b.index()].needs_waterways {
+                ("Ferry Yard Without Shore", "Your ferry yard has not been built close enough to a shore. It will not be able to build ferries.")
+            } else {
+                ("Shipyard Without Shore", "Your shipyard has not been built close enough to a shore. It will not be able to build ships.")
+            };
+            Paper { sort: Sort::Economy, icon: ask.building_icon(*b), title: in_building("No Shore"), heading: ask.t(heading), body: ask.t(body) }
+        }
+        News::NewMarket(b) => {
+            let name = house(*b).descname.clone();
+            Paper { sort: Sort::Trade, icon: ask.building_icon(*b), title: name.clone(), heading: name, body: ask.t("A new market was added to your economy.") }
+        }
+        News::Trade { told, other, market } => {
+            let [title, heading, body] = of_trade(*told);
+            // (some name only the market, the others the player before it)
+            let who = ask.name(*other);
+            let values = if body.contains("%1$s") || !body.contains("Your") { [who.as_str(), market.as_str()] } else { [market.as_str(), market.as_str()] };
+            Paper { sort: Sort::Trade, icon: Image::file(Sort::Trade.picture()), title: ask.t(title), heading: ask.t(heading), body: ask.f(body, &values) }
+        }
+        News::Text { title, text, .. } => {
+            let title = super::plain(&ask.spoken(title));
+            Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title, heading: String::new(), body: ask.spoken(text) }
+        }
+    }
+}
+
+/// Title, heading and text.
+fn of_trade(t: Told) -> [&'static str; 3] {
+    match t {
+        Told::Offered => ["Trade Offer", "New trade offer received", "You have received a new trade offer from %s."],
+        Told::Accepted => ["Trade Accepted", "Trade offer accepted", "%1$s has accepted your trade offer at %2$s."],
+        Told::Rejected => ["Trade Rejected", "Trade offer rejected", "%1$s has rejected your trade offer at %2$s."],
+        Told::Retracted => ["Trade Retracted", "Trade offer retracted", "The trade offer by %s has been retracted."],
+        Told::Cancelled => ["Trade Cancelled", "Trade agreement cancelled", "Your trade agreement at %s has been cancelled."],
+        Told::Complete => ["Trade Complete", "Trade agreement complete", "Your trade agreement at %s has been completed."],
+        Told::Paused => ["Trade Paused", "Trade agreement paused", "%1$s paused the trade with you at %2$s."],
+        Told::Resumed => ["Trade Resumed", "Trade agreement resumed", "%1$s resumed the trade with you at %2$s."],
+        Told::More => ["Trade Extension Proposal", "New trade extension proposal received", "%s has proposed to extend a trade."],
+        Told::MoreAccepted => ["Trade Extension Accepted", "Trade extension proposal accepted", "%s has accepted your proposal to extend a trade."],
+        Told::MoreRejected => ["Trade Extension Rejected", "Trade extension proposal rejected", "%s has rejected your proposal to extend a trade."],
+        Told::MoreRetracted => ["Trade Extension Retracted", "Trade extension proposal retracted", "The proposal by %s to extend a trade has been retracted."],
+    }
+}
+
+/// Title (after its context), heading, text and picture; no picture: the ship's own.
+fn at_sea(s: Sea) -> [&'static str; 4] {
+    match s {
+        Sea::NewShip => ["New Ship", "New Ship", "A new ship has been built.", ""],
+        Sea::Expedition => ["ship|Expedition", "Expedition Ready", "An expedition ship is waiting for your commands.", "images/wui/buildings/start_expedition.png"],
+        Sea::Coast => ["Land Ahoy!", "Coast Reached", "An expedition ship reached a coast and is waiting for further commands.", "images/wui/ship/ship_scout_ne.png"],
+        Sea::Around => ["ship|Waiting", "Island Circumnavigated", "An expedition ship sailed around its island without any events.", "images/wui/ship/ship_explore_island_cw.png"],
+        Sea::SpaceFound => ["Port Space", "Port Space Found", "An expedition ship found a new port build space.", "images/wui/editor/fsel_editor_set_port_space.png"],
+        Sea::SpaceSeen => ["Port Space", "Port Space Spotted", "An expedition ship arrived at a known port build space.", "images/wui/editor/fsel_editor_set_port_space.png"],
+        Sea::SpaceLost => ["Port Space Lost!", "No Port Can Be Built", "A discovered port build space is not available for building a port anymore.", "images/wui/editor/fsel_editor_set_port_space.png"],
+        Sea::SiteLost => ["Port Lost!", "New port construction site is gone", "Unloading of wares failed, expedition is cancelled now.", "images/wui/ship/menu_ship_cancel_expedition.png"],
+        Sea::Arrived => ["Ship Arrived", "Ship Reached Destination", "Your ship has arrived at its destination.", ""],
+        Sea::GoalGone => ["Destination Gone", "Ship Destination Vanished", "Your ship’s destination has disappeared.", ""],
+        Sea::NoWay => ["Destination Unreachable", "Ship Destination Unreachable", "Your ship could not find a path to its destination.", ""],
+        Sea::FleetSplit => ["ship|Fleet split", "Ship Fleet split", "A ship fleet had to be split, because a terrain change blocked a passage.", ""],
+        Sea::WaterwayGone => ["ship|Waterway", "Waterway destroyed", "A waterway had to be destroyed to make room for your new port dock.", "images/wui/fieldaction/menu_build_waterway.png"],
     }
 }
 
@@ -186,7 +259,7 @@ pub fn messages(ask: &Ask) -> Page {
                 lines.push(text(p.heading.clone()).px(15.0));
             }
             let icon = picture(p.icon.clone());
-            lines.push(row(8.0, vec![icon, ask.paragraph(&p.body, 320.0)]));
+            lines.push(row(8.0, vec![icon, super::rich(Some(ask), &p.body, 320.0)]));
             column(6.0, lines)
         }
         None => space(1.0, 1.0),
@@ -212,7 +285,19 @@ pub fn messages(ask: &Ask) -> Page {
 }
 
 pub fn objectives(ask: &Ask) -> Page {
-    // (the last player or team standing, until maps bring their own)
+    let own = ask.state.script.iter().flat_map(|s| &s.objectives).filter(|o| o.visible);
+    let own: Vec<Node> = own
+        .map(|o| {
+            let mark = file(if o.done { "images/ui_basic/checkbox_checked.png" } else { "images/ui_basic/checkbox_empty.png" }).center();
+            let head = row(6.0, vec![mark, text(super::plain(&ask.spoken(&o.title))).px(15.0).center()]);
+            column(4.0, vec![head, super::rich(Some(ask), &ask.spoken(&o.text), 340.0)])
+        })
+        .collect();
+    if !own.is_empty() {
+        let all = scroll(320.0, column(12.0, own).least(360.0, 100.0));
+        return Page::new(ask.t("Objectives"), plate(BROWN, all).least(380.0, 120.0));
+    }
+    // (matches from before there were win conditions)
     let words = "The tribe or team that can defeat all others wins the game! This means the opponents do not have any headquarters, ports or warehouses left.";
     let body = if ask.state.players.iter().filter(|p| p.plays).count() > 1 { ask.t(words) } else { ask.t("No current objectives") };
     Page::new(ask.t("Objectives"), plate(BROWN, ask.paragraph(&body, 280.0)).least(300.0, 120.0))
@@ -231,11 +316,16 @@ pub fn players(ask: &Ask) -> Page {
             text(ask.name(n)).least(150.0, 24.0).center(),
             text(team).plain().least(80.0, 24.0).center(),
         ];
-        if state.defeated(n) {
+        let ending = state.script.as_ref().and_then(|s| s.ending(n));
+        if ending.is_some_and(|e| e.won) {
+            line.push(text(ask.t("Won")).color(HIGH).center());
+        } else if p.gave_up {
+            line.push(text(ask.t("Resigned")).color(LOW).center());
+        } else if ending.is_some() || state.defeated(n) {
             line.push(text(ask.t("Lost")).color(LOW).center());
         } else if let Some(me) = ask.player.filter(|me| *me != n && ask.rules(*me)) {
             let same = p.team != 0 && state.players[usize::from(me)].team == p.team;
-            if !same {
+            if !same && !state.peaceful {
                 let peace = state.players[usize::from(me)].peace.contains(&n);
                 let mark = file(if peace { "images/ui_basic/checkbox_empty.png" } else { "images/ui_basic/checkbox_checked.png" }).center();
                 let line_of = row(4.0, vec![mark, text(ask.t("Attack")).plain().center()]);
@@ -247,6 +337,9 @@ pub fn players(ask: &Ask) -> Page {
     if ask.player.is_some_and(|p| ask.rules(p)) {
         let sure = ask.window.child(Topic::Sure(Sure::Resign));
         all.push(row(0.0, vec![spring(), word_button(ask.t("Resign")).act(sure).tip(ask.t("Give up and become a spectator"))]).wide());
+    }
+    if let Some(me) = ask.player.filter(|p| ask.rules(*p) && (super::market::trades_here(ask, *p) || state.trades().iter().any(|t| t.side(*p).is_some()))) {
+        all.push(super::market::all_trades(ask, me));
     }
     Page::new(ask.t("Diplomacy"), column(6.0, all))
 }

@@ -130,9 +130,14 @@ impl Production {
         self.positions.iter().all(|p| p.request.is_none())
     }
 
-    /// In percent.
+    /// In percent, as shown: it never quite gets to 100, so 98 counts as that.
     pub fn productivity(&self) -> u32 {
-        (self.success / 10 * 100 / 98).min(100)
+        (self.percent() * 100 / 98).min(100)
+    }
+
+    /// The same for the rules.
+    pub fn percent(&self) -> u32 {
+        self.success / 10
     }
 
     /// It does something that the player asked for.
@@ -179,9 +184,11 @@ impl State {
         }
         let time = self.time;
         self.production_mut(id).last_end = time;
+        self.open_yard(id);
     }
 
     pub(crate) fn clean_production(&mut self, id: Id) {
+        self.close_yard(id);
         for n in 0..self.production(id).positions.len() {
             let p = &mut self.production_mut(id).positions[n];
             let (worker, request) = (p.worker.take(), p.request.take());
@@ -551,7 +558,8 @@ impl State {
                 };
         }
         let full = u32::from(FULL);
-        let dug = if all == 0 || first == 0 { full } else { (i64::from(first) - i64::from(all)).max(0) as u32 * full / first };
+        // (more than there was at first counts as nothing, as in the original)
+        let dug = if all == 0 || all > first { full } else { (first - all) * full / first };
         if dug < u32::from(yields) {
             let mut pick = self.rand(chances);
             for p in nodes {
@@ -589,7 +597,7 @@ impl State {
         let d = site_data(&data, kind);
         let threshold = d.out_of_resource.as_ref().map_or(0, |o| o.productivity_threshold);
         let p = self.production_mut(id);
-        let good = p.productivity();
+        let good = p.percent();
         if good > 0 && (good > threshold || !p.falling) {
             return;
         }
@@ -745,7 +753,7 @@ impl State {
         let steps = Steps::Onto { caps: caps::WALK, last: true };
         let begun: Vec<Id> = self
             .ground
-            .reachable(at, radius, steps)
+            .visits(at, radius, steps)
             .into_iter()
             .filter_map(|p| self.ground[p].standing.filter(|s| s.kind == Kind::Nature))
             .map(|s| s.id)
@@ -756,10 +764,7 @@ impl State {
             self.production_mut(id).stack.last_mut().expect("a program").object = Some(one);
             return self.call_main_worker(id);
         }
-        if !self.ship_wanted(id) {
-            return self.end_site_program(id, Some(Outcome::Skipped));
-        }
-        let places = self.ship_places(id, radius);
+        let Some(places) = self.ship_places(id) else { return self.end_site_program(id, Some(Outcome::Skipped)) };
         if places.is_empty() {
             return self.end_site_program(id, Some(Outcome::Failed));
         }

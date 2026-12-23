@@ -109,6 +109,25 @@ impl Tree {
         Some(&entry.value)
     }
 
+    /// The same table with the lists of another one put after its own.
+    pub fn joined(&self, more: &Tree, lists: &[&str]) -> Tree {
+        let list = |n: &Node| if let Node::Table(t) = n { t.array().into_iter().cloned().collect() } else { Vec::new() };
+        let of = |values: Vec<Node>| {
+            let entry = |(i, value)| Entry { key: Node::Int(i), value, used: Cell::new(false) };
+            Node::Table(Rc::new(Tree { entries: (1..).zip(values).map(entry).collect() }))
+        };
+        let mut entries: Vec<Entry> = self.entries.iter().map(|e| Entry { key: e.key.clone(), value: e.value.clone(), used: Cell::new(false) }).collect();
+        for name in lists {
+            let Some(new) = more.get(name) else { continue };
+            let is = |e: &&mut Entry| matches!(&e.key, Node::Str(k) if &**k == *name);
+            match entries.iter_mut().find(is) {
+                Some(e) => e.value = of(list(&e.value).into_iter().chain(list(new)).collect()),
+                None => entries.push(Entry { key: Node::Str((*name).into()), value: new.clone(), used: Cell::new(false) }),
+            }
+        }
+        Tree { entries }
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
     }

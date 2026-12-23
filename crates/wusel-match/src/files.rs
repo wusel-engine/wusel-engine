@@ -247,19 +247,58 @@ pub fn speak(language: &str) {
 
 /// Widelands from the copy in use: its tribes and land are read once.
 pub fn widelands() -> Result<Arc<Widelands>, String> {
-    type Read = ((PathBuf, String), Arc<Widelands>);
     static READ: Mutex<Option<Read>> = Mutex::new(None);
+    read(&READ, "")
+}
+
+/// The same with what a scenario brings with it: units and texts. `scenario`:
+/// its folder, see [`scenario_folder`]; empty: only Widelands.
+pub fn widelands_with(scenario: &str) -> Result<Arc<Widelands>, String> {
+    static READ: Mutex<Option<Read>> = Mutex::new(None);
+    if scenario.is_empty() { widelands() } else { read(&READ, scenario) }
+}
+
+/// Where Widelands has scenarios.
+const SCENARIOS: [(&str, &str); 3] = [("campaigns", "scenario"), ("maps/SP_Scenarios", "map"), ("maps/MP_Scenarios", "mp_scenario")];
+
+/// The folder in Widelands' files that a scenario is in, by its name: `emp01`.
+pub fn scenario_folder(name: &str) -> Result<String, String> {
+    let files = &widelands()?.files;
+    let all = SCENARIOS.iter().map(|(place, _)| format!("{place}/{name}.wmf"));
+    let plain = !name.contains(['/', '\\', ':']);
+    all.into_iter().find(|f| plain && files.exists(&format!("{f}/elemental"))).ok_or_else(|| format!("Widelands' files have no scenario {name}"))
+}
+
+/// What scenarios leave for later ones, by `campaign/scenario`: the client
+/// keeps it, see [`keep`].
+static KEPT: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Tells what scenarios have left so far.
+pub fn keep(all: BTreeMap<String, String>) {
+    *KEPT.lock().unwrap() = all;
+}
+
+pub fn kept() -> BTreeMap<String, String> {
+    KEPT.lock().unwrap().clone()
+}
+
+/// Folder, language and scenario, and what was read there.
+type Read = ((PathBuf, String, String), Arc<Widelands>);
+
+fn read(last: &Mutex<Option<Read>>, scenario: &str) -> Result<Arc<Widelands>, String> {
     let folder = folder(GameId::Wl).ok_or("the files of Widelands are missing")?;
-    let wanted = (folder, LANGUAGE.lock().unwrap().clone());
-    let mut read = READ.lock().unwrap();
+    let wanted = (folder, LANGUAGE.lock().unwrap().clone(), scenario.to_string());
+    let mut read = last.lock().unwrap();
     if let Some((_, found)) = read.as_ref().filter(|r| r.0 == wanted) {
         return Ok(found.clone());
     }
     let mut files = wusel_formats_wl::Files::new();
     files.mount("", &wanted.0).map_err(|e| e.to_string())?;
-    let texts = Texts::read(&files, &wanted.1);
+    let group = SCENARIOS.iter().find_map(|(place, group)| Some(format!("{group}_{}", scenario.strip_prefix(place)?.trim_start_matches('/').to_lowercase())));
+    let groups: Vec<&str> = group.iter().map(|g| g.as_str()).collect();
+    let texts = Texts::read_with(&files, &wanted.1, &groups);
     let translate = |m: &wusel_formats_wl::lua::Message| texts.message(m);
-    let options = wusel_formats_wl::Options { translate: Some(&translate) };
+    let options = wusel_formats_wl::Options { translate: Some(&translate), scenario: Some(scenario).filter(|s| !s.is_empty()) };
     let data = wusel_formats_wl::load(&files, &[], &options).map_err(|e| e.to_string())?;
     let found = Arc::new(Widelands { files: Arc::new(files), texts: Arc::new(texts), data: Arc::new(data) });
     *read = Some((wanted, found.clone()));

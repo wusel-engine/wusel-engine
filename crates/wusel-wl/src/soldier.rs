@@ -401,7 +401,7 @@ impl State {
         }
         let steps = Steps::Onto { caps: caps::WALK, last: false };
         let mut targets: Vec<Id> = Vec::new();
-        for b in self.ground.reachable(at, PROTECTED, steps).into_iter().filter_map(|p| standing(self, p)) {
+        for b in self.ground.visits(at, PROTECTED, steps).into_iter().filter_map(|p| standing(self, p)) {
             if guards(self, b) && !targets.contains(&b) {
                 targets.push(b);
             }
@@ -499,7 +499,7 @@ impl State {
                     return self.done(id);
                 }
                 let far = self.vision(id) * 2;
-                let home = self.ground.reachable(at, far, Steps::Usual(caps::WALK)).into_iter().find(|p| self.ground[*p].owner == owner);
+                let home = self.ground.visits(at, far, Steps::Usual(caps::WALK)).into_iter().find(|p| self.ground[*p].owner == owner);
                 return match home {
                     Some(p) => self.walks_home(id, p),
                     None => self.done(id),

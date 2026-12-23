@@ -58,7 +58,7 @@ pub fn status(a: Around, id: Id) -> Option<(String, Rgb)> {
             let color = if all == 0 { LOW } else if missing == "0" { HIGH } else { MEDIUM };
             (fill(words, &values), color)
         }
-        Use::Warehouse(_) | Use::Market => return None,
+        Use::Warehouse(_) | Use::Market(_) => return None,
     })
 }
 
@@ -140,7 +140,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     for l in &place.lines {
         say(pen, &l.text, PALE);
     }
-    if let Some(typing) = &place.typing {
+    if let Some(typing) = place.typing.as_ref().filter(|t| t.name.is_none()) {
         let y = top + h - 90.0 * k;
         let text = format!("{}: {}|", place.seat.name, typing.text);
         pen.fill([left + 6.0 * k, y, w * 0.6, line + 4.0 * k], [0, 0, 0, 160]);

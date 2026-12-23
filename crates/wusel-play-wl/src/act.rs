@@ -2,7 +2,7 @@
 
 //! What the parts of windows do when they are pressed.
 
-use wusel_formats_wl::model::{BuildingId, Item};
+use wusel_formats_wl::model::{BuildingId, Item, WareId};
 use wusel_s2::geometry::Pt;
 use wusel_wl::{Id, Order};
 
@@ -12,11 +12,16 @@ pub enum Topic {
     /// A place on the land.
     Place(Pt),
     /// The same while a road is being built.
-    RoadPlace { flag: Option<Pt> },
+    /// `from`: where it begins.
+    RoadPlace { flag: Option<Pt>, from: Pt, water: bool },
     Building(Id),
     /// Of a flag's two economies.
     Economy(Id),
     Attack(Id),
+    Ship(Id),
+    Ships,
+    /// More for the expedition of a port.
+    Luggage(Id),
     Sure(Sure),
     MainMenu,
     MapMenu,
@@ -34,6 +39,10 @@ pub enum Topic {
     Statistics,
     Encyclopedia,
     World(u32),
+    /// A part of a scenario's story, by its number.
+    Story(u32),
+    /// A trade shall go on longer.
+    Extend(u32),
 }
 
 impl Topic {
@@ -53,12 +62,39 @@ impl Topic {
     }
 }
 
+/// A trade that somebody is about to offer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    /// 0: nobody yet.
+    pub to: u8,
+    /// In each batch.
+    pub gives: Vec<(WareId, u32)>,
+    pub wants: Vec<(WareId, u32)>,
+    pub count: u32,
+    pub endless: bool,
+}
+
+impl Default for Draft {
+    fn default() -> Draft {
+        Draft { to: 0, gives: Vec::new(), wants: Vec::new(), count: 1, endless: false }
+    }
+}
+
+impl Draft {
+    pub fn batches(&self) -> Option<u32> {
+        (!self.endless).then_some(self.count)
+    }
+}
+
 /// Before something is lost.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sure {
     Destroy(Id),
     Dismantle(Id),
     Enhance(Id, BuildingId),
+    Sink(Id),
+    EndExpedition(Id),
+    CancelTrade(u32),
     Resign,
     Leave,
 }
@@ -86,6 +122,9 @@ pub enum Act {
     Open(Topic),
     /// Closes this window as well.
     Then(Box<Act>),
+    Both(Box<Act>, Box<Act>),
+    /// What somebody puts together.
+    Draft(Box<Draft>),
     Close,
     Tab(usize),
     /// Chosen or not, by number; what that is depends on the window.
@@ -104,9 +143,14 @@ pub enum Act {
     Center(u32),
     /// Begins a road at a flag.
     Road(Pt),
+    Waterway(Pt),
     /// Ends it here, with a flag.
     EndRoad(Pt),
     CancelRoad,
+    /// Write a new name for a ship or a warehouse.
+    Write(Id),
+    /// Somebody has read a part of the story.
+    Told { tale: u32, leave: bool },
     /// Builds, and goes on with the road to it.
     Build(Pt, BuildingId),
     Flag(Pt),

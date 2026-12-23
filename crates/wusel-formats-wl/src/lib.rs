@@ -146,6 +146,7 @@
 //! they only read the small tribe in `tests/tiny`.
 
 pub mod addon;
+pub mod campaigns;
 pub mod compat;
 pub mod files;
 pub mod growth;

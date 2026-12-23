@@ -16,6 +16,15 @@ impl Id {
     pub(crate) fn slot(self) -> usize {
         self.slot as usize
     }
+
+    /// As one number, for scripts.
+    pub(crate) fn packed(self) -> u64 {
+        u64::from(self.slot) << 32 | u64::from(self.number)
+    }
+
+    pub(crate) fn unpacked(n: u64) -> Id {
+        Id { number: n as u32, slot: (n >> 32) as u32 }
+    }
 }
 
 impl std::fmt::Debug for Id {

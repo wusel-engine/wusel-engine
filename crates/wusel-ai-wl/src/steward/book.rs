@@ -40,6 +40,8 @@ pub enum Role {
     Warehouse,
     /// Looks around only.
     Scout,
+    /// To trade with others.
+    Market,
 }
 
 /// A building the tribe can have.
@@ -209,6 +211,7 @@ fn entry(data: &Data, id: BuildingId, becomes: &[BTreeSet<AttributeId>]) -> Opti
             e.role = Role::Training;
         }
         BuildingKind::MilitarySite(_) => e.role = Role::Military,
+        BuildingKind::Market { .. } => e.role = Role::Market,
         BuildingKind::Warehouse(_) if b.buildcost.is_some() => e.role = Role::Warehouse,
         _ => return None,
     }

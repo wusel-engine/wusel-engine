@@ -31,6 +31,9 @@ pub struct Seat {
     pub team: u8,
 }
 
+/// Nothing at all is there: the map's script does the rest.
+pub const NO_START: u16 = u16::MAX;
+
 impl State {
     /// `seats`: one for each place of the map, `None` stays free.
     pub fn new(data: Arc<Data>, map: &Map, seats: &[Option<Seat>], seed: u64) -> Result<State, String> {
@@ -65,18 +68,26 @@ impl State {
             economies: Arena::default(),
             requests: Arena::default(),
             transfers: Arena::default(),
+            fleets: Arena::default(),
+            boats: Arena::default(),
             events: BTreeMap::new(),
             serial: 0,
+            starts: map.starting_positions.iter().flatten().map(|p| point(*p)).collect(),
+            script: None,
+            peaceful: false,
+            trades: Vec::new(),
+            last_trade: 0,
+            extensions: Vec::new(),
             notes: Vec::new(),
         };
         state.know(data.clone());
         state.default_resources();
         for (n, seat) in seats.iter().enumerate() {
-            let player = match seat {
+            let mut player = match seat {
                 None => Player::default(),
                 Some(s) => {
                     let tribe = data.tribes.get(usize::from(s.tribe)).ok_or("no such tribe")?;
-                    if usize::from(s.start) >= tribe.starting_conditions.len() {
+                    if s.start != NO_START && usize::from(s.start) >= tribe.starting_conditions.len() {
                         return Err(format!("{} cannot start like that", tribe.descname));
                     }
                     let mut p = state.new_player(s.tribe, s.start, s.team);
@@ -93,6 +104,10 @@ impl State {
                     p
                 }
             };
+            player.home = map.starting_positions.get(n).copied().flatten().map(point);
+            if seats.get(n).and_then(Option::as_ref).is_some_and(|s| s.start == NO_START) {
+                player.name = map.info.players.get(n).map(|p| p.name.clone()).unwrap_or_default();
+            }
             state.players.push(player);
         }
         let players = state.players.len();
@@ -103,6 +118,7 @@ impl State {
             }
         }
         state.ground.recalc_all();
+        state.recalc_seafaring();
         for i in &map.immovables {
             let owner = if usize::from(i.owner) < players { i.owner } else { 0 };
             state.create_immovable(point(i.place), ids.immovables[usize::from(i.kind)], owner);
@@ -158,6 +174,9 @@ impl State {
     // ------------------------------------------------------------ what a player starts with
 
     fn begin_player(&mut self, player: u8, seat: &Seat, at: Pt) {
+        if seat.start == NO_START {
+            return;
+        }
         let data = self.data.clone();
         let steps = &data.tribes[usize::from(seat.tribe)].starting_conditions[usize::from(seat.start)].steps;
         for (n, step) in steps.iter().enumerate() {
@@ -189,11 +208,10 @@ impl State {
                         None => self.tell(player, News::NoRoom, Some(at)),
                     }
                 }
-                // (ships are not there yet)
-                Step::Expeditions(_) => {}
+                Step::Expeditions(ships) => self.launch_expeditions(player, ships),
                 Step::Reveal { radius } => self.see(player, at, *radius),
                 Step::Conquer { radius } => self.conquer_alone(player, at, *radius),
-                Step::Message { title, text } => self.tell(player, News::Text { title: title.clone(), text: text.clone() }, Some(at)),
+                Step::Message { title, text } => self.tell(player, News::Text { title: title.clone(), text: text.clone(), popup: false }, Some(at)),
                 Step::PoorPlace(p) => self.help_poor_place(player, at, p),
                 Step::Refill { interval, .. } => {
                     self.schedule(*interval, Event::Refill(player, n as u16));

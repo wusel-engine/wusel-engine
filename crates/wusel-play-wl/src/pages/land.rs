@@ -51,8 +51,8 @@ fn houses(ask: &Ask, player: u8, p: Pt) -> Vec<(Image, String, Node)> {
     let mut found: [Vec<Node>; 5] = Default::default();
     for (kind, _) in &state.tribe(player).buildings {
         let b = ask.building(*kind);
-        // (markets have nobody to trade with yet)
-        let useless = matches!(b.kind, BuildingKind::Market { .. });
+        // (nobody is there to trade with)
+        let useless = matches!(b.kind, BuildingKind::Market { .. }) && !super::market::trades_here(ask, player);
         if useless || (b.needs_seafaring && !state.seafaring) || (b.needs_waterways && state.longest_waterway < 2) || !state.can_build(player, *kind, p) {
             continue;
         }
@@ -68,10 +68,11 @@ fn houses(ask: &Ask, player: u8, p: Pt) -> Vec<(Image, String, Node)> {
         let name = if there > 0 { format!("{} ({there})", b.object.descname) } else { b.object.descname.clone() };
         let cost = b.buildcost.clone().unwrap_or_default();
         let tip = ask.cost_tip(name, "Construction costs:", &cost);
-        found[n].push(button(ask.building_icon(*kind)).act(Act::Build(p, *kind)).tip_of(tip));
+        found[n].push(button(ask.building_icon(*kind)).act(Act::Build(p, *kind)).tip_of(tip).called(b.object.name.clone()));
     }
     let tabs = TABS.into_iter().zip(found).filter(|t| !t.1.is_empty());
-    tabs.map(|((image, name), all)| (tab(image), ask.t(name), grid(all, 5))).collect()
+    let own = |image: &str| if image == "buildmine" { "mines".to_owned() } else { image.replace("build", "") };
+    tabs.map(|((image, name), all)| (tab(image), ask.t(name), grid(all, 5).called(own(image)))).collect()
 }
 
 pub fn place(ask: &Ask, p: Pt) -> Option<Page> {
@@ -88,17 +89,20 @@ pub fn place(ask: &Ask, p: Pt) -> Option<Page> {
         match there.map(|(id, t)| (id, &t.what)) {
             Some((id, What::Flag(f))) => {
                 if mine {
-                    roads.push(tool("menu_build_way").act(Act::Then(Box::new(Act::Road(p)))).tip(ask.t("Build road")));
+                    roads.push(tool("menu_build_way").act(Act::Then(Box::new(Act::Road(p)))).tip(ask.t("Build road")).called("build_road"));
+                    if by_water(ask, p) {
+                        roads.push(tool("menu_build_water").act(Act::Then(Box::new(Act::Waterway(p)))).tip(ask.t("Build waterway")).called("build_waterway"));
+                    }
                     let fixed = f.building.is_some_and(|b| state.as_building(b).is_some_and(|b| b.site().is_none() && !ask.building(b.kind).destructible));
                     if !fixed {
                         let remove = |all| Act::Then(Box::new(Act::Order(Order::Remove { id, all })));
-                        roads.push(tool("menu_rip_flag").act(remove(false)).ctrl(remove(true)).tip(ask.t("Destroy this flag")));
+                        roads.push(tool("menu_rip_flag").act(remove(false)).ctrl(remove(true)).tip(ask.t("Destroy this flag")).called("rip_flag"));
                     }
                 }
-                roads.push(press("images/wui/stats/genstats_nrwares.png").act(ask.open(Topic::Economy(id))).tip(ask.t("Configure this flag’s economy")));
+                roads.push(press("images/wui/stats/genstats_nrwares.png").act(ask.open(Topic::Economy(id))).tip(ask.t("Configure this flag’s economy")).called("configure_economy"));
                 if mine {
                     let send = |order| Act::Then(Box::new(Act::Order(order)));
-                    roads.push(tool("menu_geologist").act(send(Order::Geologist(id))).tip(ask.t("Send geologist to explore site")));
+                    roads.push(tool("menu_geologist").act(send(Order::Geologist(id))).tip(ask.t("Send geologist to explore site")).called("geologist"));
                     let (tip, able) = scouting(ask, owner, id);
                     roads.push(press("images/wui/menus/watch_follow.png").act_if(able, send(Order::Scout(id))).tip(tip));
                 }
@@ -107,22 +111,26 @@ pub fn place(ask: &Ask, p: Pt) -> Option<Page> {
                 if mine {
                     all = houses(ask, owner, p);
                     if state.ground.caps_for(owner, p) & caps::FLAG != 0 {
-                        roads.push(tool("menu_build_flag").act(Act::Then(Box::new(Act::Flag(p)))).tip(ask.t("Place a flag")));
+                        roads.push(tool("menu_build_flag").act(Act::Then(Box::new(Act::Flag(p)))).tip(ask.t("Place a flag")).called("build_flag"));
                     }
                     if let Some((id, What::Road(r))) = there {
-                        let (image, tip) = if r.waterway { ("menu_rem_water", "Destroy a waterway") } else { ("menu_rem_way", "Destroy a road") };
+                        let (image, tip, name) = if r.waterway {
+                            ("menu_rem_water", "Destroy a waterway", "destroy_waterway")
+                        } else {
+                            ("menu_rem_way", "Destroy a road", "destroy_road")
+                        };
                         let remove = |all| Act::Then(Box::new(Act::Order(Order::Remove { id, all })));
-                        roads.push(tool(image).act(remove(false)).ctrl(remove(true)).tip(ask.t(tip)));
+                        roads.push(tool(image).act(remove(false)).ctrl(remove(true)).tip(ask.t(tip)).called(name));
                     }
                 }
             }
         }
         if !roads.is_empty() {
-            all.push((tab("buildroad"), ask.t("Build road"), row(0.0, roads)));
+            all.push((tab("buildroad"), ask.t("Build road"), row(0.0, roads).called("roads")));
         }
     }
     let watch = tool("menu_watch_field").act(Act::Then(Box::new(Act::Watch(p)))).tip(ask.t("Watch field in a separate window"));
-    all.push((tab("watch"), ask.t("Watch"), row(0.0, vec![watch])));
+    all.push((tab("watch"), ask.t("Watch"), row(0.0, vec![watch]).called("watch")));
     Some(Page::new(ask.t("Action"), tabs(all, ask.window.tab)))
 }
 
@@ -145,14 +153,27 @@ fn scouting(ask: &Ask, player: u8, flag: Id) -> (String, bool) {
     (own.unwrap_or_else(|| ask.t("You need to connect this flag to a scouting building before you can send a scout here.")), false)
 }
 
+/// Whether a waterway can begin here.
+fn by_water(ask: &Ask, p: Pt) -> bool {
+    ask.state.longest_waterway >= 2 && ask.state.ground.reach_by_ferry(p)
+}
+
 /// While a road is being built. `flag`: where one can be put up to end it.
-pub fn road(ask: &Ask, flag: Option<Pt>) -> Page {
+pub fn road(ask: &Ask, flag: Option<Pt>, from: Pt, water: bool) -> Page {
     let mut all = Vec::new();
     if let Some(p) = flag {
-        all.push(tool("menu_build_flag").act(Act::Then(Box::new(Act::EndRoad(p)))).tip(ask.t("Build flag")));
+        all.push(tool("menu_build_flag").act(Act::Then(Box::new(Act::EndRoad(p)))).tip(ask.t("Build flag")).called("build_flag"));
     }
-    all.push(press("images/wui/menu_abort.png").act(Act::Then(Box::new(Act::CancelRoad))).tip(ask.t("Cancel road")));
-    let one = vec![(tab("buildroad"), ask.t("Build roads"), row(0.0, all))];
+    let cancel = if water { "Cancel waterway" } else { "Cancel road" };
+    all.push(press("images/wui/menu_abort.png").act(Act::Then(Box::new(Act::CancelRoad))).tip(ask.t(cancel)).called(if water { "cancel_waterway" } else { "cancel_road" }));
+    all.push(press("images/wui/menus/goto.png").act(Act::GoTo(from)).tip(ask.t(if water { "Go to waterway" } else { "Go to road" })));
+    if water {
+        all.push(tool("menu_build_way").act(Act::Then(Box::new(Act::Road(from)))).tip(ask.t("Cancel waterway and start building road")));
+    } else if by_water(ask, from) {
+        all.push(tool("menu_build_water").act(Act::Then(Box::new(Act::Waterway(from)))).tip(ask.t("Cancel road and start building waterway")));
+    }
+    let one = if water { (tab("buildwaterway"), ask.t("Build waterways"), row(0.0, all).called("waterways")) } else { (tab("buildroad"), ask.t("Build roads"), row(0.0, all).called("roads")) };
+    let one = vec![one];
     Page::new(ask.t("Action"), tabs(one, 0))
 }
 

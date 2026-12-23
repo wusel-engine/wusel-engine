@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Fetches long pieces of sound bit by bit: MP3 files, and a thread that hands any source
-//! to the mixer in chunks.
+//! Fetches long pieces of sound bit by bit: MP3 and Ogg Vorbis files, and a thread that hands
+//! any source to the mixer in chunks.
 
+use crate::mixer::Sample;
 use crate::{Error, Result};
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, sync_channel};
+use symphonia::core::io::MediaSource;
 
 /// Frames per chunk sent to the mixer.
 const CHUNK_FRAMES: usize = 4096;
@@ -80,10 +83,33 @@ fn bad(e: impl std::fmt::Display) -> Error {
     Error::Invalid(e.to_string())
 }
 
-/// Decodes an MP3 file from `start` seconds on, calling `sink` with stereo frames at `rate`
-/// (0 keeps the file's own). `sink` returns false to stop. Returns the file's rate.
-pub fn mp3(
+/// Decodes a file (MP3 or Ogg Vorbis, by its ending) from `start` seconds on, calling `sink`
+/// with stereo frames at `rate` (0 keeps the file's own). `sink` returns false to stop.
+/// Returns the file's rate.
+pub fn file(
     path: &Path,
+    start: f64,
+    rate: u32,
+    sink: &mut dyn FnMut(&[f32]) -> bool,
+) -> Result<u32> {
+    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let file = std::fs::File::open(path).map_err(|e| crate::io(path, e))?;
+    coded(Box::new(file), &kind, start, rate, sink)
+}
+
+/// A whole Ogg Vorbis file, for a short sound.
+pub fn ogg(bytes: Vec<u8>) -> Result<Sample> {
+    let mut data = Vec::new();
+    let rate = coded(Box::new(Cursor::new(bytes)), "ogg", 0.0, 0, &mut |chunk| {
+        data.extend_from_slice(chunk);
+        true
+    })?;
+    Ok(Sample::new(rate, 2, data))
+}
+
+fn coded(
+    source: Box<dyn MediaSource>,
+    kind: &str,
     start: f64,
     rate: u32,
     sink: &mut dyn FnMut(&[f32]) -> bool,
@@ -96,10 +122,9 @@ pub fn mp3(
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::units::Time;
 
-    let file = std::fs::File::open(path).map_err(|e| crate::io(path, e))?;
-    let source = MediaSourceStream::new(Box::new(file), Default::default());
+    let source = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
-    hint.with_extension("mp3");
+    hint.with_extension(kind);
     let probe = symphonia::default::get_probe();
     let mut format = probe
         .probe(&hint, source, FormatOptions::default(), MetadataOptions::default())
@@ -213,12 +238,12 @@ mod tests {
     }
 
     #[test]
-    fn no_mp3() {
+    fn no_music() {
         let nothing = &mut |_: &[f32]| true;
-        assert!(matches!(mp3(Path::new("no/such.mp3"), 0.0, 0, nothing), Err(Error::Io { .. })));
+        assert!(matches!(file(Path::new("no/such.mp3"), 0.0, 0, nothing), Err(Error::Io { .. })));
         let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let mut heard = 0;
-        let result = mp3(&here, 0.0, 0, &mut |x| {
+        let result = file(&here, 0.0, 0, &mut |x| {
             heard += x.len();
             true
         });

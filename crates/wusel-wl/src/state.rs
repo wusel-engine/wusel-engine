@@ -12,6 +12,8 @@ use crate::arena::{Arena, Id};
 use crate::bob::{Bob, Critter, Job, Worker};
 use crate::building::Building;
 use crate::economy::{Economy, Request, Transfer};
+use crate::ferry::Boats;
+use crate::fleet::{Dock, Fleet};
 use crate::ground::{Ground, Kind, Pt, Standing};
 use crate::immovable::Immovable;
 use crate::player::Player;
@@ -71,6 +73,7 @@ pub enum What {
     Bob(Box<Bob>),
     Ware(Ware),
     Battle(Battle),
+    Dock(Dock),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,9 +82,16 @@ pub(crate) enum Event {
     Destroy(Id),
     /// The worker goes into the stock of its warehouse.
     Incorporate(Id),
+    /// An economy by itself, in old saves.
     Balance(Id, u32),
     /// What a start condition does again and again: player and step.
     Refill(u8, u16),
+    /// A coroutine of the script goes on.
+    Script(u32),
+    Fleet(Id),
+    Boats(Id),
+    /// The economy a flag is in then balances what is wanted and there is.
+    Settle(Id, Class, u32),
 }
 
 /// Something the player should see or hear. Not part of the state.
@@ -92,6 +102,8 @@ pub enum Note {
     Sound { at: Pt, sound: wusel_formats_wl::model::Sound },
     /// The land looks different here.
     Land { at: Pt, radius: u32 },
+    /// For the window of whoever plays a campaign.
+    Wish(crate::script::screen::Wish),
 }
 
 /// What the numbers in a state stand for: the names of all things in the data, list by list.
@@ -136,8 +148,19 @@ pub struct State {
     pub(crate) economies: Arena<Economy>,
     pub(crate) requests: Arena<Request>,
     pub(crate) transfers: Arena<Transfer>,
+    pub(crate) fleets: Arena<Fleet>,
+    pub(crate) boats: Arena<Boats>,
     pub(crate) events: BTreeMap<(u32, u32), Event>,
     pub(crate) serial: u32,
+    /// Where the players of the map begin.
+    pub(crate) starts: Vec<Pt>,
+    /// The win condition or the map's own script.
+    pub script: Option<Box<crate::script::Script>>,
+    /// No war in this match.
+    pub peaceful: bool,
+    pub(crate) trades: Vec<crate::market::Trade>,
+    pub(crate) last_trade: u32,
+    pub(crate) extensions: Vec<crate::market::Extension>,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
 }
@@ -282,6 +305,7 @@ impl State {
                     What::Bob(_) => self.act_bob(id, data),
                     What::Ware(_) => self.update_ware(id),
                     What::Battle(_) => self.act_battle(id),
+                    What::Dock(_) => {}
                 }
             }
             Event::Destroy(id) => self.destroy(id),
@@ -291,7 +315,15 @@ impl State {
                 }
             }
             Event::Balance(economy, timer) => self.balance(economy, timer),
+            Event::Settle(flag, class, timer) => {
+                if let Some(e) = self.as_flag(flag).and_then(|_| self.economy_of(flag, class)) {
+                    self.balance(e, timer);
+                }
+            }
             Event::Refill(player, step) => self.refill(player, step),
+            Event::Script(kept) => self.wake_script(kept),
+            Event::Fleet(f) => self.act_fleet(f),
+            Event::Boats(b) => self.act_boats(b),
         }
     }
 
@@ -319,6 +351,12 @@ impl State {
             What::Bob(_) => self.clean_bob(id),
             What::Ware(_) => self.clean_ware(id),
             What::Battle(_) => self.clean_battle(id),
+            What::Dock(d) => {
+                let port = d.port;
+                self.clean_dock(id);
+                self.things.remove(id);
+                return self.restore_dock(port, id);
+            }
         }
         self.things.remove(id);
     }
@@ -360,6 +398,7 @@ impl State {
             Some(What::Bob(b)) => match &b.job {
                 Job::Worker(w) => &self.data.workers[w.kind.index()].object,
                 Job::Critter(c) => &self.data.critters[c.kind.index()].object,
+                Job::Ship(s) => &self.data.ships[s.kind.index()].object,
             },
             _ => return false,
         };
@@ -373,6 +412,7 @@ impl State {
             Some(What::Bob(b)) => match &b.job {
                 Job::Worker(w) => &self.data.workers[w.kind.index()].object.name,
                 Job::Critter(c) => &self.data.critters[c.kind.index()].object.name,
+                Job::Ship(s) => &self.data.ships[s.kind.index()].object.name,
             },
             _ => "",
         }
@@ -434,5 +474,6 @@ impl State {
             rocks: data.attribute("rocks"),
         };
         self.data = data;
+        self.know_script();
     }
 }
