@@ -48,6 +48,9 @@ These are plain links: nobody pays us for them.
   on one map, each with their own economy, rules and screen. Or play one game
   with the graphics of another: Settlers II or III with the buildings, people
   and land of Settlers IV.
+- **More tribes for Settlers III**: the Vikings, Mayans, Trojans and Romans of
+  Settlers IV as tribes of their own, by the rules of III but with their own
+  buildings, drinks, special fighters, war machines and spells.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
