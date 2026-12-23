@@ -275,3 +275,50 @@ fn soldiers_and_ships_have_pictures() {
     });
     assert_eq!(missing.into_iter().flatten().take(5).collect::<Vec<_>>(), Vec::<String>::new());
 }
+
+/// Swords mark what the rules allow, and a ring what a building reaches.
+#[test]
+fn marks_for_the_military() {
+    use wusel_play_s2::aid::{Targets, known, military_site, ring};
+    let mut state = world(3, false);
+    let mut dice = Rng::new(3);
+    let (targets, mut finder) = (Targets::default(), Finder::default());
+    let (mut goals, mut sites, mut taken) = (0, 0, 0);
+    for frame in 0..12_000 {
+        fight(&mut state, &mut dice);
+        state.step();
+        if frame % 500 != 499 {
+            continue;
+        }
+        for player in 0..3 {
+            for p in SIZE.points() {
+                if targets.attackable(&state, &mut finder, player, p) {
+                    goals += 1;
+                    assert!(state.attackers_for(&mut finder, player, p) > 0, "nobody can go to {p:?}");
+                    assert!(known(&state, Some(player), p).is_some());
+                }
+                if military_site(&state, p, player) {
+                    sites += 1;
+                    let build = Command::Build { building: BuildingType::Barracks, at: p };
+                    if sites % 50 == 0 {
+                        state.clone().command(player, &build).unwrap();
+                    }
+                } else if state.quality(p, player) == Quality::Castle {
+                    taken += 1;
+                    let build = Command::Build { building: BuildingType::Fortress, at: p };
+                    if taken % 50 == 0 {
+                        state.clone().command(player, &build).unwrap_err();
+                    }
+                }
+            }
+        }
+    }
+    assert!(goals > 10 && sites > 100 && taken > 100, "{goals} goals, {sites} places, {taken} too near");
+
+    let center = Pt::new(20, 20);
+    let nodes = ring(&state, center, 6);
+    assert_eq!(nodes.len(), 36);
+    assert!(nodes.iter().all(|&p| SIZE.distance(center, p) == 6));
+    // Around a small world the ring would meet itself.
+    assert!(ring(&state, center, 32).is_empty() && ring(&state, center, 0).is_empty());
+}

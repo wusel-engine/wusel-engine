@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The same things have a type of their own in the rules and in the crates
-//! that show them; this translates between the two. The rules know more: what
-//! add-ons bring has no picture in the original's files and gets a stand-in.
+//! that show them; this translates between the two. Both have the same numbers.
 
 use wusel_formats_s2::{content, map};
+use wusel_s2::commands::TempleMode;
 use wusel_s2::{data, geometry};
 use wusel_ui_s2::game as ui;
 use wusel_view_s2::look;
@@ -18,67 +18,34 @@ pub fn nation(n: data::Nation) -> content::Nation {
     }
 }
 
-/// The original's buildings have the same numbers on both sides.
+/// `None`: the numbers of the rules that no building has.
 pub fn building(b: data::BuildingType) -> Option<content::Building> {
-    content::Building::ALL.into_iter().find(|&c| c as usize == b as usize)
+    content::Building::every().find(|&c| c as usize == b as usize)
 }
 
-/// Every building has a picture: those of the add-ons that of a similar one.
 pub fn building_shown(b: data::BuildingType) -> content::Building {
-    use content::Building as C;
-    use data::BuildingType as B;
-    building(b).unwrap_or(match b {
-        B::Skinner => C::Hunter,
-        B::Vineyard => C::Farm,
-        B::Winery => C::Brewery,
-        B::Temple => C::Storehouse,
-        B::Tannery => C::Slaughterhouse,
-        B::LeatherWorks => C::Armory,
-        B::Charburner => C::Bakery,
-        _ => C::Woodcutter,
-    })
+    building(b).unwrap_or(content::Building::Woodcutter)
 }
 
 pub fn rules_building(b: content::Building) -> data::BuildingType {
     data::BuildingType::ALL[b as usize]
 }
 
-/// `None`: something of the add-ons.
-pub fn good(g: data::Good) -> Option<content::Good> {
-    content::Good::ALL.get(g as usize).copied()
-}
-
-pub fn good_shown(g: data::Good) -> content::Good {
-    good(g).unwrap_or(match g {
-        data::Good::Grapes => content::Good::Grain,
-        data::Good::Wine => content::Good::Beer,
-        data::Good::Skins => content::Good::Meat,
-        data::Good::Leather => content::Good::Ham,
-        _ => content::Good::ShieldRomans,
-    })
+pub fn good(g: data::Good) -> content::Good {
+    content::Good::every().nth(g as usize).unwrap_or(content::Good::Beer)
 }
 
 pub fn rules_good(g: content::Good) -> data::Good {
     data::Good::ALL[g as usize]
 }
 
-/// `None`: donkeys, boats, and the people of the add-ons.
+/// `None`: donkeys and boats.
 pub fn job(j: data::Job) -> Option<content::Job> {
-    content::Job::ALL.get(j as usize).copied()
+    content::Job::every().find(|&c| c as usize == j as usize)
 }
 
 pub fn job_shown(j: data::Job) -> content::Job {
-    use content::Job as C;
-    use data::Job as J;
-    job(j).unwrap_or(match j {
-        J::CharBurner => C::Woodcutter,
-        J::Winegrower => C::Farmer,
-        J::Vintner => C::Brewer,
-        J::Skinner => C::Hunter,
-        J::Tanner => C::Butcher,
-        J::LeatherWorker => C::Armorer,
-        _ => C::Helper,
-    })
+    job(j).unwrap_or(content::Job::Helper)
 }
 
 pub fn rules_job(j: content::Job) -> data::Job {
@@ -91,7 +58,7 @@ pub fn kept_good(g: data::Good) -> Option<ui::Kept> {
     use data::Good as G;
     match g {
         G::ShieldVikings | G::ShieldAfricans | G::ShieldJapanese | G::WaterEmpty => None,
-        _ => good(g).map(ui::Kept::Good),
+        _ => Some(ui::Kept::Good(good(g))),
     }
 }
 
@@ -182,16 +149,31 @@ pub fn site_mark(q: data::Quality) -> Option<look::Site> {
 }
 
 /// The groups of the order of transport: the rules' number of each cargo the
-/// interface lists. Leather (7) belongs to an add-on.
+/// interface lists.
 pub fn cargo_group(c: ui::Cargo) -> u8 {
-    let place = ui::Cargo::ALL.iter().position(|&a| a == c).unwrap_or(0) as u8;
-    if place < LEATHER_GROUP { place } else { place + 1 }
+    ui::Cargo::ALL.iter().position(|&a| a == c).unwrap_or(0) as u8
 }
 
-pub const LEATHER_GROUP: u8 = 7;
-
 pub fn group_cargo(group: u8) -> Option<ui::Cargo> {
-    ui::Cargo::ALL.into_iter().find(|&c| cargo_group(c) == group)
+    ui::Cargo::ALL.get(group as usize).copied()
+}
+
+pub fn wish(mode: TempleMode) -> ui::Wish {
+    match mode {
+        TempleMode::Random => ui::Wish::Anything,
+        TempleMode::IronOre => ui::Wish::IronOre,
+        TempleMode::Coal => ui::Wish::Coal,
+        TempleMode::Stones => ui::Wish::Stones,
+    }
+}
+
+pub fn rules_wish(wish: ui::Wish) -> TempleMode {
+    match wish {
+        ui::Wish::Anything => TempleMode::Random,
+        ui::Wish::IronOre => TempleMode::IronOre,
+        ui::Wish::Coal => TempleMode::Coal,
+        ui::Wish::Stones => TempleMode::Stones,
+    }
 }
 
 #[cfg(test)]
@@ -200,14 +182,14 @@ mod tests {
 
     #[test]
     fn everything_has_its_partner() {
-        for b in content::Building::ALL {
+        for b in content::Building::every() {
             assert_eq!(building(rules_building(b)), Some(b));
         }
-        for g in content::Good::ALL {
-            assert_eq!(good(rules_good(g)), Some(g));
+        for g in content::Good::every() {
+            assert_eq!(good(rules_good(g)), g);
             assert_eq!(format!("{g:?}"), format!("{:?}", rules_good(g)));
         }
-        for j in content::Job::ALL {
+        for j in content::Job::every() {
             assert_eq!(job(rules_job(j)), Some(j));
         }
         assert_eq!(rules_job(content::Job::Scout), data::Job::Scout);
@@ -241,7 +223,11 @@ mod tests {
         assert_eq!(cargo_group(ui::Cargo::Boards), data::TRANSPORT_GROUP[data::Good::Boards as usize]);
         assert_eq!(cargo_group(ui::Cargo::Boats), data::TRANSPORT_GROUP[data::Good::Boat as usize]);
         assert_eq!(cargo_group(ui::Cargo::Coins), data::TRANSPORT_GROUP[data::Good::Coins as usize]);
-        assert_eq!(group_cargo(LEATHER_GROUP), None);
+        assert_eq!(cargo_group(ui::Cargo::Leather), data::TRANSPORT_GROUP[data::Good::Skins as usize]);
+        assert_eq!(ui::Cargo::ALL.len(), data::TRANSPORT_GROUPS);
+        for wish in ui::Wish::ALL {
+            assert_eq!(super::wish(rules_wish(wish)), wish);
+        }
     }
 
     #[test]
@@ -250,7 +236,7 @@ mod tests {
             building_shown(b);
         }
         for g in data::Good::ALL {
-            good_shown(g);
+            assert_eq!(rules_good(good(g)), g);
         }
         for j in data::Job::ALL {
             job_shown(j);

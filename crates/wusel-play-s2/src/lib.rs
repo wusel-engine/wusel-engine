@@ -102,7 +102,6 @@
 //! | Waiting carriers | yawn and read when the dice say so | the time and who they are decide, so that everybody sees the same and nothing has to be kept |
 //! | Birds and the sea | sounds by chance | by chance as well, from a dice of its own that the rules do not know |
 //! | Colours of players | eight | any; the eight have the original's shades, others are made from them |
-//! | Stumps, ashes and signs of the charburner's pile, vines | not in the game | a stump or grain, until there are pictures |
 //! | Cut grain | fades away | goes at once; the view cannot fade it yet |
 //! | Fog | of one player | also that of allies, if the match has shared views |
 //! | Which windows a road closes | all | all; it can also be begun without a window (option [`Options::quick_orders`]) |
@@ -113,6 +112,7 @@
 //! With [`Options::vanilla`] everything that makes playing easier is off;
 //! what is in the table stays.
 
+pub mod aid;
 pub mod answers;
 pub mod camera;
 pub mod coming;
