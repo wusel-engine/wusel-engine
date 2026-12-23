@@ -49,6 +49,8 @@ def bricks(at, profile, mats, high=5.0, long=9.0, thick=2.4, skip=None, wear=.7,
             if z <= z1:
                 return r0 + (r1 - r0) * (z - z0) / max(z1 - z0, 1e-6)
         return profile[-1][0]
+    # in the frame the wall is higher here and lower there, but no stone hangs over a gap
+    built = lambda a: top * (.34 + .5 * noise.noise((1.3 * math.cos(a), 1.3 * math.sin(a), x * .13 + y * .07)))
     z, row = profile[0][1], 0
     while z < top - .4:
         h = min(high * (.85 + .3 * rnd.random()), top - z)
@@ -57,7 +59,7 @@ def bricks(at, profile, mats, high=5.0, long=9.0, thick=2.4, skip=None, wear=.7,
         turn = rnd.random()
         for i in range(n):
             a = 2 * math.pi * (i + turn) / n % (2 * math.pi)
-            if skip and skip(a, z + h / 2) or not few(1 - row * .16):
+            if skip and skip(a, z + h / 2) or framed() and row and z + h > built(a):
                 continue
             box((x + (r - thick / 2) * math.cos(a), y + (r - thick / 2) * math.sin(a), z), (thick * (.85 + .4 * rnd.random()), 2 * math.pi * r / n - gap, h - gap * .9), mats[int(rnd.random() * len(mats))], a, wear=wear)
         z += h
@@ -73,6 +75,8 @@ def near(a, b, w):
 
 def band(at, r, z, h, mats, count, thick=1.4):
     """Painted tiles round a tower."""
+    if framed():
+        return
     for i in range(count):
         a = 2 * math.pi * i / count
         if few(.2):
@@ -81,6 +85,8 @@ def band(at, r, z, h, mats, count, thick=1.4):
 
 def spokes(at, r, z, count, mat, reach=5.0, w=1.4, turn=.1, drop=1.0, only=None):
     """Poles that stick out of a round wall."""
+    if framed() and z > 14:
+        return
     for i in range(count):
         a = 2 * math.pi * i / count + turn + (rnd.random() - .5) * .12
         if only and not only(a % (2 * math.pi)) or not few(.6):

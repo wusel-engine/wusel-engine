@@ -39,8 +39,21 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     blender -b --python large.py -- OUT burner 4 40
 
 `TURN=180` in the environment shows a building of `mines3.py` or `hunters3.py` from behind, `THREADS=2` renders with two threads.
-`finish.py` takes sharpness, gain, gamma and colour as its last numbers: ammo_roman .8, vine_roman .75, sulfur_roman .8, ammo_egypt .5,
-barley_egypt .5, sulfur_egypt .5 .97, ammo_amazon .75 .92 1.05 .95, ornaments .8, field plants .7.
+`finish.py` takes sharpness, gain, gamma, colour and hue as its last numbers. The hue pulls sunlit and shaded stone of the Egyptians
+together. What the buildings of `works3.py` were made with, houses and frames alike:
+
+| Building | Numbers |
+|---|---|
+| ammo_roman | .8 |
+| ammo_egypt | .5 1.0 1.12 1.12 33 |
+| ammo_amazon | 1.0 1.0 1.05 .95 |
+| vine_roman | .55 1.05 1.14 1.06 |
+| barley_egypt | .4 .95 1.2 1.12 33 |
+| sulfur_roman | .75 .92 1.1 |
+| sulfur_egypt | .5 1.04 1.12 1.12 33 |
+| ornaments | .8, for the Egyptians .8 1 1.12 1.12 33 |
+| plants of the fields | .7 |
+
 `pack.py OUT NAME...` packs only these buildings. The crate keeps the numbers of each building in a file beside its pictures, and
 the table is written from these files: `pack.py -` writes it again, for example after a merge.
 
