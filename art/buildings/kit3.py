@@ -298,9 +298,10 @@ def frieze(corners, count, colors, thick=.6):
                 mesh("tooth", [p + n * thick * k for p in q], [(0, 1, 2)], c)
 
 
-def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=15, roof=True):
+def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=13, roof=True, band_=None):
     """The leaning walls of an Egyptian house: a foot of rough stones, golden blocks, pale courses, a painted band,
-    a rim with knobs and a grid of beams as its roof. `doors`: (wall, from, to, height) on wall 0 (left) or 1 (right)."""
+    a rim with knobs and a grid of beams as its roof. `doors`: (wall, from, to, height) on wall 0 (left) or 1 (right).
+    `band_`: colours of the painted tiles below the rim."""
     gold, pale, foot, orange = mats
     i_ = lambda z: inset * z / H
     corner = lambda z, out: ((i_(z) - out, i_(z) - out), (W - i_(z) + out, i_(z) - out), (W - i_(z) + out, D - i_(z) + out), (i_(z) - out, D - i_(z) + out))
@@ -320,8 +321,12 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
                 size = (along, w, h) if k % 2 == 0 else (w, along, h)
                 hole = [d for d in doors if d[0] == {3: 0, 0: 1}.get(k) and z < d[3] and d[1] - 1 < (D - y if k == 3 else x) < d[2] + 1]
                 if not hole:
-                    box((x, y, z), size, mat, wear=.6 if mat is foot else .15)
-    ring(0, 1.5, 3.6, 6, foot, 7)
+                    box((x, y, z), size, mat[j % len(mat)] if isinstance(mat, list) else mat, wear=.6 if mat is foot else .15)
+    # the plinth: two steps of worn brown stone
+    base = material("plinth", [(84, 56, 26), (150, 104, 54), (204, 154, 90)], (.5, .5, .5), detail=6, bump=.8)
+    if few(1):
+        for out, h in ((9.5, 2.4), (6, 5.2)):
+            ring(0, out - 3, h, 7, base, 13, .1)
     top = H - 8
     for k, w in enumerate(shaft(0, 0, W, D, 0, H, inset)):
         back(w, orange)
@@ -336,8 +341,17 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
         a, b = corner(top, 1.2), corner(H, 1.2)
         j = (k + 1) % 4
         band = ((*a[k], top), (*a[j], top), (*b[j], H), (*b[k], H))
-        back(band, teeth[2], 0)
-        frieze(band, max(4, round((W - 2 * inset) / 5)), teeth)
+        back(band, trim if band_ else teeth[2], 0)
+        if not band_:
+            frieze(band, max(4, round((W - 2 * inset) / 5)), teeth)
+    if band_:
+        ring(top + 1, 1.9, 6.2, 1.6, list(band_), 4.4, 1.5)
+    # stones that stick out at the corners
+    for i in range(int((top - 8) / 6)):
+        z = 5 + i * 6
+        for x, y in corner(z, .4)[:2] + corner(z, .4)[3:]:
+            if few(.4):
+                box((x, y, z), (6.5, 6.5, 4.6) if i % 2 else (5.2, 5.2, 4.6), gold[i % 2], wear=.8)
     ring(H, 3.0, rim, 5.0, trim)
     ring(H + rim - .3, 2.8, 2.8, 3.8, trim, 7, 2.8)
     for x, y in corner(H, 2.8):
@@ -797,3 +811,72 @@ def finish(out, name, times, samples, unit=1.0, size=None, corner=None, sun=3.6,
     shadow(f"{out}/{name}-shadow.npy", size, [v / unit for v in corner], axes, TRAVEL)
     np.save(f"{out}/{name}-shadow.npy", np.load(f"{out}/{name}-shadow.npy") * unit)
     render(f"{out}/{name}-x{times}.png", size, times, samples)
+
+
+def timbered(wall, count, white, wood, lattice, windows=(), doors=(), sill=.0, w=2.8):
+    """A wall of plaster between posts; `windows` and `doors` name the bays with a lattice."""
+    at = pane(*wall)
+    n = (at(1, 0) - at(0, 0)).cross(at(0, 1) - at(0, 0)).normalized()
+    back(wall, M["dark"], .4)
+    for i in range(count):
+        a, b = i / count, (i + 1) / count
+        whole = i in doors
+        z = 0 if whole else .36
+        if not whole and few(.3):
+            boards([at(a + .02, sill), at(b - .02, sill), at(b - .02, .34), at(a + .02, .34)], 1, white, .8, gap=0)
+        if whole or i in windows:
+            c = [at(a + .03, z), at(b - .03, z), at(b - .03, .94), at(a + .03, .94)]
+            back(c, M["brown"], -.5)
+            up, over = (5, 3) if whole else (3, 3)
+            if not STATE["frame"]:
+                for k in range(over + 1):
+                    beam(c[0].lerp(c[1], k / over) + n, c[3].lerp(c[2], k / over) + n, 1.3, lattice)
+                for k in range(up + 1):
+                    beam(c[0].lerp(c[3], k / up) + n, c[1].lerp(c[2], k / up) + n, 1.3, lattice)
+        elif few(.3):
+            boards([at(a + .02, z), at(b - .02, z), at(b - .02, .97), at(a + .02, .97)], 1, white, .8, gap=0)
+    for i in range(count + 1):
+        beam(at(i / count, 0) + n * .8, at(i / count, 1) + n * .8, w, wood)
+    for t in (.35, 1):
+        beam(at(0, t) + n * 1.0, at(1, t) + n * 1.0, w, wood)
+    if sill < .1:
+        beam(at(0, .03) + n, at(1, .03) + n, w, wood)
+
+
+def horned(middle, half, z0, zm, z1, flat, mat, hip, trim, white, rows=(3, 4), pitch=4.4, sag=2.0, turnup=5.0, seed=1):
+    """A hip roof with a small gable on it, its ridge along y with horns at both ends."""
+    m = Vector(middle)
+    tiled_pavilion(middle, half, z0, zm, flat, rows[0], pitch, mat, hip, trim, sag, turnup, seed)
+    L, f = flat + .5, flat + 3
+    a, b = m + Vector((0, -f, z1)), m + Vector((0, f, z1))
+    bend = lambda s, t: -2.0 * 4 * t * (1 - t) + 3.0 * abs(2 * s - 1) ** 3
+    for side in (-1, 1):
+        v = Vector((side * (flat + 3.5), 0, -(z1 - zm) - .5))
+        tiled(a, b - a, v, seed + 2 + side, rows[1], max(4, round(2 * f / pitch)), mat, 1.4, (170, 90), 1.0, bend, 0, .24)
+        for s in (0, 1):
+            curve([a + (b - a) * s + v * t + Vector((0, 0, bend(s, t) + 2.4)) for t in (0, .3, .6, .85, 1.16)], 1.9, hip, 8)
+    for y, turn in ((-L, 1), (L, -1)):
+        c = [m + Vector((-flat, y, zm)), m + Vector((flat, y, zm)), m + Vector((0, y, z1))]
+        mesh("wall", c if turn > 0 else c[::-1], [(0, 1, 2)], white)
+        beam(c[0] + Vector((0, -turn, 1)), c[1] + Vector((0, -turn, 1)), 2.4, hip)
+        beam((c[0] + c[1]) / 2 + Vector((0, -turn, 0)), c[2] + Vector((0, -turn, 0)), 2.2, hip)
+    q = [a + (b - a) * s + Vector((0, 0, 3 * abs(2 * min(max(s, 0), 1) - 1) ** 3 + 2.2 + k)) for s, k in ((-.24, 6), (-.08, 1.4), (.08, 0), (.3, 0), (.7, 0), (.92, 0), (1.08, 1.4), (1.24, 6))]
+    curve(q, 2.2, hip, 8)
+    for s in (.3, .5, .7):
+        box(a + (b - a) * s + Vector((0, 0, 2.4)), (4.6, 2.2, 3.4), trim, wear=.2)
+
+
+def fence(points, wood, high=12):
+    """Posts with two rails."""
+    p = [Vector((*q, 0)) for q in points]
+    for q in p:
+        beam(q, q + Vector((0, 0, high)), 3.6, wood)
+    for a, b in zip(p, p[1:]):
+        for z in (.38, .8):
+            beam(a + Vector((0, 0, high * z)), b + Vector((0, 0, high * z)), 2.2, wood)
+
+
+def buck(a, b):
+    """The skin of a deer: dark along the back, paler at its feet."""
+    k = abs(a) / 7 + .5 * noise.noise((a * .3, b * .3, 2))
+    return (206, 150, 92) if k > 1.3 else (158, 84, 34) if k > .4 else (112, 52, 20)
