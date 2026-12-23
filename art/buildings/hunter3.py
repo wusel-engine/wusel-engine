@@ -31,6 +31,7 @@ yew = material("yew", [(214, 140, 50), (250, 204, 110)], (.5, .5, .05))
 fur = material("fur", [(110, 70, 30), (176, 122, 66), (226, 178, 116)], (.3, .3, .3), detail=6, bump=.8)
 pale = material("pale", [(190, 140, 90), (244, 214, 170)], (.2, .2, .2), bump=.4)
 rope = material("rope", [(180, 150, 90), (240, 220, 160)], (.5, .5, .5))
+tar = material("tar", [(34, 16, 6), (70, 36, 14), (96, 52, 22)], (.6, .6, .05), bump=.6)
 dark = material("dark", [(8, 5, 3), (16, 10, 6)], bump=0)
 iron = material("iron", [(90, 96, 110), (170, 180, 196)], (.4, .4, .4), rough=.4, metal=.6)
 green = material("green", [(20, 60, 10), (70, 130, 20)], (.5, .5, .5))
@@ -59,7 +60,7 @@ def courses(a, b, z0, z1, mat, high=2.7, long=7.5, skip=None):
             stone(a + d * m + Vector((0, 0, z + rnd.random() * .5)), size, mat)
 
 
-DOOR = (12, 29)
+DOOR = (14, 33)
 
 
 def cabin():
@@ -67,7 +68,7 @@ def cabin():
     top = lambda x: H + RISE * (1 - abs(x - W / 2) / (W / 2)) - 4
     courses((0, 0), (0, D), 0, full, rock)
     courses((0, 0), (W, 0), 0, H + RISE if not frame else 11, rock,
-            skip=lambda x, z: DOOR[0] - 1 < x < DOOR[1] + 1 and z < 26 or z > top(x))
+            skip=lambda x, z: DOOR[0] - 1 < x < DOOR[1] + 1 and z < 27 or z > min(top(x), H))
     for i, (x0, y0, x1, y1) in enumerate(((2, 2, W, 2), (2, 2, 2, D), (W, 2, W, D), (2, D, W, D))):
         mesh("inside", [(x0, y0, 0), (x1, y1, 0), (x1, y1, full - 2), (x0, y0, full - 2)], [(0, 1, 2, 3)], dark)
     if frame:
@@ -87,14 +88,23 @@ def cabin():
 def gable():
     k = RISE / (W / 2)
     for m in (-1, 1):
-        stick((W / 2 + m * (W / 2 + 6), -4.4, H - 6 * k), (W / 2, -4.4, H + RISE + 1), 2.1, beam, cut=cut)
+        stick((W / 2 + m * (W / 2 + 5), -4.4, H - 5 * k), (W / 2, -4.4, H + RISE + 1), 2.2, beam, cut=cut)
+    # dark boards behind the antlers
+    for i in range(10):
+        x = i * W / 10
+        a = max(0, 1 - abs(x + W / 20 - W / 2) / (W / 2)) * RISE
+        board((x, .6, H - 2), (0, 0, a + 2), (W / 10, 0, 0), 1.2, tar)
 
 
 def doorway():
     x0, x1 = DOOR
     for x in (x0 - 1, x1 + 1):
-        stick((x, -3.4, 0), (x, -3.4, 26), 2.0, beam, cut=cut)
-    stick((x0 - 5, -3.8, 27), (x1 + 5, -3.8, 27), 2.2, beam, cut=cut)
+        stick((x, -3.4, 0), (x, -3.4, 26), 2.3, beam, cut=cut)
+    # a small roof of boards
+    stick((x0 - 5, -3.8, 27), (x1 + 5, -3.8, 27), 2.0, beam, cut=cut)
+    for i in range(5):
+        w = (x1 - x0 + 12) / 5
+        board((x0 - 6 + i * w, -.5, 33), (0, -10, -5), (w, 0, 0), 1.6, plank)
     n = 5
     for i in range(n):
         board((x0 + 1 + i * (x1 - x0 - 2) / n, -1.4, .5), (0, 0, 25), ((x1 - x0 - 2) / n, 0, 0), 1.2, red)
@@ -159,12 +169,12 @@ def antlers(at, s):
     x, y, z = at
     P = lambda a, b, c=0: Vector((x + a * s, y - c * s, z + b * s))
     for m in (-1, 1):
-        main = [(1, 0), (4.5, 2.0), (8.5, 5), (10.5, 10), (9, 16)]
-        w = [1.0, 1.0, .95, .8, .45]
+        main = [(1, 0), (5, 1.6), (9, 5), (10.5, 10), (8.5, 15)]
+        w = [1.2, 1.25, 1.15, .95, .5]
         for (a, b), (c, d), r0, r1 in zip(main, main[1:], w, w[1:]):
             stick(P(m * a, b), P(m * c, d), r0 * s * 1.25, bone, r1 * s * 1.25, .05, 8)
-        for (a, b), (c, d) in (((4.6, 2.2), (4.2, 9.5)), ((9, 6), (15, 9.5))):
-            stick(P(m * a, b), P(m * c, d, 1.0), 1.15 * s, bone, .6 * s, .05, 8)
+        for (a, b), (c, d) in (((5, 1.8), (4.6, 9)),):
+            stick(P(m * a, b), P(m * c, d, 1.0), 1.3 * s, bone, .7 * s, .05, 8)
     stone(P(0, -1, .8), (2.0 * s, 1.4 * s, 2.8 * s), bone, seed=3)
     stone(P(0, -4, 1.7), (1.2 * s, 1.2 * s, 2.0 * s), bone, seed=4)
     for m in (-1, 1):
@@ -179,13 +189,13 @@ def rack(x, y0, y1, z):
     """A pole on two pairs of legs, with a skin and two hares; along the left wall."""
     for y in (y0, y1):
         for m in (-1, 1):
-            stick((x + m * 6, y - m * .8, 0), (x - m * 1.6, y + m * .8, z + 4), 1.9, beam, 1.6, cut=cut)
-    stick((x, y0 - 5, z + 1), (x, y1 + 5, z + 1), 1.8, beam, cut=cut)
-    m = y0 + 15
+            stick((x + m * 6, y - m * .8, 0), (x - m * 1.6, y + m * .8, z + 4), 2.6, beam, 2.2, cut=cut)
+    stick((x, y0 - 5, z + 1), (x, y1 + 5, z + 1), 2.3, beam, cut=cut)
+    m = y0 + 16
     at = lambda a, b, c=0: Vector((x - 2.6 - c, m - a, z + 1 + b))
-    outline([(a * 1.12, b * 1.02) for a, b in HIDE], at, pale, .5, 1.4, .9)
-    outline([(a * .9, (b + 9) * .86 - 9) for a, b in HIDE], at, leather, 1.3, 1.6, .9)
-    for k in (y1 - 13, y1 - 5):
+    outline([(a * 1.26, b * 1.08) for a, b in HIDE], at, pale, .5, 1.4, .9)
+    outline([(a * 1.02, (b + 9) * .9 - 9.6) for a, b in HIDE], at, leather, 1.3, 1.6, .9)
+    for k in (y1 - 9,):
         game(x - 2.4, k, z + 1)
 
 
@@ -230,14 +240,14 @@ else:
     doorway()
     thatch()
     chimney(W / 2 + 3, D * .72, H + RISE + 12)
-    antlers((W / 2, -9.5, H - 2), 1.3)
+    antlers((W / 2, -5.5, H + 1), 1.35)
     rack(-20, 6, 48, 25)
-    bow(35, -5)
+    bow(38, -5)
 
 axes = camera(42, 45, SIZE, CORNER)
 if __name__ == "__main__":
     print("built")
-light(TRAVEL, 3.5, sky=(1, .9, .7), sky_strength=.33)
+light(TRAVEL, 3.5, sky=(1, .9, .7), sky_strength=.28)
 os.makedirs(out, exist_ok=True)
 shadow(f"{out}/hunter3-{what}-shadow.npy", SIZE, CORNER, axes, TRAVEL)
 render(f"{out}/hunter3-{what}-x{times}.png", SIZE, times, samples)

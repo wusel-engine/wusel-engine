@@ -214,10 +214,10 @@ def logends(p):
         i, j = (p.x + (row & 1) * 2) % 4, y % 4
         n = dice((p.x + (row & 1) * 2) // 4, row)
         if i in (1, 2) and j in (1, 2):
-            return t[5 if i + j == 2 and n > .3 else 4]
+            return t[4 if i + j == 2 and n > .3 else 3 if n > .25 else 2]
         if (i, j) in ((0, 0), (3, 0), (0, 3), (3, 3)):
             return (0, 0, 0)
-        return t[3 if i + j < 4 else 2]
+        return t[2 if i + j < 4 else 1]
     if p.side == "L":
         i, j = (p.x + (row & 1) * 2) % 4, y % 4
         if i in (1, 2) and j in (1, 2):
@@ -387,9 +387,11 @@ def turf(p):
     # few hard steps, as painted by hand: straw-coloured light, brown, dark foot
     v = p.tone + n * .16 + (soft(p.x, p.y, 5, 3, 31) - .5) * .22
     k = 0 if v < .22 else 1 if v < .42 else 2 if v < .66 else 3 if v < .86 else 4
-    if p.Z > 24 + n * 5:
+    if p.Z > 20 + n * 4:
         return ((35, 39, 35), (55, 63, 55), (75, 67, 59), (99, 87, 75), (115, 103, 87))[k]
-    return ((67, 47, 15), (91, 67, 31), (119, 91, 51), (139, 99, 55), (167, 131, 83))[k]
+    if dice(p.x // 2, p.y, 14) > .8:
+        k = max(0, k - 1)
+    return ((67, 47, 15), (87, 51, 39), (115, 71, 35), (139, 99, 55), (167, 131, 83))[k]
 
 
 def cone(p):
@@ -666,7 +668,7 @@ class Canvas:
                 continue
             mat, nz = F[p.n][1], self.normals[p.n][2]
             lit = p.tone > .55
-            if mat == "turf" and p.Z > 23 + soft(p.x, p.y, 3, 2, 5) * 3:
+            if mat == "turf" and p.Z > 16 + soft(p.x, p.y, 3, 2, 5) * 3:
                 continue        # warm
             if nz > .35 and mat != "black":
                 patch = soft(p.x + p.y, p.y - p.x * .4, 9, 6, 77 + p.seed) + (dice(p.x, p.y, 1) - .5) * .06
