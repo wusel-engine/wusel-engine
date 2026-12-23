@@ -31,16 +31,6 @@ pub(super) const METHODS: &[(&str, Function)] = &[
         s.tell(p, News::Text { title, text, popup }, at);
         one(object(class::MESSAGE, u64::from(p) * NUMBER + s.players[usize::from(p)].messages.len() as u64 - 1))
     }),
-    ("Player.message_box", |s, lua, a| {
-        let (p, title, text) = (s.who(a)?, a.text(1)?.to_string(), a.text(2)?.to_string());
-        let at = match a.get(3) {
-            Value::Table(t) => Some(lua.table(*t).field("field")).filter(|f| !f.is_nil()),
-            _ => None,
-        };
-        let at = at.map(|f| s.at(&f)).transpose()?;
-        s.tell(p, News::Text { title, text, popup: true }, at);
-        Ok(Vec::new())
-    }),
     ("Player.sees_field", |s, _, a| one(s.sees(s.who(a)?, s.at(a.get(1))?))),
     ("Player.seen_field", |s, _, a| one(s.explored(s.who(a)?, s.at(a.get(1))?))),
     ("Player.allow_buildings", |s, lua, a| s.allow(lua, a, true)),
@@ -70,7 +60,6 @@ pub(super) const METHODS: &[(&str, Function)] = &[
     ("InboxMessage.set_status", |_, _, _| Ok(Vec::new())),
     ("Player.reveal_fields", |s, lua, a| s.reveal(lua, a, true)),
     ("Player.hide_fields", |s, lua, a| s.reveal(lua, a, false)),
-    ("Player.mark_scenario_as_solved", |_, _, _| Ok(Vec::new())),
     ("Player.switchplayer", |s, _, a| {
         let to = a.integer(1)?;
         if (1..s.players.len() as i64).contains(&to) && s.who(a)? == s.script_mut().player {
@@ -357,12 +346,14 @@ impl State {
         if !p.plays {
             return Ok(match name {
                 "name" | "tribe_name" => Some("".into()),
+                "starting_field" => p.home.map(|p| self.field(p)),
                 _ => None,
             });
         }
         let ending = self.script.as_ref().and_then(|s| s.ending(o.id as u8));
         Ok(Some(match name {
             "number" => int(n as i64),
+            "starting_field" => p.home.map_or(Value::Nil, |p| self.field(p)),
             "name" => words::player(n as u8).into(),
             "tribe_name" => self.tribe(n as u8).name.as_str().into(),
             "tribe" => object(class::TRIBE, p.tribe.into()),
@@ -380,8 +371,9 @@ impl State {
             "hidden_from_general_statistics" => p.hidden.into(),
             "allow_additional_expedition_items" => true.into(),
             "messages" | "inbox" => {
-                let many = p.messages.len() as u64;
-                list(lua, (0..many).map(|i| object(class::MESSAGE, o.id * NUMBER + i)))
+                let away = self.script.as_ref().filter(|s| name == "inbox" && u64::from(s.player) == o.id).map(|s| s.screen.archived.as_slice()).unwrap_or_default();
+                let all = (0..p.messages.len() as u32).filter(|i| away.binary_search(i).is_err());
+                list(lua, all.map(|i| object(class::MESSAGE, o.id * NUMBER + u64::from(i))))
             }
             "objectives" => {
                 let all: Vec<(Value, Value)> = self.script.iter().flat_map(|s| s.objectives.iter().enumerate()).filter(|o| !o.1.name.is_empty()).map(|(i, o)| (o.name.as_str().into(), object(class::OBJECTIVE, i as u64))).collect();

@@ -27,6 +27,8 @@ pub struct Screen {
     speaker: Option<Speaker>,
     /// Seconds until the volumes of the settings are looked at again.
     levels_in: f32,
+    /// The script has asked to leave.
+    left: bool,
 }
 
 /// The table alone.
@@ -38,9 +40,9 @@ pub(crate) fn open(
     names: &BTreeMap<u8, String>,
 ) -> Result<play::Table> {
     let state = m.wl().context("no match of Widelands")?;
-    let own = files::widelands().map_err(|e| anyhow!(e))?;
+    let own = files::widelands_with(m.scenario()).map_err(|e| anyhow!(e))?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
-    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), who };
+    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
     play::Table::new(gpu, format, state, beside, people, options())
 }
@@ -73,7 +75,7 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), speaker: None, levels_in: 0.0 })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), speaker: None, levels_in: 0.0, left: false })
     }
 
     /// The volumes of the settings, for the speaker.
@@ -118,6 +120,12 @@ impl Screen {
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Leave => Out::Leave,
+            wl::Out::Keep { name, text } => {
+                if let Err(e) = keep(name, text) {
+                    log::warn!("for later scenarios: {e:#}");
+                }
+                return None;
+            }
             wl::Out::Pointer { x, y } => Out::Pointer { x, y },
             wl::Out::Sound(h) => {
                 if let Some(speaker) = &mut self.speaker {
@@ -207,8 +215,12 @@ impl Table for Screen {
         if let Some(speaker) = &mut self.speaker {
             speaker.update();
         }
-        let wanted = self.table.frame(state, m.wl_news(self.seen), dt, part, size);
+        let mut wanted = self.table.frame(state, m.wl_news(self.seen), dt, part, size);
         self.seen = m.tick();
+        // the script of a scenario can end the match
+        if state.script.as_ref().is_some_and(|s| s.left) && !std::mem::replace(&mut self.left, true) {
+            wanted.push(wl::Out::Leave);
+        }
         wanted.into_iter().filter_map(|o| self.translate(o)).collect()
     }
 
@@ -225,8 +237,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat }: Mode) {
-        self.table.mode(wl::Mode { paused, speed, network, chat });
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+        self.table.mode(wl::Mode { paused, speed, network, chat, watches });
     }
 
     fn message(&mut self, text: &str) {
@@ -270,13 +282,36 @@ impl Table for Screen {
 
 fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let computer = m.computer(player);
+    let own = m.wl().and_then(|s| s.players.get(usize::from(player))).map_or("", |p| &p.name);
     let name = match (&computer, names.get(&player)) {
+        // (in a story everybody has a name)
+        (Some(_), _) | (_, None) if !own.is_empty() => own.into(),
         (Some(c), _) => crate::computers::name(c),
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
     let color = PLAYER_COLORS[m.color(player) as usize % PLAYER_COLORS.len()];
     Who { name, color, computer: computer.is_some() }
+}
+
+/// What Widelands' scenarios leave for later ones.
+const KEPT: &str = "widelands-scenarios.json";
+
+/// To be told to the rules before a scenario begins, see [`files::keep`].
+pub(crate) fn kept() -> BTreeMap<String, String> {
+    let path = crate::platform::get().save_dir().join(KEPT);
+    let Ok(text) = std::fs::read_to_string(&path) else { return BTreeMap::new() };
+    serde_json::from_str(&text).inspect_err(|e| log::warn!("{}: {e}", path.display())).unwrap_or_default()
+}
+
+fn keep(name: String, text: String) -> Result<()> {
+    let mut all = kept();
+    all.insert(name, text);
+    let folder = crate::platform::get().save_dir();
+    std::fs::create_dir_all(&folder)?;
+    let (new, path) = (folder.join(format!("{KEPT}.new")), folder.join(KEPT));
+    std::fs::write(&new, serde_json::to_string_pretty(&all)?)?;
+    Ok(std::fs::rename(new, path)?)
 }
 
 /// What the active preset says about the interface.

@@ -71,6 +71,7 @@ pub fn buildings(ask: &Ask) -> Page {
         ("buildmine", "Mines"),
         ("buildport", "Ports"),
     ];
+    const CALLED: [&str; 5] = ["small", "medium", "big", "mines", "ports"];
     let mut found: [Vec<Node>; 5] = Default::default();
     let chosen = match ask.window.subject {
         Some(Subject::Building(b)) => Some(b),
@@ -111,11 +112,11 @@ pub fn buildings(ask: &Ask) -> Page {
         let cell = column(0.0, vec![icon.center(), small(own, PLAIN), small(value, color)]);
         found[tab].push(cell.least(42.0, 64.0).tip(b.object.descname.clone()));
     }
-    let tabs_of = TABS.into_iter().zip(found).filter(|t| !t.1.is_empty());
+    let tabs_of = TABS.into_iter().zip(CALLED).zip(found).filter(|t| !t.1.is_empty());
     let all: Vec<_> = tabs_of
-        .map(|((picture, name), nodes)| {
+        .map(|(((picture, name), own), nodes)| {
             let image = Image::file(format!("images/wui/fieldaction/menu_tab_{picture}.png"));
-            (image, ask.t(name), super::land::grid(nodes, 8).least(8.0 * 42.0, 64.0))
+            (image, ask.t(name), super::land::grid(nodes, 8).least(8.0 * 42.0, 64.0).called(format!("building_stats_{own}")))
         })
         .collect();
     let mut body = vec![tabs(all, ask.window.tab)];

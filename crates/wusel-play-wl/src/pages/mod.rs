@@ -8,8 +8,10 @@ mod land;
 mod menus;
 mod news;
 mod numbers;
+mod rich;
 mod sea;
 mod stock;
+mod story;
 
 use crate::act::{Act, Subject, Sure, Topic};
 use crate::art::Image;
@@ -60,11 +62,13 @@ pub fn page(ask: &Ask) -> Option<Page> {
         Topic::Statistics => Some(numbers::general(ask)),
         Topic::Encyclopedia => Some(book::book(ask)),
         Topic::World(n) => Some(land::world(ask, *n)),
+        Topic::Story(n) => story::story(ask, *n),
     }
 }
 
 pub use land::first_tab;
 pub use menus::toolbar;
+pub use rich::rich;
 
 /// What an entry of the encyclopedia says, for a player's tribe.
 pub fn is_known(ask: &Ask, subject: Subject) -> bool {
@@ -86,34 +90,6 @@ pub fn plain(text: &str) -> String {
     }
     out.push_str(rest);
     out.trim().to_owned()
-}
-
-/// The same with its headings and paragraphs.
-pub fn rich(words: &str, width: f32) -> Node {
-    let mut all: Vec<Node> = Vec::new();
-    let (mut line, mut heading) = (String::new(), false);
-    let mut end = |line: &mut String, heading: &mut bool| {
-        let words = std::mem::take(line).split_whitespace().collect::<Vec<_>>().join(" ");
-        let is_heading = std::mem::take(heading);
-        if !words.is_empty() {
-            let node = wrapped(words, width);
-            all.push(if is_heading { node.px(15.0) } else { node });
-        }
-    };
-    let mut rest = words;
-    while let Some(at) = rest.find('<') {
-        let Some(close) = rest[at..].find('>') else { break };
-        line.push_str(&rest[..at]);
-        let tag = &rest[at + 1..at + close];
-        if matches!(tag.split([' ', '=']).next(), Some("p" | "/p" | "br" | "div" | "/div" | "vspace")) {
-            end(&mut line, &mut heading);
-        }
-        heading |= tag.contains("heading");
-        rest = &rest[at + close + 1..];
-    }
-    line.push_str(rest);
-    end(&mut line, &mut heading);
-    column(6.0, all)
 }
 
 fn question(ask: &Ask, sure: &Sure) -> Option<Page> {

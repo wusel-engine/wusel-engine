@@ -25,8 +25,6 @@ pub(super) const METHODS: &[(&str, Function)] = &[
     }),
     ("Game.immovable_exists", |s, _, a| one(s.data.immovable(&name(a)?).is_some())),
     ("Game.set_loading_message", |_, _, _| Ok(Vec::new())),
-    ("Game.save_campaign_data", |_, _, _| Ok(Vec::new())),
-    ("Game.read_campaign_data", |_, _, _| Ok(Vec::new())),
     ("Description.has_attribute", |s, _, a| {
         let o = a.object(0)?;
         let attribute = s.data.attribute(&name(a)?);

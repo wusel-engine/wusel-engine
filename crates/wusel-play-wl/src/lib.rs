@@ -42,6 +42,7 @@ pub mod ask;
 pub mod camera;
 pub mod client;
 pub mod desk;
+pub mod guide;
 pub mod keys;
 pub mod node;
 pub mod options;

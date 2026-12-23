@@ -9,7 +9,7 @@
 
 use crate::ai::{self, Computer};
 use crate::mixed::Mixed;
-use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, options};
+use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
@@ -420,7 +420,32 @@ impl Setup {
                 }
                 players
             }
-            MapData::Wl(_) => return Err("this version cannot play the campaigns of Widelands yet".into()),
+            MapData::Wl(m) => {
+                // the first place is the player's, the others have a computer player or stand there
+                files::scenario_folder(mission)?;
+                let tribe = |p: &wusel_formats_wl::map::Player| {
+                    let number = p.tribe.as_deref().and_then(|name| WL_TRIBES.iter().position(|t| *t == name)).unwrap_or(0);
+                    Tribe { game: GameId::Wl, number: number as u8 }
+                };
+                self.set_map(self.map.clone(), m.info.players.iter().map(|p| Some(tribe(p))).collect());
+                for (i, (place, p)) in self.places.iter_mut().zip(&m.info.players).enumerate() {
+                    let level = |n: u8| ai::opponent(tribe(p), 0).map(|c| Computer { level: n.min(c.level), ..c });
+                    place.computer = match p.ai.as_deref() {
+                        _ if i == 0 => None,
+                        Some("empty") => None,
+                        Some("very_weak") => level(1),
+                        Some("weak") => level(2),
+                        _ => ai::opponent(tribe(p), 0),
+                    };
+                    (place.fixed, place.closed) = (true, false);
+                }
+                (self.campaign, self.shared) = (true, true);
+                (self.mission, self.difficulty) = (Some((campaign.into(), mission.into())), difficulty);
+                for p in &mut self.people {
+                    p.place = Some(1);
+                }
+                return Ok(());
+            }
         };
         self.set_map(self.map.clone(), players.iter().map(|p| Some(p.0)).collect());
         for (p, (_, computer)) in self.places.iter_mut().zip(players).skip(1) {
@@ -1061,8 +1086,28 @@ impl Setup {
         Ok(game.into())
     }
 
+    /// A scenario of Widelands: everybody is there, its script does the rest.
+    fn begin_scenario(&self, map: &WlMap, name: &str, book: &Rulebook, seed: u64) -> Result<Match, String> {
+        use wusel_wl::script::{Main, sources};
+        let folder = files::scenario_folder(name)?;
+        let data = book.wl(&folder)?;
+        let tribe = |n: u8| data.tribes.iter().position(|t| t.name == WL_TRIBES[usize::from(n) % WL_TRIBES.len()]).unwrap_or(0) as u16;
+        let seat = |n: &u8| Some(wusel_wl::Seat { tribe: tribe(*n), start: wusel_wl::start::NO_START, team: 0 });
+        let seats: Vec<_> = self.numbers(GameId::Wl)?.iter().map(seat).collect();
+        let mut state = wusel_wl::State::new(data, map, &seats, seed)?;
+        let path = "map:scripting/init.lua".to_string();
+        let sources = sources(&files::widelands()?.files, Some(&folder), &path);
+        state.begin_script(sources, &Main::Map { path, player: 1, difficulty: u32::from(self.difficulty) + 1, kept: files::kept() })?;
+        let mut m = Match::from(state);
+        m.scenario = folder;
+        Ok(m)
+    }
+
     fn begin_wl(&self, map: &WlMap, book: &Rulebook, seed: u64) -> Result<Match, String> {
-        let data = book.wl()?;
+        if let Some((_, name)) = self.mission.as_ref().filter(|_| self.campaign) {
+            return self.begin_scenario(map, name, book, seed);
+        }
+        let data = book.wl("")?;
         let (numbers, teams) = (self.numbers(GameId::Wl)?, self.teams());
         let rules = self.wl.unwrap_or_default().fitting();
         let begins = format!("/{}.lua", rules.start_name());

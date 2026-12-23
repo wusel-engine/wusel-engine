@@ -11,6 +11,7 @@ use crate::arena::Id;
 use crate::building::{Former, Use};
 use crate::economy::{Policy, Priority};
 use crate::ground::{Dir, Kind, Pt, caps};
+use crate::script::screen::Screen;
 use crate::ship::Goal;
 use crate::soldier::Preference;
 use crate::state::{Class, State, What, class, number};
@@ -66,11 +67,16 @@ pub enum Order {
     /// Back home.
     Return(Id),
     Sink(Id),
-    Rename { ship: Id, name: String },
+    /// A ship or a warehouse.
+    Rename { id: Id, name: String },
     /// How many ships the shipyards build for a fleet.
     Fleet { fleet: Id, ships: u32 },
     /// How many ferries shall wait for work.
     Ferries { boats: Id, ferries: u32 },
+    /// What the player of a campaign sees, for its script.
+    Screen(Box<Screen>),
+    /// They have read this part of the story.
+    Read(u32),
 }
 
 impl State {
@@ -299,14 +305,21 @@ impl State {
             Order::Land(ship) => self.my_ship(player, *ship) && self.land_here(*ship),
             Order::Return(ship) => self.my_ship(player, *ship) && self.cancel_voyage(*ship),
             Order::Sink(ship) => self.my_ship(player, *ship) && self.sink_ship(*ship),
-            Order::Rename { ship, name } => {
+            Order::Rename { id, name } => {
                 const MOST: usize = 40;
                 let name: String = name.trim().chars().filter(|c| !c.is_control()).take(MOST).collect();
-                let fits = self.my_ship(player, *ship) && !name.is_empty();
-                if fits {
-                    self.ship_mut(*ship).name = name;
+                if name.is_empty() || !self.mine(player, *id) {
+                    return false;
                 }
-                fits
+                if self.as_ship(*id).is_some() {
+                    self.ship_mut(*id).name = name;
+                    return true;
+                }
+                let house = self.as_building(*id).is_some() && self.is_warehouse(*id);
+                if house {
+                    self.name_warehouse(*id, name);
+                }
+                house
             }
             Order::Fleet { fleet, ships } => {
                 let fits = self.fleet(*fleet).is_some_and(|f| f.player == player);
@@ -322,6 +335,8 @@ impl State {
                 }
                 fits
             }
+            Order::Screen(screen) => self.see_screen(player, screen),
+            Order::Read(tale) => self.tale_read(player, *tale),
         }
     }
 

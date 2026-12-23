@@ -6,7 +6,9 @@
 use crate::act::{Act, Switch, Topic};
 use crate::art::{Image, Rgb};
 use crate::client::Client;
-use crate::node::{Node, button, column, picture, row, text, wrapped};
+use crate::keys::Keys;
+use crate::node::{Kind, Node, button, column, picture, row, text, wrapped};
+use crate::options::Options;
 use crate::window::Window;
 use wusel_formats_wl::model::{BuildingId, Data, Item, WareId, Wares, WorkerId};
 use wusel_formats_wl::po::Texts;
@@ -34,11 +36,13 @@ pub struct Mode {
     pub network: bool,
     /// Somebody else can read what is written here.
     pub chat: bool,
+    /// Nobody plays: a replay, or somebody else's match.
+    pub watches: bool,
 }
 
 impl Default for Mode {
     fn default() -> Self {
-        Mode { paused: false, speed: 1.0, network: false, chat: false }
+        Mode { paused: false, speed: 1.0, network: false, chat: false, watches: false }
     }
 }
 
@@ -76,9 +80,15 @@ pub struct Ask<'a> {
     pub who: &'a [Who],
     pub mode: Mode,
     pub client: &'a Client,
+    /// Of the scenario, in the data: its own pictures are there.
+    pub folder: &'a str,
+    pub options: &'a Options,
+    pub keys: &'a Keys,
     pub shown: &'a Shown,
     /// Messages this seat has read or put away.
     pub read: &'a crate::seat::Read,
+    /// Somebody writes.
+    pub typing: Option<&'a crate::seat::Typing>,
     pub window: &'a Window,
 }
 
@@ -171,6 +181,26 @@ impl<'a> Ask<'a> {
     pub fn ship_icon(&self) -> Image {
         let ship = self.state.tribe(self.subject()).ship;
         Image::file(self.data().ships[ship.index()].object.icon.clone().unwrap_or_default())
+    }
+
+    /// What something looks like, by the name that the data has for it.
+    pub fn portrait(&self, name: &str) -> Option<Image> {
+        let data = self.data();
+        if let Some(n) = data.buildings.iter().position(|b| b.object.name == name) {
+            return Some(Image::House(BuildingId(n as u16), self.color(self.subject())));
+        }
+        let icons = data.wares.iter().map(|w| &w.object).chain(data.workers.iter().map(|w| &w.object));
+        if let Some(icon) = icons.filter(|o| o.name == name).find_map(|o| o.icon.clone()) {
+            return Some(Image::file(icon));
+        }
+        data.immovables.iter().position(|i| i.object.name == name).map(|n| Image::Thing(n as u32))
+    }
+
+    /// The field for the name of a ship or a warehouse; who cannot change it only reads it.
+    pub fn name_field(&self, id: Id, name: &str) -> Node {
+        let written = self.typing.filter(|t| t.name.is_some_and(|n| n.0 == id));
+        let kind = Kind::Field { text: written.map_or(name, |t| &t.text).to_owned(), on: written.is_some() };
+        Node::new(kind).least(200.0, 24.0).wide().act_if(self.rules(self.state.owner(id)), Act::Write(id))
     }
 
     pub fn item_icon(&self, item: Item) -> Image {
@@ -276,6 +306,10 @@ impl Words for Ask<'_> {
 
     fn player(&self, number: u8) -> String {
         self.name(number)
+    }
+
+    fn key(&self, name: &str) -> String {
+        self.keys.shown(name, &self.keys.bindings(self.options.pad, self.options.quick_orders, false))
     }
 
     fn thing(&self, class: &str, name: &str) -> String {

@@ -21,6 +21,8 @@ pub trait Words {
     fn player(&self, number: u8) -> String;
     /// The name of a kind of thing, by what the data files call it.
     fn thing(&self, class: &str, name: &str) -> String;
+    /// The key for something, by what the original calls it.
+    fn key(&self, name: &str) -> String;
 }
 
 /// Something that is put into a text with `format`.
@@ -92,6 +94,10 @@ pub fn thing(class: &str, name: &str) -> String {
     mark('D', &[class, name])
 }
 
+pub fn key(name: &str) -> String {
+    mark('K', &[name])
+}
+
 /// `template` can be known only where the text is shown; then its values wait
 /// there as well.
 pub fn format(template: &str, values: &[Value], numbered: bool) -> Result<String, String> {
@@ -118,6 +124,7 @@ pub fn spoken(text: &str, words: &dyn Words) -> String {
             'N' => out.push_str(&words.count(field(0), field(1), field(2), field(3), field(4).parse().unwrap_or(0))),
             'P' => out.push_str(&words.player(field(0).parse().unwrap_or(0))),
             'D' => out.push_str(&words.thing(field(0), field(1))),
+            'K' => out.push_str(&words.key(field(0))),
             'F' => {
                 let template = spoken(field(1), words);
                 let values: Vec<Value> = fields.iter().skip(2).map(|f| Value::found(f)).collect();
@@ -280,6 +287,10 @@ mod tests {
 
         fn thing(&self, _: &str, name: &str) -> String {
             name.to_uppercase()
+        }
+
+        fn key(&self, name: &str) -> String {
+            name.into()
         }
     }
 

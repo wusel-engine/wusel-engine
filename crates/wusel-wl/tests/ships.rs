@@ -61,7 +61,7 @@ fn with(script: &str) -> Option<State> {
     }
     let path = "map:scripting/init.lua";
     sources.insert(path.into(), format!("{FIRST}\n{script}"));
-    s.begin_script(sources, &Main::Map { path: path.into(), player: 1, difficulty: 1 }).unwrap();
+    s.begin_script(sources, &Main::Map { path: path.into(), player: 1, difficulty: 1, kept: Default::default() }).unwrap();
     s.step();
     calm(&s);
     Some(s)

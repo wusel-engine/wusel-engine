@@ -6,6 +6,7 @@
 pub(crate) mod s2;
 mod s3;
 mod wl;
+pub(crate) use wl::kept;
 
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
@@ -32,6 +33,8 @@ pub struct Mode {
     pub network: bool,
     /// Free text is allowed in this game, and somebody can read it.
     pub chat: bool,
+    /// Nobody plays here: a replay, or a match of others.
+    pub watches: bool,
 }
 
 /// What the people at this screen want from the client.
@@ -610,6 +613,7 @@ impl Play {
             },
             network: self.session.is_multiplayer(),
             chat: self.session.chat_allowed(),
+            watches: self.session.is_replay(),
         };
         if self.mode.replace(mode) != Some(mode) {
             self.table.mode(mode);

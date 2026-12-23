@@ -7,6 +7,7 @@ use crate::art::Art;
 use crate::ask::{Mode, Who};
 use crate::client::Client;
 use crate::desk::{self, Cut};
+use crate::guide;
 use crate::keys::Keys;
 use crate::node::Kind;
 use crate::options::Options;
@@ -48,6 +49,8 @@ struct Viewer {
 pub struct Beside {
     pub files: Arc<Files>,
     pub texts: Arc<Texts>,
+    /// Of the scenario, in `files`; empty: no scenario.
+    pub folder: String,
     /// All players of the match, the first one being number 1.
     pub who: Vec<Who>,
 }
@@ -62,6 +65,7 @@ macro_rules! around {
             who: &$table.who,
             mode: $table.mode,
             client: &$table.client,
+            folder: &$table.folder,
             options: &$table.options,
             keys: &$table.keys,
             clock: $table.clock,
@@ -71,6 +75,7 @@ macro_rules! around {
 
 pub struct Table {
     texts: Arc<Texts>,
+    folder: String,
     who: Vec<Who>,
     client: Client,
     options: Options,
@@ -106,7 +111,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
-        let Beside { files, texts, mut who } = beside;
+        let Beside { files, texts, folder, mut who } = beside;
         for n in who.len()..state.players.len().saturating_sub(1) {
             let color = wusel_view_wl::scene::COLORS[n % 16];
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
@@ -117,6 +122,7 @@ impl Table {
         input.actions = keys.actions.clone();
         let mut table = Self {
             texts,
+            folder,
             who,
             client: Client::default(),
             options,
@@ -262,8 +268,10 @@ impl Table {
         }
         for place in &mut self.places {
             place.road = None;
+            place.typing = None;
             place.shown.areas.clear();
-            place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_) | Topic::Ship(_) | Topic::Luggage(_)));
+            guide::reset(place);
+            place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_) | Topic::Ship(_) | Topic::Luggage(_) | Topic::Story(_)));
             place.worlds.values_mut().for_each(|w| w.follow = None);
         }
     }
@@ -443,6 +451,9 @@ impl Table {
         for i in 0..self.places.len() {
             let a = around!(self, state, self.places[i].viewer);
             desk::arrange(&mut self.places[i], a, &mut self.art, can_warp);
+            // (of several people with one player the first one looks for all)
+            let first = self.places[..i].iter().all(|p| p.seat.player != self.places[i].seat.player);
+            guide::guide(&mut self.places[i], a, first);
             if let Some((x, y)) = self.places[i].warp.take() {
                 self.places[i].pointer = (x, y);
                 self.input.player_mut(i).pointer.place(x, y);
@@ -593,6 +604,16 @@ impl Table {
                 self.out.extend(best.map(Out::Sound));
             }
             Note::Land { .. } => {}
+            Note::Wish(wish) => {
+                let one = matches!(wish, wusel_wl::script::screen::Wish::Speed(_) | wusel_wl::script::screen::Wish::Keep { .. });
+                for i in 0..self.places.len() {
+                    let a = around!(self, state, self.places[i].viewer);
+                    guide::wish(&mut self.places[i], a, wish);
+                    if one {
+                        break;
+                    }
+                }
+            }
         }
     }
 

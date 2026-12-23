@@ -654,10 +654,7 @@ impl State {
             ("soldier_preference", Use::Warehouse(w)) => preference(w.preference),
             ("garrison", Use::Warehouse(w)) => int(w.garrison),
             ("max_garrison", Use::Warehouse(w)) => int(w.most),
-            ("warehousename", Use::Warehouse(w)) => {
-                let all = &self.tribe(self.owner(id)).warehouse_names;
-                all.get(usize::from(w.name.0)).map_or("", |n| n.as_str()).into()
-            }
+            ("warehousename", Use::Warehouse(_)) => self.warehouse_name(id).into(),
             ("portdock", Use::Warehouse(w)) => w.dock.map_or(Value::Nil, |d| object(class::THING, d.packed())),
             ("expedition_in_progress", Use::Warehouse(w)) => w.dock.is_some_and(|d| self.dock(d).collecting).into(),
             _ => return Ok(None),
@@ -688,7 +685,7 @@ impl State {
                 let Some(p) = PREFERENCES.iter().find(|p| p.0 == name) else { return wrong(format!("Invalid soldier preference '{name}'")) };
                 self.prefer_soldiers(id, p.1);
             }
-            "warehousename" => {}
+            "warehousename" if self.is_warehouse(id) => self.name_warehouse(id, wusel_lua::written(v)),
             "has_builder" => {
                 let has = self.building(id).site().and_then(|s| s.builder);
                 match (has, v.truthy()) {

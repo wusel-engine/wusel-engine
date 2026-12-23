@@ -99,6 +99,8 @@ pub enum Note {
     Sound { at: Pt, sound: wusel_formats_wl::model::Sound },
     /// The land looks different here.
     Land { at: Pt, radius: u32 },
+    /// For the window of whoever plays a campaign.
+    Wish(crate::script::screen::Wish),
 }
 
 /// What the numbers in a state stand for: the names of all things in the data, list by list.

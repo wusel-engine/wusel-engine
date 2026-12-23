@@ -15,15 +15,17 @@
 //! | `land` | `LuaMap`, `LuaField` |
 //! | `things` | `LuaMapObject` and everything that is one |
 //! | `kinds` | `Lua…Description` |
+//! | [`screen`] | `lua_ui.cc`: what the player of a campaign sees |
 //! | [`words`] | `i18n`, but the words come in only where somebody reads them |
 //!
-//! What is different: `print` is kept in [`Script::said`]; what belongs to one
-//! player's window (`wl.ui`) does nothing yet; `pairs` goes by the order in
-//! which things were put in.
+//! What is different: `print` is kept in [`Script::said`]; `pairs` goes by the
+//! order in which things were put in; the buttons of a window are not known,
+//! so that a script which looks for one always finds it.
 
 mod kinds;
 mod land;
 mod people;
+pub mod screen;
 mod sea;
 mod things;
 pub mod words;
@@ -106,8 +108,11 @@ pub type Sources = BTreeMap<String, String>;
 pub enum Main {
     /// A win condition; `minutes`: for those that end after a time.
     Win { path: String, minutes: u32 },
-    /// The script of a map; `player`: who sits at the screen.
-    Map { path: String, player: u8, difficulty: u32 },
+    /// The script of a map; `player`: who sits at the screen. `kept`: what
+    /// earlier scenarios left, by `campaign/scenario`.
+    Map { path: String, player: u8, difficulty: u32, kept: BTreeMap<String, String> },
+    /// The same for several players: there is no screen that it could mean.
+    Shared { path: String },
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -135,18 +140,32 @@ pub struct Script {
     pub no_saving: bool,
     pub no_diplomacy: bool,
     pub no_naval_warfare: bool,
-    /// Milliseconds a second, if the script has a wish.
-    pub speed: Option<u32>,
     /// It wants to leave the match.
     pub left: bool,
+    pub screen: screen::Screen,
+    /// The part of the story that is open, and how many there were.
+    pub tale: Option<screen::Tale>,
+    pub(crate) tales: u32,
+    /// The view is on its way until then.
+    moving: u32,
+    /// The script shows something: nothing that the player does counts.
+    pub hands_off: bool,
+    /// What scenarios leave for later ones, by `campaign/scenario`.
+    kept: BTreeMap<String, String>,
+    /// Scenarios that are won.
+    pub solved: Vec<String>,
     /// What went wrong.
     pub trouble: Vec<String>,
     /// What `print` wrote. Nobody sees it but who writes scripts.
     #[serde(skip)]
     pub said: Vec<String>,
+    /// Properties that a script asked for and that are not there: some look
+    /// this way whether they are, but it may also be something we lack.
+    #[serde(skip)]
+    pub missing: BTreeSet<String>,
 }
 
-const TABLES: [&[(&str, Function)]; 6] = [GLOBALS, people::METHODS, land::METHODS, things::METHODS, kinds::METHODS, sea::METHODS];
+const TABLES: [&[(&str, Function)]; 7] = [GLOBALS, people::METHODS, land::METHODS, things::METHODS, kinds::METHODS, sea::METHODS, screen::METHODS];
 
 fn functions() -> impl Iterator<Item = &'static (&'static str, Function)> {
     TABLES.into_iter().flatten()
@@ -158,7 +177,12 @@ fn number_of(name: &str) -> Option<u32> {
 
 /// `Class.name` as a function, if there is one.
 fn method(lua: &mut Lua, class: &str, name: &str) -> Option<Value> {
-    let n = functions().position(|f| f.0.split_once('.') == Some((class, name)))?;
+    let Some(n) = functions().position(|f| f.0.split_once('.') == Some((class, name))) else {
+        // those that are written in Lua themselves
+        let Value::Table(wl) = lua.global("wl") else { return None };
+        let Value::Table(own) = lua.table(wl).field("methods") else { return None };
+        return Some(lua.table(own).field(&format!("{class}.{name}"))).filter(|f| !f.is_nil());
+    };
     let full = functions().nth(n)?.0;
     Some(lua.add(full, n as u32))
 }
@@ -246,17 +270,23 @@ impl State {
     pub fn begin_script(&mut self, sources: Sources, main: &Main) -> std::result::Result<(), String> {
         let mut lua = Box::new(Lua::new());
         let path = match main {
-            Main::Win { path, .. } | Main::Map { path, .. } => path.clone(),
+            Main::Win { path, .. } | Main::Map { path, .. } | Main::Shared { path } => path.clone(),
         };
         let mut script = Script { sources, ..Default::default() };
         match main {
             Main::Win { minutes, .. } => script.minutes = *minutes,
-            Main::Map { player, difficulty, .. } => (script.campaign, script.player, script.difficulty) = (true, *player, *difficulty),
+            Main::Map { player, difficulty, kept, .. } => {
+                (script.campaign, script.player, script.difficulty, script.kept) = (true, *player, *difficulty, kept.clone());
+            }
+            Main::Shared { .. } => {}
+        }
+        if let Some(p) = self.players.get(usize::from(script.player)).and_then(|p| p.home) {
+            (script.screen.x, script.screen.y) = self.pixel(p);
         }
         self.script = Some(Box::new(script));
         prepare(&mut lua);
         let done = match main {
-            Main::Map { .. } => {
+            Main::Map { .. } | Main::Shared { .. } => {
                 // it begins with the match, not before it
                 let source = self.source(&path).map_err(|e| e.to_string())?;
                 let f = lua.compile(&path, source.as_bytes()).map_err(|e| e.to_string())?;
@@ -452,7 +482,11 @@ impl Host for State {
         };
         match found.or_else(|| method(lua, kind, &name)) {
             Some(v) => Ok(v),
-            None => wrong(format!("{} has no {name}", self.name(object))),
+            None => {
+                // (as in the original: many scripts look this way what they have)
+                self.script_mut().missing.insert(format!("{kind}.{name}"));
+                Ok(Value::Nil)
+            }
         }
     }
 
@@ -609,9 +643,9 @@ impl State {
         let script = self.script_mut();
         Ok(Some(match name {
             "time" | "last_save_gametime" | "last_save_time" => int(if name == "time" { self.time } else { 0 }),
-            "real_speed" | "desired_speed" => int(script.speed.unwrap_or(1000)),
+            "real_speed" | "desired_speed" => int(script.screen.speed),
             "allow_saving" => (!script.no_saving).into(),
-            "type" => "singleplayer".into(),
+            "type" => if script.campaign { "singleplayer" } else { "undefined" }.into(),
             "interactive_player" => int(script.player),
             "scenario_difficulty" => int(script.difficulty),
             "win_condition" => script.win_condition.clone().into(),
@@ -631,7 +665,11 @@ impl State {
     fn game_set(&mut self, name: &str, v: &Value) -> Result<bool> {
         let script = self.script_mut();
         match name {
-            "desired_speed" => script.speed = v.integer().map(|n| n.clamp(0, i64::from(u32::MAX)) as u32),
+            "desired_speed" => {
+                script.screen.speed = v.number().unwrap_or(1000.0).clamp(0.0, 1e6) as u32;
+                let wish = screen::Wish::Speed(script.screen.speed);
+                self.note(crate::state::Note::Wish(wish));
+            }
             "allow_saving" => script.no_saving = !v.truthy(),
             "allow_diplomacy" => script.no_diplomacy = !v.truthy(),
             "allow_naval_warfare" => script.no_naval_warfare = !v.truthy(),

@@ -132,8 +132,12 @@ impl From<Arc<Rules>> for Rulebook {
 }
 
 impl Rulebook {
-    pub(crate) fn wl(&self) -> Result<Arc<WlData>, String> {
-        self.wl.clone().map_or_else(|| Ok(files::widelands()?.data.clone()), Ok)
+    /// `scenario`: the folder of one that can have units of its own.
+    pub(crate) fn wl(&self, scenario: &str) -> Result<Arc<WlData>, String> {
+        match &self.wl {
+            Some(data) if scenario.is_empty() => Ok(data.clone()),
+            _ => Ok(files::widelands_with(scenario)?.data.clone()),
+        }
     }
 
     /// The rules of Settlers IV for a match with these changes.
@@ -158,6 +162,8 @@ pub struct Match {
     changes: AllChanges,
     /// How the land looks, where the rules do not know it.
     scenery: Scenery,
+    /// The folder of a scenario of Widelands, whose files belong to the match.
+    scenario: String,
     /// Shared, because matches are copied often.
     chronicle: Arc<Chronicle>,
     /// Every half minute of a match of Widelands, for its own statistics.
@@ -254,6 +260,7 @@ struct Extras {
     computers: Vec<Option<Computer>>,
     changes: AllChanges,
     scenery: Scenery,
+    scenario: String,
 }
 
 /// What [`Match::extras`] writes.
@@ -289,6 +296,7 @@ impl From<Part> for Match {
             computers: Vec::new(),
             changes: AllChanges::new(),
             scenery: Scenery::default(),
+            scenario: String::new(),
             chronicle: Arc::default(),
             diary: Arc::default(),
             s2_news: News::new(),
@@ -428,6 +436,11 @@ impl Match {
     /// back as [`NEWS_TICKS`].
     pub fn refused(&self, after: u32) -> impl Iterator<Item = &Refusal> {
         self.refused.iter().filter(move |(tick, _)| *tick > after).map(|(_, r)| r)
+    }
+
+    /// See [`files::widelands_with`].
+    pub fn scenario(&self) -> &str {
+        &self.scenario
     }
 
     pub fn scenery(&self) -> &Scenery {
@@ -751,7 +764,11 @@ impl Match {
         match &self.part {
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.won),
             Part::S2(g) => at < 32 && g.winners & 1 << at != 0,
-            Part::Wl(g) => g.script.as_ref().and_then(|s| s.ending(player)).is_some_and(|e| e.won),
+            Part::Wl(g) => {
+                // (a scenario goes on after it is won)
+                let solved = |s: &wusel_wl::script::Script| s.campaign && s.player == player && !s.solved.is_empty();
+                g.script.as_ref().is_some_and(|s| solved(s) || s.ending(player).is_some_and(|e| e.won))
+            }
             _ => false,
         }
     }
@@ -861,6 +878,7 @@ impl Match {
             computers: self.computers.clone(),
             changes: self.changes.clone(),
             scenery: self.scenery.clone(),
+            scenario: self.scenario.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -880,7 +898,7 @@ impl Match {
 
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
-        self.scenery = extras.scenery;
+        (self.scenery, self.scenario) = (extras.scenery, extras.scenario);
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;
@@ -923,7 +941,7 @@ impl Match {
             }
             Some(GameId::S2) => S2::load(state).map_err(|e| e.to_string())?.into(),
             Some(GameId::S3) => S3::load(state).map_err(|e| e.to_string())?.into(),
-            Some(GameId::Wl) => Wl::load(state, book.wl()?)?.into(),
+            Some(GameId::Wl) => Wl::load(state, book.wl(&extras.scenario)?)?.into(),
             // (those states have the number of the second game)
             Some(GameId::S1) => return Err("a state of The Settlers of no version".into()),
             None => return Err(format!("the match needs a game this version does not know ({id})")),

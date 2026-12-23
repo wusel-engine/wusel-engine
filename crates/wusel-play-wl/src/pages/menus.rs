@@ -116,7 +116,8 @@ pub fn toolbar(ask: &Ask, open: &[&Topic], news: bool) -> Vec<Node> {
     let is_open = |t: &Topic| open.iter().any(|o| o.is_like(t));
     let one = |picture: String, tip: &str, topic: Topic| {
         let down = is_open(&topic);
-        let mut b = press(&picture).act(Act::Open(topic)).tip(ask.t(tip));
+        let name = crate::guide::name_of(&topic);
+        let mut b = press(&picture).act(Act::Open(topic)).tip(ask.t(tip)).called(name);
         if let Kind::Button { color, .. } = &mut b.kind {
             // (the toolbar itself is what is seen between them)
             *color = None;

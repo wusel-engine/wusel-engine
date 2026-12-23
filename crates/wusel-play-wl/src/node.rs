@@ -62,6 +62,8 @@ pub enum Kind {
     /// Another view of the land, by the number of its window.
     World(u32),
     Swatch(Rgb),
+    /// Something to write in; `on`: somebody does.
+    Field { text: String, on: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +81,8 @@ pub struct Node {
     /// Again and again while it is held.
     pub repeat: bool,
     pub tip: Option<Box<Node>>,
+    /// As scripts of campaigns call it.
+    pub name: Option<String>,
     pub children: Vec<Node>,
     size: [f32; 2],
 }
@@ -95,6 +99,7 @@ impl Node {
             shift: None,
             repeat: false,
             tip: None,
+            name: None,
             children: Vec::new(),
             size: [0.0; 2],
         }
@@ -141,6 +146,12 @@ impl Node {
 
     pub fn shift(mut self, act: Act) -> Node {
         self.shift = Some(act);
+        self
+    }
+
+    /// For a button; for what is in a tab: the name of the tab.
+    pub fn called(mut self, name: impl Into<String>) -> Node {
+        self.name = Some(name.into());
         self
     }
 
@@ -288,8 +299,9 @@ pub fn tabs(all: Vec<(Image, String, Node)>, chosen: usize) -> Node {
     let last = all.len() - 1;
     let mut heads = Vec::new();
     let mut body = None;
-    for (n, (image, name, node)) in all.into_iter().enumerate() {
-        let tab = Node::new(Kind::Tab { on: n == chosen, last: n == last }).least(BUTTON, BUTTON).with(vec![picture(image)]);
+    for (n, (image, name, mut node)) in all.into_iter().enumerate() {
+        let mut tab = Node::new(Kind::Tab { on: n == chosen, last: n == last }).least(BUTTON, BUTTON).with(vec![picture(image)]);
+        tab.name = node.name.take();
         heads.push(tab.act(Act::Tab(n)).tip(name));
         if n == chosen {
             body = Some(node);
@@ -342,7 +354,7 @@ impl Node {
             }
             Kind::Ware { .. } => WARE,
             Kind::Soldier { .. } => SOLDIER,
-            Kind::Space | Kind::Picture { .. } | Kind::Map(_) | Kind::World(_) | Kind::Chart(_) | Kind::Bar { .. } | Kind::Swatch(_) => [0.0; 2],
+            Kind::Space | Kind::Picture { .. } | Kind::Map(_) | Kind::World(_) | Kind::Chart(_) | Kind::Bar { .. } | Kind::Swatch(_) | Kind::Field { .. } => [0.0; 2],
             kind @ (Kind::Button { .. } | Kind::Tab { .. } | Kind::Plate { .. } | Kind::Entry { .. }) => {
                 let m = margin(kind) * 2.0;
                 let words = if matches!(kind, Kind::Button { .. }) { 8.0 } else { 0.0 };
@@ -379,6 +391,7 @@ impl Node {
                 shift: self.shift,
                 repeat: self.repeat,
                 tip: self.tip,
+                name: self.name,
             });
         }
         match kind {
@@ -450,6 +463,7 @@ pub struct Placed {
     pub shift: Option<Act>,
     pub repeat: bool,
     pub tip: Option<Box<Node>>,
+    pub name: Option<String>,
 }
 
 /// Lays out a tree in at least so much room. Its size, and all that there is to see from back
@@ -634,6 +648,18 @@ impl Placed {
                 edges(pen, r, k, true);
             }
             Kind::Map(image) => pen.image(image, r, 255),
+            Kind::Field { text, on } => {
+                pen.fill(r, [0, 0, 0, if *on { 200 } else { 110 }]);
+                edges(pen, r, k, true);
+                let old = pen.within(r);
+                let height = Art::line_height(TEXT);
+                let line = if *on { format!("{text}|") } else { text.clone() };
+                // (its end can be seen while somebody writes)
+                let more = (pen.art.width(&line, TEXT, true) - self.rect[2] + 12.0).max(0.0) * f32::from(u8::from(*on));
+                let at = frame.rect([self.rect[0] + 6.0 - more, self.rect[1] + (self.rect[3] - height) / 2.0, 0.0, 0.0]);
+                pen.text(&line, [at[0], at[1]], TEXT * k, true, WHITE, true);
+                pen.clip = old;
+            }
             Kind::Swatch(c) => {
                 pen.fill(r, [0, 0, 0, 255]);
                 let one = k.round().max(1.0);

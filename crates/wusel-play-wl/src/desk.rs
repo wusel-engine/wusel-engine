@@ -110,7 +110,7 @@ fn first_place(place: &Place, w: &Window, [ww, wh]: [f32; 2], room: [f32; 2], ba
             }
         }
         Topic::SmallMap => [room[0] - ww - 10.0, 30.0],
-        Topic::Sure(_) => [(room[0] - ww) / 2.0, (room[1] - wh) / 2.0],
+        Topic::Sure(_) | Topic::Story(_) => [(room[0] - ww) / 2.0, (room[1] - wh) / 2.0],
         _ => {
             let step = (open % 8) as f32 * 24.0;
             [(room[0] - ww) / 2.0 + step, (bar_top - wh) / 2.0 + step]

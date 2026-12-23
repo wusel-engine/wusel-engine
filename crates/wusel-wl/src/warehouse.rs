@@ -40,6 +40,8 @@ pub struct Plan {
 pub struct Warehouse {
     /// A number of the tribe's list, and which round through it.
     pub name: (u16, u16),
+    /// The player's own name for it, if there is one.
+    pub own_name: String,
     stock: [Vec<u32>; 2],
     policy: [Vec<Policy>; 2],
     /// Those who are somebody: they learned something.
@@ -83,6 +85,19 @@ impl Warehouse {
 }
 
 impl State {
+    /// What a warehouse is called: by its player, or from the tribe's list.
+    pub fn warehouse_name(&self, id: Id) -> &str {
+        let Some(w) = self.as_building(id).and_then(|b| b.warehouse()) else { return "" };
+        if !w.own_name.is_empty() {
+            return &w.own_name;
+        }
+        self.tribe(self.owner(id)).warehouse_names.get(usize::from(w.name.0)).map_or("", |n| n.as_str())
+    }
+
+    pub(crate) fn name_warehouse(&mut self, id: Id, name: String) {
+        self.warehouse_mut(id).own_name = name;
+    }
+
     pub(crate) fn new_warehouse(&mut self, owner: u8, kind: BuildingId) -> Warehouse {
         let name = self.pick_house_name(owner);
         let BuildingKind::Warehouse(d) = &self.data.buildings[kind.index()].kind else { return Warehouse::default() };

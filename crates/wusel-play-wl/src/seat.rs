@@ -8,6 +8,7 @@ use crate::art::Rect;
 use crate::ask::{Ask, Mode, Shown, Who};
 use crate::camera::Eye;
 use crate::client::Client;
+use crate::guide::{self, Guide};
 use crate::keys::{Keys, Own};
 use crate::node::{Frame, Kind, Placed, holds, knob};
 use crate::options::{Drag, Options, PadStyle};
@@ -128,12 +129,16 @@ const LINES: usize = 4;
 /// Pixels at the edge of a view that move it.
 const EDGE: f32 = 3.0;
 const CHAT_LENGTH: usize = 160;
+const NAME_LENGTH: usize = 40;
 /// Seconds until a held button does its work again, and between the next times.
 const REPEAT: (f64, f64) = (0.45, 0.07);
 
 pub struct Typing {
     pub text: String,
     pub team: bool,
+    /// Not for others to read: the name of this ship or warehouse, and the
+    /// window it is written in.
+    pub name: Option<(Id, Option<u32>)>,
 }
 
 /// What is remembered of windows that were open.
@@ -165,6 +170,7 @@ pub struct Place {
     pub read: Read,
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
+    pub guide: Guide,
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
@@ -202,6 +208,7 @@ pub struct Around<'a> {
     pub who: &'a [Who],
     pub mode: Mode,
     pub client: &'a Client,
+    pub folder: &'a str,
     pub options: &'a Options,
     pub keys: &'a Keys,
     pub clock: f64,
@@ -227,6 +234,7 @@ impl Place {
             read: Read::default(),
             lines: Vec::new(),
             typing: None,
+            guide: Guide::default(),
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
@@ -290,8 +298,12 @@ impl Place {
             who: a.who,
             mode: a.mode,
             client: a.client,
+            folder: a.folder,
+            options: a.options,
+            keys: a.keys,
             shown: &self.shown,
             read: &self.read,
+            typing: self.typing.as_ref(),
             window,
         }
     }
@@ -374,6 +386,9 @@ impl Place {
     }
 
     pub fn close(&mut self, id: u32) {
+        if self.typing.as_ref().and_then(|t| t.name).is_some_and(|n| n.1 == Some(id)) {
+            self.write_down();
+        }
         if let Some(n) = self.windows.iter().position(|w| w.id == id) {
             let w = self.windows.remove(n);
             if let Some(at) = w.at.filter(|_| !w.topic.is_place() && !w.topic.is_menu()) {
@@ -458,6 +473,14 @@ impl Place {
             }
             Act::EndRoad(p) => self.end_road(p),
             Act::CancelRoad => self.road = None,
+            Act::Write(id) => {
+                let text = a.state.as_ship(id).map_or_else(|| a.state.warehouse_name(id).to_owned(), |s| s.name.clone());
+                self.typing = Some(Typing { text, team: false, name: Some((id, from)) });
+            }
+            Act::Told { tale, leave } => {
+                guide::told(self, tale, leave);
+                from.into_iter().for_each(|id| self.close(id));
+            }
             Act::Build(at, kind) => {
                 self.order(Order::Build { at, kind });
                 let flag = a.state.ground.next(at, Dir::SE);
@@ -556,6 +579,15 @@ impl Place {
             Subject::Item(wusel_formats_wl::model::Item::Ware(_)) => 1,
             Subject::Item(_) => 2,
         };
+    }
+
+    /// The new name that somebody writes holds from now on.
+    fn write_down(&mut self) {
+        let Some(typing) = self.typing.take_if(|t| t.name.is_some()) else { return };
+        let name = typing.text.trim().to_owned();
+        if let Some((id, _)) = typing.name.filter(|_| !name.is_empty()) {
+            self.order(Order::Rename { id, name });
+        }
     }
 
     // --- Roads ---
@@ -830,6 +862,13 @@ impl Place {
     }
 
     pub fn input(&mut self, a: Around, input: Input) {
+        // while a script shows something only the game itself can be left or stopped
+        let own = |t: &Topic| matches!(t, Topic::MainMenu | Topic::Sure(_) | Topic::Story(_));
+        let free = matches!(input.action, Do::Cancel | Do::GameMenu | Do::Pause) || input.context == Context::Global || input.phase == Phase::Up;
+        let menus = self.windows.iter().any(|w| own(&w.topic));
+        if !free && !menus && guide::is_busy(a.state, self, a.mode) {
+            return;
+        }
         match input.context {
             Context::Text => self.input_text(input),
             Context::Menu => self.input_menu(a, input),
@@ -847,6 +886,7 @@ impl Place {
             return;
         }
         match input.action {
+            Do::Confirm if self.typing.as_ref().is_some_and(|t| t.name.is_some()) => self.write_down(),
             Do::Confirm => {
                 if let Some(typing) = self.typing.take()
                     && !typing.text.trim().is_empty()
@@ -863,7 +903,8 @@ impl Place {
 
     pub fn typed(&mut self, text: &str) {
         if let Some(typing) = &mut self.typing {
-            let room = CHAT_LENGTH.saturating_sub(typing.text.chars().count());
+            let most = if typing.name.is_some() { NAME_LENGTH } else { CHAT_LENGTH };
+            let room = most.saturating_sub(typing.text.chars().count());
             typing.text.extend(text.chars().take(room));
         }
     }
@@ -922,7 +963,7 @@ impl Place {
             self.road = None;
             return true;
         }
-        match self.windows.iter().rev().find(|w| !w.pinned).map(|w| w.id) {
+        match self.windows.iter().rev().find(|w| !w.pinned && !matches!(w.topic, Topic::Story(_))).map(|w| w.id) {
             Some(id) => {
                 self.close(id);
                 true
@@ -932,6 +973,9 @@ impl Place {
     }
 
     fn back(&mut self, a: Around) {
+        if guide::waits(self, a.state).is_some() {
+            return self.key(a, Do::Cancel);
+        }
         let keys = !matches!(self.hints, Hints::Pad(_));
         if !self.close_one() && keys {
             self.toggle(a, Topic::MainMenu);
@@ -943,6 +987,18 @@ impl Place {
         self.held = None;
         let local = self.local();
         let ui = local.map(|v| v / self.k);
+        let writes = self.typing.as_ref().and_then(|t| t.name).map(|n| Act::Write(n.0));
+        if writes.is_some() {
+            if self.item(local).is_some_and(|(_, i)| i.act == writes) {
+                return;
+            }
+            self.write_down();
+        }
+        // first the story, then the rest
+        let story = guide::waits(self, a.state);
+        if story.is_some() && self.hit(local).map(|(s, _)| s.id) != story {
+            return;
+        }
         let Some((s, at)) = self.hit(local) else {
             let p = self.node(a.land);
             return self.press_place(a, p);
@@ -966,7 +1022,12 @@ impl Place {
             self.windows.retain(|w| !w.topic.is_menu() || w.id == id);
         }
         if title && corner < 3 {
+            let tale = self.windows.iter().find(|w| w.id == id).and_then(|w| match w.topic {
+                Topic::Story(n) => Some(n),
+                _ => None,
+            });
             match corner {
+                0 if tale.is_some() => self.act(a, Some(id), Act::Told { tale: tale.unwrap_or(0), leave: false }),
                 0 => self.close(id),
                 1 => self.window(Some(id)).into_iter().for_each(|w| w.minimal = !w.minimal),
                 _ => self.window(Some(id)).into_iter().for_each(|w| w.pinned = !w.pinned),
@@ -1034,6 +1095,9 @@ impl Place {
     /// The other button: what a control does with the control key, or an order at once.
     fn press_other(&mut self, a: Around) {
         let local = self.local();
+        if guide::waits(self, a.state).is_some() {
+            return;
+        }
         if self.hit(local).is_some() {
             let found = self.item(local).and_then(|(s, i)| Some((s.id, i.ctrl.clone()?)));
             if let Some((id, act)) = found {
@@ -1075,7 +1139,7 @@ impl Place {
                 self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
             }
             Do::Chat | Do::TeamChat if down && a.mode.chat => {
-                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
+                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat, name: None });
             }
             action if down => self.key(a, action),
             _ => {}
@@ -1083,6 +1147,16 @@ impl Place {
     }
 
     fn key(&mut self, a: Around, action: Do) {
+        if let Some(id) = guide::waits(self, a.state) {
+            // (nothing else happens before it is read)
+            let tale = a.state.script.as_ref().and_then(|s| s.tale.as_ref()).map_or(0, |t| t.number);
+            match action {
+                Do::Cancel | Do::Chat | Do::TeamChat | Do::BuildingSites => self.act(a, Some(id), Act::Told { tale, leave: false }),
+                Do::GameMenu => self.toggle(a, Topic::MainMenu),
+                _ => {}
+            }
+            return;
+        }
         let topic = match action {
             Do::Cancel => return self.back(a),
             Do::GameMenu => Topic::MainMenu,

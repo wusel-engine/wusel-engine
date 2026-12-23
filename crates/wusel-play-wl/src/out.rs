@@ -22,6 +22,8 @@ pub enum Out {
     Settings,
     Fullscreen,
     Screenshot,
+    /// To be there when a later scenario asks for it.
+    Keep { name: String, text: String },
     /// End the match, or this machine's part in it.
     Leave,
     Sound(Heard),

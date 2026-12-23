@@ -39,6 +39,8 @@ pub enum Topic {
     Statistics,
     Encyclopedia,
     World(u32),
+    /// A part of a scenario's story, by its number.
+    Story(u32),
 }
 
 impl Topic {
@@ -115,6 +117,10 @@ pub enum Act {
     /// Ends it here, with a flag.
     EndRoad(Pt),
     CancelRoad,
+    /// Write a new name for a ship or a warehouse.
+    Write(Id),
+    /// Somebody has read a part of the story.
+    Told { tale: u32, leave: bool },
     /// Builds, and goes on with the road to it.
     Build(Pt, BuildingId),
     Flag(Pt),

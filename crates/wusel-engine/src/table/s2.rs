@@ -347,7 +347,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }
 

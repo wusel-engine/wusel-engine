@@ -107,6 +107,10 @@ pub struct Player {
     pub tribe: u16,
     /// The starting condition of the tribe.
     pub start: u16,
+    /// What a scenario calls it, otherwise empty.
+    pub name: String,
+    /// The map's place for this player.
+    pub home: Option<Pt>,
     /// 0: alone.
     pub team: u8,
     /// Whom it does not attack although they are no friends.

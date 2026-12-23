@@ -42,9 +42,7 @@ fn status(ask: &Ask, id: Id, s: &Ship) -> (String, Image) {
 fn port_name(ask: &Ask, dock: Id) -> Option<(String, Pt)> {
     let port = ask.state.as_dock(dock)?.port;
     let b = ask.state.as_building(port)?;
-    let names = &ask.state.tribe(ask.state.owner(port)).warehouse_names;
-    let name = names.get(usize::from(b.warehouse()?.name.0)).cloned().unwrap_or_default();
-    Some((name, b.at))
+    Some((ask.state.warehouse_name(port).to_string(), b.at))
 }
 
 /// Where the player sent it.
@@ -98,6 +96,7 @@ pub fn ship(ask: &Ask, id: Id) -> Option<Page> {
     last.push(button(picture_of("menu_ship_destination")).act_if(there.is_some(), Act::GoTo(there.map_or(at, |t| t.1))).tip(tip));
     last.push(button(picture_of("menu_ship_goto")).act(Act::GoTo(at)).tip(ask.t("Go to ship")));
     all.push(row(0.0, last).wide());
+    all.insert(0, ask.name_field(id, &s.name));
     Some(Page::new(s.name.clone(), column(6.0, all)))
 }
 
@@ -251,11 +250,11 @@ pub fn port(ask: &Ask, id: Id, owner: u8, dock: Id) -> Vec<(Image, String, Node)
     };
     let picture = |name: &str| Image::file(format!("images/wui/buildings/{name}.png"));
     let mut tabs = vec![
-        (picture("menu_tab_wares_dock"), ask.t("Wares waiting to be shipped"), of(Class::Wares)),
-        (picture("menu_tab_workers_dock"), ask.t("Workers waiting to embark"), of(Class::Workers)),
+        (picture("menu_tab_wares_dock"), ask.t("Wares waiting to be shipped"), of(Class::Wares).called("dock_wares")),
+        (picture("menu_tab_workers_dock"), ask.t("Workers waiting to embark"), of(Class::Workers).called("dock_workers")),
     ];
     if d.collecting {
-        tabs.push((picture("start_expedition"), ask.t("Expedition"), expedition(ask, id, owner, b)));
+        tabs.push((picture("start_expedition"), ask.t("Expedition"), expedition(ask, id, owner, b).called("expedition_wares_queue")));
     }
     tabs
 }

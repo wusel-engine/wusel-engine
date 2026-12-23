@@ -225,7 +225,7 @@ pub fn messages(ask: &Ask) -> Page {
                 lines.push(text(p.heading.clone()).px(15.0));
             }
             let icon = picture(p.icon.clone());
-            lines.push(row(8.0, vec![icon, super::rich(&p.body, 320.0)]));
+            lines.push(row(8.0, vec![icon, super::rich(Some(ask), &p.body, 320.0)]));
             column(6.0, lines)
         }
         None => space(1.0, 1.0),
@@ -256,7 +256,7 @@ pub fn objectives(ask: &Ask) -> Page {
         .map(|o| {
             let mark = file(if o.done { "images/ui_basic/checkbox_checked.png" } else { "images/ui_basic/checkbox_empty.png" }).center();
             let head = row(6.0, vec![mark, text(super::plain(&ask.spoken(&o.title))).px(15.0).center()]);
-            column(4.0, vec![head, super::rich(&ask.spoken(&o.text), 340.0)])
+            column(4.0, vec![head, super::rich(Some(ask), &ask.spoken(&o.text), 340.0)])
         })
         .collect();
     if !own.is_empty() {

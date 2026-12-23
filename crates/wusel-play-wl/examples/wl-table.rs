@@ -60,7 +60,7 @@ fn main() -> Result<()> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let who = (0..state.players.len() - 1).map(|n| Who { name: format!("Player {}", n + 1), color: wusel_view_wl::scene::COLORS[n], computer: false });
-    let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), who: who.collect() };
+    let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect() };
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
     let mut table = Table::new(&gpu, format, &state, beside, people.collect(), Options::recommended())?;
     table.patient(true);

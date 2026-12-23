@@ -80,7 +80,7 @@ impl State {
         state.know(data.clone());
         state.default_resources();
         for (n, seat) in seats.iter().enumerate() {
-            let player = match seat {
+            let mut player = match seat {
                 None => Player::default(),
                 Some(s) => {
                     let tribe = data.tribes.get(usize::from(s.tribe)).ok_or("no such tribe")?;
@@ -101,6 +101,10 @@ impl State {
                     p
                 }
             };
+            player.home = map.starting_positions.get(n).copied().flatten().map(point);
+            if seats.get(n).and_then(Option::as_ref).is_some_and(|s| s.start == NO_START) {
+                player.name = map.info.players.get(n).map(|p| p.name.clone()).unwrap_or_default();
+            }
             state.players.push(player);
         }
         let players = state.players.len();

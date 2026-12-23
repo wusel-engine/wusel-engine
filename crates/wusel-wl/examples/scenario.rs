@@ -4,7 +4,8 @@
 //! `--scenario`: the same script can measure both programs.
 //!
 //! `cargo run --release -p wusel-wl --example scenario -- <map> [minutes]`
-//! (data: `WUSEL_DATA_WL`)
+//! (data: `WUSEL_DATA_WL`). Whatever a script tells is read at once; what it
+//! asked for and did not find is listed at the end.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use wusel_formats_wl::map::Map;
 use wusel_formats_wl::{Files, Options, load};
 use wusel_wl::script::{self, Main};
 use wusel_wl::start::NO_START;
-use wusel_wl::{Seat, State};
+use wusel_wl::{Note, Order, Seat, State};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -27,13 +28,23 @@ fn main() {
     let tribe = |name: &str| data.tribes.iter().position(|t| t.name == name).unwrap_or(0) as u16;
     let seats: Vec<Option<Seat>> = map.info.players.iter().map(|p| Some(Seat { tribe: tribe(p.tribe.as_deref().unwrap_or("barbarians")), start: NO_START, team: 0 })).collect();
     let mut state = State::new(data, &map, &seats, 1).expect("the match");
-    let path = "map:scripting/init.lua";
-    let sources = script::sources(&files, Some("map"), path);
-    state.begin_script(sources, &Main::Map { path: path.into(), player: 1, difficulty: 1 }).expect("the script");
+    let alone = files.exists("map/scripting/init.lua");
+    let path = if alone { "map:scripting/init.lua" } else { "map:scripting/multiplayer_init.lua" }.to_string();
+    let sources = script::sources(&files, Some("map"), &path);
+    let main = if alone { Main::Map { path, player: 1, difficulty: 1, kept: Default::default() } } else { Main::Shared { path } };
+    state.begin_script(sources, &main).expect("the script");
     let mut shown = 0;
     while state.time < minutes * 60_000 {
         state.step();
-        state.take_notes();
+        for n in state.take_notes() {
+            if let Note::Wish(w) = n {
+                println!("{:>7}: {w:?}", state.time);
+            }
+        }
+        if let Some(t) = state.script.as_ref().and_then(|s| s.tale.clone()) {
+            println!("{:>7}: tells {:?}: {:.150?}", state.time, t.title, t.text);
+            state.obey(1, &Order::Read(t.number));
+        }
         let Some(s) = state.script.as_mut() else { break };
         for line in s.said.drain(..) {
             println!("LUA: {line}");
@@ -44,6 +55,14 @@ fn main() {
         shown = s.trouble.len();
         if s.left || shown > 0 {
             break;
+        }
+    }
+    if let Some(s) = &state.script {
+        for m in &s.missing {
+            println!("MISSING: {m}");
+        }
+        for o in s.objectives.iter().filter(|o| !o.name.is_empty()) {
+            println!("OBJECTIVE: {} ({}{})", o.name, if o.done { "done" } else { "open" }, if o.visible { "" } else { ", hidden" });
         }
     }
 }
