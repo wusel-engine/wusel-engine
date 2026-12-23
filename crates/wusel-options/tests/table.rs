@@ -81,7 +81,9 @@ fn shared_or_personal() {
         "make_way",
         "sturdy_computers",
         "archers_retreat",
-        "first_fog", "open_map",
+        "first_fog",
+        "more_tribes",
+        "open_map",
         "peaceful",
         "economy_match",
         // hides what the others could see
