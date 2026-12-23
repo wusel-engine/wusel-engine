@@ -205,6 +205,14 @@ impl Finder<'_> {
             let first = first?.pos;
             return self.best(data, Rule { on_fields: Some(0), ..Rule::new(|p| Some(p.distance(first))) });
         }
+        // without stones in the land the next tower goes towards the nearest ones
+        if self.home.lacks_stones() {
+            let stones: Vec<Pos> = self.world.all(Thing::Stone, 4).collect();
+            if !stones.is_empty() {
+                let rate = |p: Pos| Some(to_nearest(&stones, p));
+                return self.best(data, Rule { on_fields: Some(malus), step: 2, ..Rule::new(rate) });
+            }
+        }
         // where most land can be won, above all land with what is missing
         let need = |resource: Resource| if self.home.riches.ore[resource.index()] < 100 { 12 } else { 2 };
         let things = [

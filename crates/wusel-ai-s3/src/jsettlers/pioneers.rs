@@ -203,8 +203,8 @@ fn missing_things(s: &Scene) -> impl Iterator<Item = Need> {
     let area = |kind: BuildingKind| data::building(s.v.people(), kind).map_or(0, |d| d.area.len() as u32);
     let ore = |resource: Resource| home.riches.ore[resource.index()];
     let far = s.v.size().0;
-    // without any stones at home nothing can be built, however far the next ones are
-    let to_stones = if home.stones.is_empty() { far } else { NEAR };
+    // without a stonecutter nothing can be built, however far the next stones are
+    let to_stones = if buildings[Stonecutter] == 0 { far } else { NEAR };
     let things = |is_missing: bool, thing: Thing, least: u8, reach: i32| {
         is_missing.then_some(Need::Things { thing, least, reach })
     };
@@ -212,12 +212,14 @@ fn missing_things(s: &Scene) -> impl Iterator<Item = Need> {
     let mine = |resource: Resource, thing: Thing, mine: BuildingKind| things(needs_ore(resource, mine), thing, 8, far);
     let has_trees = home.trees.len() as u32 > 10 * (buildings[Lumberjack] + 1) || c.finished[Forester] >= 2;
     let stones = home.stones.len() as u32;
+    // on bare rock there may be stones, but no room for a stonecutter
+    let needs_stones = stones <= 6 * (buildings[Stonecutter] + 1) || buildings[Stonecutter] == 0;
     // without the cheat: mountains that may have some
     let hope = needs_ore(Resource::Coal, CoalMine) || needs_ore(Resource::IronOre, IronMine);
     [
         things(!has_trees, Thing::Tree, 1, NEAR),
         things(true, Thing::Stone, 1, 6),
-        things(stones <= 6 * (buildings[Stonecutter] + 1), Thing::Stone, 1, to_stones),
+        things(needs_stones, Thing::Stone, 1, to_stones),
         (!home.cut_off.is_empty()).then_some(Need::CutOff),
         mine(Resource::Coal, Thing::Coal, CoalMine),
         mine(Resource::IronOre, Thing::Iron, IronMine),

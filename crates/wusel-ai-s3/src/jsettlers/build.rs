@@ -41,6 +41,9 @@ pub enum Wish {
     Guard,
 }
 
+/// Without these there will never be any more planks and stones.
+const FOR_MATERIAL: [BuildingKind; 4] = [Stonecutter, Lumberjack, Sawmill, Forester];
+
 impl Mind {
     /// Works out what the map has room for.
     pub(super) fn plan(&mut self, s: &Scene) {
@@ -92,6 +95,9 @@ impl Mind {
     pub(super) fn clear(&mut self, s: &Scene) -> Option<Command> {
         let c = s.census;
         let destroy = |b: &Building| Some(Command::DestroyBuilding { building: b.id });
+        if let Some(b) = self.gives_stones(s) {
+            return destroy(b);
+        }
         // empty stone pits
         let idle = |kind| c.of(kind).find(|b| b.is_finished() && b.cannot_work);
         if let Some(b) = idle(Stonecutter) {
@@ -140,6 +146,30 @@ impl Mind {
         useless.and_then(destroy)
     }
 
+    /// What to take down when nobody cuts stones any more and other sites have got the last ones,
+    /// which the next stonecutter waits for: half of what is in a building comes back.
+    fn gives_stones<'a>(&self, s: &Scene<'a>) -> Option<&'a Building> {
+        let c = s.census;
+        if !self.fixes.quick_start || c.finished[Sawmill] == 0 || working(c, Stonecutter) > 0 {
+            return None;
+        }
+        let cost = s.v.numbers().cost(s.v.people(), Stonecutter, Good::Stone);
+        let needs = match c.of(Stonecutter).find(|b| !b.is_finished()) {
+            Some(site) => missing(s, site)[1],
+            None if s.home.lacks_stones() => 0,
+            None => cost,
+        };
+        if c.offered(Good::Stone) >= needs {
+            return None;
+        }
+        let stones = |b: &Building| s.v.numbers().cost(b.people, b.kind, Good::Stone).saturating_sub(missing(s, b)[1]);
+        let others = || c.buildings.iter().copied().filter(|b| b.kind != Stonecutter && stones(b) >= 2);
+        // of what is finished a house can be done without first, for its people stay
+        let site = others().filter(|b| !b.is_finished()).max_by_key(|b| stones(b));
+        let house = || others().filter(|b| matches!(b.part, Part::Residence(_))).max_by_key(|b| stones(b));
+        site.or_else(house).or_else(|| others().find(|b| b.kind == Lumberjack && c.finished[Lumberjack] > 2))
+    }
+
     /// To the next trees when there are none left around it.
     fn move_lumberjack(&self, s: &Scene) -> Option<Command> {
         let is_idle = |b: &&Building| b.is_finished() && b.cannot_work;
@@ -182,6 +212,10 @@ impl Mind {
         if !self.can_begin(c) {
             return;
         }
+        // houses would wait for ever for the material that is kept for the first stonecutter
+        if self.fixes.quick_start && c.all[Stonecutter] == 0 && c.all[Sawmill] > 0 && !s.home.lacks_stones() {
+            self.wishes.push_back(Wish::Build(Stonecutter));
+        }
         // every weapon needs somebody to carry it
         let is_crowded = c.idle_bearers() > 25 + 8 * c.finished[Weaponsmith];
         if self.builds_houses(c) && !(self.fixes.measured_building && is_crowded) {
@@ -192,6 +226,9 @@ impl Mind {
         }
         if self.needs_guard(s) {
             self.wishes.push_back(Wish::Guard);
+        }
+        if self.fixes.early_towers && s.home.lacks_stones() && self.wants_land(s) {
+            self.wishes.push_back(Wish::Build(Tower));
         }
         if self.fixes.quick_start {
             self.wishes.extend(self.producer(s).map(Wish::Build));
@@ -227,17 +264,26 @@ impl Mind {
         let missing = c.buildings.iter().filter(|b| !b.is_finished()).map(|b| missing(s, b));
         let missing = missing.fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
         let cost = |kind| MATERIAL.map(|good| s.v.numbers().cost(s.v.people(), kind, good));
-        let first = [Stonecutter, Lumberjack, Sawmill, Forester];
+        let first = FOR_MATERIAL;
         let is_missing = |k: &BuildingKind| c.all[*k] == c.finished[*k] && working(c, *k) == 0;
         let is_first = first.contains(&kind) && is_missing(&kind);
-        let reserve = first.into_iter().filter(|k| !is_first && is_missing(k)).map(cost);
+        // nothing is kept for a forester or lumberjack there is no place for
+        let has_no_place = |k: &BuildingKind| {
+            matches!(k, Forester | Lumberjack) && self.pauses.iter().any(|p| p.0 == Wish::Build(*k))
+        };
+        let is_kept = |k: &BuildingKind| !is_first && is_missing(k) && !has_no_place(k);
+        let reserve = first.into_iter().filter(is_kept).map(cost);
         let reserve = reserve.fold([0, 0], |a, b| [a[0] + b[0], a[1] + b[1]]);
-        if reserve == [0, 0] && c.finished[Sawmill] > 0 && missing[0] + missing[1] <= 8 + 4 * c.finished[Sawmill] {
+        let is_supplied = [Stonecutter, Sawmill].iter().all(|&k| working(c, k) > 0);
+        if reserve == [0, 0] && is_supplied && missing[0] + missing[1] <= 8 + 4 * c.finished[Sawmill] {
             return true;
         }
         let is_enough = |i: usize| {
             let cost = cost(kind)[i];
-            cost == 0 || cost + reserve[i] + missing[i] <= c.offered(MATERIAL[i])
+            // when there is no room for more, waiting does not help
+            let is_full = |b: &Building| matches!(s.v.reader().why_idle(b.id), Some(Idle::NoRoom(_)));
+            let is_most = || self.fixes.quick_start && missing[i] == 0 && c.of([Sawmill, Stonecutter][i]).any(is_full);
+            cost == 0 || cost + reserve[i] + missing[i] <= c.offered(MATERIAL[i]) || is_most()
         };
         is_enough(0) && is_enough(1)
     }
@@ -274,7 +320,9 @@ impl Mind {
             c.buildings.iter().copied().filter(|b| b.kind.is_military()).partition(|b| b.is_occupied());
         let free = c.infantry().saturating_sub(manned.len() as u32);
         let most = 3 + s.v.now() / (4 * MINUTE);
-        let has_material = c.all[Lumberjack] >= 2 && c.all[Sawmill] >= 1 && c.all[Stonecutter] >= 1;
+        // without stones in the land nobody can cut any: those in store must do for a tower
+        let has_stones = c.all[Stonecutter] >= 1 || s.home.lacks_stones();
+        let has_material = c.all[Lumberjack] >= 2 && c.all[Sawmill] >= 1 && has_stones;
         has_material && open.is_empty() && free > 1 && c.all[Tower] < most
     }
 
@@ -340,7 +388,7 @@ impl Mind {
 
     /// Looks for a place for the next wish.
     pub(super) fn build(&mut self, s: &Scene) -> Option<Command> {
-        let wish = self.wishes.pop_front()?;
+        let mut wish = self.wishes.pop_front()?;
         let now = s.v.now();
         self.pauses.retain(|p| p.1 > now);
         if self.pauses.iter().any(|p| p.0 == wish) {
@@ -348,9 +396,17 @@ impl Mind {
         }
         let kind = if let Wish::Build(kind) = wish { kind } else { Tower };
         if self.fixes.measured_building && !self.can_afford(s, kind) {
-            // the next ones are less urgent, so it saves for this one
+            // the next ones are less urgent, so it saves for this one; what material is kept
+            // for comes now, or this one would wait for ever
             self.wishes.clear();
-            return None;
+            let is_kept_for = |k: &BuildingKind| {
+                let has_place = *k != Stonecutter || !s.home.lacks_stones();
+                s.census.all[*k] == 0 && has_place && !self.pauses.iter().any(|p| p.0 == Wish::Build(*k))
+            };
+            // at the beginning the plan knows better what comes first
+            let is_stuck = s.census.finished[Sawmill] > 0;
+            let mut kept = FOR_MATERIAL.into_iter().filter(|_| is_stuck).filter(is_kept_for);
+            wish = Wish::Build(kept.find(|&k| k != kind && self.can_afford(s, k))?);
         }
         let finder = Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes };
         let place = match wish {

@@ -50,7 +50,15 @@ pub struct Home {
     sum: (i64, i64),
 }
 
+/// So few stones do not keep a stonecutter busy.
+const FEW_STONES: usize = 4;
+
 impl Home {
+    /// There are no stones worth a stonecutter in the own land.
+    pub fn lacks_stones(&self) -> bool {
+        self.stones.len() < FEW_STONES
+    }
+
     /// Begins to look around, with what was found out `before`.
     pub fn begin(v: View, before: &Home) -> Self {
         let mut bounds = before.bounds.map(|[left, top, right, bottom]| {
