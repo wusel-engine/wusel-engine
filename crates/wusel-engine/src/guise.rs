@@ -18,13 +18,15 @@ use crate::scene::Draw;
 use crate::sprite::{Atlas, Batch, SpriteRef};
 use crate::ui::guise::Shown;
 use std::collections::HashMap;
+use wusel_drawings::{Pixels, people::{Cut, Frame, Tribe}};
+use wusel_formats::defines::{self, SETTLER_TYPES};
 use wusel_formats::gamedata::BuildingInfo as Plan;
 use wusel_formats::gfx::{GfxFile, player_color};
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_game::entity::{Activity, Building as House, Entity, Kind, RoleState};
 use wusel_game::game::{Game, MS_PER_TICK};
 use wusel_game::vehicle::{Vehicle, vt};
-use wusel_looks::s3_for_s4 as same;
+use wusel_looks::s3_for_s4::{self as same, figures::{self, Shot}};
 use wusel_match::{GameId, Match, files};
 use wusel_view_s3::look::{
     BuildingInfo, EffectInfo, Image, Look, Moment, Part, Parts, PictureId, SettlerInfo, ShipInfo, ShipLayer, Stage,
@@ -80,6 +82,9 @@ pub fn people_of(m: &Match, player: u8) -> Option<People> {
 /// A picture, its size in 1/64 and the player's colour in it.
 type Key = (PictureId, u16, u8);
 
+/// A picture of one of our own figures: the address of its move, row, frame and the player's colour in it.
+type FigureKey = (usize, usize, usize, u8);
+
 /// How a building of Settlers III lies on the site of one of Settlers IV.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
@@ -95,6 +100,8 @@ type Bounds = [f32; 4];
 pub struct Faces {
     look: S3Look,
     sprites: HashMap<Key, Option<SpriteRef>>,
+    /// Shadow and body.
+    figures: HashMap<FigureKey, [Option<SpriteRef>; 2]>,
     fits: HashMap<(People, u8, u16), Option<Fit>>,
     parts: Parts,
 }
@@ -103,7 +110,7 @@ impl Faces {
     pub fn open() -> Option<Self> {
         let folder = files::folder(GameId::S3)?;
         match S3Look::open(&folder) {
-            Ok(look) => Some(Self { look, sprites: HashMap::new(), fits: HashMap::new(), parts: Parts::default() }),
+            Ok(look) => Some(Self { look, sprites: HashMap::new(), figures: HashMap::new(), fits: HashMap::new(), parts: Parts::default() }),
             Err(e) => {
                 log::warn!("no graphics of The Settlers III: {e:#}");
                 None
@@ -123,10 +130,7 @@ impl Faces {
             let shown = if color >= GREY { 0 } else { color };
             let mut rgba = painted(&image, player_color(shown as usize), part.shadow);
             if color == GREY {
-                for p in rgba.chunks_exact_mut(4) {
-                    let light = p[..3].iter().map(|&c| u32::from(c)).sum::<u32>() / 3;
-                    p[..3].fill(light as u8);
-                }
+                bleach(&mut rgba);
             }
             let (rgba, [w, h], offset) = enlarged(&rgba, &image, f32::from(size) / 64.0);
             (atlas.add(card.0, card.1, w, h, &rgba, offset), image.player.is_some() || color == GREY)
@@ -136,6 +140,28 @@ impl Faces {
         }
         self.sprites.insert(key(color), sprite.map(|s| s.0));
         sprite.map(|s| s.0)
+    }
+
+    /// Shadow and body of one of our own figures.
+    fn figure(&mut self, card: Card, atlas: &mut Atlas, shot: &Shot, color: u8) -> [Option<SpriteRef>; 2] {
+        let key = (std::ptr::from_ref(shot.act) as usize, shot.row, shot.frame, color);
+        if let Some(s) = self.figures.get(&key) {
+            return *s;
+        }
+        let frame = shot.act.frame(shot.row, shot.frame);
+        let shown = if color >= GREY { 0 } else { color };
+        let mut body = dressed(&frame, shot.tribe, player_color(shown as usize));
+        if color == GREY {
+            bleach(&mut body.rgba);
+        }
+        let shadow = image_of(&frame.shadow);
+        let dark = painted(&shadow, [0; 3], true);
+        let sprites = [(&shadow, &dark), (&body, &body.rgba)].map(|(image, rgba)| {
+            let (rgba, [w, h], offset) = (image.width > 0 && image.height > 0).then(|| enlarged(rgba, image, SCALE))?;
+            Some(atlas.add(card.0, card.1, w, h, &rgba, offset))
+        });
+        self.figures.insert(key, sprites);
+        sprites
     }
 
     /// What a building of Settlers III covers without its shadow, in its own pixels.
@@ -186,6 +212,9 @@ impl SpriteCache {
                 self.still(card, color, |look, parts| look.building(&what, Moment::default(), parts))
             }
             Shown::Settler(stype) => {
+                if let Some(shot) = defines::name(SETTLER_TYPES, i32::from(stype)).and_then(|name| figures::standing(name, people)) {
+                    return self.standing(card, &shot, color);
+                }
                 let Some(kind) = same::settler(stype, people) else { return Vec::new() };
                 let what = SettlerInfo { kind, people, action: Action::NoAction, direction: Direction::SouthWest, good: Good::NoMaterial, progress: 0.0 };
                 self.still(card, color, |look, parts| look.settler(&what, parts))
@@ -199,6 +228,14 @@ impl SpriteCache {
 
     /// A machine or ship for the panels, seen from the side.
     pub fn machine(&mut self, card: Card, vtype: u8, people: People, color: u8) -> Vec<(SpriteRef, [f32; 2])> {
+        let ours = match vtype {
+            vt::CART => figures::standing("trade cart", people),
+            vt::WARSHIP => figures::standing("warship", people),
+            _ => None,
+        };
+        if let Some(shot) = ours {
+            return self.standing(card, &shot, color);
+        }
         let direction = same::direction(0);
         let ship = |kind| ShipInfo { kind, people, direction, sailing: false };
         self.still(card, color, |look, parts| match vtype {
@@ -212,6 +249,14 @@ impl SpriteCache {
             }
             _ => false,
         })
+    }
+
+    fn standing(&mut self, card: Card, shot: &Shot, color: u8) -> Vec<(SpriteRef, [f32; 2])> {
+        if self.faces().is_none() {
+            return Vec::new();
+        }
+        let Self { atlas, faces: Some(Some(faces)), .. } = self else { return Vec::new() };
+        faces.figure(card, atlas, shot, color)[1].map(|s| (s, [0.0; 2])).into_iter().collect()
     }
 
     /// The pictures of something that stands still, without its shadow; none if there are none.
@@ -290,6 +335,41 @@ fn to_srgb(v: f32) -> f32 {
     if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
 
+fn bleach(rgba: &mut [u8]) {
+    for p in rgba.chunks_exact_mut(4) {
+        let light = p[..3].iter().map(|&c| u32::from(c)).sum::<u32>() / 3;
+        p[..3].fill(light as u8);
+    }
+}
+
+fn image_of(cut: &Cut) -> Image {
+    let Pixels { width, height, ref rgba } = cut.pixels;
+    Image { width, height, origin: cut.origin, rgba: rgba.clone(), player: None }
+}
+
+/// A figure with its cloth in the player's colour, without its shadow.
+fn dressed(frame: &Frame, tribe: Tribe, color: [u8; 3]) -> Image {
+    let layers = [&frame.player, &frame.body].into_iter().filter(|c| c.pixels.width > 0);
+    let edges = |c: &Cut| {
+        let [x, y] = c.origin.map(|v| -v);
+        [x, y, x + c.pixels.width as i32, y + c.pixels.height as i32]
+    };
+    let all = layers.clone().map(edges).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+    let [left, top, right, bottom] = all.unwrap_or_default();
+    let (width, height) = ((right - left) as u32, (bottom - top) as u32);
+    let mut rgba = vec![0; (width * height * 4) as usize];
+    for cut in layers {
+        let [x, y, ..] = edges(cut);
+        for (i, p) in cut.pixels.rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0) {
+            let (cx, cy) = (i as u32 % cut.pixels.width, i as u32 / cut.pixels.width);
+            let at = ((((y - top) as u32 + cy) * width + (x - left) as u32 + cx) * 4) as usize;
+            let rgb = if std::ptr::eq(cut, &frame.player) { tribe.dye(p[0], color) } else { [p[0], p[1], p[2]] };
+            rgba[at..at + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+    }
+    Image { width, height, origin: [-left, -top], rgba, player: None }
+}
+
 /// The picture with the player's parts in his colour; a shadow as dark as those of Settlers IV.
 fn painted(image: &Image, color: [u8; 3], shadow: bool) -> Vec<u8> {
     let mut rgba = image.rgba.clone();
@@ -362,6 +442,8 @@ fn enlarged(rgba: &[u8], image: &Image, scale: f32) -> (Vec<u8>, [u32; 2], [f32;
     for y in 0..size[1] {
         wide.extend(columns.iter().map(|(from, by)| mix(*from, by, &|x| source(x, y))));
     }
+    // (a shadow is not opaque anywhere)
+    let solid = opacity(rgba) >= 1.0;
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for (from, by) in &rows {
         for x in 0..w as i32 {
@@ -371,11 +453,8 @@ fn enlarged(rgba: &[u8], image: &Image, scale: f32) -> (Vec<u8>, [u32; 2], [f32;
             // edges nearly as hard as those of the pictures beside them
             let hard = ((a - 0.5) * 2.0 + 0.5).clamp(0.0, 1.0);
             let color = |c: usize| if a > 0.01 { (p[c] / a).round().clamp(0.0, 255.0) as u8 } else { 0 };
-            out.extend([color(0), color(1), color(2), 0]);
-            let last = out.len() - 1;
-            // (a shadow is not opaque anywhere)
-            let full = if a <= 0.0 { 0.0 } else { opacity(rgba) };
-            out[last] = if full >= 1.0 { (hard * 255.0).round() as u8 } else { (a * 255.0).round() as u8 };
+            let alpha = if solid { hard } else { a };
+            out.extend([color(0), color(1), color(2), (alpha * 255.0).round() as u8]);
         }
     }
     (out, [w, h], start)
@@ -451,6 +530,15 @@ impl<'a> Brush<'a> {
         // what lies on the ground is under everything of its row and those before it
         let order = if part.flat { (0, spot.order.1) } else { spot.order };
         self.out.push(Draw { sprite, at: spot.at, order, fraction: part.visible, tint });
+    }
+
+    /// One of our own figures, of which `built` (0-1) can be seen.
+    pub fn figure(&mut self, spot: Spot, shot: &Shot, built: f32) -> bool {
+        let card = (&self.gpu.device, &self.gpu.queue);
+        let sprites = self.faces.figure(card, self.atlas, shot, spot.color);
+        let draw = |sprite| Draw { sprite, at: spot.at, order: spot.order, fraction: built, tint: spot.tint };
+        self.out.extend(sprites.into_iter().flatten().map(draw));
+        sprites[1].is_some()
     }
 
     pub fn settler(&mut self, spot: Spot, people: People, dir: u8, pose: &same::Pose) -> bool {
@@ -536,11 +624,21 @@ impl<'a> Brush<'a> {
             progress,
         };
         let ship = |kind| ShipInfo { kind, people, direction, sailing: moving };
+        let shot = Some((tick - v.fired as f32) / SHOT).filter(|t| v.fired > 0 && (0.0..1.0).contains(t));
+        let ours = match v.vtype {
+            vt::CART => "trade cart",
+            vt::WARSHIP => "warship",
+            _ => "",
+        };
+        let loaded = v.goods.iter().chain(&v.cargo).any(|g| g.1 > 0);
+        let steps = moving.then(|| (tick / WALK / 2.0).fract());
+        if let Some(shot) = figures::vehicle(ours, people, v.dir, loaded, steps, shot, built) {
+            return self.figure(spot, &shot, built);
+        }
         match v.vtype {
             vt::WARMACHINE => {
-                let since = tick - v.fired as f32;
-                let what = if v.fired > 0 && (0.0..SHOT).contains(&since) {
-                    machine(Action::Action1, since / SHOT)
+                let what = if let Some(done) = shot {
+                    machine(Action::Action1, done)
                 } else if moving {
                     machine(Action::Walking, (tick / WALK / 2.0).fract())
                 } else {

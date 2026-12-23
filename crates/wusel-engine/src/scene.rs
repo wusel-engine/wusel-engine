@@ -1650,8 +1650,12 @@ impl Scene {
                         let pose = wusel_looks::s3_for_s4::pose(s.stype, anim, s.carrying, people, m);
                         let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
                         let mut draws = Vec::new();
-                        let known = pose.is_some_and(|p| {
-                            Brush::new(&mut self.sprites, gpu, &mut draws).is_some_and(|mut b| b.settler(spot, people, s.dir, &p))
+                        let ours = wusel_looks::s3_for_s4::figures::settler(s.stype, anim, s.carrying, s.dir, people, m);
+                        let brush = Brush::new(&mut self.sprites, gpu, &mut draws);
+                        let known = brush.is_some_and(|mut b| match (ours, pose) {
+                            (Some(shot), _) => b.figure(spot, &shot, 1.0),
+                            (None, Some(p)) => b.settler(spot, people, s.dir, &p),
+                            _ => false,
                         });
                         if known {
                             match worker_patch(g, e.id, s) {

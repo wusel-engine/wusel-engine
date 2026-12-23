@@ -8,6 +8,8 @@
 //! storehouse, the gems mine and the laboratory of The Settlers III, its Vikings a maker of
 //! ammunition and its Romans somebody who grows their vines.
 //!
+//! [`people`] has figures that move: people, carts and ships.
+//!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
 //!
@@ -19,6 +21,8 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod people;
+mod people_table;
 mod table;
 
 use std::sync::OnceLock;

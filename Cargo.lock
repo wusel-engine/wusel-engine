@@ -4608,6 +4608,7 @@ dependencies = [
  "wusel-ai-s3",
  "wusel-ai-wl",
  "wusel-catalog",
+ "wusel-drawings",
  "wusel-formats",
  "wusel-formats-hd",
  "wusel-formats-s2",

@@ -9,6 +9,8 @@
 //! special fighters) becomes what the people of Settlers III makes in its place. Where Settlers III
 //! has nothing at all there is a stand-in; [`stand_ins`] lists them.
 
+pub mod figures;
+
 use std::sync::LazyLock;
 use wusel_drawings::{Kind as Own, Manner, art};
 use wusel_formats::defines::{self, BUILDING_TYPES, GOODS, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
@@ -458,8 +460,9 @@ pub struct StandIn {
     pub shown: String,
 }
 
-/// People and goods without a picture of their own, and what shows them: for all four peoples, or
-/// for some.
+/// People and goods without a picture of their own, and what shows them until there is one: for all
+/// four peoples, or for some. (The medics stand for the fighters of all tribes, in three ranks, the
+/// beekeepers for all who grow something for a drink.)
 const FIGURES: [(&str, &[People], &str); 14] = {
     use People::*;
     const ALL: &[People] = &[Roman, Egyptian, Asian, Amazon];
@@ -468,12 +471,12 @@ const FIGURES: [(&str, &[People], &str); 14] = {
         ("SETTLER_CHARCOALMAKER", &[Egyptian, Asian, Amazon], "the charcoal burner of the Romans"),
         ("SETTLER_AMMOMAKER", &[Roman, Egyptian], "a smith"),
         ("SETTLER_AMMOMAKER", &[Amazon], "an alchemist"),
-        ("SETTLER_BEEKEEPER and the like", &[Roman, Egyptian], "a farmer"),
+        ("SETTLER_BEEKEEPER", &[Roman, Egyptian], "a farmer"),
         ("SETTLER_SABOTEUR", ALL, "a digger"),
         ("SETTLER_GARDENER", ALL, "a forester"),
         ("SETTLER_SQUADLEADER", ALL, "a swordsman of the third rank"),
         ("SETTLER_TEMPLE_SERVANT", ALL, "a mage"),
-        ("SETTLER_MEDIC_01 to 03 and the like", ALL, "pikemen"),
+        ("SETTLER_MEDIC_01", ALL, "pikemen"),
         ("trade cart", ALL, "the one of the tribe of Settlers IV"),
         ("warship", ALL, "a cargo ship with a machine of war on it"),
         ("GOOD_ARMOR and the like", ALL, "a spear"),
@@ -481,7 +484,7 @@ const FIGURES: [(&str, &[People], &str); 14] = {
     ]
 };
 
-/// Every stand-in that is used now: a building goes from this list as soon as
+/// Every stand-in that is used now: a building or a figure goes from this list as soon as
 /// [`wusel_drawings`] has a drawing for the people.
 pub fn stand_ins() -> Vec<StandIn> {
     let mut all = Vec::new();
@@ -495,7 +498,7 @@ pub fn stand_ins() -> Vec<StandIn> {
             };
             all.push(StandIn { what: name.into(), people, shown });
         }
-        let figures = FIGURES.iter().filter(|f| f.1.contains(&people));
+        let figures = FIGURES.iter().filter(|f| f.1.contains(&people) && figures::drawn(f.0, people).is_none());
         all.extend(figures.map(|f| StandIn { what: f.0.into(), people, shown: f.2.into() }));
     }
     all
