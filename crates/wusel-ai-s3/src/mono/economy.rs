@@ -514,11 +514,24 @@ impl Mind {
             return Some(Command::DestroyBuilding { building: b.id });
         }
         // houses everybody has moved out of
-        let is_empty = |b: &&&Building| {
+        let is_empty = |b: &&Building| {
             let is_left = matches!(&b.part, Part::Residence(r) if r.settlers >= room(b.kind));
             is_left && c.free_beds() >= u32::from(room(b.kind)) + SPARE_BEDS
         };
-        c.buildings.iter().find(is_empty).map(|b| Command::DestroyBuilding { building: b.id })
+        let empty = c.buildings.iter().copied().find(|b| is_empty(&b));
+        empty.or_else(|| self.in_the_way(s)).map(|b| Command::DestroyBuilding { building: b.id })
+    }
+
+    /// Somebody who makes material nobody needs, while others find no place.
+    fn in_the_way<'a>(&self, s: &Scene<'a>) -> Option<&'a Building> {
+        let c = s.census;
+        let is_full = self.books.no_place.keys().any(|&k| !k.is_mine() && !matches!(k, Tower | Hospital | Forester));
+        if !is_full || spare(s).into_iter().any(|n| n < 2 * PLENTY) {
+            return None;
+        }
+        let has_no_room = |b: &&Building| matches!(s.v.reader().why_idle(b.id), Some(Idle::NoRoom(_)));
+        let is_useless = |kind: &BuildingKind| c.finished[*kind] > PRODUCERS && self.growth.is_idle(*kind);
+        [Lumberjack, Sawmill, Stonecutter].into_iter().filter(is_useless).find_map(|kind| c.of(kind).find(has_no_room))
     }
 }
 
