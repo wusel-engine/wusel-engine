@@ -12,6 +12,7 @@
 use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
+use crate::ids::building;
 use crate::script::{ScriptOutput, event};
 use crate::world::{flag, ground};
 use wusel_formats::defines;
@@ -588,7 +589,7 @@ fn buildings_of(g: &Game, p: i32, btype: i32) -> Vec<Id> {
         .filter(|e| {
             e.alive
                 && e.owner as i32 == p
-                && matches!(&e.kind, Kind::Building(b) if b.btype as i32 == btype)
+                && matches!(&e.kind, Kind::Building(b) if i32::from(building::plain(b.btype)) == btype)
         })
         .map(|e| e.id)
         .collect()
@@ -2133,7 +2134,7 @@ pub static API: &[(&str, &str, ApiFn)] = &[
 /// Events raised by the logic (for other modules): a good arrived in a
 /// building (event 17).
 pub fn good_arrived(g: &mut Game, btype: u16, good: u8) {
-    g.script_event(event::GOODARRIVE, &[btype as i32, good as i32, 1]);
+    g.script_event(event::GOODARRIVE, &[i32::from(building::plain(btype)), good as i32, 1]);
 }
 
 /// A spell was cast (22): player, spell category, position.

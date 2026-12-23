@@ -55,26 +55,20 @@ impl SpriteCache {
         self.hd.as_ref().is_some_and(|h| h.busy())
     }
 
-    /// The original GUI's "greyed" variant of an image (disabled
-    /// controls): every pixel the average of its R, G and B.
-    pub fn get_grey(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        gfx: &GfxFile,
-        image: usize,
-    ) -> Option<SpriteRef> {
-        let key = (gfx.number, image, 254);
+    /// A picture of the original's interface under the pointer (`lit`: its
+    /// colours by 1.4), or of a disabled control (every pixel the average of
+    /// its red, green and blue).
+    pub fn get_shaded(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, gfx: &GfxFile, image: usize, lit: bool) -> Option<SpriteRef> {
+        let key = (gfx.number, image, if lit { 253 } else { 254 });
         if let Some(s) = self.map.get(&key) {
             return Some(*s);
         }
         let img = gfx.image_for(image, 0).ok()?;
         let mut rgba = img.rgba.clone();
         for p in rgba.chunks_mut(4) {
-            let a = ((p[0] as u32 + p[1] as u32 + p[2] as u32) / 3) as u8;
-            p[0] = a;
-            p[1] = a;
-            p[2] = a;
+            let c = [p[0], p[1], p[2]].map(u32::from);
+            let c = if lit { c.map(|c| (c * 7 / 5).min(255)) } else { [c.iter().sum::<u32>() / 3; 3] };
+            p[..3].copy_from_slice(&c.map(|c| c as u8));
         }
         let scale = if img.half_scale() { 0.5 } else { 1.0 };
         let mut s = self.atlas.add(

@@ -16,8 +16,10 @@ pub mod crash;
 pub mod cursor;
 pub mod game_flow;
 pub mod hd;
+pub mod end_table;
 pub mod front;
 pub mod home;
+pub mod label;
 pub mod landscape;
 pub mod menu;
 pub mod mil_view;
@@ -759,6 +761,10 @@ pub fn launch_game(
     }
     if let Some(m) = l.mode {
         setup.mode = m;
+    }
+    if setup.mode == 3 {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        setup.draw_economy_goods(now.subsec_nanos());
     }
     // a campaign mission is played with the original numbers
     let rules = match wusel_match::setup::is_campaign_map(&l.map) {
@@ -1503,6 +1509,9 @@ impl ApplicationHandler for App {
             }
         } else if let Some(menu) = r.menu.as_mut() {
             update_question(menu);
+            if menu.label_due() {
+                r.window.request_redraw();
+            }
             if let Some(menu::MenuAction::Started(session, ts)) = menu.update() {
                 start_scene(r, &self.args, session, ts);
             }
@@ -2255,16 +2264,6 @@ pub fn run() -> Result<()> {
                         }
                     }
                 }
-                if let Ok(p) = std::env::var("WUSEL_MENU_POINTER") {
-                    // "x,y" in design pixels: what the description shows
-                    if let Some((x, y)) = p.split_once(',') {
-                        let (k, ox) = (
-                            args.size.1 as f32 / 600.0,
-                            (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0,
-                        );
-                        m.mouse_move(ox + x.trim().parse::<f32>().unwrap_or(0.0) * k, y.trim().parse::<f32>().unwrap_or(0.0) * k);
-                    }
-                }
             }
             Ok("friends") => {
                 // the friend list comes from the server: wait for it
@@ -2361,6 +2360,17 @@ pub fn run() -> Result<()> {
                 None => drop(m.type_char(c)),
             }
         }
+        if let Ok(p) = std::env::var("WUSEL_MENU_POINTER") {
+            // "x,y" in design pixels: what the description shows
+            if let Some((x, y)) = p.split_once(',') {
+                let (k, ox) = (
+                    args.size.1 as f32 / 600.0,
+                    (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0,
+                );
+                m.mouse_move(ox + x.trim().parse::<f32>().unwrap_or(0.0) * k, y.trim().parse::<f32>().unwrap_or(0.0) * k);
+                m.label_at_once();
+            }
+        }
         return shot::render_to_png(
             &gpu,
             format,
@@ -2406,6 +2416,15 @@ pub fn run() -> Result<()> {
             // view the game as another player (offscreen tests)
             scene.player = p.parse().unwrap_or(1);
             scene.mil = view_for(&scene);
+        }
+        if let Some(mode) = std::env::var("WUSEL_DEBUG_MODE").ok().and_then(|m| m.parse().ok()) {
+            // the mode of the match, as the menu would set it
+            if let Some(g) = scene.session.game_mut() {
+                g.script.setup.mode = mode;
+                if mode == 3 {
+                    g.script.setup.draw_economy_goods(1);
+                }
+            }
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_SPAWN") {
             let first = debug_spawn(&mut scene, &list);
@@ -2499,9 +2518,12 @@ pub fn run() -> Result<()> {
                 scene.ui_frame();
             }
             scene.run_ticks(2);
+            // all free sites at once, not over some frames
+            scene.select_building(scene.ui.selected_building, args.size);
             if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
                 let (x, y) = xy(&h);
                 scene.ui.mouse_move(x, y);
+                scene.ui.label.at_once();
             }
         }
         if let Ok(v) = std::env::var("WUSEL_DEBUG_PICK") {
@@ -2603,6 +2625,22 @@ pub fn run() -> Result<()> {
             // win/loss banner (won|lost)
             scene.debug_end(v == "won");
             scene.ui_frame();
+        }
+        if let (Ok(clicks), Some(path)) = (std::env::var("WUSEL_DEBUG_TABLE"), &args.shot) {
+            // the numbers after the match, "x,y;x,y": clicks on them
+            let mut m = menu::Menu::new(&gpu, format)?;
+            m.render_size(args.size);
+            m.show_result(scene.result());
+            for (x, y) in clicks.split(';').filter_map(|c| c.split_once(',')) {
+                m.design_click(x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+            }
+            if let Some((x, y)) = std::env::var("WUSEL_MENU_POINTER").ok().as_deref().and_then(|p| p.split_once(',')) {
+                let k = args.size.1 as f32 / 600.0;
+                let left = (args.size.0 as f32 - 800.0 * k) / 2.0;
+                m.mouse_move(left + x.parse::<f32>().unwrap_or(0.0) * k, y.parse::<f32>().unwrap_or(0.0) * k);
+                m.label_at_once();
+            }
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| m.render(&gpu, view, w, h));
         }
         if std::env::var_os("WUSEL_DEBUG_TOUCH").is_some() {
             // the touch buttons (Android) on a desktop screenshot
@@ -3966,10 +4004,7 @@ fn menu_debug_screen(m: &mut menu::Menu, cmd: &str) -> bool {
                 campaign: Some(("roman", 0)),
                 tutorial: false,
                 title: "Threat from the North".into(),
-                stats: vec![
-                    ("Game time".into(), "1:02:03".into()),
-                    ("Buildings".into(), "42".into()),
-                ],
+                table: None,
                 message: None,
             });
             return true;

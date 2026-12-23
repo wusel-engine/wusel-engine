@@ -184,11 +184,9 @@ sp-continue-next = 点击继续下一个任务
 ## 游戏结束（game_flow.rs）
 
 flow-tutorial = 教程 { $n }
-flow-stat-time = 游戏时间
 flow-stat-buildings = 建筑
 flow-stat-settlers = 居民
 flow-stat-soldiers = 士兵
-flow-stat-kills = 击败的敌方单位
 flow-stat-land = 领土
 flow-stat-goods = 生产的货物
 flow-stat-gold = 黄金

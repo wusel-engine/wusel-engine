@@ -272,6 +272,17 @@ pub struct Batch {
     items: Vec<(u32, Instance)>,
 }
 
+/// A colour as on screen (sRGB) as a tint: the shader multiplies in linear
+/// light.
+pub fn linear([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let one = |c: u8| {
+        let v = c as f32 / 255.0;
+        let l = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        (l * 255.0).round() as u8
+    };
+    [one(r), one(g), one(b), a]
+}
+
 impl Batch {
     pub fn clear(&mut self) {
         self.items.clear();
@@ -294,16 +305,7 @@ impl Batch {
     /// `tint` is an sRGB colour (as on screen); the shader multiplies in
     /// linear light, so it is converted here.
     pub fn push_rect(&mut self, s: &SpriteRef, r: [f32; 4], tint: [u8; 4]) {
-        let lin = |c: u8| {
-            let v = c as f32 / 255.0;
-            let l = if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            };
-            (l * 255.0).round() as u8
-        };
-        let tint = [lin(tint[0]), lin(tint[1]), lin(tint[2]), tint[3]];
+        let tint = linear(tint);
         let d = s.drawn();
         self.items.push(d.instance([r[0], r[1]], [r[2], r[3]], d.uv, tint));
     }

@@ -98,6 +98,10 @@ fn run(s: &Scenario, data: &std::path::Path, rules: Arc<Rules>) -> anyhow::Resul
         (MapFile::open(&path)?, path)
     };
     let mut g = Game::from_map_path(&map, &path, rules)?;
+    // the baseline is older than the names of maps without a script
+    if g.script.setup.script.is_none() {
+        g.script.setup.script_name = "map script".into();
+    }
     if s.ai {
         for p in 1..=g.players.len() as u8 {
             g.set_ai(p, 2);

@@ -788,6 +788,15 @@ impl Menu {
         self.click(ox + x * k, y * k)
     }
 
+    /// Whether the label at the pointer waits to be drawn.
+    pub fn label_due(&self) -> bool {
+        self.sp.label.due()
+    }
+
+    pub fn label_at_once(&mut self) {
+        self.sp.label.at_once();
+    }
+
     pub fn mouse_move(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
         let (dx, dy) = self.to_design(x, y);

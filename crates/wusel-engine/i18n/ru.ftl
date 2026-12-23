@@ -184,11 +184,9 @@ sp-continue-next = Щёлкни, чтобы перейти к следующей
 ## Game end (game_flow.rs)
 
 flow-tutorial = Обучение { $n }
-flow-stat-time = Время игры
 flow-stat-buildings = Здания
 flow-stat-settlers = Поселенцы
 flow-stat-soldiers = Солдаты
-flow-stat-kills = Побеждено врагов
 flow-stat-land = Земли
 flow-stat-goods = Изготовлено товаров
 flow-stat-gold = Золото

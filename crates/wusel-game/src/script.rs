@@ -93,6 +93,9 @@ pub struct GameSetup {
     /// Name of the script (error messages) and its text.
     pub script_name: String,
     pub script: Option<Vec<u8>>,
+    /// The players' names on the map (mostly empty).
+    #[serde(default)]
+    pub names: Vec<String>,
 }
 
 /// Read `Script/<rel>` from the game directory, case-insensitively per
@@ -131,7 +134,26 @@ fn redirect(text: &[u8]) -> Option<String> {
     Some(d)
 }
 
+/// Goods only some tribes make or need: no goods of an economic contest.
+const OF_SOME_TRIBES: [u8; 18] = [0, 1, 2, 5, 6, 13, 17, 19, 23, 26, 30, 35, 37, 38, 39, 40, 41, 42];
+
 impl GameSetup {
+    /// Draws the seven goods an economic contest is about, each once and
+    /// known to every tribe.
+    pub fn draw_economy_goods(&mut self, seed: u32) {
+        let mut rng = crate::rng::Rand16::new(seed);
+        let count = crate::ids::good::COUNT as u32;
+        for i in 0..self.economy_goods.len() {
+            let good = loop {
+                let g = rng.modulo(count) as u8;
+                if !OF_SOME_TRIBES.contains(&g) && !self.economy_goods[..i].contains(&g) {
+                    break g;
+                }
+            };
+            self.economy_goods[i] = good;
+        }
+    }
+
     /// Set-up from the map alone: slots from team setup 0 (chunk 3), the
     /// embedded script (campaign maps and redirects need the map path, see
     /// [`GameSetup::for_map_path`]).
@@ -174,6 +196,7 @@ impl GameSetup {
             economy_goods: [0; 7],
             script_name: "map script".into(),
             script,
+            names: map.players().map(|p| p.into_iter().map(|p| p.name).collect()).unwrap_or_default(),
         }
     }
 
@@ -715,25 +738,30 @@ impl Game {
         self.default_game_end_check(None, None);
     }
 
+    /// The goods of an economic contest: what the first team has of each, and
+    /// what all others have.
+    pub fn economy_race(&self) -> [(u8, u32, u32); 7] {
+        let players = 1..=self.script.players() as i32;
+        let stocks: Vec<(u8, Vec<u32>)> =
+            players.filter(|&p| self.script.used(p)).map(|p| (self.alliance(p as u8), self.stock(p as u8))).collect();
+        self.script.setup.economy_goods.map(|g| {
+            let sum = |first: bool| {
+                let of = |(_, s): &(u8, Vec<u32>)| s.get(usize::from(g)).copied().unwrap_or(0);
+                stocks.iter().filter(|(team, _)| (*team == 1) == first).map(of).sum()
+            };
+            (g, sum(true), sum(false))
+        })
+    }
+
     /// economy mode.
     fn economy_victory_check(&mut self) {
         self.default_victory_check();
         if self.mil.winner.is_some() || self.game_seconds() < 3600 {
             return;
         }
-        let goods = self.script.setup.economy_goods;
-        let n = self.script.players() as i32;
         let (mut cat1, mut cat2, mut tot1, mut tot2) = (0, 0, 0u64, 0u64);
-        let stocks: Vec<(u8, Vec<u32>)> = (1..=n)
-            .filter(|&p| self.script.used(p))
-            .map(|p| (self.alliance(p as u8), self.stock(p as u8)))
-            .collect();
-        for g in goods {
-            let (mut a, mut b) = (0u64, 0u64);
-            for (team, st) in &stocks {
-                let v = st.get(g as usize).copied().unwrap_or(0) as u64;
-                if *team == 1 { a += v } else { b += v }
-            }
+        for (_, a, b) in self.economy_race() {
+            let (a, b) = (u64::from(a), u64::from(b));
             if a > b {
                 cat1 += 1;
             } else if b > a {

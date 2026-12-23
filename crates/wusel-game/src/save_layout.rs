@@ -49,5 +49,7 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
         if let Some(f) = &mut g.explore {
             f.h = f.w;
         }
+        // nobody counted: at least what there is now
+        g.begin_tally();
     }
 }

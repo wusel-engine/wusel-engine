@@ -184,11 +184,9 @@ sp-continue-next = Klicken, um mit der nächsten Mission fortzufahren
 ## Spielende (game_flow.rs)
 
 flow-tutorial = Tutorial { $n }
-flow-stat-time = Spielzeit
 flow-stat-buildings = Gebäude
 flow-stat-settlers = Siedler
 flow-stat-soldiers = Soldaten
-flow-stat-kills = Besiegte feindliche Einheiten
 flow-stat-land = Land
 flow-stat-goods = Hergestellte Waren
 flow-stat-gold = Gold

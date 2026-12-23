@@ -806,6 +806,7 @@ impl Game {
         if let Some(p) = self.mil_player(owner) {
             p.soldiers_produced += 1;
         }
+        self.tally_settler(owner, r.stype);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
         let hp = self.max_hp(tribe, r.stype);
         self.entities.get_mut(id).unwrap().health = hp;

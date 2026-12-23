@@ -677,6 +677,7 @@ impl Game {
                     if let Some(p) = self.free_cell_near(door) {
                         if self.spawn_settler(owner, settler::CARRIER, p).is_some() {
                             self.entities.building_mut(id).unwrap().to_release -= 1;
+                            self.tally_settler(owner, settler::CARRIER);
                         }
                     }
                 }
@@ -853,10 +854,18 @@ impl Game {
         let Some(b) = self.entities.building_mut(building) else {
             return;
         };
+        let first = matches!(b.role, RoleState::WorkerComing);
+        let piles = if first { b.piles.clone() } else { Vec::new() };
         b.worker = s;
         b.worker_inside = true;
         b.role = RoleState::Rest { counter: 0 };
         self.sched.register(building, 14);
+        // from now on it asks for what it needs
+        for p in piles {
+            if self.entities.pile(p).is_some_and(|p| p.role == PileRole::Deliver) {
+                self.sched.register(p, PILE_TICKS);
+            }
+        }
     }
 }
 

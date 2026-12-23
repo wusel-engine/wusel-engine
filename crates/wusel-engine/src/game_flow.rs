@@ -403,47 +403,21 @@ impl Scene {
     /// Result for the end-of-game screen (`None` = no result, e.g. a
     /// tutorial left without winning).
     pub fn result(&self) -> GameResult {
-        let g = self.game();
-        let me = self.player;
         let (won, message) = self
             .flow
             .ended
             .as_ref()
             .map_or((false, None), |e| (e.won, e.message.clone()));
-        let mut buildings = 0;
-        let mut settlers = 0;
-        let mut soldiers = 0;
-        for e in g.entities.iter().filter(|e| e.alive && e.owner == me) {
-            match &e.kind {
-                Kind::Building(_) => buildings += 1,
-                Kind::Settler(_) => {
-                    if g.unit(e.id).is_some() {
-                        soldiers += 1;
-                    } else {
-                        settlers += 1;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let kills = g
-            .mil
-            .players
-            .get(me.saturating_sub(1) as usize)
-            .map_or(0, |p| p.kills);
-        let secs = crate::ui::script::game_seconds(g.tick);
+        let title = self.flow.info.title.clone();
+        let decided = self.flow.ended.is_some().then_some(won);
+        // a lesson ends without numbers
+        let table = self.flow.info.tutorial.is_none().then(|| self.end_table(decided, &title));
         GameResult {
             won,
             campaign: self.flow.info.campaign,
             tutorial: self.flow.info.tutorial.is_some(),
-            title: self.flow.info.title.clone(),
-            stats: vec![
-                (tr!("flow-stat-time"), crate::ui::script::hms(secs)),
-                (tr!("flow-stat-buildings"), buildings.to_string()),
-                (tr!("flow-stat-settlers"), settlers.to_string()),
-                (tr!("flow-stat-soldiers"), soldiers.to_string()),
-                (tr!("flow-stat-kills"), kills.to_string()),
-            ],
+            title,
+            table,
             message,
         }
     }

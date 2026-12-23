@@ -263,8 +263,8 @@ pub const MAIN_TABS: &[(&str, usize, usize)] = &[
     ("GUI_MAIN_BUILD_TT", 3, 9),
     ("GUI_MAIN_SETL_TT", 4, 31),
     ("GUI_MAIN_PROD_TT", 5, 27),
-    ("GUI_MAIN_STAT_TT", 6, 76),
-    ("GUI_MAIN_OPT_TT", 7, 37),
+    ("GUI_MAIN_STAT_TT", 6, 28),
+    ("GUI_MAIN_OPT_TT", 7, 36),
     ("GUI_MAIN_LOSA_TT", 8, 33),
 ];
 

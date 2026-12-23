@@ -15,7 +15,7 @@ pub const SLOTS: usize = 16;
 
 #[derive(Clone, Default)]
 pub struct PlayerSample {
-    /// Owned land cells × 100 / all land cells.
+    /// Open land owned, in percent of all land.
     pub land: u32,
     pub civilians: u32,
     pub material: u32,
@@ -84,17 +84,7 @@ impl Ui {
     pub(super) fn sample(&self, g: &Game, s: &Stats) -> Vec<PlayerSample> {
         use wusel_game::military::{warrior_type, wt};
         let n = g.players.len();
-        let mut owned = vec![0u32; n];
-        let mut land = 0u32;
-        for (i, &o) in g.world.owner.iter().enumerate() {
-            if wusel_game::world::ground::is_water(g.world.ground[i]) {
-                continue;
-            }
-            land += 1;
-            if o > 0 && (o as usize) <= n {
-                owned[o as usize - 1] += 1;
-            }
-        }
+        let land = g.land_shares();
         (0..n)
             .map(|p| {
                 let pl = p as u8 + 1;
@@ -107,7 +97,7 @@ impl Ui {
                         .sum()
                 };
                 PlayerSample {
-                    land: (owned[p] as u64 * 100 / land.max(1) as u64) as u32,
+                    land: land[p],
                     civilians: count(&|w| w == wt::NONE),
                     material: s.material.get(p).copied().unwrap_or(0),
                     soldiers: count(&|w| matches!(w, wt::SWORD | wt::BOW | wt::SPECIAL | wt::LEADER)),

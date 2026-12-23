@@ -38,6 +38,7 @@ pub mod specialists;
 pub mod spells;
 pub mod squad;
 pub mod storage;
+pub mod tally;
 pub mod territory;
 pub mod tiling;
 pub mod tower;

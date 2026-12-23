@@ -1,7 +1,7 @@
 //! Text rendering with an Arial-metric TrueType font (Liberation Sans, OFL)
 //! in the original's 19 font templates.
 
-use crate::sprite::{Atlas, Batch, SpriteRef};
+use crate::sprite::{Atlas, Batch, SpriteRef, linear};
 use std::collections::HashMap;
 
 /// (height px, bold, colour, shadow)
@@ -186,7 +186,7 @@ impl TextRenderer {
         } else {
             rect[1]
         };
-        let tint = [color[0], color[1], color[2], 255];
+        let tint = linear([color[0], color[1], color[2], 255]);
         let off = (2.0 * k).round();
         let passes: &[(f32, [u8; 4])] = if shadow {
             &[(off, [0, 0, 0, 255]), (0.0, tint)]
@@ -242,12 +242,8 @@ impl TextRenderer {
             rect[1]
         };
         let k = if disabled { 0.6 } else { 1.0 };
-        let tint = [
-            (color[0] as f32 * k) as u8,
-            (color[1] as f32 * k) as u8,
-            (color[2] as f32 * k) as u8,
-            255,
-        ];
+        let [r, g, b] = color.map(|c| (c as f32 * k) as u8);
+        let tint = linear([r, g, b, 255]);
         let passes: &[(f32, [u8; 4])] = if shadow {
             &[(2.0, [0, 0, 0, 255]), (0.0, tint)]
         } else {

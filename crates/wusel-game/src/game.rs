@@ -275,6 +275,7 @@ pub struct PlayerState {
     pub mana_total: u32,
     /// Goods produced per good type (statistics).
     pub produced: Vec<u32>,
+    pub tally: crate::tally::Tally,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -457,6 +458,7 @@ impl Game {
                     mana: 0,
                     mana_total: 0,
                     produced: vec![0; good::COUNT],
+                    tally: Default::default(),
                 }
             })
             .collect();
@@ -528,6 +530,7 @@ impl Game {
         }
         g.initial_specialists();
         g.initial_beds();
+        g.begin_tally();
         // computer slots get an AI (type 2 → level 1, 3 → 2)
         if ai_slots {
             g.ai_init_from_setup();
@@ -720,7 +723,7 @@ impl Game {
             role,
             PileRole::Production | PileRole::Anywhere | PileRole::Deliver
         ) {
-            self.sched.register(id, 1 + self.rng.modulo(31));
+            self.sched.register(id, crate::eco::PILE_TICKS);
         }
         Some(id)
     }
@@ -1013,6 +1016,7 @@ impl Game {
         mark(self, 6);
         self.specialists_tick();
         self.world_cursor();
+        self.tally_tick();
         mark(self, 7);
         // step 2: computer players
         self.ai_update();

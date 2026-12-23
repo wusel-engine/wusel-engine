@@ -20,13 +20,16 @@ pub mod good {
     pub const COAL: u8 = 10;
     pub const FISH: u8 = 11;
     pub const GOLDBAR: u8 = 14;
+    pub const GOLDORE: u8 = 15;
     pub const GRAIN: u8 = 16;
     pub const HAMMER: u8 = 18;
     pub const IRONBAR: u8 = 20;
+    pub const IRONORE: u8 = 21;
     pub const LOG: u8 = 22;
     pub const MEAT: u8 = 24;
     pub const SHOVEL: u8 = 31;
     pub const STONE: u8 = 32;
+    pub const SULFUR: u8 = 33;
     pub const SWORD: u8 = 34;
     pub const WATER: u8 = 36;
     pub const BACKPACKCATAPULT: u8 = 38;
@@ -64,6 +67,16 @@ pub mod building {
         match t {
             53..=57 | 78 | 79 => PORTA,
             59..=63 | 76 | 77 => SHIPYARDA,
+            _ => t,
+        }
+    }
+
+    /// What the build menu and the map scripts call a building: "port" (32)
+    /// or "shipyard" (31), whichever way it faces.
+    pub fn plain(t: u16) -> u16 {
+        match canonical(t) {
+            PORTA => 32,
+            SHIPYARDA => 31,
             _ => t,
         }
     }

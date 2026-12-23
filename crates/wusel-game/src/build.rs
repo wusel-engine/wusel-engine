@@ -34,6 +34,19 @@ fn cells(info: &BuildingInfo, m: &wusel_formats::gamedata::Mask, at: Pos) -> Vec
         .collect()
 }
 
+/// Ticks until a finished building does something for the first time. All
+/// buildings of a map share a slot of the schedule, so the last one of them
+/// finds its worker first.
+fn first_update(btype: u16, house_kind: i32) -> u32 {
+    match house_kind {
+        _ if btype == crate::military::bt::BARRACKS => 31,
+        house::RESIDENCE | house::BIGTEMPLE => 31,
+        house::MILITARY | house::CASTLE => 16,
+        house::STORAGE | house::TRADE => 14,
+        _ => 2,
+    }
+}
+
 fn level_of(c: u32) -> u8 {
     match c {
         0..40 => 1,
@@ -410,7 +423,7 @@ impl Game {
         if let Some(t) = self.tiling.as_mut() {
             t.update(&self.world, &blocked);
         }
-        self.sched.register(id, 1);
+        self.sched.register(id, 16);
         Some(id)
     }
 
@@ -816,6 +829,7 @@ impl Game {
             let e = self.entities.get(id).unwrap();
             (e.owner, e.pos, self.entities.building(id).unwrap().btype)
         };
+        self.tally_building(owner, btype);
         let info = self.building_info(self.tribe_of(owner), btype).unwrap();
         let mut piles = Vec::new();
         for slot in &info.piles {
@@ -875,7 +889,7 @@ impl Game {
             p.mana += mana;
             p.mana_total += mana;
         }
-        self.sched.register(id, 1 + self.rng.modulo(31));
+        self.sched.register(id, first_update(btype, info.house_kind));
     }
 
     /// Settler goes back to idle (on the offer list).

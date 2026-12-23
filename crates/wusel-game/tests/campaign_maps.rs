@@ -148,3 +148,48 @@ fn md_settle1_foundation_cart() {
     let stock = g.stock(1);
     assert!(stock[7] >= 9 && stock[32] >= 8 && stock[18] >= 2, "boards {} stones {} hammers {}", stock[7], stock[32], stock[18]);
 }
+
+/// No map of the game is decided, no player beaten and no script broken half
+/// a minute after the start.
+#[test]
+fn no_map_ends_at_once() {
+    let Some(d) = install::find() else { return };
+    let rules = Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
+    let mut maps = Vec::new();
+    for folder in ["Campaign", "Singleplayer", "Multiplayer", "Tutorial"] {
+        let Some(at) = wusel_formats::text::find_ci(&d.join("Map"), folder) else { continue };
+        let files = std::fs::read_dir(at).unwrap().flatten().map(|e| e.path());
+        maps.extend(files.filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))));
+    }
+    maps.sort();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let wrong = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) {
+            s.spawn(|| {
+                while let Some(path) = maps.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+                    let Ok(map) = MapFile::open(path) else { continue };
+                    let mut g = match wusel_game::game::Game::from_map_path(&map, path, rules.clone()) {
+                        Ok(g) => g,
+                        Err(e) => {
+                            wrong.lock().unwrap().push(format!("{name}: {e:#}"));
+                            continue;
+                        }
+                    };
+                    for _ in 0..450 {
+                        g.step(&[]);
+                    }
+                    let lost: Vec<u8> = (1..=g.players.len() as u8).filter(|&p| g.defeated(p)).collect();
+                    if g.winner().is_some() || !lost.is_empty() || !g.script.errors.is_empty() {
+                        let errors = &g.script.errors;
+                        wrong.lock().unwrap().push(format!("{name}: winner {:?}, beaten {lost:?}, {errors:?}", g.winner()));
+                    }
+                }
+            });
+        }
+    });
+    let mut wrong = wrong.into_inner().unwrap();
+    wrong.sort();
+    assert!(wrong.is_empty(), "{} maps, wrong:\n{}", maps.len(), wrong.join("\n"));
+}

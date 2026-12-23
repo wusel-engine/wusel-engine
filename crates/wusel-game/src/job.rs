@@ -229,7 +229,8 @@ impl Game {
     /// stays.
     pub(crate) fn idle_walk(&mut self, id: Id, pos: Pos) -> Option<u32> {
         let w = &self.world;
-        let mut free: Vec<(u8, u32)> = Vec::new();
+        // how much room there is in the six directions
+        let mut room = [0u32; 6];
         let (mut occupied, mut blocked) = (0, 0);
         for d in 0..6u8 {
             let c = pos.step(d);
@@ -238,8 +239,7 @@ impl Game {
             } else if w.map_obj[w.idx(c)] != 0 {
                 occupied += 1;
             } else {
-                let wt = if w.move_class(c) == cost::REPELLED { 1 } else { 4 };
-                free.push((d, wt));
+                room[usize::from(d)] = if w.move_class(c) == cost::REPELLED { 1 } else { 4 };
             }
         }
         let crowded = occupied >= 1 && (blocked > 0 || occupied > 2);
@@ -248,25 +248,37 @@ impl Game {
         let on_blocked = w.blocked(pos);
         let on_repel = on_blocked || w.move_class(pos) == cost::REPELLED;
         let dir = if !on_blocked && (!on_repel || crowded) {
-            // rule 1: step apart from neighbours, weighted to open space
-            if occupied == 0 || free.is_empty() {
+            // rule 1: step apart from neighbours, towards open space
+            if occupied == 0 || room == [0; 6] {
                 return None;
             }
-            let normal = free.iter().filter(|f| f.1 == 4).count();
-            if normal >= 3 {
-                free.retain(|f| f.1 == 4);
+            if room.iter().filter(|r| **r == 4).count() >= 3 {
+                room.iter_mut().filter(|r| **r == 1).for_each(|r| *r = 0);
             }
-            let total: u32 = free.iter().map(|f| f.1).sum();
-            let mut r = self.rng.modulo(total.max(1));
-            let mut pick = free[0].0;
-            for (d, wt) in &free {
-                if r < *wt {
-                    pick = *d;
-                    break;
-                }
-                r -= wt;
-            }
-            pick
+            // the ring behind the neighbours; 2d lies straight ahead
+            let ahead: Vec<u32> = crate::grid::hex_ring(2)
+                .into_iter()
+                .map(|(dx, dy)| {
+                    let c = pos.offset(dx, dy);
+                    match w.inside(c) && w.free(c) {
+                        false => 0,
+                        true if w.move_class(c) == cost::REPELLED => 1,
+                        true => 2,
+                    }
+                })
+                .collect();
+            let weight = |d: usize| {
+                let sides = room[(d + 5) % 6] + room[(d + 1) % 6];
+                room[d] * (ahead[(2 * d + 11) % 12] + ahead[2 * d] + ahead[2 * d + 1] + sides + 2 * room[d])
+            };
+            let weights: Vec<u32> = (0..6).map(weight).collect();
+            let mut r = self.rng.modulo(weights.iter().sum::<u32>().max(1));
+            let pick = weights.iter().position(|&n| {
+                let here = r < n;
+                r = r.saturating_sub(n);
+                here
+            });
+            pick? as u8
         } else {
             // rule 2: towards the nearest free non-repelling cell (r ≤ 15)
             let sector = (!on_blocked).then(|| self.tiling.as_ref().map_or(0, |t| t.sector(w, pos)));

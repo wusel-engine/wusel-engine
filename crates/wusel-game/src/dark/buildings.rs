@@ -125,6 +125,7 @@ impl Game {
                     mp.soldiers_produced += 1;
                 }
             }
+            self.tally_settler(owner, stype);
             if let Some(ps) = self.player_mut(owner) {
                 ps.mana -= cost;
             }

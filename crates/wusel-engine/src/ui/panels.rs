@@ -8,7 +8,7 @@ use super::{Ui, UiEvent, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
-use wusel_game::ids::{house, settler};
+use wusel_game::ids::{building, house, settler};
 use std::collections::HashMap;
 
 /// What a count label shows.
@@ -340,6 +340,15 @@ impl Ui {
         self.snap.tool_orders = ps.tool_orders.clone();
         self.snap.weapon_orders = ps.weapon_orders.clone();
         self.snap.tick = g.tick;
+        if g.script.setup.mode == 3 && !self.economy {
+            // an economic contest opens on its own page
+            self.economy = true;
+            self.pages.insert(8, 77);
+            if self.context == super::Context::None && g.tick < 100 {
+                self.press_tooltip(0, "GUI_MAIN_LOSA_TT");
+                self.open_bar(8, 77);
+            }
+        }
         self.snap.overlay();
         self.record_history(g);
         // context panel
@@ -413,6 +422,7 @@ impl Ui {
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
                 35 => self.fill_briefing(),
+                77 => self.fill_economy(g),
                 50 => self.fill_storage_bar(),
                 51 => self.fill_vehicle_bar(g),
                 53 => self.fill_trade_bar(g),
@@ -505,7 +515,7 @@ impl Ui {
             }
             if let Kind::Building(b) = &e.kind {
                 let m = if b.site.is_some() { &mut sites } else { &mut done };
-                *m.entry(b.btype).or_default() += 1;
+                *m.entry(building::plain(b.btype)).or_default() += 1;
             }
         }
         let hovered = self
@@ -540,6 +550,7 @@ impl Ui {
     /// Display name of a building type (build-button tooltip, else the
     /// symbolic name).
     pub(super) fn building_name(&self, b: u16) -> String {
+        let b = building::plain(b);
         if let Some(n) = self.building_names.get(&b) {
             return n.clone();
         }
@@ -622,7 +633,7 @@ impl Ui {
             .entities
             .iter()
             .filter(|x| x.alive && x.owner == self.player)
-            .filter(|x| matches!(&x.kind, Kind::Building(o) if o.btype == b.btype))
+            .filter(|x| matches!(&x.kind, Kind::Building(o) if building::plain(o.btype) == building::plain(b.btype)))
             .map(|x| x.id)
             .collect();
         same.sort();
@@ -769,7 +780,7 @@ impl Ui {
         let (mut done, mut sites) = (0u32, 0u32);
         for x in g.entities.iter().filter(|x| x.alive && x.owner == self.player) {
             if let Kind::Building(o) = &x.kind {
-                if o.btype == btype {
+                if building::plain(o.btype) == building::plain(btype) {
                     if o.site.is_some() {
                         sites += 1;
                     } else {
@@ -1439,11 +1450,15 @@ impl Ui {
     // ---- production: distribution (26) ----
 
     fn fill_distribution(&mut self, g: &Game, supply: &std::collections::BTreeMap<(u16, u8), u8>) {
-        // only consumers this tribe can build
-        let tribe = self.tribe;
+        // only consumers this tribe can build and that take the good: the
+        // Romans' ammunition needs no coal
+        let takes = |b: u16, good: u8| {
+            let info = g.building_info(self.tribe, b);
+            info.is_some_and(|i| i.piles.iter().any(|p| p.kind == 1 && p.good == good as i32))
+        };
         let supply: std::collections::BTreeMap<(u16, u8), u8> = supply
             .iter()
-            .filter(|((b, _), _)| g.building_info(tribe, *b).is_some())
+            .filter(|((b, good), _)| takes(*b, *good))
             .map(|(k, v)| (*k, *v))
             .collect();
         let supply = &supply;
@@ -1805,12 +1820,44 @@ impl Ui {
     fn player_name(&self, g: &Game, p: u8) -> String {
         let ai = g.ai.players.get(p as usize - 1).is_some_and(|a| a.level > 0);
         if ai {
-            let n = self.ai_names.get(p as usize - 1).cloned().unwrap_or_default();
-            tr!("sp-ai-slot", name = &n)
+            // as the map calls it, else from the game's list
+            let i = usize::from(p) - 1;
+            match g.script.setup.names.get(i).filter(|n| !n.is_empty()) {
+                Some(n) => n.clone(),
+                None => self.ai_name(i).unwrap_or_default(),
+            }
         } else if p == self.player {
             tr!("sp-player")
         } else {
             format!("{} {p}", self.text_by_name("GUI_CAPTION_PLAYER_MAIN"))
+        }
+    }
+
+    /// What the game's list calls the computer player in seat `i`.
+    pub fn ai_name(&self, i: usize) -> Option<String> {
+        self.ai_names.get(i).filter(|n| !n.is_empty()).map(|n| tr!("sp-ai-slot", name = n))
+    }
+
+    /// The goods of an economic contest: ours and the others' stock.
+    fn fill_economy(&mut self, g: &Game) {
+        let title = self.text_id(2042);
+        self.set_text(77, 646, title);
+        self.set_text(77, 670, "I".into());
+        self.set_text(77, 671, "II".into());
+        for (i, (good, a, b)) in (0u16..).zip(g.economy_race()) {
+            // who has more is white, the other red
+            for (id, n, more) in [(649 + i, a, a > b), (656 + i, b, b > a)] {
+                if let Some(s) = self.ctl(77, id) {
+                    s.text = Some(n.to_string());
+                    s.font = Some(if more { 1 } else { 2 });
+                }
+            }
+            let icon = self.good_icon.get(&good).copied().or_else(|| self.good_button.get(&good).map(|p| p.0));
+            let name = self.good_name(good);
+            if let Some(s) = self.ctl(77, 663 + i) {
+                s.image = icon.map(|n| (n, 0));
+                s.tip = Some(name);
+            }
         }
     }
 
@@ -2083,8 +2130,9 @@ impl Ui {
                 if let Some(t) = track {
                     self.set_value(38, t, st.scroll_speed as i32);
                     self.set_disabled(38, t, !st.border_scroll);
-                    if let Some(knob) = self.by_tip(38, "GUI_SCROLLING_TT").filter(|k| k.kind == 7) {
-                        self.set_disabled(38, knob.id, !st.border_scroll);
+                    let knob = self.container(38).and_then(|c| c.controls.iter().find(|k| k.kind == 7).map(|k| k.id));
+                    if let Some(knob) = knob {
+                        self.set_disabled(38, knob, !st.border_scroll);
                     }
                 }
             }
@@ -2252,6 +2300,8 @@ impl Ui {
             return None;
         }
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
+            // an economic contest shows its goods there
+            let page = if page == 35 && self.economy { 77 } else { page };
             self.press_radio(c, k.id);
             self.open_page(page);
             if (9..=13).contains(&page) {

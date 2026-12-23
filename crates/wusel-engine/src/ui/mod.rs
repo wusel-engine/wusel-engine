@@ -244,12 +244,18 @@ pub struct Ui {
     bar: usize,
     pages: HashMap<usize, usize>,
     sel: Sel,
+    /// An economic contest: its goods have a page.
+    economy: bool,
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
     /// Current tooltip: (text id, extended text id) or a replacement.
     tip: Option<(u16, u16, Option<String>)>,
     pub ext_tips: bool,
+    /// The label with the name at the pointer, and the explanation in the
+    /// corner with the time it was last asked for.
+    pub label: crate::label::Label,
+    explained: Option<(u16, std::time::Instant)>,
     commands: Vec<Command>,
     audio: Option<crate::audio::Settings>,
     audio_cur: crate::audio::Settings,
@@ -258,7 +264,6 @@ pub struct Ui {
     player: u8,
     /// Output size in pixels (for the tooltip box).
     pub screen: (u32, u32),
-    variants: HashMap<(u16, u8), SpriteRef>,
     /// Greyed building pictures (building set, image).
     grey_pics: HashMap<(u32, usize), SpriteRef>,
     white: Option<SpriteRef>,
@@ -421,6 +426,7 @@ impl Ui {
             bar: 3,
             pages: HashMap::new(),
             sel: Sel::default(),
+            economy: false,
             view_center: None,
             minimap_mask: 7,
             snap: panels::Snap::default(),
@@ -428,13 +434,14 @@ impl Ui {
             held: None,
             tip: None,
             ext_tips: crate::settings::get().ext_tips,
+            label: Default::default(),
+            explained: None,
             commands: Vec::new(),
             audio: None,
             audio_cur: crate::audio::Settings::default(),
             audio_saved: (100, 100),
             player: 1,
             screen: (1600, 900),
-            variants: HashMap::new(),
             grey_pics: HashMap::new(),
             white: None,
             pointer: (0.0, 0.0),
@@ -668,7 +675,7 @@ impl Ui {
         self.close_slot(3);
         self.open_container(page);
         self.pages.insert(self.bar, page);
-        if let Some(&(name, _)) = tables::SUB_TABS.iter().find(|t| t.1 == page) {
+        if let Some(&(name, _)) = tables::SUB_TABS.iter().find(|t| t.1 == if page == 77 { 35 } else { page }) {
             let bar = self.bar;
             self.press_tooltip(bar, name);
         }
@@ -777,6 +784,8 @@ impl Ui {
             .as_ref()
             .filter(|(_, k)| matches!(k.kind, 0..=3 | 5 | 7 | 8 | 13 | 17 | 18 | 19 | 20))
             .map(|(c, k)| (*c, k.id));
+        let on = hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
+        self.label.moved(on, (x, y));
         self.tip = hit.and_then(|(c, k)| {
             let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone());
             (custom.is_some() || k.tooltip != 0xFFFF).then_some((
@@ -809,6 +818,7 @@ impl Ui {
     /// Mouse button pressed (left).
     pub fn click(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.pointer = (x, y);
+        self.label.clicked();
         if let Some(ev) = self.overlay_click(x, y) {
             return Some(ev);
         }
@@ -961,37 +971,10 @@ impl Ui {
         img: u16,
         variant: u8,
     ) -> Option<SpriteRef> {
-        if variant == 0 {
-            return cache.get(device, queue, gfx, img as usize, 0);
+        match variant {
+            0 => cache.get(device, queue, gfx, img as usize, 0),
+            v => cache.get_shaded(device, queue, gfx, img as usize, v == 1),
         }
-        if let Some(s) = self.variants.get(&(img, variant)) {
-            return Some(*s);
-        }
-        let im = gfx.image_for(img as usize, 0).ok()?;
-        let mut rgba = im.rgba.clone();
-        for p in rgba.chunks_mut(4) {
-            if variant == 1 {
-                for c in &mut p[..3] {
-                    *c = ((*c as u32 * 5 / 4) + 24).min(255) as u8;
-                }
-            } else {
-                // the original GUI's greyed variant: the channel average
-                let l = ((p[0] as u32 + p[1] as u32 + p[2] as u32) / 3) as u8;
-                p[0] = l;
-                p[1] = l;
-                p[2] = l;
-            }
-        }
-        let s = cache.atlas.add(
-            device,
-            queue,
-            im.width,
-            im.height,
-            &rgba,
-            [-im.left as f32, -im.top as f32],
-        );
-        self.variants.insert((img, variant), s);
-        Some(s)
     }
 
     /// Draw text with the original's formats, wrapping for 6/7 and at
@@ -1353,7 +1336,7 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.draw_script(device, queue, cache, sets, batch, &white);
-        self.draw_tooltip(device, queue, cache, sets, batch, &white);
+        self.draw_tooltip(device, queue, cache, batch, &white);
     }
 
     /// Horizontal bars in an owner-drawn area (statistics).
@@ -1397,65 +1380,40 @@ impl Ui {
         }
     }
 
-    /// Tooltip box (the size of container 73) in the bottom-right corner,
-    /// with the bottom-bar background (container 66).
-    fn draw_tooltip(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        cache: &mut SpriteCache,
-        sets: &mut Sets,
-        batch: &mut Batch,
-        white: &SpriteRef,
-    ) {
-        let Some((tip, ext, custom)) = self.tip.clone() else {
-            return;
-        };
-        let title = custom.unwrap_or_else(|| self.text_id(tip));
-        if title.is_empty() {
-            return;
+    /// The explanation of what is under the pointer in the bottom-right
+    /// corner (the size of container 73, taller for long translations), and
+    /// the label with its name at the pointer.
+    fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
+        const FONT: u8 = 6;
+        if let Some((_, ext, _)) = self.tip {
+            self.explained = Some((ext, std::time::Instant::now()));
         }
-        let (w, h) = self
-            .container(73)
-            .map_or((296.0, 98.0), |c| (c.width as f32, c.height as f32));
-        let (x, y) = (self.screen.0 as f32 - w, self.screen.1 as f32 - h);
-        let bg = self.container(66).map_or(0, |c| c.background);
-        let gfx = sets.get(self.set).unwrap();
-        match (bg > 0)
-            .then(|| cache.get(device, queue, gfx, bg as usize, 0))
-            .flatten()
+        let (tip, screen) = (self.tip.clone(), self.screen);
+        if let Some((ext, since)) = self.explained
+            && self.ext_tips
+            && since.elapsed() < crate::label::STAYS
         {
-            Some(s) => batch.push(&s, [x, y], [255; 4]),
-            None => batch.push_rect(white, [x, y, w, h], [30, 24, 16, 230]),
+            let text = self.text_id(ext);
+            if !text.trim().is_empty() {
+                let (w, h) = self.container(73).map_or((296.0, 98.0), |c| (f32::from(c.width), f32::from(c.height)));
+                let line = TextRenderer::line_height(FONT);
+                let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
+                let h = h.max(lines.len() as f32 * line + 8.0);
+                let (x, y) = (screen.0 as f32 - w, screen.1 as f32 - h);
+                // the original's dither over the view
+                batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
+                for (i, l) in lines.iter().enumerate() {
+                    let r = [x + 4.0, y + 2.0 + i as f32 * line, w, line];
+                    self.text.draw(device, queue, &mut cache.atlas, batch, l, FONT, r, Align::Left, false, false);
+                }
+            }
         }
-        let ext = if self.ext_tips {
-            self.text_id(ext)
-        } else {
-            String::new()
-        };
-        self.draw_text(
-            device,
-            queue,
-            cache,
-            batch,
-            &title,
-            11,
-            [x + 10.0, y + 8.0, w - 20.0, 18.0],
-            0,
-            false,
-        );
-        if !ext.is_empty() {
-            self.draw_text(
-                device,
-                queue,
-                cache,
-                batch,
-                &ext,
-                9,
-                [x + 10.0, y + 28.0, w - 20.0, h - 32.0],
-                6,
-                false,
-            );
+        let Some((n, _, custom)) = tip else { return };
+        let name = custom.unwrap_or_else(|| self.text_id(n));
+        if let Some(at) = self.label.spot()
+            && !name.is_empty()
+        {
+            crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
 }
@@ -1516,6 +1474,14 @@ fn label_beside(c: &Container, k: &Control) -> Option<Control> {
 fn on_name_field(ui: &Ui, x: f32, y: f32) -> bool {
     ui.control_at(x, y)
         .is_some_and(|(c, k)| c == 33 && k.kind == 20)
+}
+
+/// The game's text that names a good.
+pub fn good_text(g: u8) -> Option<String> {
+    let known = &wusel_formats::defines::GOODS;
+    let name = known.iter().find(|(n, _)| *n == i32::from(g))?.1.strip_prefix("GOOD_")?;
+    let short = tables::GOOD_ABBR.iter().find(|(_, long)| *long == name)?.0;
+    Some(format!("GUI_GOODS_{short}_TT"))
 }
 
 /// `Config/AINames.cfg` `[AINAMES]` Player1..Player8.

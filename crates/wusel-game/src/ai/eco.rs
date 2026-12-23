@@ -618,6 +618,16 @@ fn boxes_overlap(a: Pos, ab: (i32, i32, i32, i32), c: Pos, cb: (i32, i32, i32, i
         && c.y + cb.1 <= a.y + ab.3 + 1
 }
 
+/// The food whose lack makes a mine ask for more.
+fn looked_for(mine: u16) -> Option<u8> {
+    Some(match mine {
+        b::STONEMINE | b::IRONMINE => good::MEAT,
+        b::GOLDMINE | b::SULFURMINE => good::FISH,
+        b::COALMINE => good::BREAD,
+        _ => return None,
+    })
+}
+
 fn is_mine(btype: u16) -> bool {
     (b::STONEMINE..=b::SULFURMINE).contains(&btype)
 }
@@ -2027,6 +2037,36 @@ impl EcoAi {
 
     // ------------------------------------------------------------- controllers
 
+    /// A building that runs low gets a larger share of what it uses; a mine
+    /// short of the food it looks for takes a share of every food there is.
+    fn supplies(g: &mut Game, player: u8, pa: &PlayerAi, c: &Ctrl) {
+        const SHARED: [u8; 8] = [good::BOARD, good::BREAD, good::COAL, good::FISH, good::GRAIN, good::IRONBAR, good::MEAT, good::WATER];
+        const FEW: u32 = 3;
+        let holds = |good: u8| -> u32 {
+            let piles = g.entities.building(c.id).map(|b| &b.piles[..]).unwrap_or_default();
+            piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
+        };
+        let mut raise: Vec<u8> = Vec::new();
+        let inputs = prod(c.btype).map_or([0; 2], |p| p.inputs);
+        if let Some(&good) = inputs.iter().find(|i| SHARED.contains(i) && holds(**i) < FEW) {
+            raise.push(good);
+        } else if let Some(food) = looked_for(c.btype)
+            && holds(food) < FEW
+        {
+            raise.extend([good::FISH, good::MEAT, good::BREAD].into_iter().filter(|f| pa.census.stock(*f) > 0));
+            // a careful one keeps the food where it feeds best
+            if pa.sturdy(g) && raise.contains(&food) {
+                raise = vec![food];
+            }
+        }
+        for good in raise {
+            let share = g.players.get(usize::from(player) - 1).and_then(|p| p.supply.get(&(c.btype, good))).copied().unwrap_or(0);
+            if share < 100 {
+                g.ai_cmd(player, Command::SetSupplyWeight { player, btype: c.btype, good, weight: share + 5 });
+            }
+        }
+    }
+
     /// Productivity controller; returns "dead".
     fn controller(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi, c: &mut Ctrl) -> bool {
         let Some(e) = g
@@ -2047,6 +2087,12 @@ impl EcoAi {
             c.pending = None;
         }
         let built = bld.site.is_none();
+        if built {
+            Self::supplies(g, player, pa, c);
+        }
+        let Some(bld) = g.entities.building(c.id) else {
+            return true;
+        };
         let work_center = c.pos.offset(bld.work_center.0, bld.work_center.1);
         let radius =
             super::info(g, tribe, c.btype).map_or(10, |i| i.working_area_radius.clamp(4, 30));

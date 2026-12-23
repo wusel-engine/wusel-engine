@@ -7,9 +7,10 @@
 //! specified).
 
 use crate::campaign::{self, Campaign, Pack, Progress};
+use crate::end_table::{Click, Look, Table, Tip};
 use crate::painter::{MCtl, Painter, hit, inside};
 use crate::sprite::SpriteRef;
-use wusel_formats::guidat::{Container, GuiDat};
+use wusel_formats::guidat::{Container, Control, GuiDat};
 use wusel_formats::map::MapFile;
 use wusel_game::script::Slot;
 use wusel_match::{Changes, GameId};
@@ -87,8 +88,8 @@ pub struct GameResult {
     pub campaign: Option<(&'static str, usize)>,
     pub tutorial: bool,
     pub title: String,
-    /// Statistics lines (label, value).
-    pub stats: Vec<(String, String)>,
+    /// The numbers of all players.
+    pub table: Option<Table>,
     /// The scripts' own win/lose text name, if they gave one.
     pub message: Option<String>,
 }
@@ -135,6 +136,8 @@ pub enum Sp {
     Options,
     /// Container 12: end of a game.
     Result,
+    /// Containers 13 and 21: the numbers of all players after a game.
+    Table,
     /// Random-map parameters (Mission CD DAT container 7).
     RandomMap,
 }
@@ -703,7 +706,7 @@ pub fn format_time(t: std::time::SystemTime) -> String {
 }
 
 /// Race icon of the game settings screen.
-fn race_image(r: u8) -> u16 {
+pub fn race_image(r: u8) -> u16 {
     match r {
         0 => 33,
         1 => 34,
@@ -837,10 +840,13 @@ pub struct SpMenu {
     save_scroll: usize,
     save_sel: Option<usize>,
     pub result: Option<GameResult>,
+    look: Look,
     /// Shared 256×256 preview sprite and the map it shows.
     preview: Option<(SpriteRef, PathBuf)>,
     /// Pointer in design coordinates.
     pointer: (f32, f32),
+    /// The name of what is under the pointer.
+    pub label: crate::label::Label,
     /// Tutorial button under the pointer (its explanation is shown).
     tutorial_hover: Option<usize>,
     pub status: String,
@@ -894,8 +900,10 @@ impl SpMenu {
             save_scroll: 0,
             save_sel: None,
             result: None,
+            look: Look { second: true, first: 0, player: None },
             preview: None,
             pointer: (0.0, 0.0),
+            label: Default::default(),
             tutorial_hover: None,
             status: String::new(),
         }
@@ -996,8 +1004,26 @@ impl SpMenu {
                 }
             }
         }
+        if let Some(t) = &r.table {
+            self.look = t.look();
+        }
+        let first = if r.table.is_some() { Sp::Table } else { Sp::Result };
         self.result = Some(r);
-        self.open(Sp::Result);
+        self.open(first);
+    }
+
+    fn table(&self) -> Option<&Table> {
+        self.result.as_ref()?.table.as_ref()
+    }
+
+    /// After the numbers: the last mission of a tribe has a picture of its own.
+    fn after_table(&mut self) -> Option<SpAction> {
+        let last = |(c, i): (&str, usize)| campaign::by_id(c).is_some_and(|c| c.pack == Pack::Base && c.id != "dark" && i + 1 == c.maps.len());
+        if self.result.as_ref().is_some_and(|r| r.won && r.campaign.is_some_and(last)) {
+            self.open(Sp::Result);
+            return None;
+        }
+        self.after_result()
     }
 
     /// Where the end-of-game screen leads.
@@ -1042,15 +1068,8 @@ impl SpMenu {
             })
             .unwrap_or_default();
         self.free.cat = cat;
-        // the local screen lists only solo maps; the GOG Gold Edition's
-        // exe regards the add-ons that version-40 and MCD2 maps need as
-        // not installed and hides those maps
-        let gold = wusel_formats::text::find_ci(&self.game_dir, "game.lib").is_some();
-        list.retain(|p| {
-            let i = self.info(p);
-            let addon = i.version == 40 || i.flags & 0x300 != 0;
-            i.solo() && !(gold && addon)
-        });
+        // the local screen lists only solo maps
+        list.retain(|p| self.info(p).solo());
         self.free.list = list;
         self.sort_maps();
         self.free.scroll = 0;
@@ -1444,10 +1463,9 @@ impl SpMenu {
 
     /// The solo maps for a quick free game (a random first game, a
     /// platform's mode page): free single-player maps for two or more players, no
-    /// developers' test maps (zz_*), no add-on maps on the Gold Edition.
+    /// developers' test maps (zz_*).
     pub fn quick_maps(game_dir: &Path) -> Vec<QuickMap> {
         let german = crate::settings::language() == wusel_formats::text::Language::GERMAN;
-        let gold = wusel_formats::text::find_ci(game_dir, "game.lib").is_some();
         let mut maps: Vec<QuickMap> = wusel_formats::text::find_ci(&game_dir.join("Map"), "Singleplayer")
             .and_then(|d| std::fs::read_dir(d).ok())
             .into_iter()
@@ -1458,8 +1476,7 @@ impl SpMenu {
             })
             .filter_map(|p| {
                 let i = read_map_info(&p, None, german);
-                let addon = i.version == 40 || i.flags & 0x300 != 0;
-                if !i.solo() || (gold && addon) || i.tribes.len() < 2 {
+                if !i.solo() || i.tribes.len() < 2 {
                     return None;
                 }
                 let modes = i.modes().iter().zip([1u8, 2, 3, 5]).filter(|(ok, _)| **ok).map(|(_, m)| m).collect();
@@ -1566,6 +1583,14 @@ impl SpMenu {
 
     pub fn pointer(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
+        let on = self.place().and_then(|(dat, ci)| {
+            let c = self.container(dat, ci)?;
+            // everything with a name of its own, not only buttons
+            let under = |k: &&Control| crate::painter::inside([f32::from(k.x), f32::from(k.y), f32::from(k.width), f32::from(k.height)], x, y);
+            let k = c.controls.iter().rev().filter(under).find(|k| k.tooltip != 0xFFFF || self.screen == Some(Sp::Table))?;
+            Some((ci as u64) << 16 | u64::from(k.id))
+        });
+        self.label.moved(on, (x, y));
     }
 
     /// The free-game map list takes the keyboard (`map_search` option).
@@ -1626,6 +1651,11 @@ impl SpMenu {
                 let max = self.saves.len().saturating_sub(17) as i32;
                 self.save_scroll = (self.save_scroll as i32 - lines).clamp(0, max) as usize;
             }
+            Some(Sp::Table) => {
+                if let Some(t) = self.result.as_ref().and_then(|r| r.table.as_ref()) {
+                    t.scroll(&mut self.look, lines);
+                }
+            }
             Some(Sp::Briefing { .. }) => {
                 self.scroll =
                     (self.scroll as i32 - lines).clamp(0, self.story_lines as i32) as usize;
@@ -1652,12 +1682,16 @@ impl SpMenu {
             Sp::FreeBriefing => (Dat::Start, 10),
             Sp::Options => (Dat::Start, 20),
             Sp::Result => (Dat::Start, 12),
+            Sp::Table => (Dat::Start, self.table()?.page(&self.look)),
             Sp::RandomMap => (Dat::MissionCd, 7),
         })
     }
 
     /// Control states of the current screen (texts, hidden, disabled).
     fn states(&mut self) -> HashMap<u16, MCtl> {
+        if self.screen == Some(Sp::Table) {
+            return self.table().map(|t| t.states(&self.look, |n| self.text_id(n))).unwrap_or_default();
+        }
         let mut st: HashMap<u16, MCtl> = HashMap::new();
         let Some((dat, ci)) = self.place() else {
             return st;
@@ -2097,6 +2131,7 @@ impl SpMenu {
 
     /// Mouse click at design coordinates.
     pub fn click(&mut self, x: f32, y: f32) -> Option<SpAction> {
+        self.label.clicked();
         if self.screen == Some(Sp::GameSettings) && Self::split_offered() {
             let inside = |r: [f32; 4]| x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
             if inside(Self::SPLIT_ROWS[0]) {
@@ -2117,6 +2152,17 @@ impl SpMenu {
         let (dat, ci) = self.place()?;
         if self.screen == Some(Sp::Result) {
             return self.after_result();
+        }
+        if self.screen == Some(Sp::Table) {
+            let c = self.container(dat, ci)?;
+            let id = hit(&c, &self.states(), x, y)?;
+            let done = self.result.as_ref()?.table.as_ref()?.click(&mut self.look, id);
+            match done {
+                Click::Leave => return self.after_table(),
+                Click::Copy(key) => crate::outside::copy(&key),
+                Click::None => {}
+            }
+            return None;
         }
         if self.screen == Some(Sp::Options) {
             if let Some(a) = self.options_click(x, y) {
@@ -2440,6 +2486,17 @@ impl SpMenu {
             (Some(Sp::Tutorials), _) => self.tutorial_hover,
             _ => None,
         };
+        if let (Some(Sp::Table), Some(t)) = (self.screen.as_ref(), self.table()) {
+            // pictures and numbers have a help, too
+            let under = |k: &&Control| (f32::from(k.x)..f32::from(k.x + k.width)).contains(&x) && (f32::from(k.y)..f32::from(k.y + k.height)).contains(&y);
+            let tip = c.controls.iter().rev().filter(under).filter(|k| st.get(&k.id).is_some_and(|s| !s.hidden)).find_map(|k| t.tip(&self.look, k.id));
+            let tip = match tip {
+                Some(Tip::Text(n)) => self.text_id(n),
+                Some(Tip::Good(g)) => crate::ui::good_text(g).map(|n| self.text(&n)).unwrap_or_default(),
+                None => String::new(),
+            };
+            return (id, tip);
+        }
         let tip = id
             .and_then(|i| c.controls.iter().find(|k| k.id == i))
             .map(|k| self.tip(k.tooltip))
@@ -2621,6 +2678,13 @@ impl SpMenu {
                 p.line(&tr!("settings-open"), 3, r, crate::text::Align::Center, true);
             }
             Some(Sp::Result) => self.render_result(p, &c),
+            Some(Sp::Table) => {
+                for id in self.table().map(|t| t.rules(&self.look)).unwrap_or_default() {
+                    if let Some(k) = c.controls.iter().find(|k| k.id == id) {
+                        p.rect([f32::from(k.x) + 2.0, f32::from(k.y) + 15.0, f32::from(k.width) - 4.0, 2.0], [230, 230, 40, 255]);
+                    }
+                }
+            }
             _ => {}
         }
         if self.screen == Some(Sp::GameSettings) {
@@ -2639,12 +2703,14 @@ impl SpMenu {
                 }
             }
         }
-        // tooltip line at the bottom (where the main menu has its label)
-        let line = if self.status.is_empty() {
-            tip
-        } else {
-            self.status.clone()
-        };
+        // notes and what a map is about: at the bottom, where the main menu
+        // has its line
+        let about = matches!((self.screen.as_ref(), hover), (Some(Sp::FreeMaps), Some(2417..=2423)));
+        let line = if self.status.is_empty() && about { tip.clone() } else { self.status.clone() };
+        if let Some(at) = self.label.spot().filter(|_| !about && !tip.is_empty()) {
+            p.label(&tip, at);
+            self.label.drawn();
+        }
         if !line.is_empty() {
             let first = line.lines().next().unwrap_or("").to_string();
             p.rect([174.0, 578.0, 520.0, 22.0], [0, 0, 0, 150]);
@@ -2683,29 +2749,7 @@ impl SpMenu {
             .map(|n| self.text(n))
             .filter(|t| !t.is_empty())
         {
-            let n = p.text_fmt(&m, 3, [x, y, w, 90.0], 7, 0);
-            y += (n.min(4) as f32) * 19.0 + 12.0;
-        }
-        if !r.stats.is_empty() {
-            let h = r.stats.len() as f32 * 26.0 + 10.0;
-            p.rect([x + 20.0, y - 5.0, w - 40.0, h], [0, 0, 0, 120]);
-        }
-        for (label, value) in &r.stats {
-            p.line(
-                label,
-                3,
-                [x + 40.0, y, w * 0.6, 24.0],
-                crate::text::Align::Left,
-                true,
-            );
-            p.line(
-                value,
-                3,
-                [x + w * 0.6, y, w * 0.4 - 40.0, 24.0],
-                crate::text::Align::Right,
-                true,
-            );
-            y += 26.0;
+            p.text_fmt(&m, 3, [x, y, w, 90.0], 7, 0);
         }
         let next = if r.won
             && r.campaign

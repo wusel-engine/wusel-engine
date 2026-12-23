@@ -129,12 +129,12 @@ impl Painter<'_> {
         true
     }
 
-    /// The greyed variant of a GUI image (disabled controls).
-    pub fn image_grey(&mut self, set: u32, img: u16, x: f32, y: f32) -> bool {
+    /// A GUI image under the pointer (`lit`) or of a disabled control (grey).
+    pub fn image_shaded(&mut self, set: u32, img: u16, x: f32, y: f32, lit: bool) -> bool {
         let Some(gfx) = self.sets.get(set) else {
             return false;
         };
-        let Some(s) = self.sprites.get_grey(self.dev, self.q, gfx, img as usize) else {
+        let Some(s) = self.sprites.get_shaded(self.dev, self.q, gfx, img as usize, lit) else {
             return false;
         };
         let p = self.at(x, y);
@@ -176,6 +176,13 @@ impl Painter<'_> {
         let w = self.white;
         self.batch
             .push_rect(&w, [p[0], p[1], r[2] * self.k, r[3] * self.k], c);
+    }
+
+    /// The label with a button's name below the pointer (design pixels).
+    pub fn label(&mut self, name: &str, (x, y): (f32, f32)) {
+        let [x, y] = self.at(x, y);
+        let (white, right) = (self.white, self.at(800.0, 0.0)[0]);
+        crate::label::draw(self.dev, self.q, &mut self.sprites.atlas, self.text, self.batch, &white, name, (x, y), right, self.k);
     }
 
     /// Width of `s` in design pixels.
@@ -286,15 +293,14 @@ impl Painter<'_> {
             } else if matches!(k.kind, 0..=3 | 6 | 13 | 16 | 17 | 18) {
                 let (normal, pressed) = s.image.unwrap_or((k.image, k.pressed_image));
                 let img = if s.pressed && pressed > 0 { pressed } else { normal };
-                if img > 0 {
-                    if s.disabled {
-                        self.image_grey(set, img, x, y);
+                // 0 is no picture in the files, but the first one if asked for
+                if img > 0 || s.image.is_some() {
+                    let lit = self.hover == Some(k.id) && k.kind != 6;
+                    if s.disabled || lit {
+                        self.image_shaded(set, img, x, y, !s.disabled);
                     } else {
                         self.image(set, img, x, y, [255; 4]);
                     }
-                }
-                if self.hover == Some(k.id) && !s.disabled && k.kind != 6 {
-                    self.rect([x, y, k.width as f32, k.height as f32], [255, 240, 200, 40]);
                 }
             } else if (self.hover == Some(k.id) || s.pressed) && matches!(k.kind, 19 | 20) {
                 self.rect(
