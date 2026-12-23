@@ -297,21 +297,19 @@ impl S4Look {
         // Small, or it would hide the settler.
         let hands = place.at(x * (1.0 + down * 0.5), y * (1.0 - down * 0.8));
         let held = Place { scale: SCALE * 0.72, origin: hands };
+        let paint = table::paint(what.good);
         let behind = matches!(dir, 4 | 5);
         let hold = |out: &mut Parts| {
             if let Some(ware) = ware {
                 out.scale = held.scale;
-                let part = out.push(picture_id(ware));
-                part.at = held.origin;
-                if what.good == Good::Gems {
-                    part.tint = table::GEMS;
-                }
+                out.push(picture_id(ware.paint(paint))).at = held.origin;
             }
         };
         if behind {
             hold(out);
         }
-        put(out, &place, Picture::new(set::SETTLERS + tribe as u8, body), [0.0; 2]);
+        let body = Picture::new(set::SETTLERS + tribe as u8, body);
+        put(out, &place, if shown { body.paint(paint) } else { body }, [0.0; 2]);
         if !behind {
             hold(out);
         }

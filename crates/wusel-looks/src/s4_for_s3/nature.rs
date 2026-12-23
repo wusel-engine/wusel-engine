@@ -4,10 +4,10 @@
 //! and what lies around belong to the map: they are only asked for if everything is to look like
 //! Settlers IV.
 
-use super::{S4Look, SCALE, on_point, put, table, tint_from};
+use super::{S4Look, SCALE, on_point, put, table};
 use crate::s4::files::{Frames, set};
 use crate::s4::number;
-use crate::s4::pictures::Picture;
+use crate::s4::pictures::{Paint, Picture};
 use crate::s4::place::{Place, cell};
 use wusel_formats::defines;
 use wusel_formats_s3::map::types::Resource;
@@ -60,15 +60,14 @@ impl S4Look {
                     Some(Resource::GoldOre) => format!("GOLD{some}"),
                     Some(Resource::IronOre) => format!("IRON{some}"),
                     Some(Resource::Sulfur) => format!("SULFUR{some}"),
-                    // (no gems in Settlers IV)
-                    Some(Resource::Gems) => format!("STONE{some}"),
+                    // (gold ore, painted)
+                    Some(Resource::Gems) => format!("GOLD{some}"),
                     Some(Resource::Fish) | None => "EMPTY".into(),
                 };
                 let f = self.object(&format!("OBJECT_SHIELD_{name}_OBJECT"))?;
-                put(out, &on_point(), Picture::new(set::OBJECTS, f.first), [0.0; 2]);
-                if found == Some(Resource::Gems) {
-                    tint_from(out, 0, table::GEMS);
-                }
+                let gems = found == Some(Resource::Gems);
+                let paint = if gems { Paint::Gems } else { Paint::None };
+                put(out, &on_point(), Picture::new(set::OBJECTS, f.first).paint(paint), [0.0; 2]);
                 Some(())
             }
             NatureInfo::Waves | NatureInfo::Fish => None,
