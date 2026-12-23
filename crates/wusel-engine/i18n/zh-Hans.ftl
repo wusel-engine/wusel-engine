@@ -198,7 +198,6 @@ flow-stat-all = 数据
 ## 游戏内面板（ui/）
 
 ui-back = 返回
-ui-save-default-name = 游戏 { $time }
 ui-autosave-off = 自动保存：关
 ui-autosave-every = 自动保存：每 { $count } 分钟
 ui-health = 生命：{ $percent } %
@@ -312,6 +311,9 @@ opt-show-changelog-desc = 更新后显示一次新版本中的变化。
 opt-crash-reports = 崩溃报告
 opt-crash-reports-desc = 游戏崩溃时发送一份简短报告，以便修复错误。不含任何个人数据：只有版本、操作系统、显卡、这些设置以及程序崩溃的位置。
 save-exists = 已有名为“{ $name }”的存档。
+# in the name of a new savegame, after that of the map
+save-date = { $month }-{ $day } { $time }
+save-months = 1 2 3 4 5 6 7 8 9 10 11 12
 game-folder-wrong = { $folder } 中没有 { $game }。
 opt-menu = 主菜单
 opt-menu-desc = 所有游戏共用的菜单，有三种风格，也可以使用《工人物语4》的原版菜单。使用原版菜单时只能启动《工人物语4》。

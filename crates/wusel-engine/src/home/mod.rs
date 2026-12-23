@@ -385,7 +385,7 @@ impl Home {
         }
     }
 
-    /// Somebody writes: a phone shows its keyboard.
+    /// Somebody writes without the keys on the screen: a phone shows its keyboard.
     pub fn is_typing(&self) -> bool {
         self.typing
     }
@@ -431,7 +431,7 @@ impl Home {
             self.heard(seat, heard);
         }
         self.look_bench();
-        self.typing = (0..wusel_input::seat::MAX_SEATS).any(|s| self.ui.typing(s).is_some());
+        self.typing = self.ui.wants_keyboard();
         self.look();
         // answers may ask for more
         for _ in 0..8 {

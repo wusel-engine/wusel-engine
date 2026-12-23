@@ -227,7 +227,8 @@ impl Place {
     /// What this seat's keys mean at the moment.
     pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
         let pad = matches!(self.hints, Hints::Pad(_));
-        let naming = self.ui.windows().last() == Some(&Window::Save) && !pad && !self.touch;
+        // (fingers and a controller have letters on the screen)
+        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && !pad && !self.touch;
         if self.typing.is_some() || naming {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }

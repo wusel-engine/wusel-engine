@@ -198,7 +198,6 @@ flow-stat-all = Numbers
 ## In-game panels (ui/)
 
 ui-back = Back
-ui-save-default-name = Game { $time }
 ui-autosave-off = Autosave: off
 ui-autosave-every = Autosave: every { $count } min
 ui-health = Health: { $percent } %
@@ -312,6 +311,9 @@ opt-show-changelog-desc = After an update, show once what changed in the new ver
 opt-crash-reports = Crash reports
 opt-crash-reports-desc = If the game crashes, send a short report so the error can be fixed. It holds no personal data: only the version, the operating system, the graphics card, these settings and where in the program it crashed.
 save-exists = There is already a savegame called "{ $name }".
+# in the name of a new savegame, after that of the map
+save-date = { $day } { $month } { $time }
+save-months = Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
 game-folder-wrong = There is no { $game } in { $folder }.
 opt-menu = Main menu
 opt-menu-desc = The menu for all games, in one of three looks, or the original one of Settlers IV. With the original one only Settlers IV can be started.

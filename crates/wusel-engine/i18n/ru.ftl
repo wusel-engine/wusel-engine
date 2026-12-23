@@ -198,7 +198,6 @@ flow-stat-all = Числа
 ## In-game panels (ui/)
 
 ui-back = Назад
-ui-save-default-name = Игра { $time }
 ui-autosave-off = Автосохранение: выкл
 ui-autosave-every = Автосохранение: каждые { $count } мин
 ui-health = Здоровье: { $percent } %
@@ -314,6 +313,9 @@ opt-show-changelog-desc = После обновления один раз пок
 opt-crash-reports = Отчёты о сбоях
 opt-crash-reports-desc = Если игра аварийно завершится, отправляется короткий отчёт, чтобы ошибку можно было исправить. Никаких личных данных: только версия, операционная система, видеокарта, эти настройки и место в программе, где произошёл сбой.
 save-exists = Сохранение с именем «{ $name }» уже есть.
+# in the name of a new savegame, after that of the map
+save-date = { $day } { $month } { $time }
+save-months = янв фев мар апр мая июн июл авг сен окт ноя дек
 game-folder-wrong = В { $folder } нет { $game }.
 opt-menu = Главное меню
 opt-menu-desc = Меню для всех игр в одном из трёх стилей или оригинальное меню The Settlers IV. С оригинальным меню можно запустить только The Settlers IV.

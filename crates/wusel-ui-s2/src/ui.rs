@@ -268,7 +268,8 @@ impl Ui {
         if self.single() {
             let (x, y) = match self.is_first() {
                 // Always at the same place, just above the panel.
-                true => (self.panel().x + 96, self.panel().y - 19 - h),
+                true if size.0 == first::WINDOW.0 => (self.panel().x + 96, self.panel().y - 19 - h),
+                true => ((self.size.0 - size.0) / 2, self.panel().y - 19 - h),
                 false => ((self.size.0 - size.0) / 2, (self.size.1 - h) / 2),
             };
             return rect(x.max(0), y.max(0), size.0, h);
@@ -857,11 +858,29 @@ impl Ui {
                         out.push(Action::Play(Click::Button));
                         self.run(game, window, item.act, out);
                     }
+                    Kind::Edit { text } if self.touch => {
+                        out.push(Action::Play(Click::Button));
+                        self.open_letters(game, text);
+                    }
                     _ => {}
                 }
             }
         }
         true
+    }
+
+    /// Letters on the screen for the field with this text.
+    fn open_letters(&mut self, game: &dyn Game, text: &str) {
+        if self.windows.last().is_none_or(|w| w.window == Window::Letters) {
+            return;
+        }
+        self.open(game, Window::Letters);
+        if let Some(w) = self.windows.last_mut()
+            && text != game.save_name()
+        {
+            // (a name that was only suggested makes room for the player's own)
+            w.state.text = text.to_string();
+        }
     }
 
     fn fold(&mut self, i: usize, out: &mut Vec<Action>) {
@@ -989,7 +1008,7 @@ impl Ui {
             Act::Done => {
                 let text = std::mem::take(&mut s.text);
                 self.close(i);
-                if let Some(below) = self.windows.last_mut() {
+                if let Some(below) = self.windows.last_mut().filter(|_| !text.trim().is_empty()) {
                     below.state.text = text;
                 }
             }
@@ -1316,7 +1335,7 @@ impl Ui {
             let field = p.items.iter().any(|i| matches!(i.kind, Kind::Edit { .. }));
             let main = |a: &Act| match a {
                 Act::All(all) => matches!(all[..], [Act::Close, Act::Game(_)]),
-                Act::Close => true,
+                Act::Close | Act::Done => true,
                 _ => false,
             };
             return (field || p.modal) && self.press_where(game, out, main);
@@ -1326,12 +1345,7 @@ impl Ui {
         self.windows[i].chosen = Some(item.at);
         match item.kind {
             Kind::Slider { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
-            Kind::Edit { text } if self.windows[i].window != Window::Letters => {
-                self.open(game, Window::Letters);
-                if let Some(w) = self.windows.last_mut() {
-                    w.state.text = text;
-                }
-            }
+            Kind::Edit { text } => self.open_letters(game, &text),
             Kind::Button { .. } => {
                 out.push(Action::Play(Click::Button));
                 self.run(game, id, item.act, out);

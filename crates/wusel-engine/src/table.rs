@@ -133,6 +133,8 @@ pub trait Table {
     fn is_typing(&self) -> bool {
         false
     }
+    /// A name for a new savegame, for a window that asks for one.
+    fn save_name(&mut self, _name: String) {}
     /// What it remembers of the people here and is worth keeping in a savegame,
     /// by player; text that later versions can still read.
     fn memory(&mut self) -> Vec<(u8, String)> {
@@ -208,6 +210,8 @@ pub struct Play {
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
     title: String,
+    /// The minute, and the number of savegames, for which the table has a name for a new one.
+    named: Option<(u64, u32)>,
     /// Campaign and mission, for savegames.
     pub mission: Option<(String, String)>,
     replay: Option<Recorder>,
@@ -273,7 +277,7 @@ impl Play {
             said: session.chat().len(),
             listened: None,
             resyncs: session.resyncs(),
-            banner: None, title, mission: None, replay, autosave,
+            banner: None, title, named: None, mission: None, replay, autosave,
             mode: None,
             playback: None,
             view: 0,
@@ -326,7 +330,7 @@ impl Play {
     fn remember(&mut self) {
         let desk = self.session.take_desk();
         if !desk.map.is_empty() {
-            self.title = desk.map.clone();
+            (self.title, self.named) = (desk.map.clone(), None);
         }
         self.table.remember(self.session.running(), &desk.memory);
     }
@@ -341,10 +345,11 @@ impl Play {
     pub fn save(&mut self, name: &str) -> Result<PathBuf> {
         let (desk, crew) = (self.desk(), self.session.crew_memory());
         let m = self.session.running();
-        // (Widelands does not ask for a name)
-        let minutes = m.seconds() / 60;
-        let made_up = format!("{} {}-{:02}", self.title, minutes / 60, minutes % 60);
-        let path = savegame::path_of(if name.is_empty() { &made_up } else { name }, m);
+        // (Settlers III and Widelands do not ask for a name)
+        let path = match name {
+            "" => savegame::path_of(&savegame::suggest(&self.title), m),
+            name => savegame::path_of(name, m),
+        };
         let Some(roster) = self.session.roster() else {
             savegame::save_with(&path, m, &crew, self.texture_set, &desk)?;
             crate::platform::get().saved(&path);
@@ -537,6 +542,12 @@ impl Play {
         if banner != self.banner {
             self.table.banner(banner.as_deref());
             self.banner = banner;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let now = Some((now.as_secs() / 60, savegame::written()));
+        if self.named != now {
+            self.named = now;
+            self.table.save_name(savegame::suggest(&self.title));
         }
         const LISTEN_TICKS: u32 = 20;
         let tick = self.session.running().tick();

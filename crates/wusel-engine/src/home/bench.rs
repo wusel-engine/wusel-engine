@@ -409,7 +409,7 @@ impl Home {
         let Some(b) = &mut self.bench else { return };
         b.desk.set_screen(screen);
         let mut all = b.desk.frame(dt, size);
-        self.typing = b.desk.is_typing();
+        self.typing = b.desk.wants_keyboard();
         if let Some((frames, _)) = &mut b.trial {
             if *frames > 0 {
                 *frames -= 1;

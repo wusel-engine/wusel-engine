@@ -380,6 +380,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn save_name(&mut self, name: String) {
+        self.table.client().save_name = name;
+    }
+
     /// The letters of the people at this screen, by player.
     fn memory(&mut self) -> Vec<(u8, String)> {
         let mut players: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();

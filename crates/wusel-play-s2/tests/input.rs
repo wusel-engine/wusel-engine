@@ -187,23 +187,102 @@ fn several_people() {
     assert!(!desk.table.place(1).lost);
 }
 
-/// A castle, a woodcutter and the road to him, in the first game.
-#[test]
-fn the_first_game_by_mouse() {
+/// A new match of the first game, before the castle stands, if its files are there.
+fn new_land() -> Option<(std::path::PathBuf, State)> {
     use wusel_formats_s1::map::World;
     use wusel_s2::first::Level;
     let folder = std::env::var_os("WUSEL_DATA_S1").map(std::path::PathBuf::from).filter(|p| p.is_dir());
-    let Some(folder) = folder else { return eprintln!("skipped: WUSEL_DATA_S1 names no folder of The Settlers") };
+    let Some(folder) = folder else {
+        eprintln!("skipped: WUSEL_DATA_S1 names no folder of The Settlers");
+        return None;
+    };
+    let world = World::from_path("8667715887436237-3.s1world".as_ref()).unwrap();
+    let level = Some(Level { supplies: 20, growth: 20 });
+    let party = PlayerSetup { first: level, ..PlayerSetup::human(Nation::Romans) };
+    let options = wusel_s2::settings::Options { influence: true, ..Default::default() };
+    let settings = Settings { exploration: Exploration::Disabled, options, ..Default::default() };
+    let (none, usual) = Default::default();
+    Some((folder, State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap()))
+}
+
+/// A saved game needs one tap for its name, and takes another one from the letters on the
+/// screen; and whoever has had enough is let go.
+#[test]
+fn saves_and_leaves_by_touch() {
+    use wusel_play_s2::Out;
+    const PHONE: (u32, u32) = (2400, 1080);
+    let mut desks = Vec::new();
+    desks.extend(desk(&[Some(0)], Options::recommended(), PHONE).map(|d| d.0));
+    if let Some(((folder, state), gpu)) = new_land().zip(gpu()) {
+        desks.push(Desk::first(gpu, folder, state, &[Some(0)], Options::recommended(), PHONE));
+    }
+    for mut desk in desks {
+        desk.finger(1, TouchPhase::Down, (5.0, 5.0));
+        desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));
+        let name = "The Bay - 23 Dec 21.40";
+        desk.table.client().save_name = name.into();
+        // The button for the main menu: the last large one in the first game, else the second one.
+        let ui = &desk.table.place(0).ui;
+        let ((w, h), scale) = (ui.size(), ui.scale());
+        let bar = ui.look.size(wusel_ui_s2::look::Pic::Part(wusel_ui_s2::look::Part::Bar));
+        let menu = match ui.look.first.is_some() {
+            true => (w / 2 - 176 + 272, h - 20),
+            false => ((w - bar.w) / 2 + 44 + 37 + 18, h - bar.h + 20),
+        };
+        let menu = (menu.0 as f32 * scale as f32, menu.1 as f32 * scale as f32);
+        let to_end = |desk: &mut Desk| {
+            desk.tap(menu);
+            assert_eq!(desk.table.place(0).ui.windows(), [Window::MainMenu]);
+            // (in the second game over the options)
+            let end = Act::Open(Window::EndGame);
+            if desk.find_control(0, |a| *a == end).is_none() {
+                desk.tap(desk.at_control(0, |a| *a == Act::Open(Window::GameMenu)));
+            }
+            desk.tap(desk.at_control(0, |a| *a == end));
+        };
+        let saves = |a: &Act| matches!(a, Act::All(all) if all.iter().any(|a| matches!(a, Act::Game(Action::Save(_)))));
+        to_end(&mut desk);
+        desk.tap(desk.at_control(0, |a| *a == Act::Open(Window::Save)));
+        desk.tap(desk.at_control(0, saves));
+        assert_eq!(desk.outs, [Out::Save(name.into())]);
+        desk.outs.clear();
+        assert_ne!(desk.table.place(0).ui.windows().last(), Some(&Window::Save));
+
+        if !desk.table.place(0).ui.windows().is_empty() {
+            desk.table.place_mut(0).ui.close_all();
+        }
+        to_end(&mut desk);
+        desk.tap(desk.at_control(0, |a| *a == Act::Open(Window::Save)));
+        desk.draw("save-by-touch");
+        desk.tap(desk.at_field(0));
+        assert_eq!(desk.table.place(0).ui.windows().last(), Some(&Window::Letters));
+        // The system's keyboard would cover them.
+        assert!(!desk.table.is_typing());
+        for c in ["o", "k", "2"] {
+            let key = |a: &Act| matches!(a, Act::Letter(l) if l.to_string().eq_ignore_ascii_case(c));
+            desk.tap(desk.at_control(0, key));
+        }
+        desk.draw("letters-by-touch");
+        desk.tap(desk.at_control(0, |a| *a == Act::Done));
+        desk.tap(desk.at_control(0, saves));
+        assert!(matches!(&desk.outs[..], [Out::Save(name)] if name.eq_ignore_ascii_case("ok2")), "{:?}", desk.outs);
+        desk.outs.clear();
+
+        desk.table.place_mut(0).ui.close_all();
+        to_end(&mut desk);
+        let quits = |a: &Act| matches!(a, Act::All(all) if all.contains(&Act::Game(Action::Quit)));
+        desk.tap(desk.at_control(0, quits));
+        assert_eq!(desk.outs, [Out::Leave]);
+    }
+}
+
+/// A castle, a woodcutter and the road to him, in the first game.
+#[test]
+fn the_first_game_by_mouse() {
     for options in [Options::vanilla(), Options::vanilla_plus(), Options::recommended()] {
-        let Some(gpu) = gpu() else { return };
-        let world = World::from_path("8667715887436237-3.s1world".as_ref()).unwrap();
-        let level = Some(Level { supplies: 20, growth: 20 });
-        let party = PlayerSetup { first: level, ..PlayerSetup::human(Nation::Romans) };
-        let settings = Settings { exploration: Exploration::Disabled, options: wusel_s2::settings::Options { influence: true, ..Default::default() }, ..Default::default() };
-        let (none, usual) = Default::default();
-        let state = State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap();
+        let Some(((folder, state), gpu)) = new_land().zip(gpu()) else { return };
         let castle = state.best_castle().unwrap();
-        let mut desk = Desk::first(gpu, folder.clone(), state, &[Some(0)], options, (1280, 960));
+        let mut desk = Desk::first(gpu, folder, state, &[Some(0)], options, (1280, 960));
         // The first click only looks at the place.
         desk.click(desk.at_node(0, castle));
         assert!(desk.orders.is_empty());

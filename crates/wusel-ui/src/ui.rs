@@ -1779,6 +1779,11 @@ impl Ui {
         }
     }
 
+    /// Somebody types who has no keys on the screen for it: a phone shows its keyboard.
+    pub fn wants_keyboard(&self) -> bool {
+        self.seats.iter().any(|s| s.edit.as_ref().is_some_and(|e| !e.board))
+    }
+
     /// Who types now, and what.
     pub fn typing(&self, seat: usize) -> Option<String> {
         self.seats[seat].edit.as_ref().map(|e| e.text.iter().collect())

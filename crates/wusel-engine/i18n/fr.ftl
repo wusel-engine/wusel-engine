@@ -199,7 +199,6 @@ flow-stat-all = Chiffres
 ## In-game panels (ui/)
 
 ui-back = Retour
-ui-save-default-name = Partie { $time }
 ui-autosave-off = Sauvegarde auto : non
 ui-autosave-every = Sauvegarde auto : toutes les { $count } min
 ui-health = Santé : { $percent } %
@@ -313,6 +312,9 @@ opt-show-changelog-desc = Après une mise à jour, montrer une fois ce qui a cha
 opt-crash-reports = Rapports de plantage
 opt-crash-reports-desc = Si le jeu plante, un court rapport est envoyé pour que l'erreur puisse être corrigée. Aucune donnée personnelle : seulement la version, le système d'exploitation, la carte graphique, ces réglages et l'endroit du programme où il a planté.
 save-exists = Il existe déjà une sauvegarde nommée « { $name } ».
+# in the name of a new savegame, after that of the map
+save-date = { $day } { $month } { $time }
+save-months = janv févr mars avr mai juin juil août sept oct nov déc
 game-folder-wrong = { $game } n'est pas dans { $folder }.
 opt-menu = Menu principal
 opt-menu-desc = Le menu de tous les jeux, dans l'un des trois styles, ou le menu original de The Settlers IV. Avec le menu original, seul The Settlers IV peut être lancé.

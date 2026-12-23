@@ -198,7 +198,6 @@ flow-stat-all = Zahlen
 ## Spieloberfläche (ui/)
 
 ui-back = Zurück
-ui-save-default-name = Spiel { $time }
 ui-autosave-off = Autospeichern: aus
 ui-autosave-every = Autospeichern: alle { $count } Min.
 ui-health = Gesundheit: { $percent } %
@@ -312,6 +311,9 @@ opt-show-changelog-desc = Nach einem Update einmal zeigen, was sich in der neuen
 opt-crash-reports = Absturzberichte
 opt-crash-reports-desc = Stürzt das Spiel ab, wird ein kurzer Bericht geschickt, damit der Fehler behoben werden kann. Er enthält keine persönlichen Daten: nur die Version, das Betriebssystem, die Grafikkarte, diese Einstellungen und wo im Programm der Absturz war.
 save-exists = Es gibt schon einen Spielstand namens „{ $name }“.
+# in the name of a new savegame, after that of the map
+save-date = { $day }. { $month } { $time }
+save-months = Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
 game-folder-wrong = In { $folder } ist kein { $game }.
 opt-menu = Hauptmenü
 opt-menu-desc = Das Menü für alle Spiele in einem von drei Stilen oder das Original-Menü von Siedler IV. Mit dem Original-Menü lässt sich nur Siedler IV starten.

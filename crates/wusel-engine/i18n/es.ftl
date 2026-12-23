@@ -199,7 +199,6 @@ flow-stat-all = Cifras
 ## Paneles del juego (ui/)
 
 ui-back = Atrás
-ui-save-default-name = Partida { $time }
 ui-autosave-off = Autoguardado: no
 ui-autosave-every = Autoguardado: cada { $count } min
 ui-health = Salud: { $percent } %
@@ -313,6 +312,9 @@ opt-show-changelog-desc = Tras una actualización, mostrar una vez lo que ha cam
 opt-crash-reports = Informes de fallos
 opt-crash-reports-desc = Si el juego se cierra por un fallo, se envía un breve informe para poder corregir el error. Sin datos personales: solo la versión, el sistema operativo, la tarjeta gráfica, estos ajustes y en qué parte del programa falló.
 save-exists = Ya hay una partida guardada llamada «{ $name }».
+# in the name of a new savegame, after that of the map
+save-date = { $day } { $month } { $time }
+save-months = ene feb mar abr may jun jul ago sep oct nov dic
 game-folder-wrong = { $game } no está en { $folder }.
 opt-menu = Menú principal
 opt-menu-desc = El menú de todos los juegos en uno de tres estilos, o el original de The Settlers IV. Con el original solo se puede iniciar The Settlers IV.

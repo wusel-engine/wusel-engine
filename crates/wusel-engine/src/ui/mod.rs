@@ -273,6 +273,8 @@ pub struct Ui {
     pub script: script::ScriptUi,
     /// Load/save page.
     saves: saves::SavePage,
+    /// Name of the map or mission, for a new save.
+    pub map_title: String,
     /// Spell chosen in the magic side bar: the next map click casts it.
     pub spell: Option<u8>,
     /// Statistics samples (one per game minute) and the next sample tick.
@@ -434,6 +436,7 @@ impl Ui {
             held: None,
             tip: None,
             ext_tips: crate::settings::get().ext_tips,
+            map_title: String::new(),
             label: Default::default(),
             explained: None,
             commands: Vec::new(),

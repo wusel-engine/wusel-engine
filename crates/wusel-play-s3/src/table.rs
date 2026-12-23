@@ -327,10 +327,11 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat: the client's own keys have to wait, and a phone
-    /// shows its keyboard.
+    /// Text goes to a seat that has no letters on the screen: a phone shows its
+    /// keyboard.
     pub fn is_typing(&self) -> bool {
-        self.places.iter().any(|p| p.contexts(&self.shared).contains(&Context::Text))
+        let own = |p: &Place| p.ui.page() == Some(Page::Letters);
+        self.places.iter().any(|p| p.contexts(&self.shared).contains(&Context::Text) && !own(p))
     }
 
     // --- A match that nobody plays here ---
