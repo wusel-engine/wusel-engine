@@ -1,0 +1,17 @@
+[package]
+name = "wusel-view-wl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Draws a match of Widelands"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck = { version = "1.25.2", features = ["derive"] }
+log.workspace = true
+png.workspace = true
+wgpu = "30.0.1"
+wusel-formats-wl = { path = "../wusel-formats-wl" }
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-s2 = { path = "../wusel-s2" }
+wusel-wl = { path = "../wusel-wl" }

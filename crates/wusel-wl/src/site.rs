@@ -34,7 +34,7 @@ pub struct Site {
     pub(crate) spare: Vec<(WareId, u32)>,
     pub(crate) fetch: u32,
     /// Enhanced so many times while it was being built.
-    pub(crate) stages: u32,
+    pub stages: u32,
     /// For the stock when it is finished.
     pub(crate) wares: Vec<(WareId, u32)>,
     pub(crate) workers: Vec<Id>,

@@ -43,6 +43,7 @@ game from the player's own installation.
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
+| `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II), with the table of what corresponds to what |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |

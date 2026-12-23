@@ -349,6 +349,19 @@ impl Batch {
             tint,
         ));
     }
+
+    /// Like [`Self::push_scaled`], only what lies below a line: `from` is its height in the
+    /// sprite's own pixels, seen from its anchor (above it: negative).
+    pub fn push_below(&mut self, s: &SpriteRef, at: [f32; 2], k: f32, from: f32, tint: [u8; 4]) {
+        let d = s.drawn();
+        let from = from.max(d.offset[1]);
+        let left = d.offset[1] + d.size[1] - from;
+        if left <= 0.0 {
+            return;
+        }
+        let v0 = d.uv[3] - (d.uv[3] - d.uv[1]) * left / d.size[1];
+        self.items.push(d.instance([at[0] + d.offset[0] * k, at[1] + from * k], [d.size[0] * k, left * k], [d.uv[0], v0, d.uv[2], d.uv[3]], tint));
+    }
 }
 
 pub struct SpritePipeline {

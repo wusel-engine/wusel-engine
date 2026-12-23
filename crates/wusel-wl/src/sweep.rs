@@ -205,6 +205,10 @@ fn every_building_works() {
                 }
             }
         }
+        // a match for `wl-view --save`
+        if let Some(folder) = std::env::var_os("WUSEL_WL_SAVES") {
+            std::fs::write(std::path::Path::new(&folder).join(format!("{tribe}.wl")), s.save()).unwrap();
+        }
         println!("{} ms for an hour; {} things", begin.elapsed().as_millis(), s.things().count());
         for (i, (id, name)) in all.iter().enumerate() {
             let Some(b) = s.as_building(*id) else {

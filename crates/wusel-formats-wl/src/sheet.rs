@@ -20,7 +20,7 @@ use crate::{Error, Result};
 const MAX_BYTES: usize = 128 << 20;
 
 /// Pixels per point of the map.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Scale {
     Half,
     One,

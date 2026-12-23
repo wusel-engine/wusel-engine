@@ -199,7 +199,7 @@ impl State {
     }
 
     /// The nodes under it, its door first.
-    pub(crate) fn nodes_of(&self, at: Pt, kind: BuildingId) -> Vec<Pt> {
+    pub fn nodes_of(&self, at: Pt, kind: BuildingId) -> Vec<Pt> {
         let mut out = vec![at];
         if self.building_size(kind) == 3 {
             out.extend([Dir::W, Dir::NW, Dir::NE].map(|d| self.ground.next(at, d)));

@@ -5104,6 +5104,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-view-wl"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats-wl",
+ "wusel-gpu",
+ "wusel-s2",
+ "wusel-wl",
+]
+
+[[package]]
 name = "wusel-warpzone"
 version = "0.3.0"
 dependencies = [
