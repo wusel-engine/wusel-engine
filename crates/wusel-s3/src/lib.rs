@@ -294,8 +294,7 @@
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
 //! the end); a smith who asks for a missing tool clears the wish of everyone
-//! who waits for one, until they look for it again; the gifts a priest conjures
-//! up can be any good, useful or not.
+//! who waits for one, until they look for it again.
 //!
 //! # Differences from JSettlers
 //!
@@ -354,7 +353,8 @@
 //!   bowmen, too.
 //! * 40 goods are changed and 48 moved, not 41, and only those that lie there
 //!   for everybody. Carriers on the way to them look for others.
-//! * Gifts are one to five stacks of one to eight goods.
+//! * Gifts are four heaps out of the eight a people has; the original's lists
+//!   and amounts are known from thirty casts only.
 //! * Fire is more likely in the middle than at the edge; there it is the other
 //!   way round.
 //! * Trees and stones do not grow under people.

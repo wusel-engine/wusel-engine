@@ -576,7 +576,7 @@ fn usual_spell(spell: Spell) -> Magic {
         S::Defeatism | S::IncreaseMorale | S::MotivateSwordsman | S::Shield | S::DestroyArrows | S::FreezeFoes => 25,
         S::SendFoes | S::CallHelp => 20,
         S::Defect | S::CurseBowman => 10,
-        S::Gifts => 5,
+        S::Gifts => 4,
         // all of them
         S::BurnForest => 500,
         S::GreenThumb => 1,

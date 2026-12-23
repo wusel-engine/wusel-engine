@@ -257,17 +257,28 @@ fn gifts_fall_from_the_sky() {
     let mut s = village();
     let mage = priest(&mut s, at(60, 60));
     let all = |s: &mut State| Good::droppable().iter().map(|&g| amount(s, g)).collect::<Vec<_>>();
-    let mut seen = 0;
-    for i in 0..8 {
+    s.players[0].mana.add(10_000);
+    let mut with_gold = 0;
+    let mut kinds = std::collections::BTreeSet::new();
+    for i in 0..20 {
         let before = all(&mut s);
-        let p = at(60 + 8 * (i % 3), 60 + 8 * (i / 3));
+        let p = at(60 + 8 * (i % 5), 60 + 8 * (i / 5));
         cast(&mut s, mage, Spell::Gifts, p);
         let after = all(&mut s);
-        let new: Vec<u32> = after.iter().zip(&before).map(|(a, b)| a - b).collect();
-        assert!((1..=40).contains(&new.iter().sum::<u32>()), "{new:?}");
-        seen += new.iter().filter(|&&n| n > 0).count();
+        let new: Vec<(Good, u32)> =
+            Good::droppable().iter().zip(after.iter().zip(&before)).filter(|x| x.1.0 > x.1.1).map(|(g, (a, b))| (*g, a - b)).collect();
+        assert!((1..=4).contains(&new.len()) && (4..=32).contains(&new.iter().map(|n| n.1).sum::<u32>()), "{new:?}");
+        with_gold += new.iter().filter(|n| n.0 == Good::Gold).count();
+        kinds.extend(new.iter().map(|n| n.0));
     }
-    assert!(seen >= 10);
+    // what the Romans get
+    use Good::*;
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), {
+        let mut all = vec![Gold, Iron, Coal, Sword, Bow, FishingRod, Scythe];
+        all.sort();
+        all
+    });
+    assert!((9..=19).contains(&with_gold), "{with_gold}");
 }
 
 // --- people ---

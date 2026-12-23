@@ -14,7 +14,7 @@
 use crate::arena::MovableId;
 use crate::geo::{Circle, Pos, rings};
 use crate::ground::{Crop, Standing};
-use crate::kinds::{Arm, Good, Landscape, MAX_RESOURCE, MovableKind, Resource, STACK_SIZE};
+use crate::kinds::{Arm, Good, Landscape, MAX_RESOURCE, MovableKind, People, Resource};
 use crate::magic::Spell;
 use crate::movable::{Movable, units};
 use crate::numbers::{Magic, influence_of};
@@ -47,6 +47,18 @@ impl Spell {
             Spell::SummonForest => 18,
             Spell::RomanEye => 32,
         })
+    }
+}
+
+/// What priests of a people conjure up, each with the least and the most
+/// pieces: what lay there after thirty casts in the original.
+fn gift_goods(people: People) -> [(Good, u32, u32); 7] {
+    use Good::*;
+    match people {
+        People::Roman => [(Gold, 3, 5), (Iron, 2, 5), (Coal, 4, 8), (Sword, 1, 4), (Bow, 2, 4), (FishingRod, 1, 2), (Scythe, 1, 2)],
+        People::Egyptian => [(Fish, 3, 6), (Stone, 4, 8), (Meat, 1, 3), (Coal, 3, 8), (Spear, 1, 4), (Pick, 1, 2), (Gems, 2, 3)],
+        People::Asian => [(Coal, 4, 8), (Sulfur, 2, 5), (Iron, 2, 5), (Meat, 1, 3), (Bow, 2, 4), (Sword, 1, 4), (Saw, 1, 2)],
+        People::Amazon => [(Flour, 2, 6), (Sulfur, 2, 5), (Gems, 2, 3), (Bow, 2, 4), (Sword, 1, 4), (Pick, 1, 2), (Blade, 1, 2)],
     }
 }
 
@@ -276,23 +288,25 @@ impl World<'_> {
         places
     }
 
+    /// A few heaps on neighbouring places, on the own land or that of nobody.
     fn make_gifts(&mut self, c: Cast) -> Vec<Pos> {
-        let mut free = self.circle(c.at, c.magic.radius);
-        free.retain(|&p| {
-            let is_open = !self.g.is_blocked(p) && !self.g.is_protected(p);
-            is_open && (self.g.owner(p).is_none() || self.is_land_of_team(p, c.player))
-        });
+        let is_open = |w: &Self, p: Pos| {
+            let is_free = !w.g.is_blocked(p) && !w.g.is_protected(p);
+            is_free && (w.g.owner(p).is_none() || w.is_land_of_team(p, c.player))
+        };
+        let near = self.circle_from(c.at, c.magic.radius, c.at);
+        let Some(center) = near.into_iter().find(|&p| is_open(self, p)) else { return Vec::new() };
+        let goods = gift_goods(self.s.players[c.player as usize].people);
         let mut places = Vec::new();
-        for _ in 0..1 + self.s.rng.below(c.magic.limit) {
-            if free.is_empty() {
-                break;
+        for _ in 0..c.magic.limit {
+            // the first of them comes twice as often
+            let nth = self.s.rng.below(goods.len() as u32 + 1).saturating_sub(1);
+            let (good, least, most) = goods[nth as usize];
+            for _ in 0..least + self.s.rng.below(most - least + 1) {
+                if let Some(p) = self.drop_good_near(center, good).filter(|p| !places.contains(p)) {
+                    places.push(p);
+                }
             }
-            let p = free.remove(self.s.rng.below(free.len() as u32) as usize);
-            let good = Good::droppable()[self.s.rng.below(Good::DROPPABLE as u32) as usize];
-            for _ in 0..1 + self.s.rng.below(STACK_SIZE as u32) {
-                self.drop_good(p, good);
-            }
-            places.push(p);
         }
         places
     }
