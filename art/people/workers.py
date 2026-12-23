@@ -143,23 +143,20 @@ def vessel(s, b, x, kind="jug", drink="wine"):
 
 @figure("s3-roman-servant", "s3", MAN, {**ROME, **GEAR}, serving(12))
 def _(s, b, x):
-    """White sleeves, a white sash over the shoulder, a thin wreath in the hair."""
-    roman(s, b, sleeve=("linen", .6, .5))
-    robe_sash(s, b, "linen", 1.9)
-    wreath(s, b, "leaf", 14, 15)
+    """The dress of every day with a white sash around the waist, its ends hang down at the side."""
+    roman(s, b)
+    belt(s, b, "linen", .14, .7, 2.0, None)
+    p = b.pelvis + b.H @ V(3.6, 4.6, 1.4)
+    s.tube([p, p + b.H @ V(1.2, .8, -2.4), p + b.H @ V(1.4, 1.0, -5.0)], [(1.0, .5), (1.4, .5), (1.5, .4)], "linen", 8, 3, side=b.H @ unit(V(-.7, .7, 0)))
     vessel(s, b, x, "jug", "wine")
-
-
-def robe_sash(s, b, mat, wide=3.6):
-    strap(s, b, [(.98, 62, 2.8, 3.6), (.86, 40, 3.9, 4.9), (.6, 8, 5.2, 5.9), (.35, -28, 5.6, 6.1), (.14, -70, 5.5, 6.1), (.12, -120, 5.5, 6.1), (.35, -165, 5.6, 6.1), (.65, 160, 5.2, 5.8), (.88, 120, 3.8, 4.8), (.98, 92, 2.8, 3.6)], wide, mat, .8)
 
 
 def wreath(s, b, mat="leaf", gap=22, n=14, bloom=None):
     r, R = b.b["head"], b.HEAD @ turn(0, -8)
     for i in range(n):
         a = math.radians(gap + (360 - 2 * gap) * i / (n - 1))
-        p = b.head + R @ V(math.cos(a) * (r + .6), math.sin(a) * (r + .6), r * .45 + .3 * (i % 2))
-        s.blob(p, (.7, 1.3, .65), bloom[i % len(bloom)] if bloom and i % 2 else mat, R @ turn(math.degrees(a)), (6, 8))
+        p = b.head + R @ V(math.cos(a) * (r + .15), math.sin(a) * (r + .15), r * .45 + .3 * (i % 2))
+        s.blob(p, (.6, 1.25, .55), bloom[i % len(bloom)] if bloom and i % 2 else mat, R @ turn(math.degrees(a)), (6, 8))
 
 
 @figure("s3-egyptian-servant", "s3", MAN, {**EGYPT, **GEAR, **dict(cloth=C(248, 244, 238, vary=.08, grain=(.35, .35, .35)), jug=C(60, 84, 196, shine=.25), jug2=C(240, 186, 50))}, serving(12))
@@ -173,9 +170,10 @@ def _(s, b, x):
 
 @figure("s3-asian-servant", "s3", MAN, {**ASIA, **GEAR, **dict(jug=C(214, 226, 226, shine=.3), jug2=C(60, 100, 190))}, serving(12))
 def _(s, b, x):
-    """A shirt to the knee with white sleeves, wooden beads, a bowl."""
-    asian(s, b, bare=False, sleeve=("linen", .8, .6))
-    tunic(s, b, "team", low=-5.4)
+    """A shirt to the knee, wooden beads, a white bowl."""
+    asian(s, b, bare=False)
+    tunic(s, b, "team", low=-5.0)
+    belt(s, b, "linen", .14, .6, 1.4, None)
     beads(s, b, .93, 4.6, 5.2, ("strap",), 12, .75, .4)
     vessel(s, b, x, "bowl", "milk")
 
@@ -261,45 +259,30 @@ def sneak(s, b, x):
     pick(s, b)
 
 
-def masked(s, b):
-    """A dark cloth over nose and mouth."""
-    r = b.b["head"]
-    s.cap(b.head, b.HEAD @ turn(180, 180), (r * 1.0, r * .97, r * 1.0), lambda a: 14, .55, "black", top=66)
-
-
 @figure("s3-roman-saboteur", "s3", MAN, {**ROME, **GEAR}, sabotage(12))
 def _(s, b, x):
-    """Shirt and breeches of the player's colour, a dark cap."""
-    roman(s, b, shoes="shoes", leggings=("team", 1.4, .5), sleeve=("team", 1.4, .7))
-    r = b.b["head"]
-    s.cap(b.head, b.HEAD, (r * .97, r * .96, r * 1.05), lambda a: 40 - 30 * smooth(60, 130, abs(a)), .8, "black")
+    """The dress of every day; the keg and the pick tell what he is up to."""
+    roman(s, b)
     belt(s, b, "strap", .10, .6, 1.4, None)
     sneak(s, b, x)
 
 
 @figure("s3-egyptian-saboteur", "s3", MAN, {**EGYPT, **GEAR, **dict(cloth=C(248, 244, 238, vary=.08, grain=(.35, .35, .35)))}, sabotage(12))
 def _(s, b, x):
-    face(s, b)
-    nemes(s, b, "cloth", "blue", "blue")
-    limbs(s, b, shoes="bare", cuffs="leather")
-    tunic(s, b, "team")
-    belt(s, b, "leather", .12, .6, 1.4, None)
+    egyptian(s, b, cuffs="leather")
     sneak(s, b, x)
 
 
 @figure("s3-asian-saboteur", "s3", MAN, {**ASIA, **GEAR}, sabotage(12))
 def _(s, b, x):
-    asian(s, b, bare=False, sleeve=("team", 1.3, .7))
-    masked(s, b)
+    asian(s, b, bare=False)
     belt(s, b, "black", .12, .6, 1.6, None)
     sneak(s, b, x)
 
 
 @figure("s3-amazon-saboteur", "s3", WOMAN, {**AMAZON, **GEAR, **dict(hair=C(196, 74, 20))}, sabotage(12))
 def _(s, b, x):
-    """Red hair, wide trousers of the player's colour."""
-    amazon(s, b, low=-3.0, leggings=("team", 1.4, 1.0), sleeve=("team", .9, .6))
-    headband(s, b, "black", .40, 1.2, .8, knot=False)
+    amazon(s, b)
     belt(s, b, "leather", .16, .6, 1.4, None)
     sneak(s, b, x)
 
@@ -375,15 +358,15 @@ def _(s, b, x):
     craft(s, b, x, firepot)
 
 
-@figure("s4-viking-ammoman", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **IRONMEN, **dict(cap=C(120, 74, 42))}, ammunition(13, ("coal", "sulfur")))
+@figure("s4-viking-ammoman", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **IRONMEN, **dict(mitt=C(44, 38, 42, shine=.2))}, ammunition(13, ("coal", "sulfur")))
 def _(s, b, x):
-    """Bare arms, a singed red beard; his kegs hold thunder."""
+    """Bald but for a singed red ring, bare arms, black gloves; his kegs hold thunder."""
     face(s, b, brow="hair", nose=1.1)
-    hair(s, b, style="bob", thick=.7, ridge=.4)
-    beard(s, b, "hair", 1.1)
-    limbs(s, b, shoes="boots", sleeve=("team", .5, .6), cuffs="glove", leggings=("trousers", 1.35, .3))
-    tunic(s, b)
-    apron(s, b, "leather", top=.66, low=-4.4, wide=60, bib=40)
+    hair(s, b, style="ring", thick=.8, ridge=.4)
+    beard(s, b, "hair", .9)
+    limbs(s, b, shoes="boots", gloves="mitt", leggings=("trousers", 1.35, .3))
+    tunic(s, b, low=-3.4)
+    apron(s, b, "leather", top=.14, low=-4.4, wide=60, bib=40)
     belt(s, b, "strap", .10, .6, 1.4)
     craft(s, b, x, keg)
 

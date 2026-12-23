@@ -96,7 +96,7 @@ def flames(s, at, d, t, size=1.0, seed=0):
 
 STEEL = dict(steel=C(116, 128, 134, shine=.42, rough=.3), steel2=C(84, 92, 98, shine=.25), grey=C(122, 124, 124, shine=.32, rough=.35), grey2=C(88, 90, 90, shine=.2), shaft=C(196, 126, 50), blade=C(150, 160, 168, shine=.4, rough=.3), cream=C(240, 204, 146, shine=.25), dark=C(52, 46, 48),
              fur=C(236, 234, 228, vary=.12, bump=.3), hide=C(228, 134, 40, vary=.08), spot=C(28, 16, 12), helm=C(62, 60, 116, shine=.4, rough=.35), helm2=C(48, 64, 70, shine=.45, rough=.35), brown=C(104, 66, 28), brace=C(150, 84, 34), brass=C(226, 164, 44, shine=.7, rough=.28), brass2=C(140, 88, 26, shine=.3))
-STEEL3 = {**STEEL, "steel": C(88, 102, 120, shine=1.0, rough=.2), "steel2": C(34, 40, 50, shine=.3), "bright": C(150, 172, 178, shine=.6, rough=.3), "wood": C(176, 92, 42), "shaft": C(232, 150, 52), "grip": C(246, 166, 40), "blade": C(150, 164, 176, shine=.6, rough=.3), "dark": C(30, 28, 34)}
+STEEL3 = {**STEEL, "steel": C(90, 102, 116, shine=.6, rough=.28), "steel2": C(34, 40, 50, shine=.3), "bright": C(176, 200, 204, shine=.5, rough=.35), "wood": C(176, 92, 42), "shaft": C(232, 150, 52), "grip": C(246, 166, 40), "blade": C(150, 164, 176, shine=.6, rough=.3), "dark": C(30, 28, 34)}
 SLIM = {**MAN, "hip": 15.0, "head": 4.75, "shoulder": (.80, 5.7), "arm": (2.05, 1.65, 1.75, 1.35), "leg": (3.1, 2.35, 2.45, 1.85), "girth": ((0, 1.07, 1.05), (.3, 1.03, 1.01), (.6, .99, .99), (.8, .98, 1.0), (1, .98, 1.0))}
 SLIM4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.3), "arm": (2.0, 1.6, 1.7, 1.25), "leg": (2.95, 2.1, 2.2, 1.55), "girth": ((0, .96, .92), (.3, .95, .92), (.6, .90, .90), (.8, .86, .94), (1, .88, .94))}
 STOUT4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.4), "arm": (2.3, 1.85, 1.9, 1.4), "leg": (2.95, 2.1, 2.2, 1.6), "girth": ((0, 1.05, 1.02), (.3, 1.07, 1.03), (.6, .97, .97), (.8, .90, .95), (1, .90, .94))}
@@ -385,7 +385,7 @@ pikeman("trojan", "s4", SLIM4, {**TROY, **ARMS, **STEEL}, _)
 
 # --- leaders of III: the armour of the soldiers with gold, the largest crest, the largest shield
 
-ASIAN = dict(steel=C(118, 130, 146, shine=.6, rough=.32))
+ASIAN = dict(steel=C(148, 158, 170, shine=.4, rough=.35), steel2=C(58, 64, 74, shine=.3))
 
 
 def leading(n):
@@ -425,15 +425,15 @@ def _(s, b, x):
     """Dark steel with golden edges, the highest brush, a cloak of the player's."""
     face(s, b)
     limbs(s, b, shoes="sandals", sleeve=("team", .40, .5), cuffs="brass")
-    tunic(s, b, "team", low=-3.6)
+    tunic(s, b, "team", low=-4.8)
     banded(s, b, "steel", "steel2", .06)
     ring(s, b, .06, 5.3, 5.9, .7, 1.2, "brass")
     caps(s, b, "white", .9)
     cloak(s, b, .05)
     casque(s, b, "steel", "brass", long=True)
-    bristles(s, b, ("team", "team", "team", "brass"), 1.45, 34, 172, base="brass", high=.4)
+    bristles(s, b, ("team",), 1.5, 34, 174, base="brass", high=.4)
     sword(s, b.arms["R"][2], points(b), 13, "blade", "grip", 0, 1.7)
-    shield(s, b, "round", 1.55, "team", "brass", "brass")
+    shield(s, b, "round", 1.6, "team", "brass", "white")
 
 
 @figure("s3-egyptian-leader", "s3", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15))}, leading(12), wide=True)
@@ -445,7 +445,7 @@ def _(s, b, x):
     limbs(s, b, shoes="bare", cuffs="blue")
     trunk(s, b, CHEST, "skin")
     muscles(s, b)
-    kilt(s, b, "team", low=-3.8, top=.2)
+    kilt(s, b, "team", low=-4.6, top=.2)
     ring(s, b, .14, 5.5, 6.0, .7, 1.2, "brass")
     banded(s, b, "blue", "dark", .46, False, None, 1)
     collar(s, b, "blue", "brass", 1.1)
@@ -459,7 +459,7 @@ def _(s, b, x):
     """Grey plates over red with golden shoulders, a golden crescent below the thick feather, a long curved sword."""
     face(s, b)
     limbs(s, b, shoes="shoes", leggings=("trousers", 1.6, .2), sleeve=("team", .9, .6), cuffs="dark")
-    tunic(s, b, "team", low=-3.4)
+    tunic(s, b, "team", low=-4.8)
     banded(s, b, "steel", "steel2", .1)
     ring(s, b, .10, 5.3, 5.9, .7, 1.2, "brass")
     caps(s, b, "steel", 1.1, edge="brass")
@@ -478,7 +478,7 @@ def warrior(s, b, metal="bright", long=-15.5, cuffs="bright"):
     trunk(s, b, SHE, "bodice", hem=False)
     trunk(s, b, SHE[3:], "skin", hem=False, out=.05)
     trunk(s, b, [(-2.6, 5.2, 5.8), (-1.0, 5.1, 5.7), (0, 4.6, 5.1), (.14, 4.1, 4.6)], "team", out=.3, close=False)
-    trunk(s, b, [(.50, 3.6, 4.0), (.62, 3.8, 4.3), (.80, 3.7, 4.3)], metal, out=.5, hem=False, close=False)
+    trunk(s, b, [(.60, 3.8, 4.3), (.68, 3.8, 4.3), (.80, 3.7, 4.3)], metal, out=.5, hem=False, close=False)
     bosom(s, b, metal, 1.02)
     ring(s, b, .10, 4.4, 4.9, .7, 1.2, "brown")
     sway = (b.legs["L"][1] + b.legs["R"][1]) / 2 - b.pelvis
@@ -550,7 +550,7 @@ def _(s, b, x, rank):
     """The bearer of the standard. Where he lifts it, wounds close. The best wears a lion's skin on the shoulders."""
     face(s, b)
     limbs(s, b, shoes="sandals", sleeve=("team", .40, .5), cuffs="brace")
-    tunic(s, b, "team", low=-3.6)
+    tunic(s, b, "team", low=-4.8)
     banded(s, b, "steel", "steel2", .06)
     caps(s, b, "white", .85)
     if rank == 3:
@@ -605,21 +605,21 @@ def _(s, b, x, rank):
         nemes(s, b, "hair", None, "blue")
     elif rank == 2:
         nemes(s, b, "hair", None, "brass")
-        tuft(s, b, "blue", .8, .95)
+        feathers(s, b, ("brass",), .8, 5, .8)
     else:
         golden(s, b)
         feathers(s, b)
     limbs(s, b, shoes="bare", cuffs="blue")
     trunk(s, b, CHEST, "skin")
     muscles(s, b)
-    kilt(s, b, top=.2, low=-4.0)
+    kilt(s, b, top=.2, low=-4.6)
     ring(s, b, .16, 5.5, 6.0, .5, .9, "dark")
     collar(s, b, "blue", ("white", "brass", "brass")[rank - 1], 1.0)
     if rank == 3:
         banded(s, b, "blue", "dark", .46, False, None, 1)
     strap(s, b, [(.95, 70, 2.9, 3.7), (.8, 40, 4.3, 5.3), (.5, 0, 5.4, 6.0), (.22, -50, 5.7, 6.2)], 1.5, "dark")
     bag(s, b, "leather2", -1, 1.3)
-    shield(s, b, "round", 1.15, "brass", "blue", "blue")
+    shield(s, b, "round", 1.35, "brass", "blue", "blue")
     k, t = x.get("load"), x.get("t") or 0
     h = b.arms["R"][2]
     if k == "sling":
@@ -653,7 +653,7 @@ def _(s, b, x, rank):
     """The lance that spits fire: a bamboo tube bound to a pole."""
     face(s, b)
     limbs(s, b, shoes="shoes", leggings=("trousers", 1.6, .15), sleeve=("team", .62, .5), cuffs="dark" if rank < 3 else "brass")
-    tunic(s, b, "team", low=-3.4)
+    tunic(s, b, "team", low=-4.8)
     banded(s, b, "steel", "steel2", .12)
     caps(s, b, "steel", .95)
     belt(s, b, "dark", .10, .6, 1.3, None if rank < 3 else "brass")
