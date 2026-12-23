@@ -257,6 +257,7 @@
 //! | what | here, as in the original | JSettlers |
 //! |---|---|---|
 //! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
 //!
 //! What is known to differ:
 //!

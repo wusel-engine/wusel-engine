@@ -150,6 +150,8 @@ struct Tribe {
     seats: usize,
     /// Stacks a trade ship holds.
     stacks: usize,
+    /// Mana for one offering.
+    offering: u32,
 }
 
 /// All numbers of a game. Times are milliseconds, distances tiles.
@@ -203,8 +205,7 @@ pub struct Numbers {
     pub metals: u32,
     pub metal_chance: u32,
 
-    /// Mana for one offering, and for a new big temple.
-    pub offering_mana: u32,
+    /// Mana for a new big temple.
     pub temple_mana: u32,
     /// Priests that come out of a big temple.
     pub priests: u8,
@@ -329,6 +330,11 @@ impl Numbers {
         [(Good::Plank, planks), (Good::Iron, iron)]
     }
 
+    /// Mana a people gets for one offering in a small temple.
+    pub fn offering_mana(&self, people: People) -> u32 {
+        self.tribes[people.index()].offering
+    }
+
     /// Units that fit on a ferry.
     pub fn seats(&self, people: People) -> usize {
         self.tribes[people.index()].seats
@@ -396,7 +402,6 @@ impl Numbers {
             charcoal_boards: 5,
             metals: 5,
             metal_chance: 40,
-            offering_mana: 1,
             temple_mana: 8,
             priests: 100,
             mage_range: 10,
@@ -456,7 +461,7 @@ fn usual_house(kind: BuildingKind) -> House {
         K::Dockyard => (3000, 4500, 0),
         K::MachineHall => (3000, 0, 0),
         K::PowderMaker => (3000, 5000, 0),
-        K::Temple => (0, 30_000, 0),
+        K::Temple => (0, 35_700, 0),
         // from priest to priest
         K::BigTemple => (300_000, 0, 0),
         // from settler to settler
@@ -618,6 +623,8 @@ fn usual_tribe(people: People) -> Tribe {
         ships: [ship(MovableKind::Ferry), ship(MovableKind::CargoShip)],
         seats: ferry::seats(people),
         stacks: ship_load(people).0,
+        // one jar of wine, beer or mead, but a barrel of liquor counts twice
+        offering: if people == People::Asian { 2 } else { 1 },
     }
 }
 
@@ -859,7 +866,12 @@ fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
             w.pieces(&whose, "amount.max", &mut n.metals, (1, 40));
             w.percent(&whose, "chance", &mut n.metal_chance, (1, 100));
         }
-        K::Temple => w.points(&whose, "mana", &mut n.offering_mana, (1, 100)),
+        K::Temple => {
+            for &people in People::ALL {
+                let offering = &mut n.tribes[people.index()].offering;
+                w.points(&whose.of_people(people), "mana", offering, (1, 100));
+            }
+        }
         K::BigTemple => {
             w.points(&whose, "mana", &mut n.temple_mana, (0, 1000));
             w.pieces(&whose, "priests", &mut n.priests, (0, 250));

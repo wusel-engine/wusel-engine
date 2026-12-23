@@ -82,11 +82,14 @@ fn gifts_become_mana() {
     assert!(run_until(&mut s, 60, |s| s.players[0].mana.amount == 1));
     let first = s.now;
     assert!(run_until(&mut s, 60, |s| s.players[0].mana.amount == 2));
-    assert_eq!(s.now - first, 30_000);
+    assert_eq!(s.now - first, 35_700);
     run(&mut s, 60);
     assert_eq!((s.players[0].mana.amount, s.players[0].mana.made), (3, 3));
     assert_eq!(amount(&mut s, Good::Wine), 0);
     assert!(matches!(&s.buildings.get(temple).unwrap().part, Part::Temple(_)));
+    // a barrel of liquor counts twice
+    let two: Vec<_> = People::ALL.iter().filter(|&&p| s.numbers().offering_mana(p) == 2).collect();
+    assert_eq!(two, [&People::Asian]);
     check(&mut s);
 }
 
