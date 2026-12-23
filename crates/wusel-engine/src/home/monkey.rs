@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Somebody who clicks, scrolls and types without any sense in a running match, to find what a
-//! window cannot bear. The same seed does the same things.
+//! Somebody who clicks, scrolls and types without any sense in a running match, on the pages or in
+//! the map editor, to find what a window cannot bear. The same seed does the same things.
 
+use super::Home;
 use crate::gpu::Gpu;
 use crate::split::{self, Screen};
 use crate::table::Play;
@@ -41,6 +42,73 @@ impl Dice {
     }
 }
 
+/// What can be clicked on.
+trait Toy {
+    /// `None`: there is nothing to do any more.
+    fn devices(&mut self) -> Option<&mut Devices>;
+    fn seats(&self) -> usize;
+    fn frame(&mut self, dice: &mut Dice) -> Result<()>;
+    fn picture(&mut self, to: &Path) -> Result<()>;
+}
+
+struct AtTable<'a> {
+    play: &'a mut Play,
+    gpu: &'a Gpu,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+}
+
+impl Toy for AtTable<'_> {
+    fn devices(&mut self) -> Option<&mut Devices> {
+        self.play.devices()
+    }
+    fn seats(&self) -> usize {
+        self.play.seats.len()
+    }
+    fn frame(&mut self, dice: &mut Dice) -> Result<()> {
+        self.play.frame(FRAME, self.size);
+        if self.play.paused() {
+            self.play.pause(dice.of(20) > 0);
+        }
+        Ok(())
+    }
+    fn picture(&mut self, to: &Path) -> Result<()> {
+        shot::render_to_png(self.gpu, self.format, self.size, to, |view, w, x| self.play.render(self.gpu, view, (w, x)))
+    }
+}
+
+/// The pages and the map editor.
+struct AtHome<'a> {
+    home: &'a mut Home,
+    gpu: &'a Gpu,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+}
+
+impl Toy for AtHome<'_> {
+    fn devices(&mut self) -> Option<&mut Devices> {
+        if self.home.desk().is_some() {
+            return self.home.desk().map(|d| &mut d.input.devices);
+        }
+        Some(&mut self.home.input.devices)
+    }
+    fn seats(&self) -> usize {
+        1
+    }
+    fn frame(&mut self, _: &mut Dice) -> Result<()> {
+        // (a match that would begin does not)
+        self.home.frame(FRAME, self.size);
+        let clock = self.home.clock;
+        self.home.ui.paint(clock);
+        Ok(())
+    }
+    fn picture(&mut self, to: &Path) -> Result<()> {
+        println!("on page {}", self.home.menu.page());
+        self.home.take_fresh(self.gpu, std::time::Duration::from_secs(5));
+        shot::render_to_png(self.gpu, self.format, self.size, to, |view, w, x| self.home.render(self.gpu, view, (w, x)))
+    }
+}
+
 /// `shot.png` becomes `shot-2.png`.
 fn numbered(file: &str, n: usize) -> PathBuf {
     let path = Path::new(file);
@@ -52,12 +120,21 @@ fn pad(n: usize) -> Handle {
     Handle(Source::Fed, n as u64)
 }
 
-/// The windows of Settlers I to III and Widelands. With several seats everybody has a controller,
-/// and the mouse goes where it wants.
-pub fn table(t: &mut Play, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), seed: u64, steps: usize, file: &str) -> Result<()> {
+/// The windows of Settlers I to III and Widelands.
+pub fn table(play: &mut Play, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), seed: u64, steps: usize, file: &str) -> Result<()> {
+    run(&mut AtTable { play, gpu, format, size }, size, seed, steps, file)
+}
+
+/// The pages, or the map editor if a map is open.
+pub fn home(home: &mut Home, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), seed: u64, steps: usize, file: &str) -> Result<()> {
+    run(&mut AtHome { home, gpu, format, size }, size, seed, steps, file)
+}
+
+/// With several seats everybody has a controller, and the mouse goes where it wants.
+fn run(t: &mut dyn Toy, size: (u32, u32), seed: u64, steps: usize, file: &str) -> Result<()> {
     let mut dice = Dice(seed);
     let whole = (size.0 as f32, size.1 as f32);
-    let seats = t.seats.len();
+    let seats = t.seats();
     let press = |d: &mut Devices, n: usize, button: PadButton| {
         for down in [true, false] {
             d.feed(pad(n), Raw::Event(EventKind::Pad { button, down }));
@@ -71,7 +148,7 @@ pub fn table(t: &mut Play, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u
                 d.feed(pad(n), Raw::Plugged(found));
                 press(d, n, PadButton::Menu);
             }
-            t.frame(FRAME, size);
+            t.frame(&mut dice)?;
         }
     }
     let mut at = (whole.0 / 2.0, whole.1 / 2.0);
@@ -118,14 +195,10 @@ pub fn table(t: &mut Play, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u
             }
         }
         for _ in 0..1 + dice.of(4) {
-            t.frame(FRAME, size);
-        }
-        if t.paused() {
-            t.pause(dice.of(20) > 0);
+            t.frame(&mut dice)?;
         }
         if step % (steps / pictures).max(1) == 0 {
-            let to = numbered(file, step / (steps / pictures).max(1));
-            shot::render_to_png(gpu, format, size, &to, |view, w, x| t.render(gpu, view, (w, x)))?;
+            t.picture(&numbered(file, step / (steps / pictures).max(1)))?;
         }
     }
     Ok(())

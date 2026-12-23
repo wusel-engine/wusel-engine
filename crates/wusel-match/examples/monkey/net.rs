@@ -52,6 +52,12 @@ impl Wires {
 
     /// Both ends learn that the other one is there.
     fn connect(&mut self, a: PeerId, b: PeerId) {
+        // (a machine hears of the end of one connection before it makes another)
+        for (from, to) in [(a, b), (b, a)] {
+            let ended = self.packets.iter().filter(|p| p.2 == to && matches!(p.3, NetEvent::PeerLeft(_))).map(|p| p.0).max();
+            let last = self.last.entry((from, to)).or_default();
+            *last = (*last).max(ended.map_or(0, |t| t + 1));
+        }
         self.put(a, b, true, NetEvent::PeerJoined(a));
         self.put(b, a, true, NetEvent::PeerJoined(b));
     }
