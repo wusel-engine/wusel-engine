@@ -1114,7 +1114,7 @@ mod tests {
     use wusel_match::setup::Place;
 
     fn setup() -> Setup {
-        let place = |n| Place { tribe: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None };
+        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None };
         let mut s = Setup { places: (0..4).map(place).collect(), ..Setup::default() };
         for (machine, local, place) in [(0, 0, Some(1)), (0, 1, None), (1, 0, None), (1, 1, None), (0, 2, Some(3))] {
             s.people.push(Person { machine, local, name: format!("{machine}{local}"), device: Default::default(), place, ready: false });
