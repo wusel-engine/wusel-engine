@@ -16,7 +16,7 @@
 //! The option `more_tribes` allows them ([`Setup::offered`]). Campaigns do not have them.
 
 use crate::GameId;
-use crate::setup::{DARK_TRIBE, Setup, Tribe};
+use crate::setup::{DARK_TRIBE, S3_PEOPLES, Setup, Tribe};
 
 /// By their number in the host game, with who they are at home. Files and messages have the
 /// numbers: never change one. (Settlers IV: 5 to 8 are for the tribes of Settlers III.)
@@ -79,7 +79,9 @@ impl Setup {
     /// options allow the Dark Tribe it follows the game's own.
     pub fn offered(&self) -> Vec<Tribe> {
         let mut all = crate::ai::tribes_of(self.playable());
-        all.retain(|t| !t.is_adopted() || self.more_tribes());
+        // (those that the rules of Settlers III know; Settlers IV has a table for each)
+        let known = |t: &Tribe| t.game != GameId::S3 || usize::from(t.number) < S3_PEOPLES.len();
+        all.retain(|t| !t.is_adopted() || self.more_tribes() && known(t));
         if self.map.game == GameId::S4 && !self.campaign && wusel_options::value_in(&self.options, "dark_tribe") != 0 {
             let of_map = all.iter().filter(|t| t.game == GameId::S4 && !t.is_adopted()).count();
             all.insert(of_map, DARK_TRIBE);
@@ -186,19 +188,21 @@ mod tests {
     #[test]
     fn an_option_allows_them() {
         let wish = |tribe| Wish::Tribe { local: 0, tribe: Some(tribe) };
-        let mut s = setup(GameId::S3, false);
-        // (those of Settlers IV can take part as guests, by their own rules)
-        let own = |s: &Setup| s.tribes(1).into_iter().filter(|t| t.game == GameId::S3).collect::<Vec<_>>();
-        assert_eq!(own(&s), (0..4).map(S3).collect::<Vec<_>>());
+        let mut s = setup(GameId::S4, false);
+        // (those of the other games can take part as guests, by their own rules)
+        let own = |s: &Setup| s.tribes(1).into_iter().filter(|t| t.game == GameId::S4).collect::<Vec<_>>();
+        assert_eq!(own(&s), [0, 1, 2, 4].map(S4));
         assert!(!s.tribes(1).iter().any(|t| t.is_adopted()));
-        assert!(!s.apply(0, wish(S3(4))) && !s.apply(0, Wish::Guise { local: 0, tribe: Some(S3(4)), guise: None }));
+        assert!(!s.apply(0, wish(S4(5))) && !s.apply(0, Wish::Guise { local: 0, tribe: Some(S4(5)), guise: None }));
         s.set_options(vec![("more_tribes".into(), 1)]);
-        assert_eq!(own(&s), (0..8).map(S3).collect::<Vec<_>>());
-        assert!(s.apply(0, wish(S3(4))));
+        assert_eq!(own(&s), [0, 1, 2, 4, 5, 6, 7, 8].map(S4));
+        assert!(s.tribes(1).iter().all(|t| t.game != GameId::S3 || usize::from(t.number) < S3_PEOPLES.len()), "only whom the rules know");
+        assert!(s.apply(0, wish(S4(5))));
         let p = s.place(1).unwrap();
-        assert_eq!((p.tribe, p.guise, p.looks_like()), (Some(S3(4)), None, Some(S4(1))));
-        assert_eq!(s.games(), [GameId::S3], "nobody needs the files of the other game");
-        assert!(s.guises(1).contains(&(S4(1), S3(3))), "and the pictures alone can be had as well");
+        assert_eq!((p.tribe, p.guise, p.looks_like()), (Some(S4(5)), None, Some(S3(1))));
+        assert_eq!(s.games(), [GameId::S4], "nobody needs the files of the other game");
+        let usual = S3(1).usual_variant(GameId::S4).unwrap();
+        assert!(s.guises(1).contains(&(S3(1), usual)), "and the pictures alone can be had as well");
         // chance knows them too
         let all = s.tribes(1);
         let drawn = |seed| {
@@ -211,38 +215,36 @@ mod tests {
         // no longer allowed: the same pictures, with the economy that goes with them
         s.set_options(Vec::new());
         let p = s.place(1).unwrap();
-        assert_eq!((p.tribe, p.guise), (Some(S3(3)), Some(S4(1))));
+        assert_eq!((p.tribe, p.guise), (Some(usual), Some(S3(1))));
         s.set_options(vec![("more_tribes".into(), 1)]);
         s.campaign = true;
-        assert!(!s.offered().contains(&S3(4)), "not in campaigns");
+        assert!(!s.offered().contains(&S4(5)), "not in campaigns");
     }
 
     #[test]
     fn computers_play_what_they_know() {
-        let every = register("adopted-every", GameId::S3.all_tribes().map(S3).collect());
-        let own = register("adopted-own", GameId::S3.tribes().iter().copied().map(S3).collect());
-        let mut s = setup(GameId::S3, true);
-        assert!(s.set_computer(2, Some(every)) && s.give_tribe(2, Some(S3(4))));
+        let every = register("adopted-every", GameId::S4.all_tribes().map(S4).collect());
+        let own = register("adopted-own", GameId::S4.tribes().iter().copied().map(S4).collect());
+        let mut s = setup(GameId::S4, true);
+        assert!(s.set_computer(2, Some(every)) && s.give_tribe(2, Some(S4(5))));
         assert!(s.set_computer(3, Some(own)));
-        assert!(!s.tribes(3).contains(&S3(4)) && s.all_tribes(3).contains(&S3(4)), "somebody else would come");
+        assert!(!s.tribes(3).contains(&S4(5)) && s.all_tribes(3).contains(&S4(5)), "somebody else would come");
         s.set_options(Vec::new());
-        assert_eq!(s.place(2).unwrap().looks_like(), Some(S4(1)));
-        assert_eq!(s.place(2).unwrap().tribe, Some(S3(3)));
+        assert_eq!(s.place(2).unwrap().looks_like(), Some(S3(1)));
+        assert_eq!(s.place(2).unwrap().tribe, S3(1).usual_variant(GameId::S4));
     }
 
     #[test]
     fn they_go_with_the_map() {
-        let mut s = setup(GameId::S3, true);
-        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(S3(6)) }));
+        let mut s = setup(GameId::S4, true);
+        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4(5)) }));
         let to = |s: &mut Setup, game| s.set_map(Map { game, ..s.map.clone() }, vec![None; 3]);
         to(&mut s, GameId::S4);
-        assert_eq!(s.place(1).unwrap().tribe, Some(S4(4)), "Trojans at home");
-        to(&mut s, GameId::S3);
-        assert_eq!(s.place(1).unwrap().tribe, Some(S4(4)), "guests keep their rules");
-        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4(5)) }));
+        assert_eq!(s.place(1).unwrap().tribe, Some(S4(5)));
         to(&mut s, GameId::S3);
         assert_eq!(s.place(1).unwrap().tribe, Some(S3(1)), "Egyptians at home");
-        s.set_options(Vec::new());
+        to(&mut s, GameId::S4);
+        assert_eq!(s.place(1).unwrap().tribe, Some(S3(1)), "guests keep their rules");
         to(&mut s, GameId::S2);
         assert_eq!(s.place(1).unwrap().tribe, None);
     }
