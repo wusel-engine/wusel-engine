@@ -51,7 +51,7 @@ These are plain links: nobody pays us for them.
   looks to choose from.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
   and buildings, let it check whether the map is fair, and try it at once.
-- **A map generator** with many settings for Settlers I, II and IV.
+- **A map generator** with many settings for Settlers I to IV.
 - **Widelands in one click**: its free game data is downloaded inside the
   game, straight from the project's own page.
 - **Many computer players** to choose from, and an editor to build your own.

@@ -1,0 +1,49 @@
+name: macOS check
+
+# Starts the released macOS version on a Mac: on its own, so that no release
+# waits for it or fails with it. GitHub has had no macOS machine for this
+# project since December 2026; then this run fails and says nothing about
+# the program.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: macos-check
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple Silicon and Intel
+        machine: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+      - name: The newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'wusel-engine-*-macos-universal.zip'
+          ditto -x -k wusel-engine-*-macos-universal.zip .
+      - run: codesign --verify --deep --strict --verbose=4 "Wusel Engine.app"
+      # the menu without a window and without a game's files
+      - name: Start it
+        env:
+          WUSEL_HOME: ${{ runner.temp }}/home
+          WUSEL_PAGES: wait 1; shot start.png; open options; wait 1; shot options.png
+        run: |
+          "Wusel Engine.app/Contents/MacOS/wusel-engine"
+          ls -l start.png options.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pictures-${{ matrix.machine }}
+          path: "*.png"

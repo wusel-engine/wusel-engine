@@ -1,0 +1,477 @@
+# What the macOS build takes from the system, and from which library.
+#
+# The macOS build is linked on Linux without Apple's SDK: stubs.py turns this
+# list into the stub libraries (.tbd) the linker reads. A symbol that is
+# missing here stops the build ("undefined symbol: _x"). Add it under the
+# library that has it, only if you are sure which one that is: a symbol
+# under the wrong library links, and then the program does not start.
+# Apple's documentation names the framework of a function; "man" pages of
+# macOS sections 2 and 3 are libSystem.
+#
+#   <install name> <current version> <compatibility version> [reexports <framework>...]
+#     <symbol>  [arm64 | x86_64]  [since <version of macOS>]
+#
+# "arm64"/"x86_64": only this architecture has (or should use) it.
+# "since": newer than the oldest macOS we support. check.py makes sure that it
+# is only looked up when it is called, so older systems still start the game.
+# Versions and libraries are those of the last build made on a Mac (0.3.7).
+
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit 275.0.0 1.0.0
+  _IOHIDDeviceCopyMatchingElements
+  _IOHIDDeviceGetProperty
+  _IOHIDDeviceGetService
+  _IOHIDElementGetChildren
+  _IOHIDElementGetCookie
+  _IOHIDElementGetLogicalMax
+  _IOHIDElementGetLogicalMin
+  _IOHIDElementGetType
+  _IOHIDElementGetUsage
+  _IOHIDElementGetUsagePage
+  _IOHIDManagerCreate
+  _IOHIDManagerOpen
+  _IOHIDManagerRegisterDeviceMatchingCallback
+  _IOHIDManagerRegisterDeviceRemovalCallback
+  _IOHIDManagerRegisterInputValueCallback
+  _IOHIDManagerScheduleWithRunLoop
+  _IOHIDManagerSetDeviceMatchingMultiple
+  _IOHIDManagerUnscheduleFromRunLoop
+  _IOHIDValueGetElement
+  _IOHIDValueGetIntegerValue
+  _IOObjectRelease
+  _IOObjectRetain
+  _IORegistryEntryGetRegistryEntryID
+
+/usr/lib/libSystem.B.dylib 1356.0.0 1.0.0
+  _CCRandomGenerateBytes
+  __Block_copy
+  __Block_release
+  __NSConcreteStackBlock
+  __NSGetArgc
+  __NSGetArgv
+  __NSGetEnviron
+  __NSGetExecutablePath
+  __Unwind_Backtrace
+  __Unwind_DeleteException
+  __Unwind_GetCFA
+  __Unwind_GetDataRelBase
+  __Unwind_GetIP
+  __Unwind_GetIPInfo
+  __Unwind_GetLanguageSpecificData
+  __Unwind_GetRegionStart
+  __Unwind_GetTextRelBase
+  __Unwind_RaiseException
+  __Unwind_Resume
+  __Unwind_SetGR
+  __Unwind_SetIP
+  ____chkstk_darwin  x86_64
+  ___assert_rtn
+  ___bzero  x86_64
+  ___chkstk_darwin  arm64
+  ___cxa_atexit
+  ___error
+  ___exp10f
+  ___memcpy_chk
+  ___memset_chk
+  ___sincos_stret
+  ___sincosf_stret
+  ___stack_chk_fail
+  ___stack_chk_guard
+  ___stderrp
+  __dispatch_main_q
+  __dyld_get_image_header
+  __dyld_get_image_name
+  __dyld_get_image_vmaddr_slide
+  __dyld_image_count
+  __exit
+  __tlv_atexit
+  __tlv_bootstrap
+  _abort
+  _acos
+  _acosf
+  _acosh
+  _acoshf
+  _asin
+  _asinf
+  _asinh
+  _asinhf
+  _atan
+  _atan2
+  _atan2f
+  _atanf
+  _bind
+  _bsearch
+  _bzero
+  _calloc
+  _chdir
+  _chmod
+  _chroot
+  _clock_gettime
+  _clock_gettime_nsec_np
+  _close
+  _close$NOCANCEL  x86_64
+  _closedir
+  _connect
+  _copyfile_state_alloc
+  _copyfile_state_free
+  _copyfile_state_get
+  _cos
+  _cosf
+  _cosh
+  _coshf
+  _dirfd
+  _dispatch_data_create
+  _dispatch_release
+  _dispatch_retain
+  _dispatch_semaphore_create
+  _dispatch_semaphore_signal
+  _dispatch_semaphore_wait
+  _dispatch_sync_f
+  _dispatch_time
+  _dlclose
+  _dlerror
+  _dlopen
+  _dlsym
+  _dup
+  _dup2
+  _execvp
+  _exit
+  _exp
+  _exp2
+  _exp2f
+  _expf
+  _fchmod
+  _fchown
+  _fclonefileat
+  _fcntl
+  _fcopyfile
+  _fdopendir  arm64
+  _fdopendir$INODE64  x86_64
+  _flock
+  _fma
+  _fmaf
+  _fmod
+  _fmodf
+  _fork
+  _fprintf
+  _free
+  _freeaddrinfo
+  _freeifaddrs
+  _fsetattrlist
+  _fstat  arm64
+  _fstat$INODE64  x86_64
+  _fstatat  arm64
+  _fstatat$INODE64  x86_64
+  _ftruncate
+  _fwrite
+  _gai_strerror
+  _getaddrinfo
+  _getcwd
+  _getentropy
+  _getenv
+  _getifaddrs
+  _getpeername
+  _getpid
+  _getsockname
+  _getsockopt
+  _gettimeofday
+  _hypotf
+  _ioctl
+  _isatty
+  _kill
+  _lchown
+  _linkat
+  _log
+  _log1p
+  _log1pf
+  _log2
+  _log2f
+  _logf
+  _lseek
+  _lstat  arm64
+  _lstat$INODE64  x86_64
+  _mach_absolute_time
+  _mach_timebase_info
+  _malloc
+  _memchr
+  _memcmp
+  _memcpy
+  _memmove
+  _memset
+  _memset_pattern16
+  _mkdir
+  _mmap
+  _mprotect
+  _munmap
+  _nanosleep
+  _open
+  _openat
+  _opendir  arm64
+  _opendir$INODE64  x86_64
+  _pause
+  _pipe
+  _poll
+  _posix_memalign
+  _posix_spawn_file_actions_adddup2
+  _posix_spawn_file_actions_destroy
+  _posix_spawn_file_actions_init
+  _posix_spawnattr_destroy
+  _posix_spawnattr_init
+  _posix_spawnattr_setflags
+  _posix_spawnattr_setpgroup
+  _posix_spawnattr_setsigdefault
+  _posix_spawnp
+  _pow
+  _powf
+  _pthread_attr_destroy
+  _pthread_attr_init
+  _pthread_attr_setstacksize
+  _pthread_cond_broadcast
+  _pthread_cond_destroy
+  _pthread_cond_signal
+  _pthread_cond_timedwait
+  _pthread_cond_wait
+  _pthread_create
+  _pthread_detach
+  _pthread_get_stackaddr_np
+  _pthread_get_stacksize_np
+  _pthread_getspecific
+  _pthread_join
+  _pthread_key_create
+  _pthread_main_np
+  _pthread_mutex_destroy
+  _pthread_mutex_init
+  _pthread_mutex_lock
+  _pthread_mutex_trylock
+  _pthread_mutex_unlock
+  _pthread_mutexattr_destroy
+  _pthread_mutexattr_init
+  _pthread_mutexattr_settype
+  _pthread_once
+  _pthread_rwlock_destroy
+  _pthread_rwlock_init
+  _pthread_rwlock_rdlock
+  _pthread_rwlock_unlock
+  _pthread_rwlock_wrlock
+  _pthread_self
+  _pthread_setname_np
+  _pthread_setspecific
+  _pthread_threadid_np
+  _read
+  _readdir  arm64
+  _readdir$INODE64  x86_64
+  _readlink
+  _readv
+  _realloc
+  _realpath$DARWIN_EXTSN
+  _recv
+  _recvfrom
+  _rename
+  _rmdir
+  _sched_yield
+  _send
+  _sendto
+  _setattrlist
+  _setenv
+  _setgid
+  _setgroups
+  _setpgid
+  _setsid
+  _setsockopt
+  _setuid
+  _shutdown
+  _sigaction
+  _sigaddset
+  _sigaltstack
+  _sigemptyset
+  _signal
+  _sin
+  _sinf
+  _sinh
+  _sinhf
+  _socket
+  _sscanf
+  _stat  arm64
+  _stat$INODE64  x86_64
+  _strchr
+  _strcmp
+  _strerror_r
+  _strlen
+  _strncmp
+  _strtol
+  _symlink
+  _sysconf
+  _sysctlbyname
+  _tan
+  _tanf
+  _tanh
+  _tanhf
+  _unlink
+  _unlinkat
+  _vsnprintf
+  _waitpid
+  _write
+  _writev
+  dyld_stub_binder
+
+/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore 1195.14.4 1.2.0
+
+/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics 1965.5.1 64.0.0
+  _CGAcquireDisplayFadeReservation
+  _CGAssociateMouseAndMouseCursorPosition
+  _CGColorSpaceCreateWithName
+  _CGDisplayBounds
+  _CGDisplayCapture
+  _CGDisplayCopyDisplayMode
+  _CGDisplayFade
+  _CGDisplayModeGetRefreshRate
+  _CGDisplayModeRelease
+  _CGDisplayModeRetain
+  _CGDisplayModelNumber
+  _CGDisplayPixelsHigh
+  _CGDisplayPixelsWide
+  _CGDisplayRelease
+  _CGDisplaySetDisplayMode
+  _CGGetActiveDisplayList
+  _CGMainDisplayID
+  _CGReleaseDisplayFadeReservation
+  _CGRestorePermanentDisplayConfiguration
+  _CGSMainConnectionID
+  _CGSSetWindowBackgroundBlurRadius
+  _CGShieldingWindowLevel
+  _CGWarpMouseCursorPosition
+  _kCGColorSpaceDisplayP3
+  _kCGColorSpaceExtendedLinearSRGB
+  _kCGColorSpaceExtendedSRGB
+  _kCGColorSpaceSRGB
+
+/System/Library/Frameworks/Metal.framework/Versions/A/Metal 373.2.0 1.0.0
+  _MTLCopyAllDevices
+
+/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices 66.0.0 1.0.0 reexports ColorSync CoreGraphics CoreServices
+
+/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo 734.4.0 1.2.0
+  _CVDisplayLinkCreateWithCGDisplay
+  _CVDisplayLinkGetNominalOutputVideoRefreshPeriod
+  _CVDisplayLinkRelease
+
+/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon 170.0.0 2.0.0 reexports ApplicationServices CoreServices
+  _LMGetKbdType
+  _TISCopyCurrentKeyboardLayoutInputSource
+  _TISGetInputSourceProperty
+  _kTISPropertyUnicodeKeyLayoutData
+
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation 5026.5.4 150.0.0
+  _CFAbsoluteTimeGetCurrent
+  _CFArrayCreate
+  _CFArrayGetCount
+  _CFArrayGetValueAtIndex
+  _CFCopyDescription
+  _CFDataGetBytePtr
+  _CFDictionaryCreate
+  _CFGetTypeID
+  _CFLocaleCopyPreferredLanguages
+  _CFNumberCreate
+  _CFNumberGetTypeID
+  _CFNumberGetValue
+  _CFRelease
+  _CFRetain
+  _CFRunLoopAddObserver
+  _CFRunLoopAddTimer
+  _CFRunLoopGetCurrent
+  _CFRunLoopGetMain
+  _CFRunLoopObserverCreate
+  _CFRunLoopPerformBlock
+  _CFRunLoopRun
+  _CFRunLoopTimerCreate
+  _CFRunLoopTimerInvalidate
+  _CFRunLoopTimerSetNextFireDate
+  _CFRunLoopWakeUp
+  _CFStringCreateWithBytesNoCopy
+  _CFStringCreateWithCString
+  _CFStringGetBytes
+  _CFStringGetLength
+  _CFStringGetTypeID
+  _CFUUIDGetUUIDBytes
+  _kCFAllocatorDefault
+  _kCFAllocatorNull
+  _kCFRunLoopCommonModes
+  _kCFRunLoopDefaultMode
+  _kCFTypeArrayCallBacks
+  _kCFTypeDictionaryKeyCallBacks
+  _kCFTypeDictionaryValueCallBacks
+
+/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit 2685.60.104 45.0.0
+  _NSAppKitVersionNumber
+  _NSAppearanceNameAqua
+  _NSDeviceRGBColorSpace
+  _NSFilenamesPboardType
+  _NSPasteboardTypeString
+  _NSViewFrameDidChangeNotification
+
+/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation 5026.5.4 300.0.0
+  _NSKeyValueChangeNewKey
+  _NSKeyValueChangeOldKey
+
+/usr/lib/libobjc.A.dylib 228.0.0 1.0.0
+  _class_addIvar
+  _class_addMethod
+  _class_addProtocol
+  _class_getInstanceMethod
+  _class_getInstanceVariable
+  _class_getName
+  _class_isMetaClass
+  _class_respondsToSelector
+  _ivar_getOffset
+  _method_getImplementation
+  _method_setImplementation
+  _objc_alloc
+  _objc_allocateClassPair
+  _objc_autoreleasePoolPop
+  _objc_autoreleasePoolPush
+  _objc_autoreleaseReturnValue
+  _objc_destroyWeak
+  _objc_disposeClassPair
+  _objc_getClass
+  _objc_getProtocol
+  _objc_initWeak
+  _objc_loadWeakRetained
+  _objc_msgSend
+  _objc_msgSendSuper
+  _objc_msgSend_stret  x86_64
+  _objc_registerClassPair
+  _objc_release
+  _objc_retain
+  _objc_retainAutoreleasedReturnValue
+  _object_getClass
+  _protocol_getName
+  _sel_getName
+  _sel_registerName
+
+/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox 1000.0.0 1.0.0
+  _AudioComponentFindNext
+  _AudioComponentInstanceDispose
+  _AudioComponentInstanceNew
+  _AudioOutputUnitStart
+  _AudioOutputUnitStop
+  _AudioUnitGetProperty
+  _AudioUnitInitialize
+  _AudioUnitSetProperty
+  _AudioUnitUninitialize
+
+/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio 1.0.0 1.0.0
+  _AudioHardwareDestroyAggregateDevice
+  _AudioHardwareDestroyProcessTap  since 14.2
+  _AudioObjectAddPropertyListener
+  _AudioObjectGetPropertyData
+  _AudioObjectGetPropertyDataSize
+  _AudioObjectRemovePropertyListener
+  _AudioObjectSetPropertyData
+
+/usr/lib/libiconv.2.dylib 7.0.0 7.0.0
+
+/System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync 3813.5.1 1.0.0
+  _CGDisplayCreateUUIDFromDisplayID
+  _CGDisplayGetDisplayIDFromUUID
+
+/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices 1226.0.0 1.0.0
+  _UCKeyTranslate
