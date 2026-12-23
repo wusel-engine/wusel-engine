@@ -417,6 +417,7 @@ impl Eyes {
             let at = names::point(e.at);
             let what = match e.what {
                 Effect::Dust => EffectInfo::Collapse,
+                Effect::Puff => EffectInfo::Smoke { fire: false },
                 Effect::Ghost => EffectInfo::Ghost,
                 // It belongs to the pictures of the building.
                 Effect::Smoke | Effect::SmokeWithFire => continue,

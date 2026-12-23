@@ -342,8 +342,7 @@ impl World<'_> {
             }
         }
         if splash > 0 {
-            // a small stone, not a machine's
-            self.put_effect(to, Effect::Dust, hit.player, DUST_TIME / 4);
+            self.put_effect(to, Effect::Puff, hit.player, DUST_TIME);
         }
     }
 
