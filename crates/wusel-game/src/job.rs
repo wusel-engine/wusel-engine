@@ -85,32 +85,32 @@ impl Game {
         false
     }
 
+    /// Where somebody may walk: workers on their own land only.
+    fn walker_kind(&self, id: Id) -> WalkerKind {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        let worker = self.entities.settler(id).is_some_and(|s| {
+            // specialists walk anywhere, like soldiers (specialists.rs); couriers (trade,
+            // ammunition, ferry passengers) too (trade.rs), and gardeners and Dark Tribe
+            // workers (dark land has no owner)
+            !crate::military::is_unit(s.stype)
+                && !crate::specialists::is_specialist(s.stype)
+                && s.activity != Activity::Courier
+                && !crate::dark::walks_freely(s.stype)
+        });
+        if worker && owner > 0 { WalkerKind::Worker { owner } } else { WalkerKind::Normal }
+    }
+
     /// One walking step toward the walker's target.
     pub(crate) fn walk_step(&mut self, id: Id) -> Walked {
-        let (pos, owner, carrier, civil) = {
+        let (pos, owner, carrier) = {
             let e = self.entities.get(id).unwrap();
             let Kind::Settler(s) = &e.kind else {
                 return Walked::Failed;
             };
-            (
-                e.pos,
-                e.owner,
-                s.is_carrier(),
-                // specialists walk anywhere, like soldiers (specialists.rs);
-                // couriers (trade, ammunition, ferry passengers) too (trade.rs)
-                !crate::military::is_unit(s.stype)
-                    && !crate::specialists::is_specialist(s.stype)
-                    && s.activity != Activity::Courier,
-            )
+            (e.pos, e.owner, s.is_carrier())
         };
-        // gardeners and Dark Tribe workers walk freely (dark land has no owner)
-        let civil =
-            civil && !crate::dark::walks_freely(self.entities.settler(id).map_or(0, |s| s.stype));
-        let kind = if civil && owner > 0 {
-            WalkerKind::Worker { owner }
-        } else {
-            WalkerKind::Normal
-        };
+        let kind = self.walker_kind(id);
+        let swap = self.makes_way(owner);
         let (walker, r) = {
             let ents = &self.entities;
             let world = &self.world;
@@ -137,6 +137,7 @@ impl Game {
                 kind,
                 occ: &occ,
                 next_of: &next_of,
+                swap,
             };
             let mut walker = ents.settler(id).unwrap().walker.clone();
             let r = walker.walk(pos, &ctx);
@@ -157,8 +158,7 @@ impl Game {
                         .entities
                         .settler(other)
                         .is_some_and(|o| o.walker.next == Some(pos));
-                    if head_on && !self.world.blocked(to) {
-                        // head-on: swap places instead of deadlocking
+                    if swap && head_on && !self.world.blocked(to) {
                         return self.swap_step(id, other, pos, to, d);
                     }
                     if !self.push_aside(other, pos) || !self.world.free(to) {
@@ -198,14 +198,15 @@ impl Game {
                 Walked::Stepped(ticks as u32)
             }
             WalkResult::Wait => Walked::Waiting,
+            WalkResult::Aside => self.idle_walk(id, pos).map_or(Walked::Waiting, Walked::Stepped),
             WalkResult::Arrived => Walked::Arrived,
             WalkResult::Failed => Walked::Failed,
             WalkResult::Idle => Walked::Arrived,
         }
     }
 
-    /// Two walkers heading for each other's cell swap (an extension of the
-    /// original, which would wait and re-plan).
+    /// Two walkers heading for each other's cell change places (only for those who make way:
+    /// in the original they step apart and look for a new way).
     fn swap_step(&mut self, id: Id, other: Id, pos: Pos, to: Pos, d: u8) -> Walked {
         let tick = self.tick;
         let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
@@ -238,12 +239,14 @@ impl Game {
     /// stays.
     pub(crate) fn idle_walk(&mut self, id: Id, pos: Pos) -> Option<u32> {
         let w = &self.world;
+        let kind = self.walker_kind(id);
+        let foreign = |c: Pos| matches!(kind, WalkerKind::Worker { owner } if w.owner_at(c) != owner);
         // how much room there is in the six directions
         let mut room = [0u32; 6];
         let (mut occupied, mut blocked) = (0, 0);
         for d in 0..6u8 {
             let c = pos.step(d);
-            if !w.inside(c) || w.blocked(c) {
+            if !w.inside(c) || w.blocked(c) || foreign(c) {
                 blocked += 1;
             } else if w.map_obj[w.idx(c)] != 0 {
                 occupied += 1;
