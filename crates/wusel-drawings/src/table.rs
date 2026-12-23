@@ -65,6 +65,14 @@ static S3_ROMANS_STONEMINE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_EGYPTIANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-house.png"), [56, 74], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-shadow.png"), [54, 40], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-frame.png"), [35, 66], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-frameshadow.png"), [33, 35], true),
+];
+
+#[rustfmt::skip]
 static S3_EGYPTIANS_HUNTER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/hunter-house.png"), [54, 77], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/hunter-shadow.png"), [52, 35], true),
@@ -144,7 +152,7 @@ static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-frameshadow.png"), [52, 41], true),
 ];
 
-pub static ALL: [Art; 16] = [
+pub static ALL: [Art; 17] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -203,6 +211,16 @@ pub static ALL: [Art; 16] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [-19, -73], door: [-29, 17], goods: [-2, 28] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [61, -67])),
+        yard: Some(Yard { flag: [9, -53], door: [-10, 10], goods: [22, 27] }),
         plan: None,
     },
     Art {
