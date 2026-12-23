@@ -86,6 +86,8 @@ pub struct Place {
     pub computer: Option<Computer>,
     /// Nobody may take it.
     pub closed: bool,
+    /// Whose pictures it has; `None`: those of its own tribe ([`crate::guise`]).
+    pub guise: Option<Tribe>,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -285,6 +287,9 @@ pub enum Wish {
     Color { local: u8, color: u8 },
     /// The games whose files the machine has.
     Files { games: Vec<GameId> },
+    /// This tribe with the pictures of another one ([`crate::guise`]). [`Wish::Tribe`] is the
+    /// tribe as it is.
+    Guise { local: u8, tribe: Option<Tribe>, guise: Option<Tribe> },
 }
 
 /// Why the match cannot start.
@@ -506,9 +511,11 @@ impl Setup {
                 color: usual_color(self.map.game, i),
                 computer: None,
                 closed: false,
+                guise: None,
             });
             if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
-                p.tribe = fixed;
+                // (here it can be the tribe whose pictures it had)
+                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game)));
             }
             p.fixed = fixed.is_some();
             if let Some(old) = &p.computer {
@@ -524,6 +531,7 @@ impl Setup {
             }
             self.places.push(p);
         }
+        self.check_guises();
         let n = self.places.len() as u8;
         for p in &mut self.people {
             p.ready = false;
@@ -588,6 +596,7 @@ impl Setup {
         let p = &mut self.places[at];
         p.computer = None;
         p.tribe = p.tribe.filter(|t| t.game.tribes().contains(&t.number));
+        self.check_guises();
         Some(at as u8 + 1)
     }
 
@@ -653,7 +662,22 @@ impl Setup {
                     && !p.fixed
                     && tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game))
                 {
-                    p.tribe = tribe;
+                    (p.tribe, p.guise) = (tribe, None);
+                }
+            }
+            Wish::Guise { local, tribe, guise } => {
+                let offered = |p: &Place| match p.fixed {
+                    true => tribe == p.tribe,
+                    false => tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game)),
+                };
+                if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
+                    (p.tribe, p.guise) = (tribe, guise);
+                    self.check_guises();
+                    // (one that does not go with the tribe changes nothing at all)
+                    if self.own_place(machine, local).is_some_and(|p| p.guise != guise) {
+                        *self = before;
+                        return false;
+                    }
                 }
             }
             Wish::Team { local, team } => {
@@ -737,6 +761,7 @@ impl Setup {
         if let Some(p) = self.place_mut(player) {
             (p.computer, p.tribe, p.closed) = (computer, tribe, false);
         }
+        self.check_guises();
         true
     }
 
@@ -767,7 +792,7 @@ impl Setup {
     }
 
     /// The games whose tribes can take part on this map.
-    fn playable(&self) -> &'static [GameId] {
+    pub(crate) fn playable(&self) -> &'static [GameId] {
         let all = self.map.game.guests();
         if self.campaign { &all[..1] } else { all }
     }
@@ -819,7 +844,7 @@ impl Setup {
         let fits = tribe.is_none_or(|t| self.tribes(player).contains(&t));
         match self.place_mut(player) {
             Some(p) if fits && !p.fixed && p.computer.is_some() => {
-                p.tribe = tribe;
+                (p.tribe, p.guise) = (tribe, None);
                 true
             }
             _ => false,
@@ -897,6 +922,11 @@ impl Setup {
                 choices.retain(|t| t.game == self.map.game);
             }
             let p = &mut self.places[n as usize - 1];
+            if let Some(guise) = p.guise
+                && choices.iter().any(|t| t.can_look_like(guise))
+            {
+                choices.retain(|t| t.can_look_like(guise));
+            }
             if p.tribe.is_none() && !choices.is_empty() {
                 // splitmix64
                 random = random.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -939,7 +969,9 @@ impl Setup {
         for i in 0..s.places.len() {
             // people without a tribe play the first one
             if s.places[i].computer.is_none() && s.places[i].tribe.is_none() {
-                s.places[i].tribe = s.tribes(i as u8 + 1).first().copied();
+                let tribes = s.tribes(i as u8 + 1);
+                let usual = s.places[i].guise.and_then(|g| tribes.iter().copied().find(|t| t.usual_variant(g.game) == Some(g)));
+                s.places[i].tribe = usual.or_else(|| tribes.first().copied());
             }
         }
         s.draw_tribes(&[], seed);
@@ -951,6 +983,8 @@ impl Setup {
             MapData::S1(world) => s.begin_s1(world, seed),
         }?;
         m.set_colors(s.places.iter().map(|p| p.color).collect());
+        s.check_guises();
+        m.set_guises(s.places.iter().map(|p| p.guise).collect());
         // the missions of Settlers IV have their own
         if !(s.campaign && map.game() == GameId::S4) {
             for n in s.players() {

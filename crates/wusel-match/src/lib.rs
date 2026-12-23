@@ -13,6 +13,7 @@
 pub mod ai;
 pub mod chronicle;
 pub mod files;
+pub mod guise;
 pub mod mixed;
 pub mod options;
 pub mod save_layout;
@@ -155,6 +156,9 @@ pub struct Match {
     /// Everybody's colour, a number of [`setup::COLORS`]; empty: by player
     /// number. No rule asks for it.
     colors: Vec<u8>,
+    /// Whose pictures everybody has, if not their own tribe's ([`guise`]). No
+    /// rule asks for it either.
+    guises: Vec<Option<Tribe>>,
     /// The computer players that give orders like people do, by player.
     computers: Vec<Option<Computer>>,
     /// The numbers it is played with where they are not the original ones:
@@ -261,6 +265,8 @@ struct Extras {
     changes: AllChanges,
     scenery: Scenery,
     scenario: String,
+    /// Since format 2.
+    guises: Vec<Option<Tribe>>,
 }
 
 /// What [`Match::extras`] writes.
@@ -293,6 +299,7 @@ impl From<Part> for Match {
         Match {
             part,
             colors: Vec::new(),
+            guises: Vec::new(),
             computers: Vec::new(),
             changes: AllChanges::new(),
             scenery: Scenery::default(),
@@ -487,6 +494,17 @@ impl Match {
     /// In the order of the players.
     pub fn set_colors(&mut self, colors: Vec<u8>) {
         self.colors = colors;
+    }
+
+    /// The tribe whose pictures a player has, if it is not their own. Whoever
+    /// lacks the files of its game shows the player's own tribe.
+    pub fn guise(&self, player: u8) -> Option<Tribe> {
+        self.guises.get(usize::from(player).checked_sub(1)?).copied().flatten()
+    }
+
+    /// In the order of the players.
+    pub fn set_guises(&mut self, guises: Vec<Option<Tribe>>) {
+        self.guises = guises;
     }
 
     /// The numbers of a game that are changed in this match, for its whole
@@ -879,6 +897,7 @@ impl Match {
             changes: self.changes.clone(),
             scenery: self.scenery.clone(),
             scenario: self.scenario.clone(),
+            guises: self.guises.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -898,7 +917,7 @@ impl Match {
 
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
-        (self.scenery, self.scenario) = (extras.scenery, extras.scenario);
+        (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;
