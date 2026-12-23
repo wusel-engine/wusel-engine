@@ -145,6 +145,14 @@ static S4_ROMANS_CHARBURNER: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_MAYANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-house.png"), [97, 102], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-shadow.png"), [95, 47], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frame.png"), [97, 87], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frameshadow.png"), [94, 47], true),
+];
+
+#[rustfmt::skip]
 static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-house.png"), [59, 94], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-shadow.png"), [53, 42], true),
@@ -152,7 +160,7 @@ static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-frameshadow.png"), [52, 41], true),
 ];
 
-pub static ALL: [Art; 17] = [
+pub static ALL: [Art; 18] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -315,12 +323,22 @@ pub static ALL: [Art; 17] = [
     },
     Art {
         kind: Kind::Charburner,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-39, -24])),
+        yard: Some(Yard { flag: [12, -44], door: [36, 11], goods: [52, 33] }),
+        plan: Some(Plan { blocked: &[(-4, 0, 0), (-3, -1, 1), (-2, -1, 2), (-1, -2, 2), (0, -1, 2), (1, -2, 3), (2, -2, 1), (3, -2, 3), (4, -1, 3), (5, 1, 1)], door: [2, 2], takes: [4, 2], gives: [4, 3], works: [2, 5] }),
+    },
+    Art {
+        kind: Kind::Charburner,
         manner: Manner::S4Trojans,
         pictures: &S4_TROJANS_CHARBURNER,
         snow: false,
         door_y: 0,
         smoke: Some((0, [53, -9])),
-        yard: Some(Yard { flag: [19, -58], door: [-14, 13], goods: [-27, 24] }),
+        yard: Some(Yard { flag: [19, -58], door: [-14, 13], goods: [-44, 28] }),
         plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 0), (0, -2, 2), (1, 1, 3), (2, 2, 4), (3, 1, 4), (4, 4, 4)], door: [0, 1], takes: [-1, 2], gives: [1, 4], works: [3, 4] }),
     },
 ];
