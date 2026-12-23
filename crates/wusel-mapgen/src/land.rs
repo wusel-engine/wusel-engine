@@ -166,15 +166,17 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
         let home = d <= area * 9 / 10;
         // the coast shall not run along the edge like a wall
         let bay = if home { 0 } else { (noise[i] + teeth[i] / 2 + 250).max(0) } * (30 + coast) / if big { 1200 } else { 7000 };
-        // where a sketch has land up to the edge there are small bays, but some everywhere
-        let bay = match &plan.guide {
-            Some(g) if !g.free[i] && !home => {
+        let away = match &plan.guide {
+            // Where a sketch has land up to the edge there are bays everywhere. How deep they are is
+            // asked at the edge itself, or strips of land would be left outside of them.
+            Some(_) if border != i32::MAX && !home => {
                 let wide = plan.space.grid.w.min(plan.space.grid.h).min(512);
-                (noise[i] + teeth[i] + 800).clamp(100, 2000) * (30 + coast) / 100 * wide / if big { 13_000 } else { 26_000 }
+                let deep = |p: usize| (noise[p] * 6 / 10 + teeth[p] * 7 / 10 + 900).max(100) * (30 + coast) / 100 * wide / if big { 13_000 } else { 26_000 };
+                let edge = if big { edge } else { 5 };
+                border.min(sides(&plan.space, i).into_iter().map(|(far, p)| far - edge - deep(p)).min().unwrap_or(0))
             }
-            _ => bay,
+            _ => border.saturating_sub(bay),
         };
-        let away = border.saturating_sub(bay);
         if away < soft {
             want[i] -= (soft - away) * 1800 / soft;
         }
@@ -247,6 +249,14 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
     let kept: Vec<bool> = fixed.iter().map(|&f| f < 0).collect();
     connect(plan, set, seed, &kept, apart);
     islets(plan, set, seed);
+}
+
+/// The four sides of a map that ends: how far away each is, and the point there.
+fn sides(space: &crate::space::Space, i: usize) -> [(i32, usize); 4] {
+    let (w, h) = (space.grid.w, space.grid.h);
+    let (x, y) = (i as i32 % w, i as i32 / w);
+    let at = |x: i32, y: i32| (y * w + x) as usize;
+    [(x, at(0, y)), (w - 1 - x, at(w - 1, y)), (y, at(x, 0)), (h - 1 - y, at(x, h - 1))]
 }
 
 /// Distance to the own land's starts and the ways between them.

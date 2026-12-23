@@ -37,8 +37,10 @@ pub struct Guide {
     cell: Vec<u16>,
     /// By point: from water (-256) to land (256).
     pub side: Vec<i16>,
-    /// The same before chance has bent the coasts.
+    /// The same with coasts bent only a little: how far from the pen's line.
     deep: Vec<i16>,
+    /// Nobody has drawn water, it only lies around the land.
+    only_land: bool,
     /// By point: whether chance decides about land and water.
     pub free: Vec<bool>,
     /// By point: what is wanted on the land; `Chance` if nothing is.
@@ -136,6 +138,25 @@ fn thin<T: PartialEq + Copy>(grid: &Grid, kind: &[T], deep: usize) -> Vec<bool> 
     solid.into_iter().map(|s| !s).collect()
 }
 
+/// Keeps a value below `most`, small ones nearly as they are. A hard limit would give straight
+/// borders wherever chance goes beyond it.
+fn below(n: i32, most: i32, soft: i32) -> i32 {
+    n * most / (n.abs() + soft)
+}
+
+/// How far chance may move the border between land and water at a point. `here`: from water
+/// (-256) to land (256); `wet`: how much of it is water. Land next to what is left to chance has no
+/// coast there: holes along that line would be long inlets behind a strip of land.
+fn bend_coast(here: i32, wet: i32, bent: i32) -> i32 {
+    let other = if here > 0 { wet } else { here + wet };
+    let most = here.abs() - 1 + other.max(0) * 4;
+    match here.signum() {
+        1 => bent.max(-most),
+        -1 => bent.min(most),
+        _ => bent,
+    }
+}
+
 /// How good a cell is for a home, in percent.
 fn worth(game: Game, p: Paint) -> i32 {
     match p {
@@ -198,6 +219,8 @@ impl Guide {
         let narrow = thin(&coarse, &sides, deep);
         let mut land_at = sides.clone();
         blur(&coarse, &mut land_at, &narrow, own, times);
+        let mut wet_at: Vec<i32> = cells.iter().map(|c| if *c == Paint::Water { 256 } else { 0 }).collect();
+        blur(&coarse, &mut wet_at, &narrow, own, times);
         let mut free_at: Vec<i32> = cells.iter().map(|c| if *c == Paint::Chance { 256 } else { 0 }).collect();
         blur(&coarse, &mut free_at, &narrow, own, times);
         // rivers are lines on the land, they have no area of their own
@@ -236,6 +259,7 @@ impl Guide {
             cell: vec![0; n],
             side: vec![0; n],
             deep: vec![0; n],
+            only_land,
             free: vec![false; n],
             tag: vec![Paint::Chance; n],
             bed: vec![0; n],
@@ -259,16 +283,18 @@ impl Guide {
             let calm = at(&still);
             // never so much that a hole could open far inside
             let bays = teeth.get(i).map_or(0, |t| t * bend / 1000 * (more as i32).min(48) / 128);
-            let bent = ((coast[i] * bend / 1000 + bays) * calm / 256).clamp(-215, 215);
-            out.deep[i] = at(&land_at).clamp(-256, 256) as i16;
-            out.side[i] = (at(&land_at) + bent).clamp(-256, 256) as i16;
+            let bent = below((coast[i] * bend / 1000 + bays) * calm / 256, 250, 150);
+            let here = at(&land_at);
+            let bent = bend_coast(here, at(&wet_at), bent);
+            out.deep[i] = (here + bent / 3).clamp(-256, 256) as i16;
+            out.side[i] = (here + bent).clamp(-256, 256) as i16;
             out.free[i] = at(&free_at) + coast[i] / 12 >= 128;
             out.bed[i] = at(&beds) as u16;
             let calm = at(&still_tag);
             let mut best = (i32::MIN, Paint::Chance);
             for (p, list, noise) in &layers {
                 let here = at(list);
-                let bent = noise.get(i).map_or(0, |n| (n * bend * 3 / 5 / 1000 * calm / 256).clamp(-110, 110));
+                let bent = noise.get(i).map_or(0, |n| below(n * bend * 3 / 5 / 1000 * calm / 256, 128, 80));
                 if here > 0 && here + bent > best.0 {
                     best = (here + bent, *p);
                 }
@@ -470,10 +496,11 @@ impl Guide {
 
     /// The same for water that may become land.
     pub fn may_rise(&self, i: usize, eager: bool) -> bool {
-        self.free[i] || i32::from(self.deep[i]) > -self.play(eager)
+        let is_drawn = !self.only_land || self.close == Close::Closely;
+        self.free[i] || i32::from(self.deep[i]) > -self.play(eager) || eager && !is_drawn
     }
 
-    /// How far a coast may go from where it was drawn, before chance has bent it.
+    /// How far a coast may go from where it was drawn.
     fn play(&self, eager: bool) -> i32 {
         let near = match self.close { Close::Loose => 256, Close::Roughly => 150, Close::Closely => 70 };
         if eager { near * 5 / 4 } else { near }
@@ -605,6 +632,19 @@ pub fn kept(plan: &Plan) -> Option<Vec<(Paint, u32, u32)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coasts_are_where_land_meets_water() {
+        for bent in [-215, -90, 90, 215] {
+            // half land, half chance: still land; half water, half chance: still water
+            assert!(128 + bend_coast(128, 0, bent) > 0);
+            assert!(-128 + bend_coast(-128, 128, bent) < 0);
+            // half land, half water: whatever chance says
+            assert_eq!(bend_coast(0, 128, bent), bent);
+            assert_eq!(bend_coast(40, 108, bent), bent);
+            assert_eq!(bend_coast(-40, 148, bent), bent);
+        }
+    }
 
     #[test]
     fn cells_and_points_fit_together() {

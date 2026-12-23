@@ -348,6 +348,14 @@ impl Person {
         self.frame();
     }
 
+    /// Lets go of the sticks and triggers. What is held goes on counting on the next page.
+    pub fn rest_pad(&mut self) {
+        for axis in [PadAxis::LeftX, PadAxis::LeftY, PadAxis::RightX, PadAxis::RightY, PadAxis::LeftTrigger, PadAxis::RightTrigger] {
+            self.stick(axis, 0.0);
+        }
+        self.wait(0.2);
+    }
+
     // ---- looking ----
 
     pub fn texts(&mut self) -> Vec<String> {
