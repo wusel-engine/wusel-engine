@@ -115,7 +115,7 @@ pub fn object(game: Game, id: u16) -> String {
         },
         Game::S2 => {
             let (kind, index) = (id >> 8, id & 0xFF);
-            let tree = kind.wrapping_sub(0xC4) * 4 + (index >> 6);
+            let tree = kind.saturating_sub(0xC4) * 4 + (index >> 6);
             match kind {
                 0xC4..=0xC6 if index & 0x30 == 0x30 && index & 15 <= 13 && tree <= 8 => {
                     format!("{p}:tree_{}.{}", tree + 1, index & 15)

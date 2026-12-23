@@ -133,7 +133,8 @@ jobs:
 
   macos:
     needs: prepare
-    runs-on: macos-latest
+    # both architectures are built here; there are often no arm64 machines for hours
+    runs-on: macos-15-intel
     env:
       V: ${{ needs.prepare.outputs.version }}
     steps:
