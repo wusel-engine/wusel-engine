@@ -422,6 +422,10 @@ impl State {
         if let Some(from) = from {
             save_layout::upgrade(&mut state, from.format);
         }
+        // (the first one is nobody)
+        if state.players.is_empty() {
+            return Err("the state is damaged".into());
+        }
         state.know(data);
         Ok(state)
     }
