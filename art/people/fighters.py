@@ -94,13 +94,13 @@ def flames(s, at, d, t, size=1.0, seed=0):
 
 # --- armour, slim on the body as both games wear it
 
-STEEL = dict(steel=C(108, 122, 130, shine=.7, rough=.24), steel2=C(66, 74, 82, shine=.4), grey=C(112, 114, 116, shine=.45, rough=.35), grey2=C(70, 72, 74, shine=.3), shaft=C(232, 150, 52), blade=C(176, 192, 206, shine=.8, rough=.25), cream=C(240, 204, 146, shine=.25), dark=C(30, 28, 34),
-             fur=C(236, 234, 228, vary=.12, bump=.3), hide=C(228, 134, 40, vary=.08), spot=C(28, 16, 12), helm=C(56, 54, 112, shine=.6, rough=.3), helm2=C(36, 52, 58, shine=.7, rough=.3), brown=C(82, 50, 20), brace=C(150, 84, 34), brass=C(226, 164, 44, shine=.7, rough=.28), brass2=C(140, 88, 26, shine=.3))
-STEEL3 = {**STEEL, "steel": C(88, 102, 118, shine=.72, rough=.24), "steel2": C(48, 56, 68, shine=.35), "bright": C(160, 178, 194, shine=.7, rough=.25)}
-SLIM = {**MAN, "hip": 15.4, "arm": (1.8, 1.45, 1.55, 1.15), "leg": (2.8, 2.1, 2.2, 1.6), "girth": ((0, .96, .92), (.3, .92, .88), (.6, .88, .86), (.8, .88, .88), (1, .9, .9))}
-SLIM4 = {**MAN4, "arm": (1.75, 1.4, 1.5, 1.1), "girth": ((0, .84, .80), (.3, .83, .80), (.6, .80, .80), (.8, .78, .84), (1, .82, .86))}
-STOUT4 = {**MAN4, "arm": (2.1, 1.7, 1.75, 1.3), "girth": ((0, .98, .96), (.3, 1.0, .96), (.6, .90, .90), (.8, .84, .88), (1, .86, .88))}
-TALL = {**WOMAN, "arm": (1.6, 1.3, 1.35, 1.0), "girth": ((0, 1.0, 1.0), (.3, .98, .98), (.7, 1.02, 1.04), (1, 1.06, 1.08))}
+STEEL = dict(steel=C(116, 128, 134, shine=.42, rough=.3), steel2=C(84, 92, 98, shine=.25), grey=C(122, 124, 124, shine=.32, rough=.35), grey2=C(88, 90, 90, shine=.2), shaft=C(196, 126, 50), blade=C(150, 160, 168, shine=.4, rough=.3), cream=C(240, 204, 146, shine=.25), dark=C(52, 46, 48),
+             fur=C(236, 234, 228, vary=.12, bump=.3), hide=C(228, 134, 40, vary=.08), spot=C(28, 16, 12), helm=C(62, 60, 116, shine=.4, rough=.35), helm2=C(48, 64, 70, shine=.45, rough=.35), brown=C(104, 66, 28), brace=C(150, 84, 34), brass=C(226, 164, 44, shine=.7, rough=.28), brass2=C(140, 88, 26, shine=.3))
+STEEL3 = {**STEEL, "steel": C(88, 102, 120, shine=1.0, rough=.2), "steel2": C(34, 40, 50, shine=.3), "bright": C(160, 178, 194, shine=.8, rough=.25), "shaft": C(232, 150, 52), "blade": C(176, 192, 206, shine=.8, rough=.25), "dark": C(30, 28, 34)}
+SLIM = {**MAN, "hip": 15.0, "head": 4.75, "shoulder": (.80, 5.7), "arm": (2.05, 1.65, 1.75, 1.35), "leg": (3.1, 2.35, 2.45, 1.85), "girth": ((0, 1.07, 1.05), (.3, 1.03, 1.01), (.6, .99, .99), (.8, .98, 1.0), (1, .98, 1.0))}
+SLIM4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.3), "arm": (2.0, 1.6, 1.7, 1.25), "leg": (2.95, 2.1, 2.2, 1.55), "girth": ((0, .96, .92), (.3, .95, .92), (.6, .90, .90), (.8, .86, .94), (1, .88, .94))}
+STOUT4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.4), "arm": (2.3, 1.85, 1.9, 1.4), "leg": (2.95, 2.1, 2.2, 1.6), "girth": ((0, 1.05, 1.02), (.3, 1.07, 1.03), (.6, .97, .97), (.8, .90, .95), (1, .90, .94))}
+TALL = {**WOMAN, "hip": 21.2, "head": 4.6, "arm": (1.85, 1.5, 1.55, 1.2), "leg": (3.4, 2.4, 2.5, 1.7), "girth": ((0, 1.12, 1.12), (.3, 1.06, 1.06), (.7, 1.10, 1.12), (1, 1.1, 1.12))}
 
 
 def casque(s, b, mat="steel", rim="steel2", tall=1.08, face=56, nape=True, cheeks=True, brow=33, side=0):
@@ -233,7 +233,7 @@ def _(s, b, x, rank):
     elif rank == 2:
         for i, a in enumerate((-50, -24, 0, 24, 50)):
             q = math.radians(a)
-            tail(s, b, "team", [(-.05, 0, 1.12), (-.1, math.sin(q) * .35, 1.5), (-.25 + .1 * (i % 2), math.sin(q) * .85, 1.62 + .35 * math.cos(q))], (.6, .95, .5))
+            tail(s, b, "team", [(-.05, 0, 1.1), (-.1, math.sin(q) * .22, 1.5), (-.2 + .12 * (i % 2), math.sin(q) * .55, 1.95), (-.35 + .2 * (i % 2), math.sin(q) * 1.0, 2.05 + .3 * math.cos(q))], (.55, .7, 1.0, .5))
     else:
         bristles(s, b, ("team",), 1.0, high=.5)
     pike(s, b, x)
@@ -246,7 +246,7 @@ def _(s, b, x, rank):
     """Bare arms, a brown jerkin and a red beard; then shoulder plates; then a shirt of iron scales."""
     face(s, b, brow="hair", nose=1.15)
     hair(s, b, style="bob", thick=.45, ridge=.2)
-    limbs(s, b, shoes="boots", cuffs="brace")
+    limbs(s, b, shoes="shoes", cuffs="brace")
     tunic(s, b, "team", low=-3.0)
     vest(s, b, "brown", gap=0, out=.45)
     if rank == 3:
@@ -277,7 +277,7 @@ def _(s, b, x, rank):
     pike(s, b, x, tuft="team" if rank == 3 else None)
 
 
-pikeman("viking", "s4", STOUT4, {**VIKING, **ARMS, **STEEL, **dict(hair=C(222, 128, 34), boots=C(112, 62, 26))}, _)
+pikeman("viking", "s4", STOUT4, {**VIKING, **ARMS, **STEEL, **dict(hair=C(222, 128, 34), boots=C(112, 62, 26), shoes=C(112, 62, 26))}, _)
 
 
 def plume(s, b, mats, n=3, size=1.0, spread=.5, at=(-.15, .95)):
@@ -313,7 +313,7 @@ def jaguar(s, b, mat="hide"):
         s.blob(b.head + b.HEAD @ V(-.4, m * r * .70, r * 1.08), (.8, 1.0, 1.2), mat, b.HEAD, (7, 9))
         s.blob(b.head + b.HEAD @ V(r * .62, m * r * .42, r * 1.02), (.7, .6, .5), "spot", b.HEAD, (6, 8))
     s.blob(b.head + b.HEAD @ V(r * .78 + 1.9, 0, r * .92), (.5, .7, .5), "spot", b.HEAD, (6, 8))
-    blots(s, b.head, b.HEAD, (r * .96 + .8, r * .95 + .8, r * 1.12 + .8), "spot", 34, 3, lambda a, e: abs(a) < 62 and e < 48)
+    blots(s, b.head, b.HEAD, (r * .96 + .8, r * .95 + .8, r * 1.12 + .8), "spot", 60, 3, lambda a, e: abs(a) < 62 and e < 48)
 
 
 def _(s, b, x, rank):
@@ -323,22 +323,22 @@ def _(s, b, x, rank):
     tunic(s, b, "team", low=-.5)
     trunk(s, b, [(-3.4, 5.9, 6.6), (-1.7, 5.6, 6.2), (0, 5.2, 5.8), (.22, 5.5, 6.0)], "hide", out=.55, folds=(.04, 9), close=False)
     spots(s, b, "spot", (.02, .18), 5, 10, None, .7)
-    for i in range(12):
-        a = 2 * math.pi * (i + .3) / 12
+    for i in range(18):
+        a = 2 * math.pi * (i + .3) / 18
         s.blob(b.pelvis + b.H @ V(math.cos(a) * 5.8 * b.girth(0)[0] + .1, math.sin(a) * 6.5 * b.girth(0)[1], -1.2 - 1.2 * (i % 2)), (.8, .8, .8), "spot", n=(5, 7))
-    fringe(s, b, "fur", -3.9, 1.7)
+    fringe(s, b, "fur", -4.0, 2.2)
     if rank > 1:  # the hide hangs down behind
         trunk(s, b, [(.05, 5.4, 6.0, -.4), (.3, 5.7, 6.3, -.3), (.6, 5.2, 6.1), (.85, 4.0, 5.0), (.97, 2.8, 3.4)], "hide", out=.6, gap=(-112, 112), hem=False)
-        spots(s, b, "spot", (.15, .8), 9, 24, 115, .85)
+        spots(s, b, "spot", (.12, .85), 9, 40, 115, .85)
     if rank == 3:
         collar(s, b, "brass", "team", 1.1)
         ring(s, b, .24, 5.6, 6.1, .8, 1.2, "brass")
     jaguar(s, b)
-    plume(s, b, (("team",), ("team",), ("team", "fur", "team"))[rank - 1], rank if rank < 3 else 3, (.62, .9, 1.05)[rank - 1], .4)
+    plume(s, b, (("team",), ("team",), ("team", "fur", "team"))[rank - 1], rank if rank < 3 else 3, (.85, 1.25, 1.45)[rank - 1], .45)
     pike(s, b, x, point="black" if rank == 1 else "blade", tuft="team" if rank > 1 else None)
 
 
-pikeman("mayan", "s4", SLIM4, {**MAYA, **ARMS, **STEEL}, _)
+pikeman("mayan", "s4", SLIM4, {**MAYA, **ARMS, **STEEL, "team": dict(color="team", vary=.05, bright=.92)}, _)
 
 
 def _(s, b, x, rank):
@@ -427,7 +427,7 @@ def _(s, b, x):
     shield(s, b, "square", .95, "brass", "blue", "blue")
 
 
-@figure("s3-asian-leader", "s3", SLIM, {**ASIA, **ARMS, **STEEL3, **dict(steel=C(118, 134, 150, shine=.7, rough=.24))}, leading(12), wide=True)
+@figure("s3-asian-leader", "s3", SLIM, {**ASIA, **ARMS, **STEEL3, **dict(steel=C(112, 128, 146, shine=1.0, rough=.2))}, leading(12), wide=True)
 def _(s, b, x):
     """Bright plates over red, a golden crescent on the helmet, a long curved sword."""
     face(s, b)
@@ -633,7 +633,7 @@ def _(s, b, x, rank):
         flames(s, e + d * 7.0, d, x["flame"], .9 + .15 * rank)
 
 
-ranks("s3-asian-special", SLIM, {**ASIA, **ARMS, **STEEL3, **dict(steel=C(118, 134, 150, shine=.7, rough=.24))}, dict(walk=acts.going(12, acts.PIKE, dict(load="lance")), fight=acts.burning(25)), _)
+ranks("s3-asian-special", SLIM, {**ASIA, **ARMS, **STEEL3, **dict(steel=C(112, 128, 146, shine=1.0, rough=.2))}, dict(walk=acts.going(12, acts.PIKE, dict(load="lance")), fight=acts.burning(25)), _)
 
 
 def _(s, b, x, rank):
