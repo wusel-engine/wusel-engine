@@ -524,11 +524,11 @@ def egypt3(frame):
     material("teal", [(0, 84, 110), (20, 150, 170)], (.4, .4, .4), 3)
     material("yellow", [(230, 160, 0), (255, 226, 40)], (.4, .4, .4), 3)
     st = [(1, 1, 1), (1.05, 1, .92), (.84, .78, .7), (1.12, 1.1, 1.05), (.96, .88, .76), (.7, .62, .54), (1.02, .92, .7)]
-    W, D, H = 56, 54, 46
-    lean = 11
+    W, D, H = 57, 55, 47
+    lean = 10
 
     def wall(corners, z0, z1, back, skip=None, long=12):
-        rows = round((z1 - z0) / 6.6)
+        rows = round((z1 - z0) / 5.8)
         h = (z1 - z0) / rows
         for n, (a, b) in enumerate(corners):
             u, v = V((*a, 0)), V((*b, 0))
@@ -537,7 +537,7 @@ def egypt3(frame):
             for i in range(rows):
                 q = back * i / rows
                 z = z0 + i * h
-                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.45, bevel=.9, out=1.4, vary=.34)
+                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.4, bevel=.85, out=1.2, vary=.28)
     def crown(x0, y0, x1, y1, z, colors, stones, merlons, beams):
         """What ends a wall: beam heads, a pale edge, inlays in two colours between golden beams, merlons."""
         for a, b in around(x0, y0, x1, y1):
@@ -560,60 +560,81 @@ def egypt3(frame):
     for a, b in around(-2.4, -2.4, W + 2.4, D + 2.4):
         ashlar("pale", a, b, 2.4, 5, 2.6, 11, 5, lambda m, z: a[0] == b[0] < 0 and 15 < m < 37, bevel=.7)
     gate = lambda m, z: 14 < m < 35 and z < 28
-    HL = H                                    # height of the wall
+    HL, in_ = 37, 12                          # height of the terrace, how far the upper storey stands back
     if not frame:
-        k = lean - 2                          # the hollow behind the gate
-        c, e = [(10, 1), (W - 1, 1), (W - 1, D - 1), (10, D - 1)], [(11, k), (W - k, k), (W - k, D - k), (11, D - k)]
-        piece("dark", [(*p, 0) for p in c] + [(*p, HL) for p in e], [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], vary=0)
+        for x0, x1, z0, z1, k in ((1, W - 1, 0, HL, lean - 2), (in_ + 1, W - in_ - 1, HL - 2, H + 14, 2)):
+            c = [(x0, x0), (x1, x0), (x1, x1), (x0, x1)]
+            e = [(x0 + k, x0 + k), (x1 - k, x0 + k), (x1 - k, x1 - k), (x0 + k, x1 - k)]
+            if z0 == 0:                       # the hollow behind the gate
+                c = [(9, 1), (x1, 1), (x1, x1), (9, x1)]
+                e = [(9, k), (x1 - k, k), (x1 - k, x1 - k), (9, x1 - k)]
+            piece("dark", [(*p, z0) for p in c] + [(*p, z1) for p in e], [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], vary=0)
     wall(around(0, 0, W, D), 2.6, 14 if frame else HL, (lean - 2) * (.3 if frame else 1), gate)
     if frame:
         for x, y in ((3, 3), (W - 3, 3), (3, D - 3), (W - 3, D - 3)):
             tube("orange", ((x, y, 0), (x + (W / 2 - x) * .22, y + (D / 2 - y) * .22, HL + 6)), 2, 8, "pale")
-        for z, q in ((HL - 10, 7), (HL + 4, 9)):
+        for x, y in ((in_, in_), (W - in_, in_), (in_, D - in_), (W - in_, D - in_)):
+            tube("orange", ((x, y, HL), (x, y, H + 18)), 1.8, 8, "pale")
+        for z, q in ((HL - 8, 5), (HL + 4, 6), (HL + 6, in_), (H + 16, in_)):
             for a, b in around(q, q, W - q, D - q):
                 tube("orange", ((*a, z), (*b, z)), 1.8, 8, "pale")
-        for i in range(4):
-            tube("wood", ((15 + i * 9, 7, HL + 6), (15 + i * 9, D - 7, HL + 6)), 1.6, 8, "pale")
+        for i in range(3):
+            tube("wood", ((17 + i * 8, in_ - 2, H + 18), (17 + i * 8, D - in_ + 2, H + 18)), 1.6, 8, "pale")
     else:
-        q = lean - 4.4
-        core("dark", q + .8, q + .8, W - q - .8, D - q - .8, HL - 5, HL + 6)
+        q = lean - 3.4
+        core("dark", q + .8, q + .8, W - q - .8, D - q - .8, HL - 5, HL + 5)
         poly("mud", [(-5.4, -5.4, 1.6), (W + 5.4, -5.4, 1.6), (W + 5.4, D + 5.4, 1.6), (-5.4, D + 5.4, 1.6)], tint=(.6, .55, .5))
-        crown(q, q, W - q, D - q, HL, ("red", "yellow"), 13, 9, 5)
-        z = HL
-        poly("clay", [(q + 1, q + 1, z + 6.4), (W - q - 1, q + 1, z + 6.4), (W - q - 1, D - q - 1, z + 6.4), (q + 1, D - q - 1, z + 6.4)], tint=(.98, .9, .82))
-        n = 7
-        for i in range(n):                    # lattice of the roof
-            t = (i + .5) / n
-            tube("orange", ((q + (W - 2 * q) * t + r(-.7, .7), q + 1, z + 7.4), (q + (W - 2 * q) * t + r(-.7, .7), D - q - 1, z + 7.4)), r(1.1, 1.5), 7, tint=(1, r(.74, .9), .6))
-            tube("orange", ((q + 1, q + (D - 2 * q) * t + r(-.7, .7), z + 8.4), (W - q - 1, q + (D - 2 * q) * t + r(-.7, .7), z + 8.4)), r(1.1, 1.5), 7, tint=(1.05, r(.8, .95), .62))
+        crown(q, q, W - q, D - q, HL, ("teal", "yellow"), 13, 9, 5)
+        poly("clay", [(q, q, HL + 6), (W - q, q, HL + 6), (W - q, D - q, HL + 6), (q, D - q, HL + 6)], tint=(.8, .74, .66))
+        wall(around(in_, in_, W - in_, D - in_), HL + 6, H + 14, 2, None, 9)
+        q = in_ + 1
+        core("dark", q + .8, q + .8, W - q - .8, D - q - .8, H + 9, H + 19)
+        crown(q, q, W - q, D - q, H + 14, ("teal", "yellow"), 9, 6, 3)
+        z = H + 14
+        poly("wood", [(q + 1, q + 1, z + 7.4), (W - q - 1, q + 1, z + 7.4), (W - q - 1, D - q - 1, z + 7.4), (q + 1, D - q - 1, z + 7.4)], tint=(.9, .8, .7))
+        for i in range(5):                    # lattice of the roof
+            t = (i + .5) / 5
+            tube("orange", ((q + (W - 2 * q) * t + r(-.8, .8), q + 1, z + 7.8), (q + (W - 2 * q) * t + r(-.8, .8), D - q - 1, z + 7.8)), r(1, 1.4), 7, tint=(.9 * r(.75, 1.1), .62, .5))
+            tube("orange", ((q + 1, q + (D - 2 * q) * t + r(-.8, .8), z + 8.8), (W - q - 1, q + (D - 2 * q) * t + r(-.8, .8), z + 8.8)), r(1, 1.4), 7, tint=(.95 * r(.8, 1.1), .68, .52))
+        for x, y, dx, dy in ((in_ - .2, D / 2 - 3, 0, 1), (W / 2 - 3, in_ - .2, 1, 0)):   # windows of the upper storey
+            o = V((-dy, -dx, 0))
+            d = V((dx, dy, 0))
+            p = V((x, y, HL + 14)) + o * .6
+            box("dark", p, o * .6, UP * 10, d * 6, .2, .1, vary=0)
+            box("pale", p - d * 1.6 - UP * 2, o * 1.8, UP * 2, d * 9.2, .4, .2)
+            box("orange", p - d * 1.6 + UP * 10, o * 1.8, UP * 2.2, d * 9.2, .4, .2)
+            for t in (-1.4, 5.6):
+                box("orange", p + d * t, o * 1.6, UP * 10, d * 1.8, .4, .2)
         # leaning posts and niches in the wall to the right
         up = lambda m, z, out=0: V((m, (lean - 2) * (z - 2.6) / (HL - 2.6) - out, z))
         for m in (11, 28, 45):
-            t = (m - W / 2) * .2
+            t = (m - W / 2) * .16
             a, b = up(m, 2.6), up(m - t, HL - 3)
-            box("orange", a - V((2, 2.6, 0)), (5.4, 0, 0), (0, 4.6, 0), b - a, 1, .4)
+            box("orange", a - V((2, 2.6, 0)), (4.6, 0, 0), (0, 4.4, 0), b - a, .9, .3)
             box("pale", up(m - t, HL - 5, 3.6) - V((3, 0, 0)), (6, 0, 0), (0, 5, 0), (0, 0, 2.4), .5, .2)
-        for m in (19.6, 36.4):
-            t = (m - W / 2) * .1
-            box("dark", up(m - t - 3, 15, .4), (6, 0, 0), (0, 1.6, 0), up(m, 28) - up(m, 15), .2, .1, vary=0)
-            box("pale", up(m - t - 4.2, 12.6, 1.8), (8.4, 0, 0), (0, 3, 0), (0, 0, 2), .4, .2)
-            box("orange", up(m - t - 4.2, 28, 1.8), (8.4, 0, 0), (0, 3, 0), (0, 0, 2.4), .4, .2)
+        for m in (19.5, 36.5):
+            t = (m - W / 2) * .08
+            box("dark", up(m - t - 2.8, 14, .4), (5.6, 0, 0), (0, 1.6, 0), up(m, 24) - up(m, 14), .2, .1, vary=0)
+            box("pale", up(m - t - 3.6, 11.6, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2), .4, .2)
+            box("teal", up(m - t - 3.6, 24, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2.4), .4, .2)
         # the gate
         poly("mud", [(-9, 10, 2.8), (14, 10, 2.8), (14, 40, 2.8), (-9, 40, 2.8)], tint=(.8, .75, .7))
         for y in (12, 32.5):
-            box("orange", (-12, y - .4, 2), (4.6, 0, 0), (0, 4.4, 0), (17, 0, 30), 1, .4)
+            box("orange", (-12, y - .2, 2), (4.2, 0, 0), (0, 4.2, 0), (15.5, 0, 28), .9, .3)
         box("orange", (.5, 9, 28.5), (4.5, 0, 0), (0, 0, 4), (0, 30, 0), .8, .3)
     # the kiln
-    with at(W + 17, 6, scale=.86):
+    with at(W + 20, 4, scale=.92):
         KH = 45
         hole = lambda w, z: z < 18 and 214 < w < 236
         if not frame:
-            for p, o, d in ring(11, 24, 27, 10, 370):  # beam ends half way up
-                tube("wood", (p - o * 3, p + o * r(2.5, 5)), 1.4, 7, "orange", .15)
+            for i, (p, o, d) in enumerate(ring(24, 24.6, 25)):
+                box("teal" if i % 2 else "yellow", p - d * 2.9 - o * 1.4, o * 2.4, UP * 3.4, d * 5.8, .4, .1, vary=.15)
+            for z in (24.4, 29.4):
+                tube("orange", [polar(w * 9, 24.9 - (z - 24) * .14, z) for w in range(41)], 1.2, 7, wobble=.02)
         for p, o, d in ring(14, 29):
             box("mud", p - d * 6.4 - o * 5, o * 7, UP * 3, d * 12.8, 1, .4, vary=.2)
         r0, r1 = 26, 19
-        drum("sand", r0, r0 + (r1 - r0) * .3 if frame else r1, 2.6, 16 if frame else KH, 6.9, 13, 4, hole, st, gap=.45, bevel=.9, vary=.34, swell=lambda t: 1.4 * math.sin(math.pi * t))
+        drum("sand", r0, r0 + (r1 - r0) * .3 if frame else r1, 2.6, 16 if frame else KH, 5.8, 12, 4, hole, st, gap=.35, bevel=.8, vary=.24, swell=lambda t: 1.4 * math.sin(math.pi * t))
         if not frame:                         # painted ring at the foot, as on the roofs
             for i, (p, o, d) in enumerate(ring(34, 27.6, 3)):
                 if not 208 < math.degrees(math.atan2(o.y, o.x)) % 360 < 242:
@@ -649,12 +670,12 @@ def egypt3(frame):
                 box("dark", p - d * 1.8 + o * .4, o * 1.6, UP * 4.6, d * 3.6, .2, .1, vary=0)
     if not frame:
         warm = [(1.2, 1.02, .82), (.95, .82, .7), (1.7, 1.35, .95), (1, .95, .95)]
-        heap("coal", 25, -19, 13, 9.5, 2.7, 115, 0, warm)
+        heap("coal", 27, -20, 13, 9.5, 2.7, 115, 0, warm)
         for _ in range(12):                   # lumps that rolled away, some on the edge of the pavement
             w, q = r(170, 350), r(13, 19)
-            rock("coal", polar(w, q) + V((25, -19, .8)), (r(1, 1.9), r(1, 1.7), r(.8, 1.4)), .6, .5, tint=rnd.choice(warm))
-        basket("orange", "wood", 9, -13, 5, 7)
-        heap("coal", 9, -13, 3.4, 2, 1.8, 14, 6.5, warm)
+            rock("coal", polar(w, q) + V((27, -20, .8)), (r(1, 1.9), r(1, 1.7), r(.8, 1.4)), .6, .5, tint=rnd.choice(warm))
+        basket("orange", "wood", 11, -14, 5, 7)
+        heap("coal", 11, -14, 3.4, 2, 1.8, 14, 6.5, warm)
         logs("bark", "orange", (-17, 39, 0), (15, 0, 0), (0, 1, 0), UP, 4, 3, 2.7, [(1, 1, 1), (1.25, 1.1, 1), (.7, .64, .6)])
 
 
