@@ -17,6 +17,7 @@ use crate::land::mountain_share;
 use crate::num::{Random, at, hash, ranks};
 use crate::plan::{Class, Plan, Spot};
 use crate::recipe::Values;
+use crate::sketch::Paint;
 use crate::space::{FAR, STEP};
 use crate::starts::{Between, between};
 
@@ -44,7 +45,11 @@ fn home_spots(plan: &mut Plan, set: &Values, seed: u64) {
     let copies = !plan.same.near.is_empty();
     // water that may become land: not at the edge, nor between two lands
     let can_rise = |plan: &Plan, j: usize| {
-        plan.class[j] == Class::Sea && !plan.space.is_at_edge(j) && i32::from(plan.apart[j]) * 2 > rules.strait && plan.may(j)
+        plan.class[j] == Class::Sea
+            && !plan.space.is_at_edge(j)
+            && i32::from(plan.apart[j]) * 2 > rules.strait
+            && plan.may(j)
+            && plan.guide.as_ref().is_none_or(|g| g.may_rise(j, false))
     };
     let solid = rules.home_mountain * HOME_CORE / 100 + if small { 1 } else { 2 };
     let first_angle = random.between(0, 1023);
@@ -76,6 +81,16 @@ fn home_spots(plan: &mut Plan, set: &Values, seed: u64) {
                     let far = (d / 256 + r / 2 - reach).max(0);
                     let mut worth = room + others.clamp(-r, 4) * 24 + border.min(r * 2) * 4;
                     worth -= more.abs() * 8 + t.min(64 - t) * 2 + far * 40;
+                    if let Some(g) = &plan.guide {
+                        // where it is painted, and not on something else
+                        worth += match (spot, g.tag[i]) {
+                            (Spot::Mountain, p) if p.is_high() => 260,
+                            (Spot::Wood, Paint::Forest) | (Spot::Stones, Paint::Stones) => 120,
+                            (_, Paint::Chance | Paint::Land) if g.is_plain(i) => 0,
+                            (Spot::Mountain, _) => -260,
+                            _ => -90,
+                        };
+                    }
                     if spot == Spot::Mountain && best.is_none_or(|b| worth > b.0) {
                         // it needs ground under it, or water that can become ground
                         let core = plan.space.around(i, solid);
@@ -167,6 +182,13 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
         if fixed[i] == 0 && near * 100 < r * (100 + wild.clamp(-32, 45)) {
             fixed[i] = 1;
         }
+        if let (Some(g), 0) = (&plan.guide, fixed[i]) {
+            if g.is_low(i) {
+                fixed[i] = -1;
+            } else if g.tag[i].is_high() && d > (plan.rules.clear + 2) * STEP {
+                fixed[i] = 1;
+            }
+        }
         if let (true, Some((_, m)), true) = (rocky, &plan.middle, fixed[i] <= 0) {
             let d = to_middle[i] / STEP;
             if d * 100 < m * (75 + wild.clamp(-15, 15)) && i32::from(shore[i]) >= beach {
@@ -192,6 +214,8 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
     let have = fixed.iter().filter(|&&f| f > 0).count() as i64;
     let open = want.iter().zip(&fixed).filter(|(w, f)| **w != i32::MIN && **f == 0).count() as i64;
     let share = (i64::from(mountain_share(plan, set)) * land - have * 10_000) / open.max(1);
+    // who paints some mountains has not forgotten the others
+    let share = if plan.guide.as_ref().is_some_and(|g| g.has_high()) { share / 4 } else { share };
     let limit = 10_000 - share.clamp(0, 9000) as i32;
     let rank = ranks(&want);
     let mut high: Vec<bool> = (0..n).map(|i| fixed[i] > 0 || fixed[i] == 0 && rank[i] > limit).collect();
@@ -199,7 +223,7 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
     for i in 0..n {
         high[i] = (high[i] || fixed[i] > 0) && fixed[i] >= 0;
     }
-    plan.drop_small(&mut high, rules.least_mountain);
+    plan.drop_small(&mut high, if plan.guide.is_some() { rules.least_mountain / 3 } else { rules.least_mountain });
     for i in 0..n {
         // however little it is, a start keeps its rock
         high[i] |= fixed[i] > 0 && to_home[i] * 100 < r * HOME_CORE;
@@ -248,7 +272,8 @@ fn tops(plan: &mut Plan, set: &Values, seed: u64, fixed: &[i8]) {
     let lava = plan.noise_at(seed, "lava", plan.rules.mountain_width, 4, |i| field[i] != i32::MIN);
     let lava = ranks(&(0..plan.len()).map(|i| if field[i] == i32::MIN { i32::MIN } else { lava[i] }).collect::<Vec<_>>());
     for i in 0..plan.len() {
-        if fixed[i] == 2 && i32::from(depth[i]) > least - 1 {
+        let painted = plan.guide.as_ref().is_some_and(|g| g.tag[i] == Paint::Snow) && plan.class[i] == Class::Mountain;
+        if (fixed[i] == 2 || painted) && i32::from(depth[i]) > least - 1 {
             plan.class[i] = Class::Snow;
         } else if lava[i] > red {
             plan.class[i] = Class::Lava;
@@ -277,7 +302,13 @@ pub fn grounds(plan: &mut Plan, set: &Values, seed: u64) {
     let used = plan.space.depth(if small { 5 } else { 10 }, |i| !kept.contains(&i));
     for (id, class, most, (by, of), width) in list {
         let share = set.n(id) * most / 100 * by / of;
-        if share == 0 {
+        let paint = match class {
+            Class::Desert => Paint::Desert,
+            Class::Swamp => Paint::Swamp,
+            _ => Paint::Chance,
+        };
+        let is_painted = paint != Paint::Chance && plan.guide.as_ref().is_some_and(|g| g.has(paint));
+        if share == 0 && !is_painted {
             continue;
         }
         let noise = plan.noise(seed, id, plan.rules.ground_width * width / 100, 3);
@@ -287,17 +318,30 @@ pub fn grounds(plan: &mut Plan, set: &Values, seed: u64) {
             .map(|i| {
                 let near = plan.first_distance[i] < area;
                 let free = plan.may(i) && plan.class[i] == Class::Grass && i32::from(shore[i]) >= beach;
+                let free = free && plan.guide.as_ref().is_none_or(|g| g.is_plain(i));
                 if free && !near && i32::from(used[i]) >= if small { 5 } else { 10 } { noise[i] } else { i32::MIN }
             })
             .collect();
         let open = field.iter().filter(|&&f| f != i32::MIN).count().max(1) as i64;
         let rank = ranks(&field);
+        let share = if is_painted { share / 4 } else { share };
         let limit = 10_000 - (i64::from(share) * land * 10 / open).min(9000) as i32;
         let mut inside: Vec<bool> = rank.iter().map(|&r| r > limit).collect();
+        let clear = (plan.rules.clear + 2) * STEP;
+        let painted = |plan: &Plan, i: usize| {
+            is_painted
+                && plan.guide.as_ref().is_some_and(|g| g.tag[i] == paint)
+                && plan.class[i] == Class::Grass
+                && i32::from(shore[i]) >= beach
+                && plan.first_distance[i] > clear
+        };
+        if is_painted {
+            (0..plan.len()).for_each(|i| inside[i] |= painted(plan, i));
+        }
         plan.smooth(&mut inside, 2);
         plan.drop_small(&mut inside, plan.rules.least_mountain / 2);
         for i in 0..plan.len() {
-            if inside[i] && field[i] != i32::MIN {
+            if inside[i] && (field[i] != i32::MIN || painted(plan, i)) {
                 plan.class[i] = class;
             }
         }
@@ -317,6 +361,11 @@ pub fn rivers(plan: &mut Plan, set: &Values, seed: u64) {
     // cheapest ways from the water up into the land, by a list for each cost
     let cost = |plan: &Plan, i: usize| -> Option<usize> {
         let near = plan.first_distance[i] / STEP;
+        let bed = plan.guide.as_ref().is_some_and(|g| g.bed[i] > 90);
+        if bed && near > plan.rules.clear && matches!(plan.class[i], Class::Grass | Class::Dry | Class::Beach) {
+            // along the line that is drawn
+            return Some(1 + (rough[i] + 500).clamp(0, 1000) as usize / 400);
+        }
         match plan.class[i] {
             Class::Grass | Class::Dry | Class::Beach => {}
             Class::Desert | Class::Mud | Class::Swamp if !small => {}
@@ -371,7 +420,7 @@ pub fn rivers(plan: &mut Plan, set: &Values, seed: u64) {
         let least = if small { 60 } else { 200 };
         sources = (0..plan.len()).filter(|&i| good(i) && total[i] > least).map(|i| i as u32).collect();
     }
-    if sources.is_empty() {
+    if sources.is_empty() && plan.guide.as_ref().is_none_or(|g| !g.has(Paint::River)) {
         return;
     }
     let trace = |i: usize| {
@@ -392,8 +441,29 @@ pub fn rivers(plan: &mut Plan, set: &Values, seed: u64) {
             }
         }
     };
-    let amount = set.n("rivers");
+    let mut amount = set.n("rivers");
     let theme = if set.word("theme") == "wet" { 3 } else { 2 };
+    if let Some(g) = plan.guide.as_ref().filter(|g| g.has(Paint::River)) {
+        // each painted line from its far end, then what branches off
+        amount = 0;
+        let mut left: Vec<u32> = (0..plan.len()).filter(|&i| g.bed[i] > 150 && good(i)).map(|i| i as u32).collect();
+        left.sort_unstable_by_key(|&i| (std::cmp::Reverse(total[i as usize]), i));
+        let mut covered = vec![false; plan.len()];
+        let least = (g.step * 2) as usize;
+        for i in left {
+            if covered[i as usize] {
+                continue;
+            }
+            let way = trace(i as usize);
+            let all = way.iter().flat_map(|&i| plan.space.orbit(i as usize));
+            let near = plan.space.steps(all, (g.step * 7 / 4) as u16, |_| true);
+            covered.iter_mut().zip(near).for_each(|(c, d)| *c |= d != FAR);
+            if way.len() >= least {
+                mark(&mut taken, &way);
+                ways.push(way);
+            }
+        }
+    }
     // a river everybody can reach: the later games take their water there
     if amount > 0 && !small && set.is("start_kit") {
         for &s in &plan.sites {
@@ -441,9 +511,11 @@ pub fn rivers(plan: &mut Plan, set: &Values, seed: u64) {
     }
     // Settlers II: rivers stop people, so some points stay dry.
     let dry = if small { (26 - set.n("fords") / 5).max(5) as usize } else { usize::MAX };
+    // somebody who paints a river wants to see it: half as many, and narrower
+    let is_painted = plan.guide.as_ref().is_some_and(|g| g.has(Paint::River));
     for way in &ways {
         for (n, &i) in way.iter().rev().enumerate() {
-            let ford = small && n % dry >= dry - 3;
+            let ford = small && if is_painted { (dry..dry + 2).contains(&(n % (2 * dry))) } else { n % dry >= dry - 3 };
             if !ford {
                 plan.put(i as usize, Class::River);
             }

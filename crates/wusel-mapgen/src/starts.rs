@@ -11,6 +11,7 @@
 //! the edge of the map.
 
 use crate::Note;
+use crate::guide::Guide;
 use crate::num::{Random, hash, root};
 use crate::plan::{NO_BORDER, Plan};
 use crate::recipe::Values;
@@ -94,6 +95,13 @@ struct Search<'a> {
     /// Places that have to stay free, and how far around them.
     middle: Vec<usize>,
     clear: i32,
+    guide: Option<&'a Guide>,
+    /// Closer than this is no good match, in sixteenths of a step.
+    hard: i32,
+    /// Steps around a start that are its home.
+    reach: i32,
+    /// Points to choose from; empty = all.
+    pool: Vec<u32>,
 }
 
 impl Search<'_> {
@@ -122,6 +130,7 @@ impl Search<'_> {
             _ => 0,
         };
         wrong += off * self.space.grid.w / 1024 * 12;
+        wrong += self.guide.map_or(0, |g| g.bad(i));
         for (n, &a) in group.iter().enumerate() {
             for &b in &group[n + 1..] {
                 worth = worth.min(self.apart(a, b));
@@ -132,6 +141,38 @@ impl Search<'_> {
 
     fn apart(&self, a: usize, b: usize) -> i32 {
         self.space.distance(a, b).min(self.target)
+    }
+
+    /// How many groups more than wanted lie on a land of the sketch.
+    fn crowd(&self, groups: &[Vec<usize>]) -> i32 {
+        let Some(g) = self.guide else { return 0 };
+        let mut count = vec![0usize; g.quota.len() + 1];
+        groups.iter().flatten().for_each(|&i| count[g.part(i)] += 1);
+        count.iter().skip(1).zip(&g.quota).map(|(n, most)| n.saturating_sub(*most) as i32).sum()
+    }
+
+    /// With a sketch: what it costs that homes have more and less land. Coasts
+    /// somebody has drawn cannot move far to make them equal later.
+    fn uneven(&self, groups: &[Vec<usize>]) -> i64 {
+        let Some(g) = self.guide else { return 0 };
+        let all: Vec<usize> = groups.iter().flatten().copied().collect();
+        i64::from(g.uneven(&all, self.reach)) * i64::from(self.target) * 15
+    }
+
+    /// With a sketch: how far the closest two are below what the game needs. It
+    /// counts more than on which land somebody begins.
+    fn crush(&self, groups: &[Vec<usize>]) -> i64 {
+        if self.guide.is_none() {
+            return 0;
+        }
+        let all: Vec<usize> = groups.iter().flatten().copied().collect();
+        let near = all.iter().enumerate().flat_map(|(n, &a)| all[n + 1..].iter().map(move |&b| self.space.distance(a, b))).min();
+        near.map_or(0, |d| i64::from((self.hard - d).max(0)))
+    }
+
+    /// Any point, or with a sketch one where somebody could begin.
+    fn any(&self, random: &mut Random) -> usize {
+        if self.pool.is_empty() { random.below(self.space.len()) } else { self.pool[random.below(self.pool.len())] as usize }
     }
 
     fn worth(&self, groups: &[Vec<usize>]) -> i64 {
@@ -147,18 +188,27 @@ impl Search<'_> {
             least = least.min(near - wrong);
             sum += i64::from(near - wrong);
         }
-        i64::from(least) * 1000 + sum
+        i64::from(least) * 1000 + sum - i64::from(self.crowd(groups)) * 4_000_000 - self.crush(groups) * 40_000 - self.uneven(groups)
     }
 
-    fn run(&self, count: usize, random: &mut Random) -> Vec<Vec<usize>> {
+    /// `fixed`: groups that are there already; they stay the first ones.
+    fn run(&self, fixed: &[Vec<usize>], count: usize, random: &mut Random) -> Vec<Vec<usize>> {
+        if count <= fixed.len() {
+            return fixed.to_vec();
+        }
         let mut best: (i64, Vec<Vec<usize>>) = (i64::MIN, Vec::new());
         for _ in 0..24 {
-            let mut groups: Vec<Vec<usize>> = Vec::new();
-            for _ in 0..count {
+            let mut groups: Vec<Vec<usize>> = fixed.to_vec();
+            for _ in fixed.len()..count {
                 let mut choice = (i32::MIN, Vec::new());
                 for _ in 0..48 {
-                    let g = self.space.orbit(random.below(self.space.len()));
-                    let (near, wrong) = self.alone(&g);
+                    let g = self.space.orbit(self.any(random));
+                    let (near, mut wrong) = self.alone(&g);
+                    if self.guide.is_some() {
+                        groups.push(g.clone());
+                        wrong += self.crowd(&groups) * 4000;
+                        groups.pop();
+                    }
                     let near = groups.iter().flatten().fold(near, |d, &o| d.min(self.apart(g[0], o)));
                     if near - wrong > choice.0 {
                         choice = (near - wrong, g);
@@ -174,7 +224,7 @@ impl Search<'_> {
         let (mut worth, mut groups) = best;
         // small moves, getting smaller
         for n in 0..400 {
-            let k = random.below(groups.len());
+            let k = fixed.len() + random.below(groups.len() - fixed.len());
             let reach = (self.target / STEP / (2 + n / 25)).max(2);
             let (x, y) = (random.between(-reach, reach) * 256, random.between(-reach, reach) * 256);
             let Some(i) = self.space.go(groups[k][0], x, y) else { continue };
@@ -210,7 +260,8 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
     let mut random = Random::new(seed);
 
     let room = Room::new(&plan.space, set);
-    let usable = (0..plan.len()).filter(|&i| room.at(&plan.space, i) > 0).count().max(1);
+    let is_dry = |i: usize| plan.guide.as_ref().is_none_or(|g| g.is_possible(i));
+    let usable = (0..plan.len()).filter(|&i| room.at(&plan.space, i) > 0 && is_dry(i)).count().max(1);
     // so far apart the points of an even grid would be
     let ideal = root(usable as i64 * i64::from(STEP * STEP) / (count * parts) as i64);
     let mut target = ideal * set.n("distance") / 100;
@@ -226,7 +277,21 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
     let middle = if is_free { Vec::new() } else { plan.space.orbit(plan.space.middle()) };
     // between the middle and the edge there has to be a ring for the starts
     let clear = (set.n("start_area") + if plan.has_triangles() { 12 } else { 40 }).min(widest).min((half - margin) * 3 / 4);
-    let groups = Search { space: &plan.space, room: &room, target, margin, layout, middle, clear }.run(count, &mut random);
+    let guide = plan.guide.as_ref();
+    let mut fixed: Vec<Vec<usize>> = Vec::new();
+    for &(_, i) in guide.iter().flat_map(|g| &g.starts) {
+        if !fixed.iter().any(|g| g.contains(&i)) {
+            fixed.push(plan.space.orbit(i));
+        }
+    }
+    let count = count.max(fixed.len());
+    let pool = guide.map_or_else(Vec::new, |g| {
+        let good = |i: &usize| g.is_possible(*i) && room.at(&plan.space, *i) > 0;
+        (0..plan.len()).filter(good).map(|i| i as u32).collect()
+    });
+    let reach = (ideal / STEP * 56 / 100).clamp(8, plan.rules.reach);
+    let search = Search { space: &plan.space, room: &room, target, margin, layout, middle, clear, guide, hard: plan.rules.starts * STEP * 3 / 4, reach, pool };
+    let groups = search.run(&fixed, count, &mut random);
 
     let mut sites: Vec<usize> = groups.into_iter().flatten().collect();
     sites.sort_by_key(|&i| (around_middle(&plan.space, i), i));
@@ -261,6 +326,15 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
     let mut order: Vec<usize> = (0..players).collect();
     order.sort_by_key(|&p| (team_of[p], p));
     plan.starts = order.iter().map(|&p| sites[used[p]]).collect();
+    if let Some(g) = plan.guide.as_ref().filter(|g| !g.starts.is_empty()) {
+        // who has a place of their own gets it, the others what is left
+        let own = |p: usize| g.starts.iter().find(|s| s.0 == p).map(|s| s.1);
+        let mut left: Vec<usize> = plan.starts.iter().chain(&sites).copied().filter(|i| !g.starts.iter().any(|s| s.1 == *i)).collect();
+        for p in 0..players {
+            plan.starts[p] = own(p).unwrap_or_else(|| if left.is_empty() { sites[0] } else { left.remove(0) });
+            left.retain(|i| *i != plan.starts[p]);
+        }
+    }
     plan.teams = if teams < 2 { vec![0; players] } else { order.iter().map(|&p| team_of[p] + 1).collect() };
     plan.sites = sites;
     plan.lands = groups_on_land(plan, set);
@@ -276,6 +350,10 @@ fn groups_on_land(plan: &mut Plan, set: &Values) -> Vec<u8> {
     let alone: Vec<u8> = (0..n as u8).collect();
     let by_team: Vec<u8> = (0..n).map(|s| if team(s) == 0 { 100 + s as u8 } else { team(s) }).collect();
     let teams = set.n("teams") >= 2;
+    if let Some(g) = plan.guide.as_ref().filter(|_| set.word("connected") == "auto") {
+        // lands as they are drawn
+        return plan.sites.iter().map(|&s| g.part(s) as u8).collect();
+    }
     let wanted = match (set.word("connected"), plan.style.as_str()) {
         ("yes", _) => return vec![0; n],
         ("no", _) | ("auto", "islands" | "archipelago") => return alone,

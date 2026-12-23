@@ -14,6 +14,7 @@ use crate::nature::reach;
 use crate::num::{at, hash};
 use crate::plan::{Class, Plan, Spot};
 use crate::recipe::Values;
+use crate::sketch::Paint;
 use crate::space::{FAR, STEP};
 use wusel_map::doc::Resource;
 use wusel_map::names::ObjectKind;
@@ -235,6 +236,11 @@ pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
             let least = have.iter().copied().min().unwrap_or(0);
             high = high.min(least * 100 / i64::from(100 - limit * 9 / 10));
         }
+        // a painted coast stays about where it is
+        let eager = round > 4 || stuck > 0;
+        let may_sink = |plan: &Plan, i: usize| plan.guide.as_ref().is_none_or(|g| g.may_sink(i, eager));
+        let may_rise = |plan: &Plan, i: usize| plan.guide.as_ref().is_none_or(|g| g.may_rise(i, eager));
+        let is_wanted = |plan: &Plan, i: usize, what: fn(Paint) -> bool| plan.guide.as_ref().is_some_and(|g| what(g.tag[i]));
         let before = plan.class.clone();
         let connected = apart(plan);
         let shores = nearest_shore(plan);
@@ -248,7 +254,8 @@ pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
                 // snow and swamps belong to nobody on foot
                 let o = plan.nearest[i] as usize;
                 let near = plan.first_distance[i] < i32::from(reach(plan)) * STEP;
-                if near && plan.class[i] == Class::Swamp && plan.space.is_first(plan.sites[o]) {
+                let is_swamp = plan.class[i] == Class::Swamp && !is_wanted(plan, i, |p| p == Paint::Swamp);
+                if near && is_swamp && plan.space.is_first(plan.sites[o]) {
                     more[o].push((60, i as u32));
                 }
                 continue;
@@ -268,16 +275,23 @@ pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
                     // never on to somebody else's land
                     let own = shores[plan.sites[o]];
                     let own = shores[i] == own && plan.space.neighbours(i).all(|j| shores[j] == own);
-                    if own && !edge && !middle && shore <= 14 && !close {
+                    if own && !edge && !middle && shore <= 14 && !close && may_rise(plan, i) {
                         more[o].push((shore * 10 + chance, i as u32));
                     }
                 }
-                Class::Desert | Class::Mud if !plan.is_building_land(i) => more[o].push((70 + chance, i as u32)),
-                Class::Mountain if to_home[i] > r => {
+                Class::Desert | Class::Mud if !plan.is_building_land(i) && !is_wanted(plan, i, |p| p == Paint::Desert) => {
+                    more[o].push((70 + chance, i as u32));
+                }
+                Class::Mountain if to_home[i] > r && !is_wanted(plan, i, Paint::is_high) => {
                     more[o].push((110 + i32::from(deep[i]) * 8 + chance, i as u32));
                 }
                 // rock cannot stand at the water: some ground stays around it
-                Class::Grass if plan.first_distance[i] > area * 21 / 20 && !plan.harbour[i] && to_home[i] > r + 2 * STEP => {
+                Class::Grass
+                    if plan.first_distance[i] > area * 21 / 20
+                        && !plan.harbour[i]
+                        && to_home[i] > r + 2 * STEP
+                        && may_sink(plan, i) =>
+                {
                     let shore = i32::from(from_sea[i]);
                     // away from the coast lakes would have to be dug
                     let worth = if shore <= 12 { shore * 10 } else { 300 - plan.first_distance[i] / STEP / 2 };

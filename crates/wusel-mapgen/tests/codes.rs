@@ -9,10 +9,14 @@
 //! version of the generator:
 //! `cargo test --test codes -- --ignored --nocapture more_codes`.
 
+#[path = "../examples/sketches/sheets.rs"]
+mod sheets;
+
 use serde_json::{Value, json};
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::GAMES;
-use wusel_mapgen::{Error, GENERATOR, Note, Recipe, generate, presets, sum};
+use wusel_mapgen::sketch::Close;
+use wusel_mapgen::{Error, GENERATOR, Note, Recipe, Sketch, generate, presets, sum};
 use wusel_share::{Kind, encode};
 
 const CODES: &str = include_str!("codes.txt");
@@ -58,6 +62,18 @@ fn more_codes() {
         };
         r.set("size", if game == Game::S2 { 80 } else { 224 }).unwrap();
         println!("{:016x} {}", sum(&generate(&r).unwrap().doc), r.code("0.3.0"));
+    }
+    println!("# with a sketch");
+    for (n, (name, players, draw)) in sheets::SHEETS.into_iter().enumerate() {
+        let game = GAMES[n % GAMES.len()];
+        let mut r = Recipe::new(game, &format!("old {name}"));
+        r.set("players", players).unwrap();
+        r.set("size", if game == Game::S2 { 80 } else { 224 }).unwrap();
+        let mut sketch = Sketch::for_recipe(&r);
+        sketch.close = Close::ALL[n / GAMES.len() % 3];
+        draw(&mut sheets::Pen { sketch: &mut sketch, game });
+        r.sketch = Some(sketch);
+        println!("{:016x} {}", sum(&generate(&r).unwrap().doc), r.code("0.4.0"));
     }
 }
 

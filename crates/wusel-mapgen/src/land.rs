@@ -99,6 +99,8 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
     let strength = 45 + coast * 11 / 10;
     let unit = (plan.spacing / 2 * STEP).max(1);
     let apart = plan.lands.iter().any(|&l| l != plan.lands[0]) && style != "archipelago" || set.word("connected") == "no";
+    // a sketch has painted what lies between its lands
+    let apart = apart && (plan.guide.is_none() || set.word("connected") != "auto");
 
     // 1. how much each point wants to be land
     let second = match style.as_str() {
@@ -164,6 +166,14 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
         let home = d <= area * 9 / 10;
         // the coast shall not run along the edge like a wall
         let bay = if home { 0 } else { (noise[i] + teeth[i] / 2 + 250).max(0) } * (30 + coast) / if big { 1200 } else { 7000 };
+        // where a sketch has land up to the edge there are small bays, but some everywhere
+        let bay = match &plan.guide {
+            Some(g) if !g.free[i] && !home => {
+                let wide = plan.space.grid.w.min(plan.space.grid.h).min(512);
+                (noise[i] + teeth[i] + 800).clamp(100, 2000) * (30 + coast) / 100 * wide / if big { 13_000 } else { 26_000 }
+            }
+            _ => bay,
+        };
         let away = border.saturating_sub(bay);
         if away < soft {
             want[i] -= (soft - away) * 1800 / soft;
@@ -178,9 +188,16 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
             fixed[i] = 1;
         } else if is_edge || divided || sunk {
             fixed[i] = -1;
+        } else if let Some(g) = plan.guide.as_ref().filter(|g| !g.free[i]) {
+            // homes may push a painted coast back only a little
+            fixed[i] = if g.side[i] > 0 || home && g.may_rise(i, false) { 1 } else { -1 };
         } else if home || walls && plan.space.from_border(i) < 6 {
             fixed[i] = 1;
         }
+    }
+    if let Some(g) = &plan.guide {
+        // what is open goes on where the painted part ends
+        want.iter_mut().zip(&g.side).for_each(|(w, s)| *w += i32::from(*s) * 5);
     }
     middle(plan, set, &mut fixed, &teeth, apart);
     plan.space.even(&mut fixed);
@@ -196,6 +213,10 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
     let (sea, dry) = fixed.iter().fold((0i64, 0i64), |s, &f| (s.0 + i64::from(f < 0), s.1 + i64::from(f > 0)));
     let open = n as i64 - sea - dry;
     let limit = (((share * n as i64 / 1000 - sea) * 10_000) / open.max(1)).clamp(0, 9700) as i32;
+    let limit = match &plan.guide {
+        Some(g) => g.open_land.map_or(share as i32 * 10, |l| 10_000 - l * 100),
+        None => limit,
+    };
     let rank = ranks(&(0..n).map(|i| if fixed[i] == 0 { want[i] } else { i32::MIN }).collect::<Vec<_>>());
     let mut dry: Vec<bool> = (0..n).map(|i| fixed[i] > 0 || fixed[i] == 0 && rank[i] >= limit).collect();
     plan.smooth(&mut dry, 1 + (100 - coast) / 60);
@@ -205,7 +226,9 @@ pub fn land(plan: &mut Plan, set: &Values, seed: u64) {
         for i in 0..n {
             dry[i] = fixed[i] > 0 || fixed[i] == 0 && dry[i];
         }
-        plan.drop_small(dry, plan.rules.least_land);
+        // small things somebody has painted are meant
+        let part = if plan.guide.is_some() { 3 } else { 1 };
+        plan.drop_small(dry, plan.rules.least_land / part);
         let mut wet: Vec<bool> = dry.iter().map(|d| !d).collect();
         plan.drop_small(&mut wet, plan.rules.least_lake);
         for i in 0..n {
@@ -253,6 +276,9 @@ fn middle(plan: &mut Plan, set: &Values, fixed: &mut [i8], wobble: &[i32], apart
     }
     let ring = if apart { gap } else { 0 };
     for i in 0..fixed.len() {
+        if plan.guide.as_ref().is_some_and(|g| !g.free[i] && !g.is_plain(i)) {
+            continue;
+        }
         let d = centres.iter().map(|&c| plan.space.distance(c, i)).min().unwrap_or(0) / STEP;
         // no perfect circles
         let d = if d <= r + ring + 6 { (d * (1000 + wobble[i].clamp(-600, 600) / 2) / 1000).min(d + 2) } else { d };
@@ -282,6 +308,8 @@ fn lakes(plan: &mut Plan, set: &Values, seed: u64) {
     let field: Vec<i32> = (0..plan.len())
         .map(|i| {
             let free = plan.class[i] == Class::Grass && shore[i] as i32 >= away && plan.first_distance[i] > near;
+            // land somebody has painted has no holes
+            let free = free && plan.guide.as_ref().is_none_or(|g| g.free[i]);
             if free && !in_middle(plan, i) { noise[i] } else { i32::MIN }
         })
         .collect();
@@ -360,6 +388,7 @@ fn connect(plan: &mut Plan, set: &Values, seed: u64, keep: &[bool], apart: bool)
             let free = |j: usize| {
                 plan.space.from_edge(j) > set.n("edge")
                     && !(apart && i32::from(plan.apart[j]) * 2 < plan.rules.strait)
+                    && !(plan.guide.as_ref().is_some_and(|g| g.is_sea(j)) && set.word("connected") == "auto")
                     && !(keep[j] && set.word("frontier") == "water" && between(plan, set, j, 1, 0) == Between::Wall)
             };
             let start = (0..plan.len()).filter(|&i| number[from] != 0 && number[i] == number[from] || i == from);

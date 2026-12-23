@@ -55,6 +55,19 @@ pub(crate) fn draw(plan: &Plan, _set: &Values, side: usize, slanted: bool, ores:
         (x * width / full, y * height / h)
     };
     let deep = plan.from_land(10);
+    // single trees would vanish in the meadows of a small picture: woods are dark as a whole
+    let mut wood = vec![0u8; plan.len()];
+    if !plan.has_triangles() {
+        for i in (0..plan.len()).filter(|&i| plan.object[i] != 0 && plan.kinds[plan.object[i] as usize] == ObjectKind::Tree) {
+            wood[i] = wood[i].saturating_add(3);
+            for &j in plan.space.near[i].iter().filter(|j| **j != u32::MAX) {
+                wood[j as usize] = wood[j as usize].saturating_add(2);
+                for &k in plan.space.near[j as usize].iter().filter(|k| **k != u32::MAX) {
+                    wood[k as usize] = wood[k as usize].saturating_add(1);
+                }
+            }
+        }
+    }
     let mut sums = vec![[0i32; 4]; width * height];
     for i in 0..plan.len() {
         let mut c = split(colour(plan, plan.class[i]));
@@ -64,6 +77,9 @@ pub(crate) fn draw(plan: &Plan, _set: &Values, side: usize, slanted: bool, ores:
             c = [c[0] + light, c[1] + light * 3 / 2, c[2] + light * 3 / 2];
         } else {
             let object = plan.object[i] as usize;
+            // (a tree alone gives its own place 9 and those around it 4)
+            let dark = (i32::from(wood[i]) * 3).min(12);
+            c = [c[0] * (30 - dark) / 30, c[1] * (40 - dark) / 40, c[2] * (30 - dark) / 30];
             match plan.kinds[object] {
                 ObjectKind::Tree if object != 0 => c = [c[0] / 2, c[1] * 2 / 3, c[2] / 2],
                 ObjectKind::Stone if object != 0 => c = [190, 190, 190],
