@@ -316,7 +316,8 @@ fn building_overlays(
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
     let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
-    if let (None, Some(gfx)) = (people, sets.get(10 + look(e.tribe, b.btype).tribe as u32)) {
+    let set = look(e.tribe, b.btype).tribe;
+    if let (None, Some(gfx)) = (people, sets.get(10 + u32::from(set))) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
                 continue;
@@ -332,7 +333,7 @@ fn building_overlays(
                 _ => p.ticks == 0,
             };
             let frame = if animated {
-                patch_frame(g.tick, plan.0, frames)
+                patch_frame(g.tick, set, frames)
             } else if is_farm {
                 // open for spores, the spores flow in, the sphere grows
                 use wusel_game::dark::FarmPhase::{Flow, Open};
