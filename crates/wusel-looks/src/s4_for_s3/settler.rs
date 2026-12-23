@@ -19,9 +19,9 @@ use wusel_formats_s3::contents::{Action, Good, Settler};
 use wusel_view_s3::look::*;
 
 /// Walking cycles in the two steps that the view counts from 0 to 1.
-const CYCLES: f32 = 2.0;
+pub(super) const CYCLES: f32 = 2.0;
 /// Soldiers behind a window, smaller as the buildings are.
-const GUARD: f32 = 0.5;
+pub(super) const GUARD: f32 = 0.5;
 /// Ships have a scale of their own.
 const FERRY: f32 = 0.52;
 const SHIP: f32 = 0.5;
@@ -30,6 +30,15 @@ const MACHINE: f32 = 0.55;
 /// Where hands are, by direction, in picture pixels.
 const HANDS: [[f32; 2]; 6] =
     [[9.0, -13.0], [7.0, -10.0], [-7.0, -10.0], [-9.0, -13.0], [-6.0, -16.0], [6.0, -16.0]];
+
+/// What the hands do with a good.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Held {
+    /// The good is in the picture of the settler already.
+    pub(super) shown: bool,
+    /// 0 upright, 1 with the hands on the ground.
+    pub(super) down: f32,
+}
 
 /// An animation that shows some work.
 pub(super) struct Work {
@@ -162,6 +171,9 @@ impl S4Look {
             kind if kind.is_machine() => return self.machine(what, dir, out),
             _ => {}
         }
+        if let Some(own) = self.figure(what.kind) {
+            return self.draw_figure(what, own, dir, out);
+        }
         let Found { name, tribe, .. } = table::settler(what.kind, self.tribe);
         let once = |frames: Frames, part: f32| {
             ((part * frames.count as f32) as u32).min(frames.count - 1)
@@ -237,7 +249,9 @@ impl S4Look {
             None => self.animation(tribe, &format!("{name}_WALK"), dir)?,
         };
         let frame = progress.map_or(0, |p| walk_frame(p * CYCLES, frames.count));
-        self.with_ware(what, tribe, dir, loaded.is_some(), frames.first + frame, 0.0, out);
+        let held = Held { shown: loaded.is_some(), down: 0.0 };
+        let body = Picture::new(set::SETTLERS + tribe as u8, frames.first + frame);
+        self.with_ware(what, tribe, dir, held, body, out);
         Some(())
     }
 
@@ -270,22 +284,22 @@ impl S4Look {
         };
         let step = ((down * (frames.count / 2) as f32) as u32).min(frames.count / 2);
         let frame = if own.is_some() { frames.count - 1 - step } else { step };
-        let shown = own.is_some();
-        self.with_ware(what, tribe, dir, shown, frames.first + frame.min(frames.count - 1), down, out);
+        let held = Held { shown: own.is_some(), down };
+        let frame = frames.first + frame.min(frames.count - 1);
+        let body = Picture::new(set::SETTLERS + tribe as u8, frame);
+        self.with_ware(what, tribe, dir, held, body, out);
         Some(())
     }
 
     /// The body, and what it carries if that is not in its picture: behind the body if the
     /// settler shows us the back.
-    #[allow(clippy::too_many_arguments)]
-    fn with_ware(
+    pub(super) fn with_ware(
         &self,
         what: &SettlerInfo,
         tribe: Tribe,
         dir: u32,
-        shown: bool,
-        body: u32,
-        down: f32,
+        Held { shown, down }: Held,
+        body: Picture,
         out: &mut Parts,
     ) {
         let place = on_point();
@@ -308,7 +322,6 @@ impl S4Look {
         if behind {
             hold(out);
         }
-        let body = Picture::new(set::SETTLERS + tribe as u8, body);
         put(out, &place, if shown { body.paint(paint) } else { body }, [0.0; 2]);
         if !behind {
             hold(out);
@@ -317,8 +330,11 @@ impl S4Look {
 
     /// A soldier behind a window; only the direction is known.
     pub(super) fn draw_guard(&self, kind: Settler, right: bool, out: &mut Parts) -> Option<()> {
-        let Found { name, tribe, .. } = table::settler(kind, self.tribe);
         let dir = if right { 1 } else { 2 };
+        if let Some(own) = self.figure(kind) {
+            return self.guard_figure(own, dir, out);
+        }
+        let Found { name, tribe, .. } = table::settler(kind, self.tribe);
         let frames = self.animation(tribe, &format!("{name}_WALK"), dir)?;
         out.scale = GUARD;
         out.push(picture_id(Picture::new(set::SETTLERS + tribe as u8, frames.first)));

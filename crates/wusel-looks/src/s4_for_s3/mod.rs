@@ -18,6 +18,7 @@
 
 mod building;
 pub mod drawings;
+mod figure;
 mod goods;
 mod ground;
 mod nature;
@@ -33,6 +34,7 @@ use crate::s4::place::Place;
 use crate::s4::play::TICK;
 use crate::s4::number;
 use building::Model;
+use figure::Figure;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use wusel_formats::defines;
@@ -88,6 +90,8 @@ pub struct S4Look {
     tribe: Tribe,
     /// By people and building: the sites differ.
     models: Vec<OnceLock<Option<Box<Model>>>>,
+    /// By settler: our own for whom the tribe does not have.
+    figures: Vec<Option<Figure>>,
 }
 
 impl S4Look {
@@ -95,7 +99,13 @@ impl S4Look {
         // The Dark Tribe has no economy.
         let tribe = if tribe == Tribe::Dark { Tribe::Roman } else { tribe };
         let count = People::ALL.len() * Building::ALL.len() * (Own::ALL.len() + 1);
-        Self { source, tribe, models: (0..count).map(|_| OnceLock::new()).collect() }
+        let figure = |&kind: &Settler| drawings::figure(table::settler(kind, tribe).wanted, tribe);
+        Self {
+            source,
+            tribe,
+            models: (0..count).map(|_| OnceLock::new()).collect(),
+            figures: Settler::ALL.iter().map(figure).collect(),
+        }
     }
 
     pub fn tribe(&self) -> Tribe {
