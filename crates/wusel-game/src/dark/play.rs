@@ -6,9 +6,9 @@
 //! buildings ([`set`]) rise by themselves, faster with slaves; dark land
 //! spreads around them and by dark gardeners, and the more there is of it,
 //! the stronger the tribe's soldiers fight away from home. Slaves come from a
-//! camp, from shamans and with conquered land; three of them double a farm,
-//! those without work end in the temple. Temple and fortress throw fire at
-//! attackers.
+//! camp, from shamans and with conquered land; three of them more than double
+//! a farm, those without work end in the temple. Temple and fortress throw
+//! fire at attackers.
 
 use super::{
     BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, MUSHROOM_FARMER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, Task, set,
@@ -29,8 +29,8 @@ use std::sync::Arc;
 pub const CAMP_SLAVES: i32 = 8;
 /// Mana a farmer brings home without slaves, and what each slave at the farm
 /// adds.
-pub const SPHERE: u32 = 4;
-pub const SPHERE_SLAVE: u32 = 2;
+pub const SPHERE: u32 = 2;
+pub const SPHERE_SLAVE: u32 = 1;
 /// Slaves a farm (a site) has work for.
 pub const FARM_SLAVES: usize = 3;
 pub const SITE_SLAVES: usize = 4;
@@ -40,7 +40,7 @@ const SPARE_SLAVES: usize = 6;
 const SACRIFICE: u32 = 3;
 /// Cells of own dark land that count as much as one board or stone in a
 /// building of the other tribes for the fighting strength.
-pub const LAND_PER_UNIT: u32 = 7;
+pub const LAND_PER_UNIT: u32 = 40;
 /// Of the enemy's people who stand on conquered land, so many percent do not
 /// get away.
 const CAUGHT: u32 = 33;
@@ -77,14 +77,12 @@ const POOR_ROUNDS: u32 = 4;
 /// Mana a hall pays for a manakopter.
 pub const KOPTER_MANA: u32 = 60;
 
-pub fn tune(k: &str, d: u32) -> u32 { std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d) } // TUNE
-
 /// Mana and ticks until the building can make the next one, `None`: nothing
 /// a temple or fortress makes.
 pub fn unit_price(stype: u16) -> Option<(u32, u32)> {
     Some(match stype {
-        SWORDSMAN | BOWMAN => (tune("T_UNIT", 25), 14 * 9),
-        SHAMAN => (30, 14 * 30),
+        SWORDSMAN | BOWMAN => (30, 14 * 9),
+        SHAMAN => (45, 14 * 30),
         DARK_GARDENER => (10, 14 * 12),
         MUSHROOM_FARMER => (5, 14 * 6),
         _ => return None,
@@ -689,7 +687,7 @@ impl Game {
 
     /// Mana the farmer of `farm` brings home.
     pub fn sphere_mana(&self, farm: Id) -> u32 {
-        (tune("T_SPHERE", 20) + tune("T_SLAVE", 10) * self.slaves_at(farm).min(FARM_SLAVES) as u32) / 10
+        SPHERE + SPHERE_SLAVE * self.slaves_at(farm).min(FARM_SLAVES) as u32
     }
 
     /// Where a slave works next: at a site that rises, at a farm, else he

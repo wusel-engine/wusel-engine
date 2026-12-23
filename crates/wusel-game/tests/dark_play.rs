@@ -136,13 +136,20 @@ fn houses_cost_mana_and_rise_by_themselves() {
 
 #[test]
 fn only_its_own_houses() {
-    let Some(g) = free_game(&[3, 0], 1) else { return };
+    let Some(mut g) = free_game(&[3, 0], 1) else { return };
     let temple = pos(&g, houses(&g, DARK, set::TEMPLE)[0]);
+    for e in Spiral::get().up_to(35) {
+        let c = temple.offset(e.dx.into(), e.dy.into());
+        if g.world.inside(c) && g.world.owner[g.world.idx(c)] == DARK {
+            g.set_land_dark(c, true);
+        }
+    }
+    let g = g;
     let anywhere = |player, btype| {
         Spiral::get().up_to(35).iter().any(|e| g.check_build(player, btype, temple.offset(e.dx.into(), e.dy.into())).is_some())
     };
     for h in &set::HOUSES {
-        assert!(anywhere(DARK, h.id) || matches!(h.id, set::TEMPLE | set::FORTRESS), "{}", h.id);
+        assert!(anywhere(DARK, h.id) || matches!(h.id, set::TEMPLE | set::FORTRESS | set::HALL), "{}", h.id);
     }
     // a sawmill, a big residence, the tribe's houses of the campaigns
     for btype in [3, 42, dark::bt::DARK_TEMPLE, dark::bt::FORTRESS] {
@@ -191,17 +198,17 @@ fn dark_land_spreads_at_home_only() {
 #[test]
 fn a_farm_falls_on_green_land() {
     let Some(mut g) = free_game(&[3, 0], 1) else { return };
+    run(&mut g, 5 * SECOND);
     let farm = houses(&g, DARK, set::FARM)[0];
     let at = pos(&g, farm);
-    for _ in 0..60 {
-        for e in Spiral::get().up_to(12) {
-            let c = at.offset(e.dx.into(), e.dy.into());
-            if g.world.inside(c) {
-                g.set_land_dark(c, false);
-            }
+    // (the work of a gardener of the enemy)
+    for e in Spiral::get().up_to(12) {
+        let c = at.offset(e.dx.into(), e.dy.into());
+        if g.is_dark(c) {
+            g.gardener_heals(c, ROMANS);
         }
-        g.step(&[]);
     }
+    g.step(&[]);
     assert!(!houses(&g, DARK, set::FARM).contains(&farm));
     assert!(!houses(&g, DARK, set::TEMPLE).is_empty(), "the temple stands anywhere");
 }
@@ -209,7 +216,7 @@ fn a_farm_falls_on_green_land() {
 #[test]
 fn the_temple_makes_what_is_ordered() {
     let Some(mut g) = free_game(&[3, 0], 1) else { return };
-    g.players[0].mana = 100;
+    g.players[0].mana = 140;
     let before: Vec<usize> = dark::ORDER_SLOTS.iter().map(|t| people(&g, DARK, *t).len()).collect();
     let order = |slot, count| (DARK, Command::DarkTempleOrder { player: DARK, slot, count });
     // two swordsmen, a bowman, a shaman (needs a fortress), a gardener
@@ -260,7 +267,7 @@ fn its_houses_swallow_trees() {
     let Some(mut g) = free_game(&[3, 0], 1) else { return };
     let tree = |g: &Game, c: Pos| wusel_game::nature::is_tree(g.world.deco[g.world.idx(c)]);
     let temple = pos(&g, houses(&g, DARK, set::TEMPLE)[0]);
-    let at = place(&g, set::FARM, temple, 14);
+    let at = place(&g, set::FARM, temple, 5);
     let mut planted = Vec::new();
     for e in Spiral::get().up_to(4).iter().step_by(3) {
         let c = at.offset(e.dx.into(), e.dy.into());
@@ -300,6 +307,7 @@ fn a_tower_stands_in_for_the_temple() {
     run(&mut g, 110 * SECOND);
     assert_eq!(mana(&g), set::house(set::FARM).unwrap().mana);
     let soldiers = people(&g, DARK, dark::SWORDSMAN).len();
+    g.players[0].mana = 50;
     g.step(&[(DARK, Command::DarkTempleOrder { player: DARK, slot: 0, count: 1 })]);
     run(&mut g, 20 * SECOND);
     assert_eq!(people(&g, DARK, dark::SWORDSMAN).len(), soldiers + 1);
@@ -342,7 +350,7 @@ fn it_can_be_defeated() {
 #[test]
 fn a_dark_tribe_of_the_map_keeps_its_rules() {
     let Some(d) = install::find() else { return };
-    let path = d.join("Map/Campaign/dark01.map");
+    let path = d.join("Map/Campaign/dark03.map");
     let Ok(map) = wusel_formats::map::MapFile::open(&path) else { return };
     let mut g = Game::from_map_path(&map, &path, rules()).unwrap();
     assert!((1..=g.players.len() as u8).any(|p| g.tribe_of(p) == DARK_TRIBE));

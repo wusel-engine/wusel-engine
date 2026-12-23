@@ -17,8 +17,11 @@ use std::collections::BTreeMap;
 
 /// Ticks between two decisions at levels 1, 2, 3.
 const PERIOD: [u32; 3] = [70, 28, 28];
-/// Farms it has at most.
-const FARMS: [u32; 3] = [8, 18, 30];
+/// Farms it has at most: at the start, and more with every hour. (The other
+/// tribes' computers have few soldiers in the first hour; with more farms
+/// than this it would overrun them.)
+const FARMS: [u32; 3] = [3, 5, 10];
+const FARMS_PER_HOUR: [u32; 3] = [2, 3, 10];
 /// Dark land in cells one farm needs.
 const LAND_PER_FARM: u32 = 230;
 /// Farms stand at least this far apart, and at most this far from the next
@@ -53,9 +56,9 @@ pub(super) fn patience(pa: &mut PlayerAi) {
             pa.vars[k] = usual.map(f);
         }
     };
-    set(var::ATTACK_DELAY, &|v| v + play::tune("T_DELAY", DELAY as u32) as i32);
+    set(var::ATTACK_DELAY, &|v| v + DELAY);
     for k in [var::ATTACK_THRESHOLD_PARTIAL, var::ATTACK_THRESHOLD_TOTAL] {
-        set(k, &|v| v * play::tune("T_SUP", SUPERIORITY as u32) as i32 / 100);
+        set(k, &|v| v * SUPERIORITY / 100);
     }
 }
 
@@ -92,7 +95,7 @@ impl DarkAi {
         let share = if alarm {
             SHARE_ALARM
         } else if wish.is_some() {
-            play::tune("T_SHARE", SHARE)
+            SHARE
         } else {
             0
         };
@@ -151,7 +154,8 @@ impl DarkAi {
         let seats = (c.count(set::TEMPLE) + c.count(set::FORTRESS)) as u32;
         let price = |t: u16| set::house(t).map(|h| (t, h.mana));
         let new_tower = !c.buildings.iter().any(|b| !b.built && crate::military::bt::is_tower(b.btype));
-        let farms_max = FARMS[level].min(2 + land / LAND_PER_FARM);
+        let more = FARMS_PER_HOUR[level] * (g.tick / (60 * TICKS_PER_SECOND)) / 60;
+        let farms_max = (FARMS[level] + more).min(2 + land / LAND_PER_FARM);
         if farms < 2 && self.can(g, set::FARM) {
             return price(set::FARM);
         }

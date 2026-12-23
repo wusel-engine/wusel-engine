@@ -1078,6 +1078,10 @@ impl Game {
             if self.enemy_fighter_within(at, owner, 10) {
                 return; // warning 2551
             }
+            let btype = b.btype;
+            if self.dark_playable(owner) {
+                self.dark_refund(owner, btype);
+            }
             self.destroy_military(id, false);
             return;
         }
