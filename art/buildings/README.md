@@ -31,7 +31,7 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     python3 finish.py OUT/hunter3-house-x4.png OUT/hunter3-house-shadow.npy OUT/hunter3-house 4 1.1
     python3 finish.py OUT/hunter3-frame-x4.png OUT/hunter3-frame-shadow.npy OUT/hunter3-frame 4 1.1
     blender -b --python iv.py -- OUT roman4-store house 4 24
-    blender -b --python iv.py -- OUT roman4-store frame 4 24       # `house 0` writes only the numbers
+    blender -b --python iv.py -- OUT roman4-store frame 4 24       # `house 0 0` writes only the numbers
     python3 small4.py OUT roman4-store-house 4
     blender -b --python mines3.py -- OUT egyptian house 4 40       # and roman, asian, amazon; house and frame
     python3 finish.py OUT/mine3-egyptian-house-x4.png OUT/mine3-egyptian-house-shadow.npy OUT/mine3-egyptian-house 4 .5 1.0
