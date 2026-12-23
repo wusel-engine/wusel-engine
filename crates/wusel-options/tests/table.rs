@@ -14,7 +14,9 @@ fn keys_and_values() {
         assert_eq!(o.scope == Scope::Global, o.cat == Category::General, "{}", o.key);
         assert!(!o.games.is_empty(), "{}: for which games?", o.key);
         if o.in_presets() {
-            assert_eq!(o.presets[VANILLA], 0, "{} in Vanilla", o.key);
+            // (what the original shows as well, and can be switched off here)
+            let original = i32::from(o.key == "site_houses");
+            assert_eq!(o.presets[VANILLA], original, "{} in Vanilla", o.key);
             for v in o.presets {
                 assert_eq!(o.clean(v), v, "{}", o.key);
             }
