@@ -78,6 +78,9 @@ impl Game {
         if tribe == crate::military::DARK_TRIBE && !dark {
             return self.check_build_dark(player, btype, at);
         }
+        if dark && crate::dark::set::house(btype).is_none() {
+            return None;
+        }
         // (dark land is no obstacle to those who live on it)
         let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
         let info = self.building_info(tribe, btype)?;
@@ -513,6 +516,9 @@ impl Game {
                         t.update(&self.world, &changed);
                     }
                     self.site_mut(id).stage = 5;
+                    if self.dark_playable(owner) {
+                        self.dark_call_slaves(id);
+                    }
                 }
             }
             5 => {

@@ -168,10 +168,26 @@ fn farms_bring_mana_and_slaves_more_of_it() {
     assert_eq!(g.slaves_at(farm), play::FARM_SLAVES);
     assert_eq!(g.sphere_mana(farm), play::SPHERE_MANA + 3 * play::SLAVE_MANA);
     let before = mana(&g);
-    run(&mut g, 12 * 60 * SECOND);
+    run(&mut g, 14 * 60 * SECOND);
     let spheres = g.dark_player_ref(DARK).unwrap().mana_spheres;
     assert!(spheres >= 2, "{spheres} spheres");
     assert_eq!(mana(&g), before + spheres * g.sphere_mana(farm));
+}
+
+/// Soldiers stand all around the temple: the farmer brings his mana all the same.
+#[test]
+fn a_crowd_at_the_door_is_no_obstacle() {
+    let Some(mut g) = free_game(&[3, 0], 1) else { return };
+    let door = g.door_of(houses(&g, DARK, set::TEMPLE)[0]).unwrap();
+    for _ in 0..40 {
+        let c = g.free_cell_near(door).unwrap();
+        let id = g.spawn_settler(DARK, dark::SWORDSMAN, c).unwrap();
+        g.make_unit(id);
+    }
+    let before = mana(&g);
+    run(&mut g, 10 * 60 * SECOND);
+    assert!(g.dark_player_ref(DARK).unwrap().mana_spheres >= 1);
+    assert!(mana(&g) > before);
 }
 
 #[test]

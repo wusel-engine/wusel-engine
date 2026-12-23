@@ -22,6 +22,10 @@ const RETRY: u32 = 100;
 /// way takes; from this many cells away he then goes on all the same.
 const PATIENCE: u32 = 140;
 const CROWD: i32 = 9;
+/// How often a way may fail before somebody gives up; of a tribe somebody
+/// plays, whose people stand everywhere, more often.
+const FAILS: u8 = 5;
+const FAILS_PLAYED: u8 = 60;
 /// Slaves per farm before a slave picks another one.
 const SLAVES_PER_FARM: usize = 3;
 
@@ -406,14 +410,15 @@ impl Game {
                     return;
                 };
                 let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
-                let there = self.farmer_in_crowd(id, door, r.until);
+                let there = self.dark_in_crowd(id, door, &r);
                 match if there { Some(true) } else { self.dark_walk(id, door, flags, "MF_WALK") } {
                     Some(false) => {}
                     Some(true) => self.farmer_enter(id, farm),
                     None => {
+                        let most = self.dark_fails(id);
                         let w = self.dark.workers.get_mut(&id).unwrap();
                         w.fails += 1;
-                        if w.fails > 5 {
+                        if w.fails > most {
                             // cannot reach the farm: give it up
                             if let Some(b) = self.entities.building_mut(farm) {
                                 b.worker = 0;
@@ -446,7 +451,7 @@ impl Game {
             return;
         };
         let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
-        let there = self.farmer_in_crowd(id, door, r.until);
+        let there = self.dark_in_crowd(id, door, r);
         match if there { Some(true) } else { self.dark_walk(id, door, flags, "MF_WALK_MANA") } {
             Some(false) => {}
             Some(true) => {
@@ -467,9 +472,10 @@ impl Game {
                 self.kill(id);
             }
             None => {
+                let most = self.dark_fails(id);
                 let w = self.dark.workers.get_mut(&id).unwrap();
                 w.fails += 1;
-                if w.fails > 5 {
+                if w.fails > most {
                     self.dark_give_up(id, RETRY);
                 } else {
                     self.sched.register(id, 31);
@@ -478,17 +484,23 @@ impl Game {
         }
     }
 
-    /// Until when a farmer of a tribe somebody plays tries to get to a door
+    /// Until when a worker of a tribe somebody plays tries to get to a place
     /// this many cells away.
-    pub(super) fn farmer_patience(&self, owner: u8, way: i32) -> Option<u32> {
+    pub(super) fn dark_patience(&self, owner: u8, way: i32) -> Option<u32> {
         self.dark_playable(owner).then(|| self.tick + PATIENCE + way.max(0) as u32 * 10)
     }
 
-    /// A farmer of a tribe somebody plays stands in a crowd at the door he
-    /// wants to and has waited long enough: near is good enough then.
-    fn farmer_in_crowd(&self, id: Id, door: Pos, until: u32) -> bool {
-        self.tick > until
-            && self.entities.get(id).is_some_and(|e| self.dark_playable(e.owner) && e.pos.dist(door) <= CROWD)
+    /// A worker of a tribe somebody plays stands in a crowd near the place he
+    /// wants to, and there is no way or he has waited long enough: near is
+    /// good enough then.
+    fn dark_in_crowd(&self, id: Id, to: Pos, r: &Worker) -> bool {
+        (self.tick > r.until || r.fails > 1)
+            && self.entities.get(id).is_some_and(|e| self.dark_playable(e.owner) && e.pos.dist(to) <= CROWD)
+    }
+
+    fn dark_fails(&self, id: Id) -> u8 {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if self.dark_playable(owner) { FAILS_PLAYED } else { FAILS }
     }
 
     fn farmer_home(&mut self, id: Id) {
@@ -500,7 +512,7 @@ impl Game {
             }
         }
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
-        let until = self.farmer_patience(owner, 28);
+        let until = self.dark_patience(owner, 28);
         if let Some(w) = self.dark.workers.get_mut(&id) {
             w.task = Task::GoHome;
             w.fails = 0;
@@ -537,7 +549,8 @@ impl Game {
                     self.sched.register(id, 1);
                     return;
                 }
-                match self.dark_walk(id, r.target, wflag::CLOSE_ENOUGH, "SS_WALK") {
+                let there = self.dark_in_crowd(id, r.target, &r);
+                match if there { Some(true) } else { self.dark_walk(id, r.target, wflag::CLOSE_ENOUGH, "SS_WALK") } {
                     Some(false) => {}
                     Some(true) => {
                         let at = self.entities.get(r.building).map_or(r.target, |e| e.pos);
@@ -550,7 +563,13 @@ impl Game {
                         w.until = tick + n;
                         self.sched.register(id, n);
                     }
-                    None => self.slave_next_spot(id),
+                    None => {
+                        self.slave_next_spot(id);
+                        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                        if self.dark_playable(owner) {
+                            self.sched.register(id, 31);
+                        }
+                    }
                 }
             }
             Task::Inside => {} // carried by a manakopter
@@ -619,8 +638,11 @@ impl Game {
         };
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
         if self.dark_playable(owner) {
-            let to = self.dark_slave_spot(id, at);
+            let to = self.dark_slave_spot(id, farm, at);
+            let way = self.entities.get(id).map_or(0, |e| e.pos.dist(at));
+            let until = self.dark_patience(owner, way).unwrap_or(0);
             let w = self.dark.workers.get_mut(&id).unwrap();
+            w.until = until;
             let wait = if to.is_some() { 1 } else { RETRY };
             w.task = if to.is_some() { Task::GoFarm } else { Task::Search };
             w.target = to.unwrap_or(at);

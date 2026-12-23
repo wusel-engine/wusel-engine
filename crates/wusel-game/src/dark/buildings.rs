@@ -422,7 +422,7 @@ impl Game {
         };
         let temple = self.nearest_temple(owner, at);
         let way = temple.and_then(|t| self.entities.get(t)).map_or(0, |e| e.pos.dist(at));
-        let until = self.farmer_patience(owner, way);
+        let until = self.dark_patience(owner, way);
         let mana = self.sphere_mana(farm) * u32::from(sphere) / u32::from(SPHERE);
         self.farm_without_farmer(farm);
         self.farmer_appears(w, at);
@@ -575,7 +575,7 @@ impl Game {
         }
         let mut r = super::Worker::new(uid, Task::GoHome);
         r.building = farm;
-        r.until = self.farmer_patience(owner, way).unwrap_or(0);
+        r.until = self.dark_patience(owner, way).unwrap_or(0);
         self.dark.workers.insert(w, r);
         self.sched.register(w, 1);
     }

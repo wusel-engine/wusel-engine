@@ -27,10 +27,10 @@ use std::sync::Arc;
 
 /// Slaves a camp brings in, one after the other.
 pub const CAMP_SLAVES: i32 = 8;
-/// Mana in a full sphere from a farm without slaves, and what each slave at
-/// the farm adds.
-pub const SPHERE_MANA: u32 = 8;
-pub const SLAVE_MANA: u32 = 4;
+/// Mana in a full sphere (eight mushrooms) from a farm without slaves, and
+/// what each slave at the farm adds.
+pub const SPHERE_MANA: u32 = 16;
+pub const SLAVE_MANA: u32 = 8;
 /// Slaves a farm (a site) has work for.
 pub const FARM_SLAVES: usize = 3;
 pub const SITE_SLAVES: usize = 4;
@@ -207,7 +207,10 @@ impl Game {
         ];
         for (stype, n) in people {
             for _ in 0..n {
-                let Some(id) = self.free_cell_near(door).and_then(|c| self.spawn_settler(player, stype, c)) else {
+                // (the door stays free)
+                let apart = if crate::military::is_unit(stype) { self.dark_muster(door) } else { None };
+                let cell = apart.or_else(|| self.free_cell_near(door));
+                let Some(id) = cell.and_then(|c| self.spawn_settler(player, stype, c)) else {
                     break;
                 };
                 if crate::military::is_unit(stype) {
@@ -719,9 +722,34 @@ impl Game {
         best.map(|b| b.2)
     }
 
-    /// A free cell at the walls of the building at `at` where a slave can go.
-    pub(crate) fn dark_slave_spot(&mut self, id: Id, at: Pos) -> Option<Pos> {
+    /// A site of the tribe can rise: slaves who wait at a temple come at once.
+    pub(crate) fn dark_call_slaves(&mut self, site: Id) {
+        let Some((owner, at)) = self.entities.get(site).map(|e| (e.owner, e.pos)) else { return };
+        let seats: BTreeSet<Id> = self.dark_seats(owner).into_iter().map(|h| h.0).collect();
+        let mut near: Vec<(i32, Id)> = self
+            .dark
+            .workers
+            .iter()
+            .filter(|(w, r)| {
+                seats.contains(&r.building) && matches!(r.task, Task::GoFarm | Task::Polish) && self.is_slave(**w)
+            })
+            .filter_map(|(&w, _)| Some((self.entities.get(w)?.pos.dist(at), w)))
+            .collect();
+        near.sort_unstable();
+        for (_, id) in near.into_iter().take(SITE_SLAVES) {
+            if let Some(w) = self.dark.workers.get_mut(&id) {
+                w.task = Task::Search;
+                self.sched.register(id, 1);
+            }
+        }
+    }
+
+    /// A free cell at the walls of `building` (at `at`) where a slave can go,
+    /// not in front of its door.
+    pub(crate) fn dark_slave_spot(&mut self, id: Id, building: Id, at: Pos) -> Option<Pos> {
+        const DOOR: i32 = 3;
         let pos = self.entities.get(id)?.pos;
+        let door = self.door_of(building);
         let sp = Spiral::get();
         let (a, b) = (sp.first(2), sp.last(16));
         let n = b - a + 1;
@@ -731,6 +759,7 @@ impl Game {
         (0..n).map(|k| sp.entries[a + (start + k) % n]).map(|e| at.offset(e.dx.into(), e.dy.into())).find(|&c| {
             self.world.inside(c)
                 && self.world.free(c)
+                && door.is_none_or(|d| d.dist(c) > DOOR)
                 && t.sector(&self.world, c) == sector
                 && DIRS.iter().any(|&(dx, dy)| self.world.flag(c.offset(2 * dx, 2 * dy), flag::BUILDING))
         })
