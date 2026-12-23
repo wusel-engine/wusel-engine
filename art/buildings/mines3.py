@@ -106,7 +106,7 @@ def roman():
     beam((W, 2, 34), (W + 20, -2, 6), 4.6, M["plank"], 2.4)
     boulder((-6, 54, 5), (10, 11, 11), seed=3)
     boulder((W + 12, 14, 3), (10, 11, 10), seed=6)
-    boulder((-9, -8, 2), (8, 7, 7), seed=13)
+    boulder((W + 6, -16, 1), (7, 6, 6), seed=13)
 
 
 def asian():
