@@ -254,8 +254,15 @@ fn savegames_of_every_version_load() {
     let book = Rulebook { s4, wl: None };
     let folder = std::env::var_os("WUSEL_MATCH_FIXTURES").map(PathBuf::from);
     let kept = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path());
+    let mut wrong = Vec::new();
     for path in kept {
-        let mut m = Match::from_bytes(&std::fs::read(&path).unwrap(), &book).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut m = match Match::from_bytes(&std::fs::read(&path).unwrap(), &book) {
+            Ok(m) => m,
+            Err(e) => {
+                wrong.push(format!("{}: {e}", path.display()));
+                continue;
+            }
+        };
         for _ in 0..500 {
             m.step(&[]);
         }
@@ -263,6 +270,7 @@ fn savegames_of_every_version_load() {
         assert_eq!(again.state_hash(), m.state_hash(), "{}", path.display());
         println!("{}: ok", path.display());
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// All missions of Settlers II begin with their script, some of Settlers III
