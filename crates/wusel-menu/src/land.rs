@@ -211,7 +211,7 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
             Cell::Sign(s) => Some(sign(*s, if small { 26.0 } else { 30.0 })),
             _ => None,
         });
-        row(kids.collect()).gap(if small { 2.0 } else { 10.0 }).align(Align::Start, Align::Center)
+        row(kids.collect()).gap(if small { 2.0 } else { 10.0 }).align(Align::Center, Align::Start)
     };
     let rows: Vec<Node> = p.rows.iter().map(one).collect();
     let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(430.0)) };
