@@ -274,14 +274,16 @@ struct Extras {
 struct Beside(Extras, Chronicle, Diary);
 
 impl Extras {
-    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle, Diary), String> {
+    /// The last value is the format they were written in.
+    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle, Diary, u32), String> {
         let (bytes, checksum) = bytes.split_last_chunk::<8>().ok_or("the players are cut short")?;
         if fnv(FNV, bytes).to_le_bytes() != *checksum {
             return Err("the players are damaged".into());
         }
         let (format, bytes) = bytes.split_first_chunk::<4>().ok_or("the players are cut short")?;
-        let (Beside(extras, chronicle, diary), _) = save_layout::BESIDE.read(bytes, u32::from_le_bytes(*format))?;
-        Ok((extras, chronicle, diary))
+        let format = u32::from_le_bytes(*format);
+        let (Beside(extras, chronicle, diary), _) = save_layout::BESIDE.read(bytes, format)?;
+        Ok((extras, chronicle, diary, format))
     }
 }
 
@@ -874,7 +876,11 @@ impl Match {
     /// state, then [`Match::extras`].
     pub fn to_bytes(&self) -> Vec<u8> {
         let (id, state) = match &self.part {
-            Part::S4(g) => (GameId::S4 as u8, bincode::serialize(g).expect("serialize game")),
+            Part::S4(g) => {
+                let mut state = wusel_game::SAVE_FORMAT.to_le_bytes().to_vec();
+                bincode::serialize_into(&mut state, g).expect("serialize game");
+                (GameId::S4 as u8, state)
+            }
             Part::S2(g) => (GameId::S2 as u8, g.save().expect("serialize game")),
             Part::S3(g) => (GameId::S3 as u8, g.save()),
             Part::Wl(g) => (GameId::Wl as u8, g.save()),
@@ -909,7 +915,7 @@ impl Match {
     /// Give a match whose state was read by itself what [`Match::extras`] had.
     /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (extras, chronicle, diary) = Extras::read(bytes)?;
+        let (extras, chronicle, diary, _) = Extras::read(bytes)?;
         self.add(extras);
         (self.chronicle, self.diary) = (Arc::new(chronicle), Arc::new(diary));
         Ok(())
@@ -946,7 +952,7 @@ impl Match {
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;
         let len = usize::try_from(u64::from_le_bytes(*len)).map_err(|e| e.to_string())?;
         let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
-        let (extras, chronicle, diary) = Extras::read(extras)?;
+        let (extras, chronicle, diary, format) = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
             _ if id == MIXED => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
@@ -954,7 +960,18 @@ impl Match {
             }
             Some(GameId::S4) => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
-                let mut g: Game = bincode::deserialize(state).map_err(|e| format!("reading the state: {e}"))?;
+                // the first format did not say how the state was written: always in the fifth way
+                let (format, state) = match format {
+                    1 => (5, state),
+                    _ => {
+                        let (format, state) = state.split_first_chunk::<4>().ok_or("the state is cut short")?;
+                        (u32::from_le_bytes(*format), state)
+                    }
+                };
+                let (mut g, from) = wusel_game::save_layout::HISTORY.read::<Game>(state, format)?;
+                if let Some(from) = from {
+                    wusel_game::save_layout::upgrade(&mut g, from.format);
+                }
                 g.rebuild_derived(rules);
                 g.into()
             }
