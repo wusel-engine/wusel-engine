@@ -530,6 +530,11 @@ impl Play {
                     "music" => Panel::Music,
                     "diplomacy" => Panel::Diplomacy,
                     "world" => Panel::World(wusel_ui_s2::windows::node::NEW_WORLD),
+                    "build-order" => Panel::BuildOrder,
+                    "economy" => Panel::Economy,
+                    "temple" => house(BuildingType::Temple),
+                    "vineyard" => house(BuildingType::Vineyard),
+                    "fortress" => house(BuildingType::Fortress),
                     "node" => Panel::Node(point(flag)),
                     "site" => {
                         let near = state.world.size().around(hq, 14);
