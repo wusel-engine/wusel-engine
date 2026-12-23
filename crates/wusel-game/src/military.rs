@@ -967,7 +967,7 @@ impl Game {
         if !e.alive {
             return;
         }
-        let (owner, pos, tribe) = (e.owner, e.pos, e.tribe);
+        let tribe = e.tribe;
         // loaded donkeys and carts drop their goods and are not hurt
         let bearer = match &e.kind {
             Kind::Settler(s) => s.stype == crate::ids::settler::DONKEY,

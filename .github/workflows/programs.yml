@@ -18,6 +18,7 @@ concurrency:
 env:
   WUSEL_UPDATES: 'off'
   CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
 
 jobs:
   # says first what does not compile

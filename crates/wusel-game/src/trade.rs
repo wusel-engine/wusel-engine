@@ -15,7 +15,6 @@ use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
-use crate::notices::Notice;
 use crate::vehicle::{Order, VehEvent, is_wheeler, vt};
 use crate::walk::wflag;
 use serde::{Deserialize, Serialize};

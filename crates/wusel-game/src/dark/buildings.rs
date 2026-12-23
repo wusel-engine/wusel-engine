@@ -357,7 +357,7 @@ impl Game {
             }
             // (slaves at the farm help to find them)
             FarmPhase::Rest if tick > f.last + PAUSE => {
-                let slaves = self.dark.workers.iter().filter(|(&s, r)| r.building == id && s != w).count();
+                let slaves = self.dark.workers.iter().filter(|(s, r)| r.building == id && **s != w).count();
                 if let Some(t) = self.farm_look(center, radius, true, &mut f.ripe, 1 + slaves) {
                     self.remove_plant(t);
                     let there = tick + self.spores(t, id);

@@ -257,9 +257,9 @@ impl Game {
 
     /// `OrderWarrior`.
     fn order_warriors(&mut self, id: Id) {
-        let Some((owner, _, _)) = self.tower_info(id) else {
+        if self.tower_info(id).is_none() {
             return;
-        };
+        }
         let (inside, ordered) = self.tower_counts(id);
         let wish = self.mil.towers[&id].wish;
         let empty = inside == [0, 0];

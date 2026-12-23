@@ -225,11 +225,6 @@ mod tests {
         up.present(&gpu, &screen.create_view(&Default::default()));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     /// A handheld, a quarter of a television, a desktop.
     #[test]

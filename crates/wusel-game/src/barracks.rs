@@ -5,7 +5,7 @@ use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{good, settler};
-use crate::military::{Barracks, MilEvent, RecruitJob, Unit};
+use crate::military::{Barracks, RecruitJob, Unit};
 
 /// One recruitment entry.
 pub struct RecruitNeed {

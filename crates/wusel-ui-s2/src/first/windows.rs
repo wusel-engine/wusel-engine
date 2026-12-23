@@ -949,7 +949,7 @@ fn faces(s: &mut Sheet) -> usize {
         let player = players.get(i).filter(|p| p.alive);
         let [r, g, b] = players.get(i).map_or(super::COLORS[i], |p| p.color);
         s.add(crate::item::fill(rect(x, y, 64, 72), [r, g, b, 255]));
-        let face = player.map_or(sign::DOOR, |p| super::face(p.portrait));
+        let face = player.map_or(sign::DOOR, |p| super::face(p.computer.then_some(p.portrait)));
         s.icons(&[(face, x + 16, y + 4)]);
         if let Some(p) = player {
             let name = p.name.clone();

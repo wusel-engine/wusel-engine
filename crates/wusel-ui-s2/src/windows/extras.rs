@@ -201,7 +201,7 @@ pub fn thoughts(cx: &Ctx, state: &State) -> Layout {
     let room = w - 8 - crate::item::SCROLL_BAR;
     let lines = chosen.lines.iter().flat_map(|t| cx.look.wrap(Font::Medium, t, room)).collect();
     let g = l.group(10, 24, w, h);
-    g.add(Item::new(rect(0, 0, w, h), Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW) }));
+    g.add(Item::new(rect(0, 0, w, h), Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: None }));
     let n = all.len() as i32;
     let y = l.size.1 - 46;
     let g = l.foot(10, y, w, 32);
