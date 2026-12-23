@@ -346,6 +346,17 @@ impl Game {
         best
     }
 
+    /// A delivery counts for the share of the kind of building the sliders chose, not for goods
+    /// that go to whoever asks (ore, stone, boards): those would use up a smelter's coal.
+    fn count_delivery(&mut self, owner: u8, chosen: Consumer) {
+        if let Consumer::Type(t) = chosen
+            && t <= 41
+            && let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(usize::from(t)))
+        {
+            *d = d.wrapping_add(1);
+        }
+    }
+
     fn transport_good(&mut self, eco: u32, owner: u8, g: u8, first_of_two: bool, last_pass: bool) {
         let gi = g as usize;
         let reqs: Vec<Id> = self.requests[gi]
@@ -414,12 +425,7 @@ impl Game {
                 self.requests[gi].remove(i);
             }
         }
-        let bt = self.btype_of(b) as usize;
-        if bt <= 41 {
-            if let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(bt)) {
-                *d = d.wrapping_add(1);
-            }
-        }
+        self.count_delivery(owner, allowed);
         self.start_transport(c, src, pin, g);
     }
 
@@ -491,12 +497,7 @@ impl Game {
             let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, src_pos) else {
                 break;
             };
-            let bt = self.btype_of(b) as usize;
-            if bt <= 41 {
-                if let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(bt)) {
-                    *d = d.wrapping_add(1);
-                }
-            }
+            self.count_delivery(owner, allowed);
             self.start_transport(c, src, pin, g);
         }
     }
