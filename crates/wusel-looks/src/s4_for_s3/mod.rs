@@ -25,6 +25,7 @@ mod settler;
 mod sound;
 pub mod table;
 
+use crate::drawn::Drawing;
 use crate::equals::Tribe;
 use crate::s4::files::{Files, Frames, set};
 use crate::s4::pictures::{self, Picture};
@@ -40,6 +41,8 @@ use wusel_view_s3::look::*;
 
 /// Land pixels per picture pixel for everything but buildings and ships.
 pub const SCALE: f32 = 0.62;
+/// The same for our own jetty, whose pieces have to overlap.
+const JETTY: f32 = 0.72;
 
 /// How dark shadows are, between those of both games.
 const SHADOW: u8 = 124;
@@ -249,6 +252,17 @@ impl Look for S4Look {
 
     fn shot(&self, what: ShotKind, to: Direction, progress: f32, out: &mut Parts) -> bool {
         self.draw_shot(what, to, progress, out).is_some()
+    }
+
+    /// Our own drawing: ships of Settlers IV land at the beach.
+    fn dock(&self, out: &mut Parts) -> bool {
+        out.scale = JETTY;
+        for shadow in [true, false] {
+            let picture = PictureId(pictures::drawing(Drawing::Jetty, shadow).0);
+            let part = if shadow { out.shadow(picture) } else { out.push(picture) };
+            part.at = [0.0, 2.0 * JETTY];
+        }
+        true
     }
 
     fn effect(&self, what: EffectInfo, progress: f32, out: &mut Parts) -> bool {
