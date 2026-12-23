@@ -595,7 +595,7 @@ impl Lay<'_> {
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(14.0),
             Kind::Chart(_) => m.px(180.0),
-            Kind::Plot(p) => (w / if p.ratio > 0.0 { p.ratio } else { 4.0 / 3.0 }).min(m.px(260.0)),
+            Kind::Plot(p) => (w / if p.ratio > 0.0 { p.ratio } else { 4.0 / 3.0 }).min(m.px(150.0)),
             Kind::Explain { lines } => {
                 let s = self.style(Role::Body);
                 (s.size * s.line).ceil() * *lines as f32
