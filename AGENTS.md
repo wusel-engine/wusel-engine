@@ -56,7 +56,7 @@ game from the player's own installation.
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |
 | `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files |
 | `android/` | The Android app around the client |
-| `packaging/` | macOS bundle, PortMaster package, icon |
+| `packaging/` | macOS bundle and what its build on Linux needs, PortMaster package, icon |
 | `art/` | The programs that paint our own pictures, with how to run them |
 
 Build with `cargo build`; run `cargo test --workspace` before every pull
@@ -305,6 +305,36 @@ by the release workflow. Its game id is `wusel-engine`, the descriptor
 `packaging/warpzone/wusel-engine.toml`; its texts are in `warpzone/i18n/`.
 Keep engine features out of it: the layer only connects the engine to
 Warpzone, through the same seams any other launcher would use.
+
+## The macOS build
+
+GitHub gives this project no macOS machines, so `.github/scripts/build-macos.sh
+<version>` makes the package on Linux, in the release and on every branch (`ci.yml`;
+the package of a branch is kept there for a week). Apple's SDK must not be used on other
+machines: never download it, copy from it or add parts of it. Instead:
+
+- **Linking**: Rust's own `ld64.lld`. What it has to know of the system's libraries is
+  `packaging/macos/symbols.txt`, a list of the functions we use and the library each
+  one is in; `stubs.py` turns it into stub libraries.
+- **C code** in dependencies: zig's clang (`packaging/macos/cc`), which has the headers of
+  the C library.
+- **The package**: `bundle.py` joins the programs for Apple Silicon and Intel, makes the
+  icon and packs the zip; `rcodesign` signs it ad-hoc (no certificate: people have to allow
+  the program once).
+- **The check**: `check.py` reads the finished package as macOS would: oldest system,
+  every library and symbol, all hashes of the signature. `check.py symbols.txt new.zip old.zip`
+  shows what is different from an older package. (`rcodesign verify` reports errors for every
+  ad-hoc signature, also for those made on a Mac.)
+
+**"undefined symbol: _x"** after a dependency changed: add it to `symbols.txt` under
+the library that has it, and be sure which one that is. Mistakes between libSystem and the
+others are found (zig has a list of libSystem), but a symbol under the wrong framework links
+and passes the check, and then the program does not start on a Mac. If Apple's documentation
+says that it is newer than macOS 11, write `since <version>` behind it. A new framework is a
+new paragraph there.
+
+`macos-check.yml` starts the newest release on a Mac if GitHub has one after all. Nothing
+waits for it.
 
 ## Commits and releases
 
