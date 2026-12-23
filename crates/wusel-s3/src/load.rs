@@ -159,25 +159,43 @@ pub fn first_tower_fits(ground: &dyn Ground, size: (i32, i32)) -> Vec<bool> {
             && towers.iter().all(|t| t.ground.contains(&ground.landscape(p)))
     };
     let (w, h) = size;
+    let index = |x: i32, y: i32| (x + y * w) as usize;
     let places = || (0..h).flat_map(|y| (0..w).map(move |x| at(x, y)));
-    let good: Vec<bool> = places().map(is_good).collect();
-    let mut area: Vec<(i32, i32)> = towers.iter().flat_map(|t| t.area.iter().copied()).collect();
+    let height: Vec<u8> = places().map(|p| ground.height(p)).collect();
+    // how many good tiles follow to the right, this one included
+    let mut good: Vec<u8> = places().map(|p| is_good(p).into()).collect();
+    for y in 0..h {
+        for x in (0..w - 1).rev().filter(|x| good[index(*x, y)] > 0).collect::<Vec<_>>() {
+            good[index(x, y)] = good[index(x + 1, y)].saturating_add(1);
+        }
+    }
+    // the ground plans of all towers together, as rows of tiles
+    let mut area: Vec<(i32, i32)> = towers.iter().flat_map(|t| t.area.iter().map(|&(dx, dy)| (dy, dx))).collect();
     area.sort();
     area.dedup();
-    let fits = |p: Pos| {
+    let mut rows: Vec<(i32, i32, u8)> = Vec::new();
+    for (dy, dx) in area {
+        match rows.last_mut() {
+            Some((x, y, n)) if *y == dy && *x + i32::from(*n) == dx => *n += 1,
+            _ => rows.push((dx, dy, 1)),
+        }
+    }
+    let mut fits = vec![false; good.len()];
+    let most = |v: fn(&(i32, i32, u8)) -> i32| rows.iter().map(v).max().unwrap_or(0).max(0);
+    let (left, right, top, bottom) = (most(|r| -r.0), most(|r| r.0 + i32::from(r.2)), most(|r| -r.1), most(|r| r.1 + 1));
+    for (y, x) in (top..h - bottom).flat_map(|y| (left..w - right).map(move |x| (y, x))) {
+        let first = |&(dx, dy, _): &(i32, i32, u8)| index(x + dx, y + dy);
         let (mut low, mut high) = (u8::MAX, 0);
-        !towers.is_empty()
-            && area.iter().all(|&o| {
-                let (x, y) = p.plus(o).xy();
-                if !(0..w).contains(&x) || !(0..h).contains(&y) || !good[(x + y * w) as usize] {
-                    return false;
+        fits[index(x, y)] = !rows.is_empty()
+            && rows.iter().all(|r| good[first(r)] >= r.2)
+            && rows.iter().all(|r| {
+                for &h in &height[first(r)..first(r) + usize::from(r.2)] {
+                    (low, high) = (low.min(h), high.max(h));
                 }
-                let height = ground.height(at(x, y));
-                (low, high) = (low.min(height), high.max(height));
                 high - low <= STEEP
-            })
-    };
-    places().map(fits).collect()
+            });
+    }
+    fits
 }
 
 /// The players of a map, for [`State::on_shared`].

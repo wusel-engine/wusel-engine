@@ -2,7 +2,8 @@
 //! `starts [game] [part of a map's name]`. Slow or strange maps only, unless a name is given.
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 use wusel_match::setup::{MapData, Setup};
 use wusel_match::starts::Spots;
 use wusel_match::{GameId, Rulebook, files};
@@ -22,6 +23,14 @@ fn maps(folder: PathBuf, ending: &str) -> Vec<PathBuf> {
     maps
 }
 
+/// What this program has computed so far: other programs do not matter, where the system tells.
+fn used() -> Duration {
+    static BEGUN: LazyLock<Instant> = LazyLock::new(Instant::now);
+    let told = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let told = told.and_then(|s| s.split(' ').next()?.parse().ok());
+    told.map_or_else(|| BEGUN.elapsed(), Duration::from_nanos)
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let (game, name) = (args.next(), args.next().unwrap_or_default());
@@ -39,18 +48,22 @@ fn main() {
         }
         let Some(folder) = files::folder(id) else { continue };
         let all = if id == GameId::S1 { vec!["8667715887436237-3.s1world".into(), "8667715887436237-8.s1world".into()] } else { maps(folder.join(place), ending) };
-        let (mut count, mut starts, mut good, mut slowest) = (0, 0, 0, (0, String::new()));
+        let (mut count, mut starts, mut good, mut all_ms, mut slowest) = (0, 0, 0, 0, (0, String::new()));
         for path in all.iter().filter(|p| p.to_string_lossy().contains(&name)) {
             let Ok(map) = MapData::open(id, path) else { continue };
-            let begun = Instant::now();
-            let spots = match Spots::of(&map, &book) {
+            let begun = used();
+            let land = Setup::for_map(&map, "", "", Vec::new()).and_then(|s| s.empty_land(&map, &book));
+            let made = (used() - begun).as_millis();
+            let (land, spots) = match land.and_then(|l| Spots::of_land(&map, &l).map(|s| (l, s))) {
                 Ok(s) => s,
                 Err(e) => {
                     println!("{}: {e}", path.display());
                     continue;
                 }
             };
-            let took = begun.elapsed().as_millis();
+            let took = (used() - begun).as_millis();
+            // houses of the map that nobody has any more must not leave anything in the way
+            let marks = land.s4().map_or(0, |g| g.world.flags.iter().filter(|f| **f & 0x18 != 0).count());
             let own: Vec<_> = spots.own.iter().flatten().collect();
             // (the first tower does not stand exactly at the start of a map)
             let near = if matches!(id, GameId::S3 | GameId::S4) { 6 } else { 0 };
@@ -58,19 +71,20 @@ fn main() {
             let room = spots.room.iter().filter(|r| **r).count() * 1000 / spots.room.len();
             let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             count += 1;
+            all_ms += took;
             starts += own.len();
             good += own.len() - bad.len();
             slowest = slowest.max((took, file.clone()));
-            if !name.is_empty() || took > 300 || !bad.is_empty() || room < 10 {
-                println!("{file}: {}x{}, {took} ms, room {}.{} %, worth up to {:?}, starts {} without room {bad:?}", spots.width, spots.height, room / 10, room % 10, spots.worth.iter().max(), own.len());
+            if !name.is_empty() || took > 300 || marks > 0 || !bad.is_empty() || room < 10 {
+                println!("{file}: {}x{}, {made} of {took} ms for the land, {marks} marks, room {}.{} %, worth up to {:?}, starts {} without room {bad:?}", spots.width, spots.height, room / 10, room % 10, spots.worth.iter().max(), own.len());
             }
             if !name.is_empty() {
                 let mut s = Setup::for_map(&map, "", "", Vec::new()).unwrap();
                 s.starts.kind = wusel_match::starts::Kind::Free;
-                let begun = Instant::now();
-                println!("  settled {:?} in {} ms", s.settle(&spots, 1).map(|_| s.places.iter().map(|p| p.at).collect::<Vec<_>>()), begun.elapsed().as_millis());
+                let begun = used();
+                println!("  settled {:?} in {} ms", s.settle(&spots, 1).map(|_| s.places.iter().map(|p| p.at).collect::<Vec<_>>()), (used() - begun).as_millis());
             }
         }
-        println!("{short}: {count} maps, {good} of {starts} starts have room, slowest {} ms ({})", slowest.0, slowest.1);
+        println!("{short}: {count} maps, {} ms on average, {good} of {starts} starts have room, slowest {} ms ({})", all_ms / count.max(1), slowest.0, slowest.1);
     }
 }

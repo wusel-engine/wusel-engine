@@ -78,7 +78,7 @@ impl State {
             boats: Arena::default(),
             events: BTreeMap::new(),
             serial: 0,
-            starts: map.starting_positions.iter().flatten().map(|p| point(*p)).collect(),
+            starts: starts.iter().flatten().map(|p| point(*p)).collect(),
             script: None,
             peaceful: false,
             trades: Vec::new(),
@@ -110,7 +110,7 @@ impl State {
                     p
                 }
             };
-            player.home = map.starting_positions.get(n).copied().flatten().map(point);
+            player.home = starts.get(n).copied().flatten().map(point);
             if seats.get(n).and_then(Option::as_ref).is_some_and(|s| s.start == NO_START) {
                 player.name = map.info.players.get(n).map(|p| p.name.clone()).unwrap_or_default();
             }
@@ -145,17 +145,15 @@ impl State {
         Ok(state)
     }
 
-    /// Can somebody begin on this node, if he may choose? Room for a big house with its flag on
-    /// free land, and hardly anything in the way around it.
+    /// Can somebody begin on this node, if he may choose? Free ground for a big house with its
+    /// flag, and hardly any bad ground around it. (Trees at the very place are cut.)
     pub fn may_begin(&self, p: Pt) -> bool {
         const AROUND: u32 = 4;
         const OBSTACLES: usize = 3;
         let free = |p: Pt| self.ground[p].owner == 0;
-        let flag = |p: Pt| self.ground[p].caps & caps::FLAG != 0;
+        let flag = |p: Pt| self.ground[p].max_caps & caps::FLAG != 0;
         let door = self.ground.next(p, Dir::SE);
-        self.ground[p].caps & caps::SIZE == caps::BIG
-            && free(p)
-            && free(door)
+        self.ground[p].max_caps & caps::SIZE == caps::BIG
             && flag(door)
             && self.ground.region(p, AROUND).all(free)
             && self.ground.region(p, AROUND).filter(|q| !flag(*q)).nth(OBSTACLES).is_none()

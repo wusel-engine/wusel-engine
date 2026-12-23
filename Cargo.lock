@@ -4872,6 +4872,7 @@ dependencies = [
  "serde",
  "serde-reflection",
  "serde_json",
+ "wusel-ai-s2",
  "wusel-ai-s3",
  "wusel-ai-wl",
  "wusel-catalog",
