@@ -8,7 +8,7 @@
 //! is a key for the text function ([`crate::words`]).
 
 use serde_json::{Map, Value};
-use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
 use wusel_catalog::{Campaign, Language, MapEntry, Progress};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
@@ -161,7 +161,7 @@ pub struct GameFiles {
 /// The land of the map that is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Land {
-    pub spots: Rc<Spots>,
+    pub spots: Arc<Spots>,
     /// For [`Picture::Land`].
     pub picture: u64,
 }

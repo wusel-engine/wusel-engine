@@ -33,7 +33,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use wgpu::TextureView;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::campaigns::Difficulty;
@@ -610,7 +610,7 @@ impl Home {
             self.surveying = None;
             self.surveyed += 1;
             let picture = self.surveyed;
-            let land = land.map(|spots| Land { spots: Rc::new(spots), picture });
+            let land = land.map(|spots| Land { spots: Arc::new(spots), picture });
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
