@@ -227,13 +227,13 @@ mod tests {
                     scale: 1.0,
                 },
                 edge: None,
-                edge_priority: 0,
+                edge_over: 0,
+                shadow: None,
                 even_light: false,
                 minimap: [100, 120, 40],
             }],
             roads: [Area { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }; 4],
             road_width: 6.0,
-            shadow_on_water: None,
             masked: None,
         };
         let mut land = Land::new(Landscape::Greenland, 4, 4, 8);

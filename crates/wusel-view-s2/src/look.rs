@@ -588,11 +588,15 @@ pub struct GroundTexture {
     /// The terrain's number in map files.
     pub terrain: u8,
     pub mapping: Mapping,
-    /// Strip drawn over the seam to every neighbour of a lower priority: its
+    /// Strip drawn over the seam to the neighbours in `edge_over`: its
     /// upper edge lies on the seam, its lower edge points to the middle of the
     /// neighbour's triangle. Transparent pixels show the neighbour.
     pub edge: Option<Area>,
-    pub edge_priority: i8,
+    /// The terrains that the strip is drawn over: bit n for number n.
+    pub edge_over: u64,
+    /// The colour of shadows on it: the water of The Settlers II becomes blue
+    /// there, not darker. `None`: shadows make it darker.
+    pub shadow: Option<[u8; 3]>,
     /// Slopes do not make it brighter or darker, as the water of The Settlers II.
     pub even_light: bool,
     /// For the small map.
@@ -633,9 +637,6 @@ pub struct Ground {
     pub roads: [Area; 4],
     /// Width of a road in land pixels.
     pub road_width: f32,
-    /// The colour of shadows on ground with [`GroundTexture::even_light`]: the water of The
-    /// Settlers II becomes blue there, not darker. `None`: as on land.
-    pub shadow_on_water: Option<[u8; 3]>,
     /// The ground of Settlers I. Then of all above only the terrains' colours on the small map
     /// count.
     pub masked: Option<Masked>,

@@ -22,9 +22,9 @@ use wusel_formats_s2::archive::Archive;
 use wusel_formats_s2::bob::Bob;
 use wusel_formats_s2::content::{self, AnimalPictures, Building, Good, MapPicture, Nation, Sprite};
 use wusel_formats_s2::palette::{Palette, PaletteAnim};
-use wusel_formats_s2::picture::{Kind, Picture};
+use wusel_formats_s2::picture::{self, Picture};
 use wusel_formats_s2::shade::ShadeTable;
-use wusel_formats_s2::terrain::{Landscape, Rect, Road, Shape, Terrain, Textures, Triangle};
+use wusel_formats_s2::terrain::{self, Landscape, Rect, Road, Shape, Terrain, Textures, Triangle};
 use wusel_formats_s2::{Error, resolve};
 
 /// The light of shadows.
@@ -434,15 +434,25 @@ impl Look for S2Look {
             let all = (0..=255u8).flat_map(|light| (0..=255u8).map(move |color| (light, color)));
             all.map(|(light, color)| table.shade(light, color)).collect()
         });
-        // Shadows take a colour through the light table too. That is nearly the same one for all
-        // the colours of water.
-        let shadow_on_water = self.shades.as_ref().zip(animations.first()).map(|(table, water)| {
-            let colors: Vec<[u8; 3]> =
-                (water.first..=water.last).map(|c| self.palette.colors[table.shade(SHADOW, c) as usize]).collect();
-            std::array::from_fn(|i| (colors.iter().map(|c| c[i] as usize).sum::<usize>() / colors.len()) as u8)
-        });
         let picture = &self.textures.file.picture;
-        debug_assert_eq!(picture.kind, Kind::Raw);
+        debug_assert_eq!(picture.kind, picture::Kind::Raw);
+        // Shadows take a colour through the light table too. That is nearly the same one for all
+        // the colours of water. The table of the wasteland leaves out those that move, and the
+        // picture has something else beside the triangles, in its corners.
+        let shadow = |water: &Terrain| {
+            let (table, r) = (self.shades.as_ref()?, water.texture);
+            let pixel = |x: u16, y: u16| picture.pixels[y as usize * picture.width as usize + x as usize];
+            let colors: Vec<[u8; 3]> = (r.y..r.y + r.height)
+                .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
+                .map(|(x, y)| pixel(x, y))
+                .filter(|&c| c != pixel(r.x, r.y))
+                .map(|c| table.shade(SHADOW, c))
+                .filter(|&c| c != 0)
+                .map(|c| self.palette.colors[c as usize])
+                .collect();
+            let mean = |i| (colors.iter().map(|c| c[i] as usize).sum::<usize>() / colors.len()) as u8;
+            (!colors.is_empty()).then(|| std::array::from_fn(mean))
+        };
         Some(Ground {
             width: picture.width as u32,
             height: picture.height as u32,
@@ -461,14 +471,14 @@ impl Look for S2Look {
                         upside_down: corners(t, t.upside_down()),
                     },
                     edge: t.edge.map(area),
-                    edge_priority: t.edge_priority,
+                    edge_over: self.landscape.all_under(t),
+                    shadow: (t.kind == terrain::Kind::Water).then(|| shadow(t)).flatten(),
                     even_light: t.shape != Shape::Overlapped,
                     minimap: t.minimap,
                 })
                 .collect(),
             roads: [Road::Normal, Road::Upgraded, Road::Boat, Road::Mountain].map(road),
             road_width: 6.0,
-            shadow_on_water,
             masked: None,
         })
     }

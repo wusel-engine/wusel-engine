@@ -221,7 +221,7 @@ struct Brush {
     color: [[u8; 3]; 4],
     /// Fog, 255 is clear.
     light: u8,
-    /// Of shadows on water, see [`Ground::shadow_on_water`](crate::look::Ground).
+    /// Of shadows on water, see [`GroundTexture::shadow`](crate::look::GroundTexture).
     shadow: Option<[u8; 3]>,
     owner: u32,
 }
@@ -597,9 +597,12 @@ impl View {
 
     /// The colour of shadows at a node, if they do not just darken the ground there.
     fn shadow_on(&self, land: &Land, (x, y): (u16, u16)) -> Option<[u8; 3]> {
-        let ground = self.ground.ground();
-        let water = |t: u8| ground.terrains.iter().any(|g| g.terrain == t && g.even_light);
-        ground.shadow_on_water.filter(|_| land.terrains[land.index(x, y)].into_iter().all(water))
+        let terrains = &self.ground.ground().terrains;
+        let shadow = |t: u8| terrains.iter().find(|g| g.terrain == t)?.shadow;
+        let here = land.terrains[land.index(x, y)];
+        // On the shore of land shadows are those of the land.
+        let even = here.iter().all(|&t| terrains.iter().any(|g| g.terrain == t && g.even_light));
+        here.into_iter().find_map(shadow).filter(|_| even)
     }
 
     fn thing(&mut self, canvas: &Canvas, number: usize, place: [f32; 2]) {

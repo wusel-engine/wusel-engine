@@ -48,10 +48,13 @@ struct Terrain {
     corners: [[f32; 2]; 6],
     edge: [f32; 4],
     area: [f32; 4],
-    priority: f32,
-    /// 1: it has an edge; 2 more: slopes do not change its light.
-    kind: f32,
     repeat: [f32; 2],
+    pad: [f32; 2],
+    /// The terrains its edge is drawn over, one bit each.
+    over: [u32; 2],
+    /// 1: slopes do not change its light.
+    even_light: u32,
+    pad2: u32,
 }
 
 /// Milliseconds that a picture of the waves of Settlers I is shown.
@@ -410,8 +413,8 @@ impl GroundRenderer {
         let size = land.size();
         let one = |t: &crate::look::GroundTexture| {
             let mut out = Terrain {
-                priority: t.edge_priority as f32,
-                kind: (t.edge.is_some() as u8 + 2 * t.even_light as u8) as f32,
+                over: if t.edge.is_some() { [t.edge_over as u32, (t.edge_over >> 32) as u32] } else { [0; 2] },
+                even_light: t.even_light as u32,
                 edge: t.edge.map_or([0.0; 4], rect),
                 ..Default::default()
             };

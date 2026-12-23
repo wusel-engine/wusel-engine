@@ -84,7 +84,7 @@ pub struct Terrain {
     pub animation: Option<u8>,
     /// Red, green, blue.
     pub minimap: [u8; 3],
-    /// Transition drawn over neighbours of a lower priority.
+    /// Transition drawn over neighbours of a lower priority; see [`Landscape::lies_over`].
     pub edge: Option<Rect>,
     pub edge_priority: i8,
 }
@@ -182,11 +182,32 @@ impl Terrain {
         };
         Triangle { tip, left: l, right: r }
     }
+}
 
-    /// The transition this terrain draws over a neighbour, if any.
-    pub fn edge_over(&self, neighbour: &Self) -> Option<Rect> {
-        self.edge
-            .filter(|_| self.edge_priority > neighbour.edge_priority)
+impl Landscape {
+    /// Whether the strip at the edge of `terrain` is drawn over a neighbour of
+    /// the other kind; else the neighbour's may be drawn over `terrain`.
+    ///
+    /// Mostly this is an order, but not everywhere: pasture lies over the
+    /// mountains of the wasteland, these over the moor, and the moor over
+    /// pasture.
+    pub fn lies_over(self, terrain: &Terrain, neighbour: &Terrain) -> bool {
+        let exception = |a: &Terrain, b: &Terrain| {
+            (a.kind == Mountain && b.kind == Water)
+                || match self {
+                    Self::Greenland => (a.id, b.id) == (13, 11),
+                    Self::Wasteland => a.kind == Mountain && b.id == 14,
+                    Self::Winterworld => matches!(a.id, 4 | 7) && b.id == 18,
+                }
+        };
+        exception(terrain, neighbour)
+            || (terrain.edge_priority > neighbour.edge_priority && !exception(neighbour, terrain))
+    }
+
+    /// The numbers of all terrains that `terrain` [lies over](Self::lies_over),
+    /// one bit each.
+    pub fn all_under(self, terrain: &Terrain) -> u64 {
+        self.terrains().iter().filter(|t| self.lies_over(terrain, t)).map(|t| 1 << t.id).sum()
     }
 }
 
@@ -274,25 +295,25 @@ const fn t(
 
 #[rustfmt::skip]
 const GREENLAND: &[Terrain] = &[
-    t(0, "savannah", Land, Buildable, 60, [0, 96, 32, 31], Overlapped, 0, 0x649014, 208, 15),
+    t(0, "savannah", Land, Buildable, 60, [0, 96, 32, 31], Overlapped, 0, 0x649014, 224, 15),
     t(1, "mountain 1", Mountain, Mineable, 0, [0, 48, 32, 31], Overlapped, 0, 0x9C8058, 192, 55),
     t(2, "snow", Snow, Unreachable, 0, [0, 0, 32, 31], Overlapped, 0, 0xFFFFFF, 176, 75),
     t(3, "swamp", Land, Unwalkable, 100, [96, 0, 32, 31], Overlapped, 0, 0x649014, 224, 10),
     t(4, "desert 1", Land, Walkable, 0, [48, 0, 32, 31], Overlapped, 0, 0xC09C7C, 208, 65),
     t(5, "water", Water, Shippable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 5),
-    t(6, "shallow water", Water, Buildable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 80),
+    t(6, "shallow water", Water, Buildable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 5),
     t(7, "desert 2", Land, Walkable, 0, [48, 0, 32, 31], Overlapped, 0, 0xC09C7C, 208, 65),
-    t(8, "meadow 1", Land, Buildable, 95, [48, 96, 32, 31], Overlapped, 0, 0x48780C, 224, 30),
-    t(9, "meadow 2", Land, Buildable, 100, [96, 96, 32, 31], Overlapped, 0, 0x649014, 224, 25),
-    t(10, "meadow 3", Land, Buildable, 100, [144, 96, 32, 31], Overlapped, 0, 0x407008, 224, 20),
+    t(8, "meadow 1", Land, Buildable, 95, [48, 96, 32, 31], Overlapped, 0, 0x48780C, 224, 35),
+    t(9, "meadow 2", Land, Buildable, 100, [96, 96, 32, 31], Overlapped, 0, 0x649014, 224, 20),
+    t(10, "meadow 3", Land, Buildable, 100, [144, 96, 32, 31], Overlapped, 0, 0x407008, 224, 30),
     t(11, "mountain 2", Mountain, Mineable, 0, [48, 48, 32, 31], Overlapped, 0, 0x9C8058, 192, 50),
     t(12, "mountain 3", Mountain, Mineable, 0, [96, 48, 32, 31], Overlapped, 0, 0x9C8058, 192, 45),
     t(13, "mountain 4", Mountain, Mineable, 0, [144, 48, 32, 31], Overlapped, 0, 0x8C7048, 192, 40),
     t(14, "steppe", Land, Buildable, 30, [0, 144, 32, 31], Overlapped, 0, 0x88B028, 208, 60),
-    t(15, "meadow flowers", Land, Buildable, 100, [144, 0, 32, 31], Overlapped, 0, 0x48780C, 224, 35),
+    t(15, "meadow flowers", Land, Buildable, 100, [144, 0, 32, 31], Overlapped, 0, 0x48780C, 224, 25),
     t(16, "lava", Lava, Unreachable, 0, [193, 105, 53, 54], Rotated, 11, 0xC02020, 0, 0),
     t(18, "mountain meadow", Mountain, Buildable, 100, [48, 144, 32, 31], Overlapped, 0, 0x9C8058, 192, 70),
-    t(19, "reef water", Water, Unwalkable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 80),
+    t(19, "reef water", Water, Unwalkable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 5),
     t(20, "lava 2", Lava, Unreachable, 0, [66, 222, 31, 33], Stacked, 11, 0xC02020, 0, 0),
     t(21, "lava 3", Lava, Unreachable, 0, [99, 222, 31, 33], Stacked, 11, 0xC02020, 0, 0),
     t(22, "lava 4", Lava, Unreachable, 0, [132, 222, 31, 33], Stacked, 11, 0xC02020, 0, 0),
@@ -329,22 +350,22 @@ const WASTELAND: &[Terrain] = &[
 
 #[rustfmt::skip]
 const WINTERWORLD: &[Terrain] = &[
-    t(0, "taiga", Land, Buildable, 60, [0, 96, 32, 31], Overlapped, 0, 0xA0ACCC, 224, 18),
-    t(1, "mountain 1", Mountain, Mineable, 0, [0, 48, 32, 31], Overlapped, 0, 0x54586C, 192, 48),
+    t(0, "taiga", Land, Buildable, 60, [0, 96, 32, 31], Overlapped, 0, 0xA0ACCC, 224, 28),
+    t(1, "mountain 1", Mountain, Mineable, 0, [0, 48, 32, 31], Overlapped, 0, 0x54586C, 192, 63),
     t(2, "ice floe", Land, Unreachable, 0, [0, 0, 32, 31], Overlapped, 0, 0x00286C, 240, 45),
     t(3, "ice floes", Water, Unwalkable, 100, [96, 0, 32, 31], Overlapped, 0, 0x00286C, 240, 45),
     t(4, "ice 1", Land, Walkable, 0, [48, 0, 32, 31], Overlapped, 0, 0x0070B0, 208, 43),
     t(5, "water", Water, Shippable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 45),
     t(6, "shallow water", Water, Buildable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 45),
     t(7, "ice 2", Land, Walkable, 0, [48, 0, 32, 31], Overlapped, 0, 0x0070B0, 208, 43),
-    t(8, "tundra 1", Land, Buildable, 95, [48, 96, 32, 31], Overlapped, 0, 0xB0A494, 224, 23),
-    t(9, "tundra 2", Land, Buildable, 100, [96, 96, 32, 31], Overlapped, 0, 0x88A874, 224, 28),
-    t(10, "tundra 3", Land, Buildable, 100, [144, 96, 32, 31], Overlapped, 0, 0xA0ACCC, 224, 33),
-    t(11, "mountain 2", Mountain, Mineable, 0, [48, 48, 32, 31], Overlapped, 0, 0x60607C, 192, 63),
-    t(12, "mountain 3", Mountain, Mineable, 0, [96, 48, 32, 31], Overlapped, 0, 0x686C8C, 192, 58),
-    t(13, "mountain 4", Mountain, Mineable, 0, [144, 48, 32, 31], Overlapped, 0, 0x686C8C, 192, 53),
+    t(8, "tundra 1", Land, Buildable, 95, [48, 96, 32, 31], Overlapped, 0, 0xB0A494, 224, 33),
+    t(9, "tundra 2", Land, Buildable, 100, [96, 96, 32, 31], Overlapped, 0, 0x88A874, 224, 13),
+    t(10, "tundra 3", Land, Buildable, 100, [144, 96, 32, 31], Overlapped, 0, 0xA0ACCC, 224, 18),
+    t(11, "mountain 2", Mountain, Mineable, 0, [48, 48, 32, 31], Overlapped, 0, 0x60607C, 192, 48),
+    t(12, "mountain 3", Mountain, Mineable, 0, [96, 48, 32, 31], Overlapped, 0, 0x686C8C, 192, 53),
+    t(13, "mountain 4", Mountain, Mineable, 0, [144, 48, 32, 31], Overlapped, 0, 0x686C8C, 192, 58),
     t(14, "tundra 4", Land, Buildable, 30, [0, 144, 32, 31], Overlapped, 0, 0x88B15E, 224, 8),
-    t(15, "tundra flower", Land, Buildable, 100, [144, 0, 32, 31], Overlapped, 0, 0x7C84AC, 224, 13),
+    t(15, "tundra flower", Land, Buildable, 100, [144, 0, 32, 31], Overlapped, 0, 0x7C84AC, 224, 23),
     t(16, "lava", Lava, Unreachable, 0, [193, 105, 53, 54], Rotated, 11, 0xC02020, 0, 0),
     t(18, "snow", Snow, Buildable, 0, [48, 144, 32, 31], Overlapped, 0, 0x94A0C0, 176, 68),
     t(19, "reef water", Water, Unwalkable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 45),
@@ -380,7 +401,35 @@ mod tests {
         let up = snow.upright();
         assert_eq!((up.tip, up.left, up.right), ((16.0, 0.5), (0.5, 30.5), (31.5, 30.5)));
         assert_eq!(snow.upside_down().tip, (16.0, 30.5));
-        assert_eq!(snow.edge_over(meadow).unwrap().y, 176);
-        assert_eq!(meadow.edge_over(snow), None);
+        assert_eq!(snow.edge.unwrap().y, 176);
+        assert!(l.lies_over(snow, meadow) && !l.lies_over(meadow, snow));
+    }
+
+    /// Compared with the running game.
+    #[test]
+    fn who_lies_over_whom() {
+        for l in Landscape::ALL {
+            let over = |a: u8, b: u8| {
+                let (a, b) = (l.terrain(a).unwrap(), l.terrain(b).unwrap());
+                assert!(!(l.lies_over(a, b) && l.lies_over(b, a)));
+                assert_eq!(l.all_under(a) >> b.id & 1 == 1, l.lies_over(a, b));
+                l.lies_over(a, b)
+            };
+            for water in [5, 6, 19] {
+                assert!(over(1, water) && !over(5, water), "no strip in the sea");
+            }
+            let pairs: &[(u8, u8)] = match l {
+                Landscape::Greenland => {
+                    &[(8, 10), (8, 9), (8, 15), (10, 15), (15, 0), (0, 5), (11, 12), (12, 13), (13, 11), (18, 1)]
+                }
+                Landscape::Wasteland => &[(8, 1), (1, 5), (5, 8), (14, 8), (13, 14), (18, 14), (3, 5)],
+                Landscape::Winterworld => {
+                    &[(0, 10), (0, 9), (0, 15), (8, 10), (15, 10), (9, 14), (1, 12), (13, 12), (11, 4), (18, 11), (4, 18)]
+                }
+            };
+            for &(a, b) in pairs {
+                assert!(over(a, b), "{l:?} {a} {b}");
+            }
+        }
     }
 }
