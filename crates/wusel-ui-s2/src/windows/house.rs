@@ -219,12 +219,13 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     if w.productivity.is_some() {
         let pic = if w.stopped { 197 } else { 196 };
         let act = game(Action::Production { at: h.at, stopped: !w.stopped });
-        l.foot(90, 147, 32, 32).add(icon(rect(0, 0, 32, 32), Grey, pic, cx.t(545), act));
+        let (x, w) = if w.ships.is_some() { (143, 30) } else { (90, 32) };
+        l.foot(x, 147, w, 32).add(icon(rect(0, 0, w, 32), Grey, pic, cx.t(545), act));
     }
     if let Some(ships) = w.ships {
         let pic = if ships { io::SHIP } else { io::BOAT };
         let act = game(Action::BuildShips { at: h.at, ships: !ships });
-        l.foot(130, 147, 43, 32).add(icon(rect(0, 0, 43, 32), Grey, pic, cx.t(519), act));
+        l.foot(89, 147, 48, 32).add(icon(rect(0, 0, 48, 32), Grey, pic, cx.t(519), act));
     }
     if let Some(wish) = w.temple {
         let next = Wish::ALL[(wish as usize + 1) % Wish::ALL.len()];
@@ -324,7 +325,7 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     }
     feet(&mut l, cx, h);
     let act = game(Action::GoldDelivery { at: h.at, on: !garrison.gold });
-    let pic = if garrison.gold { 226 } else { 227 };
+    let pic = if garrison.gold { 227 } else { 226 };
     l.foot(90, 147, 32, 32).add(icon(rect(0, 0, 32, 32), Grey, pic, cx.t(273), act));
     if let Some(armor) = garrison.armor {
         let act = game(Action::ArmorDelivery { at: h.at, on: !armor.wanted });
@@ -353,7 +354,9 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
     let wide = wider(cx);
     let mut l = Layout::new(name, (167 + wide, 416), WINDOW);
     l.names_at = Some(317);
-    let pages = 2 + s.reserve.is_some() as usize + s.expedition.is_some() as usize;
+    // In the original an expedition begins with a button beside those for the goods.
+    let beside = s.expedition.filter(|_| !cx.opt.collect_goods && !cx.opt.exploration);
+    let pages = 2 + s.reserve.is_some() as usize + (s.expedition.is_some() && beside.is_none()) as usize;
     let page = state.tab % pages;
     // What pressing a good or job orders.
     let mode = match state.sub {
@@ -372,15 +375,12 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
         0 | 1 => {
             let items = page_items(cx, page == 1);
             cells(&mut l, cx, &items, &s.stock, Font::Medium, order, |k| command(k, !is_on(order(k))));
-            let mut modes = vec![(15, 211, cx.t(547), 0), (62, 212, cx.t(548), 1)];
+            let four = cx.opt.collect_goods || beside.is_some();
+            let (w, second) = if four { (34, 50) } else { (42, 62) };
+            let mut modes = vec![(15, 211, cx.t(547), 0), (second, 212, cx.t(548), 1)];
             if cx.opt.collect_goods {
-                modes = vec![
-                    (15, 211, cx.t(547), 0),
-                    (50, 212, cx.t(548), 1),
-                    (85, io::STOCK, cx.own(Word::CollectHere), 2),
-                ];
+                modes.push((85, io::STOCK, cx.own(Word::CollectHere), 2));
             }
-            let w = if cx.opt.collect_goods { 34 } else { 42 };
             for (x, pic, tip, n) in modes {
                 let b = icon(rect(0, 0, w, 31), Grey, pic, tip, Act::Sub(n)).on_if(state.sub == n);
                 l.foot(x, 336, w, 31).add(b);
@@ -388,8 +388,16 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
             let all_on = items.iter().all(|k| is_on(order(*k)));
             let others = items.iter().filter(|k| is_on(order(**k)) == all_on);
             let all = Act::All(others.map(|k| command(*k, !all_on)).collect());
-            let (x, w) = if cx.opt.collect_goods { (120, 32) } else { (110, 42) };
+            let (x, w) = match (cx.opt.collect_goods, beside) {
+                (true, _) => (120, 32),
+                (_, Some(_)) => (85, 34),
+                _ => (110, 42),
+            };
             l.foot(x, 336, w, 31).add(icon(rect(0, 0, w, 31), Grey, 223, cx.t(553), all));
+            if let Some(on) = beside {
+                let act = game(Action::Expedition { at: h.at, start: true });
+                l.foot(120, 336, 32, 31).add(icon(rect(0, 0, 32, 31), Grey, 176, cx.t(535), act).off_if(on));
+            }
         }
         2 if s.reserve.is_some() => reserve(&mut l, cx, h, s.reserve.unwrap_or_default()),
         _ => expedition(&mut l, cx, h, s),

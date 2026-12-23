@@ -737,3 +737,93 @@ fn first_game() {
     wrong.dedup();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn windows_of_a_place_leave_it_to_be_seen() {
+    let game = Demo::new();
+    for options in [Options::vanilla(), Options::plus()] {
+        for (x, y) in [(300, 300), (700, 300), (5, 5), (790, 595)] {
+            for at in [place::CASTLE, place::FLAG, place::ROAD, place::STRONG_ENEMY, place::MINE] {
+                let mut ui = ui(options, (800, 600, Seat::Desk));
+                ui.event(&game, Event::Moved { x: x as f32, y: y as f32 });
+                ui.press_point(&game, at);
+                let a = ui.shown(&game)[0].at;
+                assert!(ui.view().holds(a) && !a.contains(x, y), "{a:?} covers {x}, {y}");
+                assert!(a.x == x + 40 || a.right() == x - 40, "{a:?} at {x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pointer_jumps_as_in_the_original() {
+    let game = Demo::new();
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    let act_at = |ui: &Ui, (x, y): (i32, i32)| {
+        let s = ui.shown(&game).pop().expect("a window is open");
+        s.placed.items.iter().rev().find(|i| i.is_live() && i.at.moved(s.at.x, s.at.y).contains(x, y)).map(|i| i.act.clone())
+    };
+    let wanted: [(Point, fn(&Act) -> bool); 4] = [
+        (place::CASTLE, |a| *a == Act::Sub(0)),
+        (place::FLAG, |a| matches!(a, Act::StartRoad { water: false, .. })),
+        (place::ROAD, |a| is_action(a, &|a| matches!(a, Action::SetFlag(_)))),
+        (place::STRONG_ENEMY, |a| *a == Act::Tab(0)),
+    ];
+    for (point, wanted) in wanted {
+        ui.event(&game, Event::Moved { x: 200.0, y: 210.0 });
+        ui.press_point(&game, point);
+        let to = ui.take_jump().expect("the pointer jumps");
+        assert!(act_at(&ui, to).is_some_and(|a| wanted(&a)), "{point:?}");
+        ui.event(&game, Event::Moved { x: to.0 as f32, y: to.1 as f32 });
+        ui.event(&game, Event::Key(Key::Back));
+        assert_eq!(ui.take_jump(), Some((200, 210)));
+    }
+    // Not into houses, and not for whoever wants to keep it.
+    ui.press_point(&game, place::MINE);
+    assert_eq!(ui.take_jump(), None);
+    ui.close_all();
+    ui.options = Options::plus();
+    ui.press_point(&game, place::FLAG);
+    assert_eq!(ui.take_jump(), None);
+}
+
+#[test]
+fn long_texts_as_in_the_original() {
+    let game = Demo::new();
+    let mut look = Look::plain();
+    look.texts.keys = "One word after the other. ".repeat(80);
+    let mut ui = Ui::new(Arc::new(look), Options::vanilla(), 1024, 768, Seat::Desk);
+    ui.open(&game, Window::Keyboard);
+    for (by, at) in [(2, 2), (2, 4), (-2, 2), (12, 13), (-12, 1), (-2, 0)] {
+        click(&mut ui, &game, |i| i.act == Act::Scroll(by));
+        assert_eq!(ui.windows[0].state.scroll, at);
+    }
+    for _ in 0..9 {
+        click(&mut ui, &game, |i| i.act == Act::Scroll(12));
+    }
+    // 45 lines, of which 32 are seen
+    assert_eq!(ui.windows[0].state.scroll, 45 - 32);
+}
+
+#[test]
+fn military_buildings_keep_their_distance() {
+    let game = Demo::new();
+    for (at, some) in [(place::HOUSE, false), (place::CASTLE, true)] {
+        let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+        ui.open(&game, Window::Node(at));
+        let mut offered = Vec::new();
+        for page in 0..2 {
+            click(&mut ui, &game, |i| i.act == Act::Sub(page));
+            for i in &ui.shown(&game)[0].placed.items {
+                let builds = |a: &Action| if let Action::Build(_, b) = a { Some(*b) } else { None };
+                if let Act::All(all) = &i.act {
+                    offered.extend(all.iter().filter_map(|a| if let Act::Game(a) = a { builds(a) } else { None }));
+                }
+            }
+        }
+        for b in [Building::Barracks, Building::Guardhouse, Building::Watchtower] {
+            assert_eq!(offered.contains(&b), some, "{b:?} at {at:?}");
+        }
+        assert!(offered.contains(&Building::LookoutTower) && offered.contains(&Building::Catapult));
+    }
+}

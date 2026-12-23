@@ -25,7 +25,7 @@ use wusel_s2::geometry::Pt;
 use wusel_s2::object::Kind;
 use wusel_ui_s2::geom::{Rect, rect};
 use wusel_ui_s2::look::Font;
-use wusel_ui_s2::paint::{Align, GREEN, GREY, ORANGE, Painter, RED, WHITE, YELLOW, ink};
+use wusel_ui_s2::paint::{Align, Draw, GREY, Painter, RED, WHITE, YELLOW, ink};
 use wusel_view_s2::view::Window;
 
 /// Names and productivity of the player's buildings, below the windows.
@@ -34,6 +34,8 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
     let (state, look) = (a.state, a.shared.look.clone());
     let language = a.shared.options.language;
     let land = place.land(a.shared);
+    // The original tells of a site only that it is one.
+    let vanilla = !place.ui.options.percentages;
     let scale = place.ui.scale() as f32;
     let camera = place.eye.camera(place.ui.scale());
     let size = [place.area.w as f32, place.area.h as f32];
@@ -43,6 +45,9 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
             let object = state.object_at(Pt::new(nx, ny)).and_then(|id| Some((id, state.obj(id)?)));
             let Some((id, object)) = object else { continue };
             let (typ, line) = match &object.kind {
+                Kind::Site(s) if s.node.player == player && vanilla => {
+                    (s.typ, Some((Word::Site.get(language).to_string(), YELLOW)))
+                }
                 Kind::Site(s) if s.node.player == player => (s.typ, Some((site(state, s), GREY))),
                 Kind::Building(b) if b.node.player == player => {
                     let line = match &b.what {
@@ -53,6 +58,7 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
                             Some((text, if n == 0 { RED } else { YELLOW }))
                         }
                         What::Usual(_) if matches!(b.typ, BuildingType::Catapult | BuildingType::LookoutTower) => None,
+                        What::Usual(_) if vanilla && b.typ == BuildingType::Forester => None,
                         What::Usual(_) => state.building_look(id).map(|look| {
                             let percent = look.productivity.unwrap_or(0);
                             if !look.staffed {
@@ -60,13 +66,7 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
                             } else if look.stopped {
                                 (Word::Stopped.get(language).to_string(), RED)
                             } else {
-                                let color = match percent {
-                                    60.. => GREEN,
-                                    30.. => YELLOW,
-                                    20.. => ORANGE,
-                                    _ => RED,
-                                };
-                                (format!("{percent} %"), color)
+                                (format!("({percent}%)"), effort(percent))
                             }
                         }),
                         What::Warehouse(_) => None,
@@ -81,17 +81,26 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
                 (screen / scale) as i32
             });
             // Above the house, as in the original.
-            let mut y = y - (22.0 * place.eye.zoom) as i32;
+            let mut y = y - (24.0 * place.eye.zoom) as i32;
             if place.names {
-                let grey = matches!(object.kind, Kind::Site(_));
+                let grey = matches!(object.kind, Kind::Site(_)) && !vanilla;
                 let color = if grey { GREY } else { YELLOW };
                 p.text(Font::Small, look.texts.building(names::building_shown(typ)), x, y, Align::Center, ink(color));
-                y += look.height(Font::Small) + 1;
+                y += look.height(Font::Small) - 1;
             }
             if let Some((text, color)) = line.filter(|_| place.productivity) {
                 p.text(Font::Small, &text, x, y, Align::Center, ink(color));
             }
         }
+    }
+}
+
+/// Colour of a productivity: that of the bars in the windows.
+fn effort(percent: u16) -> [u8; 3] {
+    match percent {
+        50.. => [113, 182, 60],
+        20.. => [219, 125, 40],
+        _ => [215, 0, 0],
     }
 }
 
@@ -122,7 +131,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
     if let Some(text) = banner {
         y = strip(p, text, y, width, Font::Medium) + 2;
     }
-    if a.shared.mode.paused && banner.is_none() {
+    if a.shared.mode.paused && place.ui.options.busy_pause && banner.is_none() {
         y = strip(p, Word::Paused.get(language), y, width, Font::Large) + 2;
     }
     let high = p.look.height(Font::Medium) + 3;
@@ -157,6 +166,18 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
         }
         p.text(Font::Medium, &text, x, y + 4, Align::Left, ink(WHITE));
     }
+}
+
+/// The picture at the end of a chapter, as large as the view allows.
+pub fn closing(place: &Place, picture: &Arc<Image>, words: &str, p: &mut Painter) {
+    let (width, height) = place.ui.size();
+    let (w, h) = (picture.width.max(1) as i32, picture.height.max(1) as i32);
+    p.fill(rect(0, 0, width, height), [0, 0, 0, 255]);
+    let (to_w, to_h) = if width * h <= height * w { (width, width * h / w) } else { (height * w / h, height) };
+    let to = rect((width - to_w) / 2, (height - to_h) / 2, to_w, to_h);
+    p.out.push(Draw::Picture { image: picture.clone(), to });
+    let y = to.y + to.h * 11 / 12 - p.look.height(Font::Large) / 2;
+    p.text(Font::Large, words, width / 2, y, Align::Center, ink(YELLOW));
 }
 
 /// A thin line around one of several views.

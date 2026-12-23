@@ -16,7 +16,7 @@
 //! # fn play(gpu: &wusel_gpu::Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView,
 //! #     map: &wusel_formats_s2::Map, state: &mut wusel_s2::State, size: (u32, u32)) -> anyhow::Result<()> {
 //! let files = Files { s2: "The Settlers II".into(), s4: None, s1: None };
-//! let who = |name: &str, color| Who { name: name.into(), color, portrait: None, ping: None };
+//! let who = |name: &str, color| Who { name: name.into(), color, ping: None };
 //! let beside = Beside {
 //!     // Without the map: Terrain::guess(state, landscape).
 //!     terrain: Terrain::from_map(map)?,

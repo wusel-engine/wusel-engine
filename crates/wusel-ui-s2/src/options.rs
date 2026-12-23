@@ -43,6 +43,14 @@ pub struct Options {
     /// The names of things beside the pointer. In the original some windows have a line for them,
     /// others do not tell.
     pub names_at_pointer: bool,
+    /// Long texts have a scroll bar and the usual letters. The original has four buttons beside
+    /// them, and letters that are all equally wide.
+    pub scroll_bars: bool,
+    /// The pointer stays where it is. In the original it jumps to the likely button of a place's
+    /// window, and back when the window is closed.
+    pub still_pointer: bool,
+    /// While a match is paused the land stays bright and its places can be clicked.
+    pub busy_pause: bool,
     /// In matches of the first game one click on a place opens its window (the original only
     /// puts its pointer there), and windows tell the names of things.
     pub direct_windows: bool,
@@ -76,6 +84,9 @@ impl Options {
             grey_idle: false,
             largest_first: false,
             names_at_pointer: false,
+            scroll_bars: false,
+            still_pointer: false,
+            busy_pause: false,
             direct_windows: false,
             soldier_health: false,
             ranges: false,
@@ -100,6 +111,9 @@ impl Options {
             grey_idle: true,
             largest_first: true,
             names_at_pointer: true,
+            scroll_bars: true,
+            still_pointer: true,
+            busy_pause: true,
             direct_windows: true,
             ..Self::vanilla()
         }

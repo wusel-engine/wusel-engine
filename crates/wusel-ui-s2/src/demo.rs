@@ -111,22 +111,23 @@ fn default_settings() -> Settings {
 
 impl Demo {
     pub fn new() -> Self {
-        let player = |name: &str, color, nation, portrait, ally| Player {
+        let player = |name: &str, color, nation, portrait, computer, ally| Player {
             name: name.into(),
             color,
             nation,
             portrait,
+            computer,
             ally,
             alive: true,
-            ping: portrait.is_none().then_some(23),
+            ping: (!computer).then_some(23),
             alliance: Treaty::None,
             peace: Treaty::None,
         };
         let mut players = vec![
-            player("Octavianus", [0x10, 0x64, 0xD8], Nation::Romans, None, false),
-            player("Mnga Tscha", [0xF7, 0xF7, 0x00], Nation::Africans, Some(3), true),
-            player("Yamauchi", [0xE0, 0x20, 0x10], Nation::Japanese, Some(6), true),
-            player("Erik", [0x30, 0xC0, 0x30], Nation::Vikings, Some(9), false),
+            player("Octavianus", [0x10, 0x64, 0xD8], Nation::Romans, 12, false, false),
+            player("Mnga Tscha", [0xF7, 0xF7, 0x00], Nation::Africans, 6, true, true),
+            player("Yamauchi", [0xE0, 0x20, 0x10], Nation::Japanese, 3, true, true),
+            player("Erik", [0x30, 0xC0, 0x30], Nation::Vikings, 10, true, false),
         ];
         players[1].alliance = Treaty::Valid(None);
         players[2].peace = Treaty::Valid(Some(1234));
@@ -363,7 +364,7 @@ impl Game for Demo {
             name: p.name.clone(),
             lines: (0..30).map(|i| format!("{i}. Sawmill: 2 of 3, needs boards")).collect(),
         };
-        let computer = self.players.iter().filter(|p| p.portrait.is_some() && self.rules.build_order);
+        let computer = self.players.iter().filter(|p| p.computer && self.rules.build_order);
         computer.map(of).collect()
     }
 
@@ -394,7 +395,7 @@ impl Game for Demo {
         let mut n = Node { free_for_flag: true, ..Node::default() };
         match at {
             place::HUT => n.site = Some(Size::Hut),
-            place::HOUSE => n.site = Some(Size::House),
+            place::HOUSE => (n.site, n.no_military) = (Some(Size::House), true),
             place::CASTLE => n.site = Some(Size::Castle),
             place::MINE_SITE => n.site = Some(Size::Mine),
             place::HARBOR_SITE => n.site = Some(Size::Harbor),
@@ -542,9 +543,9 @@ impl Game for Demo {
 
     fn mission(&self) -> Option<Mission> {
         let text = "We have found a gate on this island. It must lead to another place in this \
-                    world. But the land around it belongs to the Vikings, and they are not friendly.\n\n\
-                    Build up a good economy, train soldiers and conquer the gate!";
-        Some(Mission { title: "I".into(), text: text.into(), portrait: Some(241) })
+                    world. But the land around it belongs to the Vikings, and they are not friendly.";
+        let hint = "Build up a good economy, train soldiers and conquer the gate!";
+        Some(Mission { text: text.into(), hint: Some(hint.into()), portrait: Some(241), diary: false, gate: true })
     }
 
     fn saves(&self) -> Vec<Save> {

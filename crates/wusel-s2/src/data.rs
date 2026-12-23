@@ -629,7 +629,8 @@ pub const TRANSPORT_GROUP: [u8; GOODS] = [
 
 /// Radius of the land a military building takes, from barracks to fortress.
 pub(crate) const MILITARY_RADIUS: [u32; 4] = [8, 9, 10, 11];
-pub(crate) const HARBOR_RADIUS: u32 = 8;
+/// What a colony holds from the landing on. Harbours that were built at home hold nothing.
+pub(crate) const HARBOR_RADIUS: u32 = 4;
 pub(crate) const HQ_RADIUS: u32 = 9;
 /// Soldiers that fit in, from barracks to fortress.
 pub(crate) const TROOPS: [u32; 4] = [2, 3, 6, 9];

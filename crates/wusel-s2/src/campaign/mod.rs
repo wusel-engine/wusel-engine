@@ -142,8 +142,8 @@ pub struct Seat {
     /// other are allies here. The human player is named too, by some; what that means is not
     /// known, probably that they do not begin the war.
     pub friends: &'static [u8],
-    /// The headquarters; `None`: where the map has it. Some maps have it a few nodes away from
-    /// where the script puts it, and one map has none for a player.
+    /// The headquarters in the script. It counts only if the map has none for the player; some maps
+    /// have it a few nodes away.
     pub hq: Option<Place>,
     /// Buildings that stand there already, besides the headquarters.
     pub houses: &'static [(BuildingType, Place)],
@@ -157,7 +157,7 @@ pub struct Goods {
     pub people: &'static [(Job, u32)],
 }
 
-/// The persons of the original, in its order: also the number of the portrait.
+/// The persons of the original, in its order: three of each tribe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Character {
     /// The player himself.
@@ -191,6 +191,32 @@ impl Character {
             Self::Todo => "Todo",
             Self::MngaTscha => "Mnga Tscha",
         }
+    }
+
+    const ALL: [Self; 12] = [
+        Self::Octavius,
+        Self::Julius,
+        Self::Brutus,
+        Self::Erik,
+        Self::Knut,
+        Self::Olof,
+        Self::Yamauchi,
+        Self::Tsunami,
+        Self::Hakirawashi,
+        Self::Shaka,
+        Self::Todo,
+        Self::MngaTscha,
+    ];
+
+    /// A leader of the tribe; after the third the first comes again.
+    pub fn of(nation: Nation, nth: usize) -> Self {
+        let mut own = Self::ALL.into_iter().filter(|c| c.nation() == nation);
+        own.nth(nth % 3).unwrap_or(Self::Octavius)
+    }
+
+    /// The number of the portrait, from the first one in the game's file.
+    pub fn portrait(self) -> u8 {
+        [12, 0, 1, 10, 5, 4, 3, 2, 9, 7, 11, 6][self as usize]
     }
 
     pub fn nation(self) -> Nation {

@@ -26,6 +26,8 @@ use wusel_s2::animals::{Animal, AnimalState};
 use wusel_s2::appearance::FightAct;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::military::Border;
+use wusel_s2::campaign::HUMAN;
+use wusel_s2::data::BuildingType;
 use wusel_s2::catapults::Stone;
 use wusel_s2::data;
 use wusel_s2::buildings::{Building, Site};
@@ -428,6 +430,10 @@ fn building(state: &State, now: Now, id: ObjId, b: &Building, flag: [f32; 2]) ->
     let look = state.building_look(id);
     let mut info = house(b.typ, b.nation);
     info.flag = flag;
+    let mission = state.mission.as_ref().and_then(|progress| progress.id.mission());
+    if b.typ == BuildingType::Headquarters && b.node.player == HUMAN && mission.is_some_and(|m| m.tent) {
+        info.stage = Stage::Tent;
+    }
     if let Some(look) = look {
         info.door_open = look.door_open;
         info.staffed = look.staffed;

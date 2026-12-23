@@ -23,7 +23,7 @@
 use super::*;
 use crate::buildings::warehouse::{self, Item, Orders};
 use crate::commands::ShipOrder;
-use crate::data::{Good, HQ_RADIUS, Job, Quality};
+use crate::data::{Good, HARBOR_RADIUS, HQ_RADIUS, Job, Quality};
 use crate::notes::{Message, Note};
 use crate::object::Kind;
 use crate::seas::ShipDir;
@@ -626,6 +626,32 @@ fn an_expedition_founds_a_harbor() {
     run_until(&mut state, 5000, |s| s.players[0].harbors.len() > 1);
     assert_eq!(state.players[0].harbors.len(), 2);
     assert!(state.harbor_sites_from_sea.is_empty());
+    let colony = place(&state, 8);
+    let own = |state: &State| {
+        let near = state.world.size().around(colony, 7).into_iter().filter(|&p| state.world.owner(p) == 1);
+        near.map(|p| far(state, colony, p)).max()
+    };
+    assert_eq!(own(&state), Some(HARBOR_RADIUS));
+    assert!(!state.military_building_near(by(colony, 2, 0), 0));
+}
+
+/// A harbour of an expedition brings its land along, one that is built at home stands on the land
+/// of the headquarters.
+#[test]
+fn only_colonies_hold_land() {
+    let mut state = ring(60, 62, 1);
+    start_stock(&mut state);
+    let (hq, at) = (state.players[0].hq.unwrap(), place(&state, 1));
+    let land = |state: &State| state.world.size().points().filter(|&p| state.world.owner(p) == 1).count();
+    let before = land(&state);
+    order(&mut state, Command::Build { at, building: BuildingType::HarborBuilding }).unwrap();
+    road_between(&mut state, hq, at);
+    run_until(&mut state, 10_000, |s| !s.players[0].harbors.is_empty());
+    assert_eq!(state.land_radius(state.players[0].harbors[0]), 0);
+    assert_eq!(land(&state), before);
+    // A savegame keeps it.
+    let saved = State::load(&state.save().unwrap()).unwrap();
+    assert_eq!(saved.land_radius(saved.players[0].harbors[0]), 0);
 }
 
 #[test]

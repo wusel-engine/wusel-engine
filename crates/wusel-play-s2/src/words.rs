@@ -25,6 +25,8 @@ pub enum Word {
     Chat,
     TeamChat,
     // Buildings
+    /// Of a building that is not finished.
+    Site,
     Empty,
     Stopped,
     Soldier,
@@ -54,6 +56,7 @@ impl Word {
             Paused => ["Pause", "Pause", "Pause"],
             Chat => ["To all:", "An alle:", "À tous :"],
             TeamChat => ["To allies:", "An Verbündete:", "Aux alliés :"],
+            Site => ["(building)", "(im Bau)", "(en construction)"],
             Empty => ["(House unoccupied)", "(Haus unbesetzt)", "(Maison inoccupée)"],
             Stopped => ["(stopped)", "(gestoppt)", "(arrêté)"],
             Soldier => ["soldier", "Soldat", "soldat"],

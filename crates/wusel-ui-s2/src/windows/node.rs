@@ -9,7 +9,7 @@
 
 use crate::{
     game::{Action, Building, Node, Point, Size},
-    geom::rect,
+    geom::{Rect, rect},
     item::{Act, Face, Item, Kind, Show, State, button, icon, text},
     layout::Layout,
     look::{Font, Pic},
@@ -89,8 +89,8 @@ const CASTLES: [Building; 8] = [
     Building::Farm,
     Building::PigFarm,
     Building::DonkeyBreeding,
-    Building::Fortress,
     Building::Harbor,
+    Building::Fortress,
     Building::Charburner,
     Building::Vineyard,
     Building::Temple,
@@ -109,8 +109,11 @@ pub fn exists(cx: &Ctx, b: Building) -> bool {
     }
 }
 
+const MILITARY: [Building; 4] =
+    [Building::Barracks, Building::Guardhouse, Building::Watchtower, Building::Fortress];
+
 /// Pages of the build tab: picture, tip, buildings.
-fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
+fn pages(cx: &Ctx, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
     let huts = (io::TAB_HUTS, 239, HUTS.to_vec());
     let houses = (io::TAB_HOUSES, 240, HOUSES.to_vec());
     let castles = |harbor| {
@@ -125,10 +128,15 @@ fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
         Size::Harbor => vec![huts, houses, castles(true)],
     };
     for p in &mut pages {
-        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b));
+        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b) && !(no_military && MILITARY.contains(b)));
     }
     pages.retain(|p| !p.2.is_empty());
     pages
+}
+
+/// The original's names of tabs begin with an arrow, which says little beside the pointer.
+fn tab_tip(cx: &Ctx, tip: &str) -> String {
+    if cx.opt.names_at_pointer { tip.trim_start_matches("-> ") } else { tip }.to_string()
 }
 
 /// A row of tabs with a bar below. `tabs`: number, picture, tip.
@@ -164,7 +172,7 @@ pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
     if let Some(site) = n.site
         && cx.opt.largest_first
     {
-        s.sub = pages(cx, site).len().saturating_sub(1);
+        s.sub = pages(cx, site, n.no_military).len().saturating_sub(1);
     }
     s.count = 1;
 }
@@ -189,11 +197,11 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             Tab::SeaAttack => (io::SEA_ATTACK, cx.own(Word::SeaAttack)),
             Tab::View => (io::OBSERVE, cx.t(252)),
         };
-        (i, Pic::io(pic), tip.trim_start_matches("-> ").to_string())
+        (i, Pic::io(pic), tab_tip(cx, tip))
     });
     tab_row(&mut l, 11, 21, 180, 36, shown, tab, Act::Tab);
     match tabs[tab] {
-        Tab::Build => build(&mut l, cx, at, n.site.unwrap_or(Size::Hut), state),
+        Tab::Build => build(&mut l, cx, at, &n, state),
         Tab::Flag => flag(&mut l, cx, at, &n),
         Tab::SetFlag => {
             let (pic, tip) = if n.water { (94, 245) } else { (io::TAB_FLAG, 243) };
@@ -225,6 +233,20 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
     l
 }
 
+/// Where the original puts the pointer in the window of a place: on the first kind of buildings,
+/// a likely button, or the tab where that would destroy something.
+pub fn first_button(items: &[Item]) -> Option<Rect> {
+    let is = |wanted: fn(&Act) -> bool| items.iter().find(|i| i.is_live() && wanted(&i.act)).map(|i| i.at);
+    let harms = |a: &Act| match a {
+        Act::All(all) => all.iter().any(|a| matches!(a, Act::Game(Action::Attack { .. } | Action::DigUpRoad(_)))),
+        _ => false,
+    };
+    is(|a| *a == Act::Sub(0))
+        .or_else(|| items.iter().any(|i| harms(&i.act)).then(|| is(|a| *a == Act::Tab(0)))?)
+        .or_else(|| is(|a| !matches!(a, Act::Tab(_))))
+        .or_else(|| is(|_| true))
+}
+
 /// The interface replaces this by a number that is not used yet.
 pub const NEW_WORLD: u32 = u32::MAX;
 
@@ -233,14 +255,14 @@ fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
     l.group(11, 65, 180, 36).add(icon(rect(0, 0, 180, 36), Grey, pic, cx.t(tip), act));
 }
 
-fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
-    let pages = pages(cx, site);
+fn build(l: &mut Layout, cx: &Ctx, at: Point, n: &Node, state: &State) {
+    let pages = pages(cx, n.site.unwrap_or(Size::Hut), n.no_military);
     let Some(page) = pages.get(state.sub.min(pages.len().saturating_sub(1))) else {
         return;
     };
     let chosen = state.sub.min(pages.len() - 1);
     let shown = pages.iter().enumerate().map(|(i, p)| {
-        (i, Pic::io(p.0), cx.t(p.1).trim_start_matches("-> ").to_string())
+        (i, Pic::io(p.0), tab_tip(cx, cx.t(p.1)))
     });
     tab_row(l, 11, 65, 180, 36, shown, chosen, Act::Sub);
     let nation = cx.game.nation();
@@ -303,9 +325,12 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
     let kind = |chosen: bool| if chosen { Act::Count(count) } else { Act::Flip(0) };
     g.add(icon(rect(117, 4, 29, 33), Grey, 30, cx.t(267), kind(!weak)).on_if(!weak));
     g.add(icon(rect(146, 4, 29, 33), Grey, 31, cx.t(268), kind(weak)).on_if(weak));
-    for i in 0..4 {
-        let n = (most * (i + 1) / 4).max(1);
-        let at = rect(3 + i * 28, 38, 28, 32);
+    // A shield for each of up to four soldiers; for more of them parts of the whole.
+    let shields = most.min(4);
+    let wide = 112 / shields;
+    for i in 0..shields {
+        let n = if most > 4 { most * (i + 1) / 4 } else { i + 1 };
+        let at = rect(3 + i * wide, 38, wide, 32);
         g.add(icon(at, Grey, 204 + i as usize, &n.to_string(), Act::Count(n)));
     }
     let act = and_close(Action::Attack { at, soldiers: count as u16, strong: !weak, by_sea });

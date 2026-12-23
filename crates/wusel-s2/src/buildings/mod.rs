@@ -95,7 +95,8 @@ impl Building {
     }
 
     pub fn holds_land(&self) -> bool {
-        self.typ.holds_land() && !self.never_occupied()
+        let landless = matches!(&self.what, What::Warehouse(warehouse) if warehouse.harbor.landless);
+        self.typ.holds_land() && !self.never_occupied() && !landless
     }
 
     /// Somebody works here and has arrived.
@@ -178,8 +179,17 @@ impl State {
 
     /// Puts up a finished building on an empty node.
     pub(crate) fn new_building(&mut self, typ: BuildingType, p: Pt, player: u8, nation: Nation) -> ObjId {
+        self.put_building(typ, p, player, nation, false)
+    }
+
+    /// `landless`: a harbour that holds no land.
+    fn put_building(&mut self, typ: BuildingType, p: Pt, player: u8, nation: Nation, landless: bool) -> ObjId {
         let what = match typ.class() {
-            crate::data::Class::Warehouse => What::Warehouse(Box::new(Warehouse::new(self.is_first(player)))),
+            crate::data::Class::Warehouse => {
+                let mut warehouse = Warehouse::new(self.is_first(player));
+                warehouse.harbor.landless = landless;
+                What::Warehouse(Box::new(warehouse))
+            }
             crate::data::Class::Usual => What::Usual(Usual::default()),
             crate::data::Class::Military => What::Military(Military::default()),
         };
@@ -202,10 +212,12 @@ impl State {
         let (typ, nation, p) = (self.site(site).typ, self.site(site).nation, self.pos(site));
         let player = self.node(site).player;
         self.unregister_site(site);
+        // Only colonies hold land.
+        let landless = typ == BuildingType::HarborBuilding && !self.harbor_sites_from_sea.contains(&site);
         self.harbor_sites_from_sea.retain(|&s| s != site);
         self.unplace(site);
         self.objects.remove(site);
-        let building = self.new_building(typ, p, player, nation);
+        let building = self.put_building(typ, p, player, nation, landless);
         self.note(Note::BuildingFinished { player, at: p, building: typ });
         if typ.is_warehouse() {
             self.message(player, Message::BuildingFinished(typ), Some(p));
@@ -216,6 +228,12 @@ impl State {
             self.find_goals_for_lost_wares(player);
         } else {
             self.leaves_site(builder, building);
+            if crate::economy::MAKES_BOARDS.contains(&typ)
+                && self.player(player).emergency
+                && !self.saves_material(player)
+            {
+                self.find_material_for_sites(player);
+            }
         }
     }
 
@@ -261,7 +279,7 @@ impl State {
         let options = &self.settings.options;
         let player = self.node(id).player;
         let quarters = match options.refund_quarters {
-            0 if options.refund_in_emergency && self.player(player).emergency => 2,
+            0 if options.refund_in_emergency && self.saves_material(player) => 2,
             quarters => u32::from(quarters),
         };
         let mut left = [

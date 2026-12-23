@@ -188,7 +188,7 @@ fn a_warehouse_burns_with_goods_on_the_way() {
     assert!(state.players[0].wares.is_empty());
 }
 
-/// Few boards and no sawmill: only the woodcutter and the sawmill get material.
+/// Without a woodcutter and a sawmill, the last boards and stones are kept for these two.
 #[test]
 fn emergency_keeps_the_last_boards() {
     for helps in [true, false] {
@@ -205,25 +205,64 @@ fn emergency_keeps_the_last_boards() {
             at
         };
         let boards = move |s: &State| s.warehouse(id).goods(Good::Boards);
+        assert_eq!(boards(&state), 11);
         build(&mut state, BuildingType::Farm, 3, 0);
-        run_until(&mut state, 500, |s| boards(s) <= 10 && s.players[0].emergency);
-        let kept = boards(&state);
         build(&mut state, BuildingType::Farm, -3, 0);
+        run(&mut state, 300);
+        assert_eq!(boards(&state), 5);
+        assert!(!state.players[0].emergency);
+        // Only what is needed is taken back.
+        let last = build(&mut state, BuildingType::Farm, 0, -5);
+        assert_eq!(boards(&state), 2);
+        run(&mut state, 1);
+        assert!(state.players[0].emergency);
+        assert_eq!(boards(&state), 4);
         run(&mut state, 200);
-        assert_eq!(boards(&state), kept);
+        assert_eq!(boards(&state), 4);
         if helps {
             let sites = [
                 build(&mut state, BuildingType::Woodcutter, -1, 2),
                 build(&mut state, BuildingType::Sawmill, -2, 4),
             ];
-            run_until(&mut state, 200, |s| boards(s) < kept);
+            run(&mut state, 1);
+            assert_eq!(boards(&state), 0);
             run_until(&mut state, 4000, |s| sites.iter().all(|&p| s.building_at(p).is_some()));
+            // Everybody gets something again, but it is over only when there is plenty.
+            assert!(state.players[0].emergency);
+            state.add_to_stock(id, &[(Good::Boards, 4)], &[]);
+            order(&mut state, Command::DestroyBuilding { at: last }).unwrap();
+            build(&mut state, BuildingType::Quarry, 3, 4);
+            assert_eq!(boards(&state), 2);
+            state.add_to_stock(id, &[(Good::Boards, 9), (Good::Stones, 9)], &[]);
+            run(&mut state, 1);
             assert!(!state.players[0].emergency);
         } else {
             build(&mut state, BuildingType::Quarry, -1, 4);
             run(&mut state, 500);
-            assert_eq!(boards(&state), kept);
+            assert_eq!(boards(&state), 4);
         }
+    }
+}
+
+/// Whoever has begun a woodcutter and a sawmill may use up the rest.
+#[test]
+fn no_emergency_while_the_sawmill_is_built() {
+    let mut state = meadow(24, 24, 1);
+    let hq = Pt::new(12, 12);
+    let id = state.new_headquarters(hq, 0, StartWares::VeryLow);
+    let home = state.world.next(hq, Dir::SE);
+    use BuildingType::{Farm, Quarry, Sawmill, Woodcutter};
+    for (building, x, y) in [(Woodcutter, 11, 14), (Sawmill, 10, 16), (Farm, 15, 12), (Quarry, 9, 12), (Quarry, 15, 16)] {
+        let at = Pt::new(x, y);
+        order(&mut state, Command::Build { building, at }).unwrap();
+        let from = state.world.next(at, Dir::SE);
+        let route = state.way_for_road(from, home, false, 20).unwrap();
+        order(&mut state, Command::BuildRoad { from, route, boats: false }).unwrap();
+    }
+    assert_eq!(state.warehouse(id).goods(Good::Boards), 0);
+    for _ in 0..500 {
+        run(&mut state, 1);
+        assert!(!state.players[0].emergency);
     }
 }
 

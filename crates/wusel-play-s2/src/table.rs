@@ -23,12 +23,15 @@ use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
+use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
+use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
 use wusel_looks::s4::S4Look;
@@ -114,6 +117,10 @@ pub struct Table {
     /// Seconds of the clock when the next bird sings.
     bird: f64,
     out: Vec<Out>,
+    /// The folder of Settlers II.
+    home: PathBuf,
+    /// A chapter is over: a picture and the words below it, until somebody presses something.
+    closing: Option<(Arc<Image>, String)>,
 }
 
 /// What the first game brings along: how it looks, its interface and its words.
@@ -159,7 +166,7 @@ impl Table {
         anyhow::ensure!(terrain.triangles.len() == size.count(), "the terrain is that of another map");
         // Every player has a name, also one nobody told about.
         for i in who.len()..state.players.len() {
-            who.push(Who { name: format!("{}", i + 1), color: [200; 3], portrait: None, ping: None });
+            who.push(Who { name: format!("{}", i + 1), color: [200; 3], ping: None });
         }
         let landscape = terrain.landscape;
         let nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
@@ -238,6 +245,8 @@ impl Table {
             dice: 1,
             bird: 0.0,
             out: Vec::new(),
+            home: files.s2.clone(),
+            closing: None,
         };
         table.set_seats(gpu, state, seats)?;
         Ok(table)
@@ -563,8 +572,10 @@ impl Table {
             self.places[i].turn_pages(around!(self, state));
         }
         self.hold();
+        let paused = self.shared.mode.paused;
         let mut out = std::mem::take(&mut self.out);
         for (i, place) in self.places.iter_mut().enumerate() {
+            place.ui.paused = paused;
             out.append(&mut place.out);
             if let Some((x, y)) = place.warp.take() {
                 self.input.player_mut(i).pointer.place(x, y);
@@ -618,6 +629,12 @@ impl Table {
         let a = around!(self, state);
         let place = &mut self.places[i];
         match out {
+            input::Out::Act(act) if self.closing.is_some() => {
+                if act.phase == Phase::Down {
+                    self.closing = None;
+                    self.out.push(Out::Leave);
+                }
+            }
             input::Out::Act(act) => place.act(a, act),
             input::Out::Pointer { x, y, warp } => {
                 place.pointer_moved(a, x, y);
@@ -716,6 +733,12 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::EnterGate => {
+                self.closing = self.behind_the_gate();
+                if self.closing.is_none() {
+                    self.out.push(Out::Leave);
+                }
+            }
             Action::Play(click) => {
                 let heard = Heard { sound: click.sound(), at: None, seat: i, volume: 1.0, pan: 0.0 };
                 self.out.push(Out::Sound(heard));
@@ -833,6 +856,14 @@ impl Table {
         }
     }
 
+    /// What the end of a chapter shows.
+    fn behind_the_gate(&self) -> Option<(Arc<Image>, String)> {
+        let (file, words, chapter) = self.shared.book.behind_the_gate()?;
+        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.home, file)).ok()?;
+        let words = words.map_or(String::new(), |n| self.shared.look.texts.game(n).replace("%d", &chapter.to_string()));
+        Some((Arc::new(picture.picture.rgba(&picture.palette)), words))
+    }
+
     /// Nobody should lose time by reading what a mission has to tell.
     fn hold(&mut self) {
         let mode = self.shared.mode;
@@ -900,6 +931,8 @@ impl Table {
                     let text = format!("{} {}", name(*player as usize), Word::Defeated.get(language));
                     self.places.iter_mut().for_each(|p| p.say(clock, text.clone()));
                 }
+                // A page of the diary tells it.
+                Note::Won { .. } if state.mission.is_some() => {}
                 Note::Won { players } => {
                     let won = (0..names.len()).filter(|p| players >> p & 1 != 0).map(name);
                     let text = format!("{} {}", Word::Won.get(language), won.collect::<Vec<_>>().join(", "));
@@ -1254,6 +1287,9 @@ impl Table {
         overlay::texts(place, a, self.banner.as_deref(), &mut above);
         if self.places.len() > 1 || self.area.is_some() {
             overlay::frame(place, &mut above);
+        }
+        if let Some((picture, words)) = &self.closing {
+            overlay::closing(place, picture, words, &mut above);
         }
         draws.extend(above.out);
         let (origin, scale) = ((place.area.x, place.area.y), place.ui.scale());

@@ -37,6 +37,8 @@ pub enum Act {
     Pick(usize),
     Count(i32),
     Flip(u8),
+    /// Lines of the window's long text.
+    Scroll(i32),
     Letter(char),
     Erase,
     /// Puts the text of the on-screen keys into the window below.
@@ -73,6 +75,8 @@ pub enum Face {
     Raised(ButtonColor),
     /// The texture without an edge.
     Flat(ButtonColor),
+    /// One green all over: beside the original's long texts.
+    Plain,
     /// Only seen below the pointer.
     Hidden,
     /// Nothing but the picture: the first game's buttons.
@@ -119,7 +123,9 @@ pub enum Kind {
     /// Rows of cells; the widths of all columns but the last.
     List { head: Vec<String>, widths: Vec<i32>, rows: Vec<Vec<String>> },
     /// A long text that can be scrolled.
-    Page { lines: Vec<String>, font: Font, ink: Ink },
+    /// `even`: as the original's, with letters that are all equally wide, lines of this height and
+    /// without a scroll bar.
+    Page { lines: Vec<String>, font: Font, ink: Ink, even: Option<i32> },
     Edit { text: String },
     Chart(Box<Chart>),
     /// `square`: as large as the item, with the original's arrows around the middle of the view.
@@ -308,6 +314,7 @@ pub fn row_height(look: &Look) -> i32 {
 pub fn visible(look: &Look, at: Rect, kind: &Kind) -> usize {
     let h = match kind {
         Kind::List { head, .. } => (at.h - 4) / row_height(look) - !head.is_empty() as i32,
+        Kind::Page { even: Some(h), .. } => at.h / h,
         Kind::Page { font, .. } => (at.h - 8) / (look.height(*font) + 2),
         _ => 0,
     };
@@ -328,6 +335,8 @@ pub fn scroll_end(look: &Look, at: Rect, kind: &Kind) -> i32 {
 }
 
 pub const SCROLL_BAR: i32 = 18;
+/// A letter's width in a text with equally wide ones.
+pub const EVEN: i32 = 8;
 
 /// How a control is touched at the moment.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -381,6 +390,17 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
                     inner = at;
                 }
                 Face::Bare => inner = at,
+                Face::Plain => {
+                    let (light, green) = ([91, 135, 19, 255], [47, 91, 7, 255]);
+                    p.fill(at, [0, 0, 0, 255]);
+                    if !down {
+                        for i in 0..2 {
+                            p.fill(rect(at.x, at.y + i, at.w - 1 - i, 1), light);
+                            p.fill(rect(at.x + i, at.y, 1, at.h - 1 - i), light);
+                        }
+                    }
+                    p.fill(inner, green);
+                }
                 Face::Hidden => {
                     inner = at;
                     if over || *on || touch.chosen {
@@ -523,9 +543,20 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
                 scroll_bar(p, at, scroll, count, rows.len(), touch);
             }
         }
-        Kind::Page { lines, font, ink } => {
+        Kind::Page { lines, font, ink, even } => {
             let scroll = state.scroll.clamp(0, scroll_end(p.look, at, &item.kind)) as usize;
             let count = visible(p.look, at, &item.kind);
+            if let Some(h) = *even {
+                let mut letter = [0; 4];
+                for (y, line) in (at.y..).step_by(h as usize).zip(lines.iter().skip(scroll).take(count)) {
+                    for (x, c) in (at.x..).step_by(EVEN as usize).zip(line.chars()) {
+                        let c = &*c.encode_utf8(&mut letter);
+                        let left = (EVEN - p.look.width(*font, c)).max(0) / 2;
+                        p.text(*font, c, x + left, y, Align::Left, *ink);
+                    }
+                }
+                return;
+            }
             let h = p.look.height(*font) + 2;
             for (i, line) in lines.iter().skip(scroll).take(count).enumerate() {
                 p.text(*font, line, at.x + 4, at.y + 4 + i as i32 * h, Align::Left, *ink);

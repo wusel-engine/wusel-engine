@@ -206,7 +206,7 @@ fn missions_start_as_written() {
                 let control = if i == 0 { Control::Human } else { Control::Computer };
                 assert_eq!((player.control, player.nation), (control, seat.character.nation()), "{name}");
                 assert_eq!(player.forbidden, mission.forbidden, "{name}");
-                let place = seat.hq.or(map.start_positions().get(i).copied().flatten());
+                let place = map.start_positions().get(i).copied().flatten().or(seat.hq);
                 assert_eq!(player.hq.map(|p| (p.x, p.y)), place, "{name}");
                 if let Some(stock) = &seat.stock {
                     for (good, count) in stock.goods {
