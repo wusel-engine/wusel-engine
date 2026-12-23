@@ -9,7 +9,7 @@
 
 use crate::arena::{Arena, Id};
 use crate::building::Use;
-use crate::ground::{Ground, Kind, Node, Pt};
+use crate::ground::{Ground, Kind, Node, Pt, caps};
 use crate::player::{News, Player};
 use crate::state::{Event, Known, State};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use wusel_formats_wl::map::Map;
 use wusel_formats_wl::model::{Data, Item, ResourceId};
 use wusel_formats_wl::start::{Place, PoorPlace, Refill, Step, Stock};
-use wusel_s2::geometry::Size;
+use wusel_s2::geometry::{Dir, Size};
 use wusel_s2::rng::Rng;
 
 /// Who sits at one of the map's places.
@@ -37,6 +37,12 @@ pub const NO_START: u16 = u16::MAX;
 impl State {
     /// `seats`: one for each place of the map, `None` stays free.
     pub fn new(data: Arc<Data>, map: &Map, seats: &[Option<Seat>], seed: u64) -> Result<State, String> {
+        State::new_at(data, map, &map.starting_positions, seats, seed)
+    }
+
+    /// The same with places of their own for the players, best where [`State::may_begin`]. There
+    /// can be more players than the map has places.
+    pub fn new_at(data: Arc<Data>, map: &Map, starts: &[Option<(u16, u16)>], seats: &[Option<Seat>], seed: u64) -> Result<State, String> {
         let ids = map.ids(&data).map_err(|e| e.to_string())?;
         let size = Size::new(map.info.width, map.info.height);
         let point = |(x, y): (u16, u16)| Pt::new(x, y);
@@ -113,7 +119,10 @@ impl State {
         let players = state.players.len();
         for i in 0..size.count() {
             let n = &mut state.ground[size.point(i)];
-            if usize::from(n.owner) >= players || !state.players[usize::from(n.owner)].plays {
+            let owner = usize::from(n.owner);
+            // (land goes with the place that the map has for him)
+            let stays = owner > 0 && starts.get(owner - 1) == map.starting_positions.get(owner - 1);
+            if owner >= players || !state.players[owner].plays || !stays {
                 n.owner = 0;
             }
         }
@@ -128,12 +137,35 @@ impl State {
         }
         for (n, seat) in seats.iter().enumerate() {
             let Some(seat) = seat else { continue };
-            let Some(at) = map.starting_positions.get(n).copied().flatten() else {
+            let Some(at) = starts.get(n).copied().flatten() else {
                 return Err(format!("the map has no place for player {}", n + 1));
             };
             state.begin_player(n as u8 + 1, seat, point(at));
         }
         Ok(state)
+    }
+
+    /// Can somebody begin on this node, if he may choose? Room for a big house with its flag on
+    /// free land, and hardly anything in the way around it.
+    pub fn may_begin(&self, p: Pt) -> bool {
+        const AROUND: u32 = 4;
+        const OBSTACLES: usize = 3;
+        let free = |p: Pt| self.ground[p].owner == 0;
+        let flag = |p: Pt| self.ground[p].caps & caps::FLAG != 0;
+        let door = self.ground.next(p, Dir::SE);
+        self.ground[p].caps & caps::SIZE == caps::BIG
+            && free(p)
+            && free(door)
+            && flag(door)
+            && self.ground.region(p, AROUND).all(free)
+            && self.ground.region(p, AROUND).filter(|q| !flag(*q)).nth(OBSTACLES).is_none()
+    }
+
+    /// Whether a tree and whether rocks stand on a node.
+    pub fn wood_and_rocks(&self, p: Pt) -> (bool, bool) {
+        let stands = self.ground[p].standing.filter(|s| s.kind == Kind::Nature);
+        let is = |attribute| stands.zip(attribute).is_some_and(|(s, a)| self.has_attribute(s.id, a));
+        (is(self.known.tree), is(self.known.rocks))
     }
 
     /// What lies in the ground where the map does not say anything.

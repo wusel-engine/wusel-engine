@@ -452,8 +452,12 @@ impl Game {
         }
     }
 
-    /// Step 6: start resources for every non-closed slot of an empty map.
-    pub(crate) fn script_start_resources(&mut self) {
+    /// Step 6: start resources for every non-closed slot of an empty map,
+    /// or for those who begin elsewhere than the map says.
+    pub(crate) fn script_start_resources(&mut self, who: impl Fn(usize) -> bool) {
+        if !(0..self.script.setup.slots.len()).any(&who) {
+            return;
+        }
         let Some(src) = self
             .rules
             .as_ref()
@@ -469,7 +473,7 @@ impl Game {
         };
         for i in 0..self.script.setup.slots.len() {
             let slot = self.script.setup.slots[i];
-            if slot.kind == 0 || slot.kind == Slot::GUEST {
+            if slot.kind == 0 || slot.kind == Slot::GUEST || !who(i) {
                 continue;
             }
             let p = i as u8 + 1;
