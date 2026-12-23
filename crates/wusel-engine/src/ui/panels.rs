@@ -724,6 +724,7 @@ impl Ui {
                     .or_else(|| tables::HOUSE_IMAGES.iter().find(|(ty, _)| *ty == 5))
                     .map(|(_, v)| if b.site.is_some() { v[col].1 } else { v[col].0 });
                 if let Some(s) = self.ctl(c, k.id) {
+                    s.house = Some(b.btype);
                     match img {
                         Some(i) => {
                             s.image = Some((i, 0));
@@ -1527,6 +1528,7 @@ impl Ui {
                 .filter(|&i| i > 0);
             if let Some(p) = pics.get(i) {
                 if let Some(s) = self.ctl(26, p.id) {
+                    s.house = Some(b);
                     match button {
                         Some(img) => s.image = Some((img, 0)),
                         None => s.pic = Some(b),

@@ -318,7 +318,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     d.ui.focus(0, format!("choice:{}", first + egyptians).as_str(), 0);
     d.wait(0.6);
     let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
-    assert!(d.reads("Egyptians") && d.reads("Economy: Trojans"), "{:?}", texts(&d));
+    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
     d.click(&format!("choice:{}", first + egyptians));
     assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(4)), Some(s3(1))));
     d.wait(0.4);

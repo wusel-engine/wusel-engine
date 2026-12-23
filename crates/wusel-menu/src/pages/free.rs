@@ -329,8 +329,7 @@ impl Menu {
     pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
         let tribe = s.place(n).and_then(|p| p.tribe);
         if let Some(guise) = s.place(n).and_then(|p| p.guise) {
-            let economy = tribe.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t));
-            return format!("{} {} ({economy})", crate::world::badge(crate::world::tag(guise.game)), self.tribe_name(guise));
+            return format!("{} {}", crate::world::badge(crate::world::tag(guise.game)), self.disguised(guise, tribe));
         }
         let Some(t) = tribe else { return self.t("by-chance") };
         let name = self.tribe_name(t);
@@ -338,6 +337,12 @@ impl Menu {
             true => format!("{} {name}", crate::world::badge(crate::world::tag(t.game))),
             false => name,
         }
+    }
+
+    /// The pictures of one tribe with the economy of another: "Egyptians (Trojans)".
+    pub(crate) fn disguised(&self, guise: Tribe, economy: Option<Tribe>) -> String {
+        let economy = economy.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t));
+        format!("{} ({economy})", self.tribe_name(guise))
     }
 
     pub(crate) fn team_name(&self, team: u8) -> String {

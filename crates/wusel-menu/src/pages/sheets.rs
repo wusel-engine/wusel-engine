@@ -63,7 +63,8 @@ impl Menu {
         let all = self.tribe_choices(s, n);
         let make = |(i, p): (usize, &Played)| {
             let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{i}")), "") };
-            // the pictures of another game: whose economy goes with them stands beside
+            // the pictures of another game: whose economy goes with them stands beside, and in
+            // the name, since a narrow list leaves out notes
             let item = match (p.guise, p.tribe) {
                 (Some(_), Some(t)) => Item {
                     note: self.tw("guise-note", &[("tribe", &self.tribe_name(t))]).into(),
@@ -76,7 +77,8 @@ impl Menu {
                 None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
                 Some(t) => {
                     let game = tag(t.game);
-                    let item = Item { badge: badge(game).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &self.tribe_name(*t)) };
+                    let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));
+                    let item = Item { badge: badge(game).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
                     if self.world.installed(game) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }

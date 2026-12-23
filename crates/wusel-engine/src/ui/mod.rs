@@ -38,6 +38,8 @@ struct Ctl {
     value: Option<i32>,
     /// Draw this building type's picture instead of the image.
     pic: Option<u16>,
+    /// The image shows this building type: whoever has a guise sees his own there.
+    house: Option<u16>,
     /// Tooltip text replacing the file's.
     tip: Option<String>,
     /// Font template replacing the file's (e.g. a selected list row).
@@ -1092,6 +1094,11 @@ impl Ui {
         }
     }
 
+    /// What the build menu's button `id` in `container` builds.
+    fn built_by(&self, container: usize, id: u16) -> Option<u16> {
+        (9..=13).contains(&container).then(|| self.build_buttons.get(&id).copied()).flatten()
+    }
+
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -1143,8 +1150,16 @@ impl Ui {
                 }
                 let (kx, ky) = (cx + k.x as f32, cy + k.y as f32);
                 let hover = self.hover == Some((ci, k.id));
-                if let Some(b) = st.pic {
-                    pics.push((b, [kx, ky, k.width as f32, k.height as f32], st.disabled));
+                let shown = self.guise.and_then(|_| st.house.or_else(|| self.built_by(ci, k.id)));
+                if let Some(b) = st.pic.or(shown) {
+                    let r = [kx, ky, k.width as f32, k.height as f32];
+                    // (the tribes' own images have these states drawn)
+                    match (st.pressed, hover && !matches!(k.kind, 6 | 16)) {
+                        (true, _) => batch.push_rect(&white, r, [200, 160, 60, 150]),
+                        (false, true) => batch.push_rect(&white, r, [255, 240, 190, 50]),
+                        _ => {}
+                    }
+                    pics.push((b, r, st.disabled));
                 } else if let Some((tribe, vtype, player)) = st.vehicle {
                     let r = [kx, ky, k.width as f32, k.height as f32];
                     if st.pressed {
