@@ -187,6 +187,7 @@ impl Collector<'_> {
         if let Some(stage) = Stage::from_progress(b.progress) {
             let what = BuildingInfo {
                 kind: b.kind,
+                own: b.own,
                 people: b.people,
                 stage,
                 working: b.working,
@@ -196,7 +197,7 @@ impl Collector<'_> {
             if stage == Stage::Finished
                 && let Some(look) = look
             {
-                self.at_building(b, look, &spot, at);
+                self.at_building(b, &what, look, &spot, at);
             }
         }
         let above = Spot { layer: Layer::Top, light: 1.0, ..spot };
@@ -210,13 +211,20 @@ impl Collector<'_> {
 
     /// Flag, smoke, bowl and soldiers of a finished building; their places
     /// belong to the look that drew it.
-    fn at_building(&mut self, b: &BuildingView, look: usize, spot: &Spot, at: Moment) {
+    fn at_building(
+        &mut self,
+        b: &BuildingView,
+        what: &BuildingInfo,
+        look: usize,
+        spot: &Spot,
+        at: Moment,
+    ) {
         let hit = Some(Thing::Building(b.id));
         if let Some(fill) = b.bowl {
             self.add(Group::Buildings, spot, None, |l, o| l.bowl(b.people, fill, o));
         }
         let looks = self.looks;
-        let Some(places) = looks.get(look).places(b.kind, b.people) else { return };
+        let Some(places) = looks.get(look).places_of(what) else { return };
         let beside = |place: &Place| Spot {
             at: [spot.at[0] + place.at[0], spot.at[1] + place.at[1]],
             row: spot.row + place.row,

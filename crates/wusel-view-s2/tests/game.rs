@@ -436,3 +436,37 @@ fn render(gpu: &Gpu, view: &mut View, size: (u32, u32), scene: &Scene, camera: &
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     buffer.slice(..).get_mapped_range().unwrap().to_vec()
 }
+
+/// A building of our own among the Romans' has pictures for every stage and season; other
+/// nations and other looks show what stands in for it.
+#[test]
+fn our_own_buildings_are_drawn() {
+    for root in roots() {
+        for landscape in [Landscape::Greenland, Landscape::Winterworld] {
+            let look = S2Look::open(&root, landscape).unwrap();
+            let shown = |info: &BuildingInfo| {
+                let mut out = Parts::default();
+                assert!(look.building(info, Moment::default(), &mut out));
+                let pictures = out.list.iter().map(|p| look.image(p.picture).unwrap());
+                pictures.map(|i| (i.width, i.height, i.rgba)).collect::<Vec<_>>()
+            };
+            let plain = BuildingInfo::new(Building::Woodcutter, Nation::Romans);
+            for own in [Own::Charburner, Own::Residence, Own::Healer, Own::Laboratory] {
+                let info = BuildingInfo { own: Some(own), ..plain };
+                let house = shown(&info);
+                assert_eq!(house.len(), 2, "a shadow and a house: {own:?}");
+                assert_ne!(house, shown(&plain), "{own:?}");
+                assert_eq!(shown(&BuildingInfo { door_open: true, ..info }).len(), 3, "{own:?}");
+                let site = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 50 };
+                assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 4 + 4, "{own:?}");
+                let Door::OnWay { y } = look.door_of(&info) else { panic!("{own:?}") };
+                assert!((10.0..20.0).contains(&y), "{own:?}");
+                let vikings = BuildingInfo { nation: Nation::Vikings, ..info };
+                assert_eq!(shown(&vikings), shown(&BuildingInfo { own: None, ..vikings }));
+            }
+            // Nobody has drawn it for this game.
+            let hunter = BuildingInfo { own: Some(Own::Hunter), ..plain };
+            assert_eq!(shown(&hunter), shown(&plain));
+        }
+    }
+}

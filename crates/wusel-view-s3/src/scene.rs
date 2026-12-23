@@ -186,6 +186,8 @@ pub struct BuildingView {
     pub x: u16,
     pub y: u16,
     pub kind: Building,
+    /// See [`crate::look::BuildingInfo::own`].
+    pub own: Option<crate::look::Own>,
     pub people: People,
     pub player: u8,
     /// 0 to 1: the first half is the frame, 1 is finished.
@@ -214,6 +216,7 @@ impl BuildingView {
             x,
             y,
             kind,
+            own: None,
             people,
             player,
             progress: 1.0,

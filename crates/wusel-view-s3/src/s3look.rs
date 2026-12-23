@@ -11,6 +11,7 @@ use crate::{grid, look::*};
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::{Mutex, MutexGuard};
 use std::{collections::HashMap, path::Path};
+use wusel_drawings::{self as drawings, Art, Manner};
 use wusel_formats_s3::{
     contents::{
         self, Action, Building, Direction, Good, Landscape, People, PictureRef, Settler, landscape,
@@ -68,6 +69,8 @@ struct Places {
 pub struct S3Look {
     graphics: Graphics,
     places: HashMap<(People, Building), Places>,
+    /// The same of our own buildings.
+    own_places: Vec<(Own, BuildingPlaces)>,
     /// Number of frames of a sequence, 0: does not exist.
     frames: Mutex<HashMap<(u8, u16), u16>>,
     /// The animation of the people and the Romans' one.
@@ -97,6 +100,7 @@ impl S3Look {
         Ok(Self {
             graphics,
             places: read_places(PLACES)?,
+            own_places: own_places(),
             frames: Mutex::default(),
             animations: Mutex::default(),
         })
@@ -151,6 +155,57 @@ impl S3Look {
 
 /// Bit in a [`PictureId`] of this look.
 const SHADOW: u64 = 1 << 40;
+/// And this one: a drawing of our own, `kind << 4 | picture`.
+const OWN: u64 = 1 << 41;
+
+/// Our own drawing of a building that the game does not have.
+fn own(what: &BuildingInfo) -> Option<&'static Art> {
+    let manner = match what.people {
+        People::Roman => Manner::S3Romans,
+        // nobody has drawn them yet
+        People::Egyptian | People::Asian | People::Amazon => return None,
+    };
+    drawings::art(what.own?, manner)
+}
+
+fn own_id(what: Own, picture: usize) -> PictureId {
+    PictureId(OWN | (what as u64) << 4 | picture as u64)
+}
+
+fn own_image(number: u64) -> Option<Image> {
+    let kind = *Own::ALL.get(number as usize >> 4)?;
+    let picture = drawings::picture(kind, Manner::S3Romans, number as usize & 15)?;
+    let p = picture.get();
+    let (width, height, rgba) = (p.width, p.height, p.rgba.clone());
+    Some(Image { width, height, origin: picture.origin, rgba, player: None })
+}
+
+fn own_places() -> Vec<(Own, BuildingPlaces)> {
+    let ours = drawings::all().iter().filter(|a| a.manner == Manner::S3Romans);
+    let place = |[x, y]: [i8; 2], row| Place { at: [x as f32, y as f32], row };
+    let places = ours.map(|a| {
+        let smoke = a.smoke.map(|(fire, at)| (fire > 0, place(at, 5.0)));
+        let flag = Some((FlagKind::Roof, place([32, -27], 0.6)));
+        (a.kind, BuildingPlaces { flag, smoke, soldiers: Vec::new() })
+    });
+    places.collect()
+}
+
+fn drawn(art: &Art, stage: Stage, out: &mut Parts) {
+    let mut pair = |shadow, picture, visible| {
+        out.shadow(own_id(art.kind, shadow)).visible(visible);
+        out.push(own_id(art.kind, picture)).visible(visible);
+    };
+    match stage {
+        Stage::Construction { frame, walls } => {
+            pair(drawings::FRAME_SHADOW, drawings::FRAME, frame);
+            if walls > 0.0 {
+                pair(drawings::SHADOW, drawings::HOUSE, walls);
+            }
+        }
+        Stage::Finished => pair(drawings::SHADOW, drawings::HOUSE, 1.0),
+    }
+}
 
 fn id(picture: PictureRef) -> PictureId {
     match picture {
@@ -298,11 +353,18 @@ impl Look for S3Look {
     }
 
     fn image(&self, picture: PictureId) -> Option<Image> {
+        if picture.0 & OWN != 0 && picture.0 >> 42 == 0 {
+            return own_image(picture.0 & 0xFF);
+        }
         let (picture, shadow) = from_id(picture);
         self.decode(picture, shadow)
     }
 
     fn building(&self, what: &BuildingInfo, at: Moment, out: &mut Parts) -> bool {
+        if let Some(art) = own(what) {
+            drawn(art, what.stage, out);
+            return true;
+        }
         // a building of a people that never had it: as others build it
         let pictures = std::iter::once(what.people)
             .chain(People::ALL.iter().copied())
@@ -372,6 +434,13 @@ impl Look for S3Look {
 
     fn places(&self, kind: Building, people: People) -> Option<&BuildingPlaces> {
         Some(&self.places.get(&(people, kind))?.public)
+    }
+
+    fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
+        match own(what) {
+            Some(art) => self.own_places.iter().find(|(k, _)| *k == art.kind).map(|(_, p)| p),
+            None => self.places(what.kind, what.people),
+        }
     }
 
     fn guard(&self, kind: Settler, people: People, right: bool, out: &mut Parts) -> bool {

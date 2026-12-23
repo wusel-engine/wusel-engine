@@ -8,6 +8,7 @@
 //! order of [`Nation`].
 
 use super::*;
+use wusel_drawings::{self as drawings, Art, Manner};
 use wusel_formats_s2::content::Job;
 
 type Points<const N: usize> = [[[i8; 2]; N]; 4];
@@ -65,7 +66,89 @@ fn offset([x, y]: [i8; 2]) -> (f32, f32) {
     (x as f32, y as f32)
 }
 
+/// Our own drawing of a building that the game does not have.
+pub(super) fn own(what: &BuildingInfo) -> Option<&'static Art> {
+    match what.nation {
+        Nation::Romans => drawings::art(what.own?, Manner::S2Romans),
+        // Nobody has drawn them yet.
+        Nation::Vikings | Nation::Japanese | Nation::Africans => None,
+    }
+}
+
+fn own_id(what: Own, picture: usize) -> PictureId {
+    id(OWN, (what as usize) << 4 | picture)
+}
+
+pub(super) fn own_image(number: usize) -> Option<Image> {
+    let kind = *Own::ALL.get(number >> 4)?;
+    let picture = drawings::picture(kind, Manner::S2Romans, number & 15)?;
+    let p = picture.get();
+    Some(Image {
+        width: p.width,
+        height: p.height,
+        origin: picture.origin,
+        rgba: p.rgba.clone(),
+        player: None,
+    })
+}
+
+/// Like [`building`], for one of our own.
+fn drawn(look: &S2Look, art: &Art, what: &BuildingInfo, at: Moment, out: &mut Parts) {
+    let snowy = look.landscape.is_winter() && art.snow;
+    let house = if snowy { drawings::WINTER } else { drawings::HOUSE };
+    let pair = |out: &mut Parts, shadow, picture, visible| {
+        out.shadow(own_id(art.kind, shadow)).visible(visible);
+        out.push(own_id(art.kind, picture)).visible(visible);
+    };
+    if let Stage::Construction { boards, stones, frame, walls } = what.stage {
+        site(what, art.door_y as f32, boards, stones, out);
+        if frame > 0 {
+            pair(out, drawings::FRAME_SHADOW, drawings::FRAME, frame as f32 / 100.0);
+        }
+        if walls > 0 {
+            pair(out, drawings::SHADOW, house, walls as f32 / 100.0);
+        }
+        return;
+    }
+    pair(out, drawings::SHADOW, house, 1.0);
+    if what.door_open {
+        let door = if snowy { drawings::WINTER_DOOR } else { drawings::DOOR };
+        out.push(own_id(art.kind, door));
+    }
+    if let Some((kind, [x, y])) = art.smoke.filter(|_| what.work.is_some()) {
+        smoke(kind as usize, (x, y), at, out);
+    }
+    if what.stopped {
+        // On the wall to the right of the door.
+        let y = art.door_y as f32;
+        out.push(map(content::map::STOP_SIGN)).at(y + 7.0, y - 14.0);
+    }
+}
+
+/// The stone and the goods on a building site.
+fn site(what: &BuildingInfo, door: f32, boards: u8, stones: u8, out: &mut Parts) {
+    sprite(out, NATIONS + what.nation as u32, content::nation::SITE_STONE, 0.0, 0.0);
+    let [x, y] = Door::OnWay { y: door }.place(what.flag);
+    for i in 0..boards.min(20) {
+        out.push(map(Good::Boards.at_flag())).at(x - 5.0, y - 10.0 - 4.0 * i as f32);
+    }
+    for i in 0..stones.min(20) {
+        out.push(map(Good::Stones.at_flag())).at(x + 8.0, y - 12.0 - 4.0 * i as f32);
+    }
+}
+
+fn smoke(kind: usize, (x, y): (i8, i8), at: Moment, out: &mut Parts) {
+    let step = at.frame(8, 5 * LOOP / 2, (at.x as u32 + at.y as u32) * 100);
+    out.push(id(SHAPE, content::map::smoke(kind, step as usize)))
+        .at(x as f32, y as f32)
+        .tint([0xEE; 3])
+        .alpha(0.6);
+}
+
 pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
+    if let Some(art) = own(what).filter(|_| !matches!(what.stage, Stage::Levelling | Stage::Tent)) {
+        return drawn(look, art, what, at, out);
+    }
     let archive = NATIONS + what.nation as u32;
     let house = what.kind.sprite();
     match what.stage {
@@ -77,15 +160,7 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
             return sprite(out, archive, content::nation::SITE_SIGN, 0.0, 0.0);
         }
         Stage::Construction { boards, stones, frame, walls } => {
-            sprite(out, archive, content::nation::SITE_STONE, 0.0, 0.0);
-            let y = what.kind.door_y(what.nation) as f32;
-            let [x, y] = Door::OnWay { y }.place(what.flag);
-            for i in 0..boards.min(20) {
-                out.push(map(Good::Boards.at_flag())).at(x - 5.0, y - 10.0 - 4.0 * i as f32);
-            }
-            for i in 0..stones.min(20) {
-                out.push(map(Good::Stones.at_flag())).at(x + 8.0, y - 12.0 - 4.0 * i as f32);
-            }
+            site(what, what.kind.door_y(what.nation) as f32, boards, stones, out);
             let grown = [(what.kind.skeleton(), frame), (Some(house), walls)];
             for (s, percent) in grown {
                 let Some(s) = s.filter(|_| percent > 0) else { continue };
@@ -103,12 +178,8 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
         out.push(id(archive, what.kind.door()));
     }
     if what.work.is_some() {
-        if let Some((kind, (x, y))) = what.kind.smoke(what.nation) {
-            let step = at.frame(8, 5 * LOOP / 2, (at.x as u32 + at.y as u32) * 100);
-            out.push(id(SHAPE, content::map::smoke(kind, step as usize)))
-                .at(x as f32, y as f32)
-                .tint([0xEE; 3])
-                .alpha(0.6);
+        if let Some((kind, place)) = what.kind.smoke(what.nation) {
+            smoke(kind, place, at, out);
         }
     }
     extras(what, at, out);

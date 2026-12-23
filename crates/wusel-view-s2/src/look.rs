@@ -46,6 +46,7 @@
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::Resource;
 
+pub use wusel_drawings::Kind as Own;
 pub use wusel_formats_s2::bob::Direction;
 
 /// A picture of a look; the number means whatever the look wants.
@@ -286,6 +287,9 @@ pub enum Catapult {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BuildingInfo {
     pub kind: Building,
+    /// A building that the game does not have: shown by a drawing of our own if there is one in
+    /// the manner of the nation, else `kind` stands in for it.
+    pub own: Option<Own>,
     pub nation: Nation,
     pub stage: Stage,
     /// Somebody goes in or out.
@@ -315,6 +319,7 @@ impl BuildingInfo {
     pub fn new(kind: Building, nation: Nation) -> Self {
         Self {
             kind,
+            own: None,
             nation,
             stage: Stage::Finished,
             door_open: false,
@@ -703,6 +708,11 @@ pub trait Look: Send + Sync {
     /// if this look draws the building.
     fn door(&self, _kind: Building, _nation: Nation) -> Door {
         Door::OnWay { y: 8.0 }
+    }
+
+    /// The same with more knowledge. Asked first.
+    fn door_of(&self, what: &BuildingInfo) -> Door {
+        self.door(what.kind, what.nation)
     }
 
     fn fire(&self, _what: &FireInfo, _at: Moment, _out: &mut Parts) -> bool {
