@@ -211,7 +211,7 @@ fn an_opening_runs_the_same_twice() {
     }
 }
 
-/// Nine minutes of war between four players with a thousand soldiers, almost
+/// Eleven minutes of war between four players with a thousand soldiers, almost
 /// half of them on one side.
 fn fight(path: &Path, save: bool) -> (State, Vec<u64>, usize) {
     let map = MapFile::open(path).unwrap();
@@ -226,7 +226,7 @@ fn fight(path: &Path, save: bool) -> (State, Vec<u64>, usize) {
     muster(&mut state, &[0, 1, 3], 180);
     muster(&mut state, &[2], 460);
     let (mut hashes, mut conquered) = (Vec::new(), 0);
-    for half_minute in 0..18 {
+    for half_minute in 0..22 {
         battle::march(&mut state);
         for _ in 0..30 * 40 {
             state.step();

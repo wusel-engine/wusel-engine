@@ -60,12 +60,12 @@ fn halls_build_what_is_ordered() {
         let machines = |s: &State| s.movables.iter().filter(|m| m.kind == kind).map(|m| m.id).collect::<Vec<_>>();
         let mut second = 0;
         while machines(&s).is_empty() {
-            run(&mut s, 1);
-            second += 1;
-            if second % 9 == 0 {
+            if second % 9 == 8 {
                 save_and_load(&mut s, people.name());
                 check(&mut s);
             }
+            run(&mut s, 1);
+            second += 1;
             assert!(second < 400, "{people:?}: {:?}", s.buildings.get(hall).unwrap());
         }
         let id = machines(&s)[0];

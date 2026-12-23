@@ -6,13 +6,14 @@
 //! A new option of the rules needs a line in both directions here; the tests
 //! below try every value of every option in the table.
 
-use crate::{GameId, Match};
+use crate::{Changes, GameId, Match};
 use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
     CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
     Options as S2Options, RankStrength, SeaAttack, Settings as S2Settings, Water,
 };
+use wusel_s3::numbers::{Numbers, walk_briskly};
 use wusel_s3::state::Options as S3Options;
 
 /// The options everybody shares, by key.
@@ -41,7 +42,7 @@ pub fn of(m: &Match) -> Values {
         }
         all
     });
-    let s3 = m.s3().map(|g| of_s3(&g.options));
+    let s3 = m.s3().map(|g| of_s3(&g.options, g.numbers()));
     let s4 = m.s4().map(|g| of_s4(&g.tweaks));
     [s2, s3, s4].into_iter().flatten().flatten().collect()
 }
@@ -250,15 +251,24 @@ pub fn of_s2(settings: &S2Settings) -> Values {
 
 /// The rules of Settlers III with these options. They only take away what the
 /// map asks for: a mission in which nobody loses by his towers stays one.
-pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
+/// The pace of the settlers is a matter of the numbers.
+pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options, numbers: &mut Changes) {
     options.fog &= value_in(values, "open_map") == 0;
     options.players_lose &= value_in(values, "no_defeat") == 0;
     options.treaties = value_in(values, "treaties") != 0;
+    if value_in(values, "quick_steps") != 0 {
+        walk_briskly(numbers);
+    }
 }
 
 /// The options a match of Settlers III was begun with.
-pub fn of_s3(o: &S3Options) -> Values {
-    values([("open_map", (!o.fog).into()), ("no_defeat", (!o.players_lose).into()), ("treaties", o.treaties.into())])
+pub fn of_s3(o: &S3Options, numbers: &Numbers) -> Values {
+    values([
+        ("open_map", (!o.fog).into()),
+        ("no_defeat", (!o.players_lose).into()),
+        ("treaties", o.treaties.into()),
+        ("quick_steps", numbers.is_brisk().into()),
+    ])
 }
 
 /// The rules of Settlers IV with these options.
@@ -302,10 +312,10 @@ mod tests {
         s
     }
 
-    fn s3(values: &[(String, i32)]) -> S3Options {
-        let mut o = S3Options::default();
-        apply_s3(values, &mut o);
-        o
+    fn s3(values: &[(String, i32)]) -> (S3Options, Changes) {
+        let mut s = (S3Options::default(), Changes::default());
+        apply_s3(values, &mut s.0, &mut s.1);
+        s
     }
 
     /// Every value of every shared option comes out of the rules' types as it
@@ -316,7 +326,7 @@ mod tests {
         let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key"];
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
-            [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v))), (Game::S4, |v| of_s4(&s4(v)))];
+            [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v).0, &Numbers::new(s3(v).1))), (Game::S4, |v| of_s4(&s4(v)))];
         for (game, turn) in games {
             let mut expected = turn(&[]);
             assert!(expected.iter().all(|(_, v)| *v == 0), "nothing said is the original: {expected:?}");
@@ -343,7 +353,7 @@ mod tests {
     fn vanilla_is_the_original() {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
         assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
-        assert_eq!(s3(&vanilla), S3Options::default());
+        assert_eq!(s3(&vanilla), Default::default());
         assert_eq!(s4(&vanilla), Tweaks::default());
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;
         assert!(recommended.idle_metalworks && recommended.tool_ordering && recommended.sign_durability == 3);
@@ -363,7 +373,7 @@ mod tests {
     #[test]
     fn the_map_comes_first() {
         let mut o = S3Options { players_lose: false, ..Default::default() };
-        apply_s3(&[], &mut o);
+        apply_s3(&[], &mut o, &mut Changes::default());
         assert!(!o.players_lose && o.fog);
     }
 }

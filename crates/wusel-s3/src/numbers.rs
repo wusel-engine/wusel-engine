@@ -297,6 +297,11 @@ impl Numbers {
         &self.people[kind.index()]
     }
 
+    /// Whether [`walk_briskly`] was here.
+    pub fn is_brisk(&self) -> bool {
+        MovableKind::ALL.iter().any(|&kind| self.person(kind).step as i32 == brisk_step(kind))
+    }
+
     /// Full health of somebody of this people, in [`HEALTH_UNIT`]s.
     #[inline]
     pub fn health(&self, people: People, kind: MovableKind) -> i32 {
@@ -667,6 +672,29 @@ fn usual_tribe(people: People) -> Tribe {
         // one jar of wine, beer or mead, but a barrel of liquor counts twice
         offering: if people == People::Asian { 2 } else { 1 },
         soldiers,
+    }
+}
+
+/// Milliseconds for a step in the first versions of these rules, before the
+/// original was measured.
+fn brisk_step(kind: MovableKind) -> i32 {
+    match kind.arm() {
+        Some(Arm::Swordsman) => 337,
+        Some(Arm::Pikeman) => 375,
+        None if kind == MovableKind::Mage => 525,
+        None if kind.is_machine() => 600,
+        _ => 450,
+    }
+}
+
+/// Lets everybody walk as briskly as in the first versions, except those whose
+/// step is changed already.
+pub fn walk_briskly(changes: &mut Changes) {
+    for stat in stats().iter().filter(|s| s.subject == Subject::Unit && s.field == "step") {
+        let kind = MovableKind::ALL.iter().find(|k| k.name() == stat.of);
+        if let Some(&kind) = kind.filter(|_| changes.value(stat) == stat.original) {
+            changes.set(stat, brisk_step(kind));
+        }
     }
 }
 

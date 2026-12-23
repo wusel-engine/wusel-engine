@@ -78,7 +78,7 @@ fn geologists_put_signs() {
         Job::Unit(u) => u.order.is_none() && u.goes_to.is_none() && u.work.now.is_none(),
         _ => false,
     });
-    assert!(run_until(&mut s, 200, is_idle));
+    assert!(run_until(&mut s, 300, is_idle));
     assert!(signs(&mut s).len() >= 95, "{}", signs(&mut s).len());
     s.with(|w| {
         let marked = (0..(SIZE * SIZE) as usize).map(|t| w.place(t)).filter(|&p| w.g.is_marked(p));
@@ -323,8 +323,8 @@ fn donkeys_grow_and_leave_the_farm() {
         let donkeys = |s: &State| s.movables.iter().filter(|m| m.kind == MovableKind::Donkey).count();
         go_on(&mut s, 120);
         let animals = s.buildings.get(farm).unwrap().animals().count();
-        assert_eq!((animals, donkeys(&s)), (2, 0));
-        assert!(run_until(&mut s, 900, |s| donkeys(s) == 2), "{kind_of_people:?}: {:?}", s.buildings.get(farm));
+        assert!((1..=2).contains(&animals) && donkeys(&s) == 0, "{animals}, {}", donkeys(&s));
+        assert!(run_until(&mut s, 1200, |s| donkeys(s) == 2), "{kind_of_people:?}: {:?}", s.buildings.get(farm));
         println!("{kind_of_people:?}: two donkeys after {} s", s.now / 1000);
         check(&mut s);
     }

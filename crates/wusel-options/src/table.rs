@@ -169,6 +169,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
     rule(
         "economy_match",

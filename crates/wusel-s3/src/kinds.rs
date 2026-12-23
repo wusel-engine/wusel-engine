@@ -309,14 +309,14 @@ impl MovableKind {
 
     /// Time for one step, in milliseconds.
     pub fn step_time(self) -> u32 {
-        // three quarters of JSettlers' step length in seconds
+        // measured in the original: 7, 8, 9 and 11 beats of 64 ms, here in
+        // whole slices of time
         match self.arm() {
-            Some(Arm::Swordsman) => 337,
-            Some(Arm::Pikeman) => 375,
-            Some(Arm::Bowman) => 450,
-            None if self == Self::Mage => 525,
-            None if self.is_machine() => 600,
-            None => 450,
+            Some(Arm::Swordsman) => 450,
+            Some(Arm::Pikeman) => 525,
+            Some(Arm::Bowman) => 575,
+            None if self == Self::Mage || self.is_machine() => 700,
+            None => 575,
         }
     }
 

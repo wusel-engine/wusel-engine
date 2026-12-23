@@ -127,7 +127,7 @@ fn orders_say_how_to_go() {
     let order = |i: usize, to, mode| Command::MoveAs { movables: vec![ids[i]], to, mode };
     s.apply(0, &order(0, at(100, 60), Mode::Walk)).unwrap();
     s.apply(0, &order(1, at(100, 90), Mode::Attack)).unwrap();
-    run(&mut s, 30);
+    run(&mut s, 34);
     // the first did not look at it, the second did
     assert_eq!(s.movables.get(ids[0]).unwrap().pos, at(100, 60));
     assert!(s.movables.get(ids[1]).unwrap().pos.distance(at(60, 75)) < 6);
@@ -481,8 +481,8 @@ fn an_army_finds_its_way_together() {
     run(&mut s, 60);
     run(&mut copy, 60);
     assert_eq!(copy.hash(), s.hash());
-    // about 230 steps of a third of a second
-    assert!(run_until(&mut s, 50, there));
+    // about 230 steps of almost half a second
+    assert!(run_until(&mut s, 80, there));
     check(&mut s);
     // where there is no way, nobody looks for long
     s.with(|w| (0..160).for_each(|y| w.g.set_blocked(at(100, y), true, true)));

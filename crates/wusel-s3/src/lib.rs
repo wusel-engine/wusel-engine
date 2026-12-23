@@ -257,6 +257,7 @@
 //! | what | here, as in the original | JSettlers |
 //! |---|---|---|
 //! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//! | steps | 450 (swords) to 700 ms (priests), see [`kinds::MovableKind::step_time`] | a quarter less |
 //! | blows and shots | every 775 and 1550 ms | 1000 and 1200 |
 //! | bowmen | shoot at somebody 6 places away, not at 5 | 7 |
 //! | hits | whole points; pikemen feel half of them | parts of points |
