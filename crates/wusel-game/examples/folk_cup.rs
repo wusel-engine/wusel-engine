@@ -1,18 +1,24 @@
 //! Every tribe against every other one: `folk_cup [tribes, or all] [maps] [first map] [minutes] [level] [goods 1-3]
-//! [at once]` lets computer players play each pair on random mirrored maps, each map once more with
-//! changed sides, and prints who wins how often. Two lists of tribes with a colon between them (`5:0,1,2,4`)
-//! play only each other. A match nobody has won when the time is up goes to whoever has more land and soldiers.
+//! [at once]` lets computer players play each pair on so many maps, each map once more with changed sides,
+//! and prints who wins how often. The maps are those for two players that come with the game; from number
+//! 100 on they are random mirrored ones (where stones are often rare, and computer players get stuck). Two
+//! lists of tribes with a colon between them (`5:0,1,2,4`) play only each other. A match nobody has won
+//! when the time is up goes to whoever has more land and soldiers.
 //!
 //! To see one pair in detail, use the example `folk`.
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use wusel_formats::map::MapFile;
 use wusel_game::entity::Kind;
+use wusel_game::folk;
 use wusel_game::game::Game;
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
 
+/// Two players, no islands, and everybody chooses his tribe.
+const MAPS: [&str; 7] = ["Rush Puppy", "Borderline", "Keep Smiling", "Barretar", "Dollar", "Omega", "Countdown"];
 const NAMES: [&str; 9] = ["Romans", "Vikings", "Mayans", "Dark", "Trojans", "Egyptians", "Asians", "Amazons", "Romans3"];
 
 struct Terms {
@@ -21,10 +27,28 @@ struct Terms {
     goods: u8,
 }
 
-/// Which of both wins, after how many minutes if before the end, and the first one's part of all that both have, in percent.
-fn play(rules: &Arc<Rules>, t: &Terms, tribes: [u8; 2], seed: u32) -> (usize, Option<u32>, i64) {
-    let p = Params { seed, size: 256, players: 2, mirror: 1, ..Params::default() };
-    let map = map_for_path(std::path::Path::new(&name_of(&p))).expect("a random map");
+/// How a match went.
+struct End {
+    winner: usize,
+    /// If it was won before the time was up.
+    minute: Option<u32>,
+    /// Of all that both have at the end, in percent.
+    parts: [i64; 2],
+    /// Drink made, mana from the temples, soldiers trained.
+    done: [[i64; 3]; 2],
+}
+
+fn map_of(number: u32) -> MapFile {
+    if let Some(name) = MAPS.get(number as usize) {
+        let file = wusel_formats::install::find().expect("no files of Settlers IV").join("Map").join("Multiplayer").join(format!("{name}.map"));
+        return MapFile::open(&wusel_formats::install::resolve(&file)).expect("a map of the game");
+    }
+    let p = Params { seed: number, size: 256, players: 2, mirror: 1, ..Params::default() };
+    map_for_path(std::path::Path::new(&name_of(&p))).expect("a random map")
+}
+
+fn play(rules: &Arc<Rules>, t: &Terms, tribes: [u8; 2], number: u32) -> End {
+    let map = map_of(number);
     let mut setup = GameSetup::from_map(&map);
     setup.start_resources = t.goods;
     for (n, s) in setup.slots.iter_mut().enumerate() {
@@ -36,16 +60,33 @@ fn play(rules: &Arc<Rules>, t: &Terms, tribes: [u8; 2], seed: u32) -> (usize, Op
     (g.tweaks.sturdy_computers, g.tweaks.make_way) = (true, true);
     g.set_ai(1, t.level);
     g.set_ai(2, t.level);
-    for minute in 1..=t.minutes {
+    assert_eq!([1, 2].map(|p| g.tribe_of(p)), tribes, "map {number} has tribes of its own");
+    let mut minute = None;
+    for m in 1..=t.minutes {
         (0..60_000 / 71).for_each(|_| g.step(&[]));
-        match (g.loss_rule(1), g.loss_rule(2)) {
-            (true, false) => return (1, Some(minute), 0),
-            (false, true) => return (0, Some(minute), 100),
-            _ => {}
+        if g.loss_rule(1) != g.loss_rule(2) {
+            minute = Some(m);
+            break;
         }
     }
+    let done = [1, 2].map(|p: u8| {
+        let ps = &g.players[usize::from(p) - 1];
+        let drink = match g.tribe_of(p) {
+            0 => 37,
+            1 => 23,
+            2 => 35,
+            4 => 41,
+            t => folk::get(t).map_or(0, |f| f.drink),
+        };
+        let soldiers = g.mil.players.get(usize::from(p) - 1).map_or(0, |m| m.soldiers_produced);
+        [i64::from(ps.produced[usize::from(drink)]), i64::from(ps.mana_total), i64::from(soldiers)]
+    });
     let [a, b] = [1, 2].map(|p| worth(&g, p));
-    (usize::from(b > a), None, a * 100 / (a + b).max(1))
+    let first = match minute {
+        Some(_) => if g.loss_rule(1) { 0 } else { 100 },
+        None => a * 100 / (a + b).max(1),
+    };
+    End { winner: usize::from(first < 50), minute, parts: [first, 100 - first], done }
 }
 
 /// Land and soldiers, as in the example `folk`.
@@ -72,7 +113,7 @@ fn main() -> anyhow::Result<()> {
             all.iter().enumerate().flat_map(|(i, &a)| all[i + 1..].iter().map(move |&b| [a, b])).collect()
         }
     };
-    let (maps, first) = (number(2, 1), number(3, 1));
+    let (maps, first) = (number(2, MAPS.len() as u32), number(3, 0));
     let terms = Terms { minutes: number(4, 90), level: number(5, 2) as u8, goods: number(6, 3) as u8 };
     let rules = Arc::new(Rules::load(&wusel_formats::install::find().expect("no files of Settlers IV"), false)?);
     let matches: Vec<([u8; 2], u32)> = (first..first + maps)
@@ -80,28 +121,30 @@ fn main() -> anyhow::Result<()> {
         .collect();
     let next = AtomicUsize::new(0);
     // wins of the first number against the second, and its part of what both have
-    let table = Mutex::new([[(0u32, 0u32, 0i64); 9]; 9]);
+    let table = Mutex::new(([[(0u32, 0u32, 0i64); 9]; 9], [[0i64; 3]; 9]));
     std::thread::scope(|s| {
         for _ in 0..number(7, 3) {
             s.spawn(|| {
                 while let Some(&(tribes, seed)) = matches.get(next.fetch_add(1, Relaxed)) {
-                    let (winner, minute, part) = play(&rules, &terms, tribes, seed);
-                    let how = minute.map_or(format!("has more: {part}:{}", 100 - part), |m| format!("after {m} min"));
-                    println!("map {seed}, {} : {}: {} {how}", NAMES[tribes[0] as usize], NAMES[tribes[1] as usize], NAMES[tribes[winner] as usize]);
-                    let mut t = table.lock().expect("nobody fails");
-                    for (me, part) in [(0, part), (1, 100 - part)] {
-                        let cell = &mut t[tribes[me] as usize][tribes[1 - me] as usize];
-                        *cell = (cell.0 + 1, cell.1 + u32::from(winner == me), cell.2 + part);
+                    let e = play(&rules, &terms, tribes, seed);
+                    let names = tribes.map(|t| NAMES[usize::from(t)]);
+                    let how = e.minute.map_or(format!("has more, {}:{}", e.parts[0], e.parts[1]), |m| format!("after {m} min"));
+                    println!("map {seed}, {} : {}: {} {how}", names[0], names[1], names[e.winner]);
+                    let (won, done) = &mut *table.lock().expect("nobody fails");
+                    for me in 0..2 {
+                        let cell = &mut won[usize::from(tribes[me])][usize::from(tribes[1 - me])];
+                        *cell = (cell.0 + 1, cell.1 + u32::from(e.winner == me), cell.2 + e.parts[me]);
+                        done[usize::from(tribes[me])].iter_mut().zip(e.done[me]).for_each(|(sum, n)| *sum += n);
                     }
                 }
             });
         }
     });
-    let table = table.into_inner()?;
+    let (table, done) = table.into_inner()?;
     let shown: Vec<usize> = (0..9).filter(|&a| table[a].iter().any(|c| c.0 > 0)).collect();
     print!("{:10}", "won %");
     shown.iter().for_each(|&b| print!("{:>10}", NAMES[b]));
-    println!("{:>10}{:>10}{:>10}", "all", "part %", "matches");
+    println!("{:>8}{:>8}{:>8}{:>8}{:>8}{:>9}", "all", "part %", "matches", "drink", "mana", "soldiers");
     for &a in &shown {
         print!("{:10}", NAMES[a]);
         for &b in &shown {
@@ -109,7 +152,9 @@ fn main() -> anyhow::Result<()> {
             if n == 0 { print!("{:>10}", "-") } else { print!("{:>10}", won * 100 / n) }
         }
         let sum = table[a].iter().fold((0, 0, 0), |s, c| (s.0 + c.0, s.1 + c.1, s.2 + c.2));
-        println!("{:>10}{:>10}{:>10}", sum.1 * 100 / sum.0.max(1), sum.2 / i64::from(sum.0.max(1)), sum.0);
+        let n = sum.0.max(1);
+        let [drink, mana, soldiers] = done[a].map(|d| d / i64::from(n));
+        println!("{:>8}{:>8}{:>8}{drink:>8}{mana:>8}{soldiers:>9}", sum.1 * 100 / n, sum.2 / i64::from(n), sum.0);
     }
     Ok(())
 }
