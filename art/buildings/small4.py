@@ -17,6 +17,9 @@ ONE = {
     "viking4-store": dict(gain=1.25, gamma=1.1, sharp=.3, seam=.45),
     "mayan4-store": dict(gain=1.2, gamma=1.2, sharp=.25, seam=.4, color=.95),
     "trojan4-store": dict(gain=1.34, gamma=1.2, seam=.4, color=.9),
+    "roman4-gems": dict(gain=1.3),
+    "trojan4-gems": dict(gain=1.22),
+    "trojan4-lab": dict(gain=1.22),
     "mayan4-gems": dict(gain=1.2),
     "mayan4-lab": dict(gain=1.25),
 }

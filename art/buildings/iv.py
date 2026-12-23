@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import four
 import kit
+import places4
 
 TRIBES = dict(roman4=four.roman, viking4=four.viking, mayan4=four.mayan, trojan4=four.trojan)
 FILES = dict(store="stores4", gems="gems4", lab="labs4", ammo="powder4", vines="vines4")
@@ -28,5 +29,7 @@ if __name__ == "__main__":
     os.makedirs(out, exist_ok=True)
     size, corner, place = four.canvas()
     with open(f"{out}/{name}-{what}.json", "w") as f:
-        json.dump(dict(size=size, origin=corner, **{k: [place(p) for p in v] for k, v in four.NOTES.items()}), f)
-    kit.picture(out, f"{name}-{what}", size, corner, four.LIGHT4, times, samples)
+        notes = {k: [place(p) for p in v] for k, v in four.NOTES.items()}
+        json.dump(dict(size=size, origin=corner, ground=places4.ground(name, kit.PILES), **notes), f)
+    if times:                                 # 0: only the numbers
+        kit.picture(out, f"{name}-{what}", size, corner, four.LIGHT4, times, samples)

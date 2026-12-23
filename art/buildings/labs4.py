@@ -373,20 +373,21 @@ def mayan_lab(frame):
 
 def trojan4(frame):
     """The house of a scholar: a round hall behind columns under weathered tiles, over its ring of marble an armillary
-    sphere; joined to it a wing under bundled reed with a chimney; before it one great flask and a still over the fire."""
+    sphere; joined to it a white wing under grey shingles with a chimney; before it one great flask and a still over the fire."""
     AT.append(AT[-1] @ Matrix.Scale(1.1, 4))
     trojan_lab(frame)
     AT.pop()
 
 
 def trojan_lab(frame):
-    cx, cy, q, h = 24, 26, 29, 52
+    cx, cy, q, h = 24, 26, 29, 58
+    light = [(.98, .96, .93), (.84, .82, .8), (1.05, 1.03, 1)]
     S = lambda a, b, t=2.1, **k: beam("wood", a, b, t, **k)
     tones = [(1, 1, 1), (1.12, 1.02, .9), (.8, .72, .66), (1.05, .9, .8), (.9, .95, .9), (.66, .56, .5)]
     blooms = [(1.1, .3, .45), (.9, .15, .2), (1.1, .6, .7)]
     with at(cx, cy):
-        for e, z in ((17, 0), (13, 4)):       # steps
-            drum("blue" if z == 0 else "cream", q + e, q + e, z, z + 4.6, 5, 13, 7, None, COOL if z == 0 else [(.96, .94, .9), (.86, .84, .82)])
+        for e, z in ((21, 0), (16, 4)):       # steps
+            drum("cream", q + e, q + e, z, z + 4.6, 5, 13, 7, None, light)
             disc("cream", q + e - 2, 3, 13, [(.9, .88, .85), (.76, .74, .72), (.98, .95, .9)], z + 2.8, 1.4, inner=q - 6)
         door = lambda w, z: min((w - 205) % 360, (205 - w) % 360) < 19 and z < 40
         if frame:
@@ -406,45 +407,51 @@ def trojan_lab(frame):
             window(b.xy, a.xy, 0, 14.8, 24, 42, "wood", (.96, .8, .4), (1, 1), 1.7, out=1)
         for i in range(7):                    # columns, wide apart
             w = 128 + i * 360 / 7
-            p = polar(w, q + 9)
+            p = polar(w, q + 10)
             with at(p.x, p.y, 8):
-                box("blue", (-5.6, -5.6, 0), (11.2, 0, 0), (0, 11.2, 0), (0, 0, 4.4), 1.2, .4, tint=rnd.choice(COOL))
+                box("blue", (-6.2, -6.2, 0), (12.4, 0, 0), (0, 12.4, 0), (0, 0, 5), 1.2, .4, tint=rnd.choice(COOL))
                 t = h - 15
                 if frame:
                     if i % 2 == 0:
                         S((0, 0, 4), (0, 0, t + 4), 2.4)
                     continue
-                drum("flag", 5.2, 4.6, 4.4, t, 7, 8, 5, None, [(1.1, 1.08, 1.05), (.9, .9, .92), (1.24, 1.2, 1.14)], bevel=1)
-                lathe("cream", [(4.4, t), (6.6, t + 2.8), (6.6, t + 3.8)], 14, vary=.05, tint=(.86, .84, .82))
-                box("cream", (-6, -6, t + 3), (12, 0, 0), (0, 12, 0), (0, 0, 3), .8, .2, tint=(.95, .93, .9))
-        drum("cream", q + 14, q + 14, h - 1, h + 5, 6, 11, 10, None, [(.96, .94, .9), (.86, .84, .82)], bevel=.8)
+                n = 10                        # fluted, with rings of brass
+                lathe("cream", [(5.4, 5), (5.8, 6.4), (5, 8), (5, 24), (4.6, t)], n * 4, lambda w, i: -.8 * (abs(math.sin(w * n / 2)) < .5) if i > 1 else 0, tint=(1, .98, .95), smooth=False, vary=.05)
+                for z in (8, t - 2):
+                    lathe("brass", [(5, z), (6.8, z + 1), (6.8, z + 2.4), (5, z + 3.2)], 18, vary=0)
+                box("cream", (-6.4, -6.4, t + 1), (12.8, 0, 0), (0, 12.8, 0), (0, 0, 4), 1, .2, tint=light[2])
+        if frame:
+            tube("wood", [polar(w * 10, q + 10, h) for w in range(37)], 2.2, 7)
+        else:                                 # beam of stone, frieze with studs, cornice
+            drum("cream", q + 15, q + 15, h - 2, h + 3.4, 6, 13, 10, None, light, bevel=.8)
+            lathe("steel", [(q + 14.4, h + 3), (q + 14.4, h + 9.4)], 48, vary=0, tint=(.6, .85, 1.5))
+            for i in range(28):
+                p = polar(i * 360 / 28, q + 14.6, h + 6.2)
+                rock("brass", p, (1.9, 1.9, 1.9), 1, 0, fine=1)
+            drum("cream", q + 18, q + 18, h + 9, h + 12.6, 6, 12, 10, None, light, bevel=.8)
         if frame:
             for w in range(0, 360, 45):
                 bent("wood", polar(w, q + 12, h + 4), polar(w, q * .86, h + 24), polar(w, 12, h + 33), 2.2, 9, caps="cut")
             tube("wood", [polar(w * 20, 12, h + 33) for w in range(19)], 2, 7)
         else:
-            lathe("dark", [(q + 9, h + 2), (.1, h + 2)], 24, vary=0)
-            n = 24
-            for i in range(n):                # beam ends under the eaves
-                w = 360 * i / n
-                tube("wood", (polar(w, q + 8, h + 3.4), polar(w, q + 19, h + 2)), 1.9, 7, "cut")
-            cap("orange", None, 0, 0, q + 19, h + 4, h + 34, 9, 8.2, [(1, 1, 1), (.72, .68, .62), (1.16, 1.08, .96), (.9, .94, .74), (.56, .5, .46), (1.06, .86, .76), (.84, .8, .74)], belly=5, top=13, round_=False, lift=2.6)
-            drum("cream", 14, 13.4, h + 32, h + 39, 7, 9, 6, None, [(.98, .96, .92), (.86, .84, .82)])
-            lathe("dark", [(10, h + 37.6), (.1, h + 37.6)], 16, vary=0)
-            c = V((0, 0, h + 56))
-            lathe("brass", [(5, h + 36), (5.4, h + 38), (2, h + 41), (2, h + 42)], 12, vary=0)
-            for ax, s, wd in ((V((1, .2, .1)), 15.5, 1.9), (V((.1, 1, .25)), 15, 1.6), (V((.35, -.3, 1)), 16.4, 2.2)):
+            lathe("dark", [(q + 14, h + 9), (.1, h + 9)], 24, vary=0)
+            cap("orange", None, 0, 0, q + 16.4, h + 11, h + 36, 8, 9.4, [(1, 1, 1), (.72, .68, .62), (1.16, 1.08, .96), (.9, .94, .74), (.56, .5, .46), (1.06, .86, .76), (.84, .8, .74)], belly=5, top=13, round_=False, lift=2.6)
+            drum("cream", 14, 13.4, h + 32, h + 41, 9, 9, 6, None, light)
+            lathe("dark", [(10, h + 39.6), (.1, h + 39.6)], 16, vary=0)
+            c = V((0, 0, h + 60))
+            lathe("brass", [(6, h + 38), (6.4, h + 41), (2.4, h + 44), (2.4, h + 45)], 12, vary=0)
+            for ax, s, wd in ((V((1, .2, .1)), 17, 2.1), (V((.1, 1, .25)), 16.6, 1.8), (V((.35, -.3, 1)), 18, 2.4)):
                 ax.normalize()
                 u = ax.cross(V((.3, .8, .2))).normalized()
                 v = ax.cross(u)
                 tube("brass", [c + (u * math.cos(k * math.pi / 12) + v * math.sin(k * math.pi / 12)) * s for k in range(25)], wd, 6, wobble=0)
-            rock("blue", c, (5.4, 5.4, 5.4), 1, .05, tint=(.7, .85, 1.3), vary=0)
+            rock("blue", c, (6.4, 6.4, 6.4), 1, .05, tint=(.7, .85, 1.3), vary=0)
             pts = []
-            for _ in range(330):              # what grows on the roof
-                w, t = r(150, 335), r(0, .8)
+            for _ in range(200):              # what grows on the roof
+                w, t = r(230, 335), r(0, .8)
                 if noise.noise((w * .06, t * 3, 5)) > .02:
-                    e = q + 19 + (13 - q - 19) * t + 5 * 4 * t * (1 - t)
-                    pts.append(polar(w, e + 3, h + 6 + 30 * t))
+                    e = q + 17 + (13 - q - 17) * t + 5 * 4 * t * (1 - t)
+                    pts.append(polar(w, e + 3, h + 13 + 25 * t))
             ivy(pts, 4, None, blooms, .16)
     # the wing: plaster and timber under the same tiles
     x0, y0, x1, y1, H, R = 44, -40, 88, 22, 36, 24
@@ -470,8 +477,21 @@ def trojan_lab(frame):
         window(*sides[1], 17, 28, 16, 31, "wood", (.3, .34, .42), (1, 1), 1.6)
         mid = (x0 + x1) / 2
         poly("plaster", [(x0, y0, H), (x1, y0, H), (mid, y0, H + R)])
-        S((mid, y0, H), (mid, y0, H + R), 2)
-        reed_roof(x0, y0, x1, y1, H + 2, R, 9, 8)
+        grey = [(.92, .84, .74), (.7, .64, .58), (1.08, 1, .88), (.8, .78, .74), (.56, .5, .46), (.95, .8, .66)]
+        for a, u, w in pitch(x0, y0, x1, y1, H + 3.6, R, "y", 8, 7):      # weathered shingles between pale stones
+            sheet("dark", a, u, w)
+            tiles("flag", a, u, w, 8, 6, 1.9, grey, askew=2.4, lift=2, sag=1.4)
+            n = normal(u, w)
+            for i in range(5):
+                box("cream", a - V((0, 1, 0)) + w * (i + .04) / 5 + n * 1.4, V((0, 6, 0)), n * 3.4, w * .92 / 5, 1.1, .3, tint=light[i % 3])
+        a, u, _ = pitch(x0, y0, x1, y1, H + 3.6, R, "y", 8, 7)[0]
+        for i in range(8):
+            box("cream", a + u * (i + .04) / 8 + V((-3.8, 0, 1.4)), V((7.6, 0, 0)), UP * 3.6, u * .92 / 8, 1.3, .3, tint=light[i % 3])
+        for i in range(5):                    # the beam under its gable
+            box("cream", (x0 - 2 + i * 9.6, y0 - 4, H - 2), (9.3, 0, 0), (0, 5, 0), (0, 0, 5), 1, .3, tint=light[i % 3])
+        eye = [V((mid, y0 - 1, H + 10)) + V((math.cos(w * math.pi / 8), 0, math.sin(w * math.pi / 8))) * 5 for w in range(17)]
+        poly("pane", eye[:-1], tint=(.1, .3, .55))
+        tube("brass", eye, 1.5, 6, wobble=0)
         with at(x1 - 8, y0 + 18):             # chimney
             drum("blue", 9.4, 7.6, H, H + 44, 6, 8, 5, None, COOL)
             drum("flag", 10, 10, H + 41, H + 47, 6, 8, 6, None, COOL)
@@ -479,24 +499,28 @@ def trojan_lab(frame):
             smoke((0, 0, H + 49))
         ivy([(x0 + r(8, 44), y0 - r(4, 7), H - 2 - abs(rnd.gauss(0, 13))) for _ in range(80)], 4, None, blooms, .16)
     # the vessels
-    for x, y, s in ((-34, -8, 15), (-6, -36, 13)):
+    for x, y, s in ((-34, 46, 15), (4, -40, 13)):
         with at(x, y):
             drum("blue", s, s * .92, 0, 7 if frame else 12, 6, 9, 5, (lambda w, z: min((w - 215) % 360, (215 - w) % 360) < 28) if y < -20 else None, COOL)
     if frame:
         return
-    with at(-34, -8, 11):
+    with at(-34, 46, 11):
         lathe("dark", [(12, 0), (.1, 0)], 16, vary=0)
         flask(0, 0, 14, -1, (.05, .44, .24), .8, .74)
         tube("brass", [polar(w * 20, 5.2, 28) for w in range(19)], 1.7, 6, wobble=0)
         for w in range(20, 380, 90):
             tube("brass", (polar(w, 10, 0), polar(w, 14.4, 11), polar(w, 13, 18)), 1.2, 6, wobble=0)
-    with at(-6, -36):
+    with at(4, -40):
         lathe("dark", [(10, 0), (10, 11.6), (.1, 11.6)], 16, vary=0)
         fire("ember", polar(215) * 11, polar(215), 13, 12, 26)
-    still("brass", -6, -36, 12.4, 12, 150, (.8, .74, .66), to=(29, -2, 22))
-    jar("pot", 18, -44, 7.4, 24, tint=(1.05, .92, .85), band="brass")
-    jar("pot", 30, -50, 6.4, 14, neck=.85, handles=False)
-    crazy("flag", ragged(-60, -60, 18, 12, 8), -60, -60, 18, 14, 11, [(1, 1, 1), (.8, .8, .84), (1.12, 1.1, 1.06), (.9, .88, .8), (.7, .7, .74)], -.4, "earth", (1.0, 1.25, .62))
-    boulders("blue", ((-24, 62, 8), (-34, 54, 5.4), (100, -34, 8), (94, -44, 5.4), (102, 4, 6)), COOL, blooms)
-    for x, y in ((-62, 24), (48, -56), (102, -40), (-30, -64), (-24, 70), (104, 8)):
+    still("brass", 4, -40, 12.4, 12, 290, (.8, .74, .66), to=(25, 0, 22))
+    with at(12.5, -63.5):
+        drum("blue", 8, 7.4, 0, 6, 6, 8, 5, None, COOL)
+        lathe("dark", [(7, 5.6), (.1, 5.6)], 14, vary=0)
+        flask(0, 0, 6.8, 6, (.5, .06, .05), .6, .7)
+    jar("pot", 32, -52, 6.6, 20, tint=(1.05, .92, .85), band="brass")
+    jar("pot", 44, -54, 6, 12, neck=.85, handles=False)
+    crazy("flag", ragged(-62, -62, 16, 34, 8, 40), -62, -62, 18, 36, 12, [(1, 1, 1), (.8, .8, .84), (1.12, 1.1, 1.06), (.9, .88, .8), (.7, .7, .74)], -.4, "earth", (1.0, 1.25, .62))
+    boulders("blue", ((-12, 74, 8), (-24, 70, 5.4), (100, -34, 8), (94, -44, 5.4), (102, 4, 6)), COOL, blooms)
+    for x, y in ((-66, 44), (56, -60), (102, -40), (-30, -70), (-34, 76), (104, 8)):
         grass("grass", x, y, 10, 11, 4)

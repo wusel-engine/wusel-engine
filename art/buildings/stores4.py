@@ -248,7 +248,7 @@ def mayan4(frame):
     x0, y0, x1, y1, H = 62, -48, 108, 50, 56
     gate, mid = (20, 78, 0, 37), 49
     openings = {0: hole(gate), 1: hole((17, 29, 20, 32))}
-    block(x0, y0, x1, y1, H, dict(openings, **{-1: [gate[:2]]}), "fret", floor="stone")
+    block(x0, y0, x1, y1, H, {**openings, -1: [gate[:2]]}, "fret", floor="stone")
     side, end = around(x0, y0, x1, y1)[:2]
     d, o = face(*side)
     if not frame:

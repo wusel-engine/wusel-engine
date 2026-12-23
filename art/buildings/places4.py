@@ -1,30 +1,82 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""Places at the buildings of `iv.py`, as points of the models: how large the model is drawn, the foot of the flag on the
-roof, the threshold, free ground for goods, where somebody works outside. The smoke is in the models themselves."""
+"""Places at the buildings of `iv.py`, and the ground they take, for The Settlers IV.
+
+The places are points of the models: the middle that lies on the point of the map, the foot of the flag on the roof, the
+threshold, free ground for what the building needs, for what it makes, and where somebody works outside. The smoke is in
+the models themselves. What they cover of the ground is read off the finished model."""
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
 SCALE = {"roman4-lab": 1.18, "viking4-lab": 1.14, "mayan4-lab": 1.1, "trojan4-lab": 1.1, "roman4-gems": 1, "viking4-gems": 1.2,
-         "mayan4-gems": 1.16, "trojan4-gems": 1.22, "viking4-ammo": 1.08}
+         "mayan4-gems": 1.16, "trojan4-gems": 1.12, "viking4-ammo": 1.08}
 PLACES = {
-    # name: flag, door, goods, work
-    "roman4-store": ((77, 77, 118), (56, -9, 0), (0, 0, 0), (28, -9, 0)),
-    "viking4-store": ((80, -50, 106), (46, 4, 0), (0, 0, 0), (28, 4, 0)),
-    "mayan4-store": ((80, 77, 134), (52, 0, 0), (0, 0, 0), (28, 0, 0)),
-    "trojan4-store": ((84, -48, 112), (56, 0, 0), (0, 0, 0), (28, 0, 0)),
-    "roman4-gems": ((54, 52, 126), (-10, -2, 0), (-34, -34, 0), (-44, -2, 0)),
-    "viking4-gems": ((28, -32, 104), (-8, 0, 0), (-44, 30, 0), (-46, -6, 0)),
-    "mayan4-gems": ((44, 0, 112), (-22, 0, 0), (-52, -20, 0), (-52, 4, 0)),
-    "trojan4-gems": ((40, 0, 106), (-12, 0, 0), (-60, 26, 0), (-52, 0, 0)),
-    "roman4-lab": ((27, -4, 76), (-40, 4, 0), (-58, -16, 0), (-46, 8, 0)),
-    "viking4-lab": ((26, -8, 82), (-14, -12, 0), (-74, 8, 0), (-36, -20, 0)),
-    "mayan4-lab": ((44, 44, 124), (-14, 51, 0), (-60, 30, 0), (-46, -6, 0)),
-    "trojan4-lab": ((24, 26, 96), (-6, 12, 0), (-62, 8, 0), (-24, -30, 0)),
-    "viking4-ammo": ((28, -8, 82), (-6, 19, 0), (-34, -44, 0), (-60, -28, 0)),
-    "roman4-vines": ((28, -5, 80), (-8, 8, 0), (-60, -34, 0), (-30, 4, 0)),
+    # name: middle, flag, door, takes, gives, works
+    "roman4-store": ((0, 0, 0), (77, 77, 118), (56, -9, 0), (-20, 40, 0), (0, -30, 0), (28, -9, 0)),
+    "viking4-store": ((0, 0, 0), (80, -50, 106), (46, 4, 0), (-20, 40, 0), (0, -30, 0), (28, 4, 0)),
+    "mayan4-store": ((0, 0, 0), (80, 77, 134), (52, 0, 0), (-20, 40, 0), (0, -30, 0), (28, 0, 0)),
+    "trojan4-store": ((0, 0, 0), (84, -48, 112), (56, 0, 0), (-20, 40, 0), (0, -30, 0), (28, 0, 0)),
+    "roman4-gems": ((24, 0, 0), (56, 56, 126), (-14, -2, 0), (10, -84, 0), (-44, -44, 0), (-76, -2, 0)),
+    "viking4-gems": ((24, 0, 0), (28, -32, 104), (-8, 0, 0), (-50, 40, 0), (-60, -34, 0), (-58, 0, 0)),
+    "mayan4-gems": ((30, 0, 0), (44, 0, 112), (-22, 0, 0), (-40, 56, 0), (-56, -36, 0), (-58, 4, 0)),
+    "trojan4-gems": ((24, 2, 0), (63, 45, 124), (-20, 2, 0), (-62, 44, 0), (-64, -40, 0), (-82, 2, 0)),
+    "roman4-lab": ((24, 30, 0), (27, -4, 76), (-40, 4, 0), (-20, -44, 0), (-62, -20, 0), (-54, 12, 0)),
+    "viking4-lab": ((24, 30, 0), (26, -8, 82), (-14, -12, 0), (-76, 30, 0), (-60, -40, 0), (-40, -30, 0)),
+    "mayan4-lab": ((34, 36, 0), (44, 44, 124), (-14, 51, 0), (-60, 60, 0), (-30, -50, 0), (-62, -10, 0)),
+    "trojan4-lab": ((24, 20, 0), (24, 26, 99), (-6, 12, 0), (-68, 20, 0), (-20, -70, 0), (-40, -34, 0)),
+    "viking4-ammo": ((24, 30, 0), (28, -8, 82), (-6, 19, 0), (-40, 60, 0), (-34, -50, 0), (-66, -28, 0)),
+    "roman4-vines": ((24, 36, 0), (28, -5, 80), (-8, 8, 0), (-30, -44, 0), (-66, -40, 0), (-40, 0, 0)),
 }
-NAMES = "flag", "door", "goods", "work"
+NAMES = "flag", "door", "takes", "gives", "works"
+LOOSE = {"grass", "leaf", "ivy"}              # one can walk through these
+
+
+def pixel(name, p):
+    """A point of the model in pixels from the model's origin; the camera looks down by 42 degrees."""
+    s = SCALE.get(name, 1)
+    return s * .7071 * (p[0] - p[1]), -s * (.4731 * (p[0] + p[1]) + .7431 * p[2])
 
 
 def places(name):
-    """In pixels from the point of the building; the camera looks down by 42 degrees."""
-    s = SCALE.get(name, 1)
-    return {n: [round(s * .7071 * (x - y)), round(-s * (.4731 * (x + y) + .7431 * z))] for n, (x, y, z) in zip(NAMES, PLACES[name])}
+    """In pixels from the point of the building."""
+    mid = pixel(name, PLACES[name][0])
+    return {n: [round(a - b) for a, b in zip(pixel(name, p), mid)] for n, p in zip(NAMES, PLACES[name][1:])}
+
+
+def ground(name, piles, high=6, eaves=6, size=260):
+    """Rows of cells where nobody can walk: (row, first, last)…, from the point of the building. A cell to the right is 24
+    pixels, one down 12 and half a cell to the left. `eaves`: how far roofs stand out over the ground beside a house."""
+    im = Image.new("L", (2 * size, 2 * size))
+    d = ImageDraw.Draw(im)
+    for mat, p in piles.items():
+        if mat in LOOSE:
+            continue
+        v = np.array(p["v"], np.float32)
+        for f in p["f"]:
+            q = v[list(f)]
+            if q[:, 2].max() > high:
+                d.polygon([(float(x) + size, float(y) + size) for x, y in q[:, :2]], fill=255)
+    taken = np.array(im.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(2 * eaves + 1))) > 0
+    mid, spans = pixel(name, PLACES[name][0]), []
+    for y in range(-14, 15):
+        row = []
+        for x in range(-16, 17):
+            across, up = (mid[0] + 24 * (x - y / 2)) / .7071, -(mid[1] + 12 * y) / .4731
+            a, b = round((up + across) / 2) + size, round((up - across) / 2) + size
+            if 0 <= a < 2 * size and 0 <= b < 2 * size and taken[b, a]:
+                row.append(x)
+        for x in row:                         # runs of neighbours
+            if spans and spans[-1][0] == y and spans[-1][2] == x - 1:
+                spans[-1][2] = x
+            else:
+                spans.append([y, x, x])
+    return spans
+
+
+def plan(name, spans):
+    """The ground plan with the door, the piles and the place of work, each on the nearest free cell."""
+    taken = {(x, y) for y, a, b in spans for x in range(a, b + 1)}
+    found, spots = [], places(name)
+    for n in NAMES[1:]:
+        near = lambda c: (24 * (c[0] - c[1] / 2) - spots[n][0]) ** 2 + (12 * c[1] - spots[n][1]) ** 2
+        found.append(min(((x, y) for y in range(-14, 15) for x in range(-16, 17) if (x, y) not in taken and (x, y) not in found), key=near))
+    return dict(blocked=spans, **dict(zip(NAMES[1:], map(list, found))))
