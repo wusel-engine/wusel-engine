@@ -246,8 +246,11 @@ impl Ui {
     fn area(&self, w: &Open, size: (i32, i32)) -> Rect {
         let h = if w.folded { frame::FOLDED } else { size.1 };
         if self.single() {
-            let below = if self.is_first() { panel::SIZE.1 } else { 0 };
-            let (x, y) = ((self.size.0 - size.0) / 2, (self.size.1 - below - h) / 2);
+            let (x, y) = match self.is_first() {
+                // Always at the same place, just above the panel.
+                true => (self.panel().x + 96, self.panel().y - 19 - h),
+                false => ((self.size.0 - size.0) / 2, (self.size.1 - h) / 2),
+            };
             return rect(x.max(0), y.max(0), size.0, h);
         }
         rect(w.at.0, w.at.1, size.0, h).kept_in(self.view())
@@ -1348,7 +1351,9 @@ impl Ui {
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let mut p = Painter::new(&self.look);
         let view = self.view();
-        if self.border && !self.small && !self.is_first() {
+        if self.border && self.is_first() {
+            first::border(&mut p, view.w, view.h, self.panel());
+        } else if self.border && !self.small {
             frame::border(&mut p, view.w, view.h);
         }
         let mut hint: Option<(String, Rect)> = None;
