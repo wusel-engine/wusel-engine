@@ -144,7 +144,8 @@ impl Answers<'_> {
         let goods: Vec<_> = contest.goods.iter().map(|&g| self.texts.good(names::good(g))).collect();
         let minutes = contest.end.map(|end| end / FRAMES_PER_SECOND / 60);
         let (title, text) = crate::words::contest(&goods, minutes, self.texts.language);
-        Some(ui::Mission { title: title.into(), text, portrait: None })
+        let text = format!("{title}\n\n{text}");
+        Some(ui::Mission { text, hint: None, portrait: None, diary: false, gate: false })
     }
 
     /// The groups of goods that are carried in this match.
@@ -738,8 +739,8 @@ impl Game for Answers<'_> {
                 };
                 self.own().roads.iter().filter(sails).count() as u32
             },
-            transport: state.transport_order(self.player).into_iter().filter_map(names::good).collect(),
-            evacuation: own.evacuation.into_iter().filter_map(names::good).collect(),
+            transport: state.transport_order(self.player).into_iter().map(names::good).collect(),
+            evacuation: own.evacuation.into_iter().map(names::good).collect(),
             garrisons: own.garrisons,
             castle_knights: own.castle_knights,
             castle_now: self
@@ -812,7 +813,7 @@ impl Game for Answers<'_> {
             _ => {
                 let space = u32::from(state.numbers().house(typ).space);
                 let food = good == G::Fish;
-                let wanted = |g: &data::Good| food || names::good(*g) == Some(good);
+                let wanted = |g: &data::Good| food || names::good(*g) == good;
                 for id in self.houses(typ) {
                     let Some((_, Building { what: What::Usual(usual), .. })) = building(state, id) else { continue };
                     let goods = typ.info().goods.iter().zip(usual.goods).filter(|(g, _)| wanted(g));

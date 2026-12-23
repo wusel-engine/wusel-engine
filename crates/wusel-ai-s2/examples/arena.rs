@@ -131,7 +131,7 @@ struct Verify {
 impl Verify {
     fn check(&self, m: &Match) -> Result<(), String> {
         let play = |mut m: Match, orders: &[Vec<(u8, Order)>]| {
-            orders.iter().for_each(|o| drop(m.step(o)));
+            orders.iter().for_each(|o| m.step(o));
             m.state_hash()
         };
         if play(self.begun.clone(), &self.orders) != m.state_hash() {
