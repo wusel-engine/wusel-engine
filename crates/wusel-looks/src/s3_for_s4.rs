@@ -66,7 +66,7 @@ pub fn building(btype: u16, people: People) -> Option<House> {
         "DONKEYRANCH" => B::DonkeyFarm,
         // stone comes from rocks only; gems are not needed here
         "STONEMINE" => {
-            own = Some(Own::StoneMine);
+            own = Some(Own::Stonemine);
             match people {
                 People::Egyptian | People::Amazon => B::Gemsmine,
                 People::Roman | People::Asian => B::Goldmine,
@@ -139,6 +139,11 @@ pub fn manner(people: People) -> Manner {
         People::Asian => Manner::S3Asians,
         People::Amazon => Manner::S3Amazons,
     }
+}
+
+/// Where the threshold of one of our own drawings is, in pixels from its point.
+pub fn own_door(own: Own, people: People) -> Option<[f32; 2]> {
+    Some(art(own, manner(people))?.yard?.door.map(f32::from))
 }
 
 /// A good as it lies on a stack or is carried, by its number in Settlers IV.
@@ -589,7 +594,7 @@ mod tests {
         // the Romans' hunter is drawn, the others' are if they are not in the list
         assert_eq!(count("BUILDING_HUNTERHUT", People::Roman), 0);
         for &people in People::ALL {
-            let drawn = art(Own::StoneMine, manner(people)).is_some();
+            let drawn = art(Own::Stonemine, manner(people)).is_some();
             assert_eq!(count("BUILDING_STONEMINE", people), usize::from(!drawn));
             // what Settlers III has itself is none
             assert_eq!(count("BUILDING_SAWMILL", people), 0);

@@ -137,7 +137,7 @@ fn site(what: &BuildingInfo, door: f32, boards: u8, stones: u8, out: &mut Parts)
     }
 }
 
-fn smoke(kind: usize, (x, y): (i8, i8), at: Moment, out: &mut Parts) {
+fn smoke(kind: usize, (x, y): (i16, i16), at: Moment, out: &mut Parts) {
     let step = at.frame(8, 5 * LOOP / 2, (at.x as u32 + at.y as u32) * 100);
     out.push(id(SHAPE, content::map::smoke(kind, step as usize)))
         .at(x as f32, y as f32)
@@ -200,8 +200,8 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
         }
     }
     if what.work.is_some() {
-        if let Some((kind, place)) = what.kind.smoke(what.nation) {
-            smoke(kind, place, at, out);
+        if let Some((kind, (x, y))) = what.kind.smoke(what.nation) {
+            smoke(kind, (x.into(), y.into()), at, out);
         }
     }
     extras(look, what, at, out);

@@ -235,6 +235,9 @@ impl SpriteCache {
 /// The door of a building of Settlers III in its pixels.
 fn door_of(what: &BuildingInfo) -> Option<[f32; 2]> {
     use wusel_s3::{data, kinds};
+    if let Some(door) = what.own.and_then(|own| same::own_door(own, what.people)) {
+        return Some(door);
+    }
     let kind = kinds::BuildingKind::from_name(what.kind.name())?;
     let people = kinds::People::from_name(what.people.name())?;
     let (x, y) = data::building(people, kind)?.door;

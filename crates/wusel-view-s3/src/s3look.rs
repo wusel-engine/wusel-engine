@@ -177,12 +177,11 @@ fn own_image(number: u64) -> Option<Image> {
 }
 
 fn own_places() -> Vec<((Manner, Own), BuildingPlaces)> {
-    let ours = drawings::all().iter().filter(|a| People::ALL.iter().any(|&p| manner(p) == a.manner));
-    let place = |[x, y]: [i8; 2], row| Place { at: [x as f32, y as f32], row };
-    let places = ours.map(|a| {
+    let place = |[x, y]: [i16; 2], row| Place { at: [x as f32, y as f32], row };
+    let places = drawings::all().iter().filter_map(|a| {
+        let flag = Some((FlagKind::Roof, place(a.yard?.flag, 0.6)));
         let smoke = a.smoke.map(|(fire, at)| (fire > 0, place(at, 5.0)));
-        let flag = Some((FlagKind::Roof, place([32, -27], 0.6)));
-        ((a.manner, a.kind), BuildingPlaces { flag, smoke, soldiers: Vec::new() })
+        Some(((a.manner, a.kind), BuildingPlaces { flag, smoke, soldiers: Vec::new() }))
     });
     places.collect()
 }
