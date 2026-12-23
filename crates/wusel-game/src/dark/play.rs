@@ -266,8 +266,12 @@ impl Game {
         if taken & !TREE != 0 {
             return false;
         }
-        if w.deco[i] != 0 {
-            return crate::nature::is_tree(w.deco[i]);
+        if crate::nature::is_tree(w.deco[i]) {
+            return true;
+        }
+        // (flowers and grass next to a tree are in nobody's way)
+        if w.deco[i] != 0 && self.object_reach(w.deco[i]) > 0 {
+            return false;
         }
         let at = w.pos(i);
         let mut tree = false;
