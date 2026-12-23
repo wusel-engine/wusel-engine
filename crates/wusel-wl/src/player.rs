@@ -1,0 +1,435 @@
+// Copyright (C) 2002-2026 by the Widelands Development Team
+//
+// Ported from Widelands (https://github.com/widelands/widelands), commit 9746dcea8b5c
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! The players: whose land it is, what they see, what they may build, and
+//! what they are told.
+
+use crate::arena::Id;
+use crate::building::Former;
+use crate::ground::{Dir, Kind, Pt, caps};
+use crate::state::{Note, State, What};
+use serde::{Deserialize, Serialize};
+use wusel_formats_wl::model::{BuildingId, BuildingSize, ImmovableId, ResourceId, WareId, WorkerId};
+
+/// So many messages are kept.
+const KEPT: usize = 400;
+
+/// What a message is about.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum News {
+    WorkerLost(WorkerId),
+    /// A geologist put up this sign.
+    Resource(ResourceId, ImmovableId),
+    NewWarehouse(BuildingId),
+    /// The site finds nothing any more.
+    OutOfResource(BuildingId),
+    /// The first soldier is there.
+    Occupied(BuildingId),
+    EnemySeen(BuildingId),
+    Attacked(BuildingId),
+    SiteLost(BuildingId),
+    SiteTaken(BuildingId),
+    /// Something of the start had no room.
+    NoRoom,
+    Text {
+        title: String,
+        text: String,
+    },
+}
+
+impl News {
+    /// Would only repeat it.
+    fn like(&self, other: &News) -> bool {
+        match (self, other) {
+            (News::Resource(a, _), News::Resource(b, _)) => a == b,
+            _ => self == other,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub news: News,
+    pub at: Option<Pt>,
+    pub time: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counts {
+    /// Soldiers.
+    pub killed: u32,
+    pub lost: u32,
+    /// Military ones lost and beaten, then others lost and beaten.
+    pub houses: [u32; 4],
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Player {
+    /// Nobody plays the empty ones.
+    pub plays: bool,
+    pub tribe: u16,
+    /// The starting condition of the tribe.
+    pub start: u16,
+    /// 0: alone.
+    pub team: u8,
+    /// Whom it does not attack although they are no friends.
+    pub peace: Vec<u8>,
+    /// Which workers it may make, which buildings it may build.
+    pub workers: Vec<bool>,
+    pub buildings: Vec<bool>,
+    /// By node: how strong its soldiers' houses are there.
+    influence: Vec<u32>,
+    /// By node: how many see it, and when it was last seen (0: never).
+    seers: Vec<u16>,
+    seen: Vec<u32>,
+    pub messages: Vec<Message>,
+    /// Names for warehouses that are not in use yet, as positions.
+    names: Vec<u16>,
+    pub counts: Counts,
+    /// By ware, since the beginning.
+    pub produced: Vec<u32>,
+    pub consumed: Vec<u32>,
+}
+
+impl State {
+    pub(crate) fn new_player(&mut self, tribe: u16, start: u16, team: u8) -> Player {
+        let nodes = self.ground.size.count();
+        Player {
+            plays: true,
+            tribe,
+            start,
+            team,
+            workers: vec![true; self.data.workers.len()],
+            buildings: vec![true; self.data.buildings.len()],
+            influence: vec![0; nodes],
+            seers: vec![0; nodes],
+            seen: vec![0; nodes],
+            produced: vec![0; self.data.wares.len()],
+            consumed: vec![0; self.data.wares.len()],
+            names: (0..self.data.tribes[usize::from(tribe)].warehouse_names.len() as u16).collect(),
+            ..Default::default()
+        }
+    }
+
+    pub fn hostile(&self, a: u8, b: u8) -> bool {
+        let (Some(p), Some(q)) = (self.players.get(usize::from(a)), self.players.get(usize::from(b))) else { return false };
+        a != b && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
+    }
+
+    /// Without any warehouse.
+    pub fn defeated(&self, player: u8) -> bool {
+        self.economies(player).all(|(_, e)| e.warehouses.is_empty())
+    }
+
+    pub(crate) fn pick_house_name(&mut self, owner: u8) -> (u16, u16) {
+        let all = self.tribe(owner).warehouse_names.len() as u16;
+        if all == 0 {
+            return (0, 0);
+        }
+        let left = self.players[usize::from(owner)].names.len() as u32;
+        if left == 0 {
+            // (used up: they come again with a number)
+            let n = self.rand(u32::from(all)) as u16;
+            return (n, 2 + self.rand(98) as u16);
+        }
+        let i = self.rand(left) as usize;
+        (self.players[usize::from(owner)].names.swap_remove(i), 0)
+    }
+
+    pub(crate) fn produced(&mut self, owner: u8, ware: WareId) {
+        if let Some(n) = self.players[usize::from(owner)].produced.get_mut(ware.index()) {
+            *n += 1;
+        }
+    }
+
+    pub(crate) fn consumed(&mut self, owner: u8, ware: WareId) {
+        if let Some(n) = self.players[usize::from(owner)].consumed.get_mut(ware.index()) {
+            *n += 1;
+        }
+    }
+
+    pub(crate) fn every_step(&mut self) {}
+
+    // ------------------------------------------------------------ messages
+
+    pub(crate) fn tell(&mut self, owner: u8, news: News, at: Option<Pt>) {
+        if owner == 0 {
+            return;
+        }
+        let message = Message { news, at, time: self.time };
+        let all = &mut self.players[usize::from(owner)].messages;
+        if all.len() >= KEPT {
+            all.drain(..KEPT / 4);
+        }
+        all.push(message.clone());
+        self.note(Note::Message { player: owner, message });
+    }
+
+    /// Not again so soon and so near.
+    pub(crate) fn tell_once(&mut self, owner: u8, news: News, at: Pt, timeout: u32, radius: u32) {
+        let old = self.players[usize::from(owner)].messages.iter().rev().take_while(|m| self.time < m.time + timeout);
+        let known = old.into_iter().any(|m| m.news.like(&news) && m.at.is_some_and(|p| self.ground.distance(p, at) <= radius));
+        if !known {
+            self.tell(owner, news, Some(at));
+        }
+    }
+
+    // ------------------------------------------------------------ sight
+
+    pub(crate) fn see(&mut self, owner: u8, p: Pt, radius: u32) {
+        if owner == 0 {
+            return;
+        }
+        for q in self.ground.region(p, radius) {
+            let i = self.ground.size.index(q);
+            self.players[usize::from(owner)].seers[i] += 1;
+        }
+    }
+
+    pub(crate) fn unsee(&mut self, owner: u8, p: Pt, radius: u32) {
+        if owner == 0 {
+            return;
+        }
+        // (0 stands for never)
+        let now = self.time.max(1);
+        for q in self.ground.region(p, radius) {
+            let i = self.ground.size.index(q);
+            let player = &mut self.players[usize::from(owner)];
+            player.seers[i] -= 1;
+            if player.seers[i] == 0 {
+                player.seen[i] = now;
+            }
+        }
+    }
+
+    /// Itself and its team.
+    fn friends(&self, player: u8) -> impl Iterator<Item = &Player> {
+        let me = &self.players[usize::from(player)];
+        let team = self.players.iter().filter(move |p| p.plays && me.team != 0 && p.team == me.team && !std::ptr::eq(*p, me));
+        std::iter::once(me).filter(|p| p.plays).chain(team)
+    }
+
+    /// Somebody looks there now.
+    pub fn sees(&self, player: u8, p: Pt) -> bool {
+        let i = self.ground.size.index(p);
+        self.friends(player).any(|q| q.seers[i] > 0)
+    }
+
+    pub fn explored(&self, player: u8, p: Pt) -> bool {
+        let i = self.ground.size.index(p);
+        self.friends(player).any(|q| q.seers[i] > 0 || q.seen[i] > 0)
+    }
+
+    pub fn last_seen(&self, player: u8, p: Pt) -> u32 {
+        let i = self.ground.size.index(p);
+        self.friends(player).map(|q| q.seen[i]).max().unwrap_or(0)
+    }
+
+    // ------------------------------------------------------------ land
+
+    pub fn influence_of(&self, player: u8, p: Pt) -> u32 {
+        self.players[usize::from(player)].influence.get(self.ground.size.index(p)).copied().unwrap_or(0)
+    }
+
+    /// New land for the owner of a house: what belongs to nobody, or to
+    /// somebody without any soldiers near.
+    pub(crate) fn conquer(&mut self, owner: u8, at: Pt, radius: u32) {
+        for p in self.ground.region(at, radius) {
+            let i = self.ground.size.index(p);
+            self.players[usize::from(owner)].influence[i] += self.ground.influence(p, at, radius);
+            let old = self.ground[p].owner;
+            if old == 0 || self.players[usize::from(old)].influence[i] == 0 {
+                self.ground[p].owner = owner;
+            }
+        }
+        self.land_changed(owner, at, radius);
+    }
+
+    /// The house is gone. `winner` gets the land before all others.
+    pub(crate) fn unconquer(&mut self, owner: u8, at: Pt, radius: u32, winner: Option<u8>) {
+        for p in self.ground.region(at, radius) {
+            let i = self.ground.size.index(p);
+            let by = self.ground.influence(p, at, radius);
+            let mine = &mut self.players[usize::from(owner)].influence[i];
+            *mine = mine.saturating_sub(by);
+            if *mine > 0 || self.ground[p].owner != owner {
+                continue;
+            }
+            let there = |q: u8| self.players[usize::from(q)].influence.get(i).copied().unwrap_or(0);
+            let new = match winner.filter(|w| there(*w) > 0) {
+                Some(w) => w,
+                None => {
+                    let (mut best, mut most) = (owner, 0);
+                    for q in 1..self.players.len() as u8 {
+                        let n = there(q);
+                        if n > most {
+                            (best, most) = (q, n);
+                        } else if n > 0 && n == most {
+                            // (they do not agree: it stays as it is)
+                            best = owner;
+                        }
+                    }
+                    best
+                }
+            };
+            self.ground[p].owner = new;
+        }
+        self.land_changed(owner, at, radius);
+    }
+
+    /// Without any house.
+    pub(crate) fn conquer_alone(&mut self, owner: u8, at: Pt, radius: u32) {
+        for p in self.ground.region(at, radius) {
+            self.ground[p].owner = owner;
+        }
+        self.ground.recalc(at, radius + 2);
+        self.note(Note::Land { at, radius: radius + 2 });
+    }
+
+    fn land_changed(&mut self, by: u8, at: Pt, radius: u32) {
+        let radius = radius + 2;
+        self.ground.recalc(at, radius);
+        self.note(Note::Land { at, radius });
+        // what stands on the land of others burns
+        let mut burn: Vec<Id> = Vec::new();
+        for p in self.ground.region(at, radius) {
+            let Some((id, kind)) = self.standing(p) else { continue };
+            if matches!(kind, Kind::Nature | Kind::Dock) || self.ground.inside(p, self.owner(id)) || burn.contains(&id) {
+                continue;
+            }
+            burn.push(id);
+        }
+        for id in burn {
+            let building = match self.thing(id).map(|t| &t.what) {
+                Some(What::Building(_)) => Some(id),
+                Some(What::Flag(f)) => f.building,
+                _ => None,
+            };
+            if let Some(b) = building {
+                self.building_mut(b).defeated_by = Some(by);
+            }
+            self.destroy_soon(id);
+        }
+    }
+
+    // ------------------------------------------------------------ building
+
+    pub fn can_build(&self, player: u8, kind: BuildingId, p: Pt) -> bool {
+        let d = &self.data.buildings[kind.index()];
+        let me = &self.players[usize::from(player)];
+        let tribe = self.tribe(player);
+        if d.buildcost.is_none() || !me.buildings[kind.index()] || !tribe.buildings.iter().any(|b| b.0 == kind) {
+            return false;
+        }
+        let door = self.ground.next(p, Dir::SE);
+        let inside = |p: Pt| self.ground.inside(p, player);
+        if !inside(p) || !inside(door) {
+            return false;
+        }
+        if self.building_size(kind) >= 3 && ![Dir::W, Dir::NW, Dir::NE].iter().all(|d| inside(self.ground.next(p, *d))) {
+            return false;
+        }
+        let mut c = self.ground.caps_for(player, p);
+        if let Some(a) = d.built_over {
+            if !self.ground[p].standing.is_some_and(|s| self.has_attribute(s.id, a)) {
+                return false;
+            }
+            c = self.ground[p].max_caps;
+        }
+        let fits = match d.size {
+            Some(BuildingSize::Mine) => c & caps::MINE != 0,
+            Some(BuildingSize::Port) => c & caps::SIZE == caps::BIG && c & caps::PORT != 0,
+            _ => c & caps::SIZE >= self.building_size(kind),
+        };
+        let useful = (!d.needs_seafaring && !d.needs_waterways) || (d.needs_seafaring && self.seafaring) || (d.needs_waterways && self.longest_waterway >= 2);
+        fits && useful && (self.ground.caps_for(player, door) & caps::FLAG != 0 || self.ground.flag(door).is_some())
+    }
+
+    /// From the first one to this one, as they are enhanced.
+    pub(crate) fn chain_of(&self, kind: BuildingId) -> Vec<Former> {
+        let mut out = vec![Former::Building(kind)];
+        let mut at = kind;
+        while let Some(before) = self.data.buildings[at.index()].enhanced_from {
+            if out.contains(&Former::Building(before)) {
+                break;
+            }
+            out.insert(0, Former::Building(before));
+            at = before;
+        }
+        out
+    }
+
+    pub(crate) fn force_flag(&mut self, owner: u8, p: Pt) -> Id {
+        if let Some((id, kind)) = self.standing(p) {
+            match kind {
+                Kind::Flag if self.owner(id) == owner => return id,
+                // (a road is split by the new flag)
+                Kind::Road | Kind::Waterway if self.owner(id) == owner => {}
+                _ => self.remove(id),
+            }
+        }
+        for q in self.ground.region(p, 1) {
+            if let Some(f) = self.ground.flag(q) {
+                self.destroy_flag_now(f);
+            }
+        }
+        self.conquer_alone(owner, p, 1);
+        self.create_flag(owner, p)
+    }
+
+    fn destroy_flag_now(&mut self, flag: Id) {
+        if let Some(b) = self.flag(flag).building {
+            self.remove(b);
+        }
+        self.remove(flag);
+    }
+
+    /// Whatever is in the way: here it is. The last of `former` is the
+    /// building itself.
+    pub(crate) fn force_building(&mut self, owner: u8, p: Pt, former: Vec<Former>) -> Id {
+        let kind = former.iter().rev().find_map(|f| if let Former::Building(b) = f { Some(*b) } else { None }).expect("a building");
+        let over = self.data.buildings[kind.index()].built_over;
+        for (i, q) in self.nodes_of(p, kind).into_iter().enumerate() {
+            self.conquer_alone(owner, q, 1);
+            let Some((id, _)) = self.standing(q) else { continue };
+            if i > 0 || over.is_none_or(|a| !self.has_attribute(id, a)) {
+                self.remove(id);
+            }
+        }
+        if let Some(a) = over
+            && self.standing(p).is_none()
+            && let Some(i) = self.data.immovables.iter().position(|i| i.object.attributes.binary_search(&a).is_ok())
+        {
+            self.create_immovable(p, ImmovableId(i as u16), 0);
+        }
+        let door = self.ground.next(p, Dir::SE);
+        self.force_flag(owner, door);
+        self.create_building(owner, p, kind, false, former)
+    }
+
+    /// A scout goes to the flag, if one is at home.
+    pub(crate) fn send_scout(&mut self, player: u8, at: Pt, flag: Id) -> bool {
+        let kind = self.tribe(player).scouts_house;
+        let mut best: Option<(u32, Id)> = None;
+        for (id, t) in self.things.iter() {
+            let What::Building(b) = &t.what else { continue };
+            if t.owner != player || b.kind != kind || b.site().is_some() {
+                continue;
+            }
+            let ready = b.production().is_some_and(|p| p.complete()) && b.queues.iter().all(|q| q.filled() > 0);
+            let far = self.ground.distance(at, b.at);
+            if ready && best.is_none_or(|b| far < b.0) {
+                best = Some((far, id));
+            }
+        }
+        let Some((_, house)) = best else { return false };
+        let Some(scout) = self.production(house).main_worker() else { return false };
+        if !self.present(house, scout) || self.production(house).ordered() {
+            return false;
+        }
+        self.order_program(house, "targeted_scouting", flag)
+    }
+}

@@ -5140,6 +5140,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-wl"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "wusel-formats-wl",
+ "wusel-s2",
+]
+
+[[package]]
 name = "x11-dl"
 version = "2.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
