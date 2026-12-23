@@ -2,7 +2,7 @@
 
 //! Our own pictures of buildings that a tribe of the original games does not have, drawn in the
 //! manner of that tribe. Rules of another game or of an addon need them: a charcoal burner for
-//! the Romans of The Settlers II, a hunter for those of The Settlers III.
+//! the Romans of The Settlers II, a hunter and a stone mine for the peoples of The Settlers III.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -29,11 +29,19 @@ pub enum Kind {
     Hunter,
     /// Of an alchemist.
     Laboratory,
+    /// A mine for stone or granite.
+    Stonemine,
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] =
-        [Self::Charburner, Self::Residence, Self::Healer, Self::Hunter, Self::Laboratory];
+    pub const ALL: [Self; 6] = [
+        Self::Charburner,
+        Self::Residence,
+        Self::Healer,
+        Self::Hunter,
+        Self::Laboratory,
+        Self::Stonemine,
+    ];
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.
@@ -41,16 +49,20 @@ impl Kind {
 pub enum Manner {
     S2Romans,
     S3Romans,
+    S3Egyptians,
+    S3Asians,
+    S3Amazons,
 }
 
 impl Manner {
-    pub const ALL: [Self; 2] = [Self::S2Romans, Self::S3Romans];
+    pub const ALL: [Self; 5] =
+        [Self::S2Romans, Self::S3Romans, Self::S3Egyptians, Self::S3Asians, Self::S3Amazons];
 
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
             Self::S2Romans => 64,
-            Self::S3Romans => 136,
+            Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
         }
     }
 }
@@ -104,6 +116,17 @@ fn decode(file: &[u8]) -> Result<Pixels, png::DecodingError> {
     Ok(Pixels { width: info.width, height: info.height, rgba })
 }
 
+/// Places at a building of The Settlers III, in pixels from its point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Yard {
+    /// The foot of the small flag in the player's colour, on the roof.
+    pub flag: [i8; 2],
+    /// The middle of the threshold, where people come out.
+    pub door: [i8; 2],
+    /// Free ground before the house, for goods.
+    pub goods: [i8; 2],
+}
+
 /// Everything that belongs to one building. Its numbers count from the point of the building.
 pub struct Art {
     pub kind: Kind,
@@ -115,6 +138,8 @@ pub struct Art {
     pub door_y: i8,
     /// Where smoke rises while somebody works, and which of the game's kinds of smoke.
     pub smoke: Option<(u8, [i8; 2])>,
+    /// Only for The Settlers III: there the flag of The Settlers II stands on the road.
+    pub yard: Option<Yard>,
 }
 
 impl Art {
@@ -187,7 +212,7 @@ mod tests {
             for (n, p) in a.pictures.iter().enumerate() {
                 let what = format!("{:?} {n}", a.kind);
                 let i = p.get();
-                assert!(i.width > 5 && i.width < 160 && i.height > 5 && i.height < 160, "{what}");
+                assert!(i.width > 5 && i.width < 180 && i.height > 5 && i.height < 160, "{what}");
                 assert_eq!(i.rgba.len(), (i.width * i.height * 4) as usize, "{what}");
                 assert_eq!(p.shadow, n == SHADOW || n == FRAME_SHADOW, "{what}");
                 let full = if p.shadow { a.manner.shadow() } else { 255 };
@@ -199,6 +224,26 @@ mod tests {
             assert!(x > 0 && x < house.width as i32, "{:?}", a.kind);
             assert!(y > house.height as i32 / 2 && y < house.height as i32, "{:?}", a.kind);
             assert!(y + (a.door_y as i32) <= house.height as i32, "{:?}", a.kind);
+        }
+    }
+
+    /// The flag stands on the house, people and goods on the ground before it.
+    #[test]
+    fn the_yard_belongs_to_the_house() {
+        for a in all() {
+            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans, "{:?}", a.kind);
+            let Some(yard) = a.yard else { continue };
+            let what = format!("{:?} {:?}", a.kind, a.manner);
+            let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
+            let covered = |[dx, dy]: [i8; 2]| {
+                let (x, y) = (x + dx as i32, y + dy as i32);
+                let inside = (0..house.width as i32).contains(&x) && (0..house.height as i32).contains(&y);
+                inside && house.rgba[(y as usize * house.width as usize + x as usize) * 4 + 3] > 0
+            };
+            assert!(covered(yard.flag), "{what}: flag");
+            assert!(yard.flag[1] < -20, "{what}: flag");
+            assert!(yard.door[1] > -10 && yard.goods[1] > 0, "{what}");
+            assert!(!covered(yard.goods), "{what}: goods");
         }
     }
 
