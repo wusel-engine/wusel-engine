@@ -492,10 +492,11 @@ impl Place {
 
     fn zoom(&mut self, shared: &Shared, by: f32) {
         let (low, high) = shared.options.zoom;
+        let scale = self.ui.scale();
+        let low = wusel_gpu::farthest(low, scale as f32, self.area.size(), self.land(shared).size());
         let zoom = (self.eye.zoom * by).clamp(low, high);
         let [x, y] = self.local();
         let at = [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0];
-        let scale = self.ui.scale();
         self.eye.zoom_to(self.land(shared), scale, zoom, at);
     }
 

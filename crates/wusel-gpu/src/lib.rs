@@ -12,5 +12,5 @@ pub mod sprite;
 pub mod text;
 pub mod upscale;
 
-pub use camera::Camera;
+pub use camera::{Camera, farthest};
 pub use gpu::Gpu;

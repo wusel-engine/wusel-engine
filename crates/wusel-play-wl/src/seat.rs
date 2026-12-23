@@ -541,7 +541,8 @@ impl Place {
                 None => self.shown.areas.push(id),
             },
             Act::ZoomBy(by) => {
-                let zoom = (self.eye.zoom * by).clamp(a.options.zoom.0, a.options.zoom.1);
+                let (low, high) = self.zooms(a);
+                let zoom = (self.eye.zoom * by).clamp(low, high);
                 self.eye.zoom_to(a.land, self.k, zoom, [0.0; 2]);
             }
             Act::ZoomReset => self.eye.zoom_to(a.land, self.k, 1.0, [0.0; 2]),
@@ -1244,8 +1245,17 @@ impl Place {
         }
     }
 
-    fn zoom(&mut self, a: Around, by: f32) {
+    /// The smallest and the largest size of the land.
+    fn zooms(&self, a: Around) -> (f32, f32) {
         let (low, high) = a.options.zoom;
+        if !a.options.free_zoom {
+            return (low, high);
+        }
+        (wusel_gpu::farthest(low, self.k, self.area.size(), a.land.extent()), high)
+    }
+
+    fn zoom(&mut self, a: Around, by: f32) {
+        let (low, high) = self.zooms(a);
         let zoom = (self.eye.zoom * by).clamp(low, high);
         // (as good as 1 is 1, where the pictures are sharp)
         let zoom = if (zoom - 1.0).abs() < 0.04 { 1.0 } else { zoom };

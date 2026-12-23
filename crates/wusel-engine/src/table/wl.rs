@@ -321,7 +321,9 @@ fn keep(name: String, text: String) -> Result<()> {
 /// What the active preset says about the interface.
 fn options() -> wl::Options {
     wl::Options {
-        // (the original zooms freely)
+        // (the original zooms freely, but not as far out)
+        zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
+        free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,

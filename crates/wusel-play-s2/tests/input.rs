@@ -276,6 +276,69 @@ fn saves_and_leaves_by_touch() {
     }
 }
 
+/// Nothing hovers over the map while a finger is used, so the places for buildings are marked
+/// and have a button; in the first game's panel, too.
+#[test]
+fn building_places_by_touch() {
+    const PHONE: (u32, u32) = (2400, 1080);
+    for (options, marked) in [(Options::vanilla(), false), (Options::vanilla_plus(), true), (Options::recommended(), true)] {
+        let mut desks = Vec::new();
+        desks.extend(desk(&[Some(0)], options.clone(), PHONE).map(|d| d.0));
+        if let Some(((folder, state), gpu)) = new_land().zip(gpu()) {
+            desks.push(Desk::first(gpu, folder, state, &[Some(0)], options, PHONE));
+        }
+        for mut desk in desks {
+            desk.finger(1, TouchPhase::Down, (5.0, 5.0));
+            desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));
+            desk.wait(0.1);
+            let ui = &desk.table.place(0).ui;
+            let first = ui.look.first.is_some();
+            assert_eq!(ui.aid, Some(marked));
+            let ((w, h), scale) = (ui.size(), ui.scale() as f32);
+            let bar = ui.look.size(wusel_ui_s2::look::Pic::Part(wusel_ui_s2::look::Part::Bar));
+            let button = match first {
+                true => (w / 2 - 176 - 22, h - 20),
+                false => ((w - bar.w) / 2 + 44 + 2 * 37 + 18, h - bar.h + 20),
+            };
+            let button = (button.0 as f32 * scale, button.1 as f32 * scale);
+            desk.draw("places-by-touch");
+            for on in [!marked, marked] {
+                desk.tap(button);
+                desk.wait(0.1);
+                assert_eq!(desk.table.place(0).ui.aid, Some(on));
+            }
+        }
+    }
+}
+
+/// Two fingers zoom out until a small map is seen as a whole; as in the original they do not.
+#[test]
+fn zooms_out_by_touch() {
+    const PHONE: (u32, u32) = (2400, 1080);
+    for (options, free) in [(Options::vanilla(), false), (Options::recommended(), true)] {
+        let Some(((folder, state), gpu)) = new_land().zip(gpu()) else { return };
+        let mut desk = Desk::first(gpu, folder, state, &[Some(0)], options, PHONE);
+        for _ in 0..6 {
+            desk.finger(1, TouchPhase::Down, (300.0, 400.0));
+            desk.finger(2, TouchPhase::Down, (2100.0, 400.0));
+            for x in (0..=8).map(|n| 100.0 * n as f32) {
+                desk.finger(1, TouchPhase::Move, (300.0 + x, 400.0));
+                desk.finger(2, TouchPhase::Move, (2100.0 - x, 400.0));
+                desk.frame();
+            }
+            desk.finger(1, TouchPhase::Up, (1100.0, 400.0));
+            desk.finger(2, TouchPhase::Up, (1300.0, 400.0));
+            desk.wait(0.1);
+        }
+        let place = desk.table.place(0);
+        let seen = [2400.0, 1080.0].map(|s| s / place.eye.zoom / place.ui.scale() as f32);
+        // 64 nodes each way
+        let whole = seen[0] >= 2048.0 && seen[1] >= 1280.0;
+        assert_eq!(whole, free, "{seen:?}");
+        desk.draw(if free { "zoomed-out" } else { "zoom-of-the-original" });
+    }
+}
+
 /// A castle, a woodcutter and the road to him, in the first game.
 #[test]
 fn the_first_game_by_mouse() {

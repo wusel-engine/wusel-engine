@@ -59,7 +59,8 @@ pub struct Options {
     pub soft_fog: bool,
 
     /// The smallest and largest size of the land, times that of the
-    /// interface. The original knows 1 and 2.
+    /// interface. The original knows 1 and 2. With [`Self::free_zoom`] small maps are seen as a
+    /// whole, see [`wusel_gpu::farthest`].
     pub zoom: (f32, f32),
     /// Mouse wheel, stick and fingers zoom; otherwise only the original's
     /// switch between small and large.
@@ -130,7 +131,7 @@ impl Options {
     pub fn vanilla_plus() -> Self {
         Self {
             ui: wusel_ui_s2::Options::plus(),
-            zoom: (0.5, 3.0),
+            zoom: (0.25, 3.0),
             free_zoom: true,
             quick_orders: true,
             places: Places::Touch,
@@ -149,7 +150,7 @@ impl Options {
             soft_fog: true,
             national_catapults: true,
             military_aid: Military::Building,
-            zoom: (0.5, 4.0),
+            zoom: (0.25, 4.0),
             ..Self::vanilla_plus()
         }
     }

@@ -347,7 +347,7 @@ fn options(treaties: bool) -> s3::Options {
     s3::Options {
         ui: wusel_ui_s3::Options { diplomacy: treaties, ..ui },
         language: language(),
-        zoom: if free { (0.25, 4.0) } else { (1.0, 1.0) },
+        zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         // (the original does, too, and has a switch for it in its own window)

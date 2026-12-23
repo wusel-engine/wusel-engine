@@ -31,6 +31,8 @@ pub struct Options {
     pub ui_scale: Option<f32>,
     /// The smallest and largest size of the land, times that of the interface.
     pub zoom: (f32, f32),
+    /// Further out than the original, small maps until they are seen as a whole.
+    pub free_zoom: bool,
     pub drag: Drag,
     /// The view moves while the pointer is at the edge of the view.
     pub edge_scroll: bool,
@@ -64,6 +66,7 @@ impl Options {
         Self {
             ui_scale: None,
             zoom: (0.25, 4.0),
+            free_zoom: false,
             drag: Drag::Land,
             edge_scroll: false,
             scroll_speed: 800.0,
@@ -81,7 +84,7 @@ impl Options {
 
     /// The original with what is only easier to use.
     pub fn vanilla_plus() -> Self {
-        Self { places: Places::Touch, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
+        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
     }
 
     pub fn recommended() -> Self {
