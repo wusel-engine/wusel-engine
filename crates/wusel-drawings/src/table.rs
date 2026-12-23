@@ -148,8 +148,8 @@ static S4_ROMANS_CHARBURNER: [Picture; 4] = [
 static S4_MAYANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-mayans/charburner-house.png"), [97, 102], false),
     Picture::new(include_bytes!("../pictures/s4-mayans/charburner-shadow.png"), [95, 47], true),
-    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frame.png"), [97, 87], false),
-    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frameshadow.png"), [94, 47], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frame.png"), [97, 86], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frameshadow.png"), [95, 46], true),
 ];
 
 #[rustfmt::skip]
