@@ -682,7 +682,7 @@ impl Game {
             d,
             Activity::Dig {
                 site: id,
-                cell: None,
+                cell: Some(at),
                 until: 0,
             },
         );

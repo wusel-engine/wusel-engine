@@ -717,7 +717,9 @@ impl Game {
             self.update_big_temple(id, &b, &info);
             return;
         }
-        if info.inhabitant <= 0 || !crate::production::has_worker_role(info.house_kind) {
+        // a port has a worker too, but no work for him to do: he only has to be there (trade.rs)
+        let port = info.house_kind == house::TRADE && matches!(b.role, RoleState::NeedWorker);
+        if info.inhabitant <= 0 || !(port || crate::production::has_worker_role(info.house_kind)) {
             return;
         }
         match b.role {

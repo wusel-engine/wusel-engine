@@ -60,6 +60,11 @@ pub struct Painter<'a> {
     pub fonts: &'a mut Fonts,
     pub art: &'a mut Art,
     pub out: List,
+    /// So many commands lie below everything else: the ground and all mist,
+    /// which reaches under its neighbours and must not veil their words.
+    ground: usize,
+    /// How much of what is painted now is seen.
+    seen: f32,
     /// Comes last: rings and badges lie over their neighbours.
     late: List,
     /// And the numbers over all rings.
@@ -119,6 +124,8 @@ impl<'a> Painter<'a> {
             fonts,
             art,
             out: List::default(),
+            ground: 0,
+            seen: 1.0,
             late: List::default(),
             badges: List::default(),
             scrolls,
@@ -209,12 +216,30 @@ impl<'a> Painter<'a> {
         true
     }
 
+    /// A box that ends in billows. Near the edge of the screen it goes on
+    /// behind it: nobody sees where it stops.
+    fn mist(&mut self, at: Rect, l: &Look) {
+        let (soft, s) = (l.soft * self.m.k, self.m.screen);
+        let out = |gap: f32| if gap < soft * 0.6 { gap.max(0.0) + soft } else { 0.0 };
+        let (x, y) = (at.x - out(at.x - s.x), at.y - out(at.y - s.y));
+        let (r, b) = (at.right() + out(s.right() - at.right()), at.bottom() + out(s.bottom() - at.bottom()));
+        let at = Rect::new(x, y, r - x, b - y);
+        let radius = (l.radius * self.m.k).min(at.h / 2.0).min(at.w / 2.0);
+        let shape = Shape { at, fill: l.fill, fill2: l.fill, radius, soft, billow: l.billow * self.m.k, ..Shape::default() };
+        let state = State { alpha: self.seen, clip: Some(self.clip), ..State::default() };
+        self.out.cmds.splice(self.ground..self.ground, [Cmd::Push(state), Cmd::Shape(shape), Cmd::Pop]);
+        self.ground += 3;
+    }
+
     pub fn plate(&mut self, at: Rect, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
         let l = self.look(p, focus, chosen, down);
-        if self.frame(at, &l, p, focus, chosen, down) {
+        let m = self.m;
+        if l.billow > 0.0 {
+            self.mist(at, &l);
+        }
+        if self.frame(at, &l, p, focus, chosen, down) || l.billow > 0.0 {
             return l;
         }
-        let m = self.m;
         let depth = m.px(l.depth);
         let body = Rect { h: at.h - depth, ..at };
         let radius = (l.radius * m.k).min(body.h / 2.0).min(body.w / 2.0);
@@ -232,7 +257,7 @@ impl<'a> Painter<'a> {
             self.out.fill(at, radius, l.depth_color);
         }
         let line = if l.line > 0.0 { (l.line * m.k).round().max(1.0) } else { 0.0 };
-        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, soft: 0.0 });
+        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, ..Shape::default() });
         l
     }
 
@@ -442,9 +467,11 @@ impl<'a> Painter<'a> {
             ink.since = who.iter().map(|h| h.since).reduce(f64::max);
         }
         let focus = who.iter().map(|h| h.t).fold(0.0, f32::max);
+        let seen = self.seen;
         let faint = it.off && t.items.get(it.parent).is_none_or(|p| !p.off);
         if faint {
             self.out.push(State { alpha: self.th.off, ..State::default() });
+            self.seen *= self.th.off;
         }
         // up with the focus, down when pressed
         let depth = it.node.plate.map_or(0.0, |p| self.th.look(p).depth);
@@ -473,6 +500,7 @@ impl<'a> Painter<'a> {
         self.content(t, i, dx, dy, ink, focus);
         if faint {
             self.out.pop();
+            self.seen = seen;
         }
         if !who.is_empty() {
             let mut body = Rect { h: rect.h - self.m.px(depth), ..rect };

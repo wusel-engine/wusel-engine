@@ -1117,7 +1117,18 @@ fn data_ready() -> bool {
 }
 
 fn no_data_text() -> Vec<String> {
-    let lines = |key: &str| -> Vec<String> { tr!(key).lines().map(str::to_string).collect() };
+    // (one paragraph: `Notice` breaks it where the window ends)
+    let lines = |key: &str| -> Vec<String> {
+        let mut all = String::new();
+        for l in tr!(key).lines() {
+            // (no space between Chinese letters)
+            if all.chars().next_back().is_some_and(|c| c < '\u{2e80}') {
+                all.push(' ');
+            }
+            all += l;
+        }
+        vec![all]
+    };
     #[cfg(target_os = "android")]
     if let Some(d) = android::exe_missing() {
         let mut v = lines("nodata-exe-title");
@@ -1134,8 +1145,11 @@ fn no_data_text() -> Vec<String> {
     v.extend(lines("nodata-body"));
     v.push(String::new());
     #[cfg(target_os = "android")]
-    for p in android::data_candidates() {
-        v.push(p.display().to_string());
+    {
+        // (three are enough: a long list makes the letters small)
+        let all = android::data_candidates();
+        let short = |p: &&PathBuf| ["0/WuselEngine", "0/Download/S4"].iter().any(|e| p.ends_with(e));
+        v.extend(all.iter().take(1).chain(all.iter().skip(1).filter(short)).map(|p| p.display().to_string()));
     }
     #[cfg(not(target_os = "android"))]
     v.extend(lines("nodata-env"));

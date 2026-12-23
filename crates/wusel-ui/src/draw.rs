@@ -34,8 +34,11 @@ pub struct Shape {
     /// The rim, to the inside.
     pub line: f32,
     pub line_color: Color,
-    /// The edge fades over this many pixels to both sides: shadows, mist.
+    /// The edge fades over this many pixels to both sides: shadows.
     pub soft: f32,
+    /// Mist: all of it is thick, and it ends in billows of about this size
+    /// that reach out by `soft`. It has no `line`, and only the first colour.
+    pub billow: f32,
 }
 
 /// Counts for everything until the matching `Pop`, on top of what counts
