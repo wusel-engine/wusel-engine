@@ -324,9 +324,15 @@ impl Menu {
     }
 
     /// What somebody plays at place `n`, with the game where there is a choice
-    /// between several: most of them have Romans.
+    /// between several: most of them have Romans. Whoever has the pictures of another game's tribe
+    /// is called after that one, with the tribe whose economy it has.
     pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
-        let Some(t) = s.place(n).and_then(|p| p.tribe) else { return self.t("by-chance") };
+        let tribe = s.place(n).and_then(|p| p.tribe);
+        if let Some(guise) = s.place(n).and_then(|p| p.guise) {
+            let economy = tribe.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t));
+            return format!("{} {} ({economy})", crate::world::badge(crate::world::tag(guise.game)), self.tribe_name(guise));
+        }
+        let Some(t) = tribe else { return self.t("by-chance") };
         let name = self.tribe_name(t);
         match s.all_tribes(n).iter().any(|o| o.game != t.game) {
             true => format!("{} {name}", crate::world::badge(crate::world::tag(t.game))),
@@ -359,7 +365,7 @@ impl Menu {
         let (mut tribe, mut team, mut state) = (Cell::Empty, Cell::Empty, Cell::Empty);
         if s.taken(n) {
             let name = self.tribe_at(s, n);
-            tribe = if mine && !p.fixed { cell(format!("tribe:{n}"), name, "tribe-help") } else { Cell::Note(name.into()) };
+            tribe = if mine && self.can_choose_tribe(s, n) { cell(format!("tribe:{n}"), name, "tribe-help") } else { Cell::Note(name.into()) };
             let name = self.team_name(p.team);
             team = if mine && !s.campaign { cell(format!("team:{n}"), name, "team-help") } else { Cell::Note(name.into()) };
             state = self.state_cell(s, n);

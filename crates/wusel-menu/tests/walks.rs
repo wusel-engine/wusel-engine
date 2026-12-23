@@ -295,6 +295,57 @@ fn four_at_one_screen() {
 }
 
 #[test]
+fn egyptians_with_the_economy_of_the_trojans() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    let place = |d: &Desk, n: u8| d.menu.world.setup.as_ref().unwrap().place(n).unwrap().clone();
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let (s3, s4) = (|number| Tribe { game: GameId::S3, number }, |number| Tribe { game: GameId::S4, number });
+    // they stand below the tribes of the map's game, each with the economy it usually has
+    let s = d.menu.world.setup.clone().unwrap();
+    let first = 1 + s.all_tribes(own).len();
+    let egyptians = s.guises(own).iter().position(|g| *g == (s3(1), s4(4))).expect("Egyptians");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list is longer than its window)
+    d.ui.focus(0, format!("choice:{}", first + egyptians).as_str(), 0);
+    d.wait(0.6);
+    let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
+    assert!(d.reads("Egyptians") && d.reads("Economy: Trojans"), "{:?}", texts(&d));
+    d.click(&format!("choice:{}", first + egyptians));
+    assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(4)), Some(s3(1))));
+    d.wait(0.4);
+    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    // now there is a line for every economy they can have
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    let variants = d.menu.world.setup.as_ref().unwrap().variants(own, s3(1));
+    let vikings = variants.iter().position(|v| *v == s4(1)).expect("Vikings");
+    d.click(&format!("choice:{}", first + egyptians + vikings));
+    assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(1)), Some(s3(1))));
+    // a computer player is arranged on its own page
+    let other = if own == 1 { 2 } else { 1 };
+    d.click(&format!("who:{other}"));
+    d.wait(0.4);
+    d.click("ai:s4");
+    let s = d.menu.world.setup.clone().unwrap();
+    let amazons = s.guises(other).iter().position(|g| g.0 == s3(3)).expect("Amazons");
+    d.click(&format!("its-tribe:{}", 1 + s.all_tribes(other).len() + amazons));
+    assert_eq!((place(&d, other).tribe, place(&d, other).guise), (Some(s4(1)), Some(s3(3))));
+    d.push(1, B::East);
+    d.click("begin");
+    let s = started(&d).expect("a match has begun");
+    assert_eq!((s.place(own).unwrap().guise, s.place(other).unwrap().guise), (Some(s3(1)), Some(s3(3))));
+}
+
+#[test]
 fn a_map_from_the_community() {
     let mut d = desk(sample::full());
     d.show("library");

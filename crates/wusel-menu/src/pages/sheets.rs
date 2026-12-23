@@ -25,10 +25,33 @@ fn parts(cell: &str) -> Option<(&str, u8)> {
     Some((what, n.parse().ok()?))
 }
 
+/// A line in the list of tribes: whose economy and rules (`None`: by chance), and whose pictures
+/// if they are another one's.
+#[derive(Clone, Copy, PartialEq)]
+struct Played {
+    tribe: Option<Tribe>,
+    guise: Option<Tribe>,
+}
+
 impl Menu {
-    /// Tribes for a place; `None`: by chance.
-    fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Option<Tribe>> {
-        std::iter::once(None).chain(s.all_tribes(n).into_iter().map(Some)).collect()
+    /// Tribes for a place: chance, those that play there, and those of another game that only lend
+    /// their pictures. Of the one that is chosen now there is a line for every economy it can have.
+    fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
+        let Some(p) = s.place(n) else { return Vec::new() };
+        let chance = (!p.fixed).then_some(None).into_iter();
+        let tribes = s.all_tribes(n).into_iter().filter(|t| !p.fixed || Some(*t) == p.tribe).map(Some);
+        let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
+        for (guise, usual) in s.guises(n) {
+            let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
+            let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
+            all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
+        }
+        all
+    }
+
+    /// There is something to choose in the list of tribes.
+    pub(crate) fn can_choose_tribe(&self, s: &Setup, n: u8) -> bool {
+        s.place(n).is_some_and(|p| !p.fixed) || !s.guises(n).is_empty()
     }
 
     fn team_choices(s: &Setup) -> Vec<u8> {
@@ -36,11 +59,20 @@ impl Menu {
     }
 
     fn tribe_items(&self, s: &Setup, n: u8, name: &str) -> Items {
-        let now = s.place(n).and_then(|p| p.tribe);
+        let now = s.place(n).map(|p| Played { tribe: p.tribe, guise: p.guise });
         let all = self.tribe_choices(s, n);
-        let make = |(i, t): (usize, &Option<Tribe>)| {
+        let make = |(i, p): (usize, &Played)| {
             let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{i}")), "") };
-            match t {
+            // the pictures of another game: whose economy goes with them stands beside
+            let item = match (p.guise, p.tribe) {
+                (Some(_), Some(t)) => Item {
+                    note: self.tw("guise-note", &[("tribe", &self.tribe_name(t))]).into(),
+                    help: self.t("guise-help").into(),
+                    ..item
+                },
+                _ => item,
+            };
+            match &p.guise.or(p.tribe) {
                 None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
                 Some(t) => {
                     let game = tag(t.game);
@@ -50,7 +82,7 @@ impl Menu {
             }
         };
         let items = all.iter().enumerate().map(make).collect();
-        Items { chosen: all.iter().position(|t| *t == now), ..Items::new(name, items) }
+        Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
     }
 
     fn color_items(&self, s: &Setup, n: u8, name: &str) -> Items {
@@ -114,14 +146,14 @@ impl Menu {
 
     fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
         let Some(s) = &self.world.setup else { return };
-        let Some(tribe) = self.tribe_choices(s, n).get(choice).copied() else { return };
-        if let Some(t) = tribe.filter(|t| !self.world.installed(tag(t.game))) {
+        let Some(Played { tribe, guise }) = self.tribe_choices(s, n).get(choice).copied() else { return };
+        if let Some(t) = guise.or(tribe).filter(|t| !self.world.installed(tag(t.game))) {
             let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
             return self.no_files(ui, &self.tribe_name(t), text);
         }
         match self.own_at(s, n) {
-            Some(local) => self.wish(Wish::Tribe { local, tribe }),
-            None => self.change(|s| _ = s.give_tribe(n, tribe)),
+            Some(local) => self.wish(Wish::Guise { local, tribe, guise }),
+            None => self.change(|s| _ = s.give_guise(n, tribe, guise)),
         }
     }
 
@@ -199,7 +231,7 @@ impl Menu {
                 let names = levels.iter().map(|l| self.level_name(l)).collect();
                 page = page.with("level", Body::Pick(self.pick("level", "level", names, usize::from(c.level).saturating_sub(1))));
             }
-            if !p.fixed {
+            if self.can_choose_tribe(s, n) {
                 page = page.with("tribe", Body::Items(self.tribe_items(s, n, "its-tribe")));
             }
         }
@@ -294,10 +326,9 @@ impl Menu {
                 } else if let Some(c) = name.strip_prefix("its-color:").and_then(|c| c.parse().ok()) {
                     self.set_color(n, c);
                 } else if let Some(t) = name.strip_prefix("its-tribe:").and_then(|t| t.parse::<usize>().ok()) {
-                    let tribe = self.tribe_choices(s, n).get(t).copied().flatten();
-                    let here = tribe.is_none_or(|t| self.world.installed(tag(t.game)));
-                    if here {
-                        self.change(|s| _ = s.give_tribe(n, tribe));
+                    let Some(Played { tribe, guise }) = self.tribe_choices(s, n).get(t).copied() else { return false };
+                    if guise.or(tribe).is_none_or(|t| self.world.installed(tag(t.game))) {
+                        self.change(|s| _ = s.give_guise(n, tribe, guise));
                     }
                 }
                 return false;
