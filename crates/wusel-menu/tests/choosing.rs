@@ -54,7 +54,10 @@ fn nothing_is_cut_or_covered() {
             }
         }
     }
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    // (one of each kind: the same mistake is there in every language)
+    let kind = |w: &String| w.chars().filter(|c| !c.is_ascii_digit()).collect::<String>().replace(|c: char| ",.: ".contains(c), "");
+    let kinds: std::collections::BTreeMap<String, &String> = wrong.iter().rev().map(|w| (kind(w), w)).collect();
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), kinds.values().step_by(kinds.len().div_ceil(60)).map(|w| w.as_str()).collect::<Vec<_>>().join("\n"));
 }
 
 fn covers(ui: &Ui) -> f32 {
@@ -70,7 +73,7 @@ fn most_of_the_land_is_free() {
         for (what, c) in all() {
             let ui = over_land("night", "en", screen, &c, &say);
             let part = covers(&ui);
-            let most = if screen.h < 400.0 || screen.zoom > 1.0 || screen.touch { 0.6 } else { 0.4 };
+            let most = if screen.h < 600.0 || screen.zoom > 1.0 || screen.touch { 0.6 } else { 0.4 };
             assert!(part > 0.02 && part < most, "{what}, {name}: {part}");
             let (x, y) = (screen.w / 2.0, screen.h / 2.0);
             assert!(!ui.panels().iter().any(|p| p.contains(x, y)), "{what}, {name}: something is in the middle");

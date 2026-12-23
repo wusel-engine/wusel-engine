@@ -89,14 +89,14 @@ pub fn clock(seconds: u16) -> String {
 }
 
 /// There is room for so many letters of a name.
-fn short(name: &str) -> String {
-    let mut left = 20i32;
+pub fn short(name: &str) -> String {
+    let mut left = 18i32;
     let fits = |c: &char| {
         left -= if *c >= '\u{2e80}' { 2 } else { 1 };
         left >= 0
     };
     let kept: String = name.chars().take_while(fits).collect();
-    if kept.len() < name.len() { format!("{}…", kept.trim_end()) } else { kept }
+    if kept.len() < name.len() { format!("{}…", kept.trim_end_matches([' ', ',', '('])) } else { kept }
 }
 
 impl Choosing {

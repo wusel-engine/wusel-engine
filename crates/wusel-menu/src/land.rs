@@ -198,7 +198,7 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
         row(kids.collect()).gap(if small { 2.0 } else { 10.0 }).align(Align::Start, Align::Center)
     };
     let rows: Vec<Node> = p.rows.iter().map(one).collect();
-    let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(360.0)) };
+    let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(430.0)) };
     n.plate(bar_plate(theme))
 }
 
@@ -216,7 +216,7 @@ fn talk(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 
 /// Least size of a button of the bars.
 fn button_side(room: &Room) -> (f32, f32) {
-    if room.finger > 90.0 { (room.finger + 6.0, room.finger + 6.0) } else { (58.0, 0.0) }
+    if room.finger > 90.0 { (room.finger + 6.0, room.finger + 6.0) } else { (room.finger.max(58.0), 0.0) }
 }
 
 /// Buttons with a sign only; what they are called is their help.
