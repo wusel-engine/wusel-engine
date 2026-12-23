@@ -362,7 +362,7 @@ def _(s, b, x):
     craft(s, b, x, firepot)
 
 
-@figure("s4-viking-ammoman", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **IRONMEN, **dict(mitt=C(44, 38, 42, shine=.2))}, ammunition(13, ("coal", "sulfur")))
+@figure("s4-viking-ammoman", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **IRONMEN, **dict(mitt=C(44, 38, 42, shine=.06, rough=.55))}, ammunition(13, ("coal", "sulfur")))
 def _(s, b, x):
     """Bald but for a singed red ring, bare arms, black gloves; his kegs hold thunder."""
     face(s, b, brow="hair", nose=1.1)
