@@ -37,6 +37,7 @@
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
 //! | Decisions | in several ticks, so that none takes long |
 //! | Pioneers | carriers without work take land |
+//! | Mana | with the first weapons, and twice as much of it |
 //! | Attacks | with most of the army, on towers close to the own land first, and on somebody at home only when the whole army is stronger |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
@@ -413,27 +414,9 @@ impl Mind {
             }
             _ => {
                 self.tidy(s, commands);
-                self.debug(s);
                 Phase::Rest
             }
         };
-    }
-
-    // DEBUG: to be removed
-    fn debug(&mut self, s: &Scene) {
-        if std::env::var_os("WUSEL_AI_LOG").is_none() {
-            return;
-        }
-        let now = s.v.now();
-        let wishes = self.wish(s);
-        let poor: Vec<_> = wishes.iter().map(|&k| (k, self.can_afford(s, k))).collect();
-        println!(
-            "MIND {} {}:{:02} wishes {:?} budget {:?} spare {:?} no_place {:?} needs {:?} soldiers {} pioneers {} no_stones {} stones {} trees {} room {} lacks_tool {:?} idle {:?}",
-            self.me + 1, now / 60_000, now / 1000 % 60, poor, economy::budget(s), economy::spare(s),
-            self.books.no_place.keys().collect::<Vec<_>>(), self.needs(s, false), !self.needs_soldiers,
-            0, self.books.no_stones, s.home.stones.len(), s.home.trees.len(),
-            s.census.free_grass(s.home), self.books.lacks(), self.growth.idle_kinds()
-        );
     }
 
     /// Everything about soldiers, in the order of what is most important.

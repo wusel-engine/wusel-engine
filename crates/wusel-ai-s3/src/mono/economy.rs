@@ -95,13 +95,6 @@ pub struct Books {
     pub(super) wants_house: Option<BuildingKind>,
 }
 
-impl Books {
-    // DEBUG: to be removed
-    pub(super) fn lacks(&self) -> (bool, bool) {
-        (self.lacks_tool, self.lacks_scythe)
-    }
-}
-
 /// Planks and stones that no site waits for.
 pub(super) fn spare(s: &Scene) -> [i64; 2] {
     let requests = &s.v.state().economy.requests;

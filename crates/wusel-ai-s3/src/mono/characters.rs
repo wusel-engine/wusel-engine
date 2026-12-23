@@ -133,6 +133,18 @@ impl Character {
                 order.insert(barrack + 1 + i, entry);
             }
         }
+        // mana makes every soldier better, so the first comes with the first weapons
+        let mana: &[BuildingKind] = match people {
+            People::Roman => &[Winegrower, Temple],
+            People::Egyptian => &[Brewery, Temple],
+            People::Asian => &[RiceFarm, Distillery, Temple],
+            People::Amazon => &[Beekeeping, MeadBrewery, Temple],
+        };
+        for (after, count) in [((IronMine, 2), 1), ((Weaponsmith, 2), 2)] {
+            order.retain(|o| o.1 != count || !mana.contains(&o.0));
+            let at = order.iter().position(|o| *o == after).map_or(order.len(), |i| i + 1);
+            order.splice(at..at, mana.iter().map(|&kind| (kind, count)));
+        }
         order
     }
 }

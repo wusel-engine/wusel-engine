@@ -29,8 +29,13 @@ const NEAR: i32 = 10;
 const CLOSE: i32 = 5;
 /// On the way there they may be a little weaker than when they set out.
 const SLACK: u32 = 85;
-/// A tower that was too strong is left alone for so long.
+/// A tower that was too strong is left alone for so long, and its owner for longer, if the player
+/// had to come there to see how strong they are.
 const LEFT_ALONE: u32 = 60_000;
+const BEATEN: u32 = 4 * MINUTE;
+/// Of all who are not in towers so many must go, in percent of those the character would send. A
+/// few of many would only be killed one after the other.
+const MOST_OF_THEM: usize = 70;
 /// So far away a tower counts as twice as well defended.
 const FAR: i64 = 30;
 /// Towers closer to the own ones than this are attacked first, or those not much farther away than
@@ -91,8 +96,9 @@ struct Campaign {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct War {
     campaign: Option<Campaign>,
-    /// Towers that are left alone, and until when.
+    /// Towers that are left alone, and until when, and the same of players.
     spared: BTreeMap<BuildingId, u32>,
+    beaten_by: BTreeMap<u8, u32>,
     /// Of [`Habit::Waves`]: whether it attacks now, and until when that is so.
     attacks: bool,
     turn: u32,
@@ -128,12 +134,16 @@ impl Mind {
     /// Goes on with the attack there is.
     pub(super) fn follow_campaign(&mut self, f: &Field, free: &mut Vec<&Movable>) {
         self.war.spared.retain(|_, until| *until > f.s.v.now());
+        self.war.beaten_by.retain(|_, until| *until > f.s.v.now());
         let Some(mut campaign) = self.war.campaign.take() else { return };
         let (front, side) = (those(free, &campaign.front), those(free, &campaign.side));
         let all: Vec<&Movable> = front.iter().chain(&side).copied().collect();
         // it is ours now, or gone, or somebody else was faster
         let fort = f.forts.iter().find(|fort| fort.b.id == campaign.target && fort.b.player == campaign.owner);
-        let Some(fort) = fort.filter(|_| all.iter().any(|m| is_infantry(m))) else { return };
+        let Some(fort) = fort else { return };
+        if !all.iter().any(|m| is_infantry(m)) {
+            return self.is_beaten(f, campaign.owner);
+        }
         let door = fort.b.door();
         let now = f.s.v.now();
         let strength = f.sum(&all, door);
@@ -151,6 +161,7 @@ impl Mind {
             let mode = if campaign.step == Step::Attack { Mode::Walk } else { Mode::Attack };
             self.post.send_all(f, &all, f.refuge(center, door), mode, CLOSE);
             self.war.spared.insert(campaign.target, now + LEFT_ALONE);
+            self.is_beaten(f, campaign.owner);
             without(free, &all);
             return;
         }
@@ -187,6 +198,12 @@ impl Mind {
         self.post.send_all(f, &side, aside, Mode::Attack, CLOSE);
         without(free, &all);
         self.war.campaign = Some(campaign);
+    }
+
+    fn is_beaten(&mut self, f: &Field, by: u8) {
+        if !f.s.v.sees_all() {
+            self.war.beaten_by.insert(by, f.s.v.now() + BEATEN);
+        }
     }
 
     /// Whether this is a time for attacks.
@@ -245,7 +262,8 @@ impl Mind {
     pub(super) fn inferior(&self, f: &Field) -> Vec<u8> {
         let ratio = i64::from(self.careful(self.character.campaigns.army));
         let army = self.army(f);
-        f.s.v.enemies().filter(|&p| ratio == 0 || army * 100 >= self.army_of(f, p) * ratio).collect()
+        let is_weaker = |p: u8| ratio == 0 || army * 100 >= self.army_of(f, p) * ratio;
+        f.s.v.enemies().filter(|&p| !self.war.beaten_by.contains_key(&p) && is_weaker(p)).collect()
     }
 
     /// The tower that is worst defended, not too far away.
@@ -329,6 +347,9 @@ impl Mind {
         others.sort_unstable_by_key(|m| (m.pos.distance(rally), m.id));
         let count = others.len() * campaigns.commit as usize / 100;
         chosen.extend(others.drain(..count));
+        if chosen.len() * 10_000 < f.soldiers.len() * campaigns.commit as usize * MOST_OF_THEM {
+            return false;
+        }
         let mut campaign = Campaign {
             target: fort.b.id,
             owner: fort.b.player,
