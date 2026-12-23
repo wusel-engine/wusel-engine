@@ -722,6 +722,8 @@ pub struct Scene {
     rows: Vec<u32>,
     /// The other games in a match with them.
     guests: Option<crate::among::Guests>,
+    /// The replay shows what a player of one of them sees.
+    sight: Option<crate::among::Sight>,
     /// Milliseconds of game time not yet simulated.
     acc_ms: f32,
     /// Local player.
@@ -1026,6 +1028,7 @@ impl Scene {
             batch: Batch::default(),
             rows: Vec::new(),
             guests,
+            sight: None,
             acc_ms: 0.0,
             player,
             texture_set,
@@ -1354,6 +1357,7 @@ impl Scene {
         self.player = view.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
+        self.sight = (view > 0 && g.is_guest(view)).then(Default::default);
         if view == 0 {
             self.mil.fog_on = false;
             self.mil.fog = None;
@@ -2814,6 +2818,11 @@ impl Scene {
     pub(crate) fn prepare_in(&mut self, gpu: &Gpu, rect: [u32; 4]) {
         let (w, h) = (rect[2].max(1), rect[3].max(1));
         crate::fps::begin();
+        if let (Some(sight), Some(mixed)) = (&mut self.sight, self.session.running().mixed())
+            && self.mil.fog_on
+        {
+            sight.look(&mut self.mil.fog, mixed, self.player - 1);
+        }
         self.refresh_world(gpu, self.land_rect(w, h));
         self.view = (w, h);
         self.scan_markers(1500);

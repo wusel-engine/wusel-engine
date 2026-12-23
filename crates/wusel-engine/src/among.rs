@@ -284,6 +284,12 @@ pub struct Backdrop {
 struct View {
     scene: Scene,
     player: Option<u8>,
+    sight: Sight,
+}
+
+/// What a player of another game sees in a picture of Settlers IV.
+#[derive(Default)]
+pub struct Sight {
     /// What the player knows of each node of Settlers II, by [`knowledge`], or of each point of
     /// Settlers III, by [`knows`].
     known: Vec<u8>,
@@ -339,7 +345,7 @@ impl Backdrop {
         let mut scene = Scene::of_parts(parts, real, None, 1.0);
         scene.watch_only();
         std::mem::swap(session, &mut scene.session);
-        Ok(View { scene, player, known: Vec::new(), seen: 0 })
+        Ok(View { scene, player, sight: Sight::default() })
     }
 
     /// After every tick of the match: shots, smoke and the like.
@@ -372,7 +378,7 @@ impl Backdrop {
         for (i, at) in views.iter().enumerate() {
             let (before, rest) = self.views.split_at_mut(i);
             let view = &mut rest[0];
-            view.look(session.running(), self.game, at.player);
+            view.look(session.running(), at.player);
             let mut lender = owner.as_deref_mut().or(before.first_mut().map(|v| &mut v.scene));
             if let Some(lender) = &mut lender {
                 view.scene.land_pipe.follow(&gpu.device, &lender.land_pipe);
@@ -401,7 +407,7 @@ impl Backdrop {
 
 impl View {
     /// Brings the fog up to what the player knows by the rules of his game.
-    fn look(&mut self, m: &Match, game: GameId, player: Option<u8>) {
+    fn look(&mut self, m: &Match, player: Option<u8>) {
         let Some(mixed) = m.mixed() else { return };
         let mil = &mut self.scene.mil;
         if player != self.player {
@@ -413,13 +419,21 @@ impl View {
             mil.fog = None;
             return;
         };
-        let fog = mil.fog.get_or_insert_with(|| {
+        self.sight.look(&mut mil.fog, mixed, player);
+    }
+}
+
+impl Sight {
+    /// Brings the fog up to what the player (counted from 0) knows by the rules of his game.
+    pub fn look(&mut self, fog: &mut Option<Fog>, mixed: &Mixed, player: u8) {
+        if !fog.as_ref().is_some_and(Fog::is_given) {
             self.known.clear();
-            Fog::given(&mixed.s4, player + 1)
-        });
-        match (game, mixed.s2(), mixed.s3()) {
-            (GameId::S3, _, Some(state)) => self.seen = look_as_s3(fog, &mut self.known, self.seen, state, player),
-            (_, Some(state), _) => look_as_s2(fog, &mut self.known, mixed, state, player),
+            *fog = Some(Fog::given(&mixed.s4, player + 1));
+        }
+        let Some(fog) = fog else { return };
+        match (mixed.s2(), mixed.s3()) {
+            (_, Some(state)) if mixed.plays_s3(player + 1) => self.seen = look_as_s3(fog, &mut self.known, self.seen, state, player),
+            (Some(state), _) if mixed.plays_s2(player + 1) => look_as_s2(fog, &mut self.known, mixed, state, player),
             _ => {}
         }
     }
