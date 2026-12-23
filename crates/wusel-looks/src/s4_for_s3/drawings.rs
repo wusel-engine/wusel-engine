@@ -65,8 +65,6 @@ pub fn stand_ins() -> Vec<StandIn> {
         for &kind in Settler::ALL {
             add(format!("settler {kind:?}"), table::settler(kind, tribe));
         }
-        let jetty = Found { name: "jetty", tribe, note: "that of Settlers III", wanted: "Jetty" };
-        add("jetty of harbours".into(), jetty);
     }
     all
 }
@@ -87,7 +85,7 @@ mod tests {
         }
         assert!(all.iter().all(|s| !s.note.is_empty()));
         // Nothing may be added to the list unnoticed.
-        assert!(all.len() <= 44, "{}", all.len());
+        assert!(all.len() <= 40, "{}", all.len());
     }
 
     #[test]

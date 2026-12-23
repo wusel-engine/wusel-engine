@@ -13,11 +13,13 @@ pub enum Drawing {
     Cleaver,
     RollingPin,
     Boat,
+    /// A piece of a jetty, which goes on in any direction.
+    Jetty,
 }
 
 impl Drawing {
-    pub const ALL: [Self; 5] =
-        [Self::Tongs, Self::Crucible, Self::Cleaver, Self::RollingPin, Self::Boat];
+    pub const ALL: [Self; 6] =
+        [Self::Tongs, Self::Crucible, Self::Cleaver, Self::RollingPin, Self::Boat, Self::Jetty];
 }
 
 type Point = [f32; 2];
@@ -88,7 +90,38 @@ fn strokes(what: Drawing) -> Vec<Stroke> {
             stroke([18.0, 14.5], [18.5, 19.0], [1.2, 1.2], LIGHT_WOOD),
             stroke([28.0, 13.0], [28.5, 17.5], [1.2, 1.2], LIGHT_WOOD),
         ],
+        Drawing::Jetty => jetty(),
     }
+}
+
+/// Planks on two beams, between two posts.
+fn jetty() -> Vec<Stroke> {
+    const FRESH: [u8; 3] = [186, 134, 78];
+    const GREY: [u8; 3] = [150, 112, 72];
+    // Half the length of each plank: the outer ones are shorter.
+    const PLANKS: [(f32, [u8; 3]); 7] = [
+        (4.5, FRESH),
+        (6.5, LIGHT_WOOD),
+        (8.0, WOOD),
+        (8.5, LIGHT_WOOD),
+        (8.0, GREY),
+        (6.5, LIGHT_WOOD),
+        (4.5, WOOD),
+    ];
+    let mut all = vec![
+        stroke([8.0, 24.0], [35.0, 12.0], [1.6, 1.6], DARK_WOOD),
+        stroke([13.0, 28.0], [40.0, 16.0], [1.6, 1.6], DARK_WOOD),
+    ];
+    all.extend(PLANKS.iter().enumerate().map(|(n, &(half, color))| {
+        let (x, y) = (9.0 + n as f32 * 4.9, 24.6 - n as f32 * 1.55);
+        let (dx, dy) = (half * 0.86, half * 0.62);
+        stroke([x - dx, y - dy], [x + dx, y + dy], [2.0, 2.0], color)
+    }));
+    for (x, y) in [(7.0, 20.0), (39.0, 20.5)] {
+        all.push(stroke([x, y + 3.0], [x, y - 5.0], [1.9, 1.7], DARK_WOOD));
+        all.push(stroke([x - 0.3, y - 5.6], [x + 0.3, y - 5.6], [1.5, 1.5], LIGHT_WOOD));
+    }
+    all
 }
 
 /// How far inside a stroke a point is (negative: outside), and its light.
