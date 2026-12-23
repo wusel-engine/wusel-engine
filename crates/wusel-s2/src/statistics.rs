@@ -171,6 +171,7 @@ impl State {
     fn has_superiority(&self, best: usize, team: u32) -> bool {
         let strength = |p: usize| match self.players[p].defeated {
             true => 0,
+            false if self.is_first(p as u8) => self.score(p as u8)[2].into(),
             false => u64::from(self.players[p].statistics.current[Stat::Military].max(0) as u32),
         };
         let ours = |p: usize| p == best || team & 1 << p != 0;
@@ -180,6 +181,13 @@ impl State {
             own += if ours(p) { strength(p) } else { 0 };
         }
         own * 100 > all * 74
+    }
+
+    /// In the first game nobody wins before there are a few houses in the world.
+    fn is_settled(&self) -> bool {
+        let first = (0..self.players.len() as u8).filter(|&p| self.is_first(p));
+        let points: Vec<u32> = first.map(|p| self.score(p)[1]).collect();
+        points.is_empty() || points.iter().sum::<u32>() >= 50
     }
 
     pub(crate) fn check_objective(&mut self) {
@@ -218,7 +226,9 @@ impl State {
         }
         let needed = |points: u32| match self.settings.objective {
             Objective::ConquerThreeQuarters => points * 4 >= total * 3,
-            Objective::Superiority => points * 100 > total * 74 && self.has_superiority(best, best_team),
+            Objective::Superiority => {
+                points * 100 > total * 74 && self.has_superiority(best, best_team) && self.is_settled()
+            }
             _ => points == total,
         };
         if needed(most) || needed(team_most) {

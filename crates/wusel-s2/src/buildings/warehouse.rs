@@ -359,7 +359,15 @@ impl State {
     /// Soldiers for a military building; which ranks come first is a setting of the player.
     pub(crate) fn send_troops(&mut self, id: ObjId, building: ObjId, counts: &mut [u32; RANKS], max: &mut u32) {
         let player = self.node(id).player;
-        let strong_first = self.player(player).military_settings[1] >= MILITARY_SCALE[1] / 2;
+        let mut strong_first = self.player(player).military_settings[1] >= MILITARY_SCALE[1] / 2;
+        if let Some(first) = self.player(player).first {
+            // The houses get the best knights, but some stay in the castle.
+            strong_first = true;
+            if self.building(id).typ == BuildingType::Headquarters {
+                let inside: u32 = SOLDIERS.iter().map(|&job| self.warehouse(id).people(job)).sum();
+                *max = (*max).min(inside.saturating_sub(first.castle_knights.into()));
+            }
+        }
         for i in 0..RANKS {
             let rank = if strong_first { RANKS - 1 - i } else { i };
             let job = SOLDIERS[rank];
@@ -692,6 +700,11 @@ impl State {
         }
         choice.extend(Job::ALL.into_iter().map(Item::Job));
         choice.retain(|&item| warehouse.orders(item).send && warehouse.count(item) > 0);
+        if let Some(first) = self.player(self.node(id).player).first {
+            // Goods in the player's order, and people beside them.
+            let next = first.evacuation.into_iter().map(Item::Good).find(|i| choice.contains(i));
+            choice.retain(|&i| matches!(i, Item::Job(_)) || Some(i) == next);
+        }
         if choice.is_empty() {
             // The flag calls when there is room again.
             return;
