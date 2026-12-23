@@ -214,7 +214,7 @@ impl Look for S4Look {
     }
 
     fn bowl(&self, _: People, _: f32, _: &mut Parts) -> bool {
-        // part of the temple's own picture
+        // The temples of Settlers IV have none; the drink itself stands beside them as a stack.
         true
     }
 
