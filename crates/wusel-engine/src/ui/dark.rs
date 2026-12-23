@@ -233,7 +233,9 @@ impl Ui {
         match b.btype {
             set::FARM => {
                 line(self, slaves(play::FARM_SLAVES));
-                line(self, tr!("ui-dark-sphere", mushrooms = SPHERE, n = g.sphere_mana(id)));
+                line(self, tr!("ui-dark-sphere", n = g.sphere_mana(id)));
+                let filled = g.dark.farms.get(&id).map_or(0, |f| f.sphere);
+                line(self, tr!("ui-dark-mushrooms", n = filled, max = SPHERE));
             }
             _ => {
                 if let Some(kind) = g.dark_seat(id) {
