@@ -139,7 +139,7 @@ impl State {
             let building = self.building(id);
             if building.node.player == player
                 && Some(id) != except
-                && !building.never_occupied()
+                && building.holds_land()
                 && size.distance(p, self.pos(id)) <= self.military_sight(self.numbers.house(building.typ).territory)
             {
                 return true;

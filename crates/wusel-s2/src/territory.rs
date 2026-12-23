@@ -93,7 +93,7 @@ impl State {
             return 0;
         }
         match &self.get(id).kind {
-            Kind::Building(building) if !building.never_occupied() => self.house(id).territory,
+            Kind::Building(building) if building.holds_land() => self.house(id).territory,
             Kind::Site(site) if site.typ == BuildingType::HarborBuilding => self.numbers.house(site.typ).territory,
             _ => 0,
         }

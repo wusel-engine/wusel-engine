@@ -72,7 +72,8 @@ impl State {
         Ok(())
     }
 
-    /// Is there a building or site that holds land for this player close by?
+    /// Is there a military building, its site or a headquarters of this player close by? Harbours do
+    /// not count, a colony is too small for that.
     pub fn military_building_near(&self, p: Pt, player: u8) -> bool {
         self.world.size().around(p, self.book(player).military_distance).into_iter().any(|q| {
             let typ = self.object_at(q).and_then(|id| match &self.get(id).kind {
@@ -80,10 +81,8 @@ impl State {
                 Kind::Site(s) => Some(s.typ),
                 _ => None,
             });
-            let holds = |t: BuildingType| {
-                t.is_military() || matches!(t, BuildingType::Headquarters | BuildingType::HarborBuilding)
-            };
-            typ.is_some_and(holds) && self.world.owner(q) == player + 1
+            let counts = |t: BuildingType| t.is_military() || t == BuildingType::Headquarters;
+            typ.is_some_and(counts) && self.world.owner(q) == player + 1
         })
     }
 
