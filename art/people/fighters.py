@@ -624,9 +624,9 @@ def _(s, b, x, rank):
     if rank == 3:
         banded(s, b, "blue", "dark", .46, False, None, 1)
     strap(s, b, [(.95, 70, 2.9, 3.7), (.8, 40, 4.3, 5.3), (.5, 0, 5.4, 6.0), (.22, -50, 5.7, 6.2)], 1.5, "dark")
-    bag(s, b, "leather", 1, 1.6)
+    bag(s, b, "leather", 1, 1.9)
     for i in range(3):  # stones look out of the bag
-        s.blob(b.at(0)[0] + b.at(0)[1] @ V(1.2 - 1.3 * i, b.b["belly"][1] + 2.2, 1.2), (1.1,) * 3, "shot", n=(6, 8))
+        s.blob(b.at(0)[0] + b.at(0)[1] @ V(2.0 - 1.9 * i, b.b["belly"][1] + 2.5, 1.5 + (i == 1) * .7), (1.5,) * 3, "shot", n=(6, 8))
     k, t = x.get("load"), x.get("t") or 0
     h = b.arms["R"][2]
     if k == "sling":
@@ -637,23 +637,28 @@ def _(s, b, x, rank):
             s.blob(p + V(.2, 0, -1.6), (1.6,) * 3, "shot", n=(7, 9))
         elif t < .72:
             a = 2 * math.pi * 3.4 * (t - .16) / .56
-            e = V(-math.cos(a) * 11.5, math.sin(a) * 11.5, 2.2) * max(w, .4)
-            s.tube([h, h + e * .5 + V(0, 0, .4), h + e], [.7, .7, 1.0], "rope", 5, 3)
-            s.blob(h + e, (2.0,) * 3, "shot", n=(7, 9))
+            reach = 11.5 * max(w, .4)
+            at = lambda a: h + V(-math.cos(a) * reach, math.sin(a) * reach, 2.2 * max(w, .4))
+            for m in (1, -1):
+                s.tube([h, (h + at(a)) / 2 + V(0, 0, .9 * m), at(a)], [.6, .6, .8], "rope", 5, 3)
+            s.blob(at(a), (2.2,) * 3, "shot", n=(7, 9))
+            if w > .5:  # the way it came
+                s.tube([at(a - .28 - .17 * i) for i in range(12)], [.95 - .07 * i for i in range(12)], "whirl", 5, 1)
         else:
             e = V(7.5, 0, -2.0 - 16 * (t - .72))
             s.tube([h, h + e * .5 + V(0, .3, .8), h + e], [.6, .55, .5], "rope", 5, 3)
-            if t < .80:
-                s.blob(h + V(4 + 90 * (t - .74), 0, 4.0), (2.0,) * 3, "shot", n=(7, 9))
+            if t < .88:
+                s.blob(h + V(5 + 130 * (t - .74), 0, 3.6 - 30 * (t - .74)), (2.2,) * 3, "shot", n=(7, 9))
     else:
-        a = -math.pi / 2 if x.get("t") is None else 2 * math.pi * t - math.pi / 2  # it turns slowly at his side
-        e = b.H @ V(-math.cos(a) * 10.5, -1.6, math.sin(a) * 10.5)
+        a = .45 * math.sin(2 * math.pi * t)  # it hangs from the hand and swings with the step
+        e = b.H @ V(math.sin(a) * 8.5, -1.8, -math.cos(a) * 8.5)
         for m in (1, -1):
-            s.tube([h, h + e * .5 + b.H @ V(.8 * m * math.sin(a), 0, .8 * m * math.cos(a)), h + e], [.7, .7, .9], "rope", 5, 3)
-        s.blob(h + e, (2.1,) * 3, "shot", n=(7, 9))
+            s.tube([h, h + e * .55 + b.H @ V(1.5 * m, 0, 0), h + e + b.H @ V(1.7 * m, 0, .4)], [.55, .55, .6], "rope", 5, 3)
+        s.blob(h + e + V(0, 0, -.5), (2.7, 1.7, 1.3), "leather", n=(6, 9))
+        s.blob(h + e + V(0, 0, .5), (2.1,) * 3, "shot", n=(7, 9))
 
 
-ranks("s3-egyptian-special", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15), rope=C(240, 206, 128), shot=C(204, 204, 204))}, dict(walk=acts.going(12, acts.one_hand((3.0, -7.4, -5.0), (0, 0, -1)), dict(load="walk")), fight=acts.slinging(25)), _)
+ranks("s3-egyptian-special", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15), rope=C(240, 206, 128), whirl=C(216, 206, 170, vary=.2), shot=C(204, 204, 204))}, dict(walk=acts.going(12, acts.one_hand((3.0, -7.4, -3.4), (0, 0, -1)), dict(load="walk")), fight=acts.slinging(25)), _)
 
 
 def _(s, b, x, rank):

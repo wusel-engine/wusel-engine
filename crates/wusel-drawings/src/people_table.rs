@@ -158,7 +158,7 @@ static S3_EGYPTIAN_AMMOMAN: [Act; 10] = [
     Act::new(Move::Take(Good::Coal), include_bytes!("../people/s3-egyptian/ammoman-take_coal.png"), [6, 7], [17, 29]),
     Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-egyptian/ammoman-take_stone.png"), [6, 7], [17, 29]),
     Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s3-egyptian/ammoman-take_sulfur.png"), [6, 7], [17, 29]),
-    Act::new(Move::Carry(Good::Ammunition), include_bytes!("../people/s3-egyptian/ammoman-walk_ammo.png"), [6, 12], [13, 30]),
+    Act::new(Move::Carry(Good::Ammunition), include_bytes!("../people/s3-egyptian/ammoman-walk_ammo.png"), [6, 12], [15, 30]),
     Act::new(Move::Carry(Good::Coal), include_bytes!("../people/s3-egyptian/ammoman-walk_coal.png"), [6, 12], [13, 30]),
     Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-egyptian/ammoman-walk_stone.png"), [6, 12], [13, 30]),
     Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s3-egyptian/ammoman-walk_sulfur.png"), [6, 12], [13, 30]),
@@ -212,20 +212,20 @@ static S3_EGYPTIAN_WARSHIP: [Act; 4] = [
 
 #[rustfmt::skip]
 static S3_EGYPTIAN_SPECIAL1: [Act; 2] = [
-    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special1-walk.png"), [6, 12], [17, 30]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special1-fight.png"), [6, 25], [22, 37]),
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special1-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special1-fight.png"), [6, 25], [30, 37]),
 ];
 
 #[rustfmt::skip]
 static S3_EGYPTIAN_SPECIAL2: [Act; 2] = [
-    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special2-walk.png"), [6, 12], [17, 30]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special2-fight.png"), [6, 25], [22, 37]),
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special2-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special2-fight.png"), [6, 25], [30, 37]),
 ];
 
 #[rustfmt::skip]
 static S3_EGYPTIAN_SPECIAL3: [Act; 2] = [
-    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special3-walk.png"), [6, 12], [17, 33]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special3-fight.png"), [6, 25], [22, 37]),
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special3-walk.png"), [6, 12], [13, 33]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special3-fight.png"), [6, 25], [30, 37]),
 ];
 
 #[rustfmt::skip]
