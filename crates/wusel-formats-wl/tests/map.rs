@@ -201,7 +201,15 @@ fn original_maps() {
         files.mount("map", path).unwrap();
         let map = Map::read(&files, "map").unwrap_or_else(|e| panic!("{path:?}: {e}"));
         assert_eq!(map.info, Info::read(&files, "map").unwrap());
-        let ids = map.ids(&data).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        // A campaign's map can bring its own units along.
+        let own = path.strip_prefix(&root).ok().and_then(|p| p.to_str()).filter(|_| map.info.own_units);
+        let own = own.map(|folder| {
+            let mut files = Files::new();
+            files.mount("", &root).unwrap();
+            load(&files, &[], &Options { scenario: Some(folder), ..Options::default() }).unwrap_or_else(|e| panic!("{path:?}: {e}"))
+        });
+        let data = own.as_ref().unwrap_or(&data);
+        let ids = map.ids(data).unwrap_or_else(|e| panic!("{path:?}: {e}"));
         let info = &map.info;
         println!(
             "{}: {}x{}, {} players, theme {}, {} terrains, {} immovables, {} critters, {} port spaces, {} scripts",
