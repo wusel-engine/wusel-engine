@@ -5,6 +5,7 @@
 //! that does a similar job; [`Found::note`] says so.
 
 use crate::equals::Tribe;
+use crate::s4::pictures::Paint;
 use wusel_drawings::Kind as Own;
 use wusel_formats_s3::contents::{Building, Good, People, Settler};
 use wusel_view_s3::look::Crop;
@@ -256,8 +257,8 @@ pub fn good(good: Good, tribe: Tribe) -> Option<&'static str> {
             _ if good == G::Rice => "GRAIN",
             _ => "HONEY",
         },
-        // blue stones, see `GEMS`
-        G::Gems => "STONE",
+        // Settlers IV has no gems: its baskets of ore, see `paint`
+        G::Gems => "GOLDORE",
         G::Sulfur | G::Chemicals => "SULFUR",
         G::GunPowder => "GUNPOWDER",
         G::CannonAmmo | G::BallistaAmmo | G::CatapultAmmo => "AMMO",
@@ -265,8 +266,10 @@ pub fn good(good: Good, tribe: Tribe) -> Option<&'static str> {
     })
 }
 
-/// Settlers IV has no gems: stones in this colour.
-pub const GEMS: [u8; 3] = [96, 190, 255];
+/// What happens to the pictures of [`good`].
+pub fn paint(good: Good) -> Paint {
+    if good == Good::Gems { Paint::Gems } else { Paint::None }
+}
 
 /// What grows on the fields, how its pictures' names begin.
 pub fn crop(crop: Crop, tribe: Tribe) -> &'static str {

@@ -11,7 +11,7 @@ use super::table::{self, Found};
 use crate::equals::Tribe;
 use std::fmt::Debug;
 use wusel_drawings::Art;
-use wusel_formats_s3::contents::{Building, Good, Settler};
+use wusel_formats_s3::contents::{Building, Settler};
 
 /// The name of the manner in which a tribe's buildings are drawn.
 pub fn manner(tribe: Tribe) -> &'static str {
@@ -65,8 +65,6 @@ pub fn stand_ins() -> Vec<StandIn> {
         for &kind in Settler::ALL {
             add(format!("settler {kind:?}"), table::settler(kind, tribe));
         }
-        let gems = Found { name: "STONE", tribe, note: "stones, tinted blue", wanted: "Gems" };
-        add(format!("good {:?}", Good::Gems), gems);
         let jetty = Found { name: "jetty", tribe, note: "that of Settlers III", wanted: "Jetty" };
         add("jetty of harbours".into(), jetty);
     }
@@ -89,7 +87,7 @@ mod tests {
         }
         assert!(all.iter().all(|s| !s.note.is_empty()));
         // Nothing may be added to the list unnoticed.
-        assert!(all.len() <= 48, "{}", all.len());
+        assert!(all.len() <= 44, "{}", all.len());
     }
 
     #[test]

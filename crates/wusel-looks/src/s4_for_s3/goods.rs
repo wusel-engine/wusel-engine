@@ -21,10 +21,8 @@ const STONE_ARC: f32 = 280.0;
 impl S4Look {
     pub(super) fn draw_stack(&self, good: Good, count: u8, out: &mut Parts) -> Option<()> {
         let pile = self.pile(table::good(good, self.tribe)?, count as u32)?;
-        let part = put(out, &Place { scale: STACK, origin: [0.0; 2] }, pile, [0.0; 2]);
-        if good == Good::Gems {
-            part.tint = table::GEMS;
-        }
+        let pile = pile.paint(table::paint(good));
+        put(out, &Place { scale: STACK, origin: [0.0; 2] }, pile, [0.0; 2]);
         Some(())
     }
 

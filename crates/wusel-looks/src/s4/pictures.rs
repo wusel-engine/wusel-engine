@@ -29,6 +29,8 @@ pub enum Paint {
     /// Dry leaves in pale and in reddish brown.
     Pale,
     Rust,
+    /// Golden ore becomes gems.
+    Gems,
     /// The large flag: one frame per player, and one step of its waving.
     Wave(u8),
 }
@@ -37,7 +39,7 @@ pub enum Paint {
 pub const WAVES: u32 = 8;
 
 impl Paint {
-    const PLAIN: [Self; 9] = [
+    const PLAIN: [Self; 10] = [
         Self::None,
         Self::Snow,
         Self::Silver,
@@ -47,6 +49,7 @@ impl Paint {
         Self::White,
         Self::Pale,
         Self::Rust,
+        Self::Gems,
     ];
 
     fn number(self) -> u64 {
@@ -185,6 +188,7 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
         Paint::White => picture::white(&mut image),
         Paint::Pale => picture::dry(&mut image, [226, 196, 176]),
         Paint::Rust => picture::dry(&mut image, [214, 134, 100]),
+        Paint::Gems => picture::gems(&mut image),
         Paint::PlayerFlag | Paint::PlayerStone | Paint::Wave(_) => {
             // The number is the first player's picture.
             let step = match picture.paint {
