@@ -251,8 +251,14 @@
 //! # Differences from the original game
 //!
 //! Those that JSettlers states itself, in its code or comments, and those that
-//! follow from the manual of the game. More are not known here; nobody compared
-//! this port with the original game.
+//! follow from the manual of the game. Only a part of the rules was compared
+//! with the running game:
+//!
+//! | what | here, as in the original | JSettlers |
+//! |---|---|---|
+//! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//!
+//! What is known to differ:
 //!
 //! | what | here, as in JSettlers | original |
 //! |---|---|---|

@@ -220,7 +220,7 @@ fn towers_hold_more_or_less_land_and_soldiers() {
         (land, t.places.len())
     };
     let (usual, places) = tiles(&[]);
-    assert_eq!(usual, 3505);
+    assert_eq!(usual, 3500);
     let (small, more) = tiles(&[("tower.territory", 15), ("0/tower.garrison.bowmen", 3), ("0/tower.garrison.infantry", 2)]);
     assert!(small * 3 < usual, "{small}");
     assert_eq!((places, more), (3, 5));
