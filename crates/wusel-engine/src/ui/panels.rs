@@ -510,21 +510,21 @@ impl Ui {
             if !e.alive || e.owner != player {
                 continue;
             }
-            if local && (sector == 0 || eco_at(e.pos) != sector) {
-                continue;
-            }
             if let Kind::Building(b) = &e.kind {
+                let btype = building::plain(b.btype);
+                // (the bar with the ornamental buildings always counts the whole realm)
+                let everywhere = !local || super::tables::is_ornament(btype);
+                if !everywhere && (sector == 0 || eco_at(e.pos) != sector) {
+                    continue;
+                }
                 let m = if b.site.is_some() { &mut sites } else { &mut done };
-                *m.entry(building::plain(b.btype)).or_default() += 1;
+                *m.entry(btype).or_default() += 1;
             }
         }
-        let hovered = self
-            .hover
-            .and_then(|(c, id)| pages.iter().any(|p| p.0 == c).then_some(id))
-            .and_then(|id| self.build_buttons.get(&id).copied());
+        let hovered = self.hover.and_then(|(c, id)| Some((c, *self.build_buttons.get(&id)?)));
         let tribe = self.tribe;
         let cost = hovered
-            .and_then(|b| {
+            .and_then(|(_, b)| {
                 // shipyard and port show the cost of their first oriented variant
                 let b = match b {
                     31 => 58,
@@ -541,8 +541,9 @@ impl Ui {
                 self.set_text(*c, plus_id, format!("+{n}"));
                 self.set_hidden(*c, plus_id, n == 0);
             }
+            let here = hovered.is_some_and(|h| h.0 == *c);
             for (id, v) in cost_ids.iter().zip(cost) {
-                self.set_text(*c, *id, v.to_string());
+                self.set_text(*c, *id, if here { v } else { 0 }.to_string());
             }
         }
     }
@@ -2311,7 +2312,20 @@ impl Ui {
             }
             return Some(UiEvent::Clicked);
         }
+        if name == "GUI_BB_EYECATCHERGENERAL_TT" {
+            // opens and closes the bar with the ornamental buildings
+            let open = self.is_open(tables::ORNAMENTS);
+            self.cancel_selection();
+            if !open {
+                self.press_radio(c, k.id);
+                self.open_container(tables::ORNAMENTS);
+            }
+            return Some(UiEvent::PlaceBuilding(None));
+        }
         if let Some(&b) = self.build_buttons.get(&k.id) {
+            if c != tables::ORNAMENTS && self.is_open(tables::ORNAMENTS) {
+                self.close_slot(3);
+            }
             if self.pressed(c, k.id) {
                 self.set_pressed(c, k.id, false);
                 self.selected_building = None;

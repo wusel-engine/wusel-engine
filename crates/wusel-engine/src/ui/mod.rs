@@ -328,20 +328,17 @@ impl Ui {
             .containers
             .iter()
             .flatten()
-            .filter(|c| (9..=13).contains(&c.index))
+            .filter(|c| (9..=13).contains(&c.index) || c.index == tables::ORNAMENTS)
         {
             for k in &c.controls {
                 let Some(abbr) = tables::abbr(tname(k.tooltip), tables::BUILD_PREFIXES) else {
                     continue;
                 };
-                if let Some((_, cands)) = tables::BUILD_BUTTONS.iter().find(|(a, _)| *a == abbr) {
-                    if let Some(v) = cands
-                        .iter()
-                        .map(|c| names.g(&format!("BUILDING_{c}")))
-                        .find(|&v| v > 0)
-                    {
-                        build_buttons.insert(k.id, v as u16);
-                    }
+                let listed = tables::BUILD_BUTTONS.iter().find(|(a, _)| *a == abbr).map_or(&[][..], |l| l.1);
+                let building = |name: &str| Some(names.g(&format!("BUILDING_{name}"))).filter(|&v| v > 0);
+                let ornament = || tables::ornament(abbr).and_then(|name| building(&name));
+                if let Some(v) = listed.iter().find_map(|name| building(name)).or_else(ornament) {
+                    build_buttons.insert(k.id, v as u16);
                 }
             }
         }
@@ -707,6 +704,9 @@ impl Ui {
     pub fn cancel_selection(&mut self) {
         self.selected_building = None;
         self.work_area = None;
+        if self.is_open(tables::ORNAMENTS) {
+            self.close_slot(3);
+        }
         for c in 9..=13 {
             let ids: Vec<u16> = self
                 .container(c)
@@ -1521,7 +1521,7 @@ mod tests {
                 let all = ui.container(c).unwrap().controls.iter().filter(|k| k.kind == 2 || k.kind == 3);
                 all.map(|k| (k.id, ui.tname(k.tooltip).to_owned())).collect::<Vec<_>>()
             };
-            for page in 9..=13 {
+            for page in (9..=13).chain([tables::ORNAMENTS]) {
                 for (id, name) in names(page) {
                     if ["GUI_BB_LOCGLO_TT", "GUI_BB_EYECATCHERGENERAL_TT"].contains(&name.as_str()) {
                         continue;

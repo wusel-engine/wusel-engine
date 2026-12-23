@@ -3,6 +3,20 @@
 //! `BUILDING_*`). The abbreviations are the ones the HE uses in its
 //! tooltip names, e.g. `GUI_GOODS_PLANKS_TT`.
 
+/// The side bar with a tribe's twelve ornamental buildings.
+pub const ORNAMENTS: usize = 52;
+
+/// Whether a building type is one of these.
+pub fn is_ornament(btype: u16) -> bool {
+    (64..=75).contains(&btype)
+}
+
+/// Symbolic name of the ornamental building of a button (`EYECATCH_ROM02` → `EYECATCHER02`).
+pub fn ornament(abbr: &str) -> Option<String> {
+    let number = abbr.strip_prefix("EYECATCH_")?.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    (number.len() == 2).then(|| format!("EYECATCHER{number}"))
+}
+
 /// Prefixes of the build menu's tooltip names.
 pub const BUILD_PREFIXES: &[&str] = &["GUI_BB_", "GUI_NEW_"];
 
@@ -377,6 +391,9 @@ pub const BUILD_COUNTERS: &[(usize, &[(u16, u16, u16)], [u16; 3])] = &[
         (43, 559, 560), (44, 561, 562)], [567, 568, 569]),
     (13, &[(23, 527, 528), (24, 510, 519), (27, 515, 521), (28, 514, 520), (45, 523, 524),
         (46, 508, 518), (47, 506, 517), (48, 516, 522)], [530, 531, 532]),
+    (ORNAMENTS, &[(64, 677, 686), (65, 675, 685), (66, 673, 684), (67, 693, 694), (68, 683, 689),
+        (69, 681, 687), (70, 682, 688), (71, 691, 692), (72, 696, 697), (73, 708, 709), (74, 710, 711),
+        (75, 712, 713)], [702, 703, 704]),
 ];
 
 /// In-game GUI image of a building's "house button" per tribe (Roman,
