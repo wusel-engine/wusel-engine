@@ -123,8 +123,9 @@ pub enum Kind {
     /// Rows of cells; the widths of all columns but the last.
     List { head: Vec<String>, widths: Vec<i32>, rows: Vec<Vec<String>> },
     /// A long text that can be scrolled.
-    /// `even`: as the original's, with letters that are all equally wide and without a scroll bar.
-    Page { lines: Vec<String>, font: Font, ink: Ink, even: bool },
+    /// `even`: as the original's, with letters that are all equally wide, lines of this height and
+    /// without a scroll bar.
+    Page { lines: Vec<String>, font: Font, ink: Ink, even: Option<i32> },
     Edit { text: String },
     Chart(Box<Chart>),
     /// `square`: as large as the item, with the original's arrows around the middle of the view.
@@ -313,7 +314,7 @@ pub fn row_height(look: &Look) -> i32 {
 pub fn visible(look: &Look, at: Rect, kind: &Kind) -> usize {
     let h = match kind {
         Kind::List { head, .. } => (at.h - 4) / row_height(look) - !head.is_empty() as i32,
-        Kind::Page { even: true, .. } => at.h / EVEN.1,
+        Kind::Page { even: Some(h), .. } => at.h / h,
         Kind::Page { font, .. } => (at.h - 8) / (look.height(*font) + 2),
         _ => 0,
     };
@@ -334,8 +335,8 @@ pub fn scroll_end(look: &Look, at: Rect, kind: &Kind) -> i32 {
 }
 
 pub const SCROLL_BAR: i32 = 18;
-/// A letter in a text with equally wide ones.
-pub const EVEN: (i32, i32) = (8, 11);
+/// A letter's width in a text with equally wide ones.
+pub const EVEN: i32 = 8;
 
 /// How a control is touched at the moment.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -545,12 +546,12 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
         Kind::Page { lines, font, ink, even } => {
             let scroll = state.scroll.clamp(0, scroll_end(p.look, at, &item.kind)) as usize;
             let count = visible(p.look, at, &item.kind);
-            if *even {
+            if let Some(h) = *even {
                 let mut letter = [0; 4];
-                for (y, line) in (at.y..).step_by(EVEN.1 as usize).zip(lines.iter().skip(scroll).take(count)) {
-                    for (x, c) in (at.x..).step_by(EVEN.0 as usize).zip(line.chars()) {
+                for (y, line) in (at.y..).step_by(h as usize).zip(lines.iter().skip(scroll).take(count)) {
+                    for (x, c) in (at.x..).step_by(EVEN as usize).zip(line.chars()) {
                         let c = &*c.encode_utf8(&mut letter);
-                        let left = (EVEN.0 - p.look.width(*font, c)).max(0) / 2;
+                        let left = (EVEN - p.look.width(*font, c)).max(0) / 2;
                         p.text(*font, c, x + left, y, Align::Left, *ink);
                     }
                 }

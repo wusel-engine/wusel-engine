@@ -33,8 +33,6 @@ pub struct Who {
     pub name: String,
     /// Any colour. The original's own ones get its own shades.
     pub color: [u8; 3],
-    /// A computer player's face. People all have the original's one.
-    pub portrait: Option<u8>,
     /// Milliseconds, of players at other machines.
     pub ping: Option<u16>,
 }

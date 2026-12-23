@@ -414,9 +414,7 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let n = m.color(player) as usize % PLAYER_COLORS.len();
     let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
     let color = own.map_or(PLAYER_COLORS[n], |c| c.1);
-    // each tribe of the original has three computer opponents with a face
-    let portrait = computer.map(|_| (player - 1) % 12);
-    Who { name, color, portrait, ping: None }
+    Who { name, color, ping: None }
 }
 
 /// Settlers II knows three languages.

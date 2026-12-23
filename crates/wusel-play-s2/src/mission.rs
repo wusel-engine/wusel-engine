@@ -69,32 +69,32 @@ impl Book {
         let mut say = |id: Option<TextId>| id.and_then(&mut self.texts).filter(|t| !t.trim().is_empty());
         let hint = say(page.hint);
         let own = (page.kind == PageKind::Lost).then(|| Word::MissionLost.get(self.language).to_string());
-        let parts: Vec<String> = say(page.text).or(own).into_iter().chain(hint.clone()).collect();
-        self.task = match page.kind {
-            PageKind::Won | PageKind::Lost => hint,
-            _ => hint.or(self.task.take()),
-        };
         let portrait = match page.picture {
             Picture::Soldier => Some(SOLDIER),
             // The windows cannot show pictures from other files yet.
             Picture::Continent(_) => None,
         };
-        let shown = Mission { title: String::new(), text: parts.join("\n\n"), portrait };
+        let text = say(page.text).or(own).unwrap_or_default();
+        self.task = match page.kind {
+            PageKind::Won | PageKind::Lost => hint.clone(),
+            _ => hint.clone().or(self.task.take()),
+        };
+        let shown = Mission { text, hint, portrait, diary: false };
         self.pages.push(Entry { frame: page.frame, id: page.text, shown });
         self.bind();
         self.pages.len() - 1
     }
 
-    /// What to do comes first, then what has happened, the latest first.
+    /// What has happened, the latest first.
     fn bind(&mut self) {
-        let mut text = self.task.clone().unwrap_or_default();
+        let mut text = String::new();
         for entry in self.pages.iter().rev() {
             let seconds = entry.frame / (1000 / FRAME_MS);
             let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
             let gap = if text.is_empty() { "" } else { "\n\n" };
-            text += &format!("{gap}- {h}:{m:02}:{s:02} -\n{}", entry.shown.text);
+            text += &format!("{gap}- {h}:{m:02}:{s:02} -\n{}", entry.shown.whole());
         }
-        self.diary = Some(Mission { title: String::new(), text, portrait: Some(MENTOR) });
+        self.diary = Some(Mission { text, hint: self.task.clone(), portrait: Some(MENTOR), diary: true });
     }
 
     pub fn page(&self, n: usize) -> Option<&Mission> {
@@ -154,14 +154,14 @@ mod tests {
         assert_eq!(book.diary(), None);
         let first = page(PageKind::Briefing, 0, Some(1), Some(2));
         assert_eq!((book.add(&first), book.add(&first)), (0, 0), "written once");
-        assert_eq!(book.page(0).unwrap().text, "text 1\n\ntext 2");
+        assert_eq!(book.page(0).unwrap().whole(), "text 1\n\ntext 2");
         // An empty hint leaves the old task.
         assert_eq!(book.add(&page(PageKind::Event, 20 * 65, Some(3), Some(9))), 1);
-        assert_eq!(book.page(1).unwrap().text, "text 3");
-        assert_eq!(book.diary().unwrap().text, "text 2\n\n- 0:01:05 -\ntext 3\n\n- 0:00:00 -\ntext 1\n\ntext 2");
+        assert_eq!(book.page(1).unwrap().whole(), "text 3");
+        assert_eq!(book.diary().unwrap().whole(), "text 2\n\n- 0:01:05 -\ntext 3\n\n- 0:00:00 -\ntext 1\n\ntext 2");
         // Lost: the game has no words for it, and there is nothing left to do.
         let lost = book.add(&page(PageKind::Lost, 20 * 70, None, None));
-        assert_eq!(book.page(lost).unwrap().text, Word::MissionLost.get(Language::English));
+        assert_eq!(book.page(lost).unwrap().whole(), Word::MissionLost.get(Language::English));
         assert!(book.diary().unwrap().text.starts_with("- 0:01:10 -"));
     }
 }

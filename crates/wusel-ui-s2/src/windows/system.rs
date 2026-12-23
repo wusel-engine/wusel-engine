@@ -11,7 +11,7 @@ use crate::{
     geom::rect,
     item::{Act, EVEN, Face, Item, Kind, Show, State, button, icon, pic, text, words},
     layout::{Layout, WINDOW},
-    look::{Font, Pic},
+    look::{Font, Pic, PicSize},
     paint::{GREEN, GREY, YELLOW, ink},
     window::{Ctx, Topic, Window, game},
     windows::settings::slider,
@@ -167,7 +167,7 @@ fn page_of(cx: &Ctx, title: &str, body: &str, background: Pic, size: (i32, i32))
     let line = cx.look.height(Font::Medium) + 2;
     let h = h.min(lines.len() as i32 * line + 8).max(40);
     let mut l = Layout::new(title, (w + 20, h + 35), background);
-    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: false };
+    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: None };
     l.group(10, 22, w, h).add(Item::new(rect(0, 0, w, h), kind));
     l
 }
@@ -178,18 +178,19 @@ fn long_text(cx: &Ctx, title: &str, body: &str) -> Layout {
         return page_of(cx, title, body, Pic::Io(1), (420, 365));
     }
     let mut l = Layout::new(title, (440, 400), Pic::Io(1));
-    let (w, h) = (380, 32 * EVEN.1);
-    let mut lines = Vec::new();
-    for line in body.trim_end().split('\n') {
-        lines.extend(even_lines(line, (w / EVEN.0) as usize));
-    }
-    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: true };
-    l.group(11, 21, w, h).add(Item::new(rect(0, 0, w, h), kind));
+    l.group(11, 21, 380, 32 * 11).add(even_text(body.trim_end(), 47, 32, 11));
     let g = l.group(396, 24, 30, 4 * 32);
     for (i, (pic, by)) in [(io::UP, -12), (io::UP, -2), (io::DOWN, 2), (io::DOWN, 12)].into_iter().enumerate() {
         g.add(icon(rect(0, 32 * i as i32, 30, 30), Green, pic, "", Act::Scroll(by)).face(Face::Plain));
     }
     l
+}
+
+/// A text with equally wide letters, `size` of them in a line.
+fn even_text(body: &str, size: usize, count: i32, height: i32) -> Item {
+    let lines = body.split('\n').flat_map(|line| even_lines(line, size)).collect();
+    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: Some(height) };
+    Item::new(rect(0, 0, size as i32 * EVEN, count * height), kind)
 }
 
 /// A line of a text with equally wide letters, in parts of at most `room` letters.
@@ -232,8 +233,19 @@ pub fn mission(cx: &Ctx) -> Layout {
         return page(cx, cx.t(180), "", WINDOW);
     };
     let portrait = m.portrait.map(|p| (Pic::Io(p), cx.look.size(Pic::Io(p))));
+    let hint = m.hint.as_deref().unwrap_or("");
+    if !cx.is_small() && !(m.diary && cx.opt.scroll_bars) {
+        let text = match (m.diary, cx.opt.scroll_bars) {
+            (true, _) => hint.to_string(),
+            // Many texts end with so many empty lines that the hint is out of sight. The original
+            // only tells it behind the note in the post office.
+            (false, false) => format!("{}\n\n\n\n{hint}", m.text),
+            (false, true) => m.whole(),
+        };
+        return diary_page(cx, &text, portrait, m.diary);
+    }
     let space = portrait.map_or(0, |p| p.1.w + 8);
-    let mut l = page(cx, cx.t(180), &m.text, WINDOW);
+    let mut l = page(cx, cx.t(180), &m.whole(), WINDOW);
     if cx.small.is_none() {
         // Large views show who speaks beside the text.
         l.size.0 += space;
@@ -252,6 +264,20 @@ pub fn mission(cx: &Ctx) -> Layout {
         g.items[0].at.h = h;
     }
     l.foot(x, y, 120, 26).add(words(rect(0, 0, 120, 26), Green, cx.t(144), Font::Medium, Act::Close));
+    l
+}
+
+/// A page as in the original: large for news, for which the match waits.
+fn diary_page(cx: &Ctx, text: &str, portrait: Option<(Pic, PicSize)>, again: bool) -> Layout {
+    let (w, h) = if again { (500, 300) } else { (600, 440) };
+    let mut l = Layout::new(cx.t(180), (w, h), WINDOW);
+    l.modal = !again;
+    l.group(20, 30, 52 * EVEN, h - 80).add(even_text(text, 52, (h - 80) / 14, 14));
+    if let Some((p, s)) = portrait {
+        l.decor(w - 30 - s.w, h - 32 - s.h, s.w, s.h).add(pic(rect(0, 0, s.w, s.h), p));
+    }
+    let g = l.foot(w / 2 - 50, h - 50, 100, 20);
+    g.add(words(rect(0, 0, 100, 20), Grey, cx.t(144), Font::Medium, Act::Close));
     l
 }
 
@@ -325,7 +351,7 @@ pub fn diplomacy(cx: &Ctx) -> Layout {
     let mut y = 26;
     for (i, p) in players.iter().enumerate().filter(|(i, _)| *i != me) {
         let g = l.group(16, y, 428, 40);
-        let face = Pic::io(p.portrait.map_or(io::PORTRAITS + 7, |n| io::PORTRAITS + n as usize % 13));
+        let face = Pic::io(io::PORTRAITS + p.portrait as usize % 13);
         g.add(pic(rect(0, 0, 34, 40), face));
         g.add(text(rect(42, 4, 132, 14), p.name.clone(), Font::Medium).ink(ink(p.color)));
         let nation = cx.texts().name(160 + p.nation as usize);

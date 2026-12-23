@@ -16,7 +16,7 @@ use wusel_s2::State;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::warehouse::{Orders, Warehouse};
 use wusel_s2::buildings::{Building, What};
-use wusel_s2::campaign::HUMAN;
+use wusel_s2::campaign::{Character, HUMAN};
 use wusel_s2::data::{self, BuildingType, DISTRIBUTION, Job};
 use wusel_s2::first;
 use wusel_s2::flags::FlagLook;
@@ -456,14 +456,19 @@ impl Game for Answers<'_> {
     }
 
     fn players(&self) -> Vec<ui::Player> {
+        let mission = self.state.mission.as_ref().and_then(|progress| progress.id.mission());
         let player = |(i, p): (usize, &wusel_s2::player::Player)| {
             let (i, who) = (i as u8, &self.who[i]);
-            let computer = p.control != Control::Human;
+            let before = &self.state.players[..i as usize];
+            let nth = before.iter().filter(|o| o.is_used() && o.nation == p.nation).count();
+            let seat = mission.and_then(|m| m.seats.get(i as usize));
+            let leader = seat.map_or_else(|| Character::of(p.nation, nth), |s| s.character);
             ui::Player {
                 name: who.name.clone(),
                 color: who.color,
                 nation: names::nation(p.nation),
-                portrait: who.portrait.or(computer.then_some(i % 13)),
+                portrait: leader.portrait(),
+                computer: p.control != Control::Human,
                 ally: i != self.player && self.state.is_ally(self.player, i),
                 alive: p.is_used() && !p.defeated,
                 ping: who.ping,

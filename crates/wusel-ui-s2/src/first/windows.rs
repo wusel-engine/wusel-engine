@@ -206,7 +206,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Load => load(&mut s, state),
         Window::EndGame => end(&mut s),
         Window::Letters => letters(&mut s, state),
-        Window::Mission => page(&mut s, &cx.game.mission().map_or(String::new(), |m| m.text)),
+        Window::Mission => page(&mut s, &cx.game.mission().map_or(String::new(), |m| m.whole())),
         Window::Keyboard => page(&mut s, &cx.texts().keys),
         Window::ReadMe => page(&mut s, &cx.texts().read_me),
         Window::Help(_) | Window::Road | Window::Ships(_) | Window::World(_) | Window::Diplomacy => {
@@ -1084,7 +1084,7 @@ fn letters(s: &mut Sheet, state: &State) -> usize {
 
 fn page(s: &mut Sheet, body: &str) -> usize {
     let lines = s.cx.look.wrap(Font::Small, body.trim_end(), 104);
-    let kind = Kind::Page { lines, font: Font::Small, ink: ink(GREEN), even: false };
+    let kind = Kind::Page { lines, font: Font::Small, ink: ink(GREEN), even: None };
     s.add(Item::new(rect(0, 0, 128, 124), kind));
     s.exit();
     pattern::WAVES

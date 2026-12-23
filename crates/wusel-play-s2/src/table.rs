@@ -158,7 +158,7 @@ impl Table {
         anyhow::ensure!(terrain.triangles.len() == size.count(), "the terrain is that of another map");
         // Every player has a name, also one nobody told about.
         for i in who.len()..state.players.len() {
-            who.push(Who { name: format!("{}", i + 1), color: [200; 3], portrait: None, ping: None });
+            who.push(Who { name: format!("{}", i + 1), color: [200; 3], ping: None });
         }
         let landscape = terrain.landscape;
         let nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
@@ -561,7 +561,7 @@ impl Table {
             self.places[i].turn_pages(around!(self, state));
         }
         self.hold();
-        let paused = self.shared.mode.paused && !self.held;
+        let paused = self.shared.mode.paused;
         let mut out = std::mem::take(&mut self.out);
         for (i, place) in self.places.iter_mut().enumerate() {
             place.ui.paused = paused;

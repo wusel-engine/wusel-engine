@@ -360,8 +360,9 @@ pub struct Player {
     pub name: String,
     pub color: Color,
     pub nation: Nation,
-    /// Portrait of a computer player, 0-12.
-    pub portrait: Option<u8>,
+    /// 0-12, from the first of [`io::PORTRAITS`](wusel_formats_s2::content::io::PORTRAITS).
+    pub portrait: u8,
+    pub computer: bool,
     pub ally: bool,
     pub alive: bool,
     /// Milliseconds.
@@ -601,10 +602,23 @@ pub struct Road {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
-    pub title: String,
     pub text: String,
+    /// What to do now.
+    pub hint: Option<String>,
     /// Portrait of the speaker, entry of the interface archive.
     pub portrait: Option<u16>,
+    /// All that has happened, to be read again; otherwise it happens now.
+    pub diary: bool,
+}
+
+impl Mission {
+    /// The text with the hint, which comes first in the diary.
+    pub fn whole(&self) -> String {
+        let (text, hint) = (self.text.trim_end(), self.hint.as_deref().unwrap_or(""));
+        let (first, then) = if self.diary { (hint, text) } else { (text, hint) };
+        let gap = if first.is_empty() || then.is_empty() { "" } else { "\n\n" };
+        format!("{first}{gap}{then}")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

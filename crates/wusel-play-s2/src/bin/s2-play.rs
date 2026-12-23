@@ -17,6 +17,7 @@
 //! - `--mission roman:1`, `world:europe` and so on: a mission instead of a map
 //! - `--seats N`: people at the screen, for the players in turn
 //! - `--players N`: fewer players than the map has places for
+//! - `--wares low|normal|high`: what the headquarters begin with
 //! - `--watch`: the first seat sees everything and plays nobody
 //! - `--shot FILE`, `--size WxH`, `--zoom Z`, `--center X,Y` (a node)
 //! - `--frames DIR --every N --count C`: a picture every N game frames
@@ -52,7 +53,7 @@ use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Su
 use wusel_s2::notes::Note;
 use wusel_s2::opening::{Economy, build_near_headquarters};
 use wusel_s2::rng::Rng;
-use wusel_s2::settings::{PlayerSetup, Settings};
+use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
 use wusel_ui_s2::game::Point;
 use wusel_ui_s2::window::{Leaf, Window as Panel};
 use wusel_view_s2::s2look::S2Look;
@@ -87,6 +88,7 @@ struct Args {
     bench: u32,
     window: bool,
     script: Vec<String>,
+    wares: StartWares,
 }
 
 fn pair<T: std::str::FromStr>(text: &str, by: char) -> Result<(T, T)> {
@@ -126,6 +128,7 @@ fn args() -> Result<Args> {
         bench: 0,
         window: false,
         script: Vec::new(),
+        wares: StartWares::Normal,
     };
     let (mut style, mut language) = (Style::SettlersTwo, Language::English);
     let mut args = std::env::args().skip(1);
@@ -183,6 +186,14 @@ fn args() -> Result<Args> {
             "--road" => a.road = true,
             "--bench" => a.bench = value()?.parse()?,
             "--window" => a.window = true,
+            "--wares" => {
+                a.wares = match value()?.as_str() {
+                    "low" => StartWares::Low,
+                    "normal" => StartWares::Normal,
+                    "high" => StartWares::Alot,
+                    other => bail!("no such wares: {other}"),
+                }
+            }
             "--script" => a.script.extend(value()?.split_whitespace().map(str::to_string)),
             _ => bail!("unknown option {arg}"),
         }
@@ -343,7 +354,10 @@ impl Play {
                 let map = Map::open(&path).with_context(|| path.display().to_string())?;
                 let places = map.start_positions().len().max(1);
                 let count = a.players.unwrap_or(places).clamp(1, places);
-                (State::from_map(&map, &players(count), Settings::default())?, Terrain::from_map(&map)?)
+                {
+                    let settings = Settings { start_wares: a.wares, ..Settings::default() };
+                    (State::from_map(&map, &players(count), settings)?, Terrain::from_map(&map)?)
+                }
             }
         };
         let count = state.players.len();
@@ -369,7 +383,7 @@ impl Play {
             None => [[60, 60, 220], [220, 40, 40], [240, 220, 40], [40, 180, 40]][i % 4],
         };
         let who = (0..count)
-            .map(|i| Who { name: format!("Player {}", i + 1), color: color(i), portrait: None, ping: None })
+            .map(|i| Who { name: format!("Player {}", i + 1), color: color(i), ping: None })
             .collect();
         let seats = (0..a.seats.max(1)).map(|i| Seat {
             player: (!a.watch || i > 0).then_some((i % count) as u8),
