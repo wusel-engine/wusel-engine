@@ -25,6 +25,8 @@ use wusel_s3::movable::units::Mode;
 pub(super) const THREAT: i32 = 70;
 /// At home it is enough to be as strong as they are.
 const DEFENCE: u32 = 100;
+/// If there are more, so many come along: the stronger ones are, the fewer of them die.
+const PLENTY: i64 = 200;
 /// An enemy whom nobody could beat is left alone for so long.
 const LEFT_ALONE: u32 = 30_000;
 /// The same enemies, when none of those known before is seen any more.
@@ -35,6 +37,8 @@ const FIRE: i64 = 50;
 const FRONT: (i32, i32) = (45, 55);
 /// With fewer on foot outside of the towers those are not filled where no enemy is close.
 const FEW_SOLDIERS: usize = 10;
+/// From so far away others come along to a fight.
+const HELPERS: i32 = 100;
 /// How often a tower is told the same.
 const AGAIN: u32 = 10_000;
 /// A soldier so close is at the place already.
@@ -199,7 +203,22 @@ impl Mind {
         let near: Vec<&Movable> = free.iter().filter(is_near).copied().collect();
         let ratio = if group.is_armed() { ratio } else { 100 };
         let chosen = f.muster(&near, group.center, ratio, 1, |from| f.opposition(from, group.center, None));
-        let Some(chosen) = chosen else { return false };
+        let Some(mut chosen) = chosen else { return false };
+        if group.is_armed() {
+            let need = f.opposition(center_of(&chosen), group.center, None) * PLENTY / 100;
+            let mut others = near;
+            without(&mut others, &chosen);
+            others.retain(|m| m.pos.distance(group.center) <= HELPERS && f.can_go(m.pos, group.center));
+            others.sort_unstable_by_key(|m| (m.pos.distance(group.center), m.id));
+            let mut strength = f.sum(&chosen, group.center);
+            for m in others {
+                if strength >= need {
+                    break;
+                }
+                strength += f.strength(m, group.center);
+                chosen.push(m);
+            }
+        }
         let mut strike = Strike {
             members: ids(&chosen),
             targets: ids(&group.members),

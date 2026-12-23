@@ -30,13 +30,14 @@
 //! | Numbers | prices, times, soldiers and spells are those of the match, whatever they are |
 //! | Where buildings stand | as in [`crate::jsettlers::sites`], for the rules are the same ones |
 //! | Big temple | after the first small one, which our rules make more of |
+//! | Mines | three for coal and two for iron at once, for miners bring a meal along |
 //! | Food | farms as soon as there are mines, and every mine gets the food its miners like best |
 //! | Building material | lumberjacks and stonecutters before all others, and more as soon as there is too little |
 //! | Garrisons | towers far from any enemy are full only while there are soldiers to spare |
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
 //! | Decisions | in several ticks, so that none takes long |
 //! | Pioneers | carriers without work take land |
-//! | Attacks | with most of the army, and on somebody at home only when the whole army is stronger |
+//! | Attacks | with most of the army, on towers close to the own land first, and on somebody at home only when the whole army is stronger |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
 //! What it cannot do: ships, donkeys, trade and machines of war. The original does none of these

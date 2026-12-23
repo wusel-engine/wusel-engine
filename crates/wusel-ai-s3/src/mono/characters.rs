@@ -118,6 +118,21 @@ impl Character {
                 }
             }
         }
+        // Weapons take twice as much coal as iron, and every new miner brings a meal along, which
+        // is more than the first farms give for a long time.
+        let place = |kind| order.iter().position(|o: &(BuildingKind, u32)| o.0 == kind);
+        if let Some(melt) = place(IronMelt) {
+            for (i, entry) in [(CoalMine, 2), (Fisher, 2)].into_iter().enumerate() {
+                order.retain(|o| *o != entry);
+                order.insert(melt + 1 + i, entry);
+            }
+        }
+        if let Some(barrack) = order.iter().position(|o| o.0 == Barrack) {
+            for (i, entry) in [(CoalMine, 3), (IronMine, 2)].into_iter().enumerate() {
+                order.retain(|o| *o != entry);
+                order.insert(barrack + 1 + i, entry);
+            }
+        }
         order
     }
 }
@@ -317,7 +332,7 @@ mod tests {
     #[test]
     fn habits_change_the_order() {
         let at = |c: &Character, kind| c.build_order(People::Roman).iter().position(|o| o.0 == kind).unwrap();
-        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [8, 10, 11, 12]);
+        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [8, 10, 13, 14]);
         assert!(at(&LEGION, GoldMine) + 8 < at(&STANDARD, GoldMine));
         assert!(at(&LEGION, GoldMine) < at(&LEGION, GoldMelt));
     }

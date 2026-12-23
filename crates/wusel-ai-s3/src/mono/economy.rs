@@ -60,6 +60,8 @@ const MANY_FARMS: u32 = 4;
 /// Those who make building material: so many, and one more for so many buildings.
 const PRODUCERS: u32 = 3;
 const BUILDINGS_PER_PRODUCER: u32 = 8;
+/// With so much coal or iron ore there are enough mines.
+const ENOUGH_ORE: u32 = 8;
 /// What found no place is tried again after this time.
 const NO_PLACE: u32 = 15_000;
 /// Whoever finds nothing to do for so long is torn down.
@@ -303,6 +305,9 @@ impl Mind {
         match kind {
             Brewery => s.census.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
             GoldMine | GemsMine => is_hungry(s),
+            // new miners bring a meal along, so one more helps even where others are hungry
+            CoalMine => s.census.offered(Good::Coal) >= ENOUGH_ORE,
+            IronMine => s.census.offered(Good::IronOre) >= ENOUGH_ORE,
             _ => self.growth.is_idle(kind),
         }
     }

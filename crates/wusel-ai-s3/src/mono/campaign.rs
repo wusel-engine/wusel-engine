@@ -33,6 +33,11 @@ const SLACK: u32 = 85;
 const LEFT_ALONE: u32 = 60_000;
 /// So far away a tower counts as twice as well defended.
 const FAR: i64 = 30;
+/// Towers closer to the own ones than this are attacked first, or those not much farther away than
+/// the nearest one. Who does not see everything would find those deep in the land of an enemy badly
+/// defended, for nobody there has been seen.
+const REACH: i32 = 60;
+const BEHIND: i32 = 20;
 /// From this time on whoever has so many times the army of an enemy attacks anyway, and looks
 /// for that so often.
 const LATE: u32 = 60 * MINUTE;
@@ -253,10 +258,13 @@ impl Mind {
         let enemies = self.inferior(f);
         let center = center_of(&infantry);
         let mut targets: Vec<(i64, Pos, &Fort)> = Vec::new();
-        for fort in f.forts.iter().filter(|fort| enemies.contains(&fort.b.player)) {
-            let (door, reach) = (fort.b.door(), campaigns.reach);
+        let is_enemy = |fort: &&Fort| enemies.contains(&fort.b.player);
+        let nearest = f.forts.iter().filter(is_enemy).map(|fort| f.to_tower(fort.b.door())).min();
+        let far = if campaigns.reach > 0 { campaigns.reach } else { REACH.max(nearest.unwrap_or(0) + BEHIND) };
+        for fort in f.forts.iter().filter(is_enemy) {
+            let door = fort.b.door();
             let distance = f.to_tower(door);
-            if self.war.spared.contains_key(&fort.b.id) || (reach > 0 && distance > reach) {
+            if self.war.spared.contains_key(&fort.b.id) || distance > far {
                 continue;
             }
             // in thousands of what a soldier can do

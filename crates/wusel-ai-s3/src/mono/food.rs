@@ -31,6 +31,8 @@ const FISHERS: u32 = 2;
 /// they get lasts them a short time only, so they need more of it.
 const USUAL: u32 = 100;
 const MUCH: u32 = 250;
+/// For gold and gems while somebody who digs for coal or iron is hungry.
+const LITTLE: u32 = 30;
 /// Shares of corn. Weapons need twice as much coal as iron.
 const CORN: [(BuildingKind, u32); 4] = [(Mill, 100), (PigFarm, 60), (Brewery, 25), (DonkeyFarm, 5)];
 
@@ -87,7 +89,8 @@ impl Mind {
         kinds
     }
 
-    /// Every mine gets what it likes best, and what others like only while nobody makes that.
+    /// Every mine gets what it likes best, and what others like only while nobody makes that. Fish
+    /// is for whoever is hungry.
     pub(super) fn share_food(&self, s: &Scene, commands: &mut Vec<Command>) {
         let c = s.census;
         let Some(partition) = s.v.reader().partition(c.base) else { return };
@@ -103,11 +106,14 @@ impl Mind {
             let last = chain(food).last().copied().unwrap_or(Fisher);
             c.offered(food) > 0 || c.of(last).any(|b| s.v.reader().why_idle(b.id).is_none())
         };
+        let is_poor = [CoalMine, IronMine].iter().any(|&mine| hungry(s, mine).next().is_some());
         for food in [Good::Bread, Good::Meat, Good::Fish] {
             let has_fan = MINES.iter().any(|&mine| c.finished[mine] > 0 && best(mine) == Some(food));
             for mine in MINES {
                 let share = match best(mine) {
+                    _ if is_poor && matches!(mine, GoldMine | GemsMine) => LITTLE,
                     Some(favourite) if favourite == food => USUAL,
+                    Some(_) if is_poor && food == Good::Fish => MUCH,
                     Some(favourite) if is_made(favourite) && has_fan => 0,
                     Some(_) if has_fan => MUCH,
                     _ => USUAL,
