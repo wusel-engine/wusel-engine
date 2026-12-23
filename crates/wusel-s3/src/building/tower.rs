@@ -182,10 +182,13 @@ fn tower<'a>(s: &'a State, id: BuildingId) -> Option<(&'a Building, &'a Tower)> 
 pub(super) fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     let b = w.s.buildings.get(id)?;
     let (door, health) = (b.door(), w.s.numbers.house(b.kind).door);
+    let is_guest = w.s.is_guest(b.player);
     let (t, garrison) = with_garrison(w.s, id)?;
     t.places = vec![Place::Empty; garrison.len()];
     t.door = health;
-    t.want(garrison, Wish::Class(SoldierClass::Infantry));
+    if !is_guest {
+        t.want(garrison, Wish::Class(SoldierClass::Infantry));
+    }
     w.s.war.towers.push((door, id));
     // not all towers of a map at the same time
     Some(PERIOD + w.s.rng.below(200))
@@ -202,8 +205,11 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     Some(PERIOD)
 }
 
-/// The tower takes the land around it.
+/// The tower takes the land around it. (Guests have theirs from the other game.)
 pub(crate) fn take_land(w: &mut World<'_>, id: BuildingId) {
+    if w.s.is_guest_tower(id) {
+        return;
+    }
     let Some(b) = w.s.buildings.get_mut(id) else { return };
     let (player, at, ground) = (b.player, b.pos, b.data().area_at(b.pos).collect());
     let radius = w.s.numbers.house(b.kind).territory;
@@ -368,9 +374,10 @@ fn let_out(w: &mut World<'_>, id: BuildingId) {
 /// wanted.
 pub(crate) fn soldier_gone(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
     w.s.war.lookouts.retain(|l| l.1 != soldier);
+    let is_guest = w.s.is_guest_tower(id);
     let Some((t, garrison)) = with_garrison(w.s, id) else { return };
     if let Some(i) = t.place_of(soldier) {
-        t.places[i] = Place::Wanted(Wish::Class(garrison[i].class));
+        t.places[i] = if is_guest { Place::Empty } else { Place::Wanted(Wish::Class(garrison[i].class)) };
     }
 }
 
@@ -544,6 +551,27 @@ fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
         w.hand_over_tower(at, hit.player);
     } else {
         take_land(w, id);
+    }
+}
+
+/// A guest has taken the tower in the other game. Nobody is inside, and what land it holds is not
+/// known here.
+pub(crate) fn guest_takes(w: &mut World<'_>, id: BuildingId, player: u8) {
+    let Some(b) = w.s.buildings.get_mut(id) else { return };
+    let (at, loser, kind) = (b.pos, b.player, b.kind);
+    // before the land changes hands, or it is destroyed
+    b.player = player;
+    let health = w.s.numbers.house(kind).door;
+    let Some(t) = tower_mut(w, id) else { return };
+    let coming: Vec<MovableId> = t.places.iter().filter_map(|p| p.soldier()).collect();
+    t.places.fill(Place::Empty);
+    t.leaving.clear();
+    t.door = health;
+    let held_land = std::mem::take(&mut t.holds_land);
+    coming.into_iter().for_each(|s| soldier::dismiss(w, s));
+    w.notify(Notice::TowerConquered { building: id, player: loser, by: player, at });
+    if held_land {
+        w.remove_tower(at);
     }
 }
 

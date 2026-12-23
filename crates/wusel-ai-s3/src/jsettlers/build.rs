@@ -47,7 +47,7 @@ const FOR_MATERIAL: [BuildingKind; 4] = [Stonecutter, Lumberjack, Sawmill, Fores
 impl Mind {
     /// Works out what the map has room for.
     pub(super) fn plan(&mut self, s: &Scene) {
-        let players = s.v.state().players.iter().filter(|p| p.playing).count() as u32;
+        let players = s.v.state().players.iter().filter(|p| p.takes_part()).count() as u32;
         let riches = s.world.riches().shared_by(players) + s.home.riches;
         self.counts = building_counts(&riches, s.v.people(), self.fixes.right_counts);
         if self.goods.is_none() {

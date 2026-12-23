@@ -54,13 +54,13 @@ fn both_start_and_go_on_after_loading() {
     assert_eq!(m.games(), [GameId::S4, GameId::S2]);
     let mixed = m.mixed().unwrap();
     assert!(mixed.plays_s2(1) && !mixed.plays_s2(2) && !mixed.plays_s2(3));
-    assert_eq!(mixed.s2.players[0].warehouses.len(), 1);
-    assert!(mixed.s2.players[1].warehouses.is_empty() && !mixed.s2.players[1].military.is_empty());
+    assert_eq!(mixed.s2.as_ref().unwrap().players[0].warehouses.len(), 1);
+    assert!(mixed.s2.as_ref().unwrap().players[1].warehouses.is_empty() && !mixed.s2.as_ref().unwrap().players[1].military.is_empty());
     assert!(mixed.s4.count_settlers(1, wusel_game::ids::settler::CARRIER) == 0);
     assert!(mixed.s4.count_settlers(2, wusel_game::ids::settler::CARRIER) > 0);
 
     // An order for each game, and one from somebody who does not play it.
-    let mut probe = mixed.s2.clone();
+    let mut probe = mixed.s2.as_ref().unwrap().clone();
     let at = wusel_s2::opening::build_near_headquarters(&mut probe, 0, BuildingType::Woodcutter).unwrap();
     let order = || Order::from(S2Command::Build { building: BuildingType::Woodcutter, at });
     m.step(&[(1, order()), (2, order())]);
@@ -90,31 +90,31 @@ fn trees_and_stones_stand_in_both() {
         let of = |r: u8| if r >> 4 == nature::RES_STONE >> 4 { u32::from(r & 15) } else { 0 };
         grid.cells(p).map(|c| of(s4.world.resource[s4.world.idx(c)])).sum()
     };
-    let size = mixed.s2.world.size();
-    let tree = size.points().find(|&p| mixed.s2.nature_at(p) == Nature::Tree && trees(&mixed.s4, p) == 1).unwrap();
-    let stone = size.points().find(|&p| matches!(mixed.s2.nature_at(p), Nature::Granite(2..))).unwrap();
+    let size = mixed.s2.as_ref().unwrap().world.size();
+    let tree = size.points().find(|&p| mixed.s2.as_ref().unwrap().nature_at(p) == Nature::Tree && trees(&mixed.s4, p) == 1).unwrap();
+    let stone = size.points().find(|&p| matches!(mixed.s2.as_ref().unwrap().nature_at(p), Nature::Granite(2..))).unwrap();
     let there = stones(&mixed.s4, stone);
-    let Nature::Granite(blocks) = mixed.s2.nature_at(stone) else { unreachable!() };
+    let Nature::Granite(blocks) = mixed.s2.as_ref().unwrap().nature_at(stone) else { unreachable!() };
     assert_eq!(u32::from(blocks), there.min(u32::from(Nature::MOST_BLOCKS)));
 
     // Felled and hewn in Settlers II.
-    mixed.s2.set_nature(tree, Nature::Nothing);
-    mixed.s2.set_nature(stone, Nature::Granite(blocks - 1));
+    mixed.s2.as_mut().unwrap().set_nature(tree, Nature::Nothing);
+    mixed.s2.as_mut().unwrap().set_nature(stone, Nature::Granite(blocks - 1));
     run(&mut m, 40);
     let mixed = parts(&mut m);
-    assert_eq!((trees(&mixed.s4, tree), mixed.s2.nature_at(tree)), (0, Nature::Nothing));
+    assert_eq!((trees(&mixed.s4, tree), mixed.s2.as_ref().unwrap().nature_at(tree)), (0, Nature::Nothing));
     assert_eq!(stones(&mixed.s4, stone), there - 1);
 
     // Planted in Settlers II.
     let free = size.points().find(|&p| {
-        mixed.s2.nature_at(p) == Nature::Nothing
-            && mixed.s2.world.reachable(p)
+        mixed.s2.as_ref().unwrap().nature_at(p) == Nature::Nothing
+            && mixed.s2.as_ref().unwrap().world.reachable(p)
             && grid.has_land(p)
             && trees(&mixed.s4, p) == 0
             && grid.cells(p).all(|c| mixed.s4.world.free(c) && mixed.s4.world.owner[mixed.s4.world.idx(c)] == 0)
     });
     let free = free.unwrap();
-    mixed.s2.set_nature(free, Nature::Tree);
+    mixed.s2.as_mut().unwrap().set_nature(free, Nature::Tree);
     run(&mut m, 20);
     assert_eq!(trees(&parts(&mut m).s4, free), 1);
 }
@@ -126,13 +126,13 @@ fn soldiers_fall_in_both() {
     let mixed = parts(&mut m);
     // The headquarters stands in Settlers IV as a tower full of soldiers.
     let pair = *mixed.pairs().iter().find(|p| p.real_in_s2).unwrap();
-    let before = mixed.s2.troops_by_rank(pair.s2).iter().sum::<u32>();
+    let before = mixed.s2.as_ref().unwrap().troops_by_rank(pair.s2).iter().sum::<u32>();
     let shown: u32 = mixed.s4.tower_troops(pair.s4).iter().sum();
     assert!(before > 0 && shown > 0 && shown <= before);
     assert!(mixed.s4.defender_falls(pair.s4, 0..3));
     m.step(&[]);
     let mixed = parts(&mut m);
-    assert_eq!(mixed.s2.troops_by_rank(pair.s2).iter().sum::<u32>(), before - 1);
+    assert_eq!(mixed.s2.as_ref().unwrap().troops_by_rank(pair.s2).iter().sum::<u32>(), before - 1);
     assert_eq!(mixed.s4.tower_troops(pair.s4).iter().sum::<u32>(), shown.min(before - 1));
     run(&mut m, 20);
 }

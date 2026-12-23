@@ -182,7 +182,7 @@ impl Canvas for S3 {
             };
             let list = doc.info().players.iter().enumerate();
             self.scene.players = list
-                .map(|(n, p)| PlayerView { color: owner_color(n as u8 + 1), people: tribe(p).unwrap_or(People::Roman) })
+                .map(|(n, p)| PlayerView { color: owner_color(n as u8 + 1), people: tribe(p).unwrap_or(People::Roman), posts: true })
                 .collect();
             self.scene.buildings.clear();
             self.scene.settlers.clear();
@@ -204,7 +204,7 @@ impl Canvas for S3 {
         self.scene.nature.clear();
         let (w, h) = now.doc.size();
         let objects = now.doc.layer(Layer::Object);
-        let see = View::visible(&camera, now.eye.size, 255.0 * FILE_HEIGHT_STEP);
+        let see = View::visible(&camera, now.eye.size, 255.0 * FILE_HEIGHT_STEP, self.scene.land.rows);
         for y in (*see.rows().start()).max(0)..=(*see.rows().end()).min(h as i32 - 1) {
             let columns = see.columns(y);
             for x in (*columns.start()).max(0)..=(*columns.end()).min(w as i32 - 1) {

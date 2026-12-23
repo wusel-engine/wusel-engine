@@ -21,17 +21,41 @@ pub const HEIGHT_STEP: f32 = 2.0;
 /// screenshots of the original.
 pub const FILE_HEIGHT_STEP: f32 = 1.0;
 
-/// The place of a point (or of something between points) that is lifted by
-/// `lift` land pixels.
-pub fn to_land(x: f32, y: f32, lift: f32) -> [f32; 2] {
-    let half = POINT_WIDTH / 2.0;
-    [x * POINT_WIDTH - y * half, y * ROW_HEIGHT - lift]
+/// The distance of two rows of a map: [`ROW_HEIGHT`], but the land of another
+/// game may be seen from another angle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rows(pub f32);
+
+impl Default for Rows {
+    fn default() -> Self {
+        Self(ROW_HEIGHT)
+    }
 }
 
-/// The opposite of [`to_land`] for ground that is lifted by a known amount.
+impl Rows {
+    /// The place of a point (or of something between points) that is lifted by
+    /// `lift` land pixels.
+    pub fn to_land(self, x: f32, y: f32, lift: f32) -> [f32; 2] {
+        let half = POINT_WIDTH / 2.0;
+        [x * POINT_WIDTH - y * half, y * self.0 - lift]
+    }
+
+    /// The opposite of [`Self::to_land`] for ground that is lifted by a known
+    /// amount.
+    pub fn to_point(self, at: [f32; 2], lift: f32) -> [f32; 2] {
+        let y = (at[1] + lift) / self.0;
+        [at[0] / POINT_WIDTH + y / 2.0, y]
+    }
+}
+
+/// [`Rows::to_land`] on the original's own land.
+pub fn to_land(x: f32, y: f32, lift: f32) -> [f32; 2] {
+    Rows::default().to_land(x, y, lift)
+}
+
+/// [`Rows::to_point`] on the original's own land.
 pub fn to_point(at: [f32; 2], lift: f32) -> [f32; 2] {
-    let y = (at[1] + lift) / ROW_HEIGHT;
-    [at[0] / POINT_WIDTH + y / 2.0, y]
+    Rows::default().to_point(at, lift)
 }
 
 /// The step from a point to its neighbour.
@@ -67,6 +91,7 @@ pub struct Heights<'a> {
     pub heights: &'a [u8],
     /// Land pixels per step of height.
     pub step: f32,
+    pub rows: Rows,
 }
 
 impl Heights<'_> {
@@ -80,7 +105,7 @@ impl Heights<'_> {
 
     /// Where a point appears.
     pub fn place(&self, x: i32, y: i32) -> [f32; 2] {
-        to_land(x as f32, y as f32, self.lift(x, y))
+        self.rows.to_land(x as f32, y as f32, self.lift(x, y))
     }
 
     /// Where something appears that is `progress` (0-1) of the way from one
@@ -96,8 +121,8 @@ impl Heights<'_> {
     pub fn pick(&self, at: [f32; 2]) -> Option<(u16, u16)> {
         let highest = self.heights.iter().copied().max().unwrap_or(0) as f32 * self.step;
         // from the row that could just reach up to here, to the one without height
-        let first = (to_point(at, highest)[1].floor() as i32 + 1).min(self.height as i32 - 2);
-        let last = (to_point(at, 0.0)[1].floor() as i32 - 1).max(0);
+        let first = (self.rows.to_point(at, highest)[1].floor() as i32 + 1).min(self.height as i32 - 2);
+        let last = (self.rows.to_point(at, 0.0)[1].floor() as i32 - 1).max(0);
         for y in (last..=first).rev() {
             // all triangles of this row that the vertical line through `at` meets
             let column = (at[0] / POINT_WIDTH + y as f32 / 2.0).floor() as i32;
@@ -148,11 +173,15 @@ impl Visible {
     /// `area` is left, top, right, bottom in land pixels, `highest` the land
     /// pixels by which the highest point of the map is lifted.
     pub fn new(area: [f32; 4], highest: f32) -> Self {
+        Self::with_rows(area, highest, Rows::default())
+    }
+
+    pub fn with_rows(area: [f32; 4], highest: f32, Rows(row): Rows) -> Self {
         Self {
             left: area[0],
             right: area[2],
-            first_row: (area[1] / ROW_HEIGHT).floor() as i32,
-            last_row: ((area[3] + highest) / ROW_HEIGHT).ceil() as i32,
+            first_row: (area[1] / row).floor() as i32,
+            last_row: ((area[3] + highest) / row).ceil() as i32,
         }
     }
 
@@ -215,7 +244,7 @@ mod tests {
     #[test]
     fn picking_finds_every_point_on_flat_land() {
         let flat = vec![7; 20 * 20];
-        let land = Heights { width: 20, height: 20, heights: &flat, step: 2.0 };
+        let land = Heights { width: 20, height: 20, heights: &flat, step: 2.0, rows: Rows::default() };
         for y in 1..19 {
             for x in 1..19 {
                 let [a, b] = land.place(x, y);
@@ -233,7 +262,7 @@ mod tests {
         for (x, y) in ring(15, 20, 1.0).into_iter().chain([(15, 20)]) {
             heights[(y * 30 + x) as usize] = 40;
         }
-        let land = Heights { width: 30, height: 30, heights: &heights, step: 2.0 };
+        let land = Heights { width: 30, height: 30, heights: &heights, step: 2.0, rows: Rows::default() };
         assert_eq!(land.pick(land.place(15, 20)), Some((15, 20)));
         let behind = to_point(land.place(15, 20), 0.0);
         assert!(behind[1] < 12.0);

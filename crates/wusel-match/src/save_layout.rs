@@ -25,6 +25,10 @@ pub static BESIDE: History =
 pub static MIXED: History =
     History { root: "Rest", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "mixed/2.json"), layout!(1, "0.4.0 – 0.4.205", "mixed/1.json")], renames: &[] };
 
+/// What connects Settlers III with the match.
+pub static S3_LINK: History =
+    History { root: "S3Link", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "s3-link/2.json")], renames: &[] };
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,7 +36,7 @@ mod tests {
     use wusel_layout::check;
 
     /// When this fails, a type that is saved has changed. Raise the format number, write the new
-    /// layouts with `WUSEL_WRITE_LAYOUT=1` and put them at the top of both lists. Old savegames are
+    /// layouts with `WUSEL_WRITE_LAYOUT=1` and put them at the top of all lists. Old savegames are
     /// then converted: what is new gets nothing (0, false, empty, None, the first variant), what is
     /// gone is dropped, renamed fields and variants go into `renames`.
     #[test]
@@ -72,9 +76,12 @@ mod tests {
         );
         t.trace_simple_type::<crate::mixed::Rest>().unwrap();
         let mixed = check::complete(check::part_of(MIXED.root, t.registry_unchecked()));
-        // (both are written before one of them complains)
-        let done = [(&BESIDE, beside, "beside"), (&MIXED, mixed, "mixed")]
-            .map(|(h, l, name)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check::matches(h, &l, &format!("{folder}/{name}"), 1))));
+        let mut t = new();
+        t.trace_simple_type::<crate::mixed::S3Link>().unwrap();
+        let s3_link = check::complete(check::part_of(S3_LINK.root, t.registry_unchecked()));
+        // (all are written before one of them complains)
+        let done = [(&BESIDE, beside, "beside", 1), (&MIXED, mixed, "mixed", 1), (&S3_LINK, s3_link, "s3-link", 2)]
+            .map(|(h, l, name, first)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check::matches(h, &l, &format!("{folder}/{name}"), first))));
         done.into_iter().for_each(|d| d.unwrap());
     }
 }

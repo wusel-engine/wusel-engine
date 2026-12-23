@@ -549,7 +549,7 @@ impl Game {
     }
 
     /// Move a unit to a free cell at once.
-    fn teleport(&mut self, id: Id, to: Pos) {
+    pub(crate) fn teleport(&mut self, id: Id, to: Pos) {
         let Some(e) = self.entities.get(id) else {
             return;
         };

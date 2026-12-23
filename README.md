@@ -44,9 +44,10 @@ These are plain links: nobody pays us for them.
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
   *Recommended*. Every addition can be switched on or off on its own.
-- **Tribe against tribe across the games.** Settlers II against Settlers IV
-  on one map, each with their own economy, rules and screen. Or play one game
-  with the graphics of another: Settlers II with the buildings of Settlers IV.
+- **Tribe against tribe across the games.** Settlers II, III and IV on one map,
+  each with their own economy, rules and screen: on maps of Settlers IV and of
+  Settlers III. Or play one game with the graphics of another: Settlers II with
+  the buildings of Settlers IV.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
@@ -84,7 +85,6 @@ These are plain links: nobody pays us for them.
 
 ### What comes next
 
-- Tribes of Settlers III on the same map as those of II and IV.
 - The tribes of Widelands on the same map as those of Settlers II, and Widelands' ships and
   campaigns.
 - Ranked games across the games, and under your own rules.

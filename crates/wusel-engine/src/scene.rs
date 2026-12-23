@@ -5,7 +5,7 @@ use crate::gpu::Gpu;
 use crate::landscape::{self, LandscapeMesh, LandscapePipeline};
 use crate::objects::{self, Sets, SpriteCache};
 use crate::session::Session;
-use wusel_view_s2::view::Other as _;
+use wusel_gpu::Other as _;
 use crate::sprite::{Batch, SpritePipeline, SpriteRef};
 use anyhow::{Context, Result};
 use wusel_formats::install;
@@ -14,7 +14,7 @@ use wusel_game::entity::Kind;
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
-use wusel_match::Match;
+use wusel_match::{GameId, Match};
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
@@ -720,7 +720,7 @@ pub struct Scene {
     batch: Batch,
     /// The row of cells that each of its sprites belongs to, `u32::MAX`: above everything.
     rows: Vec<u32>,
-    /// What there is of Settlers II in a match with it.
+    /// The other games in a match with them.
     guests: Option<crate::among::Guests>,
     /// Milliseconds of game time not yet simulated.
     acc_ms: f32,
@@ -798,24 +798,38 @@ pub(crate) struct World4<'a> {
     scene: &'a Scene,
     gpu: &'a Gpu,
     atlas: &'a crate::sprite::Atlas,
+    /// Whose rows are painted between.
+    game: GameId,
 }
 
-impl wusel_view_s2::view::Other for World4<'_> {
+impl World4<'_> {
+    /// The own things in front of a row of cells, up to another one.
+    fn cells(&self, pass: &mut wgpu::RenderPass, after: Option<i32>, upto: Option<i32>) {
+        let s = self.scene;
+        let end = |row: i32| s.rows.partition_point(|&r| r <= row.max(0) as u32);
+        let which = after.map_or(0, end)..upto.map_or(s.batch.len(), end);
+        s.sprite_pipe.draw_some(pass, self.atlas, &s.batch, which);
+    }
+}
+
+impl wusel_gpu::Other for World4<'_> {
     fn land(&self, pass: &mut wgpu::RenderPass) {
         let s = self.scene;
         let (w, h) = s.view;
         s.land_pipe.draw(&self.gpu.queue, pass, &s.land, s.camera.matrix(w, h), s.land_rect(w, h));
+        if let Some(guests) = &s.guests {
+            guests.flat(pass);
+        }
     }
 
-    /// Rows are those of nodes.
+    /// Those of other guests as well.
     fn things(&self, pass: &mut wgpu::RenderPass, after: Option<i32>, upto: Option<i32>) {
-        let s = self.scene;
-        let end = |row: i32| {
-            let cells = (wusel_match::mixed::CELLS * row + 1).max(0) as u32;
-            s.rows.partition_point(|&r| r <= cells)
-        };
-        let which = after.map_or(0, end)..upto.map_or(s.batch.len(), end);
-        s.sprite_pipe.draw_some(pass, self.atlas, &s.batch, which);
+        let cells = |row| crate::among::row_of_cells(self.game, row);
+        let (after, upto) = (after.map(cells), upto.map(cells));
+        match &self.scene.guests {
+            Some(guests) => guests.things(pass, after, upto, |pass, after, upto| self.cells(pass, after, upto)),
+            None => self.cells(pass, after, upto),
+        }
     }
 }
 
@@ -861,11 +875,13 @@ impl Parts {
         Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), guests: None })
     }
 
-    /// The same for a match that Settlers II may take part in.
-    pub fn of_match(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, player: u8, texture_set: u32, shared: Option<&Scene>) -> Result<Self> {
+    /// The same for a match that other games may take part in. `but`: the one that has a table
+    /// before this scene.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of_match(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, player: u8, texture_set: u32, shared: Option<&Scene>, but: Option<GameId>) -> Result<Self> {
         let game = m.s4().context("no match of Settlers IV")?;
         let parts = Self::load(gpu, format, game, player, texture_set, shared)?;
-        Ok(Self { guests: crate::among::Guests::of(gpu, format, m)?, ..parts })
+        Ok(Self { guests: crate::among::Guests::of(gpu, format, m, but)?, ..parts })
     }
 }
 
@@ -975,7 +991,7 @@ impl Scene {
         zoom: f32,
         shared: Option<&Scene>,
     ) -> Result<Self> {
-        let parts = Parts::of_match(gpu, format, session.running(), player, texture_set, shared)?;
+        let parts = Parts::of_match(gpu, format, session.running(), player, texture_set, shared, None)?;
         Ok(Self::of_parts(parts, session, center, zoom))
     }
 
@@ -1557,8 +1573,9 @@ impl Scene {
                 continue;
             };
             match &e.kind {
-                // Settlers II has its own picture of it
+                // the player's own game has a picture of it
                 Kind::Building(_) if g.is_guest(e.owner) => {}
+                Kind::Settler(_) if g.is_guest_soldier(e.id) => {}
                 Kind::Settler(s) if s.stype == wusel_game::dark::MANAKOPTER => {
                     kopter_draws(
                         &mut self.sprites,
@@ -2764,13 +2781,11 @@ impl Scene {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(rect[0], rect[1], w, h);
-            let world = self.world(gpu, &self.sprites.atlas);
-            match &self.guests {
-                Some(guests) => guests.paint(&mut pass, &world),
-                None => {
-                    world.land(&mut pass);
-                    world.things(&mut pass, None, None);
-                }
+            let world = self.world(gpu, &self.sprites.atlas, GameId::S4);
+            world.land(&mut pass);
+            world.things(&mut pass, None, None);
+            if let Some(guests) = &self.guests {
+                guests.top(&mut pass);
             }
             self.ui_pipe
                 .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
@@ -2780,8 +2795,9 @@ impl Scene {
     }
 
     /// What [`Self::prepare_in`] has prepared, without the interface.
-    pub(crate) fn world<'a>(&'a self, gpu: &'a Gpu, atlas: &'a crate::sprite::Atlas) -> World4<'a> {
-        World4 { scene: self, gpu, atlas }
+    /// `game`: whose rows are painted between its own.
+    pub(crate) fn world<'a>(&'a self, gpu: &'a Gpu, atlas: &'a crate::sprite::Atlas, game: GameId) -> World4<'a> {
+        World4 { scene: self, gpu, atlas, game }
     }
 
     /// The sprites' atlas, for a view that borrows them.
@@ -2943,12 +2959,14 @@ impl Scene {
             self.minimap_mask = self.ui.minimap_mask;
             self.minimap_updated = std::time::Instant::now();
             let view = self.minimap_view(w, h);
+            let others = self.session.running().mixed().map(|m| m.people(wusel_match::GameId::S4));
             let img = self.minimap.render(
                 self.session.game(),
                 self.player,
                 self.mil.fog.as_ref(),
                 Some(view),
                 self.ui.minimap_mask,
+                &others.unwrap_or_default(),
             );
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),

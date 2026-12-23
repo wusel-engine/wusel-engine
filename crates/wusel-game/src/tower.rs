@@ -835,7 +835,8 @@ impl Game {
                 return None;
             }
             let e = self.entities.get(o)?;
-            if !self.enemies(owner, e.owner) {
+            // (a guest's game has this tower as well and shoots from there)
+            if !self.enemies(owner, e.owner) || self.is_guest_soldier(o) {
                 return None;
             }
             let (w, f) = self.target_props(o)?;
@@ -978,7 +979,8 @@ impl Game {
                 return None;
             }
             let e = self.entities.get(o)?;
-            if !self.enemies(owner, e.owner) {
+            // (a guest's game has this tower as well and shoots from there)
+            if !self.enemies(owner, e.owner) || self.is_guest_soldier(o) {
                 return None;
             }
             let (w, f) = self.target_props(o)?;

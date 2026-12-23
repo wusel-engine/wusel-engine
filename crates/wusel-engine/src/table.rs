@@ -4,7 +4,7 @@
 //! files, in a [`Play`]. (Settlers IV has its own, older [`crate::scene`].)
 
 pub(crate) mod s2;
-mod s3;
+pub(crate) mod s3;
 mod wl;
 pub(crate) use wl::kept;
 
@@ -23,8 +23,7 @@ use std::time::{Duration, Instant};
 use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
-use wusel_play_s2::table::WorldView;
-use wusel_view_s2::view::Other;
+use wusel_gpu::{Other, WorldView};
 
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -143,6 +142,11 @@ pub trait Table {
     fn thoughts(&mut self, _all: &[(u8, Vec<Thought>)]) {}
 }
 
+/// The game that these people play.
+fn game_at(m: &Match, seats: &[Seat]) -> Option<GameId> {
+    seats.iter().find_map(|s| s.player).map(|p| m.game_of(p)).or(m.games().first().copied())
+}
+
 /// The tables this version has.
 fn open(
     gpu: &Gpu,
@@ -151,12 +155,11 @@ fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<Box<dyn Table>> {
-    let first = seats.iter().find_map(|s| s.player);
-    match first.map(|p| m.game_of(p)).as_ref().or(m.games().first()) {
+    match game_at(m, seats) {
         Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::S3) => Ok(Box::new(s3::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::Wl) => Ok(Box::new(wl::Screen::new(gpu, format, m, seats, names)?)),
-        game => anyhow::bail!("{} has no screen yet", game.copied().unwrap_or_default().title()),
+        game => anyhow::bail!("{} has no screen yet", game.unwrap_or_default().title()),
     }
 }
 
@@ -265,7 +268,8 @@ impl Play {
     pub fn beside(gpu: &Gpu, format: wgpu::TextureFormat, session: &Session, texture_set: u32, title: &str, seats: Vec<Seat>) -> Result<Self> {
         let names = names(session, &seats);
         let table = open(gpu, format, session.running(), &seats, &names)?;
-        let backdrop = Backdrop::of(format, session.running(), texture_set);
+        let game = game_at(session.running(), &seats).unwrap_or_default();
+        let backdrop = Backdrop::of(format, session.running(), texture_set, game);
         let (title, replay, autosave) = (title.to_owned(), None, None);
         Ok(Self {
             session: crate::among::placeholder()?,
@@ -319,7 +323,7 @@ impl Play {
 
     /// Pixels of the screen for one of Settlers IV, in the nearest view.
     pub fn nearest(&self) -> f32 {
-        if self.backdrop.is_some() { Backdrop::nearest(&self.table.views()) } else { 0.0 }
+        self.backdrop.as_ref().map_or(0.0, |b| b.nearest(&self.table.views()))
     }
 
     /// If the match comes from a savegame: what that remembered.

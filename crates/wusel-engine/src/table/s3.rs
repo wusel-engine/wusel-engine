@@ -5,6 +5,7 @@
 //! Players count from 1 in a match, from 0 there.
 
 use super::{Land, Mode, Out, Seat, Table, Volumes};
+use crate::among;
 use crate::gpu::Gpu;
 use crate::options::on;
 use crate::savegame;
@@ -13,6 +14,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_gpu::{Other, WorldView};
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s3::options::{Drag, Language, PadStyle};
 use wusel_play_s3::{self as s3, Who};
@@ -22,7 +24,11 @@ use wusel_sound::speaker::{Settings as Levels, Speaker, World};
 use wusel_ui_s3::game::{Hearers, Save};
 
 /// This match, for the speaker.
-const HERE: u32 = 1;
+pub(crate) const HERE: u32 = 1;
+
+pub(crate) fn world(paused: bool) -> World {
+    World { sounds: Game::S3, size: [0.0; 2], volume: 1.0, paused }
+}
 
 pub struct Screen {
     table: s3::Table,
@@ -40,11 +46,15 @@ pub struct Screen {
     /// Seconds until the volumes are looked at again: other screens can
     /// change them.
     levels_in: f32,
+    /// Seconds until the people of the other games are looked at again.
+    strangers_in: f32,
     paused: bool,
+    /// In a match with Settlers IV: the version of its land.
+    land: Option<u64>,
 }
 
 /// The table alone.
-pub(super) fn open(
+pub(crate) fn open(
     gpu: &Gpu,
     format: wgpu::TextureFormat,
     m: &Match,
@@ -55,7 +65,12 @@ pub(super) fn open(
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
-    s3::Table::new(gpu, format, &folder, state, who, seats.iter().map(people).collect(), options(state.options.treaties))
+    let seats = seats.iter().map(people).collect();
+    let mut table = s3::Table::new(gpu, format, &folder, state, who, seats, options(state.options.treaties))?;
+    if let Some(mixed) = m.mixed() {
+        table.set_among(state, among::land_for_s3(mixed, None));
+    }
+    Ok(table)
 }
 
 impl Land for s3::Table {
@@ -98,7 +113,9 @@ impl Screen {
             files: Vec::new(),
             written: savegame::written(),
             levels_in: 0.0,
+            strangers_in: 0.0,
             paused: false,
+            land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
         };
         screen.list_saves();
         Ok(screen)
@@ -106,7 +123,7 @@ impl Screen {
 
     /// The matches of this game that can be loaded, the newest first.
     fn list_saves(&mut self) {
-        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.game == Some(GameId::S3));
+        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.has(GameId::S3));
         let shown = |(path, head, date): (PathBuf, savegame::Head, String)| {
             let save = Save { name: savegame::display_name(&path), map: head.map, date };
             (path, save)
@@ -177,9 +194,16 @@ impl Screen {
         })
     }
 
+    fn listen(&mut self) {
+        if let Some(speaker) = &mut self.speaker {
+            let now = self.table.heard(HERE);
+            speaker.update(&now.views, &now.heard);
+        }
+    }
+
     fn tell_world(&mut self) {
         if let Some(speaker) = &mut self.speaker {
-            speaker.world(HERE, World { sounds: Game::S3, size: [0.0; 2], volume: 1.0, paused: self.paused });
+            speaker.world(HERE, world(self.paused));
         }
     }
 }
@@ -189,7 +213,19 @@ impl Table for Screen {
         Some(&mut self.table.input.devices)
     }
 
-    fn attach(&mut self, music: bool, _others: bool) {
+    fn show_place(&mut self, x: u16, y: u16) {
+        self.table.show_place(x, y);
+    }
+
+    fn hand_out(&mut self, seat: usize, device: &str) {
+        self.table.hand_out(seat, device);
+    }
+
+    fn keep_to(&mut self, area: [u32; 4]) {
+        self.table.keep_to(area);
+    }
+
+    fn attach(&mut self, music: bool, others: bool) {
         let mut speaker = Speaker::new(Levels::default());
         if let Some(folder) = files::folder(GameId::S3) {
             speaker.open(Game::S3, &folder);
@@ -205,11 +241,11 @@ impl Table for Screen {
         let pads = crate::settings::get().controller;
         self.table.set_devices(wusel_input::devices::Devices::open(wusel_input::devices::Options {
             pads,
-            // a pointer for everybody who has a mouse
-            several_mice: self.people.len() > 1,
+            // a pointer for everybody who has a mouse (Settlers IV cannot)
+            several_mice: self.people.len() > 1 && !others,
         }));
         let devices: Vec<String> = self.people.iter().map(|s| s.device.clone()).collect();
-        self.table.expect(&devices);
+        self.table.expect(&devices, others);
     }
 
     fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>) {
@@ -235,6 +271,18 @@ impl Table for Screen {
             self.written = savegame::written();
             self.list_saves();
         }
+        if let Some(mixed) = m.mixed()
+            && self.land != Some(mixed.s4.world.ground_version)
+        {
+            self.land = Some(mixed.s4.world.ground_version);
+            self.table.set_among(state, among::land_for_s3(mixed, None));
+        }
+        self.strangers_in -= dt;
+        if let Some(mixed) = m.mixed().filter(|_| self.strangers_in <= 0.0) {
+            // (as often as a small map is drawn, about)
+            self.strangers_in = 1.0;
+            self.table.set_strangers(among::strangers_for_s3(mixed));
+        }
         for r in m.refused(self.seen) {
             if let (Order::S3(command), Why::S3(why)) = (&r.order, r.why) {
                 self.table.refused(r.player - 1, command, why);
@@ -253,10 +301,17 @@ impl Table for Screen {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
         let Some(state) = m.s3() else { return };
         self.table.render(gpu, target, size, state);
-        if let Some(speaker) = &mut self.speaker {
-            let now = self.table.heard(HERE);
-            speaker.update(&now.views, &now.heard);
-        }
+        self.listen();
+    }
+
+    fn views(&self) -> Vec<WorldView> {
+        self.table.views()
+    }
+
+    fn render_among(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match, others: &[&dyn Other]) {
+        let Some(state) = m.s3() else { return };
+        self.table.render_among(gpu, target, size, state, others);
+        self.listen();
     }
 
     fn reset(&mut self, m: &Match) {

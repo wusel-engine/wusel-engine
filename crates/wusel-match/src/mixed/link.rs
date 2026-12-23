@@ -27,6 +27,7 @@ use wusel_s2::ground::{Foreign, Ground};
 use wusel_s2::guests::Nature;
 use wusel_s2::notes::Note;
 use wusel_s2::object::{Blocking, Kind};
+use wusel_s2::settings::Control;
 
 /// The whole map is looked through once in so many ticks (0.8 seconds).
 const SCAN: u16 = 16;
@@ -74,6 +75,13 @@ fn building_for(btype: u16) -> BuildingType {
     }
 }
 
+/// Does this player (counted from 1) play Settlers II? The others are guests there. In Settlers IV
+/// those of a third game are guests, too.
+pub fn plays(s2: &S2, player: u8) -> bool {
+    let at = usize::from(player).wrapping_sub(1);
+    s2.players.get(at).is_some_and(|p| p.is_used() && p.control != Control::Guest)
+}
+
 /// A military building in both games.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pair {
@@ -109,6 +117,11 @@ impl Link {
     pub fn new(grid: &Grid) -> Self {
         let nodes = grid.size().count();
         Self { pairs: Vec::new(), nature: vec![0; nodes], blocked: vec![false; nodes], land: None }
+    }
+
+    /// In a match without Settlers II.
+    pub fn none() -> Self {
+        Self { pairs: Vec::new(), nature: Vec::new(), blocked: Vec::new(), land: None }
     }
 
     /// Before the match begins: all trees and stones of the map.
@@ -176,7 +189,7 @@ impl Link {
             (None, None) => return false,
         };
         if pair.real_in_s2 {
-            if !s4.is_guest(owner4) {
+            if !plays(s2, owner4) {
                 // Taken by an attacker in Settlers IV.
                 s2.guest_takes(pair.s2, owner4 - 1);
                 if Self::building_owner(s2, pair.s2).is_none() {
@@ -204,7 +217,7 @@ impl Link {
         let mut new = Vec::new();
         for (&id, tower) in &s4.mil.towers {
             let Some(e) = s4.entities.get(id).filter(|e| e.alive && e.uid == tower.uid) else { continue };
-            if !tower.occupied || s4.is_guest(e.owner) || self.pairs.iter().any(|p| p.s4 == id && p.uid == e.uid) {
+            if !tower.occupied || plays(s2, e.owner) || self.pairs.iter().any(|p| p.s4 == id && p.uid == e.uid) {
                 continue;
             }
             let Some(btype) = s4.entities.building(id).map(|b| b.btype) else { continue };
@@ -308,7 +321,9 @@ impl Link {
             }
             let notes = s2.take_notes();
             let nodes = notes.iter().filter_map(|n| if let Note::LandChanged { nodes } = n { Some(nodes) } else { None });
-            let changes: Vec<(Pos, u8)> = nodes.flatten().flat_map(|&p| Self::land_of_node(grid, s2, p)).collect();
+            let changes = nodes.flatten().flat_map(|&p| Self::land_of_node(grid, s2, p));
+            // (what becomes free is not that of a third game)
+            let changes: Vec<(Pos, u8)> = changes.filter(|&(c, owner)| owner != 0 || plays(s2, s4.world.owner_at(c))).collect();
             news.extend(notes);
             if !changes.is_empty() {
                 s4.set_guest_land(&changes);
@@ -336,7 +351,7 @@ impl Link {
             for c in grid.cells(p) {
                 let i = s4.world.idx(c);
                 let owner = s4.world.owner[i];
-                if owner == 0 || found.held || s4.is_guest(owner) {
+                if owner == 0 || found.held || plays(s2, owner) {
                     continue;
                 }
                 let held = s4.world.flags[i] & flag::MILITARY != 0;
@@ -447,7 +462,7 @@ impl Link {
             if !grid.has_land(p) {
                 continue;
             }
-            let blocking = Self::blocked_in_s4(grid, s4, p);
+            let blocking = Self::blocked_in_s4(grid, s2, s4, p);
             let i = size.index(p);
             // (what this link has blocked there itself does not count)
             let blocking = if self.blocked[i] { Blocking::None } else { blocking };
@@ -478,12 +493,12 @@ impl Link {
 
     /// Do buildings, rocks and the like of Settlers IV leave no way over this node? Trees and
     /// stones stand in both games, water and swamp are known from the land.
-    fn blocked_in_s4(grid: &Grid, s4: &Game, p: Pt) -> Blocking {
+    fn blocked_in_s4(grid: &Grid, s2: &S2, s4: &Game, p: Pt) -> Blocking {
         let blocks = |c: Pos| {
             let i = s4.world.idx(c);
             let thing = s4.world.deco[i];
             // (the counterpart of a building of Settlers II takes up more room than it)
-            let counterpart = s4.world.flags[i] & flag::BUILDING != 0 && s4.is_guest(s4.world.owner[i]);
+            let counterpart = s4.world.flags[i] & flag::BUILDING != 0 && plays(s2, s4.world.owner[i]);
             s4.world.flags[i] & flag::BLOCKED != 0
                 && !counterpart
                 && ground::props(s4.world.ground[i]) & ground::BLOCKED == 0
@@ -519,7 +534,7 @@ impl Link {
             let there = (Self::building_owner(s2, pair.s2), Self::tower_owner(s4, pair));
             if there != (Some(pair.owner), Some(pair.owner)) {
                 faults.push(format!("{pair:?} belongs to {there:?}"));
-            } else if pair.real_in_s2 == s2.is_guest(pair.owner - 1) || pair.real_in_s2 != s4.is_guest(pair.owner) {
+            } else if pair.real_in_s2 != plays(s2, pair.owner) {
                 faults.push(format!("{pair:?} is real in the wrong game"));
             }
         }
@@ -529,14 +544,14 @@ impl Link {
             for c in grid.cells(p) {
                 let i = s4.world.idx(c);
                 let there = s4.world.owner[i];
-                if s4.world.flags[i] & flag::MILITARY != 0 && !s4.is_guest(there) {
+                if s4.world.flags[i] & flag::MILITARY != 0 && !plays(s2, there) {
                     held = there;
                 }
-                if there != owner && (owner != 0 && !s2.is_guest(owner - 1) || there != 0 && s4.is_guest(there)) {
+                if there != owner && (plays(s2, owner) || plays(s2, there)) {
                     faults.push(format!("{p:?} is {owner}'s, but {c:?} is {there}'s"));
                 }
             }
-            if held != 0 && (owner == 0 || !s2.is_guest(owner - 1)) {
+            if held != 0 && (owner == 0 || plays(s2, owner)) {
                 faults.push(format!("{p:?} is {owner}'s, but player {held} holds land there"));
             }
         }

@@ -43,6 +43,8 @@ pub struct Collector<'a> {
     pub scene: &'a SceneData,
     pub land: &'a Tracker,
     pub sprites: &'a mut Sprites<Thing>,
+    /// On the land of another game, which has waves of its own.
+    pub among: bool,
     /// Points whose things can reach into the picture.
     pub visible: Visible,
     pub parts: Parts,
@@ -140,7 +142,7 @@ impl Collector<'_> {
                 let to = row.partition_point(|&x| x as i32 <= *columns.end());
                 from..to
             };
-            let waves = land.waves(y);
+            let waves = if self.among { &[] } else { land.waves(y) };
             for &x in &waves[shown(waves)] {
                 if let Some(spot) = self.spot(x, y as u16) {
                     let spot = Spot { layer: Layer::Flat, ..spot };
@@ -159,6 +161,9 @@ impl Collector<'_> {
                 }
                 let owner = self.scene.land.owner(x as i32, y);
                 let player = self.scene.players.get(owner as usize).copied();
+                if player.is_some_and(|p| !p.posts) {
+                    continue;
+                }
                 let player = player.unwrap_or_else(|| {
                     PlayerView::new(owner, wusel_formats_s3::contents::People::Roman)
                 });
@@ -348,7 +353,7 @@ impl Collector<'_> {
     fn load(&self, ship: &ShipView, spot: &Spot) -> Vec<(f32, Spot, Load)> {
         let step = |d: Direction| {
             let (dx, dy) = grid::step(d);
-            grid::to_land(dx as f32, dy as f32, 0.0)
+            self.scene.land.rows.to_land(dx as f32, dy as f32, 0.0)
         };
         let ahead = step(ship.direction);
         let [a, b] = [1, 2].map(|turns| step(grid::turn(ship.direction, turns)));

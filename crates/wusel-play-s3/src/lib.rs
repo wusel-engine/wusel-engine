@@ -134,9 +134,11 @@ pub mod trial;
 pub mod words;
 
 pub use answers::ClientInfo;
+pub use eyes::Stranger;
 pub use options::Options;
 pub use out::Out;
 pub use seat::Seat;
 pub use shared::{Mode, Who};
 pub use sounds::Listening;
 pub use table::Table;
+pub use terrain::Among;

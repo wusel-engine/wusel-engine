@@ -11,7 +11,7 @@
 //! The match is what keeps guests up to date (`wusel_match::mixed`), and it carries the
 //! outcome of fights to the other game.
 
-use crate::entity::{Id, Kind};
+use crate::entity::{Entity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::military::{MilEvent, bt};
@@ -67,21 +67,40 @@ impl Game {
     /// Land of guests has changed hands; 0: it is free now, and towers of this game that
     /// reach it get it.
     pub fn set_guest_land(&mut self, changes: &[(Pos, u8)]) {
+        let held: Vec<(Pos, u8, bool)> = changes.iter().map(|&(c, owner)| (c, owner, true)).collect();
+        self.share_guest_land(&held);
+    }
+
+    /// The same for guests who also own land that no tower of theirs holds (the last value is
+    /// `false` there): towers and pioneers of this game may take that.
+    pub fn share_guest_land(&mut self, changes: &[(Pos, u8, bool)]) {
         let (mut changed, mut burn, mut free) = (Vec::new(), Vec::new(), Vec::new());
-        for &(c, owner) in changes {
+        for &(c, owner, held) in changes {
             if !self.world.inside(c) {
                 continue;
             }
             let i = self.world.idx(c);
             let old = self.world.owner[i];
-            if old == owner || (owner == 0 && !self.is_guest(old)) {
+            if owner == 0 && !self.is_guest(old) {
                 continue;
             }
-            if owner == 0 {
-                self.world.flags[i] &= !flag::MILITARY;
-                free.push(c);
-            } else {
+            let was_held = self.world.flags[i] & flag::MILITARY != 0;
+            let held = held && owner != 0;
+            if old == owner && was_held == held {
+                continue;
+            }
+            if held {
                 self.world.flags[i] |= flag::MILITARY;
+            } else {
+                self.world.flags[i] &= !flag::MILITARY;
+                if was_held {
+                    free.push(c);
+                }
+            }
+            if old == owner {
+                continue;
+            }
+            if owner != 0 {
                 if self.world.flags[i] & flag::BUILDING != 0 && old != 0 && !self.is_guest(old) {
                     burn.push(c);
                 }
@@ -140,6 +159,47 @@ impl Game {
         if let Some(t) = self.tiling.as_mut() {
             t.update(&self.world, &changed);
         }
+    }
+
+    /// Something of the other game is built here: small things that only lie around go.
+    pub fn guest_clears(&mut self, p: Pos) {
+        self.guest_fells(p);
+        if !self.world.inside(p) {
+            return;
+        }
+        let i = self.world.idx(p);
+        let thing = self.world.deco[i];
+        if thing != 0 && !crate::nature::is_tree(thing) && crate::nature::stone_size(thing).is_none() {
+            self.world.deco[i] = 0;
+            self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
+            self.world.deco_version += 1;
+            if let Some(t) = self.tiling.as_mut() {
+                t.update(&self.world, &[p]);
+            }
+        }
+    }
+
+    /// The other game has dug here or heaped something up.
+    pub fn guest_levels(&mut self, p: Pos, height: u8) {
+        if !self.world.inside(p) {
+            return;
+        }
+        let i = self.world.idx(p);
+        self.world.height[i] = height;
+        self.shade_around(p);
+        self.world.ground_changed(i);
+    }
+
+    /// The ground a building stands on.
+    pub fn ground_of(&self, id: Id) -> Vec<Pos> {
+        let Some((e, b)) = self.entities.get(id).zip(self.entities.building(id)) else { return Vec::new() };
+        let Some(info) = self.building_info(e.tribe, b.btype) else { return Vec::new() };
+        info.footprint.cells(info.hotspot).map(|(dx, dy)| e.pos.offset(dx, dy)).collect()
+    }
+
+    /// From a building's place to its door.
+    pub fn door_offset(&self, player: u8, btype: u16) -> (i32, i32) {
+        self.building_info(self.tribe_of(player), btype).map_or((0, 0), |i| i.door)
     }
 
     /// Somebody of the other game has cut the tree at `p`.
@@ -286,6 +346,79 @@ impl Game {
             return false;
         }
         levels.into_iter().any(|level| self.one_falls_inside(id, level))
+    }
+
+    // Soldiers in the open
+
+    /// The soldiers outside whose player plays here.
+    pub fn field_soldiers(&self) -> impl Iterator<Item = (&Entity, u16)> {
+        self.mil.units.iter().filter(|(_, u)| !u.inside && !u.guard && u.recruit.is_none()).filter_map(|(&id, u)| {
+            let e = self.entities.get(id).filter(|e| e.alive && e.uid == u.uid && !self.is_guest(e.owner))?;
+            self.entities.settler(id).filter(|s| s.visible).map(|s| (e, s.stype))
+        })
+    }
+
+    /// He stands in the open; those in towers and doors are not meant.
+    pub fn is_guest_soldier(&self, id: Id) -> bool {
+        self.entities.get(id).is_some_and(|e| self.is_guest(e.owner)) && self.unit(id).is_some_and(|u| !u.inside && !u.guard)
+    }
+
+    /// Where a soldier of a guest can stand who is at `at` in the other game; `own` is he.
+    fn room_near(&self, at: Pos, own: Id) -> Option<Pos> {
+        const REACH: usize = 3;
+        let is_free = |c: &Pos| {
+            self.world.inside(*c) && !self.world.blocked(*c) && matches!(self.world.map_obj[self.world.idx(*c)], id if id == 0 || id == own)
+        };
+        Spiral::get().up_to(REACH).iter().map(|e| at.offset(i32::from(e.dx), i32::from(e.dy))).find(is_free)
+    }
+
+    /// A soldier of a guest stands at `at`, or as near as there is room. He does nothing by
+    /// himself, but he can be attacked: the match says where he goes and carries his wounds over.
+    pub fn add_guest_soldier(&mut self, player: u8, stype: u16, at: Pos) -> Option<Id> {
+        debug_assert!(self.is_guest(player));
+        let at = self.room_near(at, 0)?;
+        let id = self.spawn_settler(player, stype, at)?;
+        self.make_unit(id);
+        Some(id)
+    }
+
+    /// He has gone on.
+    pub fn move_guest_soldier(&mut self, id: Id, at: Pos) {
+        let Some(from) = self.entities.get(id).map(|e| e.pos).filter(|&from| from != at) else { return };
+        if let Some(to) = self.room_near(at, id).filter(|&to| to != from) {
+            self.teleport(id, to);
+        }
+    }
+
+    /// He is gone, which the other game shows.
+    pub fn remove_guest_soldier(&mut self, id: Id) {
+        if self.is_guest_soldier(id) {
+            self.remove_from_map(id);
+        }
+    }
+
+    /// Health of a soldier in thousandths, `None` if he is gone. Whoever lives has at least one.
+    pub fn health_share(&self, id: Id) -> Option<u32> {
+        let e = self.entities.get(id).filter(|e| e.alive)?;
+        let full = self.max_hp(e.tribe, self.entities.settler(id)?.stype).max(1);
+        Some((e.health.max(1) * 1000 / full).clamp(1, 1000) as u32)
+    }
+
+    /// Somebody has so much health now; 0: he falls. `by`: who did it, if a guest did.
+    pub fn set_health_share(&mut self, id: Id, share: u32, by: Option<u8>) {
+        let Some((owner, tribe, at)) = self.entities.get(id).filter(|e| e.alive).map(|e| (e.owner, e.tribe, e.pos)) else { return };
+        let Some(stype) = self.entities.settler(id).map(|s| s.stype) else { return };
+        // (upwards, so that nobody dies of rounding)
+        let health = (share as i32 * self.max_hp(tribe, stype) + 999) / 1000;
+        if let Some(e) = self.entities.get_mut(id) {
+            e.health = health;
+        }
+        if by.is_some() {
+            self.notice(owner, at, crate::notices::Notice::Attacked);
+        }
+        if share == 0 {
+            self.kill_entity(id, by.unwrap_or(0));
+        }
     }
 
     /// A guest has taken a tower in the other game; it stays, as his, and nobody is inside

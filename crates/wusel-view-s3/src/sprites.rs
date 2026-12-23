@@ -114,6 +114,10 @@ pub struct Sprites<T> {
     area: [f32; 4],
     zoom: f32,
     white: Option<SpriteRef>,
+    /// After [`Self::finish`]: how many sprites there are up to the end of each
+    /// row, for rows that have some; see [`Self::flat`].
+    rows: Vec<(i32, usize)>,
+    flat: usize,
 }
 
 impl<T: Copy> Sprites<T> {
@@ -126,6 +130,8 @@ impl<T: Copy> Sprites<T> {
             area: [0.0; 4],
             zoom: 1.0,
             white: None,
+            rows: Vec::new(),
+            flat: 0,
         }
     }
 
@@ -286,9 +292,31 @@ impl<T: Copy> Sprites<T> {
     pub fn finish(&mut self, batch: &mut Batch) {
         batch.clear();
         self.items.sort_by_key(|item| item.order);
-        for item in &self.items {
+        self.rows.clear();
+        self.flat = 0;
+        for (i, item) in self.items.iter().enumerate() {
             batch.push_scaled(&item.sprite, item.at, item.scale, item.tint);
+            match row_of(item.order) {
+                Some(row) => match self.rows.last_mut().filter(|r| r.0 == row) {
+                    Some(last) => last.1 = i + 1,
+                    None => self.rows.push((row, i + 1)),
+                },
+                None if self.rows.is_empty() && item.order >> 60 == Layer::Flat as u64 => self.flat = i + 1,
+                None => {}
+            }
         }
+    }
+
+    /// The number of sprites that lie on the ground: they are the first.
+    pub fn flat(&self) -> usize {
+        self.flat
+    }
+
+    /// The rows in which something stands, from back to front, and how many
+    /// sprites there are up to the end of each. What comes after the last one
+    /// is drawn above everything.
+    pub fn rows(&self) -> &[(i32, usize)] {
+        &self.rows
     }
 
     /// The frontmost thing with an opaque pixel at a place, among those that
@@ -314,13 +342,23 @@ impl<T: Copy> Sprites<T> {
     }
 }
 
+/// Rows count from here in the sort key, so that none is below 0.
+const FIRST_ROW: i32 = 1024;
+
 /// Sort key: layer, row, order of submission.
 fn order(part: &Part, spot: &Spot, number: usize) -> u64 {
     let layer = if part.flat { Layer::Flat } else { spot.layer };
     let shadow = if part.shadow && layer == Layer::Standing { SHADOW_ROWS } else { 0.0 };
     // sixteenths of rows; the map has far fewer than 65536 rows
-    let row = ((spot.row + part.row - shadow + 1024.0) * 16.0).clamp(0.0, 0xff_ffff as f32);
+    let row = ((spot.row + part.row - shadow + FIRST_ROW as f32) * 16.0).clamp(0.0, 0xff_ffff as f32);
     (layer as u64) << 60 | (row as u64) << 32 | number as u64
+}
+
+/// The row of something that stands: whoever is on the way to the next one
+/// belongs to that.
+fn row_of(order: u64) -> Option<i32> {
+    let sixteenths = (order >> 32) as i32 & 0xff_ffff;
+    (order >> 60 == Layer::Standing as u64).then(|| (sixteenths + 15) / 16 - FIRST_ROW)
 }
 
 /// Cuts a growing picture: whole up to a line, then teeth.
@@ -386,6 +424,9 @@ mod tests {
         assert!(key(3, 400.0) < key(0, 0.0), "flat things lie below all shadows");
         let mark = order(&parts.list[1], &spot(0.0, Layer::Top), 0);
         assert!(mark > key(2, 700.0));
+        assert_eq!([key(1, 30.0), key(2, 30.0), key(0, 5.0), key(3, 30.0), mark].map(row_of), [
+            Some(30), Some(31), Some(-15), None, None
+        ]);
     }
 
     #[test]

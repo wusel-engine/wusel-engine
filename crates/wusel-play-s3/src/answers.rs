@@ -342,7 +342,7 @@ impl ui::Game for Answers<'_> {
     }
 
     fn players(&self) -> Vec<ui::Player> {
-        let all = self.state.players.iter().enumerate().filter(|(_, p)| p.playing);
+        let all = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
         all.map(|(i, p)| {
             let who = &self.who[i.min(self.who.len().saturating_sub(1))];
             ui::Player {
@@ -535,7 +535,7 @@ impl ui::Game for Answers<'_> {
         };
         let mut census = crate::census::Census::default();
         census.take(self.state);
-        let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.playing);
+        let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
         let rows = rows.filter_map(|(i, _)| {
             let who = self.who.get(i)?;
             let values = self.score(i as u8, census.of(i as u8)?);

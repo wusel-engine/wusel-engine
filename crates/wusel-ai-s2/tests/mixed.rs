@@ -79,7 +79,7 @@ fn one_match(folder: &Path, seed: u32) -> End {
     let mixed = m.mixed().unwrap();
     for player in [1, 2] {
         let out = m.defeated(player);
-        assert_eq!((mixed.s2.players[usize::from(player) - 1].defeated, mixed.s4.defeated(player)), (out, out));
+        assert_eq!((mixed.s2().unwrap().players[usize::from(player) - 1].defeated, mixed.s4.defeated(player)), (out, out));
     }
 
     // A match that is loaded goes on the same with the same orders.

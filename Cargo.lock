@@ -4527,8 +4527,11 @@ dependencies = [
  "bincode",
  "serde",
  "wusel-ai",
+ "wusel-ai-s2",
  "wusel-formats-s3",
+ "wusel-game",
  "wusel-match",
+ "wusel-s2",
  "wusel-s3",
 ]
 
@@ -4629,6 +4632,7 @@ dependencies = [
  "wusel-play-s3",
  "wusel-play-wl",
  "wusel-s2",
+ "wusel-s3",
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
@@ -4637,6 +4641,7 @@ dependencies = [
  "wusel-ui-s2",
  "wusel-ui-s3",
  "wusel-view-s2",
+ "wusel-view-s3",
  "zip 2.6.1",
 ]
 

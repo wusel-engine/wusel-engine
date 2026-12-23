@@ -76,15 +76,7 @@ pub struct Beside {
     pub among: Option<Among>,
 }
 
-/// A seat's view of the world.
-#[derive(Clone, Copy, Debug)]
-pub struct WorldView {
-    /// x, y, width and height in the window.
-    pub area: [u32; 4],
-    /// In pixels of the land.
-    pub camera: Camera,
-    pub player: Option<u8>,
-}
+pub use wusel_gpu::among::WorldView;
 
 /// An observation window of the last picture: whose place, its number and where it was.
 type Observed = (usize, u32, [u32; 4]);
@@ -521,9 +513,9 @@ impl Table {
         self.world(gpu, state, now, 0);
     }
 
-    /// The second half: paints into the pass's viewport.
-    pub fn paint_land(&self, pass: &mut wgpu::RenderPass, other: &dyn view::Other) {
-        self.shared.viewers[self.places[0].viewer].view.paint_among(pass, other);
+    /// The second half: what is to be painted into the pass's viewport.
+    pub fn land_view(&self) -> &view::View {
+        &self.shared.viewers[self.places[0].viewer].view
     }
 
     // --- Every picture ---

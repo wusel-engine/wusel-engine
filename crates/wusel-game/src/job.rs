@@ -1171,6 +1171,18 @@ impl Game {
         }
     }
 
+    /// Recompute the brightness of a cell and of those above it.
+    pub(crate) fn shade_around(&mut self, c: Pos) {
+        for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
+            if self.world.inside(p) && self.world.inside(p.offset(0, 1)) {
+                let (a, b) = (self.world.idx(p), self.world.idx(p.offset(0, 1)));
+                let br = (8 + self.world.height[a] as i32 - self.world.height[b] as i32)
+                    .clamp(3, 15) as u8;
+                self.world.shade[a] = (self.world.shade[a] & 0xF0) | br;
+            }
+        }
+    }
+
     fn dig(&mut self, id: Id, pos: Pos, site: Id, cell: Option<Pos>, until: u32) {
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
         let Some(dig) = self
@@ -1272,15 +1284,7 @@ impl Game {
             if ground::grass_family(self.world.ground[i]) || self.world.ground[i] >> 4 == 3 {
                 self.world.ground[i] = ground::DUSTY_PATH;
             }
-            // recompute the brightness of this cell and the one above it
-            for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
-                if self.world.inside(p) && self.world.inside(p.offset(0, 1)) {
-                    let (a, b) = (self.world.idx(p), self.world.idx(p.offset(0, 1)));
-                    let br = (8 + self.world.height[a] as i32 - self.world.height[b] as i32)
-                        .clamp(3, 15) as u8;
-                    self.world.shade[a] = (self.world.shade[a] & 0xF0) | br;
-                }
-            }
+            self.shade_around(c);
             self.world.ground_changed(i);
             let s = self.site_mut(site);
             s.level_left = s.level_left.saturating_sub(1);

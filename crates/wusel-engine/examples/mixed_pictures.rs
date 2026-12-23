@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Pictures of a match between tribes of Settlers II and Settlers IV, without a window.
+//! Pictures of a match between tribes of Settlers II, III and IV, without a window.
 //!
 //! ```text
 //! mixed_pictures make <map> <seat,seat…> <minutes> <savegame>
 //! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
 //! ```
 //!
-//! A seat is `s2:0` or `s4:1` (game and tribe); computer players sit there. The picture is the
+//! A seat is `s2:0`, `s3:0` or `s4:1` (game and tribe); computer players sit there. The picture is the
 //! screen of that player, around cell x,y of the map.
 
 use anyhow::{Context, Result, bail, ensure};
@@ -23,10 +23,14 @@ use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook, files};
 
 fn seat(text: &str) -> Result<(Tribe, Computer)> {
-    let (game, number) = text.split_once(':').context("a seat is s2:0 or s4:0")?;
-    let game = if game == "s2" { GameId::S2 } else { GameId::S4 };
+    let (game, number) = text.split_once(':').context("a seat is s2:0, s3:0 or s4:0")?;
+    let (game, ai) = match game {
+        "s2" => (GameId::S2, Some("aijh")),
+        "s3" => (GameId::S3, Some("jsettlers")),
+        _ => (GameId::S4, None),
+    };
     let tribe = Tribe { game, number: number.parse()? };
-    let computer = if game == GameId::S2 { Some(Computer::new("aijh", 2)) } else { stand_in(tribe) };
+    let computer = ai.map_or_else(|| stand_in(tribe), |ai| Some(Computer::new(ai, 2)));
     Ok((tribe, computer.context("no computer player")?))
 }
 
@@ -38,8 +42,12 @@ fn book() -> Result<Rulebook> {
 fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
     let path = Path::new(map);
     let data = MapData::open(GameId::S4, path).map_err(anyhow::Error::msg)?;
-    let mut setup = Setup::for_map(&data, map, "pictures", vec![GameId::S2, GameId::S4]).map_err(anyhow::Error::msg)?;
-    let mut seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?.into_iter();
+    let seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?;
+    let mut games: Vec<GameId> = seats.iter().map(|(tribe, _)| tribe.game).chain([GameId::S4]).collect();
+    games.sort();
+    games.dedup();
+    let mut setup = Setup::for_map(&data, map, "pictures", games).map_err(anyhow::Error::msg)?;
+    let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         place.team = n;
         match seats.next() {
@@ -68,15 +76,22 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
     ensure!(saved.game.mixed().is_some(), "only one game is played here");
     let starts: Vec<_> = saved.game.s4().into_iter().flat_map(|g| g.players.iter().map(|p| (p.start.x, p.start.y))).collect();
     println!("start positions {starts:?}");
-    // a cell of Settlers IV, or the node that lies on it
-    let node = pair(2, ',').and_then(|(x, y)| Some(saved.game.mixed()?.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32))));
+    // a cell, which Settlers III has too, or the node of Settlers II that lies on it
+    let of_s2 = saved.game.mixed().is_some_and(|m| m.plays_s2(player));
+    let place = pair(2, ',').map(|(x, y)| match saved.game.mixed() {
+        Some(m) if of_s2 => {
+            let node = m.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32));
+            (node.x, node.y)
+        }
+        _ => (x as u16, y as u16),
+    });
     let session = Session::loaded(saved, player);
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     if wanted(&session, &[]) {
         let mut t = Play::new(&gpu, format, session, texture_set, "pictures", Vec::new())?;
-        if let Some(p) = node {
-            t.show_place(p.x, p.y);
+        if let Some((x, y)) = place {
+            t.show_place(x, y);
         }
         t.frame(0.0, size);
         return shot::render_to_png(&gpu, format, size, to, |view, w, h| t.render(&gpu, view, (w, h)));
@@ -91,6 +106,7 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
 fn main() -> Result<()> {
     env_logger::init();
     wusel_mind::play::install();
+    wusel_ai_s3::register();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["make", map, seats, minutes, to] => make(map, seats, minutes.parse()?, Path::new(to)),

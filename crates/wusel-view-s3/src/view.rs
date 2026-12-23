@@ -3,7 +3,7 @@
 //! Draws a [`SceneData`] and finds things under the pointer.
 
 use crate::{
-    grid::{self, Visible},
+    grid::{Rows, Visible},
     ground::GroundRenderer,
     land::Tracker,
     look::{Looks, Parts},
@@ -12,8 +12,9 @@ use crate::{
     things::{Collector, Thing},
 };
 use anyhow::{Context, Result};
+use std::ops::Range;
 use wusel_gpu::{
-    Camera,
+    Camera, Other,
     sprite::{Batch, SpritePipeline},
 };
 
@@ -47,6 +48,9 @@ pub struct View {
     pipeline: SpritePipeline,
     camera: Camera,
     size: (u32, u32),
+    /// Another game draws the land, see [`Self::draw_among`]. To be set before
+    /// the first picture.
+    pub among: bool,
 }
 
 impl View {
@@ -68,6 +72,7 @@ impl View {
             batch: Batch::default(),
             camera: Camera { center: [0.0; 2], zoom: 1.0 },
             size: (1, 1),
+            among: false,
         })
     }
 
@@ -87,7 +92,7 @@ impl View {
     }
 
     /// Uploads what the frame needs. The camera's centre is in land pixels
-    /// ([`grid::to_land`]), its zoom in screen pixels per land pixel; `size` is
+    /// ([`crate::grid::to_land`]), its zoom in screen pixels per land pixel; `size` is
     /// the size of the target.
     pub fn prepare(
         &mut self,
@@ -103,9 +108,11 @@ impl View {
         let area = area(&self.camera, size);
         let matrix = self.camera.matrix(size.0, size.1);
         let zoom = self.camera.zoom;
-        let (look, ground) = &mut self.ground;
-        let look = self.looks.get(*look);
-        ground.prepare(device, queue, look, &self.land, &changes, area, matrix, zoom);
+        if !self.among {
+            let (look, ground) = &mut self.ground;
+            let look = self.looks.get(*look);
+            ground.prepare(device, queue, look, &self.land, &changes, area, matrix, zoom);
+        }
         self.sprites.begin(area, zoom);
         if self.land.size().0 > 0 {
             Collector {
@@ -115,7 +122,8 @@ impl View {
                 scene,
                 land: &self.land,
                 sprites: &mut self.sprites,
-                visible: around(area, self.land.highest()),
+                among: self.among,
+                visible: around(area, self.land.highest(), scene.land.rows),
                 parts: Parts::default(),
             }
             .collect();
@@ -144,6 +152,44 @@ impl View {
         self.pipeline.draw(pass, self.sprites.atlas(), &self.batch);
     }
 
+    /// Like [`Self::draw`], on the land of another game and among its things.
+    pub fn draw_among(&self, pass: &mut wgpu::RenderPass<'_>, other: &dyn Other) {
+        other.land(pass);
+        self.draw_flat(pass);
+        let mut last = None;
+        for (row, which) in self.rows() {
+            other.things(pass, last, Some(row));
+            self.draw_some(pass, which);
+            last = Some(row);
+        }
+        other.things(pass, last, None);
+        self.draw_top(pass);
+    }
+
+    // The same in parts, for a picture of more than two games.
+
+    /// What lies on the ground.
+    pub fn draw_flat(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_some(pass, 0..self.sprites.flat());
+    }
+
+    /// The rows in which something stands, from back to front, and which of the
+    /// sprites that is.
+    pub fn rows(&self) -> impl Iterator<Item = (i32, Range<usize>)> + '_ {
+        let mut done = self.sprites.flat();
+        self.sprites.rows().iter().map(move |&(row, end)| (row, std::mem::replace(&mut done, end)..end))
+    }
+
+    pub fn draw_some(&self, pass: &mut wgpu::RenderPass<'_>, which: Range<usize>) {
+        self.pipeline.draw_some(pass, self.sprites.atlas(), &self.batch, which);
+    }
+
+    /// Marks above everything.
+    pub fn draw_top(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let standing = self.sprites.rows().last().map_or(self.sprites.flat(), |r| r.1);
+        self.draw_some(pass, standing..self.batch.len());
+    }
+
     pub fn statistics(&self) -> Statistics {
         let (sprites, pictures) = self.sprites.count();
         let (chunks, all_chunks) = self.ground.1.chunk_count();
@@ -153,8 +199,8 @@ impl View {
     /// The points whose things a frame with this camera can show, for filling
     /// [`SceneData`] only with those. `highest`: land pixels by which the highest
     /// point is lifted.
-    pub fn visible(camera: &Camera, size: (u32, u32), highest: f32) -> Visible {
-        around(area(camera, size), highest)
+    pub fn visible(camera: &Camera, size: (u32, u32), highest: f32, rows: Rows) -> Visible {
+        around(area(camera, size), highest, rows)
     }
 
     // Finding things works on the last frame; positions are pixels of the
@@ -252,15 +298,15 @@ fn area(camera: &Camera, size: (u32, u32)) -> [f32; 4] {
     [x - half[0], y - half[1], x + half[0], y + half[1]]
 }
 
-fn around(area: [f32; 4], highest: f32) -> Visible {
+fn around(area: [f32; 4], highest: f32, rows: Rows) -> Visible {
     let [side, below, above] = MARGIN;
-    Visible::new([area[0] - side, area[1] - above, area[2] + side, area[3] + below], highest)
+    Visible::with_rows([area[0] - side, area[1] - above, area[2] + side, area[3] + below], highest, rows)
 }
 
 /// The camera that shows a point of the map in the middle.
 pub fn look_at(scene: &SceneData, x: i32, y: i32, zoom: f32) -> Camera {
     let height = scene.land.heights().lift(x, y);
-    Camera { center: grid::to_land(x as f32, y as f32, height), zoom }
+    Camera { center: scene.land.rows.to_land(x as f32, y as f32, height), zoom }
 }
 
 #[cfg(test)]
@@ -279,8 +325,8 @@ mod tests {
 
     #[test]
     fn visible_points_include_tall_things() {
-        let camera = Camera { center: grid::to_land(50.0, 50.0, 0.0), zoom: 1.0 };
-        let visible = View::visible(&camera, (320, 180), 0.0);
+        let camera = Camera { center: crate::grid::to_land(50.0, 50.0, 0.0), zoom: 1.0 };
+        let visible = View::visible(&camera, (320, 180), 0.0, Rows::default());
         assert!(visible.contains(50, 50));
         assert!(visible.contains(70, 90), "a tower below the edge reaches into the picture");
         assert!(!visible.contains(50, 0));
