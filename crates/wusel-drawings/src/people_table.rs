@@ -22,6 +22,98 @@ static S3_ROMAN_HUNTER: [Act; 5] = [
 ];
 
 #[rustfmt::skip]
+static S3_ROMAN_GROWER: [Act; 7] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/grower-walk.png"), [6, 12], [14, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-roman/grower-work.png"), [6, 12], [15, 30]),
+    Act::new(Move::Stoop, include_bytes!("../people/s3-roman/grower-take.png"), [6, 7], [17, 29]),
+    Act::new(Move::Plant, include_bytes!("../people/s3-roman/grower-plant.png"), [6, 25], [16, 30]),
+    Act::new(Move::Take(Good::Crop), include_bytes!("../people/s3-roman/grower-take_crop.png"), [6, 7], [14, 31]),
+    Act::new(Move::Carry(Good::Crop), include_bytes!("../people/s3-roman/grower-walk_crop.png"), [6, 12], [14, 31]),
+    Act::new(Move::Carry(Good::Plant), include_bytes!("../people/s3-roman/grower-walk_plant.png"), [6, 12], [14, 30]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_AMMOMAN: [Act; 10] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/ammoman-walk.png"), [6, 12], [14, 29]),
+    Act::new(Move::Stoop, include_bytes!("../people/s3-roman/ammoman-take.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Ammunition), include_bytes!("../people/s3-roman/ammoman-take_ammo.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Coal), include_bytes!("../people/s3-roman/ammoman-take_coal.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-roman/ammoman-take_stone.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s3-roman/ammoman-take_sulfur.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Ammunition), include_bytes!("../people/s3-roman/ammoman-walk_ammo.png"), [6, 12], [14, 29]),
+    Act::new(Move::Carry(Good::Coal), include_bytes!("../people/s3-roman/ammoman-walk_coal.png"), [6, 12], [14, 29]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-roman/ammoman-walk_stone.png"), [6, 12], [14, 29]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s3-roman/ammoman-walk_sulfur.png"), [6, 12], [14, 29]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_VEHICLEMAKER: [Act; 8] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/vehiclemaker-walk.png"), [6, 12], [14, 29]),
+    Act::new(Move::Work, include_bytes!("../people/s3-roman/vehiclemaker-work.png"), [6, 12], [17, 38]),
+    Act::new(Move::Take(Good::Board), include_bytes!("../people/s3-roman/vehiclemaker-take_board.png"), [6, 9], [17, 29]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s3-roman/vehiclemaker-take_iron.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-roman/vehiclemaker-take_stone.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Board), include_bytes!("../people/s3-roman/vehiclemaker-walk_board.png"), [6, 12], [15, 31]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s3-roman/vehiclemaker-walk_iron.png"), [6, 12], [14, 29]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-roman/vehiclemaker-walk_stone.png"), [6, 12], [14, 29]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_SERVANT: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/servant-walk.png"), [6, 12], [14, 29]),
+    Act::new(Move::Work, include_bytes!("../people/s3-roman/servant-work.png"), [6, 14], [18, 30]),
+    Act::new(Move::Take(Good::Drink), include_bytes!("../people/s3-roman/servant-take_drink.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Drink), include_bytes!("../people/s3-roman/servant-walk_drink.png"), [6, 12], [14, 29]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_GARDENER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/gardener-walk.png"), [6, 12], [14, 33]),
+    Act::new(Move::Work, include_bytes!("../people/s3-roman/gardener-work.png"), [6, 13], [19, 29]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_SABOTEUR: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/saboteur-walk.png"), [6, 12], [14, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-roman/saboteur-work.png"), [6, 25], [18, 24]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_LEADER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/leader-walk.png"), [6, 12], [16, 35]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/leader-fight.png"), [6, 13], [24, 38]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_WARSHIP: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/warship-walk.png"), [6, 1], [106, 110]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/warship-fight.png"), [6, 6], [124, 110]),
+    Act::new(Move::Turn, include_bytes!("../people/s3-roman/warship-turn.png"), [16, 1], [106, 112]),
+    Act::new(Move::Built, include_bytes!("../people/s3-roman/warship-build.png"), [1, 1], [75, 100]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_SPECIAL1: [Act; 3] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/special1-walk.png"), [6, 12], [18, 49]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/special1-fight.png"), [6, 25], [30, 50]),
+    Act::new(Move::Heal, include_bytes!("../people/s3-roman/special1-heal.png"), [6, 17], [17, 53]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_SPECIAL2: [Act; 3] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/special2-walk.png"), [6, 12], [18, 49]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/special2-fight.png"), [6, 25], [30, 49]),
+    Act::new(Move::Heal, include_bytes!("../people/s3-roman/special2-heal.png"), [6, 17], [17, 53]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_SPECIAL3: [Act; 3] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/special3-walk.png"), [6, 12], [18, 51]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/special3-fight.png"), [6, 25], [33, 51]),
+    Act::new(Move::Heal, include_bytes!("../people/s3-roman/special3-heal.png"), [6, 17], [17, 54]),
+];
+
+#[rustfmt::skip]
 static S3_EGYPTIAN_CART: [Act; 4] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/cart-empty.png"), [6, 12], [41, 44]),
     Act::new(Move::Loaded, include_bytes!("../people/s3-egyptian/cart-full.png"), [6, 12], [41, 45]),
@@ -45,6 +137,95 @@ static S3_EGYPTIAN_HUNTER: [Act; 5] = [
     Act::new(Move::Skin, include_bytes!("../people/s3-egyptian/hunter-take_game.png"), [6, 8], [19, 26]),
     Act::new(Move::Take(Good::Meat), include_bytes!("../people/s3-egyptian/hunter-take_meat.png"), [6, 8], [17, 29]),
     Act::new(Move::Carry(Good::Meat), include_bytes!("../people/s3-egyptian/hunter-walk_meat.png"), [6, 12], [19, 30]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_GROWER: [Act; 7] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/grower-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-egyptian/grower-work.png"), [6, 12], [15, 29]),
+    Act::new(Move::Stoop, include_bytes!("../people/s3-egyptian/grower-take.png"), [6, 7], [17, 29]),
+    Act::new(Move::Plant, include_bytes!("../people/s3-egyptian/grower-plant.png"), [6, 25], [16, 30]),
+    Act::new(Move::Take(Good::Crop), include_bytes!("../people/s3-egyptian/grower-take_crop.png"), [6, 7], [14, 31]),
+    Act::new(Move::Carry(Good::Crop), include_bytes!("../people/s3-egyptian/grower-walk_crop.png"), [6, 12], [13, 30]),
+    Act::new(Move::Carry(Good::Plant), include_bytes!("../people/s3-egyptian/grower-walk_plant.png"), [6, 12], [13, 30]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_AMMOMAN: [Act; 10] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/ammoman-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Stoop, include_bytes!("../people/s3-egyptian/ammoman-take.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Ammunition), include_bytes!("../people/s3-egyptian/ammoman-take_ammo.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Coal), include_bytes!("../people/s3-egyptian/ammoman-take_coal.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-egyptian/ammoman-take_stone.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s3-egyptian/ammoman-take_sulfur.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Ammunition), include_bytes!("../people/s3-egyptian/ammoman-walk_ammo.png"), [6, 12], [13, 30]),
+    Act::new(Move::Carry(Good::Coal), include_bytes!("../people/s3-egyptian/ammoman-walk_coal.png"), [6, 12], [13, 30]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-egyptian/ammoman-walk_stone.png"), [6, 12], [13, 30]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s3-egyptian/ammoman-walk_sulfur.png"), [6, 12], [13, 30]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_VEHICLEMAKER: [Act; 8] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/vehiclemaker-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-egyptian/vehiclemaker-work.png"), [6, 12], [17, 38]),
+    Act::new(Move::Take(Good::Board), include_bytes!("../people/s3-egyptian/vehiclemaker-take_board.png"), [6, 9], [17, 29]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s3-egyptian/vehiclemaker-take_iron.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-egyptian/vehiclemaker-take_stone.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Board), include_bytes!("../people/s3-egyptian/vehiclemaker-walk_board.png"), [6, 12], [15, 31]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s3-egyptian/vehiclemaker-walk_iron.png"), [6, 12], [13, 30]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-egyptian/vehiclemaker-walk_stone.png"), [6, 12], [13, 30]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_SERVANT: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/servant-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-egyptian/servant-work.png"), [6, 14], [18, 30]),
+    Act::new(Move::Take(Good::Drink), include_bytes!("../people/s3-egyptian/servant-take_drink.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Drink), include_bytes!("../people/s3-egyptian/servant-walk_drink.png"), [6, 12], [13, 30]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_GARDENER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/gardener-walk.png"), [6, 12], [13, 33]),
+    Act::new(Move::Work, include_bytes!("../people/s3-egyptian/gardener-work.png"), [6, 13], [19, 29]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_SABOTEUR: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/saboteur-walk.png"), [6, 12], [13, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-egyptian/saboteur-work.png"), [6, 25], [18, 25]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_LEADER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/leader-walk.png"), [6, 12], [15, 34]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/leader-fight.png"), [6, 13], [24, 37]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_WARSHIP: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/warship-walk.png"), [6, 1], [111, 110]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/warship-fight.png"), [6, 6], [124, 110]),
+    Act::new(Move::Turn, include_bytes!("../people/s3-egyptian/warship-turn.png"), [16, 1], [111, 130]),
+    Act::new(Move::Built, include_bytes!("../people/s3-egyptian/warship-build.png"), [1, 1], [80, 108]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_SPECIAL1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special1-walk.png"), [6, 12], [17, 30]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special1-fight.png"), [6, 25], [22, 37]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_SPECIAL2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special2-walk.png"), [6, 12], [17, 30]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special2-fight.png"), [6, 25], [22, 37]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_SPECIAL3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special3-walk.png"), [6, 12], [17, 33]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special3-fight.png"), [6, 25], [22, 37]),
 ];
 
 #[rustfmt::skip]
@@ -74,6 +255,70 @@ static S3_ASIAN_HUNTER: [Act; 5] = [
 ];
 
 #[rustfmt::skip]
+static S3_ASIAN_VEHICLEMAKER: [Act; 8] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/vehiclemaker-walk.png"), [6, 12], [14, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-asian/vehiclemaker-work.png"), [6, 12], [17, 38]),
+    Act::new(Move::Take(Good::Board), include_bytes!("../people/s3-asian/vehiclemaker-take_board.png"), [6, 9], [17, 29]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s3-asian/vehiclemaker-take_iron.png"), [6, 7], [17, 29]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-asian/vehiclemaker-take_stone.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Board), include_bytes!("../people/s3-asian/vehiclemaker-walk_board.png"), [6, 12], [15, 31]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s3-asian/vehiclemaker-walk_iron.png"), [6, 12], [14, 30]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-asian/vehiclemaker-walk_stone.png"), [6, 12], [14, 30]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_SERVANT: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/servant-walk.png"), [6, 12], [14, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-asian/servant-work.png"), [6, 14], [18, 30]),
+    Act::new(Move::Take(Good::Drink), include_bytes!("../people/s3-asian/servant-take_drink.png"), [6, 7], [17, 29]),
+    Act::new(Move::Carry(Good::Drink), include_bytes!("../people/s3-asian/servant-walk_drink.png"), [6, 12], [14, 30]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_GARDENER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/gardener-walk.png"), [6, 12], [14, 33]),
+    Act::new(Move::Work, include_bytes!("../people/s3-asian/gardener-work.png"), [6, 13], [19, 29]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_SABOTEUR: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/saboteur-walk.png"), [6, 12], [14, 30]),
+    Act::new(Move::Work, include_bytes!("../people/s3-asian/saboteur-work.png"), [6, 25], [18, 24]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_LEADER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/leader-walk.png"), [6, 12], [19, 38]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/leader-fight.png"), [6, 13], [28, 40]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_WARSHIP: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/warship-walk.png"), [6, 1], [120, 117]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/warship-fight.png"), [6, 6], [124, 117]),
+    Act::new(Move::Turn, include_bytes!("../people/s3-asian/warship-turn.png"), [16, 1], [120, 130]),
+    Act::new(Move::Built, include_bytes!("../people/s3-asian/warship-build.png"), [1, 1], [86, 100]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_SPECIAL1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/special1-walk.png"), [6, 12], [28, 30]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/special1-fight.png"), [6, 25], [43, 39]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_SPECIAL2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/special2-walk.png"), [6, 12], [28, 35]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/special2-fight.png"), [6, 25], [46, 54]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_SPECIAL3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/special3-walk.png"), [6, 12], [28, 35]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/special3-fight.png"), [6, 25], [46, 54]),
+];
+
+#[rustfmt::skip]
 static S3_AMAZON_CART: [Act; 4] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-amazon/cart-empty.png"), [6, 12], [41, 42]),
     Act::new(Move::Loaded, include_bytes!("../people/s3-amazon/cart-full.png"), [6, 12], [41, 42]),
@@ -100,6 +345,84 @@ static S3_AMAZON_HUNTER: [Act; 5] = [
 ];
 
 #[rustfmt::skip]
+static S3_AMAZON_AMMOMAN: [Act; 10] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/ammoman-walk.png"), [6, 12], [14, 37]),
+    Act::new(Move::Stoop, include_bytes!("../people/s3-amazon/ammoman-take.png"), [6, 7], [26, 36]),
+    Act::new(Move::Take(Good::Ammunition), include_bytes!("../people/s3-amazon/ammoman-take_ammo.png"), [6, 7], [26, 36]),
+    Act::new(Move::Take(Good::Coal), include_bytes!("../people/s3-amazon/ammoman-take_coal.png"), [6, 7], [26, 36]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-amazon/ammoman-take_stone.png"), [6, 7], [26, 36]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s3-amazon/ammoman-take_sulfur.png"), [6, 7], [26, 36]),
+    Act::new(Move::Carry(Good::Ammunition), include_bytes!("../people/s3-amazon/ammoman-walk_ammo.png"), [6, 12], [13, 37]),
+    Act::new(Move::Carry(Good::Coal), include_bytes!("../people/s3-amazon/ammoman-walk_coal.png"), [6, 12], [13, 37]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-amazon/ammoman-walk_stone.png"), [6, 12], [13, 37]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s3-amazon/ammoman-walk_sulfur.png"), [6, 12], [13, 37]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_VEHICLEMAKER: [Act; 8] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/vehiclemaker-walk.png"), [6, 12], [13, 37]),
+    Act::new(Move::Work, include_bytes!("../people/s3-amazon/vehiclemaker-work.png"), [6, 12], [26, 40]),
+    Act::new(Move::Take(Good::Board), include_bytes!("../people/s3-amazon/vehiclemaker-take_board.png"), [6, 9], [26, 36]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s3-amazon/vehiclemaker-take_iron.png"), [6, 7], [26, 36]),
+    Act::new(Move::Take(Good::Stone), include_bytes!("../people/s3-amazon/vehiclemaker-take_stone.png"), [6, 7], [26, 36]),
+    Act::new(Move::Carry(Good::Board), include_bytes!("../people/s3-amazon/vehiclemaker-walk_board.png"), [6, 12], [15, 39]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s3-amazon/vehiclemaker-walk_iron.png"), [6, 12], [13, 37]),
+    Act::new(Move::Carry(Good::Stone), include_bytes!("../people/s3-amazon/vehiclemaker-walk_stone.png"), [6, 12], [13, 37]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_SERVANT: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/servant-walk.png"), [6, 12], [14, 39]),
+    Act::new(Move::Work, include_bytes!("../people/s3-amazon/servant-work.png"), [6, 14], [19, 39]),
+    Act::new(Move::Take(Good::Drink), include_bytes!("../people/s3-amazon/servant-take_drink.png"), [6, 7], [26, 38]),
+    Act::new(Move::Carry(Good::Drink), include_bytes!("../people/s3-amazon/servant-walk_drink.png"), [6, 12], [13, 39]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_GARDENER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/gardener-walk.png"), [6, 12], [13, 40]),
+    Act::new(Move::Work, include_bytes!("../people/s3-amazon/gardener-work.png"), [6, 13], [19, 37]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_SABOTEUR: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/saboteur-walk.png"), [6, 12], [14, 38]),
+    Act::new(Move::Work, include_bytes!("../people/s3-amazon/saboteur-work.png"), [6, 25], [21, 32]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_LEADER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/leader-walk.png"), [6, 12], [16, 39]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/leader-fight.png"), [6, 13], [25, 45]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_WARSHIP: [Act; 4] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/warship-walk.png"), [6, 1], [103, 110]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/warship-fight.png"), [6, 6], [124, 110]),
+    Act::new(Move::Turn, include_bytes!("../people/s3-amazon/warship-turn.png"), [16, 1], [103, 112]),
+    Act::new(Move::Built, include_bytes!("../people/s3-amazon/warship-build.png"), [1, 1], [74, 104]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_SPECIAL1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/special1-walk.png"), [6, 12], [15, 46]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/special1-fight.png"), [6, 25], [43, 46]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_SPECIAL2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/special2-walk.png"), [6, 12], [15, 46]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/special2-fight.png"), [6, 25], [43, 46]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_SPECIAL3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/special3-walk.png"), [6, 12], [15, 46]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/special3-fight.png"), [6, 25], [43, 46]),
+];
+
+#[rustfmt::skip]
 static S4_ROMAN_BURNER: [Act; 5] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-roman/burner-walk.png"), [6, 13], [19, 43]),
     Act::new(Move::Take(Good::Coal), include_bytes!("../people/s4-roman/burner-take_coal.png"), [6, 7], [20, 44]),
@@ -109,17 +432,98 @@ static S4_ROMAN_BURNER: [Act; 5] = [
 ];
 
 #[rustfmt::skip]
-static S4_ROMAN_ALCHEMIST: [Act; 3] = [
+static S4_ROMAN_ALCHEMIST: [Act; 14] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-roman/alchemist-walk.png"), [6, 13], [20, 43]),
     Act::new(Move::Work, include_bytes!("../people/s4-roman/alchemist-mix.png"), [6, 24], [17, 47]),
+    Act::new(Move::Stoop, include_bytes!("../people/s4-roman/alchemist-take.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Gems), include_bytes!("../people/s4-roman/alchemist-take_gems.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Gold), include_bytes!("../people/s4-roman/alchemist-take_gold.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s4-roman/alchemist-take_iron.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Metals), include_bytes!("../people/s4-roman/alchemist-take_metals.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s4-roman/alchemist-take_sulfur.png"), [6, 7], [24, 42]),
+    Act::new(Move::Carry(Good::Flasks), include_bytes!("../people/s4-roman/alchemist-walk_flasks.png"), [6, 13], [19, 43]),
     Act::new(Move::Carry(Good::Gems), include_bytes!("../people/s4-roman/alchemist-walk_gems.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Gold), include_bytes!("../people/s4-roman/alchemist-walk_gold.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s4-roman/alchemist-walk_iron.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Metals), include_bytes!("../people/s4-roman/alchemist-walk_metals.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s4-roman/alchemist-walk_sulfur.png"), [6, 13], [19, 43]),
 ];
 
 #[rustfmt::skip]
-static S4_VIKING_ALCHEMIST: [Act; 3] = [
+static S4_ROMAN_GROWER: [Act; 7] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/grower-walk.png"), [6, 13], [19, 43]),
+    Act::new(Move::Work, include_bytes!("../people/s4-roman/grower-work.png"), [6, 12], [21, 42]),
+    Act::new(Move::Stoop, include_bytes!("../people/s4-roman/grower-take.png"), [6, 7], [24, 42]),
+    Act::new(Move::Plant, include_bytes!("../people/s4-roman/grower-plant.png"), [6, 25], [23, 43]),
+    Act::new(Move::Take(Good::Crop), include_bytes!("../people/s4-roman/grower-take_crop.png"), [6, 7], [20, 44]),
+    Act::new(Move::Carry(Good::Crop), include_bytes!("../people/s4-roman/grower-walk_crop.png"), [6, 13], [19, 44]),
+    Act::new(Move::Carry(Good::Plant), include_bytes!("../people/s4-roman/grower-walk_plant.png"), [6, 13], [19, 43]),
+];
+
+#[rustfmt::skip]
+static S4_ROMAN_PIKEMAN1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/pikeman1-walk.png"), [6, 13], [35, 43]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-roman/pikeman1-fight.png"), [6, 12], [40, 45]),
+];
+
+#[rustfmt::skip]
+static S4_ROMAN_PIKEMAN2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/pikeman2-walk.png"), [6, 13], [35, 49]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-roman/pikeman2-fight.png"), [6, 12], [40, 48]),
+];
+
+#[rustfmt::skip]
+static S4_ROMAN_PIKEMAN3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/pikeman3-walk.png"), [6, 13], [35, 48]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-roman/pikeman3-fight.png"), [6, 12], [40, 51]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_ALCHEMIST: [Act; 14] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-viking/alchemist-walk.png"), [6, 13], [20, 41]),
     Act::new(Move::Work, include_bytes!("../people/s4-viking/alchemist-mix.png"), [6, 24], [17, 45]),
+    Act::new(Move::Stoop, include_bytes!("../people/s4-viking/alchemist-take.png"), [6, 7], [24, 40]),
+    Act::new(Move::Take(Good::Gems), include_bytes!("../people/s4-viking/alchemist-take_gems.png"), [6, 7], [24, 40]),
+    Act::new(Move::Take(Good::Gold), include_bytes!("../people/s4-viking/alchemist-take_gold.png"), [6, 7], [24, 40]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s4-viking/alchemist-take_iron.png"), [6, 7], [24, 40]),
+    Act::new(Move::Take(Good::Metals), include_bytes!("../people/s4-viking/alchemist-take_metals.png"), [6, 7], [24, 40]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s4-viking/alchemist-take_sulfur.png"), [6, 7], [24, 40]),
+    Act::new(Move::Carry(Good::Flasks), include_bytes!("../people/s4-viking/alchemist-walk_flasks.png"), [6, 13], [18, 41]),
     Act::new(Move::Carry(Good::Gems), include_bytes!("../people/s4-viking/alchemist-walk_gems.png"), [6, 13], [18, 41]),
+    Act::new(Move::Carry(Good::Gold), include_bytes!("../people/s4-viking/alchemist-walk_gold.png"), [6, 13], [18, 41]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s4-viking/alchemist-walk_iron.png"), [6, 13], [18, 41]),
+    Act::new(Move::Carry(Good::Metals), include_bytes!("../people/s4-viking/alchemist-walk_metals.png"), [6, 13], [18, 41]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s4-viking/alchemist-walk_sulfur.png"), [6, 13], [18, 41]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_AMMOMAN: [Act; 8] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/ammoman-walk.png"), [6, 13], [19, 42]),
+    Act::new(Move::Stoop, include_bytes!("../people/s4-viking/ammoman-take.png"), [6, 7], [24, 41]),
+    Act::new(Move::Take(Good::Ammunition), include_bytes!("../people/s4-viking/ammoman-take_ammo.png"), [6, 7], [24, 41]),
+    Act::new(Move::Take(Good::Coal), include_bytes!("../people/s4-viking/ammoman-take_coal.png"), [6, 7], [24, 41]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s4-viking/ammoman-take_sulfur.png"), [6, 7], [24, 41]),
+    Act::new(Move::Carry(Good::Ammunition), include_bytes!("../people/s4-viking/ammoman-walk_ammo.png"), [6, 13], [19, 42]),
+    Act::new(Move::Carry(Good::Coal), include_bytes!("../people/s4-viking/ammoman-walk_coal.png"), [6, 13], [19, 42]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s4-viking/ammoman-walk_sulfur.png"), [6, 13], [19, 42]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_PIKEMAN1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/pikeman1-walk.png"), [6, 13], [35, 46]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-viking/pikeman1-fight.png"), [6, 12], [40, 45]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_PIKEMAN2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/pikeman2-walk.png"), [6, 13], [35, 46]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-viking/pikeman2-fight.png"), [6, 12], [40, 46]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_PIKEMAN3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/pikeman3-walk.png"), [6, 13], [35, 48]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-viking/pikeman3-fight.png"), [6, 12], [40, 47]),
 ];
 
 #[rustfmt::skip]
@@ -132,10 +536,39 @@ static S4_MAYAN_BURNER: [Act; 5] = [
 ];
 
 #[rustfmt::skip]
-static S4_MAYAN_ALCHEMIST: [Act; 3] = [
+static S4_MAYAN_ALCHEMIST: [Act; 14] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-mayan/alchemist-walk.png"), [6, 13], [20, 42]),
     Act::new(Move::Work, include_bytes!("../people/s4-mayan/alchemist-mix.png"), [6, 24], [17, 46]),
+    Act::new(Move::Stoop, include_bytes!("../people/s4-mayan/alchemist-take.png"), [6, 7], [23, 41]),
+    Act::new(Move::Take(Good::Gems), include_bytes!("../people/s4-mayan/alchemist-take_gems.png"), [6, 7], [23, 41]),
+    Act::new(Move::Take(Good::Gold), include_bytes!("../people/s4-mayan/alchemist-take_gold.png"), [6, 7], [23, 41]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s4-mayan/alchemist-take_iron.png"), [6, 7], [23, 41]),
+    Act::new(Move::Take(Good::Metals), include_bytes!("../people/s4-mayan/alchemist-take_metals.png"), [6, 7], [23, 41]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s4-mayan/alchemist-take_sulfur.png"), [6, 7], [23, 41]),
+    Act::new(Move::Carry(Good::Flasks), include_bytes!("../people/s4-mayan/alchemist-walk_flasks.png"), [6, 13], [18, 42]),
     Act::new(Move::Carry(Good::Gems), include_bytes!("../people/s4-mayan/alchemist-walk_gems.png"), [6, 13], [18, 42]),
+    Act::new(Move::Carry(Good::Gold), include_bytes!("../people/s4-mayan/alchemist-walk_gold.png"), [6, 13], [18, 42]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s4-mayan/alchemist-walk_iron.png"), [6, 13], [18, 42]),
+    Act::new(Move::Carry(Good::Metals), include_bytes!("../people/s4-mayan/alchemist-walk_metals.png"), [6, 13], [18, 42]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s4-mayan/alchemist-walk_sulfur.png"), [6, 13], [18, 42]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_PIKEMAN1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/pikeman1-walk.png"), [6, 13], [35, 49]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-mayan/pikeman1-fight.png"), [6, 12], [40, 49]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_PIKEMAN2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/pikeman2-walk.png"), [6, 13], [35, 51]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-mayan/pikeman2-fight.png"), [6, 12], [40, 52]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_PIKEMAN3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/pikeman3-walk.png"), [6, 13], [35, 55]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-mayan/pikeman3-fight.png"), [6, 12], [40, 57]),
 ];
 
 #[rustfmt::skip]
@@ -148,30 +581,114 @@ static S4_TROJAN_BURNER: [Act; 5] = [
 ];
 
 #[rustfmt::skip]
-static S4_TROJAN_ALCHEMIST: [Act; 3] = [
+static S4_TROJAN_ALCHEMIST: [Act; 14] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-trojan/alchemist-walk.png"), [6, 13], [20, 43]),
     Act::new(Move::Work, include_bytes!("../people/s4-trojan/alchemist-mix.png"), [6, 24], [17, 47]),
+    Act::new(Move::Stoop, include_bytes!("../people/s4-trojan/alchemist-take.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Gems), include_bytes!("../people/s4-trojan/alchemist-take_gems.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Gold), include_bytes!("../people/s4-trojan/alchemist-take_gold.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Iron), include_bytes!("../people/s4-trojan/alchemist-take_iron.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Metals), include_bytes!("../people/s4-trojan/alchemist-take_metals.png"), [6, 7], [24, 42]),
+    Act::new(Move::Take(Good::Sulfur), include_bytes!("../people/s4-trojan/alchemist-take_sulfur.png"), [6, 7], [24, 42]),
+    Act::new(Move::Carry(Good::Flasks), include_bytes!("../people/s4-trojan/alchemist-walk_flasks.png"), [6, 13], [19, 43]),
     Act::new(Move::Carry(Good::Gems), include_bytes!("../people/s4-trojan/alchemist-walk_gems.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Gold), include_bytes!("../people/s4-trojan/alchemist-walk_gold.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Iron), include_bytes!("../people/s4-trojan/alchemist-walk_iron.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Metals), include_bytes!("../people/s4-trojan/alchemist-walk_metals.png"), [6, 13], [19, 43]),
+    Act::new(Move::Carry(Good::Sulfur), include_bytes!("../people/s4-trojan/alchemist-walk_sulfur.png"), [6, 13], [19, 43]),
 ];
 
 #[rustfmt::skip]
-pub static ALL: [Person; 18] = [
+static S4_TROJAN_PIKEMAN1: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/pikeman1-walk.png"), [6, 13], [35, 43]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-trojan/pikeman1-fight.png"), [6, 12], [40, 45]),
+];
+
+#[rustfmt::skip]
+static S4_TROJAN_PIKEMAN2: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/pikeman2-walk.png"), [6, 13], [35, 43]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-trojan/pikeman2-fight.png"), [6, 12], [40, 46]),
+];
+
+#[rustfmt::skip]
+static S4_TROJAN_PIKEMAN3: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/pikeman3-walk.png"), [6, 13], [35, 48]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-trojan/pikeman3-fight.png"), [6, 12], [40, 51]),
+];
+
+#[rustfmt::skip]
+pub static ALL: [Person; 73] = [
     Person { job: Job::TradeCart, tribe: Tribe::S3Romans, acts: &S3_ROMAN_CART },
     Person { job: Job::Hunter, tribe: Tribe::S3Romans, acts: &S3_ROMAN_HUNTER },
+    Person { job: Job::Grower, tribe: Tribe::S3Romans, acts: &S3_ROMAN_GROWER },
+    Person { job: Job::AmmunitionMaker, tribe: Tribe::S3Romans, acts: &S3_ROMAN_AMMOMAN },
+    Person { job: Job::VehicleMaker, tribe: Tribe::S3Romans, acts: &S3_ROMAN_VEHICLEMAKER },
+    Person { job: Job::TempleServant, tribe: Tribe::S3Romans, acts: &S3_ROMAN_SERVANT },
+    Person { job: Job::Gardener, tribe: Tribe::S3Romans, acts: &S3_ROMAN_GARDENER },
+    Person { job: Job::Saboteur, tribe: Tribe::S3Romans, acts: &S3_ROMAN_SABOTEUR },
+    Person { job: Job::Leader, tribe: Tribe::S3Romans, acts: &S3_ROMAN_LEADER },
+    Person { job: Job::Warship, tribe: Tribe::S3Romans, acts: &S3_ROMAN_WARSHIP },
+    Person { job: Job::Special(1), tribe: Tribe::S3Romans, acts: &S3_ROMAN_SPECIAL1 },
+    Person { job: Job::Special(2), tribe: Tribe::S3Romans, acts: &S3_ROMAN_SPECIAL2 },
+    Person { job: Job::Special(3), tribe: Tribe::S3Romans, acts: &S3_ROMAN_SPECIAL3 },
     Person { job: Job::TradeCart, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_CART },
     Person { job: Job::Charburner, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_BURNER },
     Person { job: Job::Hunter, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_HUNTER },
+    Person { job: Job::Grower, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_GROWER },
+    Person { job: Job::AmmunitionMaker, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_AMMOMAN },
+    Person { job: Job::VehicleMaker, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_VEHICLEMAKER },
+    Person { job: Job::TempleServant, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_SERVANT },
+    Person { job: Job::Gardener, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_GARDENER },
+    Person { job: Job::Saboteur, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_SABOTEUR },
+    Person { job: Job::Leader, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_LEADER },
+    Person { job: Job::Warship, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_WARSHIP },
+    Person { job: Job::Special(1), tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_SPECIAL1 },
+    Person { job: Job::Special(2), tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_SPECIAL2 },
+    Person { job: Job::Special(3), tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_SPECIAL3 },
     Person { job: Job::TradeCart, tribe: Tribe::S3Asians, acts: &S3_ASIAN_CART },
     Person { job: Job::Charburner, tribe: Tribe::S3Asians, acts: &S3_ASIAN_BURNER },
     Person { job: Job::Hunter, tribe: Tribe::S3Asians, acts: &S3_ASIAN_HUNTER },
+    Person { job: Job::VehicleMaker, tribe: Tribe::S3Asians, acts: &S3_ASIAN_VEHICLEMAKER },
+    Person { job: Job::TempleServant, tribe: Tribe::S3Asians, acts: &S3_ASIAN_SERVANT },
+    Person { job: Job::Gardener, tribe: Tribe::S3Asians, acts: &S3_ASIAN_GARDENER },
+    Person { job: Job::Saboteur, tribe: Tribe::S3Asians, acts: &S3_ASIAN_SABOTEUR },
+    Person { job: Job::Leader, tribe: Tribe::S3Asians, acts: &S3_ASIAN_LEADER },
+    Person { job: Job::Warship, tribe: Tribe::S3Asians, acts: &S3_ASIAN_WARSHIP },
+    Person { job: Job::Special(1), tribe: Tribe::S3Asians, acts: &S3_ASIAN_SPECIAL1 },
+    Person { job: Job::Special(2), tribe: Tribe::S3Asians, acts: &S3_ASIAN_SPECIAL2 },
+    Person { job: Job::Special(3), tribe: Tribe::S3Asians, acts: &S3_ASIAN_SPECIAL3 },
     Person { job: Job::TradeCart, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_CART },
     Person { job: Job::Charburner, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_BURNER },
     Person { job: Job::Hunter, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_HUNTER },
+    Person { job: Job::AmmunitionMaker, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_AMMOMAN },
+    Person { job: Job::VehicleMaker, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_VEHICLEMAKER },
+    Person { job: Job::TempleServant, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_SERVANT },
+    Person { job: Job::Gardener, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_GARDENER },
+    Person { job: Job::Saboteur, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_SABOTEUR },
+    Person { job: Job::Leader, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_LEADER },
+    Person { job: Job::Warship, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_WARSHIP },
+    Person { job: Job::Special(1), tribe: Tribe::S3Amazons, acts: &S3_AMAZON_SPECIAL1 },
+    Person { job: Job::Special(2), tribe: Tribe::S3Amazons, acts: &S3_AMAZON_SPECIAL2 },
+    Person { job: Job::Special(3), tribe: Tribe::S3Amazons, acts: &S3_AMAZON_SPECIAL3 },
     Person { job: Job::Charburner, tribe: Tribe::S4Romans, acts: &S4_ROMAN_BURNER },
     Person { job: Job::Alchemist, tribe: Tribe::S4Romans, acts: &S4_ROMAN_ALCHEMIST },
+    Person { job: Job::Grower, tribe: Tribe::S4Romans, acts: &S4_ROMAN_GROWER },
+    Person { job: Job::Pikeman(1), tribe: Tribe::S4Romans, acts: &S4_ROMAN_PIKEMAN1 },
+    Person { job: Job::Pikeman(2), tribe: Tribe::S4Romans, acts: &S4_ROMAN_PIKEMAN2 },
+    Person { job: Job::Pikeman(3), tribe: Tribe::S4Romans, acts: &S4_ROMAN_PIKEMAN3 },
     Person { job: Job::Alchemist, tribe: Tribe::S4Vikings, acts: &S4_VIKING_ALCHEMIST },
+    Person { job: Job::AmmunitionMaker, tribe: Tribe::S4Vikings, acts: &S4_VIKING_AMMOMAN },
+    Person { job: Job::Pikeman(1), tribe: Tribe::S4Vikings, acts: &S4_VIKING_PIKEMAN1 },
+    Person { job: Job::Pikeman(2), tribe: Tribe::S4Vikings, acts: &S4_VIKING_PIKEMAN2 },
+    Person { job: Job::Pikeman(3), tribe: Tribe::S4Vikings, acts: &S4_VIKING_PIKEMAN3 },
     Person { job: Job::Charburner, tribe: Tribe::S4Mayans, acts: &S4_MAYAN_BURNER },
     Person { job: Job::Alchemist, tribe: Tribe::S4Mayans, acts: &S4_MAYAN_ALCHEMIST },
+    Person { job: Job::Pikeman(1), tribe: Tribe::S4Mayans, acts: &S4_MAYAN_PIKEMAN1 },
+    Person { job: Job::Pikeman(2), tribe: Tribe::S4Mayans, acts: &S4_MAYAN_PIKEMAN2 },
+    Person { job: Job::Pikeman(3), tribe: Tribe::S4Mayans, acts: &S4_MAYAN_PIKEMAN3 },
     Person { job: Job::Charburner, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_BURNER },
     Person { job: Job::Alchemist, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_ALCHEMIST },
+    Person { job: Job::Pikeman(1), tribe: Tribe::S4Trojans, acts: &S4_TROJAN_PIKEMAN1 },
+    Person { job: Job::Pikeman(2), tribe: Tribe::S4Trojans, acts: &S4_TROJAN_PIKEMAN2 },
+    Person { job: Job::Pikeman(3), tribe: Tribe::S4Trojans, acts: &S4_TROJAN_PIKEMAN3 },
 ];
