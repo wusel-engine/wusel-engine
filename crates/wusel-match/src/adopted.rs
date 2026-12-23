@@ -163,6 +163,11 @@ mod tests {
         let of_s3: Vec<_> = (0..8).map(|n| home(S3(n))).collect();
         let (own, other) = (GameId::S3, GameId::S4);
         assert_eq!(of_s3, [(own, 0), (own, 1), (own, 2), (own, 3), (other, 1), (other, 2), (other, 4), (other, 0)]);
+        let of_s4: Vec<_> = (0..9).map(|n| home(S4(n))).collect();
+        assert_eq!(of_s4[..5], [0, 1, 2, 3, 4].map(|n| (other, n)));
+        assert_eq!(of_s4[5..], [1, 2, 3, 0].map(|n| (own, n)));
+        // (each has its table in the rules)
+        assert!(GameId::S4.adopted().iter().map(|a| a.0).eq(wusel_game::folk::all().iter().map(|f| f.tribe)));
         for game in GameId::ALL {
             for &(number, home) in game.adopted() {
                 let t = Tribe { game, number };
