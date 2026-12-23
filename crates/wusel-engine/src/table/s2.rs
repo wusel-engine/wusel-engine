@@ -84,7 +84,9 @@ pub(crate) fn open(
     let among = m.mixed().map(|mixed| Among { lift: among::lift(mixed), seen: None });
     let people = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
     let at_screen = seats.iter().map(people).collect();
-    play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)
+    let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)?;
+    table.input.set_phone(crate::touch::is_phone());
+    Ok(table)
 }
 
 impl Land for play::Table {

@@ -26,6 +26,7 @@ use crate::gpu::Gpu;
 use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Rooms};
 use crate::session::Session;
+use crate::touch::is_phone;
 use crate::{audio, options, settings, table, whatsnew};
 use anyhow::Result;
 use std::path::PathBuf;
@@ -221,13 +222,8 @@ impl Look {
     }
 }
 
-/// Fingers are what people here have.
-fn touch() -> bool {
-    cfg!(target_os = "android") || crate::touch::imitated()
-}
-
 fn screen((w, h): (u32, u32)) -> Screen {
-    Screen { touch: touch(), ..Screen::new(w as f32, h as f32) }
+    Screen { touch: is_phone(), ..Screen::new(w as f32, h as f32) }
 }
 
 /// The match somebody has arranged, kept for the next time while the program
@@ -319,7 +315,7 @@ impl Home {
             menu: Menu::new(world, say()),
             ui,
             look,
-            input: Input::new(Devices::simulated(), bindings, touch()),
+            input: Input::new(Devices::simulated(), bindings, is_phone()),
             paint: Renderer::new(&gpu.device, format),
             pictures: Default::default(),
             fresh: Default::default(),

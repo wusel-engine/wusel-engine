@@ -25,7 +25,7 @@ use wusel_gpu::layout::{Area, views};
 use wusel_gpu::sprite::Batch;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::action::Context;
-use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
@@ -406,7 +406,8 @@ impl Table {
         let [x, y, w, h] = self.area.unwrap_or([0, 0, self.size.0, self.size.1]);
         let people = self.places.len() + usize::from(self.area.is_some());
         let areas = views(self.places.len(), (w, h));
-        for (place, area) in self.places.iter_mut().zip(areas) {
+        for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
+            place.touch = self.input.is_touch(i);
             place.place(&self.options, Area { x: area.x + x, y: area.y + y, ..area }, people);
         }
     }
@@ -519,12 +520,12 @@ impl Table {
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        let last = self.input.seats.last(i);
+        let touch = self.input.is_touch(i);
         let own = self.input.seats.devices(i);
         let keyboard = self.places.len() == 1 || own.contains(&KEYBOARD) || own.contains(&MOUSE);
         let a = around!(self, state, self.places[i].viewer);
         let place = &mut self.places[i];
-        place.touch = last == Some(TOUCH);
+        place.touch = touch;
         place.ctrl = keyboard && self.input.devices.holds(Mods::CTRL);
         place.shift = keyboard && self.input.devices.holds(Mods::SHIFT);
         match out {

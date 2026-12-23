@@ -26,6 +26,11 @@ pub fn imitated() -> bool {
     *ON
 }
 
+/// Fingers are what people here have.
+pub fn is_phone() -> bool {
+    cfg!(target_os = "android") || imitated()
+}
+
 /// The mouse's event as one of a finger; `mouse` and `down` are what is remembered.
 pub fn imitate(event: WindowEvent, mouse: &mut (f64, f64), down: &mut bool) -> Option<WindowEvent> {
     let (device_id, phase) = match event {

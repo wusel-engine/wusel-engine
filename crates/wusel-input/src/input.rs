@@ -5,7 +5,7 @@ use crate::{
     action::{Action, Actions, Context},
     bindings::{Bindings, Heard, Listener, Slot},
     chord::Chord,
-    device::{DeviceId, DeviceKind, Event, EventKind, MOUSE, MouseButton, TOUCH, TouchPhase},
+    device::{DeviceId, DeviceKind, Event, EventKind, KEYBOARD, MOUSE, MouseButton, TOUCH, TouchPhase},
     devices::{Devices, Rumble},
     feel::{Pointer, PointerFeel, Rect},
     hints::{HintTracker, Hints, Using},
@@ -101,6 +101,25 @@ impl Input {
             fingers: Vec::new(),
             routes: Vec::new(),
             before: None,
+        }
+    }
+
+    /// The same as `touch` of [`Input::new`], for whoever learns it later.
+    pub fn set_phone(&mut self, phone: bool) {
+        if self.phone != phone {
+            self.phone = phone;
+            self.players.iter_mut().for_each(|p| p.hints = HintTracker::new(phone));
+        }
+    }
+
+    /// This player uses their fingers. On a phone that is so before the first touch, else
+    /// everything would change its place under the finger of the first tap; and its keyboard
+    /// (letters on the screen, the button "back") does not change it.
+    pub fn is_touch(&self, seat: usize) -> bool {
+        match self.seats.last(seat) {
+            None => self.phone,
+            Some(KEYBOARD) if self.phone => true,
+            Some(device) => device == TOUCH,
         }
     }
 

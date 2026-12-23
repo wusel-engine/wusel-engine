@@ -27,7 +27,7 @@ use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
-use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
@@ -533,7 +533,9 @@ impl Table {
         // (somebody else at the screen makes it one that is looked at from afar)
         let people = self.places.len() + usize::from(self.area.is_some());
         let areas = layout::views(self.places.len(), (w, h));
-        for (place, area) in self.places.iter_mut().zip(areas) {
+        for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
+            place.touch = self.input.is_touch(i);
+            place.ui.touch = place.touch;
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
             place.place(&self.shared, area, people);
         }
@@ -627,10 +629,10 @@ impl Table {
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        let last = self.input.seats.last(i);
+        let touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.touch = last == Some(TOUCH);
+        place.touch = touch;
         place.ui.touch = place.touch;
         match out {
             input::Out::Act(act) if self.closing.is_some() => {

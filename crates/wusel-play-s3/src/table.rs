@@ -21,7 +21,7 @@ use std::path::Path;
 use std::sync::Arc;
 use wusel_gpu::Gpu;
 use wusel_input::action::Context;
-use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
@@ -360,7 +360,8 @@ impl Table {
     fn arrange(&mut self) {
         let count = self.places.len();
         let areas = layout::views(count, self.size);
-        for (place, area) in self.places.iter_mut().zip(areas) {
+        for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
+            place.touch = self.input.is_touch(i);
             place.place(&self.shared, area, count);
         }
     }
@@ -443,7 +444,7 @@ impl Table {
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        self.places[i].touch = self.input.seats.last(i) == Some(TOUCH);
+        self.places[i].touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
         match out {

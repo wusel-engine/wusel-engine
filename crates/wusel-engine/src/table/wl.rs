@@ -44,7 +44,9 @@ pub(crate) fn open(
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
-    play::Table::new(gpu, format, state, beside, people, options())
+    let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
+    table.input.set_phone(crate::touch::is_phone());
+    Ok(table)
 }
 
 impl Land for play::Table {

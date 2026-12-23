@@ -55,7 +55,10 @@ pub(super) fn open(
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
-    s3::Table::new(gpu, format, &folder, state, who, seats.iter().map(people).collect(), options(state.options.treaties))
+    let seats = seats.iter().map(people).collect();
+    let mut table = s3::Table::new(gpu, format, &folder, state, who, seats, options(state.options.treaties))?;
+    table.input.set_phone(crate::touch::is_phone());
+    Ok(table)
 }
 
 impl Land for s3::Table {
