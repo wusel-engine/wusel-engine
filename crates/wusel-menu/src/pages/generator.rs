@@ -172,11 +172,14 @@ impl Menu {
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         p = p.with("story", Body::Story { title: g.recipe.seed.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
         let take = if g.for_editor { "generator-edit" } else { "generator-take" };
-        let act = vec![
+        let mut act = vec![
             self.main("take", take, Some(Sign::Check)),
             self.small("surprise", "surprise", Some(Sign::Dice)),
             self.small("reseed", "reseed", Some(Sign::Dice)),
         ];
+        if g.recipe.sketch.is_some() {
+            act.push(self.small("no-sketch", "no-sketch", Some(Sign::Rubber)));
+        }
         p = p.with("act", Body::Items(Items::new("generator-act", act)));
         if !w.presets.is_empty() {
             // which one it is, or that it is none
@@ -198,9 +201,6 @@ impl Menu {
         let mut more = vec![self.small("locks", "locks", Some(Sign::Lock))];
         if g.recipe.game != GameId::S1 {
             more.insert(0, self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush)));
-        }
-        if g.recipe.sketch.is_some() {
-            more.push(self.small("no-sketch", "no-sketch", Some(Sign::Rubber)));
         }
         if !g.undo.is_empty() {
             more.push(self.small("undo", "undo", Some(Sign::Left)));
