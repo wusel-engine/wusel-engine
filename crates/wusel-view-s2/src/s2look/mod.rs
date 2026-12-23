@@ -124,6 +124,8 @@ pub struct S2Look {
     textures: Textures,
     /// Some copies of the game come without it.
     shades: Option<ShadeTable>,
+    /// Every nation's catapults have wood of their own color. (The game has one picture for all.)
+    pub national_catapults: bool,
 }
 
 impl S2Look {
@@ -164,6 +166,7 @@ impl S2Look {
             carriers: bob(content::CARRIER_BOB)?,
             textures: Textures::open(root, landscape)?,
             shades,
+            national_catapults: false,
         })
     }
 
@@ -433,6 +436,20 @@ impl Look for S2Look {
 
     fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
         use content::map as m;
+        match what {
+            MarkInfo::Military => {
+                // Above the mark of a place, or the roof of a building.
+                let sword = out.push(map(Good::Sword.icon()));
+                sword.scale = 0.6;
+                sword.at[1] = -36.0;
+                return true;
+            }
+            MarkInfo::Armor => {
+                ware(out, Good::Armor, extra::Place::Donkey, 0.0, 0.0);
+                return true;
+            }
+            _ => {}
+        }
         out.push(map(match what {
             MarkInfo::Site(site) => m::SITE_FLAG + site as usize,
             MarkInfo::Cursor(None) => m::CURSOR,
@@ -452,6 +469,7 @@ impl Look for S2Look {
                 down => m::ROAD_SLOPES + 3 + down.max(-3).unsigned_abs() as usize,
             },
             MarkInfo::RoadBack => m::ROAD_BACK,
+            MarkInfo::Range | MarkInfo::Military | MarkInfo::Armor => m::ROAD_POINT,
         }));
         true
     }

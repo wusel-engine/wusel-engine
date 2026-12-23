@@ -133,7 +133,7 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
                 .alpha(0.6);
         }
     }
-    extras(what, at, out);
+    extras(look, what, at, out);
     if let Some(work) = what.work {
         worker(what, work, out);
     }
@@ -152,8 +152,11 @@ fn heap(what: &BuildingInfo) -> [(f32, f32); 3] {
     [(x + 16.0, y - 7.0), (x + 22.0, y - 2.0), (x + 12.0, y - 1.0)]
 }
 
+/// The wood of a catapult by nation: as it is, tarred, red lacquer, light.
+const CATAPULT_WOOD: [[u8; 3]; 4] = [[255; 3], [150, 165, 190], [255, 165, 140], [255, 235, 150]];
+
 /// What some buildings have even when nobody works.
-fn extras(what: &BuildingInfo, at: Moment, out: &mut Parts) {
+fn extras(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
     let nation = what.nation as usize;
     let archive = NATIONS + what.nation as u32;
     let (x, y) = (at.x as u32, at.y as u32);
@@ -207,7 +210,10 @@ fn extras(what: &BuildingInfo, at: Moment, out: &mut Parts) {
                     }
                 }
             };
-            out.push(work(picture)).at(-7.0, -19.0);
+            let part = out.push(work(picture)).at(-7.0, -19.0);
+            if look.national_catapults {
+                part.tint(CATAPULT_WOOD[nation]);
+            }
         }
         Building::GraniteMine | Building::CoalMine | Building::IronMine | Building::GoldMine
             if what.staffed && what.nation == Nation::Africans =>

@@ -173,6 +173,10 @@ impl Look for S1Look {
     }
 
     fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
+        // Not in this game's files.
+        if matches!(what, MarkInfo::Military | MarkInfo::Armor) {
+            return false;
+        }
         let site = |s: Site| match s {
             Site::Flag => pointer::FLAG,
             Site::Hut => pointer::SMALL_HOUSE,
@@ -183,7 +187,7 @@ impl Look for S1Look {
             MarkInfo::Site(s) | MarkInfo::Cursor(Some(s)) => site(s),
             MarkInfo::Cursor(None) => pointer::NOTHING,
             MarkInfo::Selected => pointer::FRAME,
-            MarkInfo::RoadEnd => pointer::DOT,
+            MarkInfo::RoadEnd | MarkInfo::Range | MarkInfo::Military | MarkInfo::Armor => pointer::DOT,
             MarkInfo::RoadNext(slope) => {
                 (pointer::SLOPE as i32 + 4 + slope.clamp(-4, 4) as i32) as usize
             }

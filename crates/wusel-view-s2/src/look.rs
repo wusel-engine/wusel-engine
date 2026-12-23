@@ -431,6 +431,8 @@ pub struct SettlerInfo {
     pub carrying: Option<Good>,
     pub direction: Direction,
     pub pose: Pose,
+    /// A soldier in armour (an addon) has a sign over his head.
+    pub armored: bool,
 }
 
 /// Where a good is shown.
@@ -573,6 +575,13 @@ pub enum MarkInfo {
     RoadNext(i8),
     /// The last point again, to take it back.
     RoadBack,
+    /// A point on the edge of a building's range.
+    Range,
+    /// Over a mark of the building help: a military building may stand here. Over an enemy's
+    /// house: soldiers can attack it.
+    Military,
+    /// Over the head of a soldier in armour.
+    Armor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

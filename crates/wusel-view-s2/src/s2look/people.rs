@@ -363,6 +363,7 @@ mod tests {
             carrying: None,
             direction: Direction::East,
             pose: Pose::Stand,
+            armored: false,
         };
         let at = |what: &mut SettlerInfo, action, done| {
             what.pose = Pose::Work(action, Progress::new(done, 1000));
@@ -394,6 +395,7 @@ mod tests {
             carrying: Some(Good::Bread),
             direction: Direction::SouthWest,
             pose: Pose::Walk { cycle: 1.5 },
+            armored: false,
         };
         let shadow = (900 + 2 * 8 + 4, true);
         assert_eq!(
