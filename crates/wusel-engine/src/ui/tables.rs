@@ -20,6 +20,7 @@ pub const BUILD_BUTTONS: &[(&str, &[&str])] = &[
     ("GOLDM", &["GOLDMINE"]),
     ("GOLDSM", &["SMELTGOLD"]),
     ("SULFM", &["SULFURMINE"]),
+    ("SULM", &["SULFURMINE"]),
     ("TOOLSM", &["TOOLSMITH"]),
     ("WEAPSM", &["WEAPONSMITH"]),
     ("SHEEPF", &["ANIMALRANCH"]),
@@ -58,6 +59,9 @@ pub const BUILD_BUTTONS: &[(&str, &[&str])] = &[
     ("HOSPIT", &["HEALERHUT"]),
     ("VEHICL", &["VEHICLEHALL"]),
 ];
+
+/// How the tooltip names of the build buttons begin: those that came with the Trojans have others.
+pub const BUILD_PREFIXES: &[&str] = &["GUI_BB_", "AO_GUI_BB_", "AO_GUI_NEW_"];
 
 /// Good abbreviation in tooltip names (`GUI_GOODS_*`, `GUI_CTT_*`,
 /// `GUI_CTW_*`, `GUI_DIST_*`, `AO_GUI_*`) → good name (`GOOD_*`).
@@ -332,7 +336,7 @@ pub fn titles(game_dir: &std::path::Path) -> std::collections::HashMap<String, S
             list.iter().map(|n| format!("{kind}_{n}")).collect()
         };
         let good = abbr(name, GOOD_PREFIXES).and_then(|a| GOOD_ABBR.iter().find(|(x, _)| *x == a)).map(|g| format!("GOOD_{}", g.1));
-        let of = [listed(&["GUI_BB_"], "BUILDING", BUILD_BUTTONS), listed(&["GUI_JOB_", "AO_GUI_JOB_"], "SETTLER", JOB_ABBR)].concat();
+        let of = [listed(BUILD_PREFIXES, "BUILDING", BUILD_BUTTONS), listed(&["GUI_JOB_", "AO_GUI_JOB_"], "SETTLER", JOB_ABBR)].concat();
         for key in of.into_iter().chain(good) {
             let words = found.entry(key).or_default();
             if !words.iter().any(|w| w == text) {

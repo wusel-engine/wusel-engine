@@ -2,6 +2,7 @@
 //! game's texts do not know these goods, buildings, people and spells.
 
 use super::Ui;
+use wusel_formats::guidat::Control;
 use wusel_game::folk::{self, Effect};
 use wusel_game::ids::{building as b, good as g};
 use wusel_game::magic::spell;
@@ -65,9 +66,13 @@ pub(super) fn soldier(stype: u16) -> Option<String> {
 
 impl Ui {
     /// What a button of the kin's pages means for a tribe of our own, if that
-    /// is something else: a spell or a special soldier.
-    pub(super) fn own_tip(&self, name: &str) -> Option<String> {
+    /// is something else: a building, a spell or a special soldier.
+    pub(super) fn own_tip(&self, container: usize, k: &Control) -> Option<String> {
         folk::get(self.tribe)?;
+        let name = self.tname(k.tooltip);
+        if let Some(&b) = self.build_buttons.get(&k.id).filter(|_| (9..=13).contains(&container)) {
+            return self.building_names.get(&b).cloned();
+        }
         if let Some(k) = super::sidebars::spell_of(name) {
             return self.spell_name(k);
         }

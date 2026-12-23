@@ -339,7 +339,7 @@ impl Ui {
             .filter(|c| (9..=13).contains(&c.index))
         {
             for k in &c.controls {
-                let Some(abbr) = tables::abbr(tname(k.tooltip), &["GUI_BB_"]) else {
+                let Some(abbr) = tables::abbr(tname(k.tooltip), tables::BUILD_PREFIXES) else {
                     continue;
                 };
                 if let Some((_, cands)) = tables::BUILD_BUTTONS.iter().find(|(a, _)| *a == abbr) {
@@ -361,7 +361,10 @@ impl Ui {
             for k in &c.controls {
                 if let (Some(&b), Some(t)) = (build_buttons.get(&k.id), texts.as_ref()) {
                     let own = folk::get(tribe).and_then(|_| own_names::building(b));
-                    let name = own.unwrap_or_else(|| t.get(k.tooltip as usize).to_string());
+                    // (all of them keep pigs, whatever their kin has)
+                    let pigs = folk::get(tribe).filter(|_| b == wusel_game::ids::building::ANIMALRANCH);
+                    let pigs = pigs.and_then(|_| tooltip_names.iter().position(|n| n == "GUI_BB_PIGF_TT"));
+                    let name = own.unwrap_or_else(|| t.get(pigs.unwrap_or(k.tooltip as usize)).to_string());
                     building_names.insert(b, name);
                 }
             }
@@ -803,7 +806,7 @@ impl Ui {
         let on = hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
         self.label.moved(on, (x, y));
         self.tip = hit.and_then(|(c, k)| {
-            let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(self.tname(k.tooltip)));
+            let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(c, &k));
             (custom.is_some() || k.tooltip != 0xFFFF).then_some((
                 k.tooltip,
                 if custom.is_some() {
