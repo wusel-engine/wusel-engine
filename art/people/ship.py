@@ -16,11 +16,11 @@ from figure import Shape, V, smooth, turn, unit
 G = (.11, .9, .9)
 LOOKS = {**WOOD, **dict(
     # Romans: red pine; Egyptians: bundled reed; Asians: tarred hull and bleached deck; Amazons: grey driftwood
-    r1=C(214, 104, 40, vary=.34, grain=G, bump=.6), r2=C(178, 78, 28, vary=.34, grain=G, bump=.6), r3=C(110, 52, 24, vary=.3, grain=G), rdeck=C(226, 116, 66, vary=.26, grain=G, bump=.4), rdeck2=C(196, 92, 48, vary=.26, grain=G, bump=.4),
+    r1=C(214, 104, 40, vary=.34, grain=G, bump=.6), r2=C(178, 78, 28, vary=.34, grain=G, bump=.6), r3=C(110, 52, 24, vary=.3, grain=G), rdeck=C(244, 130, 66, vary=.34, grain=G, bump=.4), rdeck2=C(220, 104, 48, vary=.34, grain=G, bump=.4),
     e1=C(226, 170, 40, vary=.34, grain=(.3, .9, .9), bump=.7), e2=C(180, 124, 22, vary=.34, grain=(.3, .9, .9), bump=.7), e3=C(150, 62, 24, vary=.3, grain=G), edeck=C(236, 184, 62, vary=.24, grain=G, bump=.4), edeck2=C(204, 146, 36, vary=.24, grain=G, bump=.4), tiles=C(40, 84, 214, vary=.3, grain=(.9, .9, .9)),
     a1=C(94, 88, 76, vary=.4, grain=G, bump=.6), a2=C(66, 60, 54, vary=.4, grain=G, bump=.6), a3=C(176, 156, 130, vary=.24, grain=G), adeck=C(222, 206, 172, vary=.2, grain=G, bump=.4), adeck2=C(190, 172, 138, vary=.2, grain=G, bump=.4), straw=C(232, 158, 44, vary=.3, grain=(.9, .2, .9), bump=.7), straw2=C(196, 118, 26, vary=.3, grain=(.9, .2, .9), bump=.7),
     m1=C(158, 142, 116, vary=.36, grain=G, bump=.6), m2=C(118, 102, 82, vary=.36, grain=G, bump=.6), m3=C(188, 150, 60, vary=.2, grain=G), mdeck=C(216, 198, 156, vary=.24, grain=G, bump=.4), mdeck2=C(180, 160, 120, vary=.24, grain=G, bump=.4),
-    inside=C(74, 58, 48, vary=.3), bronze=C(206, 140, 50, shine=.6, rough=.3, vary=.15), black=C(26, 22, 28, vary=.2), stone=C(142, 142, 146, vary=.3, grain=(.6, .6, .6), bump=.6), line=C(66, 48, 36), flame=C(255, 200, 60, glow=.6, vary=.2), smoke=C(206, 204, 200, vary=.2), canvas=C(232, 220, 190, vary=.12, grain=(.2, .2, .2), bump=.3),
+    seam=C(52, 30, 20, vary=.2), inside=C(74, 58, 48, vary=.3), bronze=C(206, 140, 50, shine=.6, rough=.3, vary=.15), black=C(26, 22, 28, vary=.2), stone=C(142, 142, 146, vary=.3, grain=(.6, .6, .6), bump=.6), line=C(66, 48, 36), flame=C(255, 200, 60, glow=.6, vary=.2), smoke=C(206, 204, 200, vary=.2), canvas=C(236, 224, 192, vary=.12, grain=(.2, .2, .2), bump=.3, glow=.2), sail=dict(color="team", vary=.08, bright=.95, glow=.2),
 )}
 
 
@@ -46,12 +46,18 @@ def hull(s, x0, x1, beam, deck, rise, mats, planks, strakes=6, wall=4.0, blunt=(
         inner = np.array([np.stack([x, e * (wide(u) - .9), high(u) + h], 1) for h in (0, wall)])
         s.grid(inner[::-e], mats[-1], closed=False)
         s.tube(np.stack([x, e * (wide(u) - .2), high(u) + wall + .3], 1)[::2], [1.2] * len(x[::2]), rail, 8, 1, straight=True)
-    n = 34  # the deck: planks across
-    v = np.linspace(-.985, .985, n + 1)
-    for i in range(n):
-        a, b = v[i], v[i + 1] - .004
-        q = np.array([[[c + a * half, y * (wide(a) - .6), high(a)] for y in (-1, 0, 1)], [[c + b * half, y * (wide(b) - .6), high(b)] for y in (-1, 0, 1)]])
-        s.grid(q[::-1], planks[i % len(planks)], closed=False, soft=False)
+    # the deck: narrow planks along the ship with dark seams, a beam across now and then
+    v = np.linspace(-.985, .985, 30)
+    w, px, z = wide(v) - .6, c + v * half, high(v)
+    s.grid(np.array([np.stack([px, e * w, z - .7], 1) for e in (1, -1)]), "seam", closed=False, soft=False)
+    broad, n = 2.35, int(np.ceil(beam / 2.35))
+    for i in range(-n, n):
+        y0, y1 = np.clip(i * broad, -w, w), np.clip((i + 1) * broad - .5, -w, w)
+        for j, (k0, k1) in enumerate(((0, 9), (9, 20), (20, 29)) if i % 2 else ((0, 15), (15, 29))):  # boards end at different places
+            k = slice(k0, k1 + 1)
+            s.grid(np.array([np.stack([px[k], y[k], z[k]], 1) for y in (y1, y0)]), planks[(i * 2 + j * 3 + i // 3) % len(planks)], closed=False, soft=False)
+    for i in range(3, 29, 4):
+        s.tube([V(px[i], -w[i], z[i] + .1), V(px[i], w[i], z[i] + .1)], [.5, .5], "seam", 6, 1, straight=True)
     at = lambda px: (float(wide((px - c) / half)), float(high((px - c) / half)))
     return at
 
@@ -241,7 +247,7 @@ def gong(s, x, z, t):
 # --- the ships
 
 def roman(s, t):
-    at = hull(s, -84, 84, 21, 12, (5, 6), ("r1", "r2"), ("rdeck", "rdeck2"), rail="r3")
+    at = hull(s, -84, 84, 21, 12, (5, 6), ("r1", "r2"), ("rdeck", "rdeck2", "r1", "rdeck", "r2"), rail="r3")
     # the bow runs out into a bronze ram, above it a curled stem
     s.tube([V(72, 0, 3), V(88, 0, 2.2), V(101, 0, 2.6)], [(4.2, 3.4), (3.4, 2.4), (.7, .6)], "bronze", 10, 4)
     s.tube([V(80, 0, 14), V(89, 0, 24), V(91, 0, 33), V(85, 0, 38), V(80.5, 0, 35)], [2.6, 2.2, 1.7, 1.3, .9], "r2", 10, 5)
@@ -260,13 +266,13 @@ def roman(s, t):
     tower(s, -77, -50, 13, 17, 11, ("r1", "r2"), "r3")
     s.box(V(-63.5, 0, 27.6), (26, 25, 1), "rdeck")
     mast(s, -14, 12, 84, "r3", 2.0, ((-62, 12, 28), (-62, -12, 28), (62, 0, 18)))
-    square_sail(s, -14, 32, 74, 29, ("team", "canvas"), belly=9)
+    square_sail(s, -14, 32, 74, 29, ("sail", "canvas"), belly=9)
     s.tube([V(-14, 0, 84), V(-20, 0, 85), V(-27, 0, 82.6), V(-33, 0, 83.4)], [(.5, 2.2), (.4, 2.0), (.4, 1.4), (.3, .3)], "team", 8, 4, side=V(0, 1, 0))
     catapult(s, 34, at(34)[1], t)
 
 
 def egyptian(s, t):
-    at = hull(s, -88, 88, 20, 11, (10, 10), ("e1", "e2", "e1"), ("edeck", "edeck2"), rail="e3", blunt=(2.6, 2.6), full=(.62, .62), strakes=6)
+    at = hull(s, -88, 88, 20, 11, (10, 10), ("e1", "e2", "e1"), ("edeck", "edeck2", "e1", "edeck", "e2"), rail="e3", blunt=(2.6, 2.6), full=(.62, .62), strakes=6)
     for d in (1, -1):  # both ends rise as bundles that open like a flower
         s.tube([V(80 * d, 0, 20), V(94 * d, 0, 30), V(98 * d, 0, 44), V((92 if d > 0 else 88) * d, 0, 55)], [4.0, 3.2, 2.5, 2.4], "e1", 12, 5)
         c = V((92 if d > 0 else 88) * d, 0, 55)
@@ -291,12 +297,12 @@ def egyptian(s, t):
     s.box(V(-52, 0, z + 26), (34, 29, 1.6), "gold")
     s.box(V(-52, 0, z + 27.3), (31, 26, 1.4), "team")
     mast(s, -8, 11, 82, "e3", 2.0, ((-66, 0, 48), (70, 0, 24)))
-    square_sail(s, -8, 34, 72, 31, ("team", "team", "gold", "team", "team"), belly=8, yard="e3", stripes=5)
+    square_sail(s, -8, 34, 72, 31, ("sail", "sail", "gold", "sail", "sail"), belly=8, yard="e3", stripes=5)
     ballista(s, 42, at(42)[1], t)
 
 
 def asian(s, t):
-    at = hull(s, -86, 86, 22, 11, (11, 7), ("a1", "a2"), ("adeck", "adeck2"), rail="a3", blunt=(4.4, 2.0), full=(.5, .8))
+    at = hull(s, -86, 86, 22, 11, (11, 7), ("a1", "a2"), ("adeck", "adeck2", "a3", "adeck"), rail="a3", blunt=(4.4, 2.0), full=(.5, .8))
     # the dragon at the bow
     s.tube([V(78, 0, 18), V(88, 0, 25), V(92, 0, 34), V(98, 0, 38)], [3.4, 3.0, 2.9, 3.2], "gold", 12, 5)
     s.tube([V(97, 0, 38.6), V(104, 0, 37.4), V(108, 0, 36.6)], [(3.4, 3.0), (2.4, 2.2), (1.6, 1.6)], "gold", 10, 3)
@@ -324,7 +330,7 @@ def asian(s, t):
     roof(s, -74, -58, 8, z + 30, 7, ("straw", "straw2"), over=3)
     s.blob(V(-66, 0, z + 39.5), (1.7, 1.7, 1.9), "red", n=(8, 10))
     mast(s, -18, 11, 92, "a3", 2.0)
-    fan_sail(s, -18, 26, 58, 27, "team")
+    fan_sail(s, -18, 26, 58, 27, "sail")
     mast(s, 26, 12, 66, "a3", 1.6)
     fan_sail(s, 26, 25, 38, 17, "black")
     cannon(s, 56, at(56)[1], t)
@@ -332,7 +338,7 @@ def asian(s, t):
 
 
 def amazon(s, t):
-    at = hull(s, -82, 82, 21, 11, (8, 9), ("m1", "m2"), ("mdeck", "mdeck2"), rail="m3", blunt=(3.0, 2.4), full=(.6, .7))
+    at = hull(s, -82, 82, 21, 11, (8, 9), ("m1", "m2"), ("mdeck", "mdeck2", "m1", "mdeck"), rail="m3", blunt=(3.0, 2.4), full=(.6, .7))
     for e in (1, -1):  # tusks along the bow, hides over the sides
         s.tube([V(70, e * 9, 17), V(86, e * 11, 19), V(99, e * 8.6, 28), V(103, e * 5.0, 40)], [2.8, 2.5, 1.7, .4], "tusk", 10, 5)
         s.lathe(V(72, e * 9.2, 17.2), turn(e * 8, 84), [(3.0, -1.4), (3.4, -1.2), (3.4, 1.2), (3.0, 1.4)], "gold", 14)
@@ -366,7 +372,7 @@ def amazon(s, t):
         s.blob(p, (rnd.uniform(1.0, 1.7), rnd.uniform(.9, 1.4), .3), "spot", np.stack([V(1, 0, 0), np.cross(n, V(1, 0, 0)), n], 1), (5, 8))
     s.tube([V(-76, 0, 18), V(-89, 0, 28), V(-91, 0, 42), V(-83, 0, 50), V(-77, 0, 45)], [3.0, 2.6, 2.1, 1.5, .7], "m2", 10, 5)
     mast(s, -10, 11, 86, "wood3", 2.0, ((-56, 11, 32), (-56, -11, 32), (66, 0, 20)))
-    square_sail(s, -10, 33, 75, 29, ("team", "canvas", "team"), belly=9, yard="wood3", stripes=6, slope=0)
+    square_sail(s, -10, 33, 75, 29, ("sail", "canvas", "sail"), belly=9, yard="wood3", stripes=6, slope=0)
     for i, m in enumerate(("team", "violet", "white", "team", "violet")):  # feathers on the mast
         a = math.radians(-60 + 30 * i)
         q = V(-10, 0, 85)
