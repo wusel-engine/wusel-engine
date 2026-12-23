@@ -178,14 +178,16 @@ impl Model {
         let image = pictures::load(&source.files, finished.id())?;
         let body = picture::body(&image)?.map(|v| v as f32);
         let what = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
-        let door = [0.0, art.door_y as f32];
+        let pixel = |[x, y]: [i8; 2]| [x as f32, y as f32];
+        let door = art.yard.map_or([0.0, art.door_y as f32], |y| pixel(y.door));
         let doors = (source.ways)(kind, people).map(|w| (w.door, door));
         let place = fit(site(&*source.original, &what)?, body, doors);
         let at = |[x, y]: [f32; 2]| Place3 { at: place.at(x, y), row: 0.6 };
-        let roof = picture::roof(&image)?.map(|v| v as f32);
+        let roof = art.yard.map(|y| pixel(y.flag));
+        let roof = roof.or_else(|| Some(picture::roof(&image)?.map(|v| v as f32)))?;
         let fire = source.original.places_of(&what).and_then(|p| p.smoke).map(|s| s.0);
-        let chimney = |(_, at): (u8, [i8; 2])| at.map(|v| v as f32);
-        let from = art.smoke.map_or([(body[0] + body[2]) / 2.0, body[1] + 12.0], chimney);
+        let above = [(body[0] + body[2]) / 2.0, body[1] + 12.0];
+        let from = art.smoke.map_or(above, |(_, at)| pixel(at));
         Some(Self {
             set: 0,
             scaffold: pictures::own_building(number, FRAME),

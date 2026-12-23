@@ -95,7 +95,7 @@ mod tests {
         }
         assert!(all.iter().all(|s| !s.note.is_empty()));
         // Nothing may be added to the list unnoticed.
-        assert!(all.len() <= 40, "{}", all.len());
+        assert!(all.len() <= 38, "{}", all.len());
     }
 
     #[test]
