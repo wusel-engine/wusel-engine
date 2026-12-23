@@ -128,6 +128,27 @@ fn a_new_s2_map() {
     assert_eq!(formats::write(&formats::read(bytes.clone()).unwrap(), Format::S2).unwrap(), bytes);
 }
 
+/// The game itself does not know the tribes of Settlers IV, so only a file for playing at once
+/// keeps them.
+#[test]
+fn tribes_of_settlers_four_on_an_s3_map() {
+    let mut e = Editor::new(Document::new(Game::S3, 0, 128, 128).unwrap());
+    let tribes = ["s3:viking", "s3:maya", "s3:trojan", "s3:roman_4", "s3:amazon"];
+    e.edit_info("tribes", |i| {
+        let player = |t: &str| Player { tribe: t.into(), ..Player::default() };
+        i.players = tribes.map(player).to_vec();
+    });
+    let doc = e.doc();
+    let lost = formats::losses(doc, Format::S3);
+    assert_eq!(lost.iter().find(|l| l.what == Lost::Tribes).map(|l| l.count), Some(4));
+    let guests = |bytes: Vec<u8>| {
+        let players = wusel_formats_s3::map::MapFile::parse(bytes).unwrap().players().unwrap();
+        players.iter().map(|p| p.guest).collect::<Vec<_>>()
+    };
+    assert_eq!(guests(formats::for_playing(doc).unwrap()), [Some(4), Some(5), Some(6), Some(7), None]);
+    assert_eq!(guests(formats::write(doc, Format::S3).unwrap()), [None; 5]);
+}
+
 #[test]
 fn what_would_be_lost() {
     let mut e = s4_map();

@@ -72,7 +72,7 @@ pub fn ways(kind: Building, people: Shown) -> Option<Ways> {
 }
 
 /// Who a guest is at home.
-fn home(people: People) -> Option<Tribe> {
+pub(crate) fn home(people: People) -> Option<Tribe> {
     Some(match people {
         People::Viking => Tribe::Viking,
         People::Mayan => Tribe::Mayan,

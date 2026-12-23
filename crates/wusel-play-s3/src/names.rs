@@ -278,6 +278,28 @@ mod tests {
         }
     }
 
+    /// What the peoples of Settlers IV build and who works there looks as it does at home, but for
+    /// this list, which waits for drawings: `cargo test -p wusel-play-s3 stand_ins -- --nocapture`.
+    #[test]
+    fn stand_ins_of_the_guests() {
+        use wusel_looks::s4_for_s3::table;
+        let mut all = Vec::new();
+        for (&p, tribe) in rules::People::ALL.iter().filter_map(|p| Some((p, crate::table::home(*p)?))) {
+            for &kind in BuildingKind::ALL {
+                let Some(data) = wusel_s3::data::building(p, kind) else { continue };
+                let worker = data.worker.map(|w| (format!("{w:?}"), table::settler(settler(w), tribe)));
+                let house = (format!("{kind:?}"), table::building(building(kind), None, tribe));
+                for (thing, found) in worker.into_iter().chain([house]) {
+                    if found.tribe != tribe || !found.wanted.is_empty() {
+                        println!("{p:?}: {thing} is {} of the {:?}s ({}); wanted: {}", found.name, found.tribe, found.note, found.wanted);
+                        all.push(thing);
+                    }
+                }
+            }
+        }
+        assert_eq!(all, ["Stock"; 4], "nothing may be added to the list unnoticed");
+    }
+
     /// The pages lead back to what each people has of its own.
     #[test]
     fn everybody_finds_their_own_things() {
