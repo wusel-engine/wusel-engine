@@ -577,9 +577,10 @@ pub enum MarkInfo {
     RoadBack,
     /// A point on the edge of a building's range.
     Range,
-    /// Over a mark of the building help: a military building may stand here. Over an enemy's
-    /// house: soldiers can attack it.
+    /// Over a mark of the building help: a military building may stand here.
     Military,
+    /// Over an enemy's house: soldiers can attack it.
+    Target,
     /// Over the head of a soldier in armour.
     Armor,
 }

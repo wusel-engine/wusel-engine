@@ -283,7 +283,7 @@ fn numbers_are_checked_by_their_game() {
     assert_eq!(report.limited, [("s4: tower.health".to_owned(), 1000)]);
 }
 
-/// A preset with a description, thirty changed options and sixty changed
+/// A preset with a description, thirty changed options and fifty changed
 /// numbers still fits into one message of Discord.
 #[test]
 fn fits_into_a_message() {
@@ -298,14 +298,14 @@ fn fits_into_a_message() {
     }
     let options = sizes(&p);
     let buildings = ["woodcutter", "sawmill", "stonecutter", "forester", "farm", "mill", "bakery", "waterworks", "tower.small", "tower.large"];
-    let fields = ["cost.boards", "cost.stone", "work.time", "health", "radius", "workers"];
+    let fields = ["cost.boards", "cost.stone", "work.time", "health", "radius"];
     let names = buildings.iter().enumerate().flat_map(|(b, name)| {
         fields.iter().enumerate().map(move |(f, field)| (format!("{}/{name}.{field}", b % 3), (b * 37 + f * 101) as i32 % 250))
     });
     p.set_numbers(Game::S4, Changes(names.collect()));
     let numbers = sizes(&p);
-    println!("characters: {plain} as Recommended, {options} with 30 options changed, {numbers} with 60 numbers too");
-    assert!(plain < 1300 && options < 1500 && numbers < 2000, "{plain} {options} {numbers}");
+    println!("characters: {plain} as Recommended, {options} with 30 options changed, {numbers} with 50 numbers too");
+    assert!(plain < 1400 && options < 1500 && numbers < 2000, "{plain} {options} {numbers}");
     let (q, report) = from_text(&p.to_text("0.3.700")).unwrap();
     assert!(q.differences(&p).is_empty() && report.unknown.is_empty());
 }

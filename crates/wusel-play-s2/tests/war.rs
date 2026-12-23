@@ -282,21 +282,29 @@ fn marks_for_the_military() {
     use wusel_play_s2::aid::{Targets, known, military_site, ring};
     let mut state = world(3, false);
     let mut dice = Rng::new(3);
-    let (targets, mut finder) = (Targets::default(), Finder::default());
+    // (each seat has its own)
+    let (targets, mut finder): ([Targets; 3], Finder) = Default::default();
     let (mut goals, mut sites, mut taken) = (0, 0, 0);
     for frame in 0..12_000 {
         fight(&mut state, &mut dice);
         state.step();
+        // (what was found is kept for less time than this)
+        if frame % 50 == 49 {
+            let houses = state.objects().filter(|(_, o)| matches!(o.kind, Kind::Building(_)));
+            let houses: Vec<Pt> = houses.map(|(_, o)| o.pos).collect();
+            for (player, p) in (0..3).flat_map(|player| houses.iter().map(move |&p| (player, p))) {
+                if targets[player as usize].attackable(&state, &mut finder, player, p) {
+                    goals += 1;
+                    assert!(state.attackers_for(&mut finder, player, p) > 0, "nobody can go to {p:?}");
+                    assert!(known(&state, Some(player), p).is_some());
+                }
+            }
+        }
         if frame % 500 != 499 {
             continue;
         }
         for player in 0..3 {
             for p in SIZE.points() {
-                if targets.attackable(&state, &mut finder, player, p) {
-                    goals += 1;
-                    assert!(state.attackers_for(&mut finder, player, p) > 0, "nobody can go to {p:?}");
-                    assert!(known(&state, Some(player), p).is_some());
-                }
                 if military_site(&state, p, player) {
                     sites += 1;
                     let build = Command::Build { building: BuildingType::Barracks, at: p };

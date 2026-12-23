@@ -61,9 +61,9 @@ fn round_and_round() {
             }
         }
     }
-    let radius = find("woodcutter_range").unwrap();
-    assert_eq!([radius.step(0, 1), radius.step(4, 1), radius.step(24, 1), radius.step(0, -1)], [8, 0, 1, 4]);
-    assert_eq!([radius.clean(6), radius.clean(-5), radius.clean(99), radius.clean(0)], [0, 1, 24, 0]);
+    let radius = find("stonemason_range").unwrap();
+    assert_eq!([radius.step(0, 1), radius.step(6, 1), radius.step(24, 1), radius.step(0, -1)], [10, 0, 1, 6]);
+    assert_eq!([radius.clean(8), radius.clean(-5), radius.clean(99), radius.clean(0)], [0, 1, 24, 0]);
 }
 
 /// Which options every player of a network game shares. A new option goes into
@@ -80,6 +80,9 @@ fn shared_or_personal() {
         "sturdy_computers",
         "first_fog", "open_map",
         "peaceful",
+        "economy_match",
+        // hides what the others could see
+        "statistics_of_others",
         "no_defeat",
         "fire_duration",
         "shared_tribes",
@@ -110,11 +113,18 @@ fn shared_or_personal() {
         "look_goods",
         "look_nature",
         "look_ground",
+        "national_catapults",
         "smooth_pixels",
         "free_zoom",
         "window_comfort",
         "quick_orders",
         "road_preview",
+        // everybody could count this out, or ask for the place without a mark
+        "building_ranges",
+        "military_aid",
+        "soldier_health",
+        // not in network games
+        "computer_thoughts",
         "placement_preview",
         "more_keys",
         "explain_refusals",

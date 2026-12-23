@@ -1196,7 +1196,7 @@ impl Table {
             let finder = &mut *self.shared.finder.borrow_mut();
             for p in eyes::nodes(land, window) {
                 if place.targets.attackable(state, finder, player, p) {
-                    marks.push(Mark::new(p.x, p.y, MarkInfo::Military));
+                    marks.push(Mark::new(p.x, p.y, MarkInfo::Target));
                 }
             }
         }

@@ -437,11 +437,12 @@ impl Look for S2Look {
     fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
         use content::map as m;
         match what {
-            MarkInfo::Military => {
-                // Above the mark of a place, or the roof of a building.
+            MarkInfo::Military | MarkInfo::Target => {
+                // On the lower edge of the mark, or larger in the middle of the house.
+                let small = matches!(what, MarkInfo::Military);
                 let sword = out.push(map(Good::Sword.icon()));
-                sword.scale = 0.6;
-                sword.at[1] = -36.0;
+                sword.scale = if small { 0.6 } else { 1.0 };
+                sword.at = if small { [7.0, -9.0] } else { [0.0, -20.0] };
                 return true;
             }
             MarkInfo::Armor => {
@@ -469,7 +470,7 @@ impl Look for S2Look {
                 down => m::ROAD_SLOPES + 3 + down.max(-3).unsigned_abs() as usize,
             },
             MarkInfo::RoadBack => m::ROAD_BACK,
-            MarkInfo::Range | MarkInfo::Military | MarkInfo::Armor => m::ROAD_POINT,
+            MarkInfo::Range | MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor => m::ROAD_POINT,
         }));
         true
     }
