@@ -698,7 +698,7 @@ impl Ui {
                 let mask = if len == 0 { 0 } else { (1u32 << len) - 1 };
                 let ok = (b.history as u32 & mask).count_ones();
                 self.set_value(c, k.id, (ok * 100 / 15) as i32);
-            } else if n == "AO_GUI_CTB_SETTLERS_LEFT" {
+            } else if n == "GUI_CTB_SETTLERS_LEFT" {
                 let l = labels_below(&cont, k).into_iter().next();
                 if let Some(l) = l {
                     self.set_text(c, l.id, b.to_release.to_string());

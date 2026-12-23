@@ -3,7 +3,10 @@
 //! `BUILDING_*`). The abbreviations are the ones the HE uses in its
 //! tooltip names, e.g. `GUI_GOODS_PLANKS_TT`.
 
-/// Build-menu tooltip name (without GUI_BB_ and _TT) → building type name.
+/// Prefixes of the build menu's tooltip names.
+pub const BUILD_PREFIXES: &[&str] = &["GUI_BB_", "GUI_NEW_"];
+
+/// Build-menu tooltip name (without prefix and _TT) → building type name.
 pub const BUILD_BUTTONS: &[(&str, &[&str])] = &[
     ("WOOD", &["WOODCUTTERHUT"]),
     ("FORR", &["FORESTERHUT"]),
@@ -20,6 +23,8 @@ pub const BUILD_BUTTONS: &[(&str, &[&str])] = &[
     ("GOLDM", &["GOLDMINE"]),
     ("GOLDSM", &["SMELTGOLD"]),
     ("SULFM", &["SULFURMINE"]),
+    // (the Trojans' button)
+    ("SULM", &["SULFURMINE"]),
     ("TOOLSM", &["TOOLSMITH"]),
     ("WEAPSM", &["WEAPONSMITH"]),
     ("SHEEPF", &["ANIMALRANCH"]),
@@ -54,13 +59,14 @@ pub const BUILD_BUTTONS: &[(&str, &[&str])] = &[
     ("BARRA", &["BARRACKS"]),
     ("AMMO", &["AMMOMAKERHUT"]),
     ("ARRW", &["AMMOMAKERHUT"]),
-    ("GUNPO", &["GUNPOWDERMAKERHUT", "AMMOMAKERHUT"]),
+    // (a name of its own is defined as well, but no tribe has that building)
+    ("GUNPO", &["AMMOMAKERHUT"]),
     ("HOSPIT", &["HEALERHUT"]),
     ("VEHICL", &["VEHICLEHALL"]),
 ];
 
 /// Good abbreviation in tooltip names (`GUI_GOODS_*`, `GUI_CTT_*`,
-/// `GUI_CTW_*`, `GUI_DIST_*`, `AO_GUI_*`) → good name (`GOOD_*`).
+/// `GUI_CTW_*`, `GUI_DIST_*`, `GUI_NEW_*`) → good name (`GOOD_*`).
 pub const GOOD_ABBR: &[(&str, &str)] = &[
     ("LOG", "LOG"),
     ("PLANKS", "BOARD"),
@@ -121,15 +127,13 @@ pub const GOOD_ABBR: &[(&str, &str)] = &[
 /// Tooltip prefixes whose remainder is a good abbreviation.
 pub const GOOD_PREFIXES: &[&str] = &[
     "GUI_GOODS_",
-    "AO_GUI_GOODS_",
     "GUI_CTT_",
     "GUI_CTW_",
-    "AO_GUI_CTW_",
     "GUI_DIST_",
-    "AO_GUI_NEW_",
+    "GUI_NEW_",
 ];
 
-/// Job abbreviation (`GUI_JOB_*`, `AO_GUI_JOB_*`) → settler type names
+/// Job abbreviation (`GUI_JOB_*`) → settler type names
 /// (soldiers: all three levels).
 pub const JOB_ABBR: &[(&str, &[&str])] = &[
     ("DIG", &["DIGGER"]),
@@ -294,9 +298,15 @@ pub const PLAYER_COLORS: [[u8; 3]; 8] = [
     [235, 235, 235],
 ];
 
+/// A control's name without the mark of the add-ons: what came with them, all of the Trojans' own
+/// buttons too, is called `AO_GUI_…` where the older parts are called `GUI_…`.
+pub fn plain(name: &str) -> &str {
+    name.strip_prefix("AO_").filter(|rest| rest.starts_with("GUI_")).unwrap_or(name)
+}
+
 /// Strip one of `prefixes` and the `_TT` suffix from a tooltip name.
 pub fn abbr<'a>(name: &'a str, prefixes: &[&str]) -> Option<&'a str> {
-    let rest = name.strip_suffix("_TT")?;
+    let rest = plain(name).strip_suffix("_TT")?;
     prefixes.iter().find_map(|p| rest.strip_prefix(p))
 }
 
@@ -310,7 +320,7 @@ pub fn good_of_tooltip(name: &str, names: &wusel_formats::gamedata::Names) -> Op
 
 /// Settler types for a job tooltip name such as `GUI_JOB_SMITH_TT`.
 pub fn jobs_of_tooltip(name: &str, names: &wusel_formats::gamedata::Names) -> Option<Vec<u16>> {
-    let a = abbr(name, &["GUI_JOB_", "AO_GUI_JOB_"])?;
+    let a = abbr(name, &["GUI_JOB_"])?;
     let (_, list) = JOB_ABBR.iter().find(|(x, _)| *x == a)?;
     Some(settler_types(list, names))
 }
@@ -332,7 +342,7 @@ pub fn titles(game_dir: &std::path::Path) -> std::collections::HashMap<String, S
             list.iter().map(|n| format!("{kind}_{n}")).collect()
         };
         let good = abbr(name, GOOD_PREFIXES).and_then(|a| GOOD_ABBR.iter().find(|(x, _)| *x == a)).map(|g| format!("GOOD_{}", g.1));
-        let of = [listed(&["GUI_BB_"], "BUILDING", BUILD_BUTTONS), listed(&["GUI_JOB_", "AO_GUI_JOB_"], "SETTLER", JOB_ABBR)].concat();
+        let of = [listed(BUILD_PREFIXES, "BUILDING", BUILD_BUTTONS), listed(&["GUI_JOB_"], "SETTLER", JOB_ABBR)].concat();
         for key in of.into_iter().chain(good) {
             let words = found.entry(key).or_default();
             if !words.iter().any(|w| w == text) {

@@ -322,8 +322,7 @@ impl Ui {
         let tname = |id: u16| -> &str {
             tooltip_names
                 .get(id as usize)
-                .map(String::as_str)
-                .unwrap_or("")
+                .map_or("", |name| tables::plain(name))
         };
         // build buttons
         let mut build_buttons = HashMap::new();
@@ -334,7 +333,7 @@ impl Ui {
             .filter(|c| (9..=13).contains(&c.index))
         {
             for k in &c.controls {
-                let Some(abbr) = tables::abbr(tname(k.tooltip), &["GUI_BB_"]) else {
+                let Some(abbr) = tables::abbr(tname(k.tooltip), tables::BUILD_PREFIXES) else {
                     continue;
                 };
                 if let Some((_, cands)) = tables::BUILD_BUTTONS.iter().find(|(a, _)| *a == abbr) {
@@ -485,8 +484,7 @@ impl Ui {
     fn tname(&self, id: u16) -> &str {
         self.tooltip_names
             .get(id as usize)
-            .map(String::as_str)
-            .unwrap_or("")
+            .map_or("", |name| tables::plain(name))
     }
 
     /// The game texts (current language).
@@ -1508,4 +1506,39 @@ fn load_ai_names() -> Vec<String> {
                 .unwrap_or_default()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every button of every tribe's build menu, of its soldiers and spells stands for something
+    /// that the tribe has (with the installed game only).
+    #[test]
+    fn buttons_of_all_tribes_do_something() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let names = |c: usize| {
+                let all = ui.container(c).unwrap().controls.iter().filter(|k| k.kind == 2 || k.kind == 3);
+                all.map(|k| (k.id, ui.tname(k.tooltip).to_owned())).collect::<Vec<_>>()
+            };
+            for page in 9..=13 {
+                for (id, name) in names(page) {
+                    if ["GUI_BB_LOCGLO_TT", "GUI_BB_EYECATCHERGENERAL_TT"].contains(&name.as_str()) {
+                        continue;
+                    }
+                    let b = ui.build_buttons.get(&id).copied();
+                    let known = b.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(b)));
+                    assert!(known, "tribe {tribe}, page {page}: {name} builds {b:?}");
+                }
+            }
+            for level in ["L1_TT", "L2_TT", "L3_TT"] {
+                let kinds = names(48).into_iter().filter(|(_, name)| name.ends_with(level) && military::soldier_of(tribe, name).is_some()).count();
+                assert_eq!(kinds, 3, "tribe {tribe}: soldiers of {level}");
+            }
+            assert_eq!(names(56).iter().filter(|(_, name)| sidebars::spell_of(name).is_some()).count(), 8, "tribe {tribe}: spells");
+        }
+    }
 }
