@@ -79,6 +79,8 @@ struct Campaign {
     since: u32,
     /// Given up on the way below this ratio.
     abort: u32,
+    /// Enemies the player had killed when the attack began.
+    kills: u32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -129,7 +131,15 @@ impl Mind {
         let Some(fort) = fort.filter(|_| all.iter().any(|m| is_infantry(m))) else { return };
         let door = fort.b.door();
         let now = f.s.v.now();
-        let (strength, need) = (f.sum(&all, door), defence(f, fort));
+        let strength = f.sum(&all, door);
+        let mut need = defence(f, fort);
+        if campaign.step != Step::Attack {
+            campaign.kills = f.s.v.own().statistics.kills;
+        } else if !f.s.v.sees_all() {
+            // nobody sees who is left in a tower, but everybody can count the dead
+            let dead = i64::from(f.s.v.own().statistics.kills.saturating_sub(campaign.kills));
+            need -= (dead * fort.infantry / fort.swords.max(1)).min(fort.infantry);
+        }
         let ratio = if campaign.step == Step::Attack { self.character.strikes.retreat } else { campaign.abort };
         if strength < need * i64::from(ratio) / 100 {
             let center = center_of(&all);
@@ -319,6 +329,7 @@ impl Mind {
             step: Step::Gather(None),
             since: f.s.v.now(),
             abort: ratios.1,
+            kills: f.s.v.own().statistics.kills,
         };
         if self.has(Habit::Pincer)
             && chosen.len() >= PINCER

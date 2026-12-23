@@ -57,6 +57,8 @@ pub struct Fort<'a> {
     /// Those who fight at the door, and those who shoot from the top.
     pub infantry: i64,
     pub bows: i64,
+    /// How many of the first there are.
+    pub swords: i64,
 }
 
 /// The war at one moment.
@@ -218,10 +220,11 @@ impl<'a> Field<'a> {
 
     /// Who cannot see everything takes a tower to be full of new soldiers.
     fn fort(&self, b: &'a Building) -> Fort<'a> {
-        let (v, mut fort) = (self.s.v, Fort { b, infantry: 0, bows: 0 });
+        let (v, mut fort) = (self.s.v, Fort { b, infantry: 0, bows: 0, swords: 0 });
         let mut add = |kind: MovableKind, strength: i64| {
             let is_bow = kind.arm() == Some(Arm::Bowman);
             *(if is_bow { &mut fort.bows } else { &mut fort.infantry }) += strength;
+            fort.swords += i64::from(!is_bow);
         };
         if v.sees_all() {
             if let Part::Tower(tower) = &b.part {
