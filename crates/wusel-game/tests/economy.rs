@@ -931,9 +931,15 @@ fn goods_without_shares_do_not_count() {
     let (ore, coal) = (gd("IRONORE"), gd("COAL"));
     give(&mut g, 1, ore, 8);
     run_until(&mut g, 4000, |g| holds(g, ore) >= 3).expect("ore is brought");
-    // (some coal may lie on the map from the start: each unit counts once)
+    // (some coal may lie on the map from the start: each unit counts once, when its carrier sets off)
     let brought = g.players[0].delivered[kind];
-    assert!(u32::from(brought) <= u32::from(holds(&g, coal)) + 1 + produced(&g, 1, gd("IRONBAR")), "{brought}");
+    let piles = g.entities.building(smelter).unwrap().piles.clone();
+    let coming: u32 = (piles.iter().filter_map(|&p| g.entities.pile(p)))
+        .filter(|p| p.good == coal)
+        .map(|p| u32::from(p.coming))
+        .sum();
+    let had = u32::from(holds(&g, coal)) + coming + 1 + produced(&g, 1, gd("IRONBAR"));
+    assert!(u32::from(brought) <= had, "{brought} of {had}");
     give(&mut g, 1, coal, 8);
     run_until(&mut g, 4000, |g| g.players[0].delivered[kind] >= brought + 3).expect("coal counts");
 }
