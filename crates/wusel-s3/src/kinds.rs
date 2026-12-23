@@ -320,12 +320,15 @@ impl MovableKind {
         }
     }
 
-    /// Full health in [`HEALTH_UNIT`]s.
+    /// Full health in [`HEALTH_UNIT`]s. The soldiers of the Amazons have
+    /// [`AMAZONS_LESS`].
     pub fn health(self) -> i32 {
-        let points = match self.arm() {
-            Some(_) => [100, 120, 150][self.level() as usize],
-            None if self.is_machine() => 300,
-            None => 100,
+        let points = match self {
+            _ if self.is_soldier() => [101, 121, 151][self.level() as usize],
+            _ if self.is_machine() => 501,
+            Self::Mage => 81,
+            Self::Pioneer | Self::Geologist | Self::Thief => 21,
+            _ => 100,
         };
         points * HEALTH_UNIT
     }
@@ -352,6 +355,8 @@ impl MovableKind {
 
 /// Health is stored in thousandths of a health point.
 pub const HEALTH_UNIT: i32 = 1000;
+/// So much less than others the soldiers of the Amazons have.
+pub const AMAZONS_LESS: i32 = 20 * HEALTH_UNIT;
 
 named! {
     /// Every kind of building of the four peoples.

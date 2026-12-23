@@ -255,15 +255,15 @@ fn healers_heal() {
     run(&mut s, 10);
     assert_eq!(s.with(|w| w.why_idle(house)), Some(Some(Idle::NoPatients)));
     for (i, &id) in wounded.iter().enumerate() {
-        s.movables.get_mut(id).unwrap().health = 10_000 * (i as i32 + 1);
+        s.movables.get_mut(id).unwrap().health = 4000 * (i as i32 + 1);
     }
     let place = s.movables.get(healthy).unwrap().pos;
     let health = |s: &State, i: usize| s.movables.get(wounded[i]).unwrap().health;
-    assert!(run_until(&mut s, 60, |s| health(s, 0) == 100_000), "the weakest is the first");
-    assert_eq!(health(&s, 3), 40_000);
+    assert!(run_until(&mut s, 60, |s| health(s, 0) == 101_000), "the weakest is the first");
+    assert_eq!(health(&s, 3), 16_000);
     go_on(&mut s, 90);
     let all: Vec<i32> = (0..5).map(|i| health(&s, i)).collect();
-    assert_eq!(all, [100_000, 100_000, 100_000, 100_000, 50_000]);
+    assert_eq!(all, [101_000, 101_000, 101_000, 101_000, 20_000]);
     assert!(s.movables.get(healthy).unwrap().pos.distance(place) < 8, "nobody called this one");
     // a guest who comes by without being called
     let door = s.with(|w| {
@@ -271,7 +271,7 @@ fn healers_heal() {
         b.pos.plus(b.data().heal)
     });
     s.apply(0, &Command::Move { movables: vec![wounded[4]], to: door.unwrap() }).unwrap();
-    assert!(run_until(&mut s, 90, |s| health(s, 4) == 100_000));
+    assert!(run_until(&mut s, 90, |s| health(s, 4) == 21_000));
     // the house falls while somebody is on the way
     s.movables.get_mut(wounded[1]).unwrap().health = 5_000;
     run(&mut s, 4);
@@ -299,7 +299,7 @@ fn healers_wait_for_orders_to_end() {
     run(&mut s, 60);
     assert_eq!(s.movables.get(one).unwrap().health, 20_000);
     s.apply(0, &Command::Halt { movables: vec![one] }).unwrap();
-    assert!(run_until(&mut s, 60, |s| s.movables.get(one).unwrap().health == 100_000));
+    assert!(run_until(&mut s, 60, |s| s.movables.get(one).unwrap().health == 101_000));
     check(&mut s);
 }
 

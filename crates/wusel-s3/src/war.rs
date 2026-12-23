@@ -332,7 +332,7 @@ impl World<'_> {
 
     /// Makes somebody healthy again.
     pub(crate) fn heal(&mut self, id: MovableId) {
-        let Some(health) = self.s.movables.get(id).map(|m| self.s.numbers.person(m.kind).health) else { return };
+        let Some(health) = self.s.movables.get(id).map(|m| self.s.full_health(m.player, m.kind)) else { return };
         if let Some(m) = self.s.movables.get_mut(id) {
             m.health = health;
             units::was_healed(m);

@@ -664,7 +664,7 @@ fn still(state: &State, b: &Building) -> BuildingView {
 }
 
 pub fn health(state: &State, m: &Movable) -> f32 {
-    (m.health.max(0) as f32 / state.numbers().person(m.kind).health.max(HEALTH_UNIT) as f32).min(1.0)
+    (m.health.max(0) as f32 / state.full_health(m.player, m.kind).max(HEALTH_UNIT) as f32).min(1.0)
 }
 
 fn progress(m: &Movable, now: Now) -> f32 {

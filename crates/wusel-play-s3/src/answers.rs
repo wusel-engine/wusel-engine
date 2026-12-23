@@ -487,7 +487,7 @@ impl ui::Game for Answers<'_> {
             _ => {
                 let mut list: Vec<ui::Picked> = Vec::new();
                 for m in all {
-                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded(self.state.numbers()) as u32);
+                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded(self.state) as u32);
                     match list.iter_mut().find(|p| p.kind == kind) {
                         Some(p) => (p.count, p.wounded) = (p.count + 1, p.wounded + hurt),
                         None => list.push(ui::Picked { kind, count: 1, wounded: hurt }),

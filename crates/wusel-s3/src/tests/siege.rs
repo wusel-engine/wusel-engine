@@ -213,8 +213,8 @@ fn people_are_hit_where_the_shot_lands() {
     let [enemy, friend] = s.with(|w| [(1, 75), (0, 76)].map(|(p, x)| w.add_movable(Gong, p, at(x, 60)))).unwrap();
     let health = |s: &State, id| s.movables.get(id).unwrap().health / HEALTH_UNIT;
     assert!(run_until(&mut s, 30, |s| ammo(s, id) == 5 && s.war.shots.is_empty()));
-    assert_eq!((health(&s, enemy), health(&s, friend)), (220, 220));
-    assert_eq!(health(&s, id), 300);
+    assert_eq!((health(&s, enemy), health(&s, friend)), (421, 421));
+    assert_eq!(health(&s, id), 501);
     // soldiers break machines
     s.with(|w| machine::empty(w, id));
     s.with(|w| people(w, 1, MovableKind::Swordsman3, 4, at(66, 64)));

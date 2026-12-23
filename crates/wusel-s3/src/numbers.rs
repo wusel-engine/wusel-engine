@@ -23,7 +23,7 @@ use crate::building::tower;
 use crate::building::trade::{DONKEY_LOAD, ship_load};
 use crate::data::{self, BuildingData, GarrisonPlace};
 use crate::ground::Crop;
-use crate::kinds::{Arm, BuildingKind, Good, HEALTH_UNIT, MovableKind, People, STACK_SIZE, SoldierClass};
+use crate::kinds::{AMAZONS_LESS, Arm, BuildingKind, Good, HEALTH_UNIT, MovableKind, People, STACK_SIZE, SoldierClass};
 use crate::land;
 use crate::load::usual_start;
 use crate::magic::{self, Influence, Spell};
@@ -77,8 +77,9 @@ pub struct Person {
     /// Milliseconds for a step.
     pub step: u32,
     pub sight: i32,
-    /// In [`HEALTH_UNIT`]s.
-    pub health: i32,
+    /// In [`HEALTH_UNIT`]s; of soldiers [`Tribe::soldiers`] has it. See
+    /// [`Numbers::health`].
+    health: i32,
     /// Strength of a hit in health points.
     pub damage: i32,
     /// How much of a hit goes through the armour, in percent.
@@ -154,6 +155,9 @@ struct Tribe {
     stacks: usize,
     /// Mana for one offering.
     offering: u32,
+    /// Health of the soldiers in [`HEALTH_UNIT`]s, in the order of
+    /// [`soldier_number`].
+    soldiers: [i32; 9],
 }
 
 /// All numbers of a game. Times are milliseconds, distances tiles.
@@ -251,6 +255,11 @@ fn tower_number(kind: BuildingKind) -> Option<usize> {
     [BuildingKind::Tower, BuildingKind::BigTower, BuildingKind::Castle].iter().position(|&k| k == kind)
 }
 
+/// Soldiers in the order of [`Tribe::soldiers`].
+fn soldier_number(kind: MovableKind) -> Option<usize> {
+    kind.arm().map(|arm| 3 * arm as usize + kind.level() as usize)
+}
+
 fn is_ferry(ship: MovableKind) -> bool {
     ship == MovableKind::Ferry
 }
@@ -286,6 +295,12 @@ impl Numbers {
     #[inline]
     pub fn person(&self, kind: MovableKind) -> &Person {
         &self.people[kind.index()]
+    }
+
+    /// Full health of somebody of this people, in [`HEALTH_UNIT`]s.
+    #[inline]
+    pub fn health(&self, people: People, kind: MovableKind) -> i32 {
+        soldier_number(kind).map_or(self.person(kind).health, |i| self.tribes[people.index()].soldiers[i])
     }
 
     #[inline]
@@ -634,6 +649,12 @@ fn usual_tribe(people: People) -> Tribe {
         amounts
     };
     let garrison = |kind| data::building(people, kind).map_or(Vec::new(), |d| d.garrison.clone());
+    let mut soldiers = [0; 9];
+    for &kind in MovableKind::ALL {
+        if let Some(i) = soldier_number(kind) {
+            soldiers[i] = kind.health() - if people == People::Amazon { AMAZONS_LESS } else { 0 };
+        }
+    }
     let ship = |kind| ship_cost(people, kind).map(|c| c.1);
     Tribe {
         build: BuildingKind::ALL.iter().map(build).collect(),
@@ -643,6 +664,7 @@ fn usual_tribe(people: People) -> Tribe {
         stacks: ship_load(people).0,
         // one jar of wine, beer or mead, but a barrel of liquor counts twice
         offering: if people == People::Asian { 2 } else { 1 },
+        soldiers,
     }
 }
 
@@ -942,12 +964,17 @@ fn garrison(w: &mut Walk, whose: &Whose, places: &mut Vec<GarrisonPlace>) {
 
 fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
     let whose = Whose::person(kind);
+    if let Some(i) = soldier_number(kind) {
+        for &people in People::ALL {
+            w.health(&whose.of_people(people), "health", &mut n.tribes[people.index()].soldiers[i], (1, 10_000));
+        }
+    }
     let p = &mut n.people[kind.index()];
     w.time(&whose, "step", &mut p.step, (75, 5000));
     if kind.is_controllable() {
         w.fields(&whose, "sight", &mut p.sight, (0, 60));
     }
-    if kind.is_attackable() && kind != MovableKind::Donkey {
+    if kind.is_attackable() && kind != MovableKind::Donkey && !kind.is_soldier() {
         w.health(&whose, "health", &mut p.health, (1, 10_000));
     }
     if let Some(arm) = kind.arm() {

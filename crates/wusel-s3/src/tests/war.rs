@@ -215,13 +215,13 @@ fn arrows_fly_and_hit_a_place() {
         })
         .unwrap();
     run(&mut s, 5);
-    assert!(!s.movables.get(thief).unwrap().is_wounded(&s.numbers));
+    assert!(!s.movables.get(thief).unwrap().is_wounded(&s));
     s.with(|w| {
         w.hit_movable(thief, Hit { strength: 1, magic: 100, player: 0, from: at(70, 61), by: None });
         w.seen(thief, true);
     });
     run(&mut s, 5);
-    assert!(s.movables.get(thief).unwrap().health < 100 * HEALTH_UNIT - 1000);
+    assert!(s.movables.get(thief).unwrap().health < 20 * HEALTH_UNIT);
     // healed, it is a stranger again
     s.with(|w| w.heal(thief));
     run(&mut s, 1);
@@ -317,7 +317,7 @@ fn a_tower_is_defended() {
     // a strong man at the door
     let guard = tower_of(&s, tower).places[0].soldier().unwrap();
     s.movables.get_mut(guard).unwrap().kind = Swordsman3;
-    s.movables.get_mut(guard).unwrap().health = Swordsman3.health();
+    s.movables.get_mut(guard).unwrap().health = 151 * HEALTH_UNIT;
     let attackers = s.with(|w| people(w, 0, Swordsman1, 3, at(100, 85))).unwrap();
     let door = s.buildings.get(tower).unwrap().door();
     s.apply(0, &Command::Move { movables: attackers, to: door }).unwrap();

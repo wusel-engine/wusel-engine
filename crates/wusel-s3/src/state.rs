@@ -11,7 +11,7 @@
 //!   [`State::step_on`], [`State::apply_on`], [`State::with_ground`].
 
 use crate::save_layout;
-use crate::arena::{Arena, BuildingId};
+use crate::arena::{Arena, BuildingId, MovableId};
 use crate::building::{Building, Part};
 use crate::command::{Command, CommandError};
 use crate::data;
@@ -21,7 +21,7 @@ use crate::geo::Pos;
 use crate::goals::{self, Goals};
 use crate::ground::Ground;
 use crate::history::History;
-use crate::kinds::MovableKind;
+use crate::kinds::{MovableKind, People};
 use crate::land::S3Ground;
 use crate::movable::{self, Movable};
 use crate::notify::{Fight, Notice};
@@ -170,6 +170,13 @@ impl State {
     /// The numbers of buildings and units this game is played with.
     pub fn numbers(&self) -> &Numbers {
         &self.numbers
+    }
+
+    /// The health somebody of this player begins with, in
+    /// [`HEALTH_UNIT`](crate::kinds::HEALTH_UNIT)s.
+    pub fn full_health(&self, player: u8, kind: MovableKind) -> i32 {
+        let people = self.players.get(player as usize).map_or(People::Roman, |p| p.people);
+        self.numbers.health(people, kind)
     }
 
     /// Changes the numbers. Only for a game that has not begun: before anybody
@@ -447,6 +454,14 @@ impl World<'_> {
             let area: Vec<Pos> = b.data().area_at(b.pos).collect();
             for p in area {
                 self.set_building_at(p, Some(id));
+            }
+        }
+        // nobody has more health than there is, as pikemen and thieves of
+        // older versions had
+        for id in self.s.movables.ids::<MovableId>() {
+            let Some(full) = self.s.movables.get(id).map(|m| self.s.full_health(m.player, m.kind)) else { continue };
+            if let Some(m) = self.s.movables.get_mut(id) {
+                m.health = m.health.min(full);
             }
         }
         let saved = std::mem::replace(&mut self.s.trees, movable::tree_shapes());
