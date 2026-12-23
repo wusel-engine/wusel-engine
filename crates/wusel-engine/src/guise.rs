@@ -801,7 +801,7 @@ fn soldiers(brush: &Brush, g: &Game, e: &Entity, plan: &Plan, what: &BuildingInf
     found
 }
 
-/// The pictures of [`SpriteCache::portrait`] together as large as they fit into a rectangle, never
+/// The pictures of [`SpriteCache::icon`] together as large as they fit into a rectangle, never
 /// larger than on the map.
 pub fn into_frame(batch: &mut Batch, parts: &[(SpriteRef, [f32; 2])], [x, y, w, h]: [f32; 4]) {
     let corners = parts.iter().map(|(s, at)| {
