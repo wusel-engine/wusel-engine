@@ -52,6 +52,16 @@ impl Ui {
         Some(UiEvent::PlaceBuilding(None))
     }
 
+    /// The page that asks whether to leave the match.
+    pub fn ask_to_quit(&mut self) -> Option<UiEvent> {
+        self.open_tab(5, 3)
+    }
+
+    /// The page with the players and who is with whom.
+    pub fn show_players(&mut self) -> Option<UiEvent> {
+        self.open_tab(5, 2)
+    }
+
     /// Of the selected units, only the badly wounded stay selected, or only the others.
     pub fn keep_wounded(&mut self, wounded: bool) {
         let hurt = &self.snap.wounded;

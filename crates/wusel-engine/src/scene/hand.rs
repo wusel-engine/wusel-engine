@@ -499,6 +499,7 @@ impl Scene {
                     more => more,
                 };
             }
+            KeyCode::F6 => return self.ui.show_players().map_or(Pressed::Nothing, Pressed::Event),
             KeyCode::Space => return self.ui.newest_message().map_or(Pressed::Nothing, Pressed::Event),
             _ => {
                 // (a tutorial says itself what may be pressed)

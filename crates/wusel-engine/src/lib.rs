@@ -1770,6 +1770,9 @@ impl ApplicationHandler for App {
                 let step = 200.0 / cam.zoom;
                 match event.physical_key {
                     PhysicalKey::Code(KeyCode::F11) if options::on("fullscreen_key") => toggle_fullscreen(r),
+                    PhysicalKey::Code(KeyCode::F1) if !event.repeat => {
+                        _ = install::find().is_some_and(|dir| outside::manual(&dir));
+                    }
                     PhysicalKey::Code(KeyCode::F5) => quick_save(r),
                     PhysicalKey::Code(KeyCode::KeyS) if r.ctrl => quick_save(r),
                     PhysicalKey::Code(KeyCode::F9) => {
@@ -2855,21 +2858,25 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
 }
 
 /// Escape in the game: leave the end screen, drop a pick or a selection,
-/// else back to the menu. False when the scene is gone.
+/// else ask whether to go back to the menu. False when the scene is gone.
 pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let sc = r.scene.as_mut().unwrap();
     if sc.flow.ended.is_some() {
         sc.flow.exit = true;
         return true;
     }
-    if !sc.leave_modes() && r.building.take().is_none() {
-        if platform::get().escape(r, el) {
-            return true;
-        }
-        back_to_menu(r, el);
-        return false;
+    if sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+        return true;
     }
-    true
+    // the side panel asks before a match ends, as in the original
+    let sc = r.scene.as_mut().unwrap();
+    let watching = matches!(sc.session, session::Session::Replay(_));
+    if !watching && let Some(ev) = sc.ui.ask_to_quit() {
+        ui_event(r, el, Some(ev));
+        return true;
+    }
+    back_to_menu(r, el);
+    false
 }
 
 /// Quit: the platform may finish something first (it then closes the

@@ -1547,6 +1547,8 @@ mod tests {
                 }
                 assert!(ui.open_tab(main, count).is_none(), "tribe {tribe}: more tabs in {main}");
             }
+            assert!(ui.ask_to_quit().is_some() && ui.is_open(34), "tribe {tribe}");
+            assert!(ui.show_players().is_some() && ui.is_open(58), "tribe {tribe}");
         }
     }
 
