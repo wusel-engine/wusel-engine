@@ -288,7 +288,9 @@ fn diary_page(cx: &Ctx, text: &str, portrait: Option<(Pic, PicSize)>, m: &Missio
         l.decor(w - 30 - s.w, h - 32 - s.h, s.w, s.h).add(pic(rect(0, 0, s.w, s.h), p));
     }
     let mut button = |x: i32, color, text: &str, act| {
-        l.foot(x - 50, h - 50, 100, 20).add(words(rect(0, 0, 100, 20), color, text, Font::Medium, act));
+        // (the French gate is a little wider than the original's button)
+        let w = (cx.look.width(Font::Medium, text) + 6).max(100);
+        l.foot(x - w / 2, h - 50, w, 20).add(words(rect(0, 0, w, 20), color, text, Font::Medium, act));
     };
     if m.gate {
         button(w / 3, Grey, cx.t(144), Act::Close);

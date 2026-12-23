@@ -19,11 +19,14 @@ env:
   WUSEL_UPDATES: 'off'
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
+  # (symbols are half of each program)
+  CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
+  # (not the newest system: what is built there asks for a newer C library than many computers have)
   # says first what does not compile
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
@@ -39,7 +42,7 @@ jobs:
         with: { name: check, path: check.txt, retention-days: 2 }
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7

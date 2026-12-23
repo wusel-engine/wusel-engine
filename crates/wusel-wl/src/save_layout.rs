@@ -64,6 +64,7 @@ mod tests {
             crate::market::Told,
             crate::order::Order,
             crate::player::News,
+            crate::player::Sea,
             crate::production::Report,
             crate::road::FlagJob,
             crate::script::Main,
