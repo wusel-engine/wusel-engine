@@ -100,7 +100,7 @@ STEEL3 = {**STEEL, "steel": C(90, 102, 116, shine=.6, rough=.28), "steel2": C(34
 SLIM = {**MAN, "hip": 15.0, "head": 4.75, "shoulder": (.80, 5.7), "arm": (2.05, 1.65, 1.75, 1.35), "leg": (3.1, 2.35, 2.45, 1.85), "girth": ((0, 1.07, 1.05), (.3, 1.03, 1.01), (.6, .99, .99), (.8, .98, 1.0), (1, .98, 1.0))}
 SLIM4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.3), "arm": (2.0, 1.6, 1.7, 1.25), "leg": (2.95, 2.1, 2.2, 1.55), "girth": ((0, .96, .92), (.3, .95, .92), (.6, .90, .90), (.8, .86, .94), (1, .88, .94))}
 STOUT4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.4), "arm": (2.3, 1.85, 1.9, 1.4), "leg": (2.95, 2.1, 2.2, 1.6), "girth": ((0, 1.05, 1.02), (.3, 1.07, 1.03), (.6, .97, .97), (.8, .90, .95), (1, .90, .94))}
-TALL = {**WOMAN, "hip": 21.2, "head": 4.6, "arm": (1.85, 1.5, 1.55, 1.2), "leg": (3.4, 2.4, 2.5, 1.7), "girth": ((0, 1.12, 1.12), (.3, 1.06, 1.06), (.7, 1.10, 1.12), (1, 1.1, 1.12))}
+TALL = {**WOMAN, "hip": 21.2, "head": 4.45, "arm": (1.8, 1.45, 1.5, 1.15), "leg": (3.1, 2.2, 2.35, 1.6), "girth": ((0, 1.04, 1.02), (.3, .98, .96), (.7, 1.06, 1.06), (1, 1.05, 1.06))}
 
 
 def casque(s, b, mat="steel", rim="steel2", tall=1.08, face=56, nape=True, cheeks=True, brow=33, side=0, long=False):
@@ -385,7 +385,7 @@ pikeman("trojan", "s4", SLIM4, {**TROY, **ARMS, **STEEL}, _)
 
 # --- leaders of III: the armour of the soldiers with gold, the largest crest, the largest shield
 
-ASIAN = dict(steel=C(148, 158, 170, shine=.4, rough=.35), steel2=C(58, 64, 74, shine=.3))
+ASIAN = dict(steel=C(178, 194, 210, shine=.4, rough=.35), steel2=C(44, 50, 62, shine=.3), casque=C(92, 106, 130, shine=.6, rough=.3), shoes=C(84, 48, 28))
 
 
 def leading(n):
@@ -464,7 +464,7 @@ def _(s, b, x):
     banded(s, b, "steel", "steel2", .1)
     ring(s, b, .10, 5.3, 5.9, .7, 1.2, "brass")
     caps(s, b, "steel", 1.1, edge="brass")
-    casque(s, b, "steel", "brass", 1.14, long=True, brow=42)
+    casque(s, b, "casque", "brass", 1.14, long=True, brow=42)
     r = b.b["head"]
     for m in (1, -1):
         s.tube([b.head + b.HEAD @ V(*q) for q in ((r + .8, 0, r * .78), (r + .6, m * 2.2, r * 1.05), (r + .2, m * 3.4, r * 1.55), (r * .8, m * 3.2, r * 2.0))], (1.2, 1.3, 1.1, .3), "gold", 8, 4, .5)
@@ -472,55 +472,59 @@ def _(s, b, x):
     sword(s, b.arms["R"][2], points(b), 18, "blade", "grip", 2.2, 1.7)
 
 
-def warrior(s, b, metal="bright", long=-15.5, cuffs="bright"):
+def warrior(s, b, metal="bright", long=-18.0, cuffs="bright"):
     """What the women in arms wear: light leather with plates of steel on breast and shoulders, a long narrow cloth before and behind, greaves."""
     face(s, b, nose=.75, jaw=1.3)
     limbs(s, b, shoes="sandals", cuffs=cuffs)
     trunk(s, b, SHE, "bodice", hem=False)
     trunk(s, b, SHE[3:], "skin", hem=False, out=.05)
-    trunk(s, b, [(-4.4, 5.7, 6.4), (-1.6, 5.3, 6.0), (0, 4.6, 5.2), (.14, 4.1, 4.6)], "team", out=.35, close=False)
-    trunk(s, b, [(.60, 3.8, 4.3), (.68, 3.8, 4.3), (.80, 3.7, 4.3)], metal, out=.5, hem=False, close=False)
-    bosom(s, b, metal, 1.02)
-    ring(s, b, .10, 4.4, 4.9, .7, 1.2, "brown")
+    trunk(s, b, [(-2.6, 5.4, 6.0), (-1.2, 5.2, 5.8), (0, 4.6, 5.2), (.10, 4.2, 4.7)], "team", out=.3, close=False)
+    trunk(s, b, [(.52, 3.7, 4.1), (.62, 3.9, 4.4), (.82, 3.8, 4.4)], metal, out=.55, hem=False, close=False)
+    bosom(s, b, metal, 1.05)
+    ring(s, b, .06, 4.5, 5.0, .6, 1.0, "brown")
     sway = (b.legs["L"][1] + b.legs["R"][1]) / 2 - b.pelvis
     k = float(sway @ b.H[:, 0])
-    for c in (1, -1):
-        s.tube([b.pelvis + b.H @ V(c * 4.8, 0, .8), b.pelvis + b.H @ V(c * 6.0 + .3 * k, 0, -4.0), b.pelvis + b.H @ V(c * 6.4 + .5 * k, 0, long * .62), b.pelvis + b.H @ V(c * 6.2 + .5 * k, 0, long)], [(2.4, .5), (2.7, .5), (2.8, .5), (2.7, .4)], "team", 10, 5, side=b.H @ V(0, 1, 0))
+    for c in (1, -1):  # before the legs, whichever is in front
+        far = max(c * float((b.legs[q][i] - b.pelvis) @ b.H[:, 0]) for q in "LR" for i in (1,))
+        x = max(5.6, .55 * far + 3.6)
+        s.tube([b.pelvis + b.H @ V(c * 4.8, 0, .8), b.pelvis + b.H @ V(c * (.5 * x + 2.8) + .2 * k, 0, -4.0), b.pelvis + b.H @ V(c * x + .4 * k, 0, long * .55), b.pelvis + b.H @ V(c * (x - .4) + .4 * k, 0, long)], [(2.3, .5), (2.7, .5), (2.9, .5), (2.7, .4)], "team", 10, 5, side=b.H @ V(0, 1, 0))
     for k, m in (("L", 1), ("R", -1)):
         a, e, h = b.arms[k]
-        s.blob(a + unit(e - a) * .5 + b.C @ V(0, m * .2, .3), (2.0, 1.8, 1.6), metal, b.C, (8, 10))
-    greaves(s, b, "shin")
+        s.blob(a + unit(e - a) * .5 + b.C @ V(0, m * .2, .3), (1.9, 1.7, 1.6), metal, b.C, (8, 10))
+        hip, knee, ank, F = b.legs[k]  # the leg stays bare behind the plate
+        s.tube([knee + F @ V(.9, 0, -.6), knee + (ank - knee) * .9 + F @ V(.8, 0, 0)], [(1.6, 1.9), (1.1, 1.4)], "shin", 10, 2, side=F @ V(0, 1, 0), straight=True)
 
 
 def locks(s, b, mat="hair", long=1.0, thick=1.0):
-    """Hair to the shoulders and a heavy tail that swings behind."""
-    hair(s, b, mat, style="bob", thick=1.0 * thick)
-    tail(s, b, mat, [(-.70, 0, .80), (-1.30, 0, .72), (-1.75 * long, .1, .0), (-1.8 * long, .15, -.9 * long), (-1.65 * long, .15, -1.5 * long)], (1.6 * thick, 2.2 * thick, 2.1 * thick, 1.6 * thick, .5))
+    """Smooth hair over the ears and a tail that swings behind."""
+    hair(s, b, mat, style="cap", thick=.8 * thick, ridge=.08)
+    tail(s, b, mat, [(-.55, 0, .62), (-1.12, 0, .42), (-1.42, .1, -.25), (-1.45 * long, .15, -1.0 * long), (-1.55 * long, .15, -1.75 * long)], (1.5 * thick, 2.1 * thick, 1.9 * thick, 1.4 * thick, .4))
 
 
 def band(s, b, mat="bright", gem=None):
+    """A thin plate over the forehead, from temple to temple."""
     r = b.b["head"]
-    s.lathe(b.head, b.HEAD @ turn(0, -8), [(r * .9, r * .34), (r + 1.2, r * .34), (r + 1.15, r * .68), (r * .8, r * .76)], mat, 26, soft=False)
+    R = b.HEAD @ turn(0, -8)
+    s.tube([b.head + R @ V(math.cos(a) * (r + .75), math.sin(a) * (r + .55), r * .42) for a in np.radians((-84, -56, -28, 0, 28, 56, 84))], [(.4, .7), (.5, 1.0), (.55, 1.35), (.6, 1.6), (.55, 1.35), (.5, 1.0), (.4, .7)], mat, 8, 2, side=R @ V(0, 0, 1))
     if gem:
-        s.blob(b.head + b.HEAD @ turn(0, -8) @ V(r + 1.3, 0, r * .55), (.7, 1.0, 1.0), gem, b.HEAD, (7, 9))
+        s.blob(b.head + R @ V(r + 1.3, 0, r * .45), (.6, .9, .9), gem, b.HEAD, (7, 9))
 
 
-LEATHER = dict(bodice=C(232, 168, 114), shin=C(136, 154, 160, shine=.2))
+LEATHER = dict(skin=C(255, 188, 112), bodice=C(255, 206, 142), shin=C(150, 172, 180, shine=.2), bright=C(190, 218, 222, shine=.25, rough=.45), helmet=C(128, 148, 156, shine=.55, rough=.3))
 
 
 @figure("s3-amazon-leader", "s3", TALL, {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(hair=C(240, 194, 26))}, leading(12), wide=True)
 def _(s, b, x):
-    """Golden plates and a golden band with a high red feather; the shield of the best soldiers in gold."""
-    warrior(s, b, "bright", cuffs="brass")
-    locks(s, b, thick=.75)
-    band(s, b, "brass", "team")
+    """Long yellow hair with a band of steel and a red feather, a golden belt, golden plates on the shoulders."""
+    warrior(s, b)
+    locks(s, b, long=1.15)
+    band(s, b, "bright", "team")
     r = b.b["head"]
-    for m, k in ((.5, 1.0), (-.5, .8)):
-        tail(s, b, "team", [(-.1, m * .5, .85), (-.25, m * .8, .85 + .6 * k), (-.7, m, .85 + .9 * k), (-1.2, m * 1.1, .85 + .75 * k)], (.7, 1.2, 1.2, .4), .5)
-    caps(s, b, "brass", .8)
-    ring(s, b, .10, 4.4, 4.9, .9, 1.4, "brass")
+    tail(s, b, "field", [(-.1, 0, .95), (-.25, 0, 1.45), (-.7, 0, 1.75), (-1.3, 0, 1.6), (-1.7, 0, 1.1)], (.7, 1.2, 1.4, 1.2, .4), .5)
+    caps(s, b, "brass", .75)
+    ring(s, b, .06, 4.5, 5.0, .8, 1.2, "brass")
     sword(s, b.arms["R"][2], points(b), 15, "blade", "grip", 0, 1.8)
-    shield(s, b, "square", 1.55, "field", "gold", "white")
+    shield(s, b, "square", 1.5, "field", "bright", "gold")
 
 
 # --- the tribes' own fighters; III shows the rank on the helmet: bare, a tuft, a brush
@@ -530,8 +534,8 @@ def tuft(s, b, mat="team", size=1.0, high=1.08):
     s.blob(b.head + b.HEAD @ V(-.7, 0, b.b["head"] * high + 3.0 * size), (1.7 * size, 1.5 * size, 3.2 * size), mat, b.HEAD @ turn(0, -10), (8, 10), rough=.2, seed=2)
 
 
-def soldier(s, b, rank, tall=1.08, brush=None, size=1.0):
-    casque(s, b, "steel", "steel2", tall, long=True)
+def soldier(s, b, rank, tall=1.08, brush=None, size=1.0, mat="steel"):
+    casque(s, b, mat, "steel2", tall, long=True)
     if rank == 1:
         s.blob(b.head + b.HEAD @ V(-.3, 0, b.b["head"] * tall + .9), (.7, .7, 1.1), "steel", b.HEAD, (7, 9))
     elif rank == 2:
@@ -656,11 +660,11 @@ def _(s, b, x, rank):
     """The lance that spits fire: a bamboo tube bound to a pole."""
     face(s, b)
     limbs(s, b, shoes="shoes", leggings=("trousers", 1.6, .15), sleeve=("team", .62, .5), cuffs="dark" if rank < 3 else "brass")
-    tunic(s, b, "team", low=-4.8)
+    tunic(s, b, "team", low=-4.2)
     banded(s, b, "steel", "steel2", .12)
     caps(s, b, "steel", .95)
     belt(s, b, "dark", .10, .6, 1.3, None if rank < 3 else "brass")
-    soldier(s, b, rank, 1.14, brush=crest, size=1.25)
+    soldier(s, b, rank, 1.14, brush=crest, size=1.25, mat="casque")
     h, d = b.arms["R"][2], points(b)
     fight = x.get("load") == "burn"
     e = h + d * (16 if fight else 14)
@@ -692,13 +696,13 @@ def _(s, b, x, rank):
             q[..., 1] *= 1 - .55 * h ** 2
             q[..., 0] = q[..., 0] * (1 - .40 * h ** 2) - .4 * h
             return q
-        s.cap(b.head, b.HEAD, (r * 1.02, r * .98, r * 1.6), lambda a: 26 - 40 * smooth(46, 60, abs(a)) + 76 * smooth(86, 118, abs(a)), .9, "bright", form=form)
+        s.cap(b.head, b.HEAD, (r * 1.02, r * .98, r * 1.6), lambda a: 26 - 40 * smooth(46, 60, abs(a)) + 76 * smooth(86, 118, abs(a)), .9, "helmet", form=form)
     p = b.middle + b.C @ V(-4.0, 0, 0)
     d = b.C @ unit(V(-.12, .42, 1))
     for m in (-1.2, 1.2):
-        spear(s, p + b.C @ V(0, m, 0), d, 15.0 + m, 10, "blade", "wood", size=1.1, r=.8)
+        spear(s, p + b.C @ V(0, m, 0), d, 9.5 + m, 11, "iron2", "wood", size=.9, r=.7)
     if x.get("load") == "javelin" or x.get("armed"):
-        spear(s, b.arms["R"][2], points(b), 14, 13, "blade", "wood", size=1.6, r=.95)
+        spear(s, b.arms["R"][2], points(b), 14, 13, "helmet", "wood", size=1.5, r=.95)
 
 
 ranks("s3-amazon-special", TALL, lambda rank: {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(hair=(C(196, 74, 20), C(26, 28, 72, shine=.2), C(244, 186, 40))[rank - 1])}, dict(walk=acts.going(12, acts.one_hand((.8, -5.8, -8.2), (.97, 0, .10)), dict(load="javelin")), fight=acts.hurling(25)), _)

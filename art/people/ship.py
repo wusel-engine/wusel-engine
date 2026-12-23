@@ -15,11 +15,11 @@ from figure import Shape, V, smooth, turn, unit
 
 G = (.11, .9, .9)
 LOOKS = {**WOOD, **dict(
-    # Romans: red pine; Egyptians: bundled reed; Asians: tarred hull and bleached deck; Amazons: grey driftwood
-    r1=C(214, 104, 40, vary=.34, grain=G, bump=.6), r2=C(178, 78, 28, vary=.34, grain=G, bump=.6), r3=C(110, 52, 24, vary=.3, grain=G), rdeck=C(244, 130, 66, vary=.34, grain=G, bump=.4), rdeck2=C(220, 104, 48, vary=.34, grain=G, bump=.4),
-    e1=C(226, 170, 40, vary=.34, grain=(.3, .9, .9), bump=.7), e2=C(180, 124, 22, vary=.34, grain=(.3, .9, .9), bump=.7), e3=C(150, 62, 24, vary=.3, grain=G), edeck=C(236, 184, 62, vary=.24, grain=G, bump=.4), edeck2=C(204, 146, 36, vary=.24, grain=G, bump=.4), tiles=C(40, 84, 214, vary=.3, grain=(.9, .9, .9)),
+    # Romans: red pine; Egyptians: bundled reed; Asians: tarred hull and bleached deck; Amazons: red cedar with golden cane
+    r1=C(228, 106, 36, vary=.34, grain=G, bump=.6), r2=C(196, 82, 24, vary=.34, grain=G, bump=.6), r3=C(110, 52, 24, vary=.3, grain=G), rdeck=C(244, 130, 66, vary=.34, grain=G, bump=.4), rdeck2=C(220, 104, 48, vary=.34, grain=G, bump=.4),
+    e1=C(250, 180, 30, vary=.34, grain=(.3, .9, .9), bump=.7), e2=C(210, 134, 16, vary=.34, grain=(.3, .9, .9), bump=.7), e3=C(150, 62, 24, vary=.3, grain=G), edeck=C(255, 196, 52, vary=.24, grain=G, bump=.4), edeck2=C(230, 156, 28, vary=.24, grain=G, bump=.4), tiles=C(40, 84, 214, vary=.3, grain=(.9, .9, .9)),
     a1=C(94, 88, 76, vary=.4, grain=G, bump=.6), a2=C(66, 60, 54, vary=.4, grain=G, bump=.6), a3=C(176, 156, 130, vary=.24, grain=G), adeck=C(222, 206, 172, vary=.2, grain=G, bump=.4), adeck2=C(190, 172, 138, vary=.2, grain=G, bump=.4), straw=C(232, 158, 44, vary=.3, grain=(.9, .2, .9), bump=.7), straw2=C(196, 118, 26, vary=.3, grain=(.9, .2, .9), bump=.7),
-    m1=C(158, 142, 116, vary=.36, grain=G, bump=.6), m2=C(118, 102, 82, vary=.36, grain=G, bump=.6), m3=C(188, 150, 60, vary=.2, grain=G), mdeck=C(216, 198, 156, vary=.24, grain=G, bump=.4), mdeck2=C(180, 160, 120, vary=.24, grain=G, bump=.4),
+    m1=C(204, 112, 44, vary=.36, grain=G, bump=.6), m2=C(158, 74, 30, vary=.36, grain=G, bump=.6), m3=C(236, 172, 48, vary=.2, grain=G), mdeck=C(170, 70, 34, vary=.3, grain=G, bump=.4), mdeck2=C(134, 48, 24, vary=.3, grain=G, bump=.4),
     seam=C(52, 30, 20, vary=.2), inside=C(74, 58, 48, vary=.3), bronze=C(206, 140, 50, shine=.6, rough=.3, vary=.15), black=C(26, 22, 28, vary=.2), stone=C(142, 142, 146, vary=.3, grain=(.6, .6, .6), bump=.6), line=C(66, 48, 36), flame=C(255, 200, 60, glow=.6, vary=.2), smoke=C(206, 204, 200, vary=.2), canvas=C(236, 224, 192, vary=.12, grain=(.2, .2, .2), bump=.3, glow=.2), sail=dict(color="team", vary=.08, bright=.95, glow=.2),
 )}
 
@@ -382,11 +382,13 @@ def amazon(s, t):
 
 TRIBES = dict(roman=roman, egyptian=egyptian, asian=asian, amazon=amazon)
 SHOTS = 6
+BROAD = V(1.05, 1.30, 1.15)  # ships of III are broad and high
 
 
 def shape(tribe, t=None):
     s = Shape()
     TRIBES[tribe](s, t)
+    s.verts = [v * BROAD for v in s.verts]
     return s
 
 

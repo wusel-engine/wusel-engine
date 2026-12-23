@@ -280,8 +280,14 @@ def _(s, b, x):
 
 @figure("s3-amazon-saboteur", "s3", WOMAN, {**AMAZON, **GEAR, **dict(hair=C(196, 74, 20))}, sabotage(12))
 def _(s, b, x):
-    amazon(s, b)
-    belt(s, b, "leather", .16, .6, 1.4, None)
+    """The long loose suit in which the women of the tribe dig and scout."""
+    face(s, b, nose=.75, jaw=1.3)
+    hair(s, b, style="cap", thick=.8, ridge=.1)
+    tail(s, b, "hair", [(-.6, 0, .6), (-1.15, 0, .35), (-1.35, .1, -.3), (-1.3, .15, -.9)], (1.3, 1.8, 1.5, .4))
+    limbs(s, b, shoes="sandals", leggings=("team", 1.85, 1.0), sleeve=("team", .95, .55))
+    trunk(s, b, [(-3.6, 5.2, 5.9), (-1.8, 5.1, 5.6)] + SHE, "team", out=.4, folds=(.05, 8), close=False)
+    bosom(s, b, "team")
+    belt(s, b, "leather", .16, .5, 1.2, None)
     sneak(s, b, x)
 
 
