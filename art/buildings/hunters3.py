@@ -48,7 +48,7 @@ def asian():
     """A timbered house with a hanging roof; a deer's skin on a frame and antlers on the gable."""
     wood = material("wood", [(42, 10, 14), (96, 32, 32), (148, 64, 56)], (.6, .6, .06), detail=5, bump=.6)
     dark = material("darkwood", [(40, 8, 12), (92, 24, 26), (140, 50, 44)], (.6, .6, .06), detail=5, bump=.6)
-    shingle = straw_colors("tile", [(14, 18, 26), (50, 62, 72), (92, 108, 114), (150, 166, 164)], (.5, .5, .5), .8, 3)
+    shingle = straw_colors("tile", [(12, 24, 18), (44, 72, 50), (84, 118, 84), (166, 190, 146)], (.5, .5, .5), .8, 3)
     lattice = material("lattice", [(84, 56, 6), (150, 106, 22), (200, 150, 50)], (.6, .6, .1), detail=4, bump=.4)
     white = material("white", [(170, 156, 126), (224, 212, 184), (248, 242, 224)], (.6, .6, .6), detail=5, bump=.3)
     wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
@@ -80,7 +80,7 @@ def asian():
     cream = material("cream", [(150, 120, 84), (226, 200, 160)], (.6, .6, .6), bump=.4)
     for i, y in enumerate((D + 17, D + 25, D + 33)):
         bird((-8, y, 27), feather, cream, 1.05)
-    horns((W / 2, D / 2 - 25, H + 18), 1.25, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
+    horns((W / 2, D / 2 - 26, H + 17), 1.35, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
 
 
 
@@ -137,4 +137,4 @@ def amazon():
 
 globals()[who]()
 print("built")
-finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.1, asian=1.05, amazon=1.02)[who])
+finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.1, asian=1.12, amazon=1.02)[who])
