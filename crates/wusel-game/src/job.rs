@@ -114,10 +114,18 @@ impl Game {
         let (walker, r) = {
             let ents = &self.entities;
             let world = &self.world;
-            // (only settlers are in the way: he walks straight up to a machine)
+            // Whoever is after a machine walks straight up to it. For all others machines (the
+            // marks around them, too) and building sites are in the way like busy settlers, or
+            // they would wait there for ever.
+            let goal = ents.settler(id).unwrap().walker.target;
+            let machine = |o: Id| (1..=6).contains(&o) || ents.vehicle(o).is_some();
             let occ = |p: Pos| -> Option<u8> {
                 let o = world.map_obj[world.idx(p)];
-                ents.settler(o).filter(|_| o != id).map(|s| s.displacement)
+                match ents.settler(o) {
+                    _ if o == 0 || o == id => None,
+                    Some(s) => Some(s.displacement),
+                    None => (p.dist(goal) > 1 || !machine(o)).then_some(10),
+                }
             };
             let next_of = |p: Pos| -> Option<Pos> {
                 let o = world.map_obj[world.idx(p)];
