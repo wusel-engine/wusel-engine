@@ -140,6 +140,11 @@ def one_hand(at=(1.6, -6.0, -8.2), to=(.96, 0, -.28), left=None, **more):
 HAMMER = one_hand((1.0, -5.8, -9.0), (.90, 0, -.42))
 
 
+def shouldered(at=(3.4, -3.6, -1.9), to=(-.80, -.12, .62), **more):
+    """A long tool lies over the right shoulder, the hand holds its foot before the chest."""
+    return one_hand(at, to, elbowR=(-.2, -1, -.5), **more)
+
+
 def hammering(n=8):
     hold = dict(handL=(6.6, 2.6, -3.8), elbowL=(-.5, 1, -.4))
     up = lambda b: stand(b, lean=-3, bend=-4, twist=-16, handR=(-.6, -5.4, 6.4), elbowR=(.1, -1, -.2), dir=(-.35, -.1, 1), **hold)
