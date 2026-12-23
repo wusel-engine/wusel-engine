@@ -26,7 +26,7 @@ fn towers_change_hands_in_both_games() {
     wusel_ai_s2::register();
     let path = folder.join("Map/Multiplayer/Rush Puppy.map");
     let map = MapData::open(GameId::S4, &path).unwrap();
-    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())) };
+    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())), wl: None };
     let mut setup = Setup::for_map(&map, "Test", "Host", vec![GameId::S2, GameId::S4]).unwrap();
     let players = [(Tribe { game: GameId::S2, number: 2 }, Some(Computer::new("aijh", 3))), (Tribe { game: GameId::S4, number: 1 }, None)];
     for (i, (tribe, computer)) in players.into_iter().enumerate() {

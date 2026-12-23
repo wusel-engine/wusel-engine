@@ -105,7 +105,7 @@ the same authors.
 
 ## Widelands — GPL-2.0-or-later
 
-`crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps)
+`crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps),
 `crates/wusel-wl` (the rules) and `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`,
 `ground.wgsl`: how a match is drawn) are partly and largely ported from Widelands, https://github.com/widelands/widelands (commit
 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here under

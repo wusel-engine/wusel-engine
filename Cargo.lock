@@ -4507,6 +4507,7 @@ dependencies = [
  "wusel-formats",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-game",
  "wusel-match",
  "wusel-s2",
@@ -4809,11 +4810,13 @@ dependencies = [
  "wusel-formats",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-game",
  "wusel-options",
  "wusel-s2",
  "wusel-s3",
  "wusel-stats",
+ "wusel-wl",
 ]
 
 [[package]]

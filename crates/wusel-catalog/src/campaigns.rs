@@ -136,6 +136,8 @@ pub fn of(game: GameId, folder: Option<&Path>, language: Language) -> Vec<Campai
         GameId::S2 => s2::campaigns(files, language),
         GameId::S3 => s3::campaigns(files, language),
         GameId::S4 => s4::campaigns(files, language),
+        // (they need the scripts of their maps)
+        GameId::Wl => Vec::new(),
     };
     for c in &mut list {
         // The story so far is the best introduction to a campaign.

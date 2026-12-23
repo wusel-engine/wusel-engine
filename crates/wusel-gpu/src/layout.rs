@@ -27,7 +27,7 @@ impl Area {
 /// Between two views, unless that makes them too small for the interface.
 const GAP: u32 = 2;
 /// The smallest view the windows fit into.
-const SMALLEST: (u32, u32) = wusel_ui_s3::ui::SMALLEST;
+const SMALLEST: (u32, u32) = (480, 270);
 const WIDE: f32 = 16.0 / 9.0;
 
 /// How well a view of this size serves: the area of the largest 16:9 picture

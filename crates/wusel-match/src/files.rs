@@ -1,5 +1,5 @@
 //! Where the files of every game are: `WUSEL_DATA` (Settlers IV) and
-//! `WUSEL_DATA_S1` … `_S3`, a folder the player chose, else the places where
+//! `WUSEL_DATA_S1` … `_S3`, `_WL`, a folder the player chose, else the places where
 //! Ubisoft Connect and GOG install, on Windows or inside Wine and Proton.
 //! Of a game that is there several times (say, as History Edition and from
 //! GOG) the first copy is used, or the one that was [`choose`]n.
@@ -7,8 +7,9 @@
 use crate::GameId;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use wusel_formats::install;
+use wusel_formats_wl::{model::Data as WlData, po::Texts};
 
 impl GameId {
     /// The environment variable that names its folder.
@@ -18,17 +19,19 @@ impl GameId {
             GameId::S1 => "WUSEL_DATA_S1",
             GameId::S2 => "WUSEL_DATA_S2",
             GameId::S3 => "WUSEL_DATA_S3",
+            GameId::Wl => "WUSEL_DATA_WL",
         }
     }
 
     /// The History Edition's number in Ubisoft Connect.
-    fn ubisoft_id(self) -> u32 {
-        match self {
+    fn ubisoft_id(self) -> Option<u32> {
+        Some(match self {
             GameId::S1 => 11662,
             GameId::S2 => 11783,
             GameId::S3 => 11784,
             GameId::S4 => 11785,
-        }
+            GameId::Wl => return None,
+        })
     }
 
     /// Does `folder` hold this game? (Upper and lower case differ between
@@ -53,6 +56,7 @@ impl GameId {
                         .and_then(|gfx| entry(&gfx, |n| n.to_ascii_lowercase().starts_with("siedler3_")))
                         .is_some()
             }
+            GameId::Wl => ["tribes/initialization", "world", "scripting"].iter().all(|f| folder.join(f).is_dir()),
             // on Windows, Settlers III's folders have the same names
             GameId::S4 => folder.join("Gfx").is_dir() && folder.join("Map").is_dir() && !GameId::S3.is_in(folder),
         }
@@ -162,7 +166,7 @@ fn search(given: &[PathBuf]) -> Found {
         look_in(folder, &mut found);
     }
     for game in GameId::ALL {
-        if let Some(p) = install::ubisoft_folder(game.ubisoft_id()).filter(|p| game.is_in(p)) {
+        if let Some(p) = game.ubisoft_id().and_then(install::ubisoft_folder).filter(|p| game.is_in(p)) {
             add(&mut found, game, p);
         }
     }
@@ -216,6 +220,43 @@ fn look_in(folder: &Path, found: &mut Found) {
             }
         }
     }
+}
+
+/// Widelands as it is installed here.
+pub struct Widelands {
+    pub files: Arc<wusel_formats_wl::Files>,
+    /// Its own translations, in the language of [`speak`].
+    pub texts: Arc<Texts>,
+    pub data: Arc<WlData>,
+}
+
+static LANGUAGE: Mutex<String> = Mutex::new(String::new());
+
+/// The language for the texts of games that have them in their files: `de`,
+/// `zh-Hans`. English if nobody tells.
+pub fn speak(language: &str) {
+    *LANGUAGE.lock().unwrap() = language.into();
+}
+
+/// Widelands from the copy in use: its tribes and land are read once.
+pub fn widelands() -> Result<Arc<Widelands>, String> {
+    type Read = ((PathBuf, String), Arc<Widelands>);
+    static READ: Mutex<Option<Read>> = Mutex::new(None);
+    let folder = folder(GameId::Wl).ok_or("the files of Widelands are missing")?;
+    let wanted = (folder, LANGUAGE.lock().unwrap().clone());
+    let mut read = READ.lock().unwrap();
+    if let Some((_, found)) = read.as_ref().filter(|r| r.0 == wanted) {
+        return Ok(found.clone());
+    }
+    let mut files = wusel_formats_wl::Files::new();
+    files.mount("", &wanted.0).map_err(|e| e.to_string())?;
+    let texts = Texts::read(&files, &wanted.1);
+    let translate = |m: &wusel_formats_wl::lua::Message| texts.message(m);
+    let options = wusel_formats_wl::Options { translate: Some(&translate) };
+    let data = wusel_formats_wl::load(&files, &[], &options).map_err(|e| e.to_string())?;
+    let found = Arc::new(Widelands { files: Arc::new(files), texts: Arc::new(texts), data: Arc::new(data) });
+    *read = Some((wanted, found.clone()));
+    Ok(found)
 }
 
 #[cfg(test)]

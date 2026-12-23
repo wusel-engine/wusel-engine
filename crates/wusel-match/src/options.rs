@@ -25,6 +25,7 @@ impl From<GameId> for Game {
             GameId::S2 => Game::S2,
             GameId::S3 => Game::S3,
             GameId::S4 => Game::S4,
+            GameId::Wl => Game::Widelands,
         }
     }
 }

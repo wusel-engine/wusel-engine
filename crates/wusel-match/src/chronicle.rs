@@ -5,11 +5,13 @@
 //! its end. They are saved with the match, but no rule asks for them and they
 //! are never part of a hash.
 
+
 use crate::{Match, Part};
 use serde::{Deserialize, Serialize};
 use wusel_game::{entity::Kind, game::{Game, PlayerState}, ids::good};
 use wusel_s2::{State as S2, data::SOLDIERS, statistics::Stat as S2Stat};
 use wusel_s3::{kinds::Good, state::State as S3};
+use wusel_wl::{State as Wl, state::What};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Number {
@@ -91,6 +93,7 @@ impl Match {
             Part::S4(g) => of_s4(g),
             Part::S2(g) => of_s2(g),
             Part::S3(g) => of_s3(g),
+            Part::Wl(g) => of_wl(g),
             Part::Mixed(m) => {
                 let (mut all, s2) = (of_s4(&m.s4), of_s2(&m.s2));
                 for (player, (s, other)) in (1u8..).zip(all.iter_mut().zip(s2)) {
@@ -159,6 +162,30 @@ fn of_s3(g: &S3) -> Vec<Sample> {
     };
     let all = g.read().map(|r| r.samples()).unwrap_or_default();
     all.into_iter().zip(&g.players).map(of).collect()
+}
+
+fn of_wl(g: &Wl) -> Vec<Sample> {
+    let gold = g.data.wares.iter().position(|w| w.object.name == "gold").unwrap_or(usize::MAX);
+    let start = |p: &wusel_wl::player::Player| {
+        let mut s = Sample::default();
+        s[Number::Goods as usize] = p.produced.iter().sum();
+        s[Number::Gold as usize] = p.produced.get(gold).copied().unwrap_or(0);
+        s[Number::Beaten as usize] = p.counts.killed;
+        s
+    };
+    let mut all: Vec<Sample> = g.players.iter().skip(1).map(start).collect();
+    let mut add = |player: u8, number: Number, n: u32| {
+        if let Some(s) = all.get_mut(usize::from(player).wrapping_sub(1)) {
+            s[number as usize] += n;
+        }
+    };
+    g.ground.size.points().for_each(|p| add(g.ground[p].owner, Number::Land, 1));
+    g.things().filter(|(_, t)| matches!(t.what, What::Building(_))).for_each(|(_, t)| add(t.owner, Number::Buildings, 1));
+    for (player, [workers, soldiers]) in (0u8..).zip(g.people()) {
+        add(player, Number::Settlers, workers);
+        add(player, Number::Soldiers, soldiers);
+    }
+    all
 }
 
 #[cfg(test)]

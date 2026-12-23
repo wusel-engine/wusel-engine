@@ -126,7 +126,7 @@ fn run() -> Result<(), String> {
     let seats: Vec<_> = seats.split(',').map(seat).collect::<Result<_, _>>()?;
 
     let folder = files::folder(GameId::S4).ok_or("no files of Settlers IV")?;
-    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).map_err(|e| e.to_string())?)) };
+    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).map_err(|e| e.to_string())?)), wl: None };
     let path = Path::new(map);
     let data = MapData::open(GameId::S4, path)?;
     let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::S2, GameId::S4])?;

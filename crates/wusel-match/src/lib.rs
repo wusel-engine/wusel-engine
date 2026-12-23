@@ -22,7 +22,7 @@ use ai::{Cheat, Computer};
 use chronicle::Chronicle;
 use mixed::Mixed;
 use serde::{Deserialize, Serialize};
-use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
+use setup::{S2_NATIONS, S3_PEOPLES, Tribe, WL_TRIBES};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::ai::steer::dial;
@@ -30,6 +30,8 @@ use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_game::rules::Rules;
 use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
+use wusel_formats_wl::model::Data as WlData;
+use wusel_wl::{Note as WlNote, Order as WlOrder, State as Wl};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
 pub use wusel_stats::Changes;
 
@@ -43,11 +45,13 @@ pub enum GameId {
     S1 = 1,
     S2 = 2,
     S3 = 3,
+    /// Widelands, whose files are free: extra tribes and maps next to Settlers II.
+    Wl = 5,
 }
 
 impl GameId {
     /// In the order of their release.
-    pub const ALL: [GameId; 4] = [GameId::S1, GameId::S2, GameId::S3, GameId::S4];
+    pub const ALL: [GameId; 5] = [GameId::S1, GameId::S2, GameId::S3, GameId::S4, GameId::Wl];
 
     pub fn from_number(n: u8) -> Option<GameId> {
         Self::ALL.into_iter().find(|&g| g as u8 == n)
@@ -55,7 +59,7 @@ impl GameId {
 
     /// This version has the game's rules.
     pub fn playable(self) -> bool {
-        matches!(self, GameId::S2 | GameId::S3 | GameId::S4)
+        self != GameId::S1
     }
 
     pub fn title(self) -> &'static str {
@@ -64,6 +68,7 @@ impl GameId {
             GameId::S2 => "The Settlers II",
             GameId::S3 => "The Settlers III",
             GameId::S4 => "The Settlers IV",
+            GameId::Wl => "Widelands",
         }
     }
 }
@@ -77,6 +82,7 @@ pub enum Order {
     /// The game itself only: a computer player takes a seat, or leaves it to
     /// people.
     Computer { player: u8, computer: Option<Computer> },
+    Wl(WlOrder),
 }
 
 impl From<S4Command> for Order {
@@ -97,12 +103,20 @@ impl From<S3Command> for Order {
     }
 }
 
+impl From<WlOrder> for Order {
+    fn from(o: WlOrder) -> Order {
+        Order::Wl(o)
+    }
+}
+
 /// What the rules read from the players' installations: needed to load a
 /// match, never part of it. The rules of Settlers II and III bring everything
 /// they need along.
 #[derive(Clone, Default)]
 pub struct Rulebook {
     pub s4: Option<Arc<Rules>>,
+    /// Tribes and land of Widelands; `None`: read when they are needed.
+    pub wl: Option<Arc<WlData>>,
 }
 
 /// The changed numbers of buildings and units by game, as far as there are any.
@@ -116,11 +130,15 @@ pub fn changed_rules(rules: &Arc<Rules>, changes: &Changes) -> Arc<Rules> {
 
 impl From<Arc<Rules>> for Rulebook {
     fn from(r: Arc<Rules>) -> Rulebook {
-        Rulebook { s4: Some(r) }
+        Rulebook { s4: Some(r), wl: None }
     }
 }
 
 impl Rulebook {
+    pub(crate) fn wl(&self) -> Result<Arc<WlData>, String> {
+        self.wl.clone().map_or_else(|| Ok(files::widelands()?.data.clone()), Ok)
+    }
+
     /// The rules of Settlers IV for a match with these changes.
     fn s4_with(&self, changes: Option<&Changes>) -> Result<Arc<Rules>, String> {
         let rules = self.s4.as_ref().ok_or("the files of Settlers IV are missing")?;
@@ -147,6 +165,7 @@ pub struct Match {
     chronicle: Arc<Chronicle>,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
+    wl_news: News<WlNote>,
     refused: News<Refusal>,
 }
 
@@ -162,6 +181,8 @@ pub struct Refusal {
 pub enum Why {
     S2(wusel_s2::commands::Refused),
     S3(wusel_s3::command::CommandError),
+    /// (its rules do not say more)
+    Wl,
 }
 
 /// The pictures of the ground that a map of Settlers II has chosen. Its rules
@@ -239,8 +260,9 @@ struct Extras {
 impl Extras {
     fn read(mut bytes: &[u8]) -> Result<(Extras, Chronicle), String> {
         let extras = bincode::deserialize_from(&mut bytes).map_err(|e| format!("reading the players: {e}"))?;
-        // (nothing depends on it, and the first test versions had none)
-        Ok((extras, bincode::deserialize_from(&mut bytes).unwrap_or_default()))
+        // (the first test versions had none)
+        let chronicle = if bytes.is_empty() { Ok(Chronicle::default()) } else { bincode::deserialize_from(&mut bytes) };
+        Ok((extras, chronicle.map_err(|e| format!("reading the numbers of the match: {e}"))?))
     }
 }
 
@@ -249,6 +271,7 @@ enum Part {
     S4(Box<Game>),
     S2(Box<S2>),
     S3(Box<S3>),
+    Wl(Box<Wl>),
     Mixed(Box<Mixed>),
 }
 
@@ -263,6 +286,7 @@ impl From<Part> for Match {
             chronicle: Arc::default(),
             s2_news: News::new(),
             s3_news: News::new(),
+            wl_news: News::new(),
             refused: News::new(),
         }
     }
@@ -302,6 +326,12 @@ impl From<S3> for Match {
         let mut m: Match = Part::S3(Box::new(g)).into();
         m.note_changes(GameId::S3, changes);
         m
+    }
+}
+
+impl From<Wl> for Match {
+    fn from(g: Wl) -> Match {
+        Part::Wl(Box::new(g)).into()
     }
 }
 
@@ -370,7 +400,17 @@ impl Match {
         self.s3_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
     }
 
-    /// Orders that the rules of Settlers II and III refused after a tick, as far
+    /// The Widelands part.
+    pub fn wl(&self) -> Option<&Wl> {
+        if let Part::Wl(g) = &self.part { Some(g) } else { None }
+    }
+
+    /// The same for Widelands.
+    pub fn wl_news(&self, after: u32) -> impl Iterator<Item = &WlNote> {
+        self.wl_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
+    }
+
+    /// Orders that the rules of Settlers II, III and Widelands refused after a tick, as far
     /// back as [`NEWS_TICKS`].
     pub fn refused(&self, after: u32) -> impl Iterator<Item = &Refusal> {
         self.refused.iter().filter(move |(tick, _)| *tick > after).map(|(_, r)| r)
@@ -386,6 +426,7 @@ impl Match {
             Part::S4(_) => vec![GameId::S4],
             Part::S2(_) => vec![GameId::S2],
             Part::S3(_) => vec![GameId::S3],
+            Part::Wl(_) => vec![GameId::Wl],
             Part::Mixed(_) => vec![GameId::S4, GameId::S2],
         }
     }
@@ -430,6 +471,7 @@ impl Match {
             Part::S4(g) => g.tick,
             Part::S2(g) => g.now(),
             Part::S3(g) => g.now / S3_MS,
+            Part::Wl(g) => g.time / wusel_wl::STEP_MS,
             Part::Mixed(m) => m.s2.now(),
         }
     }
@@ -440,6 +482,7 @@ impl Match {
             Part::S4(_) => MS_PER_TICK,
             Part::S2(_) | Part::Mixed(_) => S2_MS,
             Part::S3(_) => S3_MS,
+            Part::Wl(_) => wusel_wl::STEP_MS,
         }
     }
 
@@ -482,6 +525,18 @@ impl Match {
                 }
                 add_news(&mut self.s3_news, g.now / S3_MS, g.take_notices());
             }
+            Part::Wl(g) => {
+                for (player, order) in orders {
+                    if let Order::Wl(o) = order
+                        && !g.obey(*player, o)
+                    {
+                        log::debug!("player {player}: {o:?} is not possible");
+                        refused.push(Refusal { player: *player, order: order.clone(), why: Why::Wl });
+                    }
+                }
+                g.step();
+                add_news(&mut self.wl_news, g.time / wusel_wl::STEP_MS, g.take_notes());
+            }
         }
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
@@ -523,7 +578,7 @@ impl Match {
                 (Part::S3(g), Cheat::Goods) => g.gift_goods(i, n),
                 (Part::S3(g), Cheat::Soldiers) => g.gift_soldiers(i, n),
                 (Part::S3(g), Cheat::Settlers) => g.gift_settlers(i, n),
-                (Part::Mixed(_), _) | (_, Cheat::Sight | Cheat::Mines | Cheat::Strength) => {}
+                (Part::Mixed(_) | Part::Wl(_), _) | (_, Cheat::Sight | Cheat::Mines | Cheat::Strength) => {}
             }
         }
     }
@@ -534,6 +589,8 @@ impl Match {
             Part::S4(g) => g.players.len(),
             Part::S2(g) => g.players.len(),
             Part::S3(g) => g.players.len(),
+            // (its first one is nobody)
+            Part::Wl(g) => g.players.len() - 1,
             Part::Mixed(m) => m.s4.players.len(),
         };
         n as u8
@@ -547,6 +604,7 @@ impl Match {
             Part::S4(g) => at < g.players.len() && g.script.setup.slots.get(at).is_none_or(|s| s.kind != 0),
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.is_used()),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.playing),
+            Part::Wl(g) => player > 0 && g.players.get(usize::from(player)).is_some_and(|p| p.plays),
             Part::Mixed(m) => m.plays_s2(player) || m.s4.script.setup.slots.get(at).is_some_and(|s| s.kind != 0),
         }
     }
@@ -566,6 +624,10 @@ impl Match {
             Part::S3(g) => {
                 let people = g.players.get(at).map(|p| p.people);
                 (GameId::S3, S3_PEOPLES.iter().position(|n| Some(*n) == people).map(|i| i as u8))
+            }
+            Part::Wl(g) => {
+                let name = g.players.get(usize::from(player)).map(|p| g.data.tribes[usize::from(p.tribe)].name.as_str());
+                (GameId::Wl, WL_TRIBES.iter().position(|n| Some(*n) == name).map(|i| i as u8))
             }
         };
         Tribe { game, number: number.unwrap_or_default() }
@@ -637,6 +699,7 @@ impl Match {
             Part::S4(g) => g.defeated(player),
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.defeated),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.lost),
+            Part::Wl(g) => self.plays(player) && g.defeated(player),
             // (each game is told about the players of the other one)
             Part::Mixed(m) if m.plays_s2(player) => m.s2.players.get(at).is_some_and(|p| p.defeated),
             Part::Mixed(m) => m.s4.defeated(player),
@@ -665,6 +728,7 @@ impl Match {
             Part::S4(g) => g.state_hash(),
             Part::S2(g) => g.hash(),
             Part::S3(g) => g.hash(),
+            Part::Wl(g) => g.hash(),
             Part::Mixed(m) => m.hash(),
         }
     }
@@ -677,6 +741,7 @@ impl Match {
             Part::S4(g) => bincode::serialize(&g.rng),
             Part::S2(g) => bincode::serialize(&g.rng),
             Part::S3(g) => bincode::serialize(&g.quick_hash()),
+            Part::Wl(g) => bincode::serialize(&g.rng),
             Part::Mixed(m) => bincode::serialize(&(&m.s2.rng, &m.s4.rng)),
         };
         fnv(0xcbf2_9ce4_8422_2325 ^ self.tick() as u64, &rng.unwrap_or_default())
@@ -723,6 +788,7 @@ impl Match {
                 h("players", &g.players),
                 ("everything", g.hash()),
             ],
+            Part::Wl(g) => vec![h("rng", &g.rng), h("ground", &g.ground), h("players", &g.players), ("everything", g.hash())],
         }
     }
 
@@ -734,6 +800,7 @@ impl Match {
             Part::S4(g) => (GameId::S4 as u8, bincode::serialize(g).expect("serialize game")),
             Part::S2(g) => (GameId::S2 as u8, g.save().expect("serialize game")),
             Part::S3(g) => (GameId::S3 as u8, g.save()),
+            Part::Wl(g) => (GameId::Wl as u8, g.save()),
             Part::Mixed(m) => (MIXED, m.to_bytes()),
         };
         let mut out = vec![id];
@@ -809,6 +876,7 @@ impl Match {
             }
             Some(GameId::S2) => S2::load(state).map_err(|e| e.to_string())?.into(),
             Some(GameId::S3) => S3::load(state).map_err(|e| e.to_string())?.into(),
+            Some(GameId::Wl) => Wl::load(state, book.wl()?)?.into(),
             Some(game) => return Err(format!("this version cannot play {} yet", game.title())),
             None => return Err(format!("the match needs a game this version does not know ({id})")),
         };

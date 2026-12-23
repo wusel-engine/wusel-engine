@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use wusel_match::chronicle::Number;
-use wusel_match::setup::{Device, MapData, S2_NATIONS, S3_PEOPLES, Setup, Tribe, Wish};
+use wusel_match::setup::{Device, MapData, S2_NATIONS, S3_PEOPLES, Setup, Tribe, WL_TRIBES, Wish};
 use wusel_match::{GameId, Match, Order, Rulebook, files};
 
 /// Some map for several players.
@@ -16,15 +16,17 @@ fn map_of(game: GameId) -> Option<PathBuf> {
         GameId::S2 => ("DATA/MAPS3", "wld"),
         GameId::S3 => ("Map/MULTI", "map"),
         GameId::S4 => ("Map/Multiplayer", "map"),
+        GameId::Wl => ("maps", "wmf"),
     };
     let mut maps: Vec<PathBuf> = Vec::new();
     let mut folders = vec![folder.join(place)];
     while let Some(f) = folders.pop() {
         for p in std::fs::read_dir(&f).ok()?.flatten().map(|e| e.path()) {
-            if p.is_dir() {
-                folders.push(p);
-            } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending)) {
+            // (one of Widelands can be a folder)
+            if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending)) {
                 maps.push(p);
+            } else if p.is_dir() {
+                folders.push(p);
             }
         }
     }
@@ -50,7 +52,7 @@ fn begin(game: GameId, book: &Rulebook, options: &[(String, i32)]) -> Option<(Ma
 #[test]
 fn a_match_of_every_game() {
     let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
-    let book = Rulebook { s4 };
+    let book = Rulebook { s4, wl: None };
     for game in GameId::ALL {
         let Some((mut a, setup)) = begin(game, &book, &[]) else { continue };
         assert_eq!(a.games(), [game]);
@@ -78,6 +80,7 @@ fn a_match_of_every_game() {
         match game {
             GameId::S2 => assert_eq!(a.s2().unwrap().players[0].nation, S2_NATIONS[tribe.number as usize]),
             GameId::S3 => assert_eq!(a.s3().unwrap().players[0].people, S3_PEOPLES[tribe.number as usize]),
+            GameId::Wl => assert_eq!(a.wl().unwrap().tribe(1).name, WL_TRIBES[tribe.number as usize]),
             _ => assert_eq!(a.s4().unwrap().tribe_of(1), 1),
         }
     }
@@ -95,6 +98,10 @@ fn order(m: &mut Match) -> u32 {
         let kind = wusel_s3::kinds::BuildingKind::Lumberjack;
         let at = g.read().and_then(|w| wusel_s3::opening::best_site(w, 0, kind)).unwrap();
         wusel_s3::command::Command::Build { kind, at }.into()
+    } else if let Some(g) = m.wl() {
+        let house = g.things().find(|(id, t)| t.owner == 1 && g.as_building(*id).is_some()).unwrap().0;
+        let flag = g.as_building(house).unwrap().flag;
+        wusel_wl::Order::Scout(flag).into()
     } else {
         wusel_game::game::Command::Wander { player: 1, on: true }.into()
     };
@@ -109,7 +116,7 @@ fn order(m: &mut Match) -> u32 {
 #[test]
 fn options_reach_the_rules() {
     let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
-    let book = Rulebook { s4 };
+    let book = Rulebook { s4, wl: None };
     for game in GameId::ALL {
         let chosen = wusel_options::Preset::builtin(2).rules(&[game.into()]);
         let mut odd = chosen.clone();
@@ -121,7 +128,8 @@ fn options_reach_the_rules() {
         for options in [&[][..], &chosen, &odd] {
             let Some((m, _)) = begin(game, &book, options) else { continue };
             let own = wusel_match::options::of(&m);
-            assert!(!own.is_empty());
+            // (Widelands has none yet)
+            assert!(!own.is_empty() || game == GameId::Wl);
             for (key, v) in &own {
                 assert_eq!(*v, wusel_options::value_in(options, key), "{game:?}: {key}");
             }
@@ -146,7 +154,7 @@ fn what_can_be_mixed() {
     s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
     if s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S2, number: 0 }) }) {
         let rules = wusel_game::rules::Rules::load(&files::folder(GameId::S4).unwrap(), true).unwrap();
-        let m = s.begin(&map, Some(&path), &Rulebook { s4: Some(std::sync::Arc::new(rules)) }, 1).unwrap();
+        let m = s.begin(&map, Some(&path), &Rulebook { s4: Some(std::sync::Arc::new(rules)), wl: None }, 1).unwrap();
         assert!(m.mixed().is_some());
     }
 }

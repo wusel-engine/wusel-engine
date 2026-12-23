@@ -11,6 +11,7 @@ wusel-game = { path = "../wusel-game" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
 encoding_rs = "0.8.42"
 log.workspace = true
 serde = { version = "1", features = ["derive"] }

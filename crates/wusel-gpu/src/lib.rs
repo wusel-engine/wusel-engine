@@ -6,6 +6,7 @@ pub mod camera;
 pub mod fine;
 pub mod gpu;
 pub mod letters;
+pub mod layout;
 pub mod shot;
 pub mod sprite;
 pub mod text;

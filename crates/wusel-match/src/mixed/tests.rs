@@ -18,7 +18,7 @@ fn begin() -> Option<(Match, Rulebook)> {
     };
     let path: PathBuf = folder.join("Map/Multiplayer/Rush Me.map");
     let map = MapData::open(GameId::S4, &path).unwrap();
-    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())) };
+    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())), wl: None };
     let mut setup = Setup::for_map(&map, "Test", "Host", vec![GameId::S2, GameId::S4]).unwrap();
     setup.add_machine(1, "Guest");
     setup.apply(1, Wish::Files { games: vec![GameId::S2, GameId::S4] });

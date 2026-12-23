@@ -32,7 +32,7 @@ fn seat(text: &str) -> Result<(Tribe, Computer)> {
 
 fn book() -> Result<Rulebook> {
     let folder = files::folder(GameId::S4).context("no files of Settlers IV")?;
-    Ok(Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true)?)) })
+    Ok(Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true)?)), wl: None })
 }
 
 fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {

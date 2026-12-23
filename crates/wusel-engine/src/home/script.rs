@@ -118,7 +118,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 at_desk(&mut h, size, &mut begun, what, rest)?;
             }
             "behind" => {
-                let game = GameId::ALL.into_iter().zip(["s1", "s2", "s3", "s4"]).find(|g| g.1 == rest).map(|g| g.0);
+                let game = GameId::ALL.into_iter().zip(["s1", "s2", "s3", "s4", "wl"]).find(|g| g.1 == rest).map(|g| g.0);
                 h.shell.only(game.with_context(|| format!("no game {rest}"))?);
                 let mut left = PATIENCE.as_secs_f32() / FRAME * 4.0;
                 while !h.shell.is_seen() {

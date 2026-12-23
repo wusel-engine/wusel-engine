@@ -93,7 +93,7 @@ impl MapEntry {
     /// of Settlers III and IV. A headquarters covers about 3 points in II and
     /// 12 in IV.
     pub fn extent(&self) -> (u32, u32) {
-        let k = if self.game == GameId::S2 { 4 } else { 1 };
+        let k = if matches!(self.game, GameId::S2 | GameId::Wl) { 4 } else { 1 };
         (self.width * k, self.height * k)
     }
 }
@@ -109,12 +109,14 @@ pub fn random_maps(game: GameId) -> MapEntry {
         }
         GameId::S2 => RandomMaps { sizes: Vec::new(), players: 1..=7, digits: None },
         GameId::S3 => RandomMaps { sizes: Vec::new(), players: 1..=20, digits: None },
+        GameId::Wl => RandomMaps { sizes: Vec::new(), players: 1..=8, digits: None },
     };
     let source = match game {
         GameId::S1 => "s1",
         GameId::S2 => "s2",
         GameId::S3 => "s3",
         GameId::S4 => "s4",
+        GameId::Wl => "wl",
     };
     MapEntry {
         game,
@@ -140,6 +142,7 @@ pub(crate) fn folders(game: GameId, files: &mut Files) -> Vec<(PathBuf, bool)> {
         GameId::S1 => &[],
         GameId::S2 => &[("DATA/MAPS3", false), ("DATA/MAPS4", false), ("WORLDS", true)],
         GameId::S3 => &[("Map/MULTI", false), ("Map/SINGLE", false), ("Map/User", true)],
+        GameId::Wl => &[("maps", false)],
         GameId::S4 => &[("Map/Singleplayer", false), ("Map/Multiplayer", false), ("Map/User", true)],
     };
     names.iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
@@ -165,6 +168,10 @@ pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Op
             let text = |t: Option<String>| crate::texts::tidy(&t.unwrap_or_default());
             Description { title: String::new(), text: text(file.quest_text()), tips: text(file.quest_tip()) }
         }
+        "wl" => {
+            let info = wl_info(path).ok()?;
+            Description { title: String::new(), text: crate::texts::tidy(&info.description), tips: crate::texts::tidy(&info.hint) }
+        }
         "s4" => {
             let file = wusel_formats::map::MapFile::open(path).ok()?;
             let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
@@ -173,6 +180,13 @@ pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Op
         _ => return None,
     };
     (d != Description::default()).then_some(d)
+}
+
+/// What a map of Widelands says about itself: a folder, or one packed as a file.
+pub(crate) fn wl_info(path: &Path) -> wusel_formats_wl::Result<wusel_formats_wl::map::Info> {
+    let mut files = wusel_formats_wl::Files::new();
+    files.mount("map", path)?;
+    wusel_formats_wl::map::Info::read(&files, "map")
 }
 
 /// Settlers IV: German texts in parts 11 and 12, the others in 14 and 15.

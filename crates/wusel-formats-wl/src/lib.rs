@@ -86,9 +86,9 @@
 //! | Units that a map brings along | loaded | only reported, [`map::Info::own_units`] |
 //!
 //! Not read: savegames, win conditions, the campaigns' scripts,
-//! `world/map_generation.lua` (settings for random maps) and translations.
-//! For the last there is the hook [`Options::translate`]; without it all
-//! texts are English.
+//! `world/map_generation.lua` (settings for random maps). Translations are in
+//! [`po::Texts`]; [`Options::translate`] puts them into the data, without it
+//! all texts are English.
 //!
 //! # The data package
 //!
@@ -104,9 +104,10 @@
 //! | `maps` | 33 | wanted; `campaigns` (22) only once they can be played |
 //! | `music` | 116 | optional, 33 files |
 //! | `i18n` | 144 | optional: translations as `.po` files (124) and fonts |
-//! | `images` | 0.7 | the original's interface; not used here |
+//! | `images` | 0.7 | wanted: the pictures of the interface |
+//! | `templates/default/wui` | 0.4 | wanted: the frames and backgrounds of its windows |
 //!
-//! `templates` (82), `ai` and `shaders` are not needed. The files `COPYING`
+//! The rest of `templates` (82), `ai` and `shaders` are not needed. The files `COPYING`
 //! and `CREDITS` and all files with licences below must be in the package.
 //!
 //! The project as a whole is under the GPL, version 2 or later. That holds
@@ -155,6 +156,7 @@ pub mod map;
 pub mod model;
 mod names;
 mod objects;
+pub mod po;
 pub mod program;
 pub mod sheet;
 pub mod start;

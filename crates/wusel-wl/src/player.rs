@@ -10,7 +10,7 @@
 use crate::arena::Id;
 use crate::building::Former;
 use crate::ground::{Dir, Kind, Pt, caps};
-use crate::state::{Note, State, What};
+use crate::state::{Class, Note, State, What};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{BuildingId, BuildingSize, ImmovableId, ResourceId, WareId, WorkerId};
 
@@ -122,6 +122,27 @@ impl State {
     /// Without any warehouse.
     pub fn defeated(&self, player: u8) -> bool {
         self.economies(player).all(|(_, e)| e.warehouses.is_empty())
+    }
+
+    /// Everybody by player, also those who wait in a warehouse: workers and
+    /// carriers, then soldiers.
+    pub fn people(&self) -> Vec<[u32; 2]> {
+        let mut all = vec![[0; 2]; self.players.len()];
+        for (id, t) in self.things() {
+            let here = &mut all[usize::from(t.owner)];
+            if let Some(w) = self.as_worker(id) {
+                here[usize::from(w.soldier.is_some())] += 1;
+            } else if let Some(h) = self.as_building(id).and_then(|b| b.warehouse()) {
+                // (who is somebody is counted on their own)
+                let own = |w: usize| h.inside.iter().filter(|i| self.as_worker(**i).is_some_and(|x| x.kind.index() == w)).count() as u32;
+                for (kind, n) in h.stocks(Class::Workers) {
+                    let soldier = self.data.workers[kind].soldier.is_some();
+                    let known = if soldier { h.soldiers.len() as u32 } else { own(kind) };
+                    here[usize::from(soldier)] += n.saturating_sub(known);
+                }
+            }
+        }
+        all
     }
 
     pub(crate) fn pick_house_name(&mut self, owner: u8) -> (u16, u16) {

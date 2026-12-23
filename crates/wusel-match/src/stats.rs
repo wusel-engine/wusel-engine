@@ -14,7 +14,7 @@ pub use wusel_stats::{Changes, Report, Stat, Subject, Unit};
 /// [`Stat::tribe`] is the number of a [`crate::setup::Tribe`].
 pub fn stats(game: GameId, book: &Rulebook) -> Vec<Stat> {
     match game {
-        GameId::S1 => Vec::new(),
+        GameId::S1 | GameId::Wl => Vec::new(),
         GameId::S2 => wusel_s2::numbers::stats(),
         GameId::S3 => wusel_s3::numbers::stats(),
         GameId::S4 => book.s4.as_ref().map_or(Vec::new(), |rules| wusel_game::numbers::stats(rules)),

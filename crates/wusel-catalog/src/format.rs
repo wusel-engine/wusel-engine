@@ -48,7 +48,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 3] = [
+pub static FORMATS: [Format; 4] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -66,6 +66,15 @@ pub static FORMATS: [Format; 3] = [
         fits: |b| b.len() >= 8 && !is_s3(b) && !b.starts_with(b"MZ"),
         head: s4_head,
         ground: s4_ground,
+    },
+    Format {
+        game: GameId::Wl,
+        source: "wl",
+        endings: &["wmf"],
+        // a folder, or that folder packed
+        fits: |b| b.is_empty() || b.starts_with(b"PK"),
+        head: wl_head,
+        ground: wl_ground,
     },
 ];
 
@@ -162,6 +171,86 @@ fn s2_ground(path: &Path, _details: bool) -> Result<Ground, String> {
     };
     let starts = map.start_positions().into_iter().enumerate().filter_map(place).collect();
     Ok(Ground { width: w as usize * 2, cells, grid: Grid::Triangles, starts, shelf: 4, relief: 0.18 })
+}
+
+// ---- Widelands ----
+
+fn wl_head(path: &Path) -> Result<Head, String> {
+    let info = crate::maps::wl_info(path).map_err(text)?;
+    if info.own_units {
+        return Err("it brings units of its own".into());
+    }
+    let filled = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    let land = match info.theme.as_str() {
+        "summer" => Some(Land::Green),
+        "winter" => Some(Land::Winter),
+        "wasteland" => Some(Land::Wasteland),
+        "desert" => Some(Land::Desert),
+        _ => None,
+    };
+    Ok(Head {
+        name: filled(info.name),
+        author: filled(info.author),
+        width: info.width.into(),
+        height: info.height.into(),
+        players: info.players.len().min(255) as u8,
+        land,
+        single_player: info.players.len() == 1,
+        coop: false,
+        needs: info.addons.first().map(|a| format!("wl:{}", a.name)),
+    })
+}
+
+/// By the names of the terrains, which say what they are.
+fn wl_surface(name: &str) -> Surface {
+    let has = |word: &str| name.contains(word);
+    match name {
+        "wasteland_water" => Surface::Moor,
+        "ice" | "ice_floes" | "ice_floes2" => Surface::Ice,
+        "lava" | "hardlava" => Surface::Lava,
+        "ashes1" | "ashes2" | "drysoil" => Surface::Waste,
+        "desert_steppe" | "summer_steppe" | "summer_steppe_barren" | "meadow" => Surface::Dry,
+        "highmountainmeadow" | "mountainmeadow" => Surface::Grass,
+        _ if has("water") => Surface::Water,
+        _ if has("beach") => Surface::Beach,
+        _ if has("swamp") => Surface::Swamp,
+        _ if has("snow") => Surface::Snow,
+        _ if has("mountain_meadow") => Surface::Grass,
+        _ if has("mountain") => Surface::Mountain,
+        _ if has("tundra") || has("taiga") => Surface::Tundra,
+        _ if has("hardground") => Surface::Waste,
+        _ if has("desert") => Surface::Desert,
+        _ => Surface::Grass,
+    }
+}
+
+fn wl_ground(path: &Path, _details: bool) -> Result<Ground, String> {
+    let mut files = wusel_formats_wl::Files::new();
+    files.mount("map", path).map_err(text)?;
+    let map = wusel_formats_wl::map::Map::read(&files, "map").map_err(text)?;
+    let (w, h) = (usize::from(map.info.width), usize::from(map.info.height));
+    let surface: Vec<Surface> = map.terrain_names.iter().map(|n| wl_surface(n)).collect();
+    let of = |t: u16| surface.get(usize::from(t)).copied().unwrap_or_default();
+    let mut cells = Vec::with_capacity(w * h * 2);
+    for y in 0..h {
+        for x in 0..w {
+            let [right, below] = map.terrains[y * w + x];
+            let height = map.heights[y * w + x];
+            let next = map.heights[y * w + (x + 1) % w];
+            cells.push(Cell { surface: of(below), height, tree: false });
+            cells.push(Cell { surface: of(right), height: height.midpoint(next), tree: false });
+        }
+    }
+    let trees: Vec<bool> = map.immovable_names.iter().map(|n| ["_old", "_mature", "_pole", "_sapling"].iter().any(|e| n.ends_with(e))).collect();
+    for i in &map.immovables {
+        if trees.get(usize::from(i.kind)).copied().unwrap_or(false) {
+            let at = map.node(i.place) * 2;
+            (cells[at].tree, cells[at + 1].tree) = (true, true);
+        }
+    }
+    let place = |(i, p): (usize, &Option<(u16, u16)>)| p.map(|(x, y)| Start { player: i as u8, x: x as f32 * 2.0 + 0.5, y: y as f32 });
+    let starts = map.starting_positions.iter().enumerate().filter_map(place).collect();
+    Ok(Ground { width: w * 2, cells, grid: Grid::Triangles, starts, shelf: 4, relief: 0.08 })
 }
 
 // ---- Settlers III and IV ----

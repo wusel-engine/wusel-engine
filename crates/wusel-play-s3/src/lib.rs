@@ -115,7 +115,7 @@ pub mod camera;
 pub mod census;
 pub mod eyes;
 pub mod keys;
-pub mod layout;
+pub use wusel_gpu::layout;
 pub mod letters;
 pub mod marks;
 pub mod names;

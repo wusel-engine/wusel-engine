@@ -15,6 +15,7 @@ use std::path::Path;
 use wusel_formats::map::MapFile;
 use wusel_formats_s2::Map as S2Map;
 use wusel_formats_s3::map::{MapFile as S3Map, StartGoods};
+use wusel_formats_wl::map::Map as WlMap;
 use wusel_game::game::Game;
 use wusel_game::script::{GameSetup, Slot};
 use wusel_s2::settings as s2;
@@ -42,6 +43,7 @@ impl GameId {
             GameId::S2 | GameId::S3 => &[0, 1, 2, 3],
             // 3 is the Dark Tribe
             GameId::S4 => &[0, 1, 2, 4],
+            GameId::Wl => &[0, 1, 2, 3, 4],
         }
     }
 
@@ -53,6 +55,7 @@ impl GameId {
             GameId::S1 => &[GameId::S1],
             GameId::S2 => &[GameId::S2],
             GameId::S3 => &[GameId::S3],
+            GameId::Wl => &[GameId::Wl],
         }
     }
 }
@@ -145,6 +148,7 @@ pub enum MapData {
     S4(Box<MapFile>),
     S2(Box<S2Map>),
     S3(Box<S3Map>),
+    Wl(Box<WlMap>),
 }
 
 impl MapData {
@@ -156,6 +160,11 @@ impl MapData {
             GameId::S4 => MapData::S4(Box::new(MapFile::open(path).map_err(|e| text(&e))?)),
             GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
             GameId::S3 => MapData::S3(Box::new(S3Map::open(path).map_err(|e| text(&e))?)),
+            GameId::Wl => {
+                let mut files = wusel_formats_wl::Files::new();
+                files.mount("map", path).map_err(|e| text(&e))?;
+                MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
+            }
             GameId::S1 => return Err(format!("this version cannot play {} yet", game.title())),
         })
     }
@@ -165,6 +174,7 @@ impl MapData {
             MapData::S4(_) => GameId::S4,
             MapData::S2(_) => GameId::S2,
             MapData::S3(_) => GameId::S3,
+            MapData::Wl(_) => GameId::Wl,
         }
     }
 }
@@ -238,6 +248,8 @@ impl Setup {
                 };
                 Ok(s)
             }
+            // (the tribes in the file are proposals)
+            MapData::Wl(m) => Ok(Setup::new(about, vec![None; m.info.players.len()], host, games)),
         }
     }
 
@@ -281,6 +293,7 @@ impl Setup {
                 let number = |p: &wusel_formats_s3::map::Player| p.people.and_then(|p| s3_people(p.name())).unwrap_or(0);
                 players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
             }
+            MapData::Wl(_) => return Err("this version cannot play the campaigns of Widelands yet".into()),
         };
         self.set_map(self.map.clone(), players.iter().map(|p| Some(p.0)).collect());
         for (p, (_, computer)) in self.places.iter_mut().zip(players).skip(1) {
@@ -773,6 +786,7 @@ impl Setup {
             MapData::S4(m) => s.begin_s4(m, path, book, seed),
             MapData::S2(m) => s.begin_s2(m, seed),
             MapData::S3(m) => s.begin_s3(m, seed),
+            MapData::Wl(m) => s.begin_wl(m, book, seed),
         }?;
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         // the missions of Settlers IV have their own
@@ -879,6 +893,22 @@ impl Setup {
         Ok(game.into())
     }
 
+    fn begin_wl(&self, map: &WlMap, book: &Rulebook, seed: u64) -> Result<Match, String> {
+        let data = book.wl()?;
+        let (numbers, teams) = (self.numbers(GameId::Wl)?, self.teams());
+        // everybody in their own team is nobody's friend
+        let team = |i: usize| if teams.iter().filter(|t| **t == teams[i]).count() > 1 { teams[i] } else { 0 };
+        let seat = |i: usize| {
+            let name = WL_TRIBES[usize::from(numbers[i]) % WL_TRIBES.len()];
+            let tribe = data.tribes.iter().position(|t| t.name == name).ok_or_else(|| format!("Widelands' files have no {name}"))?;
+            // with a headquarters
+            let start = data.tribes[tribe].starting_conditions.iter().position(|c| c.script.contains("headquarters")).unwrap_or(0);
+            Ok(wusel_wl::Seat { tribe: tribe as u16, start: start as u16, team: team(i) })
+        };
+        let seats = (0..self.places.len()).map(|i| self.taken(i as u8 + 1).then(|| seat(i)).transpose()).collect::<Result<Vec<_>, String>>()?;
+        Ok(wusel_wl::State::new(data, map, &seats, seed)?.into())
+    }
+
     /// Begin the match on a map of Settlers IV. `path` is the map's file: a
     /// campaign mission finds its script by it.
     fn begin_s4(&self, map: &MapFile, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
@@ -942,6 +972,9 @@ pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
     [Romans, Vikings, Japanese, Africans]
 };
 pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
+
+/// The tribes of Widelands in the same way, by their names in its files.
+pub const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
 
 /// How the buildings of a tribe look in Settlers II: its own nation, or the one most like it.
 /// The window can have the views of both games.

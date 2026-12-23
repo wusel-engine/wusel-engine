@@ -14,6 +14,8 @@ wusel-game = { path = "../wusel-game" }
 wusel-options = { path = "../wusel-options" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
+wusel-wl = { path = "../wusel-wl" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
 wusel-stats = { path = "../wusel-stats" }

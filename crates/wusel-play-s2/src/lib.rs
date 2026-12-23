@@ -118,7 +118,7 @@ pub mod coming;
 pub mod doing;
 pub mod eyes;
 pub mod keys;
-pub mod layout;
+pub use wusel_gpu::layout;
 pub mod letters;
 pub mod mission;
 pub mod names;

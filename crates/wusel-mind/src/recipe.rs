@@ -331,6 +331,7 @@ pub fn game_name(game: GameId) -> &'static str {
         GameId::S2 => "s2",
         GameId::S3 => "s3",
         GameId::S4 => "s4",
+        GameId::Wl => "wl",
     }
 }
 

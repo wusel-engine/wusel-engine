@@ -283,12 +283,12 @@ fn results_come_while_reading() {
 #[test]
 fn another_format_needs_no_new_types() {
     let dir = folder("other_format");
-    write(&dir, "Lake.wmf/size", &[9, 7]);
+    write(&dir, "Lake.pond/size", &[9, 7]);
     write(&dir, "plain.map", &s3_map(10, false, 32, |_, _| 16));
     let format = Format {
         game: GameId::S2,
-        source: "widelands",
-        endings: &["wmf"],
+        source: "ponds",
+        endings: &["pond"],
         fits: |first| first.is_empty(),
         head: |path| {
             let size = std::fs::read(path.join("size")).map_err(|e| e.to_string())?;
@@ -305,7 +305,7 @@ fn another_format_needs_no_new_types() {
     list.wait();
     assert_eq!(list.maps.len(), 2);
     let m = by_name(&list, "Lake");
-    assert_eq!((m.source.as_str(), m.width, m.height, m.land), ("widelands", 9, 7, Some(Land::Winter)));
+    assert_eq!((m.source.as_str(), m.width, m.height, m.land), ("ponds", 9, 7, Some(Land::Winter)));
 }
 
 #[test]
