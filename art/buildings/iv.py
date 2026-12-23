@@ -25,9 +25,10 @@ def make(out, name, what, times, samples):
     if what == "frame":                      # one looks through a frame
         kit.PILES.pop("dark", None)
     size, corner, place = four.canvas()
+    notes = {k: [place(p) for p in v] for k, v in four.NOTES.items()}
+    about = dict(size=size, origin=corner, ground=places4.ground(name, kit.PILES), **notes)
     with open(f"{out}/{name}-{what}.json", "w") as f:
-        notes = {k: [place(p) for p in v] for k, v in four.NOTES.items()}
-        json.dump(dict(size=size, origin=corner, ground=places4.ground(name, kit.PILES), **notes), f)
+        json.dump(about, f)
     if times:                                 # 0: only the numbers
         kit.picture(out, f"{name}-{what}", size, corner, four.LIGHT4, times, samples)
 
