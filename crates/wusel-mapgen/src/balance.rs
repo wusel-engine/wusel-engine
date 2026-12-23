@@ -186,6 +186,18 @@ fn limits(sum: i64, homes: usize, limit: i32) -> (i64, i64) {
 
 /// Gives all homes the same room by moving coasts and borders of grounds.
 pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
+    even_land(plan, set, seed, false);
+}
+
+/// The same after the rivers of a sketch, which may have cut off a part of a home: only grass and
+/// desert change, coasts and rivers stay. With triangles nobody builds on a desert.
+pub fn balance_grounds(plan: &mut Plan, set: &Values, seed: u64) {
+    if plan.guide.is_some() && plan.has_triangles() {
+        even_land(plan, set, seed, true);
+    }
+}
+
+fn even_land(plan: &mut Plan, set: &Values, seed: u64, only_grounds: bool) {
     if set.word("balance") != "repair" || plan.sites.len() < 2 || !plan.area.is_empty() {
         return;
     }
@@ -246,6 +258,18 @@ pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
         let shores = nearest_shore(plan);
         let from_land = plan.from_land(20);
         let deep = plan.space.depth(20, |i| plan.class[i].is_high());
+        // Steps from the water over land that counts for a home. Behind a coast out of reach
+        // nothing sinks: that would leave a strip of land with a long inlet behind it.
+        let from_own_sea = plan.guide.as_ref().map(|_| {
+            let sea = (0..plan.len()).filter(|&i| plan.class[i] == Class::Sea);
+            plan.space.steps(sea, 13, |i| plan.class[i] != Class::Sea && owner[i].is_some())
+        });
+        // Water that cannot rise stops what is behind it as well: new land there would be a long
+        // bank with a canal between it and the coast.
+        let over_water = plan.guide.as_ref().map(|_| {
+            let land = (0..plan.len()).filter(|&i| plan.class[i] != Class::Sea);
+            plan.space.steps(land, 16, |i| plan.class[i] == Class::Sea && may_rise(plan, i))
+        });
         // by home: what can become land, what can become sea, best first
         let mut more: Vec<Vec<(i32, u32)>> = vec![Vec::new(); plan.sites.len()];
         let mut less = more.clone();
@@ -268,34 +292,54 @@ pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
                 Class::Sea => {
                     let close = i32::from(plan.apart[i]) * 2 * STEP < strait * 5 / 4;
                     let shore = i32::from(from_land[i]);
-                    let edge = plan.space.from_edge(i) <= least_edge + (wobble[i] / 40).max(0);
+                    let behind = over_water.as_ref().is_some_and(|s| s[i] > from_land[i] + 1);
+                    let edge = match &plan.guide {
+                        // new land up to one line along the edge would be a straight coast
+                        Some(_) => (wobble[i] + 500).max(0) / if plan.has_triangles() { 150 } else { 30 },
+                        None => (wobble[i] / 40).max(0),
+                    };
+                    let edge = plan.space.from_edge(i) <= least_edge + edge;
                     let middle = plan.middle.as_ref().is_some_and(|(c, r)| {
                         c.iter().any(|&c| plan.space.distance(c, i) < r * STEP + strait)
                     });
                     // never on to somebody else's land
                     let own = shores[plan.sites[o]];
                     let own = shores[i] == own && plan.space.neighbours(i).all(|j| shores[j] == own);
-                    if own && !edge && !middle && shore <= 14 && !close && may_rise(plan, i) {
+                    if !only_grounds && own && !edge && !middle && shore <= 14 && !close && !behind && may_rise(plan, i) {
                         more[o].push((shore * 10 + chance, i as u32));
                     }
                 }
                 Class::Desert | Class::Mud if !plan.is_building_land(i) && !is_wanted(plan, i, |p| p == Paint::Desert) => {
                     more[o].push((70 + chance, i as u32));
                 }
-                Class::Mountain if to_home[i] > r && !is_wanted(plan, i, Paint::is_high) => {
+                Class::Mountain if !only_grounds && to_home[i] > r && !is_wanted(plan, i, Paint::is_high) => {
                     more[o].push((110 + i32::from(deep[i]) * 8 + chance, i as u32));
                 }
                 // rock cannot stand at the water: some ground stays around it
                 Class::Grass
-                    if plan.first_distance[i] > area * 21 / 20
+                    if !only_grounds
+                        && plan.first_distance[i] > area * 21 / 20
                         && !plan.harbour[i]
                         && to_home[i] > r + 2 * STEP
-                        && may_sink(plan, i) =>
+                        && may_sink(plan, i)
+                        && from_own_sea.as_ref().is_none_or(|s| s[i] != FAR || from_sea[i] > 13) =>
                 {
                     let shore = i32::from(from_sea[i]);
                     // away from the coast lakes would have to be dug
                     let worth = if shore <= 12 { shore * 10 } else { 300 - plan.first_distance[i] / STEP / 2 };
                     less[o].push((worth + chance, i as u32));
+                }
+                // a painted coast stays: with triangles a desert takes the room as well
+                Class::Grass
+                    if (eager || only_grounds)
+                        && plan.has_triangles()
+                        && plan.guide.as_ref().is_some_and(|g| g.is_plain(i) && (only_grounds || !g.may_sink(i, eager)))
+                        && plan.first_distance[i] > area * 5 / 4
+                        && i32::from(from_sea[i]) > 3
+                        && !plan.harbour[i]
+                        && to_home[i] > r + 3 * STEP =>
+                {
+                    less[o].push((1000 - wobble[i], i as u32));
                 }
                 _ => {}
             }
@@ -317,10 +361,16 @@ pub fn balance_land(plan: &mut Plan, set: &Values, seed: u64) {
                 !is_wet || wet >= 0
             });
             for &(_, i) in list.iter().take(wanted as usize) {
-                plan.put(i as usize, class);
+                let i = i as usize;
+                let stays = class == Class::Sea && (only_grounds || !may_sink(plan, i));
+                plan.put(i, if stays { Class::Desert } else { class });
             }
         }
-        tidy_coasts(plan);
+        if only_grounds {
+            plan.separate();
+        } else {
+            tidy_coasts(plan);
+        }
         // Nobody may lose their way to the others, or get a new one.
         let same = |a: &[u32], b: &[u32]| (0..a.len()).all(|i| (0..i).all(|j| (a[i] == a[j]) == (b[i] == b[j])));
         if !same(&connected, &apart(plan)) {
