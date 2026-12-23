@@ -174,3 +174,26 @@ class Model:
                 self.beam((*a, h), (*b, h))
         if base:
             self.floor.append([(*p, 0) for p in c])
+
+    def frame_gable_y(self, x0, y0, x1, y1, z, h, mid=None, base=True):
+        """The box and the rafters of a roof whose ridge runs to the back left."""
+        self.frame_box(x0, y0, x1, y1, z, mid, base)
+        m = (x0 + x1) / 2
+        for y in (y0, y1):
+            self.beam((x0, y, z), (m, y, z + h), (x1, y, z))
+        self.beam((m, y0, z + h), (m, y1, z + h))
+
+    def frame_lean(self, x0, y0, x1, y1, z, h, base=True):
+        """A roof that falls to the front."""
+        for x in (x0, x1):
+            self.beam((x, y0, 0), (x, y0, z))
+            self.beam((x, y1, 0), (x, y1, z + h))
+            self.beam((x, y0, z), (x, y1, z + h))
+            if base:
+                self.beam((x, y0, 0), (x, y1, 0))
+        for y, k in ((y0, z), (y1, z + h)):
+            self.beam((x0, y, k), (x1, y, k))
+            if base:
+                self.beam((x0, y, 0), (x1, y, 0))
+        if base:
+            self.floor.append([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)])

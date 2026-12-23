@@ -29,6 +29,7 @@ R = dict(
     bark=[(55, 7, 0), (87, 51, 39), (87, 51, 39), (103, 67, 55), (123, 87, 71), (143, 111, 91), (163, 135, 115)],
     water=[(0, 47, 123), (0, 71, 147), (0, 91, 163), (0, 115, 179), (0, 143, 195), (31, 183, 215), (99, 211, 223), (239, 251, 255)],
     glass=[(0, 63, 23), (23, 95, 27), (43, 143, 63), (67, 195, 115), (99, 247, 175), (239, 251, 255)],
+    bottle=[(31, 71, 0), (47, 91, 7), (67, 115, 11), (91, 135, 19), (139, 179, 43), (223, 235, 239)],
     linen=[(159, 147, 131), (179, 167, 151), (199, 191, 175), (219, 211, 199), (243, 235, 223), (255, 251, 243)],
     gold=[(147, 87, 31), (183, 139, 55), (219, 195, 87), (255, 255, 127)],
 )
@@ -104,50 +105,54 @@ def tiles(p, kind):
     """Roof tiles: rows of light and dark."""
     t, o, d = R["tan"], R["orange"], R["red"]
     lit = p.tone > .55
+    lit &= kind != "brown"
     n = soft(p.x, p.y, 3.5, 2.5, 11)
     edge = p.up < 1 or (p.side != "T" and p.right < 1 and False)
+    pair, first = ((p.x + p.y % 2 * 2) // 2) & 1, (p.x + p.y % 2 * 2) & 1
     if kind == "tile":
         if lit:
             if p.down < 1:
-                return pick(t, 5 if dice(p.x, 1) > .45 else 4)
+                return pick(t, 5 if dice(p.x // 2, 1) > .3 else 4)
             if edge:
                 return pick(t, 5)
-            a = t[5] if n > .22 else t[4]
-            b = o[1] if n < .62 else o[2]
-            if n < .14:
-                b = o[0]
-            if dice(p.x, p.y, 4) > .985:
-                b = o[3]
-            return two(a, b, p)
+            if pair:
+                return t[4 if first == 0 else 5]
+            n += (dice(p.x // 2, p.y, 8) - .5) * .5
+            return o[3] if n > .98 else o[2] if n > .66 else o[1] if n > .14 else o[0]
         if edge:
-            return pick(t, 4 if dice(p.x, 2) > .3 else 3)
+            return pick(t, 4 if dice(p.x // 2, 2) > .3 else 3)
         if p.down < 1:
-            return R["wood"][4] if dice(p.x // 2, 3) > .4 else R["wood"][2]
-        return two(t[3], t[2], p) if n > .74 else two(t[2], t[1], p)
+            return R["wood"][2] if dice(p.x // 2, 3) > .4 else R["wood"][1]
+        return t[3 if n > .8 else 2] if pair else t[1]
     if kind == "orange":
         if lit:
             if edge or p.down < 1:
-                return o[3] if dice(p.x, 9) > .3 else o[2]
-            if dice(p.x, p.y, 4) > .97:
-                return o[3]
-            return two(o[2], o[1], p, 2)
+                return o[3] if dice(p.x // 2, 9) > .3 else o[2]
+            n += (dice(p.x // 2, p.y, 8) - .5) * .7
+            if pair:
+                return o[4 if n > 1.1 else 3 if n > .6 else 2]
+            return o[2 if n > .8 else 1]
         if edge:
             return o[2]
-        return two(o[0], t[2] if n > .3 else R["wood"][1], p, 2)
+        if p.down < 1:
+            return R["wood"][1]
+        return o[0 if n > .35 else 1] if pair and n > .2 else t[2]
     if kind == "red":
+        row = (p.x + p.y * 2) % 4 < 2
+        n += (dice(p.x // 2, p.y, 8) - .5) * .4
         if lit:
-            return pick(d, 6 if edge else 5 + (n > .72) - (n < .3) - (dice(p.x, p.y, 2) < .15))
+            return pick(d, 5 + (edge or row) - (n < .22))
         if edge:
-            return pick(d, 5)
-        v = p.y + p.x // 3
-        k = dice((p.x + v % 2) // 2, v, 5)
-        return pick(d, 2 + (k > .55) - (k < .22 or v % 4 == 0 and k < .4))
+            return pick(d, 5 if (p.x // 2) % 2 else 6)
+        return pick(d, 3 if row and n > .35 else 1 if n < .2 and not row else 2)
     if kind == "brown":
         if lit:
-            return pick(t, 5 if edge or p.down < 1 else (4 if two(1, 0, p) else 3) + (n > .85))
+            return pick(t, 5 if edge or p.down < 1 else (4 if pair else 3) + (n > .85))
         if edge:
-            return t[3]
-        return two(t[2], t[1], p) if n > .16 else two(t[1], t[0], p)
+            return pick(t, 4 if dice(p.x // 2, 2) > .3 else 3)
+        if p.down < 1:
+            return R["wood"][2] if dice(p.x // 2, 3) > .4 else R["wood"][1]
+        return t[2] if pair else t[1]
     if kind == "slate":
         g = R["steel"]
         return pick(g, (4 if lit else 1) + (edge and 1) + two(1, 0, p) + (n > .8))
@@ -159,16 +164,22 @@ def tiles(p, kind):
 
 
 def flat(p):
-    """A flat roof with a light rim."""
+    """A flat roof with a light rim, stained by rain."""
     r = R["plaster"]
     rim = ("", "ledge", "plaster")
     if p.under in rim or p.before in rim:
         return r[8]
     if p.over in rim or p.after in rim:
-        return r[7]
-    if p.up < 2 and p.over != p.under and p.over == "flat":
-        return r[5]
-    return pick(r, 6 - (soft(p.x, p.y, 4, 2, 3) < .25) + (dice(p.x, p.y) > .96))
+        return r[6]
+    n = soft(p.x - p.y, p.y, 5, 2.4, 3) + (dice(p.x, p.y) - .5) * .22
+    return r[6 if n > .62 else 4 if n < .27 else 5]
+
+
+def bench(p):
+    """A low bench: a light board on dark feet."""
+    if p.up < 1:
+        return R["tan"][5]
+    return R["tan"][2] if p.left < 2 or p.right < 2 else (0, 0, 0)
 
 
 def fire(p):
@@ -199,6 +210,14 @@ def logends(p):
     y = p.y + (p.x // 2 if p.side == "L" else -(p.x // 3))
     t, b = R["tan"], R["bark"]
     row = y // 4
+    if p.side == "R":
+        i, j = (p.x + (row & 1) * 2) % 4, y % 4
+        n = dice((p.x + (row & 1) * 2) // 4, row)
+        if i in (1, 2) and j in (1, 2):
+            return t[5 if i + j == 2 and n > .3 else 4]
+        if (i, j) in ((0, 0), (3, 0), (0, 3), (3, 3)):
+            return (0, 0, 0)
+        return t[3 if i + j < 4 else 2]
     if p.side == "L":
         i, j = (p.x + (row & 1) * 2) % 4, y % 4
         if i in (1, 2) and j in (1, 2):
@@ -217,6 +236,20 @@ def upright(p):
     k = p.x % 3
     n = dice(p.x // 3, 12)
     return pick(b, 1 + p.tone * 4 + (k == 0) * 1.2 - (k == 2) * 1.6 + (n > .6) - (dice(p.x, p.y // 3) < .15) - (p.down < 1))
+
+
+def billets(p):
+    """Split logs on end around the clamp: strips of three pixels, light, wood, crack."""
+    t, b = R["tan"], R["bark"]
+    k, n = (p.x + 1) % 3, dice((p.x + 1) // 3, p.seed)
+    i = (1 if p.tone < .4 else 2 if p.tone < .66 else 3) + (n > .7) - (n < .2)
+    if p.up < 1:
+        return pick(t, i + 2)
+    if k == 2 or p.down < 1 and n > .5:
+        return b[0 if i < 3 else 1]
+    if k == 0:
+        return pick(t, i + 1)
+    return pick(b, i + 1) if n > .4 else pick(t, i)
 
 
 def crop(p):
@@ -267,6 +300,41 @@ def dark(p):
     return (0, 0, 0)
 
 
+def deep(p):
+    """The dim room behind columns."""
+    if p.up < 2:
+        return (0, 0, 0)
+    n = soft(p.x, p.y, 3, 5, 3)
+    return R["grey"][1 + (p.up > 5) + (n > .75)] if n > .3 or p.up > 6 else (0, 0, 0)
+
+
+def water(p):
+    """Still water in the shade: slate grey, a few bright lines."""
+    r = R["steel"]
+    if p.up < 2:
+        return r[0]
+    y = p.y + p.x // 3
+    if y % 3 == 0 and soft(p.x, p.y, 2.5, 1, 6) > .62:
+        return r[6 if dice(p.x // 2, p.y) > .5 else 5]
+    return r[2 + (soft(p.x, p.y, 3, 1.5, 6) > .55)]
+
+
+def masonry(p):
+    """Grey stone of a chimney."""
+    r = R["grey"] if (p.x // 2 + p.y // 2) % 3 else R["steel"]
+    n = dice(p.x // 2, (p.y + p.x // 2) // 2, 3) + (dice(p.x, p.y, 4) - .5) * .4
+    i = (5.4 if p.side == "L" else 2.6) + n * 2.2 - 1.1 + (p.up < 1 and p.side == "L")
+    return pick(r, i - (r is not R["grey"]))
+
+
+def rim(p):
+    return R["grey"][8 if p.before != "rim" or p.under != "rim" and dice(p.x) > .4 else 6]
+
+
+def post(p):
+    return R["tan"][5 if p.left < 1 else 2]
+
+
 def ramped(name, lo=0, hi=None, rough=0.0, scale=(1.0, 1.0), dither=.5):
     r = R[name]
     top = len(r) - 1 if hi is None else hi
@@ -306,37 +374,27 @@ def gravel(p):
 
 
 def ashes(p):
-    if dice(p.x, p.y, 21) > p.top * 2.0 - .12:
+    if dice(p.x // 2, p.y, 21) > p.top * 3 - .05:
         return None
-    n = soft(p.x, p.y, 3, 1.4, 8) + (dice(p.x, p.y, 2) - .5) * .6
-    return pick(R["ash"], 1 + n * 4.8)
-
-
-CLAMP = (0, 22)     # the middle of the clamp
+    n = soft(p.x, p.y, 3.5, 1.4, 8) + (dice(p.x // 2, p.y, 2) - .5) * .35
+    return pick(((75, 67, 59), (99, 87, 75), (115, 103, 87), (135, 123, 107), (159, 147, 131)), n * 5)
 
 
 def turf(p):
-    """Earth over the clamp: sooty at the top, open where wood is still being piled up."""
+    """Earth over the clamp: sooty at the top."""
     e, a = R["earth"], R["ash"]
     n = (dice(p.x, p.y, 3) - .5) + (soft(p.x, p.y, 4, 3, 9) - .5) * .8
-    turn = math.degrees(math.atan2((p.Y - CLAMP[1]) * METRIC[1], (p.X - CLAMP[0]) * METRIC[0]))
-    edge = 27 - max(0, p.Z - 9) * 1.1 + n * 7
-    if abs(turn + 112) < edge and p.Z < 20 + n * 2:
-        # sawn ends of the logs inside
-        row = int(p.y // 3)
-        i, j = (p.x + row % 2 * 2) % 4, int(p.y % 3)
-        if abs(turn + 112) > edge - 4 or i == 0 or j == 0 and (p.x + row) % 3 == 0:
-            return R["bark"][0 if n < .2 else 1]
-        return R["tan"][5 - (j == 2) - (i == 3) - (n < -.35)]
-    i = .6 + p.tone * 7 + n * 1.7
-    if p.Z > 17 + n * 5:
-        return pick(a, i * .75)
-    return pick(e, i)
+    # few hard steps, as painted by hand: straw-coloured light, brown, dark foot
+    v = p.tone + n * .16 + (soft(p.x, p.y, 5, 3, 31) - .5) * .22
+    k = 0 if v < .22 else 1 if v < .42 else 2 if v < .66 else 3 if v < .86 else 4
+    if p.Z > 24 + n * 5:
+        return ((35, 39, 35), (55, 63, 55), (75, 67, 59), (99, 87, 75), (115, 103, 87))[k]
+    return ((67, 47, 15), (91, 67, 31), (119, 91, 51), (139, 99, 55), (167, 131, 83))[k]
 
 
 def cone(p):
     """Coal: black with blinking edges on the light's side."""
-    n = dice(p.x, p.y, 4)
+    n = dice(p.x // 2, p.y // 2, 4) + (dice(p.x, p.y, 4) - .5) * .5
     if p.tone < .4:
         return R["grey"][1 + (n > .9)] if n > .72 else (0, 0, 0)
     return pick(R["grey"], 1.2 + n * 3.6 + (p.tone > .7) * .7) if (p.x + p.y) % 2 or n > .5 else R["grey"][1]
@@ -364,12 +422,14 @@ MATS = dict(
     planks=lambda p: boards(p, "tan"),
     tile=lambda p: tiles(p, "tile"), orange=lambda p: tiles(p, "orange"), red=lambda p: tiles(p, "red"),
     brown=lambda p: tiles(p, "brown"), slate=lambda p: tiles(p, "slate"), straw=lambda p: tiles(p, "straw"),
+    deep=deep, masonry=masonry, rim=rim, post=post, beamstone=lambda p: R["plaster"][7 if p.up < 1 else 5 if p.down else 3],
+    billets=billets, bench=bench, gloom=lambda p: R["plaster"][4 if two(1, 0, p) else 3],
     marble=ramped("plaster", 2, 8, .05, dither=.2), ledge=lambda p: R["plaster"][{"L": 7, "R": 4}.get(p.side, 8) - (dice(p.x, p.y) < .12)], beam=ramped("tan", 1, 6, .2),
-    rail=railing, logends=logends, upright=upright, crop=crop, iron=ramped("steel", 0, 7, .1), copper=ramped("copper", 1, 8, .05),
+    rail=railing, logends=logends, upright=upright, crop=crop, iron=ramped("steel", 0, 7, .1), copper=ramped("copper", 0, 6, .05),
     clay=ramped("red", 2, 8, .15), pot=ramped("copper", 2, 7, .1), stone=ramped("grey", 2, 8, .3),
     turf=turf, leaf=ramped("leaf", 0, 5, .7), coal=cone, fire=fire, flat=flat, beds=beds,
-    bark=ramped("bark", 0, 6, .4, (1, 3)), cut=ramped("tan", 4, 6, .5), glass=ramped("glass", 0, 5, 0),
-    water=lambda p: R["water"][4] if p.up == 2 and p.left in (2, 3, 4) else R["water"][0 if p.up < 1 else 1 + (soft(p.x, p.y, 3, 1.5, 6) > .5)], linen=ramped("linen", 0, 5, .2), gold=ramped("gold", 0, 3, .2),
+    bark=ramped("bark", 0, 6, .4, (1, 3)), cut=ramped("tan", 4, 6, .5), glass=ramped("bottle", 0, 5, 0),
+    water=water, linen=ramped("linen", 0, 5, .2), gold=ramped("gold", 0, 3, .2),
     staves=ramped("wood", 1, 7, .35, (2, 9)),
 )
 ROOFS = {"tile", "orange", "red", "brown", "slate", "straw"}
@@ -495,6 +555,9 @@ class Canvas:
                 lx, ly = int((P[0] + SHADOW[0] * P[2] + 100) * self.LS), int((P[1] + 100) * self.LS)
                 inside = 0 <= ly < self.sun.shape[0] and 0 <= lx < self.sun.shape[1]
                 p.shade = bool(inside and self.sun[ly, lx] > P[2] + 2.5)
+                if p.side == "R" and p.shade:
+                    ly = int((P[1] - 5 + 100) * self.LS)
+                    p.shade = bool(0 <= ly and self.sun[ly, lx] > P[2] + 4)
                 if mat in ("gravel", "ashes"):
                     c = np.array(pts)[:, :2].mean(0)
                     r = max(np.hypot(*(np.array(a[:2]) - c)) for a in pts)
@@ -508,15 +571,13 @@ class Canvas:
         return self
 
     # ---- by hand
-    def stamp(self, x, y, rows, colors, behind=False):
+    def stamp(self, x, y, rows, colors, what="stamp"):
         """Small things drawn as letters; '.' leaves the picture as it is."""
         for j, row in enumerate(rows):
             for i, c in enumerate(row):
                 if c != "." and 0 <= y + j < self.h and 0 <= x + i < self.w:
-                    if behind and self.solid[y + j, x + i]:
-                        continue
                     self.rgb[y + j, x + i], self.solid[y + j, x + i] = colors[c], True
-                    self.what[y + j, x + i] = "stamp"
+                    self.what[y + j, x + i] = what
 
     def bush(self, x, y, w, h, ramp="leaf", seed=0, density=.8):
         """Leaves in a heap, lighter at the upper left; `y` is the ground."""
@@ -585,7 +646,7 @@ class Canvas:
                             solid[y - 1, x] = True
                             if n < .35:
                                 rgb[y, x], solid[y, x] = t[4 if n > .15 else 3], True
-                    elif dice(x, y, 9) > .12:
+                    else:
                         shade[y, x] = True
         return rgb, solid, shade & ~solid
 
@@ -601,10 +662,12 @@ class Canvas:
                 rgb[y, x] = swap[c]
         F = self.model.faces
         for (x, y), p in self.info.items():
-            if not self.solid[y, x] or self.what[y, x] in ("stamp", "bush", "glow", "water", "gravel", "ashes"):
+            if not self.solid[y, x] or self.what[y, x] in ("stamp", "bush", "fire", "glow", "water", "gravel", "ashes"):
                 continue
             mat, nz = F[p.n][1], self.normals[p.n][2]
             lit = p.tone > .55
+            if mat == "turf" and p.Z > 23 + soft(p.x, p.y, 3, 2, 5) * 3:
+                continue        # warm
             if nz > .35 and mat != "black":
                 patch = soft(p.x + p.y, p.y - p.x * .4, 9, 6, 77 + p.seed) + (dice(p.x, p.y, 1) - .5) * .06
                 bare = patch > .58 and mat in ROOFS and p.up > 1 and p.down > 0
@@ -612,7 +675,7 @@ class Canvas:
                     continue
                 n = soft(p.x, p.y, 3, 2, 70)
                 rgb[y, x] = pick(SNOW, (5.4 if lit else 1.6) + n * 2.6 + (p.up < 1 and 1))
-            elif nz > .12 and dice(p.x, p.y, 6) > .35:
+            elif nz > .3 and dice(p.x, p.y, 6) > .35:
                 rgb[y, x] = pick(SNOW, 5 + 2 * dice(p.x, p.y))
         # icicles and drifts on ledges
         for x in range(self.w):
@@ -624,7 +687,7 @@ class Canvas:
                     continue
                 if dice(x // 1, y // 9, 90) < .42:
                     continue
-                k = 1 + int(dice(x, 91) ** 2.2 * 7)
+                k = 1 + int(dice(x, 91) ** 2.2 * (7 if F[p.n][1] in ROOFS else 3))
                 for j in range(1, k + 1):
                     if y + j < self.h and solid[y + j, x]:
                         rgb[y + j, x] = pick(SNOW, 7 if j < k else 5)
