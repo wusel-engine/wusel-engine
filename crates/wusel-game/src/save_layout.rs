@@ -56,5 +56,17 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     if from < 6 {
         // the ground around trees and stones (once the rules are there)
         g.old_ground = true;
+        // ports did without a worker and never asked for one
+        let ports: Vec<_> = (g.entities.iter())
+            .filter(|e| e.alive)
+            .filter(|e| {
+                matches!(&e.kind, crate::entity::Kind::Building(b)
+                    if b.site.is_none() && crate::trade::is_port(b.btype))
+            })
+            .map(|e| e.id)
+            .collect();
+        for id in ports {
+            g.sched.register(id, crate::eco::PILE_TICKS);
+        }
     }
 }

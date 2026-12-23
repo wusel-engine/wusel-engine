@@ -800,6 +800,37 @@ fn transport_ship_carries_goods_between_ports() {
     eprintln!("no map with two port sites for one player");
 }
 
+/// A carrier works in every port, a market place needs nobody. Ports of older
+/// saves had none: they call one after loading.
+#[test]
+fn ports_call_a_carrier() {
+    let Some(mut g) = game("Map/Campaign/MCD2_viking1.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[1].start;
+    let port = (52..=57).find_map(|t| place_near(&mut g, 2, t, start, 70)).expect("port");
+    let market = place_near(&mut g, 2, bt("MARKETPLACE"), start, 40).expect("market place");
+    let at = g.entities.get(port).unwrap().pos;
+    for _ in 0..3 {
+        let c = g.free_cell_near(at).unwrap();
+        g.spawn_settler(2, 1, c).unwrap();
+    }
+    // as an older release left it: waiting, but not on the schedule
+    g.sched.unregister(port);
+    let worker = |g: &Game, id: Id| {
+        let b = g.entities.building(id).unwrap();
+        (b.worker != 0, b.worker_inside)
+    };
+    run(&mut g, 100);
+    assert_eq!(worker(&g, port), (false, false));
+    wusel_game::save_layout::upgrade(&mut g, 5);
+    run_until(&mut g, 3000, |g| worker(g, port) == (true, true)).expect("the port's worker");
+    run(&mut g, 200);
+    assert_eq!(worker(&g, port), (true, true), "he stays there");
+    assert_eq!(worker(&g, market), (false, false));
+}
+
 /// Deterministic with snapshot resume while vehicles fight, ferry and trade.
 #[test]
 fn vehicles_deterministic_and_resumable() {
