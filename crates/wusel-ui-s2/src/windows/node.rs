@@ -82,7 +82,7 @@ const HOUSES: [Building; 13] = [
     Building::Catapult,
 ];
 const CASTLES: [Building; 5] =
-    [Building::Farm, Building::PigFarm, Building::DonkeyBreeding, Building::Fortress, Building::Harbor];
+    [Building::Farm, Building::PigFarm, Building::DonkeyBreeding, Building::Harbor, Building::Fortress];
 const MINES: [Building; 4] =
     [Building::GoldMine, Building::IronMine, Building::CoalMine, Building::GraniteMine];
 
