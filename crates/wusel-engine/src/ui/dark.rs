@@ -3,6 +3,9 @@
 //! have to say. The pages are those of the Romans, whose files the tribe has.
 
 use super::{Extra, Ui, labels_below, tables};
+use crate::objects::SpriteCache;
+use crate::sprite::SpriteRef;
+use wusel_formats::gfx::GfxFile;
 use wusel_formats::guidat::Control;
 use wusel_game::dark::set::{self, HOUSES};
 use wusel_game::dark::{ENDLESS, ORDER_SLOTS, play};
@@ -54,7 +57,61 @@ pub(super) fn makes(g: &Game, id: Id) -> bool {
     })
 }
 
+/// A picture made smaller, every new pixel the mean of those it covers.
+fn smaller(rgba: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize)) -> Vec<u8> {
+    let mut out = Vec::with_capacity(nw * nh * 4);
+    let span = |i: usize, old: usize, new: usize| i * old / new..((i + 1) * old).div_ceil(new).min(old);
+    for y in 0..nh {
+        for x in 0..nw {
+            let (mut sum, mut n) = ([0u32; 4], 0);
+            for oy in span(y, h, nh) {
+                for ox in span(x, w, nw) {
+                    let p = &rgba[(oy * w + ox) * 4..][..4];
+                    let a = u32::from(p[3]);
+                    (0..3).for_each(|k| sum[k] += u32::from(p[k]) * a);
+                    sum[3] += a;
+                    n += 1;
+                }
+            }
+            let a = sum[3].max(1);
+            out.extend([sum[0] / a, sum[1] / a, sum[2] / a, sum[3] / n.max(1)].map(|v| v as u8));
+        }
+    }
+    out
+}
+
 impl Ui {
+    /// Picture `(set, image, grey)` as big as it is shown in a frame of this
+    /// size.
+    pub(super) fn small_pic(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: &mut SpriteCache,
+        gfx: &GfxFile,
+        (set, i, grey): (u32, usize, bool),
+        frame: [f32; 2],
+    ) -> Option<SpriteRef> {
+        let key = (set, i, grey, frame[0] as u32, frame[1] as u32);
+        if let Some(s) = self.small_pics.get(&key) {
+            return Some(*s);
+        }
+        let im = gfx.image_for(i, 0).ok()?;
+        let (w, h) = (im.width as f32, im.height as f32);
+        let k = (frame[0] / w).min(frame[1] / h).min(1.0);
+        let size = (((w * k) as usize).max(1), ((h * k) as usize).max(1));
+        let mut rgba = smaller(&im.rgba, (im.width as usize, im.height as usize), size);
+        if grey {
+            for p in rgba.chunks_mut(4) {
+                let mean = p[..3].iter().map(|&c| u16::from(c)).sum::<u16>() / 3;
+                p[..3].fill(mean as u8);
+            }
+        }
+        let s = cache.atlas.add(device, queue, size.0 as u32, size.1 as u32, &rgba, [0.0, 0.0]);
+        self.small_pics.insert(key, s);
+        Some(s)
+    }
+
     /// The pages for building are the tribe's from now on.
     fn dark_pages(&mut self) {
         let mut cells = self.dark_cells().into_iter();
@@ -162,7 +219,9 @@ impl Ui {
                 self.set_hidden(c, l.id, !on);
             }
         }
-        let (x, mut y) = (f32::from(cont.x) + 14.0, f32::from(cont.y) + 136.0);
+        // (below the row of signs a site has)
+        let top = if b.site.is_some() { 172.0 } else { 136.0 };
+        let (x, mut y) = (f32::from(cont.x) + 14.0, f32::from(cont.y) + top);
         let mut line = |ui: &mut Ui, text: String| {
             ui.extras.push(Extra::label([x, y, 184.0, 18.0], text));
             y += 20.0;
@@ -201,9 +260,7 @@ impl Ui {
             let shown = if now >= ENDLESS { "\u{221e}".to_string() } else { now.to_string() };
             self.extras.push(Extra::label([x, y, 106.0, 16.0], format!("{}: {shown}", tr!(key))));
             let price = play::unit_price(stype).map_or(0, |p| p.0);
-            let mut cost = Extra::label([x, y + 13.0, 106.0, 14.0], tr!("ui-dark-each", mana = price));
-            cost.font = 1;
-            self.extras.push(cost);
+            self.extras.push(Extra::label([x + 8.0, y + 14.0, 98.0, 14.0], tr!("ui-dark-each", mana = price)));
             let set = |count: u8| vec![Command::DarkTempleOrder { player, slot: slot as u8, count }];
             let less = if now >= ENDLESS { ENDLESS - 1 } else { now.saturating_sub(1) };
             let more = if now >= ENDLESS { ENDLESS } else { (now + 1).min(ENDLESS - 1) };
@@ -228,5 +285,20 @@ impl Ui {
             let rect = [x + i as f32 * 93.0, y, 90.0, 20.0];
             self.extras.push(Extra::button(rect, tr!(key), vec![Command::TowerCommand { id, op }]));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::smaller;
+
+    #[test]
+    fn a_smaller_picture_is_the_mean() {
+        let (white, none) = ([255, 255, 255, 255], [0, 0, 0, 0]);
+        let four = [white, none, white, none].concat();
+        // two by two: half covered, still white
+        assert_eq!(smaller(&four, (2, 2), (1, 1)), [255, 255, 255, 127]);
+        assert_eq!(smaller(&four, (2, 2), (2, 2)), four);
+        assert_eq!(smaller(&[9; 7 * 5 * 4], (7, 5), (3, 2)).len(), 24);
     }
 }

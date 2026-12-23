@@ -1630,7 +1630,8 @@ impl Scene {
                         continue;
                     };
                     let own_tint = tint;
-                    let part = |i: usize| (u16::from(own_tint[i]) * u16::from(look.tint[i]) / 255) as u8;
+                    let colour = crate::sprite::linear([look.tint[0], look.tint[1], look.tint[2], 255]);
+                    let part = |i: usize| (u16::from(own_tint[i]) * u16::from(colour[i]) / 255) as u8;
                     let tint = [part(0), part(1), part(2), own_tint[3]];
                     let at = hpos(e.pos);
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);

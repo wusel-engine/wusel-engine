@@ -264,7 +264,7 @@ ui-dark-mana = Mana: { $n }
 ui-dark-each = { $mana } mana each
 ui-dark-slaves = Slaves at work: { $n } of { $max }
 ui-dark-sphere = Mana per mushroom: { $n }
-ui-dark-garrison = Inside: { $bows } bowmen, { $swords } swordsmen
+ui-dark-garrison = Inside: { $bows } bow, { $swords } sword
 ui-dark-fill = Fill
 ui-dark-empty = Keep one
 

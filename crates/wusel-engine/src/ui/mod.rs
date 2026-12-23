@@ -273,6 +273,8 @@ pub struct Ui {
     pub screen: (u32, u32),
     /// Greyed building pictures (building set, image).
     grey_pics: HashMap<(u32, usize), SpriteRef>,
+    /// The Dark Tribe's houses on its build page: set, image, grey, size.
+    small_pics: HashMap<(u32, usize, bool, u32, u32), SpriteRef>,
     white: Option<SpriteRef>,
     /// Pointer position (for slider drags).
     pointer: (f32, f32),
@@ -450,6 +452,7 @@ impl Ui {
             player: 1,
             screen: (1600, 900),
             grey_pics: HashMap::new(),
+            small_pics: HashMap::new(),
             white: None,
             pointer: (0.0, 0.0),
             script: Default::default(),
@@ -1291,7 +1294,10 @@ impl Ui {
                     let Some((i, _)) = gfx.layer_frames(layers.start + 1) else {
                         continue;
                     };
-                    let s = if grey {
+                    let s = if self.dark {
+                        // (nobody has drawn small pictures of its big houses)
+                        self.small_pic(device, queue, cache, gfx, (set, i, grey), [r[2], r[3]])
+                    } else if grey {
                         match self.grey_pics.get(&(set, i)) {
                             Some(s) => Some(*s),
                             None => gfx.image_for(i, 0).ok().map(|im| {
