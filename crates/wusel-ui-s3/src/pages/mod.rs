@@ -15,7 +15,7 @@ use crate::{
     geom::{Rect, rect},
     guest::Guest,
     item::{Act, Item, button},
-    kinds::{Arm, House, Miracle, settler_icon},
+    kinds::{Arm, House, Miracle, is_made_by, settler_icon},
     layout::Sheet,
     look::{Look, Pic, Size, Thing, fill},
     options::Options,
@@ -148,7 +148,10 @@ impl Ctx<'_> {
     }
 
     pub fn good_pic(&self, good: Good) -> Pic {
-        self.of_player(good.icon().map_or(Pic::White, |i| self.pic(i)), Thing::Good(good))
+        let usual = good.icon().map_or(Pic::White, |i| self.pic(i));
+        // A tribe has one picture for all drinks: only its own looks like that.
+        let is_own = is_made_by(good, self.game.people(), self.game.guest());
+        if is_own { self.of_player(usual, Thing::Good(good)) } else { usual }
     }
 
     /// Of a building that somebody of the people, or a guest like them, has built.

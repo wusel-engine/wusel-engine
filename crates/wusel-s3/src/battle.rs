@@ -9,7 +9,8 @@ use crate::command::Command;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{Arm, MovableKind};
-use crate::movable::units;
+use crate::movable::{machine, units};
+use crate::player::Player;
 use crate::state::{State, World};
 
 /// How far from the start soldiers may be placed.
@@ -36,6 +37,25 @@ pub fn muster(w: &mut World<'_>, player: u8, count: usize) -> usize {
         w.add_movable(kind, player, p);
     }
     places.len()
+}
+
+/// Every player gets so many machines of the own kind, with all they need, close enough to the
+/// nearest tower of an enemy to shoot at it.
+pub fn besiege(state: &mut State, count: usize) {
+    for player in 0..state.players.len() as u8 {
+        let Player { start, people, .. } = state.players[player as usize];
+        let nearest = state.read().and_then(|r| r.enemy_towers(player, start).first().map(|b| b.door()));
+        let Some(to) = nearest else { continue };
+        let movables = state.with(|w| {
+            let is_free = |w: &World<'_>, p: Pos| w.g.inside(p) && !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody;
+            let places: Vec<Pos> = rings(to, 16, 24).filter(|&p| (p.x + p.y) % 4 == 0 && is_free(w, p)).take(count).collect();
+            let all: Vec<MovableId> = places.iter().map(|&p| w.add_movable(MovableKind::machine_of(people), player, p)).collect();
+            all.iter().for_each(|&id| machine::fill(w, id));
+            all
+        });
+        state.players[player as usize].mana.add(1000);
+        let _ = state.apply(player, &Command::Move { movables: movables.unwrap_or_default(), to });
+    }
 }
 
 /// Sends all free soldiers of every player to the nearest tower of an enemy.
