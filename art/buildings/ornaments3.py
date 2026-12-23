@@ -70,22 +70,24 @@ def roman2():
 
 
 def roman3():
-    """A round bed of flowers with an urn in its middle."""
+    """A round bed of flowers in a kerb of brick, a big jar with a laurel in its middle."""
     marble, blue, clay, gold, bronze, water, red, leaves = rome_()
-    rock_ring(20, 4.6, marble, 22)
-    ground(19, M["earth"], z=2)
-    yellow_, white = flat("yolk", (200, 130, 0), (250, 200, 16), (255, 244, 120)), flat("petalwhite", (190, 180, 180), (240, 236, 236), (255, 255, 255))
-    for i in range(130):
-        a, q = i * 2.4, 6 + 12 * math.sqrt((i + 1) / 131)
-        leaf((q * math.cos(a), q * math.sin(a), 3 + rnd.random() * 2.4), (-.4, -.3, 1), 2.2, leaves[i % 3])
-    for r, n, m, h in ((17, 22, red, 5.4), (13, 17, yellow_, 6.6), (9.4, 12, white, 7.8)):
+    walls, tiles, ridge, brick, slate, boards_ = rome()
+    bricks((0, 0), [(21.4, 0), (21.4, 4)], brick, 4, 7, 3.4)
+    rock_ring(20.4, 3.6, walls[2], 26, z=3.4)
+    ground(19, M["earth"], z=3)
+    sun = flat("yolk", (190, 116, 0), (244, 182, 14), (255, 234, 100))
+    for i in range(210):
+        a, q = i * 2.4, 6 + 12.6 * math.sqrt((i + 1) / 211)
+        leaf((q * math.cos(a), q * math.sin(a), 4 + rnd.random() * 3), (-.4, -.3, 1), 2.5, leaves[i % 2])
+    for r, n, m, h, big in ((16, 13, red, 7.4, 3.1), (10.6, 8, sun, 8.6, 3.1)):
         for i in range(n):
-            a = 2 * math.pi * (i + .3 * rnd.random()) / n
-            blossom((r * math.cos(a), r * math.sin(a), h), 2.4, m, yellow_ if m is not yellow_ else red)
-    z = steps(((7, 7, 9), (9, 9, 2)), blue)
-    lathe((0, 0, z), fine([(2, 0), (1.8, 2), (5.4, 6), (6, 10), (4, 13), (5.6, 15)]) + [(4.6, 14.6)], marble, 24, .1)
-    shrub((0, 0, z + 17), (5, 5, 4.4), leaves, 60, 2)
-    flowers(lambda i: (4.4 * math.cos(i * 1.1), 4.4 * math.sin(i * 1.1), z + 19 + i % 3), 8, 2.2, [red], yellow_)
+            a = 2 * math.pi * (i + .25 * rnd.random()) / n
+            blossom((r * math.cos(a), r * math.sin(a), h), big, m, sun if m is red else red, 6)
+    z = steps(((10, 10, 9), (12, 12, 2.4)), blue)
+    lathe((0, 0, z), fine([(3.6, 0), (3, 2), (7.4, 7), (8, 12), (5.6, 16), (7, 18.4)]) + [(6, 18)], clay, 26, .1)
+    lathe((0, 0, z + 10), [(7.6, 0), (8.6, .3), (8.6, 1.6), (7.6, 2)], gold, 26, 0)
+    shrub((0, 0, z + 25), (8.4, 8.4, 8.6), leaves, 130, 2.3)
 
 
 def roman4():
@@ -268,53 +270,61 @@ def roman10():
 
 
 def roman11():
-    """A sundial."""
+    """A sundial: rings of gold like a globe, an arrow through them, on a short column."""
     marble, blue, clay, gold, bronze, water, red, leaves = rome_()
-    z = rounds(((21, 3), (15, 3)), blue)
+    walls, tiles, ridge, brick, slate, boards_ = rome()
+    bricks((0, 0), [(20, 0), (20, 4)], walls, 4, 8, 3)
+    lathe((0, 0, 3.6), [(20.4, 0), (20.8, .4), (20.4, 1.6), (.2, 1.7)], marble, 36, .15)
     for i in range(12):
         a = 2 * math.pi * i / 12
-        box((18 * math.cos(a), 18 * math.sin(a), 3), (3.4, 1.6, .8), bronze, a, wear=0)
-    lathe((0, 0, z), fine([(6, 0), (4, 3), (3.4, 12), (5.6, 17)]), marble, 20, .1)
-    n = Vector((-.42, -.36, .83))
-    c = Vector((0, 0, z + 21))
-    disc(c, n, 13, marble, bronze, False, 3)
-    u = n.cross(Vector((0, 0, 1))).normalized()
-    v = n.cross(u)
-    for i in range(12):
-        a = 2 * math.pi * i / 12
-        e = u * math.cos(a) + v * math.sin(a)
-        stick(c + n * 1.4 + e * 8.4, c + n * 1.4 + e * 11.2, .7, M["dark"], n=5)
-    top = c + n * 12 - v * 3
-    f, g = c + n * 1 + v * 7, c + n * 1 - v * 4
-    q = u * .9
-    mesh("gnomon", [f + q, g + q, top + q, f - q, g - q, top - q], [(0, 1, 2), (5, 4, 3), (0, 2, 5, 3), (1, 4, 5, 2), (0, 3, 4, 1)], gold)
+        box((17 * math.cos(a), 17 * math.sin(a), 5.2), (4.4, 2, .9), [red, bronze][i % 3 > 0], a, wear=0)
+    z = steps(((13, 13, 3.4),), blue, z=5)
+    column((0, 0, z), 4.4, 21, marble, 11)
+    c = Vector((0, 0, z + 33))
+    turn = lambda a, t, w: Vector((math.cos(a) * math.cos(w) - math.sin(a) * math.cos(t) * math.sin(w), math.cos(a) * math.sin(w) + math.sin(a) * math.cos(t) * math.cos(w), math.sin(a) * math.sin(t)))
+    for r, t, w, m, k in ((12, 1.5708, .15, gold, 1.25), (11.4, 1.5708, 1.9, bronze, 1.1), (12.4, .62, 2.36, gold, 1.5)):
+        tube([c + turn(2 * math.pi * i / 32, t, w) * r for i in range(33)], k, m, 7)
+    tube([c + Vector((0, 0, -13.4)), c + Vector((0, 0, -9.6))], [2.6, 1.6], gold, 10)
+    d = Vector((-.5, .32, .8)).normalized()
+    stick(c - d * 17, c + d * 15, .95, M["iron"], n=7)
+    u = d.cross(Vector((0, 0, 1))).normalized()
+    v = d.cross(u)
+    tube([c + d * 14, c + d * 19.6], [2.9, .1], gold, 8)
+    for e in (u, v, -u, -v):
+        mesh("vane", [c - d * 17, c - d * 12, c - d * 14.6 + e * 4, c - d * 19 + e * 4], [(0, 1, 2, 3)], red)
+    egg(c, 3.2, blue)
 
 
 def roman12():
-    """A bower of roses."""
+    """An arbour: a small roof of clay tiles on four posts, a bench of marble in it, roses that climb."""
     marble, blue, clay, gold, bronze, water, red, leaves = rome_()
-    pink = flat("rose", (170, 40, 70), (236, 100, 130), (255, 190, 206))
-    line = [(-19, 0), (-19.4, 22), (-15, 34), (0, 41), (15, 34), (19.4, 22), (19, 0)]
-    for x in (-6, 7):
-        curve([(x, a, b) for a, b in line], 1.9, M["beam"], 8, .1)
-    for a, b in ((-19.4, 12), (-19.4, 23), (-14, 35), (0, 41.4), (14, 35), (19.4, 23), (19.4, 12)):
-        stick((-9, a, b), (10, a, b), 1.2, M["plank"], cut=M["cut"])
+    walls, tiles, ridge, brick, slate, boards_ = rome()
+    for w in shaft(-18, -18, 18, 18, 0, 4):
+        blocks(w, walls, 4, 8, 3, even=.5, gap=.06)
+    mesh("floor", [(-17, -17, 3.6), (17, -17, 3.6), (17, 17, 3.6), (-17, 17, 3.6)], [(0, 1, 2, 3)], walls[2])
+    for x in (-13.6, 13.6):
+        for y in (-13.6, 13.6):
+            box((x, y, 3.4), (7, 7, 5), walls[2], wear=.3)
+            beam((x, y, 8), (x, y, 38), 3.8, M["beam"])
+    for k in (-13.6, 13.6):
+        beam((k, -17, 37), (k, 17, 37), 3.6, M["plank"])
+        beam((-17, k, 37), (17, k, 37), 3.6, M["plank"])
+    tiled_pavilion((0, 0, 0), 20.5, 39.4, 54, 2, 5, 3.6, tiles, ridge, M["plank"], 1.4, .4, 4)
+    egg((0, 0, 56), (2.6, 2.6, 3), gold)
+    box((4, 0, 8), (8, 21, 2.6), marble)
+    box((8.6, 0, 9), (2.4, 21, 10), marble)
+    for y in (-8, 8):
+        box((4, y, 3.6), (6, 3, 4.8), blue)
     r = random.Random(5)
-    q = smooth_line([(0, a, b) for a, b in line], 12)
-    for i in range(330):
-        p = q[int(r.random() * len(q))]
-        o = Vector((0, p.y, p.z - 14))
-        x = r.random() * 21 - 10
-        if p.z < 14 and r.random() < .55:
-            continue
-        d = Vector((-.3, p.y * .05, .8))
-        leaf((x, p.y * (1 + .16 * r.random()), p.z + 3.4 * r.random() - .6), d, 2.4, leaves[i % 3])
-    for i in range(34):
-        p = q[int((i + .5) / 34 * len(q))]
-        blossom((r.random() * 18 - 11, p.y * 1.13 - .6, p.z + 2.6), 2.7, red if i % 3 else pink, pink if i % 3 else red, 6)
-    box((3, 0, 6), (7, 24, 2.4), marble)
-    for y in (-9, 9):
-        box((3, y, 0), (6, 3, 6), blue)
+    for (x, y), turns in (((-13.6, 13.6), 1), ((13.6, -13.6), 0)):
+        for i in range(95):
+            h = 4 + 34 * r.random()
+            a = r.random() * 6.283
+            q = 3.4 + 1.4 * r.random() + (2.4 if h < 12 else 0)
+            leaf((x + q * math.cos(a), y + q * math.sin(a), h), (math.cos(a) - .2, math.sin(a) - .2, .7), 2.4, leaves[i % 2])
+        for i in range(8):
+            a = math.pi * (.95 + .7 * r.random())
+            blossom((x + 5.2 * math.cos(a), y + 5.2 * math.sin(a), 7 + 3.9 * i), 2.9, red, gold, 6, (math.cos(a), math.sin(a), .5))
 
 
 # ---- Egyptians: golden stone, blue and gold bands, black basalt --------------------------------------------------------
@@ -679,29 +689,29 @@ def roof4(at, half, z, rise, tile, hip, trim, rows=4, flat_=2.0, turnup=4.0, see
 
 
 def asian1():
-    """A lantern of stone with a light in it."""
+    """A lantern of stone with a light in it below a small roof of green tiles."""
     wood, gold, tile, pale, white, bamboo, moss, bronze, leaves = jade()
-    z = steps(((24, 24, 3), (18, 18, 3)), pale[1])
-    lathe((0, 0, z), fine([(6.4, 0), (4.4, 3), (4, 12), (5.6, 16)]), pale[0], 16, .2)
-    z += 16
-    lathe((0, 0, z), [(5, 0), (9.4, 2.6), (9.6, 4.6), (.1, 4.6)], pale[0], 8, .1, smooth=False)
-    z += 4.6
-    glow = material("lamp", [(255, 170, 20), (255, 238, 130)], (.4, .4, .4), bump=0, emit=.9)
-    box((0, 0, z), (10, 10, 13), glow, wear=0)
-    for x, y in ((-5, -5), (5, -5), (-5, 5), (5, 5)):
-        box((x * 1.12, y * 1.12, z), (2.8, 2.8, 13.4), pale[0], wear=.2)
-    box((-5.6, 0, z), (1, 1.2, 13), pale[1])
-    box((0, -5.6, z), (1.2, 1, 13), pale[1])
-    z += 13.4
-    for i in range(9):
-        q = i / 8
-        w = 11.4 * (1 - q) ** 1.35 + 3
-        box((0, 0, z + i * 1.35), (w * 2 * .86, w * 2 * .86, 1.6), pale[0], wear=.25)
-    for a in range(4):
-        d = Vector((math.cos(a * math.pi / 2 + math.pi / 4), math.sin(a * math.pi / 2 + math.pi / 4), 0))
-        tube([d * 12 + Vector((0, 0, z + .4)), d * 15.4 + Vector((0, 0, z + 1.4)), d * 17 + Vector((0, 0, z + 5))], [2.2, 1.9, .7], pale[0], 7)
-    egg((0, 0, z + 14), (3, 3, 3), pale[0])
-    tube([(0, 0, z + 15), (0, 0, z + 18), (0, 0, z + 21)], [2, 1.5, .1], pale[0], 8)
+    z = steps(((27, 27, 3.4), (20, 20, 3.4)), pale[0])
+    lathe((0, 0, z), fine([(7, 0), (4.8, 3), (4.4, 10), (6, 13)]), pale[0], 16, .2)
+    lathe((0, 0, z + 5), [(4.6, 0), (5.8, .3), (5.8, 1.8), (4.6, 2)], gold, 18, 0)
+    z += 13
+    box((0, 0, z), (20, 20, 3.4), wood, wear=.2)
+    z += 3.4
+    glow = material("lamp", [(255, 160, 16), (255, 236, 126)], (.4, .4, .4), bump=0, emit=.9)
+    box((0, 0, z), (12, 12, 15), glow, wear=0)
+    for x, y in ((-7, -7), (7, -7), (-7, 7), (7, 7)):
+        box((x, y, z), (3, 3, 15.4), wood, wear=.1)
+    for t in (-2.4, 2.4):
+        box((-6.4, t, z), (1, 1, 15), wood, wear=0)
+        box((t, -6.4, z), (1, 1, 15), wood, wear=0)
+    for h in (5, 10):
+        box((-6.4, 0, z + h), (1, 13, 1), wood, wear=0)
+        box((0, -6.4, z + h), (13, 1, 1), wood, wear=0)
+    roof4((0, 0), 16, z + 16, 12, tile, wood, gold, 4, 1.6, 5)
+    tube([(0, 0, z + 27), (0, 0, z + 30.6), (0, 0, z + 32.4), (0, 0, z + 37)], [2.4, 1.3, 2.2, .1], gold, 10)
+    for x, y, a in ((-17, 6, 5), (9, -17, 6)):
+        boulder((x, y, 1.6), (a, a, a * .8), pale[1], a)
+        shrub((x - 3, y - 4, 1.6), (3.4, 3.4, 2.8), leaves, 30, 1.6)
 
 
 def asian2():
@@ -816,42 +826,45 @@ def asian5():
 
 
 def asian6():
-    """Bamboo behind a low fence."""
+    """Bamboo in a box of red lacquer with golden corners."""
     wood, gold, tile, pale, white, bamboo, moss, bronze, leaves = jade()
-    rock_ring(16, 4.4, pale[0], 20)
-    ground(14.6, M["earth"], z=2.4)
+    for w in shaft(-17, -17, 17, 17, 0, 4):
+        blocks(w, pale, 4, 8, 3, even=.5, gap=.06)
+    for w in shaft(-14.6, -14.6, 14.6, 14.6, 3.6, 13):
+        boards(w, 9, wood, 1.4)
+    for x in (-15, 15):
+        for y in (-15, 15):
+            box((x, y, 3.4), (4.6, 4.6, 12), wood, wear=.1)
+            egg((x, y, 17), 2.4, gold)
+    for k in (-15, 15):
+        for h in (5.6, 12):
+            beam((k, -14, h), (k, 14, h), 1.9, gold)
+            beam((-14, k, h), (14, k, h), 1.9, gold)
+    mesh("soil", [(-14, -14, 12), (14, -14, 12), (14, 14, 12), (-14, 14, 12)], [(0, 1, 2, 3)], moss)
     r = random.Random(6)
-    fresh = flat("stalk", (40, 80, 6), (104, 156, 26), (188, 218, 86), .6)
-    for i in range(13):
-        a, q = i * 2.4, 9.4 * math.sqrt((i + .3) / 13)
-        f = Vector((q * math.cos(a), q * math.sin(a), 2))
-        h = 44 + 16 * r.random()
-        t = f + Vector((math.cos(a) * 5 * q / 9, math.sin(a) * 5 * q / 9, h))
-        m = 7
+    fresh = flat("stalk", (52, 84, 6), (124, 166, 30), (212, 232, 104), .6)
+    dark = flat("node", (30, 50, 4), (62, 90, 14), (110, 140, 40), .6)
+    for i in range(9):
+        a, q = i * 2.4 + .5, 9.6 * math.sqrt((i + .3) / 9)
+        f = Vector((q * math.cos(a), q * math.sin(a), 11))
+        t = f + Vector((math.cos(a) * 4 * q / 9, math.sin(a) * 4 * q / 9, 36 + 13 * r.random()))
+        m = 6
         c = [fresh, bamboo][i % 3 == 0]
         for k in range(m):
             u, v = f.lerp(t, k / m), f.lerp(t, (k + 1) / m)
-            w = 1.55 - .1 * k
-            tube([u, u.lerp(v, .1), u.lerp(v, .9), v], [w * 1.25, w, w * .95, w * 1.2], c, 8)
+            w = 2.1 - .13 * k
+            tube([u, v], [w, w * .95], c, 9)
+            tube([v - Vector((0, 0, .5)), v + Vector((0, 0, .5))], w * 1.24, dark, 9)
             if k > 2:
-                for j in range(3):
-                    b = r.random() * 6.283
-                    d = Vector((math.cos(b), math.sin(b), .25))
-                    e = v + d * 6
-                    tube([v, e], [.5, .3], c, 4)
+                for j in range(2):
+                    b = a + (j - .5) * 2.2 + r.random()
+                    e = v + Vector((math.cos(b), math.sin(b), .3)) * 5
+                    tube([v, e], [.6, .4], dark, 5)
                     for x in range(4):
-                        g = b + (x - 1.5) * .5
-                        w_ = Vector((math.cos(g), math.sin(g), -.35 - .2 * r.random()))
-                        s_ = Vector((-w_.y, w_.x, 0)) * 1.1
-                        mesh("leaf", [e, e + w_ * 3 + s_, e + w_ * 7.4, e + w_ * 3 - s_], [(0, 1, 2, 3)], leaves[(i + x) % 3])
-    for i in range(11):
-        a0, a1 = math.pi * (.86 + .86 * i / 10), math.pi * (.86 + .86 * (i + 1) / 10)
-        p, q = (Vector((19.6 * math.cos(a), 19.6 * math.sin(a), 0)) for a in (a0, a1))
-        stick(p, p + Vector((0, 0, 13)), 1.4, wood, n=8)
-        egg(p + Vector((0, 0, 13.6)), 1.7, gold)
-        if i < 10:
-            for z in (5, 10):
-                stick(p + Vector((0, 0, z)), q + Vector((0, 0, z)), .95, bamboo, n=7)
+                        g = b + (x - 1.5) * .62
+                        w_ = Vector((math.cos(g), math.sin(g), -.3 - .25 * r.random()))
+                        s_ = Vector((-w_.y, w_.x, 0)) * 1.9
+                        mesh("leaf", [e, e + w_ * 4 + s_, e + w_ * 9.6, e + w_ * 4 - s_], [(0, 1, 2, 3)], leaves[(i + j) % 3])
 
 
 def asian7():
@@ -878,16 +891,37 @@ def asian7():
 
 
 def asian8():
-    """A garden of raked sand with rocks."""
+    """A garden of raked sand with rocks, a white wall with green tiles on two sides of it."""
     wood, gold, tile, pale, white, bamboo, moss, bronze, leaves = jade()
-    sand = flat("rakedsand", (150, 136, 106), (222, 210, 178), (255, 250, 232), .8, bump=.5)
+    sand = flat("rakedsand", (150, 128, 88), (226, 204, 156), (255, 246, 216), .8, bump=.5)
+    green_ = [flat(f"capping{i}", *c, .5, bump=.4) for i, c in enumerate((((10, 40, 18), (34, 100, 48), (120, 180, 104)), ((6, 30, 14), (22, 74, 36), (84, 146, 80))))]
     q = 23
-    for x, y, sx, sy in ((-q, 0, 3.4, 2 * q + 3), (q, 0, 3.4, 2 * q + 3), (0, -q, 2 * q + 3, 3.4), (0, q, 2 * q + 3, 3.4)):
+    for x, y, sx, sy in ((-q, 0, 3.4, 2 * q + 3), (0, -q, 2 * q + 3, 3.4)):
         box((x, y, 0), (sx, sy, 5), wood, wear=.2)
-    for x, y in ((-q, -q), (q, -q), (-q, q), (q, q)):
-        box((x, y, 0), (5, 5, 7), wood)
-        egg((x, y, 8), 2.2, gold)
-    rocks = ((-6, 7, 8, 7, 12), (6, 11, 5, 5, 8), (10, -9, 7, 6, 6.4))
+    # the wall on the two sides behind
+    plaster = flat("plaster", (170, 148, 108), (230, 212, 172), (255, 248, 224), .3, detail=5, bump=.3)
+    for w, (o, d) in enumerate(((Vector((q, -q, 0)), Vector((0, 1, 0))), (Vector((-q, q, 0)), Vector((1, 0, 0))))):
+        n = Vector((1, 0, 0)) if w == 0 else Vector((0, 1, 0))
+        for k in range(4):
+            p = o + d * (2 * q * k / 3)
+            beam(p, p + Vector((0, 0, 20)), 4, wood)
+        m = o + d * q
+        size = lambda t, h: (t, 2 * q, h) if w == 0 else (2 * q, t, h)
+        box(m, size(3, 18), plaster, wear=0)
+        box(m, size(5, 4.4), pale[1], wear=.3)
+        box(m + Vector((0, 0, 17)), size(4.4, 2.4), wood, wear=0)
+        for side in (-1, 1):
+            for i in range(15):
+                for j in range(2):
+                    a = o + d * (2 * q + 4) * ((i + .5) / 15) - d * 2
+                    e = a + n * side * (1.2 + 3.1 * j) + Vector((0, 0, 24.4 - 2.2 * j))
+                    f = a + n * side * (5 + 3.1 * j) + Vector((0, 0, 21.4 - 2.2 * j))
+                    stick(e, f, 1.75, green_[(i * 7 + j) % 3 > 1], 1.75, .03, 7)
+        stick(o - d * 2.6 + Vector((0, 0, 25)), o + d * (2 * q + 2.6) + Vector((0, 0, 25)), 1.9, green_[1], 1.9, .02, 8)
+    for x, y, h in ((-q, -q, 0), (q, -q, 19), (-q, q, 19), (q, q, 21)):
+        box((x, y, 0), (5.4, 5.4, 8 + h), wood, wear=.1)
+        egg((x, y, 9.6 + h), 2.6, gold)
+    rocks = ((-3, 7, 8, 7, 14), (9, 10, 6, 5, 9), (9, -10, 7, 6, 7))
     n = 110
     v = []
     for j in range(n + 1):
@@ -895,12 +929,12 @@ def asian8():
             x, y = -q + 2 * q * i / n, -q + 2 * q * j / n
             d = min(math.hypot((x - a) / r, (y - b) / t) * (r + t) / 2 for a, b, r, t, _ in rocks)
             w = d if d < 13 else y * .96
-            v.append((x, y, 2.6 + .75 * math.sin(w * 1.95)))
+            v.append((x, y, 2.6 + .9 * math.sin(w * 1.6)))
     mesh("sand", v, [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(n) for i in range(n)], sand, True)
     for i, (x, y, a, b, h) in enumerate(rocks):
-        egg((x, y, 2.6), (a * 1.14, b * 1.14, 1.7), moss, rough=.3)
+        egg((x, y, 2.6), (a * 1.14, b * 1.14, 1.9), moss, rough=.3)
         boulder((x, y, h * .4), (a, b, h), pale[i % 2], 4 + i)
-    shrub((-13, -13, 5), (5, 5, 4.4), leaves, 60, 1.7)
+    shrub((-13, -13, 6), (6, 6, 5.4), leaves, 80, 1.9)
 
 
 def asian9():
@@ -926,24 +960,28 @@ def asian9():
 
 
 def asian10():
-    """A cherry tree in flower."""
+    """A cherry tree in flower inside a rail of red lacquer."""
     wood, gold, tile, pale, white, bamboo, moss, bronze, leaves = jade()
-    pink = [flat(f"cherry{i}", *c, 1.0, bump=.1) for i, c in enumerate((((190, 84, 120), (244, 156, 184), (255, 224, 234)), ((168, 60, 100), (226, 122, 158), (252, 196, 214)), ((214, 160, 176), (252, 214, 224), (255, 248, 250))))]
-    core = material("cherryshade", [(96, 30, 54), (150, 62, 92)], (1, 1, 1), bump=0)
-    bark = flat("bark", (34, 20, 14), (88, 58, 42), (156, 112, 84))
-    for w in shaft(-13, -13, 13, 13, 0, 5):
+    pink = [flat(f"cherry{i}", *c, .6, bump=.1) for i, c in enumerate((((170, 60, 96), (232, 126, 158), (255, 194, 210)), ((140, 36, 74), (204, 90, 128), (244, 164, 188)), ((190, 90, 120), (244, 160, 184), (255, 214, 224))))]
+    core = material("cherryshade", [(70, 14, 36), (120, 36, 66)], (1, 1, 1), bump=0)
+    bark = flat("bark", (30, 16, 10), (92, 54, 34), (170, 112, 74))
+    for w in shaft(-15, -15, 15, 15, 0, 5):
         blocks(w, pale, 5, 7, 3, even=.5, gap=.06)
-    mesh("grass", [(-12, -12, 4.4), (12, -12, 4.4), (12, 12, 4.4), (-12, 12, 4.4)], [(0, 1, 2, 3)], moss)
-    swell([(0, 0, 3), (-2, 1, 14), (2, -1, 24), (0, 0, 36)], [4, 2.9, 2.3, 1.4], bark)
-    crowns = (((-13, 5, 38), (12, 11, 8)), ((11, -8, 40), (12, 11, 8.4)), ((9, 12, 43), (11, 10, 8)), ((-6, -9, 47), (11, 11, 8)), ((3, 3, 55), (12.4, 12, 9)))
+    mesh("grass", [(-14, -14, 4.6), (14, -14, 4.6), (14, 14, 4.6), (-14, 14, 4.6)], [(0, 1, 2, 3)], moss)
+    for x in (-14.6, 0, 14.6):
+        for y in (-14.6, 0, 14.6):
+            if x or y:
+                stick((x, y, 4), (x, y, 14), 1.7, wood, 1.7, .02, 8)
+                egg((x, y, 14.8), 2.2, gold)
+    for k in (-14.6, 14.6):
+        for h in (8, 12):
+            stick((k, -14.6, h), (k, 14.6, h), 1, wood, 1, .02, 7)
+            stick((-14.6, k, h), (14.6, k, h), 1, wood, 1, .02, 7)
+    swell([(0, 0, 3), (-3, 2, 13), (2, -2, 23), (0, 0, 36)], [4.6, 3.4, 2.7, 1.5], bark)
+    crowns = (((-13, 5, 37), (12.6, 11.6, 7.4)), ((11, -8, 39), (12.6, 11.6, 7.6)), ((9, 12, 43), (11, 10, 7.4)), ((-6, -9, 47), (11.6, 11.6, 7.4)), ((3, 3, 55), (12.6, 12.4, 8.4)))
     for at, size in crowns:
-        swell([(0, 0, 20), (Vector(at) * .55 + Vector((0, 0, 10))), at], [1.8, 1.3, .8], bark, 4, 7)
-        shrub(at, size, pink, 150, 2.0, core)
-    r = random.Random(3)
-    for i in range(34):
-        a, q = r.random() * 6.283, 8 + 14 * r.random()
-        x, y = q * math.cos(a), q * math.sin(a)
-        leaf((x, y, 5.2 if max(abs(x), abs(y)) < 13 else .8), (-.2, -.2, 1), 1.1, pink[i % 3])
+        swell([(0, 0, 20), (Vector(at) * .55 + Vector((0, 0, 10))), at], [2, 1.5, .9], bark, 4, 7)
+        shrub(at, size, pink, 105, 2.9, core)
 
 
 def asian11():
@@ -1064,69 +1102,90 @@ def amazon1():
 
 
 def amazon2():
-    """Bent ribs that make an arch of flowers."""
+    """Bent ribs with bands of gold and steel that make an arch, leaves and red flowers on it."""
     wood, maroon, gold, steel, chalk, blue, red, green, crystal, leaves = grove()
-    C = lambda t, x, r=0: Vector((x, -(21 + r) * math.cos(math.pi * t), 4 + (46 + r) * math.sin(math.pi * t) ** .75))
-    for x, w, m in ((-7, 2.2, wood), (-2, 1.5, maroon), (3, 1.5, maroon), (8, 2.2, wood)):
+    C = lambda t, x, r=0: Vector((x, -(21 + r) * math.cos(math.pi * t), 5 + (45 + r) * math.sin(math.pi * t) ** .75))
+    for x, w, m in ((-8, 2.7, wood), (-2.6, 1.7, maroon), (3, 1.7, maroon), (8.6, 2.7, wood)):
         tube([C(i / 20, x) for i in range(21)], w, m, 9)
-    for i in range(1, 20, 2):
-        tube([C(i / 20, -7), C(i / 20, 8)], .9, gold, 6)
+    for t in (.07, .2, .35, .5, .65, .8, .93):
+        for x in (-8, 8.6):
+            tube([C(t - .012, x), C(t + .012, x)], 3.4, steel if x > 0 or t in (.2, .8) else gold, 10)
+        tube([C(t, -8), C(t, 8.6)], 1.3, gold, 6)
     for y in (-21, 21):
-        for w in shaft(-11, y - 5, 12, y + 5, 0, 6):
-            blocks(w, chalk, 3, 6, 2, even=.5, gap=.07)
-        mesh("top", [(-11, y - 5, 6), (12, y - 5, 6), (12, y + 5, 6), (-11, y + 5, 6)], [(0, 1, 2, 3)], chalk[0])
+        for w in shaft(-13, y - 6, 13.6, y + 6, 0, 7):
+            blocks(w, chalk, 3.5, 6, 2, even=.5, gap=.07)
+        mesh("top", [(-13, y - 6, 7), (13.6, y - 6, 7), (13.6, y + 6, 7), (-13, y + 6, 7)], [(0, 1, 2, 3)], chalk[0])
+        for x in (-8, 8.6):
+            lathe((x, y, 6), [(3, 0), (5, .4), (4.6, 3), (3, 3.6)], maroon, 14, .1)
     r = random.Random(5)
 
     def there():
-        t = .05 + .9 * r.random()
-        x = -8 + 17 * r.random()
-        p = C(t, x, 1.4 + r.random())
-        return p, (0, -math.cos(math.pi * t), math.sin(math.pi * t))
-    foliage(there, 210, 2.5, leaves)
-    petals = [flat("rose", (170, 10, 60), (240, 60, 120), (255, 180, 206)), flat("violet", (80, 20, 160), (150, 80, 230), (222, 190, 255)), flat("ivory", (200, 180, 140), (250, 240, 214), (255, 255, 250))]
-    for i in range(34):
-        t = .05 + .9 * (i + r.random()) / 34
-        p = C(t, -8.6 + 15 * r.random() * (i % 2), 3.6)
-        blossom(p, 3.1, petals[i % 3], gold, look=(-.8, -.3 - .5 * math.cos(math.pi * t), .5 + .4 * math.sin(math.pi * t)))
+        t = .16 + .68 * r.random()
+        return C(t, -7 + 14 * r.random(), .6 + 2 * r.random()), (0, -math.cos(math.pi * t), math.sin(math.pi * t))
+    foliage(there, 190, 2.9, leaves[:2])
+    for i in range(11):
+        t = .17 + .66 * (i + .3) / 11
+        blossom(C(t, [-9.6, -2, -10.4][i % 3], 4), 4.2, [red, gold, red, blue][i % 4], [gold, red][i % 4 == 1], 7, look=(-.8, -.3 - .5 * math.cos(math.pi * t), .5 + .4 * math.sin(math.pi * t)))
+    for k in (-1, 1):
+        tube([C(.5, -8 + 3 * k, 1), C(.5, -9 + 5 * k, 7), C(.5, -10 + 10 * k, 13)], [2, 1.5, .2], gold, 8)
 
 
 def amazon3():
-    """A ring of standing stones about a crystal."""
+    """A ring of painted stones with bands of gold, ropes between them, a crystal in their middle."""
     wood, maroon, gold, steel, chalk, blue, red, green, crystal, leaves = grove()
-    moss = flat("moss", (26, 56, 8), (66, 110, 22), (130, 170, 60))
-    ground(24, moss, z=1)
+    lathe((0, 0, 0), [(25, 0), (25.4, .6), (24.6, 3), (.2, 3.1)], chalk[1], 40, .4)
+    lathe((0, 0, 1), [(24.8, 0), (26, .3), (26, 1.8), (24.8, 2.2)], maroon, 40, 0)
+    tops = []
     for i in range(7):
         a = 2 * math.pi * (i + .35) / 7
         d = Vector((math.cos(a), math.sin(a), 0))
-        front = d.x + d.y < -.9
-        h = 13 if front else 24 + 7 * math.sin(i * 2.2)
-        boulder(d * 19 + Vector((0, 0, h * .44)), (4.4, 5.4, h * .66), chalk[i % 2], 3 + i)
-        egg(d * 19.4 + Vector((0, 0, 1)), (6, 6, 1.8), moss, rough=.4)
-        if not front:
-            q = d * 14.6 + Vector((0, 0, h * .6))
-            blossom(q, 2.6, blue if i % 2 else red, gold, 4, (-d.x, -d.y, .2))
-    rounds(((8.4, 3), (6, 3)), chalk[0], z=.6)
-    for x, y, l, h, r in ((0, 0, (0, 0), 25, 4), (-3.4, -2, (-.3, -.2), 14, 2.8), (3, -3, (.24, -.3), 12, 2.6), (1, 3.4, (.1, .3), 15, 2.6)):
-        spike((x, y, 6), l, h, r, crystal)
-    lathe((0, 0, 6), [(6, 0), (6.8, .3), (6.8, 2), (6, 2.4)], gold, 26, 0)
+        low = d.x + d.y < -.9
+        h = 15 if low else 31 + 5 * math.sin(i * 2.2)
+        p = d * 19.6 + Vector((0, 0, 3))
+        m = [wood, chalk[0]][i % 2]
+        lathe(p, fine([(4.8, 0), (5.2, h * .3), (4.4, h * .8), (3, h * .94), (.2, h)]), m, 12, .5)
+        for k, (z, c) in enumerate(((h * .26, gold), (h * .62, steel))):
+            lathe(p + Vector((0, 0, z)), [(4.8, 0), (6, .3), (5.8, 2.2), (4.6, 2.6)], c, 18, 0)
+        if not low:
+            egg(p + d * -4.8 + Vector((0, 0, h * .47)), (2, 2, 2.4), [red, blue][i % 2])
+            tube([p + Vector((0, 0, h - 1)), p + Vector((0, 0, h + 2)) + d * 1.4, p + Vector((0, 0, h + 7)) + d * 4], [2.2, 1.6, .1], gold, 8)
+        tops.append((p + Vector((0, 0, h * .66)), low))
+    for (p, a), (q, b) in zip(tops, tops[1:] + tops[:1]):
+        if not (a or b):
+            tube(smooth_line([p, (p + q) / 2 - Vector((0, 0, 5)), q], 5), .8, red, 6)
+    lathe((0, 0, 3), fine([(9, 0), (10.4, 2.4), (8, 5)]) + [(.1, 5)], maroon, 24, .2)
+    lathe((0, 0, 7), [(7.6, 0), (9, .3), (8.8, 2.2), (7.4, 2.6)], gold, 26, 0)
+    for x, y, l, h, r in ((0, 0, (0, 0), 26, 4.6), (-3.8, -2, (-.3, -.2), 15, 3.2), (3.4, -3, (.24, -.3), 13, 3), (1, 3.8, (.1, .3), 16, 3)):
+        spike((x, y, 8), l, h, r, crystal)
 
 
 def amazon4():
-    """Purple crystals that grow out of a rock in a ring of silver."""
+    """Purple crystals in a bowl of bent wood with rings of gold, on three horned feet."""
     wood, maroon, gold, steel, chalk, blue, red, green, crystal, leaves = grove()
-    dark = flat("basalt", (30, 28, 34), (74, 70, 80), (150, 146, 160), .5, detail=6)
-    lathe((0, 0, 0), [(19, 0), (19.4, 1), (18, 5), (14, 6), (13, 4), (.1, 4)], chalk[1], 32, .4)
-    lathe((0, 0, 4), [(16.6, 0), (18.4, .4), (18, 2.4), (15.4, 2.8)], steel, 32, .1)
-    for i in range(8):
-        a = 2 * math.pi * i / 8
-        egg((17.6 * math.cos(a), 17.6 * math.sin(a), 6), 2.2, gold)
-    boulder((0, 0, 6), (13, 12, 9), dark, 5)
+    weave = [flat(f"weave{i}", *c, .8, bump=.6) for i, c in enumerate((((96, 56, 8), (180, 124, 30), (240, 194, 84)), ((70, 38, 6), (140, 90, 22), (206, 152, 60))))]
+    lathe((0, 0, 0), [(15, 0), (15.6, .6), (14, 3), (.2, 3.2)], chalk[0], 30, .4)
+    for i in range(3):
+        a = math.radians(225 + 120 * i)
+        d = Vector((math.cos(a), math.sin(a), 0))
+        swell([d * 21 + Vector((0, 0, 1)), d * 16 + Vector((0, 0, 7)), d * 19.4 + Vector((0, 0, 18)), d * 24 + Vector((0, 0, 27))], [2.4, 3.2, 2.6, .3], maroon, 5, 9)
+        tube([d * 17.4 + Vector((0, 0, 12.6)), d * 18.4 + Vector((0, 0, 16))], 3.6, gold, 10)
+    for k in range(5):
+        z = 5 + k * 2.7
+        r = 11 + 7 * math.sin(math.pi / 2 * (k + .5) / 5)
+        for i in range(22):
+            a = 2 * math.pi * (i + .5 * (k % 2)) / 22
+            egg((r * math.cos(a), r * math.sin(a), z), (2.0, 2.0, 1.7), weave[(i + k) % 2], rough=.05)
+    lathe((0, 0, 4), fine([(9.6, 0), (15, 6), (16.8, 14)]) + [(.2, 13)], maroon, 28, 0)
+    lathe((0, 0, 17), [(16.4, 0), (19.6, .4), (19.4, 2.8), (16, 3.2)], gold, 34, 0)
+    for i in range(10):
+        a = 2 * math.pi * i / 10
+        egg((19.4 * math.cos(a), 19.4 * math.sin(a), 18.6), 1.8, blue if i % 2 else red)
     r = random.Random(9)
     pale = material("amethystlight", [(110, 40, 190), (184, 110, 240), (250, 220, 255)], (.12, .12, .12), detail=3, rough=.15, bump=.05)
-    for i in range(15):
-        a, q = i * 2.4, 9.4 * math.sqrt(i / 15)
-        h = 34 - 1.9 * q - 6 * r.random()
-        spike((q * math.cos(a), q * math.sin(a), 8), (.075 * q * math.cos(a), .075 * q * math.sin(a)), h, 4.2 - .17 * q, [crystal, pale][i % 3 == 1], 6, r.random())
+    lathe((0, 0, 17.6), [(16, 0), (.2, 1.4)], M["dark"], 24, 0)
+    for i in range(10):
+        a, q = i * 2.4, 11 * math.sqrt(i / 10)
+        spike((q * math.cos(a), q * math.sin(a), 17), (.06 * q * math.cos(a), .06 * q * math.sin(a)), 33 - 1.7 * q - 5 * r.random(), 5.4 - .2 * q, [crystal, pale][i % 3 == 1], 6, r.random())
 
 
 def amazon5():
@@ -1228,7 +1287,9 @@ def amazon7():
 def amazon8():
     """A giant flower in a pot of carved chalk."""
     wood, maroon, gold, steel, chalk, blue, red, green, crystal, leaves = grove()
-    lathe((0, 0, 0), fine([(9, 0), (12.4, 5), (12, 11), (9.6, 14)]) + [(11.4, 15), (11.4, 17), (9.4, 17), (9, 15), (.1, 15)], chalk[0], 26, .3)
+    lathe((0, 0, 0), fine([(9, 0), (12.4, 5), (12, 11), (9.6, 14)]) + [(11.4, 15), (11.4, 17), (9.4, 17), (9, 15), (.1, 15)], wood, 26, .3)
+    lathe((0, 0, 0), [(10, 0), (13.4, .4), (13, 3), (10, 3.6)], chalk[0], 26, .3)
+    lathe((0, 0, 14.6), [(9.4, 0), (12.6, .4), (12.4, 2.6), (9.4, 3)], gold, 28, 0)
     for i in range(9):
         a = 2 * math.pi * (i + .3) / 9
         egg((12.2 * math.cos(a), 12.2 * math.sin(a), 7), (1.6, 1.6, 2.4), blue if i % 2 else gold)
@@ -1248,7 +1309,7 @@ def amazon8():
     c = Vector((-5, -3.6, 48))
     u = look.cross(Vector((0, 0, 1))).normalized()
     w = look.cross(u)
-    for ring, (n, r, m, up) in enumerate(((9, 17, flat("petalred", (150, 6, 40), (226, 34, 84), (255, 140, 160), .3, bump=.15), .1), (7, 12, flat("petalorange", (220, 90, 0), (255, 160, 20), (255, 232, 120), .3, bump=.15), .4))):
+    for ring, (n, r, m, up) in enumerate(((9, 17, flat("petalred", (104, 8, 10), (188, 30, 20), (246, 96, 56), .3, bump=.15), .1), (7, 12, flat("petalorange", (180, 84, 0), (240, 160, 14), (255, 232, 110), .3, bump=.15), .4))):
         for i in range(n):
             a = 2 * math.pi * (i + .5 * ring) / n
             d = u * math.cos(a) + w * math.sin(a)
