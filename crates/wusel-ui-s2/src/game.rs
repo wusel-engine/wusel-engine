@@ -97,6 +97,10 @@ pub trait Game {
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>>;
     fn mission(&self) -> Option<Mission>;
     fn saves(&self) -> Vec<Save>;
+    /// A name for a new saved game that no other has; empty: the newest one's is used again.
+    fn save_name(&self) -> String {
+        String::new()
+    }
     fn sound(&self) -> Sound;
     /// Pieces of music, and which one is played.
     fn tracks(&self) -> (Vec<String>, Option<usize>);

@@ -14,5 +14,5 @@ pub mod text;
 pub mod upscale;
 
 pub use among::{Other, WorldView};
-pub use camera::Camera;
+pub use camera::{Camera, farthest};
 pub use gpu::Gpu;

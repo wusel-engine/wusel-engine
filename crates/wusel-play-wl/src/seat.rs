@@ -11,7 +11,7 @@ use crate::client::Client;
 use crate::guide::{self, Guide};
 use crate::keys::{Keys, Own};
 use crate::node::{Frame, Kind, Placed, holds, knob};
-use crate::options::{Drag, Options, PadStyle};
+use crate::options::{Drag, Options, PadStyle, Places};
 use crate::out::Out;
 use crate::pages;
 use crate::window::{Seen, Window};
@@ -161,6 +161,8 @@ pub struct Place {
     /// The mouse has left the window.
     pub outside: bool,
     pub shown: Shown,
+    /// The places for buildings were marked without being asked for: only once.
+    marked: bool,
     /// The last one is on top.
     pub windows: Vec<Window>,
     /// As they were in the last picture, in the same order.
@@ -227,6 +229,7 @@ impl Place {
             pointer: (-1.0, -1.0),
             outside: false,
             shown: Shown::default(),
+            marked: false,
             windows: Vec::new(),
             seen: Vec::new(),
             bar: None,
@@ -385,6 +388,19 @@ impl Place {
         self.read.read.insert(key);
     }
 
+    /// Marks the places for buildings as soon as the option says so. What the player or a
+    /// scenario does with them afterwards stays.
+    pub fn mark_places(&mut self, when: Places) {
+        let now = match when {
+            Places::Off => false,
+            Places::Touch => self.touch,
+            Places::Always => true,
+        };
+        if now && !self.marked {
+            (self.marked, self.shown.places) = (true, true);
+        }
+    }
+
     pub fn close(&mut self, id: u32) {
         if self.typing.as_ref().and_then(|t| t.name).is_some_and(|n| n.1 == Some(id)) {
             self.write_down();
@@ -525,7 +541,8 @@ impl Place {
                 None => self.shown.areas.push(id),
             },
             Act::ZoomBy(by) => {
-                let zoom = (self.eye.zoom * by).clamp(a.options.zoom.0, a.options.zoom.1);
+                let (low, high) = self.zooms(a);
+                let zoom = (self.eye.zoom * by).clamp(low, high);
                 self.eye.zoom_to(a.land, self.k, zoom, [0.0; 2]);
             }
             Act::ZoomReset => self.eye.zoom_to(a.land, self.k, 1.0, [0.0; 2]),
@@ -1228,8 +1245,17 @@ impl Place {
         }
     }
 
-    fn zoom(&mut self, a: Around, by: f32) {
+    /// The smallest and the largest size of the land.
+    fn zooms(&self, a: Around) -> (f32, f32) {
         let (low, high) = a.options.zoom;
+        if !a.options.free_zoom {
+            return (low, high);
+        }
+        (wusel_gpu::farthest(low, self.k, self.area.size(), a.land.extent()), high)
+    }
+
+    fn zoom(&mut self, a: Around, by: f32) {
+        let (low, high) = self.zooms(a);
         let zoom = (self.eye.zoom * by).clamp(low, high);
         // (as good as 1 is 1, where the pictures are sharp)
         let zoom = if (zoom - 1.0).abs() < 0.04 { 1.0 } else { zoom };

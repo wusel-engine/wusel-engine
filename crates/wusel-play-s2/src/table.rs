@@ -27,7 +27,7 @@ use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
-use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
@@ -531,7 +531,9 @@ impl Table {
         // (somebody else at the screen makes it one that is looked at from afar)
         let people = self.places.len() + usize::from(self.area.is_some());
         let areas = layout::views(self.places.len(), (w, h));
-        for (place, area) in self.places.iter_mut().zip(areas) {
+        for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
+            place.touch = self.input.is_touch(i);
+            place.ui.touch = place.touch;
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
             place.place(&self.shared, area, people);
         }
@@ -619,14 +621,17 @@ impl Table {
             place.settle_focus(a);
             place.end_frame(a);
             self.settle(state, i);
+            let place = &mut self.places[i];
+            place.ui.aid = (place.touch && place.seat.player.is_some()).then(|| place.shows_places(&self.shared));
         }
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        let last = self.input.seats.last(i);
-        self.places[i].touch = last == Some(TOUCH);
+        let touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
+        place.touch = touch;
+        place.ui.touch = place.touch;
         match out {
             input::Out::Act(act) if self.closing.is_some() => {
                 if act.phase == Phase::Down {
@@ -707,7 +712,7 @@ impl Table {
                     self.shared.desks[player as usize].letters.remove(id);
                 }
             }
-            Action::ToggleAid => place.aid = !place.aid,
+            Action::ToggleAid => place.aid = Some(!place.shows_places(&self.shared)),
             Action::ToggleNames => place.names = !place.names,
             Action::ToggleProductivity => place.productivity = !place.productivity,
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
@@ -1231,17 +1236,19 @@ impl Table {
             return marks;
         }
         let is_first = self.shared.look.first.is_some();
-        if let Some(player) = place.seat.player.filter(|_| place.aid) {
+        // (a setting of the second game; the first one has no pictures for it)
+        let military = if is_first { Military::Off } else { options.military_aid };
+        if let Some(player) = place.seat.player.filter(|_| place.shows_places(&self.shared)) {
             for p in eyes::nodes(land, window) {
                 if let Some(site) = names::site_mark(state.quality(p, player)) {
                     marks.push(Mark::new(p.x, p.y, MarkInfo::Site(site)));
-                    if options.military_aid != Military::Off && aid::military_site(state, p, player) {
+                    if military != Military::Off && aid::military_site(state, p, player) {
                         marks.push(Mark::new(p.x, p.y, MarkInfo::Military));
                     }
                 }
             }
         }
-        if let Some(player) = place.seat.player.filter(|_| options.military_aid == Military::Attack) {
+        if let Some(player) = place.seat.player.filter(|_| military == Military::Attack) {
             let finder = &mut *self.shared.finder.borrow_mut();
             for p in eyes::nodes(land, window) {
                 if place.targets.attackable(state, finder, player, p) {
@@ -1293,7 +1300,8 @@ impl Table {
 
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
-        self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let place = &mut self.places[i];
+        place.ui.show_pointer = !place.touch && !place.waiting;
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());

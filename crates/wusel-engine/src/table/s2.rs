@@ -18,7 +18,7 @@ use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
-use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Style};
+use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
 use wusel_play_s2::terrain::Terrain;
 use wusel_play_s2::{self as s2, Who, letters::Letters};
@@ -84,7 +84,9 @@ pub(crate) fn open(
     let among = m.mixed().map(|mixed| Among { lift: among::lift(mixed), seen: None });
     let people = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
     let at_screen = seats.iter().map(people).collect();
-    play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)
+    let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)?;
+    table.input.set_phone(crate::touch::is_phone());
+    Ok(table)
 }
 
 impl Land for play::Table {
@@ -380,6 +382,10 @@ impl Table for Screen {
         self.table.is_typing()
     }
 
+    fn save_name(&mut self, name: String) {
+        self.table.client().save_name = name;
+    }
+
     /// The letters of the people at this screen, by player.
     fn memory(&mut self) -> Vec<(u8, String)> {
         let mut players: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
@@ -500,13 +506,18 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         soft_fog: on("soft_fog"),
-        zoom: if on("free_zoom") { (0.5, 4.0) } else { (1.0, 2.0) },
+        zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
         road_preview: on("road_preview"),
+        places: match value("building_places") {
+            0 => Places::Off,
+            1 => Places::Touch,
+            _ => Places::Always,
+        },
         military_aid: match value("military_aid") {
             0 => Military::Off,
             1 => Military::Building,

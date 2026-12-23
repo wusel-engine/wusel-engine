@@ -72,6 +72,7 @@ pub(crate) fn open(
     if let Some(mixed) = m.mixed() {
         table.set_among(state, among::land_for_s3(mixed, None));
     }
+    table.input.set_phone(crate::touch::is_phone());
     Ok(table)
 }
 
@@ -424,7 +425,7 @@ fn options(treaties: bool) -> s3::Options {
             style("look_ground"),
             Style::SettlersThree,
         ],
-        zoom: if free { (0.25, 4.0) } else { (1.0, 1.0) },
+        zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         // (the original does, too, and has a switch for it in its own window)

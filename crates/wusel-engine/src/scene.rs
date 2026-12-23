@@ -3082,6 +3082,9 @@ impl Scene {
     fn interface(&mut self, gpu: &Gpu, w: u32, h: u32) {
         self.ui.screen = (w, h);
         self.ui.guise = Whose::of(self.session.running(), &mut self.sprites).get(self.player);
+        if self.ui.map_title != self.flow.info.title {
+            self.ui.map_title.clone_from(&self.flow.info.title);
+        }
         self.ui_frame();
         // interface in window pixels; the minimap goes under the frame
         self.ui_batch.clear();

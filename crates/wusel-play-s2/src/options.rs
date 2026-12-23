@@ -18,6 +18,18 @@ pub enum Style {
     SettlersFour,
 }
 
+/// When the places are marked where something can be built. The key and the button for it always
+/// work; this is what holds until they are used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Places {
+    /// As in the original.
+    #[default]
+    Off,
+    /// With a finger: there is no pointer that would show what fits below it.
+    Touch,
+    Always,
+}
+
 /// What moves while the right mouse button is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drag {
@@ -47,7 +59,8 @@ pub struct Options {
     pub soft_fog: bool,
 
     /// The smallest and largest size of the land, times that of the
-    /// interface. The original knows 1 and 2.
+    /// interface. The original knows 1 and 2. With [`Self::free_zoom`] small maps are seen as a
+    /// whole, see [`wusel_gpu::farthest`].
     pub zoom: (f32, f32),
     /// Mouse wheel, stick and fingers zoom; otherwise only the original's
     /// switch between small and large.
@@ -63,6 +76,8 @@ pub struct Options {
     pub quick_orders: bool,
     /// While a road is built, the way to the pointer is shown.
     pub road_preview: bool,
+    /// Where something can be built.
+    pub places: Places,
     /// Where military buildings can stand and what can be attacked.
     pub military_aid: Military,
     /// Pictures of the buttons in use at the lower edge.
@@ -101,6 +116,7 @@ impl Options {
             scroll_speed: 600.0,
             quick_orders: false,
             road_preview: false,
+            places: Places::Off,
             military_aid: Military::Off,
             button_hints: false,
             explain_refusals: false,
@@ -115,9 +131,10 @@ impl Options {
     pub fn vanilla_plus() -> Self {
         Self {
             ui: wusel_ui_s2::Options::plus(),
-            zoom: (0.5, 3.0),
+            zoom: (0.25, 3.0),
             free_zoom: true,
             quick_orders: true,
+            places: Places::Touch,
             button_hints: true,
             explain_refusals: true,
             rumble: true,
@@ -133,7 +150,7 @@ impl Options {
             soft_fog: true,
             national_catapults: true,
             military_aid: Military::Building,
-            zoom: (0.5, 4.0),
+            zoom: (0.25, 4.0),
             ..Self::vanilla_plus()
         }
     }

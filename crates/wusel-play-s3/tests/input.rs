@@ -249,6 +249,23 @@ fn by_touch() {
     assert!(after > zoom * 1.5, "{zoom} {after}");
 }
 
+/// The views of a phone are there with the first picture: nothing moves away under the first tap.
+#[test]
+fn the_first_tap_on_a_phone() {
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
+    assert!(!desk.table.place(0).touch);
+    desk.table.input.set_phone(true);
+    desk.frame();
+    assert!(desk.table.place(0).touch && !desk.table.place(0).ui.show_pointer);
+    desk.tap(desk.at_control(0, |a| matches!(a, Act::Show(Page::Build(_)))));
+    let house = desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK)));
+    // its keyboard is one on the screen, or the button "back"
+    desk.key(Key::F15);
+    assert!(desk.table.place(0).touch);
+    desk.tap(house);
+    assert_eq!(desk.table.place(0).ui.mode(), Some(Aim::Build(LUMBERJACK)));
+}
+
 #[test]
 fn by_controller() {
     let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (1280, 720)) else { return };

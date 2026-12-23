@@ -42,7 +42,8 @@ pub fn open(r: &mut Running) -> Result<()> {
     let size = (r.config.width, r.config.height);
     // (the platform gets its state after the first window is there)
     let hidden = platform::get().hidden(r) || (r.ext.is_none() && platform::get().start_hidden());
-    r.home = Some(Home::new(&r.gpu, r.format, size, !hidden)?);
+    let ready = r.prepared.take().unwrap_or_else(|| Home::prepare(size));
+    r.home = Some(Home::with(&r.gpu, r.format, size, !hidden, ready)?);
     r.last_frame = std::time::Instant::now();
     Ok(())
 }

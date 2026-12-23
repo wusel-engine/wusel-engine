@@ -6,7 +6,7 @@
 use crate::camera::Eye;
 use crate::layout::Area;
 use crate::names;
-use crate::options::{Drag, PadStyle};
+use crate::options::{Drag, PadStyle, Places};
 use crate::out::Out;
 use crate::shared::{Shared, Viewpoint};
 use std::collections::{HashMap, VecDeque};
@@ -80,7 +80,8 @@ pub struct Place {
     pub pointer: (f32, f32),
     /// The mouse has left the window: nobody wants to go on to the edge.
     pub outside: bool,
-    pub aid: bool,
+    /// The player's choice whether the places for buildings are marked.
+    pub aid: Option<bool>,
     pub names: bool,
     pub productivity: bool,
     pub lines: Vec<Line>,
@@ -147,7 +148,7 @@ impl Place {
             // In no view, so that it begins in the middle of its own.
             pointer: (-1.0, -1.0),
             outside: false,
-            aid: false,
+            aid: None,
             names: false,
             productivity: false,
             lines: Vec::new(),
@@ -175,6 +176,15 @@ impl Place {
 
     pub fn land<'a>(&self, shared: &'a Shared) -> &'a Land {
         &shared.viewers[self.viewer].eyes.scene.land
+    }
+
+    /// Whether the places for buildings are marked.
+    pub fn shows_places(&self, shared: &Shared) -> bool {
+        self.aid.unwrap_or(match shared.options.places {
+            Places::Off => false,
+            Places::Touch => self.touch,
+            Places::Always => true,
+        })
     }
 
     pub fn viewpoint(&self, shared: &Shared) -> Viewpoint {
@@ -227,7 +237,8 @@ impl Place {
     /// What this seat's keys mean at the moment.
     pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
         let pad = matches!(self.hints, Hints::Pad(_));
-        let naming = self.ui.windows().last() == Some(&Window::Save) && !pad && !self.touch;
+        // (fingers and a controller have letters on the screen)
+        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && !pad && !self.touch;
         if self.typing.is_some() || naming {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }
@@ -481,10 +492,11 @@ impl Place {
 
     fn zoom(&mut self, shared: &Shared, by: f32) {
         let (low, high) = shared.options.zoom;
+        let scale = self.ui.scale();
+        let low = wusel_gpu::farthest(low, scale as f32, self.area.size(), self.land(shared).size());
         let zoom = (self.eye.zoom * by).clamp(low, high);
         let [x, y] = self.local();
         let at = [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0];
-        let scale = self.ui.scale();
         self.eye.zoom_to(self.land(shared), scale, zoom, at);
     }
 

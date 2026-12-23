@@ -24,7 +24,7 @@ use std::sync::Arc;
 use wusel_formats_s3::contents::{Building, People};
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
-use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
@@ -481,10 +481,11 @@ impl Table {
         self.input.devices.device_event(id, event);
     }
 
-    /// Text goes to a seat: the client's own keys have to wait, and a phone
-    /// shows its keyboard.
+    /// Text goes to a seat that has no letters on the screen: a phone shows its
+    /// keyboard.
     pub fn is_typing(&self) -> bool {
-        self.places.iter().any(|p| p.contexts(&self.shared).contains(&Context::Text))
+        let own = |p: &Place| p.ui.page() == Some(Page::Letters);
+        self.places.iter().any(|p| p.contexts(&self.shared).contains(&Context::Text) && !own(p))
     }
 
     // --- A match that nobody plays here ---
@@ -520,8 +521,9 @@ impl Table {
         // (somebody else at the screen makes it one that is looked at from afar)
         let people = self.places.len() + usize::from(self.area.is_some());
         let areas = layout::views(self.places.len(), (w, h));
-        for (place, area) in self.places.iter_mut().zip(areas) {
+        for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
+            place.touch = self.input.is_touch(i);
             place.place(&self.shared, area, people);
         }
     }
@@ -604,7 +606,7 @@ impl Table {
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        self.places[i].touch = self.input.seats.last(i) == Some(TOUCH);
+        self.places[i].touch = self.input.is_touch(i);
         let a = around!(self, state);
         let place = &mut self.places[i];
         match out {

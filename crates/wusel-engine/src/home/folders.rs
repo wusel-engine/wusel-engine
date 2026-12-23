@@ -18,7 +18,7 @@ static DENSITY: AtomicU32 = AtomicU32::new(0);
 
 /// A phone or a tablet, also one that is only played for a picture.
 pub fn phone() -> bool {
-    cfg!(target_os = "android") || density() > 0.0
+    crate::touch::is_phone() || density() > 0.0
 }
 
 /// Pixels per millimetre, 0 if nobody knows (all computers).
