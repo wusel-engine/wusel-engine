@@ -506,6 +506,18 @@ impl Setup {
         }
     }
 
+    /// The options say how people begin. Places that were chosen under other rules are gone.
+    pub fn starts_as_optioned(&mut self) {
+        let before = self.starts.kind;
+        crate::options::apply_starts(&self.options, &mut self.starts);
+        if self.campaign {
+            self.starts.kind = crate::starts::Kind::Map;
+        }
+        if self.starts.kind != before {
+            self.places.iter_mut().for_each(|p| p.at = None);
+        }
+    }
+
     /// Another map: people keep their places as far as there are any, with
     /// tribe, team and colour. Computer players who cannot play it, or whose
     /// tribe was left to chance and who play another game, make room for one
@@ -712,9 +724,10 @@ impl Setup {
                 }
             }
             Wish::Guise { local, tribe, guise } => {
+                let all = self.offered();
                 let offered = |p: &Place| match p.fixed {
                     true => tribe == p.tribe,
-                    false => tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game)),
+                    false => tribe.is_none_or(|t| all.contains(&t)),
                 };
                 if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
                     (p.tribe, p.guise) = (tribe, guise);

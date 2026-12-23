@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::setup::{Device, Machine, MapData, Setup, Wish};
+use wusel_match::starts::Spots;
 use wusel_match::{GameId, files};
 use wusel_menu::Out;
 use wusel_menu::world::{Door, Loading, Lobby, Net, Picture};
@@ -22,7 +23,7 @@ use wusel_ui::node::Id;
 use wusel_ui::ui::{Event, What};
 
 /// Frames until the page "loading" can be seen.
-const SHOWN: u8 = 3;
+pub(super) const SHOWN: u8 = 3;
 
 impl Home {
     pub(super) fn serve(&mut self, out: Out) {
@@ -35,6 +36,7 @@ impl Home {
             }
             Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::Start(setup) => self.start(*setup),
             Out::Setup(setup) => {
@@ -200,7 +202,7 @@ impl Home {
             Out::Extra => self.acts.extend(platform::get().main_button_clicked().map(Act::Platform)),
             Out::StopLoading => {
                 self.close_room();
-                (self.opening, self.starting, self.drafting) = (None, None, None);
+                (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
                 self.loaded();
             }
             Out::Next => self.next_mission(),
@@ -297,7 +299,7 @@ impl Home {
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));
                 }
-                (self.map, self.mission) = (Some(map), mission);
+                (self.map, self.mission, self.surveying) = (Some(map), mission, None);
                 if !start {
                     return self.menu.map_opened(&mut self.ui, Ok(setup));
                 }
@@ -316,6 +318,17 @@ impl Home {
                 self.loaded();
                 self.menu.map_opened(&mut self.ui, Err(why));
             }
+        }
+    }
+
+    /// Where on the open map there is room to begin.
+    fn survey(&mut self) {
+        let Some(map) = self.map.as_ref().map(|m| m.data.clone()) else { return };
+        let (tx, rx) = channel();
+        let look = move || Spots::of(&map, &online::rulebook(true).map_err(|e| format!("{e:#}"))?);
+        match std::thread::Builder::new().name("survey".into()).spawn(move || _ = tx.send(look())) {
+            Ok(_) => self.surveying = Some(rx),
+            Err(e) => log::warn!("no thread for the land: {e}"),
         }
     }
 
@@ -355,6 +368,12 @@ impl Home {
             return;
         }
         let Some((_, setup)) = self.starting.take() else { return };
+        if !std::mem::take(&mut self.settled) && setup.starts.choose && setup.starts_chosen() {
+            if let Err(e) = self.prepare_land(*setup) {
+                self.error(&format!("{e:#}"));
+            }
+            return;
+        }
         options::set_campaign(setup.campaign.then(|| settings::get().campaign_preset.min(2).into()));
         self.menu.world.setup = Some((*setup).clone());
         let hosting = matches!(self.rooms.room, Some(Room::Host { .. }));
@@ -470,6 +489,7 @@ impl Home {
     /// Nobody else is here any more, or this machine leaves the others.
     pub(super) fn close_room(&mut self) {
         self.rooms.leave();
+        (self.choosing, self.preparing, self.settled) = (None, None, false);
         self.shown = None;
         let w = &mut self.menu.world;
         w.lobby = Lobby::default();

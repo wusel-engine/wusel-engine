@@ -62,8 +62,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 27] = [
-    "start", "campaigns", "campaign", "free", "maps", "library", "generator", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 28] = [
+    "start", "campaigns", "campaign", "free", "starts", "maps", "library", "generator", "online", "ranked", "saves", "replays",
     "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
@@ -280,7 +280,7 @@ impl Menu {
     /// Before a page is made for the first time.
     fn arrive(&mut self, kind: &str) {
         match kind {
-            "free" => self.first_map(),
+            "free" | "starts" => self.first_map(),
             "maps" => self.describe(),
             "generator" => self.start_generator(),
             "online" => self.out(Out::Look(true)),
@@ -379,6 +379,7 @@ impl Menu {
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
+            "starts" => self.starts(),
             "maps" => self.maps(),
             "library" => self.library(),
             "generator" => self.generator(),
@@ -622,6 +623,7 @@ impl Menu {
             "start" => self.on_start(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
+            "starts" => self.on_starts(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
             "generator" => self.on_generator(ui, e, name),

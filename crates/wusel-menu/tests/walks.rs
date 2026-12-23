@@ -750,3 +750,141 @@ fn without_the_game() {
     assert_eq!(d.menu.page(), "campaigns");
     assert!(d.reads("needs the files"), "it says why");
 }
+
+// ---- where everybody begins ----
+
+fn at_starts(kind: &str) -> Desk {
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.say("opt:start_kind", What::Choose(if kind == "areas" { 2 } else { 1 }));
+    d.say("opt:start_choose", What::Switch(false));
+    d.click("starts");
+    assert_eq!(d.menu.page(), "starts");
+    d.wait(0.5);
+    d
+}
+
+/// Where a part of the picture is on the screen.
+fn on_picture(d: &mut Desk, at: (f32, f32)) -> (f32, f32) {
+    let r = d.ui.sheets()[0];
+    (r.x + r.w * at.0, r.y + r.h * at.1)
+}
+
+fn drag(d: &mut Desk, from: (f32, f32), to: (f32, f32)) {
+    use wusel_input::device::{EventKind, MOUSE, MouseButton};
+    let (a, b) = (on_picture(d, from), on_picture(d, to));
+    d.cursor(a.0, a.1);
+    d.input.devices.window(MOUSE, EventKind::Button { button: MouseButton::Left, down: true });
+    d.frame();
+    for n in 1..=4 {
+        let t = n as f32 / 4.0;
+        d.cursor(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+    }
+    d.input.devices.window(MOUSE, EventKind::Button { button: MouseButton::Left, down: false });
+    d.frame();
+    d.wait(0.2);
+}
+
+fn setup(d: &Desk) -> &wusel_match::setup::Setup {
+    d.menu.world.setup.as_ref().expect("a match")
+}
+
+fn places(d: &Desk) -> Vec<u8> {
+    let s = setup(d);
+    s.players().into_iter().filter(|n| s.place(*n).unwrap().at.is_some()).collect()
+}
+
+#[test]
+fn a_match_begins_as_on_the_map() {
+    let mut d = desk(sample::full());
+    d.show("free");
+    assert!(d.at("starts").is_none(), "there is nothing to set");
+    assert_eq!(d.asked(|o| matches!(o, Out::Land)), 0);
+    d.say("opt:start_kind", What::Choose(1));
+    assert!(d.at("starts").is_some());
+    assert_eq!(d.asked(|o| matches!(o, Out::Land)), 1);
+}
+
+#[test]
+fn a_mouse_sets_places() {
+    let mut d = at_starts("free");
+    assert!(places(&d).is_empty());
+    let at = on_picture(&mut d, (0.55, 0.2));
+    d.click_at(at, 0.0);
+    d.wait(0.2);
+    // the hand goes on to the next one
+    let at = on_picture(&mut d, (0.6, 0.85));
+    d.click_at(at, 0.0);
+    d.wait(0.2);
+    assert_eq!(places(&d), [1, 2], "{:?}", setup(&d).places);
+    let before = setup(&d).place(1).unwrap().at;
+    // whoever is there can be moved
+    drag(&mut d, (0.55, 0.2), (0.75, 0.25));
+    assert!(setup(&d).place(1).unwrap().at.is_some_and(|at| Some(at) != before));
+    assert!(setup(&d).problems().is_empty() || d.menu.page() == "starts");
+    d.click("clear");
+    assert!(places(&d).is_empty());
+    d.click("settle");
+    assert_eq!(places(&d), setup(&d).players());
+}
+
+#[test]
+fn a_controller_sets_places() {
+    let mut d = at_starts("free");
+    d.ui.focus(0, "land", 0);
+    d.wait(0.3);
+    d.push(1, B::Up);
+    d.ui.focus(0, "land", 0);
+    // onto the picture, a little to the side, and there
+    d.push(1, B::South);
+    d.hold(1, B::Up, 1.0);
+    d.push(1, B::South);
+    d.wait(0.2);
+    assert_eq!(places(&d), [1], "{:?}", setup(&d).places);
+    // off the picture again, then off the page
+    d.push(1, B::East);
+    assert_eq!(d.menu.page(), "starts");
+    d.push(1, B::East);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert_eq!(places(&d), [1]);
+}
+
+#[test]
+fn areas_of_teams() {
+    let mut d = at_starts("areas");
+    // they are there at once
+    let teams = setup(&d).starts.areas.len();
+    assert!(teams >= 2, "{:?}", setup(&d).starts);
+    d.click("clear");
+    assert!(setup(&d).starts.areas.is_empty());
+    // the first team's is drawn
+    drag(&mut d, (0.45, 0.2), (0.7, 0.6));
+    assert_eq!(setup(&d).starts.areas.len(), 1);
+    let a = setup(&d).starts.areas[0].rect;
+    assert!(a.width > 20 && a.height > 40, "{a:?}");
+    // … and pulled elsewhere
+    drag(&mut d, (0.55, 0.4), (0.6, 0.45));
+    let b = setup(&d).starts.areas[0].rect;
+    assert!((a.width, a.height) == (b.width, b.height) && a.top < b.top, "{a:?} {b:?}");
+    // a click makes none
+    let at = on_picture(&mut d, (0.8, 0.9));
+    d.click_at(at, 0.0);
+    d.wait(0.2);
+    assert_eq!(setup(&d).starts.areas.len(), 1);
+    d.click("suggest");
+    assert_eq!(setup(&d).starts.areas.len(), teams);
+}
+
+#[test]
+fn guests_look_on() {
+    let mut d = desk(sample::room_world());
+    d.menu.world.machine = 1;
+    d.show("free");
+    d.click("starts");
+    d.wait(0.3);
+    let before = setup(&d).clone();
+    drag(&mut d, (0.3, 0.3), (0.6, 0.6));
+    assert_eq!(*setup(&d), before);
+    assert!(d.at("suggest").is_none() && d.at("clear").is_none());
+}

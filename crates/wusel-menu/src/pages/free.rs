@@ -143,7 +143,8 @@ impl Menu {
         let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
         let before = s.clone();
         f(s);
-        if *s != before {
+        self.mend_starts(&before);
+        if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
             self.out(Out::Setup(s));
         }
@@ -173,7 +174,7 @@ impl Menu {
     /// A match without a map begins with the last one, or with one that fits.
     pub(crate) fn first_map(&mut self) {
         let f = &self.at.free;
-        if !["free", "people"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
+        if !["free", "people", "starts"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
             return;
         }
         let people = self.world.people.len() as u8;
@@ -216,6 +217,7 @@ impl Menu {
             }
             Ok(new) => {
                 self.at.free.failed = None;
+                self.forget_land();
                 let fresh = self.world.setup.is_none();
                 let setup = match self.world.setup.take() {
                     Some(mut old) if !old.campaign && !new.campaign => {
@@ -272,7 +274,27 @@ impl Menu {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
-        self.change(|s| s.set_options(rules));
+        self.change(|s| {
+            s.set_options(rules);
+            s.starts_as_optioned();
+        });
+    }
+
+    /// An option for this match only.
+    pub(crate) fn option_of_match(&mut self, key: &str, what: &What) {
+        let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
+        let Some(v) = self.new_value(o, what) else { return };
+        self.change(|s| {
+            let mut all = std::mem::take(&mut s.options);
+            match all.iter_mut().find(|x| x.0 == key) {
+                Some(x) => x.1 = v,
+                None => all.push((key.into(), v)),
+            }
+            s.set_options(all);
+            if key.starts_with("start_") {
+                s.starts_as_optioned();
+            }
+        });
     }
 
     // ---- the page ----
@@ -432,7 +454,9 @@ impl Menu {
         }
         let Some(s) = self.world.setup.as_ref().filter(|_| f.waiting.is_none()) else { return Some(self.t("map-reading")) };
         let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
-        Some(match s.problems().first()? {
+        let problems = s.problems();
+        let Some(problem) = problems.first() else { return self.wrong_start(s) };
+        Some(match problem {
             Problem::Empty => self.t("problem-empty"),
             Problem::Files { machine, game: g } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
@@ -513,7 +537,9 @@ impl Menu {
                 out.push(entry("shared", "shared", Value::Switch(s.shared)));
             }
         }
-        for o in self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game))) {
+        // how people begin has a page of its own; here is only what is behind it
+        let here = |o: &&Opt| o.key == "start_kind" && !s.campaign || !o.key.starts_with("start_");
+        for o in self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game))).filter(here) {
             let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
             out.push(Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) });
         }
@@ -574,6 +600,9 @@ impl Menu {
             p = p.note(&s);
         }
         let mut more = Vec::new();
+        if self.starts_open() {
+            more.push(self.small("starts", "starts", Some(Sign::Flag)));
+        }
         if w.host() && w.can.generator {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
         }
@@ -642,22 +671,7 @@ impl Menu {
             (What::Switch(on), "wl-peaceful") => self.change_wl(|w| w.peaceful = *on),
             (What::Choose(n), "level-of-mission") => self.change(|s| s.difficulty = *n as u8),
             (What::Switch(on), "shared") => self.change(|s| s.set_shared(*on)),
-            (w, _) if name.starts_with("opt:") => {
-                let key = &name[4..];
-                let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
-                // for this match only
-                if let Some(v) = self.new_value(o, w) {
-                    let key = key.to_string();
-                    self.change(|s| {
-                        let mut all = std::mem::take(&mut s.options);
-                        match all.iter_mut().find(|x| x.0 == key) {
-                            Some(x) => x.1 = v,
-                            None => all.push((key, v)),
-                        }
-                        s.set_options(all);
-                    });
-                }
-            }
+            (w, _) if name.starts_with("opt:") => self.option_of_match(&name[4..], w),
             _ => _ = self.follow(ui, e, name),
         }
     }

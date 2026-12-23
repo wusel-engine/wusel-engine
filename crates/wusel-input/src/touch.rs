@@ -71,8 +71,13 @@ pub struct Touch {
     /// Panels over the map: a finger that comes down in one of them (left, top, right, bottom)
     /// uses the menu there.
     pub panels: Vec<[f32; 4]>,
+    /// Pictures in a menu that are drawn on: a finger that moves in one of them holds the
+    /// pointer's button instead of scrolling.
+    pub sheets: Vec<[f32; 4]>,
     /// This gesture began in a panel.
     in_panel: bool,
+    /// And in a picture that is drawn on.
+    in_sheet: bool,
     ignored: Vec<u64>,
 }
 
@@ -91,7 +96,9 @@ impl Default for Touch {
             slop: 24.0,
             mode: Mode::MoveMap,
             panels: Vec::new(),
+            sheets: Vec::new(),
             in_panel: false,
+            in_sheet: false,
             ignored: Vec::new(),
         }
     }
@@ -216,7 +223,8 @@ impl Touch {
         self.most = self.most.max(self.fingers.len());
         if self.fingers.len() == 1 {
             self.most = 1;
-            self.in_panel = self.panels.iter().any(|p| (p[0]..p[2]).contains(&x) && (p[1]..p[3]).contains(&y));
+            let inside = |all: &[[f32; 4]]| all.iter().any(|p| (p[0]..p[2]).contains(&x) && (p[1]..p[3]).contains(&y));
+            (self.in_panel, self.in_sheet) = (inside(&self.panels), inside(&self.sheets));
             self.state = State::Waiting;
             self.start = (x, y);
             self.middle = (x, y);
@@ -247,7 +255,7 @@ impl Touch {
                     (Context::Match, Mode::Use, _) | (Context::Match, _, true) => self.begin(c, Action::Select, out),
                     (Context::Match | Context::Editor, ..) => self.begin(c, Action::DragMap, out),
                     (Context::Radial, ..) => self.state = State::Drag(c, Action::Confirm),
-                    (_, _, true) => self.begin(c, Action::Click, out),
+                    (_, _, held) if held || self.in_sheet => self.begin(c, Action::Click, out),
                     _ => self.state = State::List,
                 }
                 self.moved(x, y, now, out);

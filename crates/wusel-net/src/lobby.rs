@@ -29,13 +29,15 @@ struct Land {
     spots: Spots,
     /// `Match::to_bytes` of `Setup::empty_land`.
     land: Vec<u8>,
+    /// How Settlers IV draws its ground there.
+    texture_set: u8,
 }
 
-/// Reads [`Msg::Land`].
-pub(crate) fn land(data: &[u8], rules: &Rulebook) -> Result<(Match, Spots), String> {
+/// Reads [`Msg::Land`]: the land, its places and its `texture_set`.
+pub(crate) fn land(data: &[u8], rules: &Rulebook) -> Result<(Match, Spots, u8), String> {
     let whole = decompress(data).ok_or("damaged data")?;
-    let Land { spots, land } = bincode::deserialize(&whole).map_err(|e| e.to_string())?;
-    Ok((Match::from_bytes(&land, rules)?, spots))
+    let Land { spots, land, texture_set } = bincode::deserialize(&whole).map_err(|e| e.to_string())?;
+    Ok((Match::from_bytes(&land, rules)?, spots, texture_set))
 }
 
 /// Counts the seconds down that are left to choose.
@@ -84,6 +86,8 @@ pub struct HostLobby<T: Transport> {
     /// Where people can begin on the map of the setup. Every `Wish::Start` is
     /// checked with it, and refused without it. Another map: set it anew.
     pub spots: Option<Spots>,
+    /// How Settlers IV draws the ground of the map, for guests who choose on it.
+    pub texture_set: u8,
     choosing: Option<Choosing>,
     /// People at the host's machine who could not begin where they wanted,
     /// and why not.
@@ -107,6 +111,7 @@ impl<T: Transport> HostLobby<T> {
             chat: Vec::new(),
             watching: false,
             spots: None,
+            texture_set: 2,
             choosing: None,
             refused: Vec::new(),
         }
@@ -152,7 +157,7 @@ impl<T: Transport> HostLobby<T> {
     pub fn choose(&mut self, land: &Match, seed: u64) -> Result<(), String> {
         let spots = self.spots.as_ref().ok_or("nobody has looked at the land")?;
         self.setup.settle_computers(spots, seed)?;
-        let land = bincode::serialize(&Land { spots: spots.clone(), land: land.to_bytes() }).map_err(|e| e.to_string())?;
+        let land = bincode::serialize(&Land { spots: spots.clone(), land: land.to_bytes(), texture_set: self.texture_set }).map_err(|e| e.to_string())?;
         for p in &mut self.setup.people {
             p.ready = false;
         }
