@@ -204,6 +204,7 @@ pub fn pieces(
         Game::S1 => s1(folder),
         Game::S2 => s2(folder, source, instruments),
         Game::S3 => s3(folder, people),
+        Game::S4 => Vec::new(),
     }
 }
 

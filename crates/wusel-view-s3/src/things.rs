@@ -64,6 +64,7 @@ impl Collector<'_> {
         }
         for stack in &scene.stacks {
             if let Some(spot) = self.spot(stack.x, stack.y) {
+                let spot = self.of_the_land(spot, stack.x, stack.y);
                 let hit = Some(Thing::Stack(stack.x, stack.y));
                 self.add(Group::Goods, &spot, hit, |l, o| l.stack(stack.good, stack.count, o));
             }
@@ -78,8 +79,8 @@ impl Collector<'_> {
             self.shot(shot);
         }
         for effect in &scene.effects {
-            if let Some(mut spot) = self.spot(effect.x, effect.y) {
-                spot.player = self.color(effect.player);
+            if let Some(spot) = self.spot(effect.x, effect.y) {
+                let spot = self.owned(spot, effect.player);
                 self.add(Group::Settlers, &spot, None, |l, o| {
                     l.effect(effect.what, effect.progress, o)
                 });
@@ -113,8 +114,20 @@ impl Collector<'_> {
             row: row as f32,
             layer: Layer::Standing,
             player: [255; 3],
+            looks: Lent::default(),
             light: self.scene.land.light(column, row) as f32 / VISIBLE as f32,
         })
+    }
+
+    /// The spot of a player's thing.
+    fn owned(&self, spot: Spot, player: u8) -> Spot {
+        let looks = self.scene.players.get(player as usize).map_or(Lent::default(), |p| p.looks);
+        Spot { player: self.color(player), looks, ..spot }
+    }
+
+    /// The same for things of whom only the place is known: whose land it is.
+    fn of_the_land(&self, spot: Spot, x: u16, y: u16) -> Spot {
+        self.owned(spot, self.scene.land.owner(x as i32, y as i32))
     }
 
     /// Asks the looks and adds what the first one answers. Returns its number.
@@ -125,7 +138,8 @@ impl Collector<'_> {
         hit: Option<Thing>,
         question: impl Fn(&dyn Look, &mut Parts) -> bool,
     ) -> Option<usize> {
-        let look = self.looks.ask(group, &mut self.parts, question)?;
+        let first = spot.looks[group as usize];
+        let look = self.looks.ask_first(first, group, &mut self.parts, question)?;
         self.sprites.add(self.device, self.queue, self.looks, look, &self.parts, spot, hit);
         Some(look)
     }
@@ -162,28 +176,36 @@ impl Collector<'_> {
                 let player = player.unwrap_or_else(|| {
                     PlayerView::new(owner, wusel_formats_s3::contents::People::Roman)
                 });
-                let spot = Spot { layer: Layer::Flat, player: player.color, ..spot };
+                let (layer, looks) = (Layer::Flat, player.looks);
+                let spot = Spot { layer, player: player.color, looks, ..spot };
                 self.add(Group::Buildings, &spot, None, |l, o| l.border_post(player.people, o));
             }
         }
         for dock in &self.scene.docks {
             if let Some(spot) = self.spot(dock.x, dock.y) {
-                let spot = Spot { layer: Layer::Flat, player: self.color(dock.player), ..spot };
+                let spot = Spot { layer: Layer::Flat, ..self.owned(spot, dock.player) };
                 self.add(Group::Buildings, &spot, None, |l, o| l.dock(o));
             }
         }
     }
 
     fn nature(&mut self, thing: &NatureView) {
-        if let Some(spot) = self.spot(thing.x, thing.y) {
+        if let Some(mut spot) = self.spot(thing.x, thing.y) {
             let at = self.moment(thing.x, thing.y);
+            // what somebody has planted or breeds
+            if matches!(
+                thing.what,
+                NatureInfo::Crop { .. } | NatureInfo::Hive { .. } | NatureInfo::Pig | NatureInfo::Donkey
+            ) {
+                spot = self.of_the_land(spot, thing.x, thing.y);
+            }
             self.add(Group::Nature, &spot, None, |l, o| l.nature(&thing.what, at, o));
         }
     }
 
     fn building(&mut self, b: &BuildingView) {
         let Some(spot) = self.spot(b.x, b.y) else { return };
-        let spot = Spot { player: self.color(b.player), ..spot };
+        let spot = self.owned(spot, b.player);
         let hit = Some(Thing::Building(b.id));
         let at = self.moment(b.x, b.y);
         if let Some(stage) = Stage::from_progress(b.progress) {
@@ -277,7 +299,7 @@ impl Collector<'_> {
         if spot.light * VISIBLE as f32 <= EXPLORED as f32 {
             return;
         }
-        spot.player = self.color(s.player);
+        spot = self.owned(spot, s.player);
         let mut progress = s.progress;
         if s.action == Action::Walking {
             self.walking(&mut spot, s.x, s.y, s.direction, s.progress);
@@ -310,6 +332,7 @@ impl Collector<'_> {
 
     fn ship_site(&mut self, site: &ShipSiteView) {
         let Some(spot) = self.spot(site.x, site.y) else { return };
+        let spot = self.owned(spot, site.player);
         let what = ShipInfo {
             kind: site.kind,
             people: site.people,
@@ -322,7 +345,7 @@ impl Collector<'_> {
     /// Hull, load behind the sail, sail, load before it, front.
     fn ship(&mut self, ship: &ShipView) {
         let Some(mut spot) = self.spot(ship.x, ship.y) else { return };
-        spot.player = self.color(ship.player);
+        spot = self.owned(spot, ship.player);
         if let Some(progress) = ship.sailing {
             self.walking(&mut spot, ship.x, ship.y, ship.direction, progress);
         }
@@ -405,7 +428,8 @@ impl Collector<'_> {
         let progress = shot.progress.clamp(0.0, 1.0);
         let on_way = |a: u16, b: u16| a as f32 + (b as f32 - a as f32) * progress;
         let (x, y) = (on_way(shot.from.0, shot.to.0), on_way(shot.from.1, shot.to.1));
-        let Some(mut spot) = self.spot(x as u16, y as u16) else { return };
+        let Some(spot) = self.spot(x as u16, y as u16) else { return };
+        let mut spot = self.of_the_land(spot, shot.from.0, shot.from.1);
         let point = |p: (u16, u16)| (p.0 as i32, p.1 as i32);
         spot.at = self.heights().between(point(shot.from), point(shot.to), progress);
         spot.row = y;
@@ -467,9 +491,9 @@ impl Collector<'_> {
         let what = BuildingInfo::new(p.kind, p.people);
         let at = self.moment(p.x, p.y);
         let question = |l: &dyn Look, o: &mut Parts| l.building(&what, at, o);
-        let Some(look) = self.looks.ask(Group::Buildings, &mut self.parts, question) else {
-            return;
-        };
+        let first = self.owned(spot, p.player).looks[Group::Buildings as usize];
+        let look = self.looks.ask_first(first, Group::Buildings, &mut self.parts, question);
+        let Some(look) = look else { return };
         self.parts.list.retain(|part| !part.shadow);
         for part in &mut self.parts.list {
             part.flat = false;

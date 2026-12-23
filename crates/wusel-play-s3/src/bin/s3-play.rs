@@ -17,6 +17,10 @@
 //! - `--seats N`: people at the screen, for the players in turn
 //! - `--players N`: fewer players than the map has places for
 //! - `--people roman,egyptian,asian,amazon`: instead of those of the map
+//! - `--guise roman,viking,mayan,trojan,own`: how the players look, one after another, with the
+//!   pictures of Settlers IV (its folder: `WUSEL_DATA` or `--data4`)
+//! - `--look buildings,settlers,goods,nature,ground`: these with the pictures of Settlers IV for
+//!   everybody
 //! - `--watch`: the first seat sees everything and plays nobody
 //! - `--no-fog`: everybody sees everything
 //! - `--shot FILE`, `--size WxH`, `--zoom Z`, `--center X,Y` (a point) or
@@ -39,10 +43,11 @@ use wusel_formats_s3::map::MapFile;
 use wusel_gpu::Gpu;
 use wusel_input::device::{EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Devices, Found, Handle, Raw, Source, Unit};
-use wusel_play_s3::options::Language;
+use wusel_looks::equals::Tribe;
+use wusel_play_s3::options::{Language, Style};
 use wusel_play_s3::table::FRAME_MS;
 use wusel_play_s3::trial::{self, Builders};
-use wusel_play_s3::{Mode, Options, Out, Seat, Table, Who};
+use wusel_play_s3::{Files, Mode, Options, Out, Seat, Table, Who};
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::{Action, BuildingKind, People};
 use wusel_s3::load::{Setup, start};
@@ -72,6 +77,9 @@ struct Args {
     every: u32,
     count: u32,
     options: Options,
+    /// Tribes of Settlers IV for the players, one after another.
+    guise: Vec<Option<Tribe>>,
+    data4: Option<PathBuf>,
     open: Vec<String>,
     device: String,
     bench: u32,
@@ -85,6 +93,17 @@ fn pair<T: std::str::FromStr>(text: &str, by: char) -> Result<(T, T)> {
 
 fn first_folder(variable: &str) -> Option<PathBuf> {
     std::env::var_os(variable).and_then(|v| std::env::split_paths(&v).next())
+}
+
+fn tribe(name: &str) -> Result<Option<Tribe>> {
+    Ok(Some(match name {
+        "roman" => Tribe::Roman,
+        "viking" => Tribe::Viking,
+        "mayan" => Tribe::Mayan,
+        "trojan" => Tribe::Trojan,
+        "own" => return Ok(None),
+        other => bail!("no such tribe: {other}"),
+    }))
 }
 
 fn people(name: &str) -> Result<People> {
@@ -118,6 +137,8 @@ fn args() -> Result<Args> {
         every: 1,
         count: 100,
         options: Options::recommended(),
+        guise: Vec::new(),
+        data4: first_folder("WUSEL_DATA"),
         open: Vec::new(),
         device: "mouse".into(),
         bench: 0,
@@ -168,6 +189,14 @@ fn args() -> Result<Args> {
                     "ko" => Language::Korean,
                     "ja" => Language::Japanese,
                     other => bail!("no texts in {other}"),
+                }
+            }
+            "--guise" => a.guise = value()?.split(',').map(tribe).collect::<Result<_>>()?,
+            "--data4" => a.data4 = Some(value()?.into()),
+            "--look" => {
+                for name in value()?.split(',') {
+                    let group = ["buildings", "settlers", "goods", "nature", "ground"].iter().position(|g| *g == name);
+                    a.options.styles[group.with_context(|| format!("no such group: {name}"))?] = Style::SettlersFour;
                 }
             }
             "--open" => a.open.push(value()?),
@@ -284,12 +313,14 @@ impl Play {
             color: player_color(i as u8),
             human: i < a.seats,
             gone: false,
+            guise: a.guise.get(i % a.guise.len().max(1)).copied().flatten(),
         });
         let seats = (0..a.seats.max(1)).map(|i| Seat {
             player: (!a.watch || i > 0).then_some((i % count) as u8),
             name: format!("Player {}", i + 1),
         });
-        let table = Table::new(gpu, format, &a.data, &state, who.collect(), seats.collect(), a.options.clone())?;
+        let files = Files { s3: a.data.clone(), s4: a.data4.clone() };
+        let table = Table::new(gpu, format, &files, &state, who.collect(), seats.collect(), a.options.clone())?;
         let mut play = Self { game: Match { state, within: 0.0, mode: Mode::default(), news: Vec::new(), builders }, table };
         let begin = Instant::now();
         for i in 0..a.ticks {

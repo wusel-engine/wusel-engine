@@ -8,7 +8,7 @@
 
 use crate::{
     grid,
-    look::{NatureInfo, ShotKind, Spell},
+    look::{Lent, NatureInfo, ShotKind, Spell},
 };
 use wusel_formats_s3::contents::{
     Action, Building, Direction, Good, Landscape, People, Settler, ui,
@@ -183,12 +183,14 @@ pub fn is_deep(landscape: Landscape) -> bool {
 pub struct PlayerView {
     pub color: [u8; 3],
     pub people: People,
+    /// Whose pictures the player's things have.
+    pub looks: Lent,
 }
 
 impl PlayerView {
     /// The original colour of a player number.
     pub fn new(player: u8, people: People) -> Self {
-        Self { color: ui::player_color(player), people }
+        Self { color: ui::player_color(player), people, looks: Lent::default() }
     }
 }
 
@@ -329,6 +331,7 @@ pub struct ShipSiteView {
     pub y: u16,
     pub kind: Settler,
     pub people: People,
+    pub player: u8,
     pub direction: Direction,
     pub progress: f32,
 }
@@ -405,6 +408,7 @@ pub struct Placement {
     pub y: u16,
     pub kind: Building,
     pub people: People,
+    pub player: u8,
     /// Else it is drawn in red.
     pub fits: bool,
 }
