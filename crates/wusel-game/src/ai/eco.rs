@@ -822,6 +822,12 @@ impl EcoAi {
             .count()
     }
 
+    /// Somebody asks for a place for a building of this type at present.
+    fn looked_for(&self, btype: u16) -> bool {
+        self.requests.iter().any(|r| matches!(r.goal, Goal::Near { btype: t, .. } if t == btype))
+            || self.job.as_ref().is_some_and(|j| j.kind == JOB_NEAR && j.steps.contains(&btype))
+    }
+
     /// Sites that are planned, but not placed yet.
     pub(super) fn unplaced(&self) -> usize {
         self.entries.iter().filter(|(_, e)| matches!(e, Entry::Site(s) if s.state <= 2)).count()
@@ -2243,26 +2249,27 @@ impl EcoAi {
         let radius =
             super::info(g, tribe, c.btype).map_or(10, |i| i.working_area_radius.clamp(4, 30));
         match c.btype {
-            b::WOODCUTTER if built => {
+            // (areas are chosen and foresters asked for as soon as the site is there)
+            b::WOODCUTTER => {
                 self.best_work_area(g, player, c, work_center);
                 let (sx, sy) = sq_of(c.pos);
                 let trees = Self::content(g, c.btype, sx, sy, g.entity_eco(c.id));
-                let near = |t: u16| pa.census.buildings.iter().filter(|x| x.btype == t && x.pos.dist(c.pos) <= 50).count();
+                let near = |t: u16| pa.census.buildings.iter().filter(|x| x.btype == t && x.pos.dist(c.pos) < 50).count();
                 // (those from state 4 on are among the buildings)
                 let planned = |until: u8| {
-                    let is = |e: &Entry| matches!(e, Entry::Site(s) if s.state <= until && s.btype == b::FORESTER && s.pos.dist(c.pos) <= 50);
+                    let is = |e: &Entry| matches!(e, Entry::Site(s) if s.state <= until && s.btype == b::FORESTER && s.pos.dist(c.pos) < 50);
                     self.entries.iter().filter(|(_, e)| is(e)).count()
                 };
-                let forester_near = if pa.sturdy(g) {
+                let enough = if pa.sturdy(g) {
                     // one forester does not keep more than two woodcutters going
                     2 * (near(b::FORESTER) + planned(2)) >= near(b::WOODCUTTER)
+                        || self.count_all(pa, b::FORESTER) >= Self::cap(pa, tribe, g.ai.eco_flags, b::FORESTER)
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };
-                if !forester_near
+                if !enough
+                    && !self.looked_for(b::FORESTER)
                     && trees as i32 <= prod(b::WOODCUTTER).unwrap().min_wl
-                    && self.count_all(pa, b::FORESTER)
-                        < Self::cap(pa, tribe, g.ai.eco_flags, b::FORESTER)
                 {
                     c.pending = Some(self.request(Goal::Near {
                         btype: b::FORESTER,
@@ -2288,11 +2295,11 @@ impl EcoAi {
                     g.ai_cmd(player, Command::SetWorking { id: c.id, on: true });
                 }
             }
-            b::HUNTER if built => {
+            b::HUNTER => {
                 self.best_work_area(g, player, c, work_center);
             }
-            b::STONECUTTER | b::FISHER if built => {
-                if !self.best_work_area(g, player, c, work_center) {
+            b::STONECUTTER | b::FISHER => {
+                if !self.best_work_area(g, player, c, work_center) && built {
                     let (sx, sy) = sq_of(work_center);
                     if Self::content(g, c.btype, sx, sy, g.entity_eco(c.id)) == 0 {
                         g.ai_cmd(player, Command::Demolish { id: c.id });

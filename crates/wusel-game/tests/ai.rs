@@ -97,6 +97,26 @@ fn a_stonecutter_moves_on_before_he_is_given_up() {
     }));
 }
 
+/// A forester comes as soon as there is a woodcutter's site, not when the hut is finished.
+#[test]
+fn a_woodcutters_site_asks_for_a_forester() {
+    let Some(mut g) = game(RUSH) else { return };
+    let players = 1..=g.players.len() as u8;
+    for player in players.clone() {
+        g.step(&[(0, Command::SetAi { player, level: 2 })]);
+    }
+    let of = |g: &Game, player: u8, btype: u16, built: bool| {
+        let is = |b: &wusel_game::entity::Building| b.btype == btype && b.site.is_none() == built;
+        g.entities.iter().any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if is(b)))
+    };
+    // who has one before his first woodcutter works
+    let early = (0..4_000).any(|_| {
+        g.step(&[]);
+        players.clone().any(|p| of(&g, p, 2, false) && of(&g, p, 1, false) && !of(&g, p, 1, true))
+    });
+    assert!(early, "no forester before a woodcutter is finished");
+}
+
 /// (1) An AI builds up a working economy on a multiplayer map with start
 /// resources: wood chain running, sites placed and finished, land grows.
 #[test]
