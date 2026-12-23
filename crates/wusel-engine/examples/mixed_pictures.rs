@@ -7,7 +7,7 @@
 //! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
 //! ```
 //!
-//! A seat is `s2:0`, `s3:0` or `s4:1` (game and tribe); computer players sit there. The picture is the
+//! The map is one of Settlers III or IV. A seat is `s2:0`, `s3:0` or `s4:1` (game and tribe); computer players sit there. The picture is the
 //! screen of that player, around cell x,y of the map.
 
 use anyhow::{Context, Result, bail, ensure};
@@ -41,7 +41,7 @@ fn book() -> Result<Rulebook> {
 
 fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
     let path = Path::new(map);
-    let data = MapData::open(GameId::S4, path).map_err(anyhow::Error::msg)?;
+    let data = MapData::open(GameId::S4, path).or_else(|e| MapData::open(GameId::S3, path).map_err(|_| e)).map_err(anyhow::Error::msg)?;
     let seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?;
     let mut games: Vec<GameId> = seats.iter().map(|(tribe, _)| tribe.game).chain([GameId::S4]).collect();
     games.sort();
