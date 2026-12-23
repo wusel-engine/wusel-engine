@@ -8,7 +8,7 @@
 
 use super::Mind;
 use super::characters::houses;
-use super::expand::FEW_STONES;
+use super::expand::{FEW_STONES, SOME_STONES};
 use crate::jsettlers::explore::Explorers;
 use crate::jsettlers::home::Census;
 use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools};
@@ -40,6 +40,8 @@ const BEARERS_PER_BUILDING: u32 = 4;
 const SPARE_BEDS: u32 = 15;
 /// A site begins when so much is there, even if it needs more.
 const TO_BEGIN: i64 = 8;
+/// Each of those who make it may have so much of an order still to do.
+const SOON: i64 = 6;
 /// A forester stands by when there are so many trees, if they grow as fast as usual, and is needed
 /// when a lumberjack has fewer than the second number.
 const MANY_TREES: u32 = 30;
@@ -91,6 +93,17 @@ pub(super) fn spare(s: &Scene) -> [i64; 2] {
         }
     }
     spare
+}
+
+/// The same with what will soon be made. If nobody began before all of it is there, those who
+/// make it would have no room for more most of the time.
+pub(super) fn budget(s: &Scene) -> [i64; 2] {
+    let c = s.census;
+    let working = |kind| c.of(kind).filter(|b| b.is_occupied() && !b.cannot_work).count() as i64;
+    let lasts = s.home.stones.len() >= SOME_STONES;
+    let makers = [working(Sawmill), if lasts { working(Stonecutter) } else { 0 }];
+    let spare = spare(s);
+    [0, 1].map(|i| spare[i] + SOON * makers[i])
 }
 
 pub(super) fn cost(s: &Scene, kind: BuildingKind) -> [i64; 2] {
@@ -272,8 +285,7 @@ impl Mind {
     /// is about to.
     fn more_material(&mut self, s: &Scene, next: BuildingKind) -> Option<BuildingKind> {
         let (c, r) = (s.census, s.v.reader());
-        let (cost, spare, keep) = (cost(s, next), spare(s), self.put_aside(s, next));
-        let lacks = |i: usize| cost[i] > 0 && spare[i] < cost[i].min(TO_BEGIN) + keep[i];
+        let [lacks_planks, lacks_stones] = self.lacks(s, next);
         let without_trees = c.of(Lumberjack).filter(|b| matches!(r.why_idle(b.id), Some(Idle::NothingFound)));
         let has_trees = 3 * without_trees.count() as u32 <= c.finished[Lumberjack];
         let wood = match () {
@@ -282,7 +294,7 @@ impl Mind {
             _ => Forester,
         };
         let has_stones = s.home.stones.len() >= FEW_STONES;
-        let kinds = [(lacks(1) && has_stones).then_some(Stonecutter), lacks(0).then_some(wood)];
+        let kinds = [(lacks_stones && has_stones).then_some(Stonecutter), lacks_planks.then_some(wood)];
         let most = PRODUCERS + c.all.sum() / BUILDINGS_PER_PRODUCER;
         kinds.into_iter().flatten().find(|&kind| {
             let is_new = !is_coming(c, kind) && c.all[kind] < most;
@@ -308,8 +320,19 @@ impl Mind {
 
     /// There is enough to begin with, and for what may be needed more.
     pub(super) fn can_afford(&self, s: &Scene, kind: BuildingKind) -> bool {
-        let (cost, spare, keep) = (cost(s, kind), spare(s), self.put_aside(s, kind));
-        (0..MATERIAL.len()).all(|i| cost[i] == 0 || spare[i] >= cost[i].min(TO_BEGIN) + keep[i])
+        self.lacks(s, kind) == [false; 2]
+    }
+
+    /// The material there is too little of for a building.
+    fn lacks(&self, s: &Scene, kind: BuildingKind) -> [bool; 2] {
+        let (cost, spare, keep) = (cost(s, kind), budget(s), self.put_aside(s, kind));
+        // when there is no room for more, waiting does not help
+        let is_full = |b: &Building| matches!(s.v.reader().why_idle(b.id), Some(Idle::NoRoom(_)));
+        [(0, Sawmill), (1, Stonecutter)].map(|(i, maker)| {
+            let needed = cost[i].min(TO_BEGIN);
+            let is_enough = spare[i] >= needed + keep[i] || (spare[i] >= needed && s.census.of(maker).any(is_full));
+            cost[i] > 0 && !is_enough
+        })
     }
 
     /// Looks for a place for the next wish, and builds it. It saves for what it cannot pay yet;

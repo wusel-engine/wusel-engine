@@ -7,7 +7,7 @@
 //! Towers towards what the own land lacks (`AiPlayer.Expand`, `MapSurvey`).
 
 use super::Mind;
-use super::economy::{BASIC, cost, finder, spare};
+use super::economy::{BASIC, budget, cost, finder};
 use crate::jsettlers::Scene;
 use crate::jsettlers::pioneers::works_at;
 use crate::jsettlers::world::Thing;
@@ -24,7 +24,7 @@ use wusel_s3::movable::Movable;
 /// Fewer stones or trees than this are soon used up, and fewer than the second number of stones
 /// do not last.
 pub(super) const FEW_STONES: usize = 8;
-const SOME_STONES: usize = 24;
+pub(super) const SOME_STONES: usize = 24;
 const FEW_TREES: usize = 20;
 /// Tiles of grass to build on.
 const ROOM: i64 = 3_000;
@@ -74,7 +74,7 @@ impl Mind {
         }
         // first those who make the material
         let is_basic_missing = BASIC[..3].iter().any(|k| c.all[*k] == 0 && !self.books.no_place.contains_key(k));
-        let mut spare = spare(s);
+        let mut spare = budget(s);
         if let Some(house) = self.books.wants_house {
             let cost = cost(s, house);
             spare = [spare[0] - cost[0], spare[1] - cost[1]];
