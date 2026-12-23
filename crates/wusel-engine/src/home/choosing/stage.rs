@@ -12,6 +12,7 @@ use crate::table::{Land, open_land};
 use anyhow::{Context, Result};
 use wgpu::{TextureFormat, TextureView};
 use wusel_gpu::layout::{Area, views};
+use wusel_gpu::upscale::factor;
 use wusel_map_ui::eye::Eye;
 use wusel_match::Match;
 
@@ -76,9 +77,12 @@ impl Stage {
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32), eyes: &[Eye], dt: f32) {
         match &mut self.what {
             What::Four(scene) => {
-                scene.begin_frame(gpu, eyes.iter().fold(0.01, |z, e| e.zoom.max(z)));
-                for (n, (eye, Area { x, y, w, h })) in eyes.iter().zip(views(eyes.len(), size)).enumerate() {
-                    scene.camera = Camera { center: eye.middle.into(), zoom: eye.zoom };
+                // (in a low view its pixels are larger than those of the screen)
+                let zoom = |eye: &Eye, h: u32| eye.zoom / factor(h).min(1.0);
+                let views = || eyes.iter().zip(views(eyes.len(), size));
+                scene.begin_frame(gpu, views().fold(0.01, |z, (e, a)| zoom(e, a.h).max(z)));
+                for (n, (eye, Area { x, y, w, h })) in views().enumerate() {
+                    scene.camera = Camera { center: eye.middle.into(), zoom: zoom(eye, h) };
                     scene.render_in(gpu, target, [x, y, w, h], n == 0);
                 }
             }
