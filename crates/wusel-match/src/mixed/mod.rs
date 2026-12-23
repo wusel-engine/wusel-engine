@@ -34,6 +34,7 @@ use crate::save_layout;
 use serde::{Deserialize, Serialize};
 use wusel_formats_s3::map::StartGoods;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
+use wusel_game::grid::Pos;
 use wusel_s2::State as S2;
 use wusel_s2::geometry::Pt;
 use wusel_s2::ground::Land;
@@ -94,13 +95,14 @@ const S3_STEPS: u32 = crate::S2_MS / wusel_s3::timer::SLICE;
 
 impl Mixed {
     /// Begins a match on the map that `s4` stands on, where the players of the other games are
-    /// guests. The numbers of Settlers IV have been changed already.
-    pub fn new(s4: Game, s2: Option<PartS2>, s3: Option<PartS3>) -> Result<Self, String> {
+    /// guests. The numbers of Settlers IV have been changed already. `chosen`: the cells where
+    /// people have chosen to begin; what stands there finds room close by.
+    pub fn new(s4: Game, chosen: &[Option<Pos>], s2: Option<PartS2>, s3: Option<PartS3>) -> Result<Self, String> {
         let grid = Grid::new(s4.world.w, s4.world.h);
         let link = if s2.is_some() { Link::new(&grid) } else { Link::none() };
         let mut mixed = Self { s4, s2: None, s3: None, rest: Rest { grid, link, behind: 0, orders: Vec::new() } };
         if let Some(part) = s2 {
-            mixed.begin_s2(part)?;
+            mixed.begin_s2(part, chosen)?;
         }
         if let Some(part) = s3 {
             mixed.begin_s3(part);
@@ -109,7 +111,7 @@ impl Mixed {
         Ok(mixed)
     }
 
-    fn begin_s2(&mut self, part: PartS2) -> Result<(), String> {
+    fn begin_s2(&mut self, part: PartS2, chosen: &[Option<Pos>]) -> Result<(), String> {
         let PartS2 { mut players, mut settings, changes } = part;
         let (s4, Rest { grid, link, .. }) = (&mut self.s4, &mut self.rest);
         // Everybody starts where Settlers IV has put him.
@@ -124,7 +126,14 @@ impl Mixed {
         let mut s2 = S2::new(land, &players, settings).map_err(|e| e.to_string())?;
         s2.set_numbers(&changes);
         link.all_nature(grid, &mut s2, s4);
-        let starts: Vec<Option<Pt>> = s4.players.iter().map(|p| Some(grid.node(p.start))).collect();
+        const CLOSE: u32 = 5;
+        let place = |(i, p): (usize, &wusel_game::game::PlayerState)| {
+            let node = grid.node(p.start);
+            let fits = |p: &Pt| s2.castle_possible(*p);
+            let near = || std::iter::once(node).chain(grid.size().rings(node, CLOSE).map(|r| r.0)).find(fits);
+            Some(chosen.get(i).copied().flatten().and_then(|_| near()).unwrap_or(node))
+        };
+        let starts: Vec<Option<Pt>> = s4.players.iter().enumerate().map(place).collect();
         s2.start(&starts).map_err(|e| e.to_string())?;
         self.s2 = Some(s2);
         Ok(())

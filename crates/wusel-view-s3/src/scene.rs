@@ -8,7 +8,7 @@
 
 use crate::{
     grid,
-    look::{NatureInfo, ShotKind, Spell},
+    look::{Lent, NatureInfo, ShotKind, Spell},
 };
 use wusel_formats_s3::contents::{
     Action, Building, Direction, Good, Landscape, People, Settler, ui,
@@ -189,12 +189,14 @@ pub struct PlayerView {
     pub people: People,
     /// Posts stand on the borders of this player's land.
     pub posts: bool,
+    /// Whose pictures the player's things have.
+    pub looks: Lent,
 }
 
 impl PlayerView {
     /// The original colour of a player number.
     pub fn new(player: u8, people: People) -> Self {
-        Self { color: ui::player_color(player), people, posts: true }
+        Self { color: ui::player_color(player), people, posts: true, looks: Lent::default() }
     }
 }
 
@@ -335,6 +337,7 @@ pub struct ShipSiteView {
     pub y: u16,
     pub kind: Settler,
     pub people: People,
+    pub player: u8,
     pub direction: Direction,
     pub progress: f32,
 }
@@ -411,6 +414,7 @@ pub struct Placement {
     pub y: u16,
     pub kind: Building,
     pub people: People,
+    pub player: u8,
     /// Else it is drawn in red.
     pub fits: bool,
 }

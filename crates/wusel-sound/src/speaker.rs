@@ -88,6 +88,8 @@ pub enum What {
     S3(s3::Doing),
     /// Say this only once.
     S3Event(s3::Event),
+    /// A sound of Settlers IV by its number, after this many thousandths of the action.
+    S4 { after: u16, number: u16 },
 }
 
 /// What is remembered of a [`Heard`] from one frame to the next.
@@ -314,6 +316,7 @@ impl Speaker {
             Game::S1 => s2::notice(notice).and_then(|s| s1::translate(s, &mut self.rng)),
             Game::S2 => s2::notice(notice),
             Game::S3 => s3::notice(notice, &mut self.rng),
+            Game::S4 => None,
         };
         let now = self.desk.now();
         let Some(s) = sound else { return };
@@ -495,6 +498,7 @@ impl Speaker {
             }
             What::S2(_) => Game::S2,
             What::S3(_) | What::S3Event(_) => Game::S3,
+            What::S4 { .. } => Game::S4,
         };
         let best = self.hearing(world.sounds).best(views, h.world, world.size, h.at)?;
         let (world, who, at) = (h.world, h.who, h.at);
@@ -617,7 +621,7 @@ impl Place {
         let again = match h.what {
             What::S2(d) => d.pauses(),
             What::S3(d) => d.pauses(),
-            What::S3Event(_) => None,
+            What::S3Event(_) | What::S4 { .. } => None,
         };
         let key = (h.who, again.is_some());
         let known = self.figures.get(&key).filter(|f| f.frame + 1 >= frame);
@@ -646,6 +650,7 @@ impl Place {
         let at = |n: u32| match h.what {
             What::S2(d) => d.sound(n),
             What::S3(d) => d.sound().filter(|s| (s.0 * 1000.0) as u32 == n).map(|s| s.1),
+            What::S4 { after, number } => (after as u32 == n).then(|| Sound::full(number)),
             What::S3Event(_) => None,
         };
         let due = match known {

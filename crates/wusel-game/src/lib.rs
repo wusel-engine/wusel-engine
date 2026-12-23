@@ -38,6 +38,7 @@ pub mod script_api;
 pub mod specialists;
 pub mod spells;
 pub mod squad;
+pub mod starts;
 pub mod storage;
 pub mod tally;
 pub mod territory;

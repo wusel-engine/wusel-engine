@@ -6,9 +6,10 @@ use crate::answers::ClientInfo;
 use crate::census::Tally;
 use crate::eyes::{Frame, Now, Stranger, TICK};
 use crate::layout;
+use crate::lent::lender;
 use crate::letters::News;
 use crate::names;
-use crate::options::Options;
+use crate::options::{Options, Style};
 use crate::orders;
 use crate::out::Out;
 use crate::overlay;
@@ -18,8 +19,9 @@ use crate::terrain::{Among, Terrain};
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
+use wusel_formats_s3::contents::{Building, People};
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
 use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
@@ -27,6 +29,8 @@ use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
+use wusel_looks::equals::Tribe;
+use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
@@ -56,6 +60,53 @@ macro_rules! around {
     };
 }
 
+/// Where one goes into a building and works before it, in land pixels from its point.
+pub fn ways(kind: Building, people: People) -> Option<Ways> {
+    let (people, kind) = (names::rules_people(people)?, names::rules_building(kind)?);
+    let data = wusel_s3::data::building(people, kind)?;
+    let land = |(x, y): (f32, f32)| wusel_view_s3::grid::to_land(x, y, 0.0);
+    let ((x, y), stand) = (data.door, data.anvil);
+    // The anvil is within the reach of the arms.
+    let (dx, dy) = stand.dir.delta();
+    let reach = |at: i32, step: i32| at as f32 + step as f32 * 0.8;
+    Some(Ways { door: land((x as f32, y as f32)), anvil: land((reach(stand.at.0, dx), reach(stand.at.1, dy))) })
+}
+
+/// The looks of all tribes that somebody of the match wears.
+fn tribes(
+    files: &Files,
+    original: &Arc<dyn Look>,
+    state: &State,
+    who: &[Who],
+    options: &Options,
+) -> Vec<(Tribe, Arc<dyn Look>)> {
+    let mut wanted: Vec<Tribe> = who.iter().filter_map(|w| w.guise).collect();
+    if options.styles.contains(&Style::SettlersFour) {
+        wanted.extend(state.players.iter().map(|p| tribe_for(names::people(p.people))));
+    }
+    wanted.sort_by_key(|&t| t as usize);
+    wanted.dedup();
+    let Some(root) = files.s4.as_ref().filter(|_| !wanted.is_empty()) else { return Vec::new() };
+    match Source::open(root, original.clone(), ways) {
+        Ok(source) => {
+            let look = |tribe| -> Arc<dyn Look> { Arc::new(S4Look::new(source.clone(), tribe)) };
+            wanted.into_iter().map(|tribe| (tribe, look(tribe))).collect()
+        }
+        Err(error) => {
+            log::warn!("no graphics of Settlers IV: {error:#}");
+            Vec::new()
+        }
+    }
+}
+
+/// The folders of the games.
+#[derive(Clone, Debug)]
+pub struct Files {
+    pub s3: PathBuf,
+    /// For players with a guise and for [`Style::SettlersFour`].
+    pub s4: Option<PathBuf>,
+}
+
 pub struct Table {
     shared: Shared,
     places: Vec<Place>,
@@ -81,23 +132,26 @@ pub struct Table {
 }
 
 impl Table {
-    /// `folder`: that of the game. `who`: all players of the match, in the
-    /// state's order.
+    /// `who`: all players of the match, in the state's order.
     pub fn new(
         gpu: &Gpu,
         format: wgpu::TextureFormat,
-        folder: &Path,
+        files: &Files,
         state: &State,
         who: Vec<Who>,
         seats: Vec<Seat>,
         options: Options,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(state.land().is_some(), "a state without its land cannot be shown");
+        let folder = &files.s3;
         let look3: Arc<dyn Look> = Arc::new(S3Look::open(folder).context("graphics of Settlers III")?);
-        let art = Art::open(folder).context("interface of Settlers III")?;
+        let tribes = tribes(files, &look3, state, &who, &options);
+        let mut art = Art::open(folder).context("interface of Settlers III")?;
+        let looks = std::iter::once(&look3).chain(tribes.iter().map(|t| &t.1)).cloned();
+        art.lender = Some(lender(looks.collect()));
         let fonts = Fonts::built_in();
         let look = Arc::new(art.look(options.language, fonts.clone())?);
-        let shared = Shared::new(state, Setup { who, look3, format, options, look });
+        let shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
         let options = &shared.options;
         let bindings = shared.keys.bindings(options.pad, options.more_keys, false);
         let mut input = Input::new(Devices::simulated(), bindings, false);
@@ -960,9 +1014,11 @@ impl Table {
         let (camera, size, n) = (place.me.eye.camera(), place.area.size(), place.me.viewer);
         let frame = Frame::new(&camera, size, self.shared.viewers[n].eyes.highest(), self.shared.terrain.rows);
         let marks = self.marks(state, i, &frame.near);
-        let (place, viewer) = (&mut self.places[i], &mut self.shared.viewers[n]);
+        let place = &mut self.places[i];
+        let viewer = &mut self.shared.viewers[n];
         viewer.eyes.show(state, &self.shared.crowd, now, &frame, &place.me.selection);
-        place.listened.listen(&viewer.eyes.scene, &frame.close, state.now);
+        place.listened.listen(&self.shared, &self.shared.viewers[n].eyes.scene, &frame.close, state.now);
+        let viewer = &mut self.shared.viewers[n];
         let scene = &mut viewer.eyes.scene;
         // The signs of building sites are the scene's own.
         let own = (std::mem::take(&mut scene.marks.site_posts), std::mem::take(&mut scene.marks.site_signs));
@@ -993,7 +1049,7 @@ impl Table {
                 let sites = &mut self.places[i].sites;
                 marks.construction = sites.update(state, player, kind, visible);
                 let people = names::people(state.players[player as usize].people);
-                let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, fits };
+                let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, player, fits };
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
                 }

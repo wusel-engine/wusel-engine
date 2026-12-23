@@ -13,10 +13,12 @@
 pub mod ai;
 pub mod chronicle;
 pub mod files;
+pub mod guise;
 pub mod mixed;
 pub mod options;
 pub mod save_layout;
 pub mod setup;
+pub mod starts;
 pub mod stats;
 
 use ai::{Cheat, Computer};
@@ -155,6 +157,9 @@ pub struct Match {
     /// Everybody's colour, a number of [`setup::COLORS`]; empty: by player
     /// number. No rule asks for it.
     colors: Vec<u8>,
+    /// Whose pictures everybody has, if not their own tribe's ([`guise`]). No
+    /// rule asks for it either.
+    guises: Vec<Option<Tribe>>,
     /// The computer players that give orders like people do, by player.
     computers: Vec<Option<Computer>>,
     /// The numbers it is played with where they are not the original ones:
@@ -261,6 +266,8 @@ struct Extras {
     changes: AllChanges,
     scenery: Scenery,
     scenario: String,
+    /// Since format 2.
+    guises: Vec<Option<Tribe>>,
 }
 
 /// What [`Match::extras`] writes.
@@ -268,14 +275,16 @@ struct Extras {
 struct Beside(Extras, Chronicle, Diary);
 
 impl Extras {
-    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle, Diary), String> {
+    /// The last value is the format they were written in.
+    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle, Diary, u32), String> {
         let (bytes, checksum) = bytes.split_last_chunk::<8>().ok_or("the players are cut short")?;
         if fnv(FNV, bytes).to_le_bytes() != *checksum {
             return Err("the players are damaged".into());
         }
         let (format, bytes) = bytes.split_first_chunk::<4>().ok_or("the players are cut short")?;
-        let (Beside(extras, chronicle, diary), _) = save_layout::BESIDE.read(bytes, u32::from_le_bytes(*format))?;
-        Ok((extras, chronicle, diary))
+        let format = u32::from_le_bytes(*format);
+        let (Beside(extras, chronicle, diary), _) = save_layout::BESIDE.read(bytes, format)?;
+        Ok((extras, chronicle, diary, format))
     }
 }
 
@@ -293,6 +302,7 @@ impl From<Part> for Match {
         Match {
             part,
             colors: Vec::new(),
+            guises: Vec::new(),
             computers: Vec::new(),
             changes: AllChanges::new(),
             scenery: Scenery::default(),
@@ -498,6 +508,17 @@ impl Match {
     /// In the order of the players.
     pub fn set_colors(&mut self, colors: Vec<u8>) {
         self.colors = colors;
+    }
+
+    /// The tribe whose pictures a player has, if it is not their own. Whoever
+    /// lacks the files of its game shows the player's own tribe.
+    pub fn guise(&self, player: u8) -> Option<Tribe> {
+        self.guises.get(usize::from(player).checked_sub(1)?).copied().flatten()
+    }
+
+    /// In the order of the players.
+    pub fn set_guises(&mut self, guises: Vec<Option<Tribe>>) {
+        self.guises = guises;
     }
 
     /// The numbers of a game that are changed in this match, for its whole
@@ -891,7 +912,11 @@ impl Match {
     /// state, then [`Match::extras`].
     pub fn to_bytes(&self) -> Vec<u8> {
         let (id, state) = match &self.part {
-            Part::S4(g) => (GameId::S4 as u8, bincode::serialize(g).expect("serialize game")),
+            Part::S4(g) => {
+                let mut state = wusel_game::SAVE_FORMAT.to_le_bytes().to_vec();
+                bincode::serialize_into(&mut state, g).expect("serialize game");
+                (GameId::S4 as u8, state)
+            }
             Part::S2(g) => (GameId::S2 as u8, g.save().expect("serialize game")),
             Part::S3(g) => (GameId::S3 as u8, g.save()),
             Part::Wl(g) => (GameId::Wl as u8, g.save()),
@@ -915,6 +940,7 @@ impl Match {
             changes: self.changes.clone(),
             scenery: self.scenery.clone(),
             scenario: self.scenario.clone(),
+            guises: self.guises.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -926,7 +952,7 @@ impl Match {
     /// Give a match whose state was read by itself what [`Match::extras`] had.
     /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (extras, chronicle, diary) = Extras::read(bytes)?;
+        let (extras, chronicle, diary, _) = Extras::read(bytes)?;
         self.add(extras);
         (self.chronicle, self.diary) = (Arc::new(chronicle), Arc::new(diary));
         Ok(())
@@ -934,7 +960,7 @@ impl Match {
 
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
-        (self.scenery, self.scenario) = (extras.scenery, extras.scenario);
+        (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;
@@ -963,7 +989,7 @@ impl Match {
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;
         let len = usize::try_from(u64::from_le_bytes(*len)).map_err(|e| e.to_string())?;
         let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
-        let (extras, chronicle, diary) = Extras::read(extras)?;
+        let (extras, chronicle, diary, format) = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
             _ if id == MIXED || id == MANY => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
@@ -971,7 +997,18 @@ impl Match {
             }
             Some(GameId::S4) => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
-                let mut g: Game = bincode::deserialize(state).map_err(|e| format!("reading the state: {e}"))?;
+                // the first format did not say how the state was written: always in the fifth way
+                let (format, state) = match format {
+                    1 => (5, state),
+                    _ => {
+                        let (format, state) = state.split_first_chunk::<4>().ok_or("the state is cut short")?;
+                        (u32::from_le_bytes(*format), state)
+                    }
+                };
+                let (mut g, from) = wusel_game::save_layout::HISTORY.read::<Game>(state, format)?;
+                if let Some(from) = from {
+                    wusel_game::save_layout::upgrade(&mut g, from.format);
+                }
                 g.rebuild_derived(rules);
                 g.into()
             }

@@ -4788,6 +4788,7 @@ dependencies = [
 name = "wusel-looks"
 version = "0.4.0"
 dependencies = [
+ "log",
  "png",
  "roxmltree",
  "wgpu",
@@ -4798,6 +4799,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-gpu",
  "wusel-view-s2",
+ "wusel-view-s3",
 ]
 
 [[package]]
@@ -4877,6 +4879,7 @@ dependencies = [
  "serde",
  "serde-reflection",
  "serde_json",
+ "wusel-ai-s2",
  "wusel-ai-s3",
  "wusel-ai-wl",
  "wusel-catalog",
@@ -5010,6 +5013,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-gpu",
  "wusel-input",
+ "wusel-looks",
  "wusel-s3",
  "wusel-sound",
  "wusel-ui-s3",
@@ -5124,6 +5128,7 @@ dependencies = [
  "log",
  "symphonia",
  "thiserror 2.0.21",
+ "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",

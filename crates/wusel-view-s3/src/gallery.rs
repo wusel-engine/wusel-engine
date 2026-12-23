@@ -3,14 +3,15 @@
 //! Scenes that show everything of a kind, for looking at pictures and places.
 
 use anyhow::{Context, Result, bail};
-use wusel_drawings::{self as drawings, Manner};
+use wusel_drawings as drawings;
 use wusel_formats_s3::{
     contents::{self, Action, Building, Direction, Good, Landscape, People, Settler, settlers},
     map::types::Resource,
 };
-use wusel_view_s3::{
+use crate::{
     SceneData, from_map,
     look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase},
+    s3look::manner,
     scene::*,
 };
 
@@ -45,7 +46,7 @@ fn point(right: usize, down: usize) -> (u16, u16) {
 fn buildings(scene: &mut SceneData, people: People, growing: Option<()>) -> (i32, i32) {
     let all = Building::ALL.iter().filter(|&&b| contents::building(people, b).is_some());
     // our own stand behind them; the hut of a lumberjack where nobody has drawn one
-    let ours = drawings::all().iter().filter(|a| a.manner == Manner::S3Romans);
+    let ours = drawings::all().iter().filter(|a| a.manner == manner(people));
     let ours = ours.map(|a| (Building::Lumberjack, Some(a.kind)));
     for (i, (kind, own)) in all.map(|&kind| (kind, None)).chain(ours).enumerate() {
         let (x, y) = point(i % 8 * 13, i / 8 * 22);
@@ -78,6 +79,14 @@ fn buildings(scene: &mut SceneData, people: People, growing: Option<()>) -> (i32
             });
         }
         scene.buildings.push(b);
+        if kind == Building::Stock && growing.is_none() {
+            let places = [(-2, -2), (0, -2), (2, 0), (-2, 0), (0, 2), (2, 2)];
+            let goods = [Good::Plank, Good::Stone, Good::Coal, Good::Iron, Good::Crop, Good::Sword];
+            for ((dx, dy), good) in places.into_iter().zip(goods) {
+                let (x, y) = (x.saturating_add_signed(dx), y.saturating_add_signed(dy));
+                scene.stacks.push(StackView { x, y, good, count: 6 });
+            }
+        }
     }
     let (x, y) = point(46, 48);
     (x as i32, y as i32)
@@ -252,7 +261,7 @@ fn ships(scene: &mut SceneData, people: People) -> (i32, i32) {
             });
             let (x, y) = point(i * 14, 40 + row * 18);
             let progress = 0.2 + i as f32 * 0.16;
-            scene.ship_sites.push(ShipSiteView { x, y, kind, people, direction, progress });
+            scene.ship_sites.push(ShipSiteView { x, y, kind, people, player: i as u8, direction, progress });
         }
     }
     for i in 0..6 {
@@ -271,7 +280,7 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
     scene.marks.work_area = Some((x, y, 12.0));
     let (x, y) = point(60, 24);
     scene.marks.placement =
-        Some(Placement { x, y, kind: Building::Sawmill, people, fits: true });
+        Some(Placement { x, y, kind: Building::Sawmill, people, player: 0, fits: true });
     for i in 0..200 {
         let (x, y) = point(48 + i % 20, i / 20 * 2 + 14);
         scene.marks.construction.push((x, y, (i % 8) as f32 / 7.0));

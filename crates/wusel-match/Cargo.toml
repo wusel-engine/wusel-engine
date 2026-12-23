@@ -25,6 +25,7 @@ wusel-stats = { path = "../wusel-stats" }
 
 # (most of them for the example `monkey`, which plays everything there is)
 [dev-dependencies]
+wusel-ai-s2 = { path = "../wusel-ai-s2" }
 wusel-ai-s3 = { path = "../wusel-ai-s3" }
 wusel-ai-wl = { path = "../wusel-ai-wl" }
 wusel-catalog = { path = "../wusel-catalog" }

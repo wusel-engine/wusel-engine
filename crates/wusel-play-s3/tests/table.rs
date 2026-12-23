@@ -8,7 +8,7 @@ use common::*;
 use wusel_input::device::PadButton;
 use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
-use wusel_play_s3::{Mode, Out, Seat, trial};
+use wusel_play_s3::{Files, Guise, Mode, Out, Seat, trial};
 use wusel_s3::command::Command;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People};
 use wusel_s3::state::{Options as Rules, State};
@@ -89,10 +89,25 @@ fn another_state() {
 fn an_older_state() {
     let Some(mut desk) = desk(settlement(2, 0), &[Some(0)], Options::vanilla(), (800, 600)) else { return };
     let old = desk.state.clone();
-    desk.play(60);
+    let say = |what: &str, desk: &Desk| {
+        let l = &desk.table.shared().viewers[0].eyes.scene.land;
+        for (x, y) in [(56usize, 6usize), (96, 48)] {
+            let i = y * SIZE.0 as usize + x;
+            let g = desk.state.land().unwrap();
+            println!("{what} now {} ({x},{y}) fog {} light {} owner {} real {:?}", desk.state.now, l.fog[i], l.light.get(i).copied().unwrap_or(255), l.owner[i], wusel_s3::ground::Ground::owner(g, wusel_s3::geo::Pos::new(x as i32, y as i32)));
+        }
+    };
+    say("old", &desk);
+    for _ in 0..12 {
+        desk.play(5);
+        say("on", &desk);
+    }
     desk.state = old;
     // The table compares the land little by little.
-    desk.wait(3.0);
+    for _ in 0..10 {
+        desk.wait(0.3);
+        say("back", &desk);
+    }
     let other = Desk::new(gpu().unwrap(), folder().unwrap(), desk.state.clone(), &[Some(0)], Options::vanilla(), (800, 600));
     let land = |desk: &Desk| desk.table.shared().viewers[0].eyes.scene.land.clone();
     let (seen, a, b) = (land(&desk).fog, land(&desk).owner, land(&other).owner);
@@ -234,6 +249,36 @@ fn machines() {
     }
 }
 
+/// Tribes of both games beside each other: each player has their own pictures, and a machine
+/// without the files of Settlers IV shows the peoples whose economy it is.
+#[test]
+fn guises() {
+    let (Some(s3), Some(s4)) = (folder(), folder4()) else { return };
+    let state = settlement(6, 0);
+    let guises = [None, Some(Guise::Trojan), None, Some(Guise::Viking)];
+    let picture = |s4: Option<_>| {
+        let files = Files { s3: s3.clone(), s4 };
+        let (seats, options) = ([Some(1), Some(0)], Options::recommended());
+        let mut desk = Desk::dressed(gpu()?, files, state.clone(), &seats, options, (1600, 800), &guises);
+        let shared = desk.table.shared();
+        let lent: Vec<bool> = (0..4).map(|p| shared.lent_to(Some(p)).iter().any(|l| l.is_some())).collect();
+        let name = format!("guises-{}", lent.contains(&true));
+        Some((lent, desk.draw(&name)))
+    };
+    let Some((with, mixed)) = picture(Some(s4)) else { return };
+    let Some((without, plain)) = picture(None) else { return };
+    assert_eq!(with, [false, true, false, true]);
+    assert_eq!(without, [false; 4]);
+    // The Egyptians on the left are Trojans now, land and houses; the Romans stay Romans.
+    let differ = |x: u32| {
+        let of = |p: &[u8]| cut(p, 1600, [x, 0, 800, 800]);
+        of(&mixed).iter().zip(of(&plain)).filter(|(a, b)| **a != *b).count()
+    };
+    let (trojans, romans) = (differ(0), differ(800));
+    println!("{trojans} and {romans} pixels differ");
+    assert!(trojans > 40_000 && romans * 4 < trojans, "{trojans} and {romans}");
+}
+
 /// Windows of all shapes with any number of people: every view shows land.
 #[test]
 fn sizes_and_seats() {
@@ -258,11 +303,11 @@ fn sizes_and_seats() {
                             let (w, h) = (area.w / 3, area.h / 3);
                             let middle = cut(&pixels, size.0, [area.x + area.w / 2, area.y + h, w, h]);
                             // Something is drawn in each view: a tiny one may show only a house
-                            // or the edge of the fog, but never one colour.
+                            // or the edge of the fog, a very wide one much unknown land.
                             let colours: std::collections::HashSet<_> = middle.iter().collect();
                             let black = middle.iter().filter(|[r, g, b]| r.max(g).max(b) < &12).count();
                             let all = middle.len();
-                            assert!(colours.len() > 50 && black * 4 < all * 3, "{size:?}, {count} seats, seat {seat}: {} colours, {black} of {all}", colours.len());
+                            assert!(colours.len() > 50 && black * 20 < all * 17, "{size:?}, {count} seats, seat {seat}: {} colours, {black} of {all}", colours.len());
                         }
                     }
                 }

@@ -233,6 +233,18 @@ impl Group {
     ];
 }
 
+/// The look that is asked first about the things of one player, by [`Group`]: its number
+/// in [`Looks`]. `None`: as for everybody. So each player can look like another tribe.
+pub type Lent = [Option<u8>; Group::ALL.len()];
+
+/// All things of a player from one look.
+pub const fn lent(look: u8) -> Lent {
+    let mut all = [Some(look); Group::ALL.len()];
+    all[Group::Ground as usize] = None;
+    all[Group::Marks as usize] = None;
+    all
+}
+
 /// How far a building is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stage {
@@ -340,6 +352,31 @@ pub struct ShipInfo {
     pub people: People,
     pub direction: Direction,
     pub sailing: bool,
+}
+
+/// Where people and goods stand on a ship.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Deck {
+    /// Land pixels above the water.
+    pub height: f32,
+    /// Steps to the front and to the right of the ship's middle, for each passenger or stack.
+    pub seats: [(f32, f32); 7],
+}
+
+impl Deck {
+    /// On a ship of Settlers III; [`Settler::Ferry`] carries people, the other one goods.
+    pub const fn of_three(kind: Settler) -> Self {
+        const PEOPLE: [(f32, f32); 7] = [
+            (2.0, 0.0), (-2.0, 1.0), (-2.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0),
+        ];
+        const GOODS: [(f32, f32); 7] = [
+            (0.0, 0.0), (3.0, 0.0), (-2.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0),
+        ];
+        match kind {
+            Settler::Ferry => Self { height: 10.0, seats: PEOPLE },
+            _ => Self { height: 18.0, seats: GOODS },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -505,6 +542,13 @@ pub trait Look: Send + Sync {
     /// For messages and settings.
     fn name(&self) -> &str;
 
+    /// What is to be heard of somebody's work in the game that the pictures are from: after
+    /// which part of the action (0 to 1), and the number of the sound there. `None`: what
+    /// Settlers III has for it.
+    fn sound(&self, _what: &SettlerInfo) -> Option<(f32, u16)> {
+        None
+    }
+
     /// The picture behind an id that this look has pushed. `None`: it does not
     /// exist (not everything has a shadow); nothing is drawn.
     fn image(&self, picture: PictureId) -> Option<Image>;
@@ -565,6 +609,11 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Where the load of this look's ships stands.
+    fn deck(&self, kind: Settler) -> Deck {
+        Deck::of_three(kind)
+    }
+
     /// A ship being built, 0 to 1.
     fn ship_site(&self, _what: &ShipInfo, _progress: f32, _out: &mut Parts) -> bool {
         false
@@ -618,6 +667,13 @@ impl Looks {
         Self { looks, order: std::array::from_fn(|_| all.clone()) }
     }
 
+    /// Adds a look that is asked only where a player ([`Lent`]) or [`Self::prefer`] says so,
+    /// and returns its number.
+    pub fn add(&mut self, look: Box<dyn Look>) -> usize {
+        self.looks.push(look);
+        self.looks.len() - 1
+    }
+
     pub fn len(&self) -> usize {
         self.looks.len()
     }
@@ -647,7 +703,19 @@ impl Looks {
         out: &mut Parts,
         question: impl Fn(&dyn Look, &mut Parts) -> bool,
     ) -> Option<usize> {
-        for &i in &self.order[group as usize] {
+        self.ask_first(None, group, out, question)
+    }
+
+    /// The same, but first the look of a player, see [`Lent`].
+    pub fn ask_first(
+        &self,
+        first: Option<u8>,
+        group: Group,
+        out: &mut Parts,
+        question: impl Fn(&dyn Look, &mut Parts) -> bool,
+    ) -> Option<usize> {
+        let first = first.map(|l| l as usize).filter(|&l| l < self.looks.len());
+        for i in first.into_iter().chain(self.order[group as usize].iter().copied()) {
             out.clear();
             if question(&*self.looks[i], out) {
                 return Some(i);
@@ -704,6 +772,15 @@ mod tests {
         assert_eq!(ask(&looks, Good::Wine), (Some(1), 2));
         looks.prefer(Group::Goods, 1);
         assert_eq!(ask(&looks, Good::Iron), (Some(1), 2));
+        let third = looks.add(test(3, true)) as u8;
+        assert_eq!(ask(&looks, Good::Iron), (Some(1), 2), "nobody has asked for it");
+        let mut out = Parts::default();
+        let mut first = |look, good| {
+            looks.ask_first(look, Group::Goods, &mut out, |l, o| l.stack(good, 1, o))
+        };
+        assert_eq!(first(Some(third), Good::Iron), Some(2));
+        assert_eq!(first(Some(third), Good::Wine), Some(1), "it has no wine");
+        assert_eq!(first(Some(77), Good::Iron), Some(1));
         let mut out = Parts::default();
         let mark = |l: &dyn Look, o: &mut Parts| l.mark(MarkInfo::SelectedSettler, o);
         assert_eq!(looks.ask(Group::Marks, &mut out, mark), None);

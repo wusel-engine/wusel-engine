@@ -10,9 +10,11 @@ wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+log.workspace = true
 roxmltree = "0.21"
 png.workspace = true
 wusel-view-s2 = { path = "../wusel-view-s2" }
+wusel-view-s3 = { path = "../wusel-view-s3" }
 wusel-drawings = { path = "../wusel-drawings" }
 wusel-gpu = { path = "../wusel-gpu" }
 wgpu = "30.0.1"

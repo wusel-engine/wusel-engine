@@ -563,6 +563,7 @@ impl Eyes {
                     y: p.y,
                     kind: names::settler(site.kind),
                     people: names::people(b.people),
+                    player: b.player,
                     direction: names::direction(site.dir),
                     progress: site.progress as f32 / 1000.0,
                 });

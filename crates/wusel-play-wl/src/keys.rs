@@ -246,7 +246,7 @@ mod tests {
         let keys = Keys::default();
         let bindings = keys.bindings(PadStyle::Mouse, false, false);
         let all = ["buildhelp", "game_showhide_census", "game_speed_up_fast", "game_messages", "encyclopedia", "nothing"];
-        assert_eq!(all.map(|n| keys.shown(n, &bindings)), ["Space", "C", "Page Up", "N", "F1", "?"]);
+        assert_eq!(all.map(|n| keys.shown(n, &bindings)), ["Space", "C", "PgUp", "N", "F1", "?"]);
     }
 
     #[test]

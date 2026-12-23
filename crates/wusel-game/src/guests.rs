@@ -43,27 +43,6 @@ impl Game {
         self.script.setup.slots.iter().any(|s| s.kind == Slot::GUEST)
     }
 
-    /// Does the map file put this down for a guest, who does not play with it?
-    pub(crate) fn left_out(&self, player: u8, at: Pos) -> bool {
-        const HOME: i32 = 40;
-        if !self.has_guests() {
-            return false;
-        }
-        let nearest = (0..self.players.len()).min_by_key(|&i| (self.players[i].start.dist(at), i));
-        let near = nearest.filter(|&i| self.players[i].start.dist(at) < HOME).map_or(0, |i| i as u8 + 1);
-        self.is_guest(player) || (player == 0 && self.is_guest(near))
-    }
-
-    /// Map files say whose the land is at the start; that of guests comes from their game.
-    pub(crate) fn clear_guest_land(&mut self) {
-        for i in 0..self.world.cells() {
-            if self.is_guest(self.world.owner[i]) {
-                self.world.owner[i] = 0;
-                self.world.flags[i] &= !flag::MILITARY;
-            }
-        }
-    }
-
     /// Land of guests has changed hands; 0: it is free now, and towers of this game that
     /// reach it get it.
     pub fn set_guest_land(&mut self, changes: &[(Pos, u8)]) {

@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::on;
+use crate::options::{on, value};
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -15,9 +15,10 @@ use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_gpu::{Other, WorldView};
+use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order, Why, files};
-use wusel_play_s3::options::{Drag, Language, PadStyle};
-use wusel_play_s3::{self as s3, Who};
+use wusel_play_s3::options::{Drag, Language, PadStyle, Style};
+use wusel_play_s3::{self as s3, Guise, Who};
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
@@ -65,8 +66,9 @@ pub(crate) fn open(
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+    let files = s3::Files { s3: folder, s4: files::folder(GameId::S4) };
     let seats = seats.iter().map(people).collect();
-    let mut table = s3::Table::new(gpu, format, &folder, state, who, seats, options(state.options.treaties))?;
+    let mut table = s3::Table::new(gpu, format, &files, state, who, seats, options(state.options.treaties))?;
     if let Some(mixed) = m.mixed() {
         table.set_among(state, among::land_for_s3(mixed, None));
     }
@@ -231,6 +233,10 @@ impl Table for Screen {
             speaker.open(Game::S3, &folder);
             speaker.load(Game::S3);
         }
+        // Read when somebody looks like a tribe of Settlers IV and works.
+        if let Some(folder) = files::folder(GameId::S4) {
+            speaker.open(Game::S4, &folder);
+        }
         self.speaker = Some(speaker);
         self.levels();
         self.tell_world();
@@ -381,7 +387,13 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let n = m.color(player) as usize % PLAYER_COLORS.len();
     let own = OWN_COLORS[n].filter(|_| m.mixed().is_none());
     let color = own.map_or(PLAYER_COLORS[n], wusel_formats_s3::contents::ui::player_color);
-    Who { name, color, human: computer.is_none(), gone: false }
+    Who { name, color, human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
+}
+
+/// The tribe of Settlers IV whose pictures a player has.
+fn guise(chosen: Option<Tribe>) -> Option<Guise> {
+    let tribe = chosen.filter(|t| t.game == GameId::S4)?;
+    Guise::ALL.get(usize::from(tribe.number)).copied()
 }
 
 /// The language of the texts; what the game does not have is English.
@@ -398,10 +410,20 @@ fn language() -> Language {
 /// the match lets people make alliances.
 fn options(treaties: bool) -> s3::Options {
     let free = on("free_zoom");
+    let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersThree };
     let ui = if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() };
     s3::Options {
         ui: wusel_ui_s3::Options { diplomacy: treaties, ..ui },
         language: language(),
+        // in the order of `wusel_view_s3::look::Group::ALL`; marks belong to the interface
+        styles: [
+            style("look_buildings"),
+            style("look_settlers"),
+            style("look_goods"),
+            style("look_nature"),
+            style("look_ground"),
+            Style::SettlersThree,
+        ],
         zoom: if free { (0.25, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
@@ -416,5 +438,22 @@ fn options(treaties: bool) -> s3::Options {
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         ..s3::Options::vanilla()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guises_are_tribes_of_settlers_four() {
+        let tribe = |game, number| Some(Tribe { game, number });
+        let all = [Guise::Roman, Guise::Viking, Guise::Mayan, Guise::Dark, Guise::Trojan];
+        for (number, look) in (0..).zip(all) {
+            assert_eq!(guise(tribe(GameId::S4, number)), Some(look));
+        }
+        assert_eq!(guise(tribe(GameId::S4, 5)), None);
+        assert_eq!(guise(tribe(GameId::S3, 0)), None, "that is no guise here");
+        assert_eq!(guise(None), None);
     }
 }

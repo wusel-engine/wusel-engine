@@ -45,7 +45,7 @@ game from the player's own installation.
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs |
-| `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II), with the table of what corresponds to what |
+| `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II and III, Settlers I for Settlers II), with the table of what corresponds to what. `s3-look` in `wusel-play-s3` draws everything of a kind as a tribe of Settlers IV shows it |
 | `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. The programs that paint them are in `art/buildings` |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
@@ -269,7 +269,7 @@ panic. All names in it are for ever; one that has to change goes into
 ## Texts to share
 
 Presets, the settings of generated maps and player-made computer players can be copied as a line of text
-(`wusel-share`: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`). People keep such codes for years,
+(`wusel-share`: `WuselPreset2-…`, `WuselMap2-…`, `WuselAi2-…`). People keep such codes for years,
 so an old one must work in every later version: names instead of positions,
 all values written out, unknown names kept and reported, and a setting that a code
 does not mention behaves as before that setting existed. The rules are in the

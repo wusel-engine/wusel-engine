@@ -6,7 +6,7 @@
 //! and drawn in that order, like the original did.
 
 use crate::{
-    look::{Look, Looks, Part, Parts, PictureId},
+    look::{Lent, Look, Looks, Part, Parts, PictureId},
     pixels::{half, spread_colors, to_linear},
 };
 use std::collections::HashMap;
@@ -45,6 +45,8 @@ pub struct Spot {
     pub row: f32,
     pub layer: Layer,
     pub player: [u8; 3],
+    /// Of the player it belongs to.
+    pub looks: Lent,
     /// 0 to 1, from the fog.
     pub light: f32,
 }
@@ -415,7 +417,9 @@ mod tests {
         parts.push(PictureId(2));
         parts.push(PictureId(3)).row(0.5);
         parts.push(PictureId(4)).flat();
-        let spot = |row, layer| Spot { at: [0.0; 2], row, layer, player: [0; 3], light: 1.0 };
+        let spot = |row, layer| {
+            Spot { at: [0.0; 2], row, layer, player: [0; 3], looks: Lent::default(), light: 1.0 }
+        };
         let key = |part: usize, row| order(&parts.list[part], &spot(row, Layer::Standing), part);
         assert!(key(0, 30.0) < key(1, 30.0));
         assert!(key(0, 30.0) < key(1, 11.0), "a shadow does not darken the neighbours");

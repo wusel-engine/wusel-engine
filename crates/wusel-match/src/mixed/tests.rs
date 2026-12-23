@@ -136,3 +136,19 @@ fn soldiers_fall_in_both() {
     assert_eq!(mixed.s4.tower_troops(pair.s4).iter().sum::<u32>(), shown.min(before - 1));
     run(&mut m, 20);
 }
+
+/// Whoever has no tower left is out of the match in both games.
+#[test]
+fn without_towers_a_player_is_out_in_both() {
+    let Some((mut m, _)) = begin() else { return };
+    run(&mut m, 20);
+    let own: Vec<_> = m.mixed().unwrap().pairs().iter().filter(|p| p.owner == 2).map(|p| p.s4).collect();
+    assert!(!own.is_empty() && !m.defeated(2));
+    let orders: Vec<_> = own.into_iter().map(|id| (2, Order::from(wusel_game::game::Command::Demolish { id }))).collect();
+    m.step(&orders);
+    run(&mut m, 200);
+    assert!(m.defeated(2) && !m.defeated(1));
+    let mixed = m.mixed().unwrap();
+    let s2 = mixed.s2().unwrap();
+    assert!(s2.players[1].defeated && mixed.s4.defeated(2) && !s2.players[0].defeated && !mixed.s4.defeated(1));
+}

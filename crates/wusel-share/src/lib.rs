@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Presets, recipes of maps and player-made computer players as a line of text
-//! to paste into a chat: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`.
+//! to paste into a chat: `WuselPreset2-…`, `WuselMap2-…`, `WuselAi2-…`.
 //!
 //! The text has a prefix that says what it is, and then in base64 (without
 //! padding: nothing that chats take for formatting) the length and checksum of
-//! what follows, and compressed JSON.
+//! what follows, and compressed JSON. Since version 2 the compression knows the usual words
+//! and values beforehand (`words/*-2.json`), so a code says little more than what is unusual in it.
 //!
 //! This crate knows nothing about the content. These rules keep old codes
 //! working while the engine changes. Follow them in whatever is shared:
@@ -17,13 +18,15 @@
 //! - What a code does not mention came later: take the value that behaves as if
 //!   it did not exist, not today's default.
 //! - A name that has to change stays readable (a table of old names).
+//! - The files in `words/` never change once a release has written codes with them. When they are far
+//!   behind what is shared, a new [`VERSION`] gets new ones, beside the old.
 //!
 //! ```
 //! use serde_json::json;
 //! use wusel_share::{Kind, encode, find};
 //!
 //! let text = encode(Kind::Map, "0.3.700", &json!({ "seed": "otter", "size": 256 }));
-//! assert!(text.starts_with("WuselMap1-"));
+//! assert!(text.starts_with("WuselMap2-"));
 //! let found = find(&format!("try this: `{text}` it is great")).unwrap();
 //! assert_eq!((found.kind, found.data["size"].as_u64()), (Kind::Map, Some(256)));
 //! ```
@@ -53,11 +56,21 @@ impl Kind {
             Kind::Ai => "Ai",
         }
     }
+
+    /// What the compression of a version knows beforehand.
+    fn words(self, version: u32) -> &'static [u8] {
+        match (version, self) {
+            (0 | 1, _) => &[],
+            (_, Kind::Preset) => include_bytes!("../words/preset-2.json"),
+            (_, Kind::Map) => include_bytes!("../words/map-2.json"),
+            (_, Kind::Ai) => include_bytes!("../words/ai-2.json"),
+        }
+    }
 }
 
 /// Of the packing, not of the content: raise it only if [`find`] could not
 /// unpack the new one.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const NAME: &str = "Wusel";
 const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// Far more than anybody has settings.
@@ -98,7 +111,7 @@ impl std::error::Error for Error {}
 pub fn encode(kind: Kind, engine: &str, data: &impl Serialize) -> String {
     // what cannot be written as JSON is a mistake in the program, not in the data
     let data = serde_json::to_value(data).expect("settings are plain data");
-    let packed = miniz_oxide::deflate::compress_to_vec(json!({ "engine": engine, "data": data }).to_string().as_bytes(), 10);
+    let packed = pack(json!({ "engine": engine, "data": data }).to_string().as_bytes(), kind.words(VERSION));
     let mut bytes = (packed.len() as u32).to_le_bytes().to_vec();
     bytes.extend(crc32(&packed).to_le_bytes());
     bytes.extend(packed);
@@ -157,11 +170,54 @@ fn read(rest: &str) -> Result<Shared, Error> {
     if crc32(&packed) != sum {
         return Err(Error::Damaged);
     }
-    let json = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, MOST).map_err(|_| Error::Damaged)?;
+    let json = unpack(&packed, kind.words(version)).ok_or(Error::Damaged)?;
     let mut all: Value = serde_json::from_slice(&json).map_err(|_| Error::Damaged)?;
     let engine = all["engine"].as_str().unwrap_or_default().to_owned();
     let data = all.get_mut("data").map(Value::take).ok_or(Error::Damaged)?;
     Ok(Shared { kind, engine, data })
+}
+
+/// Deflate, as if `words` stood before the text: they are compressed first and left out.
+fn pack(text: &[u8], words: &[u8]) -> Vec<u8> {
+    use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, compress_to_output, create_comp_flags_from_zip_params};
+    let mut c = CompressorOxide::new(create_comp_flags_from_zip_params(10, 0, 0));
+    if !words.is_empty() {
+        // (after this the output stands at a full byte, and what follows still refers to the words)
+        compress_to_output(&mut c, words, TDEFLFlush::Sync, |_| true);
+    }
+    let mut out = Vec::new();
+    compress_to_output(&mut c, text, TDEFLFlush::Finish, |b| {
+        out.extend_from_slice(b);
+        true
+    });
+    out
+}
+
+/// `None`: damaged, or longer than anything anybody has.
+fn unpack(mut packed: &[u8], words: &[u8]) -> Option<Vec<u8>> {
+    use miniz_oxide::inflate::TINFLStatus;
+    use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+    let mut state = Box::<DecompressorOxide>::default();
+    let mut out = words.to_vec();
+    let mut at = out.len();
+    let most = words.len() + MOST;
+    out.resize((at + 4 * packed.len()).min(most), 0);
+    loop {
+        let flags = inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+        let (status, read, written) = decompress(&mut state, packed, &mut out, at, flags);
+        at += written;
+        match status {
+            TINFLStatus::Done => {
+                out.truncate(at);
+                return Some(out.split_off(words.len()));
+            }
+            TINFLStatus::HasMoreOutput if out.len() < most => {
+                packed = packed.get(read..)?;
+                out.resize((2 * out.len()).min(most), 0);
+            }
+            _ => return None,
+        }
+    }
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -220,7 +276,7 @@ mod tests {
     #[test]
     fn in_a_chat() {
         let text = encode(Kind::Preset, "1", &sample(300));
-        assert!(text.starts_with("WuselPreset1-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
+        assert!(text.starts_with("WuselPreset2-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
         // broken into quoted lines, followed at once by more words
         let lines: Vec<String> = text.as_bytes().chunks(60).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
         let message = format!("Wusel Engine is fun, WuselBla-bla: ```\n{}``` have fun", lines.concat());
@@ -243,8 +299,8 @@ mod tests {
             t[at] = if t[at] == b'A' { b'B' } else { b'A' };
             assert!(find(&String::from_utf8(t).unwrap()).is_err(), "{at}");
         }
-        assert_eq!(find(&text.replace("Map1", "Map2")), Err(Error::Newer));
-        assert_eq!(find(&text.replace("Map1", "Castle1")), Err(Error::Newer));
+        assert_eq!(find(&text.replace("Map2", "Map3")), Err(Error::Newer));
+        assert_eq!(find(&text.replace("Map2", "Castle1")), Err(Error::Newer));
     }
 
     #[test]
@@ -261,6 +317,27 @@ mod tests {
     fn the_first_code_still_works() {
         let s = find(FIRST).unwrap();
         assert_eq!((s.kind, s.engine.as_str(), &s.data), (Kind::Map, "0.3.0", &json!({ "seed": "otter", "size": 256 })));
+    }
+
+    /// Codes of released versions were written with these words: they never change. (Before the first
+    /// release with new ones: `WUSEL_WRITE_WORDS=1` with the tests `usual_words` of `wusel-options`,
+    /// `wusel-mapgen` and `wusel-mind`, then the checksums here.)
+    #[test]
+    fn the_words_stay() {
+        let sums = Kind::ALL.map(|k| crc32(k.words(2)));
+        assert_eq!(sums, [0x60e3_8a14, 0x0980_5bf2, 0xe94a_67c6], "{sums:x?}");
+    }
+
+    #[test]
+    fn known_words_cost_nothing() {
+        for kind in Kind::ALL {
+            let words = kind.words(VERSION);
+            assert!(words.len() < 32_000, "{kind:?}: nobody can look back farther");
+            for text in [&words[words.len() / 3..], b"something else entirely", b""] {
+                assert_eq!(unpack(&pack(text, words), words).as_deref(), Some(text));
+            }
+            assert!(pack(words, words).len() < 40 + words.len() / 60, "{kind:?}");
+        }
     }
 
     #[test]
