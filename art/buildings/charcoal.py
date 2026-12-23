@@ -188,9 +188,9 @@ def mayan_burner(frame):
     material("paint", [(96, 16, 10), (180, 40, 22)], (.4, .4, .4), 4)
     material("jade", [(10, 70, 44), (36, 134, 80)], (.4, .4, .4), 4)
     material("rust", [(90, 30, 4), (170, 74, 14), (226, 124, 40)], (.4, .4, .4), 6)
-    material("earth", [(56, 32, 10), (168, 112, 50), (250, 200, 120)], (.4, .4, .4), 8, (.3, .7), 1.2)
+    material("earth", [(64, 32, 8), (190, 114, 46), (255, 206, 120)], (.4, .4, .4), 8, (.3, .7), 1.2)
     material("clay", [(110, 44, 12), (190, 92, 34), (236, 150, 78)], (.3, .3, .3), 5, (.3, .7), .4)
-    tan = [(1, 1, 1), (1.1, 1.05, .9), (.78, .78, .8), (.95, .98, .9), (1.14, 1.12, 1.1), (.9, .85, 1.0)]
+    tan = [(1, 1, 1), (1.1, 1.05, .9), (.78, .78, .8), (.95, .98, .9), (1.14, 1.12, 1.1), (.9, .85, 1.0), (.56, .56, .46), (.7, .72, .8)]
     with at(6, 4):
         W, D, H, lean = 62, 62, 60, 8
         tier("stone", -6, -6, W + 6, D + 6, 0, 6, 0, 6, 11, [mix(t, (.74, .74, 1.0), .8) for t in tan], 7, 1.1)
@@ -211,7 +211,8 @@ def mayan_burner(frame):
                 ashlar("stone", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z0, z1, z1 - z0, 10.5, 5, hole, tan, bevel=.65, out=1.7, vary=.55)
                 p = u + d * q - o * q         # stout corner stones
                 k = r(6.4, 8.6)
-                box("stone", p - V((1.4, 1.4, -z0)), V((k, 0, 0)) if n in (0, 1) else V((k, 0, 0)), (0, k, 0), UP * (z1 - z0 - .5), .8, .4, tint=rnd.choice(tan), vary=.45)
+                gold = "stone" if frame or i % 4 == 3 else "paint" if i == 0 else "paving"      # painted corners
+                box(gold, p - V((1.4, 1.4, -z0)), (k, 0, 0), (0, k, 0), UP * (z1 - z0 - .5), .8, .4, tint=rnd.choice(tan[:5]), vary=.35)
             if not frame:                     # a row of carved stones
                 z = H - 17
                 q = lean * (z - 6) / (H - 6)
@@ -220,7 +221,7 @@ def mayan_burner(frame):
                     w = (hi - lo).length / 4
                     p = lo + d * w * i + UP * z
                     box("stone", p + o * 1.6 + d * .4, -o * 4, UP * 9 - o * 1.1, d * (w - .8), .7, .3, tint=(1.12, 1.1, 1.06), vary=.3)
-                    for k, c in ((.62, "dark"), (.3, "rust" if i % 2 else "jade")):
+                    for k, c in ((.62, "dark"), (.32, "stone")):
                         box(c, p + o * (1.9 + (.62 - k)) + d * w * (.5 - k / 2) + UP * (4.4 - 4.4 * k) - o * .1, -o * 1, UP * 9 * k - o * 1.1 * k, d * w * k, .2, .1, vary=.1)
             if frame:
                 tube("wood", (u + UP * 4, u + (d - o) * lean + UP * (H + 2)), 2.6, 8, "clay")
@@ -233,25 +234,24 @@ def mayan_burner(frame):
             m = (hi - lo).length
             beam("stone", lo + UP * (H - 1) + o * 1.6, hi + UP * (H - 1) + o * 1.6, 2.8, 1.5, tint=(1.1, 1.06, 1))
             box("rust", lo + UP * H - o * 3, o * 4, UP * 9, d * m, .3, .1, vary=0)
-            n_ = 6
-            for i in range(n_):               # the frieze: steps in four colours
-                p, w = lo + d * m * (i + .5) / n_ + o * 1.1 + UP * (H + .6), m / n_ / 2
-                for c, k, h in (("violet", .98, 2.6), ("jade", .66, 5.2), ("straw", .34, 7.8)):
-                    box(c, p - d * w * k + o * (1 - k) * .8, o * .8, UP * h, d * 2 * w * k, .2, .1, vary=.15)
+            box("paint", lo + UP * (H + 1) - o * 3, o * 4.7, UP * 5.6, d * m, .3, .1, vary=0)      # one red band
+            for i in range(3):               # and on it large steps of gold
+                p = lo + d * m * (i + 1) / 4 + o * 1.2 + UP * (H + 1.2)
+                for w, h in ((4.4, 2.6), (2, 5)):
+                    box("paving", p - d * w, o * 1.2, UP * h, d * 2 * w, .3, .1, tint=(1.1, 1.05, 1), vary=.1)
             for i in range(4):               # caps of the wall and square battlements, few and large
                 p, w = lo + d * m * i / 4, m / 4
-                box("stone", p - o * 5.4 + UP * (H + 9), o * 8, UP * 4.2, d * (w - .6), .45, .1, tint=tan[(i * 2 + n) % 6], vary=.3)
+                box("stone", p - o * 5.4 + UP * (H + 9), o * 8, UP * 4.2, d * (w - .6), .45, .1, tint=mix(tan[(i * 2 + n) % 8], (.8, .82, .88), .6), vary=.3)
                 if i < 3:
                     q_ = lo + d * (9.6 + (m - 19.2 - 6.4) * i / 2) - o * 4.6 + UP * (H + 13)
-                    box("stone", q_, o * 6.2, UP * 5.6, d * 6.4, .4, .1, tint=tan[(i + n) % 6], vary=.3)
-                    box("slab", q_ + o * .7 + d * .8 + UP * 5.4, o * 4.8, UP * 1.5, d * 4.8, .4, .1, vary=.2)
-            box("stone", lo - o * 5.4 - d * 1.8 + UP * (H + 9), o * 8.2, UP * 9.4, d * 8.2, .5, .1, tint=(1.08, 1.03, .95), vary=.2)
+                    box("stone", q_, o * 6.2, UP * 6.6, d * 6.4, .4, .1, tint=mix(tan[(i + n) % 8], (.8, .82, .88), .7), vary=.3)
+            box("stone", lo - o * 5.4 - d * 1.8 + UP * (H + 9), o * 8.2, UP * 9.4, d * 8.2, .5, .1, tint=(.98, .96, .94), vary=.2)
             box("stone", lo - o * 4.6 - d * 1 + UP * (H + 18.2), o * 6.6, UP * 3, d * 6.6, .5, .1, tint=(1.14, 1.1, 1.02), vary=.2)
         if frame:
             for i in range(3):
                 tube("wood", ((16 + i * 11, lean, H + 2), (16 + i * 11, D - lean, H + 2)), 2, 8, "clay")
         else:
-            planks("paving", (lean + 4, lean + 4, H + 9.4), (W - 2 * lean - 8, 0, 0), (0, D - 2 * lean - 8, 0), 8, 1.6, [(1, 1, 1), (.72, .66, .58), (1.12, 1.1, 1.05), (.9, .76, .56), (.56, .5, .45), (1, .84, .6)], .9, 0, 7, warp=.7)
+            planks("paving", (lean + 4, lean + 4, H + 9.4), (W - 2 * lean - 8, 0, 0), (0, D - 2 * lean - 8, 0), 6, 1.6, [(1, 1, 1), (.72, .66, .58), (1.12, 1.1, 1.05), (.9, .76, .56), (.56, .5, .45), (1, .84, .6)], 1.1, 0, 5, warp=.7)
             # the gate: posts of stone, a lintel with a mask of steps
             y = lambda z: lean * (z - 6) / (H - 6)
             poly("dark", [(16, .8, 6), (36, .8, 6), (35, 5, 34), (17, 5, 34)])
@@ -277,12 +277,6 @@ def mayan_burner(frame):
             tier("stone", -S - 1, -S - 1, S + 1, S + 1, Z - 5, Z, 0, 5, 9, [mix(t, (1.15, 1.1, 1.05), .6) for t in tan])
             for side, turn in ((0, 0), (1, 90), (2, 180), (3, 270)):
                 with at(turn=turn):
-                    for i in range(5):        # the frieze
-                        y = -26 + i * 13
-                        if side == 0 and abs(y) < 14:
-                            continue
-                        box("slab", (-S + .8, y - 5, 5.8), (-1.6, 0, 0), (0, 10, 0), (0, 0, 8.4), .6, .2)
-                        box(("jade", "violet")[i % 2], (-S - .4, y - 2.6, 7.6), (-1.2, 0, 0), (0, 5.2, 0), (0, 0, 4.6), .4, .1)
                     box("stone", (-S - 2, -S - 2, Z), (10, 0, 0), (0, 10, 0), (0, 0, 7), 1.6, .5, tint=tan[4])
             for i in range(4):                # stairs
                 box("stone", (-S - 14 + i * 4, -9, 0), (4.6, 0, 0), (0, 18, 0), (0, 0, 5 + i * 5), 1, .4, tint=(1.2, 1.02, .62))
@@ -296,13 +290,11 @@ def mayan_burner(frame):
             lathe("dark", [(26, b), (23, b + 22)], 24, vary=0)
             split_logs("wood", "clay", 28, 30, 27, b, b + 18.6, 4, [(1.3, 1.15, 1), (1, 1, 1), (.75, .65, .65), (1.6, 1.3, 1)], lambda w: 230 < w < 256)
             cap = [(28.6, b + 27), (28.4, b + 29.6), (26.8, b + 35), (22.4, b + 41), (16, b + 46.5), (8.5, b + 50)]
-            turf("earth", cap, 7, [(1, 1, 1), (.7, .64, .58), (1.12, 1.06, .95), (1.1, .82, .56), (.46, .76, .28), (.5, .44, .4), (1.25, 1.2, 1.02)], 2.4, .5, None, .6)
+            turf("earth", cap, 9, [(1, 1, 1), (.72, .62, .54), (1.12, 1.06, .95), (1.15, .8, .5), (.56, .74, .3), (.5, .42, .38), (1.2, 1.14, .98), (1, .9, .8)], 2.4, .5, None, .35)
             # a painted band between the logs and the earth, as on their round houses
             lathe("paint", [(29, b + 17), (32.2, b + 17.6), (32.2, b + 25.4), (31, b + 27), (27, b + 27.4)], 48, vary=0)
-            for i, (p, o, d) in enumerate(ring(27, 32, b + 18.2)):
-                c = ("straw", "jade")[i % 2]
-                box(c, p - d * 2.7, o * 1.2, UP * 3.4, d * 5.4, .3, .1, vary=.15)
-                box(c, p - d * 1.2 + UP * 3, o * 1.2, UP * 3.2, d * 2.4, .3, .1, vary=.15)
+            for z in (17.4, 24.2):
+                lathe("paving", [(31, b + z), (33.2, b + z + .3), (33.2, b + z + 1.8), (31, b + z + 2.2)], 48, vary=0)
             for w, k in ((190, 2), (262, 3), (285, 1)):    # draught holes in the earth
                 q, z = cap[k]
                 o = polar(w)
@@ -316,9 +308,6 @@ def mayan_burner(frame):
     if not frame:
         heap("coal", -1, -24, 18, 14, 3.4, 135)
         logs("wood", "clay", (38, -8, 0), (22, 0, 0), (0, -1, 0), UP, 3, 3, 3.8, [(1.5, 1.3, 1.1), (1.1, 1, 1), (1.9, 1.6, 1.3)])
-        with at(17, -15):
-            lathe("clay", [(4, 0), (7, 4), (7.6, 7), (5.6, 10.4), (6.4, 11.6), (4.6, 11), (.1, 9)], 18)
-            heap("coal", 0, 0, 4.2, 2, 2.2, 14, 9.6)
     for x, y in ((66, -6), (-76, -8), (-79, 30), (W + 34, 4), (W + 32, 44), (18, -26)):
         grass("grass", x, y, 10, 10)
 
