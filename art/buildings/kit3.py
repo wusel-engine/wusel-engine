@@ -215,7 +215,7 @@ def reeds(a, along, down, count, mats, thick=1.0, over=.07, droop=1.0):
         stick(p, q, thick * (.8 + .4 * rnd.random()), mats[int(rnd.random() * len(mats))], wobble=.05, n=7)
 
 
-def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), round_=.8, bend=None, shift=.5, vary=.4, joint=6):
+def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), round_=.8, bend=None, shift=.5, vary=.4, joint=6, depth=1):
     """A slope of clay tiles; each one has its own colour and lies a little askew."""
     pick = lambda i, j, k: noise.cell((i * 1.7 + seed, j * 2.3 + k * 9.1, seed * .37))
 
@@ -227,7 +227,7 @@ def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), r
 
     def lift(s, t):
         row, column, v, u = tile(s, t)
-        return .4 + tall * v + round_ * math.sin(math.pi * u) + .8 * pick(row, column, 1) - 5 * max(0, abs(s - .5) * 2 - .96) + (bend(s, t) if bend else 0)
+        return .4 + depth * (tall * v + round_ * math.sin(math.pi * u) + .8 * pick(row, column, 1)) - 5 * max(0, abs(s - .5) * 2 - .96) + (bend(s, t) if bend else 0)
 
     def tone(s, t):
         row, column, v, u = tile(s, t)
@@ -308,6 +308,8 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
     corner = lambda z, out: ((i_(z) - out, i_(z) - out), (W - i_(z) + out, i_(z) - out), (W - i_(z) + out, D - i_(z) + out), (i_(z) - out, D - i_(z) + out))
 
     def ring(z, out, h, w, mat, long=0.0, gap=.25):
+        if STATE["frame"] and z > 4:    # nothing to rest on yet
+            return
         c = corner(z, out)
         for k in range(4):
             (x0, y0), (x1, y1) = c[k], c[(k + 1) % 4]
@@ -354,12 +356,12 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
     for i in range(int((top - 8) / 6)):
         z = 5 + i * 6
         for x, y in corner(z, .4)[:2] + corner(z, .4)[3:]:
-            if few(.4):
+            if not STATE["frame"] or i < 2:
                 box((x, y, z), (6.5, 6.5, 4.6) if i % 2 else (5.2, 5.2, 4.6), gold[i % 2], wear=.8)
     ring(H, 3.0, rim, 5.0, trim)
     ring(H + rim - .3, 2.8, 2.8, 3.8, trim, 7, 2.8)
     for x, y in corner(H, 2.8):
-        if few(.5):
+        if not STATE["frame"]:
             box((x, y, H + rim - 1), (5.4, 5.4, 5.4), trim, 0, 0, .2)
     (x0, y0), _, (x1, y1), _ = corner(H, -1)
     mesh("inside", [(x0, y0, H + .6), (x1, y0, H + .6), (x1, y1, H + .6), (x0, y1, H + .6)], [(0, 1, 2, 3)], foot)
@@ -811,8 +813,10 @@ def shaft(x0, y0, x1, y1, z0, z1, inset=0.0):
 
 def finish(out, name, times, samples, unit=1.0, size=None, corner=None, sun=3.6, sky=.17):
     """Renders; `unit`: pixels of the small picture for one length of the model."""
-    size, corner = size or SIZE, corner or CORNER
-    axes = camera(42, 45 + float(os.environ.get("TURN", 0)), [v / unit for v in size], [v / unit for v in corner])
+    size, corner, turn = size or SIZE, corner or CORNER, float(os.environ.get("TURN", 0))
+    if turn:
+        corner = (size[0] * .5, size[1] * (.55 - .13 * math.cos(math.radians(turn + 180))))
+    axes = camera(42, 45 + turn, [v / unit for v in size], [v / unit for v in corner])
     light(TRAVEL, sun, sky=(1, .9, .7), sky_strength=sky)
     os.makedirs(out, exist_ok=True)
     shadow(f"{out}/{name}-shadow.npy", size, [v / unit for v in corner], axes, TRAVEL)
