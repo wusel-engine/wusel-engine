@@ -238,15 +238,15 @@ def mayan_burner(frame):
                 p, w = lo + d * m * (i + .5) / n_ + o * 1.1 + UP * (H + .6), m / n_ / 2
                 for c, k, h in (("violet", .98, 2.6), ("jade", .66, 5.2), ("straw", .34, 7.8)):
                     box(c, p - d * w * k + o * (1 - k) * .8, o * .8, UP * h, d * 2 * w * k, .2, .1, vary=.15)
-            m_ = 8
-            for i in range(m_):               # caps of the wall, some painted
-                p = lo + d * m * i / m_
-                c = "slab" if i % 4 == 2 else "stone"
-                box(c, p - o * 5.4 + UP * (H + 9), o * 8, UP * (4 + r(-.5, .5)), d * (m / m_ - .5), .5, .15, tint=rnd.choice(tan), vary=.4)
-                if i % 2 == 0:
-                    box("stone", p - o * 3 + d * .4 + UP * (H + 12.8), o * 5.6, UP * 4.8, d * (m / m_ - .8), .5, .15, tint=rnd.choice(tan), vary=.35)
-            box("stone", lo - o * 5 - d * 1.6 + UP * (H + 9), o * 7.6, UP * 6, d * 7.6, .6, .15, tint=(1.05, 1, .92), vary=.25)
-            box("stone", lo - o * 4 - d * .8 + UP * (H + 15), o * 5.8, UP * 4.4, d * 5.8, .6, .2, tint=(1.12, 1.08, 1), vary=.25)
+            for i in range(4):               # caps of the wall and square battlements, few and large
+                p, w = lo + d * m * i / 4, m / 4
+                box("stone", p - o * 5.4 + UP * (H + 9), o * 8, UP * 4.2, d * (w - .6), .45, .1, tint=tan[(i * 2 + n) % 6], vary=.3)
+                if i < 3:
+                    q_ = lo + d * (9.6 + (m - 19.2 - 6.4) * i / 2) - o * 4.6 + UP * (H + 13)
+                    box("stone", q_, o * 6.2, UP * 5.6, d * 6.4, .4, .1, tint=tan[(i + n) % 6], vary=.3)
+                    box("slab", q_ + o * .7 + d * .8 + UP * 5.4, o * 4.8, UP * 1.5, d * 4.8, .4, .1, vary=.2)
+            box("stone", lo - o * 5.4 - d * 1.8 + UP * (H + 9), o * 8.2, UP * 9.4, d * 8.2, .5, .1, tint=(1.08, 1.03, .95), vary=.2)
+            box("stone", lo - o * 4.6 - d * 1 + UP * (H + 18.2), o * 6.6, UP * 3, d * 6.6, .5, .1, tint=(1.14, 1.1, 1.02), vary=.2)
         if frame:
             for i in range(3):
                 tube("wood", ((16 + i * 11, lean, H + 2), (16 + i * 11, D - lean, H + 2)), 2, 8, "clay")
