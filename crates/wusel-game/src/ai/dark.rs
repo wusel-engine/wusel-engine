@@ -17,11 +17,13 @@ use std::collections::BTreeMap;
 
 /// Ticks between two decisions at levels 1, 2, 3.
 const PERIOD: [u32; 3] = [70, 28, 28];
-/// Farms it has at most: at the start, and more with every hour. (The other
-/// tribes' computers have few soldiers in the first hour; with more farms
-/// than this it would overrun them.)
-const FARMS: [u32; 3] = [3, 5, 10];
-const FARMS_PER_HOUR: [u32; 3] = [2, 3, 10];
+/// Farms it has at most: at the start, more with every hour, and in the end.
+/// (The other tribes' computers have few soldiers in the first hour, and their
+/// armies stop growing after the second; with more farms than this it would
+/// overrun them.)
+const FARMS: [u32; 3] = [3, 5, 7];
+const FARMS_PER_HOUR: [u32; 3] = [2, 2, 3];
+const FARMS_MOST: [u32; 3] = [6, 9, 13];
 /// Dark land in cells one farm needs.
 const LAND_PER_FARM: u32 = 230;
 /// Farms stand at least this far apart, and at most this far from the next
@@ -155,7 +157,7 @@ impl DarkAi {
         let price = |t: u16| set::house(t).map(|h| (t, h.mana));
         let new_tower = !c.buildings.iter().any(|b| !b.built && crate::military::bt::is_tower(b.btype));
         let more = FARMS_PER_HOUR[level] * (g.tick / (60 * TICKS_PER_SECOND)) / 60;
-        let farms_max = (FARMS[level] + more).min(2 + land / LAND_PER_FARM);
+        let farms_max = (FARMS[level] + more).min(FARMS_MOST[level]).min(2 + land / LAND_PER_FARM);
         if farms < 2 && self.can(g, set::FARM) {
             return price(set::FARM);
         }

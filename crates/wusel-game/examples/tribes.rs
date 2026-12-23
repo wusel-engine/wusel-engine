@@ -16,7 +16,8 @@ fn main() -> anyhow::Result<()> {
     let mut setup = GameSetup::from_map(&map);
     setup.start_resources = number(5, 2) as u8;
     for (n, s) in setup.slots.iter_mut().enumerate() {
-        *s = if n < tribes.len() { Slot { team: n as u8 + 1, kind: level + 1 } } else { Slot { team: 0, kind: 0 } };
+        let kind = level.min(2) + 1;
+        *s = if n < tribes.len() { Slot { team: n as u8 + 1, kind } } else { Slot { team: 0, kind: 0 } };
     }
     setup.tribes = tribes.clone();
     setup.tribes.resize(setup.slots.len(), 0);
@@ -24,6 +25,8 @@ fn main() -> anyhow::Result<()> {
     g.tweaks.sturdy_computers = true;
     g.tweaks.make_way = true;
     let players = tribes.len() as u8;
+    // (the third level is none a map's setup knows)
+    (1..=players).for_each(|p| g.set_ai(p, level));
     for minute in 0..=minutes {
         let alive: Vec<u8> = (1..=players).filter(|&p| !g.loss_rule(p.into())).collect();
         if minute % every == 0 || alive.len() < 2 {
