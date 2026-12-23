@@ -7,7 +7,7 @@
 
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::building::Building;
-use crate::geo::{Pos, rings};
+use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Good, HEALTH_UNIT, MovableKind};
 use crate::notify::{Notice, Sound};
 use crate::numbers::Numbers;
@@ -74,10 +74,37 @@ impl World<'_> {
         let wrong = (numbers.scatter * distance + range / 2) / range;
         let aside = (self.s.rng.range(-wrong, wrong), self.s.rng.range(-wrong, wrong));
         let to = Some(at.plus(aside)).filter(|&p| self.g.inside(p)).unwrap_or(at);
+        let hits = numbers.hit_chance >= 100 || self.s.rng.chance(numbers.hit_chance, 100);
+        let to = if hits { to } else { self.beside(to) };
         let (now, time) = (self.s.now, numbers.flight * from.distance(to) as u32);
         let key = self.s.war.shots.add(Shot { machine, player, from, to, since: now, lands: now + time });
         self.s.timer.add(Task::Shot(key), time);
         self.notify(Notice::Sound { sound: Sound::Fires(machine), at: from });
+    }
+
+    /// A place close to `p`, but beside the building that stands there.
+    fn beside(&mut self, p: Pos) -> Pos {
+        const FARTHEST: i32 = 20;
+        let dir = Dir::ALL[self.s.rng.below(6) as usize];
+        let least = self.s.rng.range(2, 3);
+        let building = self.building_at(p);
+        let is_beside = |q: &Pos| self.g.inside(*q) && (building.is_none() || self.building_at(*q) != building);
+        (least..FARTHEST).map(|steps| p.steps(dir, steps)).find(is_beside).unwrap_or(p)
+    }
+
+    /// Mends what is broken a little, if the numbers say so. `period`: the time
+    /// since the last call.
+    pub(crate) fn mend_buildings(&mut self, period: u32) {
+        let time = self.s.numbers.building_mend;
+        if time == 0 {
+            return;
+        }
+        let mended = (HEALTH_UNIT as u32 * period / time).max(1) as i32;
+        for id in self.s.buildings.ids::<BuildingId>() {
+            if let Some(b) = self.s.buildings.get_mut(id).filter(|b| b.damage > 0) {
+                b.damage = (b.damage - mended).max(0);
+            }
+        }
     }
 
     pub(crate) fn shot_lands(&mut self, key: Key) {

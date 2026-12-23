@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Pictures of a match between tribes of Settlers II and Settlers IV, without a window.
+//! Pictures of a match between tribes of Settlers II, III and IV, without a window: each by their
+//! own rules on one map, or Settlers III with players who look like Settlers IV.
 //!
 //! ```text
 //! mixed_pictures make <map> <seat,seat…> <minutes> <savegame>
 //! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
 //! ```
 //!
-//! A seat is `s2:0` or `s4:1` (game and tribe); computer players sit there. The picture is the
-//! screen of that player, around cell x,y of the map.
+//! The map is one of Settlers III or IV. A seat is `s2:0`, `s3:0` or `s4:1` (game and tribe);
+//! computer players sit there. `s3:1=s4:4` has the economy of the first and the pictures of the
+//! second. The picture is the screen of that player, around cell x,y of the map.
 
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
@@ -22,12 +24,23 @@ use wusel_match::ai::{Computer, Crew, stand_in};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook, files};
 
-fn seat(text: &str) -> Result<(Tribe, Computer)> {
-    let (game, number) = text.split_once(':').context("a seat is s2:0 or s4:0")?;
-    let game = if game == "s2" { GameId::S2 } else { GameId::S4 };
-    let tribe = Tribe { game, number: number.parse()? };
-    let computer = if game == GameId::S2 { Some(Computer::new("aijh", 2)) } else { stand_in(tribe) };
-    Ok((tribe, computer.context("no computer player")?))
+fn tribe(text: &str) -> Result<Tribe> {
+    let (game, number) = text.split_once(':').context("a tribe is s2:0, s3:0 or s4:0")?;
+    let game = match game {
+        "s2" => GameId::S2,
+        "s3" => GameId::S3,
+        _ => GameId::S4,
+    };
+    Ok(Tribe { game, number: number.parse()? })
+}
+
+type Chosen = (Tribe, Option<Tribe>, Computer);
+
+fn seat(text: &str) -> Result<Chosen> {
+    let (own, guise) = text.split_once('=').map_or((text, None), |(own, guise)| (own, Some(guise)));
+    let (own, guise) = (tribe(own)?, guise.map(tribe).transpose()?);
+    let computer = if own.game == GameId::S2 { Some(Computer::new("aijh", 2)) } else { stand_in(own) };
+    Ok((own, guise, computer.context("no computer player")?))
 }
 
 fn book() -> Result<Rulebook> {
@@ -37,13 +50,20 @@ fn book() -> Result<Rulebook> {
 
 fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
     let path = Path::new(map);
-    let data = MapData::open(GameId::S4, path).map_err(anyhow::Error::msg)?;
-    let mut setup = Setup::for_map(&data, map, "pictures", vec![GameId::S2, GameId::S4]).map_err(anyhow::Error::msg)?;
-    let mut seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?.into_iter();
+    let data = MapData::open(GameId::S4, path).or_else(|e| MapData::open(GameId::S3, path).map_err(|_| e)).map_err(anyhow::Error::msg)?;
+    let seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?;
+    let games = vec![GameId::S2, GameId::S3, GameId::S4];
+    let mut setup = Setup::for_map(&data, map, "pictures", games).map_err(anyhow::Error::msg)?;
+    // (one of the seats may be the Dark Tribe, s4:3)
+    setup.options.push(("dark_tribe".to_string(), 1));
+    let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         place.team = n;
         match seats.next() {
-            Some((tribe, computer)) => (place.tribe, place.computer, place.closed) = (Some(tribe), Some(computer), false),
+            Some((tribe, guise, computer)) => {
+                (place.tribe, place.guise) = (Some(tribe), guise);
+                (place.computer, place.closed) = (Some(computer), false);
+            }
             None => (place.computer, place.closed) = (None, true),
         }
     }
@@ -65,18 +85,29 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
     let zoom: f32 = rest.get(1).map_or(Ok(1.0), |z| z.parse())?;
     let saved = savegame::load(from, book()?)?;
     let texture_set = saved.texture_set;
-    ensure!(saved.game.mixed().is_some(), "only one game is played here");
+    ensure!(saved.game.mixed().is_some() || saved.game.s3().is_some(), "only one game is played here");
     let starts: Vec<_> = saved.game.s4().into_iter().flat_map(|g| g.players.iter().map(|p| (p.start.x, p.start.y))).collect();
     println!("start positions {starts:?}");
-    // a cell of Settlers IV, or the node that lies on it
-    let node = pair(2, ',').and_then(|(x, y)| Some(saved.game.mixed()?.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32))));
+    // a cell, which Settlers III has too, or the node of Settlers II that lies on it
+    let of_s2 = saved.game.mixed().is_some_and(|m| m.plays_s2(player));
+    let place = pair(2, ',').map(|(x, y)| match saved.game.mixed() {
+        Some(m) if of_s2 => {
+            let node = m.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32));
+            (node.x, node.y)
+        }
+        _ => (x as u16, y as u16),
+    });
+    if let Some(state) = saved.game.s3() {
+        let places: Vec<_> = state.buildings.iter().map(|b| (b.player, b.pos.x, b.pos.y)).collect();
+        println!("buildings (player, x, y) {places:?}");
+    }
     let session = Session::loaded(saved, player);
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     if wanted(&session, &[]) {
         let mut t = Play::new(&gpu, format, session, texture_set, "pictures", Vec::new())?;
-        if let Some(p) = node {
-            t.show_place(p.x, p.y);
+        if let Some((x, y)) = place {
+            t.show_place(x, y);
         }
         t.frame(0.0, size);
         return shot::render_to_png(&gpu, format, size, to, |view, w, h| t.render(&gpu, view, (w, h)));
@@ -91,6 +122,7 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
 fn main() -> Result<()> {
     env_logger::init();
     wusel_mind::play::install();
+    wusel_ai_s3::register();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["make", map, seats, minutes, to] => make(map, seats, minutes.parse()?, Path::new(to)),

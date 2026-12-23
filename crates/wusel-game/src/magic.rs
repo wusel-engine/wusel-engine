@@ -357,7 +357,7 @@ impl Game {
                         self.entities.get(o).is_some_and(|e| {
                             e.alive
                                 && matches!(e.kind, Kind::Building(_))
-                                && e.tribe != DARK_TRIBE
+                                && !self.dark_untouchable(e)
                                 && self.enemies(owner, e.owner)
                         })
                     });
@@ -549,7 +549,7 @@ impl Game {
     }
 
     /// Move a unit to a free cell at once.
-    fn teleport(&mut self, id: Id, to: Pos) {
+    pub(crate) fn teleport(&mut self, id: Id, to: Pos) {
         let Some(e) = self.entities.get(id) else {
             return;
         };

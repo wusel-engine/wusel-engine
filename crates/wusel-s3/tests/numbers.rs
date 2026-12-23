@@ -9,7 +9,7 @@ use wusel_formats_s3::DATA_VARIABLE;
 use wusel_formats_s3::map::{MapFile, StartGoods};
 use wusel_s3::battle;
 use wusel_s3::ground::Standing;
-use wusel_s3::kinds::{Good, MovableKind};
+use wusel_s3::kinds::{Good, MovableKind, Resource};
 use wusel_s3::load::{Setup, start};
 use wusel_s3::numbers::stats;
 use wusel_s3::opening::Settlement;
@@ -149,4 +149,35 @@ fn a_match_begins_with_what_the_list_says() {
     assert_eq!(count(&mut begin(&map, changes.clone(), StartGoods::Low, 1), good, kind), (21, 3));
     // only for the start it names
     assert_eq!(count(&mut begin(&map, changes, StartGoods::High, 1), good, kind).1, 0);
+}
+
+/// How much ore and fish there is depends on the map and on two numbers.
+#[test]
+fn a_map_can_have_less_ore() {
+    let Some(map) = utopia() else { return };
+    let amounts = |list: &[(&str, i32)]| {
+        let mut changes = Changes::default();
+        for s in &stats() {
+            if let Some(&(_, value)) = list.iter().find(|(name, _)| *name == s.name) {
+                changes.set(s, value);
+            }
+        }
+        let mut state = begin(&map, changes, StartGoods::Low, 1);
+        state
+            .with(|w| {
+                let (width, height) = w.g.size();
+                let all = (0..(width * height) as usize).map(|t| w.g.resource(w.place(t)));
+                all.fold((0, 0), |(ore, fish), r| match r.0 {
+                    Resource::Fish => (ore, fish + r.1 as u32),
+                    _ => (ore + r.1 as u32, fish),
+                })
+            })
+            .unwrap()
+    };
+    let (ore, fish) = amounts(&[]);
+    assert!(ore > 10_000 && fish > 1000, "{ore} {fish}");
+    // (no field has more than a certain amount, so where much was, more than a part is left)
+    let (less, few) = amounts(&[("resources.ore", 50), ("resources.fish", 25)]);
+    assert!(less < ore && less > ore / 3, "{less} of {ore} ore");
+    assert!(few < fish && few > fish / 6, "{few} of {fish} fish");
 }

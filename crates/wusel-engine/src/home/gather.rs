@@ -22,6 +22,11 @@ pub fn game_of(tag: &str) -> Option<GameId> {
     GameId::ALL.into_iter().find(|g| wusel_menu::world::tag(*g) == tag)
 }
 
+/// What the menu calls a game of the options.
+fn tag_of(g: Game) -> &'static str {
+    GameId::ALL.into_iter().find(|id| Game::from(*id) == g).map_or(g.name(), tag)
+}
+
 /// The language of the texts in the games' own files.
 pub fn language() -> Language {
     Language::from_number(settings::language().0).unwrap_or(Language::English)
@@ -51,7 +56,7 @@ pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
 
 pub fn can() -> Can {
     let caps = online::provider().caps();
-    let phone = cfg!(target_os = "android");
+    let phone = super::folders::phone();
     Can {
         quit: true,
         editor: files::installed().iter().any(|g| *g != GameId::S1),
@@ -66,7 +71,8 @@ pub fn can() -> Can {
         code: !caps.address,
         ranked: caps.ranked,
         watch: caps.spectate,
-        folders: false,
+        folders: true,
+        phone,
         people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
     }
 }
@@ -76,7 +82,8 @@ pub fn games() -> Vec<GameFiles> {
     files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
-        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem: None }
+        let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem }
     };
     TAGS.map(of).into()
 }
@@ -127,7 +134,7 @@ pub fn options() -> Vec<Opt> {
     let one = |o: &options::Opt| Opt {
         key: o.key.into(),
         category: o.cat.key().into(),
-        games: o.games.iter().filter_map(|g| game_of(g.name())).collect(),
+        games: o.games.iter().filter_map(|g| game_of(tag_of(*g))).collect(),
         kind: match o.kind {
             Kind::Switch => OptKind::Switch,
             Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
@@ -158,7 +165,7 @@ pub fn preset(p: &options::Preset) -> Preset {
         built_in: !p.custom,
         base: p.base,
         values: p.values.iter().map(value).collect(),
-        numbers: Game::ALL.iter().map(|g| (g.name().to_string(), p.numbers(*g).clone())).filter(|(_, c)| !c.is_empty()).collect(),
+        numbers: Game::ALL.iter().map(|g| (tag_of(*g).to_string(), p.numbers(*g).clone())).filter(|(_, c)| !c.is_empty()).collect(),
         unknown: Default::default(),
     }
 }
@@ -184,15 +191,17 @@ pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
     let value = |(k, v): (&String, &i32)| (k.clone(), options::find(k).map_or(*v, |o| o.clean(meant(o, *v))));
     own.values = p.values.iter().map(value).collect();
     for g in Game::ALL {
-        own.set_numbers(g, p.numbers.get(g.name()).cloned().unwrap_or_default());
+        own.set_numbers(g, p.numbers.get(tag_of(g)).cloned().unwrap_or_default());
     }
     store.save(&own)?;
     Ok(own)
 }
 
-/// All campaigns.
+/// All campaigns, but those of a game that cannot be played as it is.
 pub fn campaigns(language: Language) -> Vec<Campaign> {
-    wusel_catalog::campaigns::all(language)
+    let mut all = wusel_catalog::campaigns::all(language);
+    all.retain(|c| c.game != GameId::S4 || !super::folders::lacks_exe());
+    all
 }
 
 /// The numbers that can be changed, of all games that are here.
@@ -221,7 +230,9 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
             titles.extend(crate::ui::tables::titles(folder));
         }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
-        all.push(Numbers { tag: tag(game).into(), stats, tribes: tribes.into_iter().collect(), titles, fields: words.fields, helps: words.helps });
+        let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
+        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
+        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
     }
     all
 }

@@ -96,6 +96,9 @@ pub(crate) struct Look {
     pub bowman: bool,
     /// Doors of towers, too.
     pub towers: bool,
+    /// Soldiers of guests, too: not from inside a tower. The guests' game has this tower as
+    /// well and shoots from there.
+    pub guests: bool,
 }
 
 /// Full strength.
@@ -135,7 +138,7 @@ impl<'a> Reader<'a> {
     /// lies on the player's land, the stronger they are abroad. For the
     /// Egyptians gold is worth half, but gems count twice.
     fn strength(self, player: u8, on_own_land: bool) -> i32 {
-        let players = self.s.players.iter().filter(|p| p.playing).count();
+        let players = self.s.players.iter().filter(|p| p.takes_part()).count();
         let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
         let gold = self.goods_stored(player, Good::Gold);
         let gold = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
@@ -223,7 +226,7 @@ impl World<'_> {
 
     /// The nearest one to attack.
     pub(crate) fn nearest_enemy(&self, look: Look) -> Option<Target> {
-        let Look { player, from, min, max, bowman, towers } = look;
+        let Look { player, from, min, max, bowman, towers, guests } = look;
         let door = |&(door, id): &(Pos, BuildingId)| {
             let distance = door.distance(from);
             let b = self.s.buildings.get(id)?;
@@ -236,7 +239,9 @@ impl World<'_> {
         let tower = if towers && !bowman { self.s.war.towers.iter().filter_map(door).min() } else { None };
         let max = tower.map_or(max, |t| t.0);
         let team = self.s.players.get(player as usize).map_or(0, |p| p.team);
-        let hidden = |m: &Movable| bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team);
+        let hidden = |m: &Movable| {
+            bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team) || !guests && self.s.is_guest(m.player)
+        };
         rings(from, min.max(1), max)
             .find_map(|p| self.enemy_at(p, player).filter(|m| !hidden(m)))
             .map(|m| Target::Movable(m.id))
@@ -278,7 +283,7 @@ impl World<'_> {
         let team = self.s.players.get(hit.player as usize).map_or(0, |p| p.team);
         let numbers = &self.s.numbers;
         let Some(m) = self.s.movables.get_mut(id) else { return };
-        let armour = numbers.person(m.kind).damage_taken;
+        let armour = 100 - numbers.person(m.kind).armour;
         let shield = if m.influences.has(Influence::Shielded, now) { numbers.spell(Spell::Shield).percent as i32 } else { 100 };
         let strength = [armour, hit.magic, shield].into_iter().filter(|&p| p != 100).fold(hit.strength, percent_of);
         m.health = m.health.saturating_sub(strength);

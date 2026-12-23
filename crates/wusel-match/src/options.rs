@@ -6,14 +6,16 @@
 //! A new option of the rules needs a line in both directions here; the tests
 //! below try every value of every option in the table.
 
-use crate::{Changes, GameId, Match};
+use crate::{
+    GameId, Match,
+    starts::{self, Starts},
+};
 use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
     CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
     Options as S2Options, RankStrength, SeaAttack, Settings as S2Settings, Water,
 };
-use wusel_s3::numbers::{Numbers, walk_briskly};
 use wusel_s3::state::Options as S3Options;
 
 /// The options everybody shares, by key.
@@ -31,6 +33,32 @@ impl From<GameId> for Game {
     }
 }
 
+const START_KINDS: [starts::Kind; 3] = [starts::Kind::Map, starts::Kind::Free, starts::Kind::Areas];
+const START_TIMES: [u16; 7] = [0, 30, 60, 90, 120, 180, 300];
+
+/// Where people begin, with these options. The areas themselves are not an option.
+pub fn apply_starts(values: &[(String, i32)], to: &mut Starts) {
+    let v = |key: &str| usize::try_from(value_in(values, key)).unwrap_or(0);
+    to.kind = START_KINDS[v("start_kind").min(START_KINDS.len() - 1)];
+    to.choose = v("start_choose") != 0;
+    to.time = START_TIMES[v("start_time").min(START_TIMES.len() - 1)];
+    to.apart = v("start_apart") as u16;
+    to.secret = v("start_secret") != 0;
+}
+
+pub fn of_starts(s: &Starts) -> Values {
+    let time = START_TIMES.iter().rposition(|t| *t <= s.time).unwrap_or(0);
+    let kind = START_KINDS.iter().position(|k| *k == s.kind).unwrap_or(0);
+    let all = [
+        ("start_kind", kind as i32),
+        ("start_choose", s.choose.into()),
+        ("start_time", time as i32),
+        ("start_apart", s.apart.into()),
+        ("start_secret", s.secret.into()),
+    ];
+    all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
+}
+
 /// The options a running match was begun with, whatever the preset says today.
 pub fn of(m: &Match) -> Values {
     let s2 = m.s2().map(|g| {
@@ -42,7 +70,7 @@ pub fn of(m: &Match) -> Values {
         }
         all
     });
-    let s3 = m.s3().map(|g| of_s3(&g.options, g.numbers()));
+    let s3 = m.s3().map(|g| of_s3(&g.options));
     let s4 = m.s4().map(|g| of_s4(&g.tweaks));
     [s2, s3, s4].into_iter().flatten().flatten().collect()
 }
@@ -251,23 +279,26 @@ pub fn of_s2(settings: &S2Settings) -> Values {
 
 /// The rules of Settlers III with these options. They only take away what the
 /// map asks for: a mission in which nobody loses by his towers stays one.
-/// The pace of the settlers is a matter of the numbers.
-pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options, numbers: &mut Changes) {
+pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fog &= value_in(values, "open_map") == 0;
     options.players_lose &= value_in(values, "no_defeat") == 0;
     options.treaties = value_in(values, "treaties") != 0;
-    if value_in(values, "quick_steps") != 0 {
-        walk_briskly(numbers);
-    }
+    options.mono_economy = value_in(values, "mono_economy") != 0;
+    options.mono_military = value_in(values, "mono_military") != 0;
+    options.fast_trails = value_in(values, "fast_trails") != 0;
+    options.quick_steps = value_in(values, "quick_steps") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
-pub fn of_s3(o: &S3Options, numbers: &Numbers) -> Values {
+pub fn of_s3(o: &S3Options) -> Values {
     values([
         ("open_map", (!o.fog).into()),
         ("no_defeat", (!o.players_lose).into()),
         ("treaties", o.treaties.into()),
-        ("quick_steps", numbers.is_brisk().into()),
+        ("quick_steps", o.quick_steps.into()),
+        ("mono_economy", o.mono_economy.into()),
+        ("mono_military", o.mono_military.into()),
+        ("fast_trails", o.fast_trails.into()),
     ])
 }
 
@@ -312,9 +343,9 @@ mod tests {
         s
     }
 
-    fn s3(values: &[(String, i32)]) -> (S3Options, Changes) {
-        let mut s = (S3Options::default(), Changes::default());
-        apply_s3(values, &mut s.0, &mut s.1);
+    fn s3(values: &[(String, i32)]) -> S3Options {
+        let mut s = S3Options::default();
+        apply_s3(values, &mut s);
         s
     }
 
@@ -323,17 +354,18 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "dark_tribe"];
+        let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
-            [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v).0, &Numbers::new(s3(v).1))), (Game::S4, |v| of_s4(&s4(v)))];
+            [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v))), (Game::S4, |v| of_s4(&s4(v)))];
         for (game, turn) in games {
             let mut expected = turn(&[]);
             assert!(expected.iter().all(|(_, v)| *v == 0), "nothing said is the original: {expected:?}");
             let known: BTreeSet<_> = expected.iter().map(|(k, _)| k.clone()).collect();
             let table: Vec<_> = OPTIONS
                 .iter()
-                .filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !elsewhere.contains(&o.key))
+                .filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !elsewhere(o.key))
                 .collect();
             assert_eq!(known, table.iter().map(|o| o.key.to_owned()).collect(), "{game:?}");
             for o in table {
@@ -345,6 +377,28 @@ mod tests {
                     v = o.step(v, 1);
                 }
                 expected[at].1 = 0;
+            }
+        }
+    }
+
+    #[test]
+    fn starts_there_and_back() {
+        let turn = |v: &[(String, i32)]| {
+            let mut s = Starts::default();
+            apply_starts(v, &mut s);
+            of_starts(&s)
+        };
+        let none = turn(&[]);
+        assert!(none.iter().all(|(_, v)| *v == 0) && Starts::default().kind == starts::Kind::Map);
+        let table: Vec<_> = OPTIONS.iter().filter(|o| o.key.starts_with("start_")).collect();
+        assert_eq!(none.iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), table.iter().map(|o| o.key).collect::<Vec<_>>());
+        for (at, o) in table.iter().enumerate() {
+            let mut v = o.step(0, 1);
+            while v != 0 {
+                let mut expected = none.clone();
+                expected[at].1 = v;
+                assert_eq!(turn(&[(o.key.into(), v)]), expected);
+                v = o.step(v, 1);
             }
         }
     }
@@ -373,7 +427,7 @@ mod tests {
     #[test]
     fn the_map_comes_first() {
         let mut o = S3Options { players_lose: false, ..Default::default() };
-        apply_s3(&[], &mut o, &mut Changes::default());
+        apply_s3(&[], &mut o);
         assert!(!o.players_lose && o.fog);
     }
 }

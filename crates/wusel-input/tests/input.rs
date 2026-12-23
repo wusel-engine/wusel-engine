@@ -375,6 +375,31 @@ fn keyboard_and_mouse_split_or_shared() {
 // --- pictures ---
 
 #[test]
+fn a_phone_has_fingers_from_the_start() {
+    let mut d = Desk::new(s4());
+    d.frame();
+    assert!(!d.input.is_touch(0));
+    d.input.set_phone(true);
+    assert!(d.input.is_touch(0));
+    // letters on the screen come like those of a keyboard
+    d.key(Key::KeyA, true);
+    d.key(Key::KeyA, false);
+    d.frame();
+    assert!(d.input.is_touch(0));
+    d.plug_pad(1, 0x054c, 0x0ce6, Unit::Unknown);
+    d.push(1, B::South);
+    assert!(!d.input.is_touch(0));
+    d.finger(1, TouchPhase::Down, 50.0, 50.0);
+    d.frame();
+    assert!(d.input.is_touch(0));
+    // elsewhere a keyboard means a keyboard
+    d.input.set_phone(false);
+    d.key(Key::KeyA, true);
+    d.frame();
+    assert!(!d.input.is_touch(0));
+}
+
+#[test]
 fn hints_follow_the_device_without_flicker() {
     let mut d = Desk::new(s4());
     d.plug_pad(1, 0x054c, 0x0ce6, Unit::Unknown);
@@ -633,6 +658,13 @@ fn touch_plays_and_paints() {
     d.wait(0.6);
     d.finger(1, Up, 100.0, 100.0);
     assert_eq!(begun(&d.frame()), [A::Order]);
+    // a picture that takes long makes no other click of a tap
+    d.finger(1, Down, 100.0, 100.0);
+    d.frame();
+    d.now += 2.0;
+    d.finger(1, Up, 100.0, 100.0);
+    assert_eq!(begun(&d.frame()), [A::Select]);
+
     // two fingers apart: zoom and move
     d.finger(1, Down, 100.0, 100.0);
     d.finger(2, Down, 200.0, 100.0);

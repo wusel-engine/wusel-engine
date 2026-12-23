@@ -57,7 +57,8 @@ pub struct Touch {
     fingers: Vec<(u64, f32, f32)>,
     state: State,
     start: (f32, f32),
-    since: f64,
+    /// Seconds since the first finger came down, see [`Touch::pass`].
+    rested: f64,
     /// The most fingers of this gesture.
     most: usize,
     spread: f32,
@@ -71,8 +72,13 @@ pub struct Touch {
     /// Panels over the map: a finger that comes down in one of them (left, top, right, bottom)
     /// uses the menu there.
     pub panels: Vec<[f32; 4]>,
+    /// Pictures in a menu that are drawn on: a finger that moves in one of them holds the
+    /// pointer's button instead of scrolling.
+    pub sheets: Vec<[f32; 4]>,
     /// This gesture began in a panel.
     in_panel: bool,
+    /// And in a picture that is drawn on.
+    in_sheet: bool,
     ignored: Vec<u64>,
 }
 
@@ -82,7 +88,7 @@ impl Default for Touch {
             fingers: Vec::new(),
             state: State::Idle,
             start: (0.0, 0.0),
-            since: 0.0,
+            rested: 0.0,
             most: 0,
             spread: 0.0,
             middle: (0.0, 0.0),
@@ -91,7 +97,9 @@ impl Default for Touch {
             slop: 24.0,
             mode: Mode::MoveMap,
             panels: Vec::new(),
+            sheets: Vec::new(),
             in_panel: false,
+            in_sheet: false,
             ignored: Vec::new(),
         }
     }
@@ -118,8 +126,15 @@ impl Touch {
 
     /// A finger has been resting long enough: time to show what lifting it
     /// will do.
-    pub fn is_held(&self, now: f64) -> bool {
-        self.state == State::Waiting && now - self.since >= HOLD
+    pub fn is_held(&self) -> bool {
+        self.state == State::Waiting && self.rested >= HOLD
+    }
+
+    /// Time goes by, with every picture. One that took long counts as a short one: the finger
+    /// may have lifted long ago, and only nobody could look. Else a tap would become the other
+    /// click wherever the machine is slow for a moment.
+    pub fn pass(&mut self, seconds: f64) {
+        self.rested += seconds.clamp(0.0, 0.1);
     }
 
     /// The context that gestures act in, of those that have any.
@@ -192,7 +207,7 @@ impl Touch {
         }
     }
 
-    pub fn event(&mut self, finger: u64, phase: TouchPhase, x: f32, y: f32, now: f64, out: &mut Vec<Gesture>) {
+    pub fn event(&mut self, finger: u64, phase: TouchPhase, x: f32, y: f32, out: &mut Vec<Gesture>) {
         if let Some(i) = self.ignored.iter().position(|f| *f == finger) {
             if matches!(phase, TouchPhase::Up | TouchPhase::Cancel) {
                 self.ignored.remove(i);
@@ -200,27 +215,28 @@ impl Touch {
             return;
         }
         match phase {
-            TouchPhase::Down => self.down(finger, x, y, now, out),
+            TouchPhase::Down => self.down(finger, x, y, out),
             TouchPhase::Move => {
                 let Some(f) = self.fingers.iter_mut().find(|f| f.0 == finger) else { return };
                 (f.1, f.2) = (x, y);
-                self.moved(x, y, now, out);
+                self.moved(x, y, out);
             }
-            TouchPhase::Up | TouchPhase::Cancel => self.up(finger, phase == TouchPhase::Cancel, now, out),
+            TouchPhase::Up | TouchPhase::Cancel => self.up(finger, phase == TouchPhase::Cancel, out),
         }
     }
 
-    fn down(&mut self, finger: u64, x: f32, y: f32, now: f64, out: &mut Vec<Gesture>) {
+    fn down(&mut self, finger: u64, x: f32, y: f32, out: &mut Vec<Gesture>) {
         self.fingers.retain(|f| f.0 != finger);
         self.fingers.push((finger, x, y));
         self.most = self.most.max(self.fingers.len());
         if self.fingers.len() == 1 {
             self.most = 1;
-            self.in_panel = self.panels.iter().any(|p| (p[0]..p[2]).contains(&x) && (p[1]..p[3]).contains(&y));
+            let inside = |all: &[[f32; 4]]| all.iter().any(|p| (p[0]..p[2]).contains(&x) && (p[1]..p[3]).contains(&y));
+            (self.in_panel, self.in_sheet) = (inside(&self.panels), inside(&self.sheets));
             self.state = State::Waiting;
             self.start = (x, y);
             self.middle = (x, y);
-            self.since = now;
+            self.rested = 0.0;
             out.push(Gesture::Point(x, y));
             return;
         }
@@ -233,13 +249,13 @@ impl Touch {
         (self.spread, self.middle) = self.measure();
     }
 
-    fn moved(&mut self, x: f32, y: f32, now: f64, out: &mut Vec<Gesture>) {
+    fn moved(&mut self, x: f32, y: f32, out: &mut Vec<Gesture>) {
         match self.state {
             State::Waiting => {
                 if (x - self.start.0).hypot(y - self.start.1) <= self.slop {
                     return;
                 }
-                let held = now - self.since >= HOLD;
+                let held = self.rested >= HOLD;
                 let Some(c) = self.place() else { return };
                 match (c, self.mode, held) {
                     (Context::Editor, Mode::Erase, _) => self.begin(c, Action::Erase, out),
@@ -247,10 +263,10 @@ impl Touch {
                     (Context::Match, Mode::Use, _) | (Context::Match, _, true) => self.begin(c, Action::Select, out),
                     (Context::Match | Context::Editor, ..) => self.begin(c, Action::DragMap, out),
                     (Context::Radial, ..) => self.state = State::Drag(c, Action::Confirm),
-                    (_, _, true) => self.begin(c, Action::Click, out),
+                    (_, _, held) if held || self.in_sheet => self.begin(c, Action::Click, out),
                     _ => self.state = State::List,
                 }
-                self.moved(x, y, now, out);
+                self.moved(x, y, out);
             }
             State::Drag(..) => out.push(Gesture::Point(x, y)),
             State::List => {
@@ -295,7 +311,7 @@ impl Touch {
         }
     }
 
-    fn up(&mut self, finger: u64, cancelled: bool, now: f64, out: &mut Vec<Gesture>) {
+    fn up(&mut self, finger: u64, cancelled: bool, out: &mut Vec<Gesture>) {
         let before = self.fingers.len();
         self.fingers.retain(|f| f.0 != finger);
         if self.fingers.len() == before {
@@ -304,7 +320,7 @@ impl Touch {
         match self.state {
             State::Waiting if !cancelled => {
                 out.push(Gesture::Point(self.start.0, self.start.1));
-                self.tap(now - self.since >= HOLD, out);
+                self.tap(self.rested >= HOLD, out);
             }
             State::Drag(Context::Radial, a) if !cancelled => {
                 out.push(act(Context::Radial, a, Phase::Down, 1.0));
@@ -312,7 +328,7 @@ impl Touch {
             }
             State::Drag(..) => self.finish(out),
             State::Several(false) => {
-                if self.fingers.is_empty() && !cancelled && now - self.since <= TAP {
+                if self.fingers.is_empty() && !cancelled && self.rested <= TAP {
                     let action = match (self.map(), self.most) {
                         (Some(Context::Match), 2) => Some((Context::Match, Action::Cancel)),
                         (Some(Context::Editor), 2) => Some((Context::Editor, Action::Undo)),

@@ -29,7 +29,7 @@
 //!   `X,Y` a click (`c` instead of numbers: where the pointer is), `r:X,Y` a right one, `d:X,Y` a double one, `m:X,Y` moves the
 //!   pointer, `down:X,Y` and `up:X,Y` drag, `k:KEY` presses a key (`k:q`,
 //!   `k:alt+q`, `k:F2`), `w:SECONDS` plays and draws, `t:TICKS` only plays,
-//!   `s:FILE` takes a picture
+//!   `s:FILE` takes a picture; with `--device touch` the mouse is a finger
 //! - `--aid`, `--names`, `--productivity`, `--road`: things shown on the map
 //! - `--bench N`: measures N pictures
 //! - `--window`: a real window
@@ -504,7 +504,8 @@ impl Play {
             let player = self.table.place(i).seat.player.unwrap_or(0);
             let hq = state.players[player as usize].hq;
             let place = self.table.place_mut(i);
-            (place.aid, place.names, place.productivity) = (a.aid, a.names, a.productivity);
+            (place.names, place.productivity) = (a.names, a.productivity);
+            place.aid = a.aid.then_some(true);
             if let Some(zoom) = a.zoom {
                 place.eye.zoom = zoom;
             }
@@ -680,6 +681,17 @@ fn perform(gpu: &Gpu, play: &mut Play, size: (u32, u32), step: &str) -> Result<(
         _ => bail!("no such step"),
     };
     let (x, y) = if value == "c" { here } else { pair::<f32>(value, ',')? };
+    if play.table.place(0).touch {
+        // The finger stays long enough to be seen, and does not tap twice.
+        let phases = presses.iter().map(|p| if p.1 { TouchPhase::Down } else { TouchPhase::Up });
+        let phases: Vec<_> = if what == "m" { vec![TouchPhase::Move] } else { phases.collect() };
+        for phase in phases {
+            play.table.input.devices.window(TOUCH, EventKind::Touch { finger: 1, phase, x, y });
+            (0..2).for_each(|_| _ = play.frame(TICK, size));
+        }
+        (0..10).for_each(|_| _ = play.frame(TICK, size));
+        return Ok(());
+    }
     let there = [EventKind::Cursor { x, y, dx: 1.0, dy: 1.0 }];
     for kind in there.into_iter().chain(presses.iter().map(|&(button, down)| EventKind::Button { button, down })) {
         play.table.input.devices.window(MOUSE, kind);

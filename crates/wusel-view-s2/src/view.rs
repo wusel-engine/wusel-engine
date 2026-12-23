@@ -59,7 +59,7 @@ struct Lens {
 
 impl Lens {
     fn new(camera: &Camera, (w, h): (u32, u32)) -> Self {
-        let zoom = camera.zoom.clamp(1.0 / 16.0, 16.0);
+        let zoom = camera.zoom.clamp(1.0 / 128.0, 16.0);
         let size = [w as f32, h as f32];
         let origin = |i: usize| (camera.center[i] * zoom - size[i] / 2.0).round();
         Self { origin: [origin(0), origin(1)], zoom, size }
@@ -196,15 +196,8 @@ pub struct View {
     row_ends: Vec<(i32, u32)>,
 }
 
-/// Another game's land and things in the same picture. This one's rows are painted between
-/// them, from back to front.
-pub trait Other {
-    /// The land, below everything.
-    fn land(&self, pass: &mut wgpu::RenderPass);
-    /// What stands in front of the nodes of row `after`, up to those of row `upto`. `None`:
-    /// from the first and to the last one.
-    fn things(&self, pass: &mut wgpu::RenderPass, after: Option<i32>, upto: Option<i32>);
-}
+/// Rows are those of nodes.
+pub use wusel_gpu::among::Other;
 
 /// What most drawing functions need.
 struct Canvas<'a> {
@@ -370,18 +363,38 @@ impl View {
     /// only the roads are painted.
     pub fn paint_among(&self, pass: &mut wgpu::RenderPass, other: &dyn Other) {
         other.land(pass);
-        self.ground.draw(pass, &self.window, true);
-        let (mut done, mut last) = (0, None);
+        self.paint_roads(pass);
+        let mut last = None;
         // (rows without pictures of their own cost no switch)
-        for &(row, end) in self.row_ends.iter().filter(|r| r.1 > 0) {
-            if end > done {
-                other.things(pass, last, Some(row));
-                self.sprites.draw(pass, done..end);
-                (done, last) = (end, Some(row));
-            }
+        for (row, which) in self.rows() {
+            other.things(pass, last, Some(row));
+            self.paint_some(pass, which);
+            last = Some(row);
         }
         other.things(pass, last, None);
-        self.sprites.draw(pass, done..self.sprites.len() as u32);
+        self.paint_top(pass);
+    }
+
+    // The same in parts, for a picture of more than two games.
+
+    pub fn paint_roads(&self, pass: &mut wgpu::RenderPass) {
+        self.ground.draw(pass, &self.window, true);
+    }
+
+    /// The rows in which something stands, from back to front, and which of the pictures that is.
+    pub fn rows(&self) -> impl Iterator<Item = (i32, std::ops::Range<u32>)> + '_ {
+        let mut done = 0;
+        self.row_ends.iter().filter_map(move |&(row, end)| (end > done).then(|| (row, std::mem::replace(&mut done, end)..end)))
+    }
+
+    pub fn paint_some(&self, pass: &mut wgpu::RenderPass, which: std::ops::Range<u32>) {
+        self.sprites.draw(pass, which);
+    }
+
+    /// Marks and thrown stones above everything.
+    pub fn paint_top(&self, pass: &mut wgpu::RenderPass) {
+        let standing = self.row_ends.last().map_or(0, |r| r.1);
+        self.sprites.draw(pass, standing..self.sprites.len() as u32);
     }
 
     /// The uppermost thing at a pixel of the target, as its number in

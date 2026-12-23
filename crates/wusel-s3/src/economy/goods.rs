@@ -335,7 +335,10 @@ impl World<'_> {
     }
 
     fn room(&self, r: &Request) -> i32 {
-        STACK_SIZE as i32 - self.stack_size(r.at, r.good) as i32
+        // what mines keep of their food; sites of mines get all they need
+        let is_food = r.kind.is_mine() && r.missing.is_none();
+        let most = if is_food { self.s.numbers.mine_stack } else { STACK_SIZE };
+        most as i32 - self.stack_size(r.at, r.good) as i32
     }
 
     fn takes_more(&self, r: &Request) -> bool {

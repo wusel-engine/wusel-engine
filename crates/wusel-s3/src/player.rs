@@ -62,6 +62,12 @@ impl Player {
         }
     }
 
+    /// Is in the match, here or as a guest who has or had a tower: a place that
+    /// nobody took is not.
+    pub fn takes_part(&self) -> bool {
+        self.playing || self.settled
+    }
+
     /// Beds in the player's houses, and settlers who sleep in them.
     pub fn beds(&self) -> (u32, u32) {
         (self.beds.beds, self.beds.used)

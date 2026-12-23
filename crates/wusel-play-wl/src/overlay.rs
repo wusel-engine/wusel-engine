@@ -140,8 +140,9 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     for l in &place.lines {
         say(pen, &l.text, PALE);
     }
-    if let Some(typing) = place.typing.as_ref().filter(|t| t.name.is_none()) {
-        let y = top + h - 90.0 * k;
+    if let Some(typing) = place.typing.as_ref().filter(|t| t.name.is_none() || place.touch) {
+        // (a phone's keyboard covers the lower half)
+        let y = if place.touch { y + 4.0 * k } else { top + h - 90.0 * k };
         let text = format!("{}: {}|", place.seat.name, typing.text);
         pen.fill([left + 6.0 * k, y, w * 0.6, line + 4.0 * k], [0, 0, 0, 160]);
         pen.text(&text, [left + 10.0 * k, y + 2.0 * k], px, false, [255; 3], false);

@@ -34,8 +34,11 @@ pub struct Shape {
     /// The rim, to the inside.
     pub line: f32,
     pub line_color: Color,
-    /// The edge fades over this many pixels to both sides: shadows, mist.
+    /// The edge fades over this many pixels to both sides: shadows.
     pub soft: f32,
+    /// Mist: all of it is thick, and it ends in billows of about this size
+    /// that reach out by `soft`. It has no `line`, and only the first colour.
+    pub billow: f32,
 }
 
 /// Counts for everything until the matching `Pop`, on top of what counts
@@ -122,6 +125,34 @@ impl List {
 
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
         self.cmds.push(Cmd::Line { from, to, width, color });
+    }
+
+    /// Four corners, one after the other. What stands askew is made of strips.
+    pub fn quad(&mut self, c: [(f32, f32); 4], color: Color) {
+        let (top, bottom) = c.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        // from where to where it goes at this height
+        let across = |y: f32| {
+            let sides = (0..4).filter_map(|i| {
+                let (a, b) = (c[i], c[(i + 1) % 4]);
+                let inside = (a.1.min(b.1)..=a.1.max(b.1)).contains(&y) && (a.1 - b.1).abs() > 0.01;
+                inside.then(|| a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1))
+            });
+            sides.fold((f32::MAX, f32::MIN), |(l, r), x| (l.min(x), r.max(x)))
+        };
+        let askew = (0..4).any(|i| {
+            let (a, b) = (c[i], c[(i + 1) % 4]);
+            (a.0 - b.0).abs() > 0.5 && (a.1 - b.1).abs() > 0.5
+        });
+        let step = if askew { ((bottom - top) / 160.0).max(1.0).ceil() } else { (bottom - top).max(1.0) };
+        let mut y = top.round();
+        while y < bottom {
+            let h = step.min(bottom - y);
+            let (l, r) = across(y + h / 2.0);
+            if r > l {
+                self.fill(Rect::new(l, y, r - l, h), 0.0, color);
+            }
+            y += step;
+        }
     }
 
     pub fn picture(&mut self, pic: Pic, at: Rect, radius: f32, tint: Color) {

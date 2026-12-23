@@ -5,6 +5,17 @@
 
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_ui_s3::words::Language;
+use wusel_view_s3::look::Group;
+
+/// Whose pictures are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    #[default]
+    SettlersThree,
+    /// Needs the files of Settlers IV; without them, or where it has nothing that fits, the
+    /// pictures of Settlers III are shown.
+    SettlersFour,
+}
 
 /// What moves while the right mouse button is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +31,9 @@ pub struct Options {
     /// Conveniences of the panel and its pages.
     pub ui: wusel_ui_s3::Options,
     pub language: Language,
+    /// The pictures of each group, in the order of [`Group::ALL`]. A player who has chosen a
+    /// guise ([`crate::Who::guise`]) wears that instead.
+    pub styles: [Style; Group::ALL.len()],
     /// Pixels of the screen for one of the interface; nothing: what fits.
     pub ui_scale: Option<u32>,
 
@@ -62,6 +76,7 @@ impl Options {
         Self {
             ui: wusel_ui_s3::Options::vanilla(),
             language: Language::English,
+            styles: [Style::SettlersThree; Group::ALL.len()],
             ui_scale: None,
             zoom: (1.0, 1.0),
             free_zoom: false,
@@ -83,7 +98,7 @@ impl Options {
     pub fn vanilla_plus() -> Self {
         Self {
             ui: wusel_ui_s3::Options::plus(),
-            zoom: (0.5, 3.0),
+            zoom: (0.125, 3.0),
             free_zoom: true,
             more_keys: true,
             button_hints: true,
@@ -95,7 +110,7 @@ impl Options {
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, zoom: (0.25, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

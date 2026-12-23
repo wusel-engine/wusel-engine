@@ -13,23 +13,33 @@ use wusel_ui::draw::Pic;
 /// Pixels of a map's preview, at most.
 const MAP: (u32, u32) = (640, 480);
 
+/// Pixels of a land to point at.
+const LAND: u32 = 1024;
+
+#[derive(Clone, Copy)]
+enum What {
+    Preview,
+    /// All of it and no more, to point at.
+    Whole,
+}
+
 pub struct Pictures {
-    ask: Sender<(Pic, PathBuf)>,
+    ask: Sender<(Pic, PathBuf, What)>,
     made: Receiver<(Pic, Image)>,
 }
 
 impl Default for Pictures {
     fn default() -> Self {
-        let (ask, asked) = channel::<(Pic, PathBuf)>();
+        let (ask, asked) = channel::<(Pic, PathBuf, What)>();
         let (send, made) = channel();
         let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || {
-            let mut waiting: Vec<(Pic, PathBuf)> = Vec::new();
+            let mut waiting: Vec<(Pic, PathBuf, What)> = Vec::new();
             while let Some(next) = waiting.pop().or_else(|| asked.recv().ok()) {
                 waiting.push(next);
                 // what somebody looks at now was asked for last
                 waiting.extend(asked.try_iter());
-                let Some((pic, path)) = waiting.pop() else { continue };
-                if let Some(image) = map(&path)
+                let Some((pic, path, what)) = waiting.pop() else { continue };
+                if let Some(image) = map(&path, what)
                     && send.send((pic, image)).is_err()
                 {
                     return;
@@ -43,11 +53,16 @@ impl Default for Pictures {
     }
 }
 
-fn map(path: &Path) -> Option<Image> {
-    if path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) {
+fn map(path: &Path, what: What) -> Option<Image> {
+    let own = path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION);
+    if own && matches!(what, What::Preview) {
         return super::bench::picture(path);
     }
-    match wusel_catalog::preview(path, MAP.0, MAP.1) {
+    let made = match what {
+        What::Preview => wusel_catalog::preview(path, MAP.0, MAP.1),
+        What::Whole => wusel_catalog::whole(path, LAND),
+    };
+    match made {
         Ok(p) => Some(Image { w: p.width, h: p.height, rgba: p.rgba }),
         Err(e) => {
             log::info!("no picture of {}: {e}", path.display());
@@ -73,8 +88,13 @@ impl Pictures {
             _ => None,
         };
         if let Some(path) = path {
-            let _ = self.ask.send((pic, path.to_owned()));
+            let _ = self.ask.send((pic, path.to_owned(), What::Preview));
         }
+    }
+
+    /// The land of a map as it is pointed at.
+    pub fn want_land(&self, pic: Pic, path: &Path) {
+        let _ = self.ask.send((pic, path.to_owned(), What::Whole));
     }
 
     pub fn take(&self) -> impl Iterator<Item = (Pic, Image)> + '_ {

@@ -8,8 +8,8 @@ use crate::census::{Census, Tally};
 use crate::eyes::{Crowd, Eyes};
 use crate::keys::Keys;
 use crate::letters::Letters;
-use crate::options::Options;
-use crate::terrain::Terrain;
+use crate::options::{Options, Style};
+use crate::terrain::{Among, Terrain};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,9 +17,11 @@ use wusel_formats_s3::contents::{Building, Direction, Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
+use wusel_looks::equals::Tribe;
+use wusel_looks::s4_for_s3::table::tribe_for;
 use wusel_s3::state::State;
 use wusel_view_s3::look::*;
-use wusel_view_s3::scene::PlayerView;
+use wusel_view_s3::scene::{PlayerView, SettlerView};
 use wusel_view_s3::View;
 
 /// One of the players of a match, also of those at other screens.
@@ -31,6 +33,8 @@ pub struct Who {
     pub human: bool,
     /// Has left the match.
     pub gone: bool,
+    /// Looks like a tribe of Settlers IV, if its files are there.
+    pub guise: Option<Tribe>,
 }
 
 /// How the client lets time pass, for what the interface shows.
@@ -71,11 +75,14 @@ pub struct Viewer {
 }
 
 /// A look that several views use.
-struct Lent(Arc<dyn Look>);
+struct Shares(Arc<dyn Look>);
 
-impl Look for Lent {
+impl Look for Shares {
     fn name(&self) -> &str {
         self.0.name()
+    }
+    fn sound(&self, what: &SettlerInfo) -> Option<(f32, u16)> {
+        self.0.sound(what)
     }
     fn image(&self, picture: PictureId) -> Option<Image> {
         self.0.image(picture)
@@ -112,6 +119,9 @@ impl Look for Lent {
     }
     fn ship(&self, what: &ShipInfo, layer: ShipLayer, out: &mut Parts) -> bool {
         self.0.ship(what, layer, out)
+    }
+    fn deck(&self, kind: Settler) -> Deck {
+        self.0.deck(kind)
     }
     fn ship_site(&self, what: &ShipInfo, progress: f32, out: &mut Parts) -> bool {
         self.0.ship_site(what, progress, out)
@@ -152,6 +162,9 @@ pub struct Shared {
     pub crowd: Crowd,
     pub census: Census,
     look3: Arc<dyn Look>,
+    /// The tribes of Settlers IV that somebody looks like. Their numbers in a view's
+    /// [`Looks`] follow that of Settlers III.
+    tribes: Vec<(Tribe, Arc<dyn Look>)>,
     colors: Vec<PlayerView>,
     /// Points of the map.
     size: (i32, i32),
@@ -163,6 +176,8 @@ pub struct Shared {
     pub mode: Mode,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// See [`crate::Table::set_among`].
+    pub among: Option<Among>,
     /// Seconds since the table was made.
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
@@ -172,6 +187,8 @@ pub struct Shared {
 pub struct Setup {
     pub who: Vec<Who>,
     pub look3: Arc<dyn Look>,
+    /// Without the files of Settlers IV: none.
+    pub tribes: Vec<(Tribe, Arc<dyn Look>)>,
     pub format: wgpu::TextureFormat,
     pub options: Options,
     pub look: Arc<wusel_ui_s3::look::Look>,
@@ -179,7 +196,7 @@ pub struct Setup {
 
 impl Shared {
     pub fn new(state: &State, parts: Setup) -> Self {
-        let Setup { who, look3, format, options, look } = parts;
+        let Setup { who, look3, tribes, format, options, look } = parts;
         let mut shared = Self {
             who,
             desks: Vec::new(),
@@ -189,6 +206,7 @@ impl Shared {
             crowd: Crowd::default(),
             census: Census::default(),
             look3,
+            tribes,
             colors: Vec::new(),
             size: (0, 0),
             format,
@@ -198,6 +216,7 @@ impl Shared {
             look,
             mode: Mode::default(),
             bare: false,
+            among: None,
             clock: 0.0,
             buttons: RefCell::default(),
         };
@@ -217,17 +236,51 @@ impl Shared {
         // Every player has a name, also one nobody told about.
         for i in self.who.len()..state.players.len() {
             let color = wusel_formats_s3::contents::ui::player_color(i as u8);
-            self.who.push(Who { name: format!("{}", i + 1), color, human: false, gone: false });
+            self.who.push(Who { name: format!("{}", i + 1), color, human: false, gone: false, guise: None });
         }
         self.size = state.size();
         let people = state.players.iter().map(|p| crate::names::people(p.people));
-        self.colors = self.who.iter().zip(people).map(|(w, people)| PlayerView { color: w.color, people }).collect();
+        let dressed = |(w, people): (&Who, People)| PlayerView {
+            color: w.color,
+            people,
+            posts: true,
+            looks: self.lent(w.guise, people),
+        };
+        self.colors = self.who.iter().zip(people).map(dressed).collect();
         self.viewers.clear();
-        self.terrain = Terrain::new(state);
+        self.terrain = Terrain::of(state, self.among.as_ref());
         self.desks.clear();
         self.census = Census::default();
         self.set_desks(state);
         self.count(state);
+    }
+
+    /// Which looks show what belongs to a player.
+    fn lent(&self, guise: Option<Tribe>, people: People) -> Lent {
+        let number = |tribe| self.tribes.iter().position(|(t, _)| *t == tribe).map(|n| n as u8 + 1);
+        if let Some(look) = guise.and_then(number) {
+            return lent(look);
+        }
+        let usual = number(tribe_for(people));
+        let mut all = usual.map_or(Lent::default(), lent);
+        for (one, style) in all.iter_mut().zip(self.options.styles) {
+            *one = one.filter(|_| style == Style::SettlersFour);
+        }
+        all
+    }
+
+    /// Which looks show what belongs to the player; for somebody who watches, the first one.
+    pub fn lent_to(&self, player: Option<u8>) -> Lent {
+        self.colors.get(player.unwrap_or(0) as usize).map_or(Lent::default(), |c| c.looks)
+    }
+
+    /// What is to be heard of a settler that looks like one of Settlers IV: after which part of
+    /// the action, and the sound's number there.
+    pub fn sound4(&self, s: &SettlerView) -> Option<(f32, u16)> {
+        let look = self.colors.get(s.player as usize)?.looks[Group::Settlers as usize]?;
+        let (_, look) = self.tribes.get((look as usize).checked_sub(1)?)?;
+        let (kind, people, action, direction) = (s.kind, s.people, s.action, s.direction);
+        look.sound(&SettlerInfo { kind, people, action, direction, good: s.good, progress: s.progress })
     }
 
     /// One desk for each player of the state.
@@ -258,9 +311,22 @@ impl Shared {
         if let Some(i) = self.viewers.iter().position(|v| v.player == player) {
             return Ok(i);
         }
-        let looks = Looks::new(vec![Box::new(Lent(self.look3.clone()))]);
-        let view = View::new(device, queue, self.format, looks)?;
-        let eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        let mut looks = Looks::new(vec![Box::new(Shares(self.look3.clone()))]);
+        for (_, look) in &self.tribes {
+            looks.add(Box::new(Shares(look.clone())));
+        }
+        // What belongs to the land and not to a player.
+        for group in [Group::Nature, Group::Ground] {
+            if self.options.styles[group as usize] == Style::SettlersFour && !self.tribes.is_empty() {
+                looks.prefer(group, 1);
+            }
+        }
+        let mut view = View::new(device, queue, self.format, looks)?;
+        view.among = self.among.is_some();
+        let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        if let Some(among) = &self.among {
+            eyes.set_among(state, &self.terrain, among.seen.clone());
+        }
         self.viewers.push(Viewer { player, eyes, view, minis: Minis::default(), shows: None });
         Ok(self.viewers.len() - 1)
     }

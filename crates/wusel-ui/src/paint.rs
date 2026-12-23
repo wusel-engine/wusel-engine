@@ -60,6 +60,11 @@ pub struct Painter<'a> {
     pub fonts: &'a mut Fonts,
     pub art: &'a mut Art,
     pub out: List,
+    /// So many commands lie below everything else: the ground and all mist,
+    /// which reaches under its neighbours and must not veil their words.
+    ground: usize,
+    /// How much of what is painted now is seen.
+    seen: f32,
     /// Comes last: rings and badges lie over their neighbours.
     late: List,
     /// And the numbers over all rings.
@@ -70,6 +75,8 @@ pub struct Painter<'a> {
     pub here: Vec<Here>,
     pub held: Vec<Held>,
     pub typed: Vec<Typed>,
+    /// Who points at which plot without a pointer, where, and whether they hold something.
+    pub crosses: Vec<(usize, Id, (f32, f32), bool)>,
     /// More than one person: everybody has their colour.
     pub several: bool,
     /// Whose button pictures are shown.
@@ -119,6 +126,8 @@ impl<'a> Painter<'a> {
             fonts,
             art,
             out: List::default(),
+            ground: 0,
+            seen: 1.0,
             late: List::default(),
             badges: List::default(),
             scrolls,
@@ -126,6 +135,7 @@ impl<'a> Painter<'a> {
             here: Vec::new(),
             held: Vec::new(),
             typed: Vec::new(),
+            crosses: Vec::new(),
             several: false,
             hint_seat: 0,
             now,
@@ -209,12 +219,30 @@ impl<'a> Painter<'a> {
         true
     }
 
+    /// A box that ends in billows. Near the edge of the screen it goes on
+    /// behind it: nobody sees where it stops.
+    fn mist(&mut self, at: Rect, l: &Look) {
+        let (soft, s) = (l.soft * self.m.k, self.m.screen);
+        let out = |gap: f32| if gap < soft * 0.6 { gap.max(0.0) + soft } else { 0.0 };
+        let (x, y) = (at.x - out(at.x - s.x), at.y - out(at.y - s.y));
+        let (r, b) = (at.right() + out(s.right() - at.right()), at.bottom() + out(s.bottom() - at.bottom()));
+        let at = Rect::new(x, y, r - x, b - y);
+        let radius = (l.radius * self.m.k).min(at.h / 2.0).min(at.w / 2.0);
+        let shape = Shape { at, fill: l.fill, fill2: l.fill, radius, soft, billow: l.billow * self.m.k, ..Shape::default() };
+        let state = State { alpha: self.seen, clip: Some(self.clip), ..State::default() };
+        self.out.cmds.splice(self.ground..self.ground, [Cmd::Push(state), Cmd::Shape(shape), Cmd::Pop]);
+        self.ground += 3;
+    }
+
     pub fn plate(&mut self, at: Rect, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
         let l = self.look(p, focus, chosen, down);
-        if self.frame(at, &l, p, focus, chosen, down) {
+        let m = self.m;
+        if l.billow > 0.0 {
+            self.mist(at, &l);
+        }
+        if self.frame(at, &l, p, focus, chosen, down) || l.billow > 0.0 {
             return l;
         }
-        let m = self.m;
         let depth = m.px(l.depth);
         let body = Rect { h: at.h - depth, ..at };
         let radius = (l.radius * m.k).min(body.h / 2.0).min(body.w / 2.0);
@@ -232,7 +260,7 @@ impl<'a> Painter<'a> {
             self.out.fill(at, radius, l.depth_color);
         }
         let line = if l.line > 0.0 { (l.line * m.k).round().max(1.0) } else { 0.0 };
-        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, soft: 0.0 });
+        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, ..Shape::default() });
         l
     }
 
@@ -442,9 +470,11 @@ impl<'a> Painter<'a> {
             ink.since = who.iter().map(|h| h.since).reduce(f64::max);
         }
         let focus = who.iter().map(|h| h.t).fold(0.0, f32::max);
+        let seen = self.seen;
         let faint = it.off && t.items.get(it.parent).is_none_or(|p| !p.off);
         if faint {
             self.out.push(State { alpha: self.th.off, ..State::default() });
+            self.seen *= self.th.off;
         }
         // up with the focus, down when pressed
         let depth = it.node.plate.map_or(0.0, |p| self.th.look(p).depth);
@@ -473,6 +503,7 @@ impl<'a> Painter<'a> {
         self.content(t, i, dx, dy, ink, focus);
         if faint {
             self.out.pop();
+            self.seen = seen;
         }
         if !who.is_empty() {
             let mut body = Rect { h: rect.h - self.m.px(depth), ..rect };
@@ -556,6 +587,10 @@ impl<'a> Painter<'a> {
             Kind::Chart(c) => {
                 let c = c.clone();
                 self.chart(&c, inner, ink);
+            }
+            Kind::Plot(p) => {
+                let (p, at) = (p.clone(), parts::plot(it).shift(dx, dy));
+                self.plot(&p, at, it.node.id);
             }
             Kind::Progress(p) => {
                 let p = p.clamp(0.0, 1.0);
@@ -750,6 +785,78 @@ impl<'a> Painter<'a> {
             let x = area.right() + d * 0.4 + (i % columns as usize) as f32 * step;
             self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text);
         }
+    }
+
+    /// A picture with fields, discs and the crosses of people without a pointer.
+    fn plot(&mut self, p: &Plot, at: Rect, id: Id) {
+        let m = self.m;
+        match p.pic {
+            Some(pic) => self.picture(pic, at, Fit::Whole, 0.0, WHITE),
+            None => self.out.fill(at, 0.0, faded(self.th.look(Plate::Groove).fill, 0.35)),
+        }
+        let place = |(x, y): (f32, f32)| (at.x + x * at.w, at.y + y * at.h);
+        self.out.clip(at);
+        for f in &p.fields {
+            let c = f.corners.map(place);
+            if !f.hollow {
+                self.out.quad(c, faded(f.color, if f.chosen { 0.42 } else { 0.28 }));
+            }
+            let line = m.px(if f.chosen { 5.0 } else { 3.0 }).max(1.5);
+            for (width, color) in [(line + m.px(2.0).max(1.5), faded(ink_on(f.color), 0.55)), (line, f.color)] {
+                (0..4).for_each(|i| self.out.line(c[i], c[(i + 1) % 4], width, color));
+            }
+        }
+        let mut names: Vec<Rect> = Vec::new();
+        for f in &p.fields {
+            let c = f.corners.map(place);
+            let middle = (c.iter().map(|c| c.0).sum::<f32>() / 4.0, c.iter().map(|c| c.1).sum::<f32>() / 4.0);
+            if !f.text.is_empty() {
+                let s = &m.styles[Role::Label as usize];
+                let (w, h) = (self.fonts.width(&f.text, false, s).ceil() + m.px(20.0), (s.size * s.line).ceil() + m.px(4.0));
+                // (a small field at the side has its name beside it, not cut off)
+                let x = (middle.0 - w / 2.0).min(at.right() - w).max(at.x);
+                // (names of neighbours go above or below each other; the last
+                // resort is no name, the colour and the list still tell)
+                let spot = [0.0, 1.0, -1.0, 2.0, -2.0]
+                    .into_iter()
+                    .map(|n| Rect::new(x, middle.1 - h / 2.0 + n * (h + m.px(4.0)), w.min(at.w), h).snapped())
+                    .find(|r| r.y >= at.y && r.bottom() <= at.bottom() && !names.iter().any(|n| n.overlaps(r, 0.0)));
+                if let Some(r) = spot {
+                    names.push(r);
+                    self.out.fill(r, h / 2.0, f.color);
+                    self.words(&f.text, Role::Label, r, 0.5, ink_on(f.color), 1);
+                }
+            }
+            for (x, y) in c.into_iter().filter(|_| f.handles) {
+                let d = m.px(18.0).max(8.0);
+                let r = Rect::new(x - d / 2.0, y - d / 2.0, d, d).snapped();
+                self.out.fill(r.grow(m.px(2.0).max(1.0)), d, ink_on(f.color));
+                self.out.fill(r, d, f.color);
+            }
+        }
+        for s in &p.discs {
+            let (x, y) = place(s.at);
+            let d = m.px(if s.chosen { 46.0 } else { 36.0 }).max(14.0);
+            let r = Rect::new(x - d / 2.0, y - d / 2.0, d, d).snapped();
+            if s.chosen || s.wrong {
+                let line = m.px(5.0).max(2.0);
+                let color = if s.wrong { [226, 58, 44, 255] } else { WHITE };
+                self.out.ring(r.grow(line + 2.0), d, line + 1.0, [0, 0, 0, 160]);
+                self.out.ring(r.grow(line + 1.0), d, line, color);
+            }
+            self.disc(r, s.color, &s.text);
+        }
+        for (seat, _, c, down) in self.crosses.clone().into_iter().filter(|c| c.1 == id) {
+            let (x, y) = place(c);
+            let color = if self.several { self.th.seats[seat % 12] } else { WHITE };
+            let (r, line) = (m.px(if down { 13.0 } else { 20.0 }).max(7.0), m.px(4.0).max(2.0));
+            for (line, color) in [(line * 2.0, [0, 0, 0, 170]), (line, color)] {
+                for (a, b) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                    self.out.line((x + a * r * 0.35, y + b * r * 0.35), (x + a * r * 1.5, y + b * r * 1.5), line, color);
+                }
+            }
+        }
+        self.out.pop();
     }
 
     fn groove(&mut self, at: Rect, x: f32) {

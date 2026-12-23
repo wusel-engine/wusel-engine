@@ -24,6 +24,8 @@ pub enum Out {
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
     /// The same with the map of the generator.
     OpenGenerated(Recipe),
+    /// Where people can begin on the map that is open: answer with `Menu::land`.
+    Land,
     /// Begin. All tribes are drawn; `Setup::begin` can take it as it is.
     Start(Box<Setup>),
     /// The host changed the match: tell the guests, and keep it for next time.
@@ -123,10 +125,13 @@ pub enum Out {
     ResetKey(String),
     /// Of one group, or all.
     ResetKeys(Option<String>),
-    /// Show the system's window for folders (`s2`, `wl` …).
+    /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
+    /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),
     /// The player typed one; empty: look for it again.
     Folder { tag: String, folder: String },
+    /// Ask the system to let us see the files (`World::no_access`).
+    AskAccess,
     Rescan,
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`

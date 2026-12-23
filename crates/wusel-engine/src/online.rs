@@ -299,7 +299,8 @@ impl HostMap {
     pub fn texture_set(&self) -> u8 {
         match &*self.data {
             MapData::S4(m) if m.general().is_ok_and(|g| g.mcd2_textures()) => 41,
-            MapData::S4(_) => 2,
+            // (with tribes of Settlers IV it is played on that game's ground)
+            MapData::S4(_) | MapData::S3(_) => 2,
             _ => 0,
         }
     }
@@ -320,6 +321,8 @@ impl HostMap {
             for &game in self.game().guests() {
                 setup.set_changes(game, crate::options::numbers(game));
             }
+            // (they also say which tribes there are to choose from)
+            setup.set_options(crate::options::rules(&[self.game()]));
         }
         Ok(setup)
     }

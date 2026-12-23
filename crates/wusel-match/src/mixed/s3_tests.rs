@@ -1,0 +1,379 @@
+//! Settlers III and IV on one map. They need the files of Settlers IV, else they do nothing.
+
+use super::*;
+use crate::setup::{Device, MapData, Setup, Tribe, Wish};
+use crate::{GameId, Match, Order, Rulebook, files};
+use std::path::PathBuf;
+use std::sync::Arc;
+use wusel_game::grid::Pos;
+use wusel_s3::command::Command as S3Command;
+use wusel_s3::kinds::{BuildingKind, MovableKind};
+use wusel_s3::{ground::Ground as _, land::Shared};
+
+const EGYPTIANS: Tribe = Tribe { game: GameId::S3, number: 1 };
+const MAYANS: Tribe = Tribe { game: GameId::S4, number: 2 };
+const VIKINGS: Tribe = Tribe { game: GameId::S2, number: 1 };
+
+fn begin(tribes: &[Tribe]) -> Option<(Match, Rulebook)> {
+    begin_on(GameId::S4, "Map/Multiplayer/Rush Me.map", tribes)
+}
+
+fn begin_on(game: GameId, map: &str, tribes: &[Tribe]) -> Option<(Match, Rulebook)> {
+    let (Some(folder), Some(of_map)) = (files::folder(GameId::S4), files::folder(game)) else {
+        eprintln!("skipped: no Settlers IV or no {}", game.title());
+        return None;
+    };
+    let path: PathBuf = of_map.join(map);
+    let map = MapData::open(game, &path).unwrap();
+    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())), wl: None };
+    let games = vec![GameId::S2, GameId::S3, GameId::S4];
+    let mut setup = Setup::for_map(&map, "Test", "Host", games.clone()).unwrap();
+    for (machine, &tribe) in (0u32..).zip(tribes) {
+        let n = machine as u8 + 1;
+        if machine > 0 {
+            setup.add_machine(machine, "Guest");
+            setup.apply(machine, Wish::Files { games: games.clone() });
+        }
+        assert!(setup.tribes(n).contains(&tribe));
+        setup.apply(machine, Wish::Join { local: 0, name: format!("P{n}"), device: Device::Mouse });
+        setup.apply(machine, Wish::Tribe { local: 0, tribe: Some(tribe) });
+        setup.apply(machine, Wish::Ready { local: 0, on: true });
+        setup.places[usize::from(n) - 1].team = n;
+    }
+    assert_eq!(setup.problems(), vec![]);
+    Some((setup.begin(&map, Some(&path), &book, 3).unwrap(), book))
+}
+
+fn run(m: &mut Match, ticks: u32) {
+    for _ in 0..ticks {
+        m.step(&[]);
+        if m.tick() % 10 == 0 {
+            assert_eq!(m.mixed().unwrap().check(), Vec::<String>::new(), "tick {}", m.tick());
+        }
+    }
+}
+
+fn parts(m: &mut Match) -> (&mut S3, &mut Game) {
+    let crate::Part::Mixed(mixed) = &mut m.part else { panic!("no mixed match") };
+    (&mut mixed.s3.as_mut().unwrap().0, &mut mixed.s4)
+}
+
+#[test]
+fn both_start_and_go_on_after_loading() {
+    let Some((mut m, book)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    assert_eq!(m.games(), [GameId::S4, GameId::S3]);
+    assert_eq!((m.tribe(1), m.tribe(2), m.game_of(1), m.game_of(2)), (EGYPTIANS, MAYANS, GameId::S3, GameId::S4));
+    let mixed = m.mixed().unwrap();
+    let (s3, s4) = (mixed.s3().unwrap(), &mixed.s4);
+    assert_eq!(mixed.s3_pairs().len(), 2, "each has a tower");
+    let bearers = |player| s3.movables.iter().filter(|m| m.player == player && m.kind == MovableKind::Bearer).count();
+    assert!(bearers(0) > 10 && bearers(1) == 0);
+    assert!(s4.count_settlers(1, wusel_game::ids::settler::CARRIER) == 0);
+    assert!(s4.count_settlers(2, wusel_game::ids::settler::CARRIER) > 0);
+
+    // An order for each game, and one from somebody who does not play it.
+    let at = wusel_s3::opening::best_site(s3.read().unwrap(), 0, BuildingKind::Lumberjack).unwrap();
+    let order = || Order::from(S3Command::Build { kind: BuildingKind::Lumberjack, at });
+    m.step(&[(1, order()), (2, order())]);
+    let huts = m.s3().unwrap().buildings.iter().filter(|b| b.kind == BuildingKind::Lumberjack).map(|b| b.player).collect::<Vec<_>>();
+    assert_eq!(huts, [0]);
+
+    run(&mut m, 300);
+    let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!(again.state_hash(), m.state_hash());
+    for _ in 0..300 {
+        m.step(&[]);
+        again.step(&[]);
+    }
+    assert_eq!((again.state_hash(), again.quick_hash(), again.tick()), (m.state_hash(), m.quick_hash(), m.tick()));
+    assert!(!m.defeated(1) && !m.defeated(2));
+    assert!(m.samples()[0][0] > 1000, "land of the Egyptians");
+}
+
+#[test]
+fn trees_and_stones_stand_in_both() {
+    let Some((mut m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    let (s3, s4) = parts(&mut m);
+    let land = s3.land().unwrap();
+    let find = |f: &dyn Fn(Shared) -> bool| land.places().find(|&p| f(land.shared(p))).unwrap();
+    let tree = find(&|n| n == Shared::Tree { grown: true });
+    let stone = find(&|n| matches!(n, Shared::Stone(2..)));
+    let ore = land.places().find(|&p| land.resource(p).0 == wusel_s3::kinds::Resource::Coal).unwrap();
+    let [at_tree, at_stone, at_ore] = [tree, stone, ore].map(s3_ground::to_s4);
+    let stones = |s4: &Game, p: Pos| s4.world.resource[s4.world.idx(p)] & 15;
+    let (pieces, coal) = (stones(s4, at_stone), stones(s4, at_ore));
+    assert!(coal > 0);
+
+    // Felled, hewn and dug in Settlers III.
+    use wusel_s3::ground::{Crop, Ground};
+    let land = s3.land_mut().unwrap();
+    assert!(land.harvest(tree, Crop::Tree) && land.harvest(stone, Crop::Stone));
+    land.set_resource(ore, wusel_s3::kinds::Resource::Coal, 1);
+    run(&mut m, 20);
+    let (s3, s4) = parts(&mut m);
+    assert!(s4.world.deco_stage[s4.world.idx(at_tree)] > 3);
+    assert_eq!((stones(s4, at_stone), stones(s4, at_ore)), (pieces - 1, 1));
+
+    // Felled in Settlers IV.
+    let land = s3.land().unwrap();
+    let tree = land.places().find(|&p| land.shared(p) == Shared::Tree { grown: true }).unwrap();
+    s4.guest_fells(s3_ground::to_s4(tree));
+    run(&mut m, 20);
+    assert_eq!(parts(&mut m).0.land().unwrap().shared(tree), Shared::Nothing);
+}
+
+#[test]
+fn soldiers_fall_in_both() {
+    let Some((mut m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    run(&mut m, 20);
+    let pairs = m.mixed().unwrap().s3_pairs().to_vec();
+    let real = |in_s3: bool| *pairs.iter().find(|p| p.real_in_s3 == in_s3).unwrap();
+    let (own, other) = (real(true), real(false));
+    // (one alone would leave the tower empty)
+    for bowman_too in [30, 33] {
+        parts(&mut m).1.add_soldier_to_start_tower(other.s4, bowman_too);
+    }
+    run(&mut m, 20);
+    let (s3, s4) = parts(&mut m);
+    let count = |t: [u32; 3]| t.iter().sum::<u32>();
+    assert_eq!(s3.tower_troops(own.s3), s4.tower_troops(own.s4));
+    let there = count(s4.tower_troops(other.s4));
+    assert!(there > 1 && count(s3.tower_troops(other.s3)) > 0, "{there}, {:?}", s3.tower_troops(other.s3));
+    assert!(s3.defender_falls(other.s3, 0..3, None));
+    m.step(&[]);
+    let (_, s4) = parts(&mut m);
+    assert_eq!(count(s4.tower_troops(other.s4)), there - 1);
+    run(&mut m, 20);
+}
+
+/// Runs until the tower belongs to `player`, and a little longer.
+fn until_taken(m: &mut Match, pair: TowerPair, player: u8) {
+    for _ in 0..6000 {
+        run(m, 1);
+        let owner = m.mixed().unwrap().s3_pairs().iter().find(|p| p.s4 == pair.s4).map(|p| p.owner);
+        if owner == Some(player) {
+            return run(m, 100);
+        }
+    }
+    panic!("nobody has taken the tower: {:?}", m.mixed().unwrap().s3_pairs());
+}
+
+/// Soldiers of Settlers IV take a tower of Settlers III, and the land goes with it.
+#[test]
+fn mayans_take_the_tower_of_the_egyptians() {
+    let Some((mut m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    run(&mut m, 20);
+    let own = *m.mixed().unwrap().s3_pairs().iter().find(|p| p.real_in_s3).unwrap();
+    let (s3, s4) = parts(&mut m);
+    let door = s3_ground::to_s4(s3.buildings.get(own.s3).unwrap().door());
+    let mut army = Vec::new();
+    for _ in 0..12 {
+        let at = s4.free_cell_near(door.offset(6, 10)).unwrap();
+        let id = s4.spawn_settler(2, 31, at).unwrap();
+        s4.make_unit(id);
+        army.push(id);
+    }
+    m.step(&[(2, S4Command::MoveUnits { player: 2, ids: army, to: door.offset(1, 3), flags: 0 }.into())]);
+    until_taken(&mut m, own, 2);
+    let (s3, s4) = parts(&mut m);
+    assert_eq!(s4.world.owner_at(door), 2);
+    assert_eq!(s3.land_of(s4.world.idx(door)).owner, Some(1));
+    assert!(m.defeated(1) && !m.defeated(2), "it was the only tower");
+}
+
+/// The other way round.
+#[test]
+fn egyptians_take_the_tower_of_the_mayans() {
+    let Some((mut m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    run(&mut m, 20);
+    let other = *m.mixed().unwrap().s3_pairs().iter().find(|p| !p.real_in_s3).unwrap();
+    let (s3, s4) = parts(&mut m);
+    let door = s3.buildings.get(other.s3).unwrap().door();
+    let army = s3.spawn_for_test(0, MovableKind::Swordsman3, 30, door.plus((6, 10)));
+    assert_eq!(army.len(), 30);
+    let at_door = s4.world.idx(s3_ground::to_s4(door));
+    m.step(&[(1, S3Command::Move { movables: army, to: door }.into())]);
+    until_taken(&mut m, other, 1);
+    let (s3, s4) = parts(&mut m);
+    assert_eq!((s4.world.owner[at_door], s3.land_of(at_door).owner), (1, Some(0)));
+    assert!(m.defeated(2) && !m.defeated(1), "it was the only tower");
+    run(&mut m, 40);
+    assert!(m.won(1), "nobody else is left");
+}
+
+/// Two troops meet in the open: each fights by its own rules, and every wound counts.
+#[test]
+fn soldiers_fight_in_the_open() {
+    let Some((mut m, book)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    run(&mut m, 20);
+    let (s3, s4) = parts(&mut m);
+    // The open field nearest to the middle between the two.
+    let (a, b) = (s4.players[0].start, s4.players[1].start);
+    let middle = Pos::new((a.x + b.x) / 2, (a.y + b.y) / 2);
+    let is_open = |c: Pos| s4.world.inside(c) && !s4.world.blocked(c) && s4.world.map_obj[s4.world.idx(c)] == 0;
+    let is_field = |c: &Pos| (-14..=14).all(|dy| (-14..=14).all(|dx| is_open(c.offset(dx, dy))));
+    let all = (0..s4.world.h).flat_map(|y| (0..s4.world.w).map(move |x| Pos::new(x, y)));
+    let middle = all.filter(is_field).min_by_key(|c| (c.dist(middle), c.y, c.x)).expect("no open field");
+    let egyptians = s3.spawn_for_test(0, MovableKind::Swordsman2, 8, s3_ground::to_s3(middle));
+    assert_eq!(egyptians.len(), 8);
+    let mut mayans = Vec::new();
+    for _ in 0..8 {
+        let at = s4.free_cell_near(middle.offset(5, 9)).unwrap();
+        let id = s4.spawn_settler(2, 30, at).unwrap();
+        s4.make_unit(id);
+        mayans.push(id);
+    }
+    run(&mut m, 5);
+    let pairs = &m.mixed().unwrap().s3.as_ref().unwrap().1.soldiers;
+    assert_eq!((pairs.iter().filter(|p| p.real_in_s3).count(), pairs.iter().filter(|p| !p.real_in_s3).count()), (8, 8));
+    let left = |m: &mut Match| {
+        let (s3, s4) = parts(m);
+        (egyptians.iter().filter(|e| s3.movables.get(**e).is_some()).count(), mayans.iter().filter(|e| s4.entities.get(**e).is_some_and(|e| e.alive && e.owner == 2)).count())
+    };
+    let mut lowest = (8, 8);
+    for _ in 0..4000 {
+        run(&mut m, 1);
+        lowest = left(&mut m);
+        if lowest.0 == 0 || lowest.1 == 0 {
+            break;
+        }
+    }
+    println!("left {lowest:?} after {} ticks", m.tick());
+    let pairs = m.mixed().unwrap().s3.as_ref().unwrap().1.soldiers.clone();
+    let (s3, s4) = parts(&mut m);
+    for id in &egyptians {
+        println!("egyptian {:?} {:?}", s3.movables.get(*id).map(|m| (m.pos.xy(), &m.job)), pairs.iter().find(|p| p.s3 == *id));
+    }
+    for id in &mayans {
+        println!("mayan {:?} {:?}", s4.entities.get(*id).map(|e| (e.owner, e.pos, e.health)), pairs.iter().find(|p| p.s4 == *id));
+    }
+    assert!(lowest.0 == 0 || lowest.1 == 0, "{lowest:?}");
+    run(&mut m, 100);
+    assert!(m.mixed().unwrap().s3.as_ref().unwrap().1.soldiers.is_empty());
+    let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!(again.state_hash(), m.state_hash());
+}
+
+/// Whom one kind of soldier of Settlers III meets, how often each side wins and how many are
+/// left: 8 against 8 in the open, on nobody's land and without gold. `S3_FIGHTS=12` fights more.
+#[test]
+#[ignore = "a measurement"]
+fn how_even_fights_are() {
+    use MovableKind::*;
+    let fights: u64 = std::env::var("S3_FIGHTS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
+    let kinds = [
+        ("swordsmen 1", Swordsman1, 29),
+        ("swordsmen 2", Swordsman2, 30),
+        ("swordsmen 3", Swordsman3, 31),
+        ("bowmen 1", Bowman1, 32),
+        ("bowmen 3", Bowman3, 34),
+        ("pikemen and swordsmen 1", Pikeman1, 29),
+        ("pikemen and swordsmen 3", Pikeman3, 31),
+    ];
+    std::thread::scope(|scope| {
+        for part in kinds.chunks(2) {
+            scope.spawn(move || {
+                for &(name, kind, stype) in part {
+                    let ends: Vec<_> = (0..fights).filter_map(|i| fight(kind, stype, i)).collect();
+                    let sum = |f: &dyn Fn(&(usize, usize, u32)) -> usize| ends.iter().map(f).sum::<usize>();
+                    let (won, lost) = (sum(&|e| usize::from(e.0 > e.1)), sum(&|e| usize::from(e.0 < e.1)));
+                    let ticks = sum(&|e| e.2 as usize) / ends.len().max(1);
+                    println!("{name}: III wins {won}, IV wins {lost}; left {} to {}, {} s: {ends:?}", sum(&|e| e.0), sum(&|e| e.1), ticks / 20);
+                }
+            });
+        }
+    });
+}
+
+/// Who is left of each side and after how many ticks. Every other fight the sides change places.
+fn fight(kind: MovableKind, stype: u16, number: u64) -> Option<(usize, usize, u32)> {
+    let (mut m, _) = begin(&[EGYPTIANS, MAYANS])?;
+    for _ in 0..20 + number {
+        m.step(&[]);
+    }
+    let (s3, s4) = parts(&mut m);
+    let (a, b) = (s4.players[0].start, s4.players[1].start);
+    let middle = Pos::new((a.x + b.x) / 2, (a.y + b.y) / 2);
+    let is_open = |c: Pos| s4.world.inside(c) && !s4.world.blocked(c) && s4.world.map_obj[s4.world.idx(c)] == 0;
+    let is_field = |c: &Pos| (-14..=14).all(|dy| (-14..=14).all(|dx| is_open(c.offset(dx, dy)))) && s4.world.owner_at(*c) == 0;
+    let all = (0..s4.world.h).flat_map(|y| (0..s4.world.w).map(move |x| Pos::new(x, y)));
+    let middle = all.filter(is_field).min_by_key(|c| (c.dist(middle), c.y, c.x)).expect("no open field");
+    let places = [middle.offset(-2, -5), middle.offset(3, 5)];
+    let (at3, at4) = if number.is_multiple_of(2) { (places[0], places[1]) } else { (places[1], places[0]) };
+    let ours = s3.spawn_for_test(0, kind, 8, s3_ground::to_s3(at3));
+    let theirs: Vec<_> = (0..8)
+        .map(|_| {
+            let at = s4.free_cell_near(at4).unwrap();
+            let id = s4.spawn_settler(2, stype, at).unwrap();
+            s4.make_unit(id);
+            id
+        })
+        .collect();
+    assert_eq!(ours.len(), 8);
+    let begun = m.tick();
+    loop {
+        m.step(&[]);
+        let (s3, s4) = parts(&mut m);
+        let left3 = ours.iter().filter(|id| s3.movables.get(**id).is_some()).count();
+        let left4 = theirs.iter().filter(|id| s4.entities.get(**id).is_some_and(|e| e.alive && e.owner == 2)).count();
+        if left3 == 0 || left4 == 0 || m.tick() - begun > 6000 {
+            return Some((left3, left4, m.tick() - begun));
+        }
+    }
+}
+
+/// Settlers II, III and IV on one map.
+#[test]
+fn three_games() {
+    let Some((mut m, book)) = begin(&[EGYPTIANS, MAYANS, VIKINGS]) else { return };
+    assert_eq!(m.games(), [GameId::S4, GameId::S2, GameId::S3]);
+    assert_eq!([1, 2, 3].map(|p| m.game_of(p)), [GameId::S3, GameId::S4, GameId::S2]);
+    run(&mut m, 400);
+    let mixed = m.mixed().unwrap();
+    let knows = |player: u8| {
+        let in_s2 = mixed.pairs().iter().any(|p| p.owner == player);
+        let in_s3 = mixed.s3_pairs().iter().any(|p| p.owner == player);
+        in_s2 && in_s3
+    };
+    assert!((1..=3).all(knows), "every game knows everybody's towers");
+    let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    for _ in 0..200 {
+        m.step(&[]);
+        again.step(&[]);
+    }
+    assert_eq!(again.state_hash(), m.state_hash());
+    assert!((1..=3).all(|p| !m.defeated(p)));
+}
+
+/// The land of Settlers III, first with both, then only for tribes of Settlers IV.
+#[test]
+fn on_a_map_of_settlers_3() {
+    const MAP: &str = "Map/MULTI/A256-2-Quick3.map";
+    let Some((mut m, book)) = begin_on(GameId::S3, MAP, &[MAYANS, EGYPTIANS]) else { return };
+    assert_eq!(m.games(), [GameId::S4, GameId::S3]);
+    let map = wusel_formats_s3::map::MapFile::open(&files::folder(GameId::S3).unwrap().join(MAP)).unwrap();
+    let (area, starts) = (map.area().unwrap(), map.players().unwrap());
+    let (s3, s4) = parts(&mut m);
+    assert_eq!((s4.world.w as u32, s4.world.h as u32), (area.size, area.size));
+    for (player, start) in s4.players.iter().zip(&starts) {
+        assert_eq!((player.start.x as u32, player.start.y as u32), (start.start_x, start.start_y));
+    }
+    let land = s3.land().unwrap();
+    let (mut same, mut trees, mut all_trees) = (0, 0, 0);
+    for (p, tile) in land.places().zip(&area.tiles) {
+        same += usize::from(land.height(p) == tile.height);
+        let is_tree = matches!(wusel_formats_s3::map::types::map_object(tile.object), Some(wusel_formats_s3::map::types::MapObject::Tree(_)));
+        all_trees += usize::from(is_tree);
+        trees += usize::from(is_tree && matches!(land.shared(p), Shared::Tree { .. }));
+    }
+    println!("heights {same} of {}, trees {trees} of {all_trees}", area.tiles.len());
+    assert!(same * 100 > area.tiles.len() * 98 && trees * 100 > all_trees * 95);
+    assert_eq!(m.mixed().unwrap().s3_pairs().len(), 2, "each has a tower");
+    run(&mut m, 300);
+    let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+    assert_eq!(again.state_hash(), m.state_hash());
+
+    let (mut m, _) = begin_on(GameId::S3, MAP, &[MAYANS, MAYANS]).unwrap();
+    assert_eq!(m.games(), [GameId::S4]);
+    m.step(&[]);
+}

@@ -79,6 +79,19 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
     ]
 }
 
+/// The page over the land that somebody begins on.
+pub fn over_land(skin_name: &str, language: &str, screen: Screen, c: &wusel_menu::choosing::Choosing, say: &wusel_menu::words::Say) -> Ui {
+    let mut ui = Ui::new(skin(skin_name), KEPT.with(|k| k.0.clone()), screen);
+    ui.language = language.into();
+    (ui.pointers, ui.pad_pointers) = (true, true);
+    ui.open(c.page(say));
+    for n in 1..20 {
+        ui.tick(n as f64 * 0.1);
+        ui.paint(n as f64 * 0.1);
+    }
+    ui
+}
+
 pub struct Desk {
     pub menu: Menu,
     pub client: Client,
@@ -86,6 +99,8 @@ pub struct Desk {
     pub skin: Rc<dyn Skin>,
     pub input: Input,
     pub now: f64,
+    /// Before a page asks for larger letters.
+    pub screen: Screen,
     /// Nothing is done about what is pressed.
     pub quiet: bool,
     /// Pictures the pages made themselves.
@@ -101,7 +116,7 @@ impl Desk {
         ui.language = language.into();
         ui.done_word = "OK".into();
         let menu = Menu::new(world, sample::say(language)).seeded(7);
-        let mut d = Desk { menu, client: Client::default(), ui, skin: skin(skin_name), input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, quiet: false, plain: Vec::new(), shown: Vec::new() };
+        let mut d = Desk { menu, client: Client::default(), ui, skin: skin(skin_name), input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, screen, quiet: false, plain: Vec::new(), shown: Vec::new() };
         for (pic, i) in d.menu.take_pictures() {
             d.ui.picture(pic, i.w as f32, i.h as f32);
             d.plain.push((pic, i));
@@ -132,6 +147,7 @@ impl Desk {
             self.menu.event(&mut self.ui, e);
         }
         self.client.serve(&mut self.menu, &mut self.ui);
+        self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), self.screen));
         for pic in self.ui.take_wanted() {
             if self.menu.picture(pic).is_some() {
                 self.ui.picture(pic, 320.0, 200.0);

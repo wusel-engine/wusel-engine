@@ -22,6 +22,23 @@ pub fn stats(game: GameId, book: &Rulebook) -> Vec<Stat> {
     }
 }
 
+/// Options that give a game other usual numbers, each with those that differ. What
+/// people change lies on top of them.
+pub fn bases(game: GameId) -> Vec<(&'static str, Changes)> {
+    use wusel_s3::{mono, state::Options};
+    let none = Options::default();
+    match game {
+        GameId::S3 => vec![
+            // (first, since the others have steps of their own)
+            ("quick_steps", mono::base(&Options { quick_steps: true, ..none })),
+            ("mono_economy", mono::base(&Options { mono_economy: true, ..none })),
+            ("mono_military", mono::base(&Options { mono_military: true, ..none })),
+            ("fast_trails", mono::base(&Options { fast_trails: true, ..none })),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -34,6 +51,19 @@ mod tests {
         assert_eq!(count(GameId::S4), 0);
         assert!(count(GameId::S1) > 250);
         assert!(count(GameId::S2) > 400 && count(GameId::S3) > 400);
+    }
+
+    #[test]
+    fn bases_belong_to_options() {
+        for game in GameId::ALL {
+            let stats = stats(game, &Rulebook::default());
+            for (option, base) in bases(game) {
+                assert!(wusel_options::find(option).is_some_and(|o| o.scope == wusel_options::Scope::Rule), "{option}");
+                let report = base.report(&stats);
+                assert_eq!(report, Report::default(), "{option}");
+                assert!(stats.iter().any(|s| base.value(s) != s.original), "{option}");
+            }
+        }
     }
 
     #[test]

@@ -22,6 +22,8 @@ pub enum Part {
     Track,
     /// The sign in a text field that opens the keyboard.
     Board,
+    /// The picture of a plot.
+    Plot,
 }
 
 /// A choice without the button pictures at its ends.
@@ -67,6 +69,17 @@ pub fn track(it: &Item, m: &Measures) -> Rect {
     };
     let (knob, h) = (m.px(38.0), m.px(14.0));
     Rect::new(r.x + knob / 2.0, r.y + (r.h - h) / 2.0, (r.w - number - knob).max(1.0), h).snapped()
+}
+
+/// Where the picture of a plot is: whole, in the middle.
+pub fn plot(it: &Item) -> Rect {
+    let r = it.inner();
+    let ratio = match &it.node.kind {
+        Kind::Plot(p) if p.ratio > 0.0 => p.ratio,
+        _ => 4.0 / 3.0,
+    };
+    let w = r.w.min(r.h * ratio);
+    r.anchor(w, w / ratio, 0.5, 0.5).snapped()
 }
 
 /// The keyboard sign at the end of a text field.
@@ -118,6 +131,7 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
             let t = track(it, m).grow(m.px(24.0));
             if x >= t.x && x < t.right() { Part::Track } else { Part::Whole }
         }
+        Kind::Plot(_) => Part::Plot,
         Kind::Field { .. } if board(it, m).contains(x, y) => Part::Board,
         _ => Part::Whole,
     }

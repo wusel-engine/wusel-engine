@@ -435,7 +435,6 @@ pub mod object {
 pub mod pointer {
     pub const NOTHING: usize = 352;
     pub const DOT: usize = 353;
-    pub const FRAME: usize = 354;
     /// Nine slopes from steep down to steep up, the fifth is flat.
     pub const SLOPE: usize = 355;
     pub const IMPOSSIBLE: usize = 364;

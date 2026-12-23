@@ -200,7 +200,10 @@ fn a_map_of_another_game() {
     s.set_map(map(GameId::S4), vec![None; 3]);
     // ... except on the last place
     assert_eq!(levels(&s), [None, seat(ai::S4_OWN, 1), seat("woodman", 3)]);
+    // the tribes of the others can play on maps of Settlers III
     s.set_map(map(GameId::S3), vec![None; 3]);
+    assert_eq!((levels(&s), s.places[2].tribe), (vec![None, None, seat("woodman", 3)], Some(tribe(1))));
+    s.set_map(map(GameId::Wl), vec![None; 3]);
     assert_eq!((levels(&s), s.places[2].tribe), (vec![None; 3], None), "nobody here plays that game");
 }
 

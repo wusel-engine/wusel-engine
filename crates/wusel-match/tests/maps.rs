@@ -50,6 +50,11 @@ fn begin(game: GameId, book: &Rulebook, options: &[(String, i32)]) -> Option<(Ma
     }
     s.apply(0, Wish::Color { local: 0, color: 5 });
     s.options = options.to_vec();
+    // the second player with the pictures of the other game, where there are any
+    if let Some((guise, _)) = s.guises(2).into_iter().find(|(g, _)| s.place(2).unwrap().tribe.unwrap().can_look_like(*g)) {
+        let tribe = s.place(2).unwrap().tribe;
+        assert!(s.apply(0, Wish::Guise { local: 1, tribe, guise: Some(guise) }));
+    }
     assert_eq!((s.players(), s.games(), s.problems()), (vec![1, 2], vec![game], vec![]), "{path:?}");
     println!("{}", path.display());
     Some((s.begin(&map, Some(&path), book, 7).unwrap(), s))
@@ -76,6 +81,8 @@ fn a_match_of_every_game() {
         }
         let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
         assert_eq!((b.color(1), b.color(2)), (5, setup.places[1].color), "the colours go along");
+        assert_eq!((b.guise(1), b.guise(2)), (None, setup.places[1].guise), "and whose pictures they have");
+        assert_eq!(b.guise(2).is_some(), matches!(game, GameId::S3 | GameId::S4));
         for _ in 0..100 {
             a.step(&[]);
             b.step(&[]);
@@ -156,7 +163,8 @@ fn options_reach_the_rules() {
     }
 }
 
-/// Tribes of Settlers II can play on maps of Settlers IV, not yet the other way round.
+/// Tribes of Settlers II and III can play on maps of Settlers IV, and all three on maps of
+/// Settlers III, but nobody else on those of Settlers II yet.
 #[test]
 fn what_can_be_mixed() {
     let Some(path) = map_of(GameId::S2) else { return };
@@ -169,20 +177,30 @@ fn what_can_be_mixed() {
     let map = MapData::open(GameId::S4, &path).unwrap();
     let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
     s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
-    if s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S2, number: 0 }) }) {
-        let rules = wusel_game::rules::Rules::load(&files::folder(GameId::S4).unwrap(), true).unwrap();
-        let m = s.begin(&map, Some(&path), &Rulebook { s4: Some(std::sync::Arc::new(rules)), wl: None }, 1).unwrap();
-        assert!(m.mixed().is_some());
-    }
+    let rules = wusel_game::rules::Rules::load(&files::folder(GameId::S4).unwrap(), true).unwrap();
+    let book = Rulebook { s4: Some(std::sync::Arc::new(rules)), wl: None };
+    let mut try_with = |game| {
+        if s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game, number: 0 }) }) {
+            let m = s.begin(&map, Some(&path), &book, 1).unwrap();
+            assert!(m.mixed().is_some() && m.games().contains(&game), "{game:?}");
+        }
+    };
+    [GameId::S2, GameId::S3].into_iter().for_each(&mut try_with);
+    let Some(path) = map_of(GameId::S3) else { return };
+    let map = MapData::open(GameId::S3, &path).unwrap();
+    let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
+    s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+    assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S4, number: 0 }) }));
+    assert_eq!(s.begin(&map, Some(&path), &book, 1).unwrap().games(), [GameId::S4]);
 }
 
-/// A match of tribes of Settlers II and IV on a map of the latter.
-fn mixed(book: &Rulebook) -> Option<Match> {
+/// A match of tribes of Settlers II or III and IV on a map of the latter.
+fn mixed(book: &Rulebook, game: GameId) -> Option<Match> {
     let path = map_of(GameId::S4)?;
     let map = MapData::open(GameId::S4, &path).unwrap();
     let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
     s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
-    s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S2, number: 0 }) }).then_some(())?;
+    s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game, number: 0 }) }).then_some(())?;
     s.begin(&map, Some(&path), book, 1).ok().filter(|m| m.mixed().is_some())
 }
 
@@ -196,7 +214,7 @@ fn savegames_of_every_version_load() {
     let book = Rulebook { s4, wl: None };
     let folder = std::env::var_os("WUSEL_MATCH_FIXTURES").map(PathBuf::from);
     let all = GameId::ALL.into_iter().map(|g| (format!("{g:?}"), begin(g, &book, &[]).map(|b| b.0)));
-    for (name, m) in all.chain([("mixed".to_owned(), mixed(&book))]) {
+    for (name, m) in all.chain([("mixed".to_owned(), mixed(&book, GameId::S2)), ("mixed3".to_owned(), mixed(&book, GameId::S3))]) {
         let Some(mut m) = m else { continue };
         if name == "S1" {
             for player in 1..=2 {
@@ -230,7 +248,12 @@ fn savegames_of_every_version_load() {
         same(&wusel_match::save_layout::BESIDE, &extras[4..extras.len() - 8]);
         if let Some(folder) = folder.as_ref().filter(|_| std::env::var_os("WUSEL_SAVE_FIXTURE").is_some()) {
             std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(folder.join(format!("{}-{name}.bin", env!("CARGO_PKG_VERSION"))), m.to_bytes()).unwrap();
+            // (the formats of the game's state and of what is beside it: samples of older
+            // ones must stay)
+            let state = m.to_bytes();
+            let game = u32::from_le_bytes(state[9..13].try_into().unwrap());
+            let beside = wusel_match::save_layout::SAVE_FORMAT;
+            std::fs::write(folder.join(format!("{}-f{game}-{beside}-{name}.bin", env!("CARGO_PKG_VERSION"))), state).unwrap();
         }
     }
     let kept = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path());
@@ -245,6 +268,36 @@ fn savegames_of_every_version_load() {
     }
 }
 
+/// Options with another balancing are in the match, stay in its savegame, and nothing of them is
+/// there when they are off.
+#[test]
+fn the_other_balancing_travels_with_the_match() {
+    use wusel_match::stats::bases;
+    let Some(folder) = files::folder(GameId::S3) else { return };
+    let path = folder.join("Map/MULTI/384-2-Artokia.map");
+    let map = MapData::open(GameId::S3, &path).unwrap();
+    let begin = |options: &[&str]| {
+        let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S3]).unwrap();
+        s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+        s.options.extend(options.iter().map(|o| (o.to_string(), 1)));
+        s.begin(&map, Some(&path), &Rulebook::default(), 7).unwrap()
+    };
+    assert!(begin(&[]).s3().unwrap().base().is_empty());
+    for (option, base) in bases(GameId::S3) {
+        let mut m = begin(&[option]);
+        assert_eq!(m.s3().unwrap().base(), &base, "{option}");
+        for _ in 0..100 {
+            m.step(&[]);
+        }
+        let mut again = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+        assert_eq!(again.s3().unwrap().base(), &base, "{option}");
+        for m in [&mut m, &mut again] {
+            (0..100).for_each(|_| m.step(&[]));
+        }
+        assert_eq!(again.state_hash(), m.state_hash(), "{option}");
+    }
+}
+
 /// All missions of Settlers II begin with their script, some of Settlers III
 /// with their goals, and everybody in them plays the first player.
 #[test]
@@ -256,6 +309,8 @@ fn missions_begin() {
             s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
         }
         s.set_mission(&map, campaign, mission, 0).unwrap();
+        // (a mission has the original numbers, whatever is chosen)
+        s.options.push(("mono_economy".into(), 1));
         assert!(s.people.iter().all(|p| p.place == Some(1)) && s.places.iter().all(|p| p.fixed));
         let mut m = s.begin(&map, Some(path), &Rulebook::default(), 7).unwrap();
         for _ in 0..50 {
@@ -281,7 +336,7 @@ fn missions_begin() {
         let some: Vec<_> = files.iter().filter(single).step_by(8).collect();
         assert!(some.len() > 1, "missions of Settlers III");
         for path in some {
-            assert!(start(path, GameId::S3, "s3:any", "1").s3().is_some());
+            assert!(start(path, GameId::S3, "s3:any", "1").s3().unwrap().base().is_empty());
         }
     }
 }

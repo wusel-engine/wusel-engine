@@ -455,7 +455,7 @@ impl Game {
                 self.free_unit(unit);
                 return;
             }
-            if self.tribe_of(u_owner) == crate::military::DARK_TRIBE {
+            if self.tribe_of(u_owner) == crate::military::DARK_TRIBE && !self.dark_playable(u_owner) {
                 // Dark soldiers cannot capture: the soldier is deleted and
                 // the building destroyed
                 self.remove_from_map(unit);
@@ -835,7 +835,8 @@ impl Game {
                 return None;
             }
             let e = self.entities.get(o)?;
-            if !self.enemies(owner, e.owner) {
+            // (a guest's game has this tower as well and shoots from there)
+            if !self.enemies(owner, e.owner) || self.is_guest_soldier(o) {
                 return None;
             }
             let (w, f) = self.target_props(o)?;
@@ -978,7 +979,8 @@ impl Game {
                 return None;
             }
             let e = self.entities.get(o)?;
-            if !self.enemies(owner, e.owner) {
+            // (a guest's game has this tower as well and shoots from there)
+            if !self.enemies(owner, e.owner) || self.is_guest_soldier(o) {
                 return None;
             }
             let (w, f) = self.target_props(o)?;
@@ -1079,6 +1081,10 @@ impl Game {
         if bt::is_tower(b.btype) && b.site.is_none() {
             if self.enemy_fighter_within(at, owner, 10) {
                 return;
+            }
+            let btype = b.btype;
+            if self.dark_playable(owner) {
+                self.dark_refund(owner, btype);
             }
             self.destroy_military(id, false);
             return;

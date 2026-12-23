@@ -87,6 +87,7 @@ impl Person {
             state,
             player,
             who: &shared.who,
+            lent: shared.lent_to(player),
             counts: shared.census.of(number),
             tally: shared.desks.get(number as usize).map(|d| &d.tally),
             letters: shared.letters(player),
@@ -202,7 +203,7 @@ impl Place {
             me: Person {
                 seat,
                 viewer,
-                eye: Eye::new(map, start),
+                eye: Eye::new(map, shared.terrain.rows, start),
                 selection: Selection::default(),
                 own,
                 chat: Vec::new(),
@@ -259,6 +260,7 @@ impl Place {
             true => (0, 1),
             false => (self.ui.panel_width(), land_scale(area.size(), self.ui.is_small())),
         };
+        self.me.eye.free = shared.bare && shared.among.is_some();
         self.me.eye.fit(area, covered, scale);
         if is_new && !area.contains(self.pointer.0, self.pointer.1) {
             self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
@@ -279,6 +281,19 @@ impl Place {
                 shared.viewers[self.me.viewer].eyes.pick(at)
             }
         }
+    }
+
+    /// The door of an enemy's tower of another game, which that one draws: it
+    /// stands on the ground below the pointer or a little before it.
+    pub fn guest_tower(&self, shared: &Shared, state: &State, player: u8, at: [f32; 2]) -> Option<Pos> {
+        /// Rows that a tower is high.
+        const HIGH: i32 = 9;
+        let (x, y) = shared.viewers[self.me.viewer].eyes.pick(self.me.eye.to_land(at))?;
+        let reader = state.read()?;
+        let below = (0..HIGH).map(|n| Pos::new(x as i32 + n / 2, y as i32 + n));
+        let there = below.filter_map(|p| state.buildings.get(reader.building_at(p)?));
+        let mut enemies = there.filter(|b| state.is_guest(b.player) && b.kind.is_military() && !reader.same_team(b.player, player));
+        enemies.next().map(|b| b.door())
     }
 
     /// Where a point of the map is, in pixels of the view.

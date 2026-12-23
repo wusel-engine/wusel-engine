@@ -96,7 +96,8 @@ fn shoot() -> Guard {
             look_to(|w, id| target_place(w, id).map(|p| Dir::towards(me(w, id).pos, p))),
             play_and(Action::Action1, |w, id| w.s.numbers.person(me(w, id).kind).attack_time, release, |w, id| {
                 if let Some(at) = target_place(w, id) {
-                    machine_mut(w, id).ammo -= 1;
+                    let machine = machine_mut(w, id);
+                    machine.ammo = machine.ammo.saturating_sub(1);
                     w.launch(id, at);
                 }
             }),
@@ -115,10 +116,15 @@ fn release(kind: MovableKind) -> u32 {
     }
 }
 
+/// Whether it needs no ammunition, or has some.
+fn can_shoot(w: &World, id: MovableId) -> bool {
+    machine(w, id).ammo > 0 || w.s.numbers.machine_kind(me(w, id).kind).is_some_and(|m| m.load == 0)
+}
+
 /// Where the target is, if it is still there, an enemy's and in reach.
 fn target_place(w: &World, id: MovableId) -> Option<Pos> {
     let m = me(w, id);
-    let place = match machine(w, id).aim.filter(|_| machine(w, id).ammo > 0)? {
+    let place = match machine(w, id).aim.filter(|_| can_shoot(w, id))? {
         Aim::Building(b) => w.s.buildings.get(b).filter(|b| !w.same_team(b.player, m.player)).map(|b| b.pos),
         Aim::Person(p) => w.place_of(Target::Movable(p), m.player),
     }?;
@@ -133,7 +139,7 @@ fn is_in_reach(w: &World, m: &Movable, p: Pos) -> bool {
 fn has_target(w: &mut World, id: MovableId) -> bool {
     let unit = state(w, id);
     let is_on_the_way = unit.goes_to.is_some() || unit.machine.collects.is_some();
-    if unit.machine.ammo == 0 || (is_on_the_way && (unit.mode != Mode::Attack || unit.machine.collects.is_some())) {
+    if !can_shoot(w, id) || (is_on_the_way && (unit.mode != Mode::Attack || unit.machine.collects.is_some())) {
         return false;
     }
     if target_place(w, id).is_some() {
@@ -163,9 +169,12 @@ fn find_target(w: &World, id: MovableId) -> Option<Aim> {
     if let Some(b) = building {
         return Some(Aim::Building(b.id));
     }
+    if w.s.numbers.machine_kind(m.kind).is_none_or(|m| m.damage_people == 0) {
+        return None;
+    }
     let person = w.s.numbers.person(m.kind);
     let max = person.range.min(w.s.numbers.soldier_sight);
-    let look = Look { player: m.player, from: m.pos, min: person.range_min, max, bowman: true, towers: false };
+    let look = Look { player: m.player, from: m.pos, min: person.range_min, max, bowman: true, towers: false, guests: true };
     match goal.map_or_else(|| w.nearest_enemy(look), |_| None)? {
         Target::Movable(id) => Some(Aim::Person(id)),
         Target::Tower(_) => None,

@@ -9,6 +9,7 @@
 
 use crate::data;
 use crate::kinds::{BuildingKind, Good, MovableKind, People};
+use crate::numbers::Numbers;
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 
@@ -75,11 +76,11 @@ pub struct Production {
     pub tool_orders: Shares<Good>,
 }
 
-impl Default for Production {
-    fn default() -> Self {
+impl Production {
+    fn new(numbers: &Numbers) -> Self {
         let none = |goods: &[Good]| Shares::new(goods.iter().map(|&g| (g, 0)));
         Production {
-            weapon_shares: Shares::new([(Good::Bow, 75), (Good::Spear, 50), (Good::Sword, 100)]),
+            weapon_shares: Shares::new([Good::Bow, Good::Spear, Good::Sword].map(|w| (w, numbers.weapon_share(w)))),
             tool_shares: none(&Good::TOOLS),
             weapon_orders: none(&Good::WEAPONS),
             tool_orders: none(&Good::TOOLS),
@@ -96,9 +97,10 @@ impl Production {
         Some(good)
     }
 
-    /// The next weapon to make: ordered ones first, then by share.
-    pub fn next_weapon(&mut self, rng: &mut Rng) -> Option<Good> {
-        Self::next_order(&mut self.weapon_orders).or_else(|| self.weapon_shares.draw(rng))
+    /// The next weapon to make: ordered ones first, then by share those that
+    /// `lacks` says.
+    pub fn next_weapon(&mut self, rng: &mut Rng, lacks: impl Fn(Good) -> bool) -> Option<Good> {
+        Self::next_order(&mut self.weapon_orders).or_else(|| self.weapon_shares.draw_of(rng, lacks))
     }
 
     /// The next ordered tool. Without orders, a smith makes what is missing
@@ -163,11 +165,11 @@ pub struct Professions {
     pub bricklayers: Limit,
 }
 
-impl Default for Professions {
-    fn default() -> Self {
+impl Professions {
+    fn new(numbers: &Numbers) -> Self {
         Professions {
             workers: 0,
-            bearers: Limit::percent(10),
+            bearers: Limit::percent(numbers.kept_bearers),
             diggers: Limit::percent(25),
             bricklayers: Limit::percent(25),
         }
@@ -306,41 +308,6 @@ pub const STORES: [BuildingKind; 3] = [BuildingKind::Stock, BuildingKind::Harbor
 /// finished, so that saved games of all versions know it.
 pub const SITES: BuildingKind = BuildingKind::LookoutTower;
 
-/// Who gets how much of a good in the beginning, in percent of a full bar, from
-/// the top of the original's page to its bottom. `None`: everybody the same.
-///
-/// The table for the four peoples is from a contribution to JSettlers by
-/// christti98 (pull request 87), the halls for machines and the gunpowder maker
-/// from the original's page itself.
-fn usual_share(people: People, good: Good, kind: BuildingKind) -> Option<u32> {
-    use BuildingKind as K;
-    Some(match (good, kind) {
-        (Good::Coal, K::IronMelt | K::GoldMelt) => 100,
-        (Good::Coal, K::Weaponsmith) => 75,
-        (Good::Coal, K::Toolsmith) => 38,
-        (Good::Coal, K::Distillery) => 50,
-        (Good::Coal, K::PowderMaker | K::MachineHall) => 25,
-        (Good::Iron, K::Weaponsmith | K::Toolsmith) => 100,
-        (Good::Iron, K::Dockyard | K::MachineHall) => 50,
-        (Good::Plank, SITES) => 100,
-        (Good::Plank, K::Dockyard | K::MachineHall) => 50,
-        (Good::Plank, K::CharcoalBurner) => 25,
-        (Good::Stone, SITES) => 100,
-        (Good::Stone, K::MachineHall) => 50,
-        (Good::Trunk, K::Sawmill) => 100,
-        (Good::Trunk, K::MachineHall) => 25,
-        (Good::Crop | Good::Water, K::DonkeyFarm | K::Brewery | K::MeadBrewery) => 50,
-        (Good::Honey, K::MeadBrewery | K::SulfurMine) => 50,
-        // bread is for coal, meat for iron, fish for what glitters
-        (Good::Bread, K::CoalMine) => 100,
-        (Good::Meat, K::IronMine) => 100,
-        (Good::Fish, K::GoldMine) => 100,
-        (Good::Fish, K::GemsMine) => if people == People::Egyptian { 100 } else { 50 },
-        (Good::Bread | Good::Meat | Good::Fish, _) => 0,
-        _ => return None,
-    })
-}
-
 /// The order of the original's page for the distribution of goods.
 const ON_PAGE: [BuildingKind; 20] = {
     use BuildingKind::*;
@@ -351,7 +318,7 @@ const ON_PAGE: [BuildingKind; 20] = {
 };
 
 /// Whether a good is asked for at building sites.
-fn is_for_sites(good: Good) -> bool {
+pub(crate) fn is_for_sites(good: Good) -> bool {
     matches!(good, Good::Plank | Good::Stone)
 }
 
@@ -369,23 +336,23 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn new(people: People) -> Self {
+    /// `priorities`: the order in which goods are carried at first.
+    pub fn new(people: People, numbers: &Numbers, priorities: &[Good]) -> Self {
         let distributed = Good::droppable().iter().copied().filter(|g| g.has_distribution());
-        let in_stock = |g: Good| g == Good::Gold || (g == Good::Gems && people == People::Egyptian);
         Settings {
-            priorities: Good::DEFAULT_PRIORITIES.to_vec(),
-            distribution: distributed.filter_map(|g| Some((g, Self::usual_shares(people, g)?))).collect(),
-            production: Production::default(),
-            stock: Good::droppable().iter().map(|&g| in_stock(g)).collect(),
-            professions: Professions::default(),
+            priorities: priorities.to_vec(),
+            distribution: distributed.filter_map(|g| Some((g, Self::first_shares(people, g, numbers)?))).collect(),
+            production: Production::new(numbers),
+            stock: Good::droppable().iter().map(|&g| numbers.is_stored(g, people)).collect(),
+            professions: Professions::new(numbers),
         }
     }
 
     /// `None` if there is only one kind of building for the good.
-    fn usual_shares(people: People, good: Good) -> Option<Shares<BuildingKind>> {
+    fn first_shares(people: People, good: Good, numbers: &Numbers) -> Option<Shares<BuildingKind>> {
         let sites = is_for_sites(good).then_some(SITES);
         let users = sites.into_iter().chain(data::users_of(people, good));
-        let mut shares: Vec<_> = users.map(|k| (k, usual_share(people, good, k).unwrap_or(100))).collect();
+        let mut shares: Vec<_> = users.map(|k| (k, numbers.share(people, good, k))).collect();
         shares.sort_by_key(|s| ON_PAGE.iter().position(|&k| k == s.0).unwrap_or(ON_PAGE.len()));
         // somebody with a full bar is at the top
         if let Some(full) = shares.iter().position(|s| s.1 == 100) {
@@ -433,11 +400,11 @@ mod tests {
     #[test]
     fn orders_come_first() {
         let mut rng = Rng::new(3);
-        let mut p = Production::default();
+        let mut p = Production::new(&Numbers::default());
         assert!(p.order(Good::Spear, 2) && p.order(Good::Saw, 1) && !p.order(Good::Fish, 1));
-        assert_eq!((p.next_weapon(&mut rng), p.next_weapon(&mut rng)), (Some(Good::Spear), Some(Good::Spear)));
+        assert_eq!((p.next_weapon(&mut rng, |_| true), p.next_weapon(&mut rng, |_| true)), (Some(Good::Spear), Some(Good::Spear)));
         assert_eq!(p.ordered(Good::Spear), 0);
-        assert!(p.next_weapon(&mut rng).is_some());
+        assert!(p.next_weapon(&mut rng, |_| true).is_some());
         assert!(p.order(Good::Hammer, 2));
         let made: Vec<_> = std::iter::from_fn(|| p.next_ordered_tool()).collect();
         assert_eq!(made, [Good::Hammer, Good::Hammer, Good::Saw], "from top to bottom");
@@ -446,7 +413,7 @@ mod tests {
 
     #[test]
     fn professions_keep_their_limits() {
-        let mut p = Professions::default();
+        let mut p = Professions::new(&Numbers::default());
         assert!(!p.allows(MovableKind::Digger));
         for _ in 0..20 {
             p.count(MovableKind::Bearer);
@@ -467,7 +434,7 @@ mod tests {
         assert_eq!(p.bearers.target, 2);
 
         // Five of 19 dig in the original.
-        let mut p = Professions::default();
+        let mut p = Professions::new(&Numbers::default());
         for _ in 0..19 {
             p.count(MovableKind::Bearer);
         }
@@ -486,7 +453,8 @@ mod tests {
     fn shares_at_the_start() {
         use BuildingKind::*;
         use People::*;
-        let list = |people, good| Settings::usual_shares(people, good).map_or(Vec::new(), |s| s.iter().collect::<Vec<_>>());
+        let usual = Numbers::default();
+        let list = |people, good| Settings::first_shares(people, good, &usual).map_or(Vec::new(), |s| s.iter().collect::<Vec<_>>());
         let coal = [(IronMelt, 100), (GoldMelt, 100), (Weaponsmith, 75), (Toolsmith, 38)];
         assert_eq!(list(Roman, Good::Coal)[..4], coal);
         assert_eq!(list(Asian, Good::Coal)[..5], [&coal[..], &[(Distillery, 50)]].concat());
@@ -501,7 +469,7 @@ mod tests {
 
     #[test]
     fn priorities_must_be_complete() {
-        let mut s = Settings::new(People::Roman);
+        let mut s = Settings::new(People::Roman, &Numbers::default(), &Good::DEFAULT_PRIORITIES);
         let mut order = s.priorities.clone();
         order.reverse();
         assert!(s.set_priorities(&order));

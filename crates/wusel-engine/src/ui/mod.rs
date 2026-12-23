@@ -6,6 +6,8 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod dark;
+pub mod guise;
 mod history;
 mod military;
 mod panels;
@@ -38,8 +40,12 @@ struct Ctl {
     value: Option<i32>,
     /// Draw this building type's picture instead of the image.
     pic: Option<u16>,
+    /// The image shows this: whoever has a guise sees his own there.
+    shown: Option<guise::Shown>,
     /// Tooltip text replacing the file's.
     tip: Option<String>,
+    /// The explanation that goes with it.
+    about: Option<String>,
     /// Font template replacing the file's (e.g. a selected list row).
     font: Option<u8>,
     /// Owner-drawn chart rows (label, value, fraction 0..1, colour).
@@ -213,6 +219,10 @@ pub struct Ui {
     tip_spec: HashMap<u16, u16>,
     /// Build button control id → building type.
     build_buttons: HashMap<u16, u16>,
+    /// Whose pictures of Settlers III the player has (`crate::guise`).
+    pub(crate) guise: Option<wusel_formats_s3::contents::People>,
+    /// Whose pages are those of the Dark Tribe (`dark.rs`).
+    dark: bool,
     pub text: TextRenderer,
     pub selected_building: Option<u16>,
     pub context: Context,
@@ -255,7 +265,9 @@ pub struct Ui {
     /// The label with the name at the pointer, and the explanation in the
     /// corner with the time it was last asked for.
     pub label: crate::label::Label,
-    explained: Option<(u16, std::time::Instant)>,
+    explained: Option<(String, std::time::Instant)>,
+    /// Explanation of what is under the pointer, where the files have none.
+    about: Option<String>,
     commands: Vec<Command>,
     audio: Option<crate::audio::Settings>,
     audio_cur: crate::audio::Settings,
@@ -266,6 +278,8 @@ pub struct Ui {
     pub screen: (u32, u32),
     /// Greyed building pictures (building set, image).
     grey_pics: HashMap<(u32, usize), SpriteRef>,
+    /// The Dark Tribe's houses on its build page: set, image, grey, size.
+    small_pics: HashMap<(u32, usize, bool, u32, u32), SpriteRef>,
     white: Option<SpriteRef>,
     /// Pointer position (for slider drags).
     pointer: (f32, f32),
@@ -273,6 +287,8 @@ pub struct Ui {
     pub script: script::ScriptUi,
     /// Load/save page.
     saves: saves::SavePage,
+    /// Name of the map or mission, for a new save.
+    pub map_title: String,
     /// Spell chosen in the magic side bar: the next map click casts it.
     pub spell: Option<u8>,
     /// Statistics samples (one per game minute) and the next sample tick.
@@ -434,6 +450,7 @@ impl Ui {
             held: None,
             tip: None,
             ext_tips: crate::settings::get().ext_tips,
+            map_title: String::new(),
             label: Default::default(),
             explained: None,
             commands: Vec::new(),
@@ -443,6 +460,7 @@ impl Ui {
             player: 1,
             screen: (1600, 900),
             grey_pics: HashMap::new(),
+            small_pics: HashMap::new(),
             white: None,
             pointer: (0.0, 0.0),
             script: Default::default(),
@@ -463,6 +481,9 @@ impl Ui {
             tooltip_names,
             texts,
             build_buttons,
+            guise: None,
+            dark: false,
+            about: None,
             text: TextRenderer::new()?,
             selected_building: None,
         };
@@ -786,6 +807,7 @@ impl Ui {
             .map(|(c, k)| (*c, k.id));
         let on = hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
         self.label.moved(on, (x, y));
+        self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
         self.tip = hit.and_then(|(c, k)| {
             let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone());
             (custom.is_some() || k.tooltip != 0xFFFF).then_some((
@@ -1140,8 +1162,25 @@ impl Ui {
                 }
                 let (kx, ky) = (cx + k.x as f32, cy + k.y as f32);
                 let hover = self.hover == Some((ci, k.id));
-                if let Some(b) = st.pic {
-                    pics.push((b, [kx, ky, k.width as f32, k.height as f32], st.disabled));
+                // whoever has a guise sees his own buildings, settlers and goods
+                let own = self.guise.zip(self.shown(ci, k, &st)).map_or_else(Vec::new, |(people, what)| {
+                    cache.icon((device, queue), what, people, self.player.saturating_sub(1), st.disabled)
+                });
+                if !own.is_empty() {
+                    let r = [kx, ky, k.width as f32, k.height as f32];
+                    // (the tribes' own images have these states drawn)
+                    match (st.pressed, hover && !matches!(k.kind, 6 | 16)) {
+                        (true, _) => batch.push_rect(&white, r, [200, 160, 60, 150]),
+                        (false, true) => batch.push_rect(&white, r, [255, 240, 190, 50]),
+                        _ => {}
+                    }
+                    crate::guise::into_frame(batch, &own, r);
+                } else if let Some(b) = st.pic {
+                    let r = [kx, ky, k.width as f32, k.height as f32];
+                    if st.pressed || hover {
+                        batch.push_rect(&white, r, [200, 160, 60, if st.pressed { 150 } else { 60 }]);
+                    }
+                    pics.push((b, r, st.disabled));
                 } else if let Some((tribe, vtype, player)) = st.vehicle {
                     let r = [kx, ky, k.width as f32, k.height as f32];
                     if st.pressed {
@@ -1152,9 +1191,13 @@ impl Ui {
                             [40, 32, 20, 255],
                         );
                     }
+                    // (whoever has a guise sees his own in it)
+                    let guise = self.guise.filter(|_| tribe == self.tribe);
+                    let parts = guise.map(|people| cache.machine((device, queue), vtype, people, player)).unwrap_or_default();
+                    crate::guise::into_frame(batch, &parts, r);
                     let set = 30 + if tribe == 3 { 0 } else { tribe as u32 };
                     let job = crate::scene::vehicle_job(vtype);
-                    let img = sets.get(set).and_then(|g| {
+                    let img = sets.get(set).filter(|_| parts.is_empty()).and_then(|g| {
                         let i = g.frame(job, 1, 0).or_else(|| g.frame(job, 2, 0))?;
                         cache.get(device, queue, g, i, player)
                     });
@@ -1266,16 +1309,21 @@ impl Ui {
         }
         // building pictures, scaled into their frames
         if !pics.is_empty() {
-            let set = 10 + self.tribe as u32;
-            if let Some(gfx) = sets.get(set) {
-                for (b, r, grey) in pics {
-                    let Some(layers) = gfx.building_layers(b as usize) else {
+            for (b, r, grey) in pics {
+                // (the Dark Tribe borrows some houses)
+                let look = wusel_game::dark::set::look(self.tribe, b);
+                let set = 10 + u32::from(look.tribe);
+                if let Some(gfx) = sets.get(set) {
+                    let Some(layers) = gfx.building_layers(look.btype as usize) else {
                         continue;
                     };
                     let Some((i, _)) = gfx.layer_frames(layers.start + 1) else {
                         continue;
                     };
-                    let s = if grey {
+                    let s = if self.dark {
+                        // (nobody has drawn small pictures of its big houses)
+                        self.small_pic(device, queue, cache, gfx, (set, i, grey), [r[2], r[3]])
+                    } else if grey {
                         match self.grey_pics.get(&(set, i)) {
                             Some(s) => Some(*s),
                             None => gfx.image_for(i, 0).ok().map(|im| {
@@ -1300,7 +1348,7 @@ impl Ui {
                     batch.push_rect(
                         &s,
                         [r[0] + (r[2] - w) / 2.0, r[1] + (r[3] - h) / 2.0, w, h],
-                        [255; 4],
+                        [look.tint[0], look.tint[1], look.tint[2], 255],
                     );
                 }
             }
@@ -1386,14 +1434,14 @@ impl Ui {
     fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
         const FONT: u8 = 6;
         if let Some((_, ext, _)) = self.tip {
-            self.explained = Some((ext, std::time::Instant::now()));
+            let text = self.about.clone().unwrap_or_else(|| self.text_id(ext));
+            self.explained = Some((text, std::time::Instant::now()));
         }
         let (tip, screen) = (self.tip.clone(), self.screen);
-        if let Some((ext, since)) = self.explained
+        if let Some((text, since)) = self.explained.clone()
             && self.ext_tips
             && since.elapsed() < crate::label::STAYS
         {
-            let text = self.text_id(ext);
             if !text.trim().is_empty() {
                 let (w, h) = self.container(73).map_or((296.0, 98.0), |c| (f32::from(c.width), f32::from(c.height)));
                 let line = TextRenderer::line_height(FONT);

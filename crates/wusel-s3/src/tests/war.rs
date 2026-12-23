@@ -67,7 +67,8 @@ pub(super) fn check_garrisons(s: &State) {
     assert_eq!(s.war.lookouts.len(), bowmen.filter(|m| matches!(duty(s, m.id), Duty::Inside(_))).count());
     let towers = s.buildings.iter().filter(|b| b.is_finished() && b.kind.is_military()).count();
     assert_eq!(s.war.towers.len(), towers);
-    assert!(s.movables.iter().all(|m| m.health > 0));
+    let dead: Vec<_> = s.movables.iter().filter(|m| m.health <= 0).map(|m| (m.kind, m.health, m.serial)).collect();
+    assert!(dead.is_empty(), "{dead:?}");
 }
 
 #[test]

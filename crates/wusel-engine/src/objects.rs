@@ -16,6 +16,8 @@ pub struct SpriteCache {
     hd: Option<crate::hd::Hd>,
     /// HD pictures are given out (not while the interface is drawn).
     pub finer: bool,
+    /// Those of Settlers III (`crate::guise`), if they were asked for; `Some(None)`: there are none.
+    pub(crate) faces: Option<Option<Box<crate::guise::Faces>>>,
 }
 
 impl SpriteCache {
@@ -25,6 +27,7 @@ impl SpriteCache {
             map: HashMap::new(),
             hd: None,
             finer: false,
+            faces: None,
         }
     }
 
@@ -37,7 +40,7 @@ impl SpriteCache {
                 let card = gpu.adapter.get_info().device_type;
                 let budget = crate::hd::budget(crate::options::value("hd_memory"), card);
                 log::info!("HD graphics: up to {} MB on the card, {form:?}", budget >> 20);
-                Self { atlas: Atlas::with_fine(&gpu.device, budget), map: HashMap::new(), hd: Some(hd), finer: false }
+                Self { atlas: Atlas::with_fine(&gpu.device, budget), map: HashMap::new(), hd: Some(hd), finer: false, faces: None }
             }
             None => Self::new(&gpu.device),
         }
@@ -203,7 +206,8 @@ const STAGE_DISAPPEAR: u8 = 10;
 
 /// Decoration objects (trees, stones, plants) of the visible cells: rows
 /// `y0..y1`, and per row the columns `x0(y)..x0(y)+cols`. `anim_tick` drives
-/// the object animations (one frame per tick, phase-shifted per cell).
+/// the object animations (one frame per tick, phase-shifted per cell). `elsewhere`: what stands in
+/// this cell is drawn by somebody else.
 #[allow(clippy::too_many_arguments)]
 pub fn deco_sprites(
     device: &wgpu::Device,
@@ -216,6 +220,7 @@ pub fn deco_sprites(
     cols: i32,
     anim_tick: u32,
     falls: &mut TreeFalls,
+    elsewhere: impl Fn(usize) -> bool,
     out: &mut Vec<PlacedSprite>,
 ) {
     let Some(gfx) = sets.get(OBJECTS_SET) else {
@@ -232,7 +237,7 @@ pub fn deco_sprites(
         for x in xs.max(0)..(xs + cols).min(w) {
             let i = (y * w + x) as usize;
             let obj = world.deco[i];
-            if obj == 0 {
+            if obj == 0 || elsewhere(i) {
                 continue;
             }
             let stage = world.deco_stage[i];

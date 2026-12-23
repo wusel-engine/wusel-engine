@@ -12,7 +12,7 @@
 
 use crate::{Amount, Category, Game, Kind, Opt, Scope, Unit, Word};
 use Category as C;
-use Game::{S1, S2, S3, S4};
+use Game::{S1, S2, S3, S4, Widelands};
 
 const ALL: &[Game] = &Game::ALL;
 
@@ -78,7 +78,7 @@ pub const OPTIONS: &[Opt] = &[
             ("storybook", "opt-menu-storybook"),
             ("toybox", "opt-menu-toybox"),
         ]),
-        [0, 1, 1],
+        [0, 2, 2],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
@@ -102,15 +102,16 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
-    local("look_buildings", C::Display, &[S2], LOOK, [0, 0, 0]),
-    local("look_settlers", C::Display, &[S2], LOOK, [0, 0, 0]),
-    local("look_goods", C::Display, &[S2], LOOK, [0, 0, 0]),
-    local("look_nature", C::Display, &[S2], LOOK, [0, 0, 0]),
-    local("look_ground", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("look_buildings", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_settlers", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_goods", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_nature", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_ground", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("free_zoom", C::Display, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
+    local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -121,9 +122,21 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
+    local(
+        "building_places",
+        C::Interface,
+        &[S1, S2, Widelands],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("touch", "opt-building-places-touch"),
+            ("always", "opt-building-places-always"),
+        ]),
+        [0, 1, 1],
+    ),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -163,6 +176,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sturdy_computers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (a tribe more to choose: nothing changes for whoever does not)
+    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
@@ -171,6 +186,10 @@ pub const OPTIONS: &[Opt] = &[
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
+    // the balancing of another remake, as the base of the numbers people change
+    rule("mono_economy", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("mono_military", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("fast_trails", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule(
         "economy_match",
         C::Gameplay,
@@ -384,6 +403,33 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // where people begin: on the page of a match these are lines like the others, but the first of
+    // them decides whether there is anything to choose
+    rule(
+        "start_kind",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[("map", "opt-start-kind-map"), ("free", "opt-start-kind-free"), ("areas", "opt-start-kind-areas")]),
+        [0, 0, 0],
+    ),
+    rule("start_choose", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    rule(
+        "start_time",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[
+            ("none", "opt-start-time-none"),
+            ("30", "opt-start-time-30"),
+            ("60", "opt-start-time-60"),
+            ("90", "opt-start-time-90"),
+            ("120", "opt-start-time-120"),
+            ("180", "opt-start-time-180"),
+            ("300", "opt-start-time-300"),
+        ]),
+        [0, 0, 4],
+    ),
+    rule("start_apart", C::Multiplayer, ALL, amount(Unit::Fields, 0, (0, 200), 5), [0, 0, 20]),
+    rule("start_secret", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),

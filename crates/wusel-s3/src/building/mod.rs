@@ -50,7 +50,7 @@ use crate::arena::{BuildingId, Key, MovableId};
 use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
 use crate::economy::settings::SITES;
-use crate::geo::{Circle, Dir, Pos};
+use crate::geo::{Circle, Dir, Pos, rings};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
 use crate::numbers::{BUILDER_STROKES, Numbers};
@@ -62,7 +62,6 @@ use serde::{Deserialize, Serialize};
 
 /// How often a site looks whether it goes on.
 const SITE_PERIOD: u32 = 1000;
-const TILES_PER_DIGGER: usize = 15;
 const DUST_TIME: u32 = 1200;
 /// How far the work area may be away, in work radii.
 const FARTHEST_WORK: i32 = 4;
@@ -281,7 +280,7 @@ impl<'a> Reader<'a> {
             let p = pos.plus(o);
             !self.g.inside(p) || data.ground.contains(&self.g.landscape(p))
         };
-        if !data.area.iter().all(fits) || !data.border.iter().all(around) {
+        if !data.area.iter().all(fits) || !data.border.iter().all(around) || !self.has_gap(data, pos) {
             return None;
         }
         if data.mine {
@@ -295,6 +294,13 @@ impl<'a> Reader<'a> {
         // same sum of differences whatever the size of the building, and there
         // is an end behind the last one.
         u8::try_from(difference * 3 / 8).ok().filter(|&e| e <= 127)
+    }
+
+    /// Whether other buildings are as far away as they have to be.
+    fn has_gap(self, data: &BuildingData, pos: Pos) -> bool {
+        let gap = self.s.numbers.gap;
+        let is_free = |p: Pos| rings(p, 1, gap).all(|q| self.building_at(q).is_none());
+        gap == 0 || data.area_at(pos).all(is_free)
     }
 
     /// The closest place to `p` where the player can build.
@@ -368,7 +374,8 @@ impl World<'_> {
         }
         if is_finished {
             self.block_area(id);
-            if !data.mine {
+            // (the other game has made the ground of its towers flat)
+            if !data.mine && !self.s.is_guest(player) {
                 let height = self.read().average_height(data, pos);
                 for p in data.area_at(pos) {
                     self.g.level(p, height);
@@ -418,7 +425,7 @@ impl World<'_> {
             let b = self.s.buildings.get_mut(id)?;
             (b.phase, b.height) = (Phase::Levelling, height);
             if !data.mine {
-                self.call_diggers(id, pos, data.area.len().div_ceil(TILES_PER_DIGGER) as u8);
+                self.call_diggers(id, pos, self.s.numbers.diggers(data.area.len()));
             }
         }
         if self.s.buildings.get(id)?.phase == Phase::Levelling {
@@ -637,7 +644,9 @@ impl World<'_> {
         }
         self.put_effect(b.pos, Effect::Dust, b.player, DUST_TIME);
         self.notify(Notice::BuildingGone { player: b.player, building: id, kind: b.kind, at: b.pos, by });
-        self.pay_back(&b);
+        if !self.s.is_guest(b.player) {
+            self.pay_back(&b);
+        }
         removed(self, &b);
         self.release_stacks(b.stacks);
     }

@@ -67,6 +67,9 @@ impl Game {
         } else if u.inside {
         } else if u.guard {
             self.update_guard(id);
+        } else if self.is_guest_soldier(id) {
+            // (he does nothing by himself)
+            self.sched.register(id, 16);
         } else if u.spell.is_some() {
             self.update_priest(id);
         } else if stype == crate::dark::SHAMAN && self.update_shaman(id) {
@@ -78,6 +81,7 @@ impl Game {
     /// An idle unit standing around may be pushed aside by passers, like
     /// idle civilians.
     pub fn unit_pushable(&self, id: Id) -> bool {
+        let is_guest = || self.entities.get(id).is_some_and(|e| self.is_guest(e.owner));
         self.unit(id).is_some_and(|u| {
             u.mode == Mode::Idle
                 && u.dest.is_none()
@@ -87,6 +91,7 @@ impl Game {
                 && !u.guard
                 && u.recruit.is_none()
                 && u.spell.is_none()
+                && !is_guest()
         })
     }
 
@@ -98,7 +103,7 @@ impl Game {
                 .is_some_and(|e| e.alive && e.uid == uid)
     }
 
-    fn entity_pos(&self, id: Id) -> Pos {
+    pub(crate) fn entity_pos(&self, id: Id) -> Pos {
         self.entities.get(id).map_or(Pos::default(), |e| e.pos)
     }
 
@@ -165,7 +170,8 @@ impl Game {
         let u = self.unit(id).unwrap().clone();
         if u.frozen_until > tick {
             self.set_still(id);
-            self.sched.register(id, (u.frozen_until - tick).min(8));
+            // he looks every 8 ticks whether he is free, no sooner
+            self.sched.register(id, 8);
             return;
         }
         if u.frightened_until > tick {

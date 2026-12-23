@@ -352,7 +352,7 @@ fn look(w: &World, id: MovableId) -> Look {
         (false, false) => w.s.numbers.tower_sight,
     };
     let min = if bowman { numbers(w, id).range_min } else { 0 };
-    Look { player: m.player, from, min, max, bowman, towers: !at_door }
+    Look { player: m.player, from, min, max, bowman, towers: !at_door, guests: !at_door && !is_inside(w, id) }
 }
 
 fn find_enemy(w: &mut World, id: MovableId) -> bool {

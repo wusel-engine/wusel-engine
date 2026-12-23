@@ -71,6 +71,7 @@ use wusel_ai::s3::{Known, View};
 use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
 use wusel_match::{GameId, Match, Order};
 use wusel_s3::arena::BuildingId;
+use wusel_s3::building::mine;
 use wusel_s3::command::Command;
 use wusel_s3::kinds::BuildingKind::Fisher;
 use wusel_s3::state::State;
@@ -375,7 +376,7 @@ impl Mind {
             if b.kind == Fisher && !self.known.is_fished_out(b.work_center) {
                 self.known.fished_out(b.work_center, state.numbers().house(b.kind).radius);
             } else if let Some((resource, _)) = b.kind.mined() {
-                self.known.mined_out(b.data().blocked_at(b.pos), resource);
+                self.known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
             }
         }
     }

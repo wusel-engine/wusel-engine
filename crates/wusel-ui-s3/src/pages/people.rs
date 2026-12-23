@@ -9,7 +9,7 @@ use crate::{
     game::{Action, Good, People, Reach, Setting, Settler},
     geom::rect,
     item::{Act, Item, Kind, button, text, title, words},
-    kinds::{Arm, settler_icon},
+    kinds::Arm,
     layout::Sheet,
     words::Word,
 };
@@ -47,7 +47,7 @@ pub fn population(cx: &Ctx) -> Sheet {
                 None => cx.game.settlers(kind),
             };
             let tip = if names && kind == Smith { cx.word(Word::OtherJobs) } else { "" };
-            let pic = cx.pic(settler_icon(cx.game.people(), kind));
+            let pic = cx.settler_pic(kind, cx.game.people());
             g.add(Item::new(rect(x, 0, 32, 48), Kind::Pic { pic }).tip(tip));
             g.add(text(rect(x - 2, 49, 36, 14), count.to_string()));
         }
@@ -84,7 +84,7 @@ pub fn jobs(cx: &Ctx) -> Sheet {
         let (column, row) = (i as i32 % 2, i as i32 / 2);
         let g = s.group(2 + 80 * column, 160 + 56 * row, if cx.small { 170 } else { 66 }, 48);
         let icon = if cx.small { rect(0, 0, 32, 48) } else { rect(16, 0, 32, 48) };
-        g.add(Item::new(icon, Kind::Pic { pic: cx.pic(settler_icon(cx.game.people(), kind)) }));
+        g.add(Item::new(icon, Kind::Pic { pic: cx.settler_pic(kind, cx.game.people()) }));
         for (n, reach) in [Reach::All, Reach::Visible, Reach::One].into_iter().enumerate() {
             let Some(select) = select else { continue };
             let y = n as i32;
@@ -154,7 +154,7 @@ pub fn army(cx: &Ctx) -> Sheet {
         g.add(text(at, now.to_string()).number(setting, now));
     }
     let g = s.group(6, 239, 153, 48);
-    g.add(Item::new(rect(0, 0, 32, 48), Kind::Pic { pic: cx.pic(settler_icon(cx.game.people(), Settler::Bearer)) }));
+    g.add(Item::new(rect(0, 0, 32, 48), Kind::Pic { pic: cx.settler_pic(Settler::Bearer, cx.game.people()) }));
     g.add(text(rect(33, 17, 24, 16), a.free.to_string()));
     let act = Act::Game(Action::RecruitAutomatically(!a.automatic));
     g.add(words(rect(58, 13, 95, 24), cx.t(if a.automatic { 243 } else { 244 }), act).plain());

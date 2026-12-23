@@ -20,14 +20,15 @@ wusel-wl = { path = "../wusel-wl" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
 wusel-layout = { path = "../wusel-layout" }
+wusel-map = { path = "../wusel-map" }
 wusel-stats = { path = "../wusel-stats" }
 
 # (most of them for the example `monkey`, which plays everything there is)
 [dev-dependencies]
+wusel-ai-s2 = { path = "../wusel-ai-s2" }
 wusel-ai-s3 = { path = "../wusel-ai-s3" }
 wusel-ai-wl = { path = "../wusel-ai-wl" }
 wusel-catalog = { path = "../wusel-catalog" }
-wusel-map = { path = "../wusel-map" }
 wusel-mapgen = { path = "../wusel-mapgen" }
 wusel-mind = { path = "../wusel-mind" }
 wusel-net = { path = "../wusel-net" }

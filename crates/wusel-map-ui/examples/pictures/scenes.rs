@@ -4,9 +4,10 @@
 
 use crate::person::Person;
 use wusel_input::{
-    device::{MouseButton, PadAxis, PadButton},
+    device::{MouseButton, PadAxis, PadButton, TouchPhase},
     key::Key,
 };
+use wusel_mapgen::Recipe;
 use wusel_ui::node::id;
 
 pub const SCENES: [&str; 32] = [
@@ -14,6 +15,10 @@ pub const SCENES: [&str; 32] = [
     "symmetry", "leave", "map", "players", "check", "fair", "whole", "file", "random", "tribe", "drawer", "mirrored",
     "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "four",
 ];
+
+/// Only for pictures: somebody is just drawing, and what comes of it.
+#[allow(dead_code)]
+pub const MORE: [&str; 2] = ["drawing", "drawn"];
 
 /// Brings the editor to where the picture is taken.
 pub fn walk(p: &mut Person, scene: &str) {
@@ -127,14 +132,30 @@ pub fn walk(p: &mut Person, scene: &str) {
             tab(p, 5);
             p.choose(id("random"), 0);
             ready(p);
+            assert!(p.has("presets") || p.has("take-map"), "no page for random maps: {:?}", p.texts());
         }
         "sheet" => {
             tab(p, 5);
             p.choose(id("sketch"), 0);
+            assert!(p.place_of(id("sketch-make").at(1)).is_some(), "no sheet: {:?}", p.texts());
         }
-        s if s.starts_with("sketch") || s == "four" => {
+        "drawing" | "drawn" => {
             tab(p, 5);
             p.choose(id("sketch"), 0);
+            draw_a_land(p, small);
+            if scene == "drawn" {
+                let_go(p, small);
+                p.click(id("sketch-make").at(1));
+            }
+            ready(p);
+        }
+        s if s.starts_with("sketch") || s == "four" => {
+            // small maps: five are made on the way to the last page
+            let game = p.desk.doc().ground();
+            let mut recipe = Recipe::new(game, "first");
+            recipe.set("size", if game.has_rings() { 256 } else { 96 }).unwrap();
+            p.desk.begin_sketch(recipe, false);
+            p.wait(0.5);
             scribble(p, small);
             match s {
                 "sketch-starts" => {
@@ -191,8 +212,6 @@ fn scribble(p: &mut Person, small: bool) {
         let (a, b) = (p.land(x + a.0, a.1), p.land(x + b.0, b.1));
         p.drag(MouseButton::Left, a, b);
     };
-    p.key(Key::BracketRight);
-    p.key(Key::BracketRight);
     paint(p, "land");
     for (a, b) in [((0.0, -0.2), (0.4, -0.15)), ((0.4, -0.15), (0.45, 0.2)), ((0.05, -0.08), (0.45, 0.05)), ((0.1, 0.2), (0.4, 0.2))] {
         draw(p, a, b);
@@ -203,4 +222,72 @@ fn scribble(p: &mut Person, small: bool) {
     draw(p, (0.4, 0.05), (0.42, 0.15));
     paint(p, "river");
     draw(p, (0.2, -0.1), (0.3, 0.3));
+}
+
+/// One stroke along some places; the button or the finger stays down.
+fn stroke(p: &mut Person, small: bool, places: &[(f32, f32)]) {
+    let mut last = places[0];
+    if small { p.finger(1, TouchPhase::Down, last) } else { p.point(last.0, last.1) }
+    if !small {
+        p.button(MouseButton::Left, true);
+    }
+    for &to in &places[1..] {
+        for n in 1..=12 {
+            let part = n as f32 / 12.0;
+            let at = (last.0 + (to.0 - last.0) * part, last.1 + (to.1 - last.1) * part);
+            if small { p.finger(1, TouchPhase::Move, at) } else { p.point(at.0, at.1) }
+        }
+        last = to;
+    }
+}
+
+fn let_go(p: &mut Person, small: bool) {
+    if small { p.finger(1, TouchPhase::Up, (p.screen.w / 2.0, p.screen.h / 2.0)) } else { p.button(MouseButton::Left, false) }
+    p.wait(0.3);
+}
+
+/// A land with a bay, hills, woods, a river and three homes; the last wood is being drawn.
+fn draw_a_land(p: &mut Person, small: bool) {
+    // where the sheet lies: its upper left corner, width, lean and height, in parts of the height
+    let (x, y, w, lean, h) = match (p.desk.doc().ground().has_rings(), small) {
+        (true, false) => (0.954, 0.145, 0.803, 0.394, 0.697),
+        (true, true) => (0.889, 0.005, 1.12, 0.556, 0.972),
+        (false, false) => (0.616, 0.026, 1.075, 0.0, 0.922),
+        (false, true) => (0.594, 0.0, 1.145, 0.0, 0.977),
+    };
+    let side = p.screen.h;
+    let at = |(u, v): (f32, f32)| ((x + u * w - v * lean) * side, (y + v * h) * side);
+    let paint = |p: &mut Person, name: &str| {
+        if small {
+            p.tap_on(id("tools"));
+            p.tap_on(id(&format!("paint-{name}")));
+        } else {
+            p.click(id(&format!("paint-{name}")));
+        }
+    };
+    let draw = |p: &mut Person, places: &[(f32, f32)]| {
+        stroke(p, small, &places.iter().map(|a| at(*a)).collect::<Vec<_>>());
+        let_go(p, small);
+    };
+    (0..4).for_each(|_| p.key(Key::NumpadAdd));
+    paint(p, "land");
+    draw(p, &[(0.25, 0.2), (0.5, 0.16), (0.74, 0.22), (0.82, 0.4), (0.8, 0.62), (0.7, 0.8)]);
+    draw(p, &[(0.2, 0.3), (0.45, 0.28), (0.7, 0.34), (0.72, 0.6)]);
+    draw(p, &[(0.18, 0.42), (0.6, 0.4), (0.62, 0.52)]);
+    draw(p, &[(0.2, 0.55), (0.24, 0.72), (0.4, 0.8), (0.36, 0.62), (0.3, 0.52)]);
+    (0..2).for_each(|_| p.key(Key::NumpadSubtract));
+    paint(p, "mountain");
+    draw(p, &[(0.36, 0.24), (0.52, 0.27), (0.64, 0.38)]);
+    paint(p, "desert");
+    draw(p, &[(0.76, 0.66), (0.73, 0.76)]);
+    paint(p, "river");
+    draw(p, &[(0.46, 0.33), (0.42, 0.42), (0.49, 0.56)]);
+    p.key(Key::Digit4);
+    for a in [(0.25, 0.28), (0.76, 0.42), (0.29, 0.7)] {
+        if small { p.tap(at(a)) } else { p.press(MouseButton::Left, at(a)) }
+    }
+    p.key(Key::Digit1);
+    paint(p, "forest");
+    draw(p, &[(0.66, 0.2), (0.74, 0.27)]);
+    stroke(p, small, &[(0.19, 0.4), (0.23, 0.5), (0.31, 0.54)].map(at));
 }

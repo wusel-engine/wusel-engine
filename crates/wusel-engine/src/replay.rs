@@ -869,12 +869,10 @@ impl Viewer {
         self.sim.game.players()
     }
 
-    /// Next view: the whole map, then each player's. If two games are played on the map the
-    /// screen is that of Settlers IV, so only its players have one.
+    /// Next view: the whole map, then each player's. (If several games are played on the map the
+    /// screen is that of Settlers IV, with what the player sees by the rules of his own.)
     pub fn next_view(&mut self) {
-        let m = &self.sim.game;
-        let shown = |p: &u8| *p == 0 || m.mixed().is_none() || m.game_of(*p) == wusel_match::GameId::S4;
-        self.view = (self.view + 1..=self.players()).chain([0]).find(shown).unwrap_or(0);
+        self.view = if self.view < self.players() { self.view + 1 } else { 0 };
     }
 
     /// What can be pressed now.

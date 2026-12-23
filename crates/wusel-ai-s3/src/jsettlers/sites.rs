@@ -17,7 +17,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use wusel_ai::s3::raster::FAR;
 use wusel_ai::s3::{Area, Raster, View};
-use wusel_s3::building::tower;
+use wusel_s3::building::mine;
 use wusel_s3::data::{self, BuildingData};
 use wusel_s3::geo::{Dir, Pos};
 use wusel_s3::ground::{Crop, Ground};
@@ -75,7 +75,7 @@ impl Finder<'_> {
     pub fn find(&self, kind: BuildingKind) -> Option<Pos> {
         use BuildingKind::*;
         let data = data::building(self.v.people(), kind)?;
-        let radius = data.work_radius;
+        let radius = self.v.numbers().house(kind).radius;
         let steps = |raster: Raster| move |p: Pos| raster.get(p).filter(|&d| d != FAR).map(i32::from);
         let near = |raster: Raster| {
             let steps = steps(raster);
@@ -112,10 +112,10 @@ impl Finder<'_> {
                 self.best(data, Rule::new(rate))
             }
             Tower | BigTower | Castle => self.find_tower(data, malus),
-            Farm => self.find_fields(data, Crop::Corn),
-            Winegrower => self.find_fields(data, Crop::Wine),
-            RiceFarm => self.find_fields(data, Crop::Rice),
-            Beekeeping => self.find_fields(data, Crop::Hive),
+            Farm => self.find_fields(data, Crop::Corn, radius),
+            Winegrower => self.find_fields(data, Crop::Wine, radius),
+            RiceFarm => self.find_fields(data, Crop::Rice, radius),
+            Beekeeping => self.find_fields(data, Crop::Hive, radius),
             CoalMine | IronMine | GoldMine | GemsMine | SulfurMine => {
                 let (resource, _) = kind.mined()?;
                 let least = if self.fixes.clear_used_up { 40 } else { 1 };
@@ -165,9 +165,10 @@ impl Finder<'_> {
     /// For a tower against somebody close to the border.
     pub fn find_guard(&self, threatened: &[Pos]) -> Option<Pos> {
         let data = data::building(self.v.people(), BuildingKind::Tower)?;
+        let radius = self.v.numbers().house(BuildingKind::Tower).territory;
         threatened.iter().find_map(|&border| {
-            let rate = |p: Pos| Some(p.distance(border)).filter(|&d| d < tower::RADIUS);
-            let within = Some(Area::around(border, tower::RADIUS, self.v.size()));
+            let rate = |p: Pos| Some(p.distance(border)).filter(|&d| d < radius);
+            let within = Some(Area::around(border, radius, self.v.size()));
             self.best(data, Rule { within, ..Rule::new(rate) })
         })
     }
@@ -183,7 +184,7 @@ impl Finder<'_> {
     }
 
     /// Where most plants can grow.
-    fn find_fields(&self, data: &BuildingData, crop: Crop) -> Option<Pos> {
+    fn find_fields(&self, data: &BuildingData, crop: Crop, radius: i32) -> Option<Pos> {
         let land = self.v.land();
         let is_free = |p: Pos| match crop {
             // it grows where nothing is built
@@ -192,10 +193,10 @@ impl Finder<'_> {
         };
         let rows = Raster::counted_rows(self.home.room.area, |p| is_free(p) && land.can_plant(p, crop));
         let rate = |p: Pos| {
-            let count = rows.count_in_circle(p.plus(data.work_center), data.work_radius);
+            let count = rows.count_in_circle(p.plus(data.work_center), radius);
             (count > 0).then_some(-(count as i32))
         };
-        let step = if data.work_radius > 6 { 2 } else { 1 };
+        let step = if radius > 6 { 2 } else { 1 };
         self.best(data, Rule { step, ..Rule::new(rate) })
     }
 
@@ -229,19 +230,21 @@ impl Finder<'_> {
             .flat_map(|(thing, worth)| self.world.all(thing, 4).filter(|&p| around(p)).map(move |p| (p, worth)))
             .collect();
         let (r, land) = (self.v.reader(), self.v.land());
+        let radius = self.v.numbers().house(BuildingKind::Tower).territory;
         let rate = |p: Pos| {
             let is_gain = |p: &Pos| self.v.knows(*p) && r.owner(*p).is_none() && !land.landscape(*p).is_blocking();
             let new = Dir::ALL.iter().flat_map(|&d| [9, 15, 21, 26].map(|n| p.steps(d, n))).filter(is_gain).count();
-            let near = things.iter().filter(|t| t.0.distance(p) < tower::RADIUS - 6);
+            let near = things.iter().filter(|t| t.0.distance(p) < radius - 6);
             let rare = near.map(|t| t.1).sum::<i32>().min(60);
             (new >= 4).then(|| -(4 * new as i32 + rare))
         };
         self.best(data, Rule { effort: true, on_fields: Some(malus), step: 3, ..Rule::new(rate) })
     }
 
-    /// Units of a resource below a mine, as far as the player knows.
+    /// Units of a resource within reach of a mine, as far as the player knows.
     fn ore_below(&self, data: &BuildingData, p: Pos, resource: Resource) -> i32 {
-        let ore = data.blocked_at(p).filter_map(|p| self.v.ore(p)).filter(|o| o.0 == resource);
+        let fields = mine::reach(data, p, self.v.numbers()).into_iter();
+        let ore = fields.filter_map(|p| self.v.ore(p)).filter(|o| o.0 == resource);
         let amount: u32 = ore.map(|o| u32::from(o.1)).sum();
         (amount * self.v.tiles_per_sign(resource)) as i32
     }

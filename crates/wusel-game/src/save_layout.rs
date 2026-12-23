@@ -19,7 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(6, "0.4.206 –", "6.json"),
+        layout!(7, "0.4.351 –", "7.json"),
+        layout!(6, "0.4.350", "6.json"),
         layout!(5, "0.4.0 – 0.4.205", "5.json"),
         layout!(4, "0.3.14 – 0.3.15", "4.json"),
         layout!(3, "0.2.34 – 0.3.13", "3.json"),
@@ -56,5 +57,17 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     if from < 6 {
         // the ground around trees and stones (once the rules are there)
         g.old_ground = true;
+        // ports did without a worker and never asked for one
+        let ports: Vec<_> = (g.entities.iter())
+            .filter(|e| e.alive)
+            .filter(|e| {
+                matches!(&e.kind, crate::entity::Kind::Building(b)
+                    if b.site.is_none() && crate::trade::is_port(b.btype))
+            })
+            .map(|e| e.id)
+            .collect();
+        for id in ports {
+            g.sched.register(id, crate::eco::PILE_TICKS);
+        }
     }
 }

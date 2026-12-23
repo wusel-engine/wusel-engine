@@ -7,6 +7,7 @@
 //! |---|---|
 //! | `open <page>` | go there |
 //! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
+//! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
 //! | `wait <seconds>` | |
 //! | `until <page>` | at most a minute |
 //! | `door` | wait until others can come in, and print the code |
@@ -15,8 +16,10 @@
 //! | `as <n>` | what follows is done by this person |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
-//! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor; places in parts of the window, from 0 to 1 |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
+//! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
+//! | `until land` | everybody can choose where to begin |
+//! | `look <x> <y> <zoom>` | on the land: at which part of it, from 0 to 1; the zoom 1 shows all of it |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
@@ -74,6 +77,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
         };
         match what {
             "open" => h.open(rest),
+            "phone" => {
+                super::folders::set_density(rest.parse()?);
+                h = Home::new(&gpu, format, size, false)?;
+            }
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
             "more" => event(rest, What::More),
@@ -92,6 +99,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let end = Instant::now() + Duration::from_secs_f32(rest.parse()?);
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
+            "until" if rest == "land" => frames(&mut h, size, &mut begun, Home::is_choosing)?,
             "until" => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
             "door" => {
                 frames(&mut h, size, &mut begun, |h| h.menu.world.lobby.state != Net::Busy && h.shown.is_some())?;
@@ -104,7 +112,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "shot" => {
                 h.take_fresh(&gpu, PATIENCE);
                 // (the desk's small pictures come when they are asked for, and fade in)
-                for _ in 0..if h.at_bench() { 4 } else { 0 } {
+                for _ in 0..if h.at_bench() || h.is_choosing() { 4 } else { 0 } {
                     shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| h.render(&gpu, view, (w, x)))?;
                     for _ in 0..8 {
                         h.frame(FRAME, size);
@@ -115,6 +123,21 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "edit" => {
                 h.edit_map(rest.into());
                 frames(&mut h, size, &mut begun, Home::at_bench)?;
+            }
+            "key" if h.is_choosing() => {
+                let key = wusel_input::key::Key::from_name(rest).with_context(|| format!("no key {rest}"))?;
+                for down in [true, false] {
+                    let kind = wusel_input::device::EventKind::Key { key, ch: key.us_char(), down, repeat: false };
+                    h.input.devices.window(wusel_input::device::KEYBOARD, kind);
+                    begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_))));
+                }
+            }
+            "click" | "point" | "look" if h.is_choosing() => {
+                let numbers: Vec<f32> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
+                h.on_land(seat as u8, what, id(rest), &numbers).with_context(|| format!("{rest} is not there"))?;
+                for _ in 0..3 {
+                    begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_))));
+                }
             }
             "key" | "click" | "point" => {
                 at_desk(&mut h, size, &mut begun, what, rest)?;
@@ -335,6 +358,7 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
         begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_) | Act::Load(_))));
         let clock = h.clock;
         h.ui.paint(clock);
+        h.lay_out_choosing();
         still = if still > 0 || done(h) { still + 1 } else { 0 };
         std::thread::sleep(Duration::from_millis(5));
     }

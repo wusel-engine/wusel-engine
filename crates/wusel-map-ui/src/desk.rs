@@ -539,6 +539,11 @@ impl Desk {
         self.ui.typing(0).is_some()
     }
 
+    /// And there are no keys on the screen for it: a phone shows its keyboard.
+    pub fn wants_keyboard(&self) -> bool {
+        self.ui.wants_keyboard()
+    }
+
     /// The editor draws the pointer itself, in the look of the menu.
     pub fn hides_pointer(&self) -> bool {
         !self.outside

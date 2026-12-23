@@ -25,7 +25,7 @@ use wusel_gpu::layout::{Area, views};
 use wusel_gpu::sprite::Batch;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::action::Context;
-use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
@@ -393,8 +393,13 @@ impl Table {
     /// around a place in pixels of the land; `zoom`: pixels of the screen for
     /// one of these. To be told before [`Self::frame`].
     pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
+        self.show_lands(&[(center, zoom)]);
+    }
+
+    /// The same with a place and a zoom for the view of every seat.
+    pub fn show_lands(&mut self, eyes: &[([f32; 2], f32)]) {
         self.bare = true;
-        if let Some(place) = self.places.first_mut() {
+        for (place, &(center, zoom)) in self.places.iter_mut().zip(eyes) {
             place.eye.center = center;
             place.eye.zoom = zoom / place.k;
         }
@@ -406,7 +411,8 @@ impl Table {
         let [x, y, w, h] = self.area.unwrap_or([0, 0, self.size.0, self.size.1]);
         let people = self.places.len() + usize::from(self.area.is_some());
         let areas = views(self.places.len(), (w, h));
-        for (place, area) in self.places.iter_mut().zip(areas) {
+        for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
+            place.touch = self.input.is_touch(i);
             place.place(&self.options, Area { x: area.x + x, y: area.y + y, ..area }, people);
         }
     }
@@ -513,17 +519,18 @@ impl Table {
             let a = around!(self, state, self.places[i].viewer);
             let place = &mut self.places[i];
             place.glide(a, scroll, zoom, dt, only);
+            place.mark_places(a.options.places);
             place.end_frame(self.input.can_warp);
         }
     }
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
-        let last = self.input.seats.last(i);
+        let touch = self.input.is_touch(i);
         let own = self.input.seats.devices(i);
         let keyboard = self.places.len() == 1 || own.contains(&KEYBOARD) || own.contains(&MOUSE);
         let a = around!(self, state, self.places[i].viewer);
         let place = &mut self.places[i];
-        place.touch = last == Some(TOUCH);
+        place.touch = touch;
         place.ctrl = keyboard && self.input.devices.holds(Mods::CTRL);
         place.shift = keyboard && self.input.devices.holds(Mods::SHIFT);
         match out {

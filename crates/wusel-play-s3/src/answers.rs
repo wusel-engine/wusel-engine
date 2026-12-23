@@ -4,6 +4,7 @@
 
 use crate::census::{Counts, Tally};
 use crate::eyes::{Crowd, Eyes};
+use crate::lent;
 use crate::letters::Letters;
 use crate::names;
 use crate::orders;
@@ -23,6 +24,8 @@ use wusel_s3::read::Reader;
 use wusel_s3::state::State;
 use wusel_ui_s3::game as ui;
 use wusel_ui_s3::kinds::{Arm, House, Miracle};
+use wusel_ui_s3::look::Thing;
+use wusel_view_s3::look::Lent;
 use wusel_view_s3::minimap::{self, Territory};
 
 /// Small maps that were drawn, so that they are not drawn for every picture.
@@ -133,6 +136,8 @@ pub struct Answers<'a> {
     /// Nothing: somebody who watches.
     pub player: Option<u8>,
     pub who: &'a [Who],
+    /// Which looks show what is the player's.
+    pub lent: Lent,
     pub counts: Option<&'a Counts>,
     pub tally: Option<&'a Tally>,
     pub letters: &'a Letters,
@@ -337,12 +342,16 @@ impl ui::Game for Answers<'_> {
         self.own_player().map_or(People::Roman, |p| names::people(p.people))
     }
 
+    fn lent(&self, thing: Thing) -> Option<u8> {
+        self.lent[lent::group(thing) as usize]
+    }
+
     fn me(&self) -> u8 {
         self.me_or_first()
     }
 
     fn players(&self) -> Vec<ui::Player> {
-        let all = self.state.players.iter().enumerate().filter(|(_, p)| p.playing);
+        let all = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
         all.map(|(i, p)| {
             let who = &self.who[i.min(self.who.len().saturating_sub(1))];
             ui::Player {
@@ -535,7 +544,7 @@ impl ui::Game for Answers<'_> {
         };
         let mut census = crate::census::Census::default();
         census.take(self.state);
-        let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.playing);
+        let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
         let rows = rows.filter_map(|(i, _)| {
             let who = self.who.get(i)?;
             let values = self.score(i as u8, census.of(i as u8)?);

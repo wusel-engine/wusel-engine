@@ -120,8 +120,9 @@ impl Mind {
     }
 
     /// Everybody gets the same, as in JSettlers; the plan counts on all mines taking whatever food
-    /// there is. By the shares a match begins with iron mines only get meat, and coal mines no
-    /// fish. Those of building sites are fine: they come first.
+    /// there is: it has many fishers and bakers and one slaughterhouse, and that one late. By the
+    /// shares a match begins with iron mines only get meat, and coal mines no fish. Those of
+    /// building sites are fine: they come first.
     pub(super) fn share_alike(&self, s: &Scene, commands: &mut Vec<Command>) {
         let Some(partition) = s.v.reader().partition(s.census.base) else { return };
         for &good in Good::droppable().iter().filter(|g| !matches!(g, Good::Plank | Good::Stone | Good::Trunk)) {

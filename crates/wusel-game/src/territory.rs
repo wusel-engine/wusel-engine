@@ -75,7 +75,7 @@ impl Game {
                 }
             }
         }
-        // 3. resolution in spiral order around (x, y); land of guests is theirs
+        // 3. resolution in spiral order around (x, y); what guests hold is theirs
         let guests = self.has_guests();
         let mut changed = Vec::new();
         let mut burn = Vec::new();
@@ -85,7 +85,7 @@ impl Game {
             let c = at.offset(e.dx as i32, e.dy as i32);
             let Some(a) = area(c) else { continue };
             let i = self.world.idx(c);
-            if guests && self.is_guest(self.world.owner[i]) {
+            if guests && self.world.flags[i] & flag::MILITARY != 0 && self.is_guest(self.world.owner[i]) {
                 continue;
             }
             let b = best[a];
@@ -242,6 +242,9 @@ impl Game {
                 continue;
             }
             let uid = self.entities.get(id).unwrap().uid;
+            if !self.mil.fleeing.contains_key(&id) && self.dark_catch(id, self.world.owner_at(pos), owner) {
+                continue;
+            }
             let attempts = match self.mil.fleeing.get(&id) {
                 Some(&(u, a)) if u == uid => a,
                 _ => 0,

@@ -280,6 +280,40 @@ pub struct Curve {
     pub points: Vec<(f32, f32)>,
 }
 
+/// A picture people point at, such as a map: with fields and discs on it.
+/// Everything is a part of the picture, 0 to 1 to the right and down.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plot {
+    pub pic: Option<Pic>,
+    /// Width by height; it is always seen whole. 0: 4 by 3.
+    pub ratio: f32,
+    pub fields: Vec<Field>,
+    pub discs: Vec<Mark>,
+}
+
+/// Four corners, one after the other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Field {
+    pub corners: [(f32, f32); 4],
+    pub color: Color,
+    pub text: Rc<str>,
+    pub chosen: bool,
+    /// Its corners can be taken.
+    pub handles: bool,
+    /// Only its edge: what somebody sees of it.
+    pub hollow: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mark {
+    pub at: (f32, f32),
+    pub color: Color,
+    pub text: Rc<str>,
+    pub chosen: bool,
+    /// Something is wrong with it.
+    pub wrong: bool,
+}
+
 #[derive(Clone)]
 pub enum Kind {
     /// `turns`: becomes a column where its children do not fit.
@@ -297,6 +331,8 @@ pub enum Kind {
     Space,
     Progress(f32),
     Chart(Rc<Chart>),
+    /// The event is `What::Point`.
+    Plot(Rc<Plot>),
     /// A coloured disc with a few letters.
     Disc { color: Color, text: Rc<str> },
     Switch(bool),
@@ -333,6 +369,7 @@ impl std::fmt::Debug for Kind {
             Kind::Space => "Space",
             Kind::Progress(_) => "Progress",
             Kind::Chart(_) => "Chart",
+            Kind::Plot(_) => "Plot",
             Kind::Disc { .. } => "Disc",
             Kind::Switch(_) => "Switch",
             Kind::Slider { .. } => "Slider",
@@ -714,6 +751,10 @@ pub fn progress(part: f32) -> Node {
 
 pub fn chart(c: Chart) -> Node {
     Node::new(Kind::Chart(Rc::new(c)))
+}
+
+pub fn plot(id: impl Into<Id>, p: Plot) -> Node {
+    Node::new(Kind::Plot(Rc::new(p))).id(id)
 }
 
 /// Anything as a button.

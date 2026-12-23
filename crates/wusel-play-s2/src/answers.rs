@@ -91,6 +91,8 @@ impl Minis {
 #[derive(Clone, Debug, Default)]
 pub struct ClientInfo {
     pub saves: Vec<ui::Save>,
+    /// Suggested for a new one.
+    pub save_name: String,
     pub sound: ui::Sound,
     pub tracks: Vec<String>,
     pub track: Option<usize>,
@@ -715,6 +717,10 @@ impl Game for Answers<'_> {
 
     fn saves(&self) -> Vec<ui::Save> {
         self.client.saves.clone()
+    }
+
+    fn save_name(&self) -> String {
+        self.client.save_name.clone()
     }
 
     fn sound(&self) -> ui::Sound {

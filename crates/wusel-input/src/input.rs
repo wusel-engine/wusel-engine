@@ -5,7 +5,7 @@ use crate::{
     action::{Action, Actions, Context},
     bindings::{Bindings, Heard, Listener, Slot},
     chord::Chord,
-    device::{DeviceId, DeviceKind, Event, EventKind, MOUSE, MouseButton, TOUCH, TouchPhase},
+    device::{DeviceId, DeviceKind, Event, EventKind, KEYBOARD, MOUSE, MouseButton, TOUCH, TouchPhase},
     devices::{Devices, Rumble},
     feel::{Pointer, PointerFeel, Rect},
     hints::{HintTracker, Hints, Using},
@@ -104,6 +104,25 @@ impl Input {
         }
     }
 
+    /// The same as `touch` of [`Input::new`], for whoever learns it later.
+    pub fn set_phone(&mut self, phone: bool) {
+        if self.phone != phone {
+            self.phone = phone;
+            self.players.iter_mut().for_each(|p| p.hints = HintTracker::new(phone));
+        }
+    }
+
+    /// This player uses their fingers. On a phone that is so before the first touch, else
+    /// everything would change its place under the finger of the first tap; and its keyboard
+    /// (letters on the screen, the button "back") does not change it.
+    pub fn is_touch(&self, seat: usize) -> bool {
+        match self.seats.last(seat) {
+            None => self.phone,
+            Some(KEYBOARD) if self.phone => true,
+            Some(device) => device == TOUCH,
+        }
+    }
+
     /// Panics if there is no such seat (`MAX_SEATS`).
     pub fn player(&self, seat: usize) -> &Player {
         &self.players[seat]
@@ -193,6 +212,7 @@ impl Input {
             let view = views.get(seat).unwrap_or(&none);
             p.pointer.set_area(view.rect);
             p.touch.set_height(view.rect.h);
+            p.touch.pass(dt.into());
             p.mapper.set_contexts(&view.contexts, &mut acts);
             let mut gestures = Vec::new();
             p.touch.set_contexts(&view.contexts, &mut gestures);
@@ -344,7 +364,7 @@ impl Input {
             }
             EventKind::Touch { finger, phase, x, y } => {
                 let mut gestures = Vec::new();
-                p.touch.event(*finger, *phase, *x, *y, now, &mut gestures);
+                p.touch.event(*finger, *phase, *x, *y, &mut gestures);
                 for g in gestures {
                     match g {
                         Gesture::Point(x, y) => {

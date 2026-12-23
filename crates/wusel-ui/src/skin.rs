@@ -23,7 +23,7 @@
 //! ```
 
 use crate::{
-    draw::{List, State},
+    draw::{List, Pic, State},
     geom::Rect,
     node::*,
     page::*,
@@ -100,6 +100,12 @@ pub trait Skin {
     /// seconds until this has to be done again even if nobody does anything.
     fn alive(&self, _list: &mut List, _now: f64, _calm: bool) -> f64 {
         f64::INFINITY
+    }
+
+    /// Its own drawing for something on a page, such as a game (`folder:s1`).
+    /// `there`: not something that is still missing.
+    fn emblem(&self, _of: Id, _there: bool) -> Option<Pic> {
+        None
     }
 
     /// Names as in `TextLook::fonts`, and the files.

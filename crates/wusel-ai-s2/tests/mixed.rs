@@ -56,6 +56,9 @@ fn one_match(folder: &Path, seed: u32) -> End {
         (place.tribe, place.team) = (Some(tribe), i as u8 + 1);
         place.computer = computer.or_else(|| wusel_match::ai::stand_in(tribe));
     }
+    // (the original's computer player of this level stays at home: on this map it has no soldiers
+    // but those it begins with, and its economy comes to a stop after half an hour)
+    setup.options = ["make_way", "sturdy_computers"].map(|key| (key.to_owned(), 1)).to_vec();
     let mut m = setup.begin(&map, Some(&path), &book, seed.into()).unwrap();
     let mut crew = Crew::default();
     // (without optimization the fights would take minutes)
@@ -78,7 +81,7 @@ fn one_match(folder: &Path, seed: u32) -> End {
     let mixed = m.mixed().unwrap();
     for player in [1, 2] {
         let out = m.defeated(player);
-        assert_eq!((mixed.s2.players[usize::from(player) - 1].defeated, mixed.s4.defeated(player)), (out, out));
+        assert_eq!((mixed.s2().unwrap().players[usize::from(player) - 1].defeated, mixed.s4.defeated(player)), (out, out));
     }
 
     // A match that is loaded goes on the same with the same orders.

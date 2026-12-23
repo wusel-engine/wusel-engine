@@ -56,6 +56,13 @@ fn run_until(g: &mut Game, max: u32, mut cond: impl FnMut(&Game) -> bool) -> Opt
     None
 }
 
+/// Takes the soldiers of `player` off the map: they attack specialists who come near.
+fn send_soldiers_away(g: &mut Game, player: u8) {
+    let theirs = |g: &Game, id: Id| g.entities.get(id).is_some_and(|e| e.owner == player) && g.on_map(id);
+    let ids: Vec<Id> = g.mil.units.keys().copied().filter(|&id| theirs(g, id)).collect();
+    ids.into_iter().for_each(|id| g.remove_from_map(id));
+}
+
 fn cells_near(p: Pos, r: usize) -> impl Iterator<Item = Pos> {
     Spiral::get()
         .up_to(r)
@@ -472,6 +479,7 @@ fn saboteur_damages_an_enemy_building() {
 #[test]
 fn idle_saboteurs_look_for_buildings_themselves() {
     let Some(mut g) = game(ISSOS) else { return };
+    send_soldiers_away(&mut g, 2);
     let b = place(&mut g, 2, "WOODCUTTERHUT");
     let at = g.entities.get(b).unwrap().pos;
     let near = spawn(&mut g, 1, wusel_game::specialists::SABOTEUR, at.offset(0, 8));

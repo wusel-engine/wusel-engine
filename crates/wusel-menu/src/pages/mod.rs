@@ -19,6 +19,7 @@ mod rest;
 mod saves;
 mod sheets;
 mod start;
+mod starts;
 
 use crate::{
     menu::Menu,
@@ -39,6 +40,7 @@ pub struct Pages {
     pub campaigns: List,
     pub campaign: campaigns::Open,
     pub free: free::Free,
+    pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
     pub generator: generator::Workshop,
@@ -49,7 +51,8 @@ pub struct Pages {
     pub presets: List,
     pub numbers: numbers::Shown,
     pub controls: options::Controls,
-    pub files: List,
+    /// The game that is shown, `folder:s2`; empty: all of them.
+    pub files: String,
     pub minds: List,
     pub editor: editor::Editor,
     pub honours: List,
@@ -93,7 +96,6 @@ impl Pages {
             "saves" => &mut self.saves,
             "replays" => &mut self.replays,
             "presets" => &mut self.presets,
-            "files" => &mut self.files,
             "minds" => &mut self.minds,
             "numbers" => &mut self.numbers.list,
             "editor" => &mut self.editor.recent,

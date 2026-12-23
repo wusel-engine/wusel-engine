@@ -4,7 +4,7 @@
 //! files, in a [`Play`]. (Settlers IV has its own, older [`crate::scene`].)
 
 pub(crate) mod s2;
-mod s3;
+pub(crate) mod s3;
 mod wl;
 pub(crate) use wl::kept;
 
@@ -23,8 +23,7 @@ use std::time::{Duration, Instant};
 use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
-use wusel_play_s2::table::WorldView;
-use wusel_view_s2::view::Other;
+use wusel_gpu::{Other, WorldView};
 
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -133,6 +132,8 @@ pub trait Table {
     fn is_typing(&self) -> bool {
         false
     }
+    /// A name for a new savegame, for a window that asks for one.
+    fn save_name(&mut self, _name: String) {}
     /// What it remembers of the people here and is worth keeping in a savegame,
     /// by player; text that later versions can still read.
     fn memory(&mut self) -> Vec<(u8, String)> {
@@ -143,6 +144,11 @@ pub trait Table {
     fn thoughts(&mut self, _all: &[(u8, Vec<Thought>)]) {}
 }
 
+/// The game that these people play.
+fn game_at(m: &Match, seats: &[Seat]) -> Option<GameId> {
+    seats.iter().find_map(|s| s.player).map(|p| m.game_of(p)).or(m.games().first().copied())
+}
+
 /// The tables this version has.
 fn open(
     gpu: &Gpu,
@@ -151,12 +157,11 @@ fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<Box<dyn Table>> {
-    let first = seats.iter().find_map(|s| s.player);
-    match first.map(|p| m.game_of(p)).as_ref().or(m.games().first()) {
+    match game_at(m, seats) {
         Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::S3) => Ok(Box::new(s3::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::Wl) => Ok(Box::new(wl::Screen::new(gpu, format, m, seats, names)?)),
-        game => anyhow::bail!("{} has no screen yet", game.copied().unwrap_or_default().title()),
+        game => anyhow::bail!("{} has no screen yet", game.unwrap_or_default().title()),
     }
 }
 
@@ -165,18 +170,21 @@ fn open(
 pub trait Land: Send {
     /// The places where buildings stand, in pixels of the land.
     fn sights(&self, m: &Match) -> Vec<[f32; 2]>;
-    /// Before every picture: what is in the middle of it, and pixels of the
-    /// screen for one of the land. `dt` and `part` as for [`Table::frame`].
-    fn look(&mut self, m: &Match, center: [f32; 2], zoom: f32, dt: f32, part: f32, size: (u32, u32));
+    /// Before every picture, for each view: what is in the middle of it, and
+    /// pixels of the screen for one of the land. `dt` and `part` as for
+    /// [`Table::frame`].
+    fn look(&mut self, m: &Match, eyes: &[([f32; 2], f32)], dt: f32, part: f32, size: (u32, u32));
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
 }
 
-/// The lands this version has; Settlers IV has its own scene.
-pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Box<dyn Land>> {
+/// The lands this version has, with so many views (arranged as those of so
+/// many people); Settlers IV has its own scene.
+pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize) -> Result<Box<dyn Land>> {
+    let nobody = vec![NOBODY; views.max(1)];
     match m.games().first() {
-        Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
-        Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
-        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
+        Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
+        Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
+        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
         game => anyhow::bail!("{} has no land yet", game.copied().unwrap_or_default().title()),
     }
 }
@@ -208,6 +216,8 @@ pub struct Play {
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
     title: String,
+    /// The minute, and the number of savegames, for which the table has a name for a new one.
+    named: Option<(u64, u32)>,
     /// Campaign and mission, for savegames.
     pub mission: Option<(String, String)>,
     replay: Option<Recorder>,
@@ -265,7 +275,8 @@ impl Play {
     pub fn beside(gpu: &Gpu, format: wgpu::TextureFormat, session: &Session, texture_set: u32, title: &str, seats: Vec<Seat>) -> Result<Self> {
         let names = names(session, &seats);
         let table = open(gpu, format, session.running(), &seats, &names)?;
-        let backdrop = Backdrop::of(format, session.running(), texture_set);
+        let game = game_at(session.running(), &seats).unwrap_or_default();
+        let backdrop = Backdrop::of(format, session.running(), texture_set, game);
         let (title, replay, autosave) = (title.to_owned(), None, None);
         Ok(Self {
             session: crate::among::placeholder()?,
@@ -273,7 +284,7 @@ impl Play {
             said: session.chat().len(),
             listened: None,
             resyncs: session.resyncs(),
-            banner: None, title, mission: None, replay, autosave,
+            banner: None, title, named: None, mission: None, replay, autosave,
             mode: None,
             playback: None,
             view: 0,
@@ -319,14 +330,14 @@ impl Play {
 
     /// Pixels of the screen for one of Settlers IV, in the nearest view.
     pub fn nearest(&self) -> f32 {
-        if self.backdrop.is_some() { Backdrop::nearest(&self.table.views()) } else { 0.0 }
+        self.backdrop.as_ref().map_or(0.0, |b| b.nearest(&self.table.views()))
     }
 
     /// If the match comes from a savegame: what that remembered.
     fn remember(&mut self) {
         let desk = self.session.take_desk();
         if !desk.map.is_empty() {
-            self.title = desk.map.clone();
+            (self.title, self.named) = (desk.map.clone(), None);
         }
         self.table.remember(self.session.running(), &desk.memory);
     }
@@ -341,10 +352,11 @@ impl Play {
     pub fn save(&mut self, name: &str) -> Result<PathBuf> {
         let (desk, crew) = (self.desk(), self.session.crew_memory());
         let m = self.session.running();
-        // (Widelands does not ask for a name)
-        let minutes = m.seconds() / 60;
-        let made_up = format!("{} {}-{:02}", self.title, minutes / 60, minutes % 60);
-        let path = savegame::path_of(if name.is_empty() { &made_up } else { name }, m);
+        // (Settlers III and Widelands do not ask for a name)
+        let path = match name {
+            "" => savegame::path_of(&savegame::suggest(&self.title), m),
+            name => savegame::path_of(name, m),
+        };
         let Some(roster) = self.session.roster() else {
             savegame::save_with(&path, m, &crew, self.texture_set, &desk)?;
             crate::platform::get().saved(&path);
@@ -537,6 +549,12 @@ impl Play {
         if banner != self.banner {
             self.table.banner(banner.as_deref());
             self.banner = banner;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let now = Some((now.as_secs() / 60, savegame::written()));
+        if self.named != now {
+            self.named = now;
+            self.table.save_name(savegame::suggest(&self.title));
         }
         const LISTEN_TICKS: u32 = 20;
         let tick = self.session.running().tick();

@@ -5,14 +5,14 @@
 
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
-use crate::options::on;
+use crate::options::{on, value};
 use crate::savegame;
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, files};
-use wusel_play_wl::options::{Drag, PadStyle};
+use wusel_play_wl::options::{Drag, PadStyle, Places};
 use wusel_play_wl::table as play;
 use wusel_play_wl::{self as wl, Beside, Who};
 use wusel_sound::speaker::Settings as Levels;
@@ -44,7 +44,9 @@ pub(crate) fn open(
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
-    play::Table::new(gpu, format, state, beside, people, options())
+    let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
+    table.input.set_phone(crate::touch::is_phone());
+    Ok(table)
 }
 
 impl Land for play::Table {
@@ -52,9 +54,9 @@ impl Land for play::Table {
         m.wl().map(|state| self.sights(state)).unwrap_or_default()
     }
 
-    fn look(&mut self, m: &Match, center: [f32; 2], zoom: f32, dt: f32, part: f32, size: (u32, u32)) {
+    fn look(&mut self, m: &Match, eyes: &[([f32; 2], f32)], dt: f32, part: f32, size: (u32, u32)) {
         if let Some(state) = m.wl() {
-            self.show_land(center, zoom);
+            self.show_lands(eyes);
             self.frame(state, [], dt, part, size);
         }
     }
@@ -321,11 +323,18 @@ fn keep(name: String, text: String) -> Result<()> {
 /// What the active preset says about the interface.
 fn options() -> wl::Options {
     wl::Options {
-        // (the original zooms freely)
+        // (the original zooms freely, but not as far out)
+        zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
+        free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
+        places: match value("building_places") {
+            0 => Places::Off,
+            1 => Places::Touch,
+            _ => Places::Always,
+        },
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
