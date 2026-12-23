@@ -78,6 +78,7 @@ stat-growth = Time to grow
 stat-growth-help = Until an animal is ready.
 stat-growth-crops = Corn grows
 stat-growth-hives = Bees fill a hive
+stat-growth-hives-help = With ten trees around it; with fewer it takes longer.
 stat-growth-rice = Rice grows
 stat-growth-time = Time to grow
 stat-growth-time-help = In percent of the usual time: less is faster.

@@ -78,6 +78,7 @@ stat-growth = Zeit zum Wachsen
 stat-growth-help = Bis ein Tier fertig ist.
 stat-growth-crops = Getreide wächst
 stat-growth-hives = Bienen füllen einen Korb
+stat-growth-hives-help = Mit zehn Bäumen in der Nähe; mit weniger dauert es länger.
 stat-growth-rice = Reis wächst
 stat-growth-time = Zeit zum Wachsen
 stat-growth-time-help = In Prozent der üblichen Zeit: weniger ist schneller.

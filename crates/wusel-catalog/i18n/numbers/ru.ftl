@@ -78,6 +78,7 @@ stat-growth = Время роста
 stat-growth-help = Пока животное не вырастет.
 stat-growth-crops = Рост зерна
 stat-growth-hives = Пчёлы наполняют улей
+stat-growth-hives-help = Если вокруг десять деревьев; когда их меньше, это дольше.
 stat-growth-rice = Рост риса
 stat-growth-time = Время роста
 stat-growth-time-help = В процентах от обычного: меньше — быстрее.

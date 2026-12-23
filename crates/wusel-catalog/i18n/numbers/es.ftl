@@ -78,6 +78,7 @@ stat-growth = Tiempo de crecimiento
 stat-growth-help = Hasta que un animal está listo.
 stat-growth-crops = Crece el trigo
 stat-growth-hives = Las abejas llenan una colmena
+stat-growth-hives-help = Con diez árboles alrededor; con menos tarda más.
 stat-growth-rice = Crece el arroz
 stat-growth-time = Tiempo de crecimiento
 stat-growth-time-help = En porcentaje del tiempo normal: menos es más rápido.

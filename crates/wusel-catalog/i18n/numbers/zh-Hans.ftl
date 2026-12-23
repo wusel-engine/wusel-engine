@@ -78,6 +78,7 @@ stat-growth = 成长时间
 stat-growth-help = 动物长成所需时间。
 stat-growth-crops = 谷物生长时间
 stat-growth-hives = 蜂箱装满时间
+stat-growth-hives-help = 周围有十棵树时的时间；树越少越慢。
 stat-growth-rice = 水稻生长时间
 stat-growth-time = 生长时间
 stat-growth-time-help = 占通常时间的百分比，越小越快。

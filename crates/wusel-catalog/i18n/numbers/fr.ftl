@@ -78,6 +78,7 @@ stat-growth = Durée de croissance
 stat-growth-help = Jusqu'à ce qu'un animal soit prêt.
 stat-growth-crops = Croissance du blé
 stat-growth-hives = Les abeilles remplissent une ruche
+stat-growth-hives-help = Avec dix arbres autour ; avec moins, cela dure plus longtemps.
 stat-growth-rice = Croissance du riz
 stat-growth-time = Durée de croissance
 stat-growth-time-help = En pour cent du temps habituel : moins, c'est plus rapide.

@@ -268,14 +268,12 @@
 //! | promotions | cost no mana but need some that was ever made | paid |
 //! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
 //! | goods | shares at the beginning, also for building sites; workshops before stores ([`economy::settings`]) | everybody the same |
+//! | hives | at the foot of a tree, six places from the next one; the more trees around the sooner they are full; the beekeeper goes 20 places far | after five minutes, one next to every tree, 10 |
 //!
 //! What is known to differ:
 //!
 //! | what | here, as in JSettlers | original |
 //! |---|---|---|
-//! | bees | hives fill at the same speed everywhere | the more trees are around, the better |
-//! | bees | the beekeeper starts at once and comes as often as there is honey | 8 minutes until the first honey, and a pause between harvests |
-//! | bees | a hive only needs a free place | not too close to another hive |
 //! | soldiers in towers on maps | those of the map for whom there is a place; about a sixth of all find none | not known; perhaps more places for one class |
 //! | missions | goals that only the text of a mission names (a strength of the soldiers, mana, some buildings of the own) are not in the map; all enemies have to be defeated instead | goals of their own |
 //! | goods that a mission wants stored | goods that lie on the own land for everybody to fetch | not known exactly |

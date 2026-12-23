@@ -1175,5 +1175,5 @@ fn general(w: &mut Walk, n: &mut Numbers) {
     w.growth("growth.crops", corn, land::CORN.grow as i32 * 1000);
     w.growth("growth.wine", wine, land::WINE.grow as i32 * 1000);
     w.growth("growth.rice", rice, land::RICE.grow as i32 * 1000);
-    w.growth("growth.hives", hives, (land::HIVE_EMPTY.0 + land::HIVE_EMPTY.1) * 500);
+    w.growth("growth.hives", hives, land::HIVE_TIME as i32);
 }
