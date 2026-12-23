@@ -707,7 +707,7 @@ pub fn format_time(t: std::time::SystemTime) -> String {
 
 /// Race icon of the game settings screen.
 pub fn race_image(r: u8) -> u16 {
-    match r {
+    match wusel_game::folk::kin(r) {
         0 => 33,
         1 => 34,
         2 => 32,

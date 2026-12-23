@@ -74,7 +74,12 @@ fn tile_of(w: &World, fog: Option<&wusel_game::fog::Fog>, i: usize) -> Tile {
 /// Vehicle gfx: set 30 + tribe (the Dark Tribe has none: Roman set), first
 /// job of each vehicle type (groups 0, 1, 10, 19, 28, 37).
 pub(crate) fn vehicle_set(tribe: u8) -> u32 {
-    30 + if tribe == 3 { 0 } else { tribe as u32 }
+    match wusel_game::folk::kin(tribe) {
+        3 => 30,
+        // (the Egyptians' catapult is the Romans')
+        _ if tribe == wusel_game::folk::EGYPTIANS => 30,
+        t => 30 + u32::from(t),
+    }
 }
 
 pub fn vehicle_job(vtype: u8) -> usize {
@@ -287,7 +292,8 @@ fn building_overlays(
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
     let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
-    if let Some(gfx) = sets.get(10 + e.tribe as u32) {
+    let plan = wusel_game::folk::plan(e.tribe, b.btype);
+    if let Some(gfx) = sets.get(10 + u32::from(plan.0)) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
                 continue;
@@ -303,7 +309,7 @@ fn building_overlays(
                 _ => p.ticks == 0,
             };
             let frame = if animated {
-                patch_frame(g.tick, e.tribe, frames)
+                patch_frame(g.tick, plan.0, frames)
             } else if is_farm {
                 // open for spores, the spores flow in, the sphere grows
                 use wusel_game::dark::FarmPhase::{Flow, Open};
@@ -339,7 +345,7 @@ fn building_overlays(
                 continue;
             }
             let Some(off) = pile_patch(g, pe.pos, p) else { continue };
-            let Some(image) = gfx.frame(p.good as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
+            let Some(image) = gfx.frame(wusel_game::folk::good_like(p.good) as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
             else {
                 continue;
             };
@@ -363,7 +369,7 @@ fn building_overlays(
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
     // slot direction; the door guard stands on the map instead
     if let (true, Some(t)) = (military, tower) {
-        if let Some(gfx) = sets.get(20 + e.tribe as u32) {
+        if let Some(gfx) = sets.get(20 + u32::from(wusel_game::folk::kin(e.tribe))) {
             for (i, &sid) in t.slots.iter().enumerate() {
                 if sid == 0 || sid == t.guard {
                     continue;
@@ -373,7 +379,7 @@ fn building_overlays(
                 };
                 let Kind::Settler(st) = &se.kind else { continue };
                 let dir = spot.direction.rem_euclid(6) as usize;
-                let Some(job) = objects::group_job(gfx, st.stype as usize, dir) else {
+                let Some(job) = objects::group_job(gfx, wusel_game::folk::moves_like(st.stype) as usize, dir) else {
                     continue;
                 };
                 let Some(image) = gfx.frame(job, dir, 0) else { continue };
@@ -456,7 +462,7 @@ fn draw_flag(
     push: &mut impl FnMut(SpriteRef, (i32, i32)),
 ) {
     let (obj, dir, frame) = if military {
-        let obj = match e.tribe {
+        let obj = match wusel_game::folk::kin(e.tribe) {
             0 => 541,
             1 => 543,
             2 | 4 => 542,
@@ -996,7 +1002,7 @@ impl Scene {
         let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
         let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
         let minimap = crate::minimap::Minimap::new();
-        let audio = crate::audio::Audio::new(&data, game.tribe_of(player));
+        let audio = crate::audio::Audio::new(&data, wusel_game::folk::kin(game.tribe_of(player)));
         let mut s = Self {
             land,
             land_pipe,
@@ -1576,7 +1582,7 @@ impl Scene {
                     if !s.visible {
                         continue;
                     }
-                    let Some(gfx) = self.sets.get(20 + e.tribe as u32) else {
+                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(e.tribe, s.stype))) else {
                         continue;
                     };
                     let dir = s.dir as usize;
@@ -1585,7 +1591,7 @@ impl Scene {
                     let job = if anim > 0 && gfx.first_frame(anim as usize, dir).is_some() {
                         Some(anim as usize)
                     } else {
-                        objects::group_job(gfx, s.stype as usize, dir)
+                        objects::group_job(gfx, wusel_game::folk::moves_like(s.stype) as usize, dir)
                     };
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
@@ -1682,10 +1688,11 @@ impl Scene {
                     });
                 }
                 Kind::Building(b) => {
-                    let Some(gfx) = self.sets.get(10 + e.tribe as u32) else {
+                    let plan = wusel_game::folk::plan(e.tribe, b.btype);
+                    let Some(gfx) = self.sets.get(10 + u32::from(plan.0)) else {
                         continue;
                     };
-                    let Some(layers) = gfx.building_layers(b.btype as usize) else {
+                    let Some(layers) = gfx.building_layers(plan.1 as usize) else {
                         continue;
                     };
                     let at = hpos(e.pos);
@@ -2089,7 +2096,7 @@ impl Scene {
                 continue;
             }
             let tribe = g.tribe_of(an.owner);
-            let Some(gfx) = self.sets.get(20 + tribe as u32) else {
+            let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::kin(tribe))) else {
                 continue;
             };
             // SETTLER_ANGEL_01..03 = 57..59 (only direction 2 exists)
@@ -2346,7 +2353,7 @@ impl Scene {
         };
         let levels = |t: u16| -> Vec<u16> {
             match t {
-                29 | 32 | 35 | 38 | 41 | 61 => vec![t, t + 1, t + 2],
+                29 | 32 | 35 | 38 | 41 | 61 | 71 | 74 | 77 | 80 => vec![t, t + 1, t + 2],
                 _ => vec![t],
             }
         };

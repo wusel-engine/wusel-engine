@@ -14,7 +14,8 @@
 //! * `kin` tribe of the files
 //! * `ground` classes of ground it builds on
 //! * `swap` good of the kin, own good
-//! * `without` building of the kin it does not have
+//! * `without` building of the kin it does not have; `instead`: and the own
+//!   one that has its place in the menus
 //! * `drink` good, then the buildings that make it, raw materials first
 //! * `transport` goods in the order in which carriers take them
 //! * `building` boards, stones, gold; then `from` tribe building: another
@@ -30,7 +31,7 @@
 use crate::ids::building;
 use crate::magic::spell;
 use crate::rules::Rules;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 use wusel_formats::cfg::Value;
 use wusel_formats::gamedata::{BuildingInfo, JobNode, Names};
@@ -119,11 +120,14 @@ pub struct Folk {
     ground: u16,
     swaps: Vec<(i32, i32)>,
     without: Vec<i32>,
+    instead: Vec<(i32, i32)>,
     pub drink: u8,
     /// The buildings that make it, the last one the drink itself.
     pub brewing: Vec<u16>,
     transport: Vec<u8>,
     houses: Vec<House>,
+    /// People who come with a plan of another tribe than the kin.
+    workers: BTreeMap<u16, u8>,
     /// Special soldier of the first level, and his weapon.
     pub fighter: u16,
     pub weapon: u8,
@@ -197,8 +201,62 @@ pub fn soldier(stype: u16) -> Option<(&'static Folk, u8)> {
     FOLKS.iter().find(|f| (f.fighter..f.fighter + 3).contains(&stype)).map(|f| (f, (stype - f.fighter) as u8 + 1))
 }
 
+/// The building a tribe has where its kin's menus have `btype`.
+pub fn own_building(tribe: u8, btype: u16) -> Option<u16> {
+    let Some(f) = get(tribe) else { return Some(btype) };
+    let id = i32::from(btype);
+    match f.instead.iter().find(|i| i.0 == id) {
+        Some(i) => Some(i.1 as u16),
+        None => (!f.without.contains(&id)).then_some(btype),
+    }
+}
+
+/// The special soldier a tribe has where its kin has `stype`.
+pub fn own_soldier(tribe: u8, stype: u16) -> u16 {
+    let own = get(tribe).and_then(|f| f.soldiers.iter().find(|s| s.like == i32::from(stype)));
+    own.map_or(stype, |s| s.id as u16)
+}
+
+/// The tribe and building of the game's files whose ground plan a building
+/// has, and whose picture fits on it.
+pub fn plan(tribe: u8, btype: u16) -> (u8, u16) {
+    let Some(f) = get(tribe) else { return (tribe, btype) };
+    let base = i32::from(building::canonical(btype));
+    let from = f.houses.iter().find(|h| h.id == base).and_then(|h| h.from);
+    from.map_or((f.kin, btype), |(t, b)| (t, b as u16))
+}
+
+/// The tribe of the game's files that has the pictures of a person: the kin,
+/// or that of the building he works in.
+pub fn person(tribe: u8, stype: u16) -> u8 {
+    let Some(f) = get(tribe) else { return tribe };
+    f.workers.get(&stype).copied().unwrap_or(f.kin)
+}
+
+/// A good of the game's files that looks nearly like one of ours, which has no
+/// picture yet.
+pub fn good_like(good: u8) -> u8 {
+    use crate::ids::good as g;
+    match good {
+        g::BEER | g::LIQUOR => 23, // mead
+        g::RICE => g::GRAIN,
+        g::SLING => g::BACKPACKCATAPULT,
+        47 | 48 => g::BLOWGUN,     // fire lance, net
+        49 => g::BATTLEAXE,        // standard
+        50 | 51 => g::AMMO,        // cannonball, bolt
+        _ => good,
+    }
+}
+
 /// The type of the files somebody moves and looks like.
 pub fn moves_like(stype: u16) -> u16 {
+    match stype {
+        83 => return 26, // brewer: mead maker
+        84 => return 27, // rice farmer: agave farmer
+        85 => return 28, // distiller: tequila maker
+        86 => return 22, // alchemist: ammunition maker
+        _ => {}
+    }
     FOLKS.iter().flat_map(|f| &f.soldiers).find(|s| s.id == stype as i32).map_or(stype, |s| s.like as u16)
 }
 
@@ -222,10 +280,12 @@ fn read(tribe: u8, text: &'static str) -> Result<Folk, String> {
         ground: 0,
         swaps: Vec::new(),
         without: Vec::new(),
+        instead: Vec::new(),
         drink: 0,
         brewing: Vec::new(),
         transport: Vec::new(),
         houses: Vec::new(),
+        workers: BTreeMap::new(),
         fighter: 0,
         weapon: 0,
         soldiers: Vec::new(),
@@ -250,6 +310,7 @@ fn read(tribe: u8, text: &'static str) -> Result<Folk, String> {
             }
             "swap" => f.swaps.push((id("GOOD", at(0)?)?, id("GOOD", at(1)?)?)),
             "without" => f.without.push(id("BUILDING", at(0)?)?),
+            "instead" => f.instead.push((id("BUILDING", at(0)?)?, id("BUILDING", at(1)?)?)),
             "drink" => {
                 f.drink = id("GOOD", at(0)?)? as u8;
                 for w in &rest[1..] {
@@ -276,6 +337,9 @@ fn read(tribe: u8, text: &'static str) -> Result<Folk, String> {
                         w => return Err(format!("{w}? {line}")),
                     }
                     i += if rest[i] == "worker" { 2 } else { 3 };
+                }
+                if let (Some((from, _)), Some(worker)) = (h.from, h.worker) {
+                    f.workers.insert(worker as u16, from);
                 }
                 f.houses.push(h);
             }
@@ -320,6 +384,13 @@ fn read(tribe: u8, text: &'static str) -> Result<Folk, String> {
         && f.gift.len() == 8
         && f.spells.iter().all(|s| s.numbers[0] > 0);
     if whole { Ok(f) } else { Err("something is missing".into()) }
+}
+
+impl Folk {
+    /// What carriers take, the most urgent first.
+    pub fn transport_goods(&self) -> &[u8] {
+        &self.transport
+    }
 }
 
 fn swapped(good: i32, swaps: &[&[(i32, i32)]]) -> i32 {
@@ -372,7 +443,7 @@ pub(crate) fn extend(r: &mut Rules) {
         for b in r.data.buildings[t].values_mut() {
             swap_piles(b, &[&f.swaps]);
         }
-        for id in &f.without {
+        for id in f.without.iter().chain(f.instead.iter().map(|i| &i.0)) {
             r.data.buildings[t].remove(id);
         }
         for h in &f.houses {

@@ -620,6 +620,11 @@ tribe-vikings = Vikings
 tribe-mayans = Mayas
 tribe-dark = Peuple des Ténèbres
 tribe-trojans = Troyens
+tribe-egyptians = Égyptiens
+# What only the tribes of The Settlers III have in matches of The Settlers IV
+own-brewery = Brasserie
+own-beer = Bière
+own-sling = Fronde
 
 # Settlers II: pictures and interface
 opt-look-buildings = Images des bâtiments

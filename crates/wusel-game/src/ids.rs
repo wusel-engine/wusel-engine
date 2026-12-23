@@ -43,6 +43,7 @@ pub mod good {
     pub const BEER: u8 = 43;
     pub const RICE: u8 = 44;
     pub const LIQUOR: u8 = 45;
+    pub const SLING: u8 = 46;
     pub const COUNT: usize = 52;
 }
 

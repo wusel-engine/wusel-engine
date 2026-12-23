@@ -21,7 +21,8 @@ const GOODS: [(u16, u16); 7] = [(2715, 2768), (2723, 2769), (2731, 2770), (2739,
 
 /// Pictures of the goods in the menu's file.
 fn good_picture(g: u8) -> u16 {
-    const OF: [u16; good::COUNT] = [
+    let g = wusel_game::folk::good_like(g);
+    const OF: [u16; good::ORIGINAL] = [
         0, 281, 280, 279, 305, 304, 302, 314, 301, 299, 290, 298, 297, 296, 313, 295, 294, 293, 312, 292, 303, 278, 311, 283, 291, 310, 289,
         309, 308, 307, 288, 306, 300, 287, 284, 286, 285, 282, 330, 328, 329, 327, 331,
     ];
@@ -174,12 +175,13 @@ fn rows(g: &Game, player: u8, a: &Account) -> Vec<Row> {
     } else {
         levels(&mut r, 2409, 29);
         levels(&mut r, 2419, 32);
-        let (name, first) = match p.tribe {
+        let (name, first) = match wusel_game::folk::kin(p.tribe) {
             0 => (2350, 35),
             1 => (2423, 38),
             2 => (2348, 41),
             _ => (282, 61),
         };
+        let first = wusel_game::folk::get(p.tribe).map_or(first, |f| f.fighter);
         levels(&mut r, name, first);
         r.pop();
         r.extend([Number(2358, man(44)), Gap]);

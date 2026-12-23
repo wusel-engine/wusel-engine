@@ -535,7 +535,15 @@ impl Ui {
             })
             .map_or([0; 3], |i| [i.boards, i.stone, i.gold].map(|v| v.max(0) as u32));
         for (c, list, cost_ids) in pages {
+            for id in self.gone_buttons.clone() {
+                self.set_hidden(*c, id, true);
+            }
             for &(b, count_id, plus_id) in list.iter() {
+                let Some(b) = wusel_game::folk::own_building(tribe, b) else {
+                    self.set_hidden(*c, count_id, true);
+                    self.set_hidden(*c, plus_id, true);
+                    continue;
+                };
                 self.set_text(*c, count_id, done.get(&b).copied().unwrap_or(0).to_string());
                 let n = sites.get(&b).copied().unwrap_or(0);
                 self.set_text(*c, plus_id, format!("+{n}"));
@@ -553,6 +561,9 @@ impl Ui {
         let b = building::plain(b);
         if let Some(n) = self.building_names.get(&b) {
             return n.clone();
+        }
+        if let Some(name) = super::own_names::building(b) {
+            return name;
         }
         let sym = wusel_formats::defines::name(wusel_formats::defines::BUILDING_TYPES, b as i32)
             .unwrap_or("?")
@@ -711,7 +722,7 @@ impl Ui {
                 // GUI house picture: military buildings by the local
                 // player's tribe, others by the building's
                 let t = if c == 16 { self.tribe } else { tribe };
-                let col = match t {
+                let col = match wusel_game::folk::kin(t) {
                     1 => 1,
                     2 => 2,
                     4 => 3,
@@ -1259,7 +1270,7 @@ impl Ui {
                     1 => 38,
                     2 => 41,
                     4 => 61,
-                    _ => 35,
+                    t => wusel_game::folk::get(t).map_or(35, |f| f.fighter),
                 }),
                 1239 => Some(44),
                 1240 => Some(50),
@@ -1523,7 +1534,7 @@ impl Ui {
             let button = super::tables::HOUSE_BUTTONS
                 .iter()
                 .find(|(t, _)| *t == b)
-                .map(|(_, v)| v[(self.tribe as usize).min(4)])
+                .map(|(_, v)| v[(wusel_game::folk::kin(self.tribe) as usize).min(4)])
                 .filter(|&i| i > 0);
             if let Some(p) = pics.get(i) {
                 if let Some(s) = self.ctl(26, p.id) {

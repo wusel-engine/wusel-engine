@@ -621,6 +621,11 @@ tribe-vikings = Викинги
 tribe-mayans = Майя
 tribe-dark = Тёмный народ
 tribe-trojans = Троянцы
+tribe-egyptians = Египтяне
+# What only the tribes of The Settlers III have in matches of The Settlers IV
+own-brewery = Пивоварня
+own-beer = Пиво
+own-sling = Праща
 
 # Settlers II: pictures and interface
 opt-look-buildings = Вид зданий

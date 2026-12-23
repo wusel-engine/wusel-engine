@@ -659,11 +659,12 @@ impl Audio {
                         continue;
                     }
                     for p in info.patches.iter().filter(|p| p.sound > 0 && p.kind <= 1) {
-                        let frames = self.patch_frame_count(e.tribe, p.job);
+                        let drawn = wusel_game::folk::plan(e.tribe, b.btype).0;
+                        let frames = self.patch_frame_count(drawn, p.job);
                         for k in 0..new_ticks {
                             // Roman and Viking patches advance every 3rd update
                             let tick = game.tick.wrapping_sub(k);
-                            if e.tribe <= 1 && tick % 3 != 0 {
+                            if drawn <= 1 && tick % 3 != 0 {
                                 continue;
                             }
                             if let Some(frame) = self.advance_patch(e.uid, p, frames, frame_gen) {

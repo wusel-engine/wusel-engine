@@ -8,6 +8,7 @@
 
 mod history;
 mod military;
+mod own_names;
 mod panels;
 mod saves;
 pub mod script;
@@ -20,6 +21,7 @@ use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::{Container, Control, GuiDat};
+use wusel_game::folk;
 use wusel_game::game::Command;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -213,6 +215,8 @@ pub struct Ui {
     tip_spec: HashMap<u16, u16>,
     /// Build button control id → building type.
     build_buttons: HashMap<u16, u16>,
+    /// Buttons for buildings that the tribe does not have, though its kin does.
+    gone_buttons: Vec<u16>,
     pub text: TextRenderer,
     pub selected_building: Option<u16>,
     pub context: Context,
@@ -307,7 +311,8 @@ impl Ui {
         tribe: u8,
         names: &wusel_formats::gamedata::Names,
     ) -> anyhow::Result<Self> {
-        let (file, set) = match tribe {
+        // (a tribe with a table has the pages of its kin, with its own things in them)
+        let (file, set) = match folk::kin(tribe) {
             1 => ("GUISetVikings.DAT", 19),
             2 => ("GUISetMayas.DAT", 29),
             4 => ("GUISetTrojans.DAT", 39),
@@ -325,6 +330,7 @@ impl Ui {
         };
         // build buttons
         let mut build_buttons = HashMap::new();
+        let mut gone_buttons = Vec::new();
         for c in dat
             .containers
             .iter()
@@ -341,7 +347,10 @@ impl Ui {
                         .map(|c| names.g(&format!("BUILDING_{c}")))
                         .find(|&v| v > 0)
                     {
-                        build_buttons.insert(k.id, v as u16);
+                        match folk::own_building(tribe, v as u16) {
+                            Some(own) => drop(build_buttons.insert(k.id, own)),
+                            None => gone_buttons.push(k.id),
+                        }
                     }
                 }
             }
@@ -350,7 +359,8 @@ impl Ui {
         for c in dat.containers.iter().flatten() {
             for k in &c.controls {
                 if let (Some(&b), Some(t)) = (build_buttons.get(&k.id), texts.as_ref()) {
-                    building_names.insert(b, t.get(k.tooltip as usize).to_string());
+                    let name = own_names::building(b).unwrap_or_else(|| t.get(k.tooltip as usize).to_string());
+                    building_names.insert(b, name);
                 }
             }
         }
@@ -366,7 +376,7 @@ impl Ui {
                 if k.width != 32 || k.height != 32 || k.image == 0 {
                     continue;
                 }
-                let Some(g) = tables::good_of_tooltip(tname(k.tooltip), names) else {
+                let Some(g) = tables::good_of_tooltip(tname(k.tooltip), names).map(|g| folk::own_good(tribe, g)) else {
                     continue;
                 };
                 good_tip.entry(g).or_insert(k.tooltip);
@@ -389,10 +399,10 @@ impl Ui {
             for k in &c.controls {
                 let n = tname(k.tooltip);
                 if let Some(g) = tables::good_of_tooltip(n, names) {
-                    tip_good.insert(k.tooltip, g);
+                    tip_good.insert(k.tooltip, folk::own_good(tribe, g));
                 }
                 if let Some(j) = tables::jobs_of_tooltip(n, names) {
-                    tip_jobs.insert(k.tooltip, j);
+                    tip_jobs.insert(k.tooltip, j.into_iter().map(|t| folk::own_soldier(tribe, t)).collect());
                 }
                 if let Some(a) = tables::abbr(n, &["GUI_SPEC_"]) {
                     if let Some((_, s)) = tables::SPEC_ABBR.iter().find(|(x, _)| *x == a) {
@@ -463,6 +473,7 @@ impl Ui {
             tooltip_names,
             texts,
             build_buttons,
+            gone_buttons,
             text: TextRenderer::new()?,
             selected_building: None,
         };
@@ -510,6 +521,9 @@ impl Ui {
     }
 
     fn good_name(&self, g: u8) -> String {
+        if let Some(name) = own_names::good(g) {
+            return name;
+        }
         self.good_tip
             .get(&g)
             .map(|&t| self.text_id(t))
@@ -1152,7 +1166,7 @@ impl Ui {
                             [40, 32, 20, 255],
                         );
                     }
-                    let set = 30 + if tribe == 3 { 0 } else { tribe as u32 };
+                    let set = crate::scene::vehicle_set(tribe);
                     let job = crate::scene::vehicle_job(vtype);
                     let img = sets.get(set).and_then(|g| {
                         let i = g.frame(job, 1, 0).or_else(|| g.frame(job, 2, 0))?;
@@ -1266,9 +1280,10 @@ impl Ui {
         }
         // building pictures, scaled into their frames
         if !pics.is_empty() {
-            let set = 10 + self.tribe as u32;
-            if let Some(gfx) = sets.get(set) {
-                for (b, r, grey) in pics {
+            for (b, r, grey) in pics {
+                let (t, b) = folk::plan(self.tribe, b);
+                let set = 10 + u32::from(t);
+                if let Some(gfx) = sets.get(set) {
                     let Some(layers) = gfx.building_layers(b as usize) else {
                         continue;
                     };

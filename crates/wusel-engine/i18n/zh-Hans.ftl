@@ -619,6 +619,11 @@ tribe-vikings = 维京人
 tribe-mayans = 玛雅人
 tribe-dark = 黑暗部族
 tribe-trojans = 特洛伊人
+tribe-egyptians = 埃及人
+# What only the tribes of The Settlers III have in matches of The Settlers IV
+own-brewery = 啤酒厂
+own-beer = 啤酒
+own-sling = 投石索
 
 # Settlers II: pictures and interface
 opt-look-buildings = 建筑图像

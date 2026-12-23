@@ -19,8 +19,9 @@ swap GOAT PIG
 swap TEQUILA BEER
 swap BLOWGUN SLING
 swap GUNPOWDER AMMO
+# (in the building menu the brewery has the place of the kin's brewery)
+instead TEQUILAMAKERHUT BREWERY
 without AGAVEFARMERHUT
-without TEQUILAMAKERHUT
 without SULFURMINE
 
 drink BEER GRAINFARM BREWERY
@@ -66,7 +67,7 @@ building CASTLE              6 16
 building SHIPYARDA           1 6
 building PORTA               1 4
 # stones become what the catapult throws, grain and water become beer
-building AMMOMAKERHUT        2 4  from ROMAN AMMOMAKERHUT
+building AMMOMAKERHUT        2 4  from ROMAN AMMOMAKERHUT  worker AMMOMAKER
 building BREWERY             2 5  from VIKING MEADMAKERHUT  worker BREWER  swap HONEY GRAIN  swap MEAD BEER
 
 # The slinger hits from afar, and bowmen twice as hard.
