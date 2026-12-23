@@ -681,7 +681,7 @@ fn ship(state: &State, m: &Movable, people: shown::People, selected: bool, now: 
     }
 }
 
-/// Which of the kinds of trees grows somewhere. The rules do not know kinds:
+/// Which of the kinds of trees was planted somewhere. The rules do not know that:
 /// woods of one kind with a few others look like those of the original's maps.
 fn tree(p: Pos) -> u8 {
     let mix = |a: i32, b: i32| {
@@ -706,6 +706,8 @@ fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
         };
         NatureInfo::Crop { crop, phase }
     };
+    // Those of the map have one.
+    let kind = || n.left.checked_sub(1).unwrap_or_else(|| tree(p));
     Some(match n.kind {
         NatureKind::Tree => {
             let phase = match n.stage {
@@ -713,9 +715,9 @@ fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
                 Stage::Ripe => TreePhase::Grown,
                 Stage::Dead => TreePhase::Dead(progress),
             };
-            NatureInfo::Tree { kind: tree(p), phase }
+            NatureInfo::Tree { kind: kind(), phase }
         }
-        NatureKind::BurningTree => NatureInfo::Tree { kind: tree(p), phase: TreePhase::Burning },
+        NatureKind::BurningTree => NatureInfo::Tree { kind: kind(), phase: TreePhase::Burning },
         NatureKind::Stone => NatureInfo::Stone { left: n.left },
         NatureKind::StoneRest => NatureInfo::Stone { left: 0 },
         NatureKind::Corn => crop(Crop::Corn),

@@ -41,12 +41,12 @@ const STOCK_ROWS: [f32; 6] = [-4.0, -2.0, 2.0, 3.0, 2.0, -2.0];
 /// Grown trees in the order of the map files' kinds, and the sequences with
 /// their young and falling pictures. Always two kinds share these.
 const TREES: [(u16, u16); TREE_KINDS as usize] = [
+    (7, 9),
+    (8, 9),
     (1, 3),
     (2, 3),
     (4, 6),
     (5, 6),
-    (7, 9),
-    (8, 9),
     (10, 12),
     (11, 12),
     (13, 15),

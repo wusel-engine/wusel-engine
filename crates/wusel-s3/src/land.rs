@@ -92,10 +92,13 @@ pub struct Nature {
     /// When this stage began, and how long it takes (0: does not end).
     pub since: u32,
     pub duration: u32,
-    /// Stones: pieces left.
+    /// Stones: pieces left. Trees: which kind it is on the original's maps,
+    /// counted from 1; 0 if nobody said.
     pub left: u8,
 }
 
+/// So many of the first kinds of trees are planted, see [`Nature::left`].
+const PLANTED_KINDS: u32 = 10;
 const STONE_TILES: [(i32, i32); 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (0, 1), (1, 0), (1, 1)];
 
 impl Nature {
@@ -364,7 +367,17 @@ impl S3Ground {
     /// Places a full-grown tree as on the original maps, where they may stand
     /// closer to each other than foresters plant them.
     pub fn put_tree(&mut self, p: Pos) -> bool {
-        self.put(p, Nature { kind: NatureKind::Tree, stage: Stage::Ripe, since: 0, duration: 0, left: 0 }).is_some()
+        self.put_tree_of(p, 0)
+    }
+
+    /// The same with its kind, see [`Nature::left`].
+    pub fn put_tree_of(&mut self, p: Pos, kind: u8) -> bool {
+        self.put(p, Nature { kind: NatureKind::Tree, stage: Stage::Ripe, since: 0, duration: 0, left: kind }).is_some()
+    }
+
+    /// Places a tree that has just been planted.
+    pub fn put_sapling(&mut self, p: Pos) -> bool {
+        self.plant_growing(p, NatureKind::Tree, TREE, 100)
     }
 
     /// Places a stone with `left` pieces to cut.
@@ -399,7 +412,10 @@ impl S3Ground {
 
     fn plant_growing(&mut self, p: Pos, kind: NatureKind, growth: Growth, time: u32) -> bool {
         let grow = growth.grow * 10 * time;
-        let nature = Nature { kind, stage: Stage::Growing, since: self.now, duration: grow, left: 0 };
+        // foresters mix the kinds, but palms grow by themselves only
+        let mix = (p.x as u32 ^ (p.y as u32) << 16).wrapping_mul(0x9e37_79b1) >> 16 ^ self.now / 1000;
+        let left = if kind == NatureKind::Tree { (mix % PLANTED_KINDS) as u8 + 1 } else { 0 };
+        let nature = Nature { kind, stage: Stage::Growing, since: self.now, duration: grow, left };
         let Some(key) = self.put(p, nature) else { return false };
         self.plan(key, grow, Change::NextStage);
         if growth.ripe > 0 {
@@ -792,9 +808,10 @@ impl Ground for S3Ground {
 
     fn burn_tree(&mut self, p: Pos) -> bool {
         let Some(tree) = self.find_crop(p, Crop::Tree) else { return false };
+        let left = self.nature.get_mut(tree).map_or(0, |t| t.left);
         self.remove(tree);
         let kind = NatureKind::BurningTree;
-        let fire = Nature { kind, stage: Stage::Ripe, since: self.now, duration: FIRE_TIME, left: 0 };
+        let fire = Nature { kind, stage: Stage::Ripe, since: self.now, duration: FIRE_TIME, left };
         if let Some(key) = self.put(p, fire) {
             self.plan(key, FIRE_TIME / 3, Change::Spread);
             self.plan(key, FIRE_TIME * 2 / 3, Change::Spread);

@@ -203,7 +203,10 @@ impl Resource {
 /// the other names are notes in its source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapObject {
-    Tree,
+    /// Which of the kinds, 0 to 13.
+    Tree(u8),
+    /// A tree just planted.
+    Sapling,
     /// Stone to cut with the number of pieces left (0–12).
     CuttableStone(u8),
     /// Name and number within its kind.
@@ -230,7 +233,8 @@ pub fn map_object(id: u8) -> Option<MapObject> {
         53..=56 => numbered("small shrub", 53),
         57..=61 => numbered("shrub", 57),
         62..=67 => numbered("reed", 62),
-        68..=80 | 84 => Some(Tree),
+        68..=81 => Some(Tree(id - 68)),
+        84 => Some(Sapling),
         111..=114 => numbered("reef", 111),
         115..=127 => Some(CuttableStone(127 - id)),
         _ => None,
@@ -254,6 +258,8 @@ mod tests {
         assert_eq!(map_object(115), Some(MapObject::CuttableStone(12)));
         assert_eq!(map_object(127), Some(MapObject::CuttableStone(0)));
         assert_eq!(map_object(2), Some(MapObject::Decoration("big stone", 2)));
+        assert_eq!(map_object(81), Some(MapObject::Tree(13)));
+        assert_eq!(map_object(84), Some(MapObject::Sapling));
         assert_eq!((map_object(0), map_object(200)), (None, None));
     }
 }
