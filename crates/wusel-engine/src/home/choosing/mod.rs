@@ -987,7 +987,8 @@ impl Home {
                 Some(Room::Host { lobby: Box::new(HostLobby::new(link, (*setup).clone())), map, code: None })
             }
         };
-        let Some(Room::Host { lobby, .. }) = alone.as_mut().or(self.rooms.room.as_mut()) else { anyhow::bail!("not hosting") };
+        let Some(Room::Host { lobby, map, .. }) = alone.as_mut().or(self.rooms.room.as_mut()) else { anyhow::bail!("not hosting") };
+        lobby.texture_set = map.texture_set();
         lobby.change(|s| *s = *setup);
         lobby.spots = Some(spots.clone());
         let choosing = Choosing::new(&gpu, format, made, spots, None, before)?;
