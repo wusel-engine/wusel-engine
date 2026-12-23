@@ -254,6 +254,17 @@ fn soldiers_fight_in_the_open() {
     assert_eq!(again.state_hash(), m.state_hash());
 }
 
+#[test]
+fn soldiers_have_the_usual_health() {
+    let Some((mut m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    let (_, s4) = parts(&mut m);
+    for (first, kinds) in [(29, [MovableKind::Swordsman1, MovableKind::Swordsman2, MovableKind::Swordsman3]), (32, [MovableKind::Bowman1, MovableKind::Bowman2, MovableKind::Bowman3])] {
+        for (stype, kind) in (first..).zip(kinds) {
+            assert_eq!(i64::from(s4.max_hp(2, stype)), super::s3_link::usual_points(kind)[1], "{kind:?}");
+        }
+    }
+}
+
 /// Whom one kind of soldier of Settlers III meets, how often each side wins and how many are
 /// left: 8 against 8 in the open, on nobody's land and without gold. `S3_FIGHTS=12` fights more.
 #[test]

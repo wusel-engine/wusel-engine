@@ -138,7 +138,7 @@ impl<'a> Reader<'a> {
     /// lies on the player's land, the stronger they are abroad. For the
     /// Egyptians gold is worth half, but gems count twice.
     fn strength(self, player: u8, on_own_land: bool) -> i32 {
-        let players = self.s.players.iter().filter(|p| p.takes_part()).count();
+        let players = self.s.players_for_strength();
         let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
         let gold = self.goods_stored(player, Good::Gold);
         let gold = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };

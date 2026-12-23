@@ -17,7 +17,7 @@ use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::building::Building;
 use wusel_s3::ground::Ground;
 use wusel_s3::guests::Foreign;
-use wusel_s3::kinds::{Arm, BuildingKind, MovableKind};
+use wusel_s3::kinds::{Arm, BuildingKind, HEALTH_UNIT, MovableKind};
 use wusel_s3::land::Shared;
 use wusel_s3::state::State as S3;
 
@@ -72,7 +72,6 @@ fn soldier_for_s3(stype: u16) -> MovableKind {
     use wusel_game::military::{Class, class_of, level};
     let arm = match class_of(stype) {
         Some(Class::Bo | Class::B | Class::C) => Arm::Bowman,
-        Some(Class::A) => Arm::Pikeman,
         _ => Arm::Swordsman,
     };
     MovableKind::soldier(arm, level(stype).clamp(1, 3) - 1)
@@ -84,6 +83,23 @@ fn soldier_for_s4(kind: MovableKind) -> u16 {
     const BOWMAN_01: u16 = 32;
     let first = if kind.arm() == Some(Arm::Bowman) { BOWMAN_01 } else { SWORDSMAN_01 };
     first + u16::from(kind.level())
+}
+
+/// What somebody loses, in thousandths, when his guest with `guest` points of health lost so many
+/// thousandths of them: the same number of points. (A point is worth the same in both games, their
+/// swordsmen take 10, 14 and 20.) `whole` are the points he has himself and `even` those that
+/// soldiers like him have usually, in his game and in the other one: so that equals are a match for
+/// each other, he counts as if he had the mean of the two.
+fn in_points(lost: u32, guest: i64, whole: i64, even: [i64; 2]) -> u32 {
+    let (points, whole) = (i64::from(lost) * guest * 2 * even[0], whole * (even[0] + even[1]));
+    if lost == 0 { 0 } else { ((points + whole / 2) / whole).clamp(1, 1000) as u32 }
+}
+
+/// Points of health that soldiers of an arm and a level usually have, in Settlers III and in
+/// Settlers IV.
+pub(super) fn usual_points(kind: MovableKind) -> [i64; 2] {
+    let of_s4 = if kind.arm() == Some(Arm::Bowman) { [75, 120, 160] } else { [100, 150, 210] };
+    [i64::from(kind.health() / HEALTH_UNIT), of_s4[usize::from(kind.level())]]
 }
 
 /// Does this player (counted from 1) play Settlers III?
@@ -443,8 +459,10 @@ impl S3Link {
             return false;
         };
         let (Some(share3), Some(share4)) = (s3.health_share(pair.s3), s4.health_share(pair.s4)) else { return false };
+        let (full3, full4) = Self::full_points(pair, s3, s4);
+        let [usual3, usual4] = s3.movables.get(pair.s3).map_or([1, 1], |m| usual_points(m.kind));
         if pair.real_in_s3 {
-            let lost = pair.sent.saturating_sub(share4);
+            let lost = in_points(pair.sent.saturating_sub(share4), full4, full3, [usual3, usual4]);
             let now = share3.saturating_sub(lost);
             if lost > 0 {
                 let by = Self::nearest_of_s4(s4, owner, in_s3).map(|(p, at)| (p - 1, to_s3(at)));
@@ -460,7 +478,7 @@ impl S3Link {
             pair.sent = s4.health_share(pair.s4).unwrap_or(now);
             s4.move_guest_soldier(pair.s4, in_s3);
         } else {
-            let lost = pair.sent.saturating_sub(share3);
+            let lost = in_points(pair.sent.saturating_sub(share3), full3, full4, [usual4, usual3]);
             let now = share4.saturating_sub(lost);
             if lost > 0 {
                 let by = Self::nearest_of_s3(s3, s4, there);
@@ -477,6 +495,13 @@ impl S3Link {
             s3.move_guest_soldier(pair.s3, to_s3(in_s4));
         }
         true
+    }
+
+    /// How many points of health the two of a pair have when they are whole, in Settlers III and
+    /// in Settlers IV.
+    fn full_points(pair: &SoldierPair, s3: &S3, s4: &Game) -> (i64, i64) {
+        let there = s4.entities.get(pair.s4).zip(s4.entities.settler(pair.s4)).map_or(1, |(e, s)| s4.max_hp(e.tribe, s.stype));
+        (i64::from(s3.toughness(pair.s3)).max(1), i64::from(there).max(1))
     }
 
     /// Who has probably hit somebody of `player` at `at`: the nearest enemy of Settlers IV and
@@ -727,5 +752,25 @@ impl S3Link {
         });
         faults.extend(differs.take(5));
         faults
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hit_takes_the_same_points() {
+        // 10 of 100 points: a tenth of 100, a twentieth of 200
+        assert_eq!(in_points(100, 100, 100, [100, 100]), 100);
+        assert_eq!(in_points(100, 100, 200, [100, 100]), 50);
+        // who has 150 usually and meets those with 210 counts as if he had 180
+        assert_eq!(in_points(50, 210, 150, [150, 210]), 58);
+        assert_eq!(in_points(70, 150, 210, [210, 150]), 58);
+        // twice the usual health is still twice the health
+        assert_eq!(in_points(50, 210, 300, [150, 210]), 29);
+        // no wound comes from nothing, and none is lost
+        assert_eq!((in_points(0, 100, 100, [100, 100]), in_points(1, 1, 1000, [100, 100])), (0, 1));
+        assert_eq!(in_points(1000, 200, 100, [100, 100]), 1000);
     }
 }

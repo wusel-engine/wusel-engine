@@ -16,7 +16,7 @@ use crate::building::{Building, Part, tower};
 use crate::data;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
-use crate::kinds::{Arm, BuildingKind, MovableKind, Passage, SoldierClass};
+use crate::kinds::{Arm, BuildingKind, HEALTH_UNIT, MovableKind, Passage, SoldierClass};
 use crate::land::S3Ground;
 use crate::movable::{Movable, units};
 use crate::state::{State, World};
@@ -41,6 +41,13 @@ impl State {
     /// `player` counts from 0, as everywhere in these rules. (Places nobody took count, too.)
     pub fn is_guest(&self, player: u8) -> bool {
         self.players.get(usize::from(player)).is_some_and(|p| !p.playing)
+    }
+
+    /// Of how many players a match is, for the strength soldiers begin with. With guests the empty
+    /// places count as well, as in Settlers IV, which has the same strengths.
+    pub(crate) fn players_for_strength(&self) -> usize {
+        let is_shared = self.players.iter().any(|p| p.settled && !p.playing);
+        self.players.iter().filter(|p| is_shared || p.takes_part()).count()
     }
 
     /// Whose a tile is, guests included, and whether a tower holds it. By tile, row by row.
@@ -233,6 +240,12 @@ impl State {
         let m = self.movables.get(id)?;
         let full = i64::from(self.full_health(m.player, m.kind)).max(1);
         Some((i64::from(m.health.max(1)) * 1000).div_euclid(full).clamp(1, 1000) as u32)
+    }
+
+    /// How many points somebody can take when he is whole, his armour counted.
+    pub fn toughness(&self, id: MovableId) -> i32 {
+        let Some(m) = self.movables.get(id) else { return 0 };
+        self.full_health(m.player, m.kind) / HEALTH_UNIT * 100 / (100 - self.numbers.person(m.kind).armour).max(1)
     }
 
     /// Somebody has so much health now; 0: he falls. `by`: who did it and where he stands.
