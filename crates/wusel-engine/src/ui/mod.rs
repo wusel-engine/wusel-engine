@@ -213,6 +213,8 @@ pub struct Ui {
     tip_spec: HashMap<u16, u16>,
     /// Build button control id → building type.
     build_buttons: HashMap<u16, u16>,
+    /// Whose pictures of Settlers III the player has (`crate::guise`).
+    pub(crate) guise: Option<wusel_formats_s3::contents::People>,
     pub text: TextRenderer,
     pub selected_building: Option<u16>,
     pub context: Context,
@@ -463,6 +465,7 @@ impl Ui {
             tooltip_names,
             texts,
             build_buttons,
+            guise: None,
             text: TextRenderer::new()?,
             selected_building: None,
         };
@@ -1152,9 +1155,13 @@ impl Ui {
                             [40, 32, 20, 255],
                         );
                     }
+                    // (whoever has a guise sees his own in it)
+                    let guise = self.guise.filter(|_| tribe == self.tribe);
+                    let parts = guise.map(|people| cache.machine((device, queue), vtype, people, player)).unwrap_or_default();
+                    crate::guise::into_frame(batch, &parts, r);
                     let set = 30 + if tribe == 3 { 0 } else { tribe as u32 };
                     let job = crate::scene::vehicle_job(vtype);
-                    let img = sets.get(set).and_then(|g| {
+                    let img = sets.get(set).filter(|_| parts.is_empty()).and_then(|g| {
                         let i = g.frame(job, 1, 0).or_else(|| g.frame(job, 2, 0))?;
                         cache.get(device, queue, g, i, player)
                     });
@@ -1267,6 +1274,14 @@ impl Ui {
         // building pictures, scaled into their frames
         if !pics.is_empty() {
             let set = 10 + self.tribe as u32;
+            if let Some(people) = self.guise {
+                pics.retain(|&(b, r, grey)| {
+                    let parts = cache.portrait((device, queue), b, people, grey);
+                    let known = !parts.is_empty();
+                    crate::guise::into_frame(batch, &parts, r);
+                    !known
+                });
+            }
             if let Some(gfx) = sets.get(set) {
                 for (b, r, grey) in pics {
                     let Some(layers) = gfx.building_layers(b as usize) else {

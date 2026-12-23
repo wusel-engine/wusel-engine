@@ -116,6 +116,7 @@ fn shared_or_personal() {
         "look_goods",
         "look_nature",
         "look_ground",
+        "look_tribes",
         "national_catapults",
         "smooth_pixels",
         "free_zoom",

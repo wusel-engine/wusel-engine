@@ -9,6 +9,7 @@ pub mod tr;
 pub mod fps;
 pub mod replay;
 mod among;
+mod guise;
 pub mod audio;
 pub mod campaign;
 pub mod computers;
@@ -272,6 +273,19 @@ pub fn toggle_fullscreen(r: &Running) {
 /// Military view (fog, selection) for the scene's current player.
 fn view_for(scene: &Scene) -> mil_view::MilView {
     mil_view::MilView::new(scene.game(), scene.player)
+}
+
+/// `WUSEL_DEBUG_GUISE` (offscreen): players with the pictures of a tribe of Settlers III.
+fn debug_guises(scene: &mut Scene, list: &str) {
+    let Some(m) = scene.session.running_mut() else { return };
+    let mut guises: Vec<_> = (1..=m.players()).map(|p| m.guise(p)).collect();
+    for (player, tribe) in list.split(',').filter_map(|i| i.split_once('=')) {
+        let (Ok(player), Ok(number)) = (player.trim().parse::<usize>(), tribe.trim().parse()) else { continue };
+        if let Some(g) = player.checked_sub(1).and_then(|p| guises.get_mut(p)) {
+            *g = Some(wusel_match::setup::Tribe { game: wusel_match::GameId::S3, number });
+        }
+    }
+    m.set_guises(guises);
 }
 
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
@@ -2422,6 +2436,10 @@ pub fn run() -> Result<()> {
                     g.script.setup.draw_economy_goods(1);
                 }
             }
+        }
+        if let Ok(list) = std::env::var("WUSEL_DEBUG_GUISE") {
+            // "<player>=<tribe of Settlers III>,…": whose pictures they have
+            debug_guises(&mut scene, &list);
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_SPAWN") {
             let first = debug_spawn(&mut scene, &list);

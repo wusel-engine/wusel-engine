@@ -107,6 +107,7 @@ pub const OPTIONS: &[Opt] = &[
     local("look_goods", C::Display, &[S2], LOOK, [0, 0, 0]),
     local("look_nature", C::Display, &[S2], LOOK, [0, 0, 0]),
     local("look_ground", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
