@@ -136,6 +136,14 @@ impl Fonts {
         self.faces.iter().any(|f| f.name == name)
     }
 
+    /// None of the fonts can draw this character.
+    pub fn lacks(&self, c: char) -> bool {
+        !c.is_whitespace()
+            && !c.is_control()
+            && !matches!(c, '\u{ad}' | '\u{200b}')
+            && !(0..self.faces.len() as u16).any(|f| self.font(f).is_some_and(|f| f.lookup_glyph_index(c) != 0))
+    }
+
     pub fn font(&self, face: u16) -> Option<&Font> {
         let f = self.faces.get(face as usize)?;
         f.font.get_or_init(|| Font::from_bytes(&f.bytes[..], FontSettings::default()).ok()).as_ref()
