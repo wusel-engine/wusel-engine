@@ -2,7 +2,9 @@
 //! fire-and-forget, so it can be fixed. Players can switch this off in the
 //! settings (`crash_reports`); a build can leave it out entirely
 //! (`WUSEL_CRASH_URL` empty at compile time), and a platform can take the
-//! reports itself (`Platform::report_crash`).
+//! reports itself (`Platform::report_crash`). Only released versions report:
+//! a build with the version of `Cargo.toml`, whose last number is 0, prints
+//! the crash and that is all.
 //!
 //! What a report holds: the engine version, the operating system and
 //! processor type, the graphics adapter's name, the settings preset and
@@ -61,7 +63,13 @@ pub fn report(what: &str, detail: &str) {
     send(what, detail, what);
 }
 
+/// The release job counts the commits into the last number.
+const RELEASED: bool = !matches!(env!("CARGO_PKG_VERSION_PATCH").as_bytes(), b"0");
+
 fn send(what: &str, detail: &str, signature: &str) {
+    if !RELEASED {
+        return;
+    }
     let version = env!("CARGO_PKG_VERSION");
     let report = crate::platform::CrashReport {
         title: clean(&format!("Wusel Engine {version} {what}")),
