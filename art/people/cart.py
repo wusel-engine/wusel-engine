@@ -329,8 +329,8 @@ if __name__ == "__main__":
             head = paint.HEADINGS
             if act in ("full", "empty"):
                 shapes = [shape(tribe, i / 12, act == "full") for i in ((0, 4) if draft else range(12))]
-            elif act == "turn":  # all sixteen sides, loaded and empty; frame 0 of the drive
-                shapes, head = [shape(tribe, 0, True), shape(tribe, 0, False)], [i * 22.5 for i in range(16)]
+            elif act == "turn":  # all sixteen sides: frame 0 empty, frame 1 loaded
+                shapes, head = [shape(tribe, 0, False), shape(tribe, 0, True)], [i * 22.5 for i in range(16)]
             else:  # as it stands in the workshop
                 shapes, head = [shape(tribe, None, False, False)], [135]
             body, grey, fallen = paint.sheet(shapes, LOOKS, "s3", f"{out}/s3-{tribe}-cart-{act}", 3, headings=head, **more)

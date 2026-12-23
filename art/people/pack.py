@@ -96,4 +96,6 @@ def main(src):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2:  # to try it out somewhere else
+        CRATE = sys.argv[2]
     main(sys.argv[1])
