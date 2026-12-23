@@ -84,6 +84,8 @@ pub struct Ui {
     pub border: bool,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// A finger is the pointer: it is over something only while it is down.
+    pub touch: bool,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -133,6 +135,7 @@ impl Ui {
             options,
             border: true,
             show_pointer: true,
+            touch: false,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -622,7 +625,7 @@ impl Ui {
                 f.over = (here || handle == Handle::Title).then_some(handle);
                 f.down = true;
             }
-            None if !self.keys => {
+            None if !self.keys && !self.touch => {
                 f.over = self.pointer.and_then(|(x, y)| f.handle(x, y)).filter(|h| *h != Handle::Title);
             }
             _ => {}
@@ -1498,7 +1501,13 @@ impl Ui {
             } else if let Some((n, (x, y))) = pointed.zip(self.pointer) {
                 let item = &placed.items[n];
                 let text = told(item, area, x, y);
-                if beside && !text.is_empty() && self.held.is_none() {
+                // A finger that rests on a button sees its name; what is no button is named after a tap.
+                let asked = match self.held {
+                    Some(Held::Item { window, at }) => self.touch && window == w.id && at == item.at,
+                    Some(_) => false,
+                    None => !self.touch || !item.is_live(),
+                };
+                if beside && !text.is_empty() && asked {
                     hint = Some((text.to_string(), rect(x, y, 32, 24)));
                 }
             }
@@ -1535,7 +1544,7 @@ impl Ui {
     fn paint_item(&self, p: &mut Painter, w: &Open, item: &Item, area: Rect, pointer: Option<(i32, i32)>, chosen: bool) {
         let down = matches!(self.held, Some(Held::Item { window, at }) if window == w.id && at == item.at);
         // While a button is held, others do not light up.
-        let over = pointer.filter(|_| self.held.is_none() || down);
+        let over = pointer.filter(|_| if self.touch { down } else { self.held.is_none() || down });
         let touch = Touch { over, down, chosen };
         let item = Item { at: item.at.moved(area.x, area.y), ..item.clone() };
         item::draw(p, &item, &w.state, touch);
@@ -1554,10 +1563,14 @@ impl Ui {
             let over = self.pointer.filter(|(x, y)| free && b.at.contains(*x, *y));
             let chosen = self.keys && self.bar == Some(i);
             let down = self.held == Some(Held::Bar(i));
-            let over = over.filter(|_| self.held.is_none() || down);
+            let over = over.filter(|_| if self.touch { down } else { self.held.is_none() || down });
             item::draw(p, b, &State::default(), Touch { over, down, chosen });
             if chosen {
                 item::draw_ring(p, b.at, false);
+            }
+            // (the first game's signs have no names)
+            if b.tip.is_empty() {
+                continue;
             }
             if let (Some((x, y)), None) = (over, self.held) {
                 *hint = Some((b.tip.clone(), rect(x, y, 32, 24)));

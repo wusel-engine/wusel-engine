@@ -1295,7 +1295,8 @@ impl Table {
 
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
-        self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let place = &mut self.places[i];
+        (place.ui.show_pointer, place.ui.touch) = (!place.touch && !place.waiting, place.touch);
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());
