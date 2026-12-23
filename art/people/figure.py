@@ -184,14 +184,14 @@ class Shape:
         self.add(p, f if area > 0 else [tuple(reversed(k)) for k in f], mat, soft)
 
 
-MAN = dict(hip=13.8, thigh=6.4, shin=6.0, ankle=2.2, apart=2.9, spine=10.8, shoulder=(.80, 5.4), upper=5.4, lower=5.0, head=4.6, neck=4.7,
+MAN = dict(hip=14.8, thigh=6.9, shin=6.5, ankle=2.2, apart=2.9, spine=11.3, shoulder=(.80, 5.4), upper=5.4, lower=5.0, head=4.6, neck=4.7,
            belly=(5.7, 6.2), chest=(4.5, 5.6), seat=(5.2, 5.7), leg=(3.1, 2.3, 2.5, 1.8), arm=(2.05, 1.65, 1.75, 1.3), hand=1.85, foot=(9.2, 4.9, 4.0),
            phase=.13, stride=8.2, arms=(30, 40, 64, 24), girth=((0, 1.09, 1.06), (.3, 1.09, 1.04), (.6, 1.03, 1.0), (.8, 1, .98)))
 # the Amazons are a head taller, with long legs
-WOMAN = dict(hip=20.2, thigh=9.7, shin=9.2, ankle=2.0, apart=2.6, spine=13.4, shoulder=(.86, 5.0), upper=6.8, lower=6.5, head=4.4, neck=5.0,
+WOMAN = dict(hip=21.8, thigh=10.4, shin=10.0, ankle=2.0, apart=2.6, spine=14.2, shoulder=(.86, 5.0), upper=6.8, lower=6.5, head=4.4, neck=5.0,
              belly=(3.9, 4.4), chest=(4.4, 5.1), seat=(5.2, 5.8), leg=(3.2, 2.2, 2.3, 1.55), arm=(1.75, 1.4, 1.45, 1.1), hand=1.6, foot=(9.2, 4.4, 3.4), phase=.13, stride=7.4, arms=(32, 38, 24, 10), girth=((0, 1.16, 1.18), (1, 1.12, 1.14)))
 # those of IV have longer, thinner legs and a pear for a trunk
-MAN4 = {**MAN, "hip": 15.2, "thigh": 7.0, "shin": 6.7, "foot": (8.8, 4.1, 3.3), "leg": (2.7, 1.9, 2.0, 1.4), "arm": (1.95, 1.5, 1.6, 1.15), "hand": 1.75, "head": 4.5, "shoulder": (.80, 5.1), "upper": 5.8, "lower": 5.6,
+MAN4 = {**MAN, "spine": 10.8, "hip": 15.2, "thigh": 7.0, "shin": 6.7, "foot": (8.8, 4.1, 3.3), "leg": (2.7, 1.9, 2.0, 1.4), "arm": (1.95, 1.5, 1.6, 1.15), "hand": 1.75, "head": 4.5, "shoulder": (.80, 5.1), "upper": 5.8, "lower": 5.6,
         "stride": 7.9, "toes": 18, "spread": .95, "out": 16, "phase": .53, "lean": 8, "arms": (24, 40, 68, 26),
         "girth": ((0, .90, .85), (.3, .89, .84), (.6, .84, .82), (.8, .80, .85), (1, .84, .88))}
 SLIGHT4 = {**MAN4, "hip": 14.6, "thigh": 6.8, "shin": 6.4, "spine": 10.2, "head": 4.35, "shoulder": (.80, 4.9), "leg": (2.6, 1.85, 1.9, 1.35), "arm": (1.75, 1.4, 1.45, 1.05), "girth": ((0, .95, .93), (.3, .97, .94), (.6, .88, .90), (.8, .82, .87), (1, .84, .86))}

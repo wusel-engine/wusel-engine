@@ -92,9 +92,9 @@ ALCHEMY = {**GOODS, **dict(vial=C(70, 130, 70, shine=.2), cloth=C(70, 62, 130), 
 
 @figure("s4-roman-alchemist", "s4", MAN4, {**ROME4, **ALCHEMY}, acts.alchemist(13))
 def _(s, b, x):
-    """Tunic with a broad belt, short beard; bottles at the belt and one in the hand."""
-    roman4(s, b)
-    beard(s, b, "hair", .5)
+    """Tunic with a broad belt; bottles at the belt and one in the hand."""
+    roman4(s, b, hairs=None)
+    hair(s, b, style="crop", thick=.75, ridge=.4, waves=14)
     ring(s, b, .16, 5.7, 6.2, .6, 2.6, "strap")
     vials(s, b)
     alchemy(s, b, x)
@@ -118,7 +118,7 @@ def _(s, b, x):
 def _(s, b, x):
     """Hair in a golden ring, a cloth of the player's over one shoulder; his bottles are gourds."""
     mayan4(s, b)
-    trunk(s, b, [(.10, 5.4, 5.9), (.3, 5.7, 6.2), (.55, 5.1, 5.8), (.78, 4.4, 5.3), (.95, 3.1, 3.8)], "team", out=.4, gap=(-96, 4), hem=False)
+    trunk(s, b, [(.10, 5.4, 5.9), (.3, 5.7, 6.2), (.55, 5.1, 5.8), (.78, 4.4, 5.3), (.95, 3.1, 3.8)], "team", out=.15, gap=(-96, 4), hem=False)
     belt(s, b, "cloth", .14, .6, 1.3, "gold")
     vials(s, b)
     alchemy(s, b, x)
@@ -136,11 +136,12 @@ def _(s, b, x):
 
 # --- hunters
 
-HUNT = dict(bow=C(150, 78, 26, shine=.1), string=C(96, 66, 40, vary=0), shaft=C(222, 176, 100), feather=dict(color="team", vary=0), quiver=C(178, 102, 44, vary=.15), meat=C(170, 44, 30, vary=.2, shine=.12), meatcut=C(226, 110, 96), bone=C(240, 232, 214),
+HUNT = dict(bow=C(226, 138, 40, shine=.15), string=C(96, 66, 40, vary=0), shaft=C(238, 176, 70), feather=C(240, 236, 226, vary=0), quiver=C(206, 118, 34, vary=.12), strap=C(60, 32, 18), meat=C(170, 44, 30, vary=.2, shine=.12), meatcut=C(226, 110, 96), bone=C(240, 232, 214),
             deer=C(168, 104, 52, vary=.12), antler=C(226, 206, 160), fur=C(196, 140, 72, vary=.2), spot=C(56, 32, 18))
 
 
 def hunting(s, b, x, size=12.0, **more):
+    more = {"thick": 1.3, **more}
     k, t = x.get("load"), x.get("t") or 0
     quiver(s, b)
     h = b.arms["L"][2]
@@ -176,24 +177,25 @@ def _(s, b, x):
     hunting(s, b, x)
 
 
-@figure("s3-egyptian-hunter", "s3", MAN, {**EGYPT, **HUNT, **dict(bow=C(168, 96, 32, shine=.1))}, acts.hunter(12))
+@figure("s3-egyptian-hunter", "s3", MAN, {**EGYPT, **HUNT, **dict(bow=C(232, 146, 44, shine=.15))}, acts.hunter(12))
 def _(s, b, x):
     """The white cloth of his people with a band of the player's, blue collar and cuffs."""
     egyptian(s, b)
     hunting(s, b, x)
 
 
-@figure("s3-asian-hunter", "s3", MAN, {**ASIA, **HUNT, **dict(bow=C(96, 48, 24, shine=.1))}, acts.hunter(12))
+@figure("s3-asian-hunter", "s3", MAN, {**ASIA, **HUNT, **dict(bow=C(214, 120, 36, shine=.15))}, acts.hunter(12))
 def _(s, b, x):
     """A tall dark bow, the hair in a high knot."""
     asian(s, b)
     hunting(s, b, x, 13.5)
 
 
-@figure("s3-amazon-hunter", "s3", WOMAN, {**AMAZON, **HUNT, **dict(hair=C(92, 44, 24), bow=C(110, 58, 28, shine=.1))}, acts.hunter(12))
+@figure("s3-amazon-hunter", "s3", WOMAN, {**AMAZON, **HUNT, **dict(hair=C(214, 92, 22, shine=.05))}, acts.hunter(12))
 def _(s, b, x):
-    """Brown hair in a leather band, short dress and belt."""
-    amazon(s, b, hairs="cap", cuffs="leather")
-    headband(s, b, "leather", .42, 1.0, .5, knot=False)
-    belt(s, b, "leather", .16, .6, 1.3)
+    """Red hair tied high at the back, short dress and belt."""
+    amazon(s, b, hairs="cap", ponytail=False)
+    tail(s, b, "hair", [(-.7, 0, .75), (-1.35, 0, 1.1), (-2.0, .1, .75), (-2.3, .15, -.1), (-2.2, .2, -.8)], (1.1, 1.8, 1.9, 1.4, .4))
+    headband(s, b, "strap", .52, .7, .4, knot=False)
+    belt(s, b, "strap", .16, .6, 1.2)
     hunting(s, b, x, 12.5)

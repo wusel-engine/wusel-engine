@@ -194,10 +194,10 @@ def amazon(s, b, low=-4.6, hairs="bob", shoes="sandals", mat="team", ponytail=Tr
     bosom(s, b, mat)
 
 
-ROME4 = dict(team=dict(color="team", vary=.05, bright=.82), skin=C(234, 162, 84), hair=C(40, 36, 38, shine=.22, rough=.4), leather=C(190, 108, 42), vest=C(176, 94, 24), glove=C(138, 72, 20), hem=C(40, 26, 24), strap=C(120, 66, 28))
+ROME4 = dict(team=dict(color="team", vary=.05, bright=.88), skin=C(234, 162, 84), hair=C(40, 36, 38, shine=.22, rough=.4), leather=C(190, 108, 42), vest=C(176, 94, 24), glove=C(138, 72, 20), hem=C(40, 26, 24), strap=C(120, 66, 28))
 MAYA = dict(team=dict(color="team", vary=.05, bright=.8), skin=C(222, 142, 56), hair=C(24, 30, 26, shine=.2, rough=.4), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
 TROY = dict(skin=C(244, 198, 122), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(150, 118, 80), boots=C(184, 96, 36), blue=C(60, 66, 100), glove=C(120, 70, 34))
-VIKING = dict(team=dict(color="team", vary=.05, bright=.9), skin=C(252, 204, 146), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(174, 100, 42), boots=C(128, 74, 32), glove=C(118, 68, 30), white=C(226, 214, 196))
+VIKING = dict(team=dict(color="team", vary=.05, bright=.96), skin=C(252, 204, 146), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(174, 100, 42), boots=C(128, 74, 32), glove=C(118, 68, 30), white=C(226, 214, 196))
 
 
 def roman4(s, b, hairs="cap", vests=None, **more):
