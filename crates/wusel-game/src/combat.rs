@@ -6,6 +6,7 @@ use crate::entity::{Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of, hex_ring};
 use crate::job::Walked;
+use crate::notices::Notice;
 use crate::military::{
     Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, class_of, fight_part, level, tf,
     warrior_type,
@@ -173,57 +174,59 @@ impl Game {
         }
         // shaman and saboteur behaviour (civilians, buildings) is not implemented
         let cls = class_of(stype).filter(|c| !matches!(c, Class::S | Class::Sab));
-        let full = tick >= u.next_full;
+        let mut full = tick >= u.next_full;
         let mut chasing = u.chasing;
+        // where a full update sends him: to a target, a spot at a building or
+        // away from somebody too close
+        let mut heading: Option<(Pos, u32)> = None;
         let mut target = if self.target_alive(u.target, u.target_uid) {
             u.target
         } else {
             0
         };
         let mut next_full = u.next_full;
-        let mut evade = u.evade;
         match (u.mode, cls) {
             (Mode::Idle | Mode::AttackMove, Some(c)) => {
-                if !full && target != 0 && self.attackable(id, c, target) {
-                    self.start_attack(id, target);
-                    return;
+                if !full && u.target != 0 {
+                    if target != 0 && self.still_attackable(id, c, target) {
+                        self.set_target(id, target, false, next_full);
+                        self.start_attack(id, target);
+                        return;
+                    }
+                    // his target fell or stepped away: unless he is on his way
+                    // to one, he looks about at once
+                    full = !chasing;
                 }
                 if full {
                     chasing = false;
                     next_full = tick + 30;
                     // axe warriors attack military buildings first (axe.rs)
-                    let mut siege = false;
-                    if c == Class::A {
-                        match self.axe_vs_buildings(id) {
-                            Some(crate::axe::AxeAct::Attack(b)) => {
-                                self.set_target(id, 0, false, tick);
-                                self.start_attack(id, b);
-                                return;
-                            }
-                            Some(crate::axe::AxeAct::Walk(spot)) => {
-                                evade = Some(spot);
-                                next_full = tick;
-                                siege = true;
-                            }
-                            None => {}
-                        }
+                    let axe = (c == Class::A).then(|| self.axe_vs_buildings(id)).flatten();
+                    if let Some(crate::axe::AxeAct::Attack(b)) = axe {
+                        self.set_target(id, b, false, next_full);
+                        self.start_attack(id, b);
+                        return;
                     }
-                    if !siege && (self.enemy_near(pos, owner) || self.medic_has_patient(id, c)) {
+                    if self.enemy_near(pos, owner) || self.medic_has_patient(id, c) {
                         if let Some(t) = self.immediate_check(id, c) {
                             self.set_target(id, t, false, next_full);
                             self.start_attack(id, t);
                             return;
                         }
-                        let mut t = self.scan(id, c);
-                        if t.is_none() && self.reach(id).first > 1 {
-                            if let Some(g) = self.evade_scan(id, c) {
-                                evade = Some(g);
-                            }
-                        }
-                        if let Some(tt) = t.take() {
+                        let found = if let Some(crate::axe::AxeAct::Walk(b, spot)) = axe {
+                            Some((b, spot, wflag::CLOSE_ENOUGH))
+                        } else if let Some(t) = self.scan(id, c) {
+                            Some((t, self.entity_pos(t), wflag::TARGET_OBJECT))
+                        } else if self.reach(id).first > 1 {
+                            self.evade_scan(id, c).map(|(t, to)| (t, to, wflag::CLOSE_ENOUGH))
+                        } else {
+                            None
+                        };
+                        if let Some((t, to, flags)) = found {
                             chasing = true;
-                            target = tt;
-                            let d = pos.dist(self.entity_pos(tt));
+                            target = t;
+                            heading = Some((to, flags));
+                            let d = pos.dist(to);
                             if d <= 8 {
                                 next_full = tick + (4 * d - 4).max(0) as u32;
                             }
@@ -239,10 +242,8 @@ impl Game {
                     self.start_attack(id, target);
                     return;
                 }
-                if full || target != 0 {
-                    if full {
-                        next_full = tick + 30;
-                    }
+                if full || u.target != 0 {
+                    next_full = tick + 30;
                     if let Some(t) = self.immediate_check(id, c) {
                         self.set_target(id, t, false, next_full);
                         self.start_attack(id, t);
@@ -257,24 +258,31 @@ impl Game {
                 chasing = false;
             }
         }
-        self.set_target(id, target, chasing, next_full);
-        self.unit_mut(id).unwrap().evade = evade;
+        if chasing && target == 0 {
+            // the one he is after is gone: he goes on to where that was, until
+            // he looks about again
+            self.unit_mut(id).unwrap().next_full = next_full;
+        } else {
+            self.set_target(id, target, chasing, next_full);
+        }
         // movement
         let walker = self.entities.settler(id).unwrap().walker.clone();
         let stale = matches!(walker.state, State::Idle | State::Failed | State::Arrived);
-        let goal = if chasing && target != 0 {
-            let tp = self.entity_pos(target);
-            let replan = stale || pos.dist(tp) <= 4 || walker.target.dist(tp) > 2;
-            Some((tp, wflag::TARGET_OBJECT, replan, 0u8))
-        } else if let Some(ev) = evade {
-            Some((ev, wflag::CLOSE_ENOUGH, false, 1))
+        let goal = if let Some((to, flags)) = heading {
+            if stale || pos.dist(to) <= 4 || walker.target.dist(to) > 2 {
+                Some((to, flags, true, 0u8))
+            } else {
+                Some((walker.target, flags, false, 0))
+            }
+        } else if chasing && !stale {
+            Some((walker.target, wflag::CLOSE_ENOUGH, false, 0))
         } else {
             let flags = if u.building != 0 {
                 wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH
             } else {
                 wflag::CLOSE_ENOUGH
             };
-            u.dest.map(|d| (d, flags, false, 2))
+            u.dest.map(|d| (d, flags, false, 1))
         };
         let Some((goal, flags, replan, what)) = goal else {
             // a building put onto him: he steps off its footprint first
@@ -291,7 +299,7 @@ impl Game {
             return;
         };
         // a squad leader waits for followers far behind (squad.rs)
-        if what == 2 && self.leader_waits(id) {
+        if what == 1 && self.leader_waits(id) {
             self.set_still(id);
             self.sched.register(id, 4);
             return;
@@ -303,10 +311,6 @@ impl Game {
                 self.entities.settler_mut(id).unwrap().walker.stop();
                 match what {
                     0 => self.sched.register(id, 1),
-                    1 => {
-                        self.unit_mut(id).unwrap().evade = None;
-                        self.sched.register(id, 1);
-                    }
                     _ => self.arrived(id),
                 }
             }
@@ -318,7 +322,6 @@ impl Game {
                         u.target = 0;
                         u.chasing = false;
                     }
-                    1 => u.evade = None,
                     _ => {
                         if u.building != 0 {
                             // could not reach the building: give up the order
@@ -410,7 +413,19 @@ impl Game {
         }
         let d = e.pos.dist(self.entity_pos(t));
         let p = self.reach(id);
-        d >= p.first && d <= p.last
+        // a war machine is wide
+        let wide = matches!(self.entities.get(t).map(|e| &e.kind), Some(Kind::Vehicle(v)) if v.vtype == crate::vehicle::vt::WARMACHINE);
+        d >= p.first && d <= p.last + wide as i32
+    }
+
+    /// Whether `id` strikes at his last target again without looking about:
+    /// axe warriors always look (for buildings), medics without charges too.
+    fn still_attackable(&self, id: Id, c: Class, t: Id) -> bool {
+        match c {
+            Class::A => false,
+            Class::M if self.heal_charges(id) == 0 => false,
+            _ => self.attackable(id, c, t),
+        }
     }
 
     /// How far fighter `id` hits and looks.
@@ -591,8 +606,9 @@ impl Game {
         None
     }
 
-    /// Ranged units flee from enemies inside their minimum range.
-    fn evade_scan(&mut self, id: Id, c: Class) -> Option<Pos> {
+    /// Ranged units leave when an enemy is inside their minimum range: who that is, and
+    /// where to.
+    fn evade_scan(&mut self, id: Id, c: Class) -> Option<(Id, Pos)> {
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
         let p = self.reach(id);
@@ -600,12 +616,15 @@ impl Game {
         for &(dx, dy) in rings().range(1, p.first - 1) {
             let o = self.occupant(pos.offset(dx, dy));
             if o >= 7 && self.valid_target(owner, c, o).is_some() {
-                found = Some(direction_of(dx, dy));
+                found = Some((o, direction_of(dx, dy)));
                 break;
             }
         }
-        let dir = found?;
-        let fd = (dir as u32 + self.rng.modulo(3) + 2) % 6;
+        let (near, dir) = found?;
+        // away from him; the original does not know where he is and always takes one of the
+        // three directions to the left
+        let from = if self.tweaks.archers_retreat { dir as u32 } else { 0 };
+        let fd = (from + self.rng.modulo(3) + 2) % 6;
         let (sx, sy) = DIRS[fd as usize];
         let aim = pos.offset(6 * sx, 6 * sy);
         let sector = self.tiling().sector(&self.world, pos);
@@ -618,6 +637,7 @@ impl Game {
                     && self.world.free(c)
                     && self.tiling().sector(&self.world, c) == sector
             })
+            .map(|c| (near, c))
     }
 
     // ------------------------------------------------------- attacks
@@ -708,6 +728,7 @@ impl Game {
         let tpos = self.entity_pos(t);
         let target_wt = self.target_props(t).map_or(0, |p| p.0);
         let target_dark = self.entities.get(t).is_some_and(|e| e.tribe == DARK_TRIBE);
+        self.notice_for(t, Notice::Attacked);
         self.decrease(t, d, owner);
         match class_of(stype) {
             Some(Class::C) => {
@@ -840,23 +861,21 @@ impl Game {
         self.sched.register(id, 1);
     }
 
-    /// Healer hut work check (item 14): heal a wounded allied soldier
-    /// standing on the flag; otherwise scan 30 further cells of the working
-    /// area and call an idle wounded soldier to the flag. Returns the delay
-    /// until the next check.
-    pub fn healer_update(&mut self, id: Id) -> u32 {
+    /// The healer waits inside his hut. A wounded soldier in front of it is
+    /// the job (`true`); otherwise the hut looks at the next 30 places of
+    /// its working area every 31 ticks and calls the first idle wounded one,
+    /// and then gives him ten rounds to come.
+    pub(crate) fn healer_update(&mut self, id: Id) -> (bool, u32) {
+        const LOOK: u32 = 31;
         let Some(e) = self.entities.get(id) else {
-            return 31;
+            return (false, LOOK);
         };
         let (owner, at, tribe) = (e.owner, e.pos, e.tribe);
         let Some(b) = self.entities.building(id).cloned() else {
-            return 31;
+            return (false, LOOK);
         };
-        if !b.worker_inside {
-            return 31;
-        }
         let Some(info) = self.building_info(tribe, b.btype) else {
-            return 31;
+            return (false, LOOK);
         };
         let flag = at.offset(info.flag.0, info.flag.1);
         let me = self.alliance(owner);
@@ -873,11 +892,16 @@ impl Game {
         };
         let o = self.occupant(flag);
         if o >= 7 && wounded(self, o) {
-            // one healing job: full health (amount unspecified)
-            let e = self.entities.get(o).unwrap();
-            let max = self.max_hp(e.tribe, self.entities.settler(o).unwrap().stype);
-            self.entities.get_mut(o).unwrap().health = max;
-            return 28;
+            if let Some(b) = self.entities.building_mut(id) {
+                (b.counter, b.credits) = (o, 0);
+            }
+            return (true, 0);
+        }
+        if b.credits > 0 {
+            if let Some(b) = self.entities.building_mut(id) {
+                b.credits -= 1;
+            }
+            return (false, LOOK);
         }
         let center = at.offset(b.work_center.0, b.work_center.1);
         let radius = info.working_area_radius.clamp(1, 30) as usize;
@@ -900,8 +924,25 @@ impl Game {
         }
         if let Some(b) = self.entities.building_mut(id) {
             b.search[0].0 = cursor as u32;
+            if called {
+                b.credits = 10;
+            }
         }
-        if called { 140 } else { 14 }
+        (false, if called { 14 } else { LOOK })
+    }
+
+    /// The healer of `hut` has conjured: his patient is well again.
+    pub(crate) fn healer_done(&mut self, hut: Id) {
+        let Some(b) = self.entities.building_mut(hut) else { return };
+        let patient = std::mem::take(&mut b.counter);
+        if self.unit(patient).is_none() {
+            return;
+        }
+        let Some(e) = self.entities.get(patient) else { return };
+        let max = self.max_hp(e.tribe, self.entities.settler(patient).map_or(0, |s| s.stype));
+        if let Some(e) = self.entities.get_mut(patient).filter(|e| e.health > 0) {
+            e.health = max;
+        }
     }
 
     /// A recruit gives up: reservations released, back to carrier.

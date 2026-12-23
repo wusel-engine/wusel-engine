@@ -447,7 +447,7 @@ fn races<'a, 'i>(names: &Names, root: Node<'a, 'i>) -> Vec<(usize, Node<'a, 'i>)
 
 impl GameData {
     /// Load from the game's `GameData` directory; `multiplayer` selects
-    /// `SettlerValuesMp.xml`.
+    /// `SettlerValuesMp.xml` where there is one.
     pub fn load(dir: &Path, multiplayer: bool) -> Result<Self> {
         let names = Names::default();
         let mut gd = GameData {
@@ -461,12 +461,11 @@ impl GameData {
         gd.load_buildings(&dir.join("buildingInfo.xml"))?;
         gd.load_jobs(&dir.join("jobInfo.xml"))?;
         gd.load_objects(&dir.join("objectInfo.xml"))?;
-        gd.load_settlers(&dir.join(if multiplayer {
-            "SettlerValuesMp.xml"
-        } else {
-            "SettlerValues.xml"
-        }))?;
-        if dir.join("VehicleInfo.xml").exists() {
+        // (the Gold Edition has these files in its archives, and one table of settlers for all games)
+        let there = |name: &str| crate::install::resolve(&dir.join(name)).exists();
+        let settlers = ["SettlerValuesMp.xml", "SettlerValues.xml"];
+        gd.load_settlers(&dir.join(settlers[usize::from(!(multiplayer && there(settlers[0])))]))?;
+        if there("VehicleInfo.xml") {
             gd.load_vehicles(&dir.join("VehicleInfo.xml"))?;
         }
         Ok(gd)

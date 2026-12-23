@@ -52,6 +52,7 @@ pub mod ui;
 pub mod updater;
 pub mod whatsnew;
 pub mod video;
+pub mod warnings;
 
 use anyhow::{Context, Result};
 use gpu::Gpu;
@@ -2430,6 +2431,8 @@ pub fn run() -> Result<()> {
                 }
             }
         }
+        // messages that come on the way open their window at the right place
+        scene.ui.screen = args.size;
         scene.run_ticks(args.ticks);
         if let Ok(spec) = std::env::var("WUSEL_DEBUG_FOLLOW") {
             // "<good id>,<frames>": wait for a carrier carrying that good to
@@ -2466,7 +2469,6 @@ pub fn run() -> Result<()> {
             scene.net.input = Some("hello there".into());
             scene.net.local_paused = true;
         }
-        scene.ui.screen = args.size;
         if let Ok(m) = std::env::var("WUSEL_DEBUG_MESSAGE") {
             // messages ('|'-separated) with a map position (icon / window)
             let at = scene.game().players.first().map(|p| p.start);

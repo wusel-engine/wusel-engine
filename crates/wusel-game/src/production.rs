@@ -226,7 +226,10 @@ impl Game {
             }
             house::SIMPLE => {
                 if plant_type != plant::TREE {
-                    return Next::Wait(self.healer_update(id)); // healer (military.rs)
+                    return match self.healer_update(id) {
+                        (true, _) => Next::Job(main, None),
+                        (false, wait) => Next::Wait(wait),
+                    };
                 }
                 let sid = *searches.get(1).unwrap_or(&6);
                 match self.search_area(id, 1, Search::from_id(sid)) {

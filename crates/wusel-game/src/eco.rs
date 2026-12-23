@@ -4,6 +4,7 @@ use crate::entity::{Activity, Id, JobRun, Kind, PileRole, RoleState};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{building, good, house, settler};
+use crate::notices::Notice;
 use crate::production::Next;
 use crate::rules::Rules;
 use std::collections::BTreeMap;
@@ -246,6 +247,7 @@ impl Game {
         if let Some(p) = self.entities.pile_mut(dest) {
             p.coming += 1;
         }
+        self.trade_unit_sent(dest); // trade.rs
         let list = self.rules().names().g("JOB_CARRIER_TRANSPORT_GOOD");
         let cpos = self.entities.get(c).unwrap().pos;
         let mut run = JobRun::new(list, 0, cpos);
@@ -600,13 +602,16 @@ impl Game {
         }
     }
 
-    /// Beds and strikes, every 32 ticks.
+    /// Beds and strikes, every 32 ticks: as many idle carriers as lack a bed lay down their work,
+    /// one after the other from every part of the land; when there are beds again, those who
+    /// struck last go back first.
     pub fn update_strikes(&mut self) {
         for pi in 0..self.players.len() {
             let player = pi as u8 + 1;
             let mut carriers = 0i64;
-            let mut strikers: Vec<Id> = Vec::new();
-            let mut idle: Option<(u32, Id)> = None;
+            let mut strikers: Vec<(u32, Id)> = Vec::new();
+            // the idle ones by eco-sector, who came last first
+            let mut idle: std::collections::BTreeMap<u32, Vec<(u32, Id)>> = Default::default();
             for e in self.entities.iter() {
                 let Kind::Settler(s) = &e.kind else { continue };
                 if e.owner != player || !e.alive || s.stype != settler::CARRIER {
@@ -614,30 +619,32 @@ impl Game {
                 }
                 carriers += 1;
                 if s.strike {
-                    strikers.push(e.id);
+                    strikers.push((s.idle_since, e.id));
                 } else if s.is_idle() && s.home == 0 && s.carrying == 0 {
-                    let k = (s.idle_since, e.id);
-                    if idle.is_none_or(|b| k > b) {
-                        idle = Some(k);
-                    }
+                    idle.entry(self.eco_of(e.pos)).or_default().push((s.idle_since, e.id));
                 }
             }
-            let excess = carriers - self.players[pi].beds as i64;
-            if excess > strikers.len() as i64 {
-                if let Some((_, c)) = idle {
-                    let part = self.rules().names().g("C_STRIKE");
-                    let tick = self.tick;
-                    if let Some(s) = self.entities.settler_mut(c) {
-                        s.strike = true;
-                        if part > 0 {
-                            s.anim = part as u16;
+            let tick = self.tick;
+            let excess = carriers - self.players[pi].beds as i64 - strikers.len() as i64;
+            if excess > 0 {
+                let part = self.rules().names().g("C_STRIKE1").max(0) as u16;
+                idle.values_mut().for_each(|v| v.sort_unstable());
+                let mut left = excess;
+                while left > 0 && idle.values().any(|v| !v.is_empty()) {
+                    for v in idle.values_mut() {
+                        let Some((_, c)) = (if left > 0 { v.pop() } else { None }) else { continue };
+                        left -= 1;
+                        if let Some(s) = self.entities.settler_mut(c) {
+                            s.strike = true;
+                            s.idle_since = tick;
+                            s.anim = part;
                             s.anim_start = tick;
                         }
                     }
                 }
-            } else if excess < strikers.len() as i64 {
-                if let Some(&c) = strikers.first() {
-                    let tick = self.tick;
+            } else if excess < 0 {
+                strikers.sort_unstable();
+                for &(_, c) in strikers.iter().rev().take(-excess as usize) {
                     if let Some(s) = self.entities.settler_mut(c) {
                         s.strike = false;
                         s.anim = 0;
@@ -645,6 +652,20 @@ impl Game {
                     }
                 }
             }
+        }
+    }
+
+    /// Who has raised his sign for the strike goes on waving it.
+    pub(crate) fn strike_pose(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else { return };
+        let Kind::Settler(s) = &e.kind else { return };
+        let (raise, frames) = self.part_frames(e.tribe, "C_STRIKE1", s.dir);
+        if s.strike && s.anim == raise && self.tick >= s.anim_start + frames {
+            let wave = self.rules().names().g("C_STRIKE2").max(0) as u16;
+            let tick = self.tick;
+            let s = self.entities.settler_mut(id).unwrap();
+            s.anim = wave;
+            s.anim_start = tick;
         }
     }
 
@@ -672,16 +693,23 @@ impl Game {
         };
         if info.house_kind == house::RESIDENCE {
             if b.to_release > 0 {
-                if self.settler_total(owner) < self.settler_limit() {
-                    let door = at.offset(info.door.0, info.door.1);
-                    if let Some(p) = self.free_cell_near(door) {
-                        if self.spawn_settler(owner, settler::CARRIER, p).is_some() {
-                            self.entities.building_mut(id).unwrap().to_release -= 1;
-                            self.tally_settler(owner, settler::CARRIER);
+                // (`counter`: the rest of a wait that is longer than one step of the schedule)
+                let mut wait = b.counter;
+                if wait == 0 {
+                    wait = self.numbers().residence_ticks as u16;
+                    if self.settler_total(owner) < self.settler_limit() {
+                        let door = at.offset(info.door.0, info.door.1);
+                        if let Some(p) = self.free_cell_near(door) {
+                            if self.spawn_settler(owner, settler::CARRIER, p).is_some() {
+                                self.entities.building_mut(id).unwrap().to_release -= 1;
+                                self.tally_settler(owner, settler::CARRIER);
+                            }
                         }
                     }
                 }
-                self.sched.register(id, self.numbers().residence_ticks as u32);
+                let step = wait.min(31);
+                self.entities.building_mut(id).unwrap().counter = wait - step;
+                self.sched.register(id, step.into());
             }
             return;
         }
@@ -785,11 +813,13 @@ impl Game {
             .get(owner as usize - 1)
             .map_or(5, |p| p.min_carriers as usize);
         if carriers <= min {
+            self.notice(owner, at, Notice::NoSettler);
             return false;
         }
         let tool = self.tool_of(self.tribe_of(owner), prof);
         if tool > 0 {
             let Some(pile) = self.nearest_offered_pile(eco, tool, at, 0) else {
+                self.notice_tool(id, tool);
                 return false;
             };
             let ppos = self.entities.get(pile).unwrap().pos;
@@ -811,6 +841,7 @@ impl Game {
             true
         } else {
             let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, at) else {
+                self.notice(owner, at, Notice::NoSettler);
                 return false;
             };
             if let Some(s) = self.entities.settler_mut(c) {

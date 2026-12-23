@@ -774,14 +774,21 @@ fn strikes_without_beds() {
     assert_eq!(strikers(&g), 0);
     let carriers = g.count_settlers(1, 1) as u32;
     g.players[0].beds = carriers - 3;
-    run(&mut g, 32 * 3);
+    run(&mut g, 32);
     eprintln!(
         "carriers {carriers} -> {}, beds {}, strikers {}",
         g.count_settlers(1, 1),
         g.players[0].beds,
         strikers(&g)
     );
-    assert_eq!(strikers(&g), 3, "one more striker every 32 ticks");
+    assert_eq!(strikers(&g), 3, "everybody without a bed, at once");
+    let signs = |g: &Game, anim: &str| {
+        let part = g.rules().names().g(anim) as u16;
+        g.entities.iter().filter(|e| matches!(&e.kind, Kind::Settler(s) if s.strike && s.anim == part)).count()
+    };
+    assert_eq!(signs(&g, "C_STRIKE1"), 3, "they raise their signs");
+    run(&mut g, 100);
+    assert_eq!(signs(&g, "C_STRIKE2"), 3, "and wave them");
     // strikers are never chosen for a job
     let busy_striker = g
         .entities
@@ -789,7 +796,7 @@ fn strikes_without_beds() {
         .any(|e| matches!(&e.kind, Kind::Settler(s) if s.strike && !s.is_idle()));
     assert!(!busy_striker);
     g.players[0].beds = carriers + 100;
-    run(&mut g, 32 * 4);
+    run(&mut g, 32);
     assert_eq!(strikers(&g), 0);
 }
 

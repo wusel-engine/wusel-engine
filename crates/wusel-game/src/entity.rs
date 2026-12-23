@@ -247,6 +247,9 @@ pub struct Building {
     pub work_center: (i32, i32),
     /// Working-area search cursors per search kind (harvest, plant): (c0, c1).
     pub search: [(u32, u32); 2],
+    /// The working area was empty the last time (for the message only).
+    #[serde(skip)]
+    pub warned: bool,
     /// Residence: carriers still to release.
     pub to_release: u16,
     /// Ranch herd, charcoal counter etc.

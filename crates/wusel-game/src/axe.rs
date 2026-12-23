@@ -1,8 +1,8 @@
 //! Viking axe warriors against military buildings.
 //!
-//! Immediate check: the nearest enemy military building (warrior type 12,
-//! not Dark Tribe) within 15 cells with a builder spot (buildingInfo
-//! `builder` offsets) within 2 cells of the warrior is attacked directly.
+//! Immediate check: the enemy military building (warrior type 12, not Dark
+//! Tribe) within 15 cells with the nearest builder spot (buildingInfo
+//! `builder` offsets), at most 2 cells from the warrior, is attacked directly.
 //! Scan: such buildings within 21 cells with a builder spot within 8 → the
 //! warrior walks to the nearest builder spot. Otherwise he fights units
 //! like a swordsman (class A, combat.rs). The hit goes through the
@@ -16,7 +16,8 @@ use crate::military::{DARK_TRIBE, bt, tf, wt};
 /// What an axe warrior does about buildings.
 pub enum AxeAct {
     Attack(Id),
-    Walk(Pos),
+    /// To a builder's spot at a building.
+    Walk(Id, Pos),
 }
 
 pub const IMMEDIATE_RANGE: i32 = 15;
@@ -68,7 +69,7 @@ impl Game {
         if let Some(c) = cands
             .iter()
             .filter(|c| c.0 <= IMMEDIATE_RANGE && c.1 <= IMMEDIATE_SPOT)
-            .min_by_key(|c| (c.0, c.2))
+            .min_by_key(|c| (c.1, c.0, c.2))
         {
             return Some(AxeAct::Attack(c.2));
         }
@@ -76,6 +77,6 @@ impl Game {
             .iter()
             .filter(|c| c.1 <= SCAN_SPOT)
             .min_by_key(|c| (c.1, c.0, c.2))
-            .map(|c| AxeAct::Walk(c.3))
+            .map(|c| AxeAct::Walk(c.2, c.3))
     }
 }

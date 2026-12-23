@@ -11,6 +11,7 @@
 use crate::entity::{Activity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::Pos;
+use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -302,8 +303,6 @@ pub struct Unit {
     pub target_uid: u32,
     pub chasing: bool,
     pub next_full: u32,
-    /// Evasion goal of ranged units.
-    pub evade: Option<Pos>,
     /// Attack in progress: hit resolves at `attack_until`.
     pub attack_until: u32,
     pub attack_target: Id,
@@ -339,7 +338,6 @@ impl Unit {
             target_uid: 0,
             chasing: false,
             next_full: 0,
-            evade: None,
             attack_until: 0,
             attack_target: 0,
             attack_uid: 0,
@@ -462,16 +460,8 @@ pub enum MilEvent {
     },
     /// A unit died; `angel` 1..3 is the angel type (RNG draw).
     Died { at: Pos, owner: u8, angel: u8 },
-    /// A player's building was captured (text 2462).
+    /// A player's building was captured.
     Captured { building: Id, from: u8, to: u8 },
-    /// Under attack (local player message).
-    UnderAttack { player: u8, at: Pos },
-    /// A tower has no soldiers (text 2461).
-    NoSoldiers { player: u8, building: Id },
-    /// No carriers for recruiting (text 2459).
-    NoCarriers { player: u8, building: Id },
-    /// Lookout tower alarm (text 2450).
-    Alarm { player: u8, building: Id },
     /// A spell was cast.
     Spell { player: u8, spell: u8, at: Pos },
     /// A player lost (event 0x38).
@@ -879,8 +869,10 @@ impl Game {
                 if u.is_some_and(|u| u.guard) {
                     return Some((wt::DOOR, tf::MELEE | tf::VISIBLE));
                 }
-                // a disguised thief/saboteur cannot be hit
-                let mut f = if self.is_disguised(id) {
+                // a disguised thief/saboteur cannot be hit, a donkey only
+                // while he brings goods to a market place
+                let idle = s.stype == crate::ids::settler::DONKEY && !self.trade_loaded(id);
+                let mut f = if self.is_disguised(id) || idle {
                     0
                 } else {
                     tf::MELEE | tf::RANGED
@@ -976,6 +968,16 @@ impl Game {
             return;
         }
         let (owner, pos, tribe) = (e.owner, e.pos, e.tribe);
+        // loaded donkeys and carts drop their goods and are not hurt
+        let bearer = match &e.kind {
+            Kind::Settler(s) => s.stype == crate::ids::settler::DONKEY,
+            Kind::Vehicle(v) => v.vtype == crate::vehicle::vt::CART && !v.foundation,
+            _ => false,
+        };
+        if bearer {
+            self.trade_robbed(target);
+            return;
+        }
         let eff = match &e.kind {
             Kind::Settler(s) if s.stype == crate::dark::MANAKOPTER => {
                 // manakopter armour
@@ -1012,10 +1014,6 @@ impl Game {
             Kind::Vehicle(_) => self.vehicle_damage(target, d), // vehicle.rs
             _ => return,
         };
-        self.mil.events.push(MilEvent::UnderAttack {
-            player: owner,
-            at: pos,
-        });
         let tick = self.tick;
         // a hit tower guard resets his "nobody here" timer
         if let Some(u) = self.unit(target) {
@@ -1127,6 +1125,7 @@ impl Game {
             return;
         };
         let pos = e.pos;
+        self.release_spec_target(id);
         if self.world.inside(pos) {
             let i = self.world.idx(pos);
             if self.world.map_obj[i] == id {
@@ -1150,6 +1149,7 @@ impl Game {
             self.destroy_military(id, true);
             return;
         }
+        self.notice_for(id, Notice::Destroyed);
         self.mil.barracks.remove(&id);
         self.mil.lookouts.remove(&id);
         // recruits on their way give up

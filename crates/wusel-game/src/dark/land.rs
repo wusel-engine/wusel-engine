@@ -94,6 +94,36 @@ impl Game {
         n
     }
 
+    /// Land dark gardeners turn dark: not mountains, not what nobody can walk on.
+    pub(crate) fn may_darken(&self, p: Pos) -> bool {
+        self.is_land_cell(p) && {
+            let g = self.world.ground[self.world.idx(p)];
+            ground::props(g) & ground::BLOCKED == 0 && g & 0xF0 != 0x20
+        }
+    }
+
+    /// A dark gardener's work, or a shadow herb's (`around`: its cell and most of the six next to
+    /// it). Green cells that have only dark ones around them turn dark, too.
+    pub(crate) fn darken(&mut self, at: Pos, around: bool) {
+        let cells = Spiral::get().up_to(1);
+        for (k, e) in cells.iter().enumerate().take(if around { 7 } else { 1 }) {
+            if k > 0 && k != 6 && self.rng.next() & 0xFFFF < 0x4000 {
+                continue;
+            }
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.may_darken(c) || !self.set_land_dark(c, true) {
+                continue;
+            }
+            for (dx, dy) in DIRS {
+                let hole = c.offset(dx, dy);
+                let closed = |q: Pos| !self.world.inside(q) || self.is_dark(q);
+                if self.is_land_cell(hole) && DIRS.iter().all(|&(x, y)| closed(hole.offset(x, y))) {
+                    self.set_land_dark(hole, true);
+                }
+            }
+        }
+    }
+
     /// A growing or grown Dark Tribe mushroom stands on `p`.
     pub fn mushroom_at(&self, p: Pos) -> bool {
         if !self.world.inside(p) {
@@ -153,13 +183,12 @@ impl Game {
             return;
         };
         if b.btype == bt::KOPTER_HALL {
-            self.dark.halls.entry(id).or_insert(super::Hall {
-                uid,
-                boards: 0,
-                iron: 0,
-                kopter: 0,
-                kopter_uid: 0,
-            });
+            const PLACES: usize = 20;
+            let (at, owner) = (e.pos, e.owner);
+            self.dark.halls.entry(id).or_insert(super::Hall { uid, ..Default::default() });
+            if let Some(p) = self.dark_player(owner).filter(|p| p.halls.len() < PLACES && !p.halls.contains(&at)) {
+                p.halls.push(at);
+            }
         }
         self.dark.buildings.insert(id, uid);
     }
@@ -229,6 +258,10 @@ impl Game {
             }
             self.free_slaves(id, by);
         }
+        let tick = self.tick;
+        if let Some(p) = self.dark_player(owner).filter(|_| btype == bt::KOPTER_HALL) {
+            p.hall_lost = tick;
+        }
         self.dark.events.push(DarkEvent::Collapsed {
             building: id,
             btype,
@@ -237,6 +270,8 @@ impl Game {
         });
         self.dark.buildings.remove(&id);
         self.dark.halls.remove(&id);
+        self.dark.farms.remove(&id);
+        self.notice(owner, at, crate::notices::Notice::Destroyed);
         self.demolish(id, false);
     }
 

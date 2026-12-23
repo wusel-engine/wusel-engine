@@ -451,6 +451,14 @@ impl Game {
                 {
                     return;
                 }
+                if !s.wander
+                    && s.stype == crate::specialists::SABOTEUR
+                    && s.visible
+                    && s.walker.state == crate::walk::State::Idle
+                {
+                    self.idle_saboteur(id);
+                    return;
+                }
                 if s.wander && s.walker.state == crate::walk::State::Idle {
                     let r = 12;
                     let to = pos.offset(
@@ -468,6 +476,9 @@ impl Game {
                     || self.mil.units.contains_key(&id)
                     || crate::military::warrior_type(s.stype) != 0;
                 if !managed && !s.wander && s.walker.state == crate::walk::State::Idle && s.visible {
+                    if s.strike {
+                        self.strike_pose(id);
+                    }
                     // idle settlers step apart and off repelling cells;
                     // re-checked every 1..4 ticks
                     let d = match self.idle_walk(id, pos) {
@@ -982,7 +993,10 @@ impl Game {
                     }
                     if carrier {
                         let b = self.entities.pile(dest).map_or(0, |p| p.building);
-                        if let Some(bt) = self.entities.building(b).map(|b| b.btype) {
+                        // goods for export do not count as arrived (trade.rs)
+                        let export = self.trade_unit_arrived(b, dest, g, 1);
+                        let bt = self.entities.building(b).map(|b| b.btype);
+                        if let Some(bt) = bt.filter(|_| !export) {
                             crate::script_api::good_arrived(self, bt, g);
                         }
                     }
@@ -1043,6 +1057,12 @@ impl Game {
                     if !self.work_on_object(anchor_target) {
                         self.job_failed(id, &run);
                         return;
+                    }
+                }
+                task::WORK_VIRTUAL => {
+                    let hut = self.entities.building(run.building);
+                    if hut.is_some_and(|b| b.btype == crate::ids::building::HEALERHUT) {
+                        self.healer_done(run.building);
                     }
                 }
                 task::RESOURCE_GATHERING | task::RESOURCE_GATHERING_VIRTUAL => {

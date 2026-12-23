@@ -1,11 +1,13 @@
 //! Workshops: vehicle hall and shipyard build vehicles from boards and iron
 //! bars by player order.
 
-use crate::entity::{Building, Id, PileRole};
+use crate::entity::{Activity, Building, Id, PileRole};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
-use crate::ids::{building, good, task};
+use crate::ids::{building, good, settler, task};
+use crate::notices::Notice;
 use crate::production::Next;
+use crate::trade::Courier;
 use crate::vehicle::{is_ship, vt};
 use wusel_formats::gamedata::BuildingInfo;
 use serde::{Deserialize, Serialize};
@@ -230,7 +232,11 @@ impl Game {
             good::IRONBAR => v.need[1] = v.need[1].saturating_sub(1),
             _ => return,
         }
-        if v.ready() {
+        if v.need == [0, 0] && v.vtype == vt::CART {
+            // the workshop stays busy with it until a donkey stands before it
+            v.no_donkey = true;
+            self.sched.register(w.current, 1);
+        } else if v.ready() {
             v.workshop = 0;
             v.next_periodic = 0;
             let vid = w.current;
@@ -239,5 +245,53 @@ impl Game {
             }
             self.vehicle_completed(vid);
         }
+    }
+
+    /// A built cart looks every 16 ticks for the nearest free donkey that can walk to it.
+    pub(crate) fn call_donkey(&mut self, cart: Id) {
+        self.sched.register(cart, 16);
+        let Some((owner, at, uid)) = self.entities.get(cart).map(|e| (e.owner, e.pos, e.uid)) else {
+            return;
+        };
+        if self.veh.couriers.values().any(|c| matches!(c, Courier::Harness { cart: c, .. } if *c == cart)) {
+            return;
+        }
+        let sector = self.tiling().sector(&self.world, at);
+        let donkey = self
+            .entities
+            .iter()
+            .filter(|e| e.alive && e.owner == owner)
+            .filter(|e| {
+                self.entities.settler(e.id).is_some_and(|s| {
+                    s.stype == settler::DONKEY && s.is_idle() && s.home == 0 && s.carrying == 0 && !s.strike
+                })
+            })
+            .filter(|e| self.tiling().sector(&self.world, e.pos) == sector)
+            .min_by_key(|e| (e.pos.dist(at), e.id))
+            .map(|e| (e.id, e.uid));
+        let Some((donkey, donkey_uid)) = donkey else {
+            self.notice(owner, at, Notice::NoDonkey);
+            return;
+        };
+        self.veh.couriers.insert(donkey, Courier::Harness { uid: donkey_uid, cart, cart_uid: uid });
+        self.start_activity(donkey, Activity::Courier);
+        let tribe = self.tribe_of(owner);
+        self.notice(owner, at, Notice::Vehicle { vtype: vt::CART, tribe });
+    }
+
+    /// The donkey stands before the cart and is part of it from now on.
+    pub(crate) fn harness(&mut self, donkey: Id, cart: Id) {
+        self.veh.couriers.remove(&donkey);
+        self.remove_from_map(donkey);
+        let Some(v) = self.entities.vehicle_mut(cart) else {
+            return;
+        };
+        v.no_donkey = false;
+        v.next_periodic = 0;
+        let hall = std::mem::take(&mut v.workshop);
+        if let Some(ws) = self.veh.workshops.get_mut(&hall).filter(|w| w.current == cart) {
+            ws.current = 0;
+        }
+        self.vehicle_completed(cart);
     }
 }

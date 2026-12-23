@@ -311,6 +311,9 @@ pub struct Game {
     /// Derived pathfinding data; rebuilt after loading.
     #[serde(skip)]
     pub tiling: Option<Tiling>,
+    /// From a savegame before format 6: `rebuild_derived` puts the ground around objects right.
+    #[serde(skip)]
+    pub(crate) old_ground: bool,
     #[serde(skip)]
     pub rules: Option<Arc<Rules>>,
     /// Map script state: Lua, events, lost/won flags.
@@ -337,6 +340,9 @@ pub struct Game {
     /// `search_area`, read right after by the job start.
     #[serde(skip)]
     pub(crate) work_offset: (i32, i32),
+    /// What this tick has to tell the players: whom, where, what.
+    #[serde(skip)]
+    pub notices: Vec<(u8, Pos, crate::notices::Notice)>,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -375,6 +381,9 @@ pub struct Tweaks {
     /// Computer players that are stuck do something about it (`PlayerAi::sturdy`). (The
     /// original's then stand still for the rest of the match.)
     pub sturdy_computers: bool,
+    /// Archers and other shooters run away from an enemy who came too close. (The original's
+    /// always run to the left, wherever he stands.)
+    pub archers_retreat: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -492,6 +501,7 @@ impl Game {
             cursor: 0,
             requests: vec![Vec::new(); good::COUNT],
             tiling: None,
+            old_ground: false,
             rules: Some(rules),
             script: crate::script::ScriptState::new(setup),
             mil: Default::default(),
@@ -501,6 +511,7 @@ impl Game {
             squads: Default::default(),
             spells: Default::default(),
             work_offset: (0, 0),
+            notices: Vec::new(),
             prof: None,
             veh: Default::default(),
             dark: Default::default(),
@@ -632,6 +643,9 @@ impl Game {
 
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
         self.rules = Some(rules);
+        if std::mem::take(&mut self.old_ground) {
+            self.repair_objects();
+        }
         self.rebuild_tiling();
         self.rebuild_animal_index();
     }
@@ -708,7 +722,8 @@ impl Game {
         let id = self.entities.create(player, tribe, pos, Kind::Settler(s))?;
         let i = self.world.idx(pos);
         self.world.map_obj[i] = id;
-        let d = 1 + self.rng.modulo(4);
+        // soldiers are awake at once
+        let d = if crate::military::class_of(stype).is_some_and(|c| c != crate::military::Class::S && c != crate::military::Class::Sab) { 1 } else { 1 + self.rng.modulo(4) };
         self.sched.register(id, d);
         Some(id)
     }
@@ -1006,6 +1021,7 @@ impl Game {
             }
         };
         self.tick = self.tick.wrapping_add(1);
+        self.notices.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

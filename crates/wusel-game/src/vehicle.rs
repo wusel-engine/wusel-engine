@@ -8,6 +8,7 @@ use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, Spiral, direction_of, opposite};
 use crate::military::{MilEvent, tf};
+use crate::notices::Notice;
 use crate::world::ground;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -95,6 +96,11 @@ pub const LANDING_RING: usize = 5;
 /// Ticks between a vehicle's periodic updates (ammunition, repair).
 pub const PERIODIC: u32 = 40;
 
+/// Idle ships nearer than this to another ship drift apart.
+const SHIP_ROOM: i32 = 10;
+/// Ticks until an idle ship looks around again.
+const SHIP_IDLE: u32 = 8;
+
 /// What a vehicle is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Order {
@@ -123,6 +129,9 @@ pub struct Vehicle {
     pub need: [u8; 2],
     /// Workshop building it (0 = none).
     pub workshop: Id,
+    /// A cart is built, but has no donkey yet.
+    #[serde(default)]
+    pub no_donkey: bool,
     /// Shots left (Viking machines use mana instead).
     pub ammo: u16,
     pub auto_ammo: bool,
@@ -175,6 +184,7 @@ impl Vehicle {
             step_ticks: 0,
             need: [0, 0],
             workshop: 0,
+            no_donkey: false,
             ammo: 0,
             auto_ammo: true,
             ammo_coming: 0,
@@ -205,7 +215,7 @@ impl Vehicle {
 
     /// Finished and not aboard a ferry.
     pub fn ready(&self) -> bool {
-        self.need == [0, 0]
+        self.need == [0, 0] && !self.no_donkey
     }
 
     /// The cart carries something: goods in its trade slots, foundation cargo
@@ -247,9 +257,6 @@ pub enum VehEvent {
     Fired { id: Id, at: Pos, to: Pos },
     /// Goods arrived by trade.
     TradeArrived { building: Id, owner: u8 },
-    /// Foundation-cart morph refused: the cart's eco-sector lacks `good`
-    /// (GUI_WARN_CART_*).
-    FoundationShort { owner: u8, at: Pos, good: u8 },
 }
 
 /// Navigability of water cells for ships (derived from the world): 0 =
@@ -597,6 +604,21 @@ impl Game {
         Some(id)
     }
 
+    /// A vehicle put on the map by a script fits exactly on `at`: a ship
+    /// needs open water without a ship on it, a wheeled one free ground
+    /// around it.
+    pub fn vehicle_fits_at(&mut self, vtype: u8, at: Pos) -> bool {
+        if !self.world.inside(at) {
+            return false;
+        }
+        self.ensure_water();
+        if is_ship(vtype) {
+            self.ship_nav(at) == 1 && self.world.map_obj[self.world.idx(at)] == 0
+        } else {
+            self.wheeler_fits(at, 0) && self.wheeler_passable(at)
+        }
+    }
+
     /// A ready vehicle near `at` (map chunk 7, script `AddVehicle`);
     /// `dir` outside 0..6 (−1) = random.
     pub fn add_vehicle(&mut self, player: u8, vtype: u8, at: Pos, dir: i32) -> Option<Id> {
@@ -634,6 +656,10 @@ impl Game {
             s.produced[vtype as usize] += 1;
         }
         self.veh.events.push(VehEvent::Built { id, owner, vtype });
+        if vtype != vt::CART {
+            let tribe = self.tribe_of(owner);
+            self.notice_for(id, Notice::Vehicle { vtype, tribe });
+        }
         self.sched.register(id, 1);
     }
 
@@ -651,6 +677,9 @@ impl Game {
         };
         if v.aboard == 0 {
             self.lift_vehicle(id, pos, is_wheeler(v.vtype));
+        }
+        if is_ship(v.vtype) {
+            self.notice(owner, pos, Notice::ShipSunk);
         }
         if killer != 0 && killer != owner {
             if let Some(s) = self.veh_stats(killer) {
@@ -730,6 +759,11 @@ impl Game {
     /// reached cell.
     fn vehicle_path(&self, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let ship = self.entities.vehicle(id).is_some_and(|v| is_ship(v.vtype));
+        self.route(ship, id, start, goal, avoid)
+    }
+
+    /// [`Game::vehicle_path`] for a kind of vehicle; `id` may be 0.
+    pub(crate) fn route(&self, ship: bool, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let w = &self.world;
         let n = w.w;
         let cost = |c: Pos| -> Option<u32> {
@@ -964,6 +998,10 @@ impl Game {
         let Some(v) = self.entities.vehicle(id).cloned() else {
             return;
         };
+        if v.no_donkey {
+            self.call_donkey(id);
+            return;
+        }
         if !v.ready() || v.aboard != 0 {
             return;
         }
@@ -1028,12 +1066,70 @@ impl Game {
                     wait = wait.min(10);
                 }
             }
+        } else if is_ship(v.vtype) && matches!(order, Some(Order::None)) {
+            wait = wait.min(SHIP_IDLE);
+            let pos = self.entities.get(id).map(|e| e.pos);
+            if let Some(to) = pos.and_then(|p| self.ship_drift(id, p)) {
+                if let VWalk::Stepped(t) = self.vehicle_walk(id, to) {
+                    wait = t;
+                }
+                self.stop_vehicle(id);
+            }
         }
         if self.entities.get(id).is_some_and(|e| e.alive)
             && self.entities.vehicle(id).is_some_and(|v| v.aboard == 0)
         {
             self.sched.register(id, wait.max(1));
         }
+    }
+
+    /// An idle ship keeps its distance: with another ship nearer than
+    /// [`SHIP_ROOM`] it goes one cell to where the others are farthest away.
+    /// `None` = it stays.
+    fn ship_drift(&mut self, id: Id, pos: Pos) -> Option<Pos> {
+        let others: Vec<Pos> = (self.veh.ids.keys())
+            .filter(|&&o| o != id)
+            .filter(|&&o| self.entities.vehicle(o).is_some_and(|v| is_ship(v.vtype)))
+            .filter_map(|&o| self.entities.get(o))
+            .filter(|e| e.alive && e.pos.dist(pos) <= SHIP_ROOM)
+            .map(|e| e.pos)
+            .collect();
+        if others.is_empty() {
+            return None;
+        }
+        self.ensure_water();
+        // how close the nearest ship is (0 = far away); `None` = no way
+        let near: Vec<Option<i32>> = (0..6u8)
+            .map(|d| {
+                let c = pos.step(d);
+                let free = self.ship_nav(c) > 0 && self.ship_fits(c, id);
+                let dist = others.iter().map(|o| o.dist(c)).min().unwrap_or(SHIP_ROOM);
+                free.then(|| (SHIP_ROOM - dist).max(0))
+            })
+            .collect();
+        let best = near.iter().flatten().copied().min()?;
+        if near.iter().flatten().all(|&n| n == best) {
+            return None;
+        }
+        // cells beside another good one, or before a quite empty one, are
+        // likelier
+        let weights: Vec<u32> = (0..6)
+            .map(|d| match near[d] == Some(best) {
+                true => {
+                    1 + (near[(d + 5) % 6] == Some(best)) as u32
+                        + (near[(d + 1) % 6] == Some(0)) as u32
+                }
+                false => 0,
+            })
+            .collect();
+        let mut n = self.rng.modulo(weights.iter().sum());
+        for (d, &w) in weights.iter().enumerate() {
+            if n < w {
+                return Some(pos.step(d as u8));
+            }
+            n -= w;
+        }
+        None
     }
 
     fn vehicle_arrived(&mut self, id: Id) {
@@ -1178,7 +1274,7 @@ impl Game {
     }
 
     /// Full target scan within 31 cells: (target, score, distance).
-    fn vehicle_scan(&self, id: Id) -> Option<(Id, u32, i32)> {
+    pub fn vehicle_scan(&self, id: Id) -> Option<(Id, u32, i32)> {
         let e = self.entities.get(id)?;
         let (owner, pos) = (e.owner, e.pos);
         let vtype = self.entities.vehicle(id)?.vtype;
@@ -1203,6 +1299,29 @@ impl Game {
             // release quirk: higher score *or* smaller distance replaces
             if best.is_none_or(|b| score > b.1 || dist < b.2) {
                 best = Some((o, score, dist));
+            }
+        }
+        // nothing better in range: the nearest enemy tower or castle (buildings
+        // are not on the map of units)
+        if best.is_none_or(|b| b.1 < 13) {
+            let tower = self
+                .mil
+                .towers
+                .iter()
+                .filter_map(|(&t, w)| {
+                    if !self.target_alive(t, w.uid) {
+                        return None;
+                    }
+                    let dist = self.entities.get(t)?.pos.dist(pos);
+                    let prio = self.vehicle_target_prio(owner, warship, t)?;
+                    (dist <= 31).then_some((dist, t, prio))
+                })
+                .min();
+            if let Some((dist, t, prio)) = tower {
+                let score = prio as u32 + if dist <= range { 10 } else { 0 };
+                if best.is_none_or(|b| score > b.1) {
+                    best = Some((t, score, dist));
+                }
             }
         }
         best
@@ -1421,9 +1540,7 @@ impl Game {
         if tick % 4 == 2 {
             self.boarding_check();
         }
-        if tick % 31 == 7 {
-            self.trade_update();
-        }
+        self.trade_update();
         if tick % 64 == 41 {
             self.vehicle_cleanup();
         }
@@ -1446,7 +1563,9 @@ impl Game {
     pub fn vehicle_target_props(&self, id: Id) -> Option<(u8, u8)> {
         let v = self.entities.vehicle(id)?;
         let w = warrior_type(v.vtype);
-        if !v.ready() || v.aboard != 0 {
+        // an ordinary cart is only worth it with goods on it
+        let empty = v.vtype == vt::CART && !v.foundation && !self.trade_loaded(id);
+        if !v.ready() || v.aboard != 0 || empty {
             return Some((w, 0));
         }
         Some((w, tf::MELEE | tf::RANGED | tf::VISIBLE))
@@ -1625,6 +1744,7 @@ impl Game {
                     crate::trade::Courier::Board { uid, .. }
                     | crate::trade::Courier::Aboard { uid, .. }
                     | crate::trade::Courier::Ammo { uid, .. }
+                    | crate::trade::Courier::Harness { uid, .. }
                     | crate::trade::Courier::Trade { uid, .. } => *uid,
                 };
                 !self

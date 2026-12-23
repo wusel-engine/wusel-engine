@@ -1302,7 +1302,11 @@ fn add_vehicle(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if !valid_xy(g, x, y) || !g.script.used(p) {
         return n(0);
     }
-    let Some(id) = g.add_vehicle(p as u8, t, Pos::new(x, y), dir) else {
+    let at = Pos::new(x, y);
+    if !g.vehicle_fits_at(t, at) {
+        return n(0);
+    }
+    let Some(id) = g.add_vehicle(p as u8, t, at, dir) else {
         return n(0);
     };
     if foundation {
@@ -1453,8 +1457,10 @@ fn cast_spell(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         race as u8
     };
     let at = Pos::new(x, y);
-    // Free of mana and without a priest; counters and event follow.
-    g.cast_effect(0, p as u8, tribe, spell as u8, at);
+    // Free of mana and without a priest; counters and event follow, if it did anything.
+    if g.cast_effect(0, p as u8, tribe, spell as u8, at) == 0 {
+        return n(0);
+    }
     if let Some(mp) = g.mil_player(p as u8) {
         if let Some(c) = mp.spell_casts.get_mut(spell as usize) {
             *c += 1;
@@ -1509,37 +1515,25 @@ fn place_object(g: &mut Game, c: Pos, obj: u16) {
     let i = g.world.idx(c);
     g.world.deco[i] = obj;
     g.world.deco_stage[i] = 3;
-    g.world.flags[i] |= flag::BLOCKED | flag::DECO;
     if crate::nature::is_tree(obj) {
         g.world.resource[i] = crate::nature::RES_WOOD | 1;
     }
     g.world.deco_version += 1;
-    if let Some(t) = g.tiling.as_mut() {
-        t.update(&g.world, &[c]);
-    }
+    g.mark_object(c, obj);
 }
 
 fn remove_object(g: &mut Game, c: Pos) {
     let i = g.world.idx(c);
-    if g.world.deco[i] == 0 {
+    let obj = g.world.deco[i];
+    if obj == 0 {
         return;
     }
     g.world.deco[i] = 0;
     if matches!(g.world.resource[i] >> 4, 6 | 7) {
         g.world.resource[i] = 0;
     }
-    g.world.flags[i] &= !flag::DECO;
-    let edge = g.world.near_edge(c, 1);
-    if !edge
-        && ground::props(g.world.ground[i]) & ground::BLOCKED == 0
-        && g.world.flags[i] & flag::BUILDING == 0
-    {
-        g.world.flags[i] &= !flag::BLOCKED;
-    }
     g.world.deco_version += 1;
-    if let Some(t) = g.tiling.as_mut() {
-        t.update(&g.world, &[c]);
-    }
+    g.unmark_object(c, obj);
 }
 
 fn add_deco_object(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {

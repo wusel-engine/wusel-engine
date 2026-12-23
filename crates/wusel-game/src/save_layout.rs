@@ -19,7 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(5, "0.4.0 –", "5.json"),
+        layout!(6, "0.4.1 –", "6.json"),
+        layout!(5, "0.4.0", "5.json"),
         layout!(4, "0.3.14 – 0.3.15", "4.json"),
         layout!(3, "0.2.34 – 0.3.13", "3.json"),
         layout!(2, "0.2.17 – 0.2.33", "2.json"),
@@ -51,5 +52,9 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
         }
         // nobody counted: at least what there is now
         g.begin_tally();
+    }
+    if from < 6 {
+        // the ground around trees and stones (once the rules are there)
+        g.old_ground = true;
     }
 }

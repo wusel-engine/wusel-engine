@@ -1,22 +1,32 @@
 //! Trade between market places / ports, couriers (trade bearers, ammunition
 //! carriers, ferry passengers).
 //!
-//! The model: a trade building
-//! has a destination (another own trade building: market → market over
-//! land, port → port over water) and per-good export orders. Its 8 trade
-//! slots request the ordered goods through the normal transport pass
-//! (export slots are not offered to the economy); the goods are then
-//! carried to the destination by a transport ship (ports), a cart (≥ 16
-//! units waiting), a donkey (≥ 7) or a carrier and put into the
-//! destination's slots as imports, which are offered to its eco-sector.
+//! The model: a trade building has a destination (another own trade building:
+//! from port to port over water, everything else over land) and orders per
+//! good. Every [`PACE`] ticks it asks the economy for the ordered goods (its
+//! export slots, at most three of a good), calls one bearer (a transport ship
+//! between ports; over land a donkey, for more than it can carry a cart) as
+//! soon as something lies there or is on the way, and loads him where he
+//! stands with what arrives. When he is full or nothing more comes he leaves;
+//! at the destination he is unloaded into its slots, which are offered to the
+//! economy there (imports), and goes home.
 
 use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
+use crate::notices::Notice;
 use crate::vehicle::{Order, VehEvent, is_wheeler, vt};
 use crate::walk::wflag;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Ticks between two looks of a trade building at its goods and bearers.
+const PACE: u32 = 14;
+/// Slots with one good for export at most.
+const EXPORT_SLOTS: usize = 3;
+/// Goods ordered "continuously".
+pub const ALWAYS: u8 = 100;
 
 /// Trade state of a market place or port.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,10 +35,25 @@ pub struct TradeBuilding {
     /// Destination trade building (0 = none).
     pub target: Id,
     pub target_uid: u32,
-    /// Export orders per good: 0..99, 100 = continuously.
+    /// Units of each good still to be brought here: 0..99, [`ALWAYS`].
     pub orders: Vec<u8>,
+    /// Units of each good still to leave: those and the ones that lie here.
+    pub leave: Vec<u8>,
+    /// Units the export slots have asked the economy for, none on the way yet.
+    pub wanted: BTreeMap<Id, u8>,
     /// Slots holding imported goods (offered to the eco-sector).
     pub imports: Vec<Id>,
+}
+
+/// Where a bearer is on his journey.
+pub mod leg {
+    pub const TO_SOURCE: u8 = 0;
+    pub const TO_TARGET: u8 = 1;
+    pub const HOME: u8 = 2;
+    /// Stands at the source and is loaded.
+    pub const LOADING: u8 = 3;
+    /// Stands at the destination and is unloaded.
+    pub const UNLOADING: u8 = 4;
 }
 
 /// A vehicle's trade run: load at `from`, unload at `to`.
@@ -37,12 +62,52 @@ pub struct Run {
     pub from: Id,
     pub to: Id,
     pub to_uid: u32,
-    /// 0 = driving to the source, 1 = loaded, driving to the destination.
+    /// See [`leg`].
     pub phase: u8,
     /// Current goal cell.
     pub at: Pos,
-    /// Reserved units: (pile, good, n).
+    /// Reserved units (pile, good, n): only in savegames of old versions.
     pub res: Vec<(Id, u8, u8)>,
+    /// Where he was called from.
+    pub home: Option<Pos>,
+}
+
+/// Who carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bearer {
+    Donkey,
+    Cart,
+    Ship,
+}
+
+/// A bearer under way.
+#[derive(Debug, Clone, Copy)]
+struct Trip {
+    id: Id,
+    owner: u8,
+    by: Bearer,
+    from: Id,
+    to: Id,
+    to_uid: u32,
+    leg: u8,
+}
+
+/// Units of `g` that still go aboard: every eight of a good take a slot.
+fn room(load: &[(u8, u8)], g: u8, cap: u32, pile: u32) -> u32 {
+    let slots = cap.div_ceil(pile);
+    let used: u32 = load.iter().map(|&(_, n)| (n as u32).div_ceil(pile)).sum();
+    let has = load.iter().find(|x| x.0 == g).map_or(0, |x| x.1 as u32);
+    let total: u32 = load.iter().map(|x| x.1 as u32).sum();
+    let open = has.div_ceil(pile) * pile - has;
+    (open + slots.saturating_sub(used) * pile).min(cap.saturating_sub(total))
+}
+
+/// The cells of a straight line, both ends included.
+fn line(a: Pos, b: Pos) -> Vec<Pos> {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let n = dx.abs().max(dy.abs());
+    let at = |d: i32, i: i32| if n == 0 { 0 } else { (2 * d * i + n * d.signum()) / (2 * n) };
+    (0..=n).map(|i| a.offset(at(dx, i), at(dy, i))).collect()
 }
 
 /// What a settler under `Activity::Courier` does.
@@ -67,17 +132,20 @@ pub enum Courier {
         good: u8,
         phase: u8,
     },
+    /// A donkey on its way to a finished cart.
+    Harness { uid: u32, cart: Id, cart_uid: u32 },
     /// Trade bearer (carrier or donkey).
     Trade {
         uid: u32,
         from: Id,
         to: Id,
         to_uid: u32,
-        /// Reserved units at the source: (pile, good, n).
+        /// Reserved units at the source (pile, good, n): only in savegames of
+        /// old versions.
         res: Vec<(Id, u8, u8)>,
         /// Goods carried.
         load: Vec<(u8, u8)>,
-        /// 0 to the source, 1 to the destination, 2 donkey walking home.
+        /// See [`leg`].
         phase: u8,
         home: Pos,
     },
@@ -137,6 +205,8 @@ impl Game {
             target: 0,
             target_uid: 0,
             orders: vec![0; good::COUNT],
+            leave: vec![0; good::COUNT],
+            wanted: BTreeMap::new(),
             imports: Vec::new(),
         });
         if t.uid != uid {
@@ -145,52 +215,80 @@ impl Game {
                 target: 0,
                 target_uid: 0,
                 orders: vec![0; good::COUNT],
+                leave: vec![0; good::COUNT],
+                wanted: BTreeMap::new(),
                 imports: Vec::new(),
             };
         }
         Some(t)
     }
 
+    /// May goods go from trade building `b` to `target`? Between ports over
+    /// water, otherwise over land, so to the same land sector.
+    pub fn trade_possible(&self, b: Id, target: Id) -> bool {
+        let (Some(e), Some(te)) = (self.entities.get(b), self.entities.get(target)) else {
+            return false;
+        };
+        let (Some(x), Some(y)) = (self.entities.building(b), self.entities.building(target)) else {
+            return false;
+        };
+        let good = |b: &crate::entity::Building| b.site.is_none() && is_trade_building(b.btype);
+        if b == target || !te.alive || te.owner != e.owner || !good(x) || !good(y) {
+            return false;
+        }
+        if is_port(x.btype) && is_port(y.btype) {
+            return true;
+        }
+        let sector = |id: Id| self.flag_of(id).map_or(0, |p| self.land_sector(p));
+        sector(b) != 0 && sector(b) == sector(target)
+    }
+
+    fn land_sector(&self, p: Pos) -> u32 {
+        if self.world.inside(p) { self.tiling().sector(&self.world, p) as u32 } else { 0 }
+    }
+
     pub(crate) fn set_trade_target(&mut self, b: Id, target: Id) {
-        let Some((owner, bt)) = self
-            .entities
-            .get(b)
-            .and_then(|e| Some((e.owner, self.entities.building(b)?.btype)))
-        else {
-            return;
-        };
-        let (tuid, ok) = if target == 0 {
-            (0, true)
-        } else {
-            match self.entities.get(target) {
-                Some(te) if te.alive && te.owner == owner && target != b => {
-                    let tb = self.entities.building(target).map_or(0, |x| x.btype);
-                    let ok = self
-                        .entities
-                        .building(target)
-                        .is_some_and(|x| x.site.is_none())
-                        && is_trade_building(tb)
-                        && is_port(tb) == is_port(bt);
-                    (te.uid, ok)
-                }
-                _ => (0, false),
-            }
-        };
-        if !ok {
+        if target != 0 && !self.trade_possible(b, target) {
             return;
         }
-        if let Some(t) = self.trade_entry(b) {
-            t.target = target;
-            t.target_uid = tuid;
+        let uid = if target == 0 { 0 } else { self.entities.get(target).map_or(0, |e| e.uid) };
+        let Some(t) = self.trade_entry(b) else { return };
+        t.target = target;
+        t.target_uid = uid;
+        if target == 0 {
+            for t in self.trips().into_iter().filter(|t| t.from == b && t.leg == leg::TO_SOURCE) {
+                self.trade_go_home(&t);
+            }
         }
     }
 
+    /// The player wants `count` units of `g` to leave from now on
+    /// ([`ALWAYS`] = continuously).
     pub(crate) fn set_trade_order(&mut self, b: Id, g: u8, count: u8) {
         if g == 0 || g as usize >= good::COUNT {
             return;
         }
-        if let Some(t) = self.trade_entry(b) {
-            t.orders[g as usize] = count.min(100);
+        self.trade_upgrade(b);
+        let Some(t) = self.trade_entry(b) else { return };
+        let i = g as usize;
+        let count = count.min(ALWAYS);
+        let change = count as i32 - t.leave[i] as i32;
+        let orders = t.orders[i] as i32 + change;
+        (t.orders[i], t.leave[i]) = if count == ALWAYS || orders > ALWAYS as i32 {
+            (ALWAYS, ALWAYS)
+        } else if count == 0 || orders < 0 {
+            (0, 0)
+        } else {
+            (orders as u8, count)
+        };
+        if t.leave[i] == 0 {
+            let slots: Vec<Id> = t.wanted.keys().copied().collect();
+            for p in slots {
+                if self.entities.pile(p).is_none_or(|s| s.good == g) {
+                    self.veh.trade.get_mut(&b).unwrap().wanted.remove(&p);
+                    self.release_slot_if_empty(p);
+                }
+            }
         }
     }
 
@@ -207,13 +305,36 @@ impl Game {
             .map_or(0, |t| t.target)
     }
 
+    /// The way goods take from trade building `b` to its destination, from
+    /// building to building (for the map).
+    pub fn trade_route(&self, b: Id) -> Vec<Pos> {
+        let target = self.trade_target(b);
+        let (Some(from), Some(to)) = (self.entities.get(b), self.entities.get(target)) else {
+            return Vec::new();
+        };
+        let port = |id: Id| self.entities.building(id).is_some_and(|x| is_port(x.btype));
+        let ships = port(b) && port(target);
+        let end = |id: Id| if ships { self.dock_of(id) } else { self.flag_of(id) };
+        let (Some(start), Some(goal)) = (end(b), end(target)) else {
+            return Vec::new();
+        };
+        let mut way = line(from.pos, start);
+        let mut at = start;
+        for d in self.route(ships, 0, start, goal, false).unwrap_or_default().into_iter().rev() {
+            at = at.step(d);
+            way.push(at);
+        }
+        way.extend(line(at, to.pos).into_iter().skip(1));
+        way
+    }
+
     /// Is this trade slot offered to the eco-sector? Storage areas: yes;
-    /// market places/ports: only import slots.
+    /// market places/ports: import slots, all while they are stopped.
     pub fn trade_slot_offered(&self, pile: Id, b: Id) -> bool {
         let Some(bt) = self.entities.building(b) else {
             return true;
         };
-        if !is_trade_building(bt.btype) {
+        if !is_trade_building(bt.btype) || !bt.working {
             return true;
         }
         self.veh
@@ -222,311 +343,666 @@ impl Game {
             .is_some_and(|t| t.imports.contains(&pile))
     }
 
+    /// Units a slot still asks the economy for.
+    pub(crate) fn trade_wanted(&self, pile: Id) -> u8 {
+        let b = self.entities.pile(pile).map_or(0, |p| p.building);
+        self.veh.trade.get(&b).and_then(|t| t.wanted.get(&pile)).copied().unwrap_or(0)
+    }
+
     /// Export slot of trade building `b` that takes a delivery of `g`.
     pub fn trade_input_slot(&self, b: Id, g: u8) -> Option<Id> {
-        let bt = self.entities.building(b)?;
-        if !is_trade_building(bt.btype) {
-            return None;
-        }
         let t = self.veh.trade.get(&b)?;
-        bt.piles.iter().copied().find(|&p| {
-            !t.imports.contains(&p)
-                && self
-                    .entities
-                    .pile(p)
-                    .is_some_and(|x| x.role == PileRole::Trade && x.good == g && x.has_space(self.numbers().pile as u8))
+        let bt = self.entities.building(b)?;
+        bt.piles.iter().copied().find(|p| {
+            t.wanted.get(p).is_some_and(|&n| n > 0) && self.entities.pile(*p).is_some_and(|s| s.good == g)
         })
     }
 
-    fn export_slots(&self, b: Id) -> Vec<Id> {
-        let imports = self
-            .veh
-            .trade
-            .get(&b)
-            .map(|t| t.imports.clone())
-            .unwrap_or_default();
+    /// A carrier has been sent with one unit for slot `pile`.
+    pub(crate) fn trade_unit_sent(&mut self, pile: Id) {
+        let b = self.entities.pile(pile).map_or(0, |p| p.building);
+        if let Some(n) = self.veh.trade.get_mut(&b).and_then(|t| t.wanted.get_mut(&pile)) {
+            *n = n.saturating_sub(1);
+        }
+    }
+
+    /// `n` units of `g` have been put into slot `pile` of trade building `b`: an
+    /// export slot counts its order down. Returns false for other slots.
+    pub(crate) fn trade_unit_arrived(&mut self, b: Id, pile: Id, g: u8, n: u8) -> bool {
+        let Some(t) = self.veh.trade.get_mut(&b) else {
+            return false;
+        };
+        if t.imports.contains(&pile) {
+            return false;
+        }
+        if let Some(o) = t.orders.get_mut(g as usize) {
+            if *o != ALWAYS {
+                *o = o.saturating_sub(n);
+            }
+        }
+        true
+    }
+
+    fn trade_slots(&self, b: Id) -> Vec<Id> {
         self.entities.building(b).map_or(Vec::new(), |x| {
-            x.piles
-                .iter()
-                .copied()
-                .filter(|p| !imports.contains(p))
-                .filter(|&p| {
-                    self.entities
-                        .pile(p)
-                        .is_some_and(|x| x.role == PileRole::Trade)
-                })
+            (x.piles.iter().copied())
+                .filter(|&p| self.entities.pile(p).is_some_and(|x| x.role == PileRole::Trade))
                 .collect()
         })
     }
 
-    fn slot_is_free(&self, p: Id) -> bool {
-        self.entities
-            .pile(p)
-            .is_some_and(|s| s.good == 0 || (s.amount == 0 && s.coming == 0 && s.leaving == 0))
+    fn export_slots(&self, b: Id) -> Vec<Id> {
+        let mut slots = self.trade_slots(b);
+        let t = self.veh.trade.get(&b);
+        slots.retain(|p| {
+            t.is_some_and(|t| !t.imports.contains(p)) && self.entities.pile(*p).is_some_and(|s| s.good != 0)
+        });
+        slots
     }
 
-    /// Every 31 ticks: requests for export goods and dispatch of bearers.
-    pub(crate) fn trade_update(&mut self) {
-        let ids: Vec<Id> = self.veh.trade.keys().copied().collect();
-        for b in ids {
-            let Some(t) = self.veh.trade.get(&b).cloned() else {
-                continue;
-            };
-            if !self.trade_alive(b, t.uid) {
-                self.veh.trade.remove(&b);
-                continue;
-            }
-            // emptied import slots become export slots again
-            let imports: Vec<Id> = t
-                .imports
-                .iter()
-                .copied()
-                .filter(|&p| {
-                    self.entities.pile(p).is_some_and(|s| {
-                        s.good != 0 && (s.amount > 0 || s.coming > 0 || s.leaving > 0)
-                    })
-                })
-                .collect();
-            for &p in &t.imports {
-                if !imports.contains(&p) {
-                    if let Some(s) = self.entities.pile_mut(p) {
-                        if s.amount == 0 && s.coming == 0 && s.leaving == 0 {
-                            s.good = 0;
-                        }
-                    }
-                }
-            }
-            self.veh.trade.get_mut(&b).unwrap().imports = imports;
-            let working = self.entities.building(b).is_some_and(|x| x.working);
-            if !working || !self.trade_alive(t.target, t.target_uid) {
-                continue;
-            }
-            self.trade_requests(b);
-            self.trade_dispatch(b);
-        }
-    }
-
-    /// Export slots request the ordered goods.
-    fn trade_requests(&mut self, b: Id) {
-        let orders = self.veh.trade[&b].orders.clone();
-        let slots = self.export_slots(b);
-        for (g, &o) in orders.iter().enumerate() {
-            if o == 0 {
-                continue;
-            }
-            let g = g as u8;
-            let held: u32 = slots
-                .iter()
-                .filter_map(|&p| self.entities.pile(p))
-                .filter(|s| s.good == g)
-                .map(|s| (s.amount - s.leaving.min(s.amount)) as u32 + s.coming as u32)
-                .sum();
-            if o != 100 && held >= o as u32 {
-                continue;
-            }
-            let has = slots.iter().any(|&p| {
-                self.entities
-                    .pile(p)
-                    .is_some_and(|s| s.good == g && s.has_space(self.numbers().pile as u8))
-            });
-            if !has {
-                let Some(&free) = slots.iter().find(|&&p| self.slot_is_free(p)) else {
-                    continue;
-                };
-                self.entities.pile_mut(free).unwrap().good = g;
-            }
-            self.requests[g as usize].push(b);
-        }
-    }
-
-    /// Reserve up to `cap` waiting export units of `b` (orders count down).
-    fn reserve_exports(&mut self, b: Id, cap: u32) -> Vec<(Id, u8, u8)> {
-        let mut left = cap;
-        let mut res = Vec::new();
-        for p in self.export_slots(b) {
-            if left == 0 {
-                break;
-            }
-            let Some(s) = self.entities.pile(p) else {
-                continue;
-            };
-            let (g, avail) = (s.good, s.available());
-            if g == 0 || avail == 0 {
-                continue;
-            }
-            let k = (avail as u32).min(left) as u8;
-            self.entities.pile_mut(p).unwrap().leaving += k;
-            left -= k as u32;
-            res.push((p, g, k));
-            if let Some(o) = self
-                .veh
-                .trade
-                .get_mut(&b)
-                .and_then(|t| t.orders.get_mut(g as usize))
-            {
-                if *o != 100 {
-                    *o = o.saturating_sub(k);
-                }
-            }
-        }
-        res
-    }
-
-    fn waiting_exports(&self, b: Id) -> u32 {
-        self.export_slots(b)
-            .iter()
-            .filter_map(|&p| self.entities.pile(p))
-            .filter(|s| s.good != 0)
-            .map(|s| s.available() as u32)
+    /// Room for good `g` in the slots of trade building `b`.
+    fn trade_space(&self, b: Id, g: u8) -> u32 {
+        let pile = self.numbers().pile as u32;
+        (self.trade_slots(b).iter())
+            .filter_map(|&p| self.entities.pile(p).map(|s| (p, s)))
+            .map(|(p, s)| match s.good {
+                0 => pile,
+                x if x == g => pile.saturating_sub(s.amount as u32 + s.coming as u32 + self.trade_wanted(p) as u32),
+                _ => 0,
+            })
             .sum()
     }
 
-    /// Send waiting exports on their way (transport means).
-    fn trade_dispatch(&mut self, b: Id) {
-        let t = self.veh.trade[&b].clone();
-        let Some((owner, btype)) = self
-            .entities
-            .get(b)
-            .and_then(|e| Some((e.owner, self.entities.building(b)?.btype)))
-        else {
+    /// Savegames of old versions know only one number per good.
+    fn trade_upgrade(&mut self, b: Id) {
+        if self.veh.trade.get(&b).is_none_or(|t| t.leave.len() == good::COUNT) {
             return;
+        }
+        let slots = self.export_slots(b);
+        let held = |g: u8| -> u8 {
+            (slots.iter().filter_map(|&p| self.entities.pile(p)))
+                .filter(|s| s.good == g)
+                .fold(0, |n, s| n.saturating_add(s.amount.saturating_sub(s.leaving)))
         };
-        let (Some(sflag), Some(dflag)) = (self.flag_of(b), self.flag_of(t.target)) else {
-            return;
-        };
-        // the job size: units still ordered (the waiting ones included)
-        let ordered: u32 = t
-            .orders
-            .iter()
-            .map(|&o| if o == 100 { 1000 } else { o as u32 })
-            .sum();
-        for _ in 0..4 {
-            let n = self.waiting_exports(b);
-            if n == 0 {
-                return;
+        let held: Vec<u8> = (0..good::COUNT).map(|g| held(g as u8)).collect();
+        let t = self.veh.trade.get_mut(&b).unwrap();
+        t.leave = t.orders.clone();
+        for (o, h) in t.orders.iter_mut().zip(held) {
+            if *o != ALWAYS {
+                *o = o.saturating_sub(h);
             }
-            let total = n.max(ordered);
-            if is_port(btype) {
-                // a transport ship of the owner, nearest to the dock
-                let Some(dock) = self.dock_of(b) else { return };
-                let ship = self
-                    .vehicles_of(owner)
-                    .into_iter()
-                    .filter(|&id| {
-                        let v = self.entities.vehicle(id).unwrap();
-                        v.vtype == vt::TRANSPORT
-                            && v.ready()
-                            && v.aboard == 0
-                            && v.order == Order::None
-                            && v.goods.is_empty()
-                    })
-                    .min_by_key(|&id| (self.entities.get(id).unwrap().pos.dist(dock), id));
-                let Some(ship) = ship else { return };
-                let load = self.numbers().ship_load as u32;
-                if n < total.min(if load > 0 { load.min(16) } else { 16 }) {
-                    return; // the ship waits for a load
-                }
-                let piles = self
-                    .rules()
-                    .config
-                    .int("Vehicle", "TransportShipMaxPiles", 8)
-                    .clamp(1, 64) as u32;
-                let res = self.reserve_exports(b, if load > 0 { load } else { piles * 8 });
-                let v = self.entities.vehicle_mut(ship).unwrap();
-                v.order = Order::Trade(Run {
-                    from: b,
-                    to: t.target,
-                    to_uid: t.target_uid,
-                    phase: 0,
-                    at: dock,
-                    res,
-                });
-                v.path.clear();
-                self.sched.register(ship, 1);
+        }
+    }
+
+    /// Does trade building `b` work? A port needs its worker.
+    fn trade_open(&self, b: Id) -> bool {
+        let b = self.entities.building(b);
+        b.is_some_and(|x| x.working && (x.worker_inside || !is_port(x.btype)))
+    }
+
+    /// Every tick: trade buildings look after their goods and bearers, their
+    /// export slots ask for goods.
+    pub(crate) fn trade_update(&mut self) {
+        let ids: Vec<Id> = self.veh.trade.keys().copied().collect();
+        for b in ids {
+            let now = |every: u32, id: Id| (self.tick + id as u32) % every == 0;
+            let asks: Vec<Id> = (self.veh.trade[&b].wanted.iter())
+                .filter(|&(&p, &n)| n > 0 && now(crate::eco::PILE_TICKS, p))
+                .map(|(&p, _)| p)
+                .collect();
+            let turn = now(PACE, b);
+            let uid = self.veh.trade[&b].uid;
+            if !self.trade_alive(b, uid) {
+                self.trade_closed(b, true);
+                self.veh.trade.remove(&b);
                 continue;
             }
-            // land: same land sector required
-            let sec = |g: &Game, p: Pos| {
-                if g.world.inside(p) {
-                    g.tiling().sector(&g.world, p)
-                } else {
-                    0
+            if !self.trade_open(b) {
+                if turn && self.entities.building(b).is_some_and(|x| !x.working) {
+                    self.trade_closed(b, false);
                 }
+                continue;
+            }
+            for p in asks {
+                if let Some(g) = self.entities.pile(p).map(|s| s.good).filter(|&g| g != 0) {
+                    self.requests[g as usize].push(b);
+                }
+            }
+            if !turn {
+                continue;
+            }
+            self.trade_upgrade(b);
+            let target = self.trade_target(b);
+            let target_open = target != 0 && self.trade_open(target);
+            for g in 1..good::COUNT as u8 {
+                self.trade_ask(b, g);
+            }
+            if target_open {
+                self.trade_call(b, target);
+            }
+            if target != 0 {
+                self.trade_load(b, target);
+            }
+            self.trade_unload(b);
+            self.trade_tidy(b);
+        }
+    }
+
+    /// The export slots of `b` for good `g`: what has been brought here counts,
+    /// the rest is asked for in at most [`EXPORT_SLOTS`] slots.
+    fn trade_ask(&mut self, b: Id, g: u8) {
+        let t = &self.veh.trade[&b];
+        let i = g as usize;
+        if t.orders[i] == 0 {
+            return;
+        }
+        let pile = self.numbers().pile as u32;
+        let mut exports = self.export_slots(b);
+        exports.retain(|&p| self.entities.pile(p).is_some_and(|s| s.good == g));
+        let under_way: u32 = exports
+            .iter()
+            .map(|&p| self.trade_wanted(p) as u32 + self.entities.pile(p).map_or(0, |s| s.coming as u32))
+            .sum();
+        let mut open = (t.orders[i] as u32).saturating_sub(under_way);
+        if open == 0 {
+            return;
+        }
+        let always = t.orders[i] == ALWAYS;
+        // imports of this good travel on
+        for p in t.imports.clone() {
+            let n = match self.entities.pile(p) {
+                Some(s) if s.good == g => s.amount,
+                _ => 0,
             };
-            let s0 = sec(self, sflag);
-            if s0 == 0 || s0 != sec(self, dflag) {
+            if n == 0 {
+                continue;
+            }
+            exports.push(p);
+            let t = self.veh.trade.get_mut(&b).unwrap();
+            t.imports.retain(|&x| x != p);
+            if !always {
+                let k = (n as u32).min(open);
+                t.orders[i] = t.orders[i].saturating_sub(k as u8);
+                open -= k;
+            }
+            if exports.len() >= EXPORT_SLOTS || open == 0 {
                 return;
             }
-            let eco = self.entity_eco(b);
-            let (cart_load, donkey_load) = (self.numbers().cart_load as u32, self.numbers().donkey_load as u8);
-            if total >= cart_load {
-                let cart = self
-                    .vehicles_of(owner)
-                    .into_iter()
-                    .filter(|&id| {
-                        let v = self.entities.vehicle(id).unwrap();
-                        let p = self.entities.get(id).unwrap().pos;
-                        v.vtype == vt::CART
-                            && !v.foundation
-                            && v.ready()
-                            && v.aboard == 0
-                            && v.order == Order::None
-                            && v.goods.is_empty()
-                            && sec(self, p) == s0
-                    })
-                    .min_by_key(|&id| (self.entities.get(id).unwrap().pos.dist(sflag), id));
-                if let Some(cart) = cart {
-                    if n < total.min(cart_load) {
-                        return; // the cart waits for a full load
+        }
+        if exports.len() >= EXPORT_SLOTS {
+            return;
+        }
+        for &p in &exports {
+            let s = self.entities.pile(p).unwrap();
+            let free = pile.saturating_sub(s.amount as u32 + s.coming as u32 + self.trade_wanted(p) as u32);
+            let k = free.min(open);
+            if k > 0 {
+                *self.veh.trade.get_mut(&b).unwrap().wanted.entry(p).or_insert(0) += k as u8;
+                open -= k;
+            }
+        }
+        if open == 0 {
+            return;
+        }
+        // new slots only for what the economy has
+        let free: Vec<Id> = (self.trade_slots(b).into_iter())
+            .filter(|&p| self.entities.pile(p).is_some_and(|s| s.good == 0))
+            .collect();
+        if free.is_empty() || self.trade_offer(b, g) == 0 {
+            return;
+        }
+        for p in free {
+            if exports.len() >= EXPORT_SLOTS || open == 0 {
+                return;
+            }
+            let k = pile.min(open);
+            self.entities.pile_mut(p).unwrap().good = g;
+            let t = self.veh.trade.get_mut(&b).unwrap();
+            t.imports.retain(|&x| x != p);
+            t.wanted.insert(p, k as u8);
+            exports.push(p);
+            if !always {
+                open -= k;
+            }
+        }
+    }
+
+    /// Units of `g` the economy around `b` offers.
+    fn trade_offer(&self, b: Id, g: u8) -> u32 {
+        let eco = self.entity_eco(b);
+        (self.entities.iter())
+            .filter_map(|e| match &e.kind {
+                Kind::Pile(p) if e.alive && p.good == g => Some((e, p.available())),
+                _ => None,
+            })
+            .filter(|(e, n)| *n > 0 && self.pile_offered(e.id) && self.eco_of(e.pos) == eco)
+            .map(|(_, n)| n as u32)
+            .sum()
+    }
+
+    /// All trade bearers under way.
+    fn trips(&self) -> Vec<Trip> {
+        let owner = |id: Id| self.entities.get(id).filter(|e| e.alive).map(|e| (e.owner, e.uid));
+        let mut out: Vec<Trip> = Vec::new();
+        for (&id, c) in &self.veh.couriers {
+            let &Courier::Trade { uid, from, to, to_uid, phase, .. } = c else {
+                continue;
+            };
+            if let Some((owner, _)) = owner(id).filter(|o| o.1 == uid) {
+                out.push(Trip { id, owner, by: Bearer::Donkey, from, to, to_uid, leg: phase });
+            }
+        }
+        for &id in self.veh.ids.keys() {
+            let Some(v) = self.entities.vehicle(id) else {
+                continue;
+            };
+            if let (Order::Trade(r), Some((owner, _))) = (&v.order, owner(id)) {
+                let by = if is_wheeler(v.vtype) { Bearer::Cart } else { Bearer::Ship };
+                out.push(Trip { id, owner, by, from: r.from, to: r.to, to_uid: r.to_uid, leg: r.phase });
+            }
+        }
+        out
+    }
+
+    /// Call a bearer to `b` if there is something to carry and nobody comes.
+    fn trade_call(&mut self, b: Id, target: Id) {
+        let some = (self.export_slots(b).iter())
+            .filter_map(|&p| self.entities.pile(p))
+            .any(|s| s.amount > 0 || s.coming > 0);
+        if !some {
+            return;
+        }
+        let total: u32 = (self.veh.trade[&b].leave.iter().enumerate())
+            .filter(|&(g, &n)| n > 0 && self.trade_space(target, g as u8) > 0)
+            .map(|(_, &n)| n as u32)
+            .sum();
+        if total == 0 {
+            return;
+        }
+        let port = |id: Id| self.entities.building(id).is_some_and(|x| is_port(x.btype));
+        let ships = port(b) && port(target);
+        let busy = self.trips().iter().any(|t| {
+            (t.by == Bearer::Ship) == ships
+                && (t.from == b && matches!(t.leg, leg::TO_SOURCE | leg::LOADING)
+                    || t.to == b && matches!(t.leg, leg::TO_TARGET | leg::UNLOADING))
+        });
+        if busy {
+            return;
+        }
+        let order: &[Bearer] = match () {
+            _ if ships => &[Bearer::Ship],
+            _ if total <= self.numbers().donkey_load as u32 => &[Bearer::Donkey, Bearer::Cart],
+            _ => &[Bearer::Cart, Bearer::Donkey],
+        };
+        for &by in order {
+            if let Some(id) = self.nearest_bearer(b, by) {
+                self.trade_send_for(b, by, id);
+                return;
+            }
+        }
+    }
+
+    /// The nearest donkey, cart or transport ship without work.
+    fn nearest_bearer(&self, b: Id, by: Bearer) -> Option<Id> {
+        let owner = self.entities.get(b)?.owner;
+        let at = if by == Bearer::Ship { self.dock_of(b)? } else { self.flag_of(b)? };
+        let sector = self.land_sector(at);
+        let near = |id: &Id| (self.entities.get(*id).map_or(i32::MAX, |e| e.pos.dist(at)), *id);
+        let here = |id: Id| self.entities.get(id).is_some_and(|e| self.land_sector(e.pos) == sector);
+        if by == Bearer::Donkey {
+            return (self.entities.iter())
+                .filter(|e| e.alive && e.owner == owner)
+                .filter(|e| match &e.kind {
+                    Kind::Settler(s) if s.stype == settler::DONKEY && !s.strike && s.carrying == 0 => {
+                        match self.veh.couriers.get(&e.id) {
+                            None => s.is_idle() && s.home == 0,
+                            Some(Courier::Trade { phase, .. }) => *phase == leg::HOME,
+                            Some(_) => false,
+                        }
                     }
-                    let res = self.reserve_exports(b, cart_load);
-                    let at = self.vehicle_goal_near(vt::CART, sflag);
-                    let v = self.entities.vehicle_mut(cart).unwrap();
-                    v.order = Order::Trade(Run {
-                        from: b,
-                        to: t.target,
-                        to_uid: t.target_uid,
-                        phase: 0,
-                        at,
-                        res,
-                    });
-                    v.path.clear();
-                    self.sched.register(cart, 1);
-                    continue;
+                    _ => false,
+                })
+                .map(|e| e.id)
+                .filter(|&id| here(id))
+                .min_by_key(near);
+        }
+        let vtype = if by == Bearer::Ship { vt::TRANSPORT } else { vt::CART };
+        (self.vehicles_of(owner).into_iter())
+            .filter(|&id| {
+                self.entities.vehicle(id).is_some_and(|v| {
+                    let free = match &v.order {
+                        Order::None => true,
+                        Order::Trade(r) => r.phase == leg::HOME,
+                        _ => false,
+                    };
+                    v.vtype == vtype && !v.foundation && v.ready() && v.aboard == 0 && v.goods.is_empty() && free
+                })
+            })
+            .filter(|&id| by == Bearer::Ship || here(id))
+            .min_by_key(near)
+    }
+
+    /// Bearer `id` comes to `b` to be loaded.
+    fn trade_send_for(&mut self, b: Id, by: Bearer, id: Id) {
+        let e = self.entities.get(id).unwrap();
+        let (uid, home) = (e.uid, e.pos);
+        if by == Bearer::Donkey {
+            let trade = Courier::Trade {
+                uid,
+                from: b,
+                to: 0,
+                to_uid: 0,
+                res: Vec::new(),
+                load: Vec::new(),
+                phase: leg::TO_SOURCE,
+                home,
+            };
+            if self.veh.couriers.insert(id, trade).is_none() {
+                self.start_activity(id, Activity::Courier);
+            }
+            return;
+        }
+        let run = Run {
+            from: b,
+            to: 0,
+            to_uid: 0,
+            phase: leg::TO_SOURCE,
+            at: home,
+            res: Vec::new(),
+            home: Some(home),
+        };
+        self.entities.vehicle_mut(id).unwrap().order = Order::Trade(run);
+        let trip = Trip { id, owner: 0, by, from: b, to: 0, to_uid: 0, leg: leg::TO_SOURCE };
+        self.start_leg(&trip);
+    }
+
+    /// The bearer starts on the leg in `t`.
+    fn start_leg(&mut self, t: &Trip) {
+        if t.by == Bearer::Donkey {
+            if let Some(Courier::Trade { from, to, to_uid, phase, .. }) = self.veh.couriers.get_mut(&t.id) {
+                (*from, *to, *to_uid, *phase) = (t.from, t.to, t.to_uid, t.leg);
+            }
+            return;
+        }
+        let place = match t.leg {
+            leg::TO_SOURCE => t.from,
+            leg::TO_TARGET => t.to,
+            _ => 0,
+        };
+        let goal = match t.by {
+            _ if place == 0 => None,
+            Bearer::Ship => self.dock_of(place),
+            _ => self.flag_of(place).map(|f| self.vehicle_goal_near(vt::CART, f)),
+        };
+        let Some(v) = self.entities.vehicle_mut(t.id) else {
+            return;
+        };
+        if let Order::Trade(r) = &mut v.order {
+            (r.from, r.to, r.to_uid, r.phase) = (t.from, t.to, t.to_uid, t.leg);
+            r.at = goal.unwrap_or(r.at);
+        }
+        v.path.clear();
+        self.sched.register(t.id, 1);
+    }
+
+    fn trade_goods_of(&self, id: Id) -> Vec<(u8, u8)> {
+        match (self.veh.couriers.get(&id), self.entities.vehicle(id)) {
+            (Some(Courier::Trade { load, .. }), _) => load.clone(),
+            (_, Some(v)) => v.goods.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn set_trade_goods(&mut self, id: Id, mut goods: Vec<(u8, u8)>) {
+        goods.retain(|x| x.1 > 0);
+        if let Some(v) = self.entities.vehicle_mut(id) {
+            v.goods = goods;
+        } else if let Some(Courier::Trade { load, .. }) = self.veh.couriers.get_mut(&id) {
+            let first = goods.first().map_or(0, |x| x.0);
+            *load = goods;
+            if let Some(s) = self.entities.settler_mut(id) {
+                s.carrying = first;
+            }
+        }
+    }
+
+    /// Put down what bearer `id` carries.
+    fn trade_drop(&mut self, id: Id) {
+        let pos = self.entities.get(id).map_or(Pos::default(), |e| e.pos);
+        for (g, n) in self.trade_goods_of(id) {
+            self.drop_goods(pos, g, n);
+        }
+        self.set_trade_goods(id, Vec::new());
+    }
+
+    /// The bearer has no more to do: he puts down what he has and goes back to
+    /// where he was called; a donkey only within his own land.
+    fn trade_go_home(&mut self, t: &Trip) {
+        self.trade_drop(t.id);
+        let pos = self.entities.get(t.id).map_or(Pos::default(), |e| e.pos);
+        let gone = Trip { from: 0, to: 0, to_uid: 0, leg: leg::HOME, ..*t };
+        if t.by == Bearer::Donkey {
+            let home = match self.veh.couriers.get(&t.id) {
+                Some(&Courier::Trade { home, .. }) => home,
+                _ => return,
+            };
+            if self.eco_of(home) == self.eco_of(pos) {
+                self.start_leg(&gone);
+            } else {
+                self.veh.couriers.remove(&t.id);
+                self.release_settler(t.id);
+            }
+            return;
+        }
+        let home = match self.entities.vehicle(t.id).map(|v| &v.order) {
+            Some(Order::Trade(r)) => r.home,
+            _ => return,
+        };
+        self.start_leg(&gone);
+        if let Some(v) = self.entities.vehicle_mut(t.id) {
+            match home.filter(|&h| h != pos) {
+                Some(h) => {
+                    if let Order::Trade(r) = &mut v.order {
+                        r.at = h;
+                    }
+                }
+                None => v.order = Order::None,
+            }
+        }
+    }
+
+    /// The destination is gone or closed: back to the source with everything.
+    fn trade_turn_back(&mut self, t: &Trip) {
+        let uid = self.veh.trade.get(&t.from).map_or(0, |x| x.uid);
+        if t.from != 0 && self.trade_alive(t.from, uid) {
+            self.start_leg(&Trip { from: 0, to: t.from, to_uid: uid, leg: leg::TO_TARGET, ..*t });
+        } else {
+            self.trade_go_home(t);
+        }
+    }
+
+    /// Trade building `b` is stopped (or `gone`): bearers on their way there
+    /// turn round.
+    fn trade_closed(&mut self, b: Id, gone: bool) {
+        for t in self.trips() {
+            let (out, home) = (t.from == b, t.to == b);
+            match t.leg {
+                leg::TO_SOURCE if out => self.trade_go_home(&t),
+                leg::TO_TARGET if home => self.trade_turn_back(&t),
+                leg::LOADING if out && gone => {
+                    let to = self.veh.trade.get(&b).map_or((0, 0), |x| (x.target, x.target_uid));
+                    if self.trade_alive(to.0, to.1) {
+                        self.start_leg(&Trip { from: 0, to: to.0, to_uid: to.1, leg: leg::TO_TARGET, ..t });
+                    } else {
+                        self.trade_go_home(&t);
+                    }
+                }
+                leg::UNLOADING if home && gone => self.trade_go_home(&t),
+                _ => {}
+            }
+        }
+    }
+
+    /// Units a bearer takes.
+    fn trade_load_limit(&self, by: Bearer) -> u32 {
+        let n = self.numbers();
+        match by {
+            Bearer::Donkey => n.donkey_load as u32,
+            Bearer::Cart => n.cart_load as u32,
+            Bearer::Ship if n.ship_load > 0 => n.ship_load as u32,
+            Bearer::Ship => {
+                let piles = self.rules().config.int("Vehicle", "TransportShipMaxPiles", 8);
+                piles.clamp(1, 64) as u32 * n.pile as u32
+            }
+        }
+    }
+
+    /// Load the bearer who stands at `b`; he leaves when he is full or
+    /// nothing more comes for him.
+    fn trade_load(&mut self, b: Id, target: Id) {
+        let Some(trip) = self.trips().into_iter().find(|t| t.from == b && t.leg == leg::LOADING) else {
+            return;
+        };
+        let (cap, pile) = (self.trade_load_limit(trip.by), self.numbers().pile as u32);
+        let mut load = self.trade_goods_of(trip.id);
+        let slots = self.export_slots(b);
+        let left = |g: &Game, x: u8| g.veh.trade[&b].leave[x as usize];
+        for &p in &slots {
+            let s = self.entities.pile(p).unwrap();
+            let (g, here) = (s.good, s.amount.saturating_sub(s.leaving));
+            if self.trade_space(target, g) == 0 {
+                continue;
+            }
+            let k = (here.min(left(self, g)) as u32).min(room(&load, g, cap, pile)) as u8;
+            if k == 0 {
+                continue;
+            }
+            self.entities.pile_mut(p).unwrap().amount -= k;
+            match load.iter_mut().find(|x| x.0 == g) {
+                Some(x) => x.1 += k,
+                None => load.push((g, k)),
+            }
+            let n = &mut self.veh.trade.get_mut(&b).unwrap().leave[g as usize];
+            if *n != ALWAYS {
+                *n -= k;
+            }
+            if trip.by == Bearer::Cart {
+                break; // one slot at a time
+            }
+        }
+        // does more come for him?
+        let more = slots.iter().any(|&p| {
+            let s = self.entities.pile(p).unwrap();
+            if left(self, s.good) == 0 || room(&load, s.good, cap, pile) == 0 || self.trade_space(target, s.good) == 0 {
+                return false;
+            }
+            let wanted = self.trade_wanted(p) as u32;
+            s.amount > 0 || s.coming > 0 || wanted > 0 && self.trade_offer(b, s.good) >= wanted
+        });
+        self.set_trade_goods(trip.id, load);
+        if !more {
+            let to_uid = self.entities.get(target).map_or(0, |e| e.uid);
+            self.start_leg(&Trip { to: target, to_uid, leg: leg::TO_TARGET, ..trip });
+        }
+    }
+
+    /// Unload the bearers who stand at `b`: each good into one slot at a time;
+    /// what finds no room is put on the ground.
+    fn trade_unload(&mut self, b: Id) {
+        for t in self.trips().into_iter().filter(|t| t.to == b && t.leg == leg::UNLOADING) {
+            let mut load = self.trade_goods_of(t.id);
+            for (g, n) in &mut load {
+                *n -= self.trade_put(b, *g, *n);
+                if *n > 0 && self.trade_space(b, *g) == 0 {
+                    let at = self.flag_of(b).unwrap_or_default();
+                    self.drop_goods(at, *g, std::mem::take(n));
                 }
             }
-            let donkey = self.nearest_free(owner, eco, settler::DONKEY, sflag);
-            let carrier = self.nearest_free(owner, eco, settler::CARRIER, sflag);
-            let (bearer, cap) = match (donkey, carrier) {
-                (Some(d), _) if total >= 7 => {
-                    if n < total.min(donkey_load as u32) {
-                        return; // the donkey waits for its load
-                    }
-                    (d, donkey_load)
+            let done = load.iter().all(|x| x.1 == 0);
+            self.set_trade_goods(t.id, load);
+            if done {
+                self.veh.events.push(VehEvent::TradeArrived { building: b, owner: t.owner });
+                self.trade_go_home(&t);
+            }
+        }
+    }
+
+    /// Put up to `n` units into one slot of trade building `b`; returns how many.
+    fn trade_put(&mut self, b: Id, g: u8, n: u8) -> u8 {
+        let pile = self.numbers().pile as u8;
+        let slots = self.trade_slots(b);
+        let open = |p: Id| {
+            let s = self.entities.pile(p).unwrap();
+            pile.saturating_sub(s.amount.saturating_add(s.coming).saturating_add(self.trade_wanted(p)))
+        };
+        let same = (slots.iter().copied())
+            .find(|&p| self.entities.pile(p).is_some_and(|s| s.good == g) && open(p) > 0);
+        let free = || slots.iter().copied().find(|&p| self.entities.pile(p).is_some_and(|s| s.good == 0));
+        let (p, k) = match same {
+            Some(p) => (p, n.min(open(p))),
+            None => match free() {
+                Some(p) => (p, n.min(pile)),
+                None => return 0,
+            },
+        };
+        if same.is_none() {
+            self.entities.pile_mut(p).unwrap().good = g;
+            if let Some(t) = self.trade_entry(b) {
+                if !t.imports.contains(&p) {
+                    t.imports.push(p);
                 }
-                (_, Some(c)) => (c, 1),
-                (Some(d), None) => (d, donkey_load),
-                (None, None) => return,
-            };
-            let res = self.reserve_exports(b, cap as u32);
-            let (uid, home) = {
-                let e = self.entities.get(bearer).unwrap();
-                (e.uid, e.pos)
-            };
-            self.veh.couriers.insert(
-                bearer,
-                Courier::Trade {
-                    uid,
-                    from: b,
-                    to: t.target,
-                    to_uid: t.target_uid,
-                    res,
-                    load: Vec::new(),
-                    phase: 0,
-                    home,
-                },
-            );
-            self.start_activity(bearer, Activity::Courier);
+            }
+        }
+        self.entities.pile_mut(p).unwrap().amount += k;
+        if !self.trade_unit_arrived(b, p, g, k) {
+            let btype = self.entities.building(b).map_or(0, |x| x.btype);
+            for _ in 0..k {
+                crate::script_api::good_arrived(self, btype, g);
+            }
+        }
+        k
+    }
+
+    /// Slots that ran empty are free again; what lies in an export slot and
+    /// need not leave any more is offered here.
+    fn trade_tidy(&mut self, b: Id) {
+        for p in self.trade_slots(b) {
+            self.release_slot_if_empty(p);
+            let s = self.entities.pile(p).unwrap();
+            let (g, n) = (s.good, s.amount);
+            let t = self.veh.trade.get_mut(&b).unwrap();
+            if g == 0 {
+                t.imports.retain(|&x| x != p);
+                t.wanted.remove(&p);
+            } else if n > 0 && t.leave[g as usize] == 0 && !t.imports.contains(&p) {
+                t.wanted.remove(&p);
+                t.imports.push(p);
+            }
+        }
+    }
+
+    /// A soldier hits a loaded donkey or cart: the goods fall down, nobody is
+    /// hurt.
+    pub(crate) fn trade_robbed(&mut self, id: Id) {
+        self.trade_drop(id);
+        let Some(t) = self.trips().into_iter().find(|t| t.id == id && t.leg == leg::TO_TARGET) else {
+            return;
+        };
+        if t.by == Bearer::Donkey {
+            self.veh.couriers.remove(&id);
+            self.release_settler(id);
+        } else {
+            self.trade_turn_back(&t);
+        }
+    }
+
+    /// Does `id` carry goods to a trade building? Only then he is worth an
+    /// attack.
+    pub(crate) fn trade_loaded(&self, id: Id) -> bool {
+        match (self.veh.couriers.get(&id), self.entities.vehicle(id)) {
+            (Some(Courier::Trade { load, phase, .. }), _) => *phase == leg::TO_TARGET && !load.is_empty(),
+            (_, Some(v)) => !v.goods.is_empty(),
+            _ => false,
         }
     }
 
@@ -567,107 +1043,52 @@ impl Game {
         }
     }
 
-    /// Put traded goods into the destination's slots (imports); what does
-    /// not fit is put on the ground near `at`.
-    fn deposit_trade(&mut self, to: Id, load: &[(u8, u8)], at: Pos) {
-        let btype = self.entities.building(to).map_or(0, |b| b.btype);
-        let owner = self.entities.get(to).map_or(0, |e| e.owner);
-        for &(g, mut n) in load {
-            while n > 0 {
-                let slots: Vec<Id> = self
-                    .entities
-                    .building(to)
-                    .map_or(Vec::new(), |b| b.piles.clone());
-                let imports = self
-                    .veh
-                    .trade
-                    .get(&to)
-                    .map(|t| t.imports.clone())
-                    .unwrap_or_default();
-                let slot = slots
-                    .iter()
-                    .copied()
-                    .find(|&p| {
-                        imports.contains(&p)
-                            && self
-                                .entities
-                                .pile(p)
-                                .is_some_and(|s| s.good == g && s.has_space(self.numbers().pile as u8))
-                    })
-                    .or_else(|| {
-                        slots.iter().copied().find(|&p| {
-                            self.slot_is_free(p)
-                                && self
-                                    .entities
-                                    .pile(p)
-                                    .is_some_and(|s| s.role == PileRole::Trade)
-                        })
-                    });
-                let Some(slot) = slot else {
-                    self.drop_goods(at, g, n);
-                    break;
-                };
-                let limit = self.numbers().pile as u8;
-                let s = self.entities.pile_mut(slot).unwrap();
-                s.good = g;
-                let k = n.min(limit.saturating_sub(s.amount + s.coming));
-                s.amount += k;
-                n -= k;
-                if let Some(t) = self.trade_entry(to) {
-                    if !t.imports.contains(&slot) {
-                        t.imports.push(slot);
-                    }
-                }
-                crate::script_api::good_arrived(self, btype, g);
-            }
-        }
-        self.veh.events.push(VehEvent::TradeArrived {
-            building: to,
-            owner,
-        });
-    }
-
     // ------------------------------------------------------------ vehicles
 
+    /// A vehicle reached the goal of its trade run.
     pub(crate) fn vehicle_trade_arrived(&mut self, id: Id) {
-        let Some(Order::Trade(mut run)) = self.entities.vehicle(id).map(|v| v.order.clone()) else {
+        let Some(t) = self.trips().into_iter().find(|t| t.id == id) else {
             return;
         };
-        if run.phase == 0 {
-            let load = self.take_reserved(&run.res);
-            run.res.clear();
-            let dest = if is_wheeler(self.entities.vehicle(id).unwrap().vtype) {
-                self.flag_of(run.to)
-                    .map(|f| self.vehicle_goal_near(vt::CART, f))
-            } else {
-                self.dock_of(run.to)
-            };
-            let alive = self.trade_alive(run.to, run.to_uid);
-            let v = self.entities.vehicle_mut(id).unwrap();
-            v.goods = load;
-            match dest {
-                Some(at) if alive => {
-                    run.phase = 1;
-                    run.at = at;
-                    v.order = Order::Trade(run);
-                    v.path.clear();
+        let waits = |g: &mut Game, leg: u8| {
+            if let Some(Order::Trade(r)) = g.entities.vehicle_mut(id).map(|v| &mut v.order) {
+                r.phase = leg;
+            }
+        };
+        match t.leg {
+            leg::TO_SOURCE if self.is_trade(t.from) => {
+                let res = match self.entities.vehicle_mut(id).map(|v| &mut v.order) {
+                    Some(Order::Trade(r)) => std::mem::take(&mut r.res),
+                    _ => Vec::new(),
+                };
+                if !res.is_empty() {
+                    let load = self.take_reserved(&res);
+                    self.set_trade_goods(id, load);
                 }
-                _ => v.order = Order::None,
+                waits(self, leg::LOADING);
             }
-        } else {
-            let load = std::mem::take(&mut self.entities.vehicle_mut(id).unwrap().goods);
-            self.entities.vehicle_mut(id).unwrap().order = Order::None;
-            if self.trade_alive(run.to, run.to_uid) {
-                let at = self.flag_of(run.to).unwrap_or(run.at);
-                self.deposit_trade(run.to, &load, at);
-            } else {
-                self.entities.vehicle_mut(id).unwrap().goods = load;
+            leg::TO_SOURCE => self.trade_go_home(&t),
+            leg::TO_TARGET if self.trade_alive(t.to, t.to_uid) => {
+                self.trade_entry(t.to);
+                waits(self, leg::UNLOADING);
             }
+            leg::TO_TARGET => self.trade_turn_back(&t),
+            leg::HOME => self.entities.vehicle_mut(id).unwrap().order = Order::None,
+            // a stray: its building is no trade building any more
+            leg::LOADING if !self.is_trade(t.from) => self.trade_go_home(&t),
+            leg::UNLOADING if !self.trade_alive(t.to, t.to_uid) => self.trade_go_home(&t),
+            _ => {}
         }
     }
 
+    fn is_trade(&self, b: Id) -> bool {
+        self.veh.trade.get(&b).is_some_and(|t| self.trade_alive(b, t.uid))
+    }
+
+    /// No way: the vehicle puts its goods down and is free.
     pub(crate) fn vehicle_trade_failed(&mut self, id: Id) {
         self.vehicle_trade_cancel(id);
+        self.trade_drop(id);
     }
 
     /// Abort a vehicle's trade run; loaded goods stay aboard.
@@ -785,7 +1206,7 @@ impl Game {
                     self.drop_goods(pos, g, n);
                 }
             }
-            Courier::Board { .. } | Courier::Aboard { .. } => {}
+            Courier::Board { .. } | Courier::Aboard { .. } | Courier::Harness { .. } => {}
         }
         let Some(s) = self.entities.settler_mut(id) else {
             return;
@@ -812,6 +1233,7 @@ impl Game {
             .filter(|(_, c)| match c {
                 Courier::Ammo { vehicle, .. } => *vehicle == vid,
                 Courier::Board { ferry, .. } => *ferry == vid,
+                Courier::Harness { cart, .. } => *cart == vid,
                 _ => false,
             })
             .map(|(&i, _)| i)
@@ -840,6 +1262,27 @@ impl Game {
             |g: &Game, uid: u32| g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid);
         match c {
             Courier::Aboard { .. } => {}
+            Courier::Harness { uid, cart, cart_uid } => {
+                if !uid_ok(self, uid) {
+                    self.veh.couriers.remove(&id);
+                    return;
+                }
+                if !self.vehicle_alive(cart, cart_uid) {
+                    self.courier_released(id);
+                    return;
+                }
+                let at = self.entities.get(cart).unwrap().pos;
+                let there = |g: &Game, near: i32| g.entities.get(id).is_some_and(|e| e.pos.dist(at) <= near);
+                if there(self, 2) {
+                    self.harness(id, cart);
+                    return;
+                }
+                match self.courier_go(id, at, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+                    Ok(Some(t)) => self.sched.register(id, t),
+                    Ok(None) | Err(()) if there(self, 3) => self.harness(id, cart),
+                    Ok(None) | Err(()) => self.courier_released(id),
+                }
+            }
             Courier::Board { uid, at, .. } => {
                 if !uid_ok(self, uid) {
                     self.veh.couriers.remove(&id);
@@ -945,21 +1388,38 @@ impl Game {
                 to,
                 to_uid,
                 res,
-                load,
                 phase,
                 home,
+                ..
             } => {
                 if !uid_ok(self, uid) {
                     self.veh.couriers.remove(&id);
                     return;
                 }
+                let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                let trip = Trip { id, owner, by: Bearer::Donkey, from, to, to_uid, leg: phase };
+                let there = match phase {
+                    leg::TO_SOURCE | leg::LOADING => self.is_trade(from),
+                    leg::TO_TARGET | leg::UNLOADING => self.trade_alive(to, to_uid),
+                    _ => true,
+                };
+                if !there {
+                    match phase {
+                        leg::TO_TARGET => self.trade_turn_back(&trip),
+                        _ => self.trade_go_home(&trip),
+                    }
+                    self.sched.register(id, 1);
+                    return;
+                }
                 let goal = match phase {
-                    0 => self.flag_of(from),
-                    1 => self
-                        .trade_alive(to, to_uid)
-                        .then(|| self.flag_of(to))
-                        .flatten(),
-                    _ => Some(home),
+                    leg::TO_SOURCE => self.flag_of(from),
+                    leg::TO_TARGET => self.flag_of(to),
+                    leg::HOME => Some(home),
+                    _ => {
+                        // he stands while the building loads or unloads him
+                        self.sched.register(id, PACE);
+                        return;
+                    }
                 };
                 let Some(goal) = goal else {
                     self.courier_released(id);
@@ -967,54 +1427,27 @@ impl Game {
                 };
                 match self.courier_go(id, goal, wflag::CLOSE_ENOUGH) {
                     Ok(Some(t)) => self.sched.register(id, t),
-                    Ok(None) => match phase {
-                        0 => {
-                            let got = self.take_reserved(&res);
-                            if got.is_empty() {
-                                self.courier_released(id);
-                                return;
-                            }
-                            let first = got[0].0;
-                            if let Some(s) = self.entities.settler_mut(id) {
-                                s.carrying = first;
-                            }
-                            if let Some(Courier::Trade {
-                                res, load, phase, ..
-                            }) = self.veh.couriers.get_mut(&id)
-                            {
+                    Ok(None) if phase == leg::HOME => {
+                        self.veh.couriers.remove(&id);
+                        self.release_settler(id);
+                    }
+                    Ok(None) => {
+                        if !res.is_empty() {
+                            let load = self.take_reserved(&res);
+                            if let Some(Courier::Trade { res, .. }) = self.veh.couriers.get_mut(&id) {
                                 res.clear();
-                                *load = got;
-                                *phase = 1;
                             }
-                            self.sched.register(id, 4);
+                            self.set_trade_goods(id, load);
                         }
-                        1 => {
-                            self.deposit_trade(to, &load, goal);
-                            let donkey = self
-                                .entities
-                                .settler(id)
-                                .is_some_and(|s| s.stype == settler::DONKEY);
-                            if let Some(s) = self.entities.settler_mut(id) {
-                                s.carrying = 0;
-                            }
-                            if donkey {
-                                if let Some(Courier::Trade { load, phase, .. }) =
-                                    self.veh.couriers.get_mut(&id)
-                                {
-                                    load.clear();
-                                    *phase = 2;
-                                }
-                                self.sched.register(id, 4);
-                            } else {
-                                self.veh.couriers.remove(&id);
-                                self.release_settler(id);
-                            }
+                        let leg = if phase == leg::TO_SOURCE { leg::LOADING } else { leg::UNLOADING };
+                        self.trade_entry(to);
+                        self.start_leg(&Trip { leg, ..trip });
+                        if let Some(s) = self.entities.settler_mut(id) {
+                            s.anim = 0;
+                            s.displacement = 10;
                         }
-                        _ => {
-                            self.veh.couriers.remove(&id);
-                            self.release_settler(id);
-                        }
-                    },
+                        self.sched.register(id, PACE);
+                    }
                     Err(()) => self.courier_released(id),
                 }
             }

@@ -27,9 +27,15 @@ const TEMPLATES: [(f32, bool, [u8; 3], bool); 19] = [
     (18.0, true, [254, 0, 0], true),
 ];
 
+/// The em size of a font of cell height `px`, as Windows picks it: whole
+/// pixels, by Arial's (and Liberation Sans') ascent + descent of 2288 units in
+/// an em of 2048.
+fn em(px: f32) -> f32 {
+    (px * 2048.0 / 2288.0).round()
+}
+
 struct Glyph {
     sprite: Option<SpriteRef>,
-    advance: f32,
 }
 
 pub struct TextRenderer {
@@ -39,6 +45,9 @@ pub struct TextRenderer {
     /// Sans SC (OFL, assets/fonts/NotoSansSC-OFL.txt), loaded on first use.
     cjk: Option<fontdue::Font>,
     glyphs: HashMap<(char, u32, bool), Glyph>,
+    /// Letter widths by (letter, cell height, bold), whole pixels as Windows
+    /// sets them: they decide where a line breaks.
+    widths: HashMap<(char, u32, bool), f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -63,7 +72,43 @@ impl TextRenderer {
             ))?,
             cjk: None,
             glyphs: HashMap::new(),
+            widths: HashMap::new(),
         })
+    }
+
+    /// The font that has the letter.
+    fn font(&mut self, c: char, bold: bool) -> &fontdue::Font {
+        let lacks = |f: &fontdue::Font| !c.is_ascii() && f.lookup_glyph_index(c) == 0;
+        let missing = lacks(if bold { &self.bold } else { &self.regular });
+        if missing && self.cjk.is_none() {
+            self.cjk = fontdue::Font::from_bytes(
+                include_bytes!("../../../assets/fonts/NotoSansSC-Subset.otf") as &[u8],
+                fontdue::FontSettings::default(),
+            )
+            .ok();
+        }
+        match &self.cjk {
+            Some(f) if missing && !lacks(f) => f,
+            _ if bold => &self.bold,
+            _ => &self.regular,
+        }
+    }
+
+    /// How far the pen moves on after a letter at cell height `px`.
+    fn advance(&mut self, c: char, px: f32, bold: bool) -> f32 {
+        let key = (c, px as u32, bold);
+        if let Some(w) = self.widths.get(&key) {
+            return *w;
+        }
+        let w = self.font(c, bold).metrics(c, em(px)).advance_width.round();
+        self.widths.insert(key, w);
+        w
+    }
+
+    /// Width of a line at a template's own size.
+    pub fn line_width(&mut self, s: &str, template: u8) -> f32 {
+        let (px, bold, _, _) = TEMPLATES[template as usize % 19];
+        s.chars().map(|c| self.advance(c, px, bold)).sum()
     }
 
     fn glyph(
@@ -77,25 +122,13 @@ impl TextRenderer {
     ) -> &Glyph {
         let key = (c, px as u32, bold);
         if !self.glyphs.contains_key(&key) {
-            let base = if bold { &self.bold } else { &self.regular };
-            if !c.is_ascii() && base.lookup_glyph_index(c) == 0 && self.cjk.is_none() {
-                self.cjk = fontdue::Font::from_bytes(
-                    include_bytes!("../../../assets/fonts/NotoSansSC-Subset.otf") as &[u8],
-                    fontdue::FontSettings::default(),
-                )
-                .ok();
-            }
-            let base = if bold { &self.bold } else { &self.regular };
-            let font = match &self.cjk {
-                Some(f) if !c.is_ascii() && base.lookup_glyph_index(c) == 0 && f.lookup_glyph_index(c) != 0 => f,
-                _ => base,
-            };
+            let font = self.font(c, bold);
             // Win32 font "height" is the cell height; fontdue's px is the em size
-            let em = px * 0.87;
+            let em = em(px);
             let (m, cov) = font.rasterize(c, em);
             let sprite = (m.width > 0 && m.height > 0).then(|| {
                 let rgba: Vec<u8> = cov.iter().flat_map(|&a| [255, 255, 255, a]).collect();
-                let ascent = em * 0.905;
+                let ascent = (em * 0.905).round();
                 atlas.add(
                     device,
                     queue,
@@ -105,29 +138,20 @@ impl TextRenderer {
                     [m.xmin as f32, ascent - m.height as f32 - m.ymin as f32],
                 )
             });
-            self.glyphs.insert(
-                key,
-                Glyph {
-                    sprite,
-                    advance: m.advance_width,
-                },
-            );
+            self.glyphs.insert(key, Glyph { sprite });
         }
         &self.glyphs[&key]
     }
 
     pub fn width(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        atlas: &mut Atlas,
+        _: &wgpu::Device,
+        _: &wgpu::Queue,
+        _: &mut Atlas,
         s: &str,
         template: u8,
     ) -> f32 {
-        let (px, bold, _, _) = TEMPLATES[template as usize % 19];
-        s.chars()
-            .map(|c| self.glyph(device, queue, atlas, c, px, bold).advance)
-            .sum()
+        self.line_width(s, template)
     }
 
     /// Like `draw`, with the template's size multiplied by `k` (scaled menus).
@@ -172,10 +196,9 @@ impl TextRenderer {
             color = color.map(|c| (c as f32 * 0.6) as u8);
         }
         let px = (px0 * k).round().max(6.0);
-        let w: f32 = s
-            .chars()
-            .map(|c| self.glyph(device, queue, atlas, c, px, bold).advance)
-            .sum();
+        // letters stand as at the template's own size, so that a line is as
+        // long as it was measured
+        let w = self.line_width(s, template) * k;
         let x0 = match align {
             Align::Left => rect[0],
             Align::Center => rect[0] + (rect[2] - w) / 2.0,
@@ -205,7 +228,7 @@ impl TextRenderer {
                         batch.push(&sp, at, col);
                     }
                 }
-                x += g.advance;
+                x += self.advance(c, px0, bold) * k;
             }
         }
     }
@@ -256,7 +279,7 @@ impl TextRenderer {
                 if let Some(sp) = g.sprite {
                     batch.push(&sp, [x.round() + off, y0.round() + off], col);
                 }
-                x += g.advance;
+                x += self.advance(c, px, bold);
             }
         }
     }

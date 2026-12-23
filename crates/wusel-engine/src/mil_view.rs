@@ -6,6 +6,7 @@ use wusel_game::fog::Fog;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::military::MilEvent;
+use wusel_game::notices::Notice;
 use wusel_game::vehicle::VehEvent;
 
 /// A missile in flight (cosmetic).
@@ -144,6 +145,9 @@ pub mod fx {
     pub const IMPACT_SHIP: u16 = 85;
     /// The Viking war machine's shot (kind 6).
     pub const THORSHAMMER: u16 = 23;
+    /// A mushroom dissolves; its spores in the air.
+    pub const SPORES_GROW: usize = 20;
+    pub const SPORES: usize = 21;
     pub const MAGIC_PILE: u16 = 51;
     pub const MAGIC_SETTLER: u16 = 55;
     pub const CRUSHBIG: u16 = 60;
@@ -183,14 +187,16 @@ pub struct MilView {
     pub effects: Vec<Effect>,
     /// Positional sounds raised by events (played by the scene).
     pub sounds: Vec<(u16, Pos)>,
-    /// Own vehicles finished at a workshop (type, cell): messages.
-    pub built: Vec<(u8, Pos)>,
-    /// Foundation-cart morph refused for the local player: missing good, cart cell.
-    pub cart_short: Vec<(u8, Pos)>,
+    /// What the game tells this player, for the message window.
+    pub notices: Vec<(Pos, Notice)>,
+    /// Fights he heard of: where, and until when one near there is not worth another message.
+    attacks: Vec<(Pos, u32)>,
     /// Manakopters in flight: id → tick of the last rotor sound.
     kopters: std::collections::BTreeMap<Id, u32>,
     /// Temple strikes in flight (cosmetic bolts): from, to, start.
     pub strikes: Vec<(Pos, Pos, u32)>,
+    /// Spores on their way: from, to, start, ticks before they fly, arrival.
+    pub spores: Vec<(Pos, Pos, u32, u32, u32)>,
     /// Selected own units, specialists or vehicles.
     pub selected: Vec<Id>,
     /// Selection rectangle being dragged (window pixels x0, y0, x1, y1).
@@ -209,9 +215,10 @@ impl MilView {
             effects: Vec::new(),
             sounds: Vec::new(),
             kopters: Default::default(),
-            built: Vec::new(),
-            cart_short: Vec::new(),
+            notices: Vec::new(),
+            attacks: Vec::new(),
             strikes: Vec::new(),
+            spores: Vec::new(),
             selected: Vec::new(),
             drag_box: None,
             last_tick: g.tick,
@@ -235,11 +242,17 @@ impl MilView {
             self.missiles.clear();
             self.angels.clear();
             self.effects.clear();
+            self.attacks.clear();
             self.selected.clear();
         }
         self.last_tick = g.tick;
         if let Some(f) = self.fog.as_mut() {
             f.update(g);
+        }
+        for &(_, at, what) in g.notices.iter().filter(|n| n.0 == player) {
+            if self.notices.len() < 100 && (what != Notice::Attacked || self.new_attack(at, g.tick)) {
+                self.notices.push((at, what));
+            }
         }
         for ev in &g.mil.events {
             match *ev {
@@ -323,14 +336,6 @@ impl MilView {
         for ev in &g.veh.events {
             match *ev {
                 VehEvent::Fired { at, .. } => self.sounds.push((snd::WARMACHINE, at)),
-                VehEvent::Built { id, owner, vtype } if owner == player => {
-                    if let Some(e) = g.entities.get(id) {
-                        self.built.push((vtype, e.pos));
-                    }
-                }
-                VehEvent::FoundationShort { owner, at, good } if owner == player => {
-                    self.cart_short.push((good, at));
-                }
                 VehEvent::Destroyed { at, vtype, .. } => {
                     let ship = wusel_game::vehicle::is_ship(vtype);
                     self.effects.push(Effect {
@@ -357,11 +362,23 @@ impl MilView {
         self.dark_events(g);
         self.effects.retain(|e| t < e.start + EFFECT_TICKS);
         self.strikes.retain(|s| t < s.2 + STRIKE_TICKS);
+        self.spores.retain(|s| t < s.4);
         self.sounds.truncate(32);
         self.missiles.retain(|m| t < m.start + m.ticks);
         self.angels.retain(|a| t < a.start + ANGEL_TICKS);
         // drop dead or no longer selectable units
         self.selected.retain(|&id| selectable(g, player, id));
+    }
+
+    /// A hit is news when nothing within 25 cells was hit in the last 420 ticks (up to 15 places
+    /// at a time).
+    fn new_attack(&mut self, at: Pos, tick: u32) -> bool {
+        self.attacks.retain(|a| tick <= a.1);
+        let new = self.attacks.len() < 15 && self.attacks.iter().all(|a| a.0.dist(at) > 25);
+        if new {
+            self.attacks.push((at, tick + 420));
+        }
+        new
     }
 
     /// Dark Tribe events (dark/mod.rs `DarkEvent`) as effects and sounds;
@@ -400,6 +417,7 @@ impl MilView {
                     };
                     fx(at, e, Some(snd::CRUSH_BIG), self)
                 }
+                DarkEvent::Spores { from, to, grow, until } => self.spores.push((from, to, t, grow, until)),
                 DarkEvent::Mana { at, .. } => fx(at, fx::MAGIC_PILE, None, self),
                 DarkEvent::Produced { at, .. } => fx(at, fx::MAGIC_SETTLER, None, self),
                 DarkEvent::KopterDestroyed { at } => {
