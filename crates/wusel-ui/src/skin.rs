@@ -335,6 +335,8 @@ pub fn item_button(i: &Item, _room: &Room) -> Node {
         kids.push(sign(s, if i.rank == Rank::Small { 30.0 } else { 44.0 }));
     }
     let name = label(&i.name).role(if i.rank == Rank::Main { Role::Head } else { Role::Label });
+    // small ones stand in narrow columns: a long name goes on below
+    let name = if i.rank == Rank::Small { name.lines(2) } else { name };
     let mut names = vec![name];
     if !i.note.is_empty() {
         names.push(note(&i.note));
