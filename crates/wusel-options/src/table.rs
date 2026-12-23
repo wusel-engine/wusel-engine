@@ -143,6 +143,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sturdy_computers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (a tribe more to choose: nothing changes for whoever does not)
+    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),

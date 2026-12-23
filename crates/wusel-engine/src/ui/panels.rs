@@ -394,7 +394,11 @@ impl Ui {
         if open.contains(&31) {
             self.fill_beds(g, player, ps.beds);
         }
-        self.fill_build_counts(g, player, &open);
+        if g.dark_playable(player) {
+            self.fill_dark_houses(g, player, &open);
+        } else {
+            self.fill_build_counts(g, player, &open);
+        }
         for id in [614, 616, 615, 617] {
             let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
             self.set_pressed(0, id, on);
@@ -583,7 +587,7 @@ impl Ui {
         if wusel_game::trade::is_trade_building(btype) {
             return 17; // market place, port
         }
-        if wusel_game::dark::is_dark_temple(tribe, btype) {
+        if wusel_game::dark::is_dark_temple(tribe, btype) || self.dark && crate::ui::dark::makes(tribe, btype) {
             return 15;
         }
         let kind = g.building_info(tribe, btype).map_or(-1, |i| i.house_kind);
@@ -912,6 +916,9 @@ impl Ui {
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
             self.update_dark_temple(g);
+        }
+        if g.dark_playable(self.player) {
+            self.update_dark_house(g, id, c);
         }
     }
 

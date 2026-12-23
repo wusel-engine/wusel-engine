@@ -10,6 +10,7 @@ use crate::sprite::{Batch, SpritePipeline, SpriteRef};
 use anyhow::{Context, Result};
 use wusel_formats::install;
 use wusel_formats::map::{Landscape, Tile};
+use wusel_game::dark::set::look;
 use wusel_game::entity::Kind;
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
@@ -262,7 +263,7 @@ fn building_overlays(
     // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
-    if let Some(gfx) = sets.get(10 + e.tribe as u32) {
+    if let Some(gfx) = sets.get(10 + look(e.tribe, b.btype).tribe as u32) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
                 continue;
@@ -423,7 +424,8 @@ fn draw_flag(
             0 => 541,
             1 => 543,
             2 | 4 => 542,
-            _ => return,
+            // the Dark Tribe has none of its own
+            _ => 541,
         };
         (obj, 0, 0)
     } else {
@@ -1619,12 +1621,17 @@ impl Scene {
                     });
                 }
                 Kind::Building(b) => {
-                    let Some(gfx) = self.sets.get(10 + e.tribe as u32) else {
+                    // (the Dark Tribe borrows some houses)
+                    let look = look(e.tribe, b.btype);
+                    let Some(gfx) = self.sets.get(10 + look.tribe as u32) else {
                         continue;
                     };
-                    let Some(layers) = gfx.building_layers(b.btype as usize) else {
+                    let Some(layers) = gfx.building_layers(look.btype as usize) else {
                         continue;
                     };
+                    let own_tint = tint;
+                    let part = |i: usize| (u16::from(own_tint[i]) * u16::from(look.tint[i]) / 255) as u8;
+                    let tint = [part(0), part(1), part(2), own_tint[3]];
                     let at = hpos(e.pos);
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
                     let finished = gfx
@@ -1650,7 +1657,7 @@ impl Scene {
                                 b,
                                 at,
                                 order,
-                                tint,
+                                own_tint,
                                 selected_building == Some(e.id),
                                 &mut out,
                                 &mut worker_slots,

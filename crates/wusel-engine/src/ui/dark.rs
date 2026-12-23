@@ -1,0 +1,220 @@
+//! The panels of whoever plays the Dark Tribe: its houses on the first build
+//! page, with their price in mana, and what temple, fortress, farm and sites
+//! have to say. The pages are those of the Romans, whose files the tribe has.
+
+use super::{Extra, Ui, labels_below, tables};
+use wusel_formats::guidat::Control;
+use wusel_game::dark::set::{self, HOUSES};
+use wusel_game::dark::{ENDLESS, ORDER_SLOTS, play};
+use wusel_game::entity::{Id, Kind};
+use wusel_game::game::{Command, Game};
+use wusel_game::military::{DARK_TRIBE, TowerOp, warrior_type, wt};
+
+/// The build page that shows the houses.
+const PAGE: usize = 9;
+/// Its picture of boards becomes the one of mana.
+const MANA_ICON: u16 = 503;
+
+const SLOTS: [&str; 5] =
+    ["ui-dark-swordsmen", "ui-dark-bowmen", "ui-dark-shamans", "ui-dark-gardeners", "ui-dark-farmers"];
+
+fn name(btype: u16) -> String {
+    tr!(match btype {
+        set::FARM => "dark-house-farm",
+        set::CAMP => "dark-house-camp",
+        set::TOWER => "dark-house-tower",
+        set::FORTRESS => "dark-house-fortress",
+        set::TEMPLE => "dark-house-temple",
+        _ => "dark-house-hall",
+    })
+}
+
+fn about(btype: u16) -> String {
+    tr!(match btype {
+        set::FARM => "dark-house-farm-about",
+        set::CAMP => "dark-house-camp-about",
+        set::TOWER => "dark-house-tower-about",
+        set::FORTRESS => "dark-house-fortress-about",
+        set::TEMPLE => "dark-house-temple-about",
+        _ => "dark-house-hall-about",
+    })
+}
+
+/// A house whose panel takes orders for new people.
+pub(super) fn makes(tribe: u8, btype: u16) -> bool {
+    tribe == DARK_TRIBE && matches!(btype, set::TEMPLE | set::FORTRESS)
+}
+
+impl Ui {
+    /// The pages for building are the tribe's from now on.
+    fn dark_pages(&mut self) {
+        let mut cells = self.dark_cells().into_iter();
+        self.build_buttons.clear();
+        for h in &HOUSES {
+            self.building_names.insert(h.id, name(h.id));
+            if let Some(k) = cells.next() {
+                self.build_buttons.insert(k.id, h.id);
+            }
+        }
+        self.dark = true;
+    }
+
+    /// The build buttons of the page in reading order.
+    fn dark_cells(&self) -> Vec<Control> {
+        let all = self.container(PAGE).map(|c| c.controls.clone()).unwrap_or_default();
+        let mut cells: Vec<Control> = all.into_iter().filter(|k| k.kind == 3 && k.width == 64 && k.height == 50).collect();
+        cells.sort_by_key(|k| (k.y / 16, k.x));
+        cells
+    }
+
+    pub(super) fn fill_dark_houses(&mut self, g: &Game, player: u8, open: &[usize]) {
+        if !self.dark {
+            self.dark_pages();
+        }
+        for &(tab, page) in tables::SUB_TABS.iter().filter(|t| (PAGE + 1..=PAGE + 4).contains(&t.1)) {
+            let ids: Vec<u16> = self
+                .container(self.bar)
+                .map(|c| c.controls.iter().filter(|k| self.tname(k.tooltip) == tab).map(|k| k.id).collect())
+                .unwrap_or_default();
+            for id in ids {
+                self.set_hidden(self.bar, id, true);
+            }
+            if open.contains(&page) {
+                self.open_page(PAGE);
+            }
+        }
+        let Some(page) = self.container(PAGE).cloned().filter(|_| self.is_open(PAGE)) else { return };
+        let mana = g.players.get(usize::from(player) - 1).map_or(0, |p| p.mana);
+        let mut counts = std::collections::HashMap::<u16, (u32, u32)>::new();
+        for e in g.entities.iter().filter(|e| e.alive && e.owner == player) {
+            if let Kind::Building(b) = &e.kind {
+                let n = counts.entry(b.btype).or_default();
+                if b.site.is_some() { n.1 += 1 } else { n.0 += 1 }
+            }
+        }
+        let hovered = self.hover.filter(|h| h.0 == PAGE).and_then(|h| self.build_buttons.get(&h.1).copied());
+        for k in self.dark_cells() {
+            // its counters stand outside of it, one above the other
+            let side = |l: &&Control| l.kind == 4 && l.width == 30 && (l.x < k.x) == (k.x < 100) && (l.y as i32 - k.y as i32).abs() <= 24;
+            let mut labels: Vec<Control> = page.controls.iter().filter(side).cloned().collect();
+            labels.retain(|l| l.y >= k.y);
+            labels.sort_by_key(|l| l.y);
+            let house = self.build_buttons.get(&k.id).copied().and_then(set::house);
+            self.set_hidden(PAGE, k.id, house.is_none());
+            let n = house.map(|h| counts.get(&h.id).copied().unwrap_or_default());
+            for (i, l) in labels.iter().enumerate() {
+                let (done, sites) = n.unwrap_or_default();
+                self.set_text(PAGE, l.id, if i == 0 { done.to_string() } else { format!("+{sites}") });
+                self.set_hidden(PAGE, l.id, n.is_none() || (i > 0 && sites == 0));
+            }
+            let Some(h) = house else { continue };
+            if let Some(s) = self.ctl(PAGE, k.id) {
+                s.pic = Some(h.id);
+                s.disabled = mana < h.mana;
+                s.tip = Some(tr!("dark-price", name = &name(h.id), mana = h.mana));
+                s.about = Some(about(h.id));
+            }
+        }
+        // the price where the others have boards, stone and gold
+        let mut icons: Vec<Control> =
+            page.controls.iter().filter(|k| k.kind == 6 && k.width == 32 && k.y > 250).cloned().collect();
+        icons.sort_by_key(|k| k.x);
+        let price = hovered.or(self.selected_building).and_then(set::house).map_or(0, |h| h.mana);
+        for (i, k) in icons.iter().enumerate() {
+            let label = page.controls.iter().filter(|l| l.kind == 4 && l.y > 250 && l.x > k.x).min_by_key(|l| l.x).map(|l| l.id);
+            self.set_hidden(PAGE, k.id, i > 0);
+            if let Some(s) = self.ctl(PAGE, k.id) {
+                s.image = Some((MANA_ICON, 0));
+            }
+            if let Some(l) = label {
+                self.set_hidden(PAGE, l, true);
+            }
+        }
+        if let Some(k) = icons.first() {
+            let (x, y) = (f32::from(page.x) + f32::from(k.x) + 34.0, f32::from(page.y) + f32::from(k.y) + 8.0);
+            let text = if price > 0 { format!("{price} / {mana}") } else { mana.to_string() };
+            self.extras.push(Extra::label([x, y, 90.0, 18.0], text));
+        }
+    }
+
+    /// What the houses of the tribe show in their panel `c`.
+    pub(super) fn update_dark_house(&mut self, g: &Game, id: Id, c: usize) {
+        let (Some(cont), Some(b)) = (self.container(c).cloned(), g.entities.building(id)) else { return };
+        for k in cont.controls.iter().filter(|k| k.kind == 6 && k.width == 83 && k.height == 74) {
+            if let Some(s) = self.ctl(c, k.id) {
+                s.pic = Some(b.btype);
+            }
+        }
+        // people who wait in the house: only the camp has any
+        for k in cont.controls.iter().filter(|k| self.tname(k.tooltip) == "AO_GUI_CTB_SETTLERS_LEFT").cloned().collect::<Vec<_>>() {
+            let on = b.btype == set::CAMP && b.site.is_none();
+            self.set_hidden(c, k.id, !on);
+            for l in labels_below(&cont, &k) {
+                self.set_hidden(c, l.id, !on);
+            }
+        }
+        let (x, mut y) = (f32::from(cont.x) + 14.0, f32::from(cont.y) + 136.0);
+        let mut line = |ui: &mut Ui, text: String| {
+            ui.extras.push(Extra::label([x, y, 184.0, 18.0], text));
+            y += 20.0;
+        };
+        let slaves = |max: usize| tr!("ui-dark-slaves", n = g.slaves_at(id).min(max), max = max);
+        if b.site.is_some() {
+            line(self, slaves(play::SITE_SLAVES));
+            return;
+        }
+        match b.btype {
+            set::FARM => {
+                line(self, slaves(play::FARM_SLAVES));
+                line(self, tr!("ui-dark-sphere", n = g.sphere_mana(id)));
+            }
+            set::TEMPLE | set::FORTRESS => self.dark_orders(g, id, b.btype, [x, y]),
+            _ => {}
+        }
+    }
+
+    /// What temple and fortress make, and their garrison.
+    fn dark_orders(&mut self, g: &Game, id: Id, btype: u16, [x, mut y]: [f32; 2]) {
+        let player = self.player;
+        let orders = g.dark_player_ref(player).map(|d| d.orders).unwrap_or_default();
+        let mana = g.players.get(usize::from(player) - 1).map_or(0, |p| p.mana);
+        self.extras.push(Extra::label([x, y, 184.0, 18.0], tr!("ui-dark-mana", n = mana)));
+        y += 22.0;
+        for (slot, key) in SLOTS.iter().enumerate() {
+            let stype = ORDER_SLOTS[slot];
+            if !play::made_in(stype, btype) {
+                continue;
+            }
+            let now = orders[slot];
+            let shown = if now >= ENDLESS { "\u{221e}".to_string() } else { now.to_string() };
+            self.extras.push(Extra::label([x, y, 106.0, 16.0], format!("{}: {shown}", tr!(key))));
+            let price = play::unit_price(stype).map_or(0, |p| p.0);
+            let mut cost = Extra::label([x, y + 13.0, 106.0, 14.0], tr!("ui-dark-each", mana = price));
+            cost.font = 1;
+            self.extras.push(cost);
+            let set = |count: u8| vec![Command::DarkTempleOrder { player, slot: slot as u8, count }];
+            let less = if now >= ENDLESS { ENDLESS - 1 } else { now.saturating_sub(1) };
+            let more = if now >= ENDLESS { ENDLESS } else { (now + 1).min(ENDLESS - 1) };
+            for (i, (t, v)) in [("-", less), ("+", more), ("\u{221e}", ENDLESS), ("0", 0)].into_iter().enumerate() {
+                self.extras.push(Extra::button([x + 108.0 + i as f32 * 19.0, y + 3.0, 17.0, 20.0], t, set(v)));
+            }
+            y += 31.0;
+        }
+        // the soldiers inside
+        let mut inside = [0u32; 2];
+        for &s in g.mil.towers.get(&id).map_or(&[][..], |t| &t.slots) {
+            match g.entities.settler(s).map(|s| warrior_type(s.stype)) {
+                Some(wt::BOW) => inside[0] += 1,
+                Some(_) => inside[1] += 1,
+                None => {}
+            }
+        }
+        y += 4.0;
+        self.extras.push(Extra::label([x, y, 184.0, 18.0], tr!("ui-dark-garrison", bows = inside[0], swords = inside[1])));
+        y += 20.0;
+        for (i, (key, op)) in [("ui-dark-fill", TowerOp::Fill), ("ui-dark-empty", TowerOp::ReleaseAllButOne)].into_iter().enumerate() {
+            let rect = [x + i as f32 * 93.0, y, 90.0, 20.0];
+            self.extras.push(Extra::button(rect, tr!(key), vec![Command::TowerCommand { id, op }]));
+        }
+    }
+}
