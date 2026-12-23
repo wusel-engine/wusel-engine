@@ -1462,7 +1462,7 @@ def amazon12():
 # ---- the pictures -----------------------------------------------------------------------------------------------------
 
 # what is cut lower in the frame, so that nothing hangs in the air and no plant is cut in two
-LOW = {("roman", 9): .28, ("roman", 10): .16}
+LOW = {("roman", 9): .28, ("roman", 10): .16, ("asian", 9): .2, ("amazon", 6): .16, ("amazon", 7): .12, ("amazon", 10): .24}
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:]

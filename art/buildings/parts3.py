@@ -91,14 +91,14 @@ def spokes(at, r, z, count, mat, reach=5.0, w=1.4, turn=.1, drop=1.0, only=None)
 
 
 def gabled(x0, y0, W, D, H, R, walls, tile, ridge, along="y", front=6.0, out=6.5, rows=6, columns=12, seed=3, skip=None, high=5.0, long=8.0,
-           sag=0.0, thick=1.8, frame_wood=None, bare=False):
+           sag=0.0, thick=1.8, frame_wood=None, bare=False, gap=.07):
     """A stone house below a tiled gable roof; the ridge runs along `along`. `skip(wall, s, z)`: holes in the
     walls 0 (left), 1 (right). Returns the ends of the ridge."""
     wood = frame_wood or M["beam"]
     x1, y1 = x0 + W, y0 + D
     for n, w in enumerate(shaft(x0, y0, x1, y1, 0, H)):
         back(w)
-        blocks(w, walls, high, long, 2, even=.4, gap=.07, skip=(lambda s, t, n=n: skip(n, s, t)) if skip and n < 2 else None)
+        blocks(w, walls, high, long, 2, even=.4, gap=gap, skip=(lambda s, t, n=n: skip(n, s, t)) if skip and n < 2 else None)
     skeleton(x0 + 1, y0 + 1, x1 - 1, y1 - 1, (H - 2,), 3.4, wood)
     # the gables
     ends_ = (((x0, y0), (x1, y0)), ((x1, y1), (x0, y1))) if along == "y" else (((x0, y1), (x0, y0)), ((x1, y0), (x1, y1)))
@@ -111,7 +111,7 @@ def gabled(x0, y0, W, D, H, R, walls, tile, ridge, along="y", front=6.0, out=6.5
             p, q = a.lerp(b, t), b.lerp(a, t)
             u = Vector((0, 0, R / n))
             p, q = p + u * i, q + u * i
-            blocks((p, q, q + u, p + u), walls, high, long, 1.8, even=.4, gap=.07, wrap=0)
+            blocks((p, q, q + u, p + u), walls, high, long, 1.8, even=.4, gap=gap, wrap=0)
     half, long_ = (W / 2, D) if along == "y" else (D / 2, W)
     k = out / half
     top = H + R + 1.5
