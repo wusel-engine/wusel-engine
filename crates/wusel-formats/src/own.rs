@@ -10,9 +10,7 @@ pub const GOODS: &[(i32, &str)] = &[
     (46, "GOOD_SLING"),
     (47, "GOOD_FIRELANCE"),
     (48, "GOOD_NET"),
-    (49, "GOOD_STANDARD"),
-    (50, "GOOD_CANNONBALL"),
-    (51, "GOOD_BOLT"),
+    (49, "GOOD_BOLT"),
 ];
 
 /// (69 and 70 are the tower door and the manakopter.)

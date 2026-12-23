@@ -79,7 +79,18 @@ fn s4_tribe(number: u8) -> Wish {
 
 /// Tribe names (our own text; the lobby shows them).
 pub(crate) fn tribe(t: usize) -> String {
-    tr!(["tribe-romans", "tribe-vikings", "tribe-mayans", "tribe-dark", "tribe-trojans", "tribe-egyptians"][t % 6])
+    const NAMES: [&str; 9] = [
+        "tribe-romans",
+        "tribe-vikings",
+        "tribe-mayans",
+        "tribe-dark",
+        "tribe-trojans",
+        "tribe-egyptians",
+        "tribe-asians",
+        "tribe-amazons",
+        "tribe-romans-iii",
+    ];
+    tr!(NAMES[t % NAMES.len()])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

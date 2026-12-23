@@ -359,7 +359,8 @@ impl Ui {
         for c in dat.containers.iter().flatten() {
             for k in &c.controls {
                 if let (Some(&b), Some(t)) = (build_buttons.get(&k.id), texts.as_ref()) {
-                    let name = own_names::building(b).unwrap_or_else(|| t.get(k.tooltip as usize).to_string());
+                    let own = folk::get(tribe).and_then(|_| own_names::building(b));
+                    let name = own.unwrap_or_else(|| t.get(k.tooltip as usize).to_string());
                     building_names.insert(b, name);
                 }
             }
@@ -801,7 +802,7 @@ impl Ui {
         let on = hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
         self.label.moved(on, (x, y));
         self.tip = hit.and_then(|(c, k)| {
-            let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone());
+            let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(self.tname(k.tooltip)));
             (custom.is_some() || k.tooltip != 0xFFFF).then_some((
                 k.tooltip,
                 if custom.is_some() {

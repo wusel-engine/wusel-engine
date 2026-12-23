@@ -80,7 +80,7 @@ soldier SLINGER_03  BACKPACKCATAPULTIST_03  170 10 0
 # The catapult: a little less wood and iron than others, slower, hits harder.
 #       type        like   boards iron health armor damage reload shots
 vehicle WARMACHINE  ROMAN  7 2 230 2 60 60 32
-vehicle WARSHIP     ROMAN  13 3 480 2 55 56 32
+vehicle WARSHIP     ROMAN  13 3 480 2 55 56 92
 ammo AMMO
 
 #     slot      effect     mana radius min max seconds

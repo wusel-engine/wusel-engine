@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Romans of The Settlers III as a tribe of The Settlers IV.
+# The words are explained in src/folk/mod.rs, where the prices of the
+# buildings are from in egyptians.txt.
+
+tribe Roman3
+kin ROMAN
+# grass and beach
+ground 1 3
+
+swap SHEEP PIG
+swap AMMO BOLT
+# (they need no sulfur; charcoal has its place in the menu)
+instead SULFURMINE CHARCOALMAKER
+
+drink WINE VINYARD
+transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG WATER SWORD BOW ARMOR BOLT
+transport SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE WINE SULFUR
+
+#        building            boards stones gold
+building WOODCUTTERHUT       2 3
+building FORESTERHUT         3 1
+building SAWMILL             3 4
+building STONECUTTERHUT      2 3
+building WATERWORKHUT        3 3
+building FISHERHUT           3 2
+building HUNTERHUT           3 3
+building SLAUGHTERHOUSE      4 4
+building MILL                3 3
+building BAKERY              4 6
+building GRAINFARM           6 6
+building ANIMALRANCH         6 7
+building DONKEYRANCH         6 7
+building STONEMINE           4 1
+building IRONMINE            3 2
+building GOLDMINE            4 1
+building COALMINE            3 2
+building SMELTGOLD           3 5
+building SMELTIRON           4 6
+building TOOLSMITH           3 5
+building WEAPONSMITH         5 9
+building VEHICLEHALL         4 6
+building BARRACKS            4 5
+building HEALERHUT           2 3
+building MARKETPLACE         1 3
+building STORAGEAREA         2 2
+building RESIDENCESMALL      2 4
+building RESIDENCEMEDIUM     4 8
+building RESIDENCEBIG        11 17
+building SMALLTEMPLE         4 6
+building BIGTEMPLE           5 7 2
+building LOOKOUTTOWER        2 2
+building GUARDTOWERSMALL     2 3
+building GUARDTOWERBIG       8 7
+building CASTLE              8 13
+building SHIPYARDA           2 5
+building PORTA               2 4
+building VINYARD             4 4
+# the ballista shoots bolts of wood
+building AMMOMAKERHUT        3 3  from ROMAN AMMOMAKERHUT  worker AMMOMAKER  swap STONE BOARD
+building CHARCOALMAKER       3 4  from VIKING CHARCOALMAKER  worker CHARCOALMAKER
+
+# The standard bearer heals everybody around him, each a little.
+fighter STANDARDBEARER SWORD
+#       type               like      health damage misc
+soldier STANDARDBEARER_01  MEDIC_01  95  4  2
+soldier STANDARDBEARER_02  MEDIC_02  145 5  3
+soldier STANDARDBEARER_03  MEDIC_03  210 6  4
+
+# The ballista: light, quick, weaker shots.
+#       type        like  boards iron health armor damage reload shots
+vehicle WARMACHINE  ROMAN 7 3 240 2 48 48 32
+vehicle WARSHIP     ROMAN 12 4 500 2 50 50 92
+ammo BOLT
+
+#     slot      effect     mana radius min max seconds
+spell GIFT      gift       12  8  3  5  20
+spell CONVERT   convert    20 10  6  6  20
+spell FOOD      crops       8  8 10 10  20
+spell TERRAIN   terrain    10  8 10 10  20
+spell DEFENCE   fear       16 10 15 15  12
+spell ATTACK    lightning  25  8 10 10  20
+spell SOLDIERS  defect     40  4  5  5  20
+spell SPECIAL   eye        20 10  4  8 600
+# iron becomes gold, desert becomes grass
+convert IRONBAR GOLDBAR
+terrain 64 16
+gift BOARD 200 8
+gift STONE 340 8
+gift IRONBAR 460 6
+gift GOLDBAR 540 6
+gift WINE 660 4
+gift SWORD 800 4
+gift BOW 920 4
+gift HAMMER 1000 4

@@ -28,7 +28,12 @@ const IN_S3: &[(u8, Tribe)] = &[
     (6, Tribe { game: GameId::S4, number: 4 }),
     (7, Tribe { game: GameId::S4, number: 0 }),
 ];
-const IN_S4: &[(u8, Tribe)] = &[(5, Tribe { game: GameId::S3, number: 1 })];
+const IN_S4: &[(u8, Tribe)] = &[
+    (5, Tribe { game: GameId::S3, number: 1 }),
+    (6, Tribe { game: GameId::S3, number: 2 }),
+    (7, Tribe { game: GameId::S3, number: 3 }),
+    (8, Tribe { game: GameId::S3, number: 0 }),
+];
 
 impl GameId {
     /// The tribes of other games that are full tribes of this one: their number here, and who

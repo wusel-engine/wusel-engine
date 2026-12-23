@@ -74,7 +74,7 @@ impl Game {
 
     /// Spell range: unlimited for the Maya defence and Trojan special spell.
     fn spell_range(&self, tribe: u8, k: u8) -> i32 {
-        if matches!(folk::effect(tribe, k), Effect::Of(2, spell::DEFENCE) | Effect::Of(4, spell::SPECIAL)) {
+        if matches!(folk::effect(tribe, k), Effect::Of(2, spell::DEFENCE) | Effect::Of(4, spell::SPECIAL) | Effect::CallHelp) {
             return i32::MAX;
         }
         self.rules()
@@ -251,6 +251,9 @@ impl Game {
             Effect::Of(like, what) => (like, what),
             Effect::Pioneers => return self.spell_pioneers(owner, at, radius, limit),
             Effect::BurnWood => return self.spell_burn_wood(at, radius, limit),
+            Effect::Forest => return self.spell_forest(at, radius, limit),
+            Effect::NoArrows => return self.spell_no_arrows(owner, at, radius, limit, dur),
+            Effect::CallHelp => return self.spell_call_help(priest, owner, at, radius, limit),
         };
         match (like, what) {
             // Roman shield
@@ -568,6 +571,68 @@ impl Game {
             .collect();
         // (one that is cut down already or too small stays)
         trees.into_iter().filter(|&c| self.gather_from(c)).take(limit).count()
+    }
+
+    /// Saplings come up around the target, wherever a forester could plant.
+    fn spell_forest(&mut self, at: Pos, radius: i32, limit: usize) -> usize {
+        use crate::world::flag;
+        let mut n = 0;
+        for s in Spiral::get().up_to(radius as usize) {
+            let c = at.offset(s.dx as i32, s.dy as i32);
+            if n >= limit {
+                break;
+            }
+            // (not side by side, or nobody comes through)
+            if (c.x + 2 * c.y).rem_euclid(5) != 0 || !self.world.inside(c) {
+                continue;
+            }
+            let w = &self.world;
+            let i = w.idx(c);
+            let empty = w.map_obj[i] == 0 && w.deco[i] == 0 && w.pile[i] == 0 && w.flags[i] & 0x7F & !flag::DARK == 0;
+            if empty && w.ground[i] >> 4 == 1 && w.ground[i] != crate::world::ground::PAVED_PATH {
+                self.plant_tree(c);
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Bowmen of the enemy have no arrows for a while.
+    fn spell_no_arrows(&mut self, owner: u8, at: Pos, radius: i32, limit: usize, ticks: u32) -> usize {
+        let until = self.tick + ticks;
+        let bow = crate::military::wt::BOW;
+        let foes = self.settlers_in(at, radius).into_iter().filter(|&i| {
+            self.unit_wt(i) == bow && self.unit(i).is_some() && self.entities.get(i).is_some_and(|e| self.enemies(owner, e.owner))
+        });
+        let ids: Vec<Id> = foes.take(limit).collect();
+        for &i in &ids {
+            if let Some(u) = self.unit_mut(i) {
+                u.no_arrows_until = until;
+                // (what he has shot already flies)
+                (u.target, u.chasing) = (0, false);
+            }
+        }
+        ids.len()
+    }
+
+    /// Own soldiers around the target stand beside the priest.
+    fn spell_call_help(&mut self, priest: Id, owner: u8, at: Pos, radius: i32, limit: usize) -> usize {
+        let Some(home) = self.entities.get(priest).map(|e| e.pos) else { return 0 };
+        let own = self.settlers_in(at, radius).into_iter().filter(|&i| {
+            (2..=5).contains(&self.unit_wt(i))
+                && self.unit(i).is_some_and(|u| !u.inside && u.recruit.is_none())
+                && self.entities.get(i).is_some_and(|e| e.owner == owner)
+        });
+        let ids: Vec<Id> = own.take(limit).collect();
+        let mut n = 0;
+        for i in ids {
+            let near = Spiral::get().up_to(6).iter().map(|s| home.offset(s.dx as i32, s.dy as i32));
+            let Some(c) = near.into_iter().find(|&c| self.world.inside(c) && self.world.free(c)) else { break };
+            self.leave_groups(i);
+            self.teleport(i, c);
+            n += 1;
+        }
+        n
     }
 
     /// A unit changes owner/type and is re-created at full health.

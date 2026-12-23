@@ -51,6 +51,8 @@ pub mod b {
     pub const SMALLTOWER: u16 = 46;
     pub const OILMAKER: u16 = 81;
     pub const BREWERY: u16 = crate::ids::building::BREWERY;
+    pub const RICEFARM: u16 = crate::ids::building::RICEFARM;
+    pub const DISTILLERY: u16 = crate::ids::building::DISTILLERY;
     pub const SUNFLOWERFARM: u16 = 82;
 }
 
@@ -306,6 +308,8 @@ const PROD: &[Prod] = &[
         500,
     ),
     p(b::BREWERY, 70, 0, [good::GRAIN, good::WATER], good::BEER, 0, NONE, 500),
+    p(b::RICEFARM, 70, 0, [0, 0], good::RICE, 0, -4, 500),
+    p(b::DISTILLERY, 70, 0, [good::RICE, good::COAL], good::LIQUOR, 0, NONE, 500),
     p(40, 20, 0, [0, 0], 0, 0, NONE, 500),
     p(b::RES_MEDIUM, 20, 0, [0, 0], 0, 0, NONE, 500),
     p(b::RES_BIG, 20, 0, [0, 0], 0, 0, NONE, 500),
@@ -377,6 +381,8 @@ fn producer(good_: u8, tribe: u8) -> Option<u16> {
         gd::OIL => b::OILMAKER,
         gd::SULFUR => b::SULFURMINE,
         good::BEER => b::BREWERY,
+        good::RICE => b::RICEFARM,
+        good::LIQUOR => b::DISTILLERY,
         x if x == animal(tribe) => b::RANCH,
         _ => return None,
     })
@@ -659,6 +665,7 @@ fn is_resource_building(t: u16) -> bool {
             | b::AGAVEFARM
             | b::BEEKEEPER
             | b::SUNFLOWERFARM
+            | b::RICEFARM
     ) || is_mine(t)
 }
 
@@ -680,6 +687,7 @@ fn is_processing(t: u16) -> bool {
             | b::MEAD
             | b::OILMAKER
             | b::BREWERY
+            | b::DISTILLERY
             | b::SMALLTEMPLE
     )
 }
@@ -1315,7 +1323,7 @@ impl EcoAi {
                     at: near(b::IRONMINE),
                 })
             }
-            16 if tribe == 1
+            16 if matches!(tribe, 1 | crate::folk::ROMANS_3)
                 && Self::working(pa, b::BIGTEMPLE) > 0
                 && self.count_all(pa, b::CHARCOAL) < Self::cap(pa, tribe, flags, b::CHARCOAL) =>
             {
@@ -1353,7 +1361,7 @@ impl EcoAi {
                 _ => 1,
             },
             b::CHARCOAL => {
-                if tribe == 1 {
+                if matches!(tribe, 1 | crate::folk::ROMANS_3) {
                     2
                 } else {
                     0
@@ -2283,7 +2291,7 @@ impl EcoAi {
                     },
                 );
             }
-            b::VINEYARD | b::TEQUILA | b::MEAD | b::BREWERY => {
+            b::VINEYARD | b::TEQUILA | b::MEAD | b::BREWERY | b::DISTILLERY => {
                 if self.count_all(pa, b::SMALLTEMPLE) == 0 {
                     c.pending = Some(self.request(Goal::Near {
                         btype: b::SMALLTEMPLE,
@@ -2616,7 +2624,7 @@ impl EcoAi {
                 (-1..=1).any(|dx| res.get(sx + dx, sy + dy).is_some_and(|q| q.ground[6] > 0))
             }),
             b::FISHER => res.res_around(sx, sy, 0, 2) > 0,
-            b::VINEYARD | b::SUNFLOWERFARM | b::GRAINFARM | b::BEEKEEPER => s.ground[1] > 32,
+            b::VINEYARD | b::SUNFLOWERFARM | b::GRAINFARM | b::BEEKEEPER | b::RICEFARM => s.ground[1] > 32,
             b::AGAVEFARM => res.get(sx, sy).is_some_and(|q| q.ground[4] > 16),
             _ => true,
         }

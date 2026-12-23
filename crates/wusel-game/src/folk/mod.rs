@@ -1,6 +1,6 @@
 //! Tribes of The Settlers III that play by the rules of The Settlers IV as
-//! tribes of their own: Egyptians (5), and room for Asians (6), Amazons (7)
-//! and the Romans of the third game (8).
+//! tribes of their own: Egyptians (5), Asians (6), Amazons (7) and the Romans
+//! of the third game (8).
 //!
 //! A tribe is a table in `data/tribes/`, the same on every machine. It names
 //! a *kin* among the tribes of the game's files, whose ground plans, workers
@@ -24,7 +24,8 @@
 //! * `fighter` name, weapon: the special soldier
 //! * `soldier` type, one of the files to move like, health, damage, misc
 //! * `vehicle` type, tribe to take the rest from, boards, iron, health,
-//!   armour, damage, reload time, most shots; `ammo` good
+//!   armour, damage, reload time, most shots; `ammo` good, without this line
+//!   they shoot with mana
 //! * `spell` slot, effect, mana, radius, least, most, seconds
 //! * `convert` good, good; `terrain` ground, ground; `gift` good, chance, pieces
 
@@ -39,11 +40,25 @@ use wusel_formats::gamedata::{BuildingInfo, JobNode, Names};
 /// Tribes of the game's files.
 pub const ORIGINAL: usize = 5;
 pub const EGYPTIANS: u8 = 5;
+pub const ASIANS: u8 = 6;
+pub const AMAZONS: u8 = 7;
+pub const ROMANS_3: u8 = 8;
 
-const TABLES: [(u8, &str); 1] = [(EGYPTIANS, include_str!("../../data/tribes/egyptians.txt"))];
+const TABLES: [(u8, &str); 4] = [
+    (EGYPTIANS, include_str!("../../data/tribes/egyptians.txt")),
+    (ASIANS, include_str!("../../data/tribes/asians.txt")),
+    (AMAZONS, include_str!("../../data/tribes/amazons.txt")),
+    (ROMANS_3, include_str!("../../data/tribes/romans.txt")),
+];
 
-/// Settler types of the special soldiers, first level.
+/// Settler types of the special soldiers, first level: hits bowmen harder.
 pub const SLINGER: u16 = 71;
+/// Burns everybody around his target, from close by.
+pub const FIRELANCER: u16 = 74;
+/// Whoever is in his net cannot move.
+pub const NETTHROWER: u16 = 77;
+/// Heals everybody around him at once.
+pub const STANDARDBEARER: u16 = 80;
 
 /// What a spell does. The first ones are those of the files' tribes, by tribe
 /// and number.
@@ -54,6 +69,12 @@ pub enum Effect {
     Pioneers,
     /// Trees are gone.
     BurnWood,
+    /// Trees come up.
+    Forest,
+    /// Bowmen of the enemy cannot shoot.
+    NoArrows,
+    /// Own soldiers from the target come to the priest at once.
+    CallHelp,
 }
 
 const EFFECTS: &[(&str, Effect)] = &[
@@ -75,8 +96,12 @@ const EFFECTS: &[(&str, Effect)] = &[
     ("resources", Effect::Of(0, spell::SPECIAL)),
     ("stones", Effect::Of(2, spell::SPECIAL)),
     ("eye", Effect::Of(4, spell::SPECIAL)),
+    ("pacify", Effect::Of(4, spell::SOLDIERS)),
     ("pioneers", Effect::Pioneers),
     ("burnwood", Effect::BurnWood),
+    ("forest", Effect::Forest),
+    ("noarrows", Effect::NoArrows),
+    ("callhelp", Effect::CallHelp),
 ];
 
 const SLOTS: [&str; 8] = ["GIFT", "CONVERT", "FOOD", "TERRAIN", "DEFENCE", "ATTACK", "SOLDIERS", "SPECIAL"];
@@ -241,9 +266,9 @@ pub fn good_like(good: u8) -> u8 {
         g::BEER | g::LIQUOR => 23, // mead
         g::RICE => g::GRAIN,
         g::SLING => g::BACKPACKCATAPULT,
-        47 | 48 => g::BLOWGUN,     // fire lance, net
-        49 => g::BATTLEAXE,        // standard
-        50 | 51 => g::AMMO,        // cannonball, bolt
+        g::FIRELANCE => g::BLOWGUN,
+        g::NET => g::BATTLEAXE,
+        g::BOLT => 40, // explosive arrow
         _ => good,
     }
 }
@@ -252,8 +277,8 @@ pub fn good_like(good: u8) -> u8 {
 pub fn moves_like(stype: u16) -> u16 {
     match stype {
         83 => return 26, // brewer: mead maker
-        84 => return 27, // rice farmer: agave farmer
-        85 => return 28, // distiller: tequila maker
+        84 => return 64, // rice farmer: sunflower farmer
+        85 => return 26, // distiller: mead maker
         86 => return 22, // alchemist: ammunition maker
         _ => {}
     }
@@ -378,7 +403,7 @@ fn read(tribe: u8, text: &'static str) -> Result<Folk, String> {
         }
     }
     let whole = !f.name.is_empty()
-        && f.brewing.len() > 1
+        && !f.brewing.is_empty()
         && f.fighter != 0
         && f.soldiers.len() == 3
         && f.gift.len() == 8
@@ -387,6 +412,16 @@ fn read(tribe: u8, text: &'static str) -> Result<Folk, String> {
 }
 
 impl Folk {
+    /// Goods of the spell that turns one into another.
+    pub fn converts(&self) -> (u8, u8) {
+        (self.convert.0 as u8, self.convert.1 as u8)
+    }
+
+    /// Grounds of the spell that turns one into another.
+    pub fn terrain(&self) -> (i32, i32) {
+        self.terrain
+    }
+
     /// What carriers take, the most urgent first.
     pub fn transport_goods(&self) -> &[u8] {
         &self.transport
@@ -536,6 +571,10 @@ mod tests {
             let f = read(tribe, text).unwrap();
             assert!((f.kin as usize) < ORIGINAL && f.kin != crate::military::DARK_TRIBE);
             assert!(f.transport.contains(&f.drink) && f.transport.contains(&f.weapon));
+            assert!(f.ammo.is_none_or(|a| f.transport.contains(&a)));
+            // a carrier takes everything that is lying about, and nothing twice
+            let goods: BTreeSet<_> = f.transport.iter().collect();
+            assert_eq!(goods.len(), f.transport.len(), "{}", f.name);
             let once: BTreeSet<_> = f.houses.iter().map(|h| h.id).collect();
             assert_eq!(once.len(), f.houses.len(), "a building twice");
             assert!(f.gift.windows(2).all(|w| w[0][1] < w[1][1]) && f.gift[7][1] == 1000);

@@ -57,6 +57,13 @@ fn fill(g: &mut Game, b: Id) {
     }
 }
 
+fn soldier(g: &mut Game, player: u8, stype: u16, at: Pos) -> Id {
+    let at = g.free_cell_near(at).unwrap();
+    let id = g.spawn_settler(player, stype, at).unwrap();
+    g.make_unit(id);
+    id
+}
+
 fn until(g: &mut Game, most: u32, mut done: impl FnMut(&Game) -> bool) -> bool {
     (0..most).any(|_| {
         g.step(&[]);
@@ -156,6 +163,28 @@ fn the_special_soldier_is_recruited() {
     }
 }
 
+/// Every special soldier does what only he can.
+#[test]
+fn the_special_soldiers_fight() {
+    for f in folk::all() {
+        let Some(mut g) = game(&[f.tribe, 0]) else { return };
+        let at = g.players[0].start;
+        let foes = [32, 32, 32].map(|s| soldier(&mut g, 2, s, at));
+        let ids = [0, 1, 2].map(|_| soldier(&mut g, 1, f.fighter + 2, at));
+        let friend = soldier(&mut g, 1, 31, at);
+        g.entities.get_mut(friend).unwrap().health = 20;
+        let caught = |g: &Game| foes.iter().any(|&i| g.unit(i).is_some_and(|u| u.frozen_until > g.tick));
+        let healed = |g: &Game| g.entities.get(friend).is_some_and(|e| e.health > 20);
+        let hurt = |g: &Game| foes.iter().any(|&i| g.entities.get(i).is_none_or(|e| !e.alive || e.health < g.max_hp(0, 32)));
+        let done = until(&mut g, 1500, |g| match f.fighter {
+            folk::NETTHROWER => caught(g),
+            folk::STANDARDBEARER => healed(g),
+            _ => hurt(g),
+        });
+        assert!(done && ids.iter().any(|&i| g.entities.get(i).is_some_and(|e| e.alive)), "{}", f.name);
+    }
+}
+
 /// Every spell does something where there is something to do.
 #[test]
 fn spells_work() {
@@ -173,6 +202,28 @@ fn spells_work() {
             g.cast_spell_free(1, k, at);
             let pioneers = count(&g, 2, |k| matches!(k, Kind::Settler(s) if s.stype == wusel_game::specialists::PIONEER));
             assert_eq!(pioneers, 3, "{}", f.name);
+        }
+        let slot = |e: folk::Effect| f.spells.iter().position(|s| s.effect == e).map(|k| k as u8);
+        if let Some(k) = slot(folk::Effect::NoArrows) {
+            let id = soldier(&mut g, 2, 32, start);
+            g.cast_spell_free(1, k, start);
+            assert!(g.unit(id).unwrap().no_arrows_until > g.tick, "{}", f.name);
+        }
+        if let Some(k) = slot(folk::Effect::CallHelp) {
+            let far = g.players[1].start;
+            let ids = [(); 3].map(|_| soldier(&mut g, 1, 29, far));
+            let at = near(start, 20).find(|&p| g.world.inside(p) && g.world.free(p)).unwrap();
+            let priest = g.spawn_settler(1, 45, at).unwrap();
+            g.make_unit(priest);
+            g.players[0].mana = 1000;
+            g.order_spell(priest, k, far);
+            assert!(until(&mut g, 600, |g| ids.iter().all(|&i| g.entities.get(i).is_some_and(|e| e.pos.dist(at) < 20))), "{}", f.name);
+        }
+        if let Some(k) = slot(folk::Effect::Forest) {
+            let trees = |g: &Game| near(start, 12).filter(|&p| g.world.inside(p) && wusel_game::nature::is_tree(g.world.deco[g.world.idx(p)])).count();
+            let before = trees(&g);
+            g.cast_spell_free(1, k, start);
+            assert!(trees(&g) > before, "{}", f.name);
         }
         // the gift is the first one of all
         let before = count(&g, 0, |k| matches!(k, Kind::Pile(_)));

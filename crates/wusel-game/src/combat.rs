@@ -465,6 +465,24 @@ impl Game {
             && e.health < self.max_hp(e.tribe, s.stype)
     }
 
+    /// A standard bearer who heals `t` heals all others around himself as well.
+    fn heal_around(&mut self, id: Id, t: Id, add: i32) {
+        let at = self.entity_pos(id);
+        let radius = self.numbers().standard_radius.max(0);
+        let others: Vec<Id> = Spiral::get()
+            .up_to(radius as usize)
+            .iter()
+            .map(|s| self.occupant(at.offset(s.dx as i32, s.dy as i32)))
+            .filter(|&o| o >= 7 && o != t && self.is_patient(id, o))
+            .collect();
+        for o in others {
+            let max = self.entities.get(o).map_or(0, |e| self.max_hp(e.tribe, self.entities.settler(o).map_or(0, |s| s.stype)));
+            if let Some(e) = self.entities.get_mut(o) {
+                e.health = (e.health + add).min(max);
+            }
+        }
+    }
+
     fn medic_has_patient(&self, id: Id, c: Class) -> bool {
         c == Class::M && self.heal_charges(id) > 0 && self.find_patient(id, 2).is_some()
     }
@@ -502,6 +520,8 @@ impl Game {
                 }
                 self.adjacent_check(pos, owner, c)
             }
+            // (somebody has destroyed his arrows)
+            Class::Bo if self.unit(id).is_some_and(|u| u.no_arrows_until > self.tick) => None,
             Class::Bo | Class::B | Class::C | Class::A => {
                 let p = self.reach(id);
                 let t = self.ranged_check(pos, owner, c, p.first, p.last);
@@ -704,6 +724,7 @@ impl Game {
         let e = self.entities.get(id).unwrap();
         let (owner, tribe, pos) = (e.owner, e.tribe, e.pos);
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        let fighter = crate::folk::soldier(stype).map_or(0, |s| s.0.fighter);
         if heal {
             let misc = self.settler_values(tribe, stype).map_or(0, |s| s.misc);
             let misc = if misc > 0 {
@@ -717,6 +738,9 @@ impl Game {
             let max = self.max_hp(te.tribe, self.entities.settler(t).map_or(0, |s| s.stype));
             let te = self.entities.get_mut(t).unwrap();
             te.health = (te.health + add).min(max);
+            if fighter == crate::folk::STANDARDBEARER {
+                self.heal_around(id, t, add);
+            }
             let u = self.unit_mut(id).unwrap();
             u.heal_charges = u.heal_charges.saturating_sub(1);
             return;
@@ -725,7 +749,7 @@ impl Game {
             return;
         }
         let mut d = self.attack_damage(id);
-        if (crate::folk::SLINGER..crate::folk::SLINGER + 3).contains(&stype)
+        if fighter == crate::folk::SLINGER
             && self.target_props(t).is_some_and(|p| p.0 == crate::military::wt::BOW)
         {
             d += d * self.numbers().versus[level(stype).clamp(1, 3) as usize - 1] / 100;
@@ -739,9 +763,14 @@ impl Game {
             Some(Class::C) => {
                 // backpack catapult splash
                 let n = self.numbers();
-                let pct = n.splash[(level(stype).clamp(1, 3) - 1) as usize];
+                let l = (level(stype).clamp(1, 3) - 1) as usize;
+                // (a fire lance burns those next to its target only)
+                let (pct, radius) = match fighter {
+                    crate::folk::FIRELANCER => (n.flame[l], 1),
+                    _ => (n.splash[l], n.splash_radius),
+                };
                 let victims: Vec<(Id, i32)> = Spiral::get()
-                    .up_to(n.splash_radius as usize)
+                    .up_to(radius as usize)
                     .iter()
                     .map(|s| tpos.offset(s.dx as i32, s.dy as i32))
                     .filter_map(|c| {
@@ -759,8 +788,8 @@ impl Game {
                     self.decrease(v, dd, owner);
                 }
             }
-            Some(Class::B) if crate::folk::soldier(stype).is_none() => {
-                // blowgun freeze
+            Some(Class::B) if fighter != crate::folk::SLINGER => {
+                // freeze of a blowgun, or caught in a net
                 let ok = if target_dark {
                     matches!(target_wt, 2 | 3)
                 } else {
@@ -769,7 +798,8 @@ impl Game {
                 let frozen = self.unit(t).is_some_and(|u| u.frozen_until > tick);
                 if ok && !frozen && self.target_alive(t, tuid) {
                     let n = self.numbers();
-                    let pct = n.freeze[(level(stype).clamp(1, 3) - 1) as usize] as u32;
+                    let chance = if fighter == crate::folk::NETTHROWER { &n.net } else { &n.freeze };
+                    let pct = chance[(level(stype).clamp(1, 3) - 1) as usize] as u32;
                     let least = n.freeze_ticks as u32;
                     if self.rng.percent(pct) {
                         let dur = least + (self.rng.next() & 15);

@@ -353,7 +353,7 @@ impl Ui {
                 .push(Extra::label([x, y, w, 16.0], tr!("ui-health", percent = health)));
             y += 17.0;
             if !armed.is_empty() {
-                let viking = tribe == 1;
+                let viking = wusel_game::vehicle::shoots_with_mana(tribe);
                 let ammo = if viking {
                     tr!("ui-shots-mana", count = shots)
                 } else {

@@ -44,7 +44,10 @@ pub mod good {
     pub const RICE: u8 = 44;
     pub const LIQUOR: u8 = 45;
     pub const SLING: u8 = 46;
-    pub const COUNT: usize = 52;
+    pub const FIRELANCE: u8 = 47;
+    pub const NET: u8 = 48;
+    pub const BOLT: u8 = 49;
+    pub const COUNT: usize = 50;
 }
 
 pub mod building {

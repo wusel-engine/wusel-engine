@@ -60,6 +60,12 @@ pub struct Numbers {
     pub freeze_ticks: i32,
     /// By level: how much harder a slinger hits bowmen, in percent.
     pub versus: [i32; 3],
+    /// By level: damage of a fire lance next to its target in percent.
+    pub flame: [i32; 3],
+    /// By level: how often a net catches somebody, in percent.
+    pub net: [i32; 3],
+    /// How far around a standard bearer everybody heals.
+    pub standard_radius: i32,
 
     /// By building type: pieces a worker puts down at once.
     pub output: [i32; BUILDINGS],
@@ -148,6 +154,9 @@ impl Numbers {
             freeze: [55, 65, 75],
             freeze_ticks: 20,
             versus: [100; 3],
+            flame: [50, 60, 70],
+            net: [45, 55, 65],
+            standard_radius: 3,
             output: [1; BUILDINGS],
             territory: [34, 36, 40],
             barracks_ticks: 13,
@@ -212,6 +221,8 @@ impl Numbers {
             n.recruit[77 + i].gold = i as i32;
             n.recruit[80 + i].gold = i as i32;
             n.reach[71 + i] = Reach { first: 3, last: 9, sight: 15 };
+            n.reach[74 + i] = Reach { first: 1, last: 3, sight: 13 };
+            n.reach[77 + i] = Reach { first: 1, last: 5, sight: 13 };
             n.reach[32 + i] = Reach { first: 4, last: 13, sight: 15 };
             n.reach[38 + i] = Reach { first: 1, last: 2, sight: 13 };
             n.reach[41 + i] = Reach { first: 3, last: 8, sight: 13 };
@@ -367,19 +378,25 @@ const BUILDING_WORDS: &[(u16, &str)] = &[
     (81, "oilmaker"),
     (82, "sunflowerfarm"),
     (building::BREWERY, "brewery"),
+    (building::RICEFARM, "ricefarm"),
+    (building::DISTILLERY, "distillery"),
+    (building::LABORATORY, "laboratory"),
 ];
 
 /// Soldiers and who has them: type of the first level, name, levels, tribes.
 const SOLDIER_WORDS: &[(u16, &str, u16, &[u8])] = &[
-    (29, "swordsman", 3, &[0, 1, 2, 3, 4, 5]),
-    (32, "bowman", 3, &[0, 1, 2, 3, 4, 5]),
+    (29, "swordsman", 3, &[0, 1, 2, 3, 4, 5, 6, 7, 8]),
+    (32, "bowman", 3, &[0, 1, 2, 3, 4, 5, 6, 7, 8]),
     (35, "medic", 3, &[0]),
     (38, "axewarrior", 3, &[1]),
     (41, "blowgunner", 3, &[2]),
     (61, "catapultist", 3, &[4]),
     (crate::folk::SLINGER, "slinger", 3, &[5]),
-    (SQUAD_LEADER, "squadleader", 1, &[0, 1, 2, 4, 5]),
-    (45, "priest", 1, &[0, 1, 2, 4, 5]),
+    (crate::folk::FIRELANCER, "firelancer", 3, &[6]),
+    (crate::folk::NETTHROWER, "netthrower", 3, &[7]),
+    (crate::folk::STANDARDBEARER, "standardbearer", 3, &[8]),
+    (SQUAD_LEADER, "squadleader", 1, &[0, 1, 2, 4, 5, 6, 7, 8]),
+    (45, "priest", 1, &[0, 1, 2, 4, 5, 6, 7, 8]),
     (54, "shaman", 1, &[3]),
 ];
 
@@ -737,11 +754,12 @@ fn soldier(w: &mut Walk, r: &mut Rules, id: u16, word: &str, tribes: &[u8]) {
         }
     }
     let level = crate::military::level(id).clamp(1, 3) as usize - 1;
+    let first = id - level as u16;
     match class {
+        _ if first == crate::folk::SLINGER => w.int(all, "bonus", Unit::Percent, &mut n.versus[level], (0, 500)),
+        _ if first == crate::folk::FIRELANCER => w.int(all, "splash", Unit::Percent, &mut n.flame[level], (0, 200)),
+        _ if first == crate::folk::NETTHROWER => w.int(all, "freeze", Unit::Percent, &mut n.net[level], (0, 100)),
         Some(Class::C) => w.int(all, "splash", Unit::Percent, &mut n.splash[level], (0, 200)),
-        Some(Class::B) if crate::folk::soldier(id).is_some_and(|s| s.0.fighter == crate::folk::SLINGER) => {
-            w.int(all, "bonus", Unit::Percent, &mut n.versus[level], (0, 500));
-        }
         Some(Class::B) => w.int(all, "freeze", Unit::Percent, &mut n.freeze[level], (0, 100)),
         _ => {}
     }
@@ -813,8 +831,7 @@ fn vehicle(w: &mut Walk, r: &mut Rules, id: u8, word: &str) {
         number("armor", Unit::Points, old.armor.max(0), (0, 200), |v, n| v.armor = n);
         if armed {
             number("damage", Unit::Points, old.damage, (0, 2000), |v, n| v.damage = n);
-            if tribe != 1 {
-                // the Vikings' shots cost mana instead
+            if !crate::vehicle::shoots_with_mana(tribe) {
                 number("ammo", Unit::Pieces, old.max_ammo, (1, 400), |v, n| v.max_ammo = n);
             }
             w.ticks(whose, "reload", &mut info.fire_delay, (5, 250));

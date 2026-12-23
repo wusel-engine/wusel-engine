@@ -111,7 +111,8 @@ pub fn class_of(stype: u16) -> Option<Class> {
         61..=63 => Class::C,
         54 => Class::S,
         46 => Class::Sab,
-        71..=79 => Class::B,
+        71..=73 | 77..=79 => Class::B,
+        74..=76 => Class::C,
         80..=82 => Class::M,
         _ => return None,
     })
@@ -146,8 +147,9 @@ pub mod missile {
     /// Missile of a war machine or warship.
     pub fn of_vehicle(warship: bool, tribe: u8) -> u8 {
         match (crate::folk::kin(tribe), warship) {
-            // (theirs are the Roman catapult)
             _ if tribe == crate::folk::EGYPTIANS => STONE_ROMAN,
+            // bolts of a ballista
+            _ if tribe == crate::folk::ROMANS_3 => BULLET,
             (1, false) => THORSHAMMER,
             (1, true) => STONE_VIKING,
             (2, _) => STONE_MAYA,
@@ -330,6 +332,8 @@ pub struct Unit {
     pub shield_until: u32,
     pub bloodlust_until: u32,
     pub invisible_until: u32,
+    /// A bowman without arrows.
+    pub no_arrows_until: u32,
     pub recruit: Option<RecruitJob>,
     pub spell: Option<SpellJob>,
 }
@@ -361,6 +365,7 @@ impl Unit {
             shield_until: 0,
             bloodlust_until: 0,
             invisible_until: 0,
+            no_arrows_until: 0,
             recruit: None,
             spell: None,
         }

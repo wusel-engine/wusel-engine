@@ -6,7 +6,7 @@ use wusel_formats::guidat::Control;
 use wusel_game::game::Game;
 
 /// Spell index 0..7 of a spell button (`GUI_CT_SPELLS_<TRIBE>nn_TT`).
-fn spell_of(name: &str) -> Option<u8> {
+pub(super) fn spell_of(name: &str) -> Option<u8> {
     let rest = name.strip_prefix("GUI_CT_SPELLS_")?.strip_suffix("_TT")?;
     let digits: String = rest
         .chars()

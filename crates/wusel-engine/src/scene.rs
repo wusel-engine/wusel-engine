@@ -2192,7 +2192,7 @@ impl Scene {
                 let mut icons = vec![if ship { 81 } else { 65 } + health];
                 if wusel_game::vehicle::is_armed(v.vtype) {
                     let shots = g.shots_left(id) as f32;
-                    let full = if e.tribe == 1 {
+                    let full = if wusel_game::vehicle::shoots_with_mana(e.tribe) {
                         8.0
                     } else {
                         g.max_ammo(id).max(1) as f32

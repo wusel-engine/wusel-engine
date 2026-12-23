@@ -297,6 +297,11 @@ pub(crate) enum VWalk {
     Failed,
 }
 
+/// Whether a tribe's war machines need no ammunition: each shot costs mana.
+pub fn shoots_with_mana(tribe: u8) -> bool {
+    tribe == 1 || crate::folk::get(tribe).is_some_and(|f| f.ammo.is_none())
+}
+
 fn is_water_cell(g: &Game, i: usize) -> bool {
     ground::is_water(g.world.ground[i]) && g.world.deco[i] == 0
 }
@@ -349,7 +354,7 @@ impl Game {
         let Some(v) = self.entities.vehicle(id) else {
             return 0;
         };
-        if e.tribe == 1 {
+        if shoots_with_mana(e.tribe) {
             let mana = self
                 .players
                 .get(e.owner.saturating_sub(1) as usize)
@@ -1436,12 +1441,12 @@ impl Game {
             2
         } else {
             match tribe {
-                0 | crate::folk::EGYPTIANS => 5,
-                1 => 9,
+                0 | crate::folk::EGYPTIANS | crate::folk::ROMANS_3 => 5,
+                1 | crate::folk::AMAZONS => 9,
                 _ => 13,
             }
         };
-        if tribe == 1 {
+        if shoots_with_mana(tribe) {
             let cost = self.viking_shot_cost();
             if let Some(p) = self.player_mut(owner) {
                 p.mana = p.mana.saturating_sub(cost);
@@ -1449,7 +1454,7 @@ impl Game {
         }
         let tuid = self.entities.get(target).map_or(0, |t| t.uid);
         let vm = self.entities.vehicle_mut(id).unwrap();
-        if tribe != 1 {
+        if !shoots_with_mana(tribe) {
             vm.ammo = vm.ammo.saturating_sub(1);
         }
         let turn = if tpos != pos {
