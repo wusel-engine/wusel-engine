@@ -131,10 +131,7 @@ impl Game {
         };
         let need = recruit_need(tribe, k).unwrap();
         let Some(c) = self.recruit_carrier(id, owner, at) else {
-            self.mil.events.push(MilEvent::NoCarriers {
-                player: owner,
-                building: id,
-            });
+            self.notice_for(id, crate::notices::Notice::NoSettler);
             return;
         };
         self.mil.barracks.get_mut(&id).unwrap().last_class = need.class;

@@ -184,7 +184,17 @@ fn vehicle_hall_builds_war_machine_and_cart() {
     }
     let hp = g.entities.get(wm).unwrap().health;
     assert_eq!(hp, 125, "Roman war machine: 250 (file) / 2");
-    run_until(&mut g, 20_000, |g| g.vehicle_amount(1, vt::CART, 2) == 1).expect("cart built");
+    // the cart is built, but needs a donkey
+    let told = |g: &Game| g.notices.iter().any(|n| n.0 == 1 && n.2 == wusel_game::notices::Notice::NoDonkey);
+    run_until(&mut g, 20_000, |g| told(g)).expect("no donkey for the cart");
+    run(&mut g, 500);
+    assert_eq!(g.vehicle_amount(1, vt::CART, 2), 0);
+    let donkeys = |g: &Game| g.count_settlers(1, 60);
+    let near = wheeler_cell(&g, at);
+    g.spawn_settler(1, 60, near).expect("a donkey");
+    let before = donkeys(&g);
+    run_until(&mut g, 1000, |g| g.vehicle_amount(1, vt::CART, 2) == 1).expect("cart built");
+    assert_eq!(donkeys(&g), before - 1, "the donkey draws the cart now");
     let st = g.vehicle_stats(1);
     assert_eq!(st.produced[vt::WARMACHINE as usize], 1);
     assert_eq!(st.produced[vt::CART as usize], 1);
@@ -834,6 +844,36 @@ fn warships_fight_at_sea() {
         .map(|p| g.vehicle_stats(p).kills.iter().sum::<u32>())
         .sum();
     assert_eq!(kills, 1);
+}
+
+/// A script's ship needs open water on the very cell it names; idle ships keep
+/// ten cells between them.
+#[test]
+fn idle_ships_drift_apart() {
+    let Some(mut g) = game("Map/Campaign/viking02.map") else { return };
+    g.ensure_water();
+    let start = g.players[0].start;
+    let cells = || Spiral::get().entries.iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let shore = cells().find(|&c| g.is_water(c) && g.ship_nav(c) != 1).expect("shallow water");
+    let open = |c: Pos| Spiral::get().up_to(12).iter().all(|e| g.ship_nav(c.offset(e.dx as i32, e.dy as i32)) == 1);
+    let a = cells().find(|&c| open(c) && open(c.offset(14, 0))).expect("open water");
+    assert!(!g.vehicle_fits_at(vt::FERRY, shore));
+    assert!(!g.vehicle_fits_at(vt::FERRY, start));
+    assert!(g.vehicle_fits_at(vt::FERRY, a));
+    let near = g.add_vehicle(1, vt::FERRY, a, -1).unwrap();
+    assert!(!g.vehicle_fits_at(vt::FERRY, a), "there is a ship already");
+    let far = g.add_vehicle(1, vt::FERRY, a.offset(14, 0), -1).unwrap();
+    let at = |g: &Game, s| g.entities.get(s).unwrap().pos;
+    run(&mut g, 300);
+    assert_eq!((at(&g, near), at(&g, far)), (a, a.offset(14, 0)), "far enough apart");
+    let new = g.add_vehicle(1, vt::FERRY, a.offset(3, 0), -1).unwrap();
+    run(&mut g, 600);
+    let ships = [near, far, new].map(|s| at(&g, s));
+    for (i, x) in ships.iter().enumerate() {
+        for y in &ships[i + 1..] {
+            assert!(x.dist(*y) >= 9, "{ships:?}");
+        }
+    }
 }
 
 /// The ship water map is kept up to date incrementally (only cells whose

@@ -237,11 +237,16 @@ fn geologist_marks_resources() {
     let Some(mut g) = game(VIKING) else { return };
     let start = g.players[0].start;
     let sector = g.tiling().sector(&g.world, start);
-    // a reachable mountain cell
-    let Some(m) = cells_near(start, 45).find(|&c| {
+    // a reachable mountain cell with room for a sign
+    let bare = |c: Pos| {
         g.world.inside(c)
             && g.world.ground[g.world.idx(c)] >> 4 == 2
-            && !g.world.blocked(c)
+            && g.world.flags[g.world.idx(c)] == 0
+            && cells_near(c, 1).all(|n| g.world.deco[g.world.idx(n)] == 0 && g.world.pile[g.world.idx(n)] == 0)
+    };
+    let Some(m) = cells_near(start, 45).find(|&c| {
+        bare(c)
+            && bare(c.offset(0, -1))
             && g.tiling().sector(&g.world, c) == sector
     }) else {
         return;
@@ -257,24 +262,23 @@ fn geologist_marks_resources() {
         },
     )]);
     assert!(g.specialist(geo).is_some());
-    let t = run_until(&mut g, 8000, |g| {
+    let t = run_until(&mut g, 60_000, |g| {
         matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
     });
     let placed = signs(&g) - before;
     eprintln!("geologist done after {t:?}, {placed} signs");
     assert!(t.is_some(), "the geologist finishes");
     assert!(placed >= 4, "{placed} signs");
-    // signs show the resource below
-    for c in cells_near(m, 7) {
-        let s = c.offset(0, -1);
-        let d = g.world.deco[g.world.idx(s)];
-        if wusel_game::specialists::is_sign(d) {
-            assert_eq!(
-                d,
-                wusel_game::specialists::sign_for(g.world.resource[g.world.idx(c)])
-            );
-        }
+    // a sign shows what lies under itself, and there is room between two of them
+    let sign = |c: Pos| g.world.inside(c) && wusel_game::specialists::is_sign(g.world.deco[g.world.idx(c)]);
+    for s in cells_near(m, 40).filter(|&s| sign(s)) {
+        assert_eq!(
+            g.world.deco[g.world.idx(s)],
+            wusel_game::specialists::sign_for(g.world.resource[g.world.idx(s)])
+        );
+        assert!(!DIRS.iter().any(|&(dx, dy)| sign(s.offset(dx, dy))), "two signs side by side at {s:?}");
     }
+    assert!(sign(m.offset(0, -1)), "the first one is where he was sent");
 }
 
 #[test]
@@ -489,6 +493,31 @@ fn residences_let_somebody_out_every_57_ticks() {
     assert_eq!(all - inside(&g), 1);
     run(&mut g, 57 * 4);
     assert_eq!(all - inside(&g), 5);
+}
+
+/// The hut calls a wounded soldier to its door; the healer comes out, conjures, and the soldier is
+/// well again.
+#[test]
+fn the_healer_cures_wounded_soldiers() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let hut = place(&mut g, 1, "HEALERHUT");
+    run_until(&mut g, 2000, |g| g.entities.building(hut).unwrap().worker_inside).expect("a healer");
+    let at = g.entities.get(hut).unwrap().pos;
+    // (the place it watches is far off at first)
+    g.entities.building_mut(hut).unwrap().work_center = (8, 8);
+    let sword = unit(&mut g, 1, 29, at.offset(8, 8));
+    let hp = g.entities.get(sword).unwrap().health;
+    run(&mut g, 100);
+    assert_eq!(g.entities.building(hut).unwrap().counter, 0, "nobody is wounded");
+    g.entities.get_mut(sword).unwrap().health = hp / 4;
+    let healer = g.entities.building(hut).unwrap().worker;
+    let mut seen = false;
+    let done = run_until(&mut g, 2000, |g| {
+        seen |= g.on_map(healer) || g.entities.settler(healer).is_some_and(|s| matches!(s.activity, wusel_game::entity::Activity::Job(_)));
+        g.entities.get(sword).unwrap().health == hp
+    });
+    assert!(done.is_some_and(|t| t > 30), "{done:?}");
+    assert!(seen, "the healer worked");
 }
 
 // ------------------------------------------------------------- military

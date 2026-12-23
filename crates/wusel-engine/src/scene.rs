@@ -2762,38 +2762,10 @@ impl Scene {
         let tick_f = self.tick_f();
         let audio_view = crate::audio::View::new(&self.camera, w, h);
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
-        // "A … has been completed." (GUI_MSG_*)
-        for (vtype, p) in std::mem::take(&mut self.mil.built) {
-            let name = match vtype {
-                wusel_game::vehicle::vt::WARSHIP => "GUI_MSG_WARSHIP",
-                wusel_game::vehicle::vt::FERRY => "GUI_MSG_FERRY",
-                wusel_game::vehicle::vt::TRANSPORT => "GUI_MSG_GOODSTRANSP",
-                wusel_game::vehicle::vt::CART => "GUI_MSG_CART",
-                _ => "GUI_MSG_CATAPULT",
-            };
-            let text = self
-                .ui
-                .texts_ref()
-                .and_then(|t| t.by_name(name))
-                .map_or_else(
-                    || "A vehicle has been completed.".to_string(),
-                    str::to_string,
-                );
-            self.ui.push_message(text, Some(p), false);
-        }
-        // foundation-cart morph refused
-        for (good, p) in std::mem::take(&mut self.mil.cart_short) {
-            let (name, fallback) = match good {
-                7 => ("GUI_WARN_CART_PLANKS", "Not enough boards for a foundation cart."),
-                32 => ("GUI_WARN_CART_STONE", "Not enough stones for a foundation cart."),
-                _ => ("GUI_WARN_CART_HAMMER", "Not enough hammers for a foundation cart."),
-            };
-            let text = self
-                .ui
-                .texts_ref()
-                .and_then(|t| t.by_name(name))
-                .map_or_else(|| fallback.to_string(), str::to_string);
-            self.ui.push_message(text, Some(p), false);
+        for (at, what) in std::mem::take(&mut self.mil.notices) {
+            if let Some((name, kind)) = crate::warnings::line(what) {
+                self.ui.push_warning(name, at, kind);
+            }
         }
         // sounds of vehicle / Dark Tribe events
         for (id, p) in std::mem::take(&mut self.mil.sounds) {

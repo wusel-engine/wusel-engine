@@ -4,6 +4,7 @@ use crate::entity::{Activity, Id, JobRun, Kind, PileRole, RoleState};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{building, good, house, settler};
+use crate::notices::Notice;
 use crate::production::Next;
 use crate::rules::Rules;
 use std::collections::BTreeMap;
@@ -811,11 +812,13 @@ impl Game {
             .get(owner as usize - 1)
             .map_or(5, |p| p.min_carriers as usize);
         if carriers <= min {
+            self.notice(owner, at, Notice::NoSettler);
             return false;
         }
         let tool = self.tool_of(self.tribe_of(owner), prof);
         if tool > 0 {
             let Some(pile) = self.nearest_offered_pile(eco, tool, at, 0) else {
+                self.notice_tool(id, tool);
                 return false;
             };
             let ppos = self.entities.get(pile).unwrap().pos;
@@ -837,6 +840,7 @@ impl Game {
             true
         } else {
             let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, at) else {
+                self.notice(owner, at, Notice::NoSettler);
                 return false;
             };
             if let Some(s) = self.entities.settler_mut(c) {

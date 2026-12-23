@@ -144,9 +144,7 @@ impl Game {
             Err(Some(good)) => {
                 let e = self.entities.get(id).unwrap();
                 let (owner, at) = (e.owner, e.pos);
-                self.veh
-                    .events
-                    .push(crate::vehicle::VehEvent::FoundationShort { owner, at, good });
+                self.notice(owner, at, crate::notices::Notice::CartLacks(good));
                 return;
             }
             Err(None) => return,

@@ -6,6 +6,7 @@ use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::job::Walked;
 use crate::military::{DARK_TRIBE, MilEvent, Mode, SpellJob, bt, fight_part, level, warrior_type};
+use crate::notices::Notice;
 use crate::walk::wflag;
 use serde::{Deserialize, Serialize};
 
@@ -286,6 +287,7 @@ impl Game {
                     } else {
                         dmin
                     };
+                    self.notice_for(i, Notice::Attacked);
                     self.decrease(i, d, owner);
                 }
                 done

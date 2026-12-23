@@ -23,6 +23,8 @@ pub struct Msg {
     pub at: Instant,
     /// Icon image (165 text, 168 errors, 505… a player's colour).
     pub icon: u16,
+    /// Kind of a warning (`warnings::kind`), 0 = none.
+    pub kind: u32,
     /// Remaining decrements, −1 = permanent.
     pub ttl: i32,
     /// Clicked away (still blocks duplicates until it expires).
@@ -87,6 +89,36 @@ impl Ui {
         self.push_msg(text, pos, if error { 168 } else { 165 }, false, false);
     }
 
+    /// A message of the game by the name of its text, unless the settings keep this kind away or
+    /// the installed game has no such text.
+    pub fn push_warning(&mut self, name: &str, at: Pos, kind: u32) {
+        if !crate::warnings::wanted(kind, crate::settings::get().msg_mask) {
+            return;
+        }
+        let known = |name: &str| {
+            let text = self.texts.as_ref()?.by_name(name)?.trim();
+            (!text.is_empty() && text != "???").then(|| text.to_string())
+        };
+        // (the Trojans' machine has no text in some languages)
+        let text = known(name).or_else(|| known("GUI_MSG_CATAPULT").filter(|_| name == "AO_GUI_MSG_BALIST"));
+        if let Some(text) = text {
+            self.push_msg(text, Some(at), crate::warnings::icon(kind), false, false);
+            if let Some(m) = self.script.messages.last_mut().filter(|m| m.pos == Some(at)) {
+                m.kind = kind;
+            }
+        }
+    }
+
+    /// The settings changed: warnings they no longer let through go.
+    pub(super) fn filter_messages(&mut self) {
+        let mask = crate::settings::get().msg_mask;
+        let before = self.script.messages.len();
+        self.script.messages.retain(|m| crate::warnings::wanted(m.kind, mask));
+        if self.script.messages.len() != before {
+            self.messages_changed(false, false);
+        }
+    }
+
     /// A permanent message (script texts, chat): never expires.
     pub fn push_permanent(&mut self, text: String, pos: Option<Pos>) {
         self.push_msg(text, pos, 165, true, false);
@@ -124,6 +156,7 @@ impl Ui {
             pos,
             at: Instant::now(),
             icon,
+            kind: 0,
             ttl: if permanent { -1 } else { MSG_TTL },
             hidden: false,
         });

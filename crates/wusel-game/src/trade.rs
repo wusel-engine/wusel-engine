@@ -14,6 +14,7 @@ use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
+use crate::notices::Notice;
 use crate::vehicle::{Order, VehEvent, is_wheeler, vt};
 use crate::walk::wflag;
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,8 @@ pub enum Courier {
         good: u8,
         phase: u8,
     },
+    /// A donkey on its way to a finished cart.
+    Harness { uid: u32, cart: Id, cart_uid: u32 },
     /// Trade bearer (carrier or donkey).
     Trade {
         uid: u32,
@@ -785,7 +788,7 @@ impl Game {
                     self.drop_goods(pos, g, n);
                 }
             }
-            Courier::Board { .. } | Courier::Aboard { .. } => {}
+            Courier::Board { .. } | Courier::Aboard { .. } | Courier::Harness { .. } => {}
         }
         let Some(s) = self.entities.settler_mut(id) else {
             return;
@@ -812,6 +815,7 @@ impl Game {
             .filter(|(_, c)| match c {
                 Courier::Ammo { vehicle, .. } => *vehicle == vid,
                 Courier::Board { ferry, .. } => *ferry == vid,
+                Courier::Harness { cart, .. } => *cart == vid,
                 _ => false,
             })
             .map(|(&i, _)| i)
@@ -840,6 +844,27 @@ impl Game {
             |g: &Game, uid: u32| g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid);
         match c {
             Courier::Aboard { .. } => {}
+            Courier::Harness { uid, cart, cart_uid } => {
+                if !uid_ok(self, uid) {
+                    self.veh.couriers.remove(&id);
+                    return;
+                }
+                if !self.vehicle_alive(cart, cart_uid) {
+                    self.courier_released(id);
+                    return;
+                }
+                let at = self.entities.get(cart).unwrap().pos;
+                let there = |g: &Game, near: i32| g.entities.get(id).is_some_and(|e| e.pos.dist(at) <= near);
+                if there(self, 2) {
+                    self.harness(id, cart);
+                    return;
+                }
+                match self.courier_go(id, at, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+                    Ok(Some(t)) => self.sched.register(id, t),
+                    Ok(None) | Err(()) if there(self, 3) => self.harness(id, cart),
+                    Ok(None) | Err(()) => self.courier_released(id),
+                }
+            }
             Courier::Board { uid, at, .. } => {
                 if !uid_ok(self, uid) {
                     self.veh.couriers.remove(&id);

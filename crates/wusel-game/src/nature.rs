@@ -3,7 +3,8 @@
 use crate::entity::{DecoObj, Id, Kind};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
-use crate::ids::object;
+use crate::ids::{building, object};
+use crate::notices::Notice;
 use crate::world::{cost, flag, ground};
 use wusel_formats::defines::{self, MAP_OBJECT_TYPES};
 
@@ -398,6 +399,7 @@ impl Game {
         };
         let (found0, n0) = scan(self, c0, 75);
         let mut result = None;
+        let (mut warn, mut warned) = (false, bld.warned);
         if let Some((idx, p)) = found0 {
             c0 = 0;
             let _ = idx;
@@ -414,6 +416,11 @@ impl Game {
             } else {
                 c1 += n1;
                 if c0 >= l {
+                    // the whole area is empty: said the second time
+                    if kind == 0 {
+                        warn = bld.warned;
+                        warned = !bld.warned;
+                    }
                     c0 = 0;
                     c1 = 0;
                 } else if c1 >= l {
@@ -423,8 +430,18 @@ impl Game {
         }
         if result.is_some() {
             self.work_offset = s.work_offset();
+            warned = false;
+        }
+        if warn {
+            match building::canonical(bld.btype) {
+                building::WOODCUTTERHUT => self.notice(owner, at, Notice::NoWood),
+                building::STONECUTTERHUT => self.notice(owner, at, Notice::NoStone),
+                building::FISHERHUT => self.notice(owner, at, Notice::NoFish),
+                _ => {}
+            }
         }
         let bm = self.entities.building_mut(b)?;
+        bm.warned = warned;
         bm.search[kind] = (c0, c1);
         if kind == 1 && result.is_some() {
             bm.search[0] = (0, 0);

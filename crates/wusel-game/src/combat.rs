@@ -6,6 +6,7 @@ use crate::entity::{Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of, hex_ring};
 use crate::job::Walked;
+use crate::notices::Notice;
 use crate::military::{
     Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, class_of, fight_part, level, tf,
     warrior_type,
@@ -727,6 +728,7 @@ impl Game {
         let tpos = self.entity_pos(t);
         let target_wt = self.target_props(t).map_or(0, |p| p.0);
         let target_dark = self.entities.get(t).is_some_and(|e| e.tribe == DARK_TRIBE);
+        self.notice_for(t, Notice::Attacked);
         self.decrease(t, d, owner);
         match class_of(stype) {
             Some(Class::C) => {
@@ -859,23 +861,21 @@ impl Game {
         self.sched.register(id, 1);
     }
 
-    /// Healer hut work check (item 14): heal a wounded allied soldier
-    /// standing on the flag; otherwise scan 30 further cells of the working
-    /// area and call an idle wounded soldier to the flag. Returns the delay
-    /// until the next check.
-    pub fn healer_update(&mut self, id: Id) -> u32 {
+    /// The healer waits inside his hut. A wounded soldier in front of it is
+    /// the job (`true`); otherwise the hut looks at the next 30 places of
+    /// its working area every 31 ticks and calls the first idle wounded one,
+    /// and then gives him ten rounds to come.
+    pub(crate) fn healer_update(&mut self, id: Id) -> (bool, u32) {
+        const LOOK: u32 = 31;
         let Some(e) = self.entities.get(id) else {
-            return 31;
+            return (false, LOOK);
         };
         let (owner, at, tribe) = (e.owner, e.pos, e.tribe);
         let Some(b) = self.entities.building(id).cloned() else {
-            return 31;
+            return (false, LOOK);
         };
-        if !b.worker_inside {
-            return 31;
-        }
         let Some(info) = self.building_info(tribe, b.btype) else {
-            return 31;
+            return (false, LOOK);
         };
         let flag = at.offset(info.flag.0, info.flag.1);
         let me = self.alliance(owner);
@@ -892,11 +892,16 @@ impl Game {
         };
         let o = self.occupant(flag);
         if o >= 7 && wounded(self, o) {
-            // one healing job: full health (amount unspecified)
-            let e = self.entities.get(o).unwrap();
-            let max = self.max_hp(e.tribe, self.entities.settler(o).unwrap().stype);
-            self.entities.get_mut(o).unwrap().health = max;
-            return 28;
+            if let Some(b) = self.entities.building_mut(id) {
+                (b.counter, b.credits) = (o, 0);
+            }
+            return (true, 0);
+        }
+        if b.credits > 0 {
+            if let Some(b) = self.entities.building_mut(id) {
+                b.credits -= 1;
+            }
+            return (false, LOOK);
         }
         let center = at.offset(b.work_center.0, b.work_center.1);
         let radius = info.working_area_radius.clamp(1, 30) as usize;
@@ -919,8 +924,25 @@ impl Game {
         }
         if let Some(b) = self.entities.building_mut(id) {
             b.search[0].0 = cursor as u32;
+            if called {
+                b.credits = 10;
+            }
         }
-        if called { 140 } else { 14 }
+        (false, if called { 14 } else { LOOK })
+    }
+
+    /// The healer of `hut` has conjured: his patient is well again.
+    pub(crate) fn healer_done(&mut self, hut: Id) {
+        let Some(b) = self.entities.building_mut(hut) else { return };
+        let patient = std::mem::take(&mut b.counter);
+        if self.unit(patient).is_none() {
+            return;
+        }
+        let Some(e) = self.entities.get(patient) else { return };
+        let max = self.max_hp(e.tribe, self.entities.settler(patient).map_or(0, |s| s.stype));
+        if let Some(e) = self.entities.get_mut(patient).filter(|e| e.health > 0) {
+            e.health = max;
+        }
     }
 
     /// A recruit gives up: reservations released, back to carrier.

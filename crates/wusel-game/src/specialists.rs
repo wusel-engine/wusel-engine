@@ -12,6 +12,7 @@ use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of};
 use crate::military::{DARK_TRIBE, bt};
+use crate::notices::Notice;
 use crate::walk::wflag;
 use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
@@ -73,6 +74,12 @@ pub enum Phase {
     Drop,
 }
 
+/// Ground distance of two cells squared, in hundredths of a cell.
+fn square(a: Pos, b: Pos) -> i64 {
+    let (x, y) = (i64::from(a.x - b.x), i64::from(a.y - b.y));
+    87 * 87 * y * y + (100 * x - 50 * y) * (100 * x - 50 * y)
+}
+
 /// State of a specialist under orders.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Spec {
@@ -91,6 +98,12 @@ pub struct Spec {
     pub look: u32,
     /// Work cycles done for this order.
     pub done: u16,
+    /// Geologist, pioneer, gardener: how far out he has looked for the next cell without finding
+    /// one (index into the spiral around him).
+    pub from: u16,
+    /// Geologist: the resource he reported last (for the messages only).
+    #[serde(skip)]
+    pub told: u8,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -183,6 +196,8 @@ impl Game {
                     until: 0,
                     look: 0,
                     done: 0,
+                    from: 0,
+                    told: 0,
                 },
             );
             let s = self.entities.settler_mut(id).unwrap();
@@ -242,17 +257,16 @@ impl Game {
     }
 
     /// Undo the reservations of the current target.
-    fn release_spec_target(&mut self, id: Id) {
+    pub(crate) fn release_spec_target(&mut self, id: Id) {
         let Some(sp) = self.specialists.units.get(&id).cloned() else {
             return;
         };
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
         if let Some(c) = sp.cell {
-            if matches!(sp.phase, Phase::GoWork | Phase::Work { .. }) && self.world.inside(c) {
-                let i = self.world.idx(c);
-                self.world.flags[i] &= !flag::WORK;
+            if matches!(sp.phase, Phase::GoWork | Phase::Work { .. }) {
+                self.free_cell(stype, c);
             }
         }
-        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
         if stype == THIEF
             && sp.obj != 0
             && matches!(sp.phase, Phase::GoWork | Phase::Work { .. })
@@ -390,19 +404,104 @@ impl Game {
         }
     }
 
-    fn reserve_cell(&mut self, id: Id, c: Pos) {
-        let i = self.world.idx(c);
-        self.world.flags[i] |= flag::WORK;
+    /// The cells a specialist works at: the geologist's sign stands above him.
+    fn work_cells(stype: u16, c: Pos) -> impl Iterator<Item = Pos> {
+        std::iter::once(c).chain((stype == GEOLOGIST).then(|| c.offset(0, -1)))
+    }
+
+    fn reserve_cell(&mut self, id: Id, stype: u16, c: Pos) {
+        for p in Self::work_cells(stype, c).filter(|&p| self.world.inside(p)).collect::<Vec<_>>() {
+            let i = self.world.idx(p);
+            self.world.flags[i] |= flag::WORK;
+        }
         if let Some(s) = self.specialists.units.get_mut(&id) {
             s.cell = Some(c);
         }
     }
 
-    fn free_cell(&mut self, c: Pos) {
-        if self.world.inside(c) {
-            let i = self.world.idx(c);
+    fn free_cell(&mut self, stype: u16, c: Pos) {
+        for p in Self::work_cells(stype, c).filter(|&p| self.world.inside(p)).collect::<Vec<_>>() {
+            let i = self.world.idx(p);
             self.world.flags[i] &= !flag::WORK;
         }
+    }
+
+    /// Geologist, pioneer and gardener choose their next cell: the one they were sent to first, if
+    /// they can work there, later the nearest both to it and to themselves. They look outwards
+    /// around where they stand, a block of the spiral per tick, until they find something or have
+    /// seen `radius`; then the order is done.
+    fn next_cell(&mut self, id: Id, stype: u16, sp: &Spec, radius: i32) {
+        // cells of a block, fits after which he looks no further, weight of his own way
+        let (block, enough, own) = match stype {
+            GEOLOGIST => (64, 32, 3),
+            PIONEER => (32, 17, 3),
+            _ => (48, 32, 2),
+        };
+        let Some(pos) = self.entities.get(id).map(|e| e.pos) else {
+            return;
+        };
+        let ok = |g: &Game, c: Pos| match stype {
+            GEOLOGIST => g.geologist_cell_ok(id, c),
+            PIONEER => g.pioneer_cell_ok(id, c),
+            _ => g.gardener_cell_ok(id, c),
+        };
+        let mut found = (sp.done == 0 && sp.from == 0 && ok(self, sp.order)).then_some(sp.order);
+        let far = Spiral::get().up_to(radius.clamp(1, crate::grid::SPIRAL_MAX_RING) as usize);
+        let from = sp.from as usize;
+        if found.is_none() {
+            let sector = self.tiling().sector(&self.world, pos);
+            let mut best = i64::MAX;
+            let mut fits = 0;
+            for e in far.iter().skip(from).take(block) {
+                let c = pos.offset(e.dx as i32, e.dy as i32);
+                if !self.world.inside(c) {
+                    if stype == PIONEER {
+                        found = None;
+                        break;
+                    }
+                    continue;
+                }
+                if c != pos && self.tiling().sector(&self.world, c) == sector && ok(self, c) {
+                    fits += 1;
+                    let score = square(c, sp.order) + own * square(c, pos);
+                    if score < best {
+                        (best, found) = (score, Some(c));
+                    }
+                    if fits == enough {
+                        break;
+                    }
+                }
+            }
+        }
+        let next = match found {
+            Some(_) if stype == PIONEER => from % 6,
+            Some(_) => 0,
+            None => from + block,
+        };
+        if let Some(s) = self.specialists.units.get_mut(&id) {
+            s.from = next as u16;
+        }
+        if let Some(c) = found {
+            self.reserve_cell(id, stype, c);
+            self.set_phase(id, Phase::GoWork, 0);
+        } else if next >= far.len() {
+            return self.spec_finish(id);
+        }
+        self.sched.register(id, 1);
+    }
+
+    /// He cannot get to his cell: he looks further out for another one.
+    fn cell_missed(&mut self, id: Id, stype: u16, sp: &Spec) {
+        if let Some(c) = sp.cell {
+            self.free_cell(stype, c);
+        }
+        if let Some(s) = self.specialists.units.get_mut(&id) {
+            s.cell = None;
+            s.done += 1;
+            s.from += 32;
+        }
+        self.set_phase(id, Phase::Decide, 0);
+        self.sched.register(id, 1);
     }
 
     /// Walking to a reserved work cell; `Some(true)` when there.
@@ -420,8 +519,8 @@ impl Game {
 
     // ------------------------------------------------------- geologist
 
-    /// Geologist: probes some cells (16) around the ordered cell
-    /// and marks the cell one row above each probe with a resource sign.
+    /// Geologist: probes the mountain cell by cell, beginning where he was sent, and leaves a sign
+    /// above each probe, until there is no room for another one.
     fn update_geologist(&mut self, id: Id, sp: Spec) {
         let tick = self.tick;
         match sp.phase {
@@ -432,27 +531,12 @@ impl Game {
                 }
             }
             Phase::Decide => {
-                if sp.done as i32 >= self.numbers().geologist_probes {
+                let n = self.numbers();
+                let (probes, radius) = (n.geologist_probes, n.geologist_radius);
+                if probes > 0 && sp.done as i32 >= probes {
                     return self.spec_finish(id);
                 }
-                let area = Spiral::get().up_to(self.numbers().geologist_radius as usize).len() as u32;
-                let mut found = None;
-                for _ in 0..12 {
-                    let e = Spiral::get().entries[self.rng.modulo(area) as usize];
-                    let c = sp.order.offset(e.dx as i32, e.dy as i32);
-                    if self.geologist_cell_ok(id, c) {
-                        found = Some(c);
-                        break;
-                    }
-                }
-                match found {
-                    Some(c) => {
-                        self.reserve_cell(id, c);
-                        self.set_phase(id, Phase::GoWork, 0);
-                        self.sched.register(id, 1);
-                    }
-                    None => self.spec_finish(id),
-                }
+                self.next_cell(id, GEOLOGIST, &sp, radius);
             }
             Phase::GoWork => match self.go_work_cell(id, &sp) {
                 None => {}
@@ -461,14 +545,7 @@ impl Game {
                     self.set_phase(id, Phase::Work { step: 0 }, tick + t);
                     self.sched.register(id, t);
                 }
-                Some(false) => {
-                    if let Some(c) = sp.cell {
-                        self.free_cell(c);
-                    }
-                    self.bump_done(id);
-                    self.set_phase(id, Phase::Decide, 0);
-                    self.sched.register(id, 1);
-                }
+                Some(false) => self.cell_missed(id, GEOLOGIST, &sp),
             },
             Phase::Work { step: 0 } => {
                 let t = self.spec_anim(id, "G_WORK", 0, None);
@@ -477,10 +554,11 @@ impl Game {
             }
             Phase::Work { .. } => {
                 if let Some(c) = sp.cell {
-                    self.free_cell(c);
+                    self.free_cell(GEOLOGIST, c);
                 }
                 let pos = self.entities.get(id).unwrap().pos;
                 self.place_sign(pos);
+                self.report_sign(id, pos, sp.told);
                 self.bump_done(id);
                 if let Some(s) = self.specialists.units.get_mut(&id) {
                     s.cell = None;
@@ -499,23 +577,58 @@ impl Game {
         }
     }
 
+    /// Rock with nothing on it, around it or above it, where nobody stands.
     fn geologist_cell_ok(&self, id: Id, c: Pos) -> bool {
-        let s = c.offset(0, -1);
-        if !self.world.inside(c) || !self.world.inside(s) || self.world.blocked(c) {
-            return false;
-        }
-        let (i, j) = (self.world.idx(c), self.world.idx(s));
-        let o = self.world.map_obj[i];
-        (o == 0 || o == id)
-            && self.world.flags[i] & flag::WORK == 0
-            && self.world.deco[j] == 0
-            && self.world.pile[j] == 0
-            && self.world.map_obj[j] == 0
-            && self.world.flags[j] & (flag::BLOCKED | flag::BUILDING) == 0
-            && ground::props(self.world.ground[j]) & ground::LAND != 0
+        const TAKEN: u8 = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::DECO;
+        let w = &self.world;
+        [c, c.offset(0, -1)].into_iter().all(|p| {
+            if !w.inside(p) {
+                return false;
+            }
+            let i = w.idx(p);
+            w.ground[i] >> 4 == 2
+                && w.flags[i] & TAKEN == 0
+                && (w.map_obj[i] == 0 || w.map_obj[i] == id)
+                && w.pile[i] == 0
+                && w.deco[i] == 0
+                && DIRS.iter().all(|&(dx, dy)| {
+                    let n = p.offset(dx, dy);
+                    !w.inside(n) || (w.deco[w.idx(n)] == 0 && w.pile[w.idx(n)] == 0)
+                })
+        })
     }
 
-    /// Put the sign for the resource under `p` on the cell above it.
+    /// The owner hears of a find: the first signs of another resource than last time, and when
+    /// there are five of them close together.
+    fn report_sign(&mut self, id: Id, at: Pos, told: u8) {
+        let s = at.offset(0, -1);
+        if !self.world.inside(s) {
+            return;
+        }
+        let sign = self.world.deco[self.world.idx(s)];
+        if !is_sign(sign) || sign == SIGN_NONE {
+            return;
+        }
+        let kind = self.world.resource[self.world.idx(s)] >> 4;
+        let first = SIGN_NONE + 1 + (sign - SIGN_NONE - 1) / 3 * 3;
+        let like = Spiral::get()
+            .up_to(3)
+            .iter()
+            .skip(1)
+            .map(|e| s.offset(e.dx as i32, e.dy as i32))
+            .filter(|&c| self.world.inside(c) && (first..=first + 3).contains(&self.world.deco[self.world.idx(c)]))
+            .count();
+        if like >= 5 {
+            self.notice_for(id, Notice::Mine(kind));
+        } else if like > 0 && kind != told {
+            if let Some(s) = self.specialists.units.get_mut(&id) {
+                s.told = kind;
+            }
+            self.notice_for(id, Notice::Found(kind));
+        }
+    }
+
+    /// Put a sign on the cell above `p`: it shows what lies under itself.
     pub fn place_sign(&mut self, p: Pos) {
         let s = p.offset(0, -1);
         if !self.world.inside(p) || !self.world.inside(s) {
@@ -525,8 +638,7 @@ impl Game {
         if self.world.deco[j] != 0 || self.world.pile[j] != 0 {
             return;
         }
-        let r = self.world.resource[self.world.idx(p)];
-        self.world.deco[j] = sign_for(r);
+        self.world.deco[j] = sign_for(self.world.resource[j]);
         self.world.deco_stage[j] = 0;
         self.world.deco_version += 1;
     }
@@ -541,8 +653,8 @@ impl Game {
 
     // ------------------------------------------------ pioneer, gardener
 
-    /// Pioneer: claims neutral land cells next to own land around the
-    /// ordered cell, one per work cycle (nearest first). Gardener (normal
+    /// Pioneer: claims neutral land around the ordered cell, one cell per
+    /// work cycle, also border stones of an enemy. Gardener (normal
     /// tribes): works dark cells around the ordered cell; the effect on the
     /// cell is `gardener_heals` (Dark Tribe land conversion, dark/land.rs).
     fn update_land_worker(&mut self, id: Id, stype: u16, sp: Spec) {
@@ -558,25 +670,7 @@ impl Game {
             Phase::Decide => {
                 let n = self.numbers();
                 let radius = if stype == PIONEER { n.pioneer_radius } else { n.gardener_radius };
-                let found = Spiral::get()
-                    .up_to(radius as usize)
-                    .iter()
-                    .map(|e| sp.order.offset(e.dx as i32, e.dy as i32))
-                    .find(|&c| {
-                        if stype == PIONEER {
-                            self.pioneer_cell_ok(id, owner, c)
-                        } else {
-                            self.gardener_cell_ok(id, c)
-                        }
-                    });
-                match found {
-                    Some(c) => {
-                        self.reserve_cell(id, c);
-                        self.set_phase(id, Phase::GoWork, 0);
-                        self.sched.register(id, 1);
-                    }
-                    None => self.spec_finish(id),
-                }
+                self.next_cell(id, stype, &sp, radius);
             }
             Phase::GoWork => match self.go_work_cell(id, &sp) {
                 None => {}
@@ -590,10 +684,7 @@ impl Game {
                     self.set_phase(id, Phase::Work { step: 0 }, tick + t);
                     self.sched.register(id, t);
                 }
-                Some(false) => {
-                    // unreachable: give up this order
-                    self.spec_finish(id);
-                }
+                Some(false) => self.cell_missed(id, stype, &sp),
             },
             Phase::Work { step: 0 } if stype == PIONEER => {
                 let t = self.spec_anim(id, "P_WORK", 0, sp.cell);
@@ -602,7 +693,7 @@ impl Game {
             }
             Phase::Work { .. } => {
                 if let Some(c) = sp.cell {
-                    self.free_cell(c);
+                    self.free_cell(stype, c);
                     if stype == PIONEER {
                         self.pioneer_claim(owner, c);
                     } else {
@@ -621,31 +712,34 @@ impl Game {
         }
     }
 
-    fn walkable_for(&self, id: Id, c: Pos) -> bool {
+    /// Free ground nobody stands on or works at.
+    fn unused_by(&self, id: Id, c: Pos) -> bool {
         if !self.world.inside(c) || self.world.blocked(c) {
             return false;
         }
         let i = self.world.idx(c);
         let o = self.world.map_obj[i];
-        (o == 0 || o == id || self.entities.settler(o).is_some())
-            && self.world.flags[i] & (flag::WORK | flag::BUILDING) == 0
+        (o == 0 || o == id) && self.world.flags[i] & (flag::WORK | flag::BUILDING) == 0
     }
 
-    /// Neutral land touching land of `owner`.
-    fn pioneer_cell_ok(&self, id: Id, owner: u8, c: Pos) -> bool {
-        self.walkable_for(id, c)
-            && self.world.owner_at(c) == 0
+    /// Nobody's land, or a border stone of an enemy away from his towers.
+    fn pioneer_land(&self, owner: u8, c: Pos) -> bool {
+        let o = self.world.owner_at(c);
+        self.world.flags[self.world.idx(c)] & (flag::BLOCKED | flag::BUILDING | flag::DIG | flag::MILITARY) == 0
+            && (o == 0 || (self.enemies(owner, o) && self.border_stone(c)))
+    }
+
+    fn pioneer_cell_ok(&self, id: Id, c: Pos) -> bool {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        self.unused_by(id, c)
             && ground::props(self.world.ground[self.world.idx(c)]) & ground::LAND != 0
-            && DIRS
-                .iter()
-                .any(|&(dx, dy)| self.world.owner_at(c.offset(dx, dy)) == owner)
+            && self.pioneer_land(owner, c)
     }
 
-    /// A pioneer's work cycle ends: the cell becomes his owner's land
-    /// (only while still neutral). Military influence later overrides it
-    /// like any land.
+    /// A pioneer's work cycle ends: the cell becomes his owner's land. Military influence later
+    /// overrides it like any land.
     pub fn pioneer_claim(&mut self, owner: u8, c: Pos) {
-        if !self.world.inside(c) || self.world.owner_at(c) != 0 || owner == 0 {
+        if owner == 0 || !self.world.inside(c) || !self.pioneer_land(owner, c) {
             return;
         }
         let i = self.world.idx(c);
@@ -654,7 +748,7 @@ impl Game {
     }
 
     fn gardener_cell_ok(&self, id: Id, c: Pos) -> bool {
-        self.walkable_for(id, c) && self.world.flags[self.world.idx(c)] & flag::DARK != 0
+        self.unused_by(id, c) && self.world.flags[self.world.idx(c)] & flag::DARK != 0
     }
 
     /// A gardener of `owner` finished a cell of dark land: the Dark Tribe
@@ -870,6 +964,8 @@ impl Game {
                 until: 0,
                 look: 0,
                 done: 0,
+                from: 0,
+                told: 0,
             },
         );
         self.entities.settler_mut(id).unwrap().activity = Activity::Specialist;
@@ -1022,6 +1118,7 @@ impl Game {
             .settler_values(tribe, SABOTEUR)
             .map_or(6, |s| if s.damage > 0 { s.damage } else { 6 });
         if !tower || self.ensure_tower(b) {
+            self.notice_for(b, Notice::Sabotaged);
             self.decrease(b, dmg, owner);
         }
     }
@@ -1078,7 +1175,7 @@ impl Game {
                 // a killed specialist leaves his reservations
                 if let Some(sp) = self.specialists.units.remove(&id) {
                     if let Some(c) = sp.cell {
-                        self.free_cell(c);
+                        self.free_cell(0, c);
                     }
                     if sp.obj != 0 && matches!(sp.phase, Phase::GoWork | Phase::Work { .. }) {
                         if let Some(p) = self

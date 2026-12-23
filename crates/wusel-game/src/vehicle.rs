@@ -8,6 +8,7 @@ use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, Spiral, direction_of, opposite};
 use crate::military::{MilEvent, tf};
+use crate::notices::Notice;
 use crate::world::ground;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -128,6 +129,9 @@ pub struct Vehicle {
     pub need: [u8; 2],
     /// Workshop building it (0 = none).
     pub workshop: Id,
+    /// A cart is built, but has no donkey yet.
+    #[serde(default)]
+    pub no_donkey: bool,
     /// Shots left (Viking machines use mana instead).
     pub ammo: u16,
     pub auto_ammo: bool,
@@ -180,6 +184,7 @@ impl Vehicle {
             step_ticks: 0,
             need: [0, 0],
             workshop: 0,
+            no_donkey: false,
             ammo: 0,
             auto_ammo: true,
             ammo_coming: 0,
@@ -210,7 +215,7 @@ impl Vehicle {
 
     /// Finished and not aboard a ferry.
     pub fn ready(&self) -> bool {
-        self.need == [0, 0]
+        self.need == [0, 0] && !self.no_donkey
     }
 
     /// The cart carries something: goods in its trade slots, foundation cargo
@@ -252,9 +257,6 @@ pub enum VehEvent {
     Fired { id: Id, at: Pos, to: Pos },
     /// Goods arrived by trade.
     TradeArrived { building: Id, owner: u8 },
-    /// Foundation-cart morph refused: the cart's eco-sector lacks `good`
-    /// (GUI_WARN_CART_*).
-    FoundationShort { owner: u8, at: Pos, good: u8 },
 }
 
 /// Navigability of water cells for ships (derived from the world): 0 =
@@ -654,6 +656,10 @@ impl Game {
             s.produced[vtype as usize] += 1;
         }
         self.veh.events.push(VehEvent::Built { id, owner, vtype });
+        if vtype != vt::CART {
+            let tribe = self.tribe_of(owner);
+            self.notice_for(id, Notice::Vehicle { vtype, tribe });
+        }
         self.sched.register(id, 1);
     }
 
@@ -671,6 +677,9 @@ impl Game {
         };
         if v.aboard == 0 {
             self.lift_vehicle(id, pos, is_wheeler(v.vtype));
+        }
+        if is_ship(v.vtype) {
+            self.notice(owner, pos, Notice::ShipSunk);
         }
         if killer != 0 && killer != owner {
             if let Some(s) = self.veh_stats(killer) {
@@ -984,6 +993,10 @@ impl Game {
         let Some(v) = self.entities.vehicle(id).cloned() else {
             return;
         };
+        if v.no_donkey {
+            self.call_donkey(id);
+            return;
+        }
         if !v.ready() || v.aboard != 0 {
             return;
         }
@@ -1726,6 +1739,7 @@ impl Game {
                     crate::trade::Courier::Board { uid, .. }
                     | crate::trade::Courier::Aboard { uid, .. }
                     | crate::trade::Courier::Ammo { uid, .. }
+                    | crate::trade::Courier::Harness { uid, .. }
                     | crate::trade::Courier::Trade { uid, .. } => *uid,
                 };
                 !self

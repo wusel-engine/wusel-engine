@@ -5,6 +5,7 @@ use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{good, house, settler};
+use crate::notices::Notice;
 use crate::world::{cost, flag, ground};
 use wusel_formats::gamedata::BuildingInfo;
 
@@ -276,6 +277,7 @@ impl Game {
             piles: Vec::new(),
             work_center: (info.working_pos.0 as i32, info.working_pos.1 as i32),
             search: [(0, 0); 2],
+            warned: false,
             to_release: 0,
             counter: 0,
             accept: 0,
@@ -830,6 +832,9 @@ impl Game {
             (e.owner, e.pos, self.entities.building(id).unwrap().btype)
         };
         self.tally_building(owner, btype);
+        if btype == crate::ids::building::STORAGEAREA {
+            self.notice(owner, at, Notice::StorageReady);
+        }
         let info = self.building_info(self.tribe_of(owner), btype).unwrap();
         let mut piles = Vec::new();
         for slot in &info.piles {
@@ -864,7 +869,9 @@ impl Game {
         } else {
             RoleState::Rest { counter: 0 }
         };
-        b.credits = 10; // mines start with 10 work credits
+        if info.house_kind == house::MINE {
+            b.credits = 10; // mines start with 10 work credits
+        }
         let mut beds = 0;
         let mut mana = 0;
         match info.house_kind {

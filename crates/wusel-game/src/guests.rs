@@ -317,6 +317,7 @@ impl Game {
         if let Some(p) = self.mil_player(old) {
             p.towers_lost += 1;
         }
+        self.notice(old, at, crate::notices::Notice::Captured);
         self.mil.events.push(MilEvent::Captured { building: id, from: old, to: player });
     }
 }

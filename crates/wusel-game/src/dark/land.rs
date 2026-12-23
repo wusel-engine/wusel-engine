@@ -271,6 +271,7 @@ impl Game {
         self.dark.buildings.remove(&id);
         self.dark.halls.remove(&id);
         self.dark.farms.remove(&id);
+        self.notice(owner, at, crate::notices::Notice::Destroyed);
         self.demolish(id, false);
     }
 

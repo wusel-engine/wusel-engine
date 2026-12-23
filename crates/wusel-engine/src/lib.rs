@@ -52,6 +52,7 @@ pub mod ui;
 pub mod updater;
 pub mod whatsnew;
 pub mod video;
+pub mod warnings;
 
 use anyhow::{Context, Result};
 use gpu::Gpu;

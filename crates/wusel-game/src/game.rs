@@ -322,6 +322,9 @@ pub struct Game {
     /// `search_area`, read right after by the job start.
     #[serde(skip)]
     pub(crate) work_offset: (i32, i32),
+    /// What this tick has to tell the players: whom, where, what.
+    #[serde(skip)]
+    pub notices: Vec<(u8, Pos, crate::notices::Notice)>,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -488,6 +491,7 @@ impl Game {
             squads: Default::default(),
             spells: Default::default(),
             work_offset: (0, 0),
+            notices: Vec::new(),
             prof: None,
             veh: Default::default(),
             dark: Default::default(),
@@ -992,6 +996,7 @@ impl Game {
             }
         };
         self.tick = self.tick.wrapping_add(1);
+        self.notices.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

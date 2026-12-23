@@ -1056,6 +1056,12 @@ impl Game {
                         return;
                     }
                 }
+                task::WORK_VIRTUAL => {
+                    let hut = self.entities.building(run.building);
+                    if hut.is_some_and(|b| b.btype == crate::ids::building::HEALERHUT) {
+                        self.healer_done(run.building);
+                    }
+                }
                 task::RESOURCE_GATHERING | task::RESOURCE_GATHERING_VIRTUAL => {
                     let g = node.entity.max(0) as u8;
                     let water = self.world.inside(anchor_target)

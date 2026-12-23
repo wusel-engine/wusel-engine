@@ -11,6 +11,7 @@
 use crate::entity::{Activity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::Pos;
+use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -459,16 +460,8 @@ pub enum MilEvent {
     },
     /// A unit died; `angel` 1..3 is the angel type (RNG draw).
     Died { at: Pos, owner: u8, angel: u8 },
-    /// A player's building was captured (text 2462).
+    /// A player's building was captured.
     Captured { building: Id, from: u8, to: u8 },
-    /// Under attack (local player message).
-    UnderAttack { player: u8, at: Pos },
-    /// A tower has no soldiers (text 2461).
-    NoSoldiers { player: u8, building: Id },
-    /// No carriers for recruiting (text 2459).
-    NoCarriers { player: u8, building: Id },
-    /// Lookout tower alarm (text 2450).
-    Alarm { player: u8, building: Id },
     /// A spell was cast.
     Spell { player: u8, spell: u8, at: Pos },
     /// A player lost (event 0x38).
@@ -1009,10 +1002,6 @@ impl Game {
             Kind::Vehicle(_) => self.vehicle_damage(target, d), // vehicle.rs
             _ => return,
         };
-        self.mil.events.push(MilEvent::UnderAttack {
-            player: owner,
-            at: pos,
-        });
         let tick = self.tick;
         // a hit tower guard resets his "nobody here" timer
         if let Some(u) = self.unit(target) {
@@ -1124,6 +1113,7 @@ impl Game {
             return;
         };
         let pos = e.pos;
+        self.release_spec_target(id);
         if self.world.inside(pos) {
             let i = self.world.idx(pos);
             if self.world.map_obj[i] == id {
@@ -1147,6 +1137,7 @@ impl Game {
             self.destroy_military(id, true);
             return;
         }
+        self.notice_for(id, Notice::Destroyed);
         self.mil.barracks.remove(&id);
         self.mil.lookouts.remove(&id);
         // recruits on their way give up
