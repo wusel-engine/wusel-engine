@@ -181,6 +181,23 @@ fn donkey_roads_can_be_ordered() {
 }
 
 #[test]
+fn a_donkey_comes_after_a_late_carrier() {
+    let (mut state, hq) = one_player(24, 20);
+    state.settings.options.manual_donkey_roads = true;
+    let warehouse = state.building_at(hq).unwrap();
+    let flag = state.world.next(hq, Dir::SE);
+    road(&mut state, flag, Dir::E, 4).unwrap();
+    // Nobody is there to carry when the road is made wide, but a donkey waits.
+    state.add_to_stock(warehouse, &[], &[(Job::PackDonkey, 1)]);
+    order(&mut state, Command::UpgradeRoad { flag, dir: Dir::E }).unwrap();
+    let id = state.node(state.flag_at(flag).unwrap()).routes[Dir::E as usize].unwrap();
+    assert_eq!(state.road(id).kind, RoadKind::Donkey);
+    assert_eq!(state.road(id).carriers, [None, None]);
+    state.add_to_stock(warehouse, &[], &[(Job::Helper, 1)]);
+    run_until(&mut state, 400, |s| s.road(id).carriers.iter().all(Option::is_some));
+}
+
+#[test]
 fn buildings_are_ordered_and_torn_down() {
     let (mut state, [hq, _]) = two_players(40, 20);
     let id = state.warehouse_at(hq).unwrap();

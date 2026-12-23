@@ -166,6 +166,10 @@ impl State {
         self.carrier_mut(id).timer = Some(timer);
         self.carrier_works(id);
         let (kind, road) = self.work_road(id);
+        if kind == CarrierKind::Normal {
+            // A road that became a donkey road before it had somebody has asked for none yet.
+            self.try_get_donkey(road);
+        }
         let Some(flag) = self.flag_at(self.pos(id)) else { return };
         let Some(dir) = Dir::ALL.into_iter().find(|&d| self.node(flag).routes[d as usize] == Some(road)) else {
             debug_assert!(false, "the carrier does not find his road");
