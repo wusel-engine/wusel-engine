@@ -1135,7 +1135,9 @@ mod tests {
     #[test]
     fn a_match_without_others() {
         let link: DynLink = Box::new(Nobody);
-        let mut lobby = HostLobby::new(link, setup());
+        let mut s = setup();
+        s.add_machine(0, "here");
+        let mut lobby = HostLobby::new(link, s);
         lobby.poll(|_, _| None);
         assert!(!lobby.choosing() && !lobby.transport.chat_allowed());
         lobby.wish(Wish::Ready { local: 0, on: true });

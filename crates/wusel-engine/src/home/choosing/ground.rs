@@ -281,18 +281,19 @@ mod tests {
     #[test]
     fn the_same_nodes_are_shown_wherever_somebody_looks() {
         for g in all() {
-            let nodes = |middle| {
+            let nodes = |middle, rim: f32| {
                 let mut out = Vec::new();
                 g.each(&Eye { middle, zoom: 1.0, size: (400, 300) }, 3, |far, node, at| {
                     assert_eq!(g.wrap(far), Some(node));
-                    if (150.0..250.0).contains(&at.0) && (100.0..200.0).contains(&at.1) {
+                    if (rim..400.0 - rim).contains(&at.0) && (rim..300.0 - rim).contains(&at.1) {
                         out.push(far);
                     }
                 });
                 out
             };
-            let (a, b) = (nodes((300.0, 250.0)), nodes((310.0, 255.0)));
-            assert!(a.len() > 5 && a.iter().filter(|n| b.contains(n)).count() * 2 > a.len());
+            // whatever is well in sight of the one is there for the other
+            let (a, b) = (nodes((300.0, 250.0), 40.0), nodes((310.0, 255.0), 0.0));
+            assert!(a.len() > 12 && a.iter().all(|n| b.contains(n)), "{} {}", a.len(), b.len());
         }
     }
 }
