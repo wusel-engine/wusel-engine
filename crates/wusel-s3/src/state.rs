@@ -135,8 +135,6 @@ pub struct State {
     /// The building on every tile, its number + 1.
     #[serde(skip)]
     sites: Vec<u32>,
-    #[serde(skip)]
-    pub(crate) turns: std::collections::BTreeMap<u32, Box<[u64; 256]>>,
 }
 
 /// A saved game cannot be loaded.
@@ -201,7 +199,6 @@ impl State {
             hits: BTreeMap::new(),
             fights: Vec::new(),
             history: History::default(),
-            turns: Default::default(),
             notices: Vec::new(),
             guard_changes: 0,
             finder: PathFinder::default(),

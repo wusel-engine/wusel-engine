@@ -114,7 +114,7 @@ impl Game {
             if weight == 0 {
                 continue;
             }
-            let Some(need) = self.input_pile(b, g).and_then(|p| self.need_at(ideas, b, p, g)) else { continue };
+            let Some((need, count)) = self.input_pile(b, g).and_then(|p| self.need_at(ideas, b, p, g)) else { continue };
             let kind = building::canonical(x.btype);
             let trades = kind == building::MARKETPLACE || kind == building::PORTA;
             if trades && !x.working {
@@ -123,7 +123,7 @@ impl Game {
             let wait = waits.entry((b, g)).or_insert((self.tick, self.tick));
             wait.1 = self.tick;
             let waited = (self.tick - wait.0) / crate::game::TICKS_PER_SECOND;
-            jobs.push(Job { good: g, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited });
+            jobs.push(Job { good: g, count, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited });
             whose.push(b);
         }
         for &k in &region.full {
@@ -131,7 +131,7 @@ impl Game {
             // where goods pile up their maker soon has to stop
             let need = if source.fresh && source.left >= 6 { 12 } else { 1 };
             let weight = weights[usize::from(source.good)].max(16);
-            jobs.push(Job { good: source.good, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0 });
+            jobs.push(Job { good: source.good, count: 1, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0 });
             whose.push(0);
         }
         if jobs.is_empty() || region.carriers.is_empty() {
@@ -139,10 +139,7 @@ impl Game {
         }
         let sources: Vec<Source> = region.piles.iter().map(|p| p.0).collect();
         let carriers: Vec<_> = region.carriers.iter().map(|c| place(c.2)).collect();
-        let mut turns = std::mem::take(&mut self.turns);
-        let turn = turns.entry(owner).or_insert_with(|| Box::new([0; 256]));
-        wusel_haul::plan(&ideas.n, &jobs, &sources, &carriers, turn, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
-        self.turns = turns;
+        wusel_haul::plan(&ideas.n, &jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
     }
 
     /// Goods and free carriers of a player, by parts of the land.
@@ -192,32 +189,34 @@ impl Game {
         regions
     }
 
-    /// How badly a house or a site needs one more of a good, 1 to 48. `None`: it has no room.
-    fn need_at(&self, ideas: &Ideas, b: Id, pile: Id, g: u8) -> Option<u32> {
-        let p = self.entities.pile(pile).filter(|p| p.has_space(self.numbers().pile as u8))?;
+    /// How badly a house or a site needs more of a good (1 to 48), and how many pieces it wants
+    /// now. `None`: it has no room.
+    fn need_at(&self, ideas: &Ideas, b: Id, pile: Id, g: u8) -> Option<(u32, u32)> {
+        let most = self.numbers().pile as u8;
+        let p = self.entities.pile(pile).filter(|p| p.has_space(most))?;
         let has = u32::from(p.amount + p.coming);
         let x = self.entities.building(b)?;
         let Some(site) = &x.site else {
             // (what lies there counts twice as much as what is on its way, as in the original)
             let trades = p.role == PileRole::Trade;
-            return Some(if trades { 4 } else { 16u32.saturating_sub(has + u32::from(p.amount)).max(1) });
+            return Some((if trades { 4 } else { 16u32.saturating_sub(has + u32::from(p.amount)).max(1) }, 1));
         };
         let k = [good::BOARD, good::STONE, good::GOLDBAR].iter().position(|&x| x == g)?;
-        let open = |k: usize| u32::from(site.cost[k].saturating_sub(site.consumed[k]));
-        let mut need = if ideas.next {
-            // so many pieces are used up before this one: all of the kinds before it, and what is there of its own
-            let before: u32 = (0..k).map(open).sum::<u32>() + has;
-            16u32.saturating_sub(before).max(2)
-        } else {
-            16u32.saturating_sub(2 * has).max(2)
+        // pieces of a kind that are neither there nor on their way
+        let missing = |k: usize| {
+            let there = self.entities.pile(site.piles[k]).map_or(0, |p| u32::from(p.amount + p.coming));
+            u32::from(site.cost[k].saturating_sub(site.consumed[k])).saturating_sub(there)
         };
-        if ideas.finish {
-            let there = |k: usize| self.entities.pile(site.piles[k]).map_or(0, |p| u32::from(p.amount + p.coming));
-            let missing: u32 = (0..3).filter(|&k| site.piles[k] != 0).map(|k| open(k).saturating_sub(there(k))).sum();
-            need += need * 8 / (missing + 3);
+        // a house that lacks little is finished first
+        let mut need = ideas.least + ideas.little / ((0..3).map(missing).sum::<u32>() + 2);
+        if ideas.next {
+            // the builders take one kind after the other: not yet
+            let before: u32 = (0..k).map(missing).sum::<u32>();
+            need = need * 16 / (16 + before);
         }
         // nobody can use it before the ground is level
-        Some(if site.stage < 4 { (need / 2).max(1) } else { need })
+        let need = if site.stage < 4 { need / 2 } else { need };
+        Some((need.max(1), missing(k).min(u32::from(most).saturating_sub(has)).max(1)))
     }
 
     /// The slot for one more `good` in the nearest of these storages that takes it.

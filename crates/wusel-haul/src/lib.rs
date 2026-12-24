@@ -28,10 +28,13 @@ pub fn steps(a: Place, b: Place) -> i32 {
     if (dx > 0) == (dy > 0) { dx.abs().max(dy.abs()) } else { dx.abs() + dy.abs() }
 }
 
-/// A place wants one piece of a good.
+/// A place wants pieces of a good.
 #[derive(Clone, Copy, Debug)]
 pub struct Job {
     pub good: u8,
+    /// So many of them, each worth the same: whoever got one is the first to get the next, so what
+    /// there is goes to a few places that can do something with it, not one piece to each.
+    pub count: u32,
     /// Whose share of the good it counts for (the kind of the building), if there are shares.
     pub kind: u16,
     pub to: Place,
@@ -95,17 +98,13 @@ pub struct Numbers {
     // --- only to compare ideas ---
     /// So many places down the list a good counts half as much, twice as many a third …; 0: `first`.
     pub half: u32,
-    /// The goods get carriers in turns by their weight, whatever each piece is worth.
-    pub shares: bool,
     /// The way does not count.
     pub no_way: bool,
-    /// Whoever comes from farther than this waits for somebody closer, for a while.
-    pub farthest: i32,
 }
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { first: 4, patience: 30, hands: 8, half: 0, shares: false, no_way: false, farthest: i32::MAX }
+        Numbers { first: 4, patience: 120, hands: 8, half: 8, no_way: false }
     }
 }
 
@@ -147,10 +146,10 @@ fn score(n: &Numbers, j: &Job, way: i32) -> u64 {
 
 /// Finds carriers for the jobs until there are no jobs, no goods or no carriers left. The carriers
 /// have to come in the order in which they are taken when several are as near.
-/// `turns`: only for [`Numbers::shares`].
-pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], turns: &mut [u64; 256], town: &mut impl Town) {
+pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
     let mut free = Near::new(carriers.to_vec());
     let mut left: Vec<u32> = sources.iter().map(|s| s.left).collect();
+    let mut wanted: Vec<u32> = jobs.iter().map(|j| j.count).collect();
     // by good
     let mut place = [usize::MAX; 256];
     let mut wares: Vec<Ware> = Vec::new();
@@ -166,7 +165,9 @@ pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], t
             queues.len() - 1
         });
         // (as if everything lay beside it: corrected when it is its turn)
-        queues[q].jobs.push((score(n, j, 0), Reverse(i as u32)));
+        if j.count > 0 {
+            queues[q].jobs.push((score(n, j, 0), Reverse(i as u32)));
+        }
     }
     for (i, s) in sources.iter().enumerate().filter(|(_, s)| s.left > 0) {
         if let Some(w) = wares.get_mut(place[usize::from(s.good)]) {
@@ -178,17 +179,9 @@ pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], t
         // the kinds in an order that does not depend on the jobs'
         w.queues.sort_by_key(|q| q.kind);
     }
-    if n.shares {
-        // whoever had nothing to carry does not get it all afterwards
-        let now = wares.iter().map(|w| turns[usize::from(w.good)]).max().unwrap_or(0);
-        for w in &wares {
-            let t = &mut turns[usize::from(w.good)];
-            *t = (*t).max(now.saturating_sub(1 << 16));
-        }
-    }
     let mut best: BinaryHeap<(u64, Reverse<u8>, usize, u32)> = BinaryHeap::new();
     for i in 0..wares.len() {
-        note(n, &mut wares[i], i, turns, town, &mut best);
+        note(&mut wares[i], i, town, &mut best);
     }
     while let Some((_, _, i, version)) = best.pop() {
         if free.left() == 0 {
@@ -218,8 +211,6 @@ pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], t
             let truly = score(n, j, way + walk);
             if truly < said {
                 w.queues[q].jobs.push((truly, Reverse(job)));
-            } else if walk > n.farthest && j.waited < n.patience {
-                // somebody closer will be free soon
             } else if town.send(Trip { job: job as usize, source: s, carrier: c }) {
                 free.remove(c);
                 w.share = None;
@@ -229,11 +220,14 @@ pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], t
                 {
                     w.sources.remove(k);
                 }
-                turns[usize::from(w.good)] += (1 << 20) / u64::from(j.weight.max(1));
+                wanted[job as usize] -= 1;
+                if wanted[job as usize] > 0 {
+                    w.queues[q].jobs.push((truly, Reverse(job)));
+                }
             }
         }
         // (without goods, or not possible: gone from the list until it is asked for again)
-        note(n, &mut wares[i], i, turns, town, &mut best);
+        note(&mut wares[i], i, town, &mut best);
     }
 }
 
@@ -255,13 +249,12 @@ fn open(w: &mut Ware, town: &mut impl Town) -> Option<usize> {
 }
 
 /// Notes the best of a good among those of all goods.
-fn note(n: &Numbers, w: &mut Ware, i: usize, turns: &[u64; 256], town: &mut impl Town, best: &mut BinaryHeap<(u64, Reverse<u8>, usize, u32)>) {
+fn note(w: &mut Ware, i: usize, town: &mut impl Town, best: &mut BinaryHeap<(u64, Reverse<u8>, usize, u32)>) {
     w.version += 1;
     if let Some(q) = open(w, town)
         && let Some(&(score, _)) = w.queues[q].jobs.peek()
     {
-        let key = if n.shares { u64::MAX - turns[usize::from(w.good)] } else { score };
-        best.push((key, Reverse(w.good), i, w.version));
+        best.push((score, Reverse(w.good), i, w.version));
     }
 }
 
@@ -283,7 +276,7 @@ mod tests {
     }
 
     fn job(good: u8, to: Place, weight: u32, need: u32, waited: u32) -> Job {
-        Job { good, kind: 0, to, from: None, not_stored: false, weight, need, waited }
+        Job { good, count: 1, kind: 0, to, from: None, not_stored: false, weight, need, waited }
     }
 
     fn source(good: u8, at: Place, left: u32) -> Source {
@@ -292,7 +285,7 @@ mod tests {
 
     fn sent(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place]) -> Vec<Trip> {
         let mut all = All(Vec::new());
-        plan(n, jobs, sources, carriers, &mut [0; 256], &mut all);
+        plan(n, jobs, sources, carriers, &mut all);
         all.0
     }
 
@@ -323,6 +316,15 @@ mod tests {
         let one = |jobs: [Job; 2]| sent(&n, &jobs, &sources, &[(0, 0)])[0].job;
         assert_eq!(one([first, last(0)]), 0);
         assert_eq!(one([first, last(16 * 30)]), 1);
+    }
+
+    #[test]
+    fn a_few_places_get_all_they_need() {
+        // ten sites lack four boards each, and there are only twelve boards
+        let jobs: Vec<Job> = (0..10).map(|i| Job { count: 4, ..job(1, (10 + 3 * i, 0), 16, 8, 0) }).collect();
+        let carriers: Vec<Place> = (0..30).map(|i| (i, 1)).collect();
+        let trips = sent(&Numbers::default(), &jobs, &[source(1, (0, 0), 12)], &carriers);
+        assert_eq!(trips.iter().map(|t| t.job).collect::<Vec<_>>(), [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
     }
 
     #[test]

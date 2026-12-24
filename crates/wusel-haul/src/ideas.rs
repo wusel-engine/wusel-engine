@@ -10,8 +10,9 @@ pub struct Ideas {
     pub n: Numbers,
     /// Sites: what is needed next counts most.
     pub next: bool,
-    /// Sites that lack little are finished first.
-    pub finish: bool,
+    /// A piece for a site is needed `least + little / (pieces it lacks + 2)`.
+    pub least: u32,
+    pub little: u32,
     /// The way to a storage waits with all others.
     pub store: bool,
 }
@@ -19,7 +20,7 @@ pub struct Ideas {
 pub fn ideas() -> &'static Ideas {
     static IDEAS: std::sync::OnceLock<Ideas> = std::sync::OnceLock::new();
     IDEAS.get_or_init(|| {
-        let mut i = Ideas { n: Numbers::default(), next: true, finish: true, store: true };
+        let mut i = Ideas { n: Numbers::default(), next: true, least: 8, little: 64, store: true };
         for part in std::env::var("WUSEL_HAUL").unwrap_or_default().split(',').filter(|p| !p.is_empty()) {
             let (k, v) = part.split_once('=').expect("key=value");
             let v: i32 = v.parse().expect("a number");
@@ -28,11 +29,10 @@ pub fn ideas() -> &'static Ideas {
                 "half" => i.n.half = v as u32,
                 "patience" => i.n.patience = v as u32,
                 "hands" => i.n.hands = v as u32,
-                "shares" => i.n.shares = v != 0,
                 "way" => i.n.no_way = v == 0,
-                "farthest" => i.n.farthest = v,
                 "next" => i.next = v != 0,
-                "finish" => i.finish = v != 0,
+                "least" => i.least = v as u32,
+                "little" => i.little = v as u32,
                 "store" => i.store = v != 0,
                 _ => panic!("{k}?"),
             }

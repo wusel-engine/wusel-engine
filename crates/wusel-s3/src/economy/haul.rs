@@ -19,9 +19,6 @@ use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip};
 /// A partition does this every so many of its turns.
 const TURNS: u32 = 10;
 
-/// What a place wants in one go.
-const PIECES: i32 = 2;
-
 fn place(p: Pos) -> (i32, i32) {
     (p.x.into(), p.y.into())
 }
@@ -93,24 +90,22 @@ impl World<'_> {
                 if kind != NO_KIND && shares.is_some_and(|s| s.get(r.kind) == 0) {
                     continue;
                 }
-                let pieces = (self.room(r) - i32::from(r.coming)).min(self.still_needed(r)).min(PIECES);
-                if pieces <= 0 {
+                let count = (self.room(r) - i32::from(r.coming)).min(self.still_needed(r));
+                if count <= 0 {
                     continue;
                 }
                 waiting.push(key);
-                // (who was served to the full waits only from now on)
                 let waited = if r.since == 0 { 0 } else { (self.s.now - r.since) / 1000 };
-                for piece in 0..pieces as u32 {
-                    let need = self.need_of(ideas, r, piece);
-                    jobs.push(Job { good: slot as u8, kind, to: place(r.at), from: None, not_stored: false, weight, need, waited });
-                    whose.push(Some(key));
-                }
+                // (a workshop asks for one after the other, a site for all it lacks)
+                let count = if r.missing.is_some() { count as u32 } else { 1 };
+                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(ideas, r), waited });
+                whose.push(Some(key));
             }
             // what nobody wants goes to a stock
             if ideas.store && jobs.len() == before && self.nearest_stock(home, *good, Pos::default()).is_some() {
                 for (k, s) in sources.iter().enumerate().skip(from).filter(|(_, s)| !s.stored) {
                     let need = if s.left >= 6 { 12 } else { 1 };
-                    jobs.push(Job { good: s.good, kind: NO_KIND, to: s.at, from: Some(k as u32), not_stored: true, weight: weight.max(16), need, waited: 0 });
+                    jobs.push(Job { good: s.good, count: 1, kind: NO_KIND, to: s.at, from: Some(k as u32), not_stored: true, weight: weight.max(16), need, waited: 0 });
                     whose.push(None);
                 }
             }
@@ -134,10 +129,7 @@ impl World<'_> {
                 carriers.push(place(m.pos));
             }
         }
-        let mut turns = std::mem::take(&mut self.s.turns);
-        let turn = turns.entry(home.0).or_insert_with(|| Box::new([0; 256]));
-        wusel_haul::plan(&ideas.n, &jobs, &sources, &carriers, turn, &mut Pass { w: self, home, whose, jobs: &jobs, offers: &offers, bearers: &mut bearers });
-        self.s.turns = turns;
+        wusel_haul::plan(&ideas.n, &jobs, &sources, &carriers, &mut Pass { w: self, home, whose, jobs: &jobs, offers: &offers, bearers: &mut bearers });
         // those who were not needed wait on, before anybody who has just come
         if let Some(partition) = self.s.economy.partitions.get_mut(home) {
             let new = std::mem::take(&mut partition.bearers);
@@ -145,24 +137,21 @@ impl World<'_> {
         }
     }
 
-    /// How badly the place needs one more after `piece` others, 1 to 96.
-    fn need_of(&self, ideas: &Ideas, r: &Request, piece: u32) -> u32 {
+    /// How badly the place needs one more, 1 to 160.
+    fn need_of(&self, ideas: &Ideas, r: &Request) -> u32 {
         let there = u32::from(self.stack_size(r.at, r.good));
-        let has = there + u32::from(r.coming) + piece;
         let need = match r.missing {
             _ if r.stock.is_some() => 4,
-            // a site: everything it needs is used
             Some(_) => {
+                // a house that lacks little is finished first
                 let b = self.s.buildings.get(r.building);
-                let mut need = 16u32.saturating_sub(has).max(2);
-                if ideas.finish && let Some(b) = b {
-                    let open = |k: &Key| self.s.economy.requests.get(*k).and_then(|r| r.missing.map(|m| u32::from(m.saturating_sub(r.coming))));
-                    let missing: u32 = b.stacks.iter().filter_map(open).sum();
-                    need += need * 8 / (missing + 3);
-                }
+                let open = |k: &Key| self.s.economy.requests.get(*k).and_then(|r| r.missing.map(|m| u32::from(m.saturating_sub(r.coming))));
+                let missing: u32 = b.map_or(0, |b| b.stacks.iter().filter_map(open).sum());
+                let need = ideas.least + ideas.little / (missing + 2);
+                // nobody can use it before the ground is level
                 if b.is_some_and(|b| b.phase == Phase::Levelling) { (need / 2).max(1) } else { need }
             }
-            None => 16u32.saturating_sub(has + there).max(1),
+            None => 16u32.saturating_sub(2 * there + u32::from(r.coming)).max(1),
         };
         // (the player said: this one first)
         if r.priority == Priority::High { need * 4 } else { need }

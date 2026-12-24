@@ -353,8 +353,6 @@ pub struct Game {
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
     #[serde(skip)]
     pub(crate) waits: std::collections::BTreeMap<(Id, u8), (u32, u32)>,
-    #[serde(skip)]
-    pub(crate) turns: std::collections::BTreeMap<u8, Box<[u64; 256]>>,
     /// Vehicles, ships, workshops and trade (vehicle.rs).
     #[serde(default)]
     pub veh: crate::vehicle::VehicleState,
@@ -564,7 +562,6 @@ impl Game {
             work_offset: (0, 0),
             notices: Vec::new(),
             waits: Default::default(),
-            turns: Default::default(),
             prof: None,
             veh: Default::default(),
             dark: Default::default(),
