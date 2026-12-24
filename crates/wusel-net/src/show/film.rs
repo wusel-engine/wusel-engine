@@ -59,6 +59,17 @@ impl Film {
         self.checksums.get(&game.tick()).is_none_or(|c| *c == game.quick_hash())
     }
 
+    /// The last tick up to which both went the same way.
+    pub fn common(&self, other: &Film) -> u32 {
+        let end = self.end.min(other.end);
+        let (a, b) = (self.orders.range(..=end), other.orders.range(..=end));
+        let parts = a.zip(b).find(|(a, b)| a != b).map(|(a, b)| *a.0.min(b.0));
+        // (one of them may only have fewer)
+        let n = self.orders.range(..=end).count().min(other.orders.range(..=end).count());
+        let more = [self, other].into_iter().filter_map(|f| f.orders.range(..=end).nth(n)).map(|(t, _)| *t).min();
+        parts.or(more).map_or(end, |t| t.saturating_sub(1))
+    }
+
     /// The last state of the recording that is not after `tick`.
     pub fn state_before(&self, tick: u32) -> Option<u32> {
         self.states.iter().copied().filter(|t| *t <= tick).max()

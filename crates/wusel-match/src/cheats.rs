@@ -33,6 +33,9 @@ pub enum Trick {
     /// Looks at what the others have and plan, with the debug view. That changes nothing, but the
     /// match counts no longer. Nothing has to be switched on for it.
     Look,
+    /// Somebody has gone back in time and played on from there. Only the game itself says so
+    /// (player 0), on the machine where the match runs.
+    Turned,
 }
 
 /// What a match knows of them.
@@ -93,6 +96,7 @@ impl Match {
 
     /// After the tick that the orders were given for.
     pub(crate) fn take_cheats(&mut self, orders: &[(u8, Order)]) {
+        self.cheats.used |= orders.iter().any(|(player, order)| *player == 0 && matches!(order, Order::Cheat(Trick::Turned)));
         if !self.cheats.allowed() {
             return;
         }
@@ -117,6 +121,8 @@ impl Match {
                 self.tell_cheats();
             }
             Trick::Look => self.cheats.used = true,
+            // (see `take_cheats`)
+            Trick::Turned => {}
             Trick::Sight(true) => _ = self.cheats.sight.insert(player),
             Trick::Sight(false) => _ = self.cheats.sight.remove(player),
             Trick::Win => {

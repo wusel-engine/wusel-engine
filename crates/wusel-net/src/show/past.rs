@@ -10,12 +10,13 @@
 
 use super::film::{thinnest, write};
 use super::reel::STRIDE;
-use super::{Clock, Film, Moved, Screen, Shelf};
+use super::{Clock, Film, Screen, Shelf};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use wusel_match::ai::Crew;
+use wusel_match::cheats::Trick;
 use wusel_match::{Match, Order, Rulebook};
 
 /// So many lines are kept; the oldest of the others goes for the next one.
@@ -36,6 +37,8 @@ pub struct Past {
     /// The line that is played.
     now: usize,
     back: Option<Back>,
+    /// Another line is played since this was asked last, from this tick on.
+    turned: Option<u32>,
     /// Packs a state.
     packer: Option<JoinHandle<()>>,
     /// Ticks between two states.
@@ -58,14 +61,28 @@ struct Line {
 struct Back {
     screen: Screen,
     clock: Clock,
+    /// The orders for the next tick of the match as it is played.
+    held: Orders,
+    /// It was somewhere else before.
+    jumped: bool,
 }
 
-/// A match to play on with.
-pub struct Resumed {
-    pub game: Match,
-    pub crew: Crew,
-    /// What the computer players want of the next tick.
-    pub orders: Orders,
+/// The match as it is played.
+pub struct Live<'a> {
+    pub game: &'a mut Match,
+    pub crew: &'a mut Crew,
+    /// The orders for the next tick. While somebody looks back: what they want to be done there;
+    /// then the match goes on from that moment.
+    pub pending: &'a mut Vec<(u8, Order)>,
+}
+
+/// What [`Past::advance`] shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shown {
+    /// It was somewhere else before: what follows the match tick by tick begins anew.
+    pub jumped: bool,
+    /// So many milliseconds of the next tick have passed.
+    pub part: f32,
 }
 
 /// A line, for whoever chooses one.
@@ -87,7 +104,7 @@ impl Past {
         let minds = BTreeMap::from([(at, Arc::new(crew.to_bytes()))]);
         let line = Line { number: 0, film: Arc::new(film), shelf: Shelf::sparse(room), minds, parted: at };
         let stride = (STRIDE * 1000 / game.tick_ms().max(1)).max(1);
-        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, packer: None, stride }
+        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, turned: None, packer: None, stride }
     }
 
     fn line(&self) -> &Line {
@@ -157,8 +174,8 @@ impl Past {
         self.back.as_ref()?.screen.progress()
     }
 
-    /// Look at `tick`, or at the nearest one there is. `live`: the match as it is played.
-    pub fn go(&mut self, live: &Match, tick: u32) {
+    /// Look at `tick`, or at the nearest one there is.
+    pub fn go(&mut self, live: Live, tick: u32) {
         let (start, end) = self.span();
         let tick = tick.clamp(start, end);
         if self.back.is_none() {
@@ -167,8 +184,9 @@ impl Past {
             }
             let line = self.line();
             let ahead = std::thread::available_parallelism().is_ok_and(|n| n.get() > 2);
-            let screen = Screen::at_match(live.clone(), line.film.clone(), line.shelf.clone(), self.book.clone(), ahead);
-            self.back = Some(Back { screen, clock: Clock::new(start, end, live.tick_ms()) });
+            let screen = Screen::at_match(live.game.clone(), line.film.clone(), line.shelf.clone(), self.book.clone(), ahead);
+            let clock = Clock::new(start, end, live.game.tick_ms());
+            self.back = Some(Back { screen, clock, held: std::mem::take(live.pending), jumped: false });
         }
         if let Some(back) = &mut self.back {
             back.clock.go(tick);
@@ -176,39 +194,49 @@ impl Past {
     }
 
     /// Back to the match as it is played, at once.
-    pub fn leave(&mut self) {
-        self.back = None;
+    pub fn leave(&mut self, live: Live) {
+        if let Some(back) = self.back.take() {
+            *live.pending = back.held;
+        }
     }
 
     /// So many milliseconds later (0: it stands still), as long as somebody looks back. At the end
-    /// of the film the match itself is shown again. `on_tick` after every tick, for `most` at
-    /// longest. Also how many milliseconds of the next tick have passed.
-    pub fn advance(&mut self, ms: f32, most: Duration, on_tick: impl FnMut(&Match)) -> (Moved, f32) {
-        let Some(Back { screen, clock }) = &mut self.back else { return (Moved::default(), 0.0) };
-        clock.paused = ms <= 0.0;
+    /// of the film the match itself is shown again; if there are orders, it goes on from where they
+    /// were given. `on_tick` after every tick, for `most` at longest.
+    pub fn advance(&mut self, live: Live, ms: f32, most: Duration, on_tick: impl FnMut(&Match)) -> Shown {
+        let Some(Back { screen, clock, jumped, .. }) = &mut self.back else { return Shown::default() };
+        let orders = !live.pending.is_empty();
+        clock.paused = ms <= 0.0 || orders;
         let mine = screen.at();
         clock.waits = mine.is_none();
         let lead = clock.ticks_in(1000.0) as u32 + 4;
-        clock.run(ms, mine.unwrap_or(clock.tick()).saturating_add(lead));
-        let moved = screen.keep_up(clock, most, on_tick);
-        let there = screen.at() == Some(clock.tick());
-        if there && clock.is_over() {
-            self.back = None;
-            return (moved, 0.0);
+        if clock.runs() {
+            clock.run(ms, mine.unwrap_or(clock.tick()).saturating_add(lead));
         }
-        (moved, if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 })
+        *jumped |= screen.keep_up(clock, most, on_tick).jumped;
+        let there = screen.at() == Some(clock.tick());
+        let shown = Shown { jumped: there && std::mem::take(jumped), part: if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 } };
+        match there {
+            // (somebody who does something at the very end does it in the match itself)
+            true if clock.is_over() => {
+                let wanted = std::mem::take(live.pending);
+                live.pending.extend(self.back.take().map(|b| b.held).into_iter().flatten().chain(wanted));
+            }
+            true if orders => _ = self.resume(live),
+            _ => {}
+        }
+        shown
     }
 
-    /// The match goes on from the moment that is shown, `None` if that is the end, or if the
-    /// picture is still on its way. What came after it stays as a line of its own. `live` and
-    /// `crew`: as it was played.
-    pub fn resume(&mut self, live: &Match, crew: &Crew) -> Option<Resumed> {
+    /// The match goes on from the moment that is shown. False if that is the end, or if the picture
+    /// is still on its way. What came after it stays as a line of its own.
+    pub fn resume(&mut self, live: Live) -> bool {
         if !self.is_there() {
-            return None;
+            return false;
         }
-        let tick = self.shown()?.tick();
-        let Back { screen, .. } = self.back.take()?;
-        self.put_away(live, crew);
+        let Some(Back { screen, .. }) = self.back.take() else { return false };
+        let tick = screen.game.tick();
+        self.put_away(live.game, live.crew);
         let old = self.line();
         let film = Film {
             head: Vec::new(),
@@ -227,30 +255,48 @@ impl Past {
             parted: tick,
         };
         self.lines.push(line);
-        self.now = self.lines.len() - 1;
-        self.tidy();
-        Some(self.wake(screen.game))
+        self.turn(self.lines.len() - 1, tick, screen.game, live);
+        true
     }
 
-    /// The line `number` is played on, from its end. `live` and `crew` as in [`Past::resume`].
-    /// `None`: there is no such line, or it is played already.
-    pub fn choose(&mut self, number: usize, live: &Match, crew: &Crew) -> Option<Resumed> {
-        let to = self.lines.iter().position(|l| l.number == number).filter(|to| *to != self.now)?;
-        self.back = None;
-        self.put_away(live, crew);
+    /// The line `number` is played on, from its end. False: there is no such line, or it is played
+    /// already.
+    pub fn choose(&mut self, live: Live, number: usize) -> bool {
+        let Some(to) = self.lines.iter().position(|l| l.number == number).filter(|to| *to != self.now) else { return false };
         let line = &self.lines[to];
-        let end = line.film.end;
-        let game = match line.at(end, None, &self.book) {
+        let game = match line.at(line.film.end, &self.book) {
             Ok(game) => game,
             Err(e) => {
                 log::warn!("another line of the match: {e}");
-                return None;
+                return false;
             }
         };
+        let common = line.film.common(&self.line().film);
+        self.back = None;
+        live.pending.clear();
+        self.put_away(live.game, live.crew);
+        self.turn(to, common, game, live);
+        true
+    }
+
+    /// The line `to` is played now, with `game`. It is the same as the one before up to `common`.
+    fn turn(&mut self, to: usize, common: u32, game: Match, live: Live) {
         self.now = to;
+        self.turned = Some(self.turned.map_or(common, |t| t.min(common)));
         self.lines[to].shelf.set_room(self.room);
         self.tidy();
-        Some(self.wake(game))
+        let mut orders = self.wake(live.crew, &game);
+        *live.game = game;
+        // (such a match counts for nothing outside itself)
+        orders.push((0, Order::Cheat(Trick::Turned)));
+        orders.append(live.pending);
+        *live.pending = orders;
+    }
+
+    /// Since the last time this was asked the match took another way: up to which tick it is still
+    /// what it was. [`Past::film`] has what came then.
+    pub fn take_turned(&mut self) -> Option<u32> {
+        self.turned.take()
     }
 
     /// All lines there are, the oldest first.
@@ -285,33 +331,34 @@ impl Past {
         }
     }
 
-    /// `game` is at some tick of the line that is played: with the computer players as they were.
-    fn wake(&self, game: Match) -> Resumed {
+    /// The computer players as they were when the line that is played was at `game`, and what they
+    /// want of the next tick.
+    fn wake(&self, crew: &mut Crew, game: &Match) -> Orders {
+        *crew = Crew::default();
         if (1..=game.players()).all(|p| game.guest_computer(p).is_none()) {
-            return Resumed { game, crew: Crew::default(), orders: Vec::new() };
+            return Vec::new();
         }
         let (line, tick) = (self.line(), game.tick());
-        let (at, mut crew) = match line.minds.range(..=tick).next_back() {
-            Some((at, mind)) => (*at, Crew::from_bytes(mind)),
-            None => (tick, Crew::default()),
-        };
+        let Some((&at, mind)) = line.minds.range(..=tick).next_back() else { return Vec::new() };
+        *crew = Crew::from_bytes(mind);
         // (what they wanted then has happened, unless it is that very tick)
         let mut orders = crew.take_orders();
-        if at < tick {
-            match line.at(at, None, &self.book) {
-                Ok(mut before) => {
-                    crew.wake(&before);
-                    while before.tick() < tick && line.film.step(&mut before) {
-                        orders = crew.think(&before);
-                    }
-                }
-                Err(e) => {
-                    log::warn!("the computer players begin anew: {e}");
-                    (crew, orders) = (Crew::default(), Vec::new());
+        if at == tick {
+            return orders;
+        }
+        match line.at(at, &self.book) {
+            Ok(mut before) => {
+                crew.wake(&before);
+                while before.tick() < tick && line.film.step(&mut before) {
+                    orders = crew.think(&before);
                 }
             }
+            Err(e) => {
+                log::warn!("the computer players begin anew: {e}");
+                (*crew, orders) = (Crew::default(), Vec::new());
+            }
         }
-        Resumed { game, crew, orders }
+        orders
     }
 }
 
@@ -324,9 +371,9 @@ impl Line {
         }
     }
 
-    /// The match at `tick`, calculated here and now; `own`: one that is before it.
-    fn at(&self, tick: u32, own: Option<Match>, book: &Rulebook) -> Result<Match, String> {
-        let mut game = super::film::nearest(&self.film, &self.shelf, tick, own, book)?;
+    /// The match at `tick`, calculated here and now.
+    fn at(&self, tick: u32, book: &Rulebook) -> Result<Match, String> {
+        let mut game = super::film::nearest(&self.film, &self.shelf, tick, None, book)?;
         while game.tick() < tick && self.film.step(&mut game) {}
         Ok(game)
     }

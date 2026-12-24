@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use wusel_match::ai::{self, About, Ai, Brain, Computer, Crew, Seat};
 use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order};
-use wusel_net::show::{Past, Resumed};
+use wusel_net::show::{Live, Past};
 use wusel_s2::commands::Command;
 use wusel_s2::data::Nation;
 use wusel_s2::geometry::{Pt, Size};
@@ -86,13 +86,23 @@ impl Table {
         }
     }
 
+    fn live(&mut self) -> (&mut Past, Live<'_>) {
+        (&mut self.past, Live { game: &mut self.game, crew: &mut self.crew, pending: &mut self.pending })
+    }
+
+    fn advance(&mut self, ms: f32, on_tick: impl FnMut(&Match)) -> f32 {
+        let (past, live) = self.live();
+        past.advance(live, ms, Duration::from_secs(5), on_tick).part
+    }
+
     /// Until the picture is where it is wanted.
     fn look(&mut self, tick: u32) -> u64 {
-        self.past.go(&self.game, tick);
+        let (past, live) = self.live();
+        past.go(live, tick);
         let begin = Instant::now();
         while !self.past.is_there() {
             assert!(begin.elapsed().as_secs() < 60, "it never gets there");
-            self.past.advance(0.0, Duration::from_millis(20), |_| {});
+            self.advance(0.0, |_| {});
             std::thread::sleep(Duration::from_millis(1));
         }
         let shown = self.past.shown().unwrap_or(&self.game);
@@ -100,9 +110,14 @@ impl Table {
         shown.state_hash()
     }
 
-    fn go_on_with(&mut self, r: Option<Resumed>) {
-        let r = r.expect("a match to go on with");
-        (self.game, self.crew, self.pending) = (r.game, r.crew, r.orders);
+    fn resume(&mut self) -> bool {
+        let (past, live) = self.live();
+        past.resume(live)
+    }
+
+    fn choose(&mut self, number: usize) -> bool {
+        let (past, live) = self.live();
+        past.choose(live, number)
     }
 }
 
@@ -133,13 +148,13 @@ fn back_and_forth() {
     }
     // it goes on from there by itself, and nothing is done to the match that is played
     let mut seen = Vec::new();
-    let (_, part) = t.past.advance(105.0 * t.game.tick_ms() as f32 / 10.0, Duration::from_secs(5), |m| seen.push((m.tick(), m.state_hash())));
+    let part = t.advance(105.0 * t.game.tick_ms() as f32 / 10.0, |m| seen.push((m.tick(), m.state_hash())));
     assert_eq!(seen, (301..=310).map(|n| (n, hashes[n as usize])).collect::<Vec<_>>());
     assert!((part - 0.5 * t.game.tick_ms() as f32).abs() < 0.1, "{part}");
     assert_eq!((t.game.tick(), t.game.state_hash()), (2500, hashes[2500]));
     // to the end: the match itself is there again, and goes on as if nothing had been
     t.look(2500);
-    t.past.advance(0.0, Duration::from_millis(20), |_| {});
+    t.advance(0.0, |_| {});
     assert!(!t.past.is_back());
     t.play(100, mine);
     assert_eq!(t.game.state_hash(), hashes[2600]);
@@ -159,8 +174,7 @@ fn another_way() {
         let mut t = Table::new();
         t.play(then, mine);
         t.look(turn);
-        let r = t.past.resume(&t.game, &t.crew);
-        t.go_on_with(r);
+        assert!(t.resume());
         assert_eq!((t.game.tick(), t.past.is_back()), (turn, false));
         t.play(after - turn, other);
         assert_eq!(t.game.state_hash(), second[after as usize], "turned back at {turn}");
@@ -168,18 +182,18 @@ fn another_way() {
         assert_eq!(ways, [(0, 0, then, false), (1, turn, after, true)]);
         // both lines are whole: each can be looked at, and goes on as if it were the only one
         assert_eq!(t.look(turn + 77), second[turn as usize + 77]);
-        let r = t.past.choose(0, &t.game, &t.crew);
-        t.go_on_with(r);
+        assert!(t.choose(0));
         assert_eq!(t.game.state_hash(), first[then as usize]);
         assert_eq!(t.look(turn + 77), first[turn as usize + 77]);
-        t.past.leave();
+        let (past, live) = t.live();
+        past.leave(live);
         t.play(50, mine);
         assert_eq!(t.game.state_hash(), first[then as usize + 50]);
-        let r = t.past.choose(1, &t.game, &t.crew);
-        t.go_on_with(r);
+        assert_eq!(t.past.take_turned(), Some(turn));
+        assert!(t.choose(1) && t.past.take_turned() == Some(turn));
         t.play(50, other);
         assert_eq!(t.game.state_hash(), second[after as usize + 50]);
-        assert!(t.past.choose(1, &t.game, &t.crew).is_none() && t.past.choose(7, &t.game, &t.crew).is_none());
+        assert!(!t.choose(1) && !t.choose(7) && t.past.take_turned().is_none());
     }
 }
 
@@ -189,12 +203,35 @@ fn many_ways_have_an_end() {
     t.play(400, mine);
     for n in 0..20 {
         t.look(100 + n);
-        let r = t.past.resume(&t.game, &t.crew);
-        t.go_on_with(r);
+        assert!(t.resume());
         t.play(30, mine);
     }
     let lines = t.past.lines();
     assert_eq!((lines.len(), lines.last().unwrap().number, lines.last().unwrap().now), (12, 20, true));
     // where nobody looks back there is nothing to resume
-    assert!(t.past.resume(&t.game, &t.crew).is_none());
+    assert!(!t.resume());
+}
+
+#[test]
+fn an_order_goes_where_one_looks() {
+    let mut t = Table::new();
+    t.play(900, mine);
+    assert!(!t.game.cheats().used());
+    t.look(500);
+    // (what is ordered at once waits until the picture is there)
+    let (past, live) = t.live();
+    past.go(live, 260);
+    t.pending.push((1, flag(9, 9)));
+    let begin = Instant::now();
+    while t.past.is_back() {
+        assert!(begin.elapsed().as_secs() < 60, "it never gets there");
+        t.advance(100.0, |_| {});
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!((t.game.tick(), t.past.span(), t.past.take_turned()), (260, (0, 260), Some(260)));
+    assert!(t.pending.contains(&(1, flag(9, 9))));
+    t.play(1, |_| None);
+    // from now on it counts for nothing, and the other line knows nothing of it
+    assert!(t.game.cheats().used());
+    assert!(t.choose(0) && t.game.tick() == 900 && !t.game.cheats().used());
 }
