@@ -92,7 +92,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         waiting.extend(asked.try_iter());
         let Some((pic, what)) = waiting.pop() else { continue };
         let image = match what {
-            What::Preview(path) => preview(&path),
+            What::Preview(path) => super::seen::or_make(&path, || preview(&path)),
             What::Land(map, repeat) => land(&map, &repeat),
             What::Repeated(path, repeat) => {
                 if open.as_ref().is_none_or(|m| m.path != path) {

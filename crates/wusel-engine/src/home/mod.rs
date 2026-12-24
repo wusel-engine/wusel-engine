@@ -29,6 +29,7 @@ mod release;
 mod monkey;
 mod noise;
 pub mod script;
+mod seen;
 pub mod minds;
 mod shell;
 pub mod window;

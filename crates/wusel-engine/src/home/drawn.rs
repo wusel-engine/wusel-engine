@@ -115,11 +115,16 @@ fn part(which: Which, unit: f32, n: usize, threads: usize) -> (Ready, bool) {
 }
 
 fn folder() -> PathBuf {
+    cache("looks")
+}
+
+/// The folder for what is only kept because it takes time to make.
+pub(super) fn cache(what: &str) -> PathBuf {
     #[cfg(target_os = "android")]
     if let Some(dir) = crate::android::cache_dir() {
-        return dir.join("looks");
+        return dir.join(what);
     }
-    paths::user_dir().join("cache").join("looks")
+    paths::user_dir().join("cache").join(what)
 }
 
 /// This program: its version, and for whoever works on it when it was built.

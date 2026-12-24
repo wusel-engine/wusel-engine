@@ -267,7 +267,9 @@ impl Menu {
         if !alone {
             p = p.with("people", Body::Party(self.party()));
         }
-        if let Some(n) = self.start_news() {
+        // (as the games do, it says which version it is)
+        let version = || named(self.small("news", "news", None), &self.tw("version", &[("version", &self.world.version)]));
+        if let Some(n) = self.start_news().or_else(|| (!self.world.version.is_empty()).then(version)) {
             p = p.with("news", self.small_items("start-news", vec![n]));
         }
         p.with("more", self.small_items("start-more", more)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
