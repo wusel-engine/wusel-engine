@@ -88,7 +88,8 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
 
 pub(crate) fn key_up(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
     let inputs = key_inputs(e);
-    if let Some(b) = r.begun.extract_if(.., |b| inputs.contains(&b.input)).next() {
+    let begun = r.begun.extract_if(.., |b| inputs.contains(&b.input)).next();
+    if let Some(b) = begun {
         end(r, el, b, None);
     }
 }
@@ -116,7 +117,8 @@ pub(crate) fn let_go(r: &mut Running) {
 pub(crate) fn mouse(r: &mut Running, el: &ActiveEventLoop, state: ElementState, button: MouseButton, fixed: Option<Mods>) {
     let input = Input::Mouse(mouse_button(button));
     if state == ElementState::Released {
-        if let Some(b) = r.begun.extract_if(.., |b| b.input == input).next() {
+        let begun = r.begun.extract_if(.., |b| b.input == input).next();
+        if let Some(b) = begun {
             end(r, el, b, fixed);
         }
         return;

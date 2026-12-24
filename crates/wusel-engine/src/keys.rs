@@ -349,6 +349,11 @@ impl Keys {
             })
     }
 
+    /// All that can have a key in a match.
+    pub fn all(&self) -> Vec<Action> {
+        self.actions.list().iter().map(|i| i.action).filter(|a| self.has(*a)).collect()
+    }
+
     /// What some inputs do. Ctrl and Shift together count as Alt, as in the original,
     /// unless a chord asks for both.
     fn find(&self, context: Context, inputs: &[Input], mods: key::Mods) -> Vec<(Action, Chord)> {
