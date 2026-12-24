@@ -77,6 +77,8 @@ pub enum Word {
     OtherPictures,
     Settings,
     Chains,
+    /// The same in at most eleven letters: the first game's are wide.
+    ChainsShort,
 }
 
 impl Word {
@@ -141,6 +143,7 @@ impl Word {
             OtherPictures => ["Other graphics, and back", "Andere Grafik und zurück", "Autres graphismes et retour"],
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
+            ChainsShort => ["Production", "Warenketten", "Production"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

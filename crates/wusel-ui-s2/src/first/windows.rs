@@ -1492,7 +1492,7 @@ fn options(s: &mut Sheet) -> usize {
     let keys = !s.cx.texts().keys.is_empty();
     let ours = s.cx.has_settings();
     for (_, y, name, act) in [
-        (s.cx.opt.chains, 98, s.cx.own(Word::Chains), game(Action::Chains(None))),
+        (s.cx.opt.chains, 98, s.cx.own(Word::ChainsShort), game(Action::Chains(None))),
         (keys, 111, s.cx.t(182), Act::Open(Window::Keyboard)),
         (ours, 124, s.cx.own(Word::Settings), game(Action::Settings)),
     ]
