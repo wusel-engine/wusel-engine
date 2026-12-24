@@ -183,7 +183,7 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
         for _ in 0..900 {
             // (in Settlers IV somebody has to order them, all kinds again and again)
             let halls = m.s4().into_iter().flat_map(|g| g.entities.of(1).map(|e| e.id).filter(|&id| g.entities.building(id).is_some_and(|b| b.btype == bt::BARRACKS)));
-            let orders: Vec<Order> = halls.flat_map(|id| (0..9).map(move |slot| Command::RecruitOrder { id, slot, delta: 1 }.into())).collect();
+            let orders: Vec<(u8, Order)> = halls.flat_map(|id| (0..9).map(move |slot| (1, Command::RecruitOrder { id, slot, delta: 1 }.into()))).collect();
             m.step(&orders);
             run(&mut m, 1);
             if log(&m).len() == 2 {

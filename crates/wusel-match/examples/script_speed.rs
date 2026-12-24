@@ -10,7 +10,8 @@ mod common;
 use std::time::{Duration, Instant};
 use wusel_match::ai::Crew;
 use wusel_match::script::state::Kind;
-use wusel_match::script::{MOST, STEPS, Source, Start};
+use wusel_match::script::lines::STEPS;
+use wusel_match::script::{MOST, Source, Start};
 use wusel_match::{GameId, Match, load};
 
 /// A core of a phone that just about runs matches, in per cent of the machine on which
