@@ -29,6 +29,8 @@ pub fn fight(fighters: [Option<Fighter>; 2], progress: Progress) -> impl Iterato
             direction: if left { Direction::East } else { Direction::West },
             pose: Pose::Fight { left, act, progress },
             armored,
+            clothes: None,
+            load: None,
         };
         Some((player, What::Settler(info, None)))
     })

@@ -13,7 +13,6 @@ use wusel_s2::commands::Command;
 use wusel_s2::data::BuildingType;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::object::Kind;
-use wusel_s2::State;
 use wusel_ui_s2::game::{Action, Building, Point};
 use wusel_ui_s2::item::Act;
 use wusel_ui_s2::window::Window;

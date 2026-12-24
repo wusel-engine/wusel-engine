@@ -121,7 +121,7 @@ pub trait Table {
     fn refresh(&mut self, _gpu: &Gpu, _m: &Match) {}
     /// Waits for pictures that are still being read: for screenshots without a
     /// window, and tests.
-    fn finish(&mut self, _gpu: &Gpu) {}
+    fn finish(&mut self, _gpu: &Gpu, _m: &Match) {}
     /// The views of the world in this picture, if another game's part of the match is to be
     /// drawn in them.
     fn views(&self) -> Vec<WorldView> {
@@ -680,7 +680,7 @@ impl Play {
     pub fn finish(&mut self, gpu: &Gpu) {
         self.options = crate::options::version();
         self.table.refresh(gpu, self.session.running());
-        self.table.finish(gpu);
+        self.table.finish(gpu, self.session.running());
     }
 
     /// The name of the map or mission.
