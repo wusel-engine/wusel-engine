@@ -17,12 +17,24 @@ const MACHINES: [Settler; 4] = [Settler::Catapult, Settler::Ballista, Settler::C
 pub struct Third {
     look: S3Look,
     color: [u8; 3],
+    /// Whose files are in memory.
+    people: Option<People>,
 }
 
 impl Third {
     pub fn open(folder: &Path, color: [u8; 3]) -> Result<Self, String> {
         let look = S3Look::open(folder).map_err(|e| format!("{e:#}"))?;
-        Ok(Self { look, color })
+        Ok(Self { look, color, people: None })
+    }
+
+    /// The people whose pictures are wanted now. Those of all others leave the memory: everybody's
+    /// have 100 MB, one people's 20.
+    fn people(&mut self, who: Who) -> Option<People> {
+        let people = *People::ALL.get(usize::from(who.home))?;
+        if self.people.replace(people) != Some(people) {
+            self.look.graphics().unload();
+        }
+        Some(people)
     }
 
     fn settler(&self, kind: Settler, people: People) -> Option<Portrait> {
@@ -48,10 +60,6 @@ impl Third {
     }
 }
 
-fn people(who: Who) -> Option<People> {
-    People::ALL.get(usize::from(who.home)).copied()
-}
-
 /// Whether a people has settlers of a kind that not all have.
 fn has(people: People, kind: Settler) -> bool {
     let place = match kind {
@@ -71,7 +79,7 @@ fn has(people: People, kind: Settler) -> bool {
 
 impl Source for Third {
     fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
-        let people = people(who)?;
+        let people = self.people(who)?;
         let House { kind, own } = if who.is_guest() {
             s3_for_s4::building(guests::building_in_four(name, who.tribe.number)?, people)?
         } else {
@@ -84,7 +92,7 @@ impl Source for Third {
     }
 
     fn unit(&mut self, who: Who, name: &str) -> Option<Portrait> {
-        let people = people(who)?;
+        let people = self.people(who)?;
         if !who.is_guest() {
             return self.settler(Settler::from_name(name).filter(|s| has(people, *s))?, people);
         }
@@ -103,7 +111,7 @@ impl Source for Third {
     fn good(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let good = if who.is_guest() {
             let id = guests::number(defines::GOODS, own::GOODS, name)?;
-            s3_for_s4::good(u8::try_from(id).ok()?, people(who)?)?
+            s3_for_s4::good(u8::try_from(id).ok()?, self.people(who)?)?
         } else {
             Good::from_name(name)?
         };

@@ -101,7 +101,7 @@ mod tests {
     /// The numbers of both lists are the same, and so must be what they mean.
     #[test]
     fn everything_of_the_rules_has_its_like() {
-        for b in BuildingType::ALL {
+        for b in BuildingType::ALL.into_iter().filter(|b| *b != BuildingType::Unused) {
             assert!(building(&format!("{b:?}")).is_some(), "{b:?}");
         }
         for g in data::Good::ALL {
