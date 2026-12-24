@@ -526,7 +526,8 @@ fn aside(p: &Part, room: &Room, low: bool) -> Node {
         Body::Items(l) => buttons(l, low),
         Body::Pick(k) => pick(&Pick { tabs: false, ..k.clone() }),
         Body::Options(o) => column(o.iter().map(skin::entry).collect()).gap(6.0),
-        Body::Story { title, text, pic } => story(title, text, *pic, if low { 140.0 } else { 220.0 }),
+        // (the first line about it stays in sight below it)
+        Body::Story { title, text, pic } => story(title, text, *pic, if low { 140.0 } else { (room.h * 0.24).clamp(140.0, 220.0) }),
         Body::Search { id, text, hint } => field(text, hint, 60).id(*id).key(Action::Search),
         b => skin::part(b, room),
     }
