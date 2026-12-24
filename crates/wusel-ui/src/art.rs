@@ -101,6 +101,8 @@ pub struct Art {
     pub known: HashMap<Pic, (f32, f32, f64)>,
     /// Made here, not yet given to the renderer.
     pub fresh: Vec<(Pic, Image)>,
+    /// How far the match in a frame (`node::LIVE`) can be seen.
+    pub light: f32,
     /// Seen on a page but not there yet: once each.
     pub wanted: Vec<Pic>,
     pub asked: HashSet<Pic>,

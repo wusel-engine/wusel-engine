@@ -57,6 +57,7 @@ use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
+use wusel_ui::node::LIVE;
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::skin::{Plain, Skin};
@@ -118,6 +119,20 @@ struct Opened {
     start: bool,
 }
 
+/// The match on a page that shows it in a frame: its picture, how large that is, and when the
+/// next one is due.
+struct Framed {
+    view: TextureView,
+    size: (u32, u32),
+    next: f64,
+}
+
+/// Seconds between two pictures of the match in a frame. (The view glides slowly.)
+const FRAMED: f64 = 1.0 / 30.0;
+/// So long after the menu has opened no match is prepared for a frame: most people are on their
+/// way to another page, and the pictures of the menu come first.
+const SETTLED: f64 = 1.5;
+
 pub struct Home {
     pub menu: Menu,
     ui: Ui,
@@ -148,6 +163,8 @@ pub struct Home {
     /// Texts of files somebody has dropped on the window.
     dropped: String,
     shell: shell::Shell,
+    /// The match in a frame on the page.
+    framed: Option<Framed>,
     minds: minds::Open,
     /// The map editor, if a map is open.
     bench: Option<Box<bench::Bench>>,
@@ -420,6 +437,7 @@ impl Home {
             shelf: library::Shelf::open(),
             dropped: String::new(),
             shell: shell::Shell::new(gpu.clone(), format),
+            framed: None,
             minds: None,
             bench: None,
             drafting: None,
@@ -637,10 +655,16 @@ impl Home {
         self.go_on();
         // (another page may be open now)
         self.fit();
-        if self.shows_match() {
-            self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
-        } else {
-            self.shell.rest(dt, self.starting.is_some());
+        match self.shows_match() {
+            Some(view) => {
+                let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
+                self.shell.go_on(dt, &self.menu.world.maps, ready, view);
+            }
+            None => self.shell.rest(dt, self.starting.is_some()),
+        }
+        if !self.shell.is_there() && self.framed.take().is_some() {
+            self.ui.set_live(None, 0.0);
+            self.paint.remove(LIVE);
         }
         if self.clock > self.untidy {
             self.untidy = f64::INFINITY;
@@ -680,8 +704,17 @@ impl Home {
 
     /// Seconds until the picture has to be drawn again; 0: now.
     pub fn due(&self) -> f64 {
-        let always = self.at_bench() || self.is_choosing() || self.shows_match() || self.starting.is_some() || !self.fresh.is_empty();
-        if always { 0.0 } else { self.ui.due().min(self.lively - self.clock).max(0.0) }
+        let view = self.shows_match();
+        let behind = view.is_some_and(|v| !v.framed);
+        let always = self.at_bench() || self.is_choosing() || behind || self.starting.is_some() || !self.fresh.is_empty();
+        if always {
+            return 0.0;
+        }
+        let framed = match view {
+            Some(_) if self.shell.is_there() => self.framed.as_ref().map_or(self.clock, |f| f.next),
+            _ => f64::INFINITY,
+        };
+        self.ui.due().min(self.lively.min(framed) - self.clock).max(0.0)
     }
 
     /// Seconds that may pass before somebody looks at the controllers again, and what has come from
@@ -730,10 +763,42 @@ impl Home {
         self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), screen(self.size)));
     }
 
-    /// The look leaves room for a match behind the pages, and the player wants
-    /// one. (Not while another one begins: that needs all there is.)
-    fn shows_match(&self) -> bool {
-        self.below.is_none() && options::on("menu_match") && crate::memory::is_plenty() && self.ui.live() && self.starting.is_none()
+    /// The look leaves room for a match behind the pages or in a frame on this one, and the
+    /// player wants one: how large it is. (Not while another one begins: that needs all there is.)
+    fn shows_match(&self) -> Option<shell::View> {
+        let wanted = self.below.is_none() && options::on("menu_match") && crate::memory::is_plenty() && self.starting.is_none();
+        match () {
+            _ if !wanted => None,
+            _ if self.ui.live() => Some(shell::View { size: self.size, framed: false }),
+            _ => self.ui.live_at().map(|at| shell::View { size: (at.w.round().max(1.0) as u32, at.h.round().max(1.0) as u32), framed: true }),
+        }
+    }
+
+    /// The next picture of the match in its frame, if it is due.
+    fn draw_framed(&mut self, gpu: &Gpu, view: shell::View) {
+        let Some(size) = self.shell.size(view) else { return };
+        let same = self.framed.take().filter(|f| f.size == size);
+        let mut framed = same.unwrap_or_else(|| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("match in a frame"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let picture = texture.create_view(&Default::default());
+            self.paint.set_view(&gpu.device, LIVE, &picture, size.0, size.1);
+            Framed { view: picture, size, next: self.clock }
+        });
+        if self.clock >= framed.next && self.shell.render(&framed.view, view) {
+            // (not faster after a pause)
+            framed.next = (framed.next + FRAMED).max(self.clock + FRAMED / 2.0);
+            self.ui.set_live(Some(size), self.shell.light());
+        }
+        self.framed = Some(framed);
     }
 
     /// What has come from the threads and the network.
@@ -971,7 +1036,14 @@ impl Home {
         // shall not stop the picture
         self.take_fresh(gpu, UPLOAD);
         let mut list = List::default();
-        let own = self.shows_match() && self.shell.render(target, size);
+        let own = match self.shows_match() {
+            Some(view) if view.framed => {
+                self.draw_framed(gpu, view);
+                false
+            }
+            Some(view) => self.shell.render(target, shell::View { size, ..view }),
+            None => false,
+        };
         // (that of the player is drawn already)
         let behind = own || self.below.is_some();
         if !own && behind {

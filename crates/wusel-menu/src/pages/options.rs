@@ -89,12 +89,21 @@ impl Menu {
                 Value::Slider { v: value as f32, from: *from as f32, to: *to as f32, step: (*step).max(1) as f32, unit: unit.as_str().into() }
             }
         };
+        // (some choices have more to say about each of them)
+        let about = match &o.kind {
+            OptKind::Choice(all) => all.get(value.max(0) as usize).and_then(|c| match &c.text {
+                Text::Key(k) => self.maybe(&format!("{k}-help")),
+                Text::Is(_) => None,
+            }),
+            _ => None,
+        };
+        let help = [about, Some(self.option_help(o))].into_iter().flatten().collect::<Vec<_>>().join(" ");
         let base = self.world.presets.get(self.world.preset).map_or(2, |p| p.base);
         let fixed = o.presets.is_some() && self.world.preset_fixed.is_some();
         Entry {
             changed: o.presets.is_some_and(|p| p[base.min(2)] != value),
             off: o.off.is_some() || fixed,
-            ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o), control)
+            ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &help, control)
         }
     }
 

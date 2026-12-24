@@ -142,6 +142,9 @@ pub struct Building {
     /// What machines of war broke of it, in [`crate::kinds::HEALTH_UNIT`]s. It
     /// falls down when this reaches [`crate::numbers::House::health`].
     pub damage: i32,
+    /// Fishermen: whether the last trips brought something, the last one first
+    /// (only for the page of the building, see [`Building::last_runs`]).
+    pub(crate) catches: Vec<bool>,
 }
 
 impl Building {
@@ -262,6 +265,9 @@ impl<'a> Reader<'a> {
     /// 127. `None`: impossible here.
     pub fn site_effort(self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
         let people = self.s.players.get(player as usize)?.people;
+        if kind == BuildingKind::StoneMine && !self.s.options.stone_mine {
+            return None;
+        }
         let data = data::building(people, kind)?;
         let home = self.partition_at(pos.plus(*data.area.first()?));
         if self.partition(home)?.player != Some(player) {
@@ -365,6 +371,7 @@ impl World<'_> {
             busy: false,
             part,
             damage: 0,
+            catches: Vec::new(),
         });
         for p in data.area_at(pos) {
             self.g.set_protected(p, true);

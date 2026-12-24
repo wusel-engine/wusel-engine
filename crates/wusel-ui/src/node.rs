@@ -889,6 +889,16 @@ pub fn picture(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
     Node::new(kind).width(Len::Units(w)).height(Len::Units(h))
 }
 
+/// What the application draws in [`live`]. Nobody is asked for it.
+pub const LIVE: Pic = id("the match in a frame");
+
+/// The match that runs behind the pages of other looks, in a place of its own on this page: as
+/// much of it as there is room for. `instead` is seen until it has begun, between two of them,
+/// and where there is none (`Ui::live_at`, `Ui::set_live`).
+pub fn live(instead: Node) -> Node {
+    stack(vec![instead, picture(LIVE, 1.0, 1.0).fill()])
+}
+
 /// A person's number on their colour, `node::disc(color, number)`.
 pub fn disc(color: Color, number: usize) -> Node {
     let n = Node::new(Kind::Disc { color: Some(color), text: number.to_string().into() });

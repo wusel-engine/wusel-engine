@@ -65,6 +65,8 @@ pub(super) struct Snap {
     pub min_carriers: u16,
     pub tool_orders: Vec<u8>,
     pub weapon_orders: Vec<u8>,
+    /// Target stocks per good.
+    pub targets: Vec<u8>,
     /// Transport priority: good per slot (rank order).
     pub trp_goods: Vec<u8>,
     /// Transport priority: default good per slot (rank order).
@@ -105,6 +107,7 @@ pub(super) enum Pend {
     Weapon(u8),
     MinCarriers,
     Want(u16),
+    Target(u8),
 }
 
 impl Snap {
@@ -114,6 +117,7 @@ impl Snap {
             Pend::Weapon(g) => self.weapon_orders.get(g as usize).copied().unwrap_or(0) as i32,
             Pend::MinCarriers => self.min_carriers as i32,
             Pend::Want(t) => self.want.get(&t).copied().unwrap_or(0) as i32,
+            Pend::Target(g) => self.targets.get(g as usize).copied().unwrap_or(0) as i32,
         }
     }
 
@@ -132,6 +136,11 @@ impl Snap {
             Pend::MinCarriers => self.min_carriers = v as u16,
             Pend::Want(t) => {
                 self.want.insert(t, v as i16);
+            }
+            Pend::Target(g) => {
+                if let Some(o) = self.targets.get_mut(g as usize) {
+                    *o = v as u8;
+                }
             }
         }
     }
@@ -345,6 +354,7 @@ impl Ui {
         self.snap.min_carriers = ps.min_carriers;
         self.snap.tool_orders = ps.tool_orders.clone();
         self.snap.weapon_orders = ps.weapon_orders.clone();
+        self.snap.targets = ps.targets.clone();
         self.snap.tick = g.tick;
         if g.script.setup.mode == 3 && !self.economy {
             // an economic contest opens on its own page
@@ -414,6 +424,7 @@ impl Ui {
                 tables::OVERVIEW => self.fill_overview(g, &stats, player),
                 30 => self.fill_specialists(g, &stats, player),
                 32 => self.fill_basic(g, player),
+                27 => self.fill_targets(g),
                 25 => self.fill_priority(g, &ps.transport),
                 26 => self.fill_distribution(g, &ps.supply),
                 47 => self.fill_tools(),
@@ -985,6 +996,9 @@ impl Ui {
         }
         if g.dark_playable(self.player) {
             self.update_dark_house(g, id, c);
+        } else {
+            self.update_target(g, id, c);
+            self.update_reason(g, id, c);
         }
     }
 

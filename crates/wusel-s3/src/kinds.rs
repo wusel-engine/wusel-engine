@@ -634,6 +634,9 @@ named! {
     AgaveDistillery = "AGAVE_DISTILLERY",
     SunflowerFarm = "SUNFLOWER_FARM",
     OilPress = "OIL_PRESS",
+    /// Only for the peoples of the game itself, on maps of The Settlers IV
+    /// (`Options::stone_mine`): that game has granite in its mountains.
+    StoneMine = "STONEMINE",
 }
 
 impl BuildingKind {
@@ -654,6 +657,8 @@ impl BuildingKind {
             Self::GoldMine => (Resource::GoldOre, Good::GoldOre),
             Self::SulfurMine => (Resource::Brimstone, Good::Sulfur),
             Self::GemsMine => (Resource::Gemstone, Good::Gems),
+            // (what is granite in The Settlers IV are gems here)
+            Self::StoneMine => (Resource::Gemstone, Good::Stone),
             _ => return None,
         })
     }

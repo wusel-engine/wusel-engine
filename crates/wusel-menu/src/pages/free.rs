@@ -524,6 +524,14 @@ impl Menu {
             let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
             Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
         };
+        let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
+            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game)) && wanted(o));
+            let one = |o: &Opt| {
+                let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
+                Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
+            };
+            all.map(one).collect()
+        };
         let mut out = Vec::new();
         if s.campaign {
             let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
@@ -558,16 +566,15 @@ impl Menu {
                 let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
                 out.push(entry("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }));
             }
+            // (the goal of a match belongs to the first things; its time only counts for some)
+            out.extend(options(&|o| o.key == "goal" || o.key == "goal_time" && s.has_timed_goal()));
             if self.world.together() || self.world.people.len() > 1 {
                 out.push(entry("shared", "shared", Value::Switch(s.shared)));
             }
         }
         // how people begin has a page of its own; here is only what is behind it
-        let here = |o: &&Opt| o.key == "start_kind" && !s.campaign || !o.key.starts_with("start_") && o.key != "repeat_map";
-        for o in self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game))).filter(here) {
-            let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
-            out.push(Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) });
-        }
+        let start = |o: &Opt| o.key.starts_with("start_") && (o.key != "start_kind" || s.campaign);
+        out.extend(options(&|o| !start(o) && !matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time")));
         out
     }
 

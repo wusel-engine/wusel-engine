@@ -703,6 +703,11 @@ impl Menu {
 
     // ---- pieces ----
 
+    /// A text of the client's, if it has it.
+    pub(crate) fn maybe(&self, key: &str) -> Option<String> {
+        (self.say)(key, &[])
+    }
+
     /// A text of this crate: `page-<key>`.
     pub(crate) fn t(&self, key: &str) -> String {
         self.tw(key, &[])

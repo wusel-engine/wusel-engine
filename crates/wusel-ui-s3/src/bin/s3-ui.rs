@@ -133,6 +133,7 @@ fn view(a: &Args, look: &Arc<wusel_ui_s3::look::Look>, name: &str, size: (u32, u
     let found = all.iter().find(|s| s.0 == name || name.is_empty());
     let (_, page, selection) = *found.with_context(|| format!("no page {name}; try --page list"))?;
     let mut demo = Demo::new(a.people, a.players);
+    demo.has_targets = a.options == Options::all();
     let mut ui = Ui::new(look.clone(), a.options, size.0, size.1, a.seat);
     ui.resize(size.0, size.1, a.seat, a.scale);
     ui.show_pointer = a.pointer.is_some();
