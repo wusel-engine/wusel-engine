@@ -602,15 +602,17 @@ fn the_first_start_asks_how_to_play() {
     let started = || {
         let mut d = first_start("found");
         d.menu.world.preset = 2;
+        d.menu.world.options = sample::full().options;
         d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
         d.menu.refresh(&mut d.ui);
         d.click("go-on");
         assert_eq!(d.menu.page(), "welcome");
         d
     };
-    for (n, preset) in [(0, "own-"), (1, "vanilla-plus"), (2, "recommended")] {
+    for (n, manner, preset) in [(0, "manner-old", "own-"), (1, "manner-handy", "vanilla-plus"), (2, "manner-modern", "recommended")] {
         let mut d = started();
-        d.say("manner", What::Choose(n));
+        d.click(manner);
+        assert_eq!(d.menu.page(), "welcome");
         d.click("ok");
         assert_eq!(d.menu.page(), "start");
         let w = &d.menu.world;
