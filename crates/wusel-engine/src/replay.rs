@@ -33,6 +33,7 @@ use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
 use crate::again::Choice;
 use crate::along::Along;
+use crate::moments::Moments;
 use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
@@ -730,6 +731,8 @@ pub enum Control {
     Forward,
     /// Whose view one of the people here has: the whole map or a player's.
     View(u8),
+    /// This one: the whole map (0) or a player's.
+    Look(u8),
     /// Play on from here: everybody chooses a settlement ([`crate::again`]).
     PlayOn,
     /// This one, or what there is to choose for it.
@@ -771,6 +774,8 @@ pub struct Viewer {
     /// The people who watch the same replay at other machines.
     pub room: Option<Room>,
     pub along: Along,
+    /// Where it is worth a look.
+    pub(crate) moments: Moments,
     /// What everybody at this screen sees: what a player saw, or (0) the whole map.
     pub views: Vec<u8>,
     /// The first of them sees all without fog, with the panels of that player ([`crate::look`]).
@@ -802,7 +807,8 @@ impl Viewer {
         let screen = recording.at_the_beginning()?;
         let film = screen.film();
         let clock = Clock::new(film.start, film.end, screen.game.tick_ms());
-        Ok(Self::make(Way::Film { screen, clock }, &recording.header, recording.id))
+        let moments = Moments::of(film, screen.shelf(), rulebook(&recording.header)?);
+        Ok(Viewer { moments, ..Self::make(Way::Film { screen, clock }, &recording.header, recording.id) })
     }
 
     /// Watch with the others in the room, whose replay is here.
@@ -834,6 +840,7 @@ impl Viewer {
             way,
             room: None,
             along: Along::default(),
+            moments: Moments::default(),
             views: vec![0],
             open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
@@ -933,6 +940,7 @@ impl Viewer {
             None => {}
         }
         self.hear(ms);
+        self.tend_moments();
         self.tend_choice();
         self.left = self.left.take().map(|(why, left)| (why, left - ms)).filter(|l| l.1 > 0.0);
         match &mut self.way {
@@ -988,6 +996,14 @@ impl Viewer {
                 let there = screen.at() == Some(clock.tick()) && !clock.is_over();
                 *acc = if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 };
             }
+        }
+    }
+
+    fn tend_moments(&mut self) {
+        if !self.is_live() {
+            let mut moments = std::mem::take(&mut self.moments);
+            moments.tend(self.game());
+            self.moments = moments;
         }
     }
 
@@ -1085,6 +1101,20 @@ impl Viewer {
         }
     }
 
+    /// The second of the match its beginning is at.
+    pub fn begins_at(&self) -> u64 {
+        match &self.way {
+            Way::Film { clock, .. } => u64::from(clock.start()) * u64::from(self.game().tick_ms()) / 1000,
+            Way::Live { .. } => 0,
+        }
+    }
+
+    /// Of a player, on the map.
+    pub fn color(&self, p: u8) -> [u8; 4] {
+        let [r, g, b] = wusel_formats::gfx::player_color(self.game().color(p).into());
+        [r, g, b, 255]
+    }
+
     fn speed_by(&mut self, steps: i8) {
         let Way::Film { clock, .. } = &self.way else { return };
         let to = (clock.speed as i8 + steps).clamp(0, SPEEDS.len() as i8 - 1);
@@ -1133,6 +1163,15 @@ impl Viewer {
         }
     }
 
+    /// One of the people here sees the whole map (0), or what this player saw.
+    pub fn choose_view(&mut self, i: usize, player: u8) {
+        self.look_along(i, None);
+        self.open = false;
+        if let Some(view) = self.views.get_mut(i) {
+            *view = player;
+        }
+    }
+
     /// All of what a player has, without fog; `None`: with fog again.
     pub fn look_at(&mut self, player: Option<u8>) {
         if let (Some(view), Some(player)) = (self.views.first_mut(), player) {
@@ -1156,8 +1195,10 @@ impl Viewer {
         let may = !self.is_live() && self.may_steer();
         let steer = if may { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
         let view = (self.views.len() == 1).then_some(View(0));
+        let players = (1..=self.players()).filter(|p| self.game().plays(*p) || self.views.contains(p));
         let last = [may.then_some(PlayOn), self.is_shared().then_some(People)];
-        steer.iter().copied().chain(view).chain(last.into_iter().flatten()).collect()
+        let whose = std::iter::once(0).chain(players).map(Look);
+        steer.iter().copied().chain(view).chain(whose).chain(last.into_iter().flatten()).collect()
     }
 
     /// And below each other, while a list is open.
@@ -1188,6 +1229,7 @@ impl Viewer {
     pub fn is_chosen(&self, control: Control) -> bool {
         match control {
             Control::With(who) => self.with(self.along.at) == Some(who),
+            Control::Look(p) => self.with(self.along.at).is_none() && self.views.get(self.along.at) == Some(&p),
             control => self.is_taken(control),
         }
     }
@@ -1201,6 +1243,7 @@ impl Viewer {
             Control::Pause if self.ended() => self.restart(),
             Control::Pause => self.set_paused(!self.paused()),
             Control::View(i) => self.next_view(i.into()),
+            Control::Look(p) => self.choose_view(self.along.at, p),
             Control::PlayOn | Control::Seat(_) | Control::Take(_) | Control::Keep(..) => self.press_choice(control),
             Control::Team(_) | Control::Seats | Control::Start | Control::Cancel => self.press_choice(control),
             Control::People => self.along.open ^= true,
@@ -1246,6 +1289,8 @@ impl Viewer {
             // (each of several people here has one)
             Control::View(i) if self.views.len() > 1 => format!("{} {}: {}", tr!("replay-view"), i + 1, self.view_name(i.into())),
             Control::View(_) => tr!("replay-view"),
+            Control::Look(0) => tr!("replay-whole-map"),
+            Control::Look(p) => self.settler(p),
             Control::PlayOn => tr!("replay-play-on"),
             Control::Seat(_) | Control::Take(_) | Control::Keep(..) => self.choice_label(control),
             Control::Team(_) | Control::Seats | Control::Start | Control::Cancel => self.choice_label(control),
@@ -1261,7 +1306,12 @@ impl Viewer {
 
     /// What there is to say beside it.
     pub fn note(&self, control: Control) -> String {
-        if let Control::With(who) = control { self.about(who) } else { self.choice_note(control) }
+        match control {
+            Control::With(who) => self.about(who),
+            Control::Look(p @ 1..) => self.tribe_of(p),
+            Control::People => self.along.names().max(1).to_string(),
+            control => self.choice_note(control),
+        }
     }
 
     fn host_steers(&self) -> bool {
@@ -1277,19 +1327,22 @@ impl Viewer {
         }
     }
 
+    /// How fast it goes, or why it stands.
+    pub fn pace(&self) -> String {
+        let speed = self.speed();
+        match () {
+            _ if self.ended() && self.is_live() => tr!("watch-ended"),
+            _ if self.ended() => tr!("replay-ended"),
+            _ if self.paused() => tr!("replay-paused"),
+            _ if speed < 1.0 => "½×".to_string(),
+            _ => format!("{speed}×"),
+        }
+    }
+
     /// Map, time, speed and view in one line.
     pub fn status(&self) -> String {
         let (pos, len) = self.time();
-        let speed = self.speed();
-        let state = if self.ended() {
-            tr!("replay-ended")
-        } else if self.paused() {
-            tr!("replay-paused")
-        } else if speed < 1.0 {
-            "½×".to_string()
-        } else {
-            format!("{speed}×")
-        };
+        let state = self.pace();
         let view = self.view_name(0);
         if self.is_live() {
             let line = tr!("watch-status", map = self.map.as_str(), time = clock(pos).as_str(), view = view.as_str());

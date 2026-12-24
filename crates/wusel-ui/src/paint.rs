@@ -866,6 +866,8 @@ impl<'a> Painter<'a> {
                 let x = track.x + track.w * part;
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
                 self.groove(track.grow(0.0), x);
+                let marks = it.node.marks.clone();
+                self.marks(&marks, track, (from, to));
                 self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
                     let w = m.px(104.0);
@@ -1124,6 +1126,23 @@ impl<'a> Painter<'a> {
             }
         }
         self.out.pop();
+    }
+
+    /// Places on a track, each as a line in its colour with a dark edge.
+    fn marks(&mut self, marks: &[(f32, Color)], track: Rect, (from, to): (f32, f32)) {
+        let (w, h) = (self.m.px(4.0).max(2.0), track.h + self.m.px(10.0));
+        let mut last = f32::MIN;
+        for (v, color) in marks.iter().filter(|(v, _)| (from..=to).contains(v) && to > from) {
+            let x = (track.x + track.w * (v - from) / (to - from) - w / 2.0).round();
+            // (what lies on top of each other is seen once)
+            if x < last + w {
+                continue;
+            }
+            last = x;
+            let at = Rect::new(x, track.center().1 - h / 2.0, w, h).snapped();
+            self.out.fill(at.grow(1.0), w / 2.0, [0, 0, 0, 160]);
+            self.out.fill(at, w / 2.0, *color);
+        }
     }
 
     fn groove(&mut self, at: Rect, x: f32) {

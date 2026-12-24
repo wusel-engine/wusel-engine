@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod another;
 mod dark;
 pub mod glance;
 pub mod guise;

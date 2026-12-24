@@ -127,12 +127,12 @@ replays-watch = Смотреть
 replay-status = Запись · { $map } · { $time } / { $length } · { $state }
 replay-paused = пауза
 replay-ended = конец
-replay-back = −30 с
-replay-forward = +30 с
+replay-back = На 30 секунд назад
+replay-forward = На 30 секунд вперёд
 replay-slower = Медленнее
 replay-faster = Быстрее
 replay-pause = Пауза
-replay-play = Играть
+replay-play = Воспроизвести
 replay-again = Заново
 
 ## In game
@@ -290,7 +290,9 @@ ui-dark-empty = Оставить одного
 # replay viewer: views, playing on; spectators; achievements
 replay-view = Вид
 replay-view-all = вся карта
-replay-play-on = Играть дальше
+replay-whole-map = Вся карта
+replay-bar = Показать панель
+replay-play-on = Играть дальше с этого места
 resume-title = Играть отсюда: кто играет за какое поселение?
 resume-ai = Компьютер
 resume-open = Кто-то с кодом

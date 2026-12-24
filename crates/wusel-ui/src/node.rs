@@ -145,10 +145,19 @@ pub enum Sign {
     Wait,
     /// Nobody is there now.
     Moon,
+    // of whoever watches
+    /// To an earlier moment.
+    Before,
+    Slower,
+    Pause,
+    Faster,
+    /// To a later moment.
+    After,
+    Eye,
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 44] = [
+pub const SIGNS: [(Sign, &str); 50] = [
     (Sign::Wait, "wait"),
     (Sign::Moon, "moon"),
     (Sign::Left, "left"),
@@ -193,6 +202,12 @@ pub const SIGNS: [(Sign, &str); 44] = [
     (Sign::Move, "move"),
     (Sign::Mirror, "mirror"),
     (Sign::Turn, "turn"),
+    (Sign::Before, "before"),
+    (Sign::Slower, "slower"),
+    (Sign::Pause, "pause"),
+    (Sign::Faster, "faster"),
+    (Sign::After, "after"),
+    (Sign::Eye, "eye"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -497,6 +512,8 @@ pub struct Node {
     /// Of a picture: others of the same size for the states of the button it
     /// stands in: with the focus, chosen, and when it cannot be used.
     pub stages: [Pic; 3],
+    /// Of a slider: places on it worth a look, in its own numbers.
+    pub marks: Rc<[(f32, Color)]>,
     /// It hangs on what contains it and needs no room there.
     pub float: Option<Float>,
     pub kids: Vec<Node>,
@@ -518,6 +535,7 @@ pub struct Float {
 thread_local! {
     /// The help of all that have none: there are hundreds of them on a page.
     static NOTHING: Rc<str> = "".into();
+    static MARKS: Rc<[(f32, Color)]> = Rc::from([]);
 }
 
 // (`inline`: skins and pages make hundreds of nodes in small steps, and a call would copy all of
@@ -576,6 +594,7 @@ impl Node {
             bleed: false,
             part: None,
             stages: [Id::NONE; 3],
+            marks: MARKS.with(Rc::clone),
             float: None,
             kids: Vec::new(),
         }

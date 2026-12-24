@@ -344,6 +344,8 @@ pub struct Play {
     view: (Vec<u8>, bool),
     /// The first person looks at this player instead of their own.
     looked: Option<u8>,
+    /// Whose panels somebody has who watches: this player's, also with the whole map (0: nobody's yet).
+    panels: u8,
     /// What they come back to.
     kept: Option<Kept>,
     format: wgpu::TextureFormat,
@@ -423,6 +425,7 @@ impl Play {
             playback: None,
             view: (vec![0], false),
             looked: None,
+            panels: 0,
             kept: None,
             format,
             signals: Signals::default(),
@@ -890,7 +893,16 @@ impl Play {
     /// The table shows whom it is to show, if that is somebody else now.
     pub fn follow_view(&mut self, gpu: &Gpu) {
         let view = match &self.session {
-            Session::Replay(v) => ((0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect(), v.open),
+            Session::Replay(v) => {
+                let mut all: Vec<u8> = (0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect();
+                let mut open = v.open;
+                // (whoever sees the whole map has the panels of whom they looked at last)
+                if let [one] = &mut all[..] {
+                    open |= *one == 0 && self.panels > 0;
+                    if *one > 0 { self.panels = *one } else { *one = self.panels }
+                }
+                (all, open)
+            }
             _ => (vec![self.looked.unwrap_or(0)], self.looked.is_some()),
         };
         if view == self.view {

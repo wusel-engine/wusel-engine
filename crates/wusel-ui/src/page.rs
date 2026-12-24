@@ -36,6 +36,8 @@ pub struct Page {
     pub opens: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
+    /// Places worth a look on the sliders with these names, in their own numbers. No skin has to care.
+    pub marks: Vec<(Id, Rc<[(f32, crate::draw::Color)]>)>,
 }
 
 /// About as wide as a small sign: spaces that stay with their word.
