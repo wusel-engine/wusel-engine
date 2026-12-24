@@ -15,7 +15,7 @@ mod sheets;
 use serde_json::{Value, json};
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::GAMES;
-use wusel_mapgen::sketch::Close;
+use wusel_mapgen::sketch::{Close, symmetry};
 use wusel_mapgen::{Error, GENERATOR, Note, Recipe, Sketch, generate, presets, sum};
 use wusel_share::{Kind, encode};
 
@@ -60,7 +60,7 @@ fn more_codes() {
             r.surprise(n as u64);
             r
         };
-        r.set("size", if game == Game::S2 { 80 } else { 224 }).unwrap();
+        r.set("size", if game.has_triangles() { 80 } else { 224 }).unwrap();
         println!("{:016x} {}", sum(&generate(&r).unwrap().doc), r.code("0.3.0"));
     }
     println!("# with a sketch");
@@ -68,12 +68,30 @@ fn more_codes() {
         let game = GAMES[n % GAMES.len()];
         let mut r = Recipe::new(game, &format!("old {name}"));
         r.set("players", players).unwrap();
-        r.set("size", if game == Game::S2 { 80 } else { 224 }).unwrap();
+        r.set("size", if game.has_triangles() { 80 } else { 224 }).unwrap();
         let mut sketch = Sketch::for_recipe(&r);
         sketch.close = Close::ALL[n / GAMES.len() % 3];
         draw(&mut sheets::Pen { sketch: &mut sketch, game });
         r.sketch = Some(sketch);
         println!("{:016x} {}", sum(&generate(&r).unwrap().doc), r.code("0.4.0"));
+    }
+    println!("# flags on mirrored sheets, as the first generator and as this one place them");
+    for (game, word) in [(Game::S4, "antidiagonal"), (Game::S2, "third_turns"), (Game::S3, "half_turn"), (Game::Widelands, "third_turns"), (Game::S1, "antidiagonal")] {
+        let mut r = Recipe::new(game, &format!("old {word}"));
+        r.set("symmetry", word).unwrap();
+        r.set("size", if game.has_triangles() { 80 } else { 224 }).unwrap();
+        let mut sketch = Sketch::for_recipe(&r);
+        let grid = sketch.grid(game);
+        let (x, y) = sheets::FLAGS[0];
+        sheets::Pen { sketch: &mut sketch, game }.start(0, x, y);
+        let all = symmetry(&grid, word).unwrap().of(&grid, sketch.start(0).unwrap());
+        all.iter().enumerate().for_each(|(n, j)| sketch.set_start(n, Some(j.0)));
+        r.set("players", all.len() as i32).unwrap();
+        r.sketch = Some(sketch);
+        for generator in [1, GENERATOR] {
+            r.generator = generator;
+            println!("{:016x} {}", sum(&generate(&r).unwrap().doc), r.code("0.5.0"));
+        }
     }
 }
 

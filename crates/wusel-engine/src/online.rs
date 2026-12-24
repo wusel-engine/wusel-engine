@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use wusel_game::rules::Rules;
 use wusel_match::repeat::Repeat;
-use wusel_match::setup::{Device, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
+use wusel_match::setup::{Device, FirstWorld, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
@@ -330,7 +330,10 @@ impl HostMap {
         };
         // the maps of Settlers II know their name, the files are just numbered
         let own = match &data {
-            MapData::S1(world) => wusel_catalog::worlds::title(world),
+            MapData::S1(world) => match &**world {
+                FirstWorld::Numbered(world) => wusel_catalog::worlds::title(world),
+                FirstWorld::Drawn(doc) => doc.info().title.trim().to_string(),
+            },
             MapData::S2(m) => m.header.title.trim().to_string(),
             _ => String::new(),
         };

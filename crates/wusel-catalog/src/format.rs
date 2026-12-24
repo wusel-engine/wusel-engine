@@ -10,6 +10,7 @@ use std::path::Path;
 use wusel_formats::{crypt::AraCrypt, map as s4};
 use wusel_formats_s2::{map as s2, terrain};
 use wusel_formats_s3::map as s3;
+use wusel_map::file;
 use wusel_match::GameId;
 use wusel_match::setup::MapData;
 
@@ -23,7 +24,7 @@ pub struct Format {
     /// Endings in lower case. A folder can be a map as well.
     pub endings: &'static [&'static str],
     /// Can this be such a file? Gets up to 16 bytes from its beginning
-    /// (nothing for a folder).
+    /// (nothing for a folder); of a file of the map editor much more.
     pub fits: fn(&[u8]) -> bool,
     /// The facts for a list, read as quickly as possible.
     pub head: fn(&Path) -> Result<Head, String>,
@@ -49,7 +50,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 5] = [
+pub static FORMATS: [Format; 6] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -86,6 +87,15 @@ pub static FORMATS: [Format; 5] = [
         head: crate::worlds::head,
         ground: crate::worlds::ground,
     },
+    // (for the other games the editor writes their own files; for this one there are none)
+    Format {
+        game: GameId::S1,
+        source: "s1",
+        endings: &[file::EXTENSION],
+        fits: |b| file::peek(b).is_ok_and(|h| h.ground == wusel_map::doc::Game::S1),
+        head: crate::worlds::drawn_head,
+        ground: crate::worlds::ground,
+    },
 ];
 
 /// III and IV share their endings; the version number tells them apart.
@@ -101,7 +111,8 @@ pub fn format_of<'a>(path: &Path, formats: &'a [Format]) -> Option<&'a Format> {
     }
     let mut first = Vec::new();
     if path.is_file() {
-        File::open(path).ok()?.take(16).read_to_end(&mut first).ok()?;
+        let most = if ending == file::EXTENSION { 1 << 16 } else { 16 };
+        File::open(path).ok()?.take(most).read_to_end(&mut first).ok()?;
     }
     formats.iter().find(|f| f.endings.contains(&ending.as_str()) && (f.fits)(&first))
 }

@@ -314,11 +314,25 @@ impl Default for Tiles {
 #[derive(Clone, Debug)]
 pub(crate) enum Small {
     Patch([u8; 3]),
+    /// Ground with a name the canvas may have a picture for.
+    Ground(String, [u8; 3]),
     Coin([u8; 3]),
+    /// The flag of a player (from 0), and whether it stands somewhere.
+    Flag(usize, bool),
     /// Natural things: name of the picture, and what kind it is.
     Growth(String, wusel_map::names::ObjectKind),
     Thing(String),
     Pattern(wusel_map::doc::Game, Symmetry),
+}
+
+/// A world that Settlers I makes from a number cannot follow a sketch: then it is one of ours.
+fn drawn(recipe: &mut wusel_mapgen::Recipe) {
+    if recipe.is_world() {
+        let usual = wusel_mapgen::Recipe::new(recipe.game(), "").get("style").cloned();
+        if let Some(Err(e)) = usual.map(|style| recipe.set("style", style)) {
+            log::warn!("sketch: {e}");
+        }
+    }
 }
 
 /// Seconds between copies that nobody asked for.
@@ -898,7 +912,11 @@ impl Desk {
     fn stay(&mut self) {
         let [l, t, r, b] = self.bounds();
         if self.ed.grid().wraps && !self.on_paper() {
-            self.middle = (self.middle.0.rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
+            let m = self.canvas.measure();
+            // below the last row a slanted map goes on farther to the side
+            let times = self.middle.1.div_euclid(b - t);
+            let aside = if self.ed.doc().ground().is_slanted() { times * (b - t) / m.down / 2.0 * m.across } else { 0.0 };
+            self.middle = ((self.middle.0 + aside).rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
         } else {
             self.middle = (self.middle.0.clamp(l, r), self.middle.1.clamp(t, b));
         }
@@ -1246,7 +1264,7 @@ impl Desk {
     fn draw_mini(&mut self) {
         use wusel_map::picture::{Layout, render};
         let p = render(self.ed.doc(), 260, Layout::Slanted);
-        let slanted = !self.ed.doc().ground().has_triangles();
+        let slanted = self.ed.doc().ground().has_rings();
         // beside a leaning map there is nothing
         let clear = |c: &[u8]| if slanted && c == [0; 3] { 0 } else { 255 };
         let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], clear(c)]).collect();
@@ -1347,8 +1365,9 @@ impl Desk {
 
     /// Begins with a sheet for this recipe. `gives_recipe`: it is not the map that is wanted, but
     /// [`Out::Recipe`].
-    pub fn begin_sketch(&mut self, recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
+    pub fn begin_sketch(&mut self, mut recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
         self.close_sheet();
+        drawn(&mut recipe);
         self.recipe = Some(Box::new(recipe));
         self.gives_recipe = gives_recipe;
         self.paper = None;
@@ -1363,6 +1382,9 @@ impl Desk {
     /// The sheet as it was left, or a new one.
     pub(crate) fn open_sheet(&mut self) {
         self.finish();
+        if let Some(r) = &mut self.recipe {
+            drawn(r);
+        }
         self.close_all();
         if !self.on_paper() {
             self.map_view = (self.middle, self.zoom);
@@ -1560,7 +1582,7 @@ impl Desk {
     /// The sheet and everything on it.
     fn paper_marks(&self, paper: &Paper) -> Vec<Dot> {
         let thin = (self.ui.measures().k * 1.4).max(1.0);
-        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let mut p = Pencil { sight: self.sight(), thin, cloth: Vec::new(), out: Vec::new() };
         let eye = p.sight.eye;
         // cells the sea at the edge takes in any case
         let edge = self.recipe.as_ref().and_then(|r| match (r.get("edge"), r.get("size")) {
@@ -1584,12 +1606,19 @@ impl Desk {
         }
         let spot = paper.at(&eye, self.pointer);
         let color = if self.erasing { [200, 60, 40, 255] } else { [40, 34, 26, 255] };
+        if paper.pen == Pen::Start {
+            // the flag that would be taken, or where the next ones would stand
+            if let Some(i) = paper.flag_at(spot).and_then(|n| paper.sketch.start(n)) {
+                let (at, r) = (paper.screen(&eye, i), thin * 16.0);
+                p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, 255]));
+                p.out.push(Dot::new(Form::Ring, at, (r, r), color));
+            } else if !busy && !self.erasing {
+                paper.would_begin(spot).into_iter().for_each(|(n, i)| p.start(paper.screen(&eye, i), n, true));
+            }
+            return p.out;
+        }
         for (n, i) in paper.images_of(spot).into_iter().enumerate() {
             let at = if n == 0 { self.pointer } else { paper.screen(&eye, i) };
-            if paper.pen == Pen::Start {
-                p.start(at, (paper.player + n).min(paper.players - 1), true);
-                continue;
-            }
             let r = if paper.pen == Pen::Fill { thin * 5.0 } else { paper.reach(&eye) };
             let faded = [color[0], color[1], color[2], if n == 0 { 255 } else { 120 }];
             p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, faded[3]]));
@@ -1600,7 +1629,7 @@ impl Desk {
 
     fn marks(&self) -> Pencil<'_> {
         let thin = (self.ui.measures().k * 1.4).max(1.0);
-        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let mut p = Pencil { sight: self.sight(), thin, cloth: Vec::new(), out: Vec::new() };
         for s in &self.shows {
             p.layer(*s, &self.study);
         }
@@ -1658,7 +1687,7 @@ impl Desk {
             self.canvas.show(self.ed.doc(), &changed);
         }
         let eye = self.sight().eye;
-        let marks = match self.open_paper() {
+        let (cloth, marks) = match self.open_paper() {
             Some(p) => {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 // the table the sheet lies on
@@ -1666,14 +1695,17 @@ impl Desk {
                 let [r, g, b] = table;
                 drop(pass_on(&mut encoder, target, Some(wgpu::Color { r, g, b, a: 1.0 })));
                 gpu.queue.submit([encoder.finish()]);
-                self.paper_marks(p)
+                (Vec::new(), self.paper_marks(p))
             }
             None => {
                 self.canvas.draw(gpu, target, &Moment { doc: self.ed.doc(), eye, time: self.now });
-                self.marks().out
+                let p = self.marks();
+                (p.cloth, p.out)
             }
         };
+        let every = self.ui.measures().k * 16.0;
         let dots = self.dots.get_or_insert_with(|| Dots::new(gpu, self.format));
+        dots.cover(gpu, &cloth, every, eye.to_screen((0.0, 0.0)));
         dots.prepare(gpu, self.size, &marks);
 
         self.pictures();
@@ -1758,7 +1790,9 @@ impl Desk {
             use crate::look;
             let image = match s {
                 Small::Patch(c) => look::patch(c),
+                Small::Ground(name, c) => self.canvas.picture(&name).map_or_else(|| look::patch(c), |i| look::cloth(&i)),
                 Small::Coin(c) => look::coin(c),
+                Small::Flag(player, stands) => look::flag(player, stands),
                 Small::Growth(name, kind) => self.canvas.picture(&name).map_or_else(|| look::growth(&name, kind), look::framed),
                 Small::Pattern(game, s) => match wusel_map::pattern::draw(game, s, look::PATTERN.0, look::PATTERN.1) {
                     Some(p) => Image { w: p.width, h: p.height, rgba: p.rgba },

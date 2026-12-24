@@ -15,7 +15,7 @@ use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_map::{
     check::{Fault, Problem, Severity},
-    doc::{Game, Layer, MAX_SIDE, MIN_SIDE, Mode, Resource, StartGoods, TextKind, slot},
+    doc::{Layer, MAX_SIDE, MIN_SIDE, Mode, Resource, StartGoods, TextKind, slot},
     fair::Good,
     formats::{Loss, Lost},
     grid::{Symmetry, WhyNot},
@@ -143,6 +143,7 @@ fn fault_key(f: Fault) -> &'static str {
         Fault::HighWater => "high-water",
         Fault::Objects => "objects",
         Fault::Resources => "resources",
+        Fault::Ports => "ports",
         Fault::ThingsOfNobody => "things-of-nobody",
         Fault::ThingsInWater => "things-in-water",
         Fault::NoPlayers => "no-players",
@@ -295,7 +296,8 @@ impl Desk {
 
         if let (Some(pic), false) = (self.mini, small) {
             let (w, h) = self.ed.doc().size();
-            let slanted = !self.ed.doc().ground().has_triangles();
+            // (a world of Settlers I leans as well, but goes on at its sides)
+            let slanted = self.ed.doc().ground().has_rings();
             let wide = f32::from(w) + if slanted { f32::from(h) / 2.0 } else { 0.0 };
             // rows are closer together than points in a row
             let m = self.canvas.measure();
@@ -482,10 +484,10 @@ impl Desk {
                 }
             }
             Kit::Nature => {
-                let all: Vec<Rc<Stock>> = look::stocks(game).into_iter().map(Rc::new).collect();
+                let all: Vec<Rc<Stock>> = look::stocks(game, doc.landscape()).into_iter().map(Rc::new).collect();
                 let mut list: Vec<Rc<Stock>> = all.iter().take(most).cloned().collect();
                 let used = self.hand.nature.iter().map(|n| n.0.clone());
-                for s in used.chain(self.recent.stocks.iter().filter(|s| Game::of(&s.mix[0].0) == Some(game)).cloned()) {
+                for s in used.chain(self.recent.stocks.iter().filter(|s| all.contains(s)).cloned()) {
                     if !list.iter().any(|x| x.name == s.name) {
                         list.insert(0, s);
                     }
@@ -537,7 +539,7 @@ impl Desk {
                     }
                 }
                 Areas::Animals => {
-                    for (n, a) in look::ANIMALS.iter().enumerate() {
+                    for (n, a) in look::animals(game).iter().enumerate() {
                         let i = Item::new("", &self.words.name(a));
                         out.push((i, Do::Animal(n as u8 + 1), usize::from(self.hand.animal) == n + 1));
                     }
@@ -550,7 +552,10 @@ impl Desk {
     }
 
     fn ground_item(&mut self, g: &look::Ground) -> Item {
-        let pic = self.small_picture(&format!("ground {:?}", g.color), Small::Patch(g.color));
+        let pic = match g.name.contains(':') {
+            true => self.small_picture(&format!("ground {}", g.name), Small::Ground(g.name.clone(), g.color)),
+            false => self.small_picture(&format!("ground {:?}", g.color), Small::Patch(g.color)),
+        };
         Item { pic: Some(pic), ..Item::new("", &self.words.name(&g.name)) }
     }
 
@@ -633,7 +638,7 @@ impl Desk {
         let mut all: Vec<(Item, Do, bool)> = Vec::new();
         match self.hand.kit {
             Kit::Nature => {
-                for s in look::stocks(game) {
+                for s in look::stocks(game, self.ed.doc().landscape()) {
                     let s = Rc::new(s);
                     let on = self.hand.nature.iter().any(|x| x.0.name == s.name);
                     all.push((self.stock_item(&s), Do::Stock(s), on));
@@ -930,16 +935,17 @@ impl Desk {
             drop,
         };
         let mut columns = vec![column(&self.words, "", 0.3, 60.0, 0), column(&self.words, "column-start", 1.0, 170.0, 0)];
-        let tribes = matches!(game, Game::S3 | Game::S4);
+        let tribes = names::has_tribes(game);
         if tribes {
             columns.push(column(&self.words, "column-tribe", 1.0, 170.0, 0));
         }
         columns.push(column(&self.words, "column-team", 0.8, 130.0, 1));
         columns.push(column(&self.words, "column-who", 1.0, 170.0, 2));
+        let first = game.first_team();
         let mut rows = Vec::new();
         for (n, player) in players.iter().enumerate() {
             let [r, g, b] = owner_color(n as u8 + 1);
-            let (team, who) = setup.places.get(n).copied().unwrap_or((n as u8 + 1, slot::OPEN));
+            let (team, who) = setup.places.get(n).copied().unwrap_or((n as u8 + first, slot::OPEN));
             let name = self.player_name(n as u8 + 1);
             let press = |desk: &mut Desk, key: &str, name: String, d: Do| {
                 let id = desk.does(&format!("{key}:{n}"), d);
@@ -951,7 +957,9 @@ impl Desk {
                 let tribe = if player.tribe.is_empty() { self.words.say("map-tribe-any") } else { self.words.name(&player.tribe) };
                 cells.push(press(self, "tribe", tribe, Do::Tribe(n)));
             }
-            let team = if team == 0 { self.words.say("map-team-none") } else { self.words.fill("map-team", &[("n", &team.to_string())]) };
+            // (a number the game does not know is that of its first team)
+            let team = if first == 0 && usize::from(team) > players.len().max(8) { 0 } else { team };
+            let team = if team < first { self.words.say("map-team-none") } else { self.words.fill("map-team", &[("n", &(u32::from(team - first) + 1).to_string())]) };
             cells.push(press(self, "team", team, Do::Team(n)));
             let who = self.words.say(["map-who-open", "map-who-human", "map-who-computer"][usize::from(who).min(2)]);
             cells.push(press(self, "who", who, Do::Who(n)));
@@ -1089,10 +1097,10 @@ impl Desk {
     fn file_tab(&mut self, p: Page) -> Page {
         let game = self.ed.doc().ground();
         let mut lines = vec![self.line_to_press("save", Do::Save)];
-        if keep::can_try(game) {
+        if keep::has_files(game) {
             lines.push(self.line_to_press("export", Do::Export));
-            lines.push(self.line_to_press("try", Do::Try));
         }
+        lines.push(self.line_to_press("try", Do::Try));
         lines.push(self.line_to_press("open", Do::Open));
         if wusel_mapgen::settings::GAMES.contains(&game) {
             lines.push(self.line_to_press("random", Do::Random));
@@ -1126,7 +1134,7 @@ impl Desk {
     }
 
     fn random_page(&mut self, group: usize) -> Page {
-        use wusel_mapgen::settings::{Group, Kind, Value as V, about};
+        use wusel_mapgen::settings::{Group, Kind, Value as V, about, matters};
         let p = Page::new("random", "generator", &self.words.say("map-random"));
         let Some(r) = self.recipe.clone() else { return p };
         let table = about(r.game());
@@ -1138,7 +1146,8 @@ impl Desk {
         if group == 0 {
             lines.push(self.typed_line("seed", Do::Seed, r.seed.clone(), 60));
         }
-        for s in table.iter().filter(|s| Some(&s.group) == groups.get(group)) {
+        // a world of Settlers I that the game itself would make has only a size
+        for s in table.iter().filter(|s| Some(&s.group) == groups.get(group) && matters(s.id, r.is_world())) {
             let key = format!("gen-{}", s.id.replace('_', "-"));
             let value = match (&s.kind, r.get(s.id).unwrap_or(&s.default)) {
                 (Kind::Switch, V::Switch(on)) => Value::Switch(*on),
@@ -1197,6 +1206,16 @@ impl Desk {
         self.words.fill(key, &with.iter().map(|(name, n)| (*name, n.as_str())).collect::<Vec<_>>())
     }
 
+    /// For how many players a map of the sketch can be: the least and the most.
+    pub(crate) fn sketch_players(&self) -> (usize, usize) {
+        use wusel_mapgen::settings::{Kind, about};
+        let s = self.recipe.as_ref().and_then(|r| about(r.game()).into_iter().find(|s| s.id == "players"));
+        match s.map(|s| s.kind) {
+            Some(Kind::Amount { min, max, .. }) => (min.max(1) as usize, max.max(1) as usize),
+            _ => (1, 1),
+        }
+    }
+
     /// The sheet with its pens: over it the same bars as over the land.
     fn paper_page(&mut self) -> Page {
         let small = self.small();
@@ -1204,10 +1223,18 @@ impl Desk {
         let (pen, paint, wide, player, players) = (paper.pen, paper.paint, paper.wide, paper.player, paper.players);
         let (mirror, close) = (paper.mirror, paper.sketch.close);
         let (undo, redo, blank) = (paper.can_undo(), paper.can_redo(), paper.sketch.is_blank());
-        // what cannot work comes first
+        let stands: Vec<bool> = (0..players).map(|n| paper.sketch.start(n).is_some()).collect();
+        let placed = paper.placed();
+        // what cannot work comes first, and there is room for two things
         let mut wrong: Vec<Wrong> = paper.troubles.iter().map(|t| t.what).collect();
         wrong.sort_by_key(|w| !w.is_fatal());
-        let wrong = wrong.first().map(|w| (w.is_fatal(), self.trouble(*w)));
+        let is_fatal = wrong.first().is_some_and(|w| w.is_fatal());
+        let texts: Vec<String> = wrong.iter().take(if is_fatal || small { 1 } else { 2 }).map(|w| self.trouble(*w)).collect();
+        let wrong = (!texts.is_empty()).then(|| (is_fatal, texts.join(" ")));
+        let (least, most) = self.sketch_players();
+        let of = self.words.fill("map-sketch-placed", &[("n", &placed.to_string()), ("all", &players.to_string())]);
+
+        let amount = |n: usize| Value::Slider { v: n as f32, from: least as f32, to: most as f32, step: 1.0, unit: " ".into() };
 
         let mut p = Page::new("land", "land", &self.words.say("map-sketch"));
         let mut pens = Vec::new();
@@ -1246,17 +1273,18 @@ impl Desk {
         // the colours belong to the pens: on a small screen both are behind the first button
         if drawer || settings && !small {
             let mut all = Vec::new();
-            if pen == Pen::Start && !small {
-                for n in 0..players {
-                    let mut i = self.owner_item(n as u8 + 1);
-                    i.id = self.does(&format!("kind:{n}"), Do::SketchPlayer(n));
-                    i.first = n == player;
-                    all.push(i);
+            if pen == Pen::Start {
+                for (n, stands) in stands.iter().enumerate() {
+                    let pic = self.small_picture(&format!("flag {n} {stands}"), Small::Flag(n, *stands));
+                    let id = self.does(&format!("kind:{n}"), Do::SketchPlayer(n));
+                    all.push(Item { pic: Some(pic), first: n == player, ..Item::new(id, &self.player_name(n as u8 + 1)) });
                 }
+                all.push(Item { locked: players >= most, ..self.sign("sketch-more", Sign::Plus, Do::SketchMore) });
+                all.push(Item { locked: !stands[player], ..self.sign("sketch-take", Sign::Delete, Do::SketchTake) });
             } else {
                 for k in self.paints() {
                     let mut i = self.paint_item(k);
-                    i.first = k == paint && pen != Pen::Start;
+                    i.first = k == paint;
                     all.push(i);
                 }
             }
@@ -1274,8 +1302,14 @@ impl Desk {
         if settings {
             let mut lines = Vec::new();
             if !small && matches!(pen, Pen::Brush | Pen::Line) {
-                let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: "".into() };
+                let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: " ".into() };
                 lines.push(self.entry("size", Do::SketchSet("wide"), v));
+            }
+            if pen != Pen::Start {
+                // (the pens are signs without names: nobody would look for it there)
+                let e = self.entry("pen-start", Do::Pen(Pen::Start), Value::Press(format!("{placed} / {players}").into()));
+                self.acts.insert(e.id.at(1), Do::Pen(Pen::Start));
+                lines.push(Entry { id: e.id.at(1), ..e });
             }
             let at = Close::ALL.iter().position(|c| *c == close).unwrap_or(1);
             let v = self.choice("sketch-close", &Close::ALL.map(|c| c.key()), at);
@@ -1284,14 +1318,7 @@ impl Desk {
             let (word, times) = (self.words.say(&format!("gen-symmetry-{}", mirror.replace('_', "-"))), self.sketch_times());
             let now = if times == (1, 1) { word } else { format!("{word} · {} × {}", times.0, times.1) };
             lines.push(self.entry("sketch-mirror", Do::Symmetry, Value::Press(now.into())));
-            if let Some((most, least)) = self.recipe.as_ref().and_then(|r| {
-                use wusel_mapgen::settings::{Kind, about};
-                let s = about(r.game()).into_iter().find(|s| s.id == "players")?;
-                if let Kind::Amount { min, max, .. } = s.kind { Some((max, min)) } else { None }
-            }) {
-                let v = Value::Slider { v: players as f32, from: least as f32, to: most as f32, step: 1.0, unit: "".into() };
-                lines.push(self.entry("sketch-players", Do::SketchSet("players"), v));
-            }
+            lines.push(self.entry("sketch-players", Do::SketchSet("players"), amount(players)));
             p = p.with("set", Body::Options(lines.into()));
             let mut acts = vec![Item { locked: blank, ..self.item("sketch-make", Some(Sign::Check), Do::Four) }];
             acts.push(self.item("sketch-dials", Some(Sign::Gear), Do::Random));
@@ -1331,10 +1358,28 @@ impl Desk {
             let e = self.entry("size", Do::SketchSet("wide"), v);
             p = p.with("size", Body::Options(vec![e].into()));
         }
+        if small && self.drawer.is_none() && self.wheel.is_none() && pen == Pen::Start {
+            // one after the other: a finger does not hit one of two hundred on a slider
+            let names = (least..=(players + 4).max(8).min(most)).map(|n| n.to_string().into()).collect();
+            let e = self.entry("sketch-players", Do::SketchSet("player-list"), Value::Choice { names, at: players.max(least) - least });
+            p = p.with("size", Body::Options(vec![e].into()));
+        }
         let say = match wrong {
             _ if self.wheel.is_some() || small && self.drawer.is_some() => None,
             Some((is_fatal, text)) => Some((if is_fatal { self.words.say("map-sketch-wrong") } else { String::new() }, text)),
-            None if blank => Some((String::new(), self.words.say("map-sketch-how"))),
+            None if pen == Pen::Start => {
+                let key = if placed < players { "map-sketch-now-set" } else { "map-sketch-all-set" };
+                let mut text = self.words.fill(key, &[("n", &(player + 1).to_string())]);
+                // (a controller has its hints below)
+                if placed > 0 && !self.uses_pad() {
+                    text = format!("{text} {}", self.words.say(if self.uses_fingers() { "map-sketch-rub" } else { "map-sketch-right" }));
+                }
+                Some((of, text))
+            }
+            None if blank => {
+                let how = self.words.say("map-sketch-how");
+                Some((String::new(), if small { how } else { format!("{how} {}", self.words.say("map-sketch-how-rest")) }))
+            }
             None if !self.made.why.is_empty() => Some((self.words.say("map-random-failed"), self.made.why.clone())),
             None if self.made.waits && !small => Some((String::new(), self.words.say("map-random-waits"))),
             None => None,
@@ -1368,16 +1413,13 @@ impl Desk {
         }
         let ready = self.four.get(self.chosen).is_some_and(|f| f.1.picture.is_some());
         let chosen = Some(self.chosen).filter(|n| *n < list.len());
-        let game = self.recipe.as_ref().map_or(self.ed.doc().ground(), |r| r.game());
         let mut acts = Vec::new();
         let main = |i: Item| Item { rank: Rank::Main, locked: !ready, key: Some(Action::Extra), ..i };
         if self.gives_recipe {
             acts.push(main(self.item("sketch-use", Some(Sign::Check), Do::TakeFour(self.chosen))));
         } else {
             acts.push(main(self.item("take-map", Some(Sign::Check), Do::TakeFour(self.chosen))));
-            if keep::can_try(game) {
-                acts.push(Item { rank: Rank::Small, locked: !ready, ..self.item("sketch-play", Some(Sign::Play), Do::PlayFour) });
-            }
+            acts.push(Item { rank: Rank::Small, locked: !ready, ..self.item("sketch-play", Some(Sign::Play), Do::PlayFour) });
         }
         acts.push(Item { rank: Rank::Small, ..self.item("four-more", Some(Sign::Dice), Do::FourMore) });
         acts.push(Item { rank: Rank::Small, ..self.item("to-sketch", Some(Sign::Brush), Do::Close) });

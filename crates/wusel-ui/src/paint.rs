@@ -1064,7 +1064,8 @@ impl<'a> Painter<'a> {
         for f in &p.fields {
             let c = f.corners.map(place);
             if !f.hollow {
-                self.out.quad(c, faded(f.color, if f.chosen { 0.42 } else { 0.28 }));
+                // (whoever chooses a place wants to see the land)
+                self.out.quad(c, faded(f.color, if f.chosen { 0.28 } else { 0.16 }));
             }
             let line = m.px(if f.chosen { 5.0 } else { 3.0 }).max(1.5);
             for (width, color) in [(line + m.px(2.0).max(1.5), faded(ink_on(f.color), 0.55)), (line, f.color)] {

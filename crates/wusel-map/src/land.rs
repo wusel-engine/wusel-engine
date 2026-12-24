@@ -3,7 +3,7 @@
 //! Which land is connected, and how far it is on foot.
 
 use crate::doc::{Document, Layer, blocked};
-use crate::grid::Grid;
+use crate::grid::{Grid, Rows, hex};
 use crate::terrain::{Kind, kinds};
 
 /// Ground of triangles, as far as people on foot care.
@@ -165,10 +165,98 @@ pub fn steps(grid: &Grid, walkable: &[bool], from: usize, reach: u16) -> Vec<u16
     out
 }
 
+/// Whose start is the nearest to every point of a map.
+#[derive(Default)]
+pub struct Areas {
+    /// By point: the player, from 1. Only a map without starts has a 0.
+    pub nearest: Vec<u8>,
+    /// They can go there. Water, lava and islands without a start belong to
+    /// those whose shore is the nearest.
+    pub on_foot: Vec<bool>,
+}
+
+impl Areas {
+    /// `starts`: players, from 1, and their points.
+    pub fn new(doc: &Document, starts: &[(u8, usize)], lands: &Lands) -> Areas {
+        let grid = doc.grid();
+        let mut nearest = vec![0u8; grid.len()];
+        let mut from = vec![None; usize::from(u8::MAX) + 1];
+        let mut first = Vec::new();
+        for &(player, at) in starts.iter().filter(|s| s.0 > 0 && s.1 < grid.len()) {
+            if nearest[at] == 0 {
+                nearest[at] = player;
+                from[usize::from(player)] = Some(at);
+                first.push(at);
+            }
+        }
+        let free = free(doc);
+        spread(&grid, &mut nearest, &from, first, |i| free[i]);
+        // a tree somebody walks around stands on their land
+        let mut has_people = vec![false; lands.sizes.len() + 1];
+        let reached: Vec<usize> = (0..grid.len()).filter(|i| nearest[*i] != 0).collect();
+        reached.iter().for_each(|i| has_people[lands.number[*i] as usize] = true);
+        has_people[0] = false;
+        let on_foot = lands.number.iter().map(|n| has_people[*n as usize]).collect();
+        spread(&grid, &mut nearest, &from, reached, |_| true);
+        Areas { nearest, on_foot }
+    }
+}
+
+/// Everybody goes on from the points they have, all equally fast, into those
+/// that are nobody's and `open`. Where several arrive at the same time it goes
+/// to who has the shortest way as the crow flies: on a map of equal parts the
+/// areas are equal, too, except for the points in the very middle.
+fn spread(grid: &Grid, nearest: &mut [u8], from: &[Option<usize>], mut now: Vec<usize>, open: impl Fn(usize) -> bool) {
+    let far = |player: u8, i: usize| (from[usize::from(player)].map_or(i64::MAX, |s| straight(grid, s, i)), player);
+    let mut when = vec![0u32; grid.len()];
+    for step in 1.. {
+        let mut next = Vec::new();
+        for &i in &now {
+            let me = nearest[i];
+            for j in grid.neighbours(i) {
+                let there = nearest[j];
+                if there == 0 && open(j) {
+                    (nearest[j], when[j]) = (me, step);
+                    next.push(j);
+                } else if when[j] == step && there != me && far(me, j) < far(there, j) {
+                    nearest[j] = me;
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        now = next;
+    }
+}
+
+/// The square of the distance as the crow flies, over the edge if the map has
+/// none.
+fn straight(grid: &Grid, i: usize, j: usize) -> i64 {
+    let d = grid.hex(j) - grid.hex(i);
+    let square = |a: i32, b: i32| {
+        let (a, b) = (i64::from(a), i64::from(b));
+        a * a + b * b - a * b
+    };
+    if !grid.wraps {
+        return square(d.a, d.b);
+    }
+    let down = if grid.rows == Rows::Shifted { hex(grid.h / 2, grid.h) } else { hex(0, grid.h) };
+    let rows = (-1..=1).map(|y| (d.a + y * down.a, d.b + y * down.b));
+    // (rows of a slanted map lead far to one side)
+    rows.flat_map(|(a, b)| {
+        let a = (a - b.div_euclid(2)).rem_euclid(grid.w) + b.div_euclid(2);
+        [square(a, b), square(a - grid.w, b)]
+    })
+    .min()
+    .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::doc::Game;
+    use crate::grid::Symmetry;
     use crate::terrain::{BEACH, GRASS};
 
     #[test]
@@ -188,5 +276,80 @@ mod tests {
         let way = steps(&grid, &walkable(&d), at(20, 20), 100);
         assert_eq!((way[at(20, 20)], way[at(24, 20)], way[at(8, 8)]), (0, 4, FAR));
         assert_eq!(way.iter().filter(|&&s| s != FAR).count(), 61);
+    }
+
+    #[test]
+    fn areas_with_water_and_islands() {
+        let mut d = Document::new(Game::S4, 0, 48, 48).unwrap();
+        let grid = d.grid();
+        let at = |x, y| grid.index(x, y).unwrap();
+        for (x, y, r) in [(10, 10, 5), (36, 36, 5), (12, 30, 2)] {
+            for i in grid.around(at(x, y), r) {
+                d.put(Layer::Ground, i, GRASS);
+            }
+        }
+        // a pond
+        d.put(Layer::Ground, at(12, 12), 0);
+        let lands = Lands::of(&d);
+        let a = Areas::new(&d, &[(3, at(10, 10)), (7, at(36, 36))], &lands);
+        assert!(a.nearest.iter().all(|n| [3, 7].contains(n)), "everything has somebody");
+        assert_eq!((a.nearest[at(12, 12)], a.on_foot[at(12, 12)]), (3, false), "the pond");
+        assert_eq!((a.nearest[at(14, 14)], a.on_foot[at(14, 14)]), (3, true));
+        assert_eq!((a.nearest[at(37, 36)], a.on_foot[at(37, 36)]), (7, true));
+        assert_eq!((a.nearest[at(0, 0)], a.nearest[at(47, 47)]), (3, 7), "the sea");
+        assert!(!a.on_foot[at(12, 30)], "an island without a start");
+        let none = Areas::new(&d, &[], &lands);
+        assert!(none.nearest.iter().all(|n| *n == 0) && !none.on_foot.contains(&true));
+    }
+
+    /// Equal parts of a map are equal areas: only points as near to one start
+    /// as to the other can go to the wrong one.
+    #[test]
+    fn areas_follow_the_symmetry() {
+        for (game, side) in [(Game::S4, 97), (Game::S2, 96), (Game::Widelands, 96), (Game::S1, 64)] {
+            let mut d = Document::new(game, 0, side, side).unwrap();
+            let grid = d.grid();
+            let all: Vec<usize> = (0..grid.len()).collect();
+            let mut seen = 0;
+            for (symmetry, images) in grid.symmetries() {
+                let Ok(images) = images else { continue };
+                if symmetry == Symmetry::None {
+                    continue;
+                }
+                // somewhere beside the lines
+                let one = grid.around(grid.at(grid.middle()).unwrap(), 21).into_iter().find(|i| {
+                    let of = images.of(&grid, *i);
+                    of.len() == images.parts() && of.iter().all(|a| of.iter().all(|b| a.0 == b.0 || grid.distance(a.0, b.0) > 7))
+                });
+                let Some(one) = one else { continue };
+                let starts: Vec<(u8, usize)> = images.of(&grid, one).iter().enumerate().map(|(n, p)| (n as u8 + 1, p.0)).collect();
+                for land in [true, false] {
+                    let wanted = if land { Kind::Grass } else { Kind::Water };
+                    let ground = (0..256).find(|t| d.terrain_kind(*t) == Some(wanted)).unwrap();
+                    for &i in &all {
+                        d.put(Layer::Ground, i, ground);
+                        if game.has_triangles() {
+                            d.put(Layer::Ground2, i, ground);
+                        }
+                    }
+                    let a = Areas::new(&d, &starts, &Lands::of(&d));
+                    let mut wrong = 0;
+                    for &i in &all {
+                        let of = images.of(&grid, i);
+                        if of.len() < images.parts() {
+                            continue;
+                        }
+                        seen += 1;
+                        // everybody has one of the images
+                        let mut who: Vec<u8> = of.iter().map(|p| a.nearest[p.0]).collect();
+                        who.sort_unstable();
+                        who.dedup();
+                        wrong += usize::from(who.len() < of.len());
+                    }
+                    assert!(wrong * 12 < all.len(), "{game:?} {symmetry:?}: {wrong} of {}", all.len());
+                }
+            }
+            assert!(seen > 0, "{game:?}");
+        }
     }
 }

@@ -852,13 +852,14 @@ impl Choosing {
             (self.fields(setup, me), self.marks(setup, me))
         }).collect();
         for ((s, (fields, marks)), dots) in self.seats.iter_mut().zip(&seen).zip(&mut self.dots) {
-            let mut p = Pencil { ground, spots, eye: s.eye, ui: &mut s.ui, dots: Vec::new(), list: List::default() };
+            let mut p = Pencil { ground, spots, eye: s.eye, ui: &mut s.ui, cloth: Vec::new(), dots: Vec::new(), list: List::default() };
             p.fields(fields);
             if let Some(g) = &s.ghost {
                 p.ghost(g);
             }
             p.marks(marks);
-            let Pencil { dots: points, list, .. } = p;
+            let Pencil { cloth, dots: points, list, .. } = p;
+            dots.cover(gpu, &cloth, 1.0, (0.0, 0.0));
             dots.prepare(gpu, s.eye.size, &points);
             let view = Rect::new(0.0, 0.0, s.area.w as f32, s.area.h as f32);
             all.push(State { dx: s.area.x as f32, dy: s.area.y as f32, clip: Some(view), ..State::default() });

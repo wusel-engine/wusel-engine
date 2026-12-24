@@ -65,7 +65,8 @@
 //! | [`doc`], [`names`], [`terrain`] | the map, names of objects, tables of terrains |
 //! | [`edit`], [`tools`], [`brush`], [`select`] | undo, tools, brushes, copy and paste |
 //! | [`grid`] | neighbours and symmetries of the two kinds of grid |
-//! | [`rings`], [`heights`], [`light`], [`s2`] | rules of the ground, kept after every stroke |
+//! | [`rings`], [`heights`], [`light`] | rules of the ground, kept after every stroke |
+//! | [`sites`], [`s1`], [`s2`], [`wl`] | what can be built where, and each game's own ground |
 //! | [`whole`] | turn, mirror, shift and resize a map |
 //! | [`check`], [`land`], [`fair`] | problems and repairs, connected land, equal starts |
 //! | [`mod@file`], [`formats`] | the editor's own files; the games' files |
@@ -92,11 +93,8 @@
 //! | Texts, Settlers III | one | any language in the own files |
 //! | Errors in a map | cannot be played | can be tried alone, not played online |
 //!
-//! # Places for what comes later
-//!
-//! * **Maps of Widelands**: a new `formats/widelands.rs`, a line each in
-//!   [`formats::Format::can_write`], `encode` and `losses`, [`terrain::kind`] for its terrains and `names` for its things.
-//!   Its terrains have names; [`doc::Document::terrains`] holds them.
+//! | Maps of Settlers I | the game has only numbered worlds | any land, in the editor's own files |
+//! | Maps of Widelands | scripts, objectives and the like belong to the map | kept as they are, not shown |
 
 pub mod brush;
 pub mod check;
@@ -116,13 +114,16 @@ pub mod pattern;
 pub mod picture;
 pub mod repeat;
 pub mod rings;
+pub mod s1;
 pub mod s2;
 pub mod select;
 mod sheet;
+pub mod sites;
 pub mod terrain;
 mod tidy;
 pub mod tools;
 pub mod whole;
+pub mod wl;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -143,6 +144,8 @@ pub enum Error {
     S2(#[from] wusel_formats_s2::Error),
     #[error("{0}")]
     S3(#[from] wusel_formats_s3::Error),
+    #[error("{0}")]
+    Widelands(#[from] wusel_formats_wl::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -63,6 +63,10 @@ pub struct Paper {
     /// The sheet before the stroke that is being drawn, and where it is.
     before: Option<(Sketch, Place)>,
     erases: bool,
+    /// Whose starts the pen holds, each with the number of its image.
+    held: Vec<(usize, usize)>,
+    /// From the pen to the flag it took, so that a flag does not jump when it is only touched.
+    grip: Place,
     /// Where the last stroke ended.
     last: Option<Place>,
     pub troubles: Vec<Trouble>,
@@ -71,6 +75,9 @@ pub struct Paper {
 }
 
 pub const WIDEST: i32 = 24;
+
+/// So near to a flag the pen means that flag.
+const NEAR: i32 = CELL * 3;
 
 impl Paper {
     /// The sheet of a recipe, or an empty one for it.
@@ -93,6 +100,8 @@ impl Paper {
             redo: Vec::new(),
             before: None,
             erases: false,
+            held: Vec::new(),
+            grip: (0, 0),
             last: None,
             troubles: Vec::new(),
             used: recipe.sketch.clone(),
@@ -108,6 +117,7 @@ impl Paper {
             _ => 1,
         };
         self.player = self.player.min(self.players - 1);
+        self.turn();
         let word = match recipe.get("symmetry") {
             Some(Value::Word(w)) => w.as_str(),
             _ => "none",
@@ -179,6 +189,12 @@ impl Paper {
         self.cancel();
         self.erases = erases;
         self.before = Some((self.sketch.clone(), at));
+        if erases && self.pen != Pen::Start {
+            // the rubber takes a flag that it is put on, whatever pen it belongs to
+            if let Some(p) = self.start_near(at, CELL) {
+                self.take_away(p);
+            }
+        }
         match self.pen {
             Pen::Brush => self.stroke(at, at),
             Pen::Line => {}
@@ -189,7 +205,15 @@ impl Paper {
                 }
                 self.release(at);
             }
-            Pen::Start => {}
+            Pen::Start if erases => {
+                if let Some(p) = self.start_near(at, NEAR) {
+                    self.take_away(p);
+                }
+            }
+            Pen::Start => {
+                self.grasp(at);
+                self.put_starts(at);
+            }
         }
     }
 
@@ -220,6 +244,7 @@ impl Paper {
                 self.sketch = old.clone();
                 self.stroke(from, at);
             }
+            Pen::Start if !self.erases => self.put_starts(at),
             _ => {}
         }
     }
@@ -232,9 +257,16 @@ impl Paper {
                 self.sketch = old.clone();
                 self.stroke(from, at);
             }
-            Pen::Start => self.set_start(at),
+            Pen::Start if !self.erases => {
+                self.put_starts(at);
+                // (whoever only touches a flag has chosen it: the next place is for the same player)
+                if old != self.sketch {
+                    self.turn();
+                }
+            }
             _ => {}
         }
+        self.held.clear();
         self.last = Some(at);
         self.erases = false;
         let changed = old != self.sketch;
@@ -259,35 +291,115 @@ impl Paper {
         changed
     }
 
-    fn set_start(&mut self, at: Place) {
-        let Some(i) = self.sketch.cell(&self.grid, at) else { return };
-        if self.erases {
-            if let Some(p) = self.start_near(at) {
-                self.sketch.set_start(p, None);
-                self.player = p;
-            }
-            return;
-        }
-        // the images are the places of the next players
-        let me = self.player;
-        for (n, (j, _)) in self.images.of(&self.grid, i).into_iter().enumerate() {
-            if me + n < self.players {
-                self.sketch.set_start(me + n, Some(j));
+    /// The pen takes the flag it was put on, or else that of the player whose turn it is. What the
+    /// sheet is mirrored to comes along: images of a place are places as well.
+    fn grasp(&mut self, at: Place) {
+        self.grip = (0, 0);
+        if let Some(p) = self.flag_at(at) {
+            self.player = p;
+            if let Some(i) = self.sketch.start(p) {
+                let (x, y) = self.sketch.place(&self.grid, i);
+                self.grip = (x - at.0, y - at.1);
             }
         }
-        self.player = (0..self.players).find(|p| self.sketch.start(*p).is_none()).unwrap_or((me + 1) % self.players);
+        self.held = self.in_hand(self.player, at);
     }
 
-    fn start_near(&self, at: Place) -> Option<usize> {
+    /// Whose places come along with that of a player, each with the number of its image.
+    fn in_hand(&self, me: usize, at: Place) -> Vec<(usize, usize)> {
+        if let Some(i) = self.sketch.start(me) {
+            return self.group(i);
+        }
+        let Some(i) = self.sketch.cell(&self.grid, at) else { return Vec::new() };
+        let without = |p: &usize| *p != me && self.sketch.start(*p).is_none();
+        // the next ones after this player, and then those before
+        let others = (me..self.players).chain(0..me).filter(without);
+        let images = self.images.of(&self.grid, i).into_iter().map(|j| j.1);
+        std::iter::once(me).chain(others).zip(images).collect()
+    }
+
+    /// Players and their cells if the pen went down here.
+    pub fn would_begin(&self, at: Place) -> Vec<(usize, usize)> {
+        let Some(i) = self.sketch.cell(&self.grid, at) else { return Vec::new() };
+        let images = self.images.of(&self.grid, i);
+        let cell = |k: usize| images.iter().find(|j| j.1 == k).map(|j| j.0);
+        self.in_hand(self.player, at).into_iter().filter_map(|(p, k)| Some((p, cell(k)?))).collect()
+    }
+
+    /// Who begins at a cell or at one of its images, with the number of the image.
+    fn group(&self, i: usize) -> Vec<(usize, usize)> {
+        let images = self.images.of(&self.grid, i);
+        let who = |(j, k): (usize, usize)| self.sketch.starts().find(|s| s.1 == j).map(|s| (s.0, k));
+        images.into_iter().filter_map(who).collect()
+    }
+
+    fn put_starts(&mut self, at: Place) {
+        let at = (at.0 + self.grip.0, at.1 + self.grip.1);
+        let Some(i) = self.sketch.cell(&self.grid, at) else { return };
+        let images = self.images.of(&self.grid, i);
+        for &(p, k) in &self.held {
+            // (in the middle of a mirror two places are one: the others stay where they were)
+            if let Some(j) = images.iter().find(|j| j.1 == k) {
+                self.sketch.set_start(p, Some(j.0));
+            }
+        }
+    }
+
+    /// A player has no place any more, and neither have its images.
+    fn take_away(&mut self, player: usize) {
+        let Some(i) = self.sketch.start(player) else { return };
+        for (p, _) in self.group(i) {
+            self.sketch.set_start(p, None);
+        }
+        if player < self.players {
+            self.player = player;
+        }
+    }
+
+    /// The place of the player whose turn it is, as one step.
+    pub fn take_place(&mut self) -> bool {
+        let is_there = self.sketch.start(self.player).is_some();
+        if is_there {
+            self.remember();
+            self.take_away(self.player);
+        }
+        is_there
+    }
+
+    /// Whoever has a place already makes room for the first one who has none.
+    fn turn(&mut self) {
+        if self.sketch.start(self.player).is_some() {
+            self.player = (0..self.players).find(|p| self.sketch.start(*p).is_none()).unwrap_or(self.player);
+        }
+    }
+
+    /// How many of the players have a place on the sheet.
+    pub fn placed(&self) -> usize {
+        (0..self.players).filter(|p| self.sketch.start(*p).is_some()).count()
+    }
+
+    /// How many players there are after one more, or as many more as the sheet is mirrored to.
+    pub fn more_players(&self, most: usize) -> usize {
+        let parts = self.images.parts().max(1);
+        ((self.players / parts + 1) * parts).min(most)
+    }
+
+    /// The player whose flag a place is at.
+    pub fn flag_at(&self, at: Place) -> Option<usize> {
+        self.start_near(at, NEAR).filter(|p| *p < self.players)
+    }
+
+    fn start_near(&self, at: Place, reach: i32) -> Option<usize> {
         let near = |i: usize| {
             let (x, y) = self.sketch.place(&self.grid, i);
             (i64::from(x - at.0).pow(2) + i64::from(y - at.1).pow(2)).isqrt()
         };
-        self.sketch.starts().map(|(p, i)| (near(i), p)).filter(|d| d.0 < i64::from(CELL) * 3).min().map(|d| d.1)
+        self.sketch.starts().map(|(p, i)| (near(i), p)).filter(|d| d.0 < i64::from(reach)).min().map(|d| d.1)
     }
 
     /// The stroke that is being drawn never happened.
     pub fn cancel(&mut self) -> bool {
+        self.held.clear();
         match self.before.take() {
             Some((old, _)) => {
                 self.sketch = old;
@@ -311,6 +423,7 @@ impl Paper {
         let Some(s) = from.pop() else { return false };
         to.push(std::mem::replace(&mut self.sketch, s));
         self.grid = self.sketch.grid(self.game);
+        self.turn();
         true
     }
 
@@ -332,7 +445,7 @@ impl Paper {
 
     /// Takes what lies at a place into the hand.
     pub fn pick(&mut self, at: Place) {
-        if let Some(p) = self.start_near(at) {
+        if let Some(p) = self.flag_at(at) {
             (self.pen, self.player) = (Pen::Start, p);
         } else if let Some(i) = self.sketch.cell(&self.grid, at) {
             self.paint = self.sketch.get(i);
@@ -461,9 +574,60 @@ mod tests {
         p.press(here, false);
         assert!(p.release(here));
         assert_eq!((p.sketch.starts().count(), p.player), (2, 2));
+        // the image of a place is a place: both go, and nobody else
+        let there = at(&p, 40, 20);
+        p.press(there, false);
+        assert!(p.release(there));
+        assert_eq!((p.placed(), p.player), (4, 2));
         p.press(here, true);
         assert!(p.release(here));
-        assert_eq!((p.sketch.start(0), p.player), (None, 0));
+        assert_eq!((p.sketch.start(0), p.sketch.start(1), p.placed(), p.player), (None, None, 2, 0));
+        assert!(p.step(false) && p.placed() == 4);
+    }
+
+    #[test]
+    fn a_flag_is_dragged_and_its_image_with_it() {
+        let mut r = Recipe::new(Game::S2, "a");
+        r.set("symmetry", "left_right").unwrap();
+        r.set("players", 4).unwrap();
+        let mut p = Paper::new(&r);
+        p.pen = Pen::Start;
+        for (x, y) in [(8, 10), (9, 30)] {
+            let here = at(&p, x, y);
+            p.press(here, false);
+            // it stands there at once, not only when the pen goes up
+            assert!(p.sketch.starts().any(|s| s.1 == (y * p.grid.w + x) as usize));
+            assert!(p.release(here));
+        }
+        let old = p.sketch.clone();
+        // whoever only touches a flag does not move it
+        let (from, to) = (at(&p, 9, 10), at(&p, 15, 16));
+        p.press(from, false);
+        assert!(!p.release(from) && p.sketch == old && p.player == 0);
+        p.press(from, false);
+        p.go_on(to);
+        assert!(p.release(to));
+        let cell = |x: i32, y: i32| (y * p.grid.w + x) as usize;
+        assert_eq!(p.sketch.start(0), Some(cell(14, 16)));
+        let image = p.images.of(&p.grid, cell(14, 16))[1].0;
+        assert_eq!((p.sketch.start(1), p.sketch.start(2), p.sketch.start(3)), (Some(image), old.start(2), old.start(3)));
+        // with all of them set, a place far from every flag is for the player whose turn it is
+        p.player = 2;
+        let far = at(&p, 20, 45);
+        p.press(far, false);
+        assert!(p.cancel() && p.placed() == 4 && p.sketch.start(2) == old.start(2));
+        // more players come in pairs here, and the first new one is next
+        assert_eq!((p.more_players(64), p.more_players(5)), (6, 5));
+        r.set("players", 6).unwrap();
+        p.follow(&r);
+        assert_eq!((p.players, p.player, p.placed()), (6, 4, 4));
+        assert!(!p.take_place(), "that one has none");
+        // the rubber takes a flag whatever the pen is, if it is put on it
+        p.pen = Pen::Brush;
+        let to = at(&p, 14, 16);
+        p.press(to, true);
+        assert!(p.release(to));
+        assert_eq!((p.sketch.start(0), p.sketch.start(1), p.placed()), (None, None, 2));
     }
 
     #[test]

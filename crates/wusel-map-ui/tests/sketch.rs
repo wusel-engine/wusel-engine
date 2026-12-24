@@ -26,7 +26,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn small(game: Game) -> Recipe {
     let mut r = Recipe::new(game, "first");
-    r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+    r.set("size", if game.has_rings() { 192 } else { 64 }).unwrap();
     r.set("players", 2).unwrap();
     r
 }
@@ -45,7 +45,7 @@ fn cells(p: &Person, paint: Paint) -> usize {
 
 #[test]
 fn from_the_file_page_to_a_map_and_back() {
-    for game in [Game::S2, Game::S4] {
+    for game in [Game::S1, Game::S2, Game::S4, Game::Widelands] {
         let mut p = Person::new("living", "en", screens()[1].1, island(game, 64), &folder(&format!("map-{game:?}")));
         p.click(id("menu"));
         p.choose(id("sketch"), 0);
@@ -131,7 +131,7 @@ fn settings_of_the_sheet() {
 
 #[test]
 fn both_halves_of_the_sheet_and_the_land_twice() {
-    for game in [Game::S2, Game::S4] {
+    for game in [Game::S1, Game::S2, Game::S4, Game::Widelands] {
         let mut p = at_the_sheet(&format!("mirror-{game:?}"), "storybook", 1, game, true);
         p.click(id("sketch-mirror"));
         p.pick("symmetries", "Half a turn");
@@ -153,6 +153,76 @@ fn both_halves_of_the_sheet_and_the_land_twice() {
         assert_eq!((r.repeat().across, r.repeat().down), (2, 1));
         assert_eq!(r.get("symmetry"), Some(&wusel_mapgen::settings::Value::Word("half_turn".into())));
     }
+}
+
+/// Where the players begin: found by its name, set, moved, taken away, and more of them.
+#[test]
+fn starting_places() {
+    for (screen, look, game) in [(1, "village", Game::S4), (0, "storybook", Game::Widelands), (1, "living", Game::S1), (1, "toybox", Game::S2)] {
+        let mut p = at_the_sheet(&format!("starts-{game:?}"), look, screen, game, true);
+        let starts = |p: &Person| p.desk.recipe().and_then(|r| r.sketch.as_ref()).map_or(0, |s| s.starts().count());
+        assert!(p.reads("Starting places") && p.reads("0 / 2"), "{:?}", p.texts());
+        p.click(id("pen-start").at(1));
+        assert!(p.has("kind:1") && p.reads("Press where player 1 begins"), "{:?}", p.texts());
+        let all = [(0.1, -0.12), (0.4, 0.12), (0.12, 0.2)].map(|(x, y)| p.land(x, y));
+        p.press(MouseButton::Left, all[0]);
+        assert!(starts(&p) == 1 && p.reads("1 of 2 set") && p.reads("Press where player 2 begins"), "{:?}", p.texts());
+        p.press(MouseButton::Left, all[1]);
+        assert!(starts(&p) == 2 && p.reads("2 of 2 set"), "{:?}", p.texts());
+        // one more, right here
+        p.click(id("sketch-more"));
+        assert!(p.reads("2 of 3 set") && p.reads("Press where player 3 begins"), "{:?}", p.texts());
+        assert_eq!(p.desk.recipe().unwrap().get("players"), Some(&wusel_mapgen::settings::Value::Number(3)));
+        p.press(MouseButton::Left, all[2]);
+        assert_eq!(starts(&p), 3);
+        // moved
+        let old = p.desk.recipe().unwrap().sketch.clone().unwrap();
+        let to = p.land(0.42, -0.15);
+        p.drag(MouseButton::Left, all[1], to);
+        let new = p.desk.recipe().unwrap().sketch.clone().unwrap();
+        assert!(new.start(0) == old.start(0) && new.start(1) != old.start(1) && new.start(2) == old.start(2), "{game:?}");
+        // taken away with the other button, and with the sign beside the flags
+        p.press(MouseButton::Right, to);
+        assert!(starts(&p) == 2 && p.reads("Press where player 2 begins"), "{:?}", p.texts());
+        p.click(id("kind:0"));
+        p.click(id("sketch-take"));
+        assert_eq!((starts(&p), p.desk.recipe().unwrap().sketch.as_ref().unwrap().start(0)), (1, None));
+        p.ctrl(Key::KeyZ);
+        assert_eq!(starts(&p), 2);
+        // a flag in the sea is no place, and it is said why
+        p.click(id("pen-brush"));
+        p.click(id("paint-water"));
+        for _ in 0..8 {
+            p.key(Key::NumpadAdd);
+        }
+        p.press(MouseButton::Left, all[0]);
+        let word = p.words.fill("gen-sketch-in-water", &[("n", "1")]);
+        p.until(|p| p.reads(&word));
+    }
+}
+
+/// The same with a finger on a small screen.
+#[test]
+fn starting_places_on_a_phone() {
+    let mut p = at_the_sheet("starts-phone", "village", 2, Game::S4, false);
+    let starts = |p: &Person| p.desk.recipe().and_then(|r| r.sketch.as_ref()).map_or(0, |s| s.starts().count());
+    p.tap_on(id("tools"));
+    assert!(p.reads("Starting places"), "{:?}", p.texts());
+    p.tap_on(id("pen-start"));
+    assert!(p.reads("0 of 2 set") && p.reads("Press where player 1 begins") && p.has("sketch-players"), "{:?}", p.texts());
+    p.tap(p.land(-0.1, 0.0));
+    p.tap(p.land(0.15, 0.05));
+    assert!(starts(&p) == 2 && p.reads("2 of 2 set"), "{:?}", p.texts());
+    // the flags, one more player, and a colour again
+    p.tap_on(id("tools"));
+    assert!(p.has("kind:1") && !p.has("paint-land"), "{:?}", p.texts());
+    p.tap_on(id("sketch-more"));
+    p.tap_on(id("pen-brush"));
+    assert!(p.has("paint-land"), "the colours are for the brush: {:?}", p.texts());
+    p.tap_on(id("paint-land"));
+    p.tap_on(id("eraser"));
+    p.tap(p.land(0.15, 0.05));
+    assert_eq!(starts(&p), 1);
 }
 
 #[test]

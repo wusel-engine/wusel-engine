@@ -4924,8 +4924,10 @@ dependencies = [
  "thiserror 2.0.21",
  "wusel-files",
  "wusel-formats",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-lzhl",
  "wusel-players",
 ]
@@ -4941,13 +4943,17 @@ dependencies = [
  "wgpu",
  "winit",
  "wusel-formats",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-gpu",
  "wusel-input",
+ "wusel-looks",
  "wusel-map",
  "wusel-mapgen",
  "wusel-menu",
+ "wusel-s2",
  "wusel-skin-living",
  "wusel-skin-oak",
  "wusel-skin-stone",
@@ -4957,6 +4963,7 @@ dependencies = [
  "wusel-ui",
  "wusel-view-s2",
  "wusel-view-s3",
+ "wusel-view-wl",
 ]
 
 [[package]]

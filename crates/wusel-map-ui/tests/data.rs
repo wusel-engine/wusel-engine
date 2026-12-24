@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The canvases of Settlers II and III with the files of the games. `WUSEL_DATA_S2` and
-//! `WUSEL_DATA_S3` name their folders; without them there is nothing to test.
+//! The canvases with the files of the games: `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3`
+//! and `WUSEL_DATA_WL` name their folders; without them there is nothing to test.
 
 #[allow(dead_code)]
 #[path = "../examples/pictures/person.rs"]
@@ -22,10 +22,15 @@ const SIZE: (u32, u32) = (320, 240);
 
 fn picture(gpu: &Gpu, canvas: &mut dyn Canvas, now: &Moment, name: &str) -> Vec<[u8; 3]> {
     let path = std::env::temp_dir().join(format!("wusel-map-ui-{}-{name}.png", std::process::id()));
-    // the first time the view gets its pictures ready
-    for _ in 0..2 {
+    // the first time the view gets its pictures ready, some of them beside this
+    let begun = std::time::Instant::now();
+    let mut drawn = 0;
+    while drawn < 2 || canvas.is_waiting() {
+        assert!(begun.elapsed().as_secs() < 120, "{name}: the pictures do not come");
         render_to_png(gpu, FORMAT, SIZE, &path, |view, _, _| canvas.draw(gpu, view, now)).unwrap();
+        drawn += 1;
     }
+    render_to_png(gpu, FORMAT, SIZE, &path, |view, _, _| canvas.draw(gpu, view, now)).unwrap();
     let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
     let mut reader = png::Decoder::new(file).read_info().unwrap();
     let mut data = vec![0; reader.output_buffer_size()];
@@ -58,7 +63,13 @@ fn draws(game: Game, landscapes: std::ops::Range<u8>) {
         let mut ed = Editor::new(doc);
         ed.take_changes();
         ed.begin("test");
-        let tree = ed.name(if game == Game::S2 { "s2:tree_3.2" } else { "s3:tree_5" }).unwrap();
+        let tree = match game {
+            Game::S1 => "s1:tree_3",
+            Game::S2 => "s2:tree_3.2",
+            Game::Widelands => "wl:alder_summer_old",
+            _ => "s3:tree_5",
+        };
+        let tree = ed.name(tree).unwrap();
         for y in 26..34 {
             for x in 26..34 {
                 let i = ed.grid().index(x, y).unwrap();
@@ -80,6 +91,11 @@ fn draws(game: Game, landscapes: std::ops::Range<u8>) {
 }
 
 #[test]
+fn settlers_1() {
+    draws(Game::S1, 0..1);
+}
+
+#[test]
 fn settlers_2() {
     draws(Game::S2, 0..3);
 }
@@ -89,15 +105,20 @@ fn settlers_3() {
     draws(Game::S3, 0..1);
 }
 
+#[test]
+fn widelands() {
+    draws(Game::Widelands, 0..4);
+}
+
 /// Small pictures for all plants of the lists.
 #[test]
 fn pictures_for_the_lists() {
-    for (game, few) in [(Game::S2, 60), (Game::S3, 30)] {
+    for (game, few) in [(Game::S1, 20), (Game::S2, 60), (Game::S3, 30), (Game::Widelands, 60)] {
         let Some(root) = data(game) else { continue };
         let doc = island(game, 64);
         let mut canvas = canvas::open(FORMAT, &doc, Some(&root));
         let mut names: Vec<String> = Vec::new();
-        for s in wusel_map_ui::look::stocks(game) {
+        for s in (0..if game == Game::Widelands { 4 } else { 1 }).flat_map(|l| wusel_map_ui::look::stocks(game, l)) {
             names.extend(s.mix.iter().map(|m| m.0.clone()));
         }
         names.sort();

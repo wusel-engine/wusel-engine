@@ -62,10 +62,9 @@ impl Menu {
         all
     }
 
-    /// Games there are random maps for; nobody can work on the worlds of Settlers I.
+    /// Games there are random maps for.
     fn games_with_maps(&self) -> Vec<GameId> {
-        let of_editor = |g: &GameId| !self.at.generator.for_editor || *g != GameId::S1;
-        self.world.generator.games.iter().copied().filter(of_editor).collect()
+        self.world.generator.games.clone()
     }
 
     /// Whoever asked for a random map of a game gets the settings for that game.
@@ -296,10 +295,8 @@ impl Menu {
         if g.locking {
             p = p.with("locks", Body::Options(locks.collect::<Vec<_>>().into()));
         }
-        let mut more = vec![self.small("locks", "locks", Some(Sign::Lock))];
-        if g.recipe.game != GameId::S1 {
-            more.insert(0, self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush)));
-        }
+        let sketch = self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush));
+        let mut more = vec![sketch, self.small("locks", "locks", Some(Sign::Lock))];
         if !g.undo.is_empty() {
             more.push(self.small("undo", "undo", Some(Sign::Left)));
         }

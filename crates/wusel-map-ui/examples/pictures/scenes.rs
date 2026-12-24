@@ -127,7 +127,10 @@ pub fn walk(p: &mut Person, scene: &str) {
         "file" => tab(p, 5),
         "tribe" => {
             tab(p, 1);
-            p.choose(id("tribe:0"), 0);
+            // (nobody chooses where there is only one)
+            if p.has("tribe:0") {
+                p.choose(id("tribe:0"), 0);
+            }
         }
         "random" => {
             tab(p, 5);
@@ -160,7 +163,12 @@ pub fn walk(p: &mut Person, scene: &str) {
             scribble(p, small);
             match s {
                 "sketch-starts" => {
-                    p.key(Key::Digit4);
+                    if small {
+                        p.click(id("tools"));
+                        p.click(id("pen-start"));
+                    } else {
+                        p.key(Key::Digit4);
+                    }
                     for at in [(0.15, -0.12), (0.4, 0.1), (0.62, 0.42)] {
                         let at = p.land(at.0, at.1);
                         p.press(MouseButton::Left, at);

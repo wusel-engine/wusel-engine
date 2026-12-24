@@ -60,7 +60,7 @@ fn paint_and_undo() {
 
 #[test]
 fn hills_and_trees() {
-    for game in [Game::S2, Game::S3, Game::S4] {
+    for game in Game::ALL {
         let mut p = mouse(&format!("hills-{}", game.prefix()), game);
         p.key(Key::Digit2);
         let at = p.land(0.0, 0.0);
@@ -155,7 +155,7 @@ fn mixes() {
 
 #[test]
 fn both_sides_at_once() {
-    for game in [Game::S2, Game::S4] {
+    for game in [Game::S1, Game::S2, Game::S4, Game::Widelands] {
         let mut p = walk(&format!("symmetry-{}", game.prefix()), game, 64);
         p.click(id("symmetry"));
         p.pick("symmetries", "Half turn");
@@ -168,10 +168,9 @@ fn both_sides_at_once() {
         let raised: Vec<usize> = (0..doc.cells()).filter(|i| doc.get(Layer::Height, *i) != island(game, 64).get(Layer::Height, *i)).collect();
         assert!(raised.len() >= 6, "{game:?}: {raised:?}");
         for i in &raised {
-            let land = wusel_map::terrain::Table::of(game);
             for (other, _) in images.of(&grid, *i) {
                 // the island is not quite in the middle, and the sea stays flat
-                if land.is_some() && doc.is_water(other) {
+                if game.has_rings() && doc.is_water(other) {
                     continue;
                 }
                 assert_eq!(doc.get(Layer::Height, *i), doc.get(Layer::Height, other), "{game:?}: {:?}", grid.xy(*i));
@@ -179,13 +178,13 @@ fn both_sides_at_once() {
         }
         p.click(id("symmetry"));
         // only what a map of this game can have
-        assert_eq!((p.reads("Left and right"), p.reads("One diagonal")), (game == Game::S2, game == Game::S4));
+        assert_eq!((p.reads("Left and right"), p.reads("One diagonal")), (!game.is_slanted(), game.is_slanted()), "{game:?}");
     }
 }
 
 #[test]
 fn equal_parts_and_larger_land() {
-    for game in [Game::S2, Game::S3, Game::S4] {
+    for game in Game::ALL {
         let side = 64;
         let mut p = walk(&format!("parts-{}", game.prefix()), game, side);
         let before = p.desk.doc().clone();
@@ -199,7 +198,7 @@ fn equal_parts_and_larger_land() {
         let (w, h) = p.desk.doc().size();
         assert!(w % 3 == 0 && h % 2 == 0 && w.abs_diff(side) < 24, "{game:?}: {w} × {h}");
         // some would need another size
-        if game != Game::S2 && w != h {
+        if game.is_slanted() && w != h {
             p.click(id("symmetry"));
             p.pick("symmetries", "One diagonal");
             assert!(p.has("symmetries") && p.reads("as wide as it is high"), "{game:?}: {:?}", p.texts());
@@ -223,7 +222,7 @@ fn equal_parts_and_larger_land() {
         p.click(id("enlarge"));
         let doc = p.desk.doc();
         let (w, h) = doc.size();
-        if game == Game::S2 {
+        if !game.has_rings() {
             assert_eq!((w, h), (side * 3, side * 2), "{game:?}");
         } else {
             // (the sea at the edge is narrower between two of them)
@@ -296,7 +295,9 @@ fn players_with_tribe_and_team() {
     p.click(id("team:0"));
     p.click(id("who:1"));
     let places = p.desk.doc().info().setups[0].places.clone();
-    assert_eq!((places[0].0, places[1].1), (2, 1), "{places:?}");
+    assert_eq!((places[0].0, places[1]), (1, (1, 1)), "{places:?}");
+    // two in the second team of the file, which is how the game counts them
+    assert_eq!(p.texts().iter().filter(|t| t.contains("Team 2")).count(), 2, "{:?}", p.texts());
     p.click(id("start:1"));
     let at = p.land(0.1, 0.1);
     p.press(MouseButton::Left, at);
@@ -363,7 +364,7 @@ fn repairs() {
 
 #[test]
 fn the_whole_map() {
-    for game in [Game::S2, Game::S4] {
+    for game in [Game::S1, Game::S2, Game::S4, Game::Widelands] {
         let mut p = walk(&format!("whole-{}", game.prefix()), game, 64);
         p.key(Key::Digit2);
         p.press(MouseButton::Left, p.land(0.2, 0.1));

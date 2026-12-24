@@ -137,6 +137,10 @@ pub(crate) enum Do {
     /// A symmetry this map cannot have.
     NotHere(WhyNot),
     SketchPlayer(usize),
+    /// More players for the map of the sketch.
+    SketchMore,
+    /// The place of the player whose turn it is goes from the sheet.
+    SketchTake,
     SketchClear,
     SketchClose,
     SketchCode,
@@ -156,6 +160,7 @@ pub(crate) fn text_of(doc: &Document, kind: TextKind, language: &str) -> String 
 
 /// The first choice of teams, with a place for every player.
 fn setup(ed: &mut Editor, f: impl FnOnce(&mut Setup)) {
+    let first = ed.doc().ground().first_team();
     ed.edit_info("players", |i| {
         if i.setups.is_empty() {
             i.setups.push(Setup::default());
@@ -163,7 +168,7 @@ fn setup(ed: &mut Editor, f: impl FnOnce(&mut Setup)) {
         let n = i.players.len();
         let s = &mut i.setups[0];
         for p in s.places.len()..n {
-            s.places.push((p as u8 + 1, slot::OPEN));
+            s.places.push((p as u8 + first, slot::OPEN));
         }
         f(s);
     });
@@ -412,12 +417,7 @@ impl Desk {
             },
             Do::Close => self.close_top(),
 
-            Do::Try => {
-                if !keep::can_try(self.ed.doc().ground()) {
-                    return self.tell("map-no-try-here");
-                }
-                self.try_it();
-            }
+            Do::Try => self.try_it(),
             Do::Save => self.save(),
             Do::Export => {
                 if self.study.losses.is_empty() { self.run(Do::ExportNow) } else { self.show(Sheet::Ask(Ask::Export)) }
@@ -451,10 +451,13 @@ impl Desk {
                 self.ed.edit_info("players", |i| i.players[p].tribe = t);
                 self.close_top();
             }
-            Do::Team(p) => setup(&mut self.ed, |s| {
-                let most = s.places.len().min(8) as u8;
-                s.places[p].0 = if s.places[p].0 >= most { 0 } else { s.places[p].0 + 1 };
-            }),
+            Do::Team(p) => {
+                let first = self.ed.doc().ground().first_team();
+                setup(&mut self.ed, |s| {
+                    let last = s.places.len().min(8) as u8 - 1 + first;
+                    s.places[p].0 = if s.places[p].0 >= last { 0 } else { s.places[p].0 + 1 };
+                });
+            }
             Do::Who(p) => setup(&mut self.ed, |s| s.places[p].1 = (s.places[p].1 + 1) % 3),
             Do::Start(p) => {
                 let at = self.ed.doc().info().players[p].start.and_then(|(x, y)| self.ed.grid().index(x, y));
@@ -504,7 +507,7 @@ impl Desk {
                 let (ow, oh) = doc.size();
                 // the old land stays in the middle
                 let (dx, dy) = ((i32::from(w) - i32::from(ow)) / 2, (i32::from(h) - i32::from(oh)) / 2 / 2 * 2);
-                let by = if doc.ground().has_triangles() { hex(dx + dy / 2, dy) } else { hex(dx, dy) };
+                let by = if !doc.ground().is_slanted() { hex(dx + dy / 2, dy) } else { hex(dx, dy) };
                 let fill = self.hand.ground.first().map_or(0, |g| g.0);
                 let done = whole::resize(doc, w, h, by, fill);
                 self.replaced("resize", done);
@@ -567,10 +570,13 @@ impl Desk {
             }
             Do::Pen(pen) => {
                 self.finish();
+                // whoever has set the flags wants a colour next
+                let mut colours = false;
                 if let Some(p) = &mut self.paper {
+                    colours = p.pen == Pen::Start && pen != Pen::Start;
                     p.pen = pen;
                 }
-                self.drawer = None;
+                self.drawer = self.drawer.filter(|_| colours);
             }
             Do::Paint(paint) => {
                 self.finish();
@@ -586,6 +592,20 @@ impl Desk {
             Do::SketchPlayer(n) => {
                 if let Some(p) = &mut self.paper {
                     p.player = n;
+                }
+                self.drawer = None;
+            }
+            Do::SketchMore => {
+                self.finish();
+                let most = self.sketch_players().1;
+                if let Some(n) = self.paper.as_ref().map(|p| p.more_players(most)) {
+                    self.set_paper("players", n);
+                }
+            }
+            Do::SketchTake => {
+                self.finish();
+                if self.paper.as_mut().is_some_and(|p| p.take_place()) {
+                    self.drew();
                 }
             }
             Do::SketchClear => {
@@ -725,6 +745,7 @@ impl Desk {
 
     /// Settings of the sheet.
     fn set_paper(&mut self, key: &str, n: usize) {
+        let (key, n) = if key == "player-list" { ("players", n + self.sketch_players().0) } else { (key, n) };
         let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) else { return };
         match key {
             "wide" => return p.wide = (n as i32).clamp(1, crate::paper::WIDEST),
@@ -877,7 +898,7 @@ impl Desk {
         let object = doc.object(at).to_string();
         if !object.is_empty() {
             let stem = look::stem(&object);
-            if let Some(s) = look::stocks(game).into_iter().find(|s| s.name == stem) {
+            if let Some(s) = look::stocks(game, doc.landscape()).into_iter().find(|s| s.name == stem) {
                 self.hand.kit = Kit::Nature;
                 self.hand.mixing = false;
                 return self.run(Do::Stock(Rc::new(s)));

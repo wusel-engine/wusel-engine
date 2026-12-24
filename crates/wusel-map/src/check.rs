@@ -13,7 +13,8 @@ use crate::edit::Editor;
 use crate::land::Lands;
 use crate::names::ObjectKind;
 use crate::terrain::{Kind, Table, kinds};
-use crate::{heights, rings, s2, tidy};
+use crate::sites::{Rules, site};
+use crate::{heights, rings, tidy, wl};
 
 /// Free points a start needs nearby.
 pub const START_ROOM: usize = 70;
@@ -24,6 +25,15 @@ pub const START_DISTANCE: i32 = 50;
 /// The same for the smaller maps of Settlers II, where a headquarters owns
 /// the land up to nine steps away.
 pub const START_DISTANCE_S2: i32 = 18;
+/// Steps two starts of a game should lie apart at least.
+pub fn start_distance(ground: Game) -> i32 {
+    match ground {
+        Game::S3 | Game::S4 => START_DISTANCE,
+        Game::S1 | Game::S2 => START_DISTANCE_S2,
+        Game::Widelands => wl::START_DISTANCE,
+    }
+}
+
 /// The original of Settlers IV allows no more islands.
 pub const MOST_LANDS: usize = 1024;
 /// The longest side of its maps, which are all square.
@@ -57,6 +67,8 @@ pub enum Fault {
     /// Trees, stones and the like where they cannot be.
     Objects,
     Resources,
+    /// Places for ports where none can be built.
+    Ports,
 
     // things
     /// Buildings or settlers of players that do not exist.
@@ -105,6 +117,7 @@ pub enum Fix {
     /// Removes what does not fit the ground.
     Objects,
     Resources,
+    Ports,
     Things,
     /// Moves the start to the nearest good place.
     Start(u8),
@@ -137,6 +150,7 @@ impl std::fmt::Display for Problem {
             Fault::HighWater => write!(f, "{n} points of water are not at height 0"),
             Fault::Objects => write!(f, "{n} objects on ground where they cannot be"),
             Fault::Resources => write!(f, "{n} points with resources that cannot be there"),
+            Fault::Ports => write!(f, "{n} places for ports where none can be built"),
             Fault::ThingsOfNobody => write!(f, "{n} buildings or settlers of players that do not exist"),
             Fault::ThingsInWater => write!(f, "{n} settlers or goods in the water"),
             Fault::NoPlayers => write!(f, "there are no players"),
@@ -200,18 +214,16 @@ fn room(doc: &Document, at: usize) -> usize {
     grid.around(at, ROOM_REACH as i32).into_iter().filter(|&i| good(i)).count()
 }
 
-/// Whether a player can begin there. `None` for games without rules for it.
+/// Whether a player can begin there.
 pub fn start_fits(doc: &Document, at: usize) -> Option<bool> {
     if doc.ground().has_rings() {
         let kind = crate::terrain::kind(doc.ground(), doc.landscape(), doc.get(Layer::Ground, at))?;
         // beaches do as well: shipped maps have starts there
         let good = !kind.is_blocked() && !matches!(kind, Kind::River | Kind::Mountain);
         Some(good && doc.get(Layer::Blocked, at) & crate::doc::blocked::WALK == 0)
-    } else if doc.ground() == Game::S2 {
-        let grid = doc.grid();
-        Some(s2::Rules::new(doc, &grid).place(at) == s2::site::CASTLE)
     } else {
-        None
+        let grid = doc.grid();
+        Some(Rules::of(doc, &grid)?.place(at) == site::CASTLE)
     }
 }
 
@@ -240,8 +252,7 @@ impl Check<'_> {
         let ground = kinds(doc);
         let kind = |i: usize| ground.get(doc.get(Layer::Ground, i) as usize).copied().flatten();
         let lands = Lands::of(doc);
-        let is_known = doc.ground().has_rings() || doc.ground() == Game::S2;
-        if lands.sizes.is_empty() && is_known {
+        if lands.sizes.is_empty() {
             self.add(Error, Fault::NoLand, 1, Vec::new(), None);
         }
         if doc.ground() == Game::S4 && lands.sizes.len() > MOST_LANDS {
@@ -249,12 +260,20 @@ impl Check<'_> {
             let of_original = doc.w == doc.h && doc.w <= ORIGINAL_SIDE;
             self.add(if of_original { Error } else { Warning }, Fault::ManyLands, lands.sizes.len(), Vec::new(), None);
         }
-        if is_known {
-            let second = doc.ground().has_triangles();
-            let kind2 = |i: usize| ground.get(doc.get(Layer::Ground2, i) as usize).copied().flatten();
-            let unknown = |i: usize| kind(i).is_none() || second && kind2(i).is_none();
-            let fix = (!second).then_some(Fix::Ground);
-            self.all_where(Error, Fault::UnknownTerrain, fix, unknown);
+        let second = doc.ground().has_triangles();
+        let kind2 = |i: usize| ground.get(doc.get(Layer::Ground2, i) as usize).copied().flatten();
+        let unknown = |i: usize| kind(i).is_none() || second && kind2(i).is_none();
+        let fix = (!second).then_some(Fix::Ground);
+        // (in Widelands an add-on may bring them)
+        let severity = if doc.ground() == Game::Widelands { Warning } else { Error };
+        self.all_where(severity, Fault::UnknownTerrain, fix, unknown);
+        if doc.ground() == Game::S1 {
+            let high = |i: usize| heights::is_pinned(doc, i) && doc.get(Layer::Height, i) != 0;
+            self.all_where(Warning, Fault::HighWater, Some(Fix::Heights), high);
+        }
+        if let Some(Rules::Widelands(rules)) = Rules::of(doc, &grid) {
+            let useless = |i: usize| doc.get(Layer::Harbour, i) != 0 && !rules.is_port(i);
+            self.all_where(Warning, Fault::Ports, Some(Fix::Ports), useless);
         }
         if let Some(table) = Table::of(doc.ground()) {
             let open = |i: usize| grid.on_border(i) && kind(i).is_some_and(|k| !k.is_blocked());
@@ -298,7 +317,8 @@ impl Check<'_> {
             Game::S4 => 8,
             Game::S3 => 20,
             Game::S2 => 7,
-            Game::S1 => 4,
+            // (it has no files with maps)
+            Game::S1 => crate::doc::MAX_PLAYERS,
             Game::Widelands => 8,
         };
         if players.len() > most {
@@ -310,10 +330,16 @@ impl Check<'_> {
         for p in (0..players.len()).filter(|&p| !own[p]) {
             let n = p as u8;
             let Some(at) = starts[p] else {
+                // whoever has no place in Settlers I looks for one when the match begins
+                if doc.ground() == Game::S1 {
+                    continue;
+                }
                 self.add(severe, Fault::NoStart(n), 1, Vec::new(), None);
                 continue;
             };
             if start_fits(doc, at) == Some(false) {
+                // (Widelands puts the headquarters down all the same)
+                let severe = if doc.ground() == Game::Widelands { Warning } else { severe };
                 self.at(severe, Fault::StartGround(n), &[at], Some(Fix::Start(n)));
             } else if doc.ground().has_rings() {
                 let room = room(doc, at);
@@ -322,7 +348,7 @@ impl Check<'_> {
                 }
             }
         }
-        let least = if doc.ground().has_rings() { START_DISTANCE } else { START_DISTANCE_S2 };
+        let least = start_distance(doc.ground());
         for a in 0..players.len() {
             for b in a + 1..players.len() {
                 let (Some(i), Some(j)) = (starts[a], starts[b]) else { continue };
@@ -408,7 +434,7 @@ impl Check<'_> {
                 }
             }
         }
-        if info.texts.is_empty() && doc.ground() != Game::S2 {
+        if info.texts.is_empty() && !matches!(doc.ground(), Game::S1 | Game::S2) {
             add(Fault::NoText);
         }
     }
@@ -429,9 +455,9 @@ fn unfit_objects(doc: &Document) -> Vec<usize> {
 fn unfit_resources(doc: &Document) -> Vec<usize> {
     let grid = doc.grid();
     let ground = kinds(doc);
-    if doc.ground() == Game::S2 {
-        let rules = s2::Rules::new(doc, &grid);
-        return (0..doc.cells()).filter(|&i| rules.is_unfit(i)).collect();
+    if let Some(rules) = Rules::of(doc, &grid) {
+        let unfit = |&i: &usize| doc.resource(i).is_some_and(|(kind, _)| !rules.resource_fits(i, kind));
+        return (0..doc.cells()).filter(unfit).collect();
     }
     let bad = |&i: &usize| doc.resource(i).is_some_and(|(r, _)| !tidy::resource_fits(doc, &ground, i, r));
     (0..doc.cells()).filter(bad).collect()
@@ -474,6 +500,14 @@ impl Editor {
                 for i in unfit_resources(e.doc()) {
                     e.set(Layer::Resource, i, 0);
                 }
+            }
+            Fix::Ports => {
+                let useless: Vec<usize> = {
+                    let (doc, grid) = (e.doc(), e.grid());
+                    let Some(Rules::Widelands(rules)) = Rules::of(doc, grid) else { return };
+                    (0..grid.len()).filter(|&i| doc.get(Layer::Harbour, i) != 0 && !rules.is_port(i)).collect()
+                };
+                useless.into_iter().for_each(|i| e.set(Layer::Harbour, i, 0));
             }
             Fix::Things => {
                 let (nobody, water) = bad_things(e.doc());
@@ -524,7 +558,7 @@ impl Editor {
         let Some(at) = doc.info().players.get(player).and_then(|p| p.start) else { return };
         let Some(at) = grid.index(at.0, at.1) else { return };
         let others = self.starts();
-        let least = if doc.ground().has_rings() { START_DISTANCE } else { START_DISTANCE_S2 };
+        let least = start_distance(doc.ground());
         let good = |i: usize| {
             start_fits(doc, i) == Some(true)
                 && (!doc.ground().has_rings() || room(doc, i) >= START_ROOM)
@@ -590,8 +624,8 @@ mod tests {
     fn empty_maps() {
         for game in Game::ALL {
             let doc = Document::new(game, 0, 64, 64).unwrap();
-            assert!(faults(&doc, Severity::Error).contains(&Fault::NoStart(0)));
-            assert!(!is_playable(&check(&doc)));
+            assert_eq!(faults(&doc, Severity::Error).contains(&Fault::NoStart(0)), game != Game::S1);
+            assert_eq!(is_playable(&check(&doc)), game == Game::S1);
             // nothing but zeros
             let mut e = Editor::new(Document::blank(game, 0, 32, 32));
             assert!(faults(e.doc(), Severity::Error).contains(&Fault::NoPlayers));

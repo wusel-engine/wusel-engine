@@ -40,10 +40,13 @@ const fn first(run: Run) -> [Version; 1] {
     [Version { since: 1, run: Some(run) }]
 }
 
+const STARTS: &[Version] =
+    &[Version { since: 1, run: Some(starts_and_copies) }, Version { since: 2, run: Some(starts_in_groups) }];
+
 /// All steps in their order. New ones can go anywhere.
 #[rustfmt::skip]
 pub const STEPS: &[Step] = &[
-    Step { id: "starts", text: "Looking for places to begin", alone: false, versions: &first(starts_and_copies) },
+    Step { id: "starts", text: "Looking for places to begin", alone: false, versions: STARTS },
     Step { id: "land", text: "Raising land from the sea", alone: false, versions: &first(land::land) },
     Step { id: "mountains", text: "Folding mountains", alone: true, versions: &first(mountains::mountains) },
     Step { id: "grounds", text: "Spreading deserts and swamps", alone: true, versions: &first(mountains::grounds) },
@@ -91,6 +94,14 @@ fn starts_and_copies(plan: &mut Plan, set: &Values, seed: u64) {
     }
 }
 
+/// The same, and flags on a mirrored sheet that belong together stay images of each other.
+fn starts_in_groups(plan: &mut Plan, set: &Values, seed: u64) {
+    if let Some(guide) = &mut plan.guide {
+        guide.join_images(&plan.space);
+    }
+    starts_and_copies(plan, set, seed);
+}
+
 /// The version of a step for a recipe, and whether it is another one than the
 /// recipe was made with.
 fn choose(versions: &[Version], generator: u32) -> Option<(Run, bool)> {
@@ -128,8 +139,8 @@ pub struct Generator {
 impl Generator {
     pub fn new(recipe: &Recipe) -> Result<Self> {
         let game = recipe.game();
-        if !crate::settings::GAMES.contains(&game) {
-            return Err(Error::Game(game.prefix().into()));
+        if recipe.is_world() {
+            return Err(Error::World);
         }
         let seed = recipe.number();
         let mut set = recipe.values();
@@ -144,6 +155,8 @@ impl Generator {
         let landscape = match set.word("theme") {
             "wasteland" => 1,
             "winter" => 2,
+            // only Widelands has it
+            "desert" => 3,
             _ => 0,
         };
         let mut plan = Plan::new(Space::new(game, grid, images), landscape);
@@ -193,8 +206,9 @@ impl Generator {
         if repeat.copies() == 1 {
             return draw(&self.plan, &self.set, side, slanted, ores);
         }
+        let game = self.plan.game();
         let one = (side / usize::from(repeat.across.max(repeat.down))).max(2);
-        draw(&self.plan, &self.set, one, false, ores).several(repeat, slanted && !self.plan.has_triangles())
+        draw(&self.plan, &self.set, one, false, ores).several(repeat, slanted && game.is_slanted(), game == Game::S1)
     }
 
     /// Runs what is left and writes the map.

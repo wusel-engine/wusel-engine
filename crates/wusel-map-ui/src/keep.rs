@@ -20,6 +20,7 @@ use wusel_map::{
     file,
     formats::{self, Loss},
     heights, land,
+    picture::{Layout, Picture, render},
 };
 use wusel_mapgen::{Generator, Recipe, sketch::Trouble};
 
@@ -33,8 +34,7 @@ pub struct Study {
     /// By point: the number of the connected land, 1 is the largest.
     pub lands: Vec<u32>,
     pub sizes: Vec<usize>,
-    /// By point: whose start is nearest on foot, from 1; 0 nobody's.
-    pub near: Vec<u8>,
+    pub areas: land::Areas,
     pub steep: Vec<usize>,
     /// What the game's own file would lose.
     pub losses: Vec<Loss>,
@@ -192,18 +192,9 @@ fn export(doc: &Document, path: &Path) -> wusel_map::Result<()> {
 pub fn study_of(doc: &Document, state: u64) -> Study {
     let grid = doc.grid();
     let lands = land::Lands::of(doc);
-    let free = land::free(doc);
-    let mut best = vec![land::FAR; grid.len()];
-    let mut near = vec![0u8; grid.len()];
-    for (n, p) in doc.info().players.iter().enumerate() {
-        let Some(at) = p.start.and_then(|(x, y)| grid.index(x, y)) else { continue };
-        let way = land::steps(&grid, &free, at, fair::REACH);
-        for (i, d) in way.into_iter().enumerate() {
-            if d < best[i] {
-                (best[i], near[i]) = (d, n as u8 + 1);
-            }
-        }
-    }
+    let players = doc.info().players.iter().zip(1..=u8::MAX);
+    let starts: Vec<(u8, usize)> = players.filter_map(|(p, n)| p.start.and_then(|(x, y)| Some((n, grid.index(x, y)?)))).collect();
+    let areas = land::Areas::new(doc, &starts, &lands);
     let losses = formats::Format::for_game(doc.ground()).map_or(Vec::new(), |f| formats::losses(doc, f));
     Study {
         state,
@@ -211,7 +202,7 @@ pub fn study_of(doc: &Document, state: u64) -> Study {
         fair: fair::fairness(doc),
         lands: lands.number,
         sizes: lands.sizes,
-        near,
+        areas,
         steep: heights::too_steep(doc),
         losses,
     }
@@ -219,16 +210,27 @@ pub fn study_of(doc: &Document, state: u64) -> Study {
 
 fn make_map(recipe: &Recipe, picture: bool, number: u64, place: usize) -> Done {
     let failed = |e: wusel_mapgen::Error| Done::NotMade { why: e.to_string(), number, place };
+    let clear = |p: &Picture| Image {
+        w: p.width as u32,
+        h: p.height as u32,
+        rgba: p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], if c == [0; 3] { 0 } else { 255 }]).collect(),
+    };
+    // Settlers I would make this one itself
+    if let Some(world) = recipe.world_map() {
+        return match world {
+            Ok(doc) if picture => Done::Drawn { image: clear(&render(&doc, 420, Layout::Slanted)), number, place, troubles: Vec::new() },
+            Ok(doc) => Done::Made { doc: Box::new(doc), number },
+            Err(e) => failed(e),
+        };
+    }
     let mut g = match Generator::new(recipe) {
         Ok(g) => g,
         Err(e) => return failed(e),
     };
     while g.step() {}
     if picture {
-        let p = g.preview(420, recipe.game().has_rings(), false).with_starts();
-        let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], if c == [0; 3] { 0 } else { 255 }]).collect();
-        let image = Image { w: p.width as u32, h: p.height as u32, rgba };
-        return Done::Drawn { image, number, place, troubles: g.troubles().to_vec() };
+        let p = g.preview(420, recipe.game().is_slanted(), false).with_starts();
+        return Done::Drawn { image: clear(&p), number, place, troubles: g.troubles().to_vec() };
     }
     match g.finish() {
         Ok(m) => Done::Made { doc: Box::new(m.doc), number },
@@ -289,9 +291,10 @@ pub fn forget_copies(folder: &Path, title: &str) {
     }
 }
 
-/// Whether a map of this game can be tried in a match: its files can be written.
-pub fn can_try(game: Game) -> bool {
-    formats::Format::for_game(game).is_some_and(|f| f.can_write())
+/// Whether the original game has files with maps. (Settlers I has none: its maps are played from
+/// the editor's own file.)
+pub fn has_files(game: Game) -> bool {
+    formats::Format::for_game(game).is_some()
 }
 
 #[cfg(test)]

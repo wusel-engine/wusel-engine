@@ -10,8 +10,10 @@ wusel-files = { path = "../wusel-files" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-lzhl = { path = "../wusel-lzhl" }
 wusel-players = { path = "../wusel-players" }
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
 thiserror.workspace = true
 png.workspace = true
 # both are already built for `png`
