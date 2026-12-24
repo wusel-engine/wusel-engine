@@ -21,6 +21,7 @@ pub mod head;
 pub mod hints;
 pub mod lines;
 mod objects;
+pub mod reference;
 pub mod state;
 pub mod texts;
 pub mod words;
