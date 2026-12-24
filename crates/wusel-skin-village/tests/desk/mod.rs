@@ -86,6 +86,7 @@ pub struct Desk {
     pub now: f64,
     /// Pictures the pages have asked for.
     pub wanted: Vec<wusel_ui::draw::Pic>,
+    seen: bool,
 }
 
 impl Desk {
@@ -103,7 +104,7 @@ impl Desk {
         ui.language = language.into();
         ui.done_word = "OK".into();
         let menu = Menu::new(world, say(language)).seeded(7);
-        let mut d = Desk { menu, client: Client::default(), ui, skin, input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, wanted: Vec::new() };
+        let mut d = Desk { menu, client: Client::default(), ui, skin, input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, wanted: Vec::new(), seen };
         for (pic, i) in d.menu.take_pictures() {
             d.ui.picture(pic, i.w as f32, i.h as f32);
         }
@@ -137,6 +138,10 @@ impl Desk {
             }
         }
         self.ui.paint(self.now);
+        if !self.seen {
+            // nobody draws them: they would wait here for ever, tens of megabytes for each page
+            self.ui.take_large();
+        }
         events
     }
 

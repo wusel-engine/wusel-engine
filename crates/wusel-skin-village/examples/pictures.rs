@@ -4,6 +4,10 @@
 //! written; without a filter that is every page, size and language, with a
 //! controller. `menu-…` is the menu with its made-up world, `room-…` a match
 //! with guests, `sheet-…` what lies over a page. `HOUR=21`: in the evening.
+//!
+//! `-- memory [size] [language]`: how much memory a running menu takes, going
+//! through all its pages, twice, with everything given to the card as the
+//! program does it.
 
 #[path = "../tests/desk/mod.rs"]
 mod desk;
@@ -67,7 +71,10 @@ impl Studio {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if(|a| a == "memory").is_some() {
+        return memory(&args.next().unwrap_or("desktop".into()), &args.next().unwrap_or("en".into()));
+    }
     let out = PathBuf::from(args.next().ok_or("where to?")?);
     let filter: Vec<String> = args.collect();
     fs::create_dir_all(&out)?;
@@ -102,6 +109,69 @@ fn main() -> Result<(), Box<dyn Error>> {
                 s.take(&mut d, &name, screen)?;
             }
         }
+    }
+    Ok(())
+}
+
+/// A line of `/proc/self/status`, in megabytes.
+fn status(line: &str) -> usize {
+    let all = fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let at = all.lines().find_map(|l| l.strip_prefix(line)).unwrap_or_default();
+    at.split_whitespace().next().and_then(|n| n.parse::<usize>().ok()).unwrap_or(0) >> 10
+}
+
+/// What the driver holds for this program, in megabytes (Linux; one client is
+/// named by several open files).
+fn on_card() -> usize {
+    let mut clients = std::collections::BTreeMap::new();
+    for f in fs::read_dir("/proc/self/fdinfo").into_iter().flatten().flatten() {
+        let text = fs::read_to_string(f.path()).unwrap_or_default();
+        let value = |k: &str| text.lines().filter(|l| l.starts_with(k)).filter_map(|l| l.split_whitespace().nth(1)?.parse::<usize>().ok()).sum::<usize>();
+        if text.contains("drm-client-id") {
+            clients.insert(value("drm-client-id"), value("drm-resident-"));
+        }
+    }
+    clients.values().sum::<usize>() >> 10
+}
+
+fn memory(size: &str, language: &str) -> Result<(), Box<dyn Error>> {
+    let line = |what: &str, ui: usize| {
+        println!("{what:<12} {:>4} MB, of it own {:>4}, at most {:>4}; card {:>4}, large pictures {ui:>3}", status("VmRSS:"), status("RssAnon:"), status("VmHWM:"), on_card());
+    };
+    let screen = screens().into_iter().find(|s| s.0 == size).ok_or("no such size")?.1;
+    line("empty", 0);
+    let gpu = Gpu::new(None, Gpu::instance(None))?;
+    let mut r = Renderer::new(&gpu.device, FORMAT);
+    line("card", 0);
+    let mut d = Desk::new(true, language, screen, sample::full());
+    d.ui.hour = std::env::var("HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(d.ui.hour);
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("screen"),
+        size: wgpu::Extent3d { width: screen.w as u32, height: screen.h as u32, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    for page in KINDS.iter().chain(&KINDS).filter(|k| **k != "mind") {
+        d.show(page);
+        for n in 0..200 {
+            d.frame();
+            r.take_from(&gpu.device, &gpu.queue, &mut d.ui);
+            let list = d.ui.paint(d.now).list;
+            r.prepare(&gpu.device, &gpu.queue, (screen.w as u32, screen.h as u32), &list, d.ui.fonts());
+            draw(&gpu, &r, &view);
+            _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            if n > 10 && !d.ui.large().1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        line(page, d.ui.large().0 >> 20);
+        d.menu.open(&mut d.ui, "start");
     }
     Ok(())
 }
