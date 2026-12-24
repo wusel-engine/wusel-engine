@@ -9,7 +9,7 @@ use crate::{
     node::{Align, Id, Kind, Len, Node, Rows},
     scene::{Board, part_boards},
     screen::Measures,
-    text::{Fonts, Laid, Style},
+    text::{Fonts, Laid, Quickly, Style},
     theme::{Plate, Role, Theme},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -55,7 +55,7 @@ pub struct Item {
 #[derive(Default)]
 pub struct Tree {
     pub items: Vec<Item>,
-    pub by_id: HashMap<Id, usize>,
+    pub by_id: HashMap<Id, usize, Quickly>,
     /// Ids used twice; a mistake of the page.
     pub twice: Vec<Id>,
     /// The children of all that have none.
@@ -69,6 +69,11 @@ pub fn is_control(k: &Kind) -> bool {
         Kind::Carousel { stops, .. } => !stops.is_empty(),
         _ => false,
     }
+}
+
+/// A node and everything in it.
+fn count(n: &Node) -> usize {
+    1 + n.kids.iter().map(count).sum::<usize>()
 }
 
 impl Item {
@@ -88,7 +93,8 @@ impl Item {
 
 impl Tree {
     pub fn new(root: Node) -> Tree {
-        let mut t = Tree::default();
+        // (a long page is not moved again and again while it grows)
+        let mut t = Tree { items: Vec::with_capacity(count(&root)), ..Tree::default() };
         t.add(root, NONE);
         for i in 0..t.items.len() {
             if t.items[i].node.holds

@@ -4,7 +4,12 @@
 //! Sizes are whole pixels, so that a glyph is drawn once and used again.
 
 use crate::letters::Letters;
-use std::{borrow::Cow, collections::HashMap, rc::Rc};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    hash::{BuildHasherDefault, Hasher},
+    rc::Rc,
+};
 
 /// One character at its place. `y` is the baseline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,6 +90,43 @@ struct Unit {
     advance: f32,
 }
 
+/// Hashes our own texts and numbers, which are looked up many hundred times for every page: a few
+/// times as quick as the usual one, which has to withstand people who mean harm.
+#[derive(Clone, Copy, Default)]
+pub struct Quick(u64);
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut b = [0; 8];
+            b[..c.len()].copy_from_slice(c);
+            self.write_u64(u64::from_le_bytes(b));
+        }
+    }
+
+    fn write_u8(&mut self, x: u8) {
+        self.write_u64(x.into());
+    }
+
+    fn write_u32(&mut self, x: u32) {
+        self.write_u64(x.into());
+    }
+
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
+pub type Quickly = BuildHasherDefault<Quick>;
+
 type Key = (Rc<str>, bool, [u32; 6], u32, u32, u16);
 /// A text, whether it is rich, and what of its style matters for widths.
 type WideKey = (Rc<str>, bool, [u32; 4]);
@@ -95,9 +137,9 @@ pub struct Fonts {
     faces: Vec<Face>,
     chains: Vec<Chain>,
     infos: HashMap<(u16, char), Info>,
-    laid: HashMap<Key, Rc<Laid>>,
+    laid: HashMap<Key, Rc<Laid>, Quickly>,
     /// Widths of whole texts and of their longest words.
-    wide: HashMap<WideKey, (f32, f32)>,
+    wide: HashMap<WideKey, (f32, f32), Quickly>,
 }
 
 /// Characters that may be followed by a new line without a space.
