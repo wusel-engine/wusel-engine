@@ -24,19 +24,22 @@ fn towers_change_hands_in_both_games() {
         return;
     };
     wusel_ai_s3::register();
-    // One match alone may end before the weaker side has taken anything.
+    // One match alone may end before anybody has taken anything: then there is another.
+    // (`WUSEL_DEEP=1`: both.)
     let seeds: &[u32] = if SLOW { &[1] } else { &[1, 2] };
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
     // (without optimization the fights would take minutes)
     let end = if SLOW { 2_000 } else { 48_000 };
     // (at the usual pace the first attack comes much later)
-    let ends: Vec<End> = std::thread::scope(|scope| {
-        let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(of_s3, of_s4, seed, true, end))).collect();
-        runs.into_iter().map(|run| run.join().unwrap()).collect()
-    });
-    println!("{ends:?}");
-    if !SLOW {
-        assert!(ends.iter().any(|end| end.1.is_some()), "{ends:?}");
+    let taken = |ends: &[End]| ends.iter().any(|end| end.1.is_some());
+    let mut ends = Vec::new();
+    for &seed in seeds {
+        if deep || !taken(&ends) {
+            ends.push(one_match(of_s3, of_s4, seed, true, end));
+        }
     }
+    println!("{ends:?}");
+    assert!(SLOW || taken(&ends), "{ends:?}");
 }
 
 /// At the usual pace.
@@ -74,7 +77,7 @@ fn one_match(of_s3: &Path, of_s4: &Path, seed: u32, quick_steps: bool, end: u32)
     let deep = std::env::var_os("WUSEL_DEEP").is_some();
     while m.tick() < end - 1000 {
         // a while after the first tower has changed hands all has been seen
-        if !deep && first.is_some_and(|t| t + 6000 < m.tick()) {
+        if !deep && first.is_some_and(|t| t + 3000 < m.tick()) {
             break;
         }
         let orders = crew.think(&m);

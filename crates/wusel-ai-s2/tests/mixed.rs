@@ -20,16 +20,19 @@ fn towers_change_hands_in_both_games() {
         return;
     };
     wusel_ai_s2::register();
-    // One match alone may end before the weaker side has taken anything.
-    let seeds: &[u32] = if SLOW { &[1] } else { &[2, 3, 4] };
-    let ends: Vec<End> = std::thread::scope(|scope| {
-        let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(folder, seed))).collect();
-        runs.into_iter().map(|run| run.join().unwrap()).collect()
-    });
-    println!("{ends:?}");
-    if !SLOW {
-        assert!((0..2).all(|side| ends.iter().any(|end| end.taken[side] > 0)), "{ends:?}");
+    let both = |ends: &[End]| (0..2).all(|side| ends.iter().any(|end| end.taken[side] > 0));
+    // One match alone may end before the weaker side has taken anything: then there is another.
+    // (`WUSEL_DEEP=1`: all of them.)
+    let seeds: &[u32] = if SLOW { &[1] } else { &[3, 2, 4] };
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
+    let mut ends = Vec::new();
+    for &seed in seeds {
+        if deep || !both(&ends) {
+            ends.push(one_match(folder, seed));
+        }
     }
+    println!("{ends:?}");
+    assert!(SLOW || both(&ends), "{ends:?}");
 }
 
 #[derive(Debug)]

@@ -147,7 +147,7 @@ fn outlines_agree() {
     let jobs: Vec<_> = sets.iter().flat_map(|s| SIZES.map(|size| (*s, size))).collect();
     parallel(&jobs, |&((set, least, poor), size)| {
         let s = open(&game, &hd, set, size);
-        let step = (s.own.len() / 700).max(1) * part(3);
+        let step = (s.own.len() / if deep() { 700 } else { 230 }).max(1);
         let (mut sum, mut count, mut moved, mut bad) = (0.0, 0, 0, 0);
         for (n, page) in s.sheets.pages.iter().enumerate() {
             let page = page.load().unwrap();
@@ -293,7 +293,8 @@ fn single_pictures_equal_the_pages() {
         for i in 0..s.own.len() {
             let p = s.places[i].unwrap();
             let f = s.sheets.frame(p.picture).unwrap();
-            if f.page != 0 || count > 400 / part(2) {
+            let enough = count > 400 || !deep() && count > 200 && (masks.is_none() || coloured > 40);
+            if f.page != 0 || enough {
                 continue;
             }
             let sprite = sprites.load(i, 3).unwrap().unwrap();
