@@ -196,6 +196,11 @@ impl Skin for Stone {
     fn files(&self) -> Vec<(String, Bytes)> {
         sheet::files(self.folk)
     }
+
+    /// The building stands there with the first picture of the program.
+    fn first(&self, _page: &Page, _room: &Room) -> Vec<String> {
+        ["gate", "hall", "painted", "room", "things", "crew"].map(|f| sheet::file_name(self.folk, f)).into()
+    }
 }
 
 #[cfg(test)]
