@@ -27,7 +27,6 @@ const BLOCK: f32 = 76.0;
 const LINE_H: f32 = 34.0;
 /// Dark letters, and those on dark ground.
 const DARK: Color = [0x2a, 0x0c, 0x08, 255];
-const GOLD: Color = [0xff, 0xdf, 0x94, 255];
 
 pub fn arrange(skin: &Stone, page: &Page, room: &Room) -> Node {
     let b = Build { skin, page, w: room.w, h: room.h, finger: room.finger, room };

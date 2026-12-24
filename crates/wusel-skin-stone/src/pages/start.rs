@@ -171,8 +171,8 @@ impl Build<'_> {
         }
         let name = format!("{}.gate", self.skin.folk.name);
         kids.push(at(picture(&*name, 1.0, 1.0).fill(), g.of(GATE.0, GATE.1, GATE.2, GATE.3), all));
-        let title = title(&self.page.title).centered().tone(Tone::Is(GOLD));
-        kids.push(at(column(vec![title]).align(Align::Stretch, Align::Center), g.of(112.0, 86.0, 560.0, 162.0), all));
+        let title = title(&self.page.title).centered();
+        kids.push(at(column(vec![title]).look("gold").align(Align::Stretch, Align::Center), g.of(112.0, 86.0, 560.0, 162.0), all));
         // the gate itself: arch and plate are one thing
         let a = g.of(62.0, 240.0, 612.0, 772.0);
         let plate = (a.0, g.y + 652.0 * g.s, a.2, 116.0 * g.s);

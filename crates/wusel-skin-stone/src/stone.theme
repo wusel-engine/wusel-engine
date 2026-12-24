@@ -234,6 +234,16 @@ knob.ink = 3a0e0a
 rail.picture = stone:rail
 grip.picture = stone:grip
 
+# names of gold on a board of their own
+look.gold.fill = 00000000
+look.gold.line = 0
+look.gold.radius = 0
+look.gold.pad_x = 0
+look.gold.pad_y = 0
+look.gold.ink = ffdf94
+look.gold.note = f6ead2
+look.gold.letters = gilded
+
 focus.fill = none
 focus.ink = ffdf94
 focus.note = f6ead2

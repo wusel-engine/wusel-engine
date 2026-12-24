@@ -338,6 +338,8 @@ def gate(x0, x1):
     block(x0 - 20, x1 + 20, Z(222, yb), Z(190, yb), yb, y + 40, "timber", 5, 1, 2.4)
     braid([(x0 - 8, Z(206, yb)), (x1 + 8, Z(206, yb))], 17, 2.6, "pine", 26, 3, yb)
     shingles(x0 - 26, x1 + 26, 60, 194, y + 70, yb - 14, 5, 34)
+    # boards behind them, so that no sky shows between two
+    mesh("wall", [(x0 - 18, y + 84, Z(62, y + 84)), (x1 + 18, y + 84, Z(62, y + 84)), (x1 + 18, yb, Z(188, yb)), (x0 - 18, yb, Z(188, yb))], [(0, 1, 2, 3)], "tar", False)
     block(x0 - 12, x1 + 12, Z(64, y + 62), Z(46, y + 62), y + 48, y + 80, "timber", 6, 1, 2)
     for m, x in ((-1, x0 - 2), (1, x1 + 2)):
         dragon((x, y + 52, Z(57, y + 52)), m, 18.5)
