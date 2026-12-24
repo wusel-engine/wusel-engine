@@ -77,7 +77,7 @@ impl Studio {
                 d.ui.picture(pic, i.w as f32, i.h as f32);
             }
         }
-        d.wait(0.1);
+        d.wait(0.8);
         let mut list = List::default();
         if d.ui.live() {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
