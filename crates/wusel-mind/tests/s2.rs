@@ -87,7 +87,10 @@ fn it_follows_its_recipe() {
     assert_eq!(otter.cheats, [Cheat::Soldiers]);
     let mut m = a_match([otter, usual(GameId::S2, 2)]);
     let begin = numbers(&m, 1);
-    let orders = run(&mut m, &mut Crew::default(), &mut Vec::new(), 12 * MINUTE);
+    let mut crew = Crew::default();
+    let orders = run(&mut m, &mut crew, &mut Vec::new(), 12 * MINUTE);
+    let plans = crew.plans(1, &m).unwrap();
+    assert!(plans[0].starts_with("stage 2 of 2") && plans.iter().any(|l| l.starts_with("shall have: ")), "{plans:?}");
     let now = numbers(&m, 1);
     let all = |m: &Match| BuildingType::ALL.into_iter().map(|b| (b, count(m, b))).filter(|b| b.1 > 0).collect::<Vec<_>>();
     assert!(count(&m, BuildingType::Well) >= 2, "{now:?} {:?}", all(&m));

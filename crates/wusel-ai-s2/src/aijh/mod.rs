@@ -540,4 +540,35 @@ impl Brain for Mind {
         all.extend(missing.map(|typ| Thought::Wants(typ, self.counts.all(typ), self.wanted[typ])));
         all
     }
+
+    fn plans(&self, m: &Match) -> Vec<String> {
+        const MOST: usize = 12;
+        let mut lines = Vec::new();
+        let mut line = |what: &str, all: Vec<String>| {
+            if !all.is_empty() {
+                let more = if all.len() > MOST { " …" } else { "" };
+                lines.push(format!("{what}: {}{more}", all[..all.len().min(MOST)].join(", ")));
+            }
+        };
+        let place = |job: &build::Build| job.target.map_or_else(|| format!("near {:?}", job.around), |p| format!("at {p:?}"));
+        line("builds", self.build_jobs.iter().map(|job| format!("{:?} {}", job.typ, place(job))).collect());
+        let kinds = || BuildingType::ALL.into_iter();
+        let missing = kinds().filter(|&typ| self.wanted[typ] > self.counts.all(typ));
+        line("wants", missing.map(|typ| format!("{typ:?} {} of {}", self.counts.all(typ), self.wanted[typ])).collect());
+        line("no place for", kinds().filter(|&typ| self.no_place[typ] > 0).map(|typ| format!("{typ:?}")).collect());
+        line("roads from", self.connect_jobs.iter().map(|p| format!("{p:?}")).collect());
+        if self.must_expand {
+            lines.push("needs more land".into());
+        }
+        if let Some(p) = self.upgrade {
+            lines.push(format!("soldiers are promoted at {p:?}"));
+        }
+        // its attacks are orders of a moment: what counts is who is on the way
+        let marching = m.s2().map_or(0, |s| {
+            let away = |o: &wusel_s2::object::Object| matches!(&o.kind, wusel_s2::object::Kind::Figure(f) if f.player == self.me && f.job.rank().is_some());
+            s.objects().filter(|(_, o)| away(o)).count()
+        });
+        lines.push(format!("{marching} soldiers outside"));
+        lines
+    }
 }

@@ -55,10 +55,12 @@ def ribs(s, at, xs, mat):
         s.tube([V(x, w - .9, h - .4), V(x, w * .8, 2.4), V(x, 0, .9), V(x, -w * .8, 2.4), V(x, -w + .9, h - .4)], [.6] * 5, mat, 6, 3)
 
 
+BODY = dict(mayan=SLIGHT4)         # who is no average man
+
+
 def person(s, tribe, pose, at, facing=0):
     """Puts somebody into the boat; gives back his body and what turns its points into those of the boat."""
-    from figure import MAN4
-    b = Body(MAN4 if tribe != "mayan" else SLIGHT4, pose)
+    b = Body(BODY.get(tribe, MAN4), pose)
     first = len(s.verts)
     DRESS[tribe](s, b)
     R, t = turn(facing), V(*at)
@@ -160,6 +162,53 @@ def two_oars(s, tribe, at, t, x, seat, mats, long=19.0, only=False):
         oar(s, lock - d * np.linalg.norm(lock - hand), lock, long, mats[0], mats[1], dip)
 
 
+def paddling(s, tribe, at, t, x, mats):
+    """Kneels and strikes the water left and right in turn; mats: the shaft, its knob, the blade."""
+    q = 0 if t is None else (t * 2) % 1
+    m = 1 if t is None or t < .5 else -1
+    stroke = smooth(.1, .62, q)                                       # from before him to behind
+    up = 1 - smooth(.0, .16, q) + smooth(.62, .86, q)
+    dip = 0 if t is None else float((1 - up) > .5)
+    if t is None:
+        m, stroke, up = 1, .15, 1.0
+    low = V(x + 11.5 - 10 * stroke, m * (at(x)[0] + 1.6), 8.6 + 4.6 * up)
+    top = V(x + 8.6 - 5.5 * stroke, m * 1.8, 19.6 + 2.4 * up)
+    a, c = ("L", "R") if m > 0 else ("R", "L")
+    g = 2.0                                                           # what lies under his knees
+    w = lambda p: ("world", p[0] - x, p[1], p[2] - g)
+    pose = dict(root=(-1.5, 0, -8.6), lean=6 + 9 * (1 - stroke), bend=8, twist=m * (-16 + 30 * stroke), nod=-6, footL=(-6.0, 3.4, 1.0, 62, 4), footR=(-6.0, -3.4, 1.0, 62, -4), **{"hand" + a: w(low), "hand" + c: w(top)})
+    b, there = person(s, tribe, pose, (x, 0, g))
+    p, q_ = there(b.hand(c)[0]), there(b.hand(a)[0])
+    d = unit(q_ - p)
+    end = q_ + d * 9.5
+    end[2] = max(end[2], 1.6)
+    d = unit(end - p)
+    s.rod(p - d * 1.2, end, .6, mats[0], n=7)
+    s.box(p - d * 1.4, (1.2, 3.4, 1.0), mats[1], axes(d) @ turn(0, 90), True)
+    s.tube([end - d * 1, end + d * 1.6, end + d * 4.6, end + d * 6.0], [(.6, .5), (2.0, .4), (2.1, .4), (.9, .3)], mats[2], 8, 2, side=V(0, 1, 0))
+    splash(s, end + d * 2, dip)
+
+
+def pushing(s, tribe, at, t, x, g, mats, hull_):
+    """Stands on something as high as g and pushes one long oar; mats: the shaft, the blade, the pin at which it turns."""
+    out, high, dip = pulling(t)
+    push = 1 - out if t is not None else .4
+    reach = 5.4 + 5.6 * push
+    z = 17.5 + 1.6 * high
+    hands = dict(handL=("world", reach + .8, -1.4, z), handR=("world", reach - .8, -4.6, z + .5))
+    pose = dict(root=(-1.2 + 3.4 * push, 0, -1.6), lean=2 + 14 * push, bend=4 + 6 * push, twist=-12, nod=-6, footL=(5.4, 3.0, 0, 0, 8), footR=(-4.4, -3.4, 0, 14 * push, -20), elbowL=(-.4, 1, -.6), elbowR=(-.4, -1, -.4), **hands)
+    b, there = person(s, tribe, pose, (x, 0, g))
+    hand = there((b.hand("L")[0] + b.hand("R")[0]) / 2)
+    w, h = at(x + 5)
+    lock = V(x + 5, -(w + .4), h + 5.0)
+    if hull_:
+        s.rod(lock - V(0, 0, 6.4), lock + V(0, 0, .8), .8, mats[2], n=7)
+    d = unit(lock - hand)
+    want = -.4 if dip > .15 else 3.0
+    d = unit(V(d[0], d[1], (want - lock[2]) / 21))
+    oar(s, lock - d * (np.linalg.norm(lock - hand) + 2), lock, 17, mats[0], mats[1], dip, .75, 2.0)
+
+
 def roman(s, t, hull_=True, man=True):
     """A small boat of pine with a stern that ends in the neck of a goose."""
     at = SHAPES["roman"](s if hull_ else Shape())
@@ -215,30 +264,7 @@ def mayan(s, t, hull_=True, man=True):
             s.tube([V(x, -w * .74, .4), V(x, -w - .4, h * .55), V(x, -w - .2, h - .2)], [(.9, .5)] * 3, mat, 7, 2, side=V(1, 0, 0))
         s.tube([V(-25, 0, 7.4), V(-29, 0, 9.6), V(-31, 0, 13)], [2.4, 1.8, .8], "m1", 9, 3)
     if man:
-        q = 0 if t is None else (t * 2) % 1
-        m = 1 if t is None or t < .5 else -1
-        stroke = smooth(.1, .62, q)                                       # from before him to behind
-        up = 1 - smooth(.0, .16, q) + smooth(.62, .86, q)
-        dip = 0 if t is None else float((1 - up) > .5)
-        if t is None:
-            m, stroke, up = 1, .15, 1.0
-        x = -9.0
-        low = V(x + 11.5 - 10 * stroke, m * (at(x)[0] + 1.6), 8.6 + 4.6 * up)
-        top = V(x + 8.6 - 5.5 * stroke, m * 1.8, 19.6 + 2.4 * up)
-        a, c = ("L", "R") if m > 0 else ("R", "L")
-        g = 2.0                                                           # what lies under his knees
-        w = lambda p: ("world", p[0] - x, p[1], p[2] - g)
-        pose = dict(root=(-1.5, 0, -8.6), lean=6 + 9 * (1 - stroke), bend=8, twist=m * (-16 + 30 * stroke), nod=-6, footL=(-6.0, 3.4, 1.0, 62, 4), footR=(-6.0, -3.4, 1.0, 62, -4), **{"hand" + a: w(low), "hand" + c: w(top)})
-        b, there = person(s, "mayan", pose, (x, 0, g))
-        p, q_ = there(b.hand(c)[0]), there(b.hand(a)[0])
-        d = unit(q_ - p)
-        end = q_ + d * 9.5
-        end[2] = max(end[2], 1.6)
-        d = unit(end - p)
-        s.rod(p - d * 1.2, end, .6, "m3", n=7)
-        s.box(p - d * 1.4, (1.2, 3.4, 1.0), "m2", axes(d) @ turn(0, 90), True)
-        s.tube([end - d * 1, end + d * 1.6, end + d * 4.6, end + d * 6.0], [(.6, .5), (2.0, .4), (2.1, .4), (.9, .3)], "m3", 8, 2, side=V(0, 1, 0))
-        splash(s, end + d * 2, dip)
+        paddling(s, "mayan", at, t, -9.0, ("m3", "m2", "m3"))
 
 
 def trojan(s, t, hull_=True, man=True):
@@ -257,23 +283,7 @@ def trojan(s, t, hull_=True, man=True):
             s.blob(V(18, e * (w + .3), h - 2.6), (2.0, .5, 1.4), "white", n=(6, 9))
             s.blob(V(18.2, e * (w + .8), h - 2.6), (.9, .4, .9), "t2", n=(5, 7))
     if man:
-        out, high, dip = pulling(t)
-        x, g = -13.0, 3.2
-        push = 1 - out if t is not None else .4
-        reach = 5.4 + 5.6 * push
-        z = 17.5 + 1.6 * high
-        hands = dict(handL=("world", reach + .8, -1.4, z), handR=("world", reach - .8, -4.6, z + .5))
-        pose = dict(root=(-1.2 + 3.4 * push, 0, -1.6), lean=2 + 14 * push, bend=4 + 6 * push, twist=-12, nod=-6, footL=(5.4, 3.0, 0, 0, 8), footR=(-4.4, -3.4, 0, 14 * push, -20), elbowL=(-.4, 1, -.6), elbowR=(-.4, -1, -.4), **hands)
-        b, there = person(s, "trojan", pose, (x, 0, g))
-        hand = there((b.hand("L")[0] + b.hand("R")[0]) / 2)
-        w, h = at(x + 5)
-        lock = V(x + 5, -(w + .4), h + 5.0)
-        if hull_:
-            s.rod(lock - V(0, 0, 6.4), lock + V(0, 0, .8), .8, "t2", n=7)
-        d = unit(lock - hand)
-        want = -.4 if dip > .15 else 3.0
-        d = unit(V(d[0], d[1], (want - lock[2]) / 21))
-        oar(s, lock - d * (np.linalg.norm(lock - hand) + 2), lock, 17, "t3", "t2", dip, .75, 2.0)
+        pushing(s, "trojan", at, t, -13.0, 3.2, ("t3", "t2", "t2"), hull_)
 
 
 SHAPES = dict(
@@ -287,32 +297,37 @@ FRAMES = 12
 MORE = dict(cell=(128, 104), point=(64, 66), sharp=.45, crease=.34, reach=3)
 
 
-def shapes(tribe, act, frames):
+def shapes(tribes_, tribe, act, frames):
     out, veils = [], []
     for t in frames:
         s = Shape()
-        TRIBES[tribe](s, t, act == "walk", True)
+        tribes_[tribe](s, t, act == "walk", True)
         out.append(s)
         if act == "over":                      # the boat hides his legs
             v = Shape()
-            TRIBES[tribe](v, t, True, False)
+            tribes_[tribe](v, t, True, False)
             v.names, v.mats = ["mask"], [0] * len(v.mats)
             veils.append(v)
     return out, veils or None
 
 
-if __name__ == "__main__":
+def main(tribes_, looks_, manner, more, frames=FRAMES):
+    """Paints the boats whose tribes are in the arguments; looks_: of what each of them is made."""
     import paint
     a = sys.argv[sys.argv.index("--") + 1:]
-    out, tribes, which, draft = a[0], a[1].split(","), a[2].split(","), a[-1] == "draft"
+    out, names, which, draft = a[0], a[1].split(","), a[2].split(","), a[-1] == "draft"
     os.makedirs(out, exist_ok=True)
-    frames = [None] + [i / FRAMES for i in range(FRAMES)]
+    frames = [None] + [i / frames for i in range(frames)]
     if draft:
         frames = frames[:1] + frames[1::3]
-    for tribe in tribes:
+    for tribe in names:
         for act in which:
-            drawn, veils = shapes(tribe, act, frames)
-            looks = {**LOOKS, **PEOPLE_[tribe], "mask": dict(mask=True)}
-            body, grey, fallen = paint.sheet(drawn, looks, "s4", f"{out}/s4-{tribe}-rower-{act}", 2 if draft else 3, headings=paint.HEADINGS, masks=veils, **MORE)
-            np.savez_compressed(f"{out}/s4-{tribe}-rower-{act}{'-draft' if draft else ''}.npz", body=body, grey=grey, shadow=fallen, point=MORE["point"])
+            drawn, veils = shapes(tribes_, tribe, act, frames)
+            looks = {**looks_[tribe], "mask": dict(mask=True)}
+            body, grey, fallen = paint.sheet(drawn, looks, manner, f"{out}/{manner}-{tribe}-rower-{act}", 2 if draft else 3, headings=paint.HEADINGS, masks=veils, **more)
+            np.savez_compressed(f"{out}/{manner}-{tribe}-rower-{act}{'-draft' if draft else ''}.npz", body=body, grey=grey, shadow=fallen, point=more["point"])
             print("done", tribe, act, flush=True)
+
+
+if __name__ == "__main__":
+    main(TRIBES, {k: {**LOOKS, **v} for k, v in PEOPLE_.items()}, "s4", MORE)

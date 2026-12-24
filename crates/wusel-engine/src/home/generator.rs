@@ -296,7 +296,7 @@ fn write(map: &Map, name: &str) -> anyhow::Result<PathBuf> {
             Ok(old) if old == bytes => return Ok(path),
             Ok(_) => {}
             Err(_) => {
-                std::fs::write(&path, &bytes)?;
+                wusel_files::replace(&path, &bytes)?;
                 return Ok(path);
             }
         }

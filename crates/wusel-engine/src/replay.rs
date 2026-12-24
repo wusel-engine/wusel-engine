@@ -725,6 +725,8 @@ pub struct Viewer {
     pub ended: bool,
     /// Whose fog to show (0: the whole map).
     pub view: u8,
+    /// Without fog, with the panels of `view` ([`crate::look`]).
+    pub open: bool,
     pub texture_set: u32,
     pub map: String,
     /// Seats being chosen to play on from here (`resumed`).
@@ -755,6 +757,7 @@ impl Viewer {
             paused: false,
             ended: false,
             view: 0,
+            open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
             seats: None,
@@ -907,6 +910,13 @@ impl Viewer {
     /// screen is that of Settlers IV, with what the player sees by the rules of his own.)
     pub fn next_view(&mut self) {
         self.view = if self.view < self.players() { self.view + 1 } else { 0 };
+        self.open = false;
+    }
+
+    /// All of what a player has, without fog; `None`: with fog again.
+    pub fn look_at(&mut self, player: Option<u8>) {
+        self.view = player.unwrap_or(self.view);
+        self.open = player.is_some();
     }
 
     /// What can be pressed now.

@@ -12,6 +12,7 @@
 
 pub mod adopted;
 pub mod ai;
+pub mod cheats;
 pub mod chronicle;
 pub mod files;
 pub mod folders;
@@ -19,16 +20,19 @@ pub mod guise;
 pub mod load;
 pub mod mixed;
 pub mod options;
+pub mod plans;
 pub mod race;
 pub mod repeat;
 pub mod save_layout;
 pub mod setup;
 pub mod signals;
+pub mod spot;
 pub mod starts;
 pub mod stats;
 
 use ai::{Cheat, Computer};
 use chronicle::Chronicle;
+use cheats::{Cheats, Trick};
 use mixed::Mixed;
 use race::Race;
 use serde::{Deserialize, Serialize};
@@ -95,6 +99,8 @@ pub enum Order {
     /// Nothing for the rules: see [`signals`]. The place counts as in the only
     /// game of the match, with several games as in Settlers IV.
     Signal { signal: Signal, at: [u16; 2] },
+    /// Only where the match allows it: see [`cheats`].
+    Cheat(Trick),
 }
 
 impl From<S4Command> for Order {
@@ -188,6 +194,7 @@ pub struct Match {
     diary: Arc<Diary>,
     /// Another goal than the usual one, and how far everybody is ([`race`]).
     race: Option<Race>,
+    cheats: Cheats,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
@@ -319,6 +326,8 @@ struct Extras {
     guises: Vec<Option<Tribe>>,
     /// Since format 4.
     race: Option<Race>,
+    /// Since format 5.
+    cheats: Cheats,
 }
 
 /// What [`Match::extras`] writes.
@@ -361,6 +370,7 @@ impl From<Part> for Match {
             chronicle: Arc::default(),
             diary: Arc::default(),
             race: None,
+            cheats: Cheats::default(),
             s2_news: News::new(),
             s3_news: News::new(),
             wl_news: News::new(),
@@ -670,6 +680,7 @@ impl Match {
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
         self.take_signals(orders);
+        self.take_cheats(orders);
         self.give_gifts(tick);
         self.run_race();
         let minute = (self.seconds() / 60) as u32;
@@ -901,9 +912,13 @@ impl Match {
             Part::Wl(g) => g.hash(),
             Part::Mixed(m) => m.hash(),
         };
-        match &self.race {
+        let hash = match &self.race {
             Some(race) => fnv(hash, &bincode::serialize(race).unwrap_or_default()),
             None => hash,
+        };
+        match self.cheats.used() {
+            true => fnv(hash, &bincode::serialize(&self.cheats).unwrap_or_default()),
+            false => hash,
         }
     }
 
@@ -911,6 +926,11 @@ impl Match {
     /// every second of a big match, and any difference reaches the generator
     /// soon.
     pub fn quick_hash(&self) -> u64 {
+        fnv(FNV ^ self.tick() as u64, &self.dice())
+    }
+
+    /// Where the random numbers of the match are now.
+    pub fn dice(&self) -> Vec<u8> {
         let rng = match &self.part {
             Part::S4(g) => bincode::serialize(&g.rng),
             Part::S2(g) => bincode::serialize(&g.rng),
@@ -921,7 +941,7 @@ impl Match {
                 (s2, s3) => bincode::serialize(&(s2.map(|g| &g.rng), &m.s4.rng, s3.map(S3::quick_hash))),
             },
         };
-        fnv(FNV ^ self.tick() as u64, &rng.unwrap_or_default())
+        rng.unwrap_or_default()
     }
 
     /// Hashes of the state's parts by name, to tell where two machines began
@@ -1006,6 +1026,7 @@ impl Match {
             scenario: self.scenario.clone(),
             guises: self.guises.clone(),
             race: self.race.clone(),
+            cheats: self.cheats.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -1026,7 +1047,8 @@ impl Match {
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
-        self.race = extras.race;
+        (self.race, self.cheats) = (extras.race, extras.cheats);
+        self.tell_cheats();
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;

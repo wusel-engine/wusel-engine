@@ -29,6 +29,40 @@ pub fn short(number: u64) -> String {
     format!("{:04x}·{:04x}", number >> 48, number >> 32 & 0xffff)
 }
 
+/// One word for all that a match needs whose parts have these tags, to compare as it is:
+/// `s4-0123456789abcdef`, `mixed.s2.s4-…`. `number` knows the number of a tag; `None` if one is
+/// missing.
+pub fn word(parts: &[&str], number: impl Fn(&str) -> Option<u64>) -> Option<String> {
+    let numbers = parts.iter().map(|p| number(p)).collect::<Option<Vec<u64>>>()?;
+    let all = match numbers[..] {
+        [] => return None,
+        [one] => one,
+        _ => numbers.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, n| n.to_le_bytes().iter().fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))),
+    };
+    Some(format!("{}-{all:016x}", parts.join(".")))
+}
+
+/// A [`word`] for a service that brings people together who have never talked to each other: whoever
+/// has the same one can play together. So it also says which messages both understand (`oldest`:
+/// the oldest protocol, `OLDEST` in `wusel-net`): `s4-0123456789abcdef.19`.
+pub fn stamp(word: &str, oldest: u32) -> String {
+    format!("{word}.{oldest}")
+}
+
+/// All stamps of this program: every game alone, Settlers IV first, then all that can be played
+/// together on one map (always on the ground of Settlers IV).
+pub fn stamps(oldest: u32) -> Vec<String> {
+    const OTHERS: [&str; 3] = ["s2", "s3", "wl"];
+    let alone = ["s4", "s3", "s2", "wl"].map(|p| vec![p]);
+    let mixed = (1..1 << OTHERS.len()).map(|set: usize| {
+        let mut parts = vec!["mixed", "s4"];
+        parts.extend(OTHERS.iter().enumerate().filter(|(n, _)| set >> n & 1 == 1).map(|(_, p)| p));
+        parts.sort_unstable();
+        parts
+    });
+    alone.into_iter().chain(mixed).filter_map(|p| Some(stamp(&word(&p, number)?, oldest))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::read::{ASIDE, Code, Part, read, tokens};
@@ -49,6 +83,18 @@ mod tests {
         let mut all: Vec<u64> = now.iter().map(|n| n.1).collect();
         all.dedup();
         assert_eq!(all.len(), 5);
+    }
+
+    #[test]
+    fn stamps_for_services() {
+        let all = super::stamps(19);
+        // four games, and seven ways to put others beside Settlers IV
+        assert_eq!(all.len(), 11);
+        assert!(all[0].starts_with("s4-") && all[10].starts_with("mixed.s2.s3.s4.wl-"), "{all:?}");
+        let of_a_service = |s: &String| s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b));
+        assert!(all.iter().all(|s| s.ends_with(".19") && of_a_service(s)), "{all:?}");
+        assert_eq!(all.iter().collect::<std::collections::BTreeSet<_>>().len(), 11);
+        assert!(super::stamps(99999).iter().all(of_a_service));
     }
 
     #[test]

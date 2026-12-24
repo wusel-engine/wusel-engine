@@ -235,6 +235,14 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
     if fixed {
         return zoom(r, dy);
     }
+    // some pages of the interface have a use for the wheel
+    let (sum, at) = (turned(r, dy), (r.cursor.0 as f32, r.cursor.1 as f32));
+    let over = r.drag.is_none() && dy != 0.0;
+    if over && r.scene.as_mut().is_some_and(|sc| sc.ui.wheel(at, dy > 0.0, sum.abs() as u32)) {
+        r.turned = sum.fract();
+        r.window.request_redraw();
+        return;
+    }
     let held = mods(r);
     for (d, up, down) in [(dy, Dir::Up, Dir::Down), (dx, Dir::Right, Dir::Left)] {
         if d == 0.0 {
@@ -246,7 +254,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
                 Action::ZoomOut => zoom(r, -d.abs()),
                 _ => {
                     // whole steps only
-                    let sum = if r.turned * d < 0.0 { d } else { r.turned + d };
+                    let sum = turned(r, d);
                     r.turned = sum.fract();
                     for _ in 0..(sum.abs() as u32).min(10) {
                         act(r, el, a);
@@ -255,6 +263,11 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
             }
         }
     }
+}
+
+/// With what the wheel has turned before, so far without a whole step.
+fn turned(r: &Running, d: f32) -> f32 {
+    if r.turned * d < 0.0 { d } else { r.turned + d }
 }
 
 /// So many steps of the wheel nearer.
