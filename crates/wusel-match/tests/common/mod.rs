@@ -17,7 +17,7 @@ pub struct Crowd {
     pub book: Rulebook,
 }
 
-fn computers() {
+pub fn computers() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         wusel_ai_s2::register();

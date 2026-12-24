@@ -14,6 +14,7 @@ pub mod adopted;
 pub mod ai;
 pub mod cheats;
 pub mod chronicle;
+pub mod duel;
 pub mod files;
 pub mod folders;
 pub mod guise;
