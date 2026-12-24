@@ -176,7 +176,7 @@ impl Signals {
         }
         let (names, mut new) = (names(), Vec::new());
         for shown in come.into_iter().filter(|s| !names.get(&s.player).is_some_and(|n| is_muted(n))) {
-            let color = wusel_formats::gfx::player_color(m.color(shown.player).into());
+            let color = crate::table::color(m, shown.player);
             self.seen.push(Seen { shown, color, age: 0.0 });
             let given = self.given.iter().position(|g| (g.0, g.2, g.3) == (shown.player, shown.signal, shown.at));
             new.push(New { shown, own: given.map(|i| self.given.remove(i)).is_some() });

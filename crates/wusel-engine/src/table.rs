@@ -225,6 +225,15 @@ pub trait Land: Send {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
 }
 
+/// The colour a player has in the game that is played.
+pub fn color(m: &Match, player: u8) -> [u8; 3] {
+    match m.game_of(player) {
+        GameId::S1 | GameId::S2 => s2::color(m, player),
+        GameId::S3 => s3::color(m, player),
+        _ => wusel_formats::gfx::player_color(m.color(player).into()),
+    }
+}
+
 /// The lands this version has, with so many views (arranged as those of so
 /// many people); Settlers IV has its own scene.
 pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize) -> Result<Box<dyn Land>> {

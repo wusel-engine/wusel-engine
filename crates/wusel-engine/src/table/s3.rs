@@ -443,10 +443,13 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
+    Who { name, color: color(m, player), human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
+}
+
+pub(super) fn color(m: &Match, player: u8) -> [u8; 3] {
     let n = usize::from(m.color(player));
     let own = OWN_COLORS.get(n).copied().flatten().filter(|_| m.mixed().is_none());
-    let color = own.map_or_else(|| player_color(n), wusel_formats_s3::contents::ui::player_color);
-    Who { name, color, human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
+    own.map_or_else(|| player_color(n), wusel_formats_s3::contents::ui::player_color)
 }
 
 /// The tribe of Settlers IV whose pictures a player has.

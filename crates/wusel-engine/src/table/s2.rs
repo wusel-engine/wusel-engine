@@ -502,10 +502,13 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
+    Who { name, color: color(m, player), ping: None }
+}
+
+pub(super) fn color(m: &Match, player: u8) -> [u8; 3] {
     let n = usize::from(m.color(player));
     let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
-    let color = own.map_or_else(|| player_color(n), |c| c.1);
-    Who { name, color, ping: None }
+    own.map_or_else(|| player_color(n), |c| c.1)
 }
 
 /// Settlers II knows three languages.
