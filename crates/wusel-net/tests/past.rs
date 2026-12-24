@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Going back in a match and playing on from there. (No files of any game are needed: it is
+//! played on a made-up map of Settlers II.)
+
+use std::sync::Once;
+use std::time::{Duration, Instant};
+use wusel_match::ai::{self, About, Ai, Brain, Computer, Crew, Seat};
+use wusel_match::setup::Tribe;
+use wusel_match::{GameId, Match, Order};
+use wusel_net::show::{Past, Resumed};
+use wusel_s2::commands::Command;
+use wusel_s2::data::Nation;
+use wusel_s2::geometry::{Pt, Size};
+use wusel_s2::ground::{Land, S2Ground, Surface};
+use wusel_s2::settings::{PlayerSetup, Settings};
+
+/// Puts flags all over the place. Where the next one goes depends on all it did before.
+struct Flags(About);
+struct FlagsBrain(u32);
+
+impl Ai for Flags {
+    fn about(&self) -> &About {
+        &self.0
+    }
+    fn begin(&self, _: Seat, _: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
+        let known = memory.and_then(|m| m.try_into().ok()).map(u32::from_le_bytes);
+        Box::new(FlagsBrain(known.unwrap_or(1)))
+    }
+}
+
+impl Brain for FlagsBrain {
+    fn think(&mut self, m: &Match) -> Vec<Order> {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345 + m.tick());
+        if self.0 >> 16 & 7 == 0 { vec![flag(self.0 >> 20, self.0 >> 8)] } else { Vec::new() }
+    }
+    fn memory(&self) -> Vec<u8> {
+        self.0.to_le_bytes().to_vec()
+    }
+}
+
+fn flag(x: u32, y: u32) -> Order {
+    Order::S2(Command::SetFlag { at: Pt::new((x % 64) as u16, (y % 64) as u16) })
+}
+
+/// Somebody plays against that.
+struct Table {
+    game: Match,
+    crew: Crew,
+    pending: Vec<(u8, Order)>,
+    past: Past,
+}
+
+impl Table {
+    fn new() -> Table {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            ai::register(Flags(About {
+                id: "flags".into(),
+                name: "Flags".into(),
+                author: "Test".into(),
+                text: String::new(),
+                tribes: (0..3).map(|number| Tribe { game: GameId::S2, number }).collect(),
+                levels: vec!["normal".into()],
+                cheats: Vec::new(),
+                choices: Vec::new(),
+                original: false,
+            }))
+        });
+        let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
+        let players = [Nation::Romans, Nation::Vikings].map(PlayerSetup::human);
+        let mut game: Match = wusel_s2::State::new(Land::S2(land), &players, Settings::default()).unwrap().into();
+        game.set_computer(2, Some(Computer::new("flags", 1)));
+        let crew = Crew::default();
+        let past = Past::new(&game, &crew, 4 << 20);
+        Table { game, crew, pending: Vec::new(), past }
+    }
+
+    fn play(&mut self, ticks: u32, orders: impl Fn(u32) -> Option<Order>) {
+        for _ in 0..ticks {
+            self.pending.extend(orders(self.game.tick() + 1).map(|o| (1, o)));
+            let cmds = std::mem::take(&mut self.pending);
+            self.game.step(&cmds);
+            self.pending.extend(self.crew.think(&self.game));
+            self.past.played(&self.game, &cmds, &self.crew);
+        }
+    }
+
+    /// Until the picture is where it is wanted.
+    fn look(&mut self, tick: u32) -> u64 {
+        self.past.go(&self.game, tick);
+        let begin = Instant::now();
+        while !self.past.is_there() {
+            assert!(begin.elapsed().as_secs() < 60, "it never gets there");
+            self.past.advance(0.0, Duration::from_millis(20), |_| {});
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let shown = self.past.shown().unwrap_or(&self.game);
+        assert_eq!(shown.tick(), tick);
+        shown.state_hash()
+    }
+
+    fn go_on_with(&mut self, r: Option<Resumed>) {
+        let r = r.expect("a match to go on with");
+        (self.game, self.crew, self.pending) = (r.game, r.crew, r.orders);
+    }
+}
+
+fn mine(tick: u32) -> Option<Order> {
+    (tick % 90 == 5).then(|| flag(tick / 3, tick / 7))
+}
+
+/// What the match is like after every tick, if it is never turned back.
+fn played(ticks: u32, orders: impl Fn(u32) -> Option<Order>) -> Vec<u64> {
+    let mut t = Table::new();
+    let mut hashes = vec![t.game.state_hash()];
+    for _ in 0..ticks {
+        t.play(1, &orders);
+        hashes.push(t.game.state_hash());
+    }
+    hashes
+}
+
+#[test]
+fn back_and_forth() {
+    let hashes = played(2600, mine);
+    let mut t = Table::new();
+    t.play(2500, mine);
+    assert!(!t.past.is_back());
+    for tick in [1234, 1235, 1233, 0, 2499, 300] {
+        assert_eq!(t.look(tick), hashes[tick as usize], "tick {tick}");
+        assert!(t.past.is_back());
+    }
+    // it goes on from there by itself, and nothing is done to the match that is played
+    let mut seen = Vec::new();
+    let (_, part) = t.past.advance(105.0 * t.game.tick_ms() as f32 / 10.0, Duration::from_secs(5), |m| seen.push((m.tick(), m.state_hash())));
+    assert_eq!(seen, (301..=310).map(|n| (n, hashes[n as usize])).collect::<Vec<_>>());
+    assert!((part - 0.5 * t.game.tick_ms() as f32).abs() < 0.1, "{part}");
+    assert_eq!((t.game.tick(), t.game.state_hash()), (2500, hashes[2500]));
+    // to the end: the match itself is there again, and goes on as if nothing had been
+    t.look(2500);
+    t.past.advance(0.0, Duration::from_millis(20), |_| {});
+    assert!(!t.past.is_back());
+    t.play(100, mine);
+    assert_eq!(t.game.state_hash(), hashes[2600]);
+    assert_eq!(t.past.lines().len(), 1);
+}
+
+#[test]
+fn another_way() {
+    // (once in the middle between two states, once at one of them, once right after it)
+    let stride = 10_000 / Table::new().game.tick_ms();
+    for turn in [1500, 8 * stride, 8 * stride + 1] {
+        let (then, after) = (turn + 1000, turn + 600);
+        let first = played(then + 50, mine);
+        let other = |t: u32| if t <= turn { mine(t) } else { (t % 50 == 0).then(|| flag(t, t / 5)) };
+        let second = played(after + 50, other);
+        assert_ne!(first[after as usize], second[after as usize]);
+        let mut t = Table::new();
+        t.play(then, mine);
+        t.look(turn);
+        let r = t.past.resume(&t.game, &t.crew);
+        t.go_on_with(r);
+        assert_eq!((t.game.tick(), t.past.is_back()), (turn, false));
+        t.play(after - turn, other);
+        assert_eq!(t.game.state_hash(), second[after as usize], "turned back at {turn}");
+        let ways: Vec<_> = t.past.lines().iter().map(|w| (w.number, w.parted, w.end, w.now)).collect();
+        assert_eq!(ways, [(0, 0, then, false), (1, turn, after, true)]);
+        // both lines are whole: each can be looked at, and goes on as if it were the only one
+        assert_eq!(t.look(turn + 77), second[turn as usize + 77]);
+        let r = t.past.choose(0, &t.game, &t.crew);
+        t.go_on_with(r);
+        assert_eq!(t.game.state_hash(), first[then as usize]);
+        assert_eq!(t.look(turn + 77), first[turn as usize + 77]);
+        t.past.leave();
+        t.play(50, mine);
+        assert_eq!(t.game.state_hash(), first[then as usize + 50]);
+        let r = t.past.choose(1, &t.game, &t.crew);
+        t.go_on_with(r);
+        t.play(50, other);
+        assert_eq!(t.game.state_hash(), second[after as usize + 50]);
+        assert!(t.past.choose(1, &t.game, &t.crew).is_none() && t.past.choose(7, &t.game, &t.crew).is_none());
+    }
+}
+
+#[test]
+fn many_ways_have_an_end() {
+    let mut t = Table::new();
+    t.play(400, mine);
+    for n in 0..20 {
+        t.look(100 + n);
+        let r = t.past.resume(&t.game, &t.crew);
+        t.go_on_with(r);
+        t.play(30, mine);
+    }
+    let lines = t.past.lines();
+    assert_eq!((lines.len(), lines.last().unwrap().number, lines.last().unwrap().now), (12, 20, true));
+    // where nobody looks back there is nothing to resume
+    assert!(t.past.resume(&t.game, &t.crew).is_none());
+}

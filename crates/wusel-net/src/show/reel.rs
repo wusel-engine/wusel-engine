@@ -3,7 +3,7 @@
 //! Calculates a replay in the background: jumps, so that the window goes on meanwhile, and what
 //! people will probably want to see next, so that the next jump is short.
 
-use super::film::{read, write};
+use super::film::{nearest, write};
 use super::{Film, Shelf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -11,7 +11,7 @@ use wusel_match::{Match, Rulebook};
 
 /// Seconds between the states it keeps, and how far it calculates before and behind the place that
 /// is being watched.
-const STRIDE: u32 = 10;
+pub(super) const STRIDE: u32 = 10;
 const AHEAD: u32 = 90;
 const BEHIND: u32 = 60;
 /// A state of the recording is worth fetching if it saves so many seconds.
@@ -45,13 +45,8 @@ impl Shared {
         self.desk.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The nearest match up to `tick`: `own`, one from the shelf, or the beginning.
     fn nearest(&self, tick: u32, own: Option<Match>) -> Result<Match, String> {
-        let own = own.filter(|m| m.tick() <= tick);
-        match self.shelf.before(tick).filter(|(t, _)| own.as_ref().is_none_or(|m| m.tick() < *t)) {
-            Some((_, packed)) => read(&packed, &self.book),
-            None => own.map_or_else(|| self.film.begin(&self.book), Ok),
-        }
+        nearest(&self.film, &self.shelf, tick, own, &self.book)
     }
 }
 

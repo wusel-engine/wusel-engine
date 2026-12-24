@@ -518,6 +518,22 @@ impl Crew {
         orders
     }
 
+    /// Just loaded: what they wanted of the next tick, for whoever gives these orders at once.
+    /// (Else they come a tick later, with the next ones.)
+    pub fn take_orders(&mut self) -> Vec<(u8, Order)> {
+        std::mem::take(&mut self.kept.orders)
+    }
+
+    /// Just loaded: everybody sits down now, before the next tick, with what they remember.
+    pub fn wake(&mut self, m: &Match) {
+        for player in 1..=m.players() {
+            if let Some(computer) = m.guest_computer(player).filter(|_| !m.defeated(player)) {
+                let brain = self.sit_down(player, computer, m);
+                self.seats.insert(player, (computer.clone(), brain));
+            }
+        }
+    }
+
     fn sit_down(&mut self, player: u8, computer: &Computer, m: &Match) -> Box<dyn Brain> {
         let memory = self.kept.memories.remove(&player).filter(|(of, _)| of == computer).map(|(_, bytes)| bytes);
         let of_match = *self.kept.seed.get_or_insert_with(|| m.state_hash());
