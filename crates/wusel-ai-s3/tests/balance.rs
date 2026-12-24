@@ -5,8 +5,7 @@
 //! game, see `maps.rs`. `S3_MINUTES=20 S3_SEED=2` plays other matches. (The usual balancing is what
 //! `maps.rs` plays with: here only with `WUSEL_DEEP=1`, to compare.)
 
-mod common;
-
+use crate::common;
 use common::{MINUTE, Table, computer, deep};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;

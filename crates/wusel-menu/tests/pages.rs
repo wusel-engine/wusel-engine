@@ -3,8 +3,7 @@
 //! Every page in every size, skin and language, with a lot of data and with
 //! nearly none: nothing is cut, everything can be reached, back leads back.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, LANGUAGES, SKINS, screens};
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_menu::{KINDS, sample, world::World};

@@ -198,7 +198,7 @@ never from a freshly loaded copy. `wusel_match::stats` lists those of any game.
 
 Names are for ever, since people keep and share presets: `numbers.txt` in each
 of the three crates has all that ever were. `WUSEL_WRITE_NUMBERS=1` adds new
-ones: `cargo test -p wusel-game --test numbers`, the same for `wusel-s2`, and
+ones: `cargo test -p wusel-game --test all numbers::`, the same for `wusel-s2`, and
 `cargo test -p wusel-s3 --lib names_are_for_ever`. What a number is called, and
 what it means if the name does not say it, is in
 `crates/wusel-catalog/i18n/numbers/*.ftl` (`cargo test -p wusel-catalog --lib`
@@ -331,7 +331,7 @@ With an installation, `WUSEL_SAVE_FIXTURE=1 cargo test -p wusel-game --test
 save_format` keeps the state of the current version in a local folder
 (`WUSEL_SAVE_FIXTURES`), and `old_releases_load` loads every state kept
 there and plays it on. For the other games it is `WUSEL_SAVE_FIXTURE=1
-WUSEL_MATCH_FIXTURES=<folder> cargo test -p wusel-match --test maps
+WUSEL_MATCH_FIXTURES=<folder> cargo test -p wusel-match --test all maps::
 savegames`. These files contain map data: keep them local, never
 commit them. The same rule holds for the head of network savegames
 (`wusel_net::msg::Roster`).
@@ -414,7 +414,7 @@ versions take the first one.
 
 People may have thousands of presets. Each is one file in `presets/` of the player's folder
 (`wusel_options::Store` says what else is there), and nothing on a page may take longer because
-there are many: `cargo test -p wusel-menu --test walks thousands` measures it, and
+there are many: `cargo test -p wusel-menu --test all walks::thousands` measures it, and
 `wusel_menu::sample::many` is a world like that for tests and pictures.
 
 ## Clean room
@@ -522,6 +522,10 @@ while building it again costs as much as all its other questions together.
   waits for its turn). `ci.yml` takes the answer over if the same commit has been through it on a
   working branch (`wip/…`). A test that is slow without optimization asks
   `cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none()`.
+- **One program per crate.** The files in `tests/` are modules of `tests/all.rs`: a new file needs a
+  line there (`test-files.sh` says so if it is forgotten), and helpers are used as `crate::common`.
+  To build and link a program for each file took longer than to run them. One file of tests:
+  `cargo test -p wusel-game --test all numbers::`. Only `save_format` stands alone.
 - **No tests in programs.** `src/main.rs` and `src/bin/*.rs` are marked `test = false`: put what is
   worth a test into the library. `.github/scripts/test-files.sh` finds tests that would never run.
 

@@ -3,19 +3,7 @@
 //! and in a room with guests, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-#[path = "../../wusel-ui/examples/pages/app.rs"]
-#[allow(dead_code)]
-mod app;
-#[path = "../examples/pictures/desk.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../examples/pictures/real.rs"]
-#[allow(dead_code)]
-mod real;
-#[path = "../../wusel-ui/examples/pages/words.rs"]
-#[allow(dead_code)]
-mod words;
-
+use crate::{desk, real};
 use desk::every_size;
 use real::Desk;
 use std::{

@@ -2,16 +2,7 @@
 //! The toolkit's example pages in this skin, on every screen, checked by what
 //! the toolkit knows about them.
 
-#[path = "../../wusel-ui/examples/pages/app.rs"]
-#[allow(dead_code)]
-mod app;
-#[path = "../examples/pictures/desk.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../../wusel-ui/examples/pages/words.rs"]
-#[allow(dead_code)]
-mod words;
-
+use crate::{app, desk};
 use desk::{Blind, Desk, blind, screens};
 use std::{
     rc::Rc,

@@ -3,12 +3,7 @@
 //! Every page of the editor in all looks, languages and sizes: nothing is cut off, covered or
 //! too small for a finger, and nobody has forgotten a text.
 
-#[allow(dead_code)]
-#[path = "../examples/pictures/person.rs"]
-mod person;
-#[path = "../examples/pictures/scenes.rs"]
-mod scenes;
-
+use crate::{person, scenes};
 use person::{LANGUAGES, Person, island, screens, skin};
 use scenes::{SCENES, walk};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Mutex};

@@ -3,9 +3,7 @@
 //! What the menu has on the card after somebody has been on every page and has
 //! scrolled through its lists: not more than a phone can spare, in every look.
 
-mod desk;
-mod looks;
-
+use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LOOKS, wear_all};
 use std::time::Instant;

@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Readers for the data files of Widelands: tribes, world, add-ons and maps"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "wl-inspect"

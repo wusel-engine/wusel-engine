@@ -4,9 +4,7 @@
 //! from one person alone to twelve at this screen and thirty other machines,
 //! with short and long names, in every look, language and size.
 
-mod desk;
-mod looks;
-
+use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
 use std::collections::BTreeMap;

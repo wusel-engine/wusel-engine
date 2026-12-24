@@ -2,8 +2,7 @@
 //! opens over it, in every size and language, checked by what the toolkit
 //! knows about them.
 
-mod real;
-
+use crate::real;
 use real::{Desk, LANGUAGES, Watched, fonts, scenes, sizes};
 use std::rc::Rc;
 use wusel_input::device::PadButton as B;

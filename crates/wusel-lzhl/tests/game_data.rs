@@ -146,7 +146,7 @@ fn damaged_chunks() {
     assert!(slowest < Duration::from_secs(1));
 }
 
-/// Run alone: `cargo test --release --test game_data -- --ignored --nocapture speed`
+/// Run alone: `cargo test --release --test all game_data:: -- --ignored --nocapture speed`
 #[test]
 #[ignore = "measures time"]
 fn speed() {

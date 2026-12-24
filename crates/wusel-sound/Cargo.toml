@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Sound of all games: mixer, music, synthesizers for MIDI, what is heard when"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "wusel-sound"

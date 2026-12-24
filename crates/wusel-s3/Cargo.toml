@@ -7,6 +7,12 @@ description = "The Settlers III: rules and simulation, without graphics"
 publish = false
 
 # A workspace of its own until it moves to `crates/`.
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
 [[bin]]
 name = "s3-sim"
 path = "src/bin/s3-sim.rs"

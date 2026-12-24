@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "The map editor's document, tools, checks and files, without a window"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "wusel-map"

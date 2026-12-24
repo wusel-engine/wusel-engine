@@ -3,21 +3,11 @@
 //! The example pages of the toolkit in this skin: real texts in six
 //! languages, and pages this skin was not made for.
 
-#[path = "../../wusel-ui/examples/pages/app.rs"]
-mod app;
 #[path = "../../wusel-ui/examples/pages/desk.rs"]
 #[allow(dead_code)]
 mod desk;
-#[path = "../../wusel-ui/examples/pages/paper.rs"]
-mod paper;
-#[path = "../../wusel-ui/examples/pages/pictures.rs"]
-mod pictures;
-#[path = "../examples/pages/watched.rs"]
-#[allow(dead_code)]
-mod watched;
-#[path = "../../wusel-ui/examples/pages/words.rs"]
-mod words;
 
+use crate::{app, paper, pictures, watched, words};
 use desk::Desk;
 use std::rc::Rc;
 use wusel_input::device::PadButton as B;

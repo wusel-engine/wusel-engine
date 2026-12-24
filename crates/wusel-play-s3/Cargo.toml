@@ -4,6 +4,11 @@ description = "The Settlers III to play: rules, view, interface and input put to
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "s3-look"

@@ -3,15 +3,7 @@
 //! The real pages in this skin, in every size and language, for one person
 //! and for twelve, checked by what the toolkit knows about them.
 
-#[path = "../../wusel-menu/tests/desk/mod.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../examples/pages/scene.rs"]
-#[allow(dead_code)]
-mod scene;
-#[path = "../examples/pages/watched.rs"]
-mod watched;
-
+use crate::{desk, scene};
 use desk::Desk;
 use scene::{Look, SKIN, kinds, sit};
 use std::collections::HashSet;

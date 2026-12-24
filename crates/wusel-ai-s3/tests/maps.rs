@@ -4,8 +4,7 @@
 //! without it these tests do nothing. Without `--release` they take very long. An hour of each kind
 //! of computer player is always played, on the smallest of the maps; `WUSEL_DEEP=1` plays all.
 
-mod common;
-
+use crate::common;
 use common::{MINUTE, THINKING, Table, computer, deep};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;

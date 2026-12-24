@@ -2,18 +2,7 @@
 //! toolkit itself knows about them; and their behaviour, played with
 //! simulated controllers, mice and fingers.
 
-#[path = "../examples/pages/app.rs"]
-mod app;
-#[path = "../examples/pages/desk.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../examples/pages/paper.rs"]
-mod paper;
-#[path = "../examples/pages/pictures.rs"]
-mod pictures;
-#[path = "../examples/pages/words.rs"]
-mod words;
-
+use crate::{app, desk, words};
 use app::KINDS;
 use desk::{Desk, SKINS, screens, skin};
 use wusel_input::{

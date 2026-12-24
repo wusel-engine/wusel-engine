@@ -3,8 +3,7 @@
 //! in a room with guests and with a hundred players, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, screens};
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;

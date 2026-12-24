@@ -1,22 +1,7 @@
 //! The toolkit's example pages in this skin, in every language and size,
 //! checked by what the toolkit itself knows about them.
 
-#[path = "../../wusel-ui/examples/pages/app.rs"]
-#[allow(dead_code)]
-mod app;
-#[path = "../../wusel-ui/examples/pages/desk.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../../wusel-ui/examples/pages/paper.rs"]
-#[allow(dead_code)]
-mod paper;
-#[path = "../../wusel-ui/examples/pages/pictures.rs"]
-#[allow(dead_code)]
-mod pictures;
-#[path = "../../wusel-ui/examples/pages/words.rs"]
-#[allow(dead_code)]
-mod words;
-
+use crate::{app, desk, words};
 use app::KINDS;
 use desk::Desk;
 use std::{collections::HashSet, rc::Rc, time::Instant};
