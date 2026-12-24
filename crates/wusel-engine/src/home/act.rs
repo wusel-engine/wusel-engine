@@ -112,6 +112,11 @@ impl Home {
                 self.files_changed(r);
             }
             Out::WatchReplay(id) => self.acts.push(Act::Watch(id.into())),
+            Out::ShowReplay { id, door } => {
+                self.close_room();
+                let r = self.rooms.host_show(Path::new(&id), gather::vis(door), self.joining());
+                self.connecting(r);
+            }
             Out::KeepReplay { id, keep } => {
                 let r = replay::keep(Path::new(&id), keep);
                 self.files_changed(r);
@@ -314,7 +319,7 @@ impl Home {
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
                 if let Some(Room::Host { map: hosted, .. }) = &mut self.rooms.room {
-                    *hosted = map.clone();
+                    *hosted = Some(map.clone());
                 }
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));
@@ -488,6 +493,19 @@ impl Home {
         self.connecting(r);
     }
 
+    /// The people at this screen as others get to know them.
+    pub(super) fn joining(&self) -> Vec<Wish> {
+        let one = |p: &wusel_menu::world::Local| Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device };
+        // (the first one has the name of the account, and that is there already)
+        self.menu.world.people.iter().filter(|p| p.seat > 0).map(one).collect()
+    }
+
+    /// The people at this screen as those who watch something.
+    pub(super) fn watchers(&self) -> Vec<crate::table::Seat> {
+        let device = |seat| self.input.seats.device_name(seat, &self.input.devices);
+        self.menu.world.people.iter().map(|p| crate::table::Seat { player: None, name: p.name.clone(), device: device(p.seat) }).collect()
+    }
+
     fn friend(&mut self, op: friends::Op) {
         if let Some(b) = &self.browser {
             b.friend_op(op);
@@ -600,6 +618,10 @@ impl Home {
         crate::tr::sync_language();
         self.ui.language = crate::tr::language();
         self.ui.done_word = tr!("page-ok");
+        // (dates and what is new are words, too)
+        let w = &mut self.menu.world;
+        (w.replays, w.recent, w.news) = (gather::replays(), super::bench::recent(), gather::news(&w.update));
+        self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
     }

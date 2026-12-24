@@ -107,6 +107,8 @@ pub struct Table {
     observed: Vec<Observed>,
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
+    /// [`Table::set_before`].
+    before: Vec<&'static [wusel_input::action::Context]>,
     /// Of the running game frame.
     part: f32,
     /// The game frame of the last picture.
@@ -252,6 +254,7 @@ impl Table {
             size: (640, 480),
             observed: Vec::new(),
             area: None,
+            before: Vec::new(),
             part: 0.0,
             seen: state.now(),
             muted: false,
@@ -607,6 +610,14 @@ impl Table {
         place.eye.look_at(land, (x, y));
     }
 
+    /// Somebody else moves a seat's view: as in [`Self::views`].
+    pub fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        let alone = self.shared.among.is_none();
+        let Some(place) = self.places.get_mut(seat) else { return };
+        place.eye.center = if alone { place.land(&self.shared).keep(camera.center) } else { camera.center };
+        place.eye.zoom = camera.zoom / place.ui.scale() as f32;
+    }
+
     /// From now on the first seat's view is all there is, without an interface,
     /// around a place in pixels of the land; `zoom`: pixels of the screen for
     /// one of these. To be told before [`Self::frame`].
@@ -744,13 +755,27 @@ impl Table {
         out
     }
 
+    /// Something of the client goes before what the devices of each seat do here, such as the bar
+    /// of a replay: [`Out::Before`]. (Not while somebody writes.)
+    pub fn set_before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.before = all;
+    }
+
+    fn contexts(&self, place: &Place) -> Vec<wusel_input::action::Context> {
+        let own = place.contexts(&self.shared);
+        match self.before.get(place.number).filter(|_| !own.contains(&input_context::TEXT)) {
+            Some(before) => before.iter().copied().chain(own).collect(),
+            None => own,
+        }
+    }
+
     fn take_input(&mut self, state: &State, dt: f32) {
         let mut views = Vec::new();
         for place in &self.places {
             let area = place.area;
             views.push(input::View {
                 rect: Rect::new(area.x as f32, area.y as f32, area.w as f32, area.h as f32),
-                contexts: place.contexts(&self.shared),
+                contexts: self.contexts(place),
                 targets: Vec::new(),
             });
         }
@@ -761,6 +786,12 @@ impl Table {
                 if let input::Out::Seat(event) = out {
                     self.out.push(Out::Seat { seat: i, event });
                 }
+                continue;
+            }
+            if let input::Out::Act(act) = &out
+                && self.before.get(i).is_some_and(|b| b.contains(&act.context))
+            {
+                self.out.push(Out::Before { seat: i, act: *act });
                 continue;
             }
             self.input_of(state, i, out);

@@ -245,7 +245,7 @@ fn short() -> Vec<(String, Vec<String>)> {
 }
 
 fn news() -> Vec<News> {
-    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "2026-12-24".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
     let mut all = vec![
         of("0.3.0", true, &["One menu for all games.", "Campaigns of all games next to each other."]),
@@ -377,6 +377,7 @@ fn room(n: usize) -> Room {
         watchable: n % 2 == 0,
         running: n % 4 == 2,
         needs: (n % 3 == 2).then(|| needs(n / 3)),
+        replay: n % 5 == 3,
     }
 }
 
@@ -436,6 +437,12 @@ pub fn full() -> World {
         kept: n % 9 == 0,
         picture: (n % 3 > 0).then(|| Picture::Replay(format!("replay-{n}"))),
         needs: (n % 4 == 1).then(|| needs(n / 4)),
+        parent: (n % 5 == 2).then(|| (when(n + 1), 754)),
+        still: match n % 12 {
+            4 => Still::Here,
+            8 => Still::Left,
+            _ => Still::Over,
+        },
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };
