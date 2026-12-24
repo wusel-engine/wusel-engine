@@ -71,6 +71,19 @@ impl GameId {
             GameId::Wl => &[GameId::Wl],
         }
     }
+
+    /// The games whose rules a map of this one can be played by, its own first: then all tribes
+    /// of the match are of that game ([`Setup::set_rules`]).
+    pub fn rules(self) -> &'static [GameId] {
+        match self {
+            GameId::S1 => &[GameId::S1],
+            // (Widelands reads these maps, too)
+            GameId::S2 => &[GameId::S2, GameId::Wl],
+            GameId::S3 => &[GameId::S3],
+            GameId::S4 => &[GameId::S4],
+            GameId::Wl => &[GameId::Wl],
+        }
+    }
 }
 
 /// The map to play. Only the host needs its file: everybody else gets the
@@ -173,12 +186,14 @@ pub struct Setup {
     /// The changed numbers of buildings and units, from the host's preset. A
     /// campaign mission is played with the original ones.
     pub changes: AllChanges,
-    /// What a match of Widelands is about; the maps of other games have none.
+    /// What a match of Widelands is about; those of other games have none.
     pub wl: Option<WlGame>,
     /// Where the settlements begin.
     pub starts: Starts,
     /// How often the map is there side by side.
     pub repeat: Repeat,
+    /// Whose rules and tribes the match has, if not those of the map's game: see [`Setup::rules`].
+    pub rules: Option<GameId>,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -564,6 +579,9 @@ impl Setup {
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
         let before = std::mem::replace(&mut self.map, map).game;
         (self.campaign, self.mission) = (false, None);
+        let before_rules = self.rules.filter(|r| self.map.game.rules().contains(r) && self.map.game == before);
+        self.rules = before_rules.or_else(|| self.only_rules());
+        self.wl = (self.rules() == GameId::Wl).then(|| self.wl.unwrap_or_default());
         self.repeat = Repeat::default();
         (self.starts.now, self.starts.areas) = (None, Vec::new());
         let mut old = std::mem::take(&mut self.places);
@@ -583,7 +601,7 @@ impl Setup {
                 guise: None,
             });
             // (whoever was adopted elsewhere is at home here)
-            let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.map.game;
+            let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
             if p.fixed || fixed.is_some() || p.tribe.is_some_and(moves) {
                 // (here it can be the tribe whose pictures it had, or the same one by this game's rules)
                 let was = p.tribe.filter(|_| !p.fixed);
@@ -591,17 +609,7 @@ impl Setup {
             }
             p.fixed = fixed.is_some();
             p.at = None;
-            if let Some(old) = &p.computer {
-                let of_map = |t: &Tribe| t.game == self.map.game;
-                let can = ai::find(old).is_some_and(|a| match p.tribe {
-                    Some(tribe) => a.about().plays(tribe),
-                    None => a.about().tribes.iter().any(of_map),
-                });
-                if !can {
-                    let tribe = p.tribe.or_else(|| ai::tribes_of(&[self.map.game]).into_iter().next());
-                    p.computer = tribe.and_then(ai::stand_in).map(|new| Computer::like(&new.ai, old));
-                }
-            }
+            self.check_computer(&mut p);
             self.places.push(p);
         }
         self.check_tribes();
@@ -617,6 +625,70 @@ impl Setup {
                 self.people[i].place = self.place_for_new();
             }
         }
+    }
+
+    /// A computer player who cannot play the tribe here makes room for one who can.
+    fn check_computer(&self, p: &mut Place) {
+        let Some(old) = &p.computer else { return };
+        let game = self.rules();
+        let can = ai::find(old).is_some_and(|a| match p.tribe {
+            Some(tribe) => a.about().plays(tribe),
+            None => a.about().tribes.iter().any(|t| t.game == game),
+        });
+        if !can {
+            let tribe = p.tribe.or_else(|| ai::tribes_of(&[game]).into_iter().next());
+            p.computer = tribe.and_then(ai::stand_in).map(|new| Computer::like(&new.ai, old));
+        }
+    }
+
+    /// Whose rules the match has: those of the map's game, or on a map of Settlers II those of
+    /// Widelands, if its tribes play there.
+    pub fn rules(&self) -> GameId {
+        self.rules.filter(|_| !self.campaign).unwrap_or(self.map.game)
+    }
+
+    /// The games among whose rules the host can choose; more than one only on some maps.
+    pub fn all_rules(&self) -> &'static [GameId] {
+        let all = self.map.game.rules();
+        if self.campaign { &all[..1] } else { all }
+    }
+
+    /// If the host only has the files of another game that can play the map.
+    fn only_rules(&self) -> Option<GameId> {
+        let own = self.map.game;
+        let has = |g: &GameId| self.machines.first().is_some_and(|m| m.games.contains(g));
+        own.rules().iter().copied().find(has).filter(|g| *g != own)
+    }
+
+    /// Host: whose rules and tribes the match has. Everybody who has chosen a tribe gets the most
+    /// similar one, computer players one of the new game. False if the map cannot be played so.
+    pub fn set_rules(&mut self, game: GameId) -> bool {
+        if !self.all_rules().contains(&game) {
+            return false;
+        }
+        if game == self.rules() {
+            return true;
+        }
+        self.rules = (game != self.map.game).then_some(game);
+        self.wl = (game == GameId::Wl).then(WlGame::default);
+        let mut places = std::mem::take(&mut self.places);
+        for p in &mut places {
+            p.tribe = p.tribe.and_then(|t| same_kind(t, game));
+            (p.guise, p.at) = (None, None);
+            self.check_computer(p);
+        }
+        self.places = places;
+        self.check_tribes();
+        self.people.iter_mut().for_each(|p| p.ready = false);
+        true
+    }
+
+    /// The map as the match reads it, if that is not as the map's own game does.
+    pub(crate) fn converted(&self, map: &MapData, book: &Rulebook) -> Result<Option<MapData>, String> {
+        let (MapData::S2(m), GameId::Wl) = (map, self.rules()) else { return Ok(None) };
+        let stone_for = if wusel_options::value_in(&self.options, "mountain_stone") != 0 { self.players().len().max(1) } else { 0 };
+        let map = wusel_wl::from_s2::convert(m, &*book.wl("")?, stone_for as u32)?;
+        Ok(Some(MapData::Wl(Box::new(map))))
     }
 
     /// Host: more places than the map has, or fewer again. Only where people
@@ -908,8 +980,8 @@ impl Setup {
         let mut found = Vec::new();
         let all = ai::all();
         let mut all: Vec<_> = all.iter().map(|a| a.about()).filter(|a| a.tribes.iter().any(fits)).collect();
-        // whoever plays the map's game comes first
-        all.sort_by_key(|a| !a.tribes.iter().any(|t| t.game == self.map.game));
+        // whoever plays the match's own game comes first
+        all.sort_by_key(|a| !a.tribes.iter().any(|t| t.game == self.rules()));
         for ai in all {
             found.extend((1..=ai.levels.len() as u8).map(|level| Computer::new(&ai.id, level)));
         }
@@ -995,7 +1067,7 @@ impl Setup {
 
     /// The games whose tribes can take part on this map.
     pub(crate) fn playable(&self) -> &'static [GameId] {
-        let all = self.map.game.guests();
+        let all = self.rules().guests();
         if self.campaign { &all[..1] } else { all }
     }
 
@@ -1070,10 +1142,10 @@ impl Setup {
         }
     }
 
-    /// The games whose files every machine needs: the map's and those of all
-    /// tribes in play (every machine computes the whole match).
+    /// The games whose files every machine needs: the one whose rules the match has and those of
+    /// all tribes in play (every machine computes the whole match).
     pub fn games(&self) -> Vec<GameId> {
-        let mut g = vec![self.map.game];
+        let mut g = vec![self.rules()];
         g.extend(self.players().iter().filter_map(|&n| self.place(n)?.tribe).map(|t| t.game));
         g.sort();
         g.dedup();
@@ -1100,7 +1172,7 @@ impl Setup {
         }
         v.extend(self.too_large(&self.repeat));
         for m in &self.machines {
-            let game = |n: u8| self.place(n).and_then(|p| p.tribe).map_or(self.map.game, |t| t.game);
+            let game = |n: u8| self.place(n).and_then(|p| p.tribe).map_or(self.rules(), |t| t.game);
             let mut screens = self.people.iter().filter(|p| p.machine == m.number).filter_map(|p| p.place).map(game);
             if screens.next().is_some_and(|first| screens.any(|other| !share_a_screen(first, other))) {
                 v.push(Problem::Screens { machine: m.number });
@@ -1119,6 +1191,7 @@ impl Setup {
     /// everybody has). `random` comes from the host, so do the results. Tribes
     /// of another game than the map's are only drawn where no other will do.
     pub fn draw_tribes(&mut self, choices: &[Tribe], mut random: u64) {
+        let rules = self.rules();
         for n in self.players() {
             // a computer player gets one it can play
             let own = self.tribes(n);
@@ -1134,8 +1207,8 @@ impl Setup {
             {
                 choices.retain(|t| t.can_look_like(guise));
             }
-            if choices.iter().any(|t| t.game == self.map.game) {
-                choices.retain(|t| t.game == self.map.game);
+            if choices.iter().any(|t| t.game == rules) {
+                choices.retain(|t| t.game == rules);
             }
             if choices.iter().any(|t| *t != DARK_TRIBE) {
                 choices.retain(|t| *t != DARK_TRIBE);
@@ -1185,6 +1258,8 @@ impl Setup {
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let mut s = self.clone();
         s.check_tribes();
+        let (of_map, converted) = (map, s.converted(map, book)?);
+        let map = converted.as_ref().unwrap_or(map);
         for i in 0..s.places.len() {
             // people without a tribe play the first one
             if s.places[i].computer.is_none() && s.places[i].tribe.is_none() {
@@ -1208,6 +1283,9 @@ impl Setup {
             MapData::Wl(m) => s.begin_wl(m, book, seed),
             MapData::S1(world) => s.begin_s1(world, seed),
         }?;
+        if let (MapData::S2(land), Some(_)) = (of_map, &converted) {
+            m.scenery = Scenery::beside_widelands(land).map_err(|e| e.to_string())?;
+        }
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         s.check_guises();
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
@@ -1580,6 +1658,21 @@ fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
         (GameId::S4, 2 | 3) => Africans,
         _ => Romans,
     }
+}
+
+/// Who plays instead of a tribe when the whole match gets other rules: between Settlers II and
+/// Widelands the most similar one, all others are left to chance.
+fn same_kind(tribe: Tribe, game: GameId) -> Option<Tribe> {
+    // (numbers of Settlers II and of Widelands: the empire stands for the Romans, the barbarians
+    // for the Vikings, the atlanteans for the Japanese and the amazons for the Nubians)
+    const SAME: [(u8, u8); 4] = [(0, 1), (1, 0), (2, 2), (3, 4)];
+    let number = match (tribe.game, game) {
+        (a, b) if a == b => Some(tribe.number),
+        (GameId::S2, GameId::Wl) => SAME.iter().find(|s| s.0 == tribe.number).map(|s| s.1),
+        (GameId::Wl, GameId::S2) => SAME.iter().find(|s| s.1 == tribe.number).map(|s| s.0),
+        _ => None,
+    };
+    number.map(|number| Tribe { game, number })
 }
 
 /// The tribe of Settlers IV that is most like another game's.

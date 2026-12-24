@@ -5073,11 +5073,13 @@ dependencies = [
  "serde",
  "serde_json",
  "wusel-formats",
+ "wusel-formats-s2",
  "wusel-game",
  "wusel-match",
  "wusel-rules",
  "wusel-s2",
  "wusel-s3",
+ "wusel-wl",
 ]
 
 [[package]]
@@ -5480,6 +5482,7 @@ dependencies = [
  "bincode",
  "serde",
  "serde-reflection",
+ "wusel-formats-s2",
  "wusel-formats-wl",
  "wusel-layout",
  "wusel-lua",
