@@ -301,11 +301,11 @@ fn contents(b: &Body) -> String {
         Body::Items(l) => some(l.items.iter().map(|i| i.name.clone()).collect()),
         Body::Pick(k) => k.names.get(k.at).map_or(String::new(), |n| if k.name.is_empty() { n.to_string() } else { format!("{}: {n}", k.name) }),
         Body::Options(o) => {
-            let set = o.iter().filter(|e| e.changed).map(|e| match &e.value {
+            let set = o.iter().filter(|e| e.changed && !e.leads).map(|e| match &e.value {
                 Value::Choice { names, at } => names.get(*at).map_or(e.name.clone(), |n| format!("{}: {n}", e.name).into()),
                 _ => e.name.clone(),
             });
-            let set: Vec<Rc<str>> = set.collect();
+            let set: Vec<Rc<str>> = leading(o).map(Rc::from).into_iter().chain(set).collect();
             some(if set.is_empty() { o.iter().map(|e| e.name.clone()).collect() } else { set })
         }
         Body::Search { hint, .. } => hint.to_string(),

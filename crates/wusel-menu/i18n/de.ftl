@@ -394,6 +394,7 @@ page-people = Wer spielt hier?
 page-people-count = { $n } an diesem Bildschirm
 page-people-ready = { $ready } von { $n } bereit
 page-people-done = Weiter zur Partie
+page-hold-to = Zum Bestätigen halten: { $name }
 page-people-leave = Aussteigen
 page-people-leave-help = Wer das drückt, steigt aus.
 page-press-to-join = Zum Mitspielen eine Taste drücken

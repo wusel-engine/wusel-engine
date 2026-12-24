@@ -194,6 +194,20 @@ pub struct Setup {
     pub repeat: Repeat,
     /// Whose rules and tribes the match has, if not those of the map's game: see [`Setup::rules`].
     pub rules: Option<GameId>,
+    /// What the host calls the rules, for the others to read.
+    pub called: RulesName,
+}
+
+/// The preset a host plays with. It says nothing about the rules: they are in [`Setup::options`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RulesName {
+    /// Of a built-in one, or of the changed version of one: everybody reads its name in their language.
+    pub id: String,
+    /// Any other: what its owner calls it.
+    pub name: String,
+    /// The match has something else in places.
+    pub changed: bool,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.

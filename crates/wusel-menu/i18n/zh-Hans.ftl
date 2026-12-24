@@ -394,6 +394,7 @@ page-people = 谁在这里玩？
 page-people-count = 本屏 { $n } 人
 page-people-ready = 已准备 { $ready }/{ $n }
 page-people-done = 进入对局
+page-hold-to = 按住以确认：{ $name }
 page-people-leave = 退出
 page-people-leave-help = 谁按下它，谁就离开这局。
 page-press-to-join = 按任意键加入

@@ -395,6 +395,7 @@ page-people = Qui joue ici ?
 page-people-count = { $n } sur cet écran
 page-people-ready = Prêts : { $ready } sur { $n }
 page-people-done = À la partie
+page-hold-to = Maintiens pour confirmer : { $name }
 page-people-leave = Quitter
 page-people-leave-help = Celui qui appuie ici quitte la partie.
 page-press-to-join = Appuie sur un bouton pour jouer

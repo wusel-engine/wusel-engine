@@ -395,6 +395,7 @@ page-people = Who plays here?
 page-people-count = { $n } at this screen
 page-people-ready = { $ready } of { $n } ready
 page-people-done = On to the match
+page-hold-to = Hold to confirm: { $name }
 page-people-leave = Leave
 page-people-leave-help = Whoever presses this leaves the match.
 page-press-to-join = Press a button to join

@@ -22,7 +22,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -448,7 +448,7 @@ mod forms {
     use super::*;
     use wusel_match::GameId;
     use wusel_match::ai::{Cheat, Computer};
-    use wusel_match::setup::{Device, Map, Tribe, WlGame};
+    use wusel_match::setup::{Device, Map, RulesName, Tribe, WlGame};
 
     fn one_of_each() -> Vec<(&'static str, Msg)> {
         let text = |s: &str| s.to_string();
@@ -511,6 +511,7 @@ mod forms {
         s.mission = Some(("c".into(), "1".into()));
         s.wl = Some(WlGame::default());
         s.rules = Some(GameId::Wl);
+        s.called = RulesName { id: "vanilla".into(), name: "d".into(), changed: true };
         s
     }
 

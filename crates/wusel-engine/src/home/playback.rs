@@ -196,7 +196,7 @@ impl Playback {
             true => Value::Head,
             false => Value::Slider { v: *at as f32, from: 0.0, to: (*length).max(1) as f32, step: 1.0, unit: "".into() },
         };
-        let time = Entry { id: TIME, name: status.as_str().into(), help: "".into(), value, changed: false, off: v.seats.is_some() };
+        let time = Entry { id: TIME, name: status.as_str().into(), help: "".into(), value, changed: false, off: v.seats.is_some(), leads: false };
         page = page.with("time", Body::Options([time].into()));
         if !seats.is_empty() {
             page = page.with("seats", Body::Items(Items::new("seats", seats.into_iter().map(item).collect())));

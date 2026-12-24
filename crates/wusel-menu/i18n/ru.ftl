@@ -396,6 +396,7 @@ page-people = Кто здесь играет?
 page-people-count = За этим экраном: { $n }
 page-people-ready = Готовы: { $ready } из { $n }
 page-people-done = К игре
+page-hold-to = Удерживайте, чтобы подтвердить: { $name }
 page-people-leave = Выйти
 page-people-leave-help = Кто это нажмёт, выйдет из игры.
 page-press-to-join = Нажми кнопку, чтобы войти
