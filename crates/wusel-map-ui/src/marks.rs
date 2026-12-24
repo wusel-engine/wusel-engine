@@ -208,7 +208,7 @@ impl Pencil<'_> {
         let (right, down) = (hex(grid.w, 0), if grid.rows == Rows::Shifted { hex(grid.h / 2, grid.h) } else { hex(0, grid.h) });
         let here = grid.hex(0) - self.sight.copy(0);
         let around = if grid.wraps { -2..=2 } else { 0..=0 };
-        let every = self.thin * 9.0;
+        let every = self.thin * 10.0;
         let view = (self.sight.eye.size.0 as f32, self.sight.eye.size.1 as f32);
         let seen = |p: (f32, f32), by: f32| p.0 > -by && p.1 > -by && p.0 < view.0 + by && p.1 < view.1 + by;
         for (x, y) in around.clone().flat_map(|y| around.clone().map(move |x| (x, y))) {
@@ -221,17 +221,17 @@ impl Pencil<'_> {
                     let part = |a: i32, b: i32| (f64::from(a) + f64::from(b - a) * f64::from(n) / f64::from(steps)) as f32;
                     let p = self.sight.between((part(from.a, to.a), part(from.b, to.b)));
                     if seen(p, 4.0) {
-                        self.dot(p, self.thin * 1.1, [255, 236, 150, 210]);
+                        self.dot(p, self.thin * 2.2, [255, 228, 110, 245]);
                     }
                 }
             }
             for c in &centres {
                 let p = self.sight.screen(*c + by);
                 if seen(p, 40.0) {
-                    let r = self.thin * 6.0;
-                    self.out.push(Dot::new(Form::Ring, p, (r + self.thin, r + self.thin), [10, 10, 10, 210]));
-                    self.out.push(Dot::new(Form::Ring, p, (r, r), [255, 236, 150, 255]));
-                    self.dot(p, self.thin * 1.4, [255, 236, 150, 255]);
+                    let r = self.thin * 9.0;
+                    self.out.push(Dot::new(Form::Ring, p, (r + self.thin * 1.5, r + self.thin * 1.5), [10, 10, 10, 210]));
+                    self.out.push(Dot::new(Form::Ring, p, (r, r), [255, 228, 110, 255]));
+                    self.dot(p, self.thin * 2.6, [255, 228, 110, 255]);
                 }
             }
         }
