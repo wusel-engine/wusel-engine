@@ -14,3 +14,4 @@ wgpu = "30.0.1"
 wusel-drawings = { path = "../wusel-drawings" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-players = { path = "../wusel-players" }

@@ -273,6 +273,24 @@ impl Person {
         self.wait(0.3);
     }
 
+    /// Chooses what is called so from a list, however far down it is.
+    pub fn pick(&mut self, list: &str, word: &str) {
+        for _ in 0..30 {
+            let all = self.place_of(id(list)).unwrap_or_else(|| panic!("{list} is not there: {:?}", self.texts()));
+            let at = self.desk.interface().texts().iter().find(|t| &*t.text == word).map(|t| t.at.center());
+            if let Some(at) = at.filter(|p| all.contains(p.0, p.1)) {
+                self.press(MouseButton::Left, at);
+                self.wait(0.3);
+                return;
+            }
+            let (x, y) = all.center();
+            self.point(x, y);
+            self.wheel(-1.0);
+            self.wait(0.2);
+        }
+        panic!("{word} is not in {list}: {:?}", self.texts());
+    }
+
     pub fn wheel(&mut self, up: f32) {
         self.desk.input.devices.window(MOUSE, EventKind::Wheel { dx: 0.0, dy: up });
         self.wait(0.1);
@@ -364,8 +382,10 @@ impl Person {
         self.desk.interface().texts().iter().map(|t| t.text.to_string()).collect()
     }
 
+    /// On the page or in a message above it.
     pub fn reads(&mut self, part: &str) -> bool {
-        self.texts().iter().any(|t| t.contains(part))
+        let ui = self.desk.interface();
+        ui.texts().iter().chain(ui.floating()).any(|t| t.text.contains(part))
     }
 
     pub fn has(&mut self, what: &str) -> bool {

@@ -100,16 +100,14 @@ impl MapEntry {
 
 /// The entry for random maps of a game.
 pub fn random_maps(game: GameId) -> MapEntry {
+    let most = wusel_game::MAX_PLAYERS as u8;
     let maps = match game {
         GameId::S1 => RandomMaps { sizes: (1..=8).collect(), players: 1..=4, digits: Some(16) },
         // what `wusel_game::randmap::Params` accepts
-        GameId::S4 => {
-            let most = wusel_game::MAX_PLAYERS as u8;
-            RandomMaps { sizes: (256..=1024).step_by(64).collect(), players: 1..=most, digits: None }
-        }
-        GameId::S2 => RandomMaps { sizes: Vec::new(), players: 1..=7, digits: None },
-        GameId::S3 => RandomMaps { sizes: Vec::new(), players: 1..=20, digits: None },
-        GameId::Wl => RandomMaps { sizes: Vec::new(), players: 1..=8, digits: None },
+        GameId::S4 => RandomMaps { sizes: (256..=1024).step_by(64).collect(), players: 1..=most, digits: None },
+        GameId::S2 => RandomMaps { sizes: Vec::new(), players: 1..=most, digits: None },
+        GameId::S3 => RandomMaps { sizes: Vec::new(), players: 1..=most, digits: None },
+        GameId::Wl => RandomMaps { sizes: Vec::new(), players: 1..=most, digits: None },
     };
     let source = match game {
         GameId::S1 => "s1",

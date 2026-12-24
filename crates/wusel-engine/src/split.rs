@@ -267,6 +267,17 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// The name of the match where neither a map nor a savegame says it: what guests get, and
+    /// maps that are repeated.
+    pub fn named(mut self, title: &str) -> Screen {
+        for scene in self.views.iter_mut().map(|v| &mut v.scene).chain([&mut self.scene]) {
+            if scene.flow.info.title.is_empty() {
+                scene.flow.info.title = title.to_owned();
+            }
+        }
+        self
+    }
+
     /// `seats`: the people here; none: as the session says. `alone`: the window
     /// has room for one view only.
     pub fn open(

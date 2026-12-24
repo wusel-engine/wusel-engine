@@ -223,7 +223,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::First(Leaf::FoodChain) => chain(&mut s, FOOD_CHAIN, &FOOD_DIALS),
         Window::First(Leaf::MaterialChain) => chain(&mut s, MATERIAL_CHAIN, &MATERIAL_DIALS),
         Window::Statistics => comparison(&mut s, state),
-        Window::First(Leaf::Faces) => faces(&mut s),
+        Window::First(Leaf::Faces) => faces(&mut s, state),
         Window::Merchandise => production(&mut s, state),
         Window::Post => message(&mut s),
         Window::First(Leaf::Ground(at)) => ground(&mut s, at),
@@ -943,13 +943,15 @@ fn comparison(s: &mut Sheet, state: &State) -> usize {
     pattern::STRIPES
 }
 
-/// Who has which colour.
-fn faces(s: &mut Sheet) -> usize {
+/// Who has which colour, four at a time.
+fn faces(s: &mut Sheet, state: &State) -> usize {
     let players = s.cx.game.players();
-    for i in 0..4 {
-        let (x, y) = (64 * (i as i32 % 2), 72 * (i as i32 / 2));
+    let pages = players.len().div_ceil(4).max(1);
+    let page = state.page % pages;
+    for n in 0..4 {
+        let (i, x, y) = (page * 4 + n, 64 * (n as i32 % 2), 72 * (n as i32 / 2));
         let player = players.get(i).filter(|p| p.alive);
-        let [r, g, b] = players.get(i).map_or(super::COLORS[i], |p| p.color);
+        let [r, g, b] = players.get(i).map_or(super::COLORS[n], |p| p.color);
         s.add(crate::item::fill(rect(x, y, 64, 72), [r, g, b, 255]));
         let face = player.map_or(sign::DOOR, |p| super::face(p.computer.then_some(p.portrait)));
         s.icons(&[(face, x + 16, y + 4)]);
@@ -959,6 +961,9 @@ fn faces(s: &mut Sheet) -> usize {
         }
     }
     s.area(rect(0, 0, 128, 144), Act::Open(Window::Statistics));
+    if pages > 1 {
+        s.turn(0, Act::Page((page + 1) % pages));
+    }
     pattern::STRIPES
 }
 
@@ -1480,13 +1485,17 @@ fn options(s: &mut Sheet) -> usize {
         s.slider(4, y + 20, setting, value.min(100), 100);
     }
     s.press(6, 82, sign::LOAD, Act::Open(Window::Load));
-    if !s.cx.texts().keys.is_empty() {
-        s.add(Item::new(rect(16, 108, 96, 14), Kind::Button {
-            face: Face::Bare,
-            show: Show::Text(s.cx.t(182).to_string(), Font::Small),
-            on: false,
-        }))
-        .act = Act::Open(Window::Keyboard);
+    let keys = !s.cx.texts().keys.is_empty();
+    let ours = s.cx.has_settings();
+    for (_, y, name, act) in [
+        (keys, 108, s.cx.t(182), Act::Open(Window::Keyboard)),
+        (ours, 124, s.cx.own(Word::Settings), game(Action::Settings)),
+    ]
+    .into_iter()
+    .filter(|e| e.0)
+    {
+        let show = Show::Text(name.to_string(), Font::Small);
+        s.add(Item::new(rect(16, y, 96, 14), Kind::Button { face: Face::Bare, show, on: false })).act = act;
     }
     s.turn(0, Act::Open(Window::MainMenu));
     s.exit();

@@ -91,8 +91,16 @@ pub fn general(page: &Page, room: &Room) -> Node {
             away = Some(s.centre.remove(n));
         }
     }
-    if low {
+    // more than a few words need a row of their own, which has to be left by a table
+    let words: usize = s.more.iter().map(|p| items(p).len()).sum();
+    let table = s.centre.iter().any(|p| matches!(p.body, Body::People(_)));
+    if low || words > 3 && table && room.h < 1040.0 {
         hidden.append(&mut s.more);
+    }
+    // with the largest letters a table and what can be done fill the page (these
+    // get a button of their own, which there is only if nothing else is hidden)
+    if table && room.h < 600.0 && hidden.is_empty() {
+        hidden.append(&mut s.tabs);
     }
     // to talk one needs room for more than what can be done
     let line = room.finger.max(64.0) + 12.0;

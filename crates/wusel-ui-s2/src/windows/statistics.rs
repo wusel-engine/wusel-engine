@@ -76,11 +76,15 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
     let period = period_of(state);
     // Every player can be left out: the window remembers whom.
     let closed = |i: usize| !cx.game.shows_statistics(i);
-    let hidden = |i: usize| i < 8 && state.flag(i as u8) || closed(i);
+    let hidden = |i: usize| state.hidden.contains(i) || closed(i);
+    // A crowd is shown eight at a time, and oneself always.
+    let (each, many) = (if players.len() > 10 { 8 } else { players.len().max(1) }, players.len() > 10);
+    let page = state.page.min((players.len().max(1) - 1) / each);
+    let here = page * each..((page + 1) * each).min(players.len());
     let curves = players
         .iter()
         .enumerate()
-        .filter(|(i, _)| !hidden(*i))
+        .filter(|(i, _)| !hidden(*i) && (here.contains(i) || *i == cx.game.me()))
         .map(|(i, p)| (p.color, cx.game.statistics(i, kind, period)))
         .collect();
     let small = cx.is_small();
@@ -88,14 +92,22 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
     let from_lowest = cx.opt.statistics_from_lowest && state.count != 0;
     diagram(&mut l, at, cx.t(520 + state.tab % 8), curves, period, from_lowest);
     // Seven players and more need narrower portraits.
-    let n = players.len().max(1) as i32;
-    let w = (232 / n).min(34);
+    let n = here.len().max(1) as i32;
+    let w = if many { 25 } else { (232 / n).min(34) };
+    if many {
+        let last = (players.len() - 1) / each;
+        for (x, pic, to) in [(10, 1, page.checked_sub(1)), (227, 2, Some(page + 1).filter(|p| *p <= last))] {
+            let g = l.group(x, 22, 15, 47);
+            g.under = false;
+            g.add(icon(rect(0, 0, 15, 47), Grey, io::FIRST + pic, "", Act::Page(to.unwrap_or(page))).off_if(to.is_none()));
+        }
+    }
     let g = l.group(126 - n * w / 2, 22, n * w, 60);
     g.under = false;
-    for (i, p) in players.iter().enumerate() {
-        let x = i as i32 * w;
+    for (i, p) in players.iter().enumerate().filter(|(i, _)| here.contains(i)) {
+        let x = (i - here.start) as i32 * w;
         let face = Pic::io(io::PORTRAITS + p.portrait as usize % 13);
-        let act = if i < 8 && !closed(i) { Act::Flip(i as u8) } else { Act::Nothing };
+        let act = if closed(i) { Act::Nothing } else { Act::Hide(i as u8) };
         let tip = if closed(i) { format!("{}: {}", p.name, cx.own(Word::Hidden)) } else { p.name.clone() };
         let mut b = button(rect(x, 0, w, 47), Grey, Show::Pic(face), &tip, act);
         if hidden(i) {
@@ -108,13 +120,15 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
             b = b.face(crate::item::Face::Flat(Grey));
         }
         g.add(b);
-        for (n, ally) in players.iter().enumerate().filter(|(n, a)| *n != i && a.ally && p.ally).enumerate() {
+        for (n, ally) in players.iter().enumerate().filter(|(n, a)| *n != i && a.ally && p.ally).take(w as usize / 5).enumerate() {
             let c = ally.1.color;
             let at = rect(x + 1 + 5 * n as i32, 1, 4, 6);
             g.add(crate::item::fill(at, [c[0], c[1], c[2], 255]));
         }
         g.add(crate::item::fill(rect(x, 47, w, 12), [p.color[0], p.color[1], p.color[2], 255]));
         let name = if p.computer { "COMP".into() } else { format!("# {}", i + 1) };
+        // (which computer player it is, where there is more than one page of them)
+        let name = if many { (i + 1).to_string() } else { name };
         g.add(text(rect(x, 48, w, 10), name, Font::Small).center());
     }
     let (bw, bh, cols) = if small { (40, 34, 5) } else { (27, 30, 8) };

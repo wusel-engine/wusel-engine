@@ -149,7 +149,11 @@ pub struct GeneralInfo {
     pub game_type: u32,
     pub player_count: u32,
     pub start_resources: u32,
+    /// The width; the maps of the game are square.
     pub size: u32,
+    /// Differs from the width only on land made by this engine; the maps of
+    /// the game have 0 here.
+    pub height: u32,
     /// Map flags; 0x200 = Mission CD 2 texture set.
     pub flags: u16,
 }
@@ -209,6 +213,10 @@ impl MapFile {
         let player_count = r.u32()?;
         let start_resources = r.u32()?;
         let size = r.u16()? as u32;
+        let height = match r.u16()? {
+            0 => size,
+            h => h as u32,
+        };
         r.seek(0x14);
         let flags = r.u16()?;
         Ok(GeneralInfo {
@@ -216,17 +224,18 @@ impl MapFile {
             player_count,
             start_resources,
             size,
+            height,
             flags,
         })
     }
 
     pub fn landscape(&self) -> Result<Landscape> {
-        let size = self.general()?.size;
+        let (w, h) = self.general().map(|g| (g.size, g.height))?;
         let c = self
             .chunk(kind::LANDSCAPE)
             .ok_or_else(|| Error::Invalid("no landscape chunk".into()))?;
         let d = self.unpack(c)?;
-        let n = size as usize * size as usize;
+        let n = w as usize * h as usize;
         if n == 0 {
             return Err(Error::Invalid("a map without land".into()));
         }
@@ -247,7 +256,7 @@ impl MapFile {
                 flags: b[3],
             })
             .collect();
-        Ok(Landscape { w: size, h: size, tiles })
+        Ok(Landscape { w, h, tiles })
     }
 }
 

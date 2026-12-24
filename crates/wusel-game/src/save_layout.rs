@@ -73,6 +73,12 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     if from < 7 {
         more_goods(g);
     }
+    if from < 7 && !g.ai.res.sq.is_empty() {
+        // whose land the squares are was a table with a place for each of twenty players
+        let cursor = g.ai.res.cursor;
+        g.ai_resmap_full();
+        g.ai.res.cursor = cursor;
+    }
 }
 
 /// Lists with a place for every good, from a time with fewer goods.

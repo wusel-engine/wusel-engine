@@ -5,7 +5,7 @@
 use super::named;
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_match::setup::Device;
-use wusel_ui::{draw::Pic, node::Sign, page::*, ui::{Event, Ui, What}};
+use wusel_ui::{node::Sign, page::*, ui::{Event, Ui, What}};
 use wusel_input::action::Action;
 
 /// The sign of what somebody plays with.
@@ -18,21 +18,12 @@ pub(crate) fn device(d: Device) -> Sign {
 }
 
 impl Menu {
-    /// Where a saved game takes place, for one that has no picture of its own.
-    fn scene_of(&self, save: &str) -> Option<Pic> {
-        let s = self.world.saves.iter().find(|s| s.id == save)?;
-        if let Some((campaign, mission)) = &s.mission {
-            return self.pic(Picture::Mission(campaign.clone(), mission.clone()));
-        }
-        let map = self.world.maps.iter().find(|m| !s.map.is_empty() && self.cat(&m.name) == s.map)?;
-        self.pic(Picture::Map(map.path()?.into()))
-    }
-
     pub(crate) fn start(&self) -> Page {
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = &w.last {
-            let pic = last.save.as_ref().and_then(|s| self.pic(Picture::Save(s.clone())).or_else(|| self.scene_of(s)));
+            let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
+            let pic = save.and_then(|s| self.pic(s.picture.clone()?));
             let note = Menu::line(&[&last.title, &last.note]);
             main.push(Item { note: note.into(), pic, ..self.button("continue", "continue", Some(Sign::Right), Rank::Main) });
         }

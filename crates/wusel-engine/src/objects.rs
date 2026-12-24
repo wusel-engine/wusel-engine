@@ -4,7 +4,7 @@
 use crate::landscape::{point_pos, TILE_W};
 use crate::sprite::{Atlas, SpriteRef};
 use wusel_formats::defines::{self, MAP_OBJECT_ANIMATION_JOBS, MAP_OBJECT_TYPES};
-use wusel_formats::gfx::GfxFile;
+use wusel_formats::gfx::{GfxFile, is_player_colored};
 use std::collections::HashMap;
 
 pub(crate) const OBJECTS_SET: u32 = 5;
@@ -18,6 +18,8 @@ pub struct SpriteCache {
     pub finer: bool,
     /// Those of Settlers III (`crate::guise`), if they were asked for; `Some(None)`: there are none.
     pub(crate) faces: Option<Option<Box<crate::guise::Faces>>>,
+    /// The colours of the players it is asked for.
+    pub(crate) worn: crate::worn::Worn,
 }
 
 impl SpriteCache {
@@ -28,6 +30,7 @@ impl SpriteCache {
             hd: None,
             finer: false,
             faces: None,
+            worn: Default::default(),
         }
     }
 
@@ -43,7 +46,7 @@ impl SpriteCache {
                 let card = gpu.adapter.get_info().device_type;
                 let budget = crate::hd::budget(crate::options::value("hd_memory"), card);
                 log::info!("HD graphics: up to {} MB on the card, {form:?}", budget >> 20);
-                Self { atlas: Atlas::with_fine(&gpu.device, budget), map: HashMap::new(), hd: Some(hd), finer: false, faces: None }
+                Self { atlas: Atlas::with_fine(&gpu.device, budget), hd: Some(hd), ..Self::new(&gpu.device) }
             }
             None => Self::new(&gpu.device),
         }
@@ -51,6 +54,10 @@ impl SpriteCache {
 
     /// Before the first view of a frame is drawn (`crate::hd::Hd::update`).
     pub fn begin_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
+        // (settlers in the colours of many players need more and more room)
+        if let Some(gone) = self.atlas.make_room() {
+            self.map.retain(|_, s| s.page != gone);
+        }
         if let (Some(hd), Some(store)) = (&mut self.hd, self.atlas.fine()) {
             hd.update(store, device, queue, scale);
         }
@@ -98,11 +105,14 @@ impl SpriteCache {
         image: usize,
         player: u8,
     ) -> Option<SpriteRef> {
+        let player = self.worn.color(player);
         if let (true, Some(hd), Some(store)) = (self.finer, &mut self.hd, self.atlas.fine()) {
             if let Some(s) = hd.get(store, gfx, image, player) {
                 return Some(s);
             }
         }
+        // (one picture for all players where it has nothing of their colour)
+        let player = if is_player_colored(gfx.number) { player } else { 0 };
         let key = (gfx.number, image, player);
         if let Some(s) = self.map.get(&key) {
             return Some(*s);
@@ -127,14 +137,12 @@ impl SpriteCache {
                 p[3] = shadow;
             }
         }
-        let mut s = self.atlas.add(
-            device,
-            queue,
-            img.width,
-            img.height,
-            &rgba,
-            [-img.left as f32 * scale, -img.top as f32 * scale],
-        );
+        let offset = [-img.left as f32 * scale, -img.top as f32 * scale];
+        let mut s = if is_player_colored(gfx.number) {
+            self.atlas.add_loose(device, queue, (img.width, img.height), &rgba, offset)
+        } else {
+            self.atlas.add(device, queue, img.width, img.height, &rgba, offset)
+        };
         s.size = [img.width as f32 * scale, img.height as f32 * scale];
         self.map.insert(key, s);
         Some(s)

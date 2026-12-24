@@ -374,3 +374,33 @@ fn the_first_game_by_mouse() {
         desk.draw("first");
     }
 }
+
+/// All settings from the options window of the first game: with the option for everybody,
+/// without it still for whoever plays with fingers and has buttons for that.
+#[test]
+fn settings_in_the_first_game() {
+    use wusel_play_s2::Out;
+    let Some(((folder, state), gpu)) = new_land().zip(gpu()) else { return };
+    let mut desk = Desk::first(gpu, folder, state, &[Some(0)], Options::recommended(), (1280, 960));
+    let button = |act: &Act| matches!(act, Act::Game(Action::Settings));
+    for (all, touch, finger, there) in [(true, false, false, true), (false, true, false, false), (false, true, true, true), (false, false, true, false)] {
+        let mut options = Options::recommended();
+        (options.ui.settings, options.ui.touch_settings) = (all, touch);
+        let state = desk.state.clone();
+        desk.table.set_options(&desk.gpu, &state, options);
+        if finger {
+            desk.finger(1, TouchPhase::Down, (5.0, 5.0));
+            desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));
+        }
+        desk.table.open(&state, 0, Window::GameMenu);
+        desk.wait(0.5);
+        let at = desk.find_control(0, button);
+        assert_eq!(at.is_some(), there, "{all} {touch} {finger}");
+        desk.draw(&format!("first-settings-{all}-{touch}-{finger}"));
+        if let Some(at) = at {
+            desk.outs.clear();
+            if finger { desk.tap(at) } else { desk.click(at) }
+            assert_eq!(desk.outs.iter().filter(|o| matches!(o, Out::Settings)).count(), 1);
+        }
+    }
+}

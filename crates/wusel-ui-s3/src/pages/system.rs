@@ -6,7 +6,7 @@ use crate::{
     game::{Action, Color, Hearers, MapShow, Message, Setting, Words},
     geom::rect,
     item::{Act, Item, Kind, button, text, title, visible_rows, words},
-    layout::Sheet,
+    layout::{PAGE, Sheet},
     look::{Look, fill},
     paint::GREY,
     words::{Language, Word},
@@ -118,12 +118,17 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.look_switch {
         all.push((cx.word(Word::OtherPictures), Act::Game(Action::SwitchLook), false));
     }
+    if cx.options.all_settings || cx.touch && cx.options.touch_settings {
+        all.push((cx.word(Word::AllSettings), Act::Game(Action::AllSettings), false));
+    }
     if cx.small {
         all.push((cx.t(144), Act::Show(Page::Players), false));
     }
     all.push((cx.t(260), Act::Show(Page::Quit), false));
+    // (closer together if they would not fit)
+    let step = ((PAGE.1 - 4 - 32 - 30) / (all.len() as i32 - 1)).min(40);
     for (i, (label, act, off)) in all.into_iter().enumerate() {
-        let g = s.group(6, 30 + 40 * i as i32, 144, 32);
+        let g = s.group(6, 30 + step * i as i32, 144, 32);
         g.add(words(rect(0, 0, 144, 32), label, act).off_if(off));
     }
     s

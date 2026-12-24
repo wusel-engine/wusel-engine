@@ -68,6 +68,19 @@ fn column_row(grid: &Grid, p: Hex) -> (i32, i32) {
     }
 }
 
+/// The size nearest to `size` that can be divided into so many equal parts
+/// ([`Symmetry::Repeat`]), rather a larger one. `None`: there is none.
+pub fn dividing_size(ground: Game, (w, h): (u16, u16), across: u16, down: u16) -> Option<(u16, u16)> {
+    let near = |n: u16, fits: &dyn Fn(u16) -> bool| {
+        (0..=i32::from(crate::doc::MAX_SIDE)).flat_map(|d| [i32::from(n) + d, i32::from(n) - d]).filter_map(|n| u16::try_from(n).ok()).find(|n| fits(*n))
+    };
+    let fits = |w: u16, h: u16| check_size(ground, w, h).is_ok() && Grid::new(ground, w, h).divides(across.into(), down.into());
+    // (each side for itself: the other one is given something that surely fits)
+    let high = |h: u16| fits(across.saturating_mul(crate::doc::MIN_SIDE), h);
+    let h = near(h, &high)?;
+    Some((near(w, &|w| fits(w, h))?, h))
+}
+
 /// Copies one part of the map to all others, so that it becomes exactly
 /// symmetric. Of all images of a point the first one counts, so the upper
 /// left part stays as it is.
@@ -109,7 +122,7 @@ pub fn make_symmetric(doc: &Document, how: Symmetry) -> Result<Document> {
         if images.of(&grid, i).iter().all(|p| p.0 >= i) {
             let name = e.doc().names().get(t.name).to_owned();
             // its owner becomes the first of a group, the others follow
-            let owner = t.owner.checked_sub(1).map_or(0, |p| p / parts as u8 * parts as u8 + 1);
+            let owner = t.owner.checked_sub(1).map_or(0, |p| (usize::from(p) / parts * parts + 1) as u8);
             e.place_thing(&name, crate::doc::Thing { owner, ..t })?;
         }
     }

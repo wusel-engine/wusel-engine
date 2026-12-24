@@ -31,6 +31,34 @@ fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font) -> i32 {
     at
 }
 
+/// Everybody's number above their military buildings, as far as they can be seen: colours alone
+/// do not tell many players apart.
+pub fn numbers(place: &Place, a: Around, p: &mut Painter) {
+    if !a.shared.numbers() || place.me.eye.zoom < 0.3 {
+        return;
+    }
+    let (width, height) = place.ui.size();
+    let scale = place.ui.scale() as f32;
+    let eyes = &a.shared.viewers[place.me.viewer].eyes;
+    let heights = eyes.scene.land.heights();
+    let high = p.look.height(Font::Text, p.size);
+    for b in a.state.buildings.iter().filter(|b| b.kind.is_military() && eyes.sees(b.pos)) {
+        let (x, y) = b.pos.xy();
+        let [x, y] = place.me.eye.to_view(heights.place(x, y)).map(|v| (v / scale) as i32);
+        if x < 0 || y < 0 || x > width || y > height {
+            continue;
+        }
+        let Some(who) = a.shared.who.get(usize::from(b.player)) else { continue };
+        let text = (u32::from(b.player) + 1).to_string();
+        // below the door
+        let (wide, y) = (p.look.width(Font::Text, p.size, &text) + 6, y + (10.0 * place.me.eye.zoom) as i32);
+        let [r, g, b] = who.color;
+        p.fill(rect(x - wide / 2 - 1, y - 1, wide + 2, high + 2), [0, 0, 0, 200]);
+        p.fill(rect(x - wide / 2, y, wide, high), [r, g, b, 255]);
+        p.text(Font::Text, &text, x, y, Align::Center, wusel_players::color::ink(who.color));
+    }
+}
+
 /// The client's banner and the state of the seat. Above everything.
 pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
     let (width, height) = place.ui.size();

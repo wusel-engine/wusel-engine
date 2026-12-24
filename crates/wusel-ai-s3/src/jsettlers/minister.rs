@@ -49,6 +49,8 @@ pub struct Situation<'a> {
     pub soldiers: u32,
     /// See [`super::Fixes::quick_start`].
     pub quick_start: bool,
+    /// See [`super::Fixes::right_food`].
+    pub right_food: bool,
     /// Buildings of all enemies together, and how many enemies there are.
     pub enemies: Option<(&'a PerKind, u32)>,
 }
@@ -192,6 +194,10 @@ impl List<'_> {
         if self.s.quick_start {
             self.add_all(&[LJ, SC, Sawmill, LJ, SC, LJ, FO, HOUSE, LJ]);
             self.add_all(&[Fisher, CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Farm, Fisher]);
+            if self.s.right_food {
+                self.add_all(&[Waterworks, Mill, Baker, CoalMine, IronMine, Weaponsmith, Barrack]);
+                self.add_all(&[Farm, PigFarm, Slaughterhouse]);
+            }
         }
         match self.s.goods {
             Goods::High if likes_stone => {

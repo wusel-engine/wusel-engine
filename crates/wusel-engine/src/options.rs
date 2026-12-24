@@ -48,6 +48,8 @@ pub fn offered(o: &Opt) -> bool {
         "auto_updates" => !crate::platform::get().manages_updates(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
+        // these looks have no evening
+        "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
         _ => true,
     }
@@ -282,7 +284,21 @@ fn originals(a: &Active, kind: Pictures) -> bool {
 /// The key for other pictures does something. (The player's own preset counts
 /// in a campaign, too: pictures change no rules.)
 pub fn may_switch_pictures() -> bool {
-    !forced_vanilla() && find("look_switch").is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
+    players_own("look_switch")
+}
+
+/// The settings can be opened during a match, with a key and a button.
+pub fn may_open_settings() -> bool {
+    players_own("match_settings")
+}
+
+/// Whoever plays with fingers has buttons for what is a key elsewhere.
+pub fn has_touch_buttons() -> bool {
+    players_own("touch_buttons")
+}
+
+fn players_own(key: &str) -> bool {
+    !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
 }
 
 /// From the originals to the other pictures or back, until the player does it

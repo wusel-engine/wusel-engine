@@ -237,6 +237,7 @@ pub struct Desk {
     pub(crate) search: String,
     pub(crate) texts_in: usize,
     pub(crate) new_size: (u16, u16),
+    pub(crate) tiles: Tiles,
     pub(crate) recipe: Option<Box<wusel_mapgen::Recipe>>,
     pub(crate) made: Made,
     /// Maps to choose from, each with its seed.
@@ -290,6 +291,22 @@ pub(crate) struct Recent {
     pub things: Vec<String>,
 }
 
+/// What is chosen on the page of symmetries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tiles {
+    pub across: u16,
+    pub down: u16,
+    pub mirrored: bool,
+    /// Done to the whole map at once instead of kept while painting.
+    pub once: bool,
+}
+
+impl Default for Tiles {
+    fn default() -> Self {
+        Tiles { across: 2, down: 2, mirrored: false, once: false }
+    }
+}
+
 /// A small picture that is made when a page first shows it.
 #[derive(Clone, Debug)]
 pub(crate) enum Small {
@@ -298,6 +315,7 @@ pub(crate) enum Small {
     /// Natural things: name of the picture, and what kind it is.
     Growth(String, wusel_map::names::ObjectKind),
     Thing(String),
+    Pattern(wusel_map::doc::Game, Symmetry),
 }
 
 /// Seconds between copies that nobody asked for.
@@ -378,6 +396,7 @@ impl Desk {
             search: String::new(),
             texts_in: 0,
             new_size: (0, 0),
+            tiles: Tiles::default(),
             recipe: None,
             made: Made::default(),
             four: Vec::new(),
@@ -1574,6 +1593,7 @@ impl Desk {
         for s in &self.shows {
             p.layer(*s, &self.study);
         }
+        p.lines(self.ed.images());
         if !self.selection.is_empty() && self.hand.kit == Kit::Select {
             p.cells(&self.selection, [255, 255, 255, 80]);
         }
@@ -1727,6 +1747,10 @@ impl Desk {
                 Small::Patch(c) => look::patch(c),
                 Small::Coin(c) => look::coin(c),
                 Small::Growth(name, kind) => self.canvas.picture(&name).map_or_else(|| look::growth(&name, kind), look::framed),
+                Small::Pattern(game, s) => match wusel_map::pattern::draw(game, s, look::PATTERN.0, look::PATTERN.1) {
+                    Some(p) => Image { w: p.width, h: p.height, rgba: p.rgba },
+                    None => look::patch([150; 3]),
+                },
                 Small::Thing(name) => self.canvas.picture(&name).map_or_else(|| look::coin([150; 3]), look::framed),
             };
             self.give(pic, image);

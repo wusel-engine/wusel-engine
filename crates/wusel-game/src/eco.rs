@@ -178,10 +178,12 @@ impl Game {
         }
     }
 
-    /// Nearest offered pile of `good` in `eco` (production piles at half distance).
-    pub fn nearest_offered_pile(&self, eco: u32, good: u8, to: Pos, exclude: Id) -> Option<Id> {
+    /// Nearest offered pile of `good` in `eco`, on the land of `owner` (production piles at half
+    /// distance).
+    pub fn nearest_offered_pile(&self, owner: u8, eco: u32, good: u8, to: Pos, exclude: Id) -> Option<Id> {
         let mut best: Option<(i32, Id)> = None;
-        for e in self.entities.iter() {
+        // (an eco-sector lies on the land of one player, and a pile is his whose land it lies on)
+        for e in self.entities.of(owner) {
             let Kind::Pile(p) = &e.kind else { continue };
             if p.good != good
                 || e.id == exclude
@@ -206,7 +208,7 @@ impl Game {
     /// ties); carriers on strike are skipped.
     pub fn nearest_free(&self, owner: u8, eco: u32, stype: u16, to: Pos) -> Option<Id> {
         let mut best: Option<(i32, std::cmp::Reverse<(u32, u32)>, Id)> = None;
-        for e in self.entities.iter() {
+        for e in self.entities.of(owner) {
             let Kind::Settler(s) = &e.kind else { continue };
             if e.owner != owner
                 || s.stype != stype
@@ -230,7 +232,7 @@ impl Game {
     /// Idle, free carriers of a player: (offer rank, id, position).
     fn free_carriers(&self, player: u8) -> Vec<((u32, u32), Id, Pos)> {
         self.entities
-            .iter()
+            .of(player)
             .filter_map(|e| match &e.kind {
                 Kind::Settler(s)
                     if e.owner == player
@@ -404,7 +406,7 @@ impl Game {
             let Some(pin) = self.input_pile(b, g) else {
                 continue;
             };
-            let Some(src) = self.nearest_offered_pile(eco, g, bp, pin) else {
+            let Some(src) = self.nearest_offered_pile(owner, eco, g, bp, pin) else {
                 continue;
             };
             let Some(pp) = self.entities.pile(pin) else {
@@ -465,7 +467,7 @@ impl Game {
             let Some(pin) = self.input_pile(b, g) else {
                 continue;
             };
-            let Some(src) = self.nearest_offered_pile(eco, g, bp, pin) else {
+            let Some(src) = self.nearest_offered_pile(owner, eco, g, bp, pin) else {
                 continue;
             };
             let Some(pp) = self.entities.pile(pin) else {
@@ -498,7 +500,7 @@ impl Game {
             let Some(bp) = self.entities.get(b).map(|e| e.pos) else {
                 continue;
             };
-            let Some(src) = self.nearest_offered_pile(eco, g, bp, pin) else {
+            let Some(src) = self.nearest_offered_pile(owner, eco, g, bp, pin) else {
                 continue;
             };
             // no carrier left: nothing more this pass
@@ -550,7 +552,7 @@ impl Game {
                         continue;
                     }
                     let eco = self.eco_of(cpos);
-                    let Some(pile) = self.nearest_offered_pile(eco, tool, cpos, 0) else {
+                    let Some(pile) = self.nearest_offered_pile(self.world.owner_at(cpos), eco, tool, cpos, 0) else {
                         continue;
                     };
                     if let Some(p) = self.entities.pile_mut(pile) {
@@ -569,7 +571,7 @@ impl Game {
                     // the most recently freed idle one becomes a carrier again
                     let Some((_, s, pos)) = self
                         .entities
-                        .iter()
+                        .of(player)
                         .filter_map(|e| match &e.kind {
                             Kind::Settler(st)
                                 if e.owner == player
@@ -622,7 +624,7 @@ impl Game {
             let mut strikers: Vec<(u32, Id)> = Vec::new();
             // the idle ones by eco-sector, who came last first
             let mut idle: std::collections::BTreeMap<u32, Vec<(u32, Id)>> = Default::default();
-            for e in self.entities.iter() {
+            for e in self.entities.of(player) {
                 let Kind::Settler(s) = &e.kind else { continue };
                 if e.owner != player || !e.alive || s.stype != settler::CARRIER {
                     continue;
@@ -682,15 +684,16 @@ impl Game {
     /// Settlers a player owns (all types, soldiers included).
     pub(crate) fn settler_total(&self, player: u8) -> usize {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| e.owner == player && e.alive && matches!(e.kind, Kind::Settler(_)))
             .count()
     }
 
     /// Settlers a player can have.
     pub(crate) fn settler_limit(&self) -> usize {
-        // for more than four players the sum of four
-        let limit = self.numbers().settler_limit as usize * 4 / self.players.len().max(4);
+        // For more than four players the sum of four; for more than the eight of the original
+        // everybody has as many as with eight.
+        let limit = self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8);
         limit << self.tweaks.settler_limit.min(2)
     }
 
@@ -706,7 +709,7 @@ impl Game {
                 // (`counter`: the rest of a wait that is longer than one step of the schedule)
                 let mut wait = b.counter;
                 if wait == 0 {
-                    wait = self.numbers().residence_ticks as u16;
+                    wait = self.numbers().residence_ticks as u32;
                     if self.settler_total(owner) < self.settler_limit() {
                         let door = at.offset(info.door.0, info.door.1);
                         if let Some(p) = self.free_cell_near(door) {
@@ -831,7 +834,7 @@ impl Game {
         }
         let tool = self.tool_of(self.tribe_of(owner), prof);
         if tool > 0 {
-            let Some(pile) = self.nearest_offered_pile(eco, tool, at, 0) else {
+            let Some(pile) = self.nearest_offered_pile(owner, eco, tool, at, 0) else {
                 self.notice_tool(id, tool);
                 return false;
             };

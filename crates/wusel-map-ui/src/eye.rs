@@ -97,6 +97,13 @@ impl Sight<'_> {
         self.eye.to_screen((x, y - self.height(p) * self.measure.lift))
     }
 
+    /// The same for a place between the points, on the ground next to it.
+    pub fn between(&self, (a, b): (f32, f32)) -> (f32, f32) {
+        let m = self.measure;
+        let ((x, y), h) = (m.place(a, b), self.height(hex(a.round() as i32, b.round() as i32)));
+        self.eye.to_screen((x, y - h * m.lift))
+    }
+
     /// The place under a pixel, also beyond the edge of the map. Of two that are equally near
     /// the one in front.
     pub fn under(&self, at: (f32, f32)) -> Hex {

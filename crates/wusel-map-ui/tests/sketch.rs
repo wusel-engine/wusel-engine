@@ -130,6 +130,32 @@ fn settings_of_the_sheet() {
 }
 
 #[test]
+fn both_halves_of_the_sheet_and_the_land_twice() {
+    for game in [Game::S2, Game::S4] {
+        let mut p = at_the_sheet(&format!("mirror-{game:?}"), "storybook", 1, game, true);
+        p.click(id("sketch-mirror"));
+        p.pick("symmetries", "Half a turn");
+        assert!(!p.has("symmetries"), "the sheet again: {:?}", p.texts());
+        let (a, b) = (p.land(0.2, 0.1), p.land(0.3, 0.1));
+        p.drag(MouseButton::Left, a, b);
+        let land = cells(&p, Paint::Land);
+        let sheet = p.desk.recipe().and_then(|r| r.sketch.clone()).expect("a sheet");
+        let grid = sheet.grid(game);
+        let images = wusel_mapgen::sketch::symmetry(&grid, "half_turn").expect("every game has it");
+        assert!(land > 2 && sheet.evenness(&grid, &images) == 100, "{game:?}: {land}");
+        // the finished land lies there twice
+        p.click(id("sketch-mirror"));
+        p.choose(id("tiles-across"), 0);
+        p.key(Key::Escape);
+        assert!(p.reads("2 × 1"), "{:?}", p.texts());
+        p.key(Key::Escape);
+        let r = p.out.iter().find_map(|o| if let Out::Recipe(r) = o { Some(r.clone()) } else { None }).expect("the recipe");
+        assert_eq!((r.repeat().across, r.repeat().down), (2, 1));
+        assert_eq!(r.get("symmetry"), Some(&wusel_mapgen::settings::Value::Word("half_turn".into())));
+    }
+}
+
+#[test]
 fn what_cannot_work_is_said() {
     let mut p = at_the_sheet("trouble", "living", 1, Game::S4, false);
     p.click(id("paint-water"));

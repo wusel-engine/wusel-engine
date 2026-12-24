@@ -616,6 +616,11 @@ pub fn read(data: &[u8]) -> Result<Document> {
     if head.width == 0 || head.height == 0 || head.width > MAX_SIDE || head.height > MAX_SIDE {
         return bad("impossible map size");
     }
+    // (a small file of a stranger cannot fill the memory with an endless sea)
+    let large = usize::from(head.width) * usize::from(head.height);
+    if large > 1 << 24 && data.len() < large / 256 {
+        return bad("impossible map size");
+    }
     let mut doc = Document::blank(head.ground, landscape, head.width, head.height);
     doc.info.title = head.title;
     doc.info.author = head.author;

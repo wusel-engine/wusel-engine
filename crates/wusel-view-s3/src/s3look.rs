@@ -10,7 +10,10 @@
 use crate::{grid, look::*};
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::{Mutex, MutexGuard};
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 use wusel_drawings::{self as drawings, Art, Manner};
 use wusel_formats_s3::{
     contents::{
@@ -20,6 +23,7 @@ use wusel_formats_s3::{
     graphics::Graphics,
     map::types::Resource,
     picture::Picture,
+    version::Edition,
 };
 
 /// Milliseconds per picture of trees, flags and so on.
@@ -77,6 +81,18 @@ pub struct S3Look {
     animations: Mutex<HashMap<SettlerKey, [Animation; 2]>>,
 }
 
+/// Which edition is in a folder. All its files are read for this, which takes a phone seconds, so
+/// it is found out once while the program runs.
+fn edition(folder: &Path, graphics: &Graphics) -> Result<Option<Edition>> {
+    static KNOWN: Mutex<Vec<(PathBuf, Option<Edition>)>> = Mutex::new(Vec::new());
+    if let Some(known) = open(&KNOWN).iter().find(|k| k.0 == folder) {
+        return Ok(known.1);
+    }
+    let edition = graphics.detect_edition()?;
+    open(&KNOWN).push((folder.to_owned(), edition));
+    Ok(edition)
+}
+
 /// Nothing in them can be half done.
 fn open<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -92,7 +108,7 @@ impl S3Look {
             .find(|e| e.file_name().eq_ignore_ascii_case("GFX"))
             .with_context(|| format!("no folder GFX in {}", installation.display()))?;
         let graphics = Graphics::open(&folder.path())?;
-        let edition = graphics.detect_edition()?;
+        let edition = edition(&folder.path(), &graphics)?;
         Self::new(graphics.with_edition(edition))
     }
 

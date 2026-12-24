@@ -48,7 +48,10 @@ fn resource_byte(value: u16) -> u8 {
 }
 
 pub fn read(data: &[u8]) -> Result<Document> {
-    let map = Map::parse(data)?;
+    document(&Map::parse(data)?)
+}
+
+pub fn document(map: &Map) -> Result<Document> {
     let head = &map.header;
     if head.height % 2 != 0 {
         return Err(Error::Invalid("the map has an odd number of rows".into()));
@@ -74,13 +77,15 @@ pub fn read(data: &[u8]) -> Result<Document> {
     doc.info.title = head.title.clone();
     doc.info.author = head.author.clone();
     doc.info.flags = head.invalid as u32;
-    let mut starts = vec![None; MOST_PLAYERS];
+    // (land made for playing can have more, see `write`)
+    let most = MOST_PLAYERS.max(head.players.into());
+    let mut starts = vec![None; most];
     let mut objects = vec![0; cells];
     let (kinds, indexes) = (layer(S2Layer::ObjectType), layer(S2Layer::ObjectIndex));
     for i in 0..cells {
         let id = kinds[i] << 8 | indexes[i];
         let player = indexes[i] as usize;
-        if kinds[i] == HEADQUARTERS && player < MOST_PLAYERS && starts[player].is_none() {
+        if kinds[i] == HEADQUARTERS && player < most && starts[player].is_none() {
             starts[player] = Some(doc.grid().xy(i));
         } else if id != 0 {
             objects[i] = doc.names.add(&names::object(Game::S2, id))?;
@@ -88,10 +93,10 @@ pub fn read(data: &[u8]) -> Result<Document> {
     }
     doc.set_layer(Layer::Object, objects);
     let used = starts.iter().rposition(Option::is_some).map_or(0, |p| p + 1);
-    for p in 0..used.max(head.players as usize).min(MOST_PLAYERS) {
+    for p in 0..used.max(head.players.into()) {
         doc.info.players.push(Player {
-            start: starts[p].or(head.headquarters[p]),
-            face: head.faces[p],
+            start: starts[p].or(head.headquarters.get(p).copied().flatten()),
+            face: head.faces.get(p).copied().unwrap_or(0),
             ..Player::default()
         });
     }
@@ -172,7 +177,8 @@ fn field(text: &str, len: usize) -> Vec<u8> {
     out
 }
 
-pub fn write(doc: &Document) -> Vec<u8> {
+/// `quick`: for playing at once, with any number of players.
+pub fn write(doc: &Document, quick: bool) -> Vec<u8> {
     let info = &doc.info;
     let (w, h) = doc.size();
     let grid = doc.grid();
@@ -189,7 +195,8 @@ pub fn write(doc: &Document) -> Vec<u8> {
         }
     }
     out.extend(title);
-    let players = &info.players[..info.players.len().min(MOST_PLAYERS)];
+    let most = if quick { MAX_PLAYERS } else { MOST_PLAYERS };
+    let players = &info.players[..info.players.len().min(most)];
     out.extend([doc.landscape, players.len() as u8]);
     out.extend(field(&info.author, 20));
     let start = |p: usize| players.get(p).and_then(|p| p.start);
@@ -229,7 +236,7 @@ pub fn write(doc: &Document) -> Vec<u8> {
             .collect();
         (0..cells).map(|i| numbers.get(doc.get(Layer::Object, i) as usize).copied().unwrap_or(0)).collect()
     };
-    for p in 0..MOST_PLAYERS {
+    for p in 0..players.len() {
         if let Some(i) = start(p).and_then(|(x, y)| grid.index(x, y)) {
             objects[i] = HEADQUARTERS << 8 | p as u16;
         }

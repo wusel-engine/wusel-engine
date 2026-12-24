@@ -49,7 +49,7 @@ fn all_states(ui: &mut Ui, game: &Demo, window: Window, mut check: impl FnMut(&m
         let shown = ui.shown(game).pop().expect("the window is open");
         check(ui, &shown);
         for i in shown.placed.items.iter().filter(|i| i.is_live()) {
-            if !matches!(i.act, Act::Tab(_) | Act::Sub(_) | Act::Fold(_) | Act::Page(_) | Act::Flip(_)) {
+            if !matches!(i.act, Act::Tab(_) | Act::Sub(_) | Act::Fold(_) | Act::Page(_) | Act::Flip(_) | Act::Hide(_)) {
                 continue;
             }
             let id = ui.windows[0].id;

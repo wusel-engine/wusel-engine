@@ -66,6 +66,10 @@ These are plain links: nobody pays us for them.
   the match starts.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
+- **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
+  people and computer players as your computer and your line can take. Repeat any
+  map side by side when you start a match: a map for 4 becomes one for 16 with
+  2 × 2, or it grows by itself while people join.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
   and buildings, let it check whether the map is fair, and try it at once.
 - **A map generator** with many settings for Settlers I to IV. Draw a rough
@@ -165,6 +169,9 @@ This engine stands on years of work by people who love these games.
 - **JSettlers** ([settlers-remake](https://github.com/jsettlers/settlers-remake)
   and [Paul Wedeck's fork](https://github.com/paulwedeck/settlers-remake),
   which we worked with) — the same for Settlers III.
+- **[monoSettlers](https://github.com/meue/monogameSettlers)** — computer
+  players with characters of their own for Settlers III, and ideas for the map
+  generator.
 - **[Widelands](https://www.widelands.org/)**
   ([source](https://github.com/widelands/widelands)) — the reader for its
   tribes, worlds and maps; a wonderful free game of its own.
