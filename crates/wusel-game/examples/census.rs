@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
+use wusel_game::script::GameSetup;
 
 type Counts = [BTreeMap<u16, u32>; 4];
 
@@ -27,11 +28,12 @@ fn main() -> anyhow::Result<()> {
     let map = wusel_game::randmap::open_map(std::path::Path::new(&a[1]))?;
     let data = wusel_formats::install::find().expect("no files of Settlers IV");
     let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, false)?);
-    let mut g = Game::from_map(&map, rules)?;
-    let sides = 1..=g.players.len() as u8;
+    let mut setup = GameSetup::from_map(&map);
     if let Some(level) = number(4)? {
-        sides.clone().filter(|&p| g.ai_level(p) > 0).collect::<Vec<_>>().into_iter().for_each(|p| g.set_ai(p, level as u8));
+        setup.slots.iter_mut().filter(|s| s.kind > 1).for_each(|s| s.kind = level as u8 + 1);
     }
+    let mut g = Game::from_map_with(&map, rules, setup)?;
+    let sides = 1..=g.players.len() as u8;
     let (ticks, every) = (number(2)?.unwrap_or(0), number(3)?);
     for t in 1..=ticks {
         g.step(&[]);
