@@ -1679,6 +1679,8 @@ impl ApplicationHandler for App {
         }
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
+            // (the system may end the app, and what is to be kept is the match itself)
+            t.session.leave_past();
             t.autosave_now(true);
             if !t.session.is_shared() && !t.paused() {
                 t.pause(true);
@@ -1686,7 +1688,8 @@ impl ApplicationHandler for App {
             }
         }
         if r.scene.is_some() {
-            if r.scene.as_ref().is_some_and(|s| !s.session.is_shared()) {
+            if let Some(s) = r.scene.as_mut().filter(|s| !s.session.is_shared()) {
+                s.session.leave_past();
                 quick_save(r);
                 let sc = r.scene.as_mut().unwrap();
                 if !sc.net.local_paused {

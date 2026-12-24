@@ -119,6 +119,13 @@ impl Session {
         self.turn().is_some_and(|t| t.past.is_back())
     }
 
+    /// Back to the match as it is played.
+    pub fn leave_past(&mut self) {
+        if let Session::Local { game, crew, pending, past: Some(turn), .. } = self {
+            turn.past.leave(Live { game, crew, pending });
+        }
+    }
+
     /// The match is to go on by itself, even while it is paused: to get to another time.
     pub fn is_on_its_way(&self) -> bool {
         self.turn().is_some_and(|t| t.ahead > 0 || t.past.is_back())
