@@ -1,0 +1,12 @@
+# made by art/menu/stone/pack.py
+scale 2.4
+faces face.viking 0 0 518 518 67.20
+faces face.trojan 520 0 518 518 67.20
+faces face.smith 1040 0 518 518 67.20
+faces face.roman3 1560 0 518 518 67.20
+faces face.roman 2080 0 518 518 67.20
+faces face.mayan 0 520 518 518 67.20
+faces face.legion 520 520 518 518 67.20
+faces face.egyptian 1040 520 518 518 67.20
+faces face.asian 1560 520 518 518 67.20
+faces face.amazon 2080 520 518 518 67.20
