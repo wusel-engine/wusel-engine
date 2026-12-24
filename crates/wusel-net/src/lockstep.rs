@@ -204,8 +204,8 @@ pub struct Host<T: Transport> {
     told: Option<Instant>,
 }
 
-/// The match as guests get it. To pack a big one takes seconds: that happens on another thread, and
-/// the match goes on meanwhile.
+/// The match as guests get it. To pack a big one takes a good part of a second, and more on a slow
+/// machine: that happens on another thread, and the match goes on meanwhile.
 struct Packing {
     state: Arc<Match>,
     since: Instant,
