@@ -262,11 +262,12 @@ HOUSES = dict(burner=(burner, 13, (2, None)), residence=(residence, 13, None), h
 
 def door_open(c, rgb):
     """The house with its door open, cut out around the door: (picture, left, top, threshold)."""
-    ys, xs = np.nonzero(c.what == "door")
+    wood = np.isin(c.what.astype(str), ("door", "door2", "shaft"))
+    ys, xs = np.nonzero(wood)
     x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
     pic = rgb.copy()
     for x in range(x0, x1 + 1):
-        col = [y for y in range(y0, y1 + 1) if c.what[y, x] == "door"]
+        col = [y for y in range(y0, y1 + 1) if wood[y, x]]
         for y in col:
             k = max(col) - y
             pic[y, x] = (55, 63, 55) if k == 0 else (35, 39, 35) if k == 1 or k == 2 and x < x0 + 3 else (0, 0, 0)
@@ -282,8 +283,9 @@ def cut(rgb, solid, alpha, node):
     return rgba(rgb[y0:y1, x0:x1], solid[y0:y1, x0:x1], alpha), [int(node[0] - x0), int(node[1] - y0)]
 
 
-def save(name, out):
-    make, away, smoke = HOUSES[name]
+def save(name, out, houses=HOUSES):
+    """Every picture of a house, and in a file beside them where its place lies in each."""
+    make, away, smoke = houses[name]
     c, info = make()
     door, dsolid, l, t, dx, dy = door_open(c, c.rgb)
     node = (dx - away, dy - away)
