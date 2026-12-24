@@ -2,12 +2,12 @@
 
 //! Which keys and buttons do what. The keys are those of the original, with
 //! some more for what it did not have; controllers have one of two layouts.
-//!
-//! The defaults of `wusel-input` have no keys for Settlers II yet, so they are
-//! set here.
+//! Whoever wants the same keys in every game gets them from
+//! [`wusel_input::alike`].
 
 use crate::options::PadStyle;
-use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::action::{Action, ActionInfo, Actions, Context, Use};
+use wusel_input::alike::{self, Layout};
 use wusel_input::bindings::Bindings;
 use wusel_input::controls::Controls;
 use wusel_input::chord::Chord;
@@ -121,6 +121,8 @@ pub struct Keys {
     pub actions: Actions,
     /// What the player changed.
     pub changes: Controls,
+    /// Which keys it begins with.
+    pub layout: Layout,
     own: [Action; OWN.len()],
 }
 
@@ -128,11 +130,16 @@ impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label)| actions.add(Context::Match, "s2", id, label, Use::Press));
-        Self { actions, changes: Controls::default(), own }
+        Self { actions, changes: Controls::default(), layout: Layout::default(), own }
     }
 }
 
 impl Keys {
+    /// With what somebody has changed.
+    pub fn new(layout: Layout, changes: Controls) -> Self {
+        Self { layout, changes, ..Self::default() }
+    }
+
     pub fn action(&self, own: Own) -> Action {
         let place = OWN.iter().position(|o| o.0 == own).unwrap_or(0);
         self.own[place]
@@ -153,6 +160,13 @@ impl Keys {
     /// `extras`: also keys the original does not have. `alone`: for somebody
     /// who has only the keyboard.
     pub fn bindings(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
+        let off = |i: &ActionInfo| i.context == Context::Match && !self.has(i.action);
+        let own = |extras| self.originals(pad, extras, alone);
+        alike::bindings(own, extras, &self.actions, self.layout, &self.changes, &off)
+    }
+
+    /// The keys of the table above.
+    fn originals(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
         let profile = Profile { game: Game::S2, extras, pad, keyboard_alone: alone };
         let mut bindings = Bindings::new(profile, &self.actions);
         let all: Vec<Action> =
@@ -177,10 +191,9 @@ impl Keys {
             bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
         };
         set(Context::Global, Action::Screenshot, if extras { "PrintScreen" } else { "" });
+        set(Context::Global, Action::Fullscreen, if pad == PadStyle::Mouse { "F11, PadView" } else { "F11" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
-        let mut bindings = bindings.as_defaults();
-        self.changes.apply(&mut bindings, &self.actions);
         bindings
     }
 

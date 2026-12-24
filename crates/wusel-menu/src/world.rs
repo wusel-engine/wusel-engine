@@ -428,6 +428,10 @@ pub struct Control {
     pub changed: bool,
     /// What else has the same key, ready to read.
     pub clash: Option<String>,
+    /// All games have it, and this line is about one of them: it comes last.
+    pub common: bool,
+    /// The games that have another key for what is one line for all.
+    pub others: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

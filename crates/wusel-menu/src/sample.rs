@@ -439,6 +439,8 @@ pub fn full() -> World {
             changed: n % 8 == 1,
             only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
+            common: n % 14 > 9,
+            others: (n == 5).then(|| "IV".into()),
         }
     };
     let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), state };

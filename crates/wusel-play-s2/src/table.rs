@@ -231,7 +231,7 @@ impl Table {
         };
         let look = Arc::new(look);
         let texts = mission::texts_in(files.s2.clone(), options.language);
-        let keys = Keys::default();
+        let keys = Keys::new(options.keys, Default::default());
         let extras = options.quick_orders;
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, extras, false), false);
         input.actions = keys.actions.clone();
@@ -286,8 +286,9 @@ impl Table {
         if old == *new {
             return;
         }
+        self.shared.keys.layout = new.keys;
         for (i, place) in self.places.iter_mut().enumerate() {
-            if (old.pad, old.quick_orders) != (new.pad, new.quick_orders) {
+            if (old.pad, old.quick_orders, old.keys) != (new.pad, new.quick_orders, new.keys) {
                 let bindings = self.shared.keys.bindings(new.pad, new.quick_orders, place.alone);
                 self.input.player_mut(i).bindings = bindings;
             }

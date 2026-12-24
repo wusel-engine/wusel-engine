@@ -411,6 +411,7 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },

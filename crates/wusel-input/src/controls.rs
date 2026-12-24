@@ -5,6 +5,7 @@
 //! s4.keys.match.pause = KeyP, F8
 //! s4.pad.match.halt = PadLeftTrigger+PadEast
 //! all.keys.menu.search =
+//! all.keys.match.last_place = KeyV
 //! pad:045e:0b13@1f3a9c07.dead_left = 0.2
 //! ```
 //!
@@ -12,9 +13,14 @@
 //! of a later version arrive. Keys and controller are separate lines: a
 //! change to one leaves the other alone. Lines nobody understands here (a
 //! later version, a game that is not installed) are kept as they are.
+//!
+//! A key of a match belongs to one game (`s4.`), or to a function of all games
+//! that have it (`all.`, with the names of [`crate::alike`]); what is said about
+//! one game goes before that.
 
 use crate::{
-    action::{Actions, Context},
+    action::{ActionInfo, Actions, Context},
+    alike,
     bindings::{Bindings, Slot},
     chord::Chord,
     defaults::{PadStyle, Profile},
@@ -42,12 +48,21 @@ pub struct Controls {
     kept: Vec<String>,
 }
 
+/// Whose keys are meant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// Those of the profile's game.
+    Game,
+    /// Those of all games at once, by the names of [`crate::alike`].
+    All,
+}
+
 /// What a change belongs to. Menus and the editor are the same for all
 /// games; a player with the keyboard alone has keys of their own, and so
 /// has a controller that is used as a mouse.
-fn name(p: Profile, slot: Slot, context: Context, id: &str) -> String {
-    let game = match context {
-        Context::Match | Context::Replay | Context::Takeover => p.game.id(),
+fn name(p: Profile, whose: Whose, slot: Slot, context: Context, id: &str) -> String {
+    let game = match (whose, context) {
+        (Whose::Game, Context::Match | Context::Replay | Context::Takeover) => p.game.id(),
         _ => "all",
     };
     let part = match (slot, p.keyboard_alone, p.pad) {
@@ -140,10 +155,24 @@ impl Controls {
     /// ([`Bindings::as_defaults`]).
     pub fn apply(&self, b: &mut Bindings, actions: &Actions) {
         let profile = b.profile();
+        self.apply_named(b, actions, |slot, i| Some(name(profile, Whose::Game, slot, i.context, &i.id)));
+    }
+
+    /// The player's changes for all games at once, for one of them: they are what it begins
+    /// with ([`Bindings::as_defaults`]).
+    pub fn apply_common(&self, b: &mut Bindings, actions: &Actions) {
+        let profile = b.profile();
+        self.apply_named(b, actions, |slot, i| {
+            let f = alike::of(&i.id).filter(|_| i.context == Context::Match)?;
+            Some(name(profile, Whose::All, slot, i.context, f.id))
+        });
+    }
+
+    fn apply_named(&self, b: &mut Bindings, actions: &Actions, name: impl Fn(Slot, &ActionInfo) -> Option<String>) {
         for i in actions.list() {
             let mut chords = Vec::new();
             for slot in [Slot::KeysAndMouse, Slot::Pad] {
-                match self.changes.get(&name(profile, slot, i.context, &i.id)) {
+                match name(slot, i).and_then(|n| self.changes.get(&n)) {
                     Some(c) => chords.extend(c),
                     None => chords.extend(of(b.chords(i.context, i.action), slot)),
                 }
@@ -154,10 +183,11 @@ impl Controls {
 
     /// Remember what the player changed on the editor screen. Changes to
     /// actions that `b` does not know stay.
-    pub fn store(&mut self, b: &Bindings, actions: &Actions) {
-        for i in actions.list() {
+    pub fn store(&mut self, b: &Bindings, actions: &Actions, whose: Whose) {
+        let function = |i: &&ActionInfo| i.context == Context::Match && alike::of(&i.id).is_some_and(|f| f.id == i.id);
+        for i in actions.list().iter().filter(|i| whose == Whose::Game || function(i)) {
             for slot in [Slot::KeysAndMouse, Slot::Pad] {
-                let name = name(b.profile(), slot, i.context, &i.id);
+                let name = name(b.profile(), whose, slot, i.context, &i.id);
                 let now = of(b.chords(i.context, i.action), slot);
                 if now == of(b.defaults(i.context, i.action), slot) {
                     self.changes.remove(&name);
@@ -237,7 +267,7 @@ mod tests {
         b.set(C::Match, A::Pause, &[chord("F8"), chord("PadGuide")]);
         b.add(C::Match, A::Halt, chord("Ctrl+'+'"));
         b.set(C::Menu, A::Search, &[]);
-        c.store(&b, &actions);
+        c.store(&b, &actions, Whose::Game);
         c.pads.insert(
             "pad:045e:0b13@00ff".into(),
             PadSettings {
@@ -273,7 +303,7 @@ mod tests {
         assert!(s2.is_changed(C::Menu, A::Search) && !s2.is_changed(C::Match, A::Pause));
         // resetting takes the lines out again
         b.reset_all(None);
-        c.store(&b, &actions);
+        c.store(&b, &actions, Whose::Game);
         assert!(!c.text().contains("match"));
     }
 
@@ -302,7 +332,7 @@ mod tests {
         let mut c = Controls::parse(text);
         let b = c.bindings(Profile::new(Game::S4), &actions);
         assert!(!b.is_changed(C::Match, A::Pause));
-        c.store(&b, &actions);
+        c.store(&b, &actions, Whose::Game);
         let mut lines: Vec<&str> = text.lines().collect();
         let after = c.text();
         let mut now: Vec<&str> = after.lines().collect();

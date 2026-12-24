@@ -1,9 +1,10 @@
 //! The keys and buttons everything has before the player changes them.
 //!
 //! Tables of `context.action` and its chords. Later tables add to earlier
-//! ones, except where `table` says otherwise.
+//! ones, except where `table` says otherwise. What is done in a match is in
+//! [`crate::alike`], and each game has a table of its own original.
 
-use crate::chord::Chord;
+use crate::{alike::TABLE, chord::Chord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Game {
@@ -68,9 +69,9 @@ impl Profile {
 
 type Table = &'static [(&'static str, &'static str)];
 
-/// Everything outside a match, for all games.
+/// Everything outside a match, for all games. (Matches, and what counts everywhere: `alike`,
+/// or the tables of the games.)
 const KEYS: Table = &[
-    ("global.fullscreen", "F11"),
     ("menu.up", "ArrowUp"),
     ("menu.down", "ArrowDown"),
     ("menu.left", "ArrowLeft"),
@@ -163,93 +164,6 @@ const KEYS_EDITOR: Table = &[
     ("editor.tool_9", "Digit9"),
 ];
 
-/// Settlers IV: the keys the engine has today.
-const KEYS_S4: Table = &[
-    ("match.scroll_up", "ArrowUp, KeyW"),
-    ("match.scroll_down", "ArrowDown, KeyS"),
-    ("match.scroll_left", "ArrowLeft, KeyA"),
-    ("match.scroll_right", "ArrowRight, KeyD"),
-    ("match.drag_map", "DragRight, DragMiddle"),
-    ("match.zoom_in", "WheelUp"),
-    ("match.zoom_out", "WheelDown"),
-    ("match.select", "MouseLeft"),
-    ("match.order", "MouseRight"),
-    ("match.order_append", "Shift+MouseRight"),
-    ("match.halt", "KeyH"),
-    ("match.group_1", "Digit1"),
-    ("match.group_2", "Digit2"),
-    ("match.group_3", "Digit3"),
-    ("match.group_4", "Digit4"),
-    ("match.group_5", "Digit5"),
-    ("match.group_6", "Digit6"),
-    ("match.group_7", "Digit7"),
-    ("match.group_8", "Digit8"),
-    ("match.group_9", "Digit9"),
-    ("match.make_group_1", "Ctrl+Digit1"),
-    ("match.make_group_2", "Ctrl+Digit2"),
-    ("match.make_group_3", "Ctrl+Digit3"),
-    ("match.make_group_4", "Ctrl+Digit4"),
-    ("match.make_group_5", "Ctrl+Digit5"),
-    ("match.make_group_6", "Ctrl+Digit6"),
-    ("match.make_group_7", "Ctrl+Digit7"),
-    ("match.make_group_8", "Ctrl+Digit8"),
-    ("match.make_group_9", "Ctrl+Digit9"),
-    ("match.game_menu", "Escape, BrowserBack"),
-    ("match.pause", "KeyP, Pause"),
-    ("match.faster", "NumpadAdd, '+'"),
-    ("match.slower", "NumpadSubtract, '-'"),
-    ("match.chat", "Enter, NumpadEnter"),
-    ("match.quick_save", "F5"),
-    ("match.quick_load", "F9"),
-    ("match.tutorial_next", "Space"),
-];
-
-/// To be filled when these games come: their original keys. While a table is
-/// empty, the game has those of Settlers IV.
-const KEYS_S1: Table = &[];
-const KEYS_S2: Table = &[];
-const KEYS_S3: Table = &[];
-
-/// For what the originals did not have; none of them may collide with the
-/// tables above (tested).
-const KEYS_EXTRA: Table = &[
-    ("global.screenshot", "F12, PrintScreen"),
-    ("match.select_more", "Shift+MouseLeft"),
-    ("match.select_soldiers", "Ctrl+KeyA"),
-    ("match.next_group", "Tab"),
-    ("match.previous_group", "Shift+Tab"),
-    ("match.command_wheel", "KeyQ"),
-    ("match.build_menu", "F1"),
-    ("match.settlers_menu", "F2"),
-    ("match.goods_menu", "F3"),
-    ("match.military_menu", "F4"),
-    ("match.statistics", "F6"),
-    ("match.previous_tab", "PageUp"),
-    ("match.next_tab", "PageDown"),
-    ("match.details", "KeyI"),
-    ("match.messages", "KeyJ"),
-    ("match.last_message", "Backspace"),
-    ("match.go_home", "Home"),
-    ("match.minimap_view", "KeyM"),
-    ("match.next_of_kind", "KeyN"),
-    ("match.previous_of_kind", "Shift+KeyN"),
-    ("match.stop_work", "KeyO"),
-    ("match.stop_work_of_kind", "Shift+KeyO"),
-    ("match.demolish", "Delete"),
-    ("match.work_area", "KeyK"),
-    ("match.all_work_areas", "Shift+KeyK"),
-    ("match.building_sites", "KeyF"),
-    ("match.repeat_building", "KeyR"),
-    ("match.normal_speed", "NumpadMultiply"),
-    ("match.team_chat", "Shift+Enter"),
-    ("match.ping", "KeyG"),
-    ("match.ping_attack", "Ctrl+KeyG"),
-    ("match.ping_defend", "Shift+KeyG"),
-    ("match.zoom_reset", "NumpadDivide"),
-    // (F7 alone is the clock of Settlers IV)
-    ("match.switch_look", "Shift+F7"),
-];
-
 /// Instead of the keys above, for a player who has only the keyboard.
 const KEYS_ALONE: Table = &[
     ("pointing.pointer_up", "KeyW, ArrowUp"),
@@ -258,24 +172,6 @@ const KEYS_ALONE: Table = &[
     ("pointing.pointer_right", "KeyD, ArrowRight"),
     ("pointing.click", "Space, Enter"),
     ("pointing.right_click", "KeyE"),
-    ("match.pointer_up", "KeyW"),
-    ("match.pointer_down", "KeyS"),
-    ("match.pointer_left", "KeyA"),
-    ("match.pointer_right", "KeyD"),
-    ("match.scroll_up", "ArrowUp"),
-    ("match.scroll_down", "ArrowDown"),
-    ("match.scroll_left", "ArrowLeft"),
-    ("match.scroll_right", "ArrowRight"),
-    ("match.drag_map", ""),
-    ("match.zoom_in", "PageUp"),
-    ("match.zoom_out", "PageDown"),
-    ("match.previous_tab", "Comma"),
-    ("match.next_tab", "Period"),
-    ("match.select", "Space"),
-    ("match.select_more", "Shift+Space"),
-    ("match.order", "KeyE"),
-    ("match.order_append", "Shift+KeyE"),
-    ("match.tutorial_next", ""),
     ("editor.pointer_up", "KeyW"),
     ("editor.pointer_down", "KeyS"),
     ("editor.pointer_left", "KeyA"),
@@ -338,16 +234,6 @@ const PAD: Table = &[
     ("radial.cancel", "PadEast"),
     ("radial.previous_page", "PadLeftBumper"),
     ("radial.next_page", "PadRightBumper"),
-    ("match.pointer_up", "PadLeftStickUp"),
-    ("match.pointer_down", "PadLeftStickDown"),
-    ("match.pointer_left", "PadLeftStickLeft"),
-    ("match.pointer_right", "PadLeftStickRight"),
-    ("match.scroll_up", "PadRightStickUp"),
-    ("match.scroll_down", "PadRightStickDown"),
-    ("match.scroll_left", "PadRightStickLeft"),
-    ("match.scroll_right", "PadRightStickRight"),
-    ("match.select", "PadSouth"),
-    ("match.game_menu", "PadMenu"),
     ("editor.pointer_up", "PadLeftStickUp"),
     ("editor.pointer_down", "PadLeftStickDown"),
     ("editor.pointer_left", "PadLeftStickLeft"),
@@ -378,80 +264,20 @@ const PAD: Table = &[
     ("editor.menu", "PadMenu"),
 ];
 
-const PAD_STRATEGY: Table = &[
-    ("match.zoom_in", "PadLeftTrigger+PadRightStickUp"),
-    ("match.zoom_out", "PadLeftTrigger+PadRightStickDown"),
-    ("match.zoom_reset", "PadRightStick"),
-    ("match.select_more", "PadLeftTrigger+PadSouth"),
-    ("match.order", "PadWest"),
-    ("match.order_append", "PadLeftTrigger+PadWest"),
-    ("match.cancel", "PadEast"),
-    ("match.halt", "PadLeftTrigger+PadEast"),
-    ("match.command_wheel", "PadRightTrigger"),
-    ("match.build_menu", "PadNorth"),
-    ("match.details", "PadLeftTrigger+PadNorth"),
-    ("match.previous_tab", "PadLeftBumper"),
-    ("match.next_tab", "PadRightBumper"),
-    ("match.previous_of_kind", "PadLeftTrigger+PadLeftBumper"),
-    ("match.next_of_kind", "PadLeftTrigger+PadRightBumper"),
-    ("match.previous_group", "PadLeft"),
-    ("match.next_group", "PadRight"),
-    ("match.last_message", "PadUp"),
-    ("match.go_home", "PadDown"),
-    ("match.faster", "PadLeftTrigger+PadUp"),
-    ("match.slower", "PadLeftTrigger+PadDown"),
-    ("match.ping", "PadLeftTrigger+PadRight"),
-    ("match.ping_attack", "PadLeftTrigger+PadLeft"),
-    ("match.pause", "PadLeftTrigger+PadMenu"),
-    ("match.minimap_view", "PadView"),
-    ("match.statistics", "PadLeftTrigger+PadView"),
-    ("match.building_sites", "PadLeftStick"),
-];
-
-/// What the engine's controllers did when they were only a mouse.
-const PAD_MOUSE: Table = &[
-    ("global.fullscreen", "PadView"),
-    ("match.select", "PadRightTrigger"),
-    ("match.order", "PadEast, PadLeftTrigger"),
-    ("match.scroll_up", "PadUp"),
-    ("match.scroll_down", "PadDown"),
-    ("match.scroll_left", "PadLeft"),
-    ("match.scroll_right", "PadRight"),
-    ("match.zoom_in", "PadRightBumper"),
-    ("match.zoom_out", "PadLeftBumper"),
-];
-
-fn keys_of(game: Game) -> Table {
-    let own = match game {
-        Game::S1 => KEYS_S1,
-        Game::S2 => KEYS_S2,
-        Game::S3 => KEYS_S3,
-        // (Widelands brings its own, see its table)
-        Game::S4 | Game::Wl => KEYS_S4,
-    };
-    if own.is_empty() { KEYS_S4 } else { own }
-}
-
 /// All defaults of a profile. An action may appear more than once.
 pub fn table(p: Profile) -> Vec<(&'static str, Vec<Chord>)> {
-    let mut rows: Vec<(&str, &str)> = [KEYS, KEYS_EDITOR, keys_of(p.game)].concat();
-    if p.extras {
-        rows.extend(KEYS_EXTRA);
-    }
+    let mut rows: Vec<(&str, &str)> = [KEYS, KEYS_EDITOR].concat();
     if p.keyboard_alone {
         rows.retain(|(id, _)| !KEYS_ALONE.iter().any(|(own, _)| own == id));
         rows.extend(KEYS_ALONE);
     }
     rows.extend(PAD);
-    rows.extend(match p.pad {
-        PadStyle::Strategy => PAD_STRATEGY,
-        PadStyle::Mouse => PAD_MOUSE,
-    });
     if p.pad == PadStyle::Mouse {
         // "View" switches to fullscreen everywhere
         rows.retain(|r| *r != ("editor.layers", "PadView"));
     }
-    rows.into_iter().map(|(id, chords)| (id, Chord::parse_list(chords).unwrap_or_default())).collect()
+    let rows = rows.into_iter().map(|(id, chords)| (id, Chord::parse_list(chords).unwrap_or_default()));
+    rows.chain(TABLE.iter().flat_map(|f| f.names().iter().map(move |n| (*n, f.chords(p))))).collect()
 }
 
 #[cfg(test)]
@@ -476,7 +302,7 @@ mod tests {
     #[test]
     fn tables_name_real_actions_and_chords() {
         let actions = Actions::new();
-        let tables = [KEYS, KEYS_EDITOR, KEYS_S1, KEYS_S2, KEYS_S3, KEYS_S4, KEYS_EXTRA, KEYS_ALONE, PAD, PAD_STRATEGY, PAD_MOUSE];
+        let tables = [KEYS, KEYS_EDITOR, KEYS_ALONE, PAD];
         for (id, chords) in tables.concat() {
             assert!(actions.by_id(id).is_some(), "{id}");
             assert!(Chord::parse_list(chords).is_some(), "{id}: {chords}");

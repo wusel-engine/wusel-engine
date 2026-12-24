@@ -6,11 +6,13 @@
 
 use super::Home;
 use crate::{options, tr};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use wusel_input::action::{Action, ActionInfo, Actions, Context};
+use wusel_input::alike::{self, Layout};
 use wusel_input::bindings::{Bindings, Heard, Listener, Slot};
-use wusel_input::controls::Controls;
+use wusel_input::controls::{Controls, Whose};
 use wusel_input::defaults::{Game, PadStyle, Profile};
 use wusel_input::icon;
 use wusel_input::key::Labels;
@@ -21,6 +23,9 @@ use wusel_menu::world::Control;
 
 /// Where pages listen to keys.
 const PAGES: [Context; 3] = [Context::Global, Context::Menu, Context::Text];
+
+/// Games with matches of their own.
+const GAMES: [GameId; 4] = [GameId::S2, GameId::S3, GameId::S4, GameId::Wl];
 
 /// Without these nobody comes back here to change it again.
 const NEEDED: [Action; 6] = [Action::Up, Action::Down, Action::Left, Action::Right, Action::Confirm, Action::Back];
@@ -47,51 +52,97 @@ struct Set {
     actions: Actions,
     bindings: Bindings,
     lines: Vec<ActionInfo>,
+    /// Lines that every game with them has together with others, by their names here
+    /// ([`alike`]).
+    common: BTreeSet<String>,
+}
+
+/// Which set is for all games' matches at once.
+const ONE: &str = "one";
+
+/// How a controller works in a match.
+fn pad_style() -> PadStyle {
+    if options::on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse }
 }
 
 impl Set {
+    fn new(tag: &'static str, group: &'static str, actions: Actions, bindings: Bindings, has: impl Fn(&ActionInfo) -> bool) -> Self {
+        let lines = actions.list().iter().filter(|i| has(i)).cloned().collect();
+        Self { tag, group, actions, bindings, lines, common: BTreeSet::new() }
+    }
+
     fn pages(changes: &Controls) -> Self {
-        let actions = Actions::new();
-        let lines = actions.list().iter().filter(|i| PAGES.contains(&i.context)).cloned().collect();
-        Self { tag: "all", group: "keys-pages", bindings: of_pages(changes), actions, lines }
+        Self::new("all", "keys-pages", Actions::new(), of_pages(changes), |i| PAGES.contains(&i.context))
     }
 
-    fn s2(changes: &Controls) -> Self {
-        let mut keys = wusel_play_s2::keys::Keys::default();
-        keys.changes = changes.clone();
-        let on = |key: &str| options::value(key) != 0;
-        let pad = if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse };
-        let bindings = keys.bindings(pad, on("quick_orders"), false);
-        let lines = keys.actions.list().iter().filter(|i| i.context == Context::Match && keys.has(i.action)).cloned().collect();
-        Self { tag: "s2", group: "keys-s2", bindings, actions: keys.actions, lines }
+    fn s2(changes: &Controls, layout: Layout) -> Self {
+        let keys = wusel_play_s2::keys::Keys::new(layout, changes.clone());
+        let bindings = keys.bindings(pad_style(), options::on("quick_orders"), false);
+        Self::new("s2", "keys-s2", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
 
-    fn s3(changes: &Controls) -> Self {
-        use wusel_play_s3::options::PadStyle;
-        let mut keys = wusel_play_s3::keys::Keys::default();
-        keys.changes = changes.clone();
-        let on = |key: &str| options::value(key) != 0;
-        let pad = if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse };
-        let bindings = keys.bindings(pad, on("more_keys"), false);
-        let lines = keys.actions.list().iter().filter(|i| i.context == Context::Match && keys.has(i.action)).cloned().collect();
-        Self { tag: "s3", group: "keys-s3", bindings, actions: keys.actions, lines }
+    fn s3(changes: &Controls, layout: Layout) -> Self {
+        let keys = wusel_play_s3::keys::Keys::new(layout, changes.clone());
+        let bindings = keys.bindings(pad_style(), options::on("more_keys"), false);
+        Self::new("s3", "keys-s3", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
 
-    fn s4(changes: &Controls) -> Self {
-        let keys = crate::keys::Keys::new(crate::keys::Rules::now(true), changes);
-        let here = |i: &&ActionInfo| i.context == Context::Match && keys.has(i.action);
-        let lines = keys.actions.list().iter().filter(here).cloned().collect();
-        Self { tag: "s4", group: "keys-s4", bindings: keys.bindings, actions: keys.actions, lines }
+    fn s4(changes: &Controls, layout: Layout) -> Self {
+        let Layout { same, wasd } = layout;
+        let keys = crate::keys::Keys::new(crate::keys::Rules { same, wasd, ..crate::keys::Rules::now(true) }, changes);
+        let has = |i: &ActionInfo| i.context == Context::Match && keys.has(i.action);
+        Self::new("s4", "keys-s4", keys.actions.clone(), keys.bindings.clone(), has)
     }
 
-    fn wl(changes: &Controls) -> Self {
-        let mut keys = wusel_play_wl::keys::Keys::default();
-        keys.changes = changes.clone();
-        let on = |key: &str| options::value(key) != 0;
-        let pad = if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse };
-        let bindings = keys.bindings(pad, on("quick_orders"), false);
-        let lines = keys.actions.list().iter().filter(|i| i.context == Context::Match && keys.has(i.action)).cloned().collect();
-        Self { tag: "wl", group: "keys-wl", bindings, actions: keys.actions, lines }
+    fn wl(changes: &Controls, layout: Layout) -> Self {
+        let keys = wusel_play_wl::keys::Keys::new(layout, changes.clone());
+        let bindings = keys.bindings(pad_style(), options::on("quick_orders"), false);
+        Self::new("wl", "keys-wl", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
+    }
+
+    /// Those of the matches of these games.
+    fn of_games(changes: &Controls, layout: Layout, games: &[GameId]) -> Vec<Self> {
+        let set = |g: &GameId| match g {
+            GameId::S1 | GameId::S2 => Self::s2(changes, layout),
+            GameId::S3 => Self::s3(changes, layout),
+            GameId::S4 => Self::s4(changes, layout),
+            GameId::Wl => Self::wl(changes, layout),
+        };
+        games.iter().map(set).collect()
+    }
+
+    /// What more than one of these games can do, once for all of them; the games then know
+    /// which of their lines that are. Nothing if each has its own keys.
+    fn one(changes: &Controls, layout: Layout, games: &mut [Set]) -> Option<Self> {
+        if !layout.same {
+            return None;
+        }
+        let in_games = |f: &alike::Function, games: &[Set]| games.iter().filter(|s| s.lines.iter().any(|i| f.is(&i.id))).count() > 1;
+        let shared: Vec<&alike::Function> = alike::TABLE.iter().filter(|f| in_games(f, games)).collect();
+        for s in games.iter_mut() {
+            s.common = s.lines.iter().filter(|i| shared.iter().any(|f| f.is(&i.id))).map(|i| i.id.clone()).collect();
+        }
+        let profile = Profile { pad: pad_style(), ..Profile::new(Game::S4) };
+        let (actions, bindings) = alike::functions(profile, layout, changes);
+        let mut one = Self::new(ONE, "keys-one", actions, bindings, |_| false);
+        // (in the order of the table)
+        one.lines = shared.iter().filter_map(|f| one.actions.list().iter().find(|i| i.id == f.id).cloned()).collect();
+        (!one.lines.is_empty()).then_some(one)
+    }
+
+    /// The game in short, the same in every language.
+    fn game(&self) -> &'static str {
+        match self.tag {
+            "s2" => "I, II",
+            "s3" => "III",
+            "s4" => "IV",
+            _ => "Widelands",
+        }
+    }
+
+    /// The line of a game for something that more games have.
+    fn line(&self, f: &alike::Function) -> Option<&ActionInfo> {
+        self.lines.iter().find(|i| f.is(&i.id))
     }
 
     /// Its heading; there are many buildings, and they have one of their own.
@@ -103,9 +154,10 @@ impl Set {
         }
     }
 
-    /// The key of an action in words.
+    /// The key of something in words.
     fn label(&self, id: &str) -> Option<String> {
-        let info = self.actions.list().iter().find(|i| i.id.rsplit('.').next() == Some(id))?;
+        let is = |i: &&ActionInfo| i.id == id || alike::of(id).is_some_and(|f| f.is(&i.id));
+        let info = self.actions.list().iter().find(is)?;
         let all = self.bindings.chords(info.context, info.action);
         let key = all.iter().find(|c| Slot::of(c) == Slot::KeysAndMouse)?;
         Some(key.label(&Labels::default(), PadKind::default()))
@@ -132,7 +184,35 @@ impl Set {
             only_pad: self.tag == "s4" && crate::keys::only_pad(info.action),
             changed: self.bindings.is_changed(info.context, info.action),
             clash: (!others.is_empty()).then(|| others.join(", ")),
+            common: self.common.contains(&info.id),
+            others: None,
         }
+    }
+
+    /// The line for all games that have it. Its name says which, if others are here, too.
+    fn control_of_all(&self, info: &ActionInfo, games: &[Set], titles: &Titles, labels: &Labels, pad: PadKind) -> Control {
+        let mut c = self.control(info, titles, labels, pad);
+        let Some(f) = alike::of(&info.id) else { return c };
+        let with: Vec<(&Set, &ActionInfo)> = games.iter().filter_map(|s| Some((s, s.line(f)?))).collect();
+        fn list<'a>(games: impl Iterator<Item = &'a Set>) -> String {
+            games.map(Set::game).collect::<Vec<_>>().join(", ")
+        }
+        c.name = match with.first() {
+            // (each game has a name of its own for it)
+            _ if f.id == "match.help" => tr!("keys-help"),
+            Some((_, i)) => name(i, titles),
+            None => c.name,
+        };
+        if with.len() < games.len() {
+            c.name = format!("{} ({})", c.name, list(with.iter().map(|w| w.0)));
+        }
+        let own = list(with.iter().filter(|(s, i)| s.bindings.is_changed(i.context, i.action)).map(|w| w.0));
+        c.others = (!own.is_empty()).then_some(own);
+        if c.clash.is_none() {
+            let clash = |(s, i): &(&Set, &ActionInfo)| Some(format!("{} ({})", s.control(i, titles, labels, pad).clash?, s.game()));
+            c.clash = with.iter().find_map(clash);
+        }
+        c
     }
 }
 
@@ -155,7 +235,7 @@ pub(super) fn speaks_of_keys(key: &str) -> bool {
     ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc"].contains(&key)
 }
 
-/// The names of these keys as they are set now.
+/// The keys of these actions as they are set now, once if all games have the same.
 pub(super) fn labels() -> Vec<(&'static str, String)> {
     static KNOWN: Mutex<Option<(u32, Vec<(&'static str, String)>)>> = Mutex::new(None);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -163,19 +243,48 @@ pub(super) fn labels() -> Vec<(&'static str, String)> {
     if let Some((_, all)) = known.as_ref().filter(|k| k.0 == now) {
         return all.clone();
     }
-    let changes = read();
-    let (s2, s3, s4) = (Set::s2(&changes), Set::s3(&changes), Set::s4(&changes));
-    // (while the option is off, the key it would have)
-    let all = [
-        ("full", &s4, "fullscreen", "F11"),
-        ("look", &s2, "switch_look", "F7"),
-        ("lookiv", &s4, "switch_look", "Shift+F7"),
-        ("clock", &s4, "s4_clock", "F7"),
-        ("settings", &s4, "s4_settings", "Shift+F12"),
-        ("settingsiii", &s3, "s3_settings", "F11"),
-    ];
-    let all: Vec<_> = all.map(|(name, set, id, usual)| (name, set.label(id).unwrap_or_else(|| usual.into()))).into();
+    let here = installed();
+    let all = labels_of(&Set::of_games(&read(), options::keys(), if here.is_empty() { &GAMES } else { &here }));
     *known = Some((now, all.clone()));
+    all
+}
+
+fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
+    // (while the option is off, the key it would have)
+    [("full", "global.fullscreen", "F11"), ("look", "match.switch_look", "F7"), ("settings", "match.settings", "Shift+F12")]
+        .map(|(name, id, usual)| {
+            let mut keys: Vec<(String, Vec<&str>)> = Vec::new();
+            for s in games {
+                let Some(key) = s.label(id) else { continue };
+                match keys.iter_mut().find(|k| k.0 == key) {
+                    Some(k) => k.1.push(s.game()),
+                    None => keys.push((key, vec![s.game()])),
+                }
+            }
+            // (the key of the most games comes first)
+            keys.sort_by_key(|k| std::cmp::Reverse(k.1.len()));
+            let mut keys = keys.into_iter();
+            let first = keys.next().map_or_else(|| usual.into(), |k| k.0);
+            let others: Vec<String> = keys.map(|(key, games)| format!("{}: {key}", games.join(", "))).collect();
+            (name, if others.is_empty() { first } else { format!("{first} ({})", others.join("; ")) })
+        })
+        .into()
+}
+
+/// The games whose files are here.
+fn installed() -> Vec<GameId> {
+    GAMES.into_iter().filter(|g| files::folder(*g).is_some()).collect()
+}
+
+/// All lines of the page.
+fn controls(sets: &[Set], titles: &Titles, labels: &Labels, pad: PadKind) -> Vec<Control> {
+    let games = sets.iter().position(|s| s.tag == "all").map_or(sets, |at| &sets[at + 1..]);
+    let mut all = Vec::new();
+    for s in sets {
+        for i in &s.lines {
+            all.push(if s.tag == ONE { s.control_of_all(i, games, titles, labels, pad) } else { s.control(i, titles, labels, pad) });
+        }
+    }
     all
 }
 
@@ -196,25 +305,14 @@ impl Keys {
     }
 
     fn gather(&mut self) {
-        self.sets = vec![Set::pages(&self.changes)];
-        if files::folder(GameId::S2).is_some() {
-            self.sets.push(Set::s2(&self.changes));
-        }
-        let (three, four) = (files::folder(GameId::S3), files::folder(GameId::S4));
-        if three.is_some() {
-            self.sets.push(Set::s3(&self.changes));
-        }
-        if four.is_some() {
-            self.sets.push(Set::s4(&self.changes));
-        }
+        let layout = options::keys();
+        let mut games = Set::of_games(&self.changes, layout, &installed());
         self.titles.get_or_insert_with(|| {
-            let mut titles = four.as_deref().map(crate::ui::tables::titles).unwrap_or_default();
-            titles.extend(three.as_deref().map(crate::table::s3::titles).unwrap_or_default());
+            let mut titles = files::folder(GameId::S4).map(|f| crate::ui::tables::titles(&f)).unwrap_or_default();
+            titles.extend(files::folder(GameId::S3).map(|f| crate::table::s3::titles(&f)).unwrap_or_default());
             titles
         });
-        if files::folder(GameId::Wl).is_some() {
-            self.sets.push(Set::wl(&self.changes));
-        }
+        self.sets = Set::one(&self.changes, layout, &mut games).into_iter().chain([Set::pages(&self.changes)]).chain(games).collect();
     }
 
     fn find(&self, id: &str) -> Option<(usize, usize)> {
@@ -241,7 +339,7 @@ impl Keys {
     /// Write down what the sets say, and let every set know.
     fn keep(&mut self, s: usize) -> std::io::Result<()> {
         let set = &self.sets[s];
-        self.changes.store(&set.bindings, &set.actions);
+        self.changes.store(&set.bindings, &set.actions, if set.tag == ONE { Whose::All } else { Whose::Game });
         self.gather();
         let path = file();
         if let Some(folder) = path.parent() {
@@ -276,8 +374,7 @@ impl Home {
         let pad = self.menu.world.pad;
         let none = Titles::default();
         let titles = self.keys.titles.as_ref().unwrap_or(&none);
-        self.menu.world.controls =
-            self.keys.sets.iter().flat_map(|s| s.lines.iter().map(move |i| s.control(i, titles, labels, pad))).collect();
+        self.menu.world.controls = controls(&self.keys.sets, titles, labels, pad);
     }
 
     fn keys_changed(&mut self, set: usize) {
@@ -358,10 +455,22 @@ mod tests {
     use super::*;
     use wusel_input::chord::Chord;
 
-    fn keys() -> Keys {
-        let changes = Controls::default();
-        let sets = vec![Set::pages(&changes), Set::s2(&changes), Set::s3(&changes), Set::s4(&changes), Set::wl(&changes)];
+    fn keys_with(changes: &str, layout: Layout) -> Keys {
+        let changes = Controls::parse(changes);
+        let mut games = Set::of_games(&changes, layout, &GAMES);
+        let one = Set::one(&changes, layout, &mut games);
+        let sets = one.into_iter().chain([Set::pages(&changes)]).chain(games).collect();
         Keys { changes, sets, titles: None, waiting: None, old: false }
+    }
+
+    fn keys() -> Keys {
+        keys_with("", Layout::default())
+    }
+
+    const SAME: Layout = Layout { same: true, wasd: false };
+
+    fn list(k: &Keys) -> Vec<Control> {
+        controls(&k.sets, &Titles::new(), &Labels::default(), PadKind::Xbox)
     }
 
     fn chord(s: &str) -> Chord {
@@ -374,7 +483,7 @@ mod tests {
         let line = k.find("s2:match.pause").expect("the pause");
         assert!(k.give(line, Slot::KeysAndMouse, Some(chord("KeyU"))));
         let set = &k.sets[1];
-        k.changes.store(&set.bindings, &set.actions);
+        k.changes.store(&set.bindings, &set.actions, Whose::Game);
         let read = Controls::parse(&k.changes.text());
         let mut table = wusel_play_s2::keys::Keys::default();
         table.changes = read;
@@ -401,7 +510,7 @@ mod tests {
             assert!(k.give(line, slot, Some(chord(new))), "{id}");
         }
         let s = k.sets.iter().position(|s| s.tag == "s4").unwrap();
-        k.changes.store(&k.sets[s].bindings, &k.sets[s].actions);
+        k.changes.store(&k.sets[s].bindings, &k.sets[s].actions, Whose::Game);
         let read = Controls::parse(&k.changes.text());
         let keys = crate::keys::Keys::new(crate::keys::Rules::default(), &read);
         let now = |a| keys.bindings.chords(Context::Match, a).to_vec();
@@ -423,13 +532,72 @@ mod tests {
 
     #[test]
     fn every_line_has_a_name_of_its_own_and_no_clash() {
-        for set in &keys().sets {
-            let mut names = std::collections::BTreeSet::new();
-            for i in &set.lines {
-                let c = set.control(i, &Titles::new(), &Labels::default(), PadKind::Xbox);
-                assert!(c.clash.is_none() && !c.changed, "{}: {:?}", c.id, c.clash);
-                assert!(names.insert((i.context, c.name.clone())), "{}: {} twice", c.id, c.name);
+        for (same, wasd) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut names = BTreeSet::new();
+            for c in list(&keys_with("", Layout { same, wasd })) {
+                assert!(c.clash.is_none() && !c.changed && c.others.is_none(), "{}: {:?} {:?}", c.id, c.clash, c.others);
+                assert!(names.insert((c.id.clone(), c.group.clone())), "{} twice", c.id);
+                // (the pages have one name for the same thing in two places)
+                let place = c.id.rsplit_once('.').map_or(String::new(), |i| i.0.to_owned());
+                assert!(names.insert((format!("{place}: {}", c.name), c.group.clone())), "{}: {} twice", c.id, c.name);
             }
         }
+    }
+
+    /// Something that all games have is one line, and a new key for it counts in all of them.
+    #[test]
+    fn one_line_for_all_games() {
+        let mut k = keys_with("", SAME);
+        assert_eq!(k.sets[0].tag, ONE);
+        let line = k.find("one:match.pause").expect("the pause");
+        assert!(k.give(line, Slot::KeysAndMouse, Some(chord("KeyV"))));
+        k.changes.store(&k.sets[0].bindings, &k.sets[0].actions, Whose::All);
+        assert_eq!(k.changes.text(), "controls = 1\nall.keys.match.pause = KeyV\n");
+        let k = keys_with(&k.changes.text(), SAME);
+        for s in &k.sets[2..] {
+            assert_eq!(s.label("match.pause").as_deref(), Some("V"), "{}", s.tag);
+        }
+        let find = |k: &Keys, id: &str| list(k).into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id}"));
+        assert!(find(&k, "one:match.pause").changed && !find(&k, "s4:match.pause").changed);
+        // with the keys of the originals it does not count
+        assert_eq!(keys_with(&k.changes.text(), Layout::default()).sets[1].label("match.pause").as_deref(), Some("P"));
+
+        // one game can have another key
+        let k = keys_with("all.keys.match.pause = KeyV\ns3.keys.match.pause = F2", SAME);
+        let one = find(&k, "one:match.pause");
+        assert_eq!((one.others.as_deref(), one.common), (Some("III"), false));
+        assert!(find(&k, "s3:match.pause").changed && find(&k, "s3:match.pause").common);
+        assert_eq!(k.sets[3].label("match.pause").as_deref(), Some("F2"));
+
+        // what only some have says which
+        assert!(find(&k, "one:match.wounded").name.ends_with(" (III, IV)"));
+        // and what stands in its way somewhere, too
+        let k = keys_with("all.keys.match.pause = KeyF", SAME);
+        assert!(find(&k, "one:match.pause").clash.is_some_and(|c| c.ends_with("(III)")));
+    }
+
+    /// What is the same in every game has the same first key and the same button there.
+    #[test]
+    fn the_same_everywhere() {
+        for wasd in [false, true] {
+            let k = keys_with("", Layout { same: true, wasd });
+            let first = |b: &Bindings, i: &ActionInfo, slot| b.chords(i.context, i.action).iter().find(|c| Slot::of(c) == slot).copied();
+            for i in &k.sets[0].lines {
+                let f = alike::of(&i.id).unwrap();
+                for s in &k.sets[2..] {
+                    let Some(there) = s.line(f) else { continue };
+                    for slot in [Slot::KeysAndMouse, Slot::Pad] {
+                        assert_eq!(first(&s.bindings, there, slot), first(&k.sets[0].bindings, i, slot), "{}:{} {slot:?}", s.tag, i.id);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn texts_say_a_key_once() {
+        let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
+        assert_eq!(of(SAME), ["F11", "F7", "Shift+F12"]);
+        assert_eq!(of(Layout::default())[1], "F7 (IV: Shift+F7)");
     }
 }

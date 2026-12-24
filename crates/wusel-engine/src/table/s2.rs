@@ -615,6 +615,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
         ..s2::Options::vanilla()
     }
 }
