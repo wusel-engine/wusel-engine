@@ -103,8 +103,15 @@ impl Transport for End {
     }
 
     fn real_time(&self) -> bool {
-        false
+        packs_beside()
     }
+}
+
+/// A guest's state is packed beside the match, as in a real one, and is on its way whenever it is
+/// ready; otherwise at once, so that a seed always plays the same match.
+fn packs_beside() -> bool {
+    static BESIDE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("MONKEY_PACKS_BESIDE").is_some());
+    *BESIDE
 }
 
 /// A machine: whose it is, and since when it has been away.
@@ -315,11 +322,12 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
     // everybody comes to rest
     phase("while everybody catches up");
     for i in 0..6_000 {
-        let now = {
-            let mut w = wires.borrow_mut();
-            w.now += 10;
-            w.now
-        };
+        wires.borrow_mut().now += 10;
+        TICK.store(host.game.tick(), Relaxed);
+        if packs_beside() {
+            // (that thread needs real time)
+            std::thread::sleep(Duration::from_millis(1));
+        }
         host.poll();
         if host.paused != 0 && (!host.waiting_for_seats || i > 2_000) {
             host.set_paused(false, 1);
@@ -337,7 +345,6 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
         if host.can_tick() && i % 5 == 0 && i < 2_500 {
             host.tick();
         }
-        let _ = now;
         if i > 3_000 && begin.elapsed().as_secs() > seconds + 25 {
             break;
         }
