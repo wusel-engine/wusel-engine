@@ -146,6 +146,7 @@ const ANIMALS: &str = "Settlers II breeds donkeys";
 const KILN: &str = "the other house with a furnace";
 const BIG_FIELDS: &str = "a farm for something else than corn";
 const SCOUT: &str = "the scout of Settlers II sits in his tower";
+const ONLY_THERE: &str = "only Widelands has it";
 const FERRY: &str = "a small shipyard";
 
 /// `name`: without the tribe before it.
@@ -529,7 +530,8 @@ pub fn immovable(name: &str) -> Equal<Plant> {
                 Same(kind) => Same(plant(kind)),
                 Near(kind, why) => Near(plant(kind), why),
                 // (cocoa trees are bushes with pods)
-                Equal::None(_) => Equal::None("the bush with the cocoa beans"),
+                Equal::None(_) if species == "cocoa_tree" => Equal::None("the bush with the cocoa beans"),
+                Equal::None(_) => Equal::None(ONLY_THERE),
             };
         }
         let size = ["tiny", "small", "medium", "ripe"].iter().position(|a| *a == age);
@@ -595,7 +597,7 @@ pub fn immovable(name: &str) -> Equal<Plant> {
             let number = name["standing_stone".len()..].bytes().next().map_or(0, |b| usize::from(b.saturating_sub(b'1')));
             Same(of_mission(1, number * 2 % 14))
         }
-        _ => Equal::None("only Widelands has it"),
+        _ => Equal::None(ONLY_THERE),
     }
 }
 

@@ -35,6 +35,7 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     find NAME       looks at a building of this kind, whoever it belongs to, or at somebody of this
                     kind who is outside, a ferry, a ship, or anything else on the land
     attack          all soldiers near an enemy's house go there: the house with the most of them
+    script FILE     runs a Lua file as a map's script does, to set up what is to be looked at
     around N        tells what stands so many steps around there
     look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
                     =s2 =s3 =s4 or without for Widelands' own; TRIBE=NUMBER for a tribe
@@ -243,6 +244,17 @@ fn main() -> Result<()> {
                 let (target, soldiers) = foes.map(with).max_by_key(|a| a.1.len()).filter(|a| !a.1.is_empty()).context("nobody to attack")?;
                 println!("{} soldiers against {:?}", soldiers.len(), state.as_building(target).expect("a house").at);
                 state.obey(player, &wusel_wl::Order::Attack { target, soldiers, take: true });
+            }
+            "script" => {
+                let path = value.to_string();
+                // (the match's own script wakes up once more and finds nothing to do)
+                state.script = None;
+                (0..40_000 / wusel_wl::STEP_MS).for_each(|_| state.step());
+                let sources = [(path.clone(), std::fs::read_to_string(value)?)].into_iter().collect();
+                state.begin_script(sources, &wusel_wl::script::Main::Shared { path }).map_err(anyhow::Error::msg)?;
+                (0..4).for_each(|_| state.step());
+                let trouble = state.script.as_ref().map(|s| s.trouble.join("; ")).unwrap_or_default();
+                anyhow::ensure!(trouble.is_empty(), "{trouble}");
             }
             "around" => {
                 for (p, far) in state.ground.size.rings(at, value.parse()?) {

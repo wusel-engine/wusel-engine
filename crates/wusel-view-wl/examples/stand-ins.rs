@@ -72,7 +72,22 @@ fn main() -> Result<()> {
         }
     }
 
-    println!("\n### Wares\n\n| Ware | Looks like | Why |\n|---|---|---|");
+    println!("\n### On the land\n");
+    let mut own: Vec<(&str, Vec<&str>)> = Vec::new();
+    for i in &data.immovables {
+        let equal = equals::immovable(&i.object.name);
+        if equal.thing().is_none() {
+            match own.iter_mut().find(|(why, _)| *why == equal.why()) {
+                Some((_, names)) => names.push(&i.object.name),
+                None => own.push((equal.why(), vec![&i.object.name])),
+            }
+        }
+    }
+    for (why, names) in own {
+        println!("Widelands' own picture ({why}): {}\n", names.join(", "));
+    }
+
+    println!("### Wares\n\n| Ware | Looks like | Why |\n|---|---|---|");
     for w in &data.wares {
         let equal = equals::ware(&w.object.name);
         match (equal, equal.thing()) {
