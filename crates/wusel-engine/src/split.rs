@@ -342,11 +342,13 @@ impl Screen {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         let Layout { views, table: area } = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1);
         self.scene.session.keep_past();
-        let time = self.scene.session.timeline(&mut self.scene.net.local_paused);
-        if let (Some(bar), Some(mut time)) = (&mut self.bar, time) {
+        let bottom = self.bar.as_mut().and_then(|bar| {
+            let mut time = self.scene.session.timeline(&mut self.scene.net.local_paused)?;
             bar.frame(&mut *time, dt, size);
-            drop(time);
-            look_along(&mut self.scene, &mut self.views, &views, bar.bottom(), dt);
+            Some(bar.bottom())
+        });
+        if let Some(bottom) = bottom {
+            look_along(&mut self.scene, &mut self.views, &views, bottom, dt);
         }
         match (&mut self.beside, area) {
             (Some(b), Some(area)) => b.frame(&mut self.scene, dt, size, area),

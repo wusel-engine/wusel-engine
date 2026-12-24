@@ -2156,24 +2156,23 @@ fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
-    let time = r.scene.as_mut().and_then(|sc| {
+    let below = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
-        sc.session.timeline(&mut sc.net.local_paused)
+        let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
+        let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
+        r.play_on |= bar.frame(&mut *time, dt, size);
+        #[cfg(not(target_os = "android"))]
+        {
+            r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
+        }
+        Some(bar.bottom() / scale)
     });
-    let Some(mut time) = time else {
+    let Some(below) = below else {
         r.bar = None;
         #[cfg(not(target_os = "android"))]
         r.pad.before.clear();
         return;
     };
-    let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
-    r.play_on |= bar.frame(&mut *time, dt, size);
-    #[cfg(not(target_os = "android"))]
-    {
-        r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
-    }
-    drop(time);
-    let below = bar.bottom() / scale;
     if let Some(sc) = r.scene.as_mut() {
         split::look_along(sc, &mut r.views, &rects, below, dt);
     }
