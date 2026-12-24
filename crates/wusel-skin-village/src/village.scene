@@ -73,19 +73,19 @@ stand = 600,1010,203
 ways = left:news right:options up:campaigns
 
 [place options]
-at = 690 964
+at = 690 952
 pin = 0.5 0
 lit = village.desk-lit-toolmaker 586 724 282 280 light
-line = 660 964 706 964
+line = 660 952 706 952
 area = 640,900 700,790 840,800 830,950 640,960
 stand = 800,1040,209
 ways = left:saves right:online up:continue
 
 [place online]
-at = 906 964
+at = 906 952
 pin = 0.5 0
 lit = village.desk-lit-inn 792 736 286 280 light
-line = 890 964 950 964
+line = 890 952 950 952
 area = 860,880 900,770 1050,860 1010,960 850,960
 stand = 1030,1040,209
 ways = left:options right:people up:free

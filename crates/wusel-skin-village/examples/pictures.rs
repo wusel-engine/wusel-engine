@@ -35,7 +35,7 @@ impl Studio {
         let begin = Instant::now();
         d.wait(0.3);
         // large pictures are read in another thread
-        while d.ui.large().1 && begin.elapsed().as_secs() < 5 {
+        while d.ui.large().1 && begin.elapsed().as_secs() < 60 {
             std::thread::sleep(std::time::Duration::from_millis(5));
             d.frame();
             self.r.take_from(&self.gpu.device, &self.gpu.queue, &mut d.ui);
