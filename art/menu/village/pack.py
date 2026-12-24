@@ -119,12 +119,14 @@ def walker(src, out, cell=160, first=3):
         print(f"{n:12} {turned.width}x{turned.height} {os.path.getsize(to) / 1024:.0f} kB")
 
 
-def start(src, out, name, scale, crops, quality):
+def start(src, out, name, scale, crops, quality, wide=0):
     """One render with land around the page: a picture for each shape of window. crops: name -> x, y, w, h in pixels of it at
     100 percent."""
     im = Image.open(src).convert("RGB")
     for n, box in crops.items():
         c = im.crop([round(q * scale) for q in (box[0], box[1], box[0] + box[2], box[1] + box[3])])
+        if wide:                                           # no larger than that
+            c = c.resize((wide, round(wide * c.height / c.width)), Image.LANCZOS)
         to = os.path.join(out, name.replace("*", n))
         c.save(to + ".webp", quality=quality, method=6)
         c.resize((48, round(48 * c.height / c.width)), Image.LANCZOS).save(to + ".tiny.webp", quality=70, method=6)
@@ -146,9 +148,9 @@ def main():
         return guests(src, out)
     if kind == "party":
         return party(src, out)
-    if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY], a * in NAME: every shape
+    if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY [WIDTH]], a * in NAME: every shape
         name, percent, *q = names
-        return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, int(q[0]) if q else QUALITY["start"])
+        return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, int(q[0]) if q else QUALITY["start"], int(q[1]) if len(q) > 1 else 0)
     total = 0
     for f in sorted(os.listdir(src)):
         n, e = os.path.splitext(f)

@@ -673,18 +673,6 @@ speed = 94
 pause = 1.5
 back = true
 
-[moving burner3]
-picture = village.mover16-17
-frames = 12
-size = 170.0 107.0
-pin = 0.245 0.843
-pictures = 12
-rows = 2
-path = 1050,1052,182 1220,1052,182
-speed = 94
-pause = 1.5
-back = true
-
 [moving burner4]
 picture = village.mover18-19
 frames = 12
