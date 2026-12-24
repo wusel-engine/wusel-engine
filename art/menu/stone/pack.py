@@ -283,7 +283,7 @@ def main():
         if t == "land":
             # (a little clearer: it is seen through a gate)
             im = ImageEnhance.Color(ImageEnhance.Contrast(Image.open(f"{folder}/land.png").convert("RGB")).enhance(1.10)).enhance(1.08)
-            save(im, "land", 80)
+            save(im, "land", 74)
             continue
         if t == "medals":
             k = sheet(folder, "roman", ["medals"], lines, 84)
