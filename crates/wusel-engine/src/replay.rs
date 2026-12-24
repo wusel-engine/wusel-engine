@@ -161,6 +161,13 @@ impl Header {
     }
 }
 
+/// How long so many ticks of a match with these rules (as in [`Header::rules`]) take at normal
+/// speed. Only Settlers IV alone has its own tick; an older release does not say what it played.
+pub fn seconds(ticks: u64, rules: &str) -> u64 {
+    let of_s4 = rules.rsplit_once('-').is_none_or(|(games, _)| games == "s4");
+    ticks * if of_s4 { u64::from(MS_PER_TICK) } else { 50 } / 1000
+}
+
 /// A file next to a replay says that it is never deleted to make room.
 fn keeper(replay: &Path) -> PathBuf {
     replay.with_extension("keep")
@@ -535,12 +542,13 @@ impl Store for FileStore {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
                 let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
-                let seconds = u64::from(r.end.saturating_sub(r.start)) * MS_PER_TICK as u64 / 1000;
+                let seconds = |ticks: u64| seconds(ticks, &r.header.rules);
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
                 let parent = r.header.parent.as_ref().map(|p| {
                     let began = parse_name(Path::new(&format!("{}.{EXTENSION}", p.id))).map_or(0, |n| n.0);
-                    (began, p.tick * MS_PER_TICK as u64 / 1000)
+                    (began, seconds(p.tick))
                 });
+                let seconds = seconds(u64::from(r.end.saturating_sub(r.start)));
                 (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs, parent })
             })
             .collect()
@@ -1042,7 +1050,7 @@ impl Viewer {
     /// To so many seconds after its beginning.
     pub fn go_to(&mut self, second: u64) {
         let Way::Film { clock, .. } = &self.way else { return };
-        let ticks = second * 1000 / u64::from(self.game().tick_ms());
+        let ticks = (second * 1000).div_ceil(self.game().tick_ms().into());
         let to = u64::from(clock.start()).saturating_add(ticks).min(clock.end().into());
         self.ask(Ask::Go(to as u32));
     }
@@ -1409,6 +1417,9 @@ mod tests {
         assert_eq!(slug("Rivers 2 × 2"), "Rivers-2x2");
         assert_eq!(clock(3725), "1:02:05");
         assert_eq!(clock(65), "1:05");
+        for (games, time) in [(vec![], 171), (vec![GameId::S4], 171), (vec![GameId::Wl], 120), (vec![GameId::S1], 120), (vec![GameId::S3], 120), (vec![GameId::S4, GameId::S2], 120)] {
+            assert_eq!(seconds(2415, &Rules::own().word(&games).unwrap_or_default()), time, "{games:?}");
+        }
         assert_eq!(date_in(1763550000, jiff::tz::TimeZone::UTC), "2025-11-19 11:00");
     }
 

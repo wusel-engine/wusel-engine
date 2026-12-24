@@ -39,6 +39,7 @@ use wusel_players::marks::Mark;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_wl::pictures::{Index, Sign};
 use wusel_view_wl::scene::{Scene, road};
+use wusel_view_wl::second::MapLook;
 use wusel_view_wl::{Eyes, View, minimap, view};
 use wusel_wl::player::News;
 use wusel_wl::{Note, STEP_MS, State};
@@ -64,6 +65,8 @@ pub struct Beside {
     pub who: Vec<Who>,
     /// Of the games whose pictures can be seen instead.
     pub others: Folders,
+    /// The match is on a map of Settlers II, which looks like this with its pictures.
+    pub map: Option<MapLook>,
 }
 
 /// What a seat's functions need. A macro because the borrow must not take the whole table.
@@ -99,6 +102,7 @@ pub struct Table {
     view: View,
     closet: Closet,
     art: Art,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
@@ -131,7 +135,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
-        let Beside { files, texts, folder, mut who, others } = beside;
+        let Beside { files, texts, folder, mut who, others, map } = beside;
         for n in who.len()..state.players.len().saturating_sub(1) {
             let color = wusel_view_wl::scene::color(n);
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
@@ -140,7 +144,7 @@ impl Table {
         let keys = Keys::new(options.keys, Default::default());
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
         input.actions = keys.actions.clone();
-        let mut closet = Closet::new(format, files.clone(), view.index(), others, state);
+        let mut closet = Closet::new(format, files.clone(), view.index(), others, map, state);
         closet.open(state, &options);
         let mut table = Self {
             texts,
@@ -155,6 +159,7 @@ impl Table {
             places: Vec::new(),
             input,
             art: Art::new(gpu, format, files, state.data.clone()),
+            sharpen: Default::default(),
             view,
             closet,
             batch: Batch::default(),
@@ -824,12 +829,16 @@ impl Table {
         if self.listen {
             self.listened = self.clock;
         }
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.options.sharpen);
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
             let camera = self.places[i].eye.camera(self.places[i].k);
-            self.world(gpu, target, state, i, camera, [x, y, w, h], load);
+            self.world(gpu, &land, state, i, camera, [x, y, w, h], load);
             load = wgpu::LoadOp::Load;
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
         if self.bare {
             return self.go_on_dressing(gpu, state);
         }

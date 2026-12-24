@@ -53,6 +53,13 @@ impl Along {
     }
 }
 
+/// The name of somebody who is in `a` and not in `b`. (When another machine becomes the host, all
+/// their numbers are new.)
+fn only_in(a: &BTreeMap<Who, String>, b: &BTreeMap<Who, String>) -> Option<String> {
+    let count = |all: &BTreeMap<Who, String>, name: &String| all.values().filter(|n| *n == name).count();
+    a.values().find(|n| count(a, n) > count(b, n)).cloned()
+}
+
 /// How much of the land is in a view of this many pixels: the side of a square as large, in pixels
 /// of the land.
 fn wide(area: [u32; 4], zoom: f32) -> f32 {
@@ -121,15 +128,18 @@ impl Viewer {
         if !same {
             let now: BTreeMap<Who, String> = setup.people.iter().map(|p| (Who { machine: p.machine, local: p.local }, p.name.clone())).collect();
             let old = std::mem::replace(&mut along.names, now);
-            let new = |a: &BTreeMap<Who, String>, b: &BTreeMap<Who, String>| a.iter().find(|(w, _)| w.machine != own && !b.contains_key(w)).map(|(_, n)| n.clone());
             // (whoever comes in themselves sees them all in the list)
-            if let Some(name) = new(&along.names, &old).filter(|_| !old.is_empty()) {
+            if let Some(name) = only_in(&along.names, &old).filter(|_| !old.is_empty()) {
                 along.say(tr!("show-came", name = name.as_str()));
-            } else if let Some(name) = new(&old, &along.names) {
+            } else if let Some(name) = only_in(&old, &along.names) {
                 along.say(tr!("show-went", name = name.as_str()));
             }
             let names = &along.names;
-            along.with.iter_mut().for_each(|w| *w = w.filter(|w| names.contains_key(w)));
+            for with in &mut along.with {
+                let name = with.and_then(|w| old.get(&w));
+                let there = |w: &Who| names.get(w) == name;
+                *with = if name.is_none() { None } else { with.filter(there).or_else(|| names.keys().copied().find(there)) };
+            }
         }
         let Some(now) = room.now() else { return };
         let news = along.serial.replace(now.serial).is_some_and(|s| s != now.serial);

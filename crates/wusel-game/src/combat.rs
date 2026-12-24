@@ -153,6 +153,9 @@ impl Game {
                 s.walker.go(goal, flags);
             }
         }
+        if let Some(left) = self.step_left(id) {
+            return Walked::Stepped(left);
+        }
         let r = self.walk_step(id);
         if let Walked::Stepped(_) = r {
             let stype = self.entities.settler(id).map_or(0, |s| s.stype);
@@ -992,7 +995,7 @@ impl Game {
                 let u = self.unit_mut(o).unwrap();
                 u.dest = Some(flag);
                 u.mode = Mode::Forced;
-                self.sched.register(o, 1);
+                self.heed(o);
                 called = true;
                 break;
             }

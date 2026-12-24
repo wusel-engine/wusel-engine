@@ -178,7 +178,8 @@ impl Menu {
     /// After every change of the match: the places to begin are on other land now.
     pub(crate) fn mend_repeat(&mut self, before: &Setup) {
         let same = |a: &Repeat, b: &Repeat| (a.across, a.down, a.mirrored) == (b.across, b.down, b.mirrored);
-        if self.world.setup.as_ref().is_some_and(|s| !same(&s.repeat, &before.repeat)) {
+        // (another game's tribes need more or less room there)
+        if self.world.setup.as_ref().is_some_and(|s| !same(&s.repeat, &before.repeat) || s.rules() != before.rules()) {
             self.forget_land();
         }
     }

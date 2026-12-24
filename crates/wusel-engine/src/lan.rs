@@ -101,7 +101,7 @@ impl Online for Lan {
         let map = HostMap::open(map)?;
         let setup = map.setup(&name())?;
         let most = setup.places.len().min(255) as u8;
-        let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: map.game(), max_players: most }))?;
+        let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: setup.rules(), max_players: most }))?;
         let lobby = HostLobby::new(Box::new(t) as DynLink, setup);
         Ok((lobby, map))
     }
