@@ -7,7 +7,6 @@
 use super::numbers::{PARTS, Shown, kind, part_of};
 use crate::{
     menu::{Menu, Over, Question, Then},
-    out::Out,
     world::*,
 };
 use wusel_options::{BUILTIN, clean_name, preset::clean_description};

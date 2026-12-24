@@ -6,7 +6,7 @@
 //! | Step | |
 //! |---|---|
 //! | `open <page>` | go there |
-//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
+//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `slide <id> <number>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
 //! | `wait <seconds>` | |
 //! | `until <page>` | at most three minutes |
@@ -170,6 +170,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
             "choose" => event(first, What::Choose(second.parse()?)),
+            "slide" => event(first, What::Slide(second.parse()?)),
             "type" => {
                 event(first, What::Text(second.into()));
                 event(first, What::Done);
