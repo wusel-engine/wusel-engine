@@ -353,10 +353,16 @@ pub fn letters(cx: &Ctx, state: &State) -> Layout {
     l
 }
 
-pub fn diplomacy(cx: &Ctx) -> Layout {
+pub fn diplomacy(cx: &Ctx, state: &State) -> Layout {
     let players = cx.game.players();
     let me = cx.game.me();
-    let mut l = Layout::new(cx.own(Word::Diplomacy), (460, 60 + 46 * (players.len() as i32 - 1).max(1)), WINDOW);
+    // Seven beside oneself have room; more take turns.
+    const ROWS: usize = 7;
+    let others = players.len().max(2) - 1;
+    let pages = others.div_ceil(ROWS);
+    let page = state.page.min(pages - 1);
+    let foot = if pages > 1 { 32 } else { 0 };
+    let mut l = Layout::new(cx.own(Word::Diplomacy), (460, 60 + 46 * others.min(ROWS) as i32 + foot), WINDOW);
     let treaty = |p: &Player, i: usize, alliance: bool| {
         let (t, pic, word) = if alliance { (p.alliance, 61, Word::Alliance) } else { (p.peace, 100, Word::Peace) };
         let color = match t {
@@ -372,7 +378,7 @@ pub fn diplomacy(cx: &Ctx) -> Layout {
         (button(rect(0, 0, 40, 40), color, Show::Pic(Pic::Io(pic)), cx.own(word), act), left)
     };
     let mut y = 26;
-    for (i, p) in players.iter().enumerate().filter(|(i, _)| *i != me) {
+    for (i, p) in players.iter().enumerate().filter(|(i, _)| *i != me).skip(page * ROWS).take(ROWS) {
         let g = l.group(16, y, 428, 40);
         let face = Pic::io(io::PORTRAITS + p.portrait as usize % 13);
         g.add(pic(rect(0, 0, 34, 40), face));
@@ -388,6 +394,10 @@ pub fn diplomacy(cx: &Ctx) -> Layout {
             g.add(text(rect(x + 43, 0, 48, 40), left, Font::Small).ink(ink(GREEN)));
         }
         y += 46;
+    }
+    if pages > 1 {
+        super::post::turn_page(&mut l, cx, (16, 26 + 46 * ROWS as i32, 30), page, pages, None);
+        l.foot(130, 26 + 46 * ROWS as i32, 120, 26).add(text(rect(0, 7, 120, 14), format!("{} / {pages}", page + 1), Font::Medium));
     }
     l
 }

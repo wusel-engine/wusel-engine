@@ -127,7 +127,7 @@ fn propose(ask: &Ask, id: Id, owner: u8) -> Node {
         draft.to = *first;
     }
     let to = |d: Draft| Act::Draft(Box::new(d));
-    let mut lines = Vec::new();
+    let (mut lines, mut faces) = (Vec::new(), Vec::new());
     for some in others.chunks(3) {
         let one = |p: &u8| {
             let face = row(4.0, vec![Node::new(Kind::Swatch(ask.color(*p))).least(14.0, 14.0).center(), text(ask.name(*p)).center()]);
@@ -136,8 +136,11 @@ fn propose(ask: &Ask, id: Id, owner: u8) -> Node {
             let new = Draft { to: *p, gives: Vec::new(), wants: Vec::new(), ..draft.clone() };
             Node::new(Kind::Button { color: Some(LIGHT), down: on }).least(120.0, 26.0).with(vec![face]).act_if(!on, to(new)).tip(ask.t("Player"))
         };
-        lines.push(row(2.0, some.iter().map(one).collect()));
+        faces.push(row(2.0, some.iter().map(one).collect()));
     }
+    let many = faces.len() > 5;
+    let faces = column(4.0, faces);
+    lines.push(if many { scroll(5.0 * 30.0, faces) } else { faces });
     let half = |title: &str, list: &[(WareId, u32)], side: u32| column(4.0, vec![text(ask.t(title)), both_know(ask, owner, draft.to, list, side)]);
     lines.push(row(16.0, vec![half("You offer:", &draft.gives, 0), half("You demand:", &draft.wants, WANTED)]));
     let on = !ask.window.marks.is_empty();

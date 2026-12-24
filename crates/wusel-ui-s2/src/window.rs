@@ -270,7 +270,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Help(topic) => system::help_page(cx, topic),
         Window::Mission => system::mission(cx),
         Window::Letters => system::letters(cx, state),
-        Window::Diplomacy => system::diplomacy(cx),
+        Window::Diplomacy => system::diplomacy(cx, state),
         Window::BuildOrder => extras::build_order(cx, state),
         Window::Trade(at) => extras::trade(cx, at, state),
         Window::Economy => extras::economy(cx),

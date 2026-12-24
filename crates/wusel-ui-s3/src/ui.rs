@@ -370,7 +370,7 @@ impl Ui {
     fn placed_with_size(&self, game: &dyn Game) -> Option<(Placed, Size)> {
         let page = self.page?;
         if page == Page::End
-            && let Some(placed) = game.end().and_then(|e| end::placed(&self.look, &e, self.size))
+            && let Some(placed) = game.end().and_then(|e| end::placed(&self.look, &e, self.size, self.state.first))
         {
             return Some((placed, Size::Medium));
         }

@@ -29,14 +29,14 @@ use wusel_formats_s2::{
 };
 
 /// First, previous, next, last.
-fn turn_page(l: &mut Layout, cx: &Ctx, (x, y, step): (i32, i32, i32), page: usize, count: usize, tips: usize) {
+pub(super) fn turn_page(l: &mut Layout, cx: &Ctx, (x, y, step): (i32, i32, i32), page: usize, count: usize, tips: Option<usize>) {
     let g = l.foot(x, y, 3 * step + 26, 26);
     let last = count.saturating_sub(1);
     let to = [0, page.saturating_sub(1), (page + 1).min(last), last];
     for (i, to) in to.into_iter().enumerate() {
         let at = rect(step * i as i32, 0, 26, 26);
         let act = Act::Page(to);
-        g.add(icon(at, Grey, io::FIRST + i, cx.t(tips + i), act).off_if(to == page && cx.opt.grey_idle));
+        g.add(icon(at, Grey, io::FIRST + i, tips.map_or("", |t| cx.t(t + i)), act).off_if(to == page && cx.opt.grey_idle));
     }
 }
 
@@ -143,7 +143,7 @@ pub fn post(cx: &Ctx, state: &State) -> Layout {
         letter(g, cx, on, messages.get(page), page, messages.len());
     }
     l.foot(18, 237, 30, 31).add(help(cx, 0, 0, 30, 31, Topic::Number(1007)));
-    turn_page(&mut l, cx, (51, 239, 29), page, messages.len(), 456);
+    turn_page(&mut l, cx, (51, 239, 29), page, messages.len(), Some(456));
     if let Some(m) = messages.get(page) {
         let g = l.foot(191, 239, 46, 26);
         let act = m.at.map_or(Act::Nothing, |p| game(Action::GoTo(p)));
@@ -283,7 +283,7 @@ pub fn ships(cx: &Ctx, state: &State) -> Layout {
         }
     }
     l.foot(18, 190, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1004)));
-    turn_page(&mut l, cx, (55, 193, 28), page, ships.len(), 528);
+    turn_page(&mut l, cx, (55, 193, 28), page, ships.len(), Some(528));
     let ship = ships.get(page);
     let g = l.foot(172, 193, 54, 26);
     let act = ship.map_or(Act::Nothing, |s| game(Action::GoTo(s.at)));

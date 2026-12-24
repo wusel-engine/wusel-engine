@@ -5243,6 +5243,7 @@ dependencies = [
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]
