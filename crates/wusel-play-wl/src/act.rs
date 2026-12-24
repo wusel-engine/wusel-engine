@@ -172,5 +172,6 @@ pub enum Act {
     Save,
     Load,
     Settings,
+    SwitchLook,
     Leave,
 }

@@ -380,7 +380,7 @@ impl Table for Screen {
         }
     }
 
-    fn finish(&mut self, gpu: &Gpu) {
+    fn finish(&mut self, gpu: &Gpu, _: &Match) {
         self.table.finish_looks(gpu);
     }
 
@@ -528,7 +528,7 @@ fn catalog_language() -> wusel_catalog::Language {
 }
 
 /// Who shows a people, by the value of its option.
-fn guise(key: &str) -> Option<Guise> {
+pub(super) fn guise(key: &str) -> Option<Guise> {
     let (game, number) = choices::find(key)?.people(value(key))?;
     let game = match game {
         choices::Game::S4 => looks::Game::Four,
@@ -538,17 +538,30 @@ fn guise(key: &str) -> Option<Guise> {
     Guise::all().filter(|g| g.game() == game).nth(number.into())
 }
 
-/// What the active preset says about the picture and the interface.
-fn options(state: &wusel_s2::State) -> s2::Options {
-    let comfort = on("window_comfort");
-    let rules = &state.settings.options;
-    let ui = if comfort { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
+/// Whose pictures each group of things has, in the order of `wusel_view_s2::look::Group::ALL`;
+/// marks belong to the interface.
+pub(super) fn styles() -> [Style; 6] {
     let style = |key: &str| match value(key) {
         1 => Style::SettlersFour,
         2 => Style::SettlersThree,
         3 => Style::SettlersTwo,
         _ => Style::Original,
     };
+    [
+        style("look_buildings"),
+        style("look_settlers"),
+        style("look_goods"),
+        style("look_nature"),
+        style("look_ground"),
+        Style::Original,
+    ]
+}
+
+/// What the active preset says about the picture and the interface.
+fn options(state: &wusel_s2::State) -> s2::Options {
+    let comfort = on("window_comfort");
+    let rules = &state.settings.options;
+    let ui = if comfort { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
     s2::Options {
         // what the rules allow has its buttons
         ui: wusel_ui_s2::Options {
@@ -564,16 +577,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             ..ui
         },
         language: language(),
-        // in the order of `wusel_view_s2::look::Group::ALL`; marks belong to
-        // the interface
-        styles: [
-            style("look_buildings"),
-            style("look_settlers"),
-            style("look_goods"),
-            style("look_nature"),
-            style("look_ground"),
-            Style::Original,
-        ],
+        styles: styles(),
         // in the order of the nations' numbers
         guises: ["look_romans", "look_vikings", "look_japanese", "look_nubians"].map(guise),
         first: guise("look_first"),

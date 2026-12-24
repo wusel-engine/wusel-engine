@@ -12,12 +12,12 @@ use crate::scene::{Bar, LIFT, Land, Node, ROW, Scene, Sprite, WIDTH, Window, roa
 use std::collections::HashMap;
 use std::sync::Arc;
 use wusel_formats_wl::model::{BuildingId, Data, ImmovableId};
-use wusel_formats_wl::program::AnimationId;
+use wusel_formats_wl::program::{AnimationId, ImmovableAction};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::bob::Job;
 use wusel_wl::building::{Building, Former, Use};
 use wusel_wl::ground::caps;
-use wusel_wl::immovable::{NO_ANIMATION, animation};
+use wusel_wl::immovable::{Immovable, NO_ANIMATION, animation};
 use wusel_wl::soldier::{Side, Soldier};
 use wusel_wl::state::What;
 use wusel_wl::{Id, State, site};
@@ -27,6 +27,9 @@ const FADES: u32 = 20_000;
 
 /// A soldier's badges are so large.
 const BADGE: i32 = 10;
+
+/// Where wares lie at a flag.
+pub(crate) const PLACES: [[f32; 2]; 8] = [[-5.0, 1.0], [-1.0, 3.0], [3.0, 3.0], [7.0, 1.0], [-6.0, -3.0], [-1.0, -2.0], [3.0, -2.0], [8.0, -3.0]];
 
 /// Which terrains may appear in a match: those of the land, and all that
 /// workers can make of them.
@@ -42,12 +45,29 @@ pub fn terrains(state: &State) -> Vec<bool> {
     used
 }
 
+/// What stands at a node, as far as somebody remembers it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Stood {
+    Flag,
+    Immovable(ImmovableId),
+    Building(BuildingId),
+    Site {
+        becomes: BuildingId,
+        /// The building before that is enhanced.
+        was: Option<BuildingId>,
+        /// Of 65,536; how much is gone of one that is taken apart.
+        done: u32,
+        goes: bool,
+    },
+}
+
 #[derive(Clone, Debug, Default)]
 struct Memory {
     node: Node,
     owner: u8,
     border: bool,
     sprites: Vec<Sprite>,
+    stood: Option<(u8, Stood)>,
 }
 
 /// What else shall be shown.
@@ -216,7 +236,7 @@ impl Eyes {
         let mut sprites = Vec::new();
         self.standing(state, p, &mut sprites, true);
         let n = &state.ground[p];
-        let m = Memory { node: self.node(state, p), owner: n.owner, border: n.border, sprites };
+        let m = Memory { node: self.node(state, p), owner: n.owner, border: n.border, sprites, stood: self.stands(state, p) };
         self.memory.insert(p, m);
     }
 
@@ -259,6 +279,22 @@ impl Eyes {
         self.index.immovable(kind, main_animation(&self.data.immovables[kind.index()].object))
     }
 
+    /// How far something is that is made of wares where it lies, a ship: of 65 536. `None`: it
+    /// just stands there.
+    pub(crate) fn built(&self, state: &State, i: &Immovable) -> Option<u32> {
+        let sum = |all: &[(wusel_formats_wl::model::WareId, u32)]| all.iter().map(|w| w.1).sum::<u32>();
+        let have = sum(i.delivered.as_ref()?);
+        let kind = &self.data.immovables[i.kind.index()];
+        let each = kind.programs.iter().flat_map(|p| &p.actions).find_map(|a| match a {
+            ImmovableAction::Construct { duration, .. } => Some((*duration).max(1)),
+            _ => None,
+        })?;
+        // the last one is being built in
+        let done = have.saturating_sub(1) * each + if have > 0 { state.time.saturating_sub(i.since).min(each) } else { 0 };
+        let all = sum(kind.buildcost.as_deref().unwrap_or_default()).max(1) * each;
+        Some(((u64::from(done) << 16) / u64::from(all)).min(65_536) as u32)
+    }
+
     /// A building with nobody in it.
     fn empty(&self, kind: BuildingId) -> u32 {
         let o = &self.data.buildings[kind.index()].object;
@@ -273,7 +309,17 @@ impl Eyes {
         let since = |t: u32| if old { 0 } else { state.time.saturating_sub(t) };
         match &t.what {
             What::Immovable(i) if i.at == p => {
-                out.push(self.object(s.id, p, t.owner, self.index.immovable(i.kind, i.animation), since(i.since)));
+                let sprite = |time| self.object(s.id, p, t.owner, self.index.immovable(i.kind, i.animation), time);
+                match self.built(state, i).filter(|_| sprite(0).animation != NONE) {
+                    Some(done) => {
+                        let n = sprite(0).animation as usize;
+                        let (frame, part) = picture_of(done, self.index.frames[n]);
+                        let long = self.index.animations[n].frame_time;
+                        out.extend((frame > 0).then(|| sprite((frame - 1) * long)));
+                        out.push(Sprite { part, ..sprite(frame * long) });
+                    }
+                    None => out.push(sprite(since(i.since))),
+                }
                 if self.player.is_some_and(|x| i.marked.contains(&x)) {
                     out.push(self.object(s.id, p, 0, self.index.sign(Sign::Target), 0));
                 }
@@ -286,7 +332,6 @@ impl Eyes {
                 if old {
                     return;
                 }
-                const PLACES: [[f32; 2]; 8] = [[-5.0, 1.0], [-1.0, 3.0], [3.0, 3.0], [7.0, 1.0], [-6.0, -3.0], [-1.0, -2.0], [3.0, -2.0], [8.0, -3.0]];
                 for (i, w) in f.wares.iter().enumerate() {
                     let Some(ware) = state.as_ware(w.ware) else { continue };
                     let place = PLACES.get(i).copied().unwrap_or([0.0, -6.0 - (i as f32 - 8.0) * 3.0]);
@@ -298,7 +343,72 @@ impl Eyes {
         }
     }
 
-    fn ware(&self, kind: wusel_formats_wl::model::WareId) -> u32 {
+    /// The same in words, and whose it is.
+    fn stands(&self, state: &State, p: Pt) -> Option<(u8, Stood)> {
+        let id = state.ground[p].standing?.id;
+        let t = state.thing(id)?;
+        let stood = match &t.what {
+            What::Immovable(i) if i.at == p => Stood::Immovable(i.kind),
+            What::Flag(_) => Stood::Flag,
+            What::Building(b) if b.at == p => match b.site() {
+                None => Stood::Building(b.kind),
+                Some(s) => {
+                    let goes = matches!(b.part, Use::Dismantling(_));
+                    let done = s.progress(state.time, if goes { site::TAKE_APART } else { site::BUILD });
+                    let was = b.former.iter().rev().find_map(|f| if let Former::Building(k) = f { Some(*k) } else { None });
+                    Stood::Site { becomes: s.becomes, was: was.filter(|_| !goes && s.stages == 0), done, goes }
+                }
+            },
+            _ => return None,
+        };
+        Some((t.owner, stood))
+    }
+
+    /// What the player knows of a node: owner and thing, and whether it is there now.
+    pub(crate) fn known(&self, state: &State, p: Pt) -> Option<(u8, Stood, bool)> {
+        if self.visible(self.land.size.index(p)) || self.sees_part(state, p) {
+            return self.stands(state, p).map(|(owner, s)| (owner, s, true));
+        }
+        self.memory.get(&p)?.stood.map(|(owner, s)| (owner, s, false))
+    }
+
+    /// Of a large building whose own node nobody sees.
+    fn sees_part(&self, state: &State, p: Pt) -> bool {
+        let Some(id) = state.ground[p].standing.map(|s| s.id) else { return false };
+        state.as_building(id).is_some_and(|b| b.at == p && state.nodes_of(b.at, b.kind).iter().any(|q| self.visible(self.land.size.index(*q))))
+    }
+
+    /// The pictures of the thing at a node, from its point.
+    pub(crate) fn whole(&self, state: &State, p: Pt, there: bool, out: &mut Vec<Sprite>) {
+        match self.memory.get(&p) {
+            _ if there => self.standing(state, p, out, false),
+            Some(m) => out.extend_from_slice(&m.sprites),
+            None => {}
+        }
+    }
+
+    pub(crate) fn sees(&self, p: Pt) -> bool {
+        self.visible(self.land.size.index(p))
+    }
+
+    /// Whether anybody has been there.
+    pub(crate) fn knows(&self, p: Pt) -> bool {
+        self.sees(p) || self.memory.contains_key(&p)
+    }
+
+    pub(crate) fn bridges_at(&self, p: Pt) -> &[u32] {
+        self.bridges.get(&p).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whose land ends there, as far as the player knows.
+    pub(crate) fn border(&self, state: &State, p: Pt) -> (u8, bool) {
+        match self.memory.get(&p) {
+            Some(m) if !self.sees(p) => (m.owner, m.border),
+            _ => (state.ground[p].owner, state.ground[p].border),
+        }
+    }
+
+    pub(crate) fn ware(&self, kind: wusel_formats_wl::model::WareId) -> u32 {
         self.index.ware(kind, main_animation(&self.data.wares[kind.index()].object))
     }
 
@@ -338,8 +448,7 @@ impl Eyes {
         stages.push(build(s.becomes));
         let total: u32 = stages.iter().map(|s| s.1).sum();
         let done = s.progress(state.time, site::BUILD);
-        let mut frame = (done * total >> 16).min(total - 1);
-        let part = ((u64::from(done) * 100 * u64::from(total)) >> 16) as u32 - 100 * frame;
+        let (mut frame, part) = picture_of(done, total);
         let mut stage = 0;
         while frame >= stages[stage].1 {
             frame -= stages[stage].1;
@@ -357,11 +466,11 @@ impl Eyes {
             out.push(sprite(n, time));
         }
         let (n, time) = at(stages[stage], frame);
-        out.push(Sprite { part: part.min(100) as u8, ..sprite(n, time) });
+        out.push(Sprite { part, ..sprite(n, time) });
     }
 
     fn bob(&self, state: &State, id: Id, now: u32, scene: &mut Scene, [x, y]: [f32; 2]) {
-        let (Some(b), owner) = (state.as_bob(id), state.owner(id)) else { return };
+        let Some(b) = state.as_bob(id) else { return };
         if b.animation == NO_ANIMATION {
             return;
         }
@@ -381,12 +490,27 @@ impl Eyes {
             let up = (i32::from(g[b.at].height) - i32::from(g[from].height)) * LIFT;
             place[0] += dx as f32 * (1.0 - done);
             place[1] += (dy + up) as f32 * (1.0 - done);
-            let (p, forth) = if matches!(d, Dir::E | Dir::SE | Dir::SW) { (from, d) } else { (b.at, d.opposite()) };
-            if self.bridges.get(&p).is_some_and(|all| all.iter().any(|n| self.index.animations[*n as usize].name.ends_with(match forth { Dir::E => "_e", Dir::SE => "_se", _ => "_sw" }))) {
-                let high = state.players.get(usize::from(g[b.at].owner)).map_or(0, |p| self.data.tribes[usize::from(p.tribe)].bridge_height);
-                place[1] -= high as f32 * (1.0 - 4.0 * (done - 0.5).powi(2));
-            }
+            place[1] -= self.on_bridge(state, from, d, done);
         }
+        self.figure(state, id, now, scene, place);
+    }
+
+    /// By how much a bridge lifts somebody who has gone so much of the way over it.
+    pub(crate) fn on_bridge(&self, state: &State, from: Pt, d: Dir, done: f32) -> f32 {
+        let g = &state.ground;
+        let to = g.next(from, d);
+        let (p, forth) = if matches!(d, Dir::E | Dir::SE | Dir::SW) { (from, d) } else { (to, d.opposite()) };
+        let end = match forth { Dir::E => "_e", Dir::SE => "_se", _ => "_sw" };
+        if !self.bridges_at(p).iter().any(|n| self.index.animations[*n as usize].name.ends_with(end)) {
+            return 0.0;
+        }
+        let high = state.players.get(usize::from(g[to].owner)).map_or(0, |p| self.data.tribes[usize::from(p.tribe)].bridge_height);
+        high as f32 * (1.0 - 4.0 * (done - 0.5).powi(2))
+    }
+
+    /// Somebody with all that he has, at a place.
+    pub(crate) fn figure(&self, state: &State, id: Id, now: u32, scene: &mut Scene, mut place: [f32; 2]) {
+        let (Some(b), owner) = (state.as_bob(id), state.owner(id)) else { return };
         let time = now.saturating_sub(b.since);
         let out = &mut scene.sprites;
         match &b.job {
@@ -400,28 +524,37 @@ impl Eyes {
                     let place = [place[0] - spot.0 as f32, place[1] - spot.1 as f32];
                     out.push(Sprite { place, ..self.object(id, b.at, owner, self.ware(ware.kind), 0) });
                 }
-                if let (Some(s), true) = (&w.soldier, self.show.soldiers) {
-                    let most = state.max_health(id).max(1);
-                    let (left, top, half) = (place[0] - 13.0, place[1] - 40.0, 26.0);
-                    let color = self.index.color(owner);
-                    let [red, green, blue] = color;
-                    let full = s.health.min(most) as f32 / most as f32 * (half - 2.0);
-                    let rest = if color.iter().map(|c| u32::from(*c)).sum::<u32>() > 384 { 32 } else { 224 };
-                    let after = out.len();
-                    let mut bar = |rect, color| scene.bars.push(Bar { after, rect, color });
-                    bar([left, top, half, 5.0], [red / 2, green / 2, blue / 2, 255]);
-                    bar([left + 1.0, top + 1.0, half - 2.0, 3.0], [rest, rest, rest, 255]);
-                    bar([left + 1.0, top + 1.0, full, 3.0], [red, green, blue, 255]);
-                    let tribe = state.players[usize::from(owner)].tribe.into();
-                    // attack and defence above health and evading
-                    for (skill, x, y) in [(1, -1, -2), (2, 0, -2), (0, -1, -1), (3, 0, -1)] {
-                        let at = [place[0] + (x * BADGE) as f32, top + (y * BADGE) as f32];
-                        out.push(Sprite { place: at, id: None, ..self.object(id, b.at, 0, self.index.level(tribe, skill, s.levels[skill]), 0) });
-                    }
+                if self.show.soldiers {
+                    self.health(state, id, scene, place);
                 }
             }
             Job::Ship(s) => out.push(Sprite { place, ..self.object(id, b.at, owner, self.index.ship(s.kind, b.animation), time) }),
             Job::Critter(c) => out.push(Sprite { place, ..self.object(id, b.at, 0, self.index.critter(c.kind, b.animation), time) }),
+        }
+    }
+
+    /// Health and badges over a soldier at a place.
+    pub(crate) fn health(&self, state: &State, id: Id, scene: &mut Scene, place: [f32; 2]) {
+        let Some(b) = state.as_bob(id) else { return };
+        let Job::Worker(w) = &b.job else { return };
+        let Some(s) = &w.soldier else { return };
+        let (owner, out) = (state.owner(id), &mut scene.sprites);
+        let most = state.max_health(id).max(1);
+        let (left, top, half) = (place[0] - 13.0, place[1] - 40.0, 26.0);
+        let color = self.index.color(owner);
+        let [red, green, blue] = color;
+        let full = s.health.min(most) as f32 / most as f32 * (half - 2.0);
+        let rest = if color.iter().map(|c| u32::from(*c)).sum::<u32>() > 384 { 32 } else { 224 };
+        let after = out.len();
+        let mut bar = |rect, color| scene.bars.push(Bar { after, rect, color });
+        bar([left, top, half, 5.0], [red / 2, green / 2, blue / 2, 255]);
+        bar([left + 1.0, top + 1.0, half - 2.0, 3.0], [rest, rest, rest, 255]);
+        bar([left + 1.0, top + 1.0, full, 3.0], [red, green, blue, 255]);
+        let tribe = state.players[usize::from(owner)].tribe.into();
+        // attack and defence above health and evading
+        for (skill, x, y) in [(1, -1, -2), (2, 0, -2), (0, -1, -1), (3, 0, -1)] {
+            let at = [place[0] + (x * BADGE) as f32, top + (y * BADGE) as f32];
+            out.push(Sprite { place: at, id: None, ..self.object(id, b.at, 0, self.index.level(tribe, skill, s.levels[skill]), 0) });
         }
     }
 
@@ -457,12 +590,8 @@ impl Eyes {
             for x in window.x..window.x + window.columns as i32 {
                 let p = size.wrap(x, y);
                 let i = size.index(p);
-                let mut sees = self.visible(i);
+                let sees = self.visible(i) || self.sees_part(state, p);
                 let memory = self.memory.get(&p);
-                if !sees && let Some(id) = state.ground[p].standing.map(|s| s.id) {
-                    // somebody sees another part of it
-                    sees = state.as_building(id).is_some_and(|b| b.at == p && state.nodes_of(b.at, b.kind).iter().any(|q| self.visible(size.index(*q))));
-                }
                 if !sees && memory.is_none() {
                     continue;
                 }
@@ -474,17 +603,13 @@ impl Eyes {
                 if sees && let Some(all) = self.bridges.get(&p) {
                     scene.sprites.extend(all.iter().map(|n| sign(*n, state.ground[p].owner, place, 255)));
                 }
-                let border = |q: Pt| match self.memory.get(&q) {
-                    Some(m) if !self.visible(size.index(q)) => (m.owner, m.border),
-                    _ => (state.ground[q].owner, state.ground[q].border),
-                };
-                let (owner, edge) = border(p);
+                let (owner, edge) = self.border(state, p);
                 if edge && owner > 0 {
                     let stone = self.index.tribe(state.players[usize::from(owner)].tribe.into(), "frontier");
                     scene.sprites.push(sign(stone, owner, place, 255));
                     let odd = y & 1;
                     for (nx, ny) in [(x + 1, y), (x + odd - 1, y + 1), (x + odd, y + 1)] {
-                        let (o, e) = border(size.wrap(nx, ny));
+                        let (o, e) = self.border(state, size.wrap(nx, ny));
                         if e && (o == owner || o == 0) {
                             let to = self.land.place(nx, ny);
                             scene.sprites.push(sign(stone, owner, [(place[0] + to[0]) / 2.0, (place[1] + to[1]) / 2.0], 255));
@@ -517,7 +642,7 @@ impl Eyes {
     }
 }
 
-fn place_sign(c: u8) -> Option<Sign> {
+pub(crate) fn place_sign(c: u8) -> Option<Sign> {
     match c & caps::SIZE {
         _ if c & caps::MINE != 0 => Some(Sign::Mine),
         caps::BIG if c & caps::PORT != 0 => Some(Sign::Port),
@@ -530,7 +655,7 @@ fn place_sign(c: u8) -> Option<Sign> {
 }
 
 /// Fighters stand beside the node.
-fn aside(s: &Soldier, now: u32) -> f32 {
+pub(crate) fn aside(s: &Soldier, now: u32) -> f32 {
     let far = WIDTH as f32 / 4.0;
     let done = (now.saturating_sub(s.side_walk.0) as f32 / (s.side_walk.1.saturating_sub(s.side_walk.0)).max(1) as f32).min(1.0);
     match s.side {
@@ -542,6 +667,15 @@ fn aside(s: &Soldier, now: u32) -> f32 {
         Side::West => -far,
         Side::East => far,
     }
+}
+
+/// The picture that is growing when so much of 65 536 is done, and how many percent of it are
+/// there. (The one before is behind it.)
+fn picture_of(done: u32, pictures: u32) -> (u32, u8) {
+    let pictures = pictures.max(1);
+    let percent = (u64::from(done) * 100 * u64::from(pictures) >> 16) as u32;
+    let picture = (percent / 100).min(pictures - 1);
+    (picture, (percent - 100 * picture).min(100) as u8)
 }
 
 fn with_plan(roads: u8, plan: u8) -> u8 {
@@ -560,6 +694,12 @@ mod tests {
         let falls_west = slope_light([2, -2, 1, -1, 1, -1]);
         assert_ne!(falls_east, falls_west);
         assert!(falls_east.min(falls_west) < 229 && falls_east.max(falls_west) > 229);
+    }
+
+    #[test]
+    fn pictures_of_the_work() {
+        assert_eq!([0, 32_768, 65_536].map(|done| picture_of(done, 7)), [(0, 0), (3, 50), (6, 100)]);
+        assert_eq!(picture_of(16_384, 1), (0, 25));
     }
 
     #[test]

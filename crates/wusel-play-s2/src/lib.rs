@@ -133,7 +133,6 @@ pub mod shared;
 pub mod sounds;
 pub mod table;
 pub mod terrain;
-mod wardrobe;
 pub mod words;
 
 pub use answers::ClientInfo;
