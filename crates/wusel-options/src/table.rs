@@ -54,8 +54,53 @@ const MINES: Kind = Kind::Choice(&[
 /// What captured military buildings do with coins or armour.
 const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
 
-/// Whose pictures are drawn. (Other games will follow here.)
-const LOOK: Kind = Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4")]);
+/// Whose pictures are drawn. A game that has none of these shows its own.
+const LOOK: Kind =
+    Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
+
+/// Who shows a people of Settlers I or II. The first: whoever fits it in the pictures that are
+/// chosen, which is itself in those of its own game.
+const PEOPLE: Kind = Kind::Choice(&[
+    ("fits", "opt-look-fits"),
+    ("s4-romans", "opt-look-s4-romans"),
+    ("s4-vikings", "opt-look-s4-vikings"),
+    ("s4-mayans", "opt-look-s4-mayans"),
+    ("s4-dark", "opt-look-s4-dark"),
+    ("s4-trojans", "opt-look-s4-trojans"),
+    ("s3-romans", "opt-look-s3-romans"),
+    ("s3-egyptians", "opt-look-s3-egyptians"),
+    ("s3-asians", "opt-look-s3-asians"),
+    ("s3-amazons", "opt-look-s3-amazons"),
+    ("s2-romans", "opt-look-s2-romans"),
+    ("s2-vikings", "opt-look-s2-vikings"),
+    ("s2-japanese", "opt-look-s2-japanese"),
+    ("s2-nubians", "opt-look-s2-nubians"),
+]);
+
+/// The peoples behind the values of [`PEOPLE`] from 1 on, by their numbers in their games.
+const PEOPLES: [(Game, u8); 13] = [
+    (S4, 0),
+    (S4, 1),
+    (S4, 2),
+    (S4, 3),
+    (S4, 4),
+    (S3, 0),
+    (S3, 1),
+    (S3, 2),
+    (S3, 3),
+    (S2, 0),
+    (S2, 1),
+    (S2, 2),
+    (S2, 3),
+];
+
+impl Opt {
+    /// The people that a value of this option names: a game and its number there. `None`: the
+    /// value, or the whole option, is about something else.
+    pub fn people(&self, value: i32) -> Option<(Game, u8)> {
+        (self.kind == PEOPLE).then(|| PEOPLES.get(usize::try_from(value).ok()?.checked_sub(1)?).copied())?
+    }
+}
 
 /// Every option, in the order of the settings screen.
 pub const OPTIONS: &[Opt] = &[
@@ -77,10 +122,19 @@ pub const OPTIONS: &[Opt] = &[
             ("living", "opt-menu-living"),
             ("storybook", "opt-menu-storybook"),
             ("toybox", "opt-menu-toybox"),
+            ("village", "opt-menu-village"),
         ]),
-        [0, 2, 2],
+        [0, 4, 4],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // of the menus that are a painted scene
+    local(
+        "menu_hour",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("day", "opt-menu-hour-day"), ("clock", "opt-menu-hour-clock"), ("evening", "opt-menu-hour-evening")]),
+        [0, 1, 1],
+    ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local(
@@ -102,13 +156,18 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
-    local("look_buildings", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_settlers", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_goods", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_nature", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_ground", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_buildings", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
+    local("look_settlers", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
+    local("look_goods", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
+    local("look_nature", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
+    local("look_ground", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
+    local("look_first", C::Display, &[S1], PEOPLE, [0, 0, 0]),
+    local("look_romans", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_vikings", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_japanese", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_nubians", C::Display, &[S2], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
-    local("look_switch", C::Display, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("look_switch", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),

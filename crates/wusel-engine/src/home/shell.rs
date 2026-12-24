@@ -39,11 +39,18 @@ fn before(game: GameId) -> u32 {
 const PLACE: f64 = 24.0;
 const FADE: f64 = 1.2;
 const PLACES: usize = 5;
-/// The next match is prepared while so many places of this one are left. (Two
-/// at once are much for a phone.)
-const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 2 };
+/// The next match is prepared while so many places of this one are left: two at once need
+/// twice the memory. (A phone has none to spare.)
+const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 1 };
+/// Of a game's maps only the smallest part, one of so many, but at least a few are shown: only
+/// some houses are ever seen, while all of the land and everybody's pictures are in memory.
+const SMALLEST: usize = 4;
+const AT_LEAST: usize = 6;
 /// How fast the view glides, in points of the land's picture per second.
 const GLIDE: f32 = 14.0;
+/// So many seconds after somebody has gone to where it is not to be seen it is
+/// given up: a match and the pictures of its game are two or three hundred MB.
+const REST: f32 = 30.0;
 /// Matches kept on the disk, and how many maps are tried before giving up.
 const KEPT: usize = 9;
 const TRIES: u32 = 3;
@@ -130,6 +137,8 @@ pub(super) struct Shell {
     only: Option<GameId>,
     failed: u32,
     dice: Dice,
+    /// Seconds since nobody has seen it.
+    unseen: f32,
 }
 
 struct Show {
@@ -148,16 +157,20 @@ impl Drop for Shell {
 
 impl Shell {
     pub fn new(gpu: Gpu, format: TextureFormat) -> Self {
-        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, dice: Dice(online::seed() | 1) }
+        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, dice: Dice(online::seed() | 1) }
     }
 
     /// Time goes on. `maps`: what can be shown on a screen of `size`, once it
     /// is known.
     pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, size: (u32, u32)) {
+        self.unseen = 0.0;
         if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
             self.coming = None;
             match r {
-                Ok(r) => (self.next, self.failed) = (Some(r), 0),
+                Ok(r) => {
+                    (self.next, self.failed) = (Some(r), 0);
+                    crate::memory::give_back();
+                }
                 Err(e) => {
                     log::info!("no match behind the pages: {e:#}");
                     self.failed += 1;
@@ -187,6 +200,19 @@ impl Shell {
         }
     }
 
+    /// The pages show something else. `now`: all memory is needed.
+    pub fn rest(&mut self, dt: f32, now: bool) {
+        self.unseen += dt;
+        let some = self.show.is_some() || self.next.is_some() || self.coming.is_some();
+        if some && (now || self.unseen > REST) {
+            // (the old one tells its thread to end)
+            let mut empty = Self::new(self.gpu.clone(), self.format);
+            (empty.last, empty.only) = (self.last, self.only);
+            *self = empty;
+            crate::memory::give_back();
+        }
+    }
+
     /// Another map, in the background.
     fn prepare(&mut self, maps: &[MapEntry], size: (u32, u32)) {
         // every game in turn, as far as there is somebody who can play it
@@ -208,7 +234,10 @@ impl Shell {
         }
         let game = games[self.dice.roll(games.len())];
         self.last = Some(game);
-        let all: Vec<&Path> = good.into_iter().filter(|m| m.game == game).filter_map(path).collect();
+        let mut all: Vec<&MapEntry> = good.into_iter().filter(|m| m.game == game).collect();
+        all.sort_by_key(|m| (m.width * m.height, m.players));
+        all.truncate((all.len() / SMALLEST).max(AT_LEAST));
+        let all: Vec<&Path> = all.into_iter().filter_map(path).collect();
         let path = all[self.dice.roll(all.len())].to_path_buf();
         let (send, coming) = channel();
         let (stop, gpu, format) = (self.stop.clone(), self.gpu.clone(), self.format);
@@ -343,7 +372,8 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         return Ok(Ready { what: Made::Other(Box::new(other)), places });
     };
     let places = choose(homes(s4))?;
-    let parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
+    let mut parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
+    parts.seen_at(zoom(GameId::S4, size));
     let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, size));
     scene.watch_only();
     tour(&places, &mut |center| {

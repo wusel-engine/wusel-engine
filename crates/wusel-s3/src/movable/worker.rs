@@ -311,6 +311,16 @@ pub(super) fn nothing_found(pause: u32) -> Node {
     ])
 }
 
+/// Somebody gave the worker another area: it counts from the start again, so
+/// that the player hears of it when there is nothing to do there either.
+pub(crate) fn forget_vain_searches(w: &mut World<'_>, id: MovableId) {
+    if let Some(m) = w.s.movables.get_mut(id)
+        && let Job::Worker(state) = &mut m.job
+    {
+        state.vain_searches = 0;
+    }
+}
+
 /// Does what the worker came for: plants, cuts.
 pub(super) fn fulfil(goal: Goal) -> Node {
     test(move |w, id| {

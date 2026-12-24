@@ -42,6 +42,7 @@ wusel-s3 = { path = "../wusel-s3" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
+wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-sound = { path = "../wusel-sound" }
 wusel-drawings = { path = "../wusel-drawings" }
 wusel-looks = { path = "../wusel-looks" }
@@ -77,6 +78,10 @@ ndk-context = "0.1.1"
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gilrs = "0.11"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+
+# to give freed memory back to the system (`memory.rs`)
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
 
 # the system's window to choose a folder: on Linux through the desktop portal, no library to
 # install for it (macOS: see `outside.rs`)

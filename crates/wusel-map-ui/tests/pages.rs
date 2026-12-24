@@ -13,6 +13,7 @@ use person::{LANGUAGES, Person, island, screens, skin};
 use scenes::{SCENES, walk};
 use wusel_input::key::Key;
 use wusel_map::doc::Game;
+use wusel_ui::node::id;
 
 fn look(name: &str, languages: std::ops::Range<usize>) {
     let folder = std::env::temp_dir().join(format!("wusel-map-ui-{}-pages-{name}-{}", std::process::id(), languages.start));
@@ -35,6 +36,9 @@ fn look(name: &str, languages: std::ops::Range<usize>) {
                 p.key(Key::Digit1);
                 walk(&mut p, scene);
                 let mut found = p.desk.interface().problems();
+                if p.desk.interface().rect(id("all of it")).is_some() {
+                    found.push("all of it scrolls".into());
+                }
                 let key = |t: &String| t.split([' ', '\n', '(']).any(|w| w.starts_with("map-") || w.starts_with("gen-"));
                 found.extend(p.texts().into_iter().filter(key).map(|t| format!("a text is missing: {t}")));
                 bad.extend(found.into_iter().map(|f| format!("{scene} {size} {language} {game:?}: {f}")));
@@ -75,4 +79,14 @@ fn toybox_west() {
 #[test]
 fn toybox_east() {
     look("toybox", 3..6);
+}
+
+#[test]
+fn village_west() {
+    look("village", 0..3);
+}
+
+#[test]
+fn village_east() {
+    look("village", 3..6);
 }

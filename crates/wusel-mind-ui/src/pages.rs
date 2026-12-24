@@ -652,7 +652,7 @@ struct Row {
 }
 
 fn chip(c: [u8; 3]) -> Node {
-    Node::new(Kind::Disc { color: [c[0], c[1], c[2], 255], text: "".into() }).width(Len::Units(22.0)).height(Len::Units(22.0))
+    Node::new(Kind::Disc { color: Some([c[0], c[1], c[2], 255]), text: "".into() }).width(Len::Units(22.0)).height(Len::Units(22.0))
 }
 
 /// A picture over all the width there is.

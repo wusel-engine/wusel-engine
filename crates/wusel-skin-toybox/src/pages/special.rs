@@ -60,11 +60,11 @@ impl Build<'_> {
         let mut toys = Vec::new();
         let mut on = Vec::new();
         let mut small = Vec::new();
-        let mut people: Option<&Items> = None;
+        let mut party: Option<&Party> = None;
         for p in &page.parts {
             match &p.body {
                 Body::Explain(_) => {}
-                Body::Items(l) if p.slot == "people" => people = Some(l),
+                Body::Party(x) => party = Some(x),
                 Body::Items(l) => {
                     for i in l.items.iter() {
                         match i.rank {
@@ -83,12 +83,13 @@ impl Build<'_> {
         let gap = 8.0;
         let high = BLOCK.max(self.finger);
         // at the foot: everything else, and who is there
-        let guests: Vec<&Item> = people.iter().flat_map(|l| l.items.iter()).collect();
-        let heads = guests.iter().filter(|i| !i.badge.is_empty()).count();
-        let disc = 78.0f32.max(self.finger);
-        let bench_cols = if guests.is_empty() { 0 } else if heads > 5 { 6 } else { heads };
-        let add_w = guests.iter().filter(|i| i.badge.is_empty()).map(|i| (self.text_w(&i.name) + 128.0).clamp(200.0, 340.0)).fold(0.0, f32::max);
-        let bench_w = if guests.is_empty() { 0.0 } else { bench_cols as f32 * (disc + 6.0) + add_w + 40.0 };
+        // two rows of figures where there are three of buttons, else one button
+        let crowd = self.h >= 1060.0 && small.len() > 6;
+        let bench_w = match party {
+            None => 0.0,
+            Some(_) if crowd => (all.0 * 0.42).clamp(620.0, 780.0),
+            Some(_) => (all.0 * 0.27).clamp(330.0, 480.0),
+        };
         let left = all.0 - if bench_w > 0.0 { bench_w + 24.0 } else { 0.0 };
         // no name on more than two lines, and no word cut
         let fits = |cols: usize| {
@@ -102,8 +103,11 @@ impl Build<'_> {
         let (rows, cols, shown) = if rows > most { (most, cols, most * cols - 1) } else { (rows, small.len().div_ceil(rows.max(1)).max(1), small.len()) };
         let col_w = ((left + gap) / cols as f32 - gap).min(WIDEST);
         let high = small.iter().take(shown).map(|i| self.button_h(i, col_w)).fold(high, f32::max);
-        let bench_rows = if bench_cols > 0 { heads.div_ceil(bench_cols) } else { 0 };
-        let bench_h = if guests.is_empty() { 0.0 } else { (bench_rows.max(1) as f32 * (disc + 4.0) + 26.0).max(high) };
+        let bench_h = match party {
+            None => 0.0,
+            Some(_) if crowd => 236.0,
+            Some(_) => high.max(104.0),
+        };
         let foot = (rows as f32 * (high + gap) - gap).max(bench_h);
         // at the head: the name of the game, and going on
         let tall = self.h >= 1000.0;
@@ -139,7 +143,7 @@ impl Build<'_> {
             let w = (all.0 - gap * (toys.len() - 1) as f32) * s / sum;
             // no higher than what stands on it
             let h = toys_h.min(toy_h(toy_of(i), w).max(2.0 * pieces::TOY_EDGE));
-            kids.push(at(self.toy(i, &guests, (w, h)), (x, toys_y + toys_h - h, w, h), all));
+            kids.push(at(self.toy(i, party, (w, h)), (x, toys_y + toys_h - h, w, h), all));
             x += w + gap;
         }
         if !small.is_empty() {
@@ -159,8 +163,8 @@ impl Build<'_> {
             let w = cols as f32 * (col_w + gap) - gap;
             kids.push(at(of, (0.0, all.1 - (rows as f32 * (high + gap) - gap), w, rows as f32 * (high + gap) - gap), all));
         }
-        if !guests.is_empty() {
-            kids.push(at(self.bench(&guests, bench_cols, disc, add_w), (all.0 - bench_w, all.1 - bench_h, bench_w, bench_h), all));
+        if let Some(p) = party {
+            kids.push(at(self.shelf(p, bench_w, bench_h), (all.0 - bench_w, all.1 - bench_h, bench_w, bench_h), all));
         }
         let mut page = column(vec![stack(kids).fill()]).fill();
         page.pad = Sides { left: mx, right: mx, top: 0.0, bottom: my };
@@ -187,7 +191,7 @@ impl Build<'_> {
         n.help(if i.help == i.note { "" } else { &i.help })
     }
 
-    fn toy(&self, i: &Item, guests: &[&Item], (w, h): (f32, f32)) -> Node {
+    fn toy(&self, i: &Item, party: Option<&Party>, (w, h): (f32, f32)) -> Node {
         let all = (w, h);
         let ground = h - FOOT_ALL;
         let mut kids: Vec<Node> = Vec::new();
@@ -213,7 +217,7 @@ impl Build<'_> {
                     kids.push(settler(&pieces::whole_name(name, act, 0), color(c), (x0 + x * k, y0 + y * k, high * k), all));
                 }
             }
-            _ => kids.extend(self.round_table(&self.guests(guests), true, (mid, ground), k, all)),
+            _ => kids.extend(self.round_table(&self.guests(party), true, (mid, ground), k, all)),
         }
         let mut names = vec![title(&i.name).centered()];
         if !i.note.is_empty() {
@@ -226,12 +230,13 @@ impl Build<'_> {
         n.help(&i.help)
     }
 
-    /// Who is there, by the numbers on their places; if the page does not
-    /// say, a few who always are.
-    fn guests(&self, items: &[&Item]) -> Vec<Guest> {
-        let seats: Vec<usize> = items.iter().filter_map(|i| i.badge.parse::<usize>().ok()).collect();
-        let seats = if seats.is_empty() { vec![1, 2, 3] } else { seats };
-        seats.into_iter().map(|n| (person(n.max(1) - 1), self.skin.theme.seats[(n.max(1) - 1) % 12])).collect()
+    /// Who is there; if the page does not say, a few who always are.
+    fn guests(&self, party: Option<&Party>) -> Vec<Guest> {
+        let seats = &self.skin.theme.seats;
+        match party {
+            Some(p) if !p.here.is_empty() => p.here.iter().map(|g| (person(g.seat), g.color(&self.skin.theme))).collect(),
+            _ => (0..3).map(|n| (person(n), seats[n])).collect(),
+        }
     }
 
     /// The round table with its middle at `x`, its foot hidden below `y`:
@@ -267,39 +272,6 @@ impl Build<'_> {
             kids.push(settler(&pieces::whole_name(folk_name(*f), "sit", 0), *c, (x + dx * k, top + (edge + 36.0) * k, 196.0 * k), all));
         }
         kids
-    }
-
-    /// Everybody who is there, on one bench, and room for one more.
-    fn bench(&self, guests: &[&Item], cols: usize, disc: f32, add_w: f32) -> Node {
-        let one = |i: &&Item| {
-            let seat = i.badge.parse::<usize>().unwrap_or(1).max(1) - 1;
-            let c = self.skin.theme.seats[seat % 12];
-            let mut over = vec![solid(INK, 99.0), solid(c, 99.0).width(Len::Units(disc - 12.0)).height(Len::Units(disc - 12.0)).anchor(0.5, 0.5)];
-            over.push(bust_in(folk_name(person(seat)), c, disc * 0.74).anchor(0.5, 0.42));
-            if let Some(s) = i.sign {
-                let r = 32.0;
-                over.push(round(WHITE, sign(s, 20.0).tone(Tone::Is(INK)), r).anchor(1.0, 1.0));
-            }
-            let mut n = press(i.id, stack(over)).plate(Plate::Quiet).width(Len::Units(disc)).height(Len::Units(disc));
-            n.pad = Sides::of(-10.0, -4.0);
-            let help = if i.help.is_empty() { i.name.to_string() } else { format!("{}. {}", i.name, i.help) };
-            n.first = i.first;
-            n.help(&help)
-        };
-        let (heads, others): (Vec<&Item>, Vec<&Item>) = guests.iter().partition(|i| !i.badge.is_empty());
-        let mut kids = Vec::new();
-        if !heads.is_empty() {
-            kids.push(grid(disc, cols, heads.iter().map(one).collect()).gap(5.0).width(Len::Units(cols as f32 * (disc + 5.0))));
-        }
-        for i in others {
-            let inside = row(mark(i).map(|m| m.node(30.0)).into_iter().chain([label(&i.name).lines(2).wide()]).collect()).gap(10.0);
-            let mut n = press(i.id, inside).plate(Plate::Key).width(Len::Units(add_w - 12.0)).least(0.0, 64.0);
-            (n.key, n.first) = (i.key, i.first);
-            kids.push(n.help(&i.help));
-        }
-        let mut n = row(kids).plate(Plate::Button).gap(8.0);
-        n.pad = Sides { left: -12.0, right: -12.0, top: -4.0, bottom: -4.0 };
-        n
     }
 
     // ---- campaigns ----
@@ -548,10 +520,13 @@ impl Build<'_> {
     // ---- the places of a match ----
 
     pub(super) fn places(&self) -> Option<Node> {
-        let (slot, table) = self.page.parts.iter().find_map(|p| if let Body::People(x) = &p.body { Some((p.slot, x)) } else { None })?;
+        let (slot, all) = self.page.parts.iter().find_map(|p| if let Body::People(x) = &p.body { Some((p.slot, x)) } else { None })?;
         if self.small() {
             return None;
         }
+        // those at other machines come below, in their wagons
+        let (afar, own): (Vec<Person>, Vec<Person>) = all.rows.iter().cloned().partition(|p| matches!(p.who, Who::House(_) | Who::Afar));
+        let table = &People { id: all.id, columns: all.columns.clone(), rows: own };
         let low = self.low();
         let (mx, my) = self.margin();
         let mut rest = Rest::of(self.page);
@@ -677,6 +652,10 @@ impl Build<'_> {
         let size = SeatSize { lines: most(cols).clamp(1, 3), strips, least };
         let cards = table.rows.iter().map(|p| self.seat(p, &table.columns, size, table_there)).collect();
         let mut inside = grid(270.0, cols, cards).gap(4.0);
+        if !afar.is_empty() {
+            let cols = ((room / 380.0) as usize).clamp(1, 4);
+            inside = column(vec![inside, grid(370.0, cols, self.train(&afar)).gap(8.0)]).gap(14.0);
+        }
         inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
         let mut body = vec![scroll(table.id, inside).width(Len::Fill(1.0)).tall()];
         if !left.is_empty() {

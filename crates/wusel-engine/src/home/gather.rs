@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
+use wusel_match::setup::Tribe;
 use wusel_match::{GameId, files};
 use wusel_menu::world::*;
 use wusel_options::{Game, Unit};
@@ -134,6 +135,14 @@ pub fn meant(o: &options::Opt, v: i32) -> i32 {
     }
 }
 
+/// Whom the values of an option name, if it is about peoples.
+fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
+    let Kind::Choice(words) = o.kind else { return Vec::new() };
+    let tribe = |(game, number)| Some(Tribe { game: game_of(tag_of(game))?, number });
+    let all: Vec<_> = (0..words.len() as i32).map(|v| o.people(v).and_then(tribe)).collect();
+    if all.iter().any(Option::is_some) { all } else { Vec::new() }
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -158,6 +167,7 @@ pub fn options() -> Vec<Opt> {
         lobby: o.scope == Scope::Rule,
         restart: false,
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+        peoples: peoples(o),
     };
     options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect()
 }
@@ -252,8 +262,10 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
     for s in spmenu::list_saves() {
-        let auto = auto(&s.name);
-        all.push((s.modified, Save { id: id(&s.path), name: s.name, games: vec![GameId::S4], when: s.date, auto, ..Save::default() }));
+        let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
+        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
+        let (games, seconds) = (vec![GameId::S4], head.seconds.into());
+        all.push((s.modified, Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, ..Save::default() }));
     }
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);

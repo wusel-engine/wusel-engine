@@ -37,7 +37,7 @@ struct Act {
 impl S4Look {
     fn animation(&self, tribe: Tribe, name: &str, direction: u32) -> Option<Frames> {
         let job = number(ANIMATIONS, name)?;
-        let set = self.files.set(set::SETTLERS + tribe as u8)?;
+        let set = self.files().set(set::SETTLERS + tribe as u8)?;
         // Some actions exist only in one or a few directions: take the nearest.
         [0, 1, 5, 2, 4, 3].iter().find_map(|turn| set.frames(job, (direction + turn) % 6))
     }
@@ -116,7 +116,7 @@ impl S4Look {
                 _ => good,
             };
             let job = number(ANIMATIONS, &format!("{name}_WALK_{good}"))?;
-            self.files.set(set::SETTLERS + tribe as u8)?.frames(job, direction)
+            self.files().set(set::SETTLERS + tribe as u8)?.frames(job, direction)
         });
         let bucket = carrying == Some(Good::WaterEmpty);
         let paint = if loaded.is_some() && bucket { Paint::EmptyBucket } else { Paint::None };
@@ -288,7 +288,7 @@ impl S4Look {
     fn vehicle(&self, tribe: Tribe, name: &str, direction: u32, at: Moment) -> Option<Picture> {
         let number_of_set = set::VEHICLES + tribe as u8;
         let job = number(defines::VEHICLE_GFX_JOBS, name)?;
-        let f = self.files.set(number_of_set)?.frames(job, direction)?;
+        let f = self.files().set(number_of_set)?.frames(job, direction)?;
         let frame = at.frame(f.count, f.count * 90, at.x as u32);
         Some(Picture::new(number_of_set, f.first + frame))
     }

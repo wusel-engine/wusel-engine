@@ -178,6 +178,9 @@ impl ByNode {
 /// Owner of pictures that cannot be clicked.
 const NOBODY: u32 = u32::MAX;
 
+/// How many grounds stay ready beside the one in use.
+const KEPT_GROUNDS: usize = 2;
+
 /// Looks that are to come, see [`View::rehearse`].
 struct Rehearsal {
     looks: Looks,
@@ -207,8 +210,8 @@ pub struct View {
     ground: GroundRenderer,
     /// Which look it is from.
     ground_of: usize,
-    /// The one that was shown before: people go to and fro between two.
-    ground_before: Option<(usize, GroundRenderer)>,
+    /// Those that were shown before, the last one first: people go round between three.
+    grounds_before: Vec<(usize, GroundRenderer)>,
     rehearsal: Option<Rehearsal>,
     format: wgpu::TextureFormat,
     sprites: Sprites,
@@ -248,6 +251,8 @@ struct Brush {
     /// Of shadows on water, see [`GroundTexture::shadow`](crate::look::GroundTexture).
     shadow: Option<[u8; 3]>,
     owner: u32,
+    /// Of the player whose thing it is; it may have pictures of its own.
+    nation: Option<Nation>,
 }
 
 /// Where the sign of a soldier in armour is.
@@ -279,7 +284,7 @@ impl View {
         Ok(Self {
             ground,
             ground_of,
-            ground_before: None,
+            grounds_before: Vec::new(),
             rehearsal: None,
             format,
             sprites: Sprites::new(&gpu.device, format),
@@ -320,7 +325,8 @@ impl View {
                 },
             };
             let old = std::mem::replace(&mut self.ground, other);
-            self.ground_before = Some((std::mem::replace(&mut self.ground_of, i), old));
+            let of = std::mem::replace(&mut self.ground_of, i);
+            self.keep_ground(of, old);
             break;
         }
         Ok(())
@@ -328,10 +334,17 @@ impl View {
 
     /// That of the look `i`, if it was shown before.
     fn used_ground(&mut self, i: usize) -> Option<GroundRenderer> {
-        let (_, mut ground) = self.ground_before.take_if(|b| b.0 == i)?;
+        let at = self.grounds_before.iter().position(|b| b.0 == i)?;
+        let (_, mut ground) = self.grounds_before.remove(at);
         // (it was not told what has changed since)
         ground.forget();
         Some(ground)
+    }
+
+    /// Perhaps it is wanted again.
+    fn keep_ground(&mut self, i: usize, ground: GroundRenderer) {
+        self.grounds_before.insert(0, (i, ground));
+        self.grounds_before.truncate(KEPT_GROUNDS);
     }
 
     /// Threads make ready what the next pictures would need with other looks, until
@@ -357,7 +370,7 @@ impl View {
     /// It stays as it is.
     pub fn stop_rehearsal(&mut self) {
         if let Some(Rehearsal { ground: NextGround::There(i, ground), .. }) = self.rehearsal.take() {
-            self.ground_before = Some((i, ground));
+            self.keep_ground(i, ground);
         }
     }
 
@@ -480,7 +493,7 @@ impl View {
                 if let Some(d) = mark.toward {
                     at = add(at, land.way(x, y, d).map(|v| (v / 2.0).trunc()));
                 }
-                let brush = Brush { at, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY };
+                let brush = Brush { at, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY, nation: None };
                 self.ask(canvas, Group::Marks, brush, |l, o| l.mark(mark.what, o));
             }
         }
@@ -635,6 +648,7 @@ impl View {
                 light: brightness(fog),
                 shadow: None,
                 owner: NOBODY,
+                nation: Some(player.nation),
             };
             let land = &canvas.scene.land;
             let (nx, ny) = land.wrap(x, y);
@@ -657,10 +671,10 @@ impl View {
         brush: Brush,
         question: impl Fn(&dyn Look, &mut Parts) -> bool,
     ) -> Option<usize> {
-        let who = self.looks.ask(group, &mut self.parts, question)?;
-        let (look, zoom) = (self.looks.get(who), canvas.lens.zoom);
+        let who = self.looks.ask_for(brush.nation, group, &mut self.parts, question)?;
+        let (look, kin, zoom) = (self.looks.get(who), self.looks.kin(who), canvas.lens.zoom);
         for part in &self.parts.list {
-            let entry = self.sprites.entry(&canvas.gpu.device, &canvas.gpu.queue, (who, part.picture), look);
+            let entry = self.sprites.entry(&canvas.gpu.device, &canvas.gpu.queue, (kin, part.picture), look);
             let Some(entry) = entry else { continue };
             let [r, g, b] =
                 part.tint.map(|c| (c as u32 * brush.light as u32 / 255) as u8);
@@ -683,7 +697,7 @@ impl View {
         let flag = land.way(x, y, Direction::SouthEast);
         let who = self
             .looks
-            .ask(Group::Buildings, &mut self.parts, |l, o| l.building(info, at, o))
+            .ask_for(Some(info.nation), Group::Buildings, &mut self.parts, |l, o| l.building(info, at, o))
             .map(|who| self.looks.get(who).door_of(info));
         who.map_or([0.0; 2], |door| door.place(flag))
     }
@@ -764,6 +778,7 @@ impl View {
             light: brightness(fog),
             shadow: self.shadow_on(&scene.land, (thing.x, thing.y)),
             owner: number as u32,
+            nation: player.map(|p| p.nation),
         };
         let clear = fog == Fog::Visible;
         // Nothing moves in the fog.
@@ -773,9 +788,13 @@ impl View {
             What::Building(info) => {
                 let mut info = if clear { info } else { remembered(&info) };
                 info.flag = scene.land.way(thing.x as i32, thing.y as i32, Direction::SouthEast);
+                // (whoever conquers a house has one in the manner of those who built it)
+                let brush = Brush { nation: Some(info.nation), ..brush };
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.building(&info, at, o));
             }
             What::Fire(info) if clear => {
+                // (nobody knows any more whose house it was)
+                let brush = Brush { nation: None, ..brush };
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.fire(&info, at, o));
             }
             What::Flag { kind, goods } => {
@@ -852,7 +871,7 @@ impl View {
         let dy = short(shot.from.1, shot.to.1, land.height);
         for (x, y) in window.copies(land, shot.from.0, shot.from.1) {
             let (start, end) = (land.place(x, y), land.place(x + dx, y + dy));
-            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY };
+            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY, nation: None };
             if let Some(p) = shot.bursting {
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&ShotInfo::Bursting(p), o));
                 continue;

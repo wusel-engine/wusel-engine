@@ -5,7 +5,6 @@
 //! The original goes through its list, whatever happens in the meantime. When its miners have
 //! nothing to eat, or when all picks are gone before the first mine, it never gets any weapons.
 
-use super::iron::best_food;
 use super::{EASY, Mind, Scene};
 use std::collections::BTreeMap;
 use wusel_ai::s3::Known;

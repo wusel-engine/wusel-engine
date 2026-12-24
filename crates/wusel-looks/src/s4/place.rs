@@ -51,10 +51,15 @@ impl Place {
     /// `bounds`: visible part of the picture around its origin (left, top,
     /// right, bottom); `door` in picture pixels from the origin.
     pub fn new(size: Size, bounds: [i32; 4], door: [f32; 2]) -> Self {
+        Self::fit(size, bounds, door, SCALE)
+    }
+
+    /// The same for pictures of another size: `largest` is the scale of what has room enough.
+    pub fn fit(size: Size, bounds: [i32; 4], door: [f32; 2], largest: f32) -> Self {
         let [left, top, right, bottom] = bounds.map(|v| v as f32);
         let [width, height, below] = room(size);
         let scale =
-            SCALE.min(width / (right - left).max(1.0)).min(height / (bottom - top).max(1.0));
+            largest.min(width / (right - left).max(1.0)).min(height / (bottom - top).max(1.0));
         // Moved so that the door comes nearer to the way to the flag, which
         // leaves the node to the lower right. As far as there is room.
         const PLAY: f32 = 9.0;

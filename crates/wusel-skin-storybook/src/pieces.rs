@@ -383,21 +383,38 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
     (above, room.finger.max(64.0) + 12.0 + if above { 46.0 } else { 0.0 })
 }
 
+/// Texts are only estimated here: a name that nearly fills its line may need two.
+const SURE: f32 = 0.96;
+
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
     let control = match &e.value {
         Value::Head => return 52.0,
-        Value::Press(_) => return t,
+        // (what it says stands beside the name, which then may have two lines)
+        Value::Press(says) => {
+            let both = (wide(&e.name, 28.0) + wide(says, 28.0)) * 1.03 + 20.0;
+            return if both <= (w - 36.0) * SURE { t } else { t.max(84.0) };
+        }
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03).fold(0.0, f32::max).max(400.0),
         Value::Slider { unit, .. } => if unit.is_empty() { 170.0 } else { 280.0 },
         Value::Keys { .. } | Value::Text { .. } => 200.0,
     };
     let star = if e.changed { 84.0 } else { 0.0 };
-    if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 36.0 {
-        return t;
+    let need = wide(&e.name, 28.0) * 1.03 + 20.0 + star;
+    if need + control <= w - 36.0 {
+        // a control that would like to be wider leaves less for the name: then that has two lines
+        let arrows = 2.0 * room.finger.max(44.0) + 52.0;
+        let all = match &e.value {
+            Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03 + arrows).fold(control, f32::max),
+            Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
+            Value::Keys { .. } => 380.0,
+            Value::Text { .. } => 440.0,
+            _ => control,
+        };
+        return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }
 }
@@ -512,7 +529,7 @@ pub fn people(p: &People, w: f32) -> Node {
         }
         r
     });
-    skin::people(&People { id: p.id, columns: columns.collect(), rows: rows.collect() })
+    skin::people_with(&People { id: p.id, columns: columns.collect(), rows: rows.collect() }, &|p| wusel_ui::party::house_cell(p, crate::party::sails(38.0)))
 }
 
 /// The button that opens a part that has no room: `behind:<slot>`. Its name
@@ -537,6 +554,7 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
         }
         Body::Pick(k) => (Sign::Gear, k.names.get(k.at).map(|n| n.to_string()).unwrap_or_default()),
         Body::Search { hint, .. } => (Sign::Search, hint.to_string()),
+        Body::Party(p) => (Sign::Person, p.first()),
         Body::People(_) => (Sign::Person, String::new()),
         Body::Explain(_) | Body::Own(_) => (Sign::Star, String::new()),
     };

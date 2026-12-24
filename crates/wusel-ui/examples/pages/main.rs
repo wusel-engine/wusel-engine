@@ -41,9 +41,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                         }
                         let mut d = Desk::new(skin, language, screen);
                         scene(&mut d, page, input == "pad");
-                        for (pic, i) in d.ui.take_pictures() {
-                            r.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
-                        }
                         let mut list = List::default();
                         let whole = Rect::new(0.0, 0.0, screen.w, screen.h);
                         if d.ui.live() {
@@ -53,6 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         let start = Instant::now();
                         list.append(d.ui.paint(d.now).list);
                         let painted = start.elapsed();
+                        r.take_from(&gpu.device, &gpu.queue, &mut d.ui);
                         let size = (screen.w as u32, screen.h as u32);
                         r.prepare(&gpu.device, &gpu.queue, size, &list, d.ui.fonts());
                         let path = out.join(format!("{name}.png"));

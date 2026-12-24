@@ -3,7 +3,9 @@
 
 use crate::{
     draw::Pic,
+    files::{Change, Files},
     node::{Sign, id},
+    packed::Packed,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use wusel_input::{
@@ -79,6 +81,20 @@ impl HintSet {
     }
 }
 
+/// See `Art::look`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub size: (f32, f32),
+    pub of: Vec<(Pic, f32)>,
+}
+
+impl Seen {
+    /// It is still coming.
+    pub fn moves(&self) -> bool {
+        self.of.iter().any(|p| p.1 < 1.0)
+    }
+}
+
 #[derive(Default)]
 pub struct Art {
     /// Size of a picture and when it came.
@@ -88,6 +104,16 @@ pub struct Art {
     /// Seen on a page but not there yet: once each.
     pub wanted: Vec<Pic>,
     pub asked: HashSet<Pic>,
+    /// Those the application can make again (`Ui::lend`): bytes on the card, and
+    /// when they were last seen.
+    pub lent: HashMap<Pic, (usize, f64)>,
+    /// What the last picture of the interface shows.
+    pub shown: HashSet<Pic>,
+    /// Those the skin draws itself: the small ones with their bytes, and the others.
+    pub small: HashMap<Pic, usize>,
+    pub packed: Packed,
+    /// Large ones of the skin.
+    pub files: Files,
     pub hints: Option<HintSet>,
 }
 
@@ -131,12 +157,64 @@ impl Art {
         (pic, w, h)
     }
 
+    /// A picture as it is now: its size, and what to draw on top of each
+    /// other, each so far visible. One of the skin's files begins with its tiny
+    /// version. `None`: it is not there, but asked for.
+    pub fn look(&mut self, pic: Pic, now: f64, fade: f32) -> Option<Seen> {
+        let part = |since: f64| if fade > 0.0 { ((now - since) as f32 / fade).clamp(0.0, 1.0) } else { 1.0 };
+        if let Some(&(w, h, since)) = self.known.get(&pic) {
+            return Some(Seen { size: (w, h), of: vec![(pic, part(since))] });
+        }
+        let Some(size) = self.files.size(pic) else {
+            self.want(pic);
+            return None;
+        };
+        let t = self.files.see(pic, now).map(part);
+        let tiny = self.files.tiny(pic).filter(|_| t.is_none_or(|t| t < 1.0)).map(|p| (p, 1.0));
+        let of: Vec<_> = tiny.into_iter().chain(t.map(|t| (pic, t))).collect();
+        (!of.is_empty()).then_some(Seen { size, of })
+    }
+
+    /// What the application lent and nobody has looked at for the longest time
+    /// goes, as long as all of it is more than `most` bytes. Whether something
+    /// went.
+    pub fn tidy(&mut self, now: f64, most: usize) -> bool {
+        let mut all: usize = self.lent.values().map(|l| l.0).sum();
+        for p in &self.shown {
+            if let Some(l) = self.lent.get_mut(p) {
+                l.1 = now;
+            }
+        }
+        if all <= most {
+            return false;
+        }
+        let mut old: Vec<_> = self.lent.iter().filter(|l| now - l.1.1 > 1.0).map(|(p, l)| (l.1, *p, l.0)).collect();
+        old.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let before = all;
+        for (_, pic, bytes) in old {
+            if all <= most {
+                break;
+            }
+            all -= bytes;
+            self.lent.remove(&pic);
+            self.known.remove(&pic);
+            self.asked.remove(&pic);
+            self.files.change(Change::Remove(pic));
+        }
+        all < before
+    }
+
     /// Ask for a picture that is not there.
     pub fn want(&mut self, pic: Pic) {
         if self.asked.insert(pic) {
             self.wanted.push(pic);
         }
     }
+}
+
+/// Bytes of a picture and all smaller versions of it.
+pub fn on_the_card(w: f32, h: f32) -> usize {
+    (w * h * 4.0 * 4.0 / 3.0) as usize
 }
 
 /// Lines on a grid of 16 by 16.
@@ -340,6 +418,27 @@ fn sign(s: Sign, px: u32) -> Image {
             }
             c.fill(&Shape::Poly([(6.0, 4.0), (6.0, 12.0), (1.4, 12.0)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
             line(&mut c, &[(10.4, 4.6), (10.4, 11.6), (14.0, 11.6), (10.4, 4.6)], 1.2);
+        }
+        Sign::Wait => {
+            line(&mut c, &[(3.4, 2.4), (12.6, 2.4)], 1.8);
+            line(&mut c, &[(3.4, 13.6), (12.6, 13.6)], 1.8);
+            line(&mut c, &[(4.6, 2.6), (4.6, 4.6), (11.4, 11.4), (11.4, 13.4)], 1.4);
+            line(&mut c, &[(11.4, 2.6), (11.4, 4.6), (4.6, 11.4), (4.6, 13.4)], 1.4);
+            c.fill(&Shape::Poly([(8.0, 9.4), (10.6, 12.6), (5.4, 12.6)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+        }
+        Sign::Moon => {
+            // between two arcs
+            let arc = |x: f32, r: f32, from: f32, to: f32, n: usize| {
+                (0..=n).map(move |i| {
+                    let a = (from + (to - from) * i as f32 / n as f32).to_radians();
+                    (x + a.cos() * r, 8.0 + a.sin() * r)
+                })
+            };
+            let (outer, inner): (Vec<_>, Vec<_>) = (arc(8.0, 6.4, 50.0, 310.0, 24).collect(), arc(11.4, 5.0, 82.0, 278.0, 24).collect());
+            for (a, b) in outer.windows(2).zip(inner.windows(2)) {
+                let at = |p: (f32, f32)| (p.0 * k, p.1 * k);
+                c.fill(&Shape::Poly(vec![at(a[0]), at(a[1]), at(b[1]), at(b[0])]), ink);
+            }
         }
         Sign::Turn => {
             let at = |i: usize| {

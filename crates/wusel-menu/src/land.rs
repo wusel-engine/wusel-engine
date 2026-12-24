@@ -45,6 +45,11 @@ fn bar_plate(theme: &Theme) -> Plate {
     if is_solid(theme, Plate::Strip) || is_solid(theme, Plate::Tab) { Plate::Strip } else { Plate::Bubble }
 }
 
+/// Below lines that have no plates of their own, whatever buttons look like.
+fn under_lines(theme: &Theme) -> Plate {
+    if is_solid(theme, Plate::Strip) { Plate::Strip } else { Plate::Bubble }
+}
+
 /// Words over the land: always on something, and not at its very edge.
 fn words(n: Node, theme: &Theme) -> Node {
     if !is_solid(theme, Plate::Strip) {
@@ -58,7 +63,8 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     let rim = if room.h < 640.0 { 6.0 } else { 14.0 };
     let mut layers = Vec::new();
 
-    let high = room.h - 2.0 * rim;
+    // every size is rounded to whole pixels
+    let high = room.h - 2.0 * rim - 3.0;
     let gap = 8.0 + reach(theme, Plate::Sheet);
     // how much of the lower edge is taken at the left and at the right
     let mut taken = (0.0, 0.0);
@@ -67,7 +73,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         taken.0 += button_side(room).0 + 20.0;
         left.push(column(vec![bar(l, false, room, theme)]).align(Align::Start, Align::Start).own(Align::Start));
     }
-    if let Some(n) = panel(page, room, high - 2.0 * theme.look(Plate::Sheet).pad_y) {
+    if let Some(n) = panel(page, room, high) {
         taken.0 += panel_width(room) + 2.0 * gap;
         left.push(n.own(Align::Start));
     }
@@ -122,7 +128,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         top.push(Node { id: l.id, ..row(all) }.gap(6.0));
     }
     if !top.is_empty() {
-        layers.push(column(top).gap(2.0).align(Align::Stretch, Align::Start).plate(bar_plate(theme)).most(860.0, 0.0).anchor(0.5, 0.0));
+        let only_buttons = page.part("time").is_none() && page.part("seats").is_none();
+        let plate = if only_buttons { bar_plate(theme) } else { under_lines(theme) };
+        layers.push(column(top).gap(2.0).align(Align::Stretch, Align::Start).plate(plate).most(860.0, 0.0).anchor(0.5, 0.0));
     }
     let free = room.w - 2.0 * rim - taken.0 - taken.1;
     let mut low = Vec::new();
@@ -170,7 +178,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         low.push(if is_solid(theme, Plate::Button) { n } else { n.plate(bar_plate(theme)) });
     }
     if let Some(Body::Options(o)) = page.part("size") {
-        low.extend(o.iter().map(|e| line(e).plate(bar_plate(theme)).width(Len::Units(420.0))));
+        low.extend(o.iter().map(|e| line(e).plate(under_lines(theme)).width(Len::Units(420.0))));
     }
     if !low.is_empty() {
         let side = |w: f32| space().width(Len::Units(w)).height(Len::Units(1.0));
@@ -307,8 +315,8 @@ fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
     }
     let mut out = vec![column(names).gap(0.0)];
     // the list moves, its name stays
-    out.push(scroll(page.id.at(2), column(kids).gap(8.0)).height(Len::Fit).most(0.0, high - 74.0));
-    Some(column(out).gap(8.0).width(Len::Units(panel_width(room))).plate(Plate::Sheet))
+    out.push(scroll(page.id.at(2), column(kids).gap(8.0)).height(Len::Fit));
+    Some(column(out).gap(8.0).width(Len::Units(panel_width(room))).most(0.0, high).plate(Plate::Sheet))
 }
 
 /// Small pictures side by side; names below each other if there are no pictures.

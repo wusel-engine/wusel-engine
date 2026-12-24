@@ -5,19 +5,22 @@
 //! have a texture of their own, with smaller versions of themselves.
 
 use crate::{
-    draw::{Cmd, Color, Flat, List, Pic, WHITE},
+    draw::{Cmd, Color, Flat, List, Made, Pic, WHITE},
+    files::{Change, Large as Levels},
     geom::Rect,
+    packed::SMALL,
+    pixels::{self, encode},
     text::Fonts,
+    ui::Ui,
 };
 use std::collections::HashMap;
-use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
 
 const PAGE: u32 = 2048;
+/// A page begins with so many rows (4 MB) and gets twice as many when they are full.
+const ROWS: u32 = 512;
 /// Letters and small pictures are thrown away when so many pages are full.
 const PAGES: usize = 4;
-/// Pictures up to this size live in the atlas.
-const SMALL: u32 = 160;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -30,7 +33,12 @@ struct Quad {
     fill2: Color,
     rim: Color,
     kind: u32,
+    more: [f32; 4],
 }
+
+/// Added to a quad's kind, see the shader.
+const LIGHT: u32 = 16;
+const BEHIND: u32 = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
@@ -38,6 +46,10 @@ struct GlyphKey {
     index: u16,
     size: u16,
     outline: u8,
+    /// Not a rim but a soft ground.
+    soft: bool,
+    /// Empty pixels around it.
+    pad: u8,
 }
 
 /// Where something is in the atlas, in pixels.
@@ -95,8 +107,11 @@ pub struct Renderer {
     small: HashMap<Pic, Small>,
     large: HashMap<Pic, Large>,
     quads: Vec<Quad>,
+    /// What hides the piece that is made now.
+    hidden: Option<Pic>,
     buffer: Option<wgpu::Buffer>,
-    batches: Vec<(With, u32, u32)>,
+    /// The texture, what hides it, and which quads.
+    batches: Vec<(With, Option<Pic>, u32, u32)>,
 }
 
 impl Renderer {
@@ -156,12 +171,13 @@ impl Renderer {
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui"),
-            bind_group_layouts: &[Some(&glayout), Some(&layout)],
+            bind_group_layouts: &[Some(&glayout), Some(&layout), Some(&layout)],
             ..Default::default()
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Uint32
+            4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Uint32,
+            8 => Float32x4
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
@@ -205,6 +221,7 @@ impl Renderer {
             small: HashMap::new(),
             large: HashMap::new(),
             quads: Vec::new(),
+            hidden: None,
             buffer: None,
             batches: Vec::new(),
         };
@@ -224,37 +241,72 @@ impl Renderer {
     }
 
     fn new_page(&mut self, device: &wgpu::Device) {
-        let texture = texture(device, PAGE, PAGE, 1);
+        let texture = page(device, ROWS);
         let bind = self.bind(device, &texture.create_view(&Default::default()));
         self.pages.push(Page { texture, bind, x: 0, y: 0, row: 0 });
     }
 
-    /// The pixels of a picture, straight sRGB with alpha.
-    pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, w: u32, h: u32, rgba: &[u8]) {
-        self.put(device, queue, pic, Ready::new(w, h, rgba));
+    /// Twice as many rows for the last page.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let Some(old) = self.pages.last() else { return };
+        let size = old.texture.size();
+        let texture = page(device, (size.height * 2).min(PAGE));
+        let mut copy = device.create_command_encoder(&Default::default());
+        copy.copy_texture_to_texture(old.texture.as_image_copy(), texture.as_image_copy(), size);
+        queue.submit([copy.finish()]);
+        let bind = self.bind(device, &texture.create_view(&Default::default()));
+        if let Some(p) = self.pages.last_mut() {
+            (p.texture, p.bind) = (texture, bind);
+        }
     }
 
-    /// The same with a picture that another thread has got ready.
-    pub fn put(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, ready: Ready) {
+    /// The pixels of a picture, straight sRGB with alpha.
+    pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, w: u32, h: u32, rgba: &[u8]) {
         self.remove(pic);
-        let Ready { mut w, mut h, mut levels } = ready;
-        if levels.is_empty() {
+        let Some(rgba) = rgba.get(..w as usize * h as usize * 4).filter(|p| !p.is_empty()) else { return };
+        match w.max(h) <= SMALL {
+            true => self.set_ready(device, queue, pic, Levels { w, h, levels: vec![pixels::premultiplied(rgba)] }),
+            false => self.set_ready(device, queue, pic, pixels::levels(w, h, rgba, |_, _| false)),
+        }
+    }
+
+    /// The same for a picture that was made ready before, as in another thread.
+    pub fn set_ready(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, mut l: Levels) {
+        self.remove(pic);
+        if l.w.max(l.h) <= SMALL && !l.levels.is_empty() {
+            self.small.insert(pic, Small { w: l.w, h: l.h, rgba: l.levels.swap_remove(0), spot: None });
             return;
         }
-        if w <= SMALL && h <= SMALL {
-            self.small.insert(pic, Small { w, h, rgba: levels.swap_remove(0), spot: None });
-            return;
-        }
+        // begin with the first one the card can take
         let limit = device.limits().max_texture_dimension_2d;
-        let skipped = levels.iter().enumerate().take_while(|(n, _)| (w.max(h) >> n) > limit).count();
-        levels.drain(..skipped);
-        (w, h) = ((w >> skipped).max(1), (h >> skipped).max(1));
-        let tex = texture(device, w, h, levels.len() as u32);
-        for (level, pixels) in levels.iter().enumerate() {
-            write(queue, &tex, level as u32, (0, 0), ((w >> level).max(1), (h >> level).max(1)), pixels);
+        let size = |n: usize| ((l.w >> n).max(1), (l.h >> n).max(1));
+        let Some(first) = (0..l.levels.len()).find(|n| size(*n).0.max(size(*n).1) <= limit) else { return };
+        let (w, h) = size(first);
+        let tex = texture(device, w, h, (l.levels.len() - first) as u32);
+        for (n, pixels) in l.levels.iter().enumerate().skip(first) {
+            write(queue, &tex, (n - first) as u32, (0, 0), size(n), pixels);
         }
         let bind = self.bind(device, &tex.create_view(&Default::default()));
         self.large.insert(pic, Large { bind, w, h });
+    }
+
+    /// Every picture an interface has made or read since the last time, and
+    /// away with those it does not need any more. After `Ui::paint`, which may
+    /// make some. Whether there was anything.
+    pub fn take_from(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, ui: &mut Ui) -> bool {
+        let mut new = false;
+        for (pic, i) in ui.take_pictures() {
+            self.set(device, queue, pic, i.w, i.h, &i.rgba);
+            new = true;
+        }
+        for c in ui.take_large() {
+            match c {
+                Change::Set(pic, l) => self.set_ready(device, queue, pic, l),
+                Change::Remove(pic) => self.remove(pic),
+            }
+            new = true;
+        }
+        new
     }
 
     /// A texture the application draws itself, such as a live map. Not
@@ -285,7 +337,12 @@ impl Renderer {
             if p.x + w + 2 > PAGE {
                 (p.x, p.y, p.row) = (0, p.y + p.row, 0);
             }
-            if p.y + h + 2 <= PAGE {
+            let end = p.y + h + 2;
+            if end <= PAGE && end > p.texture.height() {
+                self.grow(device, queue);
+                continue;
+            }
+            if end <= PAGE {
                 // one empty pixel around everything
                 let (x, y) = (p.x + 1, p.y + 1);
                 p.x += w + 2;
@@ -326,6 +383,14 @@ impl Renderer {
             // full of what is not needed any more
             self.forget();
             self.fill(device, queue, size, list, fonts);
+        }
+        // the pages have their height only now
+        for (with, _, from, to) in &self.batches {
+            let With::Page(n) = with else { continue };
+            let k = PAGE as f32 / self.pages[*n].texture.height() as f32;
+            for q in &mut self.quads[*from as usize..*to as usize] {
+                (q.uv[1], q.uv[3]) = (q.uv[1] * k, q.uv[3] * k);
+            }
         }
         let bytes: &[u8] = bytemuck::cast_slice(&self.quads);
         match &self.buffer {
@@ -383,7 +448,7 @@ impl Renderer {
                 Cmd::Text { glyphs, color, outline } => {
                     let still = s.scale == 1.0;
                     for g in &list.glyphs[glyphs.start as usize..glyphs.end as usize] {
-                        let key = GlyphKey { face: g.face, index: g.index, size: g.size, outline: outline.clamp(0.0, 30.0) as u8 };
+                        let key = GlyphKey { face: g.face, index: g.index, size: g.size, outline: outline.clamp(0.0, 30.0) as u8, soft: false, pad: 0 };
                         let Some(spot) = self.glyph(device, queue, key, fonts, &mut fits) else { continue };
                         let (x, y) = (g.x + spot.dx, g.y + spot.dy);
                         let mut at = s.rect(Rect::new(x, y, spot.w as f32, spot.h as f32));
@@ -394,25 +459,49 @@ impl Renderer {
                         self.quad(With::Page(spot.page), clip, q, s.alpha);
                     }
                 }
+                Cmd::Letters { glyphs, top, high, made } => {
+                    let glyphs = &list.glyphs[glyphs.start as usize..glyphs.end as usize];
+                    self.letters(device, queue, fonts, glyphs, (*top, *high), made, clip, s, &mut fits);
+                }
                 Cmd::Picture { pic, at, part, radius, tint } => {
                     self.piece(device, queue, *pic, s, clip, (*at, *part), *radius, *tint, &mut fits);
                 }
-                Cmd::Nine { pic, at, edge, scale, tint } => {
-                    let Some((w, h)) = self.size(*pic) else { return };
+                Cmd::Sprite { pic, at, part, tint, light, behind } => {
+                    // (what may be hidden waits for what hides it)
+                    let hidden = match behind {
+                        Some(b) if !self.large.contains_key(&b.pic) => return,
+                        Some(b) => Some((b.pic, b.near / 255.0, [b.part.x, b.part.y, b.part.w, b.part.h])),
+                        None => None,
+                    };
+                    let from = self.quads.len();
+                    self.hidden = hidden.map(|h| h.0);
+                    self.piece(device, queue, *pic, s, clip, (*at, *part), 0.0, *tint, &mut fits);
+                    self.hidden = None;
+                    for q in &mut self.quads[from..] {
+                        if let Some((_, near, more)) = hidden {
+                            (q.form[1], q.more, q.kind) = (near, more, q.kind | BEHIND);
+                        }
+                        q.kind |= if *light { LIGHT } else { 0 };
+                    }
+                }
+                Cmd::Nine { pic, at, edge, scale, tint, tile } => {
+                    let Some((w, h)) = tile.size.or_else(|| self.size(*pic)) else { return };
                     // never wider than half of what it frames
                     let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
-                    let xs = [at.x, (at.x + edge.left * k).round(), (at.right() - edge.right * k).round(), at.right()];
-                    let ys = [at.y, (at.y + edge.top * k).round(), (at.bottom() - edge.bottom * k).round(), at.bottom()];
-                    let us = [0.0, edge.left / w, 1.0 - edge.right / w, 1.0];
-                    let vs = [0.0, edge.top / h, 1.0 - edge.bottom / h, 1.0];
-                    for j in 0..3 {
-                        for i in 0..3 {
-                            let r = Rect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
-                            let u = Rect::new(us[i], vs[j], us[i + 1] - us[i], vs[j + 1] - vs[j]);
+                    let across = spans((at.x, at.right()), (edge.left, edge.right), w, k, tile.x.then_some(tile.from.0));
+                    let down = spans((at.y, at.bottom()), (edge.top, edge.bottom), h, k, tile.y.then_some(tile.from.1));
+                    let from = self.quads.len();
+                    for y in &down {
+                        for x in &across {
+                            let r = Rect::new(x.at.0, y.at.0, x.at.1 - x.at.0, y.at.1 - y.at.0);
+                            let u = Rect::new(x.of.0, y.of.0, x.of.1 - x.of.0, y.of.1 - y.of.0);
                             if !r.is_empty() {
                                 self.piece(device, queue, *pic, s, clip, (r, u), 0.0, *tint, &mut fits);
                             }
                         }
+                    }
+                    if tile.light {
+                        self.quads[from..].iter_mut().for_each(|q| q.kind |= LIGHT);
                     }
                 }
                 Cmd::Push(_) | Cmd::Pop => {}
@@ -473,15 +562,84 @@ impl Renderer {
             c[3] = (c[3] as f32 * alpha).round() as u8;
         }
         self.quads.push(q);
-        let n = self.quads.len() as u32;
+        let (n, hidden) = (self.quads.len() as u32, self.hidden);
         match self.batches.last_mut() {
-            Some(b) if b.0 == with || with == With::Any || b.0 == With::Any => {
-                b.2 = n;
+            Some(b) if (b.0 == with || with == With::Any || b.0 == With::Any) && (hidden.is_none() || b.1.is_none() || b.1 == hidden) => {
+                b.3 = n;
+                b.1 = b.1.or(hidden);
                 if b.0 == With::Any {
                     b.0 = with;
                 }
             }
-            _ => self.batches.push((with, n - 1, n)),
+            _ => self.batches.push((with, hidden, n - 1, n)),
+        }
+    }
+
+    /// Letters with a ground, edges and a colour that changes from top to
+    /// bottom, one after the other for all of the line.
+    #[allow(clippy::too_many_arguments)]
+    fn letters(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        fonts: &Fonts,
+        glyphs: &[crate::text::Glyph],
+        (top, high): (f32, f32),
+        x: &Made,
+        clip: Rect,
+        s: &Flat,
+        fits: &mut bool,
+    ) {
+        let still = s.scale == 1.0;
+        let place = |g: &crate::text::Glyph, spot: &Spot| {
+            let mut at = s.rect(Rect::new(g.x + spot.dx, g.y + spot.dy, spot.w as f32, spot.h as f32));
+            if still {
+                (at.x, at.y) = (at.x.round(), at.y.round());
+            }
+            at
+        };
+        let key = |g: &crate::text::Glyph| GlyphKey { face: g.face, index: g.index, size: g.size, outline: 0, soft: false, pad: 0 };
+        if x.halo >= 1.0 && x.halo_color[3] > 0 {
+            for g in glyphs {
+                let key = GlyphKey { outline: x.halo.clamp(1.0, 40.0) as u8, soft: true, ..key(g) };
+                let Some(spot) = self.glyph(device, queue, key, fonts, fits) else { continue };
+                let q = Quad { uv: part(&spot, FULL), fill: x.halo_color, kind: 2, ..quad(place(g, &spot), clip, s) };
+                self.quad(With::Page(spot.page), clip, q, s.alpha);
+            }
+        }
+        // the edges look at what is beside them: that has to be empty where a letter ends
+        let wide = x.bevel.max(x.lip).max(0.0).min(20.0);
+        let near = wide.ceil() + 1.0;
+        let pad = if wide > 0.0 { (near * 2.0) as u8 } else { 0 };
+        // (step to the upper left, outside or inside, colour)
+        let edges = [(x.lip, 1.0, x.lip_color, true), (x.bevel, 0.0, x.upper, false), (-x.bevel, 0.0, x.lower, false)];
+        for pass in 0..4 {
+            let edge = match pass {
+                0 => Some(edges[0]),
+                1 => None,
+                n => Some(edges[n - 1]),
+            };
+            if edge.is_some_and(|e| e.0 == 0.0 || e.2[3] == 0) {
+                continue;
+            }
+            for g in glyphs {
+                let Some(spot) = self.glyph(device, queue, GlyphKey { pad, ..key(g) }, fonts, fits) else { continue };
+                let (w, h) = (spot.w as f32, spot.h as f32);
+                let inside = if pad > 0 { near } else { 0.0 };
+                let of = Rect::new(inside / w, inside / h, 1.0 - 2.0 * inside / w, 1.0 - 2.0 * inside / h);
+                let at = place(g, &spot);
+                let at = Rect::new(at.x + of.x * at.w, at.y + of.y * at.h, at.w * of.w, at.h * of.h);
+                let q = Quad { uv: part(&spot, of), ..quad(at, clip, s) };
+                let q = match edge {
+                    Some((d, out, fill, _)) => Quad { form: [d, out, 0.0, s.clip_radius], fill, kind: 5, ..q },
+                    None => {
+                        let line = s.rect(Rect::new(0.0, top, 1.0, high.max(1.0)));
+                        let more = [0.0, (at.y - line.y) / line.h, 0.0, at.h / line.h];
+                        Quad { form: [0.0, x.middle, 0.0, s.clip_radius], fill: x.ink[0], fill2: x.ink[1], rim: x.ink[2], more, kind: 2, ..q }
+                    }
+                };
+                self.quad(With::Page(spot.page), clip, q, s.alpha);
+            }
         }
     }
 
@@ -496,10 +654,15 @@ impl Renderer {
             return None;
         }
         let o = k.outline as usize;
-        if o > 0 {
+        if k.soft {
+            cover = halo(&cover, w, h, o);
+        } else if o > 0 {
             cover = thicker(&cover, w, h, o);
-            (w, h) = (w + 2 * o, h + 2 * o);
+        } else if k.pad > 0 {
+            cover = padded(&cover, w, h, k.pad as usize);
         }
+        let o = o.max(k.pad as usize);
+        (w, h) = (w + 2 * o, h + 2 * o);
         // white, multiplied: every channel is what is covered
         let rgba: Vec<u8> = cover.iter().flat_map(|c| [encode(*c as f32 / 255.0), encode(*c as f32 / 255.0), encode(*c as f32 / 255.0), *c]).collect();
         let Some(mut s) = self.place(device, queue, w as u32, h as u32, &rgba) else {
@@ -518,7 +681,12 @@ impl Renderer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bind, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
-        for (with, from, to) in &self.batches {
+        let none = &self.pages[0].bind;
+        pass.set_bind_group(2, none, &[]);
+        for (with, hidden, from, to) in &self.batches {
+            if let Some(l) = hidden.and_then(|p| self.large.get(&p)) {
+                pass.set_bind_group(2, &l.bind, &[]);
+            }
             let bind = match with {
                 With::Any => &self.pages[0].bind,
                 With::Page(n) => &self.pages[*n].bind,
@@ -530,6 +698,12 @@ impl Renderer {
             pass.set_bind_group(1, bind, &[]);
             pass.draw(0..4, *from..*to);
         }
+    }
+
+    /// Bytes of the pages with letters and small pictures, and how many pictures
+    /// have a texture of their own.
+    pub fn pages(&self) -> (usize, usize) {
+        (self.pages.iter().map(|p| (PAGE * p.texture.height() * 4) as usize).sum(), self.large.len())
     }
 
     /// Rectangles and batches of the last list.
@@ -550,37 +724,7 @@ fn quad(at: Rect, clip: Rect, s: &Flat) -> Quad {
         fill2: [0; 4],
         rim: [0; 4],
         kind: 0,
-    }
-}
-
-/// A picture as the card gets it: multiplied with its alpha, and a large one with all its smaller
-/// versions. For a picture as large as the screen that takes long, but any thread can do it.
-pub struct Ready {
-    w: u32,
-    h: u32,
-    /// Each half as wide and high as the one before, the last one is a single point.
-    levels: Vec<Vec<u8>>,
-}
-
-impl Ready {
-    /// The pixels in straight sRGB with alpha.
-    pub fn new(w: u32, h: u32, rgba: &[u8]) -> Self {
-        let mut levels = Vec::new();
-        let long = w as usize * h as usize * 4;
-        if long > 0 && rgba.len() >= long {
-            levels.push(premultiplied(&rgba[..long]));
-            let (mut nw, mut nh) = (w, h);
-            while w.max(h) > SMALL && nw.max(nh) > 1 {
-                let half = halved(&levels[levels.len() - 1], nw, nh);
-                levels.push(half.0);
-                (nw, nh) = (half.1, half.2);
-            }
-        }
-        Self { w, h, levels }
-    }
-
-    pub fn size(&self) -> (u32, u32) {
-        (self.w, self.h)
+        more: [0.0; 4],
     }
 }
 
@@ -602,6 +746,20 @@ fn texture(device: &wgpu::Device, w: u32, h: u32, levels: u32) -> wgpu::Texture 
     })
 }
 
+/// A page of the atlas, which can be copied into a larger one.
+fn page(device: &wgpu::Device, rows: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ui letters"),
+        size: wgpu::Extent3d { width: PAGE, height: rows, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
 fn write(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, at: (u32, u32), (w, h): (u32, u32), rgba: &[u8]) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
@@ -614,64 +772,6 @@ fn write(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, at: (u32, u32), (
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
-}
-
-fn decode(c: u8) -> f32 {
-    let c = c as f32 / 255.0;
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-/// The way back is looked up: this is done for every pixel of every picture
-/// when the menu opens.
-fn encode(c: f32) -> u8 {
-    static ALL: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        let code = |c: f32| if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-        (0..=u16::MAX).map(|n| (code(f32::from(n) / 65535.0) * 255.0).round() as u8).collect()
-    });
-    // (a number that is too large for u16 becomes the largest)
-    ALL[usize::from((c * 65535.0 + 0.5) as u16)]
-}
-
-fn light() -> &'static [f32; 256] {
-    static ALL: LazyLock<[f32; 256]> = LazyLock::new(|| std::array::from_fn(|c| decode(c as u8)));
-    &ALL
-}
-
-fn premultiplied(rgba: &[u8]) -> Vec<u8> {
-    let light = light();
-    let mut out = rgba.to_vec();
-    for p in out.chunks_exact_mut(4) {
-        if p[3] == 0 {
-            p.fill(0);
-        } else if p[3] < 255 {
-            let a = p[3] as f32 / 255.0;
-            for c in &mut p[..3] {
-                *c = encode(light[usize::from(*c)] * a);
-            }
-        }
-    }
-    out
-}
-
-/// Half as wide and high.
-fn halved(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
-    let light = light();
-    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = Vec::with_capacity((nw * nh * 4) as usize);
-    for y in 0..nh {
-        for x in 0..nw {
-            let mut sum = [0.0f32; 4];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let i = (((y * 2 + dy).min(h - 1) * w + (x * 2 + dx).min(w - 1)) * 4) as usize;
-                for c in 0..3 {
-                    sum[c] += light[rgba[i + c] as usize];
-                }
-                sum[3] += rgba[i + 3] as f32;
-            }
-            out.extend([encode(sum[0] / 4.0), encode(sum[1] / 4.0), encode(sum[2] / 4.0), (sum[3] / 4.0).round() as u8]);
-        }
-    }
-    (out, nw, nh)
 }
 
 /// A letter with a rim of `o` pixels around it.
@@ -699,39 +799,102 @@ fn thicker(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
     out
 }
 
+/// A piece of a frame in one direction: from where to where, and which part of
+/// the picture, 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    at: (f32, f32),
+    of: (f32, f32),
+}
+
+/// A frame in one direction: its edges as large as they are, `k` pixels of the
+/// screen for one of the `size` of the picture, and what is between them stretched, or in its own
+/// size from a place on (0 to 1), as often as there is room.
+fn spans((from, to): (f32, f32), (first, last): (f32, f32), size: f32, k: f32, own: Option<f32>) -> Vec<Span> {
+    let (a, b) = ((from + first * k).round(), (to - last * k).round());
+    let (u, v) = (first / size, 1.0 - last / size);
+    let mut out = vec![Span { at: (from, a), of: (0.0, u) }];
+    let long = (size - first - last) * k;
+    match own {
+        Some(begin) if long >= 1.0 => {
+            let room = b - a;
+            // cut off without a joint if it is long enough
+            let mut at = if room <= long { begin * (long - room) } else { begin * long };
+            let mut x = a;
+            while x < b && out.len() < 200 {
+                let next = (x + long - at).round().max(x + 1.0).min(b);
+                let of = |x: f32| u + (v - u) * (x / long).clamp(0.0, 1.0);
+                out.push(Span { at: (x, next), of: (of(at), of(at + next - x)) });
+                (x, at) = (next, 0.0);
+            }
+        }
+        _ => out.push(Span { at: (a, b), of: (u, v) }),
+    }
+    out.push(Span { at: (b, to), of: (v, 1.0) });
+    out
+}
+
+/// The same letter with `p` empty pixels around it.
+fn padded(cover: &[u8], w: usize, h: usize, p: usize) -> Vec<u8> {
+    let nw = w + 2 * p;
+    let mut out = vec![0u8; nw * (h + 2 * p)];
+    for y in 0..h {
+        let to = (y + p) * nw + p;
+        out[to..to + w].copy_from_slice(&cover[y * w..(y + 1) * w]);
+    }
+    out
+}
+
+/// A soft ground that ends `o` pixels around the letter.
+fn halo(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
+    let thick = (o / 3).max(1);
+    let (tw, th) = (w + 2 * thick, h + 2 * thick);
+    let mut all = padded(&thicker(cover, w, h, thick), tw, th, o - thick.min(o));
+    let (nw, nh) = (w + 2 * o, h + 2 * o);
+    let r = ((o - thick.min(o)) / 2).max(1);
+    // twice the mean of the neighbours, across and down
+    for _ in 0..2 {
+        for (n, step, m, jump) in [(nw, 1, nh, nw), (nh, nw, nw, 1)] {
+            for line in 0..m {
+                let old: Vec<u32> = (0..n).map(|x| u32::from(all[line * jump + x * step])).collect();
+                let mut sum: u32 = old[..r.min(n)].iter().sum();
+                for x in 0..n {
+                    sum += if x + r < n { old[x + r] } else { 0 };
+                    sum -= if x > r { old[x - r - 1] } else { 0 };
+                    all[line * jump + x * step] = (sum / (2 * r as u32 + 1)).min(255) as u8;
+                }
+            }
+        }
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn colours_come_back() {
-        for c in 0..=255 {
-            assert_eq!(encode(decode(c)), c);
-            assert_eq!(light()[usize::from(c)], decode(c));
-        }
-        let all: Vec<u8> = (0..=1000).map(|n| encode(n as f32 / 1000.0)).collect();
-        assert!(all.is_sorted());
-        assert_eq!((encode(-0.1), encode(1.1)), (0, 255));
+    fn planks_are_cut_or_repeated() {
+        // 20 at both ends, 100 between them, each pixel twice as large
+        let of = |to: f32, begin: f32| spans((0.0, to), (20.0, 20.0), 140.0, 2.0, Some(begin));
+        let near = |a: f32, b: f32| (a - b).abs() < 0.001;
+        let short = of(180.0, 0.5);
+        assert_eq!(short.iter().map(|s| s.at).collect::<Vec<_>>(), [(0.0, 40.0), (40.0, 140.0), (140.0, 180.0)]);
+        // half of the 200 between, from a quarter on
+        assert!(near(short[1].of.0, 20.0 / 140.0 + 0.25 * 100.0 / 140.0) && near(short[1].of.1 - short[1].of.0, 50.0 / 140.0));
+        let long = of(80.0 + 450.0, 0.5);
+        assert_eq!(long.iter().map(|s| s.at).collect::<Vec<_>>(), [(0.0, 40.0), (40.0, 140.0), (140.0, 340.0), (340.0, 490.0), (490.0, 530.0)]);
+        assert!(near(long[1].of.1, 120.0 / 140.0) && near(long[2].of.0, 20.0 / 140.0));
+        let plain = spans((0.0, 100.0), (20.0, 20.0), 140.0, 1.0, None);
+        assert_eq!(plain[1], Span { at: (20.0, 80.0), of: (20.0 / 140.0, 1.0 - 20.0 / 140.0) });
     }
 
     #[test]
-    fn a_large_picture_brings_its_smaller_versions() {
-        let of = |w: u32, h: u32| Ready::new(w, h, &vec![255; (w * h * 4) as usize]);
-        let sizes: Vec<_> = of(400, 3).levels.iter().map(Vec::len).collect();
-        assert_eq!(sizes, [4800, 800, 400, 200, 100, 48, 24, 12, 4]);
-        assert_eq!(of(SMALL, SMALL).levels.len(), 1);
-        // nothing to show, and fewer points than it says
-        assert!(of(0, 5).levels.is_empty() && Ready::new(9, 9, &[0; 9]).levels.is_empty());
-    }
-
-    #[test]
-    fn half_a_picture() {
-        let one = [200, 100, 50, 255];
-        assert_eq!(premultiplied(&one), one);
-        assert_eq!(premultiplied(&[200, 100, 50, 0]), [0; 4]);
-        let (half, w, h) = halved(&one.repeat(12), 4, 3);
-        assert_eq!((half, w, h), (one.repeat(2), 2, 1));
-        // half black, half white: as bright as half the light
-        assert_eq!(halved(&[0, 0, 0, 255, 255, 255, 255, 255], 2, 1).0, [188, 188, 188, 255]);
+    fn a_ground_is_soft_and_ends() {
+        let g = halo(&[255; 100], 10, 10, 9);
+        assert_eq!(g.len(), 28 * 28);
+        assert!(g[14 * 28 + 14] > 240 && g[14 * 28] < 30 && g[0] == 0, "{} {}", g[14 * 28 + 14], g[14 * 28]);
+        let line: Vec<u8> = (0..14).map(|x| g[14 * 28 + x]).collect();
+        assert!(line.windows(2).all(|w| w[0] <= w[1]), "{line:?}");
     }
 }

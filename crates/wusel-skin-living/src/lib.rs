@@ -260,6 +260,10 @@ fn jobs() -> Vec<Job> {
     add("stop.shut", Box::new(|| stop_flag(Down)));
     add("stop.here", Box::new(|| stop_here(Here)));
     add("stop.chosen", Box::new(|| stop_here(Chosen)));
+    add("banner.own", Box::new(|| banner_picture(true)));
+    add("banner", Box::new(|| banner_picture(false)));
+    add("banner.free", Box::new(bare_picture));
+    add("tent", Box::new(tent_picture));
     add("arrow", Box::new(arrow));
     add("dot", Box::new(dot));
     add("won", Box::new(won));

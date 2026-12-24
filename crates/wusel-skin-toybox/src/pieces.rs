@@ -217,6 +217,31 @@ fn free_seat(d: f32) -> Image {
     c.image(0)
 }
 
+/// A wagon to pull along, in units; its body is painted in any colour.
+pub const WAGON: (f32, f32) = (56.0, 40.0);
+
+fn wagon(d: f32) -> Canvas {
+    let mut c = Canvas::new((WAGON.0 * d) as usize, (WAGON.1 * d) as usize);
+    let t = Turn::scale(d, d);
+    let rope = path("M44 24C50 22 52 28 55 25", t);
+    c.stroke(&rope, 3.4 * d, LINE);
+    let body = boxed(3.0, 11.0, 42.0, 18.0, 5.0, 5.0, t);
+    c.stroke(&body, 5.0 * d, LINE);
+    c.fill(&body, Ink::Own(1.0));
+    for x in [12.0, 24.0, 36.0] {
+        // small heads look over its edge
+        let head = ellipse(x, 8.0, 5.0, 5.4, t);
+        c.stroke(&head, 3.6 * d, LINE);
+        c.fill(&head, Ink::Is(CREAM));
+    }
+    c.fill(&boxed(3.0, 11.0, 42.0, 5.0, 2.0, 2.0, t), Ink::Own(0.72));
+    for x in [13.0, 35.0] {
+        c.fill(&ellipse(x, 31.0, 8.0, 8.0, t), LINE);
+        c.fill(&ellipse(x, 31.0, 4.6, 4.6, t), Ink::Is(YELLOW));
+    }
+    c
+}
+
 /// Pieces of a line, `long` with `gap` between them.
 fn dashes(p: &Path, long: f32, gap: f32) -> Vec<Path> {
     let mut out = Vec::new();
@@ -690,6 +715,7 @@ pub fn all(black: &'static [u8], d: f32) -> Pictures {
         out.push(("toy.token".into(), token(d)));
         out.push(("toy.pebble".into(), pebble(d)));
         out.push(("toy.seat".into(), free_seat(d)));
+        both("toy.wagon".into(), &wagon(d * 1.5), &mut out);
         for (name, body, lip) in [("done", GREEN, GREEN2), ("open", CREAM, 0xd3bf95), ("shut", INK, LIP)] {
             out.push((format!("toy.stone.{name}"), stone(body, lip, false, d)));
         }

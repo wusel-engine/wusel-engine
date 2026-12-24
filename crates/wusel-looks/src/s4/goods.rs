@@ -14,7 +14,7 @@ use wusel_drawings::small::{self, Small};
 use wusel_formats_s2::content::Good;
 
 /// Goods are a little smaller at flags, where up to eight lie side by side.
-const AT_FLAG_SCALE: f32 = 0.47;
+pub const AT_FLAG_SCALE: f32 = 0.47;
 
 /// In two rows before and beside the pole; the first lies in front.
 pub const AT_FLAG: [[f32; 2]; 8] = [
@@ -35,6 +35,18 @@ pub enum Ware {
     Own(Drawing),
 }
 
+/// Our own drawing of a good that only Settlers II has.
+pub fn own_drawing(good: Good) -> Option<Drawing> {
+    Some(match good {
+        Good::Tongs => Drawing::Tongs,
+        Good::Crucible => Drawing::Crucible,
+        Good::Cleaver => Drawing::Cleaver,
+        Good::RollingPin => Drawing::RollingPin,
+        Good::Boat => Drawing::Boat,
+        _ => return None,
+    })
+}
+
 impl S4Look {
     /// One piece of a good.
     pub(super) fn ware(&self, good: Good, tribe: Tribe) -> Option<Ware> {
@@ -43,14 +55,7 @@ impl S4Look {
             let paint = if good == Good::WaterEmpty { Paint::EmptyBucket } else { Paint::None };
             return Some(Ware::Files(picture.paint(paint)));
         }
-        Some(Ware::Own(match good {
-            Good::Tongs => Drawing::Tongs,
-            Good::Crucible => Drawing::Crucible,
-            Good::Cleaver => Drawing::Cleaver,
-            Good::RollingPin => Drawing::RollingPin,
-            Good::Boat => Drawing::Boat,
-            _ => return None,
-        }))
+        own_drawing(good).map(Ware::Own)
     }
 
     /// `at` in picture pixels.
@@ -138,7 +143,7 @@ impl S4Look {
             }
             ShotInfo::Bursting(progress) => {
                 let job = super::number(wusel_formats::defines::EFFECTS, "EFFECT_IMPACT_GROUND")?;
-                let f = self.files.set(set::EFFECTS)?.frames(job, 0)?;
+                let f = self.files().set(set::EFFECTS)?.frames(job, 0)?;
                 let frame = f.first + progress.step(f.count);
                 put(out, &on_node(), Picture::new(set::EFFECTS, frame), [0.0; 2]);
             }

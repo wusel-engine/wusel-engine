@@ -105,8 +105,8 @@ impl Loaded {
     }
 }
 
-/// What a savegame has besides the match and its computer players; not in
-/// those of Settlers IV.
+/// What a savegame has besides the match and its computer players; those of
+/// Settlers IV have the map and the mission of it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Desk {
     /// Name of the map, for the lists.
@@ -217,7 +217,7 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     match m.only_s4() {
-        Some(_) => save_s4(path, m, crew, texture_set),
+        Some(_) => save_s4(path, m, crew, texture_set, desk),
         None => save_match(path, m, crew, texture_set, desk),
     }?;
     WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -350,7 +350,7 @@ pub fn display_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
+fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     let game = m.only_s4().context("not a match of Settlers IV")?;
     let body = wusel_net::lockstep::game_bytes(game);
     let mut out = Vec::with_capacity(body.len() + 24);
@@ -361,8 +361,12 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> 
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
     out.extend_from_slice(version);
-    // since format 5: colours, computer players and changed numbers
-    let players = bincode::serialize(&(m.extras(), crew))?;
+    // since format 5: colours, computer players and changed numbers; since 0.5 also what lists
+    // show, at the end, where earlier versions do not look
+    let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
+    let (map, mission) = (desk.map.clone(), desk.mission.clone());
+    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, ..Head::default() };
+    let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
     out.extend_from_slice(&body);
@@ -374,6 +378,44 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> 
     std::fs::write(&tmp, out)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// What a savegame of Settlers IV says about itself, for lists: read without the rest. `None`:
+/// it is of an earlier version.
+pub fn head_of_s4(path: &Path) -> Option<Head> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut first = [0; 25];
+    f.read_exact(&mut first).ok()?;
+    if first[..8] != *MAGIC || u32::from_le_bytes(*first[20..].first_chunk()?) < 5 {
+        return None;
+    }
+    f.seek(SeekFrom::Current(first[24].into())).ok()?;
+    let mut all = [0; 4];
+    f.read_exact(&mut all).ok()?;
+    let mut left = u64::from(u32::from_le_bytes(all));
+    // the additions to the match, the memory of its computer players, and this
+    for is_head in [false, false, true] {
+        let mut n = [0; 8];
+        left = left.checked_sub(8)?;
+        f.read_exact(&mut n).ok()?;
+        let n = u64::from_le_bytes(n);
+        left = left.checked_sub(n)?;
+        if is_head {
+            let mut head = Vec::new();
+            f.by_ref().take(n.min(HEAD)).read_to_end(&mut head).ok()?;
+            return serde_json::from_slice(&head).ok();
+        }
+        f.seek(SeekFrom::Current(i64::try_from(n).ok()?)).ok()?;
+    }
+    None
+}
+
+/// The additions to the match, the memory of its computer players, and what the lists show.
+fn players_of(mut block: &[u8]) -> bincode::Result<(Vec<u8>, Vec<u8>, Head)> {
+    let (extras, crew) = bincode::deserialize_from(&mut block)?;
+    let head = bincode::deserialize_from::<_, Vec<u8>>(&mut block).ok();
+    Ok((extras, crew, head.and_then(|h| serde_json::from_slice(&h).ok()).unwrap_or_default()))
 }
 
 fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
@@ -405,7 +447,7 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     if format >= 5 {
         let cut = || body.split_first_chunk::<4>().and_then(|(n, r)| r.split_at_checked(u32::from_le_bytes(*n) as usize));
         let (block, rest) = cut().context("savegame is cut short (an incomplete copy?)")?;
-        players = Some(bincode::deserialize::<(Vec<u8>, Vec<u8>)>(block).context("savegame is damaged")?);
+        players = Some(players_of(block).context("savegame is damaged")?);
         body = rest;
     }
     // the rules may be those of a running match; this one has its own changes
@@ -424,16 +466,17 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     // FIRST_TICK_OF_NEW_OR_LOADED_GAME on the next tick.
     game.script_loaded_from_save();
     let mut game = Match::from(game);
-    let mut crew = Crew::default();
-    if let Some((extras, remembered)) = players {
+    let (mut crew, mut desk) = (Crew::default(), Desk::default());
+    if let Some((extras, remembered, head)) = players {
         game.set_extras(&extras).map_err(anyhow::Error::msg)?;
         crew = Crew::from_bytes(&remembered);
+        (desk.map, desk.mission) = (head.map, head.mission);
     }
     // (only now it has the numbers that were changed for this match)
     if game.s4().is_some_and(|g| g.rules().hash != hash) {
         log::warn!("savegame was made with different game data (rules hash differs)");
     }
-    Ok(Loaded { game, crew, texture_set, desk: Desk::default() })
+    Ok(Loaded { game, crew, texture_set, desk })
 }
 
 const NET_MAGIC: &[u8; 8] = b"S4MPSV01";
@@ -581,21 +624,64 @@ mod tests {
 
     /// States written by older releases (`<version>[-f<format>]-<map>.bin` in
     /// `WUSEL_SAVE_FIXTURES`, default `.state/save-fixtures`: uncompressed
-    /// bincode made by that release's own code) load and run on.
-    #[test]
-    fn old_releases_load() {
-        let Some(d) = wusel_formats::install::find() else {
-            return;
-        };
+    /// bincode made by that release's own code), and the rules.
+    fn states_of_releases() -> Option<(Arc<Rules>, Vec<std::path::PathBuf>)> {
+        let d = wusel_formats::install::find()?;
         let dir = std::env::var_os("WUSEL_SAVE_FIXTURES").map(std::path::PathBuf::from).unwrap_or_else(|| {
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.state/save-fixtures")
         });
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            return;
-        };
-        let rules = Arc::new(Rules::load(&d, false).unwrap());
-        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        let mut files: Vec<_> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).collect();
         files.sort();
+        Some((Arc::new(Rules::load(&d, false).unwrap()), files))
+    }
+
+    /// The files 0.5.0 wrote do not say what map they are of. They load as before, and the
+    /// lists show them without it.
+    #[test]
+    fn savegames_that_do_not_name_their_map_load() {
+        let Some((rules, files)) = states_of_releases() else { return };
+        let of_it = |f: &&std::path::PathBuf| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("0.5.0-f7-"));
+        let path = std::env::temp_dir().join(format!("wusel-{}-unnamed.s4save", std::process::id()));
+        for f in files.iter().filter(of_it) {
+            let body = wusel_net::msg::compress(&std::fs::read(f).unwrap());
+            let mut state = wusel_net::lockstep::game_from_save(&body, 7, rules.clone()).unwrap().0;
+            state.script_loaded_from_save();
+            let mut g = Match::from(state);
+            // (every map has a first player; the state in the file does not know of the computer)
+            let guest = Some(Computer::new("somebody's", 3));
+            let mut seated = g.clone();
+            seated.set_computer(1, guest.clone());
+            assert_eq!(seated.computer(1), guest, "{}", f.display());
+            let extras = seated.extras();
+            g.set_extras(&extras).unwrap();
+            let mut file = MAGIC.to_vec();
+            file.extend_from_slice(&rules.hash.to_le_bytes());
+            file.extend_from_slice(&2u32.to_le_bytes());
+            file.extend_from_slice(&7u32.to_le_bytes());
+            file.extend_from_slice(b"\x050.5.0");
+            let players = bincode::serialize(&(extras, Crew::default().to_bytes())).unwrap();
+            file.extend_from_slice(&(players.len() as u32).to_le_bytes());
+            file.extend_from_slice(&players);
+            file.extend_from_slice(&body);
+            seal(&mut file);
+            std::fs::write(&path, &file).unwrap();
+            assert_eq!(head_of_s4(&path), None, "{}", f.display());
+            let mut h = load(&path, rules.clone()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
+            assert_eq!((h.texture_set, h.game.computer(1), &h.desk), (2, guest, &Desk::default()), "{}", f.display());
+            for _ in 0..100 {
+                g.step(&[]);
+                h.game.step(&[]);
+            }
+            assert_eq!(h.game.state_hash(), g.state_hash(), "{}", f.display());
+            eprintln!("{}: ok", f.display());
+        }
+        _ = std::fs::remove_file(&path);
+    }
+
+    /// They load and run on.
+    #[test]
+    fn old_releases_load() {
+        let Some((rules, files)) = states_of_releases() else { return };
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         std::fs::create_dir_all(&out).unwrap();
         for f in files {
@@ -635,10 +721,28 @@ mod tests {
         }
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         let path = dir.join("roundtrip.s4save");
-        save(&path, &g, &Crew::default().to_bytes(), 2).unwrap();
-        let Loaded { game: mut h, texture_set, .. } = load(&path, rules).unwrap();
+        let written = Desk { map: "The Bay".into(), mission: Some(("a".into(), "b".into())), ..Desk::default() };
+        let memory = Crew::default().to_bytes();
+        save_with(&path, &g, &memory, 2, &written).unwrap();
+        let Loaded { game: mut h, texture_set, desk, .. } = load(&path, rules.clone()).unwrap();
         assert_eq!((texture_set, h.computer(2), h.color(1), h.color(2)), (2, guest, 5, 3));
         assert_eq!(g.state_hash(), h.state_hash());
+        // the lists know the map without loading the match
+        let head = head_of_s4(&path).unwrap();
+        assert_eq!((&desk, &head.map, &head.mission), (&written, &written.map, &written.mission));
+        // earlier versions read what they know of it, and theirs have no such thing
+        let new = unseal(&std::fs::read(&path).unwrap()).unwrap().to_vec();
+        let at = 25 + new[24] as usize;
+        let n = u32::from_le_bytes(new[at..at + 4].try_into().unwrap()) as usize;
+        let theirs: (Vec<u8>, Vec<u8>) = bincode::deserialize(&new[at + 4..at + 4 + n]).unwrap();
+        assert_eq!(theirs, (g.extras(), memory));
+        let block = bincode::serialize(&theirs).unwrap();
+        let old = [&new[..at], &(block.len() as u32).to_le_bytes(), &block, &new[at + 4 + n..]].concat();
+        let earlier = dir.join("earlier.s4save");
+        std::fs::write(&earlier, old).unwrap();
+        assert_eq!(head_of_s4(&earlier), None);
+        let loaded = load(&earlier, rules).unwrap();
+        assert_eq!((loaded.game.state_hash(), loaded.desk), (g.state_hash(), Desk::default()));
         for _ in 0..200 {
             g.step(&[]);
             h.step(&[]);

@@ -170,6 +170,16 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    /// The pages need its width before it is drawn.
+    #[test]
+    fn the_logo_is_as_wide_as_the_pages_think() {
+        for detail in [0.67, 1.0, 1.7] {
+            let s = Toybox::new("Wusel Engine", detail);
+            let logo = s.pictures().into_iter().find(|p| p.0 == "toy.logo").unwrap().1;
+            assert!(s.logo > 300.0 && s.logo == logo.w as f32 / detail, "{} {}", s.logo, logo.w);
+        }
+    }
+
     /// `cargo test --release -- made_quickly --nocapture` says how quickly.
     #[test]
     fn it_is_made_quickly() {
