@@ -793,8 +793,6 @@ pub struct Scene {
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
     minimap_sprite: Option<SpriteRef>,
-    minimap_updated: std::time::Instant,
-    minimap_mask: u8,
     /// Sound effects and music (silent until `audio.start()`).
     pub audio: crate::audio::Audio,
     /// Fog of war, missiles, angels, unit selection.
@@ -1100,8 +1098,6 @@ impl Scene {
             audio,
             minimap,
             minimap_sprite: None,
-            minimap_updated: std::time::Instant::now() - std::time::Duration::from_secs(10),
-            minimap_mask: 7,
             mil,
             hand: Default::default(),
             land_refreshed: std::time::Instant::now(),
@@ -1291,7 +1287,6 @@ impl Scene {
         let tl = landscape::point_pos(p.x as u32, p.y as u32, 0);
         let z = self.camera.zoom;
         self.camera.center = [tl[0] + w as f32 / z / 2.0, tl[1] + h as f32 / z / 2.0];
-        self.minimap_updated -= std::time::Duration::from_secs(10);
         true
     }
 
@@ -2954,40 +2949,32 @@ impl Scene {
         self.ui_frame();
         // interface in window pixels; the minimap goes under the frame
         self.ui_batch.clear();
-        if self.minimap_updated.elapsed() > std::time::Duration::from_millis(1000)
-            || self.ui.minimap_mask != self.minimap_mask
-        {
-            self.minimap_mask = self.ui.minimap_mask;
-            self.minimap_updated = std::time::Instant::now();
-            let view = self.minimap_view(w, h);
-            let others = self.session.running().mixed().map(|m| m.people(wusel_match::GameId::S4));
-            let img = self.minimap.render(
-                self.session.game(),
-                self.player,
-                self.mil.fog.as_ref(),
-                Some(view),
-                self.ui.minimap_mask,
-                &others.unwrap_or_default(),
-                self.numbered(),
-                &self.sprites.worn,
-            );
+        let shown = crate::minimap::Shown {
+            game: self.session.game(),
+            me: self.player,
+            fog: self.mil.fog.as_ref(),
+            mask: self.ui.minimap_mask,
+            numbered: self.numbered(),
+            worn: &self.sprites.worn,
+        };
+        let others = || self.session.running().mixed().map(|m| m.people(GameId::S4)).unwrap_or_default();
+        if let Some(img) = self.minimap.update(&shown, std::time::Instant::now(), others) {
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
                 None => {
-                    self.minimap_sprite = Some(self.sprites.atlas.add(
-                        &gpu.device,
-                        &gpu.queue,
-                        crate::minimap::W,
-                        crate::minimap::H,
-                        &img,
-                        [0.0, 0.0],
-                    ));
+                    let (w, h) = (crate::minimap::W, crate::minimap::H);
+                    self.minimap_sprite = Some(self.sprites.atlas.add(&gpu.device, &gpu.queue, w, h, &img, [0.0, 0.0]));
                 }
             }
         }
         self.tower_numbers(gpu, w, h);
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
+        }
+        let white = self.white(gpu);
+        let size = (self.session.game().world.w, self.session.game().world.h);
+        for line in crate::minimap::Minimap::frame(size, self.minimap_view(w, h)) {
+            self.ui_batch.push_rect(&white, line, [255; 4]);
         }
         crate::fps::lap(4);
         self.ui.draw(
