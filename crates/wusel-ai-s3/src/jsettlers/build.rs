@@ -77,6 +77,7 @@ impl Mind {
             finished: &c.finished,
             soldiers: c.soldiers(),
             quick_start: self.fixes.quick_start,
+            right_food: self.fixes.right_food,
             enemies: (!enemies.is_empty()).then_some((&of_enemies, enemies.len() as u32)),
         };
         minister::buildings(&situation)
@@ -195,8 +196,14 @@ impl Mind {
         let now = &partition.settings.professions;
         let most = (now.workers.max(0) as u32 / 4).clamp(3, MOST);
         let bricklayers = if has_smiths { most } else { hammers.saturating_sub(4).clamp(3, most) };
+        let diggers = c.offered(Good::Blade) + c.movables(MovableKind::Digger);
+        let [bricklayers, diggers] = if self.spares_iron(s) {
+            [bricklayers.min(hammers.max(3)), most.min(diggers.max(3))]
+        } else {
+            [bricklayers, most]
+        };
         for (kind, limit, target) in
-            [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, most)]
+            [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, diggers)]
         {
             let target = target as i32;
             if limit.relative || limit.target != target {
@@ -369,7 +376,7 @@ impl Mind {
             if c.all[kind] < planned[kind]
                 && !self.wishes.contains(&Wish::Build(kind))
                 && data::building(s.v.people(), kind).is_some()
-                && minister::is_supplied(s.v.people(), kind, &c.all, &c.finished)
+                && (minister::is_supplied(s.v.people(), kind, &c.all, &c.finished) || self.is_first_food(c, kind))
                 && (!self.fixes.measured_building || is_useful(s, kind))
                 && !self.puts_off(s, kind, shortage)
             {

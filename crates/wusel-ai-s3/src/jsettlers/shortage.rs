@@ -5,6 +5,7 @@
 //! The original goes through its list, whatever happens in the meantime. When its miners have
 //! nothing to eat, or when all picks are gone before the first mine, it never gets any weapons.
 
+use super::iron::{FIRST_FARMS, best_food};
 use super::{EASY, Mind, Scene};
 use std::collections::BTreeMap;
 use wusel_s3::building::Building;
@@ -47,6 +48,7 @@ impl Mind {
             match r.why_idle(b.id) {
                 Some(Idle::NoGoods(goods)) => lacks.extend(goods),
                 // the slaughterhouse needs too much for being the first
+                Some(Idle::Hungry(_)) if self.fixes.right_food => lacks.extend([Good::Fish, best_food(s.v.people(), kind)]),
                 Some(Idle::Hungry(_)) => lacks.extend([Good::Fish, Good::Bread]),
                 // it makes enough, or it will soon
                 Some(Idle::NoRoom(_) | Idle::NoWorker { .. } | Idle::NoOrders) => return,
@@ -85,6 +87,7 @@ impl Mind {
         let is_short = c.finished[Weaponsmith] == 0 || !shortage.is_empty();
         // they would take the corn or the food others need more
         let is_waste = match kind {
+            PigFarm if self.fixes.right_food => c.all[PigFarm] > 0 && shortage.contains(&Farm),
             PigFarm | Brewery => shortage.contains(&Farm) || self.is_hungry(s),
             GoldMine | GemsMine => is_short,
             _ => false,
@@ -125,7 +128,12 @@ impl Mind {
     /// building sites are fine: they come first.
     pub(super) fn share_alike(&self, s: &Scene, commands: &mut Vec<Command>) {
         let Some(partition) = s.v.reader().partition(s.census.base) else { return };
-        for &good in Good::droppable().iter().filter(|g| !matches!(g, Good::Plank | Good::Stone | Good::Trunk)) {
+        let is_shared = |good: &&Good| match good {
+            Good::Plank | Good::Stone | Good::Trunk => false,
+            Good::Bread | Good::Meat | Good::Fish => !self.fixes.right_food,
+            _ => true,
+        };
+        for &good in Good::droppable().iter().filter(is_shared) {
             let shares = partition.settings.distribution(good).into_iter().flat_map(|shares| shares.iter());
             let set = |(building, _)| Command::SetShare { at: s.census.center, good, building, share: FULL };
             commands.extend(shares.filter(|s| s.1 != FULL).map(set));
@@ -145,6 +153,7 @@ impl Mind {
         let wanted = [
             (Good::Pick, [CoalMine, IronMine].into_iter().any(|mine| waits(mine) || is_first(mine))),
             (Good::Hammer, waits(Weaponsmith)),
+            (Good::Scythe, self.fixes.saves_iron && c.all[Farm] < FIRST_FARMS),
             (Good::FishingRod, hungry && (fishers > 0 || s.home.fish.len() > 100)),
             (Good::Scythe, hungry && c.all[Farm] < self.counts[Farm]),
         ];

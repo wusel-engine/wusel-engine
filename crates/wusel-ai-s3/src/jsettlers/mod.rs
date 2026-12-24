@@ -17,7 +17,7 @@
 //! | [`plan`] | `AiMapInformation`, `AiBuildingConstants` |
 //! | [`minister`] | `BuildingListEconomyMinister` |
 //! | [`build`] | `WhatToDoAi` |
-//! | [`shortage`] | new |
+//! | [`shortage`], [`iron`] | new |
 //! | [`sites`] | the `…ConstructionPositionFinder`s |
 //! | [`pioneers`] | `PioneerAi`, `PioneerGroup`, the `…TargetFinder`s |
 //! | [`explore`] | `WhatToDoAi.sendGeologists`; the rest is new |
@@ -48,6 +48,7 @@ pub mod build;
 pub mod explore;
 pub mod healing;
 pub mod home;
+pub mod iron;
 pub mod minister;
 pub mod pioneers;
 pub mod plan;
@@ -163,11 +164,43 @@ pub struct Fixes {
     /// Puts fishers where most fish are, tears down empty mines and fishers who catch nothing,
     /// and digs no mine where there is next to nothing.
     pub clear_used_up: bool,
+    /// Gives coal miners bread and iron miners meat, which last them five times as long as other
+    /// food, and has the first of both made as soon as there are mines. Fish is for whoever makes
+    /// what the smiths lack. The original gives everybody the same and has pigs late, see [`iron`].
+    pub right_food: bool,
+    /// Makes only tools somebody needs for food, wood or ore while there is little iron, not
+    /// more shovels and hammers for the sites.
+    pub saves_iron: bool,
+    /// Without coal or iron in its land it goes there first, before trees and more stones.
+    pub ore_first: bool,
 }
+
+/// Every switch by its name, for programs that compare them.
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 12] = [
+    ("mixed_army", |f| &mut f.mixed_army),
+    ("dry_marches", |f| &mut f.dry_marches),
+    ("keep_work_areas", |f| &mut f.keep_work_areas),
+    ("early_towers", |f| &mut f.early_towers),
+    ("measured_building", |f| &mut f.measured_building),
+    ("quick_start", |f| &mut f.quick_start),
+    ("nearest_first", |f| &mut f.nearest_first),
+    ("right_counts", |f| &mut f.right_counts),
+    ("clear_used_up", |f| &mut f.clear_used_up),
+    ("right_food", |f| &mut f.right_food),
+    ("saves_iron", |f| &mut f.saves_iron),
+    ("ore_first", |f| &mut f.ore_first),
+];
 
 impl Fixes {
     pub const ALL: Self = Self::with(true);
     pub const NONE: Self = Self::with(false);
+
+    /// All but these.
+    pub fn without(names: &[&str]) -> Self {
+        let mut fixes = Self::ALL;
+        SWITCHES.iter().filter(|s| names.contains(&s.0)).for_each(|s| *s.1(&mut fixes) = false);
+        fixes
+    }
 
     const fn with(on: bool) -> Self {
         Self {
@@ -180,6 +213,9 @@ impl Fixes {
             nearest_first: on,
             right_counts: on,
             clear_used_up: on,
+            right_food: on,
+            saves_iron: on,
+            ore_first: on,
         }
     }
 }
@@ -427,6 +463,7 @@ impl Mind {
                 self.limit_builders(s, commands);
                 self.hurry(s, commands);
                 self.share_alike(s, commands);
+                self.share_food(s, commands);
                 self.order_tools(s, commands);
                 Phase::Pioneers
             }

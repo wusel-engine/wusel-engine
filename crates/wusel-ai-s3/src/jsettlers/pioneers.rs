@@ -155,7 +155,8 @@ impl Mind {
     /// The place at the own border from where the nearest of what is missing can be reached.
     fn resource_target(&mut self, s: &Scene) -> Option<Pos> {
         let last = self.pioneers.target.unwrap_or(s.census.center);
-        let found = missing_things(s).find_map(|need| need.find(s, last));
+        let first = if self.fixes.ore_first { missing_ore(s) } else { Vec::new() };
+        let found = first.into_iter().chain(missing_things(s)).find_map(|need| need.find(s, last));
         let mut chance = Chance(self.chance);
         // from somewhere else there may be something close by
         self.pioneers.target = found.or_else(|| s.home.border.get(chance.below(s.home.border.len())));
@@ -201,6 +202,25 @@ impl Need {
             }
         }
     }
+}
+
+/// The ore of which there is not enough for a single mine in the own land. Without stones and
+/// trees there are no mines either.
+fn missing_ore(s: &Scene) -> Vec<Need> {
+    let (c, home) = (s.census, s.home);
+    if c.finished[Stonecutter] == 0 || c.finished[Lumberjack] == 0 || c.finished[Sawmill] == 0 {
+        return Vec::new();
+    }
+    let mines = [(Resource::Coal, Thing::Coal, CoalMine), (Resource::IronOre, Thing::Iron, IronMine)];
+    let is_missing = |&(resource, _, mine): &(Resource, Thing, BuildingKind)| {
+        let area = data::building(s.v.people(), mine).map_or(0, |d| d.area.len() as u32);
+        c.all[mine] == 0 && home.riches.ore[resource.index()] < area
+    };
+    let missing: Vec<_> = mines.into_iter().filter(is_missing).collect();
+    let far = s.v.size().0;
+    let need = |thing, least| Need::Things { thing, least, reach: far };
+    let hope = (!missing.is_empty()).then(|| need(Thing::Hope, 4));
+    missing.iter().map(|&(_, thing, _)| need(thing, 8)).chain(hope).collect()
 }
 
 /// What the buildings will need soon, the most important first.
