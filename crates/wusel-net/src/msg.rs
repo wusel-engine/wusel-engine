@@ -6,7 +6,20 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 15;
+pub const PROTOCOL: u32 = 16;
+
+/// How the people at a machine of a room are doing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum Stand {
+    #[default]
+    There,
+    /// Something is being read or fetched.
+    Loading,
+    /// Nobody has touched anything for a while.
+    Away,
+    /// Nothing has been heard from the machine lately; only the host tells.
+    Lost,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Msg {
@@ -108,6 +121,15 @@ pub enum Msg {
     /// Either way: another message, compressed ([`frames`] does that with
     /// large ones, such as the orders of a hundred players in one tick).
     Packed(Vec<u8>),
+    /// Guest → host, again and again while people arrange the match: how
+    /// this machine is doing, and that it still is there.
+    Stand(Stand),
+    /// Host → guests, when it changes: how all others are doing, and that
+    /// the host is looking for something else to play.
+    Stands {
+        chooses: bool,
+        stands: Vec<(u32, Stand)>,
+    },
 }
 
 /// Also the head of network savegames: a change of its layout needs the

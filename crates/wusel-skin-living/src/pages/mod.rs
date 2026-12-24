@@ -7,6 +7,7 @@ mod campaign;
 mod campaigns;
 mod free;
 mod general;
+mod party;
 mod sheets;
 mod start;
 
@@ -338,7 +339,7 @@ fn table(p: &People) -> Node {
             *w = w.max(need);
         }
     }
-    let mut n = wusel_ui::skin::people(&p);
+    let mut n = wusel_ui::skin::people_with(&p, &|p| wusel_ui::party::house_cell(p, party::tent(40.0)));
     for r in n.kids.iter_mut().skip(1) {
         (r.plate, r.pad) = (None, Sides::of(16.0, 0.0));
     }

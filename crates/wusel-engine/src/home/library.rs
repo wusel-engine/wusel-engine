@@ -222,7 +222,7 @@ impl Home {
     pub(super) fn offered_picture(&mut self, pic: Pic, id: &str) {
         match self.shelf.library.preview(id, PICTURE.0, PICTURE.1) {
             Preview::Ready(p) => {
-                self.ui.picture(pic, p.width as f32, p.height as f32);
+                self.ui.lend(pic, p.width as f32, p.height as f32);
                 self.fresh.push_back((pic, Image { w: p.width, h: p.height, rgba: p.rgba.clone() }));
             }
             Preview::Drawing => self.shelf.drawing.push((pic, id.into())),

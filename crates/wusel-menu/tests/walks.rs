@@ -183,11 +183,18 @@ fn a_guest_wishes_and_the_host_decides() {
     assert!(d.ui.is_open("message"));
     d.click("answer:0");
     assert_eq!(d.menu.page(), "free");
+    // a look at the start page: the room stays
     d.push(1, B::East);
     d.wait(0.3);
     d.click("answer:1");
     assert_eq!(d.menu.page(), "start");
-    assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 1 && d.menu.world.setup.is_none());
+    assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 0 && d.menu.world.setup.is_some(), "{:?}", d.client.done);
+    d.show("free");
+    d.push(1, B::East);
+    d.wait(0.3);
+    d.click("answer:2");
+    assert_eq!(d.menu.page(), "start");
+    assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 1 && d.menu.world.setup.is_none(), "{:?}", d.client.done);
 }
 
 #[test]

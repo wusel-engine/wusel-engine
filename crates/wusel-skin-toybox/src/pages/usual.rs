@@ -68,6 +68,7 @@ fn contents(b: &Body) -> String {
         }
         Body::Search { hint, .. } => hint.to_string(),
         Body::Story { title, .. } => title.to_string(),
+        Body::Party(p) => p.first(),
         Body::People(_) | Body::Explain(_) | Body::Own(_) => String::new(),
     }
 }
@@ -678,6 +679,7 @@ impl Build<'_> {
 
     /// A page of buttons only.
     fn menu(&self) -> Node {
+        let wide = 860.0f32.min(self.w - 40.0);
         let mut kids = Vec::new();
         for p in &self.page.parts {
             match &p.body {
@@ -692,12 +694,13 @@ impl Build<'_> {
                 }
                 Body::Pick(k) => kids.push(pick(k)),
                 Body::Explain(_) => {}
+                Body::Party(x) => kids.push(self.shelf(x, wide - 10.0, 104.0)),
                 _ => kids.push(opens(p)),
             }
         }
         let mut list = column(kids).gap(6.0);
         list.pad = Sides { bottom: 10.0, right: 10.0, ..Sides::default() };
-        let list = scroll(self.page.id.at(1), list).width(Len::Units(860.0f32.min(self.w - 40.0)));
+        let list = scroll(self.page.id.at(1), list).width(Len::Units(wide));
         let mut all = vec![self.crown(), list.tall()];
         all.extend(self.helper(self.w));
         self.whole(all).align(Align::Center, Align::Start)
@@ -757,6 +760,7 @@ impl Build<'_> {
                 Body::Pick(k) => kids.push(Node { key: None, ..pick(k) }),
                 b @ Body::Search { .. } => kids.push(search(b).unwrap_or_else(space).wide()),
                 b @ Body::People(_) => kids.push(skin::part(b, self.room).height(Len::Fit)),
+                Body::Party(p) => kids.push(self.shelf(p, 520.0, 100.0)),
                 b @ Body::Own(_) => long.push(skin::part(b, self.room)),
             }
         }

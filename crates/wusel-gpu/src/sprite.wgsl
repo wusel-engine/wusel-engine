@@ -28,7 +28,8 @@ fn vs(@builtin(vertex_index) vi: u32, i: Inst) -> VsOut {
 
 @fragment
 fn fs(i: VsOut) -> @location(0) vec4<f32> {
-    let c = textureSample(tex, samp, i.uv) * i.tint;
+    // (a page may not have all its rows yet, see `Atlas`)
+    let c = textureSample(tex, samp, i.uv * 4096.0 / vec2<f32>(textureDimensions(tex))) * i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }

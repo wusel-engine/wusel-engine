@@ -11,7 +11,7 @@
 //!    with `Setup::begin` and starts it as usual.
 
 use crate::lockstep::Host;
-use crate::msg::{Joiner, Msg, PROTOCOL, compress, decompress, frames, pack};
+use crate::msg::{Joiner, Msg, PROTOCOL, Stand, compress, decompress, frames, pack};
 use crate::transport::{NetEvent, PeerId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -71,6 +71,43 @@ struct Choosing {
     seed: u64,
 }
 
+/// A guest tells this often how it is doing …
+pub(crate) const BEAT: Duration = Duration::from_secs(2);
+/// … and after this time without a word its connection is broken.
+const SILENCE: Duration = Duration::from_secs(7);
+
+/// How the machines of a room are doing.
+#[derive(Default)]
+struct Watch {
+    /// What each guest said last, and when.
+    heard: BTreeMap<u32, (Stand, Option<Instant>)>,
+    host: Stand,
+    chooses: bool,
+    /// What the guests know.
+    told: Option<(bool, Vec<(u32, Stand)>)>,
+}
+
+impl Watch {
+    fn hear(&mut self, machine: u32, stand: Stand, now: Instant) {
+        self.heard.insert(machine, (stand, Some(now)));
+    }
+
+    fn stands(&self, now: Instant) -> Vec<(u32, Stand)> {
+        let of = |(stand, at): (Stand, Option<Instant>)| if at.is_some_and(|t| now.duration_since(t) > SILENCE) { Stand::Lost } else { stand };
+        [(HOST, self.host)].into_iter().chain(self.heard.iter().map(|(n, s)| (*n, of(*s)))).collect()
+    }
+
+    /// What the guests do not know yet.
+    fn news(&mut self, now: Instant) -> Option<Msg> {
+        let (chooses, stands) = (self.chooses, self.stands(now));
+        if self.told.as_ref().is_some_and(|t| t.0 == chooses && t.1 == stands) {
+            return None;
+        }
+        self.told = Some((chooses, stands.clone()));
+        Some(Msg::Stands { chooses, stands })
+    }
+}
+
 pub struct HostLobby<T: Transport> {
     pub transport: T,
     /// Change it through the methods here, or call [`HostLobby::publish`]
@@ -95,6 +132,7 @@ pub struct HostLobby<T: Transport> {
     /// People at the host's machine who could not begin where they wanted,
     /// and why not.
     pub refused: Vec<(u8, No)>,
+    watch: Watch,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -119,7 +157,23 @@ impl<T: Transport> HostLobby<T> {
             news: false,
             told: None,
             refused: Vec::new(),
+            watch: Watch::default(),
         }
+    }
+
+    /// How this machine is doing, and whether its people are looking for
+    /// something else to play. Every frame.
+    pub fn stand(&mut self, own: Stand, chooses: bool) {
+        (self.watch.host, self.watch.chooses) = (own, chooses);
+    }
+
+    /// How every machine is doing.
+    pub fn stands(&self) -> Vec<(u32, Stand)> {
+        self.watch.stands(Instant::now())
+    }
+
+    pub fn chooses(&self) -> bool {
+        self.watch.chooses
     }
 
     /// The name of the host's first person.
@@ -291,6 +345,8 @@ impl<T: Transport> HostLobby<T> {
                     }
                     self.next_machine += 1;
                     self.guests.insert(peer, machine);
+                    self.watch.hear(machine, Stand::There, Instant::now());
+                    self.watch.told = None;
                     self.publish();
                     // (whoever chooses at once has to know first that it is going on)
                     if self.choosing.is_some() && self.news {
@@ -303,6 +359,7 @@ impl<T: Transport> HostLobby<T> {
                 NetEvent::PeerLeft(peer) => {
                     self.joiner.forget(peer);
                     if let Some(machine) = self.guests.remove(&peer) {
+                        self.watch.heard.remove(&machine);
                         self.setup.remove_machine(machine);
                         self.publish();
                     }
@@ -318,6 +375,7 @@ impl<T: Transport> HostLobby<T> {
                             let w = self.checked(machine, w);
                             self.wished(machine, w);
                         }
+                        Some(Msg::Stand(s)) => self.watch.hear(machine, s, Instant::now()),
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
                             let from = self.setup.person(machine, 0).map(|p| p.name.clone()).unwrap_or_default();
                             self.chat.push((from.clone(), text.clone()));
@@ -327,6 +385,9 @@ impl<T: Transport> HostLobby<T> {
                     }
                 }
             }
+        }
+        if let Some(m) = self.watch.news(Instant::now()) {
+            self.broadcast(&m);
         }
         self.tell_if_due();
     }
@@ -367,5 +428,27 @@ impl<T: Transport> HostLobby<T> {
             }
         }
         host
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever says nothing is lost, and there again with the next word.
+    #[test]
+    fn silence_is_a_broken_connection() {
+        let begin = Instant::now();
+        let at = |s: u64| begin + Duration::from_secs(s);
+        let mut w = Watch::default();
+        w.hear(1, Stand::There, at(0));
+        w.hear(2, Stand::Loading, at(0));
+        assert!(matches!(w.news(at(1)), Some(Msg::Stands { chooses: false, stands }) if stands == [(0, Stand::There), (1, Stand::There), (2, Stand::Loading)]));
+        assert!(w.news(at(2)).is_none(), "nothing is new");
+        w.hear(1, Stand::Away, at(8));
+        assert_eq!(w.stands(at(9)), [(0, Stand::There), (1, Stand::Away), (2, Stand::Lost)]);
+        w.hear(2, Stand::There, at(10));
+        w.chooses = true;
+        assert!(matches!(w.news(at(10)), Some(Msg::Stands { chooses: true, stands }) if stands == [(0, Stand::There), (1, Stand::Away), (2, Stand::There)]));
     }
 }

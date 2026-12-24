@@ -114,6 +114,7 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "menu_match",
+        "menu_hour",
         "resizable_window",
         "fullscreen_key",
         "hd_graphics",

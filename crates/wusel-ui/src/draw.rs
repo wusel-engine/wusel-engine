@@ -61,6 +61,46 @@ impl Default for State {
     }
 }
 
+/// How near things on a scene are: the red of a picture, from black (far) to
+/// white.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Behind {
+    pub pic: Pic,
+    /// Which part of it lies where the sprite is, 0 to 1.
+    pub part: Rect,
+    /// Of the sprite itself, 0 to 255.
+    pub near: f32,
+}
+
+/// How letters are made, see `theme::Letters`; in pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Made {
+    /// At the top of the line, at `middle` of its height, and at the bottom.
+    pub ink: [Color; 3],
+    pub middle: f32,
+    pub bevel: f32,
+    pub upper: Color,
+    pub lower: Color,
+    pub lip: f32,
+    pub lip_color: Color,
+    pub halo: f32,
+    pub halo_color: Color,
+}
+
+/// How the middle of a frame is filled.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tile {
+    /// It keeps its size: cut off or repeated instead of stretched.
+    pub x: bool,
+    pub y: bool,
+    /// Where it begins, 0 to 1.
+    pub from: (f32, f32),
+    /// It is added to what is there.
+    pub light: bool,
+    /// The size `edge` belongs to, if the picture is there in another one.
+    pub size: Option<(f32, f32)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Shape(Shape),
@@ -70,9 +110,15 @@ pub enum Cmd {
     Text { glyphs: Range<u32>, color: Color, outline: f32 },
     /// `part`: of the picture, 0 to 1.
     Picture { pic: Pic, at: Rect, part: Rect, radius: f32, tint: Color },
+    /// The same for something that moves on a scene. `light`: it is added to
+    /// what is there. `behind`: things that are nearer hide it.
+    Sprite { pic: Pic, at: Rect, part: Rect, tint: Color, light: bool, behind: Option<Behind> },
+    /// The glyphs of one line that are more than flat: the line is between
+    /// `top` and `top + high`.
+    Letters { glyphs: Range<u32>, top: f32, high: f32, made: Made },
     /// Corners keep their size, edges and middle are stretched. `edge` in
     /// pixels of the picture, drawn `scale` times as large.
-    Nine { pic: Pic, at: Rect, edge: Sides, scale: f32, tint: Color },
+    Nine { pic: Pic, at: Rect, edge: Sides, scale: f32, tint: Color, tile: Tile },
     Push(State),
     Pop,
 }
@@ -81,6 +127,12 @@ pub enum Cmd {
 pub struct List {
     pub cmds: Vec<Cmd>,
     pub glyphs: Vec<Glyph>,
+    /// For [`Skin::alive`](crate::skin::Skin::alive), when no page is on its way: where everything
+    /// with an id lies on the uppermost page, the last over the others, what whoever moved last
+    /// is at, and the hour of the day.
+    pub places: Vec<(Id, Rect)>,
+    pub focus: Option<(Id, Rect)>,
+    pub hour: f32,
 }
 
 /// Everything that counts for one command.
@@ -106,6 +158,12 @@ impl List {
     pub fn clear(&mut self) {
         self.cmds.clear();
         self.glyphs.clear();
+        self.places.clear();
+        self.focus = None;
+    }
+
+    pub fn place(&self, of: Id) -> Option<Rect> {
+        self.places.iter().rev().find(|p| p.0 == of).map(|p| p.1)
     }
 
     pub fn shape(&mut self, s: Shape) {
@@ -159,6 +217,15 @@ impl List {
         self.cmds.push(Cmd::Picture { pic, at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius, tint });
     }
 
+    /// Every picture it needs.
+    pub fn pictures(&self) -> impl Iterator<Item = Pic> + '_ {
+        self.cmds.iter().flat_map(|c| match c {
+            Cmd::Picture { pic, .. } | Cmd::Nine { pic, .. } => [Some(*pic), None],
+            Cmd::Sprite { pic, behind, .. } => [Some(*pic), behind.map(|b| b.pic)],
+            _ => [None, None],
+        }).flatten()
+    }
+
     pub fn push(&mut self, s: State) {
         self.cmds.push(Cmd::Push(s));
     }
@@ -171,6 +238,11 @@ impl List {
         self.push(State { clip: Some(r), ..State::default() });
     }
 
+    /// There is mist: the wind moves it from picture to picture.
+    pub fn is_windy(&self) -> bool {
+        self.cmds.iter().any(|c| matches!(c, Cmd::Shape(s) if s.billow > 0.0))
+    }
+
     /// Everything of another list, after this.
     pub fn append(&mut self, o: &List) {
         let base = self.glyphs.len() as u32;
@@ -178,6 +250,9 @@ impl List {
         self.cmds.extend(o.cmds.iter().map(|c| match c {
             Cmd::Text { glyphs, color, outline } => {
                 Cmd::Text { glyphs: glyphs.start + base..glyphs.end + base, color: *color, outline: *outline }
+            }
+            Cmd::Letters { glyphs, top, high, made } => {
+                Cmd::Letters { glyphs: glyphs.start + base..glyphs.end + base, top: *top, high: *high, made: *made }
             }
             c => c.clone(),
         }));

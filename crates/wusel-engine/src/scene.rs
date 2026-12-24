@@ -937,6 +937,11 @@ impl Parts {
         parts.ui.worn = parts.sprites.worn.clone();
         Ok(Self { guests: crate::among::Guests::of(gpu, format, m, but)?, ..parts })
     }
+
+    /// The land will never be seen closer than this.
+    pub fn seen_at(&mut self, zoom: f32) {
+        self.land_pipe.seen_at(zoom);
+    }
 }
 
 /// A menu of the platform's drawn over the game.
