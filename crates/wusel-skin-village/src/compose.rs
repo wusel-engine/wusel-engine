@@ -211,7 +211,7 @@ impl<'a> Maker<'a> {
         let tabs = self.tabs();
         let racked = tabs.is_some_and(|(_, k)| self.racked(k));
         if let Some((_, k)) = tabs.filter(|_| !racked) {
-            shown = Self::signs_width(k) < free - name.min(360.0);
+            shown = !self.drawer() && Self::signs_width(k) < free - name.min(360.0);
             if shown {
                 free -= Self::signs_width(k);
             }
@@ -252,16 +252,24 @@ impl<'a> Maker<'a> {
         k.names.iter().map(|n| wide(n, 30.0) + 62.0).fold(220.0, f32::max)
     }
 
+    /// Settings with nothing to choose from first: the left board is a contents
+    /// page with all parts and other pages, the right one has everything that
+    /// belongs to the settings themselves.
+    fn drawer(&self) -> bool {
+        let has = |slot: &str| self.page.part(slot).is_some();
+        self.stand.rack && !has("list") && !has("story") && matches!(self.page.part("main"), Some(Body::Options(_))) && self.tabs().is_some_and(|(_, k)| k.names.len() > 2)
+    }
+
     /// Whether the parts of the page hang at the left, over the people there.
     fn racked(&self, k: &Pick) -> bool {
         let s = &self.stand;
-        s.rack && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.h * 0.52
+        s.rack && !self.drawer() && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.h * 0.52
     }
 
     /// Whether something this wide has room on the beam, right of the name.
     fn above_all(&self, w: f32) -> bool {
         let names = 36.0 + 350.0 + (wide(&self.page.title, 40.0) + 80.0).min(620.0) + 28.0;
-        self.stand.rack && !self.stand.side && self.tabs().is_none_or(|(_, k)| self.racked(k)) && names + w + 90.0 < self.room.w
+        self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 90.0 < self.room.w
     }
 
     /// Words at the right end of the beam, light on the dark wood.
@@ -483,14 +491,17 @@ impl<'a> Maker<'a> {
     fn portrait(&self, i: &Item, w: f32) -> Node {
         let room = w - 40.0 - if i.badge.is_empty() { 0.0 } else { 56.0 };
         let mut below = vec![label(&short(&i.name, 28.0, room, 1)).wide()];
-        if !i.note.is_empty() && wide(&i.name, 28.0) + wide(&i.note, 28.0) + 40.0 < room {
+        let beside = wide(&i.name, 28.0) + wide(&i.note, 28.0) + 40.0 < room;
+        if !i.note.is_empty() && beside {
             below.push(note(&i.note).right());
+        } else if !i.note.is_empty() && self.stand.h > 720.0 {
+            below = vec![column(vec![below.remove(0), note(&i.note).lines(1).wide()]).gap(0.0).wide()];
         }
         if !i.badge.is_empty() {
             below.insert(0, badge(&i.badge, 42.0));
         }
         // (the card is its frame)
-        let pic = i.pic.map_or_else(|| full("village.plain"), |p| column(vec![whole(p, 1.0, 1.0).fill()]).pad(8.0, 8.0).fill());
+        let pic = i.pic.map_or_else(|| full("village.plain"), |p| column(vec![on_planks(p)]).pad(8.0, 8.0).fill());
         let mut n = press(i.id, column(vec![pic, row(below)]).gap(8.0)).plate(Plate::Card).pad(4.0, 2.0).wide();
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n.help(&i.help)
@@ -518,8 +529,11 @@ impl<'a> Maker<'a> {
         let list_left = (told && story_right) || settings || table;
         // everybody on a large board, and what to do beside it
         let crowd = !one_board && s.rack && &*self.page.kind == "people";
+        let drawer = settings && self.drawer();
         let fold: f32 = if one_board {
             1.0
+        } else if drawer {
+            0.31
         } else if settings || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
         } else if crowd {
@@ -531,7 +545,7 @@ impl<'a> Maker<'a> {
         };
         // a pick cannot be narrower than its longest name
         let least = parts.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(pick_w(k, self.room).0) } else { None }).fold(0.0, f32::max);
-        let fold = if one_board { fold } else { fold.max(((least + 68.0) / s.w).min(0.5)) };
+        let fold = if one_board || drawer { fold } else { fold.max(((least + 68.0) / s.w).min(0.5)) };
         let (wl, wr) = ((s.w - GAP) * fold, (s.w - GAP) * (1.0 - fold));
         let (mut beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() });
         beam.extend(self.guests());
@@ -571,17 +585,23 @@ impl<'a> Maker<'a> {
                 left.push(Piece { slot: "", body: None, make, least: high, grows: 0.0, most: high, rank: if tiny { 7 } else { 0 } });
             }
         }
+        let mut tools: Vec<(f32, Node)> = Vec::new();
         for p in parts {
             let iw = s.inner(if one_board { s.w } else if list_left && matches!(p.body, Body::People(_)) == crowd { wl } else { wr });
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, most: f32::MAX, rank };
             match &p.body {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
-                Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
+                Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 || drawer) && !lists => {
                     // many parts: signs under each other
-                    let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(s.t.min(58.0).max(self.room.finger)))).collect();
+                    let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(if drawer { s.t } else { s.t.min(58.0).max(self.room.finger) }))).collect();
                     let n = signs.len() as f32;
-                    left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1).most(n * (s.t + 7.0) + 24.0));
+                    let all = n * (s.t + 7.0) + 24.0;
+                    // a contents page with a few lines is as long as these
+                    let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
+                    left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
                 }
+                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, pick(k, false))),
+                Body::Search { .. } if drawer => tools.push((260.0, search(&p.body).unwrap_or_else(space))),
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
                     let plain = Pick { name: if tiny && k.tabs { "".into() } else { k.name.clone() }, ..k.clone() };
@@ -612,7 +632,8 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, most: f32::MAX, rank: 0 });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let all = o.iter().map(|e| entry_h(e, iw, self.room) + 10.0).sum::<f32>() + 24.0;
+                    let w = s.inner(if one_board { s.w } else { wr });
+                    let all = o.iter().map(|e| entry_h(e, w, self.room) + 10.0).sum::<f32>() + 24.0;
                     right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0).most(all));
                 }
                 Body::Options(o) => {
@@ -669,7 +690,7 @@ impl<'a> Maker<'a> {
                 Body::Items(l) if l.items.is_empty() => {}
                 Body::Items(l) => {
                     let main = p.slot == "main" || p.slot == "bar";
-                    let to_right = !one_board && ((p.slot == "more" && table) || (p.slot == "bar"));
+                    let to_right = !one_board && ((p.slot == "more" && table && has(&|p| p.slot == "chat")) || (p.slot == "bar"));
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
                     let (n, h) = if p.slot == "main" { self.acts(l, w) } else { self.small(l, w) };
                     // more than there is room for can be moved
@@ -725,6 +746,24 @@ impl<'a> Maker<'a> {
         };
         left.sort_by_key(place);
         right.sort_by_key(|p| (p.grows == 0.0) as i32);
+        if !tools.is_empty() {
+            // as many beside each other as there is room for
+            let w = s.inner(wr);
+            let mut lines: Vec<Vec<(f32, Node)>> = Vec::new();
+            for (need, n) in tools {
+                match lines.last_mut() {
+                    Some(l) if l.iter().map(|x| x.0 + 14.0).sum::<f32>() + need <= w => l.push((need, n)),
+                    _ => lines.push(vec![(need, n)]),
+                }
+            }
+            let high = lines.len() as f32 * (line + 6.0) - 6.0;
+            let lines = lines.into_iter().map(|l| {
+                let k = (w - 14.0 * (l.len() - 1) as f32) / l.iter().map(|x| x.0).sum::<f32>();
+                row(l.into_iter().map(|(need, n)| n.width(Len::Units(need * k))).collect()).gap(14.0).height(Len::Units(line))
+            });
+            let all = column(lines.collect()).gap(6.0);
+            right.insert(0, Piece { slot: "", body: None, make: Box::new(|_| all), least: high, grows: 0.0, most: high, rank: 0 });
+        }
         let h = s.h - EDGE;
         if one_board {
             left.extend(right);

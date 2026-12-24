@@ -29,9 +29,14 @@ pub fn whole(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
     n
 }
 
+/// All of a picture; what it leaves of its place is dark wood.
+pub fn on_planks(pic: Pic) -> Node {
+    stack(vec![full("village.plain"), whole(pic, 1.0, 1.0).fill()]).fill()
+}
+
 /// A picture in a wooden frame. `cut`: fill the place, else show all of it.
 pub fn mounted(pic: Pic, cut: bool) -> Node {
-    let p = if cut { full(pic) } else { whole(pic, 1.0, 1.0).fill() };
+    let p = if cut { full(pic) } else { on_planks(pic) };
     let frame = space().plate(Plate::Field).chosen(true);
     stack(vec![column(vec![p]).pad(9.0, 9.0).fill(), frame])
 }
@@ -451,6 +456,11 @@ pub fn people(p: &People, w: f32) -> Node {
         r
     });
     let mut n = skin::people(&People { id: p.id, columns: columns.collect(), rows: rows.collect() });
+    if let Some(titles) = n.kids.first_mut() {
+        for t in titles.kids.iter_mut().filter_map(|k| if let Kind::Text(t) = &mut k.kind { Some(t) } else { None }).filter(|t| !t.text.is_empty()) {
+            (t.text, t.rich) = (format!("*{}*", t.text.replace('*', "\\*")).into(), true);
+        }
+    }
     if lines > 1 {
         n.kids.iter_mut().skip(1).flat_map(|r| &mut r.kids).for_each(|c| wrapped(c, most, lines));
     }

@@ -149,7 +149,7 @@ fn whole(p: &Party, g: Ground) -> Node {
 fn board(g: &mut Ground, text: &str, x: f32, y: f32, most: f32) {
     let text = short(text, NAME, most - 40.0, 1);
     let w = wide(&text, NAME) * 1.04 + 40.0;
-    g.put(row(vec![note(&text).tone(Tone::Ink).centered().lines(1).wide()]).plate(Plate::Tab), x - w / 2.0, y, w, 44.0);
+    g.put(row(vec![label(&text).centered().lines(1).wide()]).plate(Plate::Tab), x - w / 2.0, y, w, 44.0);
 }
 
 /// Up to four, large and with their whole names, then a free place.

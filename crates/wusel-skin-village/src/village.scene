@@ -101,10 +101,10 @@ stand = 560,262,56
 ways = right:honours down:campaigns
 
 [place honours]
-at = 812 214
+at = 812 200
 pin = 0.5 0
 lit = village.desk-lit-monument 716 60 180 184 light
-line = 760 214 840 214
+line = 760 200 840 200
 area = 740,170 800,24 870,170 806,210
 stand = 740,262,56
 ways = left:replays right:minds down:continue

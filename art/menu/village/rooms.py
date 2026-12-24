@@ -286,7 +286,10 @@ def torch(px, py, y=BACK - 8, power=60000):
     """A torch in an iron ring on the wall."""
     p = wall(px, py, y)
     tube("bark", (p + V((0, 4, -18)), p + V((0, -5, 6))), [1.6, 2.6], 9, tint=(.8, .7, .6))
-    tube("iron", [p + V((0, 0, -4)) + polar(i * 30, 3.2) for i in range(13)], .8, 5, wobble=0)
+    # an iron plate on the wall, an arm, and a ring at its end
+    box("iron", p + V((-5, 6.4, -20)), (10, 0, 0), (0, 1.6, 0), (0, 0, 24), .6, .1)
+    tube("iron", (p + V((0, 7, -15)), p + V((0, -2, -5))), 1.3, 6, wobble=0)
+    tube("iron", [p + V((0, 0, -4)) + polar(i * 30, 3.6) for i in range(13)], 1.2, 5, wobble=0)
     for i in range(5):
         w = i * 72
         q = p + V((math.cos(w) * 1.4, -5 + math.sin(w), 6))
@@ -321,7 +324,6 @@ def hall_room():
     with at(c.x - 4, c.y + 46, Z0):
         planks("board", (-30, -13, 0), (60, 0, 0), (0, 26, 0), 3, 19, [(.62, .46, .36)])
     person_("s3-roman-leader", "point2", POINT, V((c.x - 4, c.y + 46, Z0 + 19)), 180, RED, 1.95)
-    person("s4-roman-pikeman2", "walk", 0, floor(1800, 1040), 180, RED, 2.0)
     # what the start is about: goods for the first houses
     for px, py, kind in ((800, 1036, "boards"), (1010, 1040, "stones"), (1232, 1036, "sacks"), (1460, 1040, "crates")):
         p = floor(px, py)
