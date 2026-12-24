@@ -2,7 +2,7 @@
 
 //! What the rules and the pictures of all games need so that any number of people can play:
 //! sets of players that grow, and a colour and a sign for everybody. Beside that what all
-//! interfaces show in the same way ([`glance`], [`marks`], [`ranges`], [`signs`]).
+//! interfaces show in the same way ([`glance`], [`marks`], [`ranges`], [`signs`], [`sites`]).
 //!
 //! There is no limit of our own. Memory, the processor and the network end a match that is too
 //! large, and the menus say so before. One thing is left that has an end: the number of a player
@@ -15,6 +15,7 @@ mod numbers;
 pub mod ranges;
 mod set;
 pub mod signs;
+pub mod sites;
 
 pub use numbers::{Numbers, Show};
 pub use set::Players;

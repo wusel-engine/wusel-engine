@@ -135,6 +135,8 @@ pub struct Shared {
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
     pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
+    /// Dots for places to build, by step and width.
+    pub dots: RefCell<HashMap<(wusel_players::sites::Palette, usize, u32), Arc<Picture>>>,
     /// Signs over houses.
     pub signs: RefCell<HashMap<crate::signs::Key, Arc<Picture>>>,
 }
@@ -177,6 +179,7 @@ impl Shared {
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
+            dots: RefCell::default(),
             signs: RefCell::default(),
         };
         shared.begin(state);

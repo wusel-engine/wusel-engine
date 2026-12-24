@@ -208,6 +208,13 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    local(
+        "place_colours",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[ORIGINAL, ("clear", "opt-place-colours-clear"), ("blind", "opt-place-colours-blind")]),
+        [0, 0, 0],
+    ),
     // (with the usual colours it begins at nine players)
     local(
         "player_numbers",

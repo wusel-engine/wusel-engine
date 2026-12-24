@@ -163,6 +163,7 @@ fn shared_or_personal() {
         "quick_orders",
         "road_preview",
         "building_places",
+        "place_colours",
         // the colours say the same
         "player_numbers",
         // F7 shows it to anybody

@@ -1241,6 +1241,7 @@ impl Table {
         let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
         let ranges = self.shared.options.ranges;
         self.places[i].planned = None;
+        self.places[i].dots.clear();
         let place = &self.places[i];
         let age = |since: f64| ((clock - since) / SENT).clamp(0.0, 1.0) as f32;
         let mut marks = Marks {
@@ -1262,12 +1263,16 @@ impl Table {
                 let people = state.players[player as usize].people;
                 let Some(kind) = names::own_house(house, people) else { return marks };
                 let radius = radius(people, kind);
+                let mut dots = Vec::new();
                 let sites = &mut self.places[i].sites;
                 marks.construction = sites.update(state, player, kind, visible);
                 let people = names::whose(kind, people);
                 let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, player, fits };
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
+                }
+                if self.shared.options.site_colors.is_some() {
+                    dots = std::mem::take(&mut marks.construction);
                 }
                 if let Some(at) = pointed.filter(|_| preview || houses || ranges) {
                     let site = sites.nearest(state, player, kind, at);
@@ -1281,6 +1286,7 @@ impl Table {
                     }
                     self.places[i].planned = site.filter(|_| ranges && kind.is_military()).map(|p| (p, kind));
                 }
+                self.places[i].dots = dots;
             }
             Some(Aim::WorkArea(id)) => {
                 let building = state.buildings.get(orders::building_id(id));
@@ -1302,6 +1308,7 @@ impl Table {
         self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look, Size::Small);
+        rings::dots(place, a, &mut below);
         rings::draw(place, a, &mut below);
         signs::draw(place, a, &mut below);
         overlay::numbers(place, a, &mut below);

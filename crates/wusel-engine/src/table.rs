@@ -47,6 +47,16 @@ pub(crate) fn house_signs() -> wusel_players::signs::Which {
     }
 }
 
+/// In which colours places to build are marked; nothing: with the pictures of the game.
+pub(crate) fn site_colors() -> Option<wusel_players::sites::Palette> {
+    use wusel_players::sites::Palette;
+    match value("place_colours") {
+        0 => None,
+        1 => Some(Palette::Clear),
+        _ => Some(Palette::Blind),
+    }
+}
+
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mode {

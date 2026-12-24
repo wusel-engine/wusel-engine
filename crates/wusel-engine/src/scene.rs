@@ -17,6 +17,7 @@ use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
+use wusel_players::sites::{self, Palette};
 
 mod extra;
 pub mod hand;
@@ -804,6 +805,8 @@ pub struct Scene {
     hand: hand::Hand,
     signs: signals::Signs,
     house_signs: house_signs::Signs,
+    /// Dots for places to build, with the colours they were made for.
+    site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -1112,6 +1115,7 @@ impl Scene {
             hand: Default::default(),
             signs: Default::default(),
             house_signs: Default::default(),
+            site_dots: None,
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -2030,6 +2034,18 @@ impl Scene {
             }
         }
         // building placement markers
+        let palette = crate::table::site_colors().filter(|_| !self.markers.is_empty());
+        if let Some(palette) = palette.filter(|p| self.site_dots.is_none_or(|d| d.0 != *p)) {
+            let atlas = &mut self.sprites.atlas;
+            let dots = std::array::from_fn(|step| {
+                // (twice as large as on the land, for those who look closely)
+                let side = 2 * sites::SIDE as u32;
+                let dot = atlas.add(&gpu.device, &gpu.queue, side, side, &palette.picture(step, side), [0.0; 2]);
+                SpriteRef { size: [sites::SIDE; 2], offset: [-sites::SIDE / 2.0; 2], ..dot }
+            });
+            self.site_dots = Some((palette, dots));
+        }
+        let dots = self.site_dots.filter(|_| palette.is_some()).map(|d| d.1);
         if let Some(gfx) = self.sets.get(7) {
             let mine = self
                 .ui
@@ -2044,7 +2060,8 @@ impl Scene {
                     (false, true) => 18 + level as usize - 1,
                     (false, false) => 10 + level as usize - 1,
                 };
-                if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
+                let own = dots.map(|d| d[sites::step(f32::from(level.saturating_sub(1)) / 7.0)]);
+                if let Some(sprite) = own.or_else(|| self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0)) {
                     let at = hpos(p);
                     out.push(Draw {
                         sprite,

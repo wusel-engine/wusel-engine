@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Rings on the land around a spell that is about to be cast and around towers, see
+//! Dots where a building can stand, in the player's colours ([`wusel_players::sites`]), and
+//! rings on the land around a spell that is about to be cast and around towers, see
 //! [`wusel_players::ranges`]. The original shows none.
 
 use crate::names;
 use crate::seat::{Around, Place};
+use std::sync::Arc;
+use wusel_formats_s3::picture::Picture;
 use wusel_players::ranges::{self, BOWMEN, LAND, PRIEST, SPELL, edge};
+use wusel_players::sites;
 use wusel_s3::geo::{Circle, Land, Pos};
 use wusel_s3::kinds::{Arm, BuildingKind, MovableKind, People};
 use wusel_s3::state::State;
@@ -66,6 +70,27 @@ fn rings(place: &Place, a: Around) -> Vec<Ring> {
             tower.map(|b| bowmen(state, b.pos, b.people)).into_iter().collect()
         }
         _ => Vec::new(),
+    }
+}
+
+/// The dots where the chosen building can stand.
+pub fn dots(place: &Place, a: Around, p: &mut Painter) {
+    let Some(palette) = a.shared.options.site_colors else { return };
+    let heights = a.shared.viewers[place.me.viewer].eyes.scene.land.heights();
+    let (width, height) = place.ui.size();
+    let scale = place.ui.scale();
+    // (whole pixels of the interface)
+    let wide = (sites::SIDE * place.me.eye.zoom / scale as f32).round().clamp(5.0, 24.0) as i32;
+    let side = wide as u32 * scale;
+    let mut known = a.shared.dots.borrow_mut();
+    for &(x, y, digging) in &place.dots {
+        let [x, y] = place.me.eye.to_view(heights.place(x.into(), y.into())).map(|v| (v / scale as f32) as i32 - wide / 2);
+        if x < -wide || y < -wide || x > width || y > height {
+            continue;
+        }
+        let step = sites::step(digging);
+        let make = || Arc::new(Picture { width: side, height: side, offset_x: 0, offset_y: 0, rgba: palette.picture(step, side) });
+        p.picture(known.entry((palette, step, side)).or_insert_with(make).clone(), rect(x, y, wide, wide));
     }
 }
 

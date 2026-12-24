@@ -173,6 +173,9 @@ pub struct Place {
     pub listened: Listened,
     /// The houses in view that need the player.
     pub signs: wusel_players::signs::Watch<BuildingId>,
+    /// Where the building that is about to be placed can stand, if the table marks it with
+    /// dots of its own: the point, and how much there is to dig.
+    pub dots: Vec<(u16, u16, f32)>,
     /// The tower that is about to be placed.
     pub planned: Option<(Pos, wusel_s3::kinds::BuildingKind)>,
     /// A page was opened with the pointer; whoever has a controller goes on
@@ -248,6 +251,7 @@ impl Place {
             sites: SiteMarks::default(),
             listened: Listened::default(),
             signs: Default::default(),
+            dots: Vec::new(),
             planned: None,
             focus: false,
         }

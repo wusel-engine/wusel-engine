@@ -7,7 +7,7 @@ pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
-use wusel_players::signs::Which;
+use wusel_players::{signs::Which, sites::Palette};
 use wusel_view_s3::look::Group;
 
 /// Whose pictures are drawn.
@@ -65,6 +65,8 @@ pub struct Options {
     pub house_signs: Which,
     /// Rings around a chosen spell and around towers.
     pub ranges: bool,
+    /// Dots of our own where a building can stand; nothing: those of the pictures.
+    pub site_colors: Option<Palette>,
     /// Red rings on the small map where the player is attacked.
     pub attack_marks: bool,
     /// Pictures of the buttons in use at the lower edge.
@@ -102,6 +104,7 @@ impl Options {
             numbers: Numbers::Never,
             house_signs: Which::None,
             ranges: false,
+            site_colors: None,
             attack_marks: false,
             button_hints: false,
             explain_refusals: false,
