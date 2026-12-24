@@ -540,7 +540,7 @@ impl Play {
                 Finger::Pass(all) if all.len() > 1 => return all,
                 Finger::Pass(_) => {}
                 Finger::Show(signal, [x, y], all) => {
-                    let at = self.table.node_at(self.session.running(), i, x, y);
+                    let at = self.node_at(i, x, y);
                     let Some((at, player)) = at.zip(self.seats[i].player) else { return all };
                     self.buttons[i].disarm();
                     self.give_signal(player, signal, at.into());
@@ -549,6 +549,15 @@ impl Play {
             }
         }
         vec![*t]
+    }
+
+    pub fn views(&self) -> Vec<WorldView> {
+        self.table.views()
+    }
+
+    /// What lies at a point of a seat's view.
+    pub fn node_at(&self, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        self.table.node_at(self.session.running(), seat, x, y)
     }
 
     /// The allies whose signals can be switched off.
