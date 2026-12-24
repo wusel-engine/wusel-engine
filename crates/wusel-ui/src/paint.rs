@@ -1239,10 +1239,14 @@ impl<'a> Painter<'a> {
                     self.sign(Sign::Down, Rect::new(r.x + (r.w + laid.w) / 2.0 - d, r.y, d, r.h), l.note);
                 } else {
                     n = bare.into();
-                    r.w -= d + m.px(6.0);
-                    let laid = self.fonts.lay(&n, false, &m.styles[Role::Label as usize], r.w, 1);
-                    let end = if laid.fits { r.x + (r.w + laid.w) / 2.0 } else { r.right() };
-                    self.sign(Sign::Down, Rect::new(end + m.px(6.0), r.y, d, r.h), l.note);
+                    let (style, less) = (&m.styles[Role::Label as usize], r.w - d - m.px(6.0));
+                    let laid = self.fonts.lay(&n, false, style, less, 1);
+                    // (a name that has room only without the sign is more important)
+                    if laid.fits || !self.fonts.lay(&n, false, style, r.w, 1).fits {
+                        r.w = less;
+                        let end = if laid.fits { r.x + (r.w + laid.w) / 2.0 } else { r.right() };
+                        self.sign(Sign::Down, Rect::new(end + m.px(6.0), r.y, d, r.h), l.note);
+                    }
                 }
             }
             self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
