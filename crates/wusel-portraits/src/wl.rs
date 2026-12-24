@@ -21,8 +21,7 @@ const WARES: &str = "tribes/wares";
 
 /// `barbarians_well`: the tribe and its own name for it.
 fn parts(name: &str) -> Option<(&str, &str)> {
-    let tribe = WL_TRIBES.iter().find(|t| name.strip_prefix(**t).is_some_and(|rest| rest.starts_with('_')))?;
-    Some((tribe, &name[tribe.len() + 1..]))
+    WL_TRIBES.iter().find_map(|t| Some((*t, name.strip_prefix(*t)?.strip_prefix('_')?)))
 }
 
 impl Widelands {
@@ -50,8 +49,8 @@ impl Source for Widelands {
     fn building(&self, _who: Who, name: &str) -> Option<Portrait> {
         let (tribe, own) = parts(name)?;
         let kinds = self.files.list(BUILDINGS).into_iter().filter(|e| e.folder);
-        let scripts = kinds.map(|kind| format!("{BUILDINGS}/{}/{tribe}/{own}/init.lua", kind.name));
-        scripts.into_iter().find_map(|script| self.idle(&script, name))
+        let mut scripts = kinds.map(|kind| format!("{BUILDINGS}/{}/{tribe}/{own}/init.lua", kind.name));
+        scripts.find_map(|script| self.idle(&script, name))
     }
 
     fn unit(&self, _who: Who, name: &str) -> Option<Portrait> {
