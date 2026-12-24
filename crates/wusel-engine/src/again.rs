@@ -173,10 +173,10 @@ impl Viewer {
                     names.push(crate::platform::get().player_name());
                 }
                 let mut setup = replay::room_for(m, &self.map, &names[0]);
+                setup.show = Some(Show { games: m.games(), ..Show::default() });
                 for (local, name) in (0..).zip(names) {
                     setup.apply(HOST, Wish::Join { local, name, device: Device::default() });
                 }
-                setup.show = Some(Show { games: m.games(), ..Show::default() });
                 setup.take_over(m, self.choice.last.as_deref());
                 self.choice.alone = Some(Box::new(setup));
             }
