@@ -111,12 +111,12 @@ fn war_machines_are_ordered_and_sent() {
     let mut body = Body::new(1, 2, false, &[]);
     assert_eq!(orders(&play(&mut g, &mut body, 20, |b, g| b.machines(g, &warlike))), 0, "nobody to go with it");
     spawn(&mut g, SWORDSMAN, 30);
-    let mut calm = g.clone();
-    let peaceful = Aims { peace: true, ..aims(&[(Trait::Attack, 100)]) };
-    assert_eq!(orders(&play(&mut calm, &mut Body::new(1, 2, false, &[]), 20, |b, g| b.machines(g, &peaceful))), 0);
     assert_eq!(orders(&play(&mut g, &mut body, 20, |b, g| b.machines(g, &warlike))), 0, "no iron for it");
     let start = g.players[0].start;
     g.drop_goods(start, good::IRONBAR, 8);
+    let mut calm = g.clone();
+    let peaceful = Aims { peace: true, ..aims(&[(Trait::Attack, 100)]) };
+    assert_eq!(orders(&play(&mut calm, &mut Body::new(1, 2, false, &[]), 20, |b, g| b.machines(g, &peaceful))), 0);
     assert_eq!(orders(&play(&mut g, &mut body, 20, |b, g| b.machines(g, &warlike))), 1);
 
     let tower = build(&mut g, bt::SMALL_TOWER);
