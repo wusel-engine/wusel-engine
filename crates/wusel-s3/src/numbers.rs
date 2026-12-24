@@ -814,7 +814,7 @@ fn usual_person(kind: MovableKind) -> Person {
         stun: if kind.is_blowgunner() { [40, 50, 50][level] } else { 0 },
         stun_time: if kind.is_blowgunner() { 1500 } else { 0 },
         splash: if kind.is_backpack_catapultist() { 35 } else { 0 },
-        heal: if kind.is_medic() { [3, 4, 5][level] } else { 0 },
+        heal: if kind.is_medic() { [2, 3, 3][level] } else { 0 },
         armour: if kind.arm() == Some(Arm::Pikeman) && !kind.is_special_fighter() { 50 } else { 0 },
     }
 }
