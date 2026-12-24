@@ -161,7 +161,7 @@ impl PlayerAi {
         self.steer.as_ref()?.dials.iter().find(|x| x.0 == d).map(|x| x.1)
     }
 
-    fn fair(&self, what: i32) -> bool {
+    pub(super) fn fair(&self, what: i32) -> bool {
         self.dial(dial::FAIR).is_some_and(|f| f & what != 0)
     }
 

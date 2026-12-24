@@ -2349,6 +2349,7 @@ impl EcoAi {
                     .iter()
                     .any(|x| x.btype == b::WATERWORKS && x.pos.dist(c.pos) <= 150)
                     || self.planned(b::WATERWORKS) > 0;
+                let near = if pa.sturdy(g) { self.enough_water(pa) } else { near };
                 if ww < Self::cap(pa, tribe, g.ai.eco_flags, b::WATERWORKS) && !near {
                     c.pending = Some(self.request(Goal::Near {
                         btype: b::WATERWORKS,

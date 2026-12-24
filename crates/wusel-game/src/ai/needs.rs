@@ -5,7 +5,8 @@
 
 use super::PlayerAi;
 use super::eco::{EXPAND_CODES, EcoAi, b, sq_amount};
-use super::steer::begins;
+use super::steer::{begins, dial};
+use crate::entity::Id;
 use crate::folk;
 use crate::game::{Command, Game};
 use crate::ids::good;
@@ -25,6 +26,11 @@ const BREAD_EACH: i32 = 14;
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
+/// With less of the food it likes best a mine will soon stand still.
+const FOOD_AT_MINE: u32 = 2;
+/// Fish in the count of what the buildings can make, for every mine whose people eat.
+const FISH_EACH: i32 = 42;
+const MOST_FISH: i32 = 160;
 
 impl EcoAi {
     /// How much of a raw material lies in the own ground.
@@ -65,34 +71,55 @@ impl EcoAi {
     /// Food its mines want: how much more of one its buildings should be able to make.
     pub(super) fn food_for_mines(pa: &PlayerAi, food: u8) -> i32 {
         let has = |t: u16| Self::working(pa, t) as i32;
+        // (with the advantages of the original's they work without any food)
+        let must_eat = pa.level < 2 || pa.fair(dial::FAIR_MINES);
         match food {
             good::BREAD => BREAD_EACH * (has(b::COALMINE) + has(b::STONEMINE)),
             good::MEAT => MEAT_EACH * has(b::IRONMINE),
+            // (there long before any bread)
+            good::FISH if must_eat => {
+                let mines = has(b::COALMINE) + has(b::IRONMINE) + has(b::STONEMINE);
+                (FISH_EACH * (1 + mines)).min(MOST_FISH)
+            }
             _ => 0,
         }
     }
 
-    /// People in a mine work five times as long for the food they like best: they get only that
-    /// as long as somebody makes it, and others what is left over.
+    /// People in a mine work five times as long for the food they like best: they get that, and
+    /// something else only if there is too little of it.
     pub(super) fn feed(g: &mut Game, player: u8, pa: &PlayerAi, mine: u16) {
         let Some((_, foods)) = mine_kind(mine) else { return };
-        let makes = |food: u8| match food {
-            good::BREAD => Self::working(pa, b::BAKERY) > 0,
-            good::MEAT => Self::working(pa, b::SLAUGHTER) > 0,
-            _ => Self::working(pa, b::FISHER) > 0,
+        let best = foods[0];
+        let mines = || pa.census.buildings.iter().filter(|x| x.built && x.btype == mine);
+        let holds = |id: Id| -> u32 {
+            let piles = g.entities.building(id).into_iter().flat_map(|b| &b.piles).filter_map(|p| g.entities.pile(*p));
+            piles.filter(|p| p.good == best).map(|p| u32::from(p.amount + p.coming)).sum()
         };
-        let there = |food: u8| makes(food) || pa.census.stock(food) >= SPARE_FOOD;
+        let hungry = mines().map(|x| holds(x.id)).sum::<u32>() < FOOD_AT_MINE * mines().count() as u32;
+        // (fish is what most of them like least)
+        let liked = |food: u8| match food {
+            good::BREAD => Self::working(pa, b::COALMINE) + Self::working(pa, b::STONEMINE) > 0,
+            good::MEAT => Self::working(pa, b::IRONMINE) > 0,
+            _ => false,
+        };
         for food in foods {
-            let weight = match food == foods[0] {
+            let weight = match food == best {
                 true => 100,
-                false if !there(foods[0]) => 50,
-                false if pa.census.stock(food) >= SPARE_FOOD => 20,
-                false => 0,
+                false if !hungry => 0,
+                false if liked(food) && pa.census.stock(food) < SPARE_FOOD => 0,
+                false => 50,
             };
             let now = g.players.get(usize::from(player) - 1).and_then(|p| p.supply.get(&(mine, food))).copied();
             if now != Some(weight) {
                 g.ai_cmd(player, Command::SetSupplyWeight { player, btype: mine, good: food, weight });
             }
         }
+    }
+
+    /// Water for what there is and what is planned: a waterworks does not supply two of them.
+    pub(super) fn enough_water(&self, pa: &PlayerAi) -> bool {
+        let thirsty = [b::BAKERY, b::RANCH, b::MEAD, b::TEQUILA, b::BREWERY];
+        let drink: usize = thirsty.iter().map(|t| pa.census.count(*t)).sum();
+        2 * self.count_all(pa, b::WATERWORKS) > drink
     }
 }
