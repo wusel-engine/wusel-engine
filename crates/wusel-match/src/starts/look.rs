@@ -59,7 +59,7 @@ pub(super) fn empty(setup: &Setup, map: &MapData, book: &Rulebook) -> Result<Mat
         MapData::Wl(m) => wl_land(m, book)?,
     };
     if let (MapData::S2(m), Some(_)) = (of_map, &converted) {
-        land.scenery = Scenery::of(m).map_err(|e| text(&e))?;
+        land.scenery = Scenery::beside_widelands(m).map_err(|e| text(&e))?;
     }
     land.set_colors(setup.places.iter().map(|p| p.color).collect());
     Ok(land)

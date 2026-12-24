@@ -1256,7 +1256,7 @@ impl Setup {
             MapData::S1(world) => s.begin_s1(world, seed),
         }?;
         if let (MapData::S2(land), Some(_)) = (of_map, &converted) {
-            m.scenery = Scenery::of(land).map_err(|e| e.to_string())?;
+            m.scenery = Scenery::beside_widelands(land).map_err(|e| e.to_string())?;
         }
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         s.check_guises();
