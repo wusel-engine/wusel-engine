@@ -285,6 +285,20 @@ impl Game {
                 }
             }
         }
+        if self.tweaks.leader_bonus {
+            // whoever joined after him too
+            let members = self.mil.players[player as usize - 1].groups.get(g).cloned().unwrap_or_default();
+            let leads = |&&m: &&Id| self.entities.settler(m).is_some_and(|s| s.stype == SQUAD_LEADER);
+            if let Some(&leader) = members.iter().find(leads) {
+                for m in members {
+                    if m != leader {
+                        if let Some(u) = self.unit_mut(m) {
+                            u.squad = true;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn remove_from_group(&mut self, player: u8, g: usize, id: Id) {

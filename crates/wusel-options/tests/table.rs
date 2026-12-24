@@ -86,6 +86,7 @@ fn shared_or_personal() {
         "cheats",
         "blow_counts",
         "trade_both_ways",
+        "leader_bonus",
         "first_fog",
         "more_tribes",
         "open_map",

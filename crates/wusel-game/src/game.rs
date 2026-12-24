@@ -406,6 +406,9 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Everybody in a group with a squad leader fights better. (In the original only those who
+    /// joined before him: a box takes them row by row, so whoever stands below him does not.)
+    pub leader_bonus: bool,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
 }

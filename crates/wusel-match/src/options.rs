@@ -355,6 +355,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         stone_mine: v("stone_mine") != 0,
         blow_counts: v("blow_counts") != 0,
         trade_both_ways: v("trade_both_ways") != 0,
+        leader_bonus: v("leader_bonus") != 0,
         // (matches from before format 9 only)
         beaten_command: false,
     }
@@ -374,6 +375,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("stone_mine", t.stone_mine.into()),
         ("blow_counts", t.blow_counts.into()),
         ("trade_both_ways", t.trade_both_ways.into()),
+        ("leader_bonus", t.leader_bonus.into()),
     ])
 }
 
