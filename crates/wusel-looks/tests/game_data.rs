@@ -55,7 +55,7 @@ fn buildings(tribe: Tribe) {
     let mut c = Check::new(look);
     let nation = Nation::Romans;
     let mut first: HashMap<PictureId, String> = HashMap::new();
-    for kind in Building::ALL {
+    for kind in Building::every() {
         let what = format!("{tribe:?} {kind:?}");
         let mut info = BuildingInfo::new(kind, nation);
         let [width, height, below] = room(kind.size());

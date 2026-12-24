@@ -148,6 +148,20 @@ pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     owners(&mut b);
 }
 
+/// A town of each nation with the buildings of the addons, over and over, the last row of the fourth half built.
+pub fn addons(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
+    use Building as B;
+    let y = y & !1;
+    meadow(scene, players, x, y);
+    let mut b = Builder { scene, x, y };
+    let row = |other| B::EXTRA.into_iter().chain([other]).map(|kind| (kind, None));
+    let kinds: Vec<_> = [B::Sawmill, B::Slaughterhouse, B::Armory, B::Brewery].into_iter().flat_map(row).collect();
+    for player in 0..4 {
+        town(&mut b, player, Nation::ALL[player as usize], &kinds);
+    }
+    owners(&mut b);
+}
+
 /// A town of each nation in which our own buildings stand among the original ones, the last of them half built.
 pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let y = y & !1;
