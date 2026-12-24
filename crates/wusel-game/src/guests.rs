@@ -348,6 +348,19 @@ impl Game {
         }
     }
 
+    // The time of the match
+
+    /// Beside another game more time may pass here than in the match: `percent` more. Whoever
+    /// runs the match says so at its beginning and after loading.
+    pub fn set_ahead(&mut self, percent: u32) {
+        self.ahead = percent;
+    }
+
+    /// How many ticks have passed by the clock of the match.
+    pub fn clock(&self) -> u32 {
+        (u64::from(self.tick) * 100 / u64::from(100 + self.ahead)) as u32
+    }
+
     // Soldiers in the open
 
     /// The soldiers outside whose player plays here.

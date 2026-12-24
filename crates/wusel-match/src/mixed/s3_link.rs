@@ -496,7 +496,7 @@ impl S3Link {
         let (full3, full4) = Self::full_points(pair, s3, s4);
         let [usual3, usual4] = s3.movables.get(pair.s3).map_or([1, 1], |m| usual_points(m.kind));
         if pair.real_in_s3 {
-            let lost = in_points(pair.sent.saturating_sub(share4), full4, full3, [usual3, usual4]) * super::trial(1) / 100;
+            let lost = in_points(pair.sent.saturating_sub(share4), full4, full3, [usual3, usual4]);
             let now = share3.saturating_sub(lost);
             if lost > 0 {
                 let by = Self::nearest_of_s4(s4, owner, in_s3).map(|(p, at)| (p - 1, to_s3(at)));
@@ -512,7 +512,7 @@ impl S3Link {
             pair.sent = s4.health_share(pair.s4).unwrap_or(now);
             s4.move_guest_soldier(pair.s4, in_s3);
         } else {
-            let lost = in_points(pair.sent.saturating_sub(share3), full3, full4, [usual4, usual3]) * 100 / super::trial(1);
+            let lost = in_points(pair.sent.saturating_sub(share3), full3, full4, [usual4, usual3]);
             let now = share4.saturating_sub(lost);
             if lost > 0 {
                 let by = Self::nearest_of_s3(s3, s4, there);

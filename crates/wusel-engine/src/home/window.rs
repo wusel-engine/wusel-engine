@@ -419,7 +419,7 @@ pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won:
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
-    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
+    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().clock()));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
         numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
     });

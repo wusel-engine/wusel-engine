@@ -242,10 +242,7 @@ fn run() -> Result<(), String> {
         setup.set_options(options);
     }
     // (`--stone_mine 1`: any other rule of the match by its name)
-    const OWN: [&str; 9] = ["minutes", "every", "seed", "check", "goods", "list", "vanilla", "pace", "edge"];
-    for (name, value) in ["pace", "edge"].iter().zip(&wusel_match::mixed::TRIAL) {
-        value.store(number(name, 100), std::sync::atomic::Ordering::Relaxed);
-    }
+    const OWN: [&str; 7] = ["minutes", "every", "seed", "check", "goods", "list", "vanilla"];
     let rules = options.iter().filter(|o| !OWN.contains(&o.0.as_str())).map(|(key, &value)| (key.clone(), value as i32));
     setup.set_options(setup.options.iter().cloned().chain(rules).collect());
     let mut seats = seats.into_iter();

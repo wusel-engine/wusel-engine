@@ -348,7 +348,7 @@ impl Ui {
         self.player = player;
         self.messages_frame();
         self.extras.clear();
-        self.script.tick = g.tick;
+        self.script.tick = g.clock();
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();

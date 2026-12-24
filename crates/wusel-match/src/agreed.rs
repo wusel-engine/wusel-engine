@@ -30,7 +30,7 @@ impl Peace {
     }
 
     pub fn of_s4(g: &Game) -> Option<Peace> {
-        let now = u64::from(g.tick) * u64::from(MS_PER_TICK);
+        let now = u64::from(g.clock()) * u64::from(MS_PER_TICK);
         Peace::at(g.tweaks.agreed.peace, now).filter(|_| g.mil.winner.is_none())
     }
 

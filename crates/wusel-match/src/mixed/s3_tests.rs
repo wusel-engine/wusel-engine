@@ -377,8 +377,12 @@ fn peace_holds_between_the_games() {
         if m.tick() == 400 {
             let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
             assert_eq!(again.state_hash(), m.state_hash());
+            assert_eq!(again.s4().unwrap().clock(), m.s4().unwrap().clock());
         }
     }
+    // (a tick of Settlers IV lasts longer than one of the match)
+    let (s3, s4) = parts(&mut m);
+    assert!(s3.now.abs_diff(60_000) <= 150 && (s4.clock() * MS_PER_TICK).abs_diff(60_000) <= 150, "the peace ends at {} and {} ms", s3.now, s4.clock() * MS_PER_TICK);
     for _ in 0..2000 {
         run(&mut m, 1);
         if health(&mut m) != whole {

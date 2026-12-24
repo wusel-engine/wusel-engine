@@ -322,6 +322,9 @@ pub struct Game {
     /// From a savegame before format 6: `rebuild_derived` puts the ground around objects right.
     #[serde(skip)]
     pub(crate) old_ground: bool,
+    /// See [`Game::set_ahead`].
+    #[serde(skip)]
+    pub(crate) ahead: u32,
     #[serde(skip)]
     pub rules: Option<Arc<Rules>>,
     /// Map script state: Lua, events, lost/won flags.
@@ -552,6 +555,7 @@ impl Game {
             requests: vec![Vec::new(); good::COUNT],
             tiling: None,
             old_ground: false,
+            ahead: 0,
             rules: Some(rules),
             script: crate::script::ScriptState::new(setup),
             mil: Default::default(),

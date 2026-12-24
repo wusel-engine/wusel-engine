@@ -255,7 +255,7 @@ impl Scene {
             stock: stock(p),
         };
         let part = |p: &u8| g.script.setup.slots.get(usize::from(*p) - 1).is_none_or(|s| s.kind != 0 && s.team != 0);
-        let seconds = crate::ui::script::game_seconds(g.tick);
+        let seconds = crate::ui::script::game_seconds(g.clock());
         let map = &g.script.setup.script_name;
         let stem = std::path::Path::new(map).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         Table {

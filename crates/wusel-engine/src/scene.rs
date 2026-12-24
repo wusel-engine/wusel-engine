@@ -1346,8 +1346,8 @@ impl Scene {
 
     /// The game's time in ticks, with what has passed since the last one.
     fn tick_f(&self) -> f32 {
-        let since = self.session.running().mixed().map_or(0, |m| m.since_s4());
-        self.game().tick as f32 + (since as f32 + self.acc_ms) / MS_PER_TICK as f32
+        let since = self.session.running().mixed().map_or(self.acc_ms, |m| m.since_s4(self.acc_ms));
+        self.game().tick as f32 + since / MS_PER_TICK as f32
     }
 
     /// A system/debug command (local games only).
