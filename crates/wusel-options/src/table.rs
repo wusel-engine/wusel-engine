@@ -591,32 +591,16 @@ pub const OPTIONS: &[Opt] = &[
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 
-/// What most people look for: the settings begin with these, in the order of [`OPTIONS`]. Everything
-/// else is one press away. Between 15 and 25; whatever is new has to be worth the place of another.
-pub const EVERYDAY: &[&str] = &[
-    "language",
-    "fullscreen",
-    "fx_volume",
-    "music_volume",
-    "controller",
-    "auto_updates",
-    "menu",
-    "hd_graphics",
-    "free_zoom",
-    "touch_buttons",
-    "replays",
-    "repeat_build",
-    "wasd_scroll",
-    "building_places",
-    "edge_scroll",
-    "settler_limit",
-    "game_speed",
-    "more_tribes",
-    "open_map",
-    "peaceful",
-    "treaties",
-    "start_choose",
-    "split_screen",
+/// What most people come for: picture, sound, controls and language. The settings begin with these,
+/// everything else is behind "Advanced". Whatever is new has to be worth the place of another: about a
+/// dozen for anybody.
+///
+/// The names of the parts belong to texts, `page-options-<part>`; the first needs none.
+pub const SHORT: &[(&str, &[&str])] = &[
+    ("", &["language"]),
+    ("picture", &["fullscreen", "menu", "hd_graphics"]),
+    ("sound", &["music_volume", "fx_volume"]),
+    ("controls", &["controller", "touch_buttons", "wasd_scroll", "edge_scroll"]),
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

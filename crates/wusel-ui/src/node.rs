@@ -522,10 +522,11 @@ impl Node {
     /// The choices with these names open something: they show one name between two arrows, however
     /// much room there is.
     pub(crate) fn open_with(&mut self, names: &[Id]) {
-        if let Kind::Choice { open, .. } = &mut self.kind
+        if let Kind::Choice { open, tabs, .. } = &mut self.kind
             && names.contains(&self.id)
         {
-            (*open, self.opens) = (false, true);
+            // (tabs lie side by side where there is room, and open a list where there is none)
+            (*open, self.opens) = (*open && *tabs, true);
         }
         self.kids.iter_mut().for_each(|k| k.open_with(names));
     }

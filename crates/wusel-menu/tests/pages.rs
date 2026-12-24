@@ -24,7 +24,7 @@ fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
         "room" => &["free", "people", "starts", "repeat"],
         "crowd" => &["free", "starts", "repeat", "result"],
-        "many" => &["options", "preset", "presets", "numbers"],
+        "many" => &["options", "advanced", "preset", "presets", "numbers"],
         _ => &KINDS,
     };
     KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
@@ -253,7 +253,7 @@ fn the_table_says_all_slots_and_ids() {
         }
     }
     // slots that no page has, except those that need a button or a search first
-    let asked = [("generator", "locks"), ("options", "story")];
+    let asked = [("generator", "locks"), ("options", "story"), ("advanced", "story")];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {
@@ -369,7 +369,7 @@ fn sheets() {
             "saves" | "minds" => &["delete", "copy", "rename"],
             "presets" => &["other", "filters"],
             "preset" => &["filter:group"],
-            "options" => &["category"],
+            "advanced" => &["category", "game"],
             _ => &[],
         };
         for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {

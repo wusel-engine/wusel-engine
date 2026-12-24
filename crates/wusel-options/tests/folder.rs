@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 use wusel_options::store::KEPT_DAYS;
-use wusel_options::{EVERYDAY, Mark, OPTIONS, Preset, Store, clean_group, find, former, text, working, working_id};
+use wusel_options::{Mark, Preset, SHORT, Store, clean_group, find, former, text, working, working_id};
 
 struct Folder(Store);
 
@@ -195,8 +195,9 @@ fn what_is_not_known_goes_along() {
 }
 
 #[test]
-fn everyday() {
-    assert!((15..=25).contains(&EVERYDAY.len()), "{}", EVERYDAY.len());
-    let places: Vec<_> = EVERYDAY.iter().map(|key| OPTIONS.iter().position(|o| o.key == *key).unwrap_or_else(|| panic!("{key}"))).collect();
-    assert!(places.is_sorted_by(|a, b| a < b), "in the order of the table: {places:?}");
+fn the_first_page_is_short() {
+    let all: Vec<&str> = SHORT.iter().flat_map(|part| part.1).copied().collect();
+    assert!((6..=12).contains(&all.len()), "{all:?}");
+    assert!(all.iter().all(|key| find(key).is_some()), "{all:?}");
+    assert!(all.iter().enumerate().all(|(n, key)| !all[..n].contains(key)), "{all:?}");
 }

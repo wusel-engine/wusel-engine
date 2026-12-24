@@ -152,7 +152,7 @@ fn name(info: &ActionInfo, titles: &Titles) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc"].contains(&key)
+    ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-"].iter().any(|k| key.starts_with(k))
 }
 
 /// The names of these keys as they are set now.

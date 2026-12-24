@@ -1233,12 +1233,16 @@ impl<'a> Painter<'a> {
             if it.node.opens {
                 // the sign stands in the blank behind the name, or at the end of the room for it
                 let d = m.px(22.0);
+                let bare = n.trim_end_matches(crate::page::SIGN_ROOM);
                 let laid = self.fonts.lay(&n, false, &m.styles[Role::Label as usize], r.w, 1);
-                let end = if laid.fits { r.x + (r.w + laid.w) / 2.0 } else { r.right() };
-                self.sign(Sign::Down, Rect::new(end - d, r.y, d, r.h), l.note);
-                if !laid.fits {
-                    n = n.trim_end_matches(crate::page::SIGN_ROOM).into();
+                if laid.fits && bare.len() < n.len() {
+                    self.sign(Sign::Down, Rect::new(r.x + (r.w + laid.w) / 2.0 - d, r.y, d, r.h), l.note);
+                } else {
+                    n = bare.into();
                     r.w -= d + m.px(6.0);
+                    let laid = self.fonts.lay(&n, false, &m.styles[Role::Label as usize], r.w, 1);
+                    let end = if laid.fits { r.x + (r.w + laid.w) / 2.0 } else { r.right() };
+                    self.sign(Sign::Down, Rect::new(end + m.px(6.0), r.y, d, r.h), l.note);
                 }
             }
             self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));

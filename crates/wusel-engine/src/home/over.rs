@@ -5,12 +5,13 @@
 //! meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
-use crate::{Args, Running, options, signals};
+use crate::{Args, Running, options, session::Session, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
+use wusel_match::GameId;
 
 pub struct Over {
     /// Read in a thread: until it is there the match goes on.
@@ -44,6 +45,15 @@ fn unsay(r: &mut Running) {
     for sc in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)) {
         sc.ui.take_state(&text);
     }
+}
+
+/// The game that is played, the first person's if there are several.
+fn game_of(r: &Running) -> Option<GameId> {
+    r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session)).and_then(first_game)
+}
+
+pub(super) fn first_game(s: &Session) -> Option<GameId> {
+    s.running().games().first().copied()
 }
 
 /// The same for whoever says it themselves. False: they are open or will be soon.
@@ -92,7 +102,7 @@ pub(crate) fn look(r: &mut Running) {
     let size = (r.config.width, r.config.height);
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
-            home.over_match();
+            home.over_match(game_of(r));
             if let Some(o) = r.over.as_mut() {
                 o.home = Some(Box::new(home));
             }

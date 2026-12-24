@@ -376,8 +376,7 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
-            options_view: gather::options_view(),
+            short: wusel_options::SHORT.iter().map(|(part, keys)| (part.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect(),
             update: gather::update(),
             ..World::default()
         };
@@ -535,9 +534,10 @@ impl Home {
         }
     }
 
-    /// The settings, over a match that runs. (It has the music, so no [`Home::wake`].)
-    pub fn over_match(&mut self) {
+    /// The settings, over a match of this game that runs. (It has the music, so no [`Home::wake`].)
+    pub fn over_match(&mut self, game: Option<GameId>) {
         self.input.devices.set_pads(settings::get().controller);
+        self.menu.world.over = game;
         self.below = Some(self.menu.page());
         // a mission has the options of its campaign
         self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
