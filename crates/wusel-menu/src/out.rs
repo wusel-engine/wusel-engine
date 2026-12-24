@@ -149,6 +149,8 @@ pub enum Out {
     ResetKey(String),
     /// Of one group, or all.
     ResetKeys(Option<String>),
+    /// Those of the other program's file (`World::other_keys`).
+    TakeKeys,
     /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
     /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),

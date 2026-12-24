@@ -770,10 +770,16 @@ page-press-key = 请按一个键…
 page-press-button = 请按一个按钮…
 page-key-help = 先按这里，再按新的键。“详情”可去掉按键。
 page-key-clash = 这个键还用于：{ $with }
+page-key-common = 与所有游戏相同
+page-key-other = 在 { $games } 中为其他按键。
 page-hint-bind = 新按键
 page-unbind = 去掉
 page-reset-keys = 重置
 page-ask-reset-keys = 把“{ $name }”的所有按键恢复到最初的样子？
+page-import-keys = 导入
+page-take-keys = 来自 Settlers United 的按键
+page-ask-take-keys = 要采用你在 Settlers United 中为《The Settlers IV》设置的按键吗？它们将在《The Settlers IV》中取代这里的按键。
+page-take-over = 采用
 
 # Numbers
 

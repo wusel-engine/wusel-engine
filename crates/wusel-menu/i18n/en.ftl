@@ -778,10 +778,16 @@ page-press-key = Press a key…
 page-press-button = Press a button…
 page-key-help = Press it, then the new key. “Details” takes keys away.
 page-key-clash = The same key also does: { $with }
+page-key-common = As in all games
+page-key-other = Another key in { $games }.
 page-hint-bind = New key
 page-unbind = Take away
 page-reset-keys = Reset
 page-ask-reset-keys = All keys of “{ $name }” as they were at the beginning?
+page-import-keys = Import
+page-take-keys = Keys from Settlers United
+page-ask-take-keys = Take over the keys that you have set for The Settlers IV in Settlers United? They then count in The Settlers IV in place of the ones here.
+page-take-over = Take over
 
 # Numbers
 

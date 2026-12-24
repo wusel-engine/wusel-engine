@@ -31,6 +31,7 @@
 //! | [`kind`] | which controller it is |
 //! | [`seat`] | which player a device belongs to; joining, leaving, coming back |
 //! | [`action`], [`chord`], [`defaults`], [`bindings`] | what can be done, and with which keys and buttons |
+//! | [`alike`] | the same keys in all games, and what they are called there |
 //! | [`controls`] | the player's changes as a text file |
 //! | [`mapper`], [`touch`] | from events and fingers to actions |
 //! | [`feel`] | dead zones, pointer, round menus, repetition, rumble |
@@ -115,6 +116,7 @@ pub const TEXTS: [(&str, &str); 6] = [
 ];
 
 pub mod action;
+pub mod alike;
 pub mod bindings;
 pub mod chord;
 pub mod controls;
