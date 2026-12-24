@@ -118,11 +118,30 @@ pub struct World {
     /// The system has not allowed us yet to see the files of the games.
     pub no_access: bool,
     pub keeping: Keeping,
+    /// The program runs as its own setup.
+    pub installing: Option<Installing>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+}
+
+/// The program puts itself on this computer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Installing {
+    /// The version that is there already.
+    pub installed: Option<String>,
+    /// Where it goes, and where if everything is to stay in one folder.
+    pub folder: String,
+    pub portable: String,
+    /// Entries in the system's menu and on the desktop, where the system has such.
+    pub in_menu: Option<bool>,
+    pub on_desktop: Option<bool>,
+    /// It is being done: how much of it (0 to 1).
+    pub part: Option<f32>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
 }
 
 /// Where everything of the player's is kept.

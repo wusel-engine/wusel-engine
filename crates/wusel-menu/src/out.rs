@@ -210,4 +210,19 @@ pub enum Out {
     Next,
     Again,
     Quit,
+    /// The program as its own setup (`World::installing`).
+    Installing(SetupStep),
+}
+
+/// What the page `setup` asks for; the switches are in `World::installing`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupStep {
+    /// Another folder.
+    Choose { portable: bool },
+    /// Or bring the installed one up to date.
+    Install { portable: bool },
+    /// Nothing is installed.
+    Start,
+    /// `all`: with settings and savegames.
+    Remove { all: bool },
 }

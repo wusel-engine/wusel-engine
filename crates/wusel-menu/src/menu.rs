@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 32] = [
+pub const KINDS: [&str; 33] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "preset", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind", "sources",
+    "welcome", "loading", "result", "minds", "mind", "sources", "setup",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -145,6 +145,8 @@ pub(crate) enum Then {
     Do(Vec<Out>),
     /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
+    /// Take the program off the computer: with everything of the player's, or without it.
+    Remove,
     /// Leave the room, and then do these.
     Apart(Vec<Out>),
     /// Kind of thing and its id.
@@ -347,6 +349,7 @@ impl Menu {
             // these are left with their buttons, or by the client
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
+            "setup" => return self.out(Out::Quit),
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
@@ -431,6 +434,7 @@ impl Menu {
             "credits" => self.credits(),
             "news" => self.news(),
             "welcome" => self.welcome(),
+            "setup" => self.setup(),
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
@@ -441,8 +445,10 @@ impl Menu {
             self.id(&format!("behind:{slot}"));
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
-        if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
+        // (the first page of the setup looks like that of the first start, in every skin)
+        let looks = if kind == "setup" { "welcome" } else { kind };
+        let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
     /// The tribe of the first at this screen, chosen now or played last.
@@ -699,6 +705,7 @@ impl Menu {
             "numbers" => self.on_numbers(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
+            "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),

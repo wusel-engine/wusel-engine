@@ -89,6 +89,7 @@
 //! | `honours` | `list`, `story` | `list`: `honour:<id>`, `progress`, `sign: Check` |
 //! | `credits` | `list`, `story`, `act` | `list`: `credit:<n>`. `act`: `page` (its page in the browser) |
 //! | `news` | `list`, `story`, `act` | what every version brought. `list` (if there is more than one): `news:<version>`, `sign: Star` if the player has not seen it yet; `news:new`, all of these. `act`: `restart`, `later`, or `ok` |
+//! | `setup` | as `welcome`, and it looks the same (its kind is `welcome`) | the program puts itself on the computer ([`world::Installing`]), then come `files` and `welcome`. `main`: `setup-install`, `setup-portable`, `setup-start`; if it is there already `setup-update`, `setup-remove`, `setup-start`. `rules`: `opt:language`, `setup-folder`, `setup-in-menu`, `setup-on-desktop`. `act`: `setup-ok` |
 //! | `welcome` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help`; the options are in `main` if somebody has chosen already | the first start: whose interface somebody wants, the originals' or ours, and what the program may do. `main`: `manner-old`, `manner-new`. `rules`: `opt:<key>`. `act`: `ok` |
 //! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
 //! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`, or one of them as curves; `tabs` chooses. `story` only where there is something to tell. `act`: `next`, `again`, `watch`, `start` |
@@ -135,4 +136,4 @@ pub mod words;
 pub mod world;
 
 pub use menu::{Insert, KINDS, Menu, Question, behind};
-pub use out::{Errand, Out};
+pub use out::{Errand, Out, SetupStep};

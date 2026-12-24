@@ -191,6 +191,10 @@ impl Menu {
         let first = act.first().map(|i| i.id).unwrap_or_default();
         let (title, text) = self.file_story(shown.as_ref());
         let mut more = vec![self.small("how", "files-way", None), self.small("rescan", "rescan", Some(Sign::Search))];
+        if root && !nothing {
+            // graphics, maps and campaigns for them
+            more.insert(0, self.small("sources", "sources", None));
+        }
         if root && !on {
             more.push(self.small("go-on", if nothing { "later" } else { "files-go" }, Some(Sign::Right)));
         }
@@ -247,6 +251,7 @@ impl Menu {
                 let q = Question { text: steps.join("\n\n"), ..self.question("files-way-title", "", &["ok"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Nothing));
             }
+            "sources" => self.open(ui, "sources"),
             "go-on" => self.open(ui, if self.world.first { "welcome" } else { "start" }),
             _ => {
                 if let Some(s) = name.strip_prefix("shop:").and_then(|n| SHOPS.get(n.parse::<usize>().ok()?)) {

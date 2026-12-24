@@ -19,6 +19,7 @@ mod presets;
 mod release;
 mod rest;
 mod saves;
+mod setup;
 mod sheets;
 pub(crate) mod shelf;
 mod sources;
@@ -51,6 +52,7 @@ pub struct Pages {
     pub maps: maps::Maps,
     pub library: library::Library,
     pub sources: sources::Sources,
+    pub setup: setup::At,
     pub generator: generator::Workshop,
     pub online: online::Online,
     pub saves: List,

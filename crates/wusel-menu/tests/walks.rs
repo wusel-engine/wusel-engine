@@ -1309,6 +1309,47 @@ fn chat() {
 
 /// Every text that is asked for on any page exists, and none is there in vain.
 #[test]
+fn the_program_sets_itself_up() {
+    use wusel_menu::SetupStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu = Menu::new(sample::full(), sample::say("en"));
+    d.menu.open(&mut d.ui, "setup");
+    let rules = |d: &Desk| -> Vec<&str> {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("rules") else { panic!("no switches") };
+        ["setup-folder", "setup-in-menu", "setup-on-desktop"].into_iter().filter(|n| all.iter().any(|e| e.id == (*n).into())).collect()
+    };
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Installing(s) = o { Some(s) } else { None }).next_back();
+    // what people want first is chosen already
+    assert_eq!(rules(&d), ["setup-folder", "setup-in-menu", "setup-on-desktop"]);
+    d.say("setup-on-desktop", What::Switch(true));
+    assert_eq!(d.menu.world.installing.as_ref().and_then(|s| s.on_desktop), Some(true));
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Install { portable: false }));
+    d.say("setup-portable", What::Press);
+    assert_eq!(rules(&d), ["setup-folder"]);
+    d.say("setup-folder", What::Press);
+    assert_eq!(last(&mut d), Some(Choose { portable: true }));
+    d.say("setup-start", What::Press);
+    assert!(rules(&d).is_empty());
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Start));
+    // it is there already; the savegames stay unless somebody says otherwise
+    d.menu.world.installing.as_mut().unwrap().installed = Some("0.5.900".into());
+    d.say("setup-remove", What::Press);
+    for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
+        d.say("setup-ok", What::Press);
+        assert_eq!(last(&mut d), None, "asked first");
+        d.click(&format!("answer:{answer}"));
+        assert_eq!(last(&mut d), step);
+    }
+    // nothing twice
+    d.menu.world.installing.as_mut().unwrap().part = Some(0.5);
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), None);
+}
+
+#[test]
 fn everything_beside_the_program() {
     let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
     d.menu.world.options_view = "everything".into();

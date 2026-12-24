@@ -55,6 +55,7 @@ pub mod savegame;
 pub mod scene;
 pub mod session;
 pub mod settings;
+pub mod setup;
 pub mod table;
 pub mod spmenu;
 pub mod touch;
@@ -169,6 +170,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--host" => host = true,
             // (paths.rs has read it)
             "--home" => _ = it.next(),
+            // (setup.rs has seen it)
+            "--setup" => {}
             "--repeat" => online::set_repeat(&it.next().context("--repeat 2x3")?)?,
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),

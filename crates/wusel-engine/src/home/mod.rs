@@ -37,7 +37,7 @@ use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
-use crate::{audio, options, settings, table, whatsnew};
+use crate::{audio, options, settings, table};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -387,6 +387,7 @@ impl Home {
             options_view: gather::options_view(),
             update: gather::update(),
             keeping: beside::keeping(false),
+            installing: crate::setup::wanted().then(crate::setup::state),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -514,14 +515,7 @@ impl Home {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
-        let w = &home.menu.world;
-        let first = match () {
-            // nothing else makes sense without them, and whoever comes for the first
-            // time hears why one of them cannot be played
-            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
-            _ if w.first => "welcome",
-            _ => "start",
-        };
+        let first = home.first_page();
         home.menu.open(&mut home.ui, first);
         home.fit();
         home.release_came_back();
@@ -529,6 +523,18 @@ impl Home {
             home.wake();
         }
         Ok(home)
+    }
+
+    fn first_page(&self) -> &'static str {
+        let w = &self.menu.world;
+        match () {
+            _ if w.installing.is_some() => "setup",
+            // nothing else makes sense without them, and whoever comes for the first
+            // time hears why one of them cannot be played
+            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
+            _ if w.first => "welcome",
+            _ => "start",
+        }
     }
 
     /// The window is to be seen: with sound and controllers from now on.

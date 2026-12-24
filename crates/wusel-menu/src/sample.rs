@@ -614,6 +614,13 @@ pub fn full() -> World {
         },
         library: offers(),
         copies: copies(),
+        installing: Some(Installing {
+            folder: r"C:\Users\Anna\AppData\Local\Programs\Wusel Engine".into(),
+            portable: r"C:\Users\Anna\Wusel Engine".into(),
+            in_menu: Some(true),
+            on_desktop: Some(false),
+            ..Installing::default()
+        }),
         keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), ..Keeping::default() },
         origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),
         sources: sources(true),

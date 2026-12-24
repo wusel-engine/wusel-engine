@@ -5,7 +5,7 @@
 use super::named;
 use crate::{
     menu::{Menu, Question, Then},
-    out::Out,
+    out::{Out, SetupStep},
     words::plain,
     world::*,
 };
@@ -445,6 +445,7 @@ impl Menu {
             Then::Client | Then::Nothing => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {

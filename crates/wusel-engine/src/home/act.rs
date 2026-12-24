@@ -17,7 +17,7 @@ use wusel_catalog::campaigns::Difficulty;
 use wusel_match::setup::{Device, Machine, MapData, Setup, Wish};
 use wusel_match::starts::Spots;
 use wusel_match::{GameId, files};
-use wusel_menu::Out;
+use wusel_menu::{Out, SetupStep};
 use wusel_menu::world::{Door, Loading, Lobby, Net, Picture};
 use wusel_ui::node::Id;
 use wusel_ui::ui::{Event, What};
@@ -224,6 +224,13 @@ impl Home {
                 }
             }
             Out::KeepBeside => self.keep_beside(),
+            Out::Installing(SetupStep::Start) => {
+                crate::setup::only_start();
+                self.menu.world.installing = None;
+                let first = self.first_page();
+                self.open(first);
+            }
+            Out::Installing(step) => log::warn!("{step:?}: still to come"),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
