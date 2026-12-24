@@ -51,7 +51,7 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
     if w == Board::Dark && i.id == id("news") {
         kids.insert(0, sign(Sign::Star, 24.0).tone(Tone::Is(crate::color::GOLD)));
     }
-    let (plate, chosen, high, x, legs) = match w {
+    let (plate, chosen, high, x, legs): (_, _, f32, _, _) = match w {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
         Board::Large => (Plate::Main, true, 66.0, 16.0, 32.0),
         Board::Small => (Plate::Tab, false, 48.0, 4.0, 16.0),

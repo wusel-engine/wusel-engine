@@ -143,6 +143,7 @@ def shell(walls="lime", floor_="boards", window=(BACK - 126, BACK - 60), foot=Tr
         core("dark", X0 - 60, -4, X0 - 7, BACK + 10, Z0 - 20, TOP + 60)
     core("dark", X0 - 60, 2, X1 + 26, BACK + 3, Z0 - 40, Z0 - 5)
     core("dark", X0 - 60, BACK - 5, X1 + 26, BACK + 3, Z0 - 40, Z0 - 1)
+    core("dark", X0 - 60, BACK + 2, X1 + 26, BACK + 4, Z0 - 40, Z0 + 5)   # no light under the first stones
     if right:
         if window:
             y0, y1 = window
@@ -215,7 +216,7 @@ def outside(x0=None, near=BACK + 40, trees=30, road=None, sand=None, seed_=5, ho
     rows = ((820, 60, 46, 3), (1500, 150, 80, 4), (2700, 330, 130, 6)) if hills else ()
     spots = []
     for y, base_, high, sd in rows:
-        up_ = lambda X, Y, y=y, b=base_, h=high, sd=sd: b * smooth(y - 160, y + 120, Y) + h * 1.8 * (fractal(X + 9000, Y * 0 + 77, 520 + y * .3, sd, 3) - .45) * smooth(y - 160, y + 120, Y) - 2
+        up_ = lambda X, Y, y=y, b=base_, h=high, sd=sd: b * smooth(y - 160, y + 120, Y) + h * 1.8 * (fractal(X + 9000, Y * 0 + 77, 520 + y * .3, sd + seed_ - 5, 3) - .45) * smooth(y - 160, y + 120, Y) - 2
         terrain(-1.2 * y - 900, 1.2 * y + 900, y - 160, y + 200, up_, 30)
         for _ in range(trees if y < 2000 else 0):
             X = rng.uniform(-.75 * (y + C), .75 * (y + C))

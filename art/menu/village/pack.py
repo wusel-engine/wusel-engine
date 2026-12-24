@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
 import os
 import sys
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 # boards that hang or stand before something; planks and the like lie flat on it
 LIFTED = {"big": 1.0, "big-red": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small": .8, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
@@ -26,9 +26,41 @@ def shadow(im, k):
     return Image.alpha_composite(under, im)
 
 
+def puff(to, size=96):
+    """A ball of smoke that is soft all round."""
+    noise = Image.effect_noise((size, size), 60).filter(ImageFilter.GaussianBlur(size / 11))
+    noise = noise.point(lambda v: max(0, min(255, int((v - 128) * 9 + 178))))
+    ball = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(ball).ellipse((size * .16, size * .16, size * .84, size * .84), fill=235)
+    ball = ImageChops.multiply(ball.filter(ImageFilter.GaussianBlur(size / 9)), noise)
+    im = Image.merge("RGBA", (*Image.new("RGB", ball.size, (232, 228, 220)).split(), ball))
+    im.save(os.path.join(to, "puff.webp"), quality=85, method=6)
+
+
+def start(src, out, name, scale, crops, quality):
+    """One render with land around the page: a picture for each shape of window. crops: name -> x, y, w, h in pixels of it at
+    100 percent."""
+    im = Image.open(src).convert("RGB")
+    for n, box in crops.items():
+        c = im.crop([round(q * scale) for q in (box[0], box[1], box[0] + box[2], box[1] + box[3])])
+        to = os.path.join(out, name.replace("*", n))
+        c.save(to + ".webp", quality=quality, method=6)
+        c.resize((48, round(48 * c.height / c.width)), Image.LANCZOS).save(to + ".tiny.webp", quality=70, method=6)
+        print(f"{os.path.basename(to):20} {c.width}x{c.height} {os.path.getsize(to + '.webp') / 1024:7.0f} kB")
+
+
+# the land around the 1920 x 1080 of the page: scene.py desktop … more=320,0,320,120
+AROUND = {"tall": (320, 0, 1920, 1200), "wide": (0, 0, 2560, 1080)}
+
+
 def main():
     src, out, kind, *names = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
+    if kind == "puff":
+        return puff(out)
+    if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY], a * in NAME: every shape
+        name, percent, *q = names
+        return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, int(q[0]) if q else QUALITY["start"])
     total = 0
     for f in sorted(os.listdir(src)):
         n, e = os.path.splitext(f)

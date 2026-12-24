@@ -15,12 +15,13 @@ macro_rules! files {
 pub static FRAMES: &[File] = files![
     "panel" "sheet" "slip" "slip-gold" "slip-red" "big" "big-red" "big-gold" "big-gold-red" "small" "small-red" "small-dark"
     "card" "card-gold" "card-red" "plank0" "plank1" "plank2" "plank3" "plank-gold" "plank-red" "groove" "frame" "bubble"
-    "seal" "plain" "knob" "post"
+    "seal" "plain" "knob" "post" "puff"
 ];
 
 /// The rooms, read when a page shows them. `.tiny`: shown until then.
 pub static LARGE: &[File] = files![
-    "start" "start.tiny" "start-phone" "start-phone.tiny" "harbour" "harbour.tiny" "hall" "hall.tiny" "armoury" "armoury.tiny" "inn" "inn.tiny" "store" "store.tiny"
+    "start-tall" "start-tall.tiny" "start-wide" "start-wide.tiny" "start-phone" "start-phone.tiny"
+    "harbour" "harbour.tiny" "hall" "hall.tiny" "armoury" "armoury.tiny" "inn" "inn.tiny" "store" "store.tiny"
     "tower" "tower.tiny" "terrace" "terrace.tiny" "stall" "stall.tiny" "lab" "lab.tiny" "toolmaker" "toolmaker.tiny"
     "treasury" "treasury.tiny" "garden" "garden.tiny" "beach" "beach.tiny" "gate" "gate.tiny" "road" "road.tiny"
 ];

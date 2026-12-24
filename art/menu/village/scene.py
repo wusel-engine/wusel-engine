@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""The village: blender -b --python scene.py -- LAYOUT OUT.png [percent] [samples] [evening] [x0,y0,x1,y1] [bare]
+"""The village: blender -b --python scene.py -- LAYOUT OUT.png [percent] [samples] [evening] [x0,y0,x1,y1] [more=left,top,right,bottom] [depth] [mask=HOUSE]
 LAYOUT: desktop or phone. Writes OUT.json with where things are, in pixels."""
 import json
 import os
@@ -19,10 +19,10 @@ def desktop():
         title=(40, 262), quay=(474, 624), lighthouse=(174, 456), ship=(196, 612), boat=(140, 905),
         easel=(812, 560), hq=(1306, 506), arena=(1672, 634),
         store=(474, 912), toolmaker=(700, 934), inn=(905, 938),
-        lookout=(624, 188), monument=(806, 176), lab=(1012, 206), table_land=(1540, 176), map_stall=(1700, 176), gate=(1836, 168), tablet=(1724, 344),
+        lookout=(624, 188), monument=(806, 176), lab=(1012, 206), table_land=(1540, 176), map_stall=(1700, 176), gate=(1836, 168), tablet=(1724, 344), pole=(1838, 400),
         camp=(1060, 806, 1904, 1066), logs=((1300, 826, 190, 4), (1560, 822, 150, -5)),
         size=dict(store=.86, toolmaker=.86, inn=.86, lookout=.8, monument=.72, lab=.76, table_land=.8, map_stall=.86, gate=.72, tablet=.8, hq=1.08, arena=1.04))
-    main = [(474, 690), (600, 712), (760, 716), (930, 712), (1090, 710), (1230, 736), (1420, 776), (1600, 790), (1780, 790), (1960, 800)]
+    main = [(474, 690), (600, 712), (760, 716), (930, 712), (1090, 710), (1230, 736), (1420, 776), (1600, 790), (1780, 790), (1960, 800), (2120, 812), (2330, 806)]
     roads = [(main, 15), ([(474, 690), (466, 630), (430, 590)], 15), ([(1090, 710), (1160, 660), (1215, 604)], 14),
              ([(600, 712), (590, 800), (585, 900), (600, 978), (700, 992), (850, 994), (985, 990), (1052, 930)], 12), ([(1052, 930), (1070, 820), (1090, 710)], 12),
              ([(600, 712), (606, 560), (556, 430), (566, 300), (640, 246), (800, 244), (985, 256), (1150, 250), (1240, 240)], 12),
@@ -50,16 +50,16 @@ def phone():
     return v, P, roads, yards, shore, hills
 
 
-MORE = (0, 0, 0, 0)                                        # land beyond the page
+MORE = (0, 0, 0, 0)                                        # land beyond the page (more=left,top,right,bottom)
 # roofs of the houses one needs less: weathered shingles instead of red and blue, so that they step back
 BROWN, GREY = dict(tile=(.52, 2.1, 4.2), ochre=(.8, .95, 1.1)), dict(slate=(2.3, .76, .42))
 CALM = dict(store=BROWN, toolmaker=GREY, lab=GREY, gate=BROWN)
 SIZE = dict(hq=1.12, arena=1.08, easel=1.5, table_land=1.12, map_stall=1.2, tablet=1.3, standards=1.05, gate=1.08, monument=.95)
 
 HOUSES = dict(inn=(inn, 0), monument=(monument, 0), lookout=(lookout, 0), hq=(headquarters, 0), arena=(arena, 0), easel=(easel, 0), store=(lambda: stores4.roman4(False), 0),
-              toolmaker=(toolmaker, 0), table_land=(table_land, 0), lab=(lambda: labs4.roman4(False), 0), gate=(gate, 0), map_stall=(map_stall, 0), standards=(standards, 0), tablet=(tablet, 0), signpost=(signpost, 0))
+              toolmaker=(toolmaker, 0), table_land=(table_land, 0), lab=(lambda: labs4.roman4(False), 0), gate=(gate, 0), map_stall=(map_stall, 0), standards=(standards, 0), tablet=(tablet, 0), signpost=(signpost, 0), pole=(pole, 0))
 ROOM = dict(inn=(20, -40, 130, 105), monument=(0, -20, 80, 70), lookout=(0, -10, 60, 50), hq=(30, -70, 270, 200), arena=(0, -30, 235, 185), easel=(0, -10, 200, 90), store=(30, -40, 200, 130),
-            toolmaker=(30, -30, 140, 105), table_land=(0, -10, 125, 80), lab=(20, -30, 150, 110), gate=(0, -10, 150, 100), map_stall=(0, -10, 85, 60), standards=(0, -5, 90, 60), tablet=(0, 0, 50, 40), signpost=(0, 0, 50, 36))
+            toolmaker=(30, -30, 140, 105), table_land=(0, -10, 125, 80), lab=(20, -30, 150, 110), gate=(0, -10, 150, 100), map_stall=(0, -10, 85, 60), standards=(0, -5, 90, 60), tablet=(0, 0, 50, 40), signpost=(0, 0, 50, 36), pole=(0, -60, 70, 90))
 
 
 SMOKE = dict(inn=(41, -184), toolmaker=(45, -170))         # where the chimneys end, from the origin of the house, in pixels at scale 1.5
@@ -117,14 +117,6 @@ def ship_at(at_, heading, size=1.0, team=RED, sail_yaw=26):
     posed(R4, "wave", wave_, at_ + (d * -62 + UP * 30) * size, 100, RED, 1.3 * size)
     posed(T4, "wave", wave_, at_ + (d * 44 + UP * 11) * size, 60, YELLOW, 1.3 * size)
     return at_
-
-
-def hero(o):
-    from moves import stand
-    def ring():
-        tube("lamp", [polar(i * 10, 21) for i in range(37)], 1.5, 6, wobble=0)
-    put(thing("ring", ring), o)
-    posed("s4-roman-burner", "hero", lambda b: stand(b, handR=(1.6, -8.4, 8.6), elbowR=(0, -1, -.2), handL=(1.2, 6.4, -8.0)), o, 100, RED, 1.9)
 
 
 def title_at(at_, size=1.0):
@@ -205,8 +197,6 @@ def village(layout, evening=False, bare=False):
         lamp(v.at(*q) + V((20, 90, 60)), 130000, (1, .56, .22), 6)
         lamp(v.at(*P["title"]) + (RIGHT * 160 + FRONT * 90 + UP * 90) * P.get("title_size", 1), 260000, (1, .66, .32), 10)
         lamp(v.at(*P["lighthouse"]) + V((-26, -26, 150)), 120000, (1, .7, .35), 8)
-        o = L.at(*(P.get("hero") or (1122, 614))) + UP * .6              # who goes from flag to flag for the controller, in a ring of light
-        hero(o)
     L.keep_free(q[0] - 40, q[1] - 110, 210, 170)
     if "title" in P:
         with kit_at():
@@ -236,6 +226,7 @@ if __name__ == "__main__":
     percent, samples = int(a[2]) if len(a) > 2 else 50, int(a[3]) if len(a) > 3 else 12
     more = a[4:]
     evening = "evening" in more
+    MORE = next((tuple(int(q) for q in m[5:].split(",")) for m in more if m.startswith("more=")), MORE)
     border = next((tuple(int(q) for q in m.split(",")) for m in more if m.count(",") == 3 and "=" not in m), None)
     fresh()
     if evening:
@@ -245,7 +236,10 @@ if __name__ == "__main__":
     only = next((m[5:] for m in more if m.startswith("mask=")), None)
     if only:                                                # a mask of one house, for the light round what one points at
         v, P, *_ = globals()[layout]()
-        put(thing(only, HOUSES[only][0]), v.at(*P[only]), 0, P.get("size", {}).get(only, SIZE.get(only, 1)))
+        if only == "harbour":
+            harbour(v, P, None)
+        else:
+            put(thing(only, HOUSES[only][0]), v.at(*P[only]), 0, P.get("size", {}).get(only, SIZE.get(only, 1)))
         v.camera()
         light(**DAY)
         render(out, v.W, v.H, 16, 100, True)

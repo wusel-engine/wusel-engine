@@ -900,6 +900,14 @@ def signpost():
             box("bark", p + o * 1.15 + d * (8 + j * 9) + UP * 3.4, d * (6 if j < 2 else 4), o * .3, UP * 2.2, .1, 0, tint=(.6, .5, .45), vary=0)
 
 
+def pole():
+    """A mast that carries three small boards, which the program draws."""
+    for i in range(7):
+        rock("stone", polar(i * 51, 6, 1), (4.4, 4, 3.2), .72, .3, tint=(1.1, 1.1, 1.05))
+    B((0, 0, 0), (0, 0, 158), 2.6, tint=(.8, .66, .54))
+    rock("gilt", (0, 0, 161), (3.4, 3.4, 3.8), 1, 0, vary=0)
+
+
 def fence(n=5, long=16):
     for i in range(n + 1):
         tube("bark", ((i * long, 0, 0), (i * long, r(-.6, .6), 13)), 1.5, 7, "cut")

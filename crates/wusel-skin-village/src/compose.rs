@@ -533,11 +533,10 @@ impl<'a> Maker<'a> {
                     left.push(piece(self.portrait(&l.items[0], s.inner(if one_board { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2));
                 }
                 Body::Items(l) if !buttons(l) => {
-                    let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
-                    let n = if let Some((n, _)) = placed { n } else if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
+                    let n = if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
                     let n = piece(n, least, 4.0, rank);

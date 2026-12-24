@@ -672,7 +672,7 @@ def stake(p, color, high=46):
 
 def terrace_room():
     worn = lambda X, Y: 1 - smooth(.7, 1.1, np.hypot((X - 60) / 420, (Y - 60) / 90))
-    p_ = meadow(road=worn)
+    p_ = meadow(road=worn, seed_=12)
     arbour()
     flush(bpy.context.scene.collection)
     q = floor(300, 1000)
@@ -926,7 +926,7 @@ def rose_bush(p, q=24, tints=((.95, .12, .16), (1, .5, .6), (1, .92, .86)), seed
 
 def garden_room():
     path = lambda X, Y: 1 - smooth(.8, 1.1, np.abs(Y - 62 - 18 * np.sin(X / 130)) / 34)
-    meadow(road=path, clear=None)
+    meadow(road=path, clear=None, seed_=8, trees=18)
     arbour(tint=(1.5, 1.4, 1.3), vines=True)
     rng = random.Random(4)
     for i in range(26):                                     # roses climb on the beam and the posts
@@ -1033,7 +1033,7 @@ def gate_room():
 
 def road_room():
     way = lambda X, Y: 1 - smooth(.72, 1.05, np.abs(Y - 58 - 12 * np.sin(X / 190)) / 58)
-    meadow(road=way)
+    meadow(road=way, seed_=17, trees=44)
     arbour(tint=(1.05, .95, .85), vines=True)
     flush(bpy.context.scene.collection)
     for i, (px, move, f) in enumerate(((170, "walk_plank", 2), (420, "walk_coal", 5), (660, "walk_plank", 7), (890, "walk", 1), (1120, "walk_coal", 8), (1350, "walk_plank", 4))):

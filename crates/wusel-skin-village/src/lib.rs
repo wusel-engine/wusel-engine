@@ -42,7 +42,7 @@ use wusel_ui::{
     files::{self, Bytes},
     node::Node,
     page::Page,
-    scene::Scene,
+    scene::{Layout, Scene},
     screen::Room,
     skin::{Backdrop, Go, Skin},
     theme::Theme,
@@ -67,12 +67,52 @@ impl Village {
         if let Err(e) = theme.read(include_str!("village.theme")) {
             eprintln!("village.theme, {e}");
         }
-        let village = Scene::read("village", include_str!("village.scene")).unwrap_or_else(|e| {
-            eprintln!("village.scene, {e}");
-            Scene::default()
-        });
-        Village { theme, rooms: rooms::scenes(), village: Rc::new(village) }
+        Village { theme, rooms: rooms::scenes(), village: Rc::new(village()) }
     }
+}
+
+/// The village for every shape of window. The file has what a table's screen
+/// of 16:9 shows; there is more land around it, of which 16:10 shows what is
+/// below and 21:9 what is at both sides.
+fn village() -> Scene {
+    let mut s = Scene::read("village", include_str!("village.scene")).unwrap_or_else(|e| {
+        eprintln!("village.scene, {e}");
+        Scene::default()
+    });
+    if let Some(n) = s.layouts.iter().position(|l| l.name == "desk") {
+        let desk = s.layouts.remove(n);
+        s.layouts.push(land_around(&desk, "tall", 0.0, (1920.0, 1200.0)));
+        s.layouts.push(land_around(&desk, "wide", 320.0, (2560.0, 1080.0)));
+    }
+    // the cell of the settler reaches a little below his feet
+    for l in &mut s.layouts {
+        let below = if l.name == "phone" { 26.0 } else { 17.0 };
+        let on = l.places.iter_mut().filter_map(|p| p.stand.as_mut()).chain(l.roads.iter_mut().flat_map(|r| r.through.iter_mut()));
+        on.for_each(|p| p.1 += below);
+    }
+    s
+}
+
+/// The same layout on a larger picture, of which it begins `x` to the right.
+fn land_around(desk: &Layout, name: &str, x: f32, size: (f32, f32)) -> Layout {
+    let mut l = Layout { name: name.into(), size, picture: format!("{}-{name}", desk.picture), ..desk.clone() };
+    for file in [&mut l.evening, &mut l.near].into_iter().filter(|f| !f.is_empty()) {
+        *file = format!("{file}-{name}");
+    }
+    l.anchor.1 = 0.0;
+    l.keep.x += x;
+    for p in &mut l.places {
+        p.at.iter_mut().for_each(|q| q.0 += x);
+        p.line.iter_mut().flatten().for_each(|q| q.0 += x);
+        p.area.iter_mut().for_each(|q| q.0 += x);
+        p.stand.iter_mut().for_each(|q| q.0 += x);
+        p.shows.iter_mut().for_each(|r| r.x += x);
+        [&mut p.lit, &mut p.pressed, &mut p.locked].into_iter().flatten().for_each(|s| s.at.x += x);
+    }
+    l.boxes.iter_mut().for_each(|b| b.1.x += x);
+    l.roads.iter_mut().flat_map(|r| r.through.iter_mut()).for_each(|q| q.0 += x);
+    l.moving.iter_mut().flat_map(|m| m.path.iter_mut()).for_each(|q| q.0 += x);
+    l
 }
 
 /// Names and sizes of the frames, without reading them: for tests at which
@@ -144,8 +184,10 @@ mod tests {
     #[test]
     fn the_data_has_no_mistakes() {
         assert_eq!(Theme::default().read(include_str!("village.theme")), Ok(()));
-        let s = Scene::read("village", include_str!("village.scene")).unwrap();
+        assert!(Scene::read("village", include_str!("village.scene")).is_ok());
+        let s = village();
         assert_eq!(s.check(), Vec::<String>::new());
+        assert_eq!(s.layouts.iter().map(|l| &*l.name).collect::<Vec<_>>(), ["phone", "tall", "wide"]);
     }
 
     #[test]

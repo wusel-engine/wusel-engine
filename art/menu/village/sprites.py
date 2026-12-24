@@ -29,6 +29,14 @@ if "ship" in a:
     v.camera()
     render(a[1], v.w, v.h, int(a[2]), transparent=True)
     sys.exit()
+# who walks turns round at the end of the way: a row to the right, then one to the left
+for m in list(where["movers"]):
+    if m["go"]:
+        kind, move, head, team, size = m["row"]
+        there = [head, (head + 180) % 360]
+        there.sort(key=lambda h: -math.cos(math.radians(h)))
+        where["movers"] += [dict(row=[kind, move, h, team, size]) for h in there]
+        where["movers"].remove(m)
 rows = []
 C, D = int(180 * scale / 1.5), int(100 * scale / 1.5)     # wide enough for the shadow
 for m in where["movers"]:

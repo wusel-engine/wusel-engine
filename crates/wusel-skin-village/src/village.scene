@@ -1,5 +1,9 @@
 # The village from above, by art/menu/village/scene.py. `at` is the middle of
-# the upper edge of a board; `stand` where the settler waits, and how near.
+# the upper edge of a board; `stand` where the feet of the settler are, and how
+# near that is (0 to 255, see `near` in strips.py).
+#
+# `desk` is what every screen of a table shows. The program makes two layouts
+# of it, with more land below (16:10) or at both sides (21:9): lib.rs.
 
 [layout desk]
 picture = village.start
@@ -15,14 +19,14 @@ at = 828 540
 pin = 0.5 0
 area = 624,286 1000,286 1000,528 624,528
 shows = 643 302 338 201
-stand = 1074,706,210
+stand = 1074,706,143
 ways = left:campaigns right:free up:honours down:options
 
 [place files]
 at = 828 540
 pin = 0.5 0
 area = 624,286 1000,286 1000,528 624,528
-stand = 1074,706,210
+stand = 1074,706,143
 ways = left:campaigns right:free up:honours down:options
 
 [place campaigns]
@@ -30,14 +34,14 @@ at = 256 676
 pin = 0.5 0
 line = 230 676 300 676
 area = 150,300 340,262 610,540 480,630 240,480 150,470
-stand = 556,650,190
+stand = 556,650,132
 ways = right:continue up:replays down:saves
 
 [place free]
 at = 1236 626
 pin = 0.5 0
 area = 1100,400 1240,170 1330,110 1420,170 1540,390 1480,560 1300,620 1100,520
-stand = 1330,730,215
+stand = 1330,730,148
 ways = left:continue right:ranked up:minds down:online
 
 [place ranked]
@@ -45,7 +49,7 @@ at = 1672 716
 pin = 0.5 0
 line = 1640 716 1700 716
 area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,716 1510,640
-stand = 1490,770,225
+stand = 1490,770,155
 ways = left:free up:editor down:people
 
 [place saves]
@@ -53,7 +57,7 @@ at = 486 946
 pin = 0.5 0
 line = 440 946 500 946
 area = 340,830 470,690 630,840 560,940 400,940
-stand = 600,1010,300
+stand = 600,1010,203
 ways = left:news right:options up:campaigns
 
 [place options]
@@ -61,7 +65,7 @@ at = 700 964
 pin = 0.5 0
 line = 670 964 716 964
 area = 640,900 700,790 840,800 830,950 640,960
-stand = 800,1040,310
+stand = 800,1040,209
 ways = left:saves right:online up:continue
 
 [place online]
@@ -69,7 +73,7 @@ at = 906 964
 pin = 0.5 0
 line = 890 964 950 964
 area = 860,880 900,770 1050,860 1010,960 850,960
-stand = 1030,1040,310
+stand = 1030,1040,209
 ways = left:options right:people up:free
 
 [place replays]
@@ -77,7 +81,7 @@ at = 628 206
 pin = 0.5 0
 line = 560 206 640 206
 area = 575,30 670,30 665,200 585,200
-stand = 560,262,40
+stand = 560,262,56
 ways = right:honours down:campaigns
 
 [place honours]
@@ -85,7 +89,7 @@ at = 812 214
 pin = 0.5 0
 line = 760 214 840 214
 area = 740,170 800,24 870,170 806,210
-stand = 740,262,44
+stand = 740,262,56
 ways = left:replays right:minds down:continue
 
 [place minds]
@@ -93,7 +97,7 @@ at = 1016 212
 pin = 0.5 0
 line = 970 212 1110 212
 area = 890,110 1000,60 1080,130 1070,205 890,205
-stand = 1150,252,40
+stand = 1150,252,54
 ways = left:honours right:editor down:free
 
 [place editor]
@@ -101,7 +105,7 @@ at = 1534 196
 pin = 0.5 0
 line = 1500 196 1540 196
 area = 1470,150 1540,108 1604,150 1540,196
-stand = 1440,250,40
+stand = 1440,250,53
 ways = left:minds right:library down:ranked
 
 [place library]
@@ -109,25 +113,25 @@ at = 1694 206
 pin = 0.5 0
 line = 1650 206 1730 206
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
-stand = 1620,270,44
+stand = 1620,270,57
 ways = left:editor right:extra down:credits
 
 [place extra]
 at = 1838 250
 pin = 0.5 0
-stand = 1740,300,48
+stand = 1740,300,63
 ways = left:library down:credits
 
 [place credits]
 at = 1838 297
 pin = 0.5 0
-stand = 1650,380,60
+stand = 1650,380,79
 ways = left:library up:extra down:quit
 
 [place quit]
 at = 1838 344
 pin = 0.5 0
-stand = 1770,420,70
+stand = 1770,420,87
 ways = up:credits down:ranked
 
 [place news]
@@ -140,52 +144,52 @@ ways = right:saves
 at = 1060 806 844 266
 
 [road campaigns continue]
-through = 640,706,205
+through = 640,706,143
 
 [road saves campaigns]
-through = 596,900,260 590,716,205
+through = 596,900,181 590,716,145
 
 [road saves options]
-through = 700,1046,315
+through = 700,1046,210
 
 [road options online]
-through = 900,1046,315
+through = 900,1046,210
 
 [road online continue]
-through = 1070,960,280 1084,800,235
+through = 1070,960,193 1084,800,161
 
 [road free continue]
-through = 1200,716,208
+through = 1200,716,145
 
 [road free ranked]
-through = 1420,760,222
+through = 1420,760,154
 
 [road replays campaigns]
-through = 556,400,90 566,560,150
+through = 556,400,83 566,560,114
 
 [road replays honours]
-through = 650,256,42
+through = 650,256,54
 
 [road honours minds]
-through = 1000,258,42
+through = 1000,258,55
 
 [road minds free]
-through = 1130,330,80 1090,560,160 1100,700,205
+through = 1130,330,69 1090,560,114 1100,700,142
 
 [road editor minds]
-through = 1300,250,40
+through = 1300,250,53
 
 [road editor library]
-through = 1530,262,42
+through = 1530,262,56
 
 [road library extra]
-through = 1680,290,46
+through = 1680,290,61
 
 [road extra credits]
-through = 1730,340,56
+through = 1730,340,71
 
 [road credits quit]
-through = 1720,400,64
+through = 1720,400,83
 
 [layout phone]
 picture = village.start-phone
@@ -201,63 +205,63 @@ at = 905 478
 pin = 0.5 0
 area = 660,150 1150,150 1150,470 660,470
 shows = 681 170 448 267
-stand = 1246,722,210
+stand = 1246,722,136
 ways = left:campaigns right:free down:saves
 
 [place files]
 at = 905 478
 pin = 0.5 0
 area = 660,150 1150,150 1150,470 660,470
-stand = 1246,722,210
+stand = 1246,722,136
 ways = left:campaigns right:free down:saves
 
 [place campaigns]
 at = 268 794
 pin = 0.5 0
 area = 100,340 320,240 560,560 500,700 180,520 100,560
-stand = 566,772,220
+stand = 566,772,143
 ways = right:continue down:news
 
 [place free]
 at = 1500 640
 pin = 0.5 0
 area = 1240,420 1420,60 1640,60 1810,400 1740,560 1500,640 1250,560
-stand = 1740,800,230
+stand = 1740,800,147
 ways = left:continue right:ranked down:options
 
 [place ranked]
 at = 2110 676
 pin = 0.5 0
 area = 1900,420 2030,340 2200,340 2320,420 2320,590 2120,690 1900,600
-stand = 1840,800,232
+stand = 1840,800,147
 ways = left:free up:people down:more
 
 [place online]
 at = 800 960
 pin = 0.5 0
 area = 690,860 780,690 1010,820 950,960 680,960
-stand = 990,1050,310
+stand = 990,1050,182
 ways = left:news right:saves up:continue
 
 [place saves]
 at = 1240 960
 pin = 0.5 0
 area = 1060,850 1230,670 1450,830 1330,960 1110,960
-stand = 1420,1054,310
+stand = 1420,1054,182
 ways = left:online right:options up:continue
 
 [place options]
 at = 1650 960
 pin = 0.5 0
 area = 1540,880 1640,740 1870,780 1820,950 1540,950
-stand = 1840,1050,310
+stand = 1840,1050,182
 ways = left:saves right:more up:free
 
 [place more]
 at = 2070 960
 pin = 0.5 0
 area = 1960,800 2170,790 2170,960 1960,960
-stand = 2240,1050,310
+stand = 2240,1050,182
 ways = left:options up:ranked
 
 [place news]
@@ -269,25 +273,25 @@ ways = right:online up:campaigns
 at = 1940 20 450 320
 
 [road campaigns continue]
-through = 720,760,215
+through = 720,760,141
 
 [road continue free]
-through = 1500,770,222
+through = 1500,770,143
 
 [road free ranked]
-through = 1790,810,232
+through = 1790,810,148
 
 [road ranked more]
-through = 1880,900,260 1900,1040,308
+through = 1880,900,161 1900,1040,180
 
 [road online saves]
-through = 1080,1052,310
+through = 1080,1052,182
 
 [road saves options]
-through = 1560,1054,310
+through = 1560,1054,182
 
 [road options more]
-through = 1960,1048,310
+through = 1960,1048,182
 
 [road online campaigns]
-through = 600,930,270
+through = 600,930,165
