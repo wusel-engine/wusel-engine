@@ -14,8 +14,8 @@ use crate::{
 
 /// The step for a scale up to `high` with at most `parts` parts: 1, 2 or 5 with zeros.
 fn step(high: u32, parts: u32) -> u32 {
-    let all = (0..9).flat_map(|zeros| [1, 2, 5].map(|n| n * 10u32.pow(zeros)));
-    all.into_iter().find(|s| high.div_ceil(*s) <= parts).unwrap_or(high)
+    let mut all = (0..9).flat_map(|zeros| [1, 2, 5].map(|n| n * 10u32.pow(zeros)));
+    all.find(|s| high.div_ceil(*s) <= parts).unwrap_or(high)
 }
 
 /// Seconds from the left of the curves to their right.

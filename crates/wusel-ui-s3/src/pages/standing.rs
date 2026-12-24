@@ -56,10 +56,16 @@ fn inside(window: Rect) -> Rect {
     rect(window.x + EDGE, window.y + EDGE + HEAD, window.w - 2 * EDGE, window.h - 2 * EDGE - HEAD)
 }
 
-/// Height of a table's head; at least: height of a row, widths of the names and of a column.
-fn measures(look: &Look, size: Size) -> (i32, i32, i32, i32) {
-    let two = 2 * look.height(Font::Small, size) + 4;
-    (two, look.height(Font::Text, size) + 2, size.px(110), size.px(56))
+/// Height of a table's head, and at least of a row.
+fn heights(look: &Look, size: Size) -> (i32, i32) {
+    (2 * look.height(Font::Small, size) + 4, look.height(Font::Text, size) + 2)
+}
+
+/// Width of the names, and at least of a column: no word of its head is cut.
+fn widths(look: &Look, size: Size, t: &Sums) -> (i32, i32) {
+    let names = t.rows.iter().map(|r| look.width(Font::Text, size, &r.1) + 12).max().unwrap_or(0);
+    let words = t.columns.iter().flat_map(|c| c.split_whitespace()).map(|w| look.width(Font::Small, size, w) + 8);
+    (names.clamp(size.px(60), size.px(110)), words.max().unwrap_or(0).clamp(size.px(56), size.px(140)))
 }
 
 /// `all` things in equal parts of at most `most`.
@@ -69,8 +75,9 @@ fn parts(all: usize, most: usize) -> Vec<Range<usize>> {
 }
 
 fn leaves(look: &Look, size: Size, at: Rect, s: &Standing) -> Vec<Leaf> {
-    let (head, row, name, column) = measures(look, size);
+    let (head, row) = heights(look, size);
     let of = |(table, t): (usize, &Sums)| {
+        let (name, column) = widths(look, size, t);
         let columns = parts(t.columns.len(), ((at.w - name) / column).max(1) as usize);
         let rows = parts(t.rows.len(), ((at.h - head - 4) / row).max(1) as usize);
         let leaf = move |rows: Range<usize>| {
@@ -89,7 +96,7 @@ pub fn count(look: &Look, view: (i32, i32), large: Option<Size>, s: &Standing) -
 }
 
 fn table(look: &Look, size: Size, at: Rect, t: &Sums, columns: Range<usize>, rows: Range<usize>) -> Item {
-    let (head, row, name, _) = measures(look, size);
+    let ((head, row), (name, _)) = (heights(look, size), widths(look, size, t));
     let each = (at.w - name) / columns.len().max(1) as i32;
     let of = |r: &(_, String, Vec<String>)| {
         let values = columns.clone().map(|c| r.2.get(c).cloned().unwrap_or_default());
@@ -196,6 +203,7 @@ pub fn sheet(cx: &Ctx, view: (i32, i32), large: Size) -> Sheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::Color;
 
     #[test]
     fn parts_are_equal() {
@@ -204,6 +212,23 @@ mod tests {
         assert_eq!(of(7, 7), [(0, 7)]);
         assert_eq!(of(21, 10), [(0, 7), (7, 14), (14, 21)]);
         assert_eq!((of(0, 3), of(1, 0)), (vec![(0, 0)], vec![(0, 1)]));
+    }
+
+    #[test]
+    fn columns_are_as_wide_as_their_words() {
+        let look = Look::plain();
+        let of = |columns: &[&str]| Sums {
+            columns: columns.iter().map(|c| c.to_string()).collect(),
+            rows: vec![(Color::default(), "Livia".into(), vec!["7".into(); columns.len()])],
+            ..Sums::default()
+        };
+        for size in [Size::Small, Size::Medium, Size::Large] {
+            let word = "Schwertkämpfer";
+            let (name, column) = widths(&look, size, &of(&["Land", word]));
+            assert!(column > look.width(Font::Small, size, word) + 6 || column == size.px(140), "{size:?}: {column}");
+            assert!(name > look.width(Font::Text, size, "Livia"));
+            assert!(widths(&look, size, &of(&["Land"])).1 < column);
+        }
     }
 
     #[test]
