@@ -5,6 +5,7 @@
 //! meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
+use crate::session::Session;
 use crate::{Args, Running, options};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
@@ -20,6 +21,42 @@ pub struct Over {
     mouse: Option<WindowEvent>,
     /// The keys like Shift that are held, if that changed.
     held: Option<WindowEvent>,
+    /// They only ask whether this player gives up.
+    asks: Option<u8>,
+}
+
+/// Player `player` wants to give up: is he sure?
+pub(crate) fn ask_give_up(r: &mut Running, player: u8) {
+    open(r);
+    if let Some(o) = r.over.as_mut().filter(|o| o.home.is_none()) {
+        o.asks = Some(player);
+    }
+}
+
+fn session(r: &mut Running) -> Option<&mut Session> {
+    // (beside a scene the table has none of its own)
+    match r.table.as_mut() {
+        Some(t) => Some(&mut t.session),
+        None => r.scene.as_mut().map(|sc| &mut sc.session),
+    }
+}
+
+/// Who at this screen can give up, by name.
+fn may_give_up(r: &mut Running) -> Vec<(u8, String)> {
+    let tables = [r.table.as_ref(), r.beside.as_ref().map(|b| &b.play)];
+    let seats: Vec<_> = tables.into_iter().flatten().flat_map(|t| t.seats.clone()).collect();
+    let Some(session) = session(r).filter(|s| !s.is_replay() && !options::campaign()) else { return Vec::new() };
+    let mut names = crate::table::names(session, &seats);
+    let players = session.local_players();
+    let able = players.into_iter().filter(|p| session.running().giving_up(*p).is_some());
+    able.map(|p| (p, names.remove(&p).unwrap_or_else(|| tr!("player-number", n = u32::from(p))))).collect()
+}
+
+fn give_up(r: &mut Running, player: u8) {
+    let Some(session) = session(r) else { return };
+    if let Some(order) = session.running().giving_up(player) {
+        session.command(player, order);
+    }
 }
 
 /// Somebody in the match asked for them.
@@ -54,7 +91,7 @@ pub(crate) fn ask(r: &mut Running) -> bool {
     let (to, from) = channel();
     let size = (r.config.width, r.config.height);
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
-    r.over = Some(Over { coming: Some(from), home: None, mouse: None, held: None });
+    r.over = Some(Over { coming: Some(from), home: None, mouse: None, held: None, asks: None });
     true
 }
 
@@ -89,10 +126,15 @@ pub(crate) fn look(r: &mut Running) {
     o.coming = None;
     unsay(r);
     let size = (r.config.width, r.config.height);
+    let givers = may_give_up(r);
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
+            home.menu.world.may_give_up = givers;
             home.over_match();
             if let Some(o) = r.over.as_mut() {
+                if let Some(player) = o.asks {
+                    home.ask_give_up(player);
+                }
                 o.home = Some(Box::new(home));
             }
             let_go(r);
@@ -229,12 +271,15 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     window::follow(r);
     let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return Vec::new() };
     let acts = home.frame(dt.min(1.0), size);
-    let done = home.is_done();
+    // whoever came for the question has his answer
+    let answered = r.over.as_ref().is_some_and(|o| o.asks.is_some()) && home.menu.asking().is_none();
+    let done = home.is_done() || answered || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
     // the client does what they ask for in the place where it knows them
     let menu = r.home.replace(*home);
     for a in acts {
         match a {
             Act::Display | Act::Fullscreen | Act::ChooseFolder(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
+            Act::GiveUp(player) => give_up(r, player),
             // (into another match only from the menu)
             _ => {}
         }

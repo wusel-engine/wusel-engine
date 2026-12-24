@@ -392,6 +392,10 @@ impl Table for Screen {
         self.table.banner(text);
     }
 
+    fn sign(&mut self, text: Option<(String, bool)>) {
+        self.table.sign(text);
+    }
+
     fn mute(&mut self, on: bool) {
         self.table.mute(on);
         if let Some(speaker) = &mut self.speaker {

@@ -13,6 +13,7 @@ pub mod keys;
 mod military;
 mod own_names;
 mod panels;
+pub(crate) mod peace;
 mod saves;
 pub mod script;
 mod sidebars;
@@ -94,6 +95,8 @@ pub(super) enum Local {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The player has had enough of the match.
+    GiveUp,
 }
 
 impl Extra {
@@ -167,6 +170,8 @@ pub enum UiEvent {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The same pages, with the question whether he gives up.
+    GiveUp,
 }
 
 /// What the context panel shows.
@@ -297,6 +302,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// Nobody plays here: a replay, or a match of others.
+    pub watches: bool,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -491,6 +498,7 @@ impl Ui {
             pages: HashMap::new(),
             sel: Sel::default(),
             economy: false,
+            watches: false,
             view_center: None,
             minimap_mask: 7,
             snap: panels::Snap::default(),
@@ -952,6 +960,7 @@ impl Ui {
                 }
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
                 None => {}
             }
             return Some(match e.goto {

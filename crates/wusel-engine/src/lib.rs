@@ -804,6 +804,10 @@ pub fn launch_game(
     };
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
+    if wusel_match::setup::is_campaign_map(&l.map) {
+        // (nobody has agreed on anything there)
+        game.tweaks.agreed = Default::default();
+    }
     Ok((session::Session::local(game.into(), 1), texture_set))
 }
 
@@ -3486,6 +3490,10 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             }
         }
         ui::UiEvent::Settings => home::over::open(r),
+        ui::UiEvent::GiveUp => {
+            let player = r.scene.as_ref().map_or(0, |sc| sc.player);
+            home::over::ask_give_up(r, player);
+        }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {

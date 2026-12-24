@@ -409,6 +409,9 @@ impl HostMap {
                 };
                 let mut g = wusel_game::game::Game::from_map(map, rules)?;
                 g.tweaks = crate::options::tweaks();
+                if is_campaign_map(&self.path) {
+                    g.tweaks.agreed = Default::default();
+                }
                 g.into()
             }
             _ => {

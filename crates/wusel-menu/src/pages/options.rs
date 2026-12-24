@@ -5,6 +5,7 @@
 use crate::{
     menu::{Menu, Over, Question, Then},
     out::Out,
+    pages::named,
     world::*,
 };
 use wusel_input::action::Action;
@@ -261,6 +262,12 @@ impl Menu {
         if self.world.presets.get(self.world.preset).is_some_and(|p| !p.built_in) && self.world.preset_fixed.is_none() {
             more.push(self.small("reset", "reset-options", None));
         }
+        for (player, name) in &self.world.may_give_up {
+            let button = self.small(&format!("give-up:{player}"), "give-up", None);
+            // (several share the screen)
+            let text = format!("{}: {name}", button.name);
+            more.push(if self.world.may_give_up.len() > 1 { named(button, &text) } else { button });
+        }
         p.with("more", self.small_items("options-more", more))
             .with("help", Body::Explain(3))
             .hint(Action::Search, &self.t("search"))
@@ -280,6 +287,11 @@ impl Menu {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
             }
+            (What::Press, _) if name.starts_with("give-up:") => {
+                if let Ok(player) = name["give-up:".len()..].parse() {
+                    self.ask_give_up(ui, player);
+                }
+            }
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
             (What::Press, _) if self.world.options.iter().any(|o| name.strip_prefix("opt:") == Some(&o.key) && !o.peoples.is_empty()) => {
                 self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat));
@@ -293,6 +305,16 @@ impl Menu {
             }
             _ => _ = self.follow(ui, e, name),
         }
+    }
+
+    /// Whether this player is sure that he gives up.
+    pub fn ask_give_up(&mut self, ui: &mut Ui, player: u8) {
+        let Some((_, name)) = self.world.may_give_up.iter().find(|p| p.0 == player) else { return };
+        let mut q = self.question("ask-give-up", "ask-give-up-text", &["no", "give-up"]);
+        if self.world.may_give_up.len() > 1 {
+            q.title = format!("{name}: {}", q.title);
+        }
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::GiveUp(player)])));
     }
 
     /// All about one option, and a way back to the usual value.

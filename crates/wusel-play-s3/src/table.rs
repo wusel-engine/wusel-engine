@@ -150,6 +150,8 @@ pub struct Table {
     device: wgpu::Device,
     queue: wgpu::Queue,
     banner: Option<String>,
+    /// How long the peace lasts, for example. `true`: a warning.
+    sign: Option<(String, bool)>,
     size: (u32, u32),
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
@@ -205,6 +207,7 @@ impl Table {
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
+            sign: None,
             size: (640, 480),
             area: None,
             part: 0.0,
@@ -586,6 +589,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// A small sign at the top that stays until it is taken away; `true`: a warning.
+    pub fn sign(&mut self, text: Option<(String, bool)>) {
+        self.sign = text;
     }
 
     /// No sounds while the window is in the background.
@@ -1283,7 +1291,7 @@ impl Table {
         draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
-        overlay::texts(place, a, self.banner.as_deref(), &mut above);
+        overlay::texts(place, a, self.banner.as_deref(), self.sign.as_ref(), &mut above);
         if self.places.len() > 1 {
             overlay::frame(place, &mut above);
         }

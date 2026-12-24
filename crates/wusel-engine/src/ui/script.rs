@@ -40,6 +40,8 @@ pub struct ScriptUi {
     pub tutorial: [String; 2],
     /// Clock: `Some(0)` elapsed time, `Some(s)` countdown to game second s.
     pub clock: Option<i32>,
+    /// The peace the players have agreed on.
+    pub(super) peace: Option<wusel_match::agreed::Peace>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -582,6 +584,7 @@ impl Ui {
                 false,
             );
         }
+        self.draw_peace(device, queue, cache, batch, white);
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {
             let r = self.banner_rect();

@@ -98,6 +98,8 @@ pub struct World {
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+    /// The pages lie over a match, and these players of it, by name, can give up.
+    pub may_give_up: Vec<(u8, String)>,
 }
 
 /// What this machine can bear, for warnings only.

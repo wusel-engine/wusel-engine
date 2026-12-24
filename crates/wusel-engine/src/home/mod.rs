@@ -80,6 +80,8 @@ pub enum Act {
     ChooseFolder(String),
     /// Put the system's pointer there.
     Pointer(f32, f32),
+    /// This player has had enough of the match below.
+    GiveUp(u8),
     Quit,
 }
 
@@ -488,6 +490,10 @@ impl Home {
         // a mission has the options of its campaign
         self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
         self.open("options");
+    }
+
+    pub fn ask_give_up(&mut self, player: u8) {
+        self.menu.ask_give_up(&mut self.ui, player);
     }
 
     /// Whoever came for the settings has left them.

@@ -1237,6 +1237,7 @@ impl Scene {
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.ui.watches = self.session.is_replay();
         self.mil.critters.center = self.ui.view_center;
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
@@ -2756,6 +2757,8 @@ impl Scene {
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
                 self.ui.push_warning(name, at, kind);
+            } else if let Some(text) = crate::warnings::own_words(what) {
+                self.ui.push_message(text, None, true);
             }
         }
         // sounds of vehicle / Dark Tribe events

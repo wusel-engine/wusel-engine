@@ -98,6 +98,8 @@ pub struct Table {
     pub input: Input,
     renderer: Renderer,
     banner: Option<String>,
+    /// How long the peace lasts, for example. `true`: a warning.
+    sign: Option<(String, bool)>,
     size: (u32, u32),
     observed: Vec<Observed>,
     /// The part of the window that is theirs: [`Table::keep_to`].
@@ -234,6 +236,7 @@ impl Table {
             input,
             renderer: Renderer::new(&gpu.device, format, art),
             banner: None,
+            sign: None,
             size: (640, 480),
             observed: Vec::new(),
             area: None,
@@ -500,6 +503,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// A small sign at the top that stays until it is taken away; `true`: a warning.
+    pub fn sign(&mut self, text: Option<(String, bool)>) {
+        self.sign = text;
     }
 
     /// No sounds while the window is in the background.
@@ -1436,7 +1444,7 @@ impl Table {
         draws.extend(place.ui.paint(&game));
         let mut above = Painter::new(&a.shared.look);
         overlay::hints(place, a, &self.input, &mut above);
-        overlay::texts(place, a, self.banner.as_deref(), &mut above);
+        overlay::texts(place, a, self.banner.as_deref(), self.sign.as_ref(), &mut above);
         if self.places.len() > 1 || self.area.is_some() {
             overlay::frame(place, &mut above);
         }
