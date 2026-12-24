@@ -244,9 +244,9 @@ map-show-owners-help = Чья это земля в начале игры.
 # Mirror images
 
 map-symmetry-none = Без зеркала
-map-symmetry-diagonal = По одной диагонали
-map-symmetry-anti-diagonal = По другой диагонали
-map-symmetry-both-diagonals = По обеим диагоналям
+map-symmetry-diagonal = Одна диагональ
+map-symmetry-anti-diagonal = Другая диагональ
+map-symmetry-both-diagonals = Обе диагонали
 map-symmetry-half-turn = Пол-оборота
 map-symmetry-left-right = Слева и справа
 map-symmetry-up-down = Сверху и снизу
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Поворот на треть
 map-symmetry-sixth-turns = Поворот на шестую
 map-symmetry-quarter-turns = Поворот на четверть
 map-symmetry-parts = Равных частей: { $n }
-map-symmetry-not = На этой карте невозможно
 map-why-slanted = Карты этой игры наклонены, такое зеркало к ним не подходит.
 map-why-not-slanted = Только для наклонных карт, как в Settlers III и IV.
 map-why-six = У каждого места шесть соседей, поворот на четверть невозможен.

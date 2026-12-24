@@ -101,7 +101,7 @@ impl Menu {
             rules.push(entry("mirrored", "repeat-mirrored", Value::Switch(r.mirrored)));
         }
         rules.push(entry("as-needed", "repeat-as-needed", Value::Switch(r.as_needed)));
-        p = p.with("rules", Body::Options(rules.into()));
+        p = p.with("list", Body::Options(rules.into()));
         p = p.with("act", Body::Items(Items::new("repeat-act", vec![self.main("done", "starts-done", Some(Sign::Check))])));
         if host {
             let mut more = vec![self.small("one-more", "computer-more", Some(Sign::Computer))];

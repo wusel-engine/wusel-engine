@@ -178,7 +178,8 @@ fn both_sides_at_once() {
             }
         }
         p.click(id("symmetry"));
-        assert!(p.reads("Not possible on this map") || game == Game::S4, "{:?}", p.texts());
+        // only what a map of this game can have
+        assert_eq!((p.has("symmetry:left-right"), p.has("symmetry:diagonal")), (game == Game::S2, game == Game::S4));
     }
 }
 
@@ -200,6 +201,13 @@ fn equal_parts_and_larger_land() {
         p.click(id("tiles-fit"));
         let (w, h) = p.desk.doc().size();
         assert!(w % 3 == 0 && h % 2 == 0 && w.abs_diff(side) < 24, "{game:?}: {w} × {h}");
+        // some would need another size
+        if game != Game::S2 && w != h {
+            p.click(id("symmetry"));
+            p.click(id("symmetry:diagonal"));
+            assert!(p.has("symmetries") && p.reads("as wide as it is high"), "{game:?}: {:?}", p.texts());
+            p.key(Key::Escape);
+        }
         // and what is painted now appears in each part
         p.key(Key::Escape);
         p.key(Key::Digit2);
