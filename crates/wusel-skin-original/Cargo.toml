@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 log = "0.4"
 wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
 wusel-input = { path = "../wusel-input", default-features = false }
 wusel-match = { path = "../wusel-match" }

@@ -10,7 +10,7 @@ use wusel_match::{GameId, files};
 use wusel_menu::{usual::Usual, world::tag};
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
-use wusel_skin_original::{GAMES, Original};
+use wusel_skin_original::{GAMES, Original, language_of};
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -21,8 +21,8 @@ use wusel_ui::skin::{Plain, Skin};
 pub(super) enum Which {
     /// By the number of the option `menu`. 0: the plain one, if no original game can lend its own.
     Ours(i32),
-    /// Of this game, with its name in German or not.
-    Original(GameId, bool),
+    /// Of this game, with its name in one of its own languages.
+    Original(GameId, &'static str),
 }
 
 /// What the player has asked for; the look follows from it and the games that are here.
@@ -30,7 +30,7 @@ pub(super) enum Which {
 pub(super) struct Asked {
     option: i32,
     game: Option<String>,
-    german: bool,
+    language: &'static str,
 }
 
 /// This game can lend its menu.
@@ -52,15 +52,15 @@ impl Asked {
     /// Cheap enough for every picture.
     pub fn now() -> Asked {
         match options::value("menu") {
-            0 => Asked { option: 0, game: settings::get().original, german: crate::tr::language() == "de" },
-            option => Asked { option, game: None, german: false },
+            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()) },
+            option => Asked { option, game: None, language: "" },
         }
     }
 
     /// Looks at the disk. `over`: the game of the match that runs behind the pages.
     pub fn which(&self, over: Option<GameId>) -> Which {
         match self.option {
-            0 => original(over).map_or(Which::Ours(0), |g| Which::Original(g, self.german)),
+            0 => original(over).map_or(Which::Ours(0), |g| Which::Original(g, self.language)),
             n => Which::Ours(n),
         }
     }
@@ -84,10 +84,10 @@ impl Which {
     pub fn name(self) -> String {
         match self {
             Which::Ours(n) => n.to_string(),
-            Which::Original(g, german) => {
+            Which::Original(g, language) => {
                 let mut h = DefaultHasher::new();
                 files::folder(g).hash(&mut h);
-                format!("{}{}{:x}", tag(g), if german { "de" } else { "" }, h.finish() as u32)
+                format!("{}{language}{:x}", tag(g), h.finish() as u32)
             }
         }
     }
@@ -104,8 +104,7 @@ impl Which {
             Which::Ours(3) => Rc::new(Toybox::new("Wusel Engine", unit)),
             Which::Ours(4) => Rc::new(Village::new()),
             Which::Ours(5) => Rc::new(Oak::new()),
-            Which::Original(g, german) => {
-                let language = if german { "de" } else { "en" };
+            Which::Original(g, language) => {
                 match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
                     Some(o) => Rc::new(o),
                     // (they are gone since then)

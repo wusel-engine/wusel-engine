@@ -79,7 +79,7 @@ impl Stage {
     }
 }
 
-/// A page of the original, 600 pixels high, on a screen: places are its pixels from the upper left.
+/// A page of the original on a screen: places are its pixels from the upper left.
 pub struct Ground {
     pub stage: Stage,
     /// Units per pixel of the original.
@@ -95,13 +95,18 @@ pub struct Ground {
 }
 
 impl Ground {
-    /// `cut`: so many pixels above and below may leave a low screen.
+    /// 600 pixels high. `cut`: so many of them above and below may leave a low screen.
     pub fn new(room: &Room, cut: (f32, f32)) -> Ground {
+        Ground::of((560.0, 600.0), room, cut)
+    }
+
+    /// The page is so high, and needs so much of its width.
+    pub fn of((broad, high): (f32, f32), room: &Room, cut: (f32, f32)) -> Ground {
         let low = room.h < 820.0;
         let cut = if low { cut } else { (0.0, 0.0) };
         // (upright the page is stretched: it has to be wide enough for words)
-        let z = (room.screen.h / (600.0 - cut.0 - cut.1)).min(room.screen.w / 560.0);
-        let h = (room.screen.h / z + cut.0 + cut.1).max(600.0);
+        let z = (room.screen.h / (high - cut.0 - cut.1)).min(room.screen.w / broad);
+        let h = (room.screen.h / z + cut.0 + cut.1).max(high);
         Ground { stage: Stage::new(room), z, w: room.screen.w / z, h, x: room.screen.x, y: room.screen.y - cut.0 * z, low }
     }
 

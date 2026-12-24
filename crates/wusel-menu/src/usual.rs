@@ -683,7 +683,7 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         }
         (None, say) => left.extend(say.map(|s| skin::part(&s.body, room))),
     }
-    let act = parts.take("act");
+    let mut act = parts.take("act");
     let help = parts.take("help");
     let map = parts.take("map");
     if let (Some(p), true) = (&map, low) {
@@ -698,13 +698,25 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     }
     under.extend(parts.0.drain(..).map(|p| aside(p, room, low)));
     right.push(scroll(page.id.at(2), column(under).gap(12.0)));
+    // (a corner that is taken is as low as the help)
+    let taken = act.take_if(|p| !low && matches!(p.body, Body::Own(_)));
     right.extend(act.map(|p| aside(p, room, low)));
     let left = column(left).width(Len::Fill(2.0)).tall();
     out.push(row(vec![left, column(right).width(Len::Fill(1.0)).tall()]).gap(28.0).fill());
     if !low {
         let mut foot: Vec<Node> = help.map(|h| skin::part(&h.body, room).wide()).into_iter().collect();
         foot.extend(skin::hints(page));
-        out.push(turning(foot).gap(28.0));
+        let foot = match taken {
+            Some(p) => {
+                if foot.is_empty() {
+                    foot.push(space().wide());
+                }
+                foot.push(aside(p, room, low));
+                row(foot)
+            }
+            None => turning(foot),
+        };
+        out.push(foot.gap(28.0));
     }
     out
 }

@@ -171,6 +171,46 @@ pub fn endless(i: &Image, c: Cut, (over_x, over_y): (u32, u32)) -> Image {
     out
 }
 
+/// As a mirror shows it.
+pub fn mirrored(i: &Image) -> Image {
+    let mut out = empty(i.w, i.h);
+    for y in 0..i.h as i32 {
+        for x in 0..i.w as i32 {
+            set(&mut out, i.w as i32 - 1 - x, y, pixel(i, x, y));
+        }
+    }
+    out
+}
+
+/// What goes on at the left of a picture, so wide: its first `of` columns to and fro.
+pub fn onward(i: &Image, w: u32, of: u32) -> Image {
+    let mut out = empty(w, i.h);
+    let of = of.clamp(1, i.w.max(1));
+    for n in 0..w {
+        let there = n % (2 * of);
+        let from = if there < of { there } else { 2 * of - 1 - there };
+        lay(&mut out, i, Cut(from as i32, 0, 1, i.h), ((w - 1 - n) as i32, 0), Fade::NONE);
+    }
+    out
+}
+
+/// So wide and high, of a pattern that repeats itself.
+pub fn tiled(i: &Image, w: u32, h: u32) -> Image {
+    let mut out = empty(w, h);
+    for y in (0..h).step_by(i.h.max(1) as usize) {
+        for x in (0..w).step_by(i.w.max(1) as usize) {
+            put(&mut out, i, (x as i32, y as i32));
+        }
+    }
+    out
+}
+
+/// It lets so much of what is below through.
+pub fn thin(mut i: Image, seen: f32) -> Image {
+    i.rgba.chunks_exact_mut(4).for_each(|p| p[3] = (f32::from(p[3]) * seen).round() as u8);
+    i
+}
+
 /// Lying on its left side.
 pub fn turned(i: &Image) -> Image {
     let mut out = empty(i.h, i.w);
@@ -312,5 +352,15 @@ mod tests {
         assert!(last[0].abs_diff(first[0]) < 12, "{last:?} {first:?}");
         let (last, first) = (pixel(&e, 20, 27), pixel(&e, 20, 0));
         assert!(last[1].abs_diff(first[1]) < 12, "{last:?} {first:?}");
+    }
+
+    #[test]
+    fn a_picture_goes_on_to_the_left() {
+        let i = Image { w: 3, h: 1, rgba: [1u8, 2, 3].iter().flat_map(|v| [*v, 0, 0, 255]).collect() };
+        let reds = |i: &Image| i.rgba.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>();
+        assert_eq!(reds(&onward(&i, 5, 2)), [1, 1, 2, 2, 1]);
+        assert_eq!(reds(&mirrored(&i)), [3, 2, 1]);
+        assert_eq!(reds(&tiled(&i, 5, 1)), [1, 2, 3, 1, 2]);
+        assert_eq!(thin(i, 0.5).rgba[3], 128);
     }
 }

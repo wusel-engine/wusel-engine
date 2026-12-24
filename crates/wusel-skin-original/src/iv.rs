@@ -29,6 +29,8 @@ const TILE: u32 = 324;
 /// Of the left end and the right end.
 const LEFT: u32 = 250;
 const RIGHT: u32 = 240;
+/// Over so many pixels one passes over into the next.
+const JOINT: u32 = 40;
 /// The highest and lowest line anything may stand on, and how far from the sides.
 const TOP: f32 = 90.0;
 const LOW: f32 = 548.0;
@@ -44,12 +46,10 @@ const PLATE_ENDS: (u32, u32) = (84, 78);
 pub const STRETCHED: [&str; 5] = ["iv.ground", "iv.left", "iv.right", "iv.title-mid", "iv.plate-mid"];
 
 /// The figures that stand on some pages: name, picture, which part of it.
-const FIGURES: [(&str, usize, Cut); 5] = [
+const FIGURES: [(&str, usize, Cut); 3] = [
     ("iv.heroes", 44, Cut(64, 24, 552, 528)),
     ("iv.boy", 47, Cut(36, 24, 226, 525)),
     ("iv.boy-shows", 46, Cut(36, 24, 384, 525)),
-    ("iv.boy-open", 45, Cut(176, 90, 466, 459)),
-    ("iv.monk", 41, Cut(36, 96, 428, 453)),
 ];
 
 /// The files of the start pages are there.
@@ -69,10 +69,10 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     let (board, menu) = (whole(42)?, whole(44)?);
 
     let plain = plain(&board, &menu, &get)?;
-    p.add("iv.left", art::crop(&plain, Cut(0, 0, LEFT, 600)));
+    p.add("iv.left", art::faded(art::crop(&plain, Cut(0, 0, LEFT + JOINT, 600)), Fade { right: JOINT, ..Fade::NONE }));
     let mut tile = art::crop(&plain, Cut(LEFT as i32, 0, TILE, 600));
     // its end goes on in its beginning
-    art::lay(&mut tile, &plain, Cut((LEFT + TILE) as i32, 0, 40, 600), (0, 0), Fade { right: 40, ..Fade::NONE });
+    art::lay(&mut tile, &plain, Cut((LEFT + TILE) as i32, 0, JOINT, 600), (0, 0), Fade { right: JOINT, ..Fade::NONE });
     p.add("iv.ground", tile);
     let right = art::crop(&plain, Cut((800 - RIGHT) as i32, 0, RIGHT, 600));
     p.add("iv.right", art::faded(right, Fade { left: 60, ..Fade::NONE }));
@@ -94,7 +94,11 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     }
 
     for (name, n, cut) in FIGURES {
-        p.add(name, art::faded(art::crop(&whole(n)?, cut), Fade::all(12)));
+        let mut all = whole(n)?;
+        if n != FIGURES[0].1 {
+            without_title(&mut all);
+        }
+        p.add(name, art::faded(art::crop(&all, cut), Fade::all(12)));
     }
     p.add("iv.logo", get(if german { 130 } else { 131 })?);
 
@@ -160,6 +164,8 @@ fn plain(board: &Image, menu: &Image, get: Get) -> Result<Image, String> {
     art::lay(&mut p, menu, Cut(596, 490, 138, 110), (596, 490), Fade { bottom: 0, ..Fade::all(8) });
     art::lay(&mut p, menu, Cut(490, 548, 120, 52), (490, 548), Fade { left: 6, right: 6, ..Fade::NONE });
     art::lay(&mut p, board, Cut(490 - TILE as i32, 490, 116, 60), (490, 490), Fade { bottom: 0, ..Fade::all(8) });
+    // (below its figures the dark line is another one)
+    art::lay(&mut p, board, Cut(300, 545, 120, 13), (490, 545), Fade { top: 3, ..Fade::NONE });
     decorate(&mut p, (0, 0), get)?;
     Ok(p)
 }
@@ -173,6 +179,20 @@ fn buttons(p: &mut Pieces, name: &str, up: Image, down: Image) {
     p.add(&of("-lit"), art::lit(&up, 1.4));
     p.add(&of("-down"), down);
     p.add(name, up);
+}
+
+/// Beside the heads of the figures begins the cartouche with the title: nothing is left of it.
+fn without_title(i: &mut Image) {
+    for y in 0..106u32 {
+        let from = 205 + y.saturating_sub(55) * 3 / 4;
+        for x in from..i.w {
+            // soft at its edge
+            let seen = 1.0 - ((x - from + 1) as f32 / 6.0).min(((106 - y) as f32) / 6.0).min(1.0);
+            if let Some(a) = i.rgba.get_mut(((y * i.w + x) * 4 + 3) as usize) {
+                *a = (f32::from(*a) * seen) as u8;
+            }
+        }
+    }
 }
 
 /// The sunken field for lists, its inside as wide as the moss repeats itself.
@@ -232,7 +252,7 @@ fn ground(room: &Room) -> Ground {
     let mut b = Ground::new(room, (9.0, 13.0));
     let (w, h) = (b.w, b.h);
     b.repeated("iv.ground", (LEFT as f32, w - RIGHT as f32 + 60.0), TILE as f32, 0.0, h);
-    b.stretched("iv.left", 0.0, 0.0, LEFT as f32 + 1.0, h);
+    b.stretched("iv.left", 0.0, 0.0, (LEFT + JOINT) as f32, h);
     b.stretched("iv.right", w - RIGHT as f32, 0.0, RIGHT as f32, h);
     b
 }
@@ -290,7 +310,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         let reach = (room.finger / z).max(47.0);
         if let Some(word) = &page.back {
             let stone = picture(id("iv.back"), 43.0 * z, 65.0 * z).stages("iv.back-lit", "", "").anchor(0.5, 0.5);
-            let n = press(BACK, stack(vec![stone]).fill()).look("stone").key(Action::Back).help(word);
+            let n = press(BACK, stack(vec![stone]).fill()).look("stone").key(Action::Back).hint_over().help(word);
             b.put(n, left + 40.0 - reach / 2.0, 514.0, reach, 69.0);
         }
         if let Some(i) = act {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The menus as the original games had them: every page of ours in the look of
-//! Settlers III or IV. Nothing of the games is in here: backgrounds, buttons and
+//! Settlers II, III or IV. Nothing of the games is in here: backgrounds, buttons and
 //! figures are cut out of the files of the player's own copy when the look is
 //! made ([`Skin::pictures`]), and pieces that repeat themselves make them as
 //! wide as any screen.
@@ -16,21 +16,34 @@
 //! |---|---|
 //! | [`art`] | cutting, joining and enlarging pictures |
 //! | [`board`] | what all games need: places on a page, the button of a page |
-//! | [`iii`], [`iv`] | Settlers III and IV |
+//! | [`letters`] | a font made of the small pictures the older games have for letters |
+//! | [`ii`], [`iii`], [`iv`] | Settlers II, III and IV |
 #![forbid(unsafe_code)]
 
 pub mod art;
 pub mod board;
+pub mod ii;
 pub mod iii;
 pub mod iv;
+pub mod letters;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
 use wusel_ui::{node::Node, page::Page, screen::Room, skin::Skin, theme::Theme};
 
 /// The games whose menus are here.
-pub const GAMES: [GameId; 2] = [GameId::S4, GameId::S3];
+pub const GAMES: [GameId; 3] = [GameId::S4, GameId::S3, GameId::S2];
+
+/// The language of the pictures of the games for somebody who reads this one.
+pub fn language_of(language: &str) -> &'static str {
+    match language {
+        "de" => "de",
+        "fr" => "fr",
+        _ => "en",
+    }
+}
 
 pub struct Original {
     game: GameId,
@@ -50,6 +63,7 @@ impl Original {
         match game {
             GameId::S4 => iv::is_there(folder),
             GameId::S3 => iii::is_there(folder),
+            GameId::S2 => ii::is_there(folder),
             _ => false,
         }
     }
@@ -72,15 +86,17 @@ pub fn theme_of(game: GameId) -> &'static str {
     match game {
         GameId::S4 => iv::THEME,
         GameId::S3 => iii::THEME,
+        GameId::S2 => ii::THEME,
         _ => "",
     }
 }
 
 /// Something of its main menu, to choose it by.
-pub fn preview(game: GameId, folder: &Path) -> Option<Image> {
+pub fn preview(game: GameId, folder: &Path, language: &str) -> Option<Image> {
     let made = match game {
         GameId::S4 => iv::preview(folder),
         GameId::S3 => iii::preview(folder),
+        GameId::S2 => ii::preview(folder, language),
         _ => return None,
     };
     made.inspect_err(|e| log::info!("no picture of the menu of {game:?}: {e}")).ok()
@@ -90,6 +106,7 @@ fn stretched(game: GameId) -> &'static [&'static str] {
     match game {
         GameId::S4 => &iv::STRETCHED,
         GameId::S3 => &iii::STRETCHED,
+        GameId::S2 => &ii::STRETCHED,
         _ => &[],
     }
 }
@@ -103,8 +120,21 @@ impl Skin for Original {
         match self.game {
             GameId::S4 => iv::arrange(page, room, &self.theme),
             GameId::S3 => iii::arrange(page, room, &self.theme),
+            GameId::S2 => ii::arrange(page, room, &self.theme),
             _ => None,
         }
+    }
+
+    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        let made = match self.game {
+            GameId::S2 => ii::fonts(&self.folder),
+            _ => Ok(Vec::new()),
+        };
+        let all = made.unwrap_or_else(|e| {
+            log::error!("the menu of {:?} has only our letters: {e}", self.game);
+            Vec::new()
+        });
+        all.into_iter().map(|(name, file)| (name, file.into())).collect()
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
@@ -112,6 +142,7 @@ impl Skin for Original {
         let made = match self.game {
             GameId::S4 => iv::pictures(&self.folder, german),
             GameId::S3 => iii::pictures(&self.folder, german),
+            GameId::S2 => ii::pictures(&self.folder, &self.language),
             _ => Ok(Vec::new()),
         };
         made.unwrap_or_else(|e| {

@@ -197,7 +197,7 @@ impl Tree {
 impl Tree {
     /// A button with nothing but a sign has its button picture at its corner.
     pub fn only_sign(&self, i: usize) -> bool {
-        matches!(self.items[i].kids[..], [k] if matches!(self.items[k].node.kind, Kind::Sign(..)))
+        self.items[i].node.hint_over || matches!(self.items[i].kids[..], [k] if matches!(self.items[k].node.kind, Kind::Sign(..)))
     }
 }
 

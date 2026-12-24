@@ -45,8 +45,8 @@ enum What {
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
-    /// Its main menu.
-    Game(GameId),
+    /// Its main menu, in this language.
+    Game(GameId, &'static str),
 }
 
 pub struct Pictures {
@@ -100,7 +100,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
             What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
-            What::Game(game) => wusel_match::files::folder(game).and_then(|f| wusel_skin_original::preview(game, &f)),
+            What::Game(game, language) => wusel_match::files::folder(game).and_then(|f| wusel_skin_original::preview(game, &f, language)),
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()
@@ -173,7 +173,7 @@ impl Pictures {
                 };
                 game.zip(thing).map(|(game, thing)| What::Thing(game, *tribe, thing))
             }
-            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(What::Game),
+            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_original::language_of(&crate::tr::language()))),
             _ => None,
         };
         if let Some(what) = what {
