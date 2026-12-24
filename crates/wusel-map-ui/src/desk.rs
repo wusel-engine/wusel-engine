@@ -161,6 +161,9 @@ pub struct Desk {
     pub(crate) hand: Hand,
     pub(crate) words: Words,
     pub(crate) ui: Ui,
+    skin: Rc<dyn Skin>,
+    /// When the look wants to be drawn again by itself.
+    lively: f64,
     pub input: Input,
     make_canvas: MakeCanvas,
     /// How many maps were open before this one.
@@ -329,7 +332,7 @@ impl Desk {
         let mut input = Input::new(Devices::simulated(), bindings, screen.touch);
         input.seats.single = true;
         input.player_mut(0).touch.mode = touch::Mode::Use;
-        let mut ui = Ui::new(skin, fonts, screen);
+        let mut ui = Ui::new(skin.clone(), fonts, screen);
         ui.language = language.clone();
         (ui.calm, ui.pointers, ui.pad_pointers) = (calm, true, true);
         let made = canvas(&doc);
@@ -338,6 +341,8 @@ impl Desk {
             ed: Editor::new(doc),
             words: Words::new(&language, names),
             ui,
+            skin,
+            lively: f64::INFINITY,
             input,
             make_canvas: canvas,
             maps: 0,
@@ -518,7 +523,8 @@ impl Desk {
     }
 
     pub fn wear(&mut self, skin: Rc<dyn Skin>) {
-        self.ui.wear(skin);
+        self.ui.wear(skin.clone());
+        self.skin = skin;
         self.fresh = true;
     }
 
@@ -1676,8 +1682,10 @@ impl Desk {
         }
         new |= self.ui.paint(self.now).changed;
         new |= renderer.take_from(d, q, &mut self.ui);
+        new |= self.now >= self.lively;
         if new || std::mem::take(&mut self.stale) {
-            let list = self.ui.paint(self.now).list.clone();
+            let mut list = self.ui.paint(self.now).list.clone();
+            self.lively = self.now + self.skin.alive(&mut list, self.now, self.ui.calm);
             renderer.prepare(d, q, self.size, &list, self.ui.fonts());
         }
         let marks = self.mini_marks();

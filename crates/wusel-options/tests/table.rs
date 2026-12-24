@@ -147,6 +147,11 @@ fn shared_or_personal() {
         "look_vikings",
         "look_japanese",
         "look_nubians",
+        "look_barbarians",
+        "look_empire",
+        "look_atlanteans",
+        "look_frisians",
+        "look_amazons",
         "look_tribes",
         "look_switch",
         "national_catapults",
@@ -314,5 +319,6 @@ fn peoples() {
         }
         assert_eq!(named.iter().collect::<BTreeSet<_>>().len(), named.len());
     }
-    assert_eq!(options, 5);
+    // (of I, four of II, five of Widelands)
+    assert_eq!(options, 10);
 }

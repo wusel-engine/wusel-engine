@@ -72,6 +72,76 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// What is new is told after an update; what older versions brought can be read at any time.
+#[test]
+fn the_news_of_all_versions() {
+    let mut d = desk(sample::full());
+    d.show("news");
+    d.wait(0.5);
+    // two versions since the last time: both at once
+    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
+    assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
+    assert!(dots(&d).is_some());
+    d.click("news:0.2.9");
+    assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    d.menu.world.update = Update::None;
+    d.click("later");
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
+    // nothing is new any more, and all of it is still there
+    d.show("start");
+    d.wait(0.5);
+    assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
+    d.show("options");
+    d.wait(0.5);
+    d.click("news");
+    assert_eq!(d.menu.page(), "news");
+    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+}
+
+/// With a controller the button beside a list takes what is shown there; a mouse on its way to
+/// the button changes nothing.
+#[test]
+fn what_is_shown_is_taken() {
+    use wusel_ui::page::Body;
+    let named = |d: &Desk| {
+        let page = d.menu.shown();
+        let text = |slot: &str| {
+            page.parts.iter().find(|p| p.slot == slot).map_or(String::new(), |p| match &p.body {
+                Body::Story { title, .. } => title.to_string(),
+                Body::Items(l) => l.items[0].note.to_string(),
+                _ => String::new(),
+            })
+        };
+        (text("story"), text("act"))
+    };
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let first = named(&d).1;
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    let (shown, taken) = named(&d);
+    assert_eq!(shown, taken);
+    assert_ne!(first, taken, "another map");
+    d.push(1, B::West);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert!(d.reads(&taken), "{taken}");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let ids = d.menu.shown().parts.iter().find_map(|p| if let (Body::Items(l), "list") = (&p.body, p.slot) { Some(l.items[1].id) } else { None });
+    let first = named(&d).1;
+    let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(named(&d).1, first);
+    assert_ne!(named(&d).0, first, "it is only looked at");
+}
+
 /// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
 /// as long as the option allows it.
 #[test]

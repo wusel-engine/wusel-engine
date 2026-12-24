@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The toolkit's example pages in this skin, on every screen, checked by what
+//! the toolkit knows about them.
+
+#[path = "../../wusel-ui/examples/pages/app.rs"]
+#[allow(dead_code)]
+mod app;
+#[path = "../examples/pictures/desk.rs"]
+#[allow(dead_code)]
+mod desk;
+#[path = "../../wusel-ui/examples/pages/words.rs"]
+#[allow(dead_code)]
+mod words;
+
+use desk::{Blind, Desk, every_size};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+use wusel_input::device::PadButton as B;
+use wusel_skin_oak::Oak;
+use wusel_ui::{
+    node::id,
+    page::{Body, Item, Items, Page, Part, Rank},
+    screen::Screen,
+    skin::{Plain, Skin},
+};
+
+const LANGUAGES: [&str; 4] = ["de", "en", "ru", "zh-Hans"];
+
+fn desk(language: &str, screen: Screen) -> Desk {
+    Desk::new(Rc::new(Blind(Oak::new())), language, screen)
+}
+
+/// Every size: every page and language.
+fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
+    let wrong = every_size(|name, screen| {
+        let mut out = Vec::new();
+        for language in LANGUAGES {
+            for kind in app::KINDS {
+                out.extend(check(language, kind, screen).into_iter().map(|p| format!("{kind} {name} {language}: {p}")));
+            }
+        }
+        out
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 }).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+#[test]
+fn nothing_is_cut_or_covered() {
+    everywhere(|language, kind, screen| {
+        let mut d = desk(language, screen);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.show(kind);
+        let mut out = d.ui.problems();
+        if d.ui.rect(id("all of it")).is_some() {
+            out.push("higher than the screen".into());
+        }
+        d.push(1, B::Down);
+        d.wait(0.5);
+        out.extend(d.ui.problems());
+        for t in d.ui.texts() {
+            let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+            if t.size + 0.5 < least {
+                out.push(format!("small text: {:?} {}", t.text, t.size));
+            }
+        }
+        out
+    });
+}
+
+/// The help of every option, in every part of the settings.
+#[test]
+fn every_help_fits() {
+    everywhere(|language, kind, screen| {
+        let mut out = Vec::new();
+        if kind != "options" {
+            return out;
+        }
+        for tab in 0..7 {
+            let mut d = desk(language, screen);
+            d.plug_pad(1, 0x045e, 0x0b13);
+            d.app.tab = tab;
+            d.show(kind);
+            d.push(1, B::Down);
+            let page = d.app.page(kind);
+            let Some(Body::Options(all)) = page.part("main") else { continue };
+            for e in all.iter().filter(|e| !e.off) {
+                d.ui.focus(0, e.id, 0);
+                d.wait(0.2);
+                d.now += 1.0;
+                d.wait(0.05);
+                out.extend(d.ui.problems());
+                // (what stands on its plank is not told below once more)
+                let rest = |(_, more): (&str, &str)| d.ui.explained(more.strip_suffix(')').unwrap_or(more));
+                if !d.ui.explained(&e.help) && !e.help.rsplit_once(" (").is_some_and(rest) {
+                    out.push(format!("no help is shown for {}", e.name));
+                }
+            }
+        }
+        out.dedup();
+        out
+    });
+}
+
+#[test]
+fn everything_can_be_reached_with_a_stick() {
+    everywhere(|language, kind, screen| {
+        let mut d = desk(language, screen);
+        d.show(kind);
+        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
+    });
+}
+
+/// Every numbers of people that can sit at one screen.
+#[test]
+fn up_to_twelve_people() {
+    everywhere(|language, kind, screen| {
+        let mut out = Vec::new();
+        for people in [2, 5, 12] {
+            if language != "de" && people != 12 {
+                continue;
+            }
+            let mut d = desk(language, screen);
+            (d.input.seats.single, d.input.seats.open) = (false, true);
+            (0..people).for_each(|n| d.plug_pad(n, 0x045e, 0x0b13));
+            d.frame();
+            (0..people).for_each(|n| _ = d.push(n, B::South));
+            d.show(kind);
+            for n in 0..people {
+                (0..n % 5).for_each(|_| _ = d.push(n, B::Down));
+            }
+            d.wait(0.5);
+            out.extend(d.ui.problems().into_iter().map(|p| format!("{people} people: {p}")));
+        }
+        out
+    });
+}
+
+/// A page nobody told this skin about looks like the others.
+#[test]
+fn unknown_pages_have_a_place() {
+    everywhere(|_, _, screen| {
+        let mut d = desk("de", screen);
+        let thing = |n: usize| Item { note: "Notiz".into(), ..Item::new(&*format!("thing-{n}"), &format!("Ding Nummer {n}")) };
+        let l = Items::new("things", (0..23).map(thing).collect());
+        let act = Items::new("doing", vec![Item { rank: Rank::Main, ..Item::new("go", "Los") }]);
+        let page = Page {
+            kind: "something-new".into(),
+            parts: vec![Part { slot: "strange", body: Body::Items(l) }, Part { slot: "act", body: Body::Items(act) }],
+            ..d.app.page("maps")
+        };
+        d.ui.open(page);
+        d.wait(1.0);
+        let mut out = d.ui.problems();
+        for what in ["Los", "Ding Nummer 0"] {
+            if !d.ui.texts().iter().any(|t| *t.text == *what) {
+                out.push(format!("{what} is missing"));
+            }
+        }
+        out
+    });
+}
+
+/// With reduced motion a page is there at once, and whole.
+#[test]
+fn nothing_moves_if_nobody_wants_that() {
+    let mut d = desk("de", Screen::new(1920.0, 1080.0));
+    d.ui.calm = true;
+    for kind in app::KINDS.into_iter().filter(|k| *k != "start") {
+        let page = d.app.page(kind);
+        d.ui.open(page);
+        d.frame();
+        d.frame();
+        let seen = |d: &Desk| d.ui.texts().iter().map(|t| (t.text.clone(), t.at.x, t.at.y)).collect::<Vec<_>>();
+        let before = seen(&d);
+        d.wait(1.0);
+        assert!(!before.is_empty() && before == seen(&d), "{kind}");
+    }
+}
+
+/// Laid out and painted again, as after every change. What a page brings
+/// itself (one has 3000 names) takes its time in every skin: that much more is
+/// allowed.
+#[test]
+fn a_page_takes_less_than_a_millisecond() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let time = |skin: Rc<dyn Skin>, kind: &str| {
+        let mut d = Desk::new(skin, "en", Screen::new(1920.0, 1080.0));
+        d.show(kind);
+        let mut best = Duration::MAX;
+        for _ in 0..60 {
+            let page = d.app.page(kind);
+            d.ui.set(id(kind), page);
+            d.now += 1.0;
+            let t = Instant::now();
+            d.ui.tick(d.now);
+            d.ui.paint(d.now);
+            best = best.min(t.elapsed());
+        }
+        best
+    };
+    for kind in app::KINDS {
+        let (plain, best) = (time(Rc::new(Plain::default()), kind), time(Rc::new(Blind(Oak::new())), kind));
+        println!("{kind}: {best:.0?}, {plain:.0?} in a skin without anything");
+        assert!(best < Duration::from_millis(1).max(plain * 3 / 2), "{kind}: {best:?}");
+    }
+}
+
+/// Putting the skin on.
+#[test]
+#[ignore = "a measurement: --release, on a machine with nothing else to do"]
+fn loading_is_quick() {
+    let best = (0..4)
+        .map(|_| {
+            let t = Instant::now();
+            let s = Oak::new();
+            let (n, bytes) = (s.pictures(), s.fonts().len());
+            println!("{} pictures, {:.1} MB, {bytes} fonts: {:.0?}", n.len(), n.iter().map(|p| p.1.rgba.len()).sum::<usize>() as f32 / 1e6, t.elapsed());
+            t.elapsed()
+        })
+        .min();
+    assert!(best < Some(Duration::from_millis(300)), "{best:?}");
+}

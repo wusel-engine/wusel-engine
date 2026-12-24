@@ -33,12 +33,16 @@ pub fn main(ask: &Ask) -> Page {
 }
 
 pub fn map(ask: &Ask) -> Page {
-    list(ask.t("Map View"), vec![
+    let mut all = vec![
         ask.entry(&menu("toggle_minimap"), ask.t("Show Minimap"), ask.open(Topic::SmallMap)),
         ask.entry(&menu("zoom_increase"), ask.t("Zoom +"), Act::ZoomBy(1.25)),
         ask.entry(&menu("zoom_reset"), ask.t("Reset zoom"), Act::ZoomReset),
         ask.entry(&menu("zoom_decrease"), ask.t("Zoom –"), Act::ZoomBy(0.8)),
-    ])
+    ];
+    if !ask.options.look_switch.is_empty() {
+        all.push(ask.entry(&menu("toggle_immovables"), ask.options.look_switch.clone(), Act::SwitchLook));
+    }
+    list(ask.t("Map View"), all)
 }
 
 pub fn show(ask: &Ask) -> Page {
