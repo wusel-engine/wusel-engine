@@ -214,6 +214,35 @@ fn the_statistics() {
     assert!(desk.table.reads_standing());
 }
 
+/// The key for the production chains leads to the building that is selected.
+#[test]
+fn the_production_chains() {
+    let with = |chains| {
+        let mut options = options();
+        options.ui.chains = chains;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, with(true), &[]) else { return };
+    let asked = |desk: &mut Desk| -> Vec<Option<String>> {
+        let chains = |o| if let Out::Chains { house, .. } = o { Some(house) } else { None };
+        std::mem::take(&mut desk.outs).into_iter().filter_map(chains).collect()
+    };
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [None]);
+    let own = desk.state.buildings.iter().find(|b| b.player == 0 && b.is_finished()).map(|b| (b.id, b.kind.name().to_string()));
+    let (id, name) = own.expect("a building");
+    desk.table.place_mut(0).me.selection.choose_building(id);
+    desk.wait(0.1);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [Some(name)]);
+
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), []);
+}
+
 /// The way to the settings: a key and a button as the option says, for fingers the button.
 #[test]
 fn the_settings() {

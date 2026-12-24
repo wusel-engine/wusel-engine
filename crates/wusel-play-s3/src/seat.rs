@@ -23,7 +23,7 @@ use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, rings};
 use wusel_s3::movable::Movable;
 use wusel_s3::state::State;
-use wusel_ui_s3::game::{Action, ChatLine, Hearers, Pick, Spot, Task, Work, Words};
+use wusel_ui_s3::game::{Action, ChatLine, Counted, Hearers, Pick, Spot, Task, Work, Words};
 use wusel_ui_s3::input::{Button, Event, Key, Mods, Way};
 use wusel_ui_s3::item::{Act, Item, Kind, row_height};
 use wusel_ui_s3::look::Size;
@@ -101,6 +101,7 @@ impl Person {
             counts: shared.census.of(number),
             tally: shared.desks.get(number as usize).map(|d| &d.tally),
             letters: shared.letters(player),
+            attacks: shared.options.attack_marks,
             chat: &self.chat,
             eyes: &viewer.eyes,
             crowd: &shared.crowd,
@@ -171,6 +172,10 @@ pub struct Place {
     pub placed: Option<wusel_ui_s3::kinds::House>,
     /// The work areas of all buildings are shown.
     pub areas: bool,
+    /// Every sign over houses, and what all towers in view can hit.
+    pub all_signs: bool,
+    /// What of a number of the bar somebody has gone to last.
+    found: Option<(Counted, (u32, u32))>,
     pub out: Vec<Out>,
     /// Where the system's pointer should be.
     pub warp: Option<(f32, f32)>,
@@ -180,6 +185,13 @@ pub struct Place {
     pub sites: SiteMarks,
     /// What is to be heard in the view.
     pub listened: Listened,
+    /// The houses in view that need the player.
+    pub signs: wusel_players::signs::Watch<BuildingId>,
+    /// Where the building that is about to be placed can stand, if the table marks it with
+    /// dots of its own: the point, and how much there is to dig.
+    pub dots: Vec<(u16, u16, f32)>,
+    /// The tower that is about to be placed.
+    pub planned: Option<(Pos, wusel_s3::kinds::BuildingKind)>,
     /// A page was opened with the pointer; whoever has a controller goes on
     /// with its buttons.
     focus: bool,
@@ -254,11 +266,16 @@ impl Place {
             signal: None,
             placed: None,
             areas: false,
+            all_signs: false,
+            found: None,
             out: Vec::new(),
             warp: None,
             sent: Vec::new(),
             sites: SiteMarks::default(),
             listened: Listened::default(),
+            signs: Default::default(),
+            dots: Vec::new(),
+            planned: None,
             focus: false,
         }
     }
@@ -308,6 +325,13 @@ impl Place {
                 shared.viewers[self.me.viewer].eyes.pick(at)
             }
         }
+    }
+
+    /// The point of the map under the pointer. Nothing hovers over it while a finger is used.
+    pub fn pointed(&self, shared: &Shared) -> Option<(u16, u16)> {
+        let [x, y] = self.local().map(|v| v as i32);
+        let over = !self.touch && x >= self.ui.panel_width() as i32;
+        self.point(shared, Spot::View { x, y }).filter(|_| over)
     }
 
     /// The door of an enemy's tower of another game, which that one draws: it
@@ -686,6 +710,7 @@ impl Place {
             Do::GoHome => self.me.eye.jump(self.start),
             Do::WorkArea => self.choose_area(a),
             Do::AllWorkAreas => self.areas = !self.areas,
+            Do::AllSigns => self.all_signs = !self.all_signs,
             Do::StopWork => self.stop_work(a, false),
             Do::StopWorkOfKind => self.stop_work(a, true),
             Do::RepeatBuilding => _ = self.placed.is_some_and(|house| self.choose_house(a, house)),
@@ -695,6 +720,7 @@ impl Place {
             }
             Do::Statistics if a.shared.options.ui.statistics => self.show(Page::Standing),
             Do::SwitchLook if a.shared.options.ui.look_switch => self.out.push(Out::SwitchLook),
+            Do::Chains if a.shared.options.ui.chains => self.todo.push(Action::Chains(self.me.selection.building().map(|id| id.0 as u64))),
             Do::QuickSave if a.shared.client.can_save => self.out.push(Out::Save(None)),
             Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}
             Do::Cancel if self.touch || matches!(self.hints, Hints::Pad(_)) => self.leave_one(a),
@@ -984,6 +1010,26 @@ impl Place {
         if let Some(next) = neighbour(&same, id, back).and_then(|id| state.buildings.get(id)) {
             self.me.selection.choose_building(next.id);
             let at = names::point(next.pos);
+            self.me.eye.jump((at.x, at.y));
+        }
+    }
+
+    /// To the next settler or pile that a number of the bar counts.
+    pub fn find(&mut self, a: Around, what: Counted) {
+        let state = a.state;
+        let (Some(player), Some(reader)) = (self.me.player(state), state.read()) else { return };
+        let people = state.players[usize::from(player)].people;
+        let ware = if let Counted::Good(good) = what { names::own_good(good, people) } else { None };
+        let who = crate::census::counted(what);
+        let idle = state.movables.iter().filter(|m| m.player == player && who.is_some() && crate::census::idle(m) == who);
+        let offers = state.economy.offers.iter().map(|o| o.1);
+        let lies = offers.filter(|o| Some(o.good) == ware && o.amount > o.promised && reader.owner(o.at) == Some(player));
+        let place = |p: Pos| (p.y as u32, p.x as u32);
+        let all: Vec<_> = idle.map(|m| ((m.id.0, 0), m.pos)).chain(lies.map(|o| (place(o.at), o.at))).collect();
+        let last = self.found.filter(|f| f.0 == what).map(|f| f.1);
+        let Some(next) = wusel_players::glance::next(all.iter().map(|x| x.0), last) else { return };
+        self.found = Some((what, next));
+        if let Some(at) = all.iter().find(|x| x.0 == next).map(|x| names::point(x.1)) {
             self.me.eye.jump((at.x, at.y));
         }
     }

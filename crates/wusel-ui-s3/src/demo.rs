@@ -36,6 +36,8 @@ pub struct Demo {
     pub settings: Settings,
     pub end: Option<End>,
     pub standing: Arc<Standing>,
+    /// What the bar over the land counts, if there is one.
+    pub counted: Option<Vec<Counted>>,
     /// The small map is drawn once.
     map: RefCell<Option<(MapShow, Arc<Picture>)>>,
 }
@@ -142,6 +144,13 @@ impl Demo {
                 ordered: [1, 0, 4],
                 automatic: true,
                 free: 25,
+                troops: [[12, 3, 0], [128, 0, 0], [0, 7, 1]].map(|counts| {
+                    let mut level = 0;
+                    counts.map(|count| {
+                        level += 1;
+                        Troop { count, hit: 6 * level, health: 100 + 20 * level }
+                    })
+                }),
             },
             selection: Selection::Nothing,
             selection_number: 0,
@@ -158,6 +167,7 @@ impl Demo {
             settings: Settings { effects: 70, music: 40, messages: 3, scroll_speed: 50, edge_scroll: true, hears: Hearers::Marked },
             end: None,
             standing: Arc::new(standing(&(0..count.max(1)).map(|n| player(n)).collect::<Vec<_>>())),
+            counted: None,
             map: RefCell::new(None),
         }
     }
@@ -284,6 +294,11 @@ impl Demo {
         match action {
             Action::Set(setting, value) => self.set(*setting, *value),
             Action::SetTransport(order) => self.transport = order.clone(),
+            Action::Count { what, shown } => {
+                let counted = self.counted.get_or_insert_default();
+                counted.retain(|c| c != what);
+                counted.extend(shown.then_some(*what));
+            }
             Action::SetStored { store, good, on } => {
                 let change = |list: &mut Vec<Good>| {
                     list.retain(|g| g != good);
@@ -460,6 +475,14 @@ impl Game for Demo {
 
     fn status(&self) -> Status {
         self.status
+    }
+
+    fn counters(&self) -> Option<Vec<Counter>> {
+        let counted = self.counted.as_ref()?;
+        let there = |what: &Counted| !matches!(what, Counted::Good(good) if !is_made_by(*good, self.people, self.guest));
+        let number = |i: usize| (i * i * 7 % 113) as u32;
+        let all = Counted::all().filter(there).enumerate();
+        Some(all.map(|(i, what)| Counter { what, n: number(i), shown: counted.contains(&what) }).collect())
     }
 
     fn map_size(&self) -> (u16, u16) {

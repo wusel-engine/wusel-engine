@@ -103,6 +103,8 @@ pub struct State {
     /// In a list: the chosen row and the first that is shown.
     pub row: usize,
     pub first: usize,
+    /// The page about soldiers shows those there are.
+    pub ranks: bool,
     /// Message on the page.
     pub message: Option<u32>,
     /// What is being written, and to whom.
@@ -252,8 +254,12 @@ impl Ctx<'_> {
 
     /// The original has no names for most goods.
     fn good_tip(&self, good: Good) -> &'static str {
+        if self.options.goods_names { self.good_name(good) } else { "" }
+    }
+
+    pub fn good_name(&self, good: Good) -> &'static str {
         let own = self.game.guest().and_then(|g| g.good_name(good, self.look.language));
-        if self.options.goods_names { own.unwrap_or(good_name(good, self.look.language)) } else { "" }
+        own.unwrap_or(good_name(good, self.look.language))
     }
 
     /// A number as the player has set it, even if the game does not know yet.

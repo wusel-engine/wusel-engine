@@ -13,3 +13,6 @@ pub mod settings;
 pub mod statistics;
 pub mod stock;
 pub mod system;
+
+/// Among the pictures of the interface: a jug and other goods.
+const GOODS: usize = 80;

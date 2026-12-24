@@ -118,6 +118,17 @@ impl<'a> Painter<'a> {
         self.part(pic, rect(0, 0, s.w, s.h), x, y, tint);
     }
 
+    /// The picture in the middle of `area`, smaller if it is larger than that.
+    pub fn fitted(&mut self, pic: Pic, area: Rect, tint: [u8; 4]) {
+        let s = self.look.size(pic);
+        if s.w <= area.w && s.h <= area.h {
+            return self.centered(pic, area, tint);
+        }
+        let (w, h) = if s.w * area.h > s.h * area.w { (area.w, s.h * area.w / s.w.max(1)) } else { (s.w * area.h / s.h.max(1), area.h) };
+        let to = rect(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w.max(1), h.max(1));
+        self.stretched(pic, to, tint);
+    }
+
     /// The picture as large as `area`.
     pub fn stretched(&mut self, pic: Pic, area: Rect, tint: [u8; 4]) {
         let s = self.look.size(pic);

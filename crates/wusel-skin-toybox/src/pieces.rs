@@ -477,7 +477,7 @@ pub const LOGO_H: f32 = 150.0;
 
 /// White signs, to be tinted like text: what the toolkit has none for. With
 /// each path the thickness of its line; 0: it is filled.
-const SIGNS: [(&str, &[(&str, f32)]); 18] = [
+const SIGNS: [(&str, &[(&str, f32)]); 19] = [
     ("hammer", &[("M8 12H42L52 20V28H42V60H30V28H8Z", 0.0)]),
     (
         "door",
@@ -503,6 +503,8 @@ const SIGNS: [(&str, &[(&str, f32)]); 18] = [
     ("heart", &[("M32 58C12 44 4 32 4 21C4 6 24 3 32 17C40 3 60 6 60 21C60 32 52 44 32 58Z", 0.0)]),
     ("keys", &[("M8 14H56C60 14 62 16 62 20V44C62 48 60 50 56 50H8C4 50 2 48 2 44V20C2 16 4 14 8 14ZM10 22V28H16V22ZM20 22V28H26V22ZM30 22V28H36V22ZM40 22V28H46V22ZM49 22V28H55V22ZM16 35V42H48V35Z", 0.0)]),
     ("cup", &[("M16 6H48V14H58C58 28 52 34 44 36C42 41 39 43 36 44V50H46V58H18V50H28V44C25 43 22 41 20 36C12 34 6 28 6 14H16ZM16 20H12C13 25 14 27 17 29ZM48 20C48 24 48 26 47 29C50 27 51 25 52 20Z", 0.0)]),
+    // one house and what it hands to the next
+    ("chain", &[("M2 20H22V44H2ZM42 20H62V44H42Z", 0.0), ("M28 22L37 32L28 42", 6.0)]),
     ("dots", &[("M20 32A7 7 0 1 1 6 32A7 7 0 1 1 20 32ZM39 32A7 7 0 1 1 25 32A7 7 0 1 1 39 32ZM58 32A7 7 0 1 1 44 32A7 7 0 1 1 58 32Z", 0.0)]),
     ("net", &[("M22 4H42V20H22ZM4 44H24V60H4ZM40 44H60V60H40Z", 0.0), ("M32 20V32M14 44V32H50V44", 5.0)]),
 ];

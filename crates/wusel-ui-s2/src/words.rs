@@ -77,6 +77,9 @@ pub enum Word {
     NoThoughts,
     OtherPictures,
     Settings,
+    Chains,
+    /// The same in at most eleven letters: the first game's are wide.
+    ChainsShort,
 }
 
 impl Word {
@@ -141,6 +144,8 @@ impl Word {
             NoThoughts => ["No computer player is calculated here.", "Hier wird kein Computerspieler berechnet.", "Aucun joueur ordinateur n'est calculé ici."],
             OtherPictures => ["Other graphics, and back", "Andere Grafik und zurück", "Autres graphismes et retour"],
             Settings => ["Settings", "Einstellungen", "Paramètres"],
+            Chains => ["Production chains", "Warenketten", "Chaînes de production"],
+            ChainsShort => ["Production", "Warenketten", "Production"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

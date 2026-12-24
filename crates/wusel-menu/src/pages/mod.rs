@@ -3,6 +3,7 @@
 //! What is chosen on each page, and the pieces several pages use.
 
 mod campaigns;
+mod chains;
 mod editor;
 mod everybody;
 mod files;
@@ -58,6 +59,7 @@ pub struct Pages {
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
     pub numbers: numbers::Shown,
+    pub chains: chains::Shown,
     pub controls: options::Controls,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
@@ -88,9 +90,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 17] = [
+const ROWS: [&str; 19] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -114,6 +116,7 @@ impl Pages {
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
             "numbers" => &mut self.numbers.list,
+            "chains" => &mut self.chains.list,
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,

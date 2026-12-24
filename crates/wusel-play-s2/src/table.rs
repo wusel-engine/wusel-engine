@@ -864,6 +864,11 @@ impl Table {
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
+            Action::Chains(house) => {
+                let (player, area) = (place.seat.player.unwrap_or(0), place.area);
+                let area = [area.x, area.y, area.w, area.h];
+                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area });
+            }
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
                 let now = self.shared.mode.speed;

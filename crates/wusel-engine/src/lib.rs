@@ -12,6 +12,7 @@ pub mod replay;
 mod among;
 mod worn;
 mod guise;
+mod glance;
 pub mod audio;
 pub mod campaign;
 pub mod cheats;
@@ -308,7 +309,7 @@ fn debug_guises(scene: &mut Scene, list: &str) {
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
 /// `v<type>` vehicle, `b<NAME>` finished building (`BUILDING_` omitted),
 /// `s<type>` settler (soldiers become units), `k` manakopter, `a<species>`
-/// animal, `g<NAME>:<n>` goods; each optionally `@x,y` (else near the
+/// animal, `g<NAME>:<n>` goods, `m<n>` mana; each optionally `@x,y` (else near the
 /// player's start), `:p<player>`, `:a<ammo>` (vehicles). `c<cmd>` runs a
 /// command on the newest spawned entity: `cwork:<type>:<n>` workshop order,
 /// `ctrade:<GOOD>:<n>` export order, `ctarget` trade target = previous
@@ -392,7 +393,10 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                         Some(p) => Some(p),
                         None => near(game, &|c| game.check_build(player, bt, c).is_some()),
                     };
-                    p.and_then(|p| Some((game.place_finished_building(player, bt, p)?, p)))
+                    p.and_then(|p| {
+                        let bt = game.check_build(player, bt, p).map_or_else(|| game.facing(player, bt, p), |c| c.btype);
+                        Some((game.place_finished_building(player, bt, p)?, p))
+                    })
                 }
             }
             "s" => {
@@ -407,6 +411,12 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
             "k" => {
                 let p = near(game, &|c| game.world.free(c))?;
                 Some((game.create_kopter(player, p, 0)?, p))
+            }
+            "m" => {
+                if let Some(p) = game.players.get_mut(player.saturating_sub(1) as usize) {
+                    p.mana = arg.parse().unwrap_or(100);
+                }
+                None
             }
             "a" => {
                 let sp: u8 = arg.parse().unwrap_or(4);
@@ -576,12 +586,13 @@ fn demo_builds(scene: &mut Scene, names: &[String]) {
             log::warn!("unknown building {name}");
             continue;
         }
+        let btype = wusel_game::ids::building::plain(btype as u16);
         let start = game.players[0].start;
         let spot = wusel_game::grid::Spiral::get()
             .up_to(30)
             .iter()
             .map(|e| start.offset(e.dx as i32, e.dy as i32))
-            .find(|&p| game.check_build(1, btype as u16, p).is_some());
+            .find(|&p| game.check_build(1, btype, p).is_some());
         if let Some(at) = spot {
             log::info!("building {name} at {at:?}");
             // apply immediately so the next placement sees this one
@@ -589,7 +600,7 @@ fn demo_builds(scene: &mut Scene, names: &[String]) {
                 1,
                 &Command::Build {
                     player: 1,
-                    btype: btype as u16,
+                    btype,
                     at,
                 },
             );
@@ -890,6 +901,8 @@ pub struct Running {
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
     pub(crate) over: Option<home::over::Over>,
+    /// Whose event is being handled in a split screen: their part of the window.
+    pub(crate) part: home::over::Share,
     /// A match was left, and the menu is not there yet.
     pub(crate) leaving: Option<home::leave::Leaving>,
     /// For the menu that opens next.
@@ -1104,6 +1117,7 @@ impl App {
             menu,
             home: None,
             over: None,
+            part: home::over::WHOLE,
             leaving: None,
             prepared: None,
             finger: false,
@@ -1526,6 +1540,7 @@ impl App {
         r.config.width = rect[2];
         r.config.height = rect[3];
         r.scale = upscale::factor(rect[3]);
+        r.part = home::over::share(rect, (fw, fh));
         self.in_view = true;
         what(self, el);
         self.in_view = false;
@@ -1533,6 +1548,7 @@ impl App {
         r.config.width = fw;
         r.config.height = fh;
         r.scale = upscale::factor(fh);
+        r.part = home::over::WHOLE;
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
             r.views.clear();
@@ -2337,7 +2353,12 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             Some(text) => Ok(text),
             None => return,
         },
-        table::Out::Settings => return home::over::open(r),
+        table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Chains { player, house, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            let goal = home::over::chains(t.session.running(), player, house, part);
+            return home::over::open(r, goal);
+        }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
@@ -2402,7 +2423,15 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => {
-            if !home::over::ask(r) {
+            if !home::over::ask(r, home::over::Goal::Settings) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Chains { player, house, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            let goal = home::over::chains(sc.session.running(), player, house, part);
+            if !home::over::ask(r, goal) {
                 return;
             }
             tr!("settings-coming")
@@ -3621,7 +3650,13 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.ui.push_state(text);
             }
         }
-        ui::UiEvent::Settings => home::over::open(r),
+        ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Chains(house) => {
+            let Some(sc) = r.scene.as_ref() else { return false };
+            let house = house.and_then(ui::rule_name);
+            let goal = home::over::chains(sc.session.running(), sc.player, house, r.part);
+            home::over::open(r, goal);
+        }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {
