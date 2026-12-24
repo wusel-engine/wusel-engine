@@ -299,6 +299,11 @@ impl Hd {
         q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
         self.offered.extend(q.jobs.iter().map(|j| j.key));
         drop(q);
+        if !(self.asked.is_empty() && self.arrived.is_empty()) {
+            let small = self.asked.iter().filter(|k| !k.full).count();
+            let (asked, busy, arrived) = (self.asked.len(), self.taken.len(), self.arrived.len());
+            log::trace!("HD graphics: {asked} animations missing ({small} small), {busy} being loaded, {arrived} arrived");
+        }
         self.asked.clear();
         self.shared.wake.notify_all();
     }
