@@ -86,6 +86,8 @@ fn shared_or_personal() {
         "cheats",
         "blow_counts",
         "trade_both_ways",
+        "small_repairs",
+        "sites_first",
         "first_fog",
         "more_tribes",
         "open_map",

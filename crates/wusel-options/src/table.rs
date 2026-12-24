@@ -273,6 +273,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
     rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("small_repairs", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("sites_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),

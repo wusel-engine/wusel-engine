@@ -722,7 +722,12 @@ impl Game {
     }
 
     /// Put goods on the ground near `at`.
-    pub fn drop_goods(&mut self, at: Pos, good: u8, mut n: u8) {
+    pub fn drop_goods(&mut self, at: Pos, good: u8, n: u8) {
+        self.drop_goods_beside(at, good, n, &[]);
+    }
+
+    /// The same, but on none of these cells.
+    pub(crate) fn drop_goods_beside(&mut self, at: Pos, good: u8, mut n: u8, not: &[Pos]) {
         let limit = self.numbers().pile as u8;
         let spiral = crate::grid::Spiral::get();
         for (i, e) in spiral.entries.iter().enumerate().take(10_000) {
@@ -734,7 +739,7 @@ impl Game {
                 continue;
             }
             let pid = self.world.pile[self.world.idx(c)];
-            if let Some(p) = self.entities.pile_mut(pid) {
+            if let Some(p) = self.entities.pile_mut(pid).filter(|_| !not.contains(&c)) {
                 if p.role == crate::entity::PileRole::Anywhere && p.good == good && p.has_space(limit) {
                     let k = n.min(limit - p.amount - p.coming);
                     p.amount += k;
@@ -744,7 +749,7 @@ impl Game {
             if n > 0 && i >= 50 {
                 let e2 = spiral.entries[i - 50];
                 let c2 = at.offset(e2.dx as i32, e2.dy as i32);
-                if self.world.inside(c2) {
+                if self.world.inside(c2) && !not.contains(&c2) {
                     let ci = self.world.idx(c2);
                     if self.world.pile[ci] == 0
                         && self.world.deco[ci] == 0
@@ -1339,6 +1344,10 @@ impl Game {
             .unwrap_or((0, 0, 4));
         let spot = at.offset(dx, dy);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        if until == 0 && self.tweaks.small_repairs && !self.builder_needed(site, id) {
+            self.leave_site(id, site);
+            return;
+        }
         if until == 0 {
             match self.go(id, spot, wflag::CLOSE_ENOUGH) {
                 Ok(Some(t)) => {

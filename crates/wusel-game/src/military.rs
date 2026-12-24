@@ -884,6 +884,16 @@ impl Game {
         })
     }
 
+    /// The same for war machines and warships, which the original's lookout towers do not report.
+    pub(crate) fn enemy_machine_within(&self, p: Pos, owner: u8, r: i32) -> bool {
+        self.entities.iter().any(|e| {
+            e.alive
+                && matches!(&e.kind, Kind::Vehicle(v) if v.ready() && v.aboard == 0 && crate::vehicle::is_armed(v.vtype))
+                && self.enemies(owner, e.owner)
+                && e.pos.dist(p) <= r
+        })
+    }
+
     // ---------------------------------------------------------- targets
 
     /// Warrior type and target flags of an entity.

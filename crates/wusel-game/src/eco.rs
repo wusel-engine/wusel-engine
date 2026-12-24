@@ -417,11 +417,7 @@ impl Game {
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
             let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
-            let score = if site {
-                65536
-            } else {
-                urgency(pp.amount, pp.coming, d)
-            };
+            let score = if site { self.site_score() } else { urgency(pp.amount, pp.coming, d) };
             if score > 0 && best.is_none_or(|x| score > x.0) {
                 best = Some((score, b, pin, src));
             }
@@ -438,6 +434,11 @@ impl Game {
         }
         self.count_delivery(owner, allowed);
         self.start_transport(c, src, pin, g);
+    }
+
+    /// How urgent the wish of a building site is, beside the [`urgency`] of the others.
+    fn site_score(&self) -> u32 {
+        if self.tweaks.sites_first { u32::MAX } else { 65536 }
     }
 
     /// Transport+ (`Tweaks::transport_plus`): like `transport_good`, but
@@ -478,7 +479,7 @@ impl Game {
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
             let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
-            let score = if site { 65536 } else { urgency(pp.amount, pp.coming, d) };
+            let score = if site { self.site_score() } else { urgency(pp.amount, pp.coming, d) };
             if score > 0 {
                 open.push((score, i, b, pin));
             }
@@ -731,9 +732,10 @@ impl Game {
             self.update_big_temple(id, &b, &info);
             return;
         }
-        // a port has a worker too, but no work for him to do: he only has to be there (trade.rs)
-        let port = info.house_kind == house::TRADE && matches!(b.role, RoleState::NeedWorker);
-        if info.inhabitant <= 0 || !(port || crate::production::has_worker_role(info.house_kind)) {
+        // ports and lookout towers have a worker too, but no work for him to do: he only has to be
+        // there (trade.rs, tower.rs)
+        let stays = matches!(info.house_kind, house::TRADE | house::LOOKOUTTOWER) && matches!(b.role, RoleState::NeedWorker);
+        if info.inhabitant <= 0 || !(stays || crate::production::has_worker_role(info.house_kind)) {
             return;
         }
         match b.role {
