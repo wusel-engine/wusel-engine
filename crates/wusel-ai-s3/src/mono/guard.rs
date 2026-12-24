@@ -105,12 +105,6 @@ impl Mind {
     fn choose_towers(&mut self, f: &Field, doors: &[Pos]) -> (Vec<Pos>, u32) {
         let enemies: Vec<Pos> = f.forts.iter().map(|fort| fort.b.pos).collect();
         let to_enemy = |p: Pos| enemies.iter().map(|e| e.distance(p)).min().unwrap_or(0);
-        let mut front = doors.to_vec();
-        if super::tried(256) {
-            let nearest = doors.iter().map(|&p| to_enemy(p)).min().unwrap_or(0);
-            front.retain(|&p| to_enemy(p) <= (nearest * 3 / 2).max(nearest + 25));
-        }
-        let doors = &front[..];
         if self.has(Habit::RotatingTowers) {
             let mut chance = Chance(self.chance);
             let mut towers = doors.to_vec();
@@ -130,7 +124,7 @@ impl Mind {
                     towers.push(p);
                 }
             }
-        } else if self.has(Habit::FrontTowers) || (super::tried(256) && !enemies.is_empty()) {
+        } else if self.has(Habit::FrontTowers) {
             for enemy in &enemies {
                 let closest = doors.iter().map(|p| p.distance(*enemy)).min().unwrap_or(0);
                 let front = doors.iter().filter(|p| p.distance(*enemy) * 100 <= closest * FRONT);

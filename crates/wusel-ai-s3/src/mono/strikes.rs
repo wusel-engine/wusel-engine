@@ -86,7 +86,7 @@ impl Mind {
         let (r, now) = (f.s.v.reader(), f.s.v.now());
         let infantry = free.iter().filter(|m| is_infantry(m)).count();
         let mut has_few = infantry < FEW_SOLDIERS;
-        let mut saves = (self.has(Habit::FrontGarrison) || self.needs_soldiers) && !super::tried(8);
+        let mut saves = self.has(Habit::FrontGarrison) || self.needs_soldiers;
         if super::tried(512) {
             saves = self.has(Habit::FrontGarrison) || has_few;
             has_few = self.has(Habit::FrontGarrison) || infantry < MANY_SOLDIERS;
@@ -160,7 +160,7 @@ impl Mind {
         let is_too_strong = group.is_armed()
             && !group.invades
             && (!are_all_in(group, beatable)
-                || super::tried(8192) && !f.s.v.sees_all() && is_at_home(f, group));
+                || !f.s.v.sees_all() && is_at_home(f, group));
         if is_too_strong || f.to_tower(group.center) > range + range / 2 {
             // whoever fights goes on with it
             let refuge = f.refuge(center_of(&members), group.center);
@@ -186,12 +186,11 @@ impl Mind {
                     members.push(m);
                 }
             }
-            if strength < need && !(super::tried(4) && group.invades) && !self.can_turn(f, group, strength, need) {
+            if strength < need && !self.can_turn(f, group, strength, need) {
                 // nobody runs away from those who are at home already
                 if !group.invades || group.members.iter().all(|m| !f.is_home(m.pos)) {
                     let refuge = f.refuge(center, group.center);
-                    let mode = if super::tried(1) { Mode::Attack } else { Mode::Walk };
-                    self.post.send_all(f, &members, refuge, mode, CLOSE);
+                    self.post.send_all(f, &members, refuge, Mode::Walk, CLOSE);
                     without(free, &members);
                 }
                 self.strikes.spared.push((group.center, f.s.v.now() + LEFT_ALONE));
@@ -210,17 +209,6 @@ impl Mind {
             Some(formation) => formation.follow(f, &mut self.post, group, members),
             None => false,
         };
-        if !is_led && super::tried(2) && group.is_armed() {
-            // whoever comes alone dies alone
-            let (near, far): (Vec<&Movable>, Vec<&Movable>) =
-                members.iter().copied().partition(|m| m.pos.distance(group.center) <= 20);
-            let is_ready = f.sum(&near, group.center) >= group.strength || far.is_empty();
-            let place = f.refuge(center_of(members), group.center);
-            if !is_ready && far.iter().any(|m| m.pos.distance(place) > 8) {
-                self.post.send_all(f, members, place, Mode::Attack, 8);
-                return;
-            }
-        }
         if !is_led {
             self.post.send_all(f, members, group.center, Mode::Attack, CLOSE);
         }
@@ -253,7 +241,7 @@ impl Mind {
             members: ids(&chosen),
             targets: ids(&group.members),
             at: group.center,
-            formation: (self.has(Habit::Formation) && !(super::tried(128) && group.invades)).then(|| Formation::new(f, group, &chosen)).flatten(),
+            formation: self.has(Habit::Formation).then(|| Formation::new(f, group, &chosen)).flatten(),
         };
         without(free, &chosen);
         self.lead(f, &mut strike, group, &chosen);
@@ -270,7 +258,7 @@ impl Mind {
     pub(super) fn defend<'a>(&mut self, f: &Field<'a>, free: &mut Vec<&'a Movable>) {
         let mut groups: Vec<&Group> = f.groups.iter().filter(|g| g.invades && self.is_open(g)).collect();
         groups.sort_by_key(|g| (std::cmp::Reverse(g.strength), g.center));
-        let ratio = if super::tried(4) { 1 } else { DEFENCE.min(self.careful(self.character.strikes.ratio)) };
+        let ratio = DEFENCE.min(self.careful(self.character.strikes.ratio));
         for group in groups {
             self.strike(f, group, ratio, free);
         }
@@ -302,9 +290,6 @@ impl Mind {
 
     /// Against one group outside of the own land, the weakest first.
     pub(super) fn raid<'a>(&mut self, f: &Field<'a>, free: &mut Vec<&'a Movable>) {
-        if super::tried(16) {
-            return;
-        }
         /// More are not looked at in one turn.
         const MOST: usize = 6;
         let mut strikes = self.character.strikes;
@@ -327,7 +312,7 @@ impl Mind {
         }
         // Whoever does not see everything meets there many more than those at the border, and arrows.
         // That is a matter for a whole army.
-        if super::tried(8192) && !f.s.v.sees_all() {
+        if !f.s.v.sees_all() {
             targets.retain(|g| !g.is_armed() || !is_at_home(f, g));
         }
         // on their own land all of them come to help

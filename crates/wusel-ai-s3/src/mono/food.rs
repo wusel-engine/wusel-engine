@@ -27,11 +27,11 @@ const MINES: [BuildingKind; 4] = [CoalMine, IronMine, GoldMine, GemsMine];
 const FARMS_AT_ONCE: u32 = 2;
 pub(super) const FIRST_FARMS: u32 = 2;
 /// Somebody fishes until there is bread, and as long as somebody is hungry one more for so many
-/// tiles with fish, but not more than the third number.
+/// tiles with fish, but not more than the third number, and not more at the same time than the last.
 const FISHERS: usize = 2;
 const FISH_EACH: usize = 80;
-const FISHERS_EARLY: u32 = 3;
 const MOST_FISHERS: usize = 8;
+const FISHERS_AT_ONCE: u32 = 2;
 /// Shares of a food: for those who like it best, and for others who have nothing better. What
 /// they get lasts them a short time only, so they need more of it.
 const USUAL: u32 = 100;
@@ -88,30 +88,13 @@ impl Mind {
         }
         let fishers = (s.home.fish.len() / FISH_EACH).clamp(FISHERS, MOST_FISHERS) as u32;
         // what a miner brings along lasts him some minutes only
-        if super::tried(65536) && s.home.fish.len() >= FISH_EACH {
+        if s.home.fish.len() >= FISH_EACH {
             let mines = c.all[CoalMine] + c.all[IronMine];
-            let is_missing = c.all[Fisher] < fishers.min(1 + mines) && coming(Fisher) < 2;
+            let is_missing = c.all[Fisher] < fishers.min(1 + mines) && coming(Fisher) < FISHERS_AT_ONCE;
             kinds.extend(is_missing.then_some(Fisher));
-            if !super::tried(32768) && c.all[Barrack] == 0 && !is_hungry(s) {
-                return kinds;
-            }
         }
-        // Farms, mills and all the others give nothing for ten minutes and cost as much as the first
-        // smiths. Fishers do until there are some.
-        let is_early = super::tried(1024) && c.finished[Barrack] == 0 && s.home.fish.len() >= FISH_EACH;
-        let has_smiths = !super::tried(4096) || c.finished[Weaponsmith] > 1;
         for mine in [IronMine, CoalMine].into_iter().filter(|&mine| c.all[mine] > 0) {
-            let mut favourite = foods(s, mine).first().copied().filter(|_| has_favourites(s)).unwrap_or(Good::Bread);
-            // some eat only one thing in some matches
-            let has_choice = foods(s, mine).len() > 1;
-            if has_choice && is_early {
-                let is_needed = hungry(s, mine).next().is_some() && c.all[Fisher] < FISHERS_EARLY && coming(Fisher) == 0;
-                kinds.extend(is_needed.then_some(Fisher));
-                continue;
-            }
-            if has_choice && favourite == Good::Meat && !has_smiths {
-                favourite = Good::Bread;
-            }
+            let favourite = foods(s, mine).first().copied().filter(|_| has_favourites(s)).unwrap_or(Good::Bread);
             let chain = chain(favourite);
             kinds.extend(chain.iter().copied().filter(|&kind| c.all[kind] == 0));
             kinds.extend((c.all[Farm] < FIRST_FARMS && coming(Farm) < FARMS_AT_ONCE).then_some(Farm));

@@ -26,8 +26,6 @@ use wusel_s3::path::sine;
 /// They wait for each other so long, and whoever is so close is there.
 const GATHER: u32 = 60_000;
 const NEAR: i32 = 10;
-/// So far beyond the reach of a tower they wait once more.
-const SAFE: i32 = 4;
 const CLOSE: i32 = 5;
 /// On the way there they may be a little weaker than when they set out.
 const SLACK: u32 = 85;
@@ -71,8 +69,6 @@ enum Step {
     Gather(Option<Pos>),
     /// Those who come from the side go to their place.
     Stage(Pos),
-    /// Since then all go to a place just outside of the reach of the arrows, and wait for the last.
-    Close(u32),
     /// Those in front have begun at this time.
     Feint(u32),
     Attack,
@@ -162,7 +158,7 @@ impl Mind {
         let ratio = if campaign.step == Step::Attack { self.character.strikes.retreat } else { campaign.abort };
         if strength < need * i64::from(ratio) / 100 {
             let center = center_of(&all);
-            let mode = if campaign.step == Step::Attack && !super::tried(1) { Mode::Walk } else { Mode::Attack };
+            let mode = if campaign.step == Step::Attack { Mode::Walk } else { Mode::Attack };
             self.post.send_all(f, &all, f.refuge(center, door), mode, CLOSE);
             self.war.spared.insert(campaign.target, now + LEFT_ALONE);
             self.is_beaten(f, campaign.owner);
@@ -178,15 +174,8 @@ impl Mind {
                 match campaign.flank {
                     _ if !is_there && !is_late => Step::Gather(around),
                     Some(flank) if !side.is_empty() => Step::Stage(flank),
-                    _ if super::tried(16384) => Step::Close(now),
                     _ => Step::Attack,
                 }
-            }
-            Step::Close(since) => {
-                let place = short_of(f, campaign.rally, door);
-                let there = all.iter().filter(|m| m.pos.distance(door) <= place.distance(door) + NEAR).count();
-                let is_there = there * 100 >= all.len() * MOST_OF_THEM;
-                if is_there || now >= since + GATHER { Step::Attack } else { Step::Close(since) }
             }
             Step::Stage(flank) => {
                 let is_there = are_at(&front, campaign.rally) && are_at(&side, flank);
@@ -201,7 +190,6 @@ impl Mind {
         };
         let (ahead, aside) = match campaign.step {
             Step::Gather(around) => (campaign.rally, around.unwrap_or(campaign.rally)),
-            Step::Close(_) => [short_of(f, campaign.rally, door); 2].into(),
             Step::Stage(flank) => (campaign.rally, flank),
             Step::Feint(_) => (door, campaign.flank.unwrap_or(door)),
             Step::Attack => (door, door),
@@ -243,9 +231,6 @@ impl Mind {
         // Who does not see everything takes everybody to be weak in the beginning, and nobody comes
         // for the soldiers who die before there is a barrack.
         let has_new = f.s.v.sees_all() || f.s.census.finished[BuildingKind::Barrack] > 0;
-        if super::tried(32) {
-            return;
-        }
         let is_time = self.is_in_the_mood(f.s.v.now()) && has_new;
         if self.war.campaign.is_some() || f.groups.iter().any(|g| g.invades && g.is_armed()) {
             return;
@@ -445,17 +430,6 @@ fn turned(center: Pos, from: Pos, angle: u32, distance: i32) -> Pos {
     let row = y * i64::from(distance) * 1000 / length / ROW;
     let column = x * i64::from(distance) / length + row / 2;
     at(cx + column as i32, cy + row as i32)
-}
-
-/// Where nobody can shoot at them yet from the tower.
-fn short_of(f: &Field, from: Pos, door: Pos) -> Pos {
-    let (away, length) = (f.tower_range() + SAFE, from.distance(door));
-    if length <= away {
-        return from;
-    }
-    let ((x, y), (tx, ty)) = (door.xy(), from.xy());
-    let p = at(x + (tx - x) * away / length, y + (ty - y) * away / length);
-    open_place(f, p, from).unwrap_or(from)
 }
 
 /// The nearest place somebody can stand who comes from there.
