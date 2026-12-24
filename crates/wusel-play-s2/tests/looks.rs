@@ -202,7 +202,8 @@ fn the_settings() {
     desk.plug(1);
     let reached = (0..25).any(|n| {
         (0..4).for_each(|_| desk.press(1, PadButton::East));
-        desk.table.open(&state, 0, Window::MainMenu);
+        desk.press(1, PadButton::North);
+        desk.wait(0.1);
         (0..n / 5).for_each(|_| desk.press(1, PadButton::Down));
         (0..n % 5).for_each(|_| desk.press(1, PadButton::Right));
         desk.press(1, PadButton::South);
