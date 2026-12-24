@@ -212,19 +212,24 @@ fn the_special_soldiers_fight() {
     }
 }
 
-/// A standard bearer heals the wounded around him. (Nobody fights: they stand a cell apart, and
-/// somebody nearly dead would often be shot before it is his turn.)
+/// A standard bearer heals the wounded around him, all at once. (Nobody fights here: somebody
+/// nearly dead would often be shot before it is his turn.)
 #[test]
 fn the_standard_bearer_heals() {
     let Some(mut g) = game(&[folk::ROMANS_3, 0]) else { return };
-    let at = g.players[0].start;
+    let open = |g: &Game, p: Pos| {
+        let w = &g.world;
+        w.inside(p) && w.free(p) && w.move_class(p) != wusel_game::world::cost::REPELLED && w.flags[w.idx(p)] & 0x0A == 0
+    };
+    let at = near(g.players[0].start, 60).find(|&p| near(p, 3).all(|c| open(&g, c))).expect("room for them");
     let bearer = soldier(&mut g, 1, folk::STANDARDBEARER + 2, at);
-    let wounded = [0, 1, 2].map(|_| soldier(&mut g, 1, 31, at));
+    // (a cell apart, so nobody steps aside)
+    let wounded = [0, 2, 4].map(|d| soldier(&mut g, 1, 31, at.step(d).step(d)));
     wounded.iter().for_each(|&i| g.entities.get_mut(i).unwrap().health = 20);
     let health = |g: &Game| wounded.map(|i| g.entities.get(i).map_or(0, |e| e.health));
-    assert!(until(&mut g, 1500, |g| health(g).iter().any(|&h| h > 20)), "nobody is healed");
-    let better = health(&g).iter().filter(|&&h| h > 20).count();
-    assert!(better > 1, "his standard helps more than one at once: {:?} around {:?}", health(&g), g.entities.get(bearer).map(|e| e.pos));
+    let places = |g: &Game| [bearer, wounded[0], wounded[1], wounded[2]].map(|i| g.entities.get(i).map(|e| e.pos));
+    assert!(until(&mut g, 1500, |g| health(g) != [20; 3]), "nobody is healed: {:?}", places(&g));
+    assert!(health(&g).iter().all(|&h| h > 20), "all at once: {:?}, {:?}", health(&g), places(&g));
 }
 
 /// Every spell does something where there is something to do.
