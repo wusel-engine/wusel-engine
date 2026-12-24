@@ -3,10 +3,12 @@
 #   rules.sh check [ref]   says loudly for which games the rules are not those of `ref` any more
 #                          (default: the last release), with the files that did it; never fails:
 #                          rules may change, but nobody shall do it without knowing
+#   rules.sh stamps        what a service is told that this release can play, one per line
 #   rules.sh data          one line for programs, at the end of a release's notes. (Not shown to
 #                          players: it is a comment, and the game leaves comments out.)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+number() { sed -n "s/^pub const $1: u32 = \([0-9]*\);.*/\1/p" "${2:-crates/wusel-net/src/msg.rs}"; }
 rules() { cargo run --quiet --release --locked -p wusel-rules -- "$@"; }
 case ${1:-check} in
 check)
@@ -23,8 +25,10 @@ check)
   # (the lines that name a game)
   grep '^\*\*The rules of' <<< "$out" | tr -d '*`' | sed "s/^/::warning title=New rules since $ref::/" || true
   ;;
+stamps)
+  rules --stamps "$(number OLDEST)"
+  ;;
 data)
-  number() { sed -n "s/^pub const $1: u32 = \([0-9]*\);.*/\1/p" crates/wusel-net/src/msg.rs; }
   echo "<!-- wusel-rules {\"protocol\":$(number PROTOCOL),\"oldest\":$(number OLDEST),\"rules\":$(rules --json)} -->"
   ;;
 esac
