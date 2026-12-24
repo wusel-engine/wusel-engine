@@ -3,6 +3,7 @@
 
 use crate::{
     draw::Pic,
+    files::Files,
     node::{Sign, id},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -79,6 +80,20 @@ impl HintSet {
     }
 }
 
+/// See `Art::look`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub size: (f32, f32),
+    pub of: Vec<(Pic, f32)>,
+}
+
+impl Seen {
+    /// It is still coming.
+    pub fn moves(&self) -> bool {
+        self.of.iter().any(|p| p.1 < 1.0)
+    }
+}
+
 #[derive(Default)]
 pub struct Art {
     /// Size of a picture and when it came.
@@ -88,6 +103,8 @@ pub struct Art {
     /// Seen on a page but not there yet: once each.
     pub wanted: Vec<Pic>,
     pub asked: HashSet<Pic>,
+    /// Large ones of the skin.
+    pub files: Files,
     pub hints: Option<HintSet>,
 }
 
@@ -129,6 +146,24 @@ impl Art {
         let shade = if dark { Shade::Dark } else { Shade::Light };
         let (w, h) = self.made(pic, || icon::render_row(chord, kind, px, shade));
         (pic, w, h)
+    }
+
+    /// A picture as it is now: its size, and what to draw on top of each
+    /// other, each so far visible. One of the skin's files begins with its tiny
+    /// version. `None`: it is not there, but asked for.
+    pub fn look(&mut self, pic: Pic, now: f64, fade: f32) -> Option<Seen> {
+        let part = |since: f64| if fade > 0.0 { ((now - since) as f32 / fade).clamp(0.0, 1.0) } else { 1.0 };
+        if let Some(&(w, h, since)) = self.known.get(&pic) {
+            return Some(Seen { size: (w, h), of: vec![(pic, part(since))] });
+        }
+        let Some(size) = self.files.size(pic) else {
+            self.want(pic);
+            return None;
+        };
+        let t = self.files.see(pic, now).map(part);
+        let tiny = self.files.tiny(pic).filter(|_| t.is_none_or(|t| t < 1.0)).map(|p| (p, 1.0));
+        let of: Vec<_> = tiny.into_iter().chain(t.map(|t| (pic, t))).collect();
+        (!of.is_empty()).then_some(Seen { size, of })
     }
 
     /// Ask for a picture that is not there.

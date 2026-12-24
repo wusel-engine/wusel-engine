@@ -6,11 +6,13 @@
 
 use crate::{
     draw::{Cmd, Color, Flat, List, Pic, WHITE},
+    files::{Change, Large as Levels},
     geom::Rect,
+    pixels::{self, encode},
     text::Fonts,
+    ui::Ui,
 };
 use std::collections::HashMap;
-use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
 
 const PAGE: u32 = 2048;
@@ -30,7 +32,12 @@ struct Quad {
     fill2: Color,
     rim: Color,
     kind: u32,
+    more: [f32; 4],
 }
+
+/// Added to a quad's kind, see the shader.
+const LIGHT: u32 = 16;
+const BEHIND: u32 = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
@@ -95,8 +102,11 @@ pub struct Renderer {
     small: HashMap<Pic, Small>,
     large: HashMap<Pic, Large>,
     quads: Vec<Quad>,
+    /// What hides the piece that is made now.
+    hidden: Option<Pic>,
     buffer: Option<wgpu::Buffer>,
-    batches: Vec<(With, u32, u32)>,
+    /// The texture, what hides it, and which quads.
+    batches: Vec<(With, Option<Pic>, u32, u32)>,
 }
 
 impl Renderer {
@@ -156,12 +166,13 @@ impl Renderer {
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui"),
-            bind_group_layouts: &[Some(&glayout), Some(&layout)],
+            bind_group_layouts: &[Some(&glayout), Some(&layout), Some(&layout)],
             ..Default::default()
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Uint32
+            4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Uint32,
+            8 => Float32x4
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
@@ -205,6 +216,7 @@ impl Renderer {
             small: HashMap::new(),
             large: HashMap::new(),
             quads: Vec::new(),
+            hidden: None,
             buffer: None,
             batches: Vec::new(),
         };
@@ -235,27 +247,43 @@ impl Renderer {
         if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
             return;
         }
-        let mut pixels = premultiplied(&rgba[..(w * h * 4) as usize]);
+        let rgba = &rgba[..(w * h * 4) as usize];
         if w <= SMALL && h <= SMALL {
-            self.small.insert(pic, Small { w, h, rgba: pixels, spot: None });
+            self.small.insert(pic, Small { w, h, rgba: pixels::premultiplied(rgba), spot: None });
             return;
         }
         let limit = device.limits().max_texture_dimension_2d;
-        let (mut w, mut h) = (w, h);
-        while w > limit || h > limit {
-            (pixels, w, h) = halved(&pixels, w, h);
-        }
-        let (iw, ih) = (w, h);
-        let levels = 32 - w.max(h).leading_zeros();
-        let tex = texture(device, w, h, levels);
-        for level in 0..levels {
-            write(queue, &tex, level, (0, 0), (w, h), &pixels);
-            if level + 1 < levels {
-                (pixels, w, h) = halved(&pixels, w, h);
-            }
+        self.set_large(device, queue, pic, &pixels::levels(w, h, rgba, |w, h| w > limit || h > limit));
+    }
+
+    /// The same for a picture that was made ready in another thread.
+    pub fn set_large(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, l: &Levels) {
+        self.remove(pic);
+        let tex = texture(device, l.w, l.h, l.levels.len() as u32);
+        for (n, pixels) in l.levels.iter().enumerate() {
+            write(queue, &tex, n as u32, (0, 0), ((l.w >> n).max(1), (l.h >> n).max(1)), pixels);
         }
         let bind = self.bind(device, &tex.create_view(&Default::default()));
-        self.large.insert(pic, Large { bind, w: iw, h: ih });
+        self.large.insert(pic, Large { bind, w: l.w, h: l.h });
+    }
+
+    /// Every picture an interface has made or read since the last time, and
+    /// away with those it does not need any more. After `Ui::paint`, which may
+    /// make some. Whether there was anything.
+    pub fn take_from(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, ui: &mut Ui) -> bool {
+        let mut new = false;
+        for (pic, i) in ui.take_pictures() {
+            self.set(device, queue, pic, i.w, i.h, &i.rgba);
+            new = true;
+        }
+        for c in ui.take_large() {
+            match c {
+                Change::Set(pic, l) => self.set_large(device, queue, pic, &l),
+                Change::Remove(pic) => self.remove(pic),
+            }
+            new = true;
+        }
+        new
     }
 
     /// A texture the application draws itself, such as a live map. Not
@@ -398,6 +426,24 @@ impl Renderer {
                 Cmd::Picture { pic, at, part, radius, tint } => {
                     self.piece(device, queue, *pic, s, clip, (*at, *part), *radius, *tint, &mut fits);
                 }
+                Cmd::Sprite { pic, at, part, tint, light, behind } => {
+                    // (what may be hidden waits for what hides it)
+                    let hidden = match behind {
+                        Some(b) if !self.large.contains_key(&b.pic) => return,
+                        Some(b) => Some((b.pic, b.near / 255.0, [b.part.x, b.part.y, b.part.w, b.part.h])),
+                        None => None,
+                    };
+                    let from = self.quads.len();
+                    self.hidden = hidden.map(|h| h.0);
+                    self.piece(device, queue, *pic, s, clip, (*at, *part), 0.0, *tint, &mut fits);
+                    self.hidden = None;
+                    for q in &mut self.quads[from..] {
+                        if let Some((_, near, more)) = hidden {
+                            (q.form[1], q.more, q.kind) = (near, more, q.kind | BEHIND);
+                        }
+                        q.kind |= if *light { LIGHT } else { 0 };
+                    }
+                }
                 Cmd::Nine { pic, at, edge, scale, tint } => {
                     let Some((w, h)) = self.size(*pic) else { return };
                     // never wider than half of what it frames
@@ -474,15 +520,16 @@ impl Renderer {
             c[3] = (c[3] as f32 * alpha).round() as u8;
         }
         self.quads.push(q);
-        let n = self.quads.len() as u32;
+        let (n, hidden) = (self.quads.len() as u32, self.hidden);
         match self.batches.last_mut() {
-            Some(b) if b.0 == with || with == With::Any || b.0 == With::Any => {
-                b.2 = n;
+            Some(b) if (b.0 == with || with == With::Any || b.0 == With::Any) && (hidden.is_none() || b.1.is_none() || b.1 == hidden) => {
+                b.3 = n;
+                b.1 = b.1.or(hidden);
                 if b.0 == With::Any {
                     b.0 = with;
                 }
             }
-            _ => self.batches.push((with, n - 1, n)),
+            _ => self.batches.push((with, hidden, n - 1, n)),
         }
     }
 
@@ -519,7 +566,12 @@ impl Renderer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bind, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
-        for (with, from, to) in &self.batches {
+        let none = &self.pages[0].bind;
+        pass.set_bind_group(2, none, &[]);
+        for (with, hidden, from, to) in &self.batches {
+            if let Some(l) = hidden.and_then(|p| self.large.get(&p)) {
+                pass.set_bind_group(2, &l.bind, &[]);
+            }
             let bind = match with {
                 With::Any => &self.pages[0].bind,
                 With::Page(n) => &self.pages[*n].bind,
@@ -551,6 +603,7 @@ fn quad(at: Rect, clip: Rect, s: &Flat) -> Quad {
         fill2: [0; 4],
         rim: [0; 4],
         kind: 0,
+        more: [0.0; 4],
     }
 }
 
@@ -586,64 +639,6 @@ fn write(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, at: (u32, u32), (
     );
 }
 
-fn decode(c: u8) -> f32 {
-    let c = c as f32 / 255.0;
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-/// The way back is looked up: this is done for every pixel of every picture
-/// when the menu opens.
-fn encode(c: f32) -> u8 {
-    static ALL: LazyLock<Vec<u8>> = LazyLock::new(|| {
-        let code = |c: f32| if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-        (0..=u16::MAX).map(|n| (code(f32::from(n) / 65535.0) * 255.0).round() as u8).collect()
-    });
-    // (a number that is too large for u16 becomes the largest)
-    ALL[usize::from((c * 65535.0 + 0.5) as u16)]
-}
-
-fn light() -> &'static [f32; 256] {
-    static ALL: LazyLock<[f32; 256]> = LazyLock::new(|| std::array::from_fn(|c| decode(c as u8)));
-    &ALL
-}
-
-fn premultiplied(rgba: &[u8]) -> Vec<u8> {
-    let light = light();
-    let mut out = rgba.to_vec();
-    for p in out.chunks_exact_mut(4) {
-        if p[3] == 0 {
-            p.fill(0);
-        } else if p[3] < 255 {
-            let a = p[3] as f32 / 255.0;
-            for c in &mut p[..3] {
-                *c = encode(light[usize::from(*c)] * a);
-            }
-        }
-    }
-    out
-}
-
-/// Half as wide and high.
-fn halved(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
-    let light = light();
-    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = Vec::with_capacity((nw * nh * 4) as usize);
-    for y in 0..nh {
-        for x in 0..nw {
-            let mut sum = [0.0f32; 4];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let i = (((y * 2 + dy).min(h - 1) * w + (x * 2 + dx).min(w - 1)) * 4) as usize;
-                for c in 0..3 {
-                    sum[c] += light[rgba[i + c] as usize];
-                }
-                sum[3] += rgba[i + 3] as f32;
-            }
-            out.extend([encode(sum[0] / 4.0), encode(sum[1] / 4.0), encode(sum[2] / 4.0), (sum[3] / 4.0).round() as u8]);
-        }
-    }
-    (out, nw, nh)
-}
-
 /// A letter with a rim of `o` pixels around it.
 fn thicker(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
     let (nw, nh) = (w + 2 * o, h + 2 * o);
@@ -667,31 +662,4 @@ fn thicker(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn colours_come_back() {
-        for c in 0..=255 {
-            assert_eq!(encode(decode(c)), c);
-            assert_eq!(light()[usize::from(c)], decode(c));
-        }
-        let all: Vec<u8> = (0..=1000).map(|n| encode(n as f32 / 1000.0)).collect();
-        assert!(all.is_sorted());
-        assert_eq!((encode(-0.1), encode(1.1)), (0, 255));
-    }
-
-    #[test]
-    fn half_a_picture() {
-        let one = [200, 100, 50, 255];
-        assert_eq!(premultiplied(&one), one);
-        assert_eq!(premultiplied(&[200, 100, 50, 0]), [0; 4]);
-        let (half, w, h) = halved(&one.repeat(12), 4, 3);
-        assert_eq!((half, w, h), (one.repeat(2), 2, 1));
-        // half black, half white: as bright as half the light
-        assert_eq!(halved(&[0, 0, 0, 255, 255, 255, 255, 255], 2, 1).0, [188, 188, 188, 255]);
-    }
 }

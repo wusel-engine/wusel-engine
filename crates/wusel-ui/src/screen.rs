@@ -78,6 +78,8 @@ pub struct Room {
     pub touch: bool,
     /// What a finger needs, 0 without touch.
     pub finger: f32,
+    /// The whole screen in units; the safe area begins at 0, 0.
+    pub screen: Rect,
 }
 
 /// All sizes in pixels.
