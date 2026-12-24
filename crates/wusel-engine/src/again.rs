@@ -347,7 +347,11 @@ impl Viewer {
     /// The settlement of a player: who had it in the match that was recorded.
     fn settler(&self, p: u8) -> String {
         let name = self.header.seats.iter().find(|s| s.0 == p).and_then(|s| s.1.clone()).filter(|n| !n.is_empty());
-        name.unwrap_or_else(|| tr!("net-player", player = u32::from(p)))
+        name.unwrap_or_else(|| {
+            let text = tr!("net-player", player = u32::from(p));
+            let mut letters = text.chars();
+            letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
+        })
     }
 
     /// The number and colour of a settlement, in the list of all.
@@ -375,7 +379,10 @@ impl Viewer {
 
     pub(crate) fn choice_label(&self, control: Control) -> String {
         match control {
-            Control::Seat(p) => format!("{}: {}", self.settler(p), self.keeper(p)),
+            Control::Seat(p) => match (self.settler(p), self.keeper(p)) {
+                (then, now) if then == now => now,
+                (then, now) => format!("{then}: {now}"),
+            },
             Control::Take(p) if self.place(self.along.at) == Some(p) => tr!("again-leave"),
             Control::Take(_) => tr!("again-take"),
             Control::Keep(p, Keeper::Computer) if self.is_taken(control) => format!("{}: {}", tr!("resume-ai"), self.keeper(p)),
