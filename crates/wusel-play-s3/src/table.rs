@@ -156,9 +156,13 @@ pub struct Table {
     device: wgpu::Device,
     queue: wgpu::Queue,
     banner: Option<String>,
+    /// How long the peace lasts, for example. `true`: a warning.
+    sign: Option<(String, bool)>,
     size: (u32, u32),
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
+    /// [`Table::set_before`].
+    before: Vec<&'static [Context]>,
     /// Of the running game frame.
     part: f32,
     /// Milliseconds of the game at the last picture.
@@ -213,8 +217,10 @@ impl Table {
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
+            sign: None,
             size: (640, 480),
             area: None,
+            before: Vec::new(),
             part: 0.0,
             seen: state.now,
             muted: false,
@@ -457,6 +463,13 @@ impl Table {
         }
     }
 
+    /// Somebody else moves a seat's view: as in [`Self::views`].
+    pub fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        if let Some(place) = self.places.get_mut(seat) {
+            place.me.eye.put(camera);
+        }
+    }
+
     // --- A match with another game, on its land ---
 
     /// There is this other land, or something of it has changed.
@@ -607,6 +620,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// A small sign at the top that stays until it is taken away; `true`: a warning.
+    pub fn sign(&mut self, text: Option<(String, bool)>) {
+        self.sign = text;
     }
 
     /// Without the world: the match goes on, and only the interface is drawn.
@@ -775,12 +793,26 @@ impl Table {
         out
     }
 
+    /// Something of the client goes before what the devices of each seat do here, such as the bar
+    /// of a replay: [`Out::Before`]. (Not while somebody writes.)
+    pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
+        self.before = all;
+    }
+
+    fn contexts(&self, place: &Place) -> Vec<Context> {
+        let own = place.contexts(&self.shared);
+        match self.before.get(place.number).filter(|_| !own.contains(&Context::Text)) {
+            Some(before) => before.iter().copied().chain(own).collect(),
+            None => own,
+        }
+    }
+
     fn take_input(&mut self, state: &State, dt: f32) {
         let view = |place: &Place| {
             let area = place.area;
             input::View {
                 rect: Rect::new(area.x as f32, area.y as f32, area.w as f32, area.h as f32),
-                contexts: place.contexts(&self.shared),
+                contexts: self.contexts(place),
                 targets: Vec::new(),
             }
         };
@@ -794,6 +826,12 @@ impl Table {
                 if let input::Out::Seat(event) = out {
                     self.out.push(Out::Seat { seat: i, event });
                 }
+                continue;
+            }
+            if let input::Out::Act(act) = &out
+                && self.before.get(i).is_some_and(|b| b.contains(&act.context))
+            {
+                self.out.push(Out::Before { seat: i, act: *act });
                 continue;
             }
             self.input_of(state, i, out);
@@ -1355,7 +1393,7 @@ impl Table {
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
         overlay::ring(place, a, &mut above);
-        overlay::texts(place, a, self.banner.as_deref(), &mut above);
+        overlay::texts(place, a, self.banner.as_deref(), self.sign.as_ref(), &mut above);
         if self.places.len() > 1 {
             overlay::frame(place, &mut above);
         }

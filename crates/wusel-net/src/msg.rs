@@ -16,6 +16,7 @@
 //! released, and a test reads them all.
 
 use crate::release::{Other, Release, Rules};
+use crate::show::Word;
 use crate::transport::MAX_DATAGRAM;
 use wusel_match::Order;
 use wusel_match::setup::{Setup, Wish};
@@ -155,6 +156,8 @@ pub enum Msg {
     },
     /// Host → guest, first of all: what the host is (since 19).
     Release(Release),
+    /// Either way: a replay that everybody watches together (since 20).
+    Show(Word),
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -278,7 +281,7 @@ impl std::io::Read for ThenZeros<'_> {
 pub fn frames(m: &Msg) -> Vec<Vec<u8>> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
     let mut bytes = encode(m);
-    let small = matches!(m, Msg::SnapshotPart { .. } | Msg::Lobby { .. } | Msg::Land(_));
+    let small = matches!(m, Msg::SnapshotPart { .. } | Msg::Lobby { .. } | Msg::Land(_) | Msg::Show(Word::Part { .. }));
     if bytes.len() >= WORTH && !small {
         let packed = encode(&Msg::Packed(compress(&bytes)));
         if packed.len() < bytes.len() {
@@ -448,7 +451,9 @@ mod forms {
     use super::*;
     use wusel_match::GameId;
     use wusel_match::ai::{Cheat, Computer};
-    use wusel_match::setup::{Device, Map, Tribe, WlGame};
+    use wusel_match::setup::{Device, Map, Show, Tribe, WlGame};
+    use wusel_match::signals::Signal;
+    use crate::show::{Ask, Did, Eye, Now, Other as Watcher, Point, Who};
 
     fn one_of_each() -> Vec<(&'static str, Msg)> {
         let text = |s: &str| s.to_string();
@@ -493,6 +498,22 @@ mod forms {
             ("wish-memory", Wish::Memory { mb: 4096 }),
         ];
         all.extend(wishes.map(|(name, w)| (name, Msg::Wish(w))));
+        let who = Who { machine: 2, local: 1 };
+        let eye = Eye { view: 3, at: [100, 200], wide: 900 };
+        let now = Now { serial: 9, tick: 1000, speed: 3, paused: true, waits: false, by: who, did: Did::Jump };
+        let words = [
+            ("show-need", Word::Need { file: 0, from: 64, count: 32 }),
+            ("show-part", Word::Part { file: 1680, parts: 9, index: 8, data: vec![1, 2] }),
+            ("show-now", Word::Now(now)),
+            ("show-ask-pause", Word::Ask { local: 1, ask: Ask::Pause(true) }),
+            ("show-ask-speed", Word::Ask { local: 0, ask: Ask::Speed(4) }),
+            ("show-ask-go", Word::Ask { local: 0, ask: Ask::Go(5000) }),
+            ("show-at", Word::At(Some(77))),
+            ("show-eye", Word::Eye { local: 1, eye }),
+            ("show-others", Word::Others(vec![Watcher { who, eye: Some(eye), behind: None }])),
+            ("show-point", Word::Point(Point { who, signal: Signal::Look, at: [5, 6] })),
+        ];
+        all.extend(words.map(|(name, w)| (name, Msg::Show(w))));
         all
     }
 
@@ -511,6 +532,7 @@ mod forms {
         s.mission = Some(("c".into(), "1".into()));
         s.wl = Some(WlGame::default());
         s.rules = Some(GameId::Wl);
+        s.show = Some(Show { games: vec![GameId::S4], length: 60, size: 5, checksum: u64::MAX, from: Some(7), token: 1, of: 9, ..Show::default() });
         s
     }
 
@@ -562,7 +584,8 @@ mod forms {
         let number = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
         let mut kinds: Vec<u32> = one_of_each().iter().map(|(_, m)| number(&encode(m), 0)).collect();
         let mut wishes: Vec<u32> = one_of_each().iter().filter(|(_, m)| matches!(m, Msg::Wish(_))).map(|(_, m)| number(&encode(m), 4)).collect();
-        for all in [&mut kinds, &mut wishes] {
+        let mut words: Vec<u32> = one_of_each().iter().filter(|(_, m)| matches!(m, Msg::Show(_))).map(|(_, m)| number(&encode(m), 4)).collect();
+        for all in [&mut kinds, &mut wishes, &mut words] {
             all.sort_unstable();
             all.dedup();
             assert!(all.iter().copied().eq(0..all.len() as u32), "{all:?}");
@@ -570,6 +593,8 @@ mod forms {
         assert_eq!(decode(&(kinds.len() as u32).to_le_bytes()), None, "a kind of message has no line in `one_of_each`");
         let wish = number(&encode(&Msg::Wish(Wish::Leave { local: 0 })), 0);
         assert_eq!(decode(&[wish.to_le_bytes(), (wishes.len() as u32).to_le_bytes()].concat()), None, "a wish has no line in `one_of_each`");
+        let show = number(&encode(&Msg::Show(Word::At(None))), 0);
+        assert_eq!(decode(&[show.to_le_bytes(), (words.len() as u32).to_le_bytes()].concat()), None, "a word about replays has no line in `one_of_each`");
     }
 
     #[test]

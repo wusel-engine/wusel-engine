@@ -185,7 +185,8 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             }
             Ok(())
         }
-        Act::Platform(_) => Ok(()),
+        // (asked only on the pages over a running match, which see to it: `over`)
+        Act::Platform(_) | Act::GiveUp(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -203,6 +204,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
+    (r.bar, r.play_on) = (None, false);
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -211,7 +213,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         (r.table, r.scene, r.beside) = (Some(t), None, None);
         r.over = None;
     } else {
-        let split::Screen { mut scene, views, mut beside } =
+        let split::Screen { mut scene, views, mut beside, bar } =
             split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
@@ -228,9 +230,14 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             let mut devices = vec![device(Some(scene.player))];
             devices.extend(views.iter().map(|v| device(Some(v.scene.player))));
             devices.extend(beside.iter().flat_map(|b| &b.play.seats).map(|s| s.device.clone()));
+            // (whoever watches has no player)
+            if scene.session.is_replay() {
+                devices = seats.iter().map(|s| s.device.clone()).collect();
+            }
             r.pad.seat(devices);
         }
         (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
+        r.bar = bar;
         r.over = None;
     }
     // a map somebody works on waits until the match is over
@@ -248,7 +255,8 @@ fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
     let v = replay::Viewer::open(path)?;
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None, trial: false })
+    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
+    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
@@ -414,11 +422,12 @@ pub(crate) fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8)
     }
     // (where nobody has any there is nothing to see)
     courses.retain(|c| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0));
-    (of_goal(m, &who).into_iter().chain(tables).collect(), courses)
+    (of_goal(m, &who, seen).into_iter().chain(tables).collect(), courses)
 }
 
 /// How far everybody was with the goal of the match, the best first, if it had one of its own.
-fn of_goal(m: &Match, who: &[(u8, String, u8)]) -> Option<Score> {
+/// (The number of a team tells something about everybody in it.)
+fn of_goal(m: &Match, who: &[(u8, String, u8)], seen: impl Fn(u8) -> bool) -> Option<Score> {
     let race = m.race().filter(|r| !r.teams.is_empty())?;
     let of_team = |t: &Team| {
         let number = goal::number(race, t);
@@ -426,7 +435,7 @@ fn of_goal(m: &Match, who: &[(u8, String, u8)]) -> Option<Score> {
         let own = t.players.iter().filter_map(|p| who.iter().find(|w| w.0 == *p));
         own.map(row).collect::<Vec<_>>()
     };
-    let rows = race.teams.iter().flat_map(of_team).collect();
+    let rows = race.teams.iter().filter(|t| t.players.iter().all(|p| seen(*p))).flat_map(of_team).collect();
     Some(Score { name: goal::title(race.goal), columns: vec![goal::counted(race.goal)], rows })
 }
 
@@ -449,12 +458,19 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
     let m = t.session.running();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
-    Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won) })
+    let seen = |p| may_know(m, t.session.is_multiplayer(), player, p);
+    Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won, seen) })
 }
 
-/// How a match has ended.
-pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool) -> Outcome {
-    let (tables, courses) = numbers(m, names, |_| true);
+/// Whether somebody who leaves the match may know another player's numbers. The others of a network
+/// match may play on, and some matches keep the numbers secret until the end.
+fn may_know(m: &Match, network: bool, player: u8, other: u8) -> bool {
+    !network || m.shows_statistics(player, other)
+}
+
+/// How a match has ended. `seen`: whose numbers the reader may know.
+pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool, seen: impl Fn(u8) -> bool) -> Outcome {
+    let (tables, courses) = numbers(m, names, seen);
     Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, ..Outcome::default() }
 }
 
@@ -463,7 +479,8 @@ pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
-        numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)), |_| true)
+        let m = s.session.running();
+        numbers(m, &table::names(&s.session, &table::people(&s.session)), |p| may_know(m, network, s.player, p))
     });
     Outcome {
         won: Some(res.won),

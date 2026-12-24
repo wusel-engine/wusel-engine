@@ -182,9 +182,7 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start) {
 fn press(r: &mut Running) -> bool {
     let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
     let Some(sc) = r.scene.as_mut() else { return true };
-    if sc.replay_click(cx, cy) {
-        r.window.request_redraw();
-    } else if sc.signal_chosen(cx, cy) {
+    if sc.signal_chosen(cx, cy) {
         // (with the button for fingers)
     } else if sc.minimap_click(cx, cy) {
         // the view moved

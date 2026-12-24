@@ -451,6 +451,7 @@
 //! | flight of an arrow | time · distance | the same with a whole root |
 //! | heights and resources of maps ([`load`]) | factor | multiplied first, then divided |
 
+pub mod agreed;
 mod alliances;
 pub mod arena;
 pub mod battle;

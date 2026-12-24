@@ -45,7 +45,8 @@ fn name(m: &Match, names: &BTreeMap<u8, String>, player: u8) -> String {
 }
 
 /// What to show to `me` (`None`: somebody who only watches): the goal and the
-/// time that is left, the two best and the own team, and what will happen soon.
+/// time that is left, the two best and the own team (without the others, if their
+/// statistics are hidden), and what will happen soon.
 /// Nothing for a match with the usual goal.
 pub fn lines(m: &Match, me: Option<u8>, names: &BTreeMap<u8, String>) -> Vec<String> {
     let Some(race) = m.race() else { return Vec::new() };
@@ -65,8 +66,12 @@ pub fn lines(m: &Match, me: Option<u8>, names: &BTreeMap<u8, String>) -> Vec<Str
         out.push(tr!("ui-goal-won", name = of(&race.winners).as_str()));
     }
     let own = |t: &Team| me.is_some_and(|me| t.players.contains(&me));
-    for (n, t) in (1..).zip(&race.teams).filter(|(n, t)| *n <= 2 || own(t)) {
-        out.push(format!("{n}. {}: {}", of(&t.players), number(race, t)));
+    // (some matches keep the numbers of others secret until the end, and with them the places)
+    let is_open = |t: &Team| me.is_none_or(|me| t.players.iter().all(|p| m.shows_statistics(me, *p)));
+    let all_open = race.teams.iter().all(is_open);
+    for (n, t) in (1..).zip(&race.teams).filter(|(n, t)| if all_open { *n <= 2 || own(t) } else { is_open(t) }) {
+        let place = if all_open { format!("{n}. ") } else { String::new() };
+        out.push(format!("{place}{}: {}", of(&t.players), number(race, t)));
     }
     if let Some((t, left)) = race.holder(now) {
         out.push(tr!("ui-goal-holds", name = of(&t.players).as_str(), time = clock(left.into()).as_str()));

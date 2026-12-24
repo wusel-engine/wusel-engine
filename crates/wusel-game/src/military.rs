@@ -454,6 +454,8 @@ pub struct MilPlayer {
     pub towers_captured: u32,
     pub towers_lost: u32,
     pub soldiers_produced: u32,
+    /// Has lost because he gave up (`agreed.rs`).
+    pub gave_up: bool,
     /// An advantage or a burden, see [`Game::set_handicap`].
     pub handicap: Handicap,
 }
@@ -939,7 +941,7 @@ impl Game {
                 && self.entities.get(id).is_some_and(|e| {
                     e.alive
                         && e.uid == u.uid
-                        && self.enemies(owner, e.owner)
+                        && self.at_war(owner, e.owner)
                         && e.pos.dist(p) <= r
                         && matches!(&e.kind, Kind::Settler(s) if (2..=5).contains(&warrior_type(s.stype)))
                 })
@@ -1005,9 +1007,9 @@ impl Game {
         let e = self.entities.get(t)?;
         if crate::dark::is_kopter(self, t) {
             // only bowmen can shoot a manakopter
-            return (c == Class::Bo && e.alive && self.enemies(owner, e.owner)).then_some(6);
+            return (c == Class::Bo && e.alive && self.at_war(owner, e.owner)).then_some(6);
         }
-        if !self.on_map(t) || !self.enemies(owner, e.owner) {
+        if !self.on_map(t) || !self.at_war(owner, e.owner) {
             return None;
         }
         let (w, f) = self.target_props(t)?;
@@ -1067,7 +1069,8 @@ impl Game {
         let Some(e) = self.entities.get(target) else {
             return;
         };
-        if !e.alive {
+        // (nothing hits anybody in peace, whatever has been on its way)
+        if !e.alive || self.peace() && self.enemies(e.owner, attacker_owner) {
             return;
         }
         let tribe = e.tribe;

@@ -180,7 +180,8 @@ impl Screen {
     fn translate(&mut self, out: s3::Out) -> Option<Out> {
         Some(match out {
             s3::Out::Order { player, command } => Out::Order(player + 1, Order::S3(command)),
-            s3::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
+            s3::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            s3::Out::Before { seat, act } => Out::Bar(seat, act),
             s3::Out::Say { seat, text, to } => {
                 if to != Hearers::All {
                     // everybody would read it
@@ -235,12 +236,13 @@ impl Screen {
     }
 
     /// How the match stands for those who sit here: their own numbers and those of their
-    /// allies, and everybody's for those who only watch.
+    /// allies, as far as these are not secret until the end, and everybody's for those who only
+    /// watch.
     fn standing(&mut self, m: &Match) -> Standing {
         let own: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
         let all = self.watches || self.open || own.is_empty();
         let names = (1..).zip(self.table.who().iter().map(|w| w.name.clone())).collect();
-        let (tables, courses) = numbers(m, &names, |p| all || own.iter().any(|o| *o == p || m.allied(*o, p)));
+        let (tables, courses) = numbers(m, &names, |p| all || own.iter().any(|o| *o == p || m.allied(*o, p) && m.shows_statistics(*o, p)));
         let sums = |t: Score| Sums {
             name: t.name,
             columns: t.columns,
@@ -345,15 +347,25 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
-        let (Some(state), Some(one)) = (m.s3(), self.people.first_mut()) else { return };
-        one.player = player;
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
         self.open = open;
         self.table.open_land(open);
-        let seat = s3::Seat { player: player.map(|p| p - 1), name: one.name.clone() };
-        if let Err(e) = self.table.set_seats(state, vec![seat]) {
+        let Some(state) = m.s3() else { return };
+        for (one, player) in self.people.iter_mut().zip(players) {
+            one.player = *player;
+        }
+        let seat = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+        if let Err(e) = self.table.set_seats(state, self.people.iter().map(seat).collect()) {
             log::warn!("another view: {e:#}");
         }
+    }
+
+    fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.table.set_before(all);
+    }
+
+    fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        self.table.look_at(seat, camera);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {
@@ -470,6 +482,10 @@ impl Table for Screen {
 
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
+    }
+
+    fn sign(&mut self, text: Option<(String, bool)>) {
+        self.table.sign(text);
     }
 
     fn blind(&mut self, on: bool) {

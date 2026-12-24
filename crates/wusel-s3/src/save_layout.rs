@@ -24,7 +24,7 @@ pub static HISTORY: History = History {
     current: SAVE_VERSION as u32,
     layouts: &[
         layout!(6, "0.6.0 –", "6.json"),
-        layout!(5, "0.5 with network protocol 19, the later ones", "5.json"),
+        layout!(5, "0.5 after 0.5.1477", "5.json"),
         layout!(4, "0.5 with network protocol 17 – 19", "4.json"),
         layout!(3, "0.5", "3.json"),
         layout!(2, "0.4.0 – 0.4.357", "2.json"),

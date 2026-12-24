@@ -5,7 +5,8 @@ use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Id, Kind, PileRole};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
-use wusel_game::military::{TowerOp, bt};
+use wusel_game::ids::good;
+use wusel_game::military::{SQUAD_LEADER, TowerOp, bt};
 use std::sync::{Arc, OnceLock};
 
 const ISSOS: &str = "Map/Multiplayer/Issos Brawl.map";
@@ -715,6 +716,44 @@ fn roman_priest_casts_lightning() {
     assert!(hp < 210 && hp > 0, "L3 swordsman hurt: {hp}");
 }
 
+/// The Trojans' peace: a soldier leaves his weapon, a squad leader nothing at all; the Dark
+/// Tribe's swordsmen die, and not one of them counts for the five.
+#[test]
+fn peace_leaves_the_weapons() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let a = open_cell(&g, g.players[0].start);
+    clear_units_near(&mut g, a, 40);
+    let priest = spawn(&mut g, 1, 45, a);
+    g.entities.get_mut(priest).unwrap().tribe = 4;
+    g.players[0].tribe = 4;
+    g.players[1].tribe = 0;
+    let target = open_cell(&g, a.offset(8, 0));
+    let mut put = |kind: u16, tribe: u8| {
+        let u = spawn(&mut g, 2, kind, target);
+        g.entities.get_mut(u).unwrap().tribe = tribe;
+        g.mil.units.get_mut(&u).unwrap().frozen_until = 10_000;
+        u
+    };
+    let dark: Vec<Id> = (0..3).map(|_| put(29, 3)).collect();
+    let others = [put(29, 0), put(32, 0), put(44, 0)];
+    let lying = |g: &Game, good: u8| -> u32 {
+        let near = |p: &wusel_game::entity::Pile| p.good == good;
+        g.entities.iter().filter(|e| e.pos.dist(target) <= 6).filter_map(|e| g.entities.pile(e.id)).filter(|p| near(p)).map(|p| p.amount as u32).sum()
+    };
+    let before = [lying(&g, good::SWORD), lying(&g, good::BOW), lying(&g, good::ARMOR)];
+    g.players[0].mana = 100;
+    g.step(&[(1, Command::CastSpell { priest, spell: 6, at: target })]);
+    run(&mut g, 100);
+    for u in dark {
+        assert!(g.unit(u).is_none(), "a dark swordsman lives");
+    }
+    for u in others {
+        assert!(g.unit(u).is_none(), "still a soldier");
+    }
+    let after = [lying(&g, good::SWORD), lying(&g, good::BOW), lying(&g, good::ARMOR)];
+    assert_eq!([after[0] - before[0], after[1] - before[1], after[2] - before[2]], [1, 1, 0], "a sword and a bow");
+}
+
 #[test]
 fn shield_halves_damage() {
     let Some(mut g) = game(ISSOS) else { return };
@@ -1080,4 +1119,24 @@ fn after_a_defeat() {
     g.tweaks.beaten_command = true;
     let free = site(&g, house, at);
     assert!(build(&mut g, 1, house, free).is_some());
+}
+
+/// A squad leader in the middle of his group: those who came before him fight better, with the
+/// option everybody does, and nobody any more once he has left.
+#[test]
+fn a_leader_and_his_group() {
+    for all in [false, true] {
+        let Some(mut g) = game(ISSOS) else { return };
+        g.tweaks.agreed.leader_for_all = all;
+        let at = g.players[0].start;
+        let first = spawn(&mut g, 1, 29, at);
+        let leader = spawn(&mut g, 1, SQUAD_LEADER, at);
+        let last = spawn(&mut g, 1, 29, at);
+        let group = |ids: &[Id]| Command::SetGroup { player: 1, group: 1, ids: ids.to_vec() };
+        let better = |g: &Game| [first, leader, last].map(|id| g.unit(id).expect("a soldier").squad);
+        g.step(&[(1, group(&[first, leader, last]))]);
+        assert_eq!(better(&g), [true, false, all]);
+        g.step(&[(1, group(&[first, last]))]);
+        assert_eq!(better(&g), [false; 3], "without him");
+    }
 }

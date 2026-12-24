@@ -397,6 +397,9 @@ pub enum Kind {
     Keys { chords: Vec<Vec<Icon>>, pad: PadKind, waiting: Option<Rc<str>> },
     /// A button picture with a word, while such pictures are shown.
     Hint { action: Action, text: Text },
+    /// How to hear more about what the last person is at, if there is more: by a controller or keys, a
+    /// mouse, a finger (`Page::told`).
+    More { word: Rc<str>, mouse: Rc<str>, touch: Rc<str> },
 }
 
 impl std::fmt::Debug for Kind {
@@ -427,6 +430,7 @@ impl std::fmt::Debug for Kind {
             Kind::Explain { .. } => "Explain",
             Kind::Keys { .. } => "Keys",
             Kind::Hint { .. } => "Hint",
+            Kind::More { .. } => "More",
         };
         f.write_str(s)
     }
@@ -549,10 +553,11 @@ impl Node {
     /// The choices with these names open something: they show one name between two arrows, however
     /// much room there is.
     pub(crate) fn open_with(&mut self, names: &[Id]) {
-        if let Kind::Choice { open, .. } = &mut self.kind
+        if let Kind::Choice { open, tabs, .. } = &mut self.kind
             && names.contains(&self.id)
         {
-            (*open, self.opens) = (false, true);
+            // (tabs lie side by side where there is room, and open a list where there is none)
+            (*open, self.opens) = (*open && *tabs, true);
         }
         self.kids.iter_mut().for_each(|k| k.open_with(names));
     }

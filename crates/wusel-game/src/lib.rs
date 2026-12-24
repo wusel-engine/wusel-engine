@@ -1,6 +1,7 @@
 //! The game simulation: deterministic, integer-only, no rendering.
 //! The rules of the original game.
 
+pub mod agreed;
 pub mod ai;
 pub mod animals;
 pub mod axe;

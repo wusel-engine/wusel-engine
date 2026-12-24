@@ -45,6 +45,10 @@ pub enum Word {
     AllianceMade,
     AllianceEnded,
     MachineReady,
+    /// `{}`: the other player.
+    GaveUp,
+    PeaceEnds,
+    PeaceOver,
     // Why nothing happens
     NoPriest,
     NotInRules,
@@ -52,7 +56,7 @@ pub enum Word {
 }
 
 impl Word {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 32] = [
         Self::Choose,
         Self::Send,
         Self::Back,
@@ -79,6 +83,9 @@ impl Word {
         Self::AllianceMade,
         Self::AllianceEnded,
         Self::MachineReady,
+        Self::GaveUp,
+        Self::PeaceEnds,
+        Self::PeaceOver,
         Self::NoPriest,
         Self::NotInRules,
         Self::NoRoomHere,
@@ -177,6 +184,19 @@ impl Word {
                  Machina wojenna jest gotowa.|Una máquina de guerra está lista.|\
                  전쟁 병기가 완성되었습니다.|攻城兵器が完成しました。"
             }
+            GaveUp => {
+                "{} hat aufgegeben.|{} has given up.|{} si è arreso.|{} a abandonné.|\
+                 {} poddaje się.|{} se ha rendido.|{} 님이 항복했습니다.|{}が降参しました。"
+            }
+            PeaceEnds => {
+                "Noch eine Minute Frieden.|One more minute of peace.|Ancora un minuto di pace.|\
+                 Encore une minute de paix.|Jeszcze minuta pokoju.|Queda un minuto de paz.|\
+                 평화가 1분 남았습니다.|平和はあと1分です。"
+            }
+            PeaceOver => {
+                "Der Frieden ist vorbei.|The peace is over.|La pace è finita.|La paix est terminée.|\
+                 Pokój się skończył.|La paz ha terminado.|평화가 끝났습니다.|平和は終わりました。"
+            }
             NoPriest => {
                 "Dafür braucht es einen Priester.|A priest is needed for this.|Serve un sacerdote.|\
                  Il faut un prêtre pour cela.|Do tego potrzebny jest kapłan.|Hace falta un sacerdote.|\
@@ -235,6 +255,10 @@ pub fn refused(why: CommandError, language: Language) -> &'static str {
             "Es ist kein Platz mehr.|There is no room left.|Non c'è più posto.|Il n'y a plus de place.|\
              Nie ma już miejsca.|No queda sitio.|자리가 없습니다.|場所がありません。"
         }
+        E::Peace => {
+            "Es herrscht Frieden.|There is peace.|C'è pace.|C'est la paix.|Panuje pokój.|\
+             Hay paz.|평화 기간입니다.|今は平和です。"
+        }
     };
     pick(all, language)
 }
@@ -247,7 +271,7 @@ mod tests {
     fn every_language_has_every_word() {
         use CommandError as E;
         let errors = [E::NoPlayer, E::NoLand, E::CannotBuild, E::NoBuilding, E::NoMovable];
-        let more = [E::BadPlace, E::NotYourLand, E::BadValue, E::NoMana, E::NoRoom];
+        let more = [E::BadPlace, E::NotYourLand, E::BadValue, E::NoMana, E::NoRoom, E::Peace];
         for language in Language::ALL {
             for word in Word::ALL {
                 let text = word.get(language);
