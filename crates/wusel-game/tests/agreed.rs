@@ -288,9 +288,11 @@ fn thieves_and_saboteurs_have_no_work() {
         clear_units_near(&mut g, at, 60);
         let field = open_cell(&g, at.offset(0, 8));
         // everything around is theirs, with the goods that lie there
-        for c in near(at, 40).filter(|&c| g.world.inside(c)) {
-            let i = g.world.idx(c);
-            g.world.owner[i] = 2;
+        for c in near(at, 40) {
+            if g.world.inside(c) {
+                let i = g.world.idx(c);
+                g.world.owner[i] = 2;
+            }
         }
         g.create_pile(open_cell(&g, field.offset(4, 0)), 1, 8, PileRole::Anywhere, 0);
         let thieves: Vec<Id> = (0..4).map(|_| spawn(&mut g, 1, 48, field)).collect();
