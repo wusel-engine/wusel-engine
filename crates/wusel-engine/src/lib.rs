@@ -2455,6 +2455,12 @@ fn until_loaded(mut draw: impl FnMut() -> bool) {
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
+    let done = run_all();
+    setup::end();
+    done
+}
+
+fn run_all() -> Result<()> {
     memory::begin();
     paths::use_argument();
     let mut notes = env_logger::Builder::from_env(
@@ -3152,7 +3158,6 @@ pub fn run() -> Result<()> {
     }
     let el = EventLoop::new()?;
     run_window(el, args)?;
-    setup::end();
     // another release, if somebody has chosen a match or a replay that needs it
     releases::run_next();
     Ok(())

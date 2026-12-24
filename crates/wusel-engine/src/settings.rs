@@ -108,12 +108,15 @@ impl Default for Settings {
     }
 }
 
-/// Languages with a text file in the HE: number, name.
+/// Languages of our own texts, then the others with a text file in the History Edition of
+/// Settlers IV: number, name. What a game or we do not have in one is there in English.
 pub const LANGUAGES: &[(u32, &str)] = &[
     (0, "English"),
     (1, "Deutsch"),
     (2, "Français"),
     (3, "Español"),
+    (16, "Русский"),
+    (7, "简体中文"),
     (4, "Italiano"),
     (5, "Polski"),
     (6, "Korean"),
@@ -126,16 +129,39 @@ pub const LANGUAGES: &[(u32, &str)] = &[
     (18, "Japanese"),
 ];
 
-/// Language number of the user's locale (`LC_ALL`/`LC_MESSAGES`/`LANG`),
-/// mapped like the original maps the Windows locale.
+/// Language number of the user's locale (`LC_ALL`/`LC_MESSAGES`/`LANG`, else what Windows or macOS
+/// says), mapped like the original maps the Windows locale.
 fn system_language() -> u32 {
-    let loc = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find(|v| !v.is_empty())
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    language_for(&loc)
+    let told = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty());
+    language_for(&told.or_else(system_locale).unwrap_or_default())
+}
+
+/// The language in which Windows itself talks to the player, such as `de-DE`.
+#[cfg(windows)]
+fn system_locale() -> Option<String> {
+    const NAMES: u32 = 8;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserPreferredUILanguages(flags: u32, count: *mut u32, names: *mut u16, length: *mut u32) -> i32;
+    }
+    let (mut count, mut names) = (0, [0; 256]);
+    let mut length = names.len() as u32;
+    // SAFETY: it writes no more than `length` letters
+    let found = unsafe { GetUserPreferredUILanguages(NAMES, &mut count, names.as_mut_ptr(), &mut length) } != 0 && count > 0;
+    let first = names.iter().copied().take_while(|c| *c != 0);
+    found.then(|| char::decode_utf16(first).filter_map(Result::ok).collect())
+}
+
+/// (a program that was not started from a terminal has no `LANG` there)
+#[cfg(target_os = "macos")]
+fn system_locale() -> Option<String> {
+    let said = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLocale"]).output().ok()?;
+    String::from_utf8(said.stdout).ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system_locale() -> Option<String> {
+    None
 }
 
 /// Text language number for a locale or language tag (`de_DE.UTF-8`, `pt-BR`).
