@@ -319,7 +319,8 @@ impl Ui {
             None => return,
         };
         let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
-        self.extras.push(Extra { wrap: why.is_some(), ..Extra::label([x, y, 176.0, 17.0], text) });
+        let high = if why.is_some() { 30.0 } else { 17.0 };
+        self.extras.push(Extra { wrap: why.is_some(), ..Extra::label([x, y, 176.0, high], text) });
     }
 
     pub(super) fn trade_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {

@@ -599,8 +599,8 @@ impl Game {
     /// this one, [`IMPORT_SLOTS`] stay free for that (`Tweaks::trade_both_ways`): in the
     /// original two that send to each other can fill up, and then nothing moves any more.
     fn trade_spare(&self, b: Id) -> usize {
-        let sent_to = |t: &TradeBuilding| t.target == b && t.leave.iter().any(|&n| n > 0);
-        if !self.tweaks.trade_both_ways || !self.veh.trade.values().any(sent_to) {
+        let sends = |(&from, t): (&Id, &TradeBuilding)| self.trade_target(from) == b && t.leave.iter().any(|&n| n > 0);
+        if !self.tweaks.trade_both_ways || !self.veh.trade.iter().any(sends) {
             return usize::MAX;
         }
         let all = self.trade_slots(b).len();
