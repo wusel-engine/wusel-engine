@@ -570,6 +570,9 @@ impl<'a> Maker<'a> {
                     to.push(piece(pick(k, above), h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
+                // a list takes all there is: what is to be said about something
+                // on this board stands beside it when somebody waits there
+                Body::Explain(_) if lists && told && story_right && !one_board => {}
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_board { &mut right } else { &mut left };

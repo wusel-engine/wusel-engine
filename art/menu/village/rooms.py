@@ -190,7 +190,7 @@ def harbour_room():
     chest(q.x, q.y, 52, 26, 24)
     barrel(1772, 1026, 15, 34)
     lantern(wall(1812, 262, BACK - 14), 30000)
-    person_("s3-roman-leader", "point", POINT, floor(626, 1022), 180, BLUE, 1.95)
+    person_("s3-roman-leader", "point", POINT, floor(452, 1068), 180, BLUE, 1.95)
     person("s4-roman-burner", "walk_coal", 3, floor(1120, 1044), 0, RED, 1.55)
     daylight()
     lamp(V((X0 + 90, BACK - 30, Z0 + 130)), 60000, (.75, .88, 1.0), 30)
