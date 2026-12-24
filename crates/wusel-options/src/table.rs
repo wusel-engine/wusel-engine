@@ -603,7 +603,7 @@ pub const SHORT: &[(&str, &[&str])] = &[
     ("", &["language"]),
     ("picture", &["fullscreen", "menu", "hd_graphics"]),
     ("sound", &["music_volume", "fx_volume"]),
-    ("controls", &["controller", "touch_buttons", "wasd_scroll", "edge_scroll"]),
+    ("controls", &["touch_buttons", "wasd_scroll", "edge_scroll"]),
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

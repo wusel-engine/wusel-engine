@@ -27,8 +27,10 @@ pub struct Options {
     pub text: String,
 }
 
-/// Among the categories: what the preset makes different.
+/// Among the categories: what the preset makes different …
 const CHANGED: &str = "changed";
+/// … and, while somebody searches, what was found.
+const FOUND: &str = "found";
 
 #[derive(Default)]
 pub struct Controls {
@@ -237,6 +239,10 @@ impl Menu {
         all
     }
 
+    fn finding(&self) -> bool {
+        !self.at.options.text.trim().is_empty()
+    }
+
     fn category(&self) -> &str {
         let all = self.categories();
         all.iter().find(|c| **c == self.at.options.category).or(all.first()).copied().unwrap_or("")
@@ -320,14 +326,14 @@ impl Menu {
         all
     }
 
-    /// Picture, sound, controls and language, and the preset in one line.
+    /// Language, the preset in one line, and then picture, sound and controls.
     fn short_options(&self) -> Vec<Entry> {
         let have = self.world.have();
         let here = |o: &&Opt| match self.world.over {
             Some(g) => self.fits_game(o, tag(g)),
             None => o.games.is_empty() || have.is_empty() || o.games.iter().any(|g| have.contains(g)),
         };
-        let mut all = Vec::new();
+        let (mut all, mut preset) = (Vec::new(), self.preset_line());
         for (part, keys) in &self.world.short {
             let known = keys.iter().filter_map(|k| self.world.options.iter().find(|o| o.key == *k));
             let mut of: Vec<Entry> = known.filter(here).map(|o| self.option_entry(o, self.option_value(o))).collect();
@@ -335,21 +341,25 @@ impl Menu {
                 let keys = Entry::new(self.id("controls"), &self.t("options-keys"), &self.t("controls-help"), Value::Press(self.t("option-show").into()));
                 of.push(keys);
             }
-            if !of.is_empty() && !part.is_empty() {
-                all.push(self.head(part, &self.t(&format!("options-{part}"))));
+            if !part.is_empty() {
+                all.append(&mut preset);
+                if !of.is_empty() {
+                    all.push(self.head(part, &self.t(&format!("options-{part}"))));
+                }
             }
             all.append(&mut of);
         }
-        if let Some(p) = self.world.presets.get(self.world.preset) {
-            all.push(self.head("original", &self.t("options-original")));
-            let help = self.world.preset_fixed.clone().unwrap_or_else(|| self.t("options-preset-help"));
-            let line = Entry::new(self.id("preset"), &self.t("preset-word"), &help, Value::Press(self.preset_name(p).into()));
-            all.push(Entry { off: self.world.preset_fixed.is_some(), ..line });
-            if let Some(name) = self.back_to(p) {
-                all.push(Entry::new(self.id("reset"), &name, &self.t("reset-to-help"), Value::Press(self.t("reset").into())));
-            }
-        }
+        all.append(&mut preset);
         all
+    }
+
+    /// The preset, and while it is a built-in one with changes the way back.
+    fn preset_line(&self) -> Vec<Entry> {
+        let Some(p) = self.world.presets.get(self.world.preset) else { return Vec::new() };
+        let help = self.world.preset_fixed.clone().unwrap_or_else(|| self.t("options-preset-help"));
+        let line = Entry::new(self.id("preset"), &self.t("preset-word"), &help, Value::Press(self.preset_name(p).into()));
+        let back = self.back_to(p).map(|name| Entry::new(self.id("reset"), &name, &self.t("reset-to-help"), Value::Press(self.t("reset").into())));
+        std::iter::once(Entry { off: self.world.preset_fixed.is_some(), ..line }).chain(back).collect()
     }
 
     /// "Back to Vanilla+", if this preset is that one with changes.
@@ -364,20 +374,25 @@ impl Menu {
         Told { idle: word(idle), more, word: word("details"), mouse: word("details-mouse"), touch: word("details-touch") }
     }
 
-    /// What both pages have: the options or why there are none, the search, and the help below.
-    fn options_page(&self, kind: &'static str, title: &str, entries: Vec<Entry>, none: &str) -> Page {
+    /// What both pages have: the options, the search, and the help below. Where there are none, the
+    /// list says so (`none`), and why stands below: nothing on the page moves while somebody types.
+    fn options_page(&self, kind: &'static str, title: &str, mut entries: Vec<Entry>, none: &str) -> Page {
+        let mut idle = "options-idle".to_string();
+        if entries.is_empty() {
+            entries.push(self.head("none", &self.t(none)));
+            idle = format!("{none}-text");
+        }
         let more = entries.iter().map(|e| e.id).filter(|id| self.name_of(*id).starts_with("opt:")).collect();
-        let p = Page { told: Some(self.told("options-idle", more)), ..Page::new(kind, kind, &self.t(title)) };
-        let p = match entries.is_empty() {
-            true => p.with("story", self.empty(none, &format!("{none}-text"))),
-            false => p.with("main", Body::Options(entries.into())),
-        };
-        p.with("search", self.search("search", &self.at.options.text, "options-search")).hint(Action::Search, &self.t("search"))
+        let first = entries.iter().find(|e| !matches!(e.value, Value::Head)).map(|e| e.id).unwrap_or_default();
+        Page { told: Some(self.told(&idle, more)), ..Page::new(kind, kind, &self.t(title)) }
+            .with("main", Body::Options(entries.into()))
+            .with("search", self.search("search", &self.at.options.text, "options-search"))
+            .hint(Action::Search, &self.t("search"))
+            .first(first)
     }
 
     pub(crate) fn options(&self) -> Page {
-        let finding = !self.at.options.text.trim().is_empty();
-        let entries = if finding { self.found_options() } else { self.short_options() };
+        let entries = if self.finding() { self.found_options() } else { self.short_options() };
         let p = self.options_page("options", "options", entries, "no-hits");
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
         p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-advanced", Some(Sign::Gear))]))
@@ -385,30 +400,39 @@ impl Menu {
 
     /// All options of a game, one part after the other.
     pub(crate) fn advanced(&self) -> Page {
-        let finding = !self.at.options.text.trim().is_empty();
-        let (game, category, categories) = (self.option_game(), self.category(), self.categories());
+        let (game, mut categories) = (self.option_game(), self.categories());
+        let category = if self.finding() { FOUND } else { self.category() };
+        if self.finding() {
+            categories.push(FOUND);
+        }
         let entries = match category {
-            _ if finding => self.found_options(),
+            FOUND => self.found_options(),
             CHANGED => self.changed_options(),
             _ => {
                 let of = self.world.options.iter().filter(|o| o.category == category && self.fits_game(o, game));
                 let mut all = Vec::new();
-                if self.option_games().len() > 2 {
-                    let name = self.game_name(game);
-                    all.push(Entry::new(self.id("game"), &self.t("options-game"), &self.t("options-game-help"), Value::Press(name.into())));
+                let games = self.option_games();
+                if games.len() > 2 {
+                    let at = games.iter().position(|g| *g == game).unwrap_or(0);
+                    let names = games.iter().map(|g| self.game_name(g).into()).collect();
+                    all.push(Entry::new(self.id("game"), &self.t("options-game"), &self.t("options-game-help"), Value::Choice { names, at }));
                 }
                 all.extend(self.by_games(of, |_, games| if game.is_empty() { games.into() } else { String::new() }));
                 all
             }
         };
-        let none = if category == CHANGED && !finding { "options-unchanged" } else { "no-hits" };
-        let mut p = self.options_page("advanced", "options-advanced", entries, none);
+        let none = if category == CHANGED { "options-unchanged" } else { "no-hits" };
+        let mut p = self.options_page("advanced", "options-advanced", entries, none).opening("game");
         let own = self.world.presets.get(self.world.preset);
         if let Some(own) = own {
             p = p.note(&format!("{}: {}", self.t("preset-word"), self.preset_name(own)));
         }
-        if !finding && categories.len() > 1 {
-            let name = |c: &&str| if *c == CHANGED { self.t("options-changed") } else { self.theirs(c) };
+        if categories.len() > 1 {
+            let name = |c: &&str| match *c {
+                CHANGED => self.t("options-changed"),
+                FOUND => self.t("options-found"),
+                c => self.theirs(c),
+            };
             let at = categories.iter().position(|c| *c == category).unwrap_or(0);
             let tabs = Pick { tabs: true, ..self.pick("category", "options-category", categories.iter().map(name).collect(), at) };
             p = p.with("tabs", Body::Pick(tabs)).opening("category");
@@ -421,11 +445,11 @@ impl Menu {
         if !self.world.news.is_empty() {
             more.push(self.small("news", "news-all", None));
         }
-        if let Some(own) = own.filter(|p| !p.built_in && self.world.preset_fixed.is_none()) {
-            let reset = self.small("reset", "reset-options", None);
+        if let Some(own) = own.filter(|p| category == CHANGED && !p.built_in && self.world.preset_fixed.is_none()) {
+            let reset = self.small("reset", "reset-options", Some(Sign::Undo));
             match self.back_to(own) {
                 // the one thing to do about something that was only changed: it stands first
-                Some(name) => more.insert(0, Item { name: name.into(), sign: Some(Sign::Undo), help: self.t("reset-to-help").into(), ..reset }),
+                Some(name) => more.insert(0, Item { name: name.into(), help: self.t("reset-to-help").into(), ..reset }),
                 None => more.push(reset),
             }
         }
@@ -434,7 +458,14 @@ impl Menu {
 
     pub(crate) fn on_options(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
-            (What::Choose(n), "category") => self.at.options.category = self.categories().get(*n).copied().unwrap_or("").into(),
+            (What::Choose(n), "category") => {
+                // (the last one while something is looked for is what was found)
+                let chosen = self.categories().get(*n).map(|c| c.to_string());
+                if let Some(c) = chosen {
+                    self.at.options.text.clear();
+                    self.at.options.category = c;
+                }
+            }
             (What::Press, "category" | "game") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Choose(n), "game") => self.at.options.game = Some(self.option_games().get(*n).copied().unwrap_or("").into()),
             (What::Press, "preset") => self.choose_preset(ui, false),
@@ -508,15 +539,19 @@ impl Menu {
             }
             entries.extend(of);
         }
-        let keys = entries.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.id).collect();
-        p.told = Some(self.told("key-help", keys));
+        let keys: Rc<[Id]> = entries.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.id).collect();
+        p.first = keys.first().copied().unwrap_or_default();
+        p.told = Some(self.told(if entries.is_empty() { "no-hits-text" } else { "key-help" }, keys));
         if entries.is_empty() {
-            p = p.with("story", self.empty("no-hits", "no-hits-text"));
-        } else {
-            p = p.with("main", Body::Options(entries.into()));
+            entries.push(self.head("none", &self.t("no-hits")));
         }
-        if !finding && groups.len() > 1 {
-            let names = groups.iter().map(|g| self.theirs(g)).collect();
+        p = p.with("main", Body::Options(entries.into()));
+        if groups.len() > 1 {
+            let mut names: Vec<String> = groups.iter().map(|g| self.theirs(g)).collect();
+            if finding {
+                names.push(self.t("options-found"));
+            }
+            let at = if finding { groups.len() } else { at };
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
         }
         let names = vec![self.t("keyboard"), self.t("controller")];
@@ -545,7 +580,10 @@ impl Menu {
 
     pub(crate) fn on_controls(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
-            (What::Choose(n), "group") => self.at.controls.group = *n,
+            (What::Choose(n), "group") if *n < self.control_groups().len() => {
+                self.at.controls.text.clear();
+                self.at.controls.group = *n;
+            }
             (What::Choose(n), "device") => self.at.controls.pad = *n == 1,
             (What::Text(t), "search") => self.at.controls.text = t.clone(),
             (What::Press, "reset") => {

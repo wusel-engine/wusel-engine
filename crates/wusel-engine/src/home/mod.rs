@@ -376,7 +376,7 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            short: wusel_options::SHORT.iter().map(|(part, keys)| (part.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect(),
+            short: short(folders::phone()),
             update: gather::update(),
             ..World::default()
         };
@@ -1134,6 +1134,14 @@ impl Home {
             p.tell(&self.menu, &self.ui);
         }
     }
+}
+
+/// The options of the first page that mean something on this machine: a phone has no edge to push the
+/// mouse against, and a desk nothing to press with a finger.
+fn short(phone: bool) -> Vec<(String, Vec<String>)> {
+    let here = |k: &&&str| if phone { !["fullscreen", "wasd_scroll", "edge_scroll"].contains(*k) } else { **k != "touch_buttons" };
+    let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
+    wusel_options::SHORT.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.

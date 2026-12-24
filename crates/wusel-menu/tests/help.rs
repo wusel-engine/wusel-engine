@@ -52,7 +52,9 @@ fn check(d: &mut Desk, top: &mut Option<f32>) -> Vec<String> {
         if at.y < screen.h * 0.6 {
             out.push(format!("not at the lower edge: {help:?} at {at:?}"));
         }
-        out.extend(d.ui.places().iter().filter(|(_, r)| r.overlaps(&at, 1.0)).map(|(id, r)| format!("{help:?} at {at:?} covers {id:?} at {r:?}")));
+        // (of a row at the end of a list only the upper part may be in view: its middle counts)
+        let under = |r: &wusel_ui::geom::Rect| r.overlaps(&at, 1.0) && r.center().1 >= at.y;
+        out.extend(d.ui.places().iter().filter(|(_, r)| under(r)).map(|(id, r)| format!("{help:?} at {at:?} covers {id:?} at {r:?}")));
     }
     out
 }

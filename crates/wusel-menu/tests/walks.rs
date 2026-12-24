@@ -678,8 +678,8 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "more"], "no bar at all");
-    let few = ["opt:hints", "head:picture", "opt:hd", "opt:zoom", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls"];
-    assert_eq!(entries(&d), [&few[..], &["head:original", "preset"]].concat());
+    let few = ["opt:hints", "preset", "head:picture", "opt:hd", "opt:zoom", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls"];
+    assert_eq!(entries(&d), few);
     // a search goes through everything
     d.say("search", What::Text("shadows".into()));
     assert_eq!(entries(&d), ["head:optcat-picture", "opt:shadows"]);
@@ -701,11 +701,21 @@ fn a_few_options_and_all_of_them() {
     assert_eq!((d.menu.page(), rows(&d).len()), ("numbers", 2));
     d.menu.world.preset = 1;
     d.show("advanced");
-    assert!(entries(&d).is_empty() && d.menu.shown().part("story").is_some());
+    assert!(entries(&d) == ["head:none"] && d.reads("Nothing is changed"));
+    // nothing on the page moves while somebody types, whatever is found
+    let before = slots(&d);
+    let chosen = |d: &Desk| if let Some(Body::Pick(k)) = d.menu.shown().part("tabs") { k.names[k.at].to_string() } else { panic!("no tabs") };
+    d.say("search", What::Text("zzzz".into()));
+    assert_eq!((entries(&d), slots(&d), chosen(&d)), (vec!["head:none".to_string()], before.clone(), "Found".into()));
+    d.say("search", What::Text("voices".into()));
+    assert_eq!((slots(&d), chosen(&d)), (before, "Found".into()));
+    assert!(entries(&d).contains(&"opt:voices".to_string()));
+    d.say("category", What::Choose(1));
+    assert_eq!((entries(&d).len(), &*chosen(&d)), (4, "Sound"));
     // whoever comes back begins with the few
     d.say("search", What::Text("voices".into()));
     d.show("options");
-    assert_eq!(entries(&d).len(), few.len() + 2);
+    assert_eq!(entries(&d), few);
 }
 
 /// Only the options of the game somebody is in; those of the others if they are asked for.
@@ -737,12 +747,12 @@ fn options_of_one_game() {
         d.wait(0.3);
     };
     choose(&mut d, "The Settlers II");
-    assert!(has(&d, "hd") && !has(&d, "four") && has(&d, "two") && has(&d, "three"));
+    assert!(has(&d, "shadows") && !has(&d, "four") && has(&d, "two") && has(&d, "three"), "{:?}", entries(&d));
     choose(&mut d, "All games");
-    assert!(["hd", "two", "three", "four"].iter().all(|k| has(&d, k)));
+    assert!(["shadows", "hd", "two", "three", "four"].iter().all(|k| has(&d, k)));
     let all = entries(&d);
     let at = |n: &str| all.iter().position(|x| x == n).unwrap_or(usize::MAX);
-    assert!(at("opt:hd") < at("head:II") && at("head:II") < at("opt:two") && at("opt:two") < at("head:II III"), "{all:?}");
+    assert!(at("opt:shadows") < at("head:II") && at("head:II") < at("opt:two") && at("opt:two") < at("head:II III"), "{all:?}");
     // in the main menu it is the game somebody played last
     let mut w = sample::full();
     w.last_tribe = "s2-1".into();
