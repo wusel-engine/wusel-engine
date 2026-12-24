@@ -40,6 +40,10 @@ pub enum Act {
     MapLand,
     MapSettlers,
     MapBuildings,
+    /// Opens or closes the list of what the bar over the land can count.
+    Counting,
+    /// The soldiers by rank instead of the recruits, and back.
+    Ranks,
     /// Begins to write to the other players.
     Write,
     Letter(char),
@@ -74,6 +78,9 @@ pub enum Kind {
     /// Pictures over each other at their anchors, in the middle of the item.
     House { pics: Vec<Pic> },
     Pic { pic: Pic },
+    /// How much there is of something, in a bar; `on`: in a list to choose from, and whether it is
+    /// chosen.
+    Count { pic: Pic, n: u32, on: Option<bool> },
     List { rows: Vec<(String, String)>, first: usize, picked: usize },
     Edit { text: String },
     /// Made per minute, the present last.
@@ -81,6 +88,13 @@ pub enum Kind {
     /// The table at the end of the match.
     Table(Box<Table>),
     Map,
+}
+
+impl Kind {
+    /// Does something when it is let go.
+    pub fn is_button(&self) -> bool {
+        matches!(self, Self::Button(_) | Self::Count { .. })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -131,7 +145,7 @@ impl Item {
     pub fn is_live(&self) -> bool {
         !self.off
             && match &self.kind {
-                Kind::Button(_) => self.act != Act::Nothing,
+                kind if kind.is_button() => self.act != Act::Nothing,
                 Kind::Bar { .. } | Kind::Map | Kind::Edit { .. } => true,
                 Kind::List { rows, .. } => !rows.is_empty(),
                 _ => false,
@@ -354,6 +368,30 @@ pub fn draw(p: &mut Painter, item: &Item, touch: Touch) {
             p.unclip();
         }
         Kind::Pic { pic } => p.centered(*pic, at, [255; 4]),
+        Kind::Count { pic, n, on } => {
+            if over {
+                p.fill(at, [255, 255, 255, 40]);
+            }
+            let number = n.to_string();
+            match on {
+                None => {
+                    let side = at.h - 3;
+                    p.fitted(*pic, rect(at.x + 2, at.y + 1, side, side), [255; 4]);
+                    let y = at.y + (at.h - p.look.height(Font::Text, p.size)) / 2;
+                    p.text(Font::Text, &number, at.x + side + 4, y, Align::Left, WHITE);
+                }
+                Some(on) => {
+                    if *on {
+                        p.fill(at.inset(1), [0, 90, 100, 255]);
+                        p.frame(at.inset(1), 1, CYAN);
+                    }
+                    let line = p.look.height(Font::Small, p.size);
+                    let shade = if *on { [255; 4] } else { [150, 150, 150, 255] };
+                    p.fitted(*pic, rect(at.x + 3, at.y + 2, at.w - 6, at.h - line - 4), shade);
+                    p.text(Font::Small, &number, at.x + at.w / 2, at.bottom() - line - 2, Align::Center, if *on { WHITE } else { GREY });
+                }
+            }
+        }
         Kind::List { rows, first, picked } => {
             p.fill(at, [0, 0, 0, 120]);
             let h = row_height(p.look, p.size);

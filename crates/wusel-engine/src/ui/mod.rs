@@ -7,6 +7,7 @@
 //! game symbols.
 
 mod dark;
+pub mod glance;
 pub mod guise;
 mod history;
 pub mod keys;
@@ -25,6 +26,7 @@ mod units;
 mod vehicles;
 pub mod zoom;
 
+pub use dark::titles as dark_titles;
 pub use own_names::own_titles;
 use crate::guise::SpellLook;
 use crate::objects::{Sets, SpriteCache};
@@ -110,6 +112,8 @@ pub(super) enum Local {
     Fine,
     /// The next of the choices how sharp the land is drawn.
     Sharper,
+    /// The chains of goods, from this kind of building.
+    Chains(Option<u16>),
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
     /// The good that the page with the goods in stock sets this for.
@@ -160,6 +164,13 @@ impl Extra {
     }
 }
 
+/// What the rules call a building of Settlers IV, `BUILDING_…`.
+pub fn rule_name(btype: u16) -> Option<String> {
+    use wusel_formats::{defines, own};
+    let plain = wusel_game::ids::building::plain(btype);
+    own::name(defines::BUILDING_TYPES, own::BUILDING_TYPES, plain.into()).map(str::to_owned)
+}
+
 struct Dialog {
     container: usize,
     ctl: HashMap<u16, Ctl>,
@@ -194,6 +205,8 @@ pub enum UiEvent {
     Settings,
     /// The same pages, with the question whether he gives up.
     GiveUp,
+    /// The chains of goods, from this kind of building.
+    Chains(Option<u16>),
 }
 
 /// What the context panel shows.
@@ -345,6 +358,8 @@ pub struct Ui {
     pointer: (f32, f32),
     /// Script messages, tutorial window, clock, banner, briefing.
     pub script: script::ScriptUi,
+    /// What is counted in the corner.
+    glance: glance::Glance,
     /// Load/save page.
     saves: saves::SavePage,
     /// Name of the map or mission, for a new save.
@@ -554,6 +569,7 @@ impl Ui {
             white: None,
             pointer: (0.0, 0.0),
             script: Default::default(),
+            glance: Default::default(),
             saves: Default::default(),
             spell: None,
             history: Default::default(),
@@ -919,7 +935,7 @@ impl Ui {
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
         let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
-        self.overlay_hit(x, y) || self.hit(x, y).is_some() || extra()
+        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.hit(x, y).is_some() || extra()
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -935,13 +951,23 @@ impl Ui {
                 k.value = Some(v);
             }
         }
+        if let Some((n, name)) = self.glance_tip(x, y) {
+            (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(name))));
+            return self.label.moved(Some(n), (x, y));
+        }
         let hit = self.control_at(x, y);
         self.hover = hit
             .as_ref()
             .filter(|(_, k)| matches!(k.kind, 0..=3 | 5 | 7 | 8 | 13 | 17 | 18 | 19 | 20))
             .map(|(c, k)| (*c, k.id));
-        let on = hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
-        self.label.moved(on, (x, y));
+        let ours = self.extras.iter().find(|e| matches!(e.local, Some(Local::Chains(Some(_)))) && e.contains(x, y));
+        let on = hit.as_ref().filter(|_| ours.is_none()).map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
+        self.label.moved(on.or(ours.map(|_| u64::MAX)), (x, y));
+        if ours.is_some() {
+            (self.hover, self.about) = (None, None);
+            self.tip = Some((0xFFFF, 0xFFFF, Some(tr!("ui-chains-house"))));
+            return;
+        }
         self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
         self.tip = hit.and_then(|(c, k)| {
             let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(c, &k));
@@ -978,6 +1004,9 @@ impl Ui {
         self.label.clicked();
         if let Some(ev) = self.overlay_click(x, y) {
             return Some(ev);
+        }
+        if self.glance.click(x, y) {
+            return Some(UiEvent::Clicked);
         }
         if let Some(r) = self.autosave_rect() {
             if x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] {
@@ -1020,6 +1049,7 @@ impl Ui {
                     let next = crate::options::find("sharpen").map_or(0, |o| crate::options::step(o, crate::options::value(o.key), 1));
                     crate::options::choose([("sharpen", next)]);
                 }
+                Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
                 None => {}
             }
             return Some(match e.goto {
@@ -1555,6 +1585,7 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.above_window = batch.len();
+        self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
         self.draw_tooltip(device, queue, cache, batch, &white);
     }
@@ -1750,6 +1781,56 @@ mod tests {
             }
             assert!(ui.ask_to_quit().is_some() && ui.is_open(34), "tribe {tribe}");
             assert!(ui.show_players().is_some() && ui.is_open(58), "tribe {tribe}");
+        }
+    }
+
+    /// The page of what is made of what shows the houses that can be built, no more and no less,
+    /// also those of our own tribes (with the installed game only).
+    #[test]
+    fn the_chains_have_the_houses_of_the_build_menu() {
+        use wusel_game::ids::building;
+        use wusel_match::{GameId, Rulebook, setup::Tribe};
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let book = Rulebook { s4: Some(rules.clone().into()), ..Rulebook::default() };
+        for number in GameId::S4.all_tribes() {
+            let word = |b: u16| {
+                // (the menu says "port" and "shipyard", whichever way they will face)
+                let b = i32::from(match b {
+                    31 => building::SHIPYARDA,
+                    32 => building::PORTA,
+                    b => building::canonical(b),
+                });
+                wusel_formats::own::name(wusel_formats::defines::BUILDING_TYPES, wusel_formats::own::BUILDING_TYPES, b).unwrap_or("?").to_owned()
+            };
+            let menu: std::collections::BTreeSet<String> = Ui::new(&dir, number, rules.names()).unwrap().build_buttons.values().map(|b| word(*b)).collect();
+            let page = wusel_chains::usual(&book, Tribe { game: GameId::S4, number }).unwrap();
+            let page: std::collections::BTreeSet<String> = page.houses.iter().map(|h| h.name.clone()).collect();
+            let (more, less): (Vec<_>, Vec<_>) = (page.difference(&menu).collect(), menu.difference(&page).collect());
+            assert!(more.is_empty() && less.is_empty(), "tribe {number}: only on the page {more:?}, only in the menu {less:?}");
+        }
+    }
+
+    /// The way to the chains covers nothing of the original in the panel of any building
+    /// (with the installed game only).
+    #[test]
+    fn the_way_to_the_chains_has_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            for n in 14..=24 {
+                let c = ui.container(n).unwrap();
+                let next = c.controls.iter().find(|k| ui.tname(k.tooltip) == "GUI_CT_NEXT_TT").unwrap();
+                let [x, y, w, h] = panels::chains_place(c, next).map(|v| v as i32);
+                for k in &c.controls {
+                    let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
+                    let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
+                    assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
+                }
+                // (inside of the panel's frame)
+                assert!(x > i32::from(c.x) + 60 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
+            }
         }
     }
 

@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{self as choices, has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
@@ -241,6 +241,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
+            s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
@@ -583,7 +584,7 @@ fn catalog_language() -> wusel_catalog::Language {
 }
 
 /// Who shows a people, by the value of its option.
-pub(super) fn guise(key: &str) -> Option<Guise> {
+pub(crate) fn guise(key: &str) -> Option<Guise> {
     let (game, number) = choices::find(key)?.people(value(key))?;
     let game = match game {
         choices::Game::S4 => looks::Game::Four,
@@ -595,7 +596,7 @@ pub(super) fn guise(key: &str) -> Option<Guise> {
 
 /// Whose pictures each group of things has, in the order of `wusel_view_s2::look::Group::ALL`;
 /// marks belong to the interface.
-pub(super) fn styles() -> [Style; 6] {
+pub(crate) fn styles() -> [Style; 6] {
     let style = |key: &str| match value(key) {
         1 => Style::SettlersFour,
         2 => Style::SettlersThree,
@@ -629,6 +630,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             look_switch: may_switch_pictures(),
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
             pointer_size: crate::cursor::percent() as i32,
             ..ui
         },

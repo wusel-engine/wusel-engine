@@ -42,6 +42,16 @@ fn about(btype: u16) -> String {
     })
 }
 
+/// Names of the houses, `building:…`, and what they do, `about:building:…`.
+pub fn titles() -> impl Iterator<Item = (String, String)> {
+    use wusel_formats::{defines, own};
+    let of = |h: &set::House| {
+        let word = own::name(defines::BUILDING_TYPES, own::BUILDING_TYPES, h.id.into()).unwrap_or_default();
+        [(format!("building:{word}"), name(h.id)), (format!("about:building:{word}"), about(h.id))]
+    };
+    HOUSES.iter().flat_map(of)
+}
+
 /// A house whose panel takes orders for new people: temples, fortresses, and
 /// the tower that stands in for them.
 pub(super) fn makes(g: &Game, id: Id) -> bool {

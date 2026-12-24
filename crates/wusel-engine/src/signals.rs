@@ -331,10 +331,9 @@ impl Pictures {
     }
 
     /// On the small map: the same ring as in the pictures of the others' small maps.
-    pub fn draw_mark(&self, batch: &mut Batch, s: &Seen, at: [f32; 2]) {
-        let part = (s.age / 1.2).fract();
+    pub fn draw_mark(&self, batch: &mut Batch, [r, g, b]: [u8; 3], age: f32, at: [f32; 2]) {
+        let part = (age / 1.2).fract();
         let size = 8.0 + 14.0 * part;
-        let [r, g, b] = s.color;
         for (size, tint) in [(size, [r, g, b, (255.0 * (1.0 - part)) as u8]), (7.0, [r, g, b, 255])] {
             let n = if size > 7.0 { RING } else { DISC };
             batch.push_rect(&self.0[n], [at[0] - size / 2.0, at[1] - size / 2.0, size, size], tint);

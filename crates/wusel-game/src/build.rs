@@ -163,7 +163,7 @@ impl Game {
     fn levelled(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
         let check = self.levelling(player, info, at)?;
         let as_it_is = self.tweaks.agreed.ground > 0;
-        Some(if as_it_is { BuildCheck { btype: check.btype, level: 1, cost: 1, dig: Vec::new() } } else { check })
+        Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new(), ..check } } else { check })
     }
 
     /// The levelling simulation in a 31×31 window.
