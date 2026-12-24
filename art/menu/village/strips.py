@@ -6,16 +6,18 @@ from PIL import Image
 
 scene, sheet, out, prefix, *more = sys.argv[1:]
 where, im, of = json.load(open(scene)), Image.open(sheet).convert("RGBA"), json.load(open(sheet[:-4] + ".json"))
+# the ground they stand on leaves a haze
+im.putalpha(im.getchannel("A").point(lambda a: max(0, round((a - 10) * 255 / 245))))
 (C, D), (fx, fy), rows = of["cell"], of["foot"], [json.dumps(r) for r in of["rows"]]
 fit = where["scale"] / of["scale"]                         # the sheet is made for the largest scene
 near = lambda y: round(((y - 540) * 1.1106 / where["scale"] + 400) / 960 * 255) + 4
-total, done = 0, set()
+total, done = 0, {}
 
 
 def save(picture, name):
     global total
     to = os.path.join(out, f"{name}.webp")
-    picture.save(to, quality=84, alpha_quality=90, method=6)
+    picture.save(to, quality=80, alpha_quality=80, method=6)
     total += os.path.getsize(to)
 
 
@@ -38,12 +40,19 @@ for m in where["movers"]:
         use = [rows.index(json.dumps(m["row"]))]
     strip_ = "mover" + "-".join(map(str, use))
     if strip_ not in done:
-        strip = Image.new("RGBA", (C * 12, D * len(use)))
-        for j, r in enumerate(use):
-            strip.paste(im.crop((0, r * D, C * 12, r * D + D)), (0, j * D))
-        done.add(strip_)
+        # no wider and higher than what is in any of its cells: all of it lies on the card
+        cells = [[im.crop((i * C, r * D, i * C + C, r * D + D)) for i in range(12)] for r in use]
+        seen = [c.getchannel("A").point(lambda a: 255 if a > 20 else 0).getbbox() for row in cells for c in row]
+        x0, y0, x1, y1 = (f(b[i] for b in seen if b) for i, f in enumerate((min, min, max, max)))
+        x0, y0, x1, y1 = max(0, x0 - 2), max(0, y0 - 2), min(C, x1 + 2), min(D, y1 + 2)
+        w, h = x1 - x0, y1 - y0
+        strip = Image.new("RGBA", (w * 12, h * len(use)))
+        for j, row in enumerate(cells):
+            for i, c in enumerate(row):
+                strip.paste(c.crop((x0, y0, x1, y1)), (i * w, j * h))
+        done[strip_] = dict(size=f"{w * fit:.1f} {h * fit:.1f}", pin=f"{(fx * C - x0) / w:.3f} {(fy * D - y0) / h:.3f}")
         save(strip, strip_)
-    k = dict(picture=f"village.{strip_}", frames=12, size=f"{C * fit:.0f} {D * fit:.0f}", pin=f"{fx} {fy}", pictures=12)
+    k = dict(picture=f"village.{strip_}", frames=12, **done[strip_], pictures=12)
     x, y = m["x"], m["y"]
     if m["go"]:
         long = m.get("stop", 170)

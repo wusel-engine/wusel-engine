@@ -33,4 +33,6 @@ pub static LARGE: &[File] = files![
     "desk-lit-lookout" "desk-lit-map_stall" "desk-lit-monument" "desk-lit-store" "desk-lit-table_land"
     "desk-lit-toolmaker" "phone-lit-arena" "phone-lit-easel" "phone-lit-harbour" "phone-lit-hq" "phone-lit-inn"
     "phone-lit-signpost" "phone-lit-store" "phone-lit-toolmaker"
+    "desk-ship" "mover0" "mover1" "mover10-11" "mover12-13" "mover14-15"
+    "mover16-17" "mover18-19" "mover2" "mover3" "mover4-5" "mover6-7" "mover8-9" "phone-ship"
 ];

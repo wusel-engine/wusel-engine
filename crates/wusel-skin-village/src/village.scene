@@ -154,9 +154,9 @@ stand = 1770,420,87
 ways = up:credits
 
 [place news]
-at = 150 1006
+at = 150 992
 pin = 0.5 0
-line = 150 1006 190 1006
+line = 150 992 190 992
 ways = right:saves
 
 [box people]
@@ -217,6 +217,160 @@ size = 117.3 102
 pin = 0.4347 0.7794
 path = 1657,912,255
 pictures = 10
+
+# (strips.py wrote these)
+[moving flag1]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 556,300,69
+
+[moving flag2]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1240,237,57
+
+[moving flag3]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 606,561,120
+
+[moving flag4]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1448,783,164
+
+[moving flag5]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 585,985,204
+
+[moving flag6]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1052,931,193
+
+[moving flag7]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1880,332,75
+
+[moving burner1]
+picture = village.mover4-5
+frames = 12
+size = 126.4 79.3
+pin = 0.264 0.822
+pictures = 12
+rows = 2
+path = 1130,250,53 1189,243,52
+speed = 67
+pause = 1.5
+back = true
+
+[moving burner2]
+picture = village.mover6-7
+frames = 12
+size = 108.6 89.3
+pin = 0.215 0.770
+pictures = 12
+rows = 2
+path = 600,541,111 570,429,88
+speed = 67
+pause = 1.5
+back = true
+
+[moving burner3]
+picture = village.mover8-9
+frames = 12
+size = 119.3 80.0
+pin = 0.261 0.823
+pictures = 12
+rows = 2
+path = 1230,739,149 1394,768,155
+speed = 67
+pause = 1.5
+back = true
+
+[moving burner4]
+picture = village.mover10-11
+frames = 12
+size = 115.0 77.9
+pin = 0.252 0.818
+pictures = 12
+rows = 2
+path = 840,996,200 670,996,200
+speed = 67
+pause = 1.5
+back = true
+
+[moving pikeman31]
+picture = village.mover1
+frames = 12
+size = 169.3 92.1
+pin = 0.306 0.831
+pictures = 12
+path = 1641,630,140
+
+[moving pikeman32]
+picture = village.mover2
+frames = 12
+size = 180.0 89.3
+pin = 0.320 0.874
+pictures = 12
+path = 1713,638,142
+
+[moving vehiclemaker1]
+picture = village.mover3
+frames = 12
+size = 134.3 81.4
+pin = 0.221 0.835
+pictures = 12
+path = 645,933,200
+
+[moving ship]
+picture = village.desk-ship
+size = 640 400
+pin = 0.34 0.72
+path = 196,612,132
+bob = 1.6 5.5
+
+[moving smoke1]
+picture = village.puff
+size = 22 22
+path = 940,780,255
+many = 7
+life = 6.5
+drift = 22 -64
+grows = 2.6
+
+[moving smoke2]
+picture = village.puff
+size = 22 22
+path = 739,788,255
+many = 7
+life = 6.5
+drift = 22 -64
+grows = 2.6
 
 [layout small]
 least = 1560 860
@@ -364,7 +518,7 @@ pin = 0.5 0
 lit = village.phone-lit-easel 624 64 610 518 light
 area = 660,150 1150,150 1150,470 660,470
 shows = 681 170 448 267
-stand = 1246,722,136
+stand = 690,772,143
 ways = left:campaigns right:free down:saves
 
 [place files]
@@ -372,7 +526,7 @@ at = 905 478
 pin = 0.5 0
 lit = village.phone-lit-easel 624 64 610 518 light
 area = 660,150 1150,150 1150,470 660,470
-stand = 1246,722,136
+stand = 690,772,143
 ways = left:campaigns right:free down:saves
 
 [place campaigns]
@@ -380,7 +534,7 @@ at = 268 706
 pin = 0.5 0
 lit = village.phone-lit-harbour 72 206 652 560 light
 area = 100,340 320,240 560,560 500,700 180,520 100,560
-stand = 566,772,143
+stand = 555,805,148
 ways = right:continue down:news
 
 [place free]
@@ -440,7 +594,6 @@ ways = right:online up:campaigns
 at = 1940 20 450 320
 
 [road campaigns continue]
-through = 720,760,141
 
 [road continue free]
 through = 1500,770,143
@@ -462,3 +615,133 @@ through = 1960,1048,182
 
 [road online campaigns]
 through = 600,930,165
+
+# (strips.py wrote these)
+[moving flag1]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 560,774,149
+
+[moving flag2]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 1060,753,146
+
+[moving flag3]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 1890,1041,187
+
+[moving flag4]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 1040,1054,189
+
+[moving burner1]
+picture = village.mover12-13
+frames = 12
+size = 175.0 110.0
+pin = 0.261 0.820
+pictures = 12
+rows = 2
+path = 590,770,143 759,760,141
+speed = 94
+pause = 1.5
+back = true
+
+[moving burner2]
+picture = village.mover14-15
+frames = 12
+size = 166.0 111.0
+pin = 0.251 0.822
+pictures = 12
+rows = 2
+path = 1830,809,148 2000,809,148
+speed = 94
+pause = 1.5
+back = true
+
+[moving burner3]
+picture = village.mover16-17
+frames = 12
+size = 170.0 107.0
+pin = 0.245 0.843
+pictures = 12
+rows = 2
+path = 1050,1052,182 1220,1052,182
+speed = 94
+pause = 1.5
+back = true
+
+[moving burner4]
+picture = village.mover18-19
+frames = 12
+size = 169.0 111.0
+pin = 0.258 0.822
+pictures = 12
+rows = 2
+path = 2320,834,152 2153,814,149
+speed = 94
+pause = 1.5
+back = true
+
+[moving pikeman31]
+picture = village.mover1
+frames = 12
+size = 237.0 129.0
+pin = 0.306 0.831
+pictures = 12
+path = 2071,585,129
+
+[moving pikeman32]
+picture = village.mover2
+frames = 12
+size = 252.0 125.0
+pin = 0.320 0.874
+pictures = 12
+path = 2161,595,130
+
+[moving vehiclemaker1]
+picture = village.mover3
+frames = 12
+size = 188.0 114.0
+pin = 0.221 0.835
+pictures = 12
+path = 1559,958,181
+
+[moving ship]
+picture = village.phone-ship
+size = 896 560
+pin = 0.34 0.72
+path = 222,726,144
+bob = 1.6 5.5
+
+[moving smoke1]
+picture = village.puff
+size = 37 37
+path = 849,697,255
+many = 7
+life = 6.5
+drift = 37 -106
+grows = 2.6
+
+[moving smoke2]
+picture = village.puff
+size = 37 37
+path = 1714,717,255
+many = 7
+life = 6.5
+drift = 37 -106
+grows = 2.6
