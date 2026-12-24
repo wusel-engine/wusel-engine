@@ -6,7 +6,7 @@
 use super::PlayerAi;
 use super::eco::{EXPAND_CODES, EcoAi, b, prod, sq_amount};
 use super::steer::{SCARCE, begins, dial};
-use crate::entity::{Entity, Kind};
+use crate::entity::{Entity, Id, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
 use crate::grid::{Pos, Spiral};
@@ -48,6 +48,8 @@ const FEW: u32 = 25;
 const SPARE: usize = 30;
 /// Digs in a hundred that bring something at a usual place, as long as nobody has dug.
 const USUALLY_FOUND: i32 = 55;
+/// With fewer than this it is not worth the food.
+const FINDS_LITTLE: i32 = 25;
 /// Cells around a mine where its people dig, and how far away the last of them is.
 const DUG: usize = 64;
 const REACHES: i32 = 4;
@@ -73,7 +75,10 @@ impl EcoAi {
     /// The raw materials the next towers go for, one after the other: first those of which there
     /// is (almost) nothing in the own ground, then all of them in turn.
     pub(super) fn aims(&self, g: &Game, player: u8, pa: &PlayerAi) -> Vec<i32> {
-        let little = |code: i32| self.in_ground(g, player, code) < LITTLE;
+        // (what lies where no mine can stand, or where hardly any of it is found, does not count)
+        let mine = |code: i32| [(COAL, b::COALMINE), (IRON, b::IRONMINE), (GOLD, b::GOLDMINE), (SULFUR, b::SULFURMINE), (MOUNTAIN_STONES, b::STONEMINE)].iter().find(|m| m.0 == code).map(|m| m.1);
+        let in_vain = |t: u16| Self::finds_little(g, pa, t) || pa.census.count(t) == 0 && self.no_place.iter().any(|n| n.0 == t);
+        let little = |code: i32| self.in_ground(g, player, code) < LITTLE || pa.sturdy(g) && mine(code).is_some_and(in_vain);
         let mut all: Vec<i32> = [COAL, IRON].into_iter().filter(|c| little(*c)).collect();
         if little(MOUNTAIN_STONES) {
             all.extend([MOUNTAIN_STONES, ROCKS]);
@@ -151,12 +156,34 @@ impl EcoAi {
         if mine_kind(btype).is_none() || !pa.sturdy(g) || !Self::digs_like_people(pa) {
             return usual;
         }
-        let found = |id| match g.entities.building(id) {
-            Some(m) if m.history_len >= 15 => g.mine_productivity(id) as i32,
-            _ => USUALLY_FOUND,
-        };
-        let (sum, n) = pa.census.buildings.iter().filter(|x| x.btype == btype).fold((0, 0), |(sum, n), x| (sum + found(x.id), n + 1));
+        // (with nothing to eat another one is of no use)
+        let foods = [good::FISH, good::MEAT, good::BREAD];
+        if Self::working(pa, btype) > 0 && foods.iter().all(|f| pa.census.stock(*f) == 0) {
+            return usual;
+        }
+        let (sum, n) = Self::mines(pa, btype).fold((0, 0), |(sum, n), id| (sum + Self::finds(g, id).unwrap_or(USUALLY_FOUND), n + 1));
         usual * (if n > 0 { sum / n } else { USUALLY_FOUND }).max(10) / 100
+    }
+
+    fn mines(pa: &PlayerAi, btype: u16) -> impl Iterator<Item = Id> {
+        pa.census.buildings.iter().filter(move |x| x.btype == btype).map(|x| x.id)
+    }
+
+    /// Of a hundred digs in a mine so many have brought something lately, if it has dug at all.
+    fn finds(g: &Game, id: Id) -> Option<i32> {
+        g.entities.building(id).filter(|m| m.history_len >= 15).map(|_| g.mine_productivity(id) as i32)
+    }
+
+    /// Hardly anything is found in any of its mines of a kind.
+    fn finds_little(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
+        Self::digs_like_people(pa) && Self::mines(pa, btype).next().is_some() && Self::mines(pa, btype).all(|id| Self::finds(g, id).is_some_and(|n| n < FINDS_LITTLE))
+    }
+
+    /// A mine where hardly anything is found eats as much as a good one: it goes when there is a
+    /// better one, or when there is nothing left at all.
+    pub(super) fn gives_up(g: &Game, pa: &PlayerAi, btype: u16, mine: Id) -> bool {
+        let better = |id: Id| id != mine && g.entities.building(id).is_some_and(|m| m.site.is_none()) && Self::finds(g, id).is_none_or(|n| n >= 2 * FINDS_LITTLE);
+        Self::digs_like_people(pa) && Self::finds(g, mine).is_some_and(|n| n == 0 || n < FINDS_LITTLE && Self::mines(pa, btype).any(better))
     }
 
     /// Its miners find no more than those of people, and only when they have eaten.

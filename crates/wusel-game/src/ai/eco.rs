@@ -2376,7 +2376,7 @@ impl EcoAi {
                         .filter(|r| r >> 4 == kind)
                         .map(|r| (r & 15) as u32)
                         .sum();
-                    if sum < 3 {
+                    if sum < 3 || pa.sturdy(g) && Self::gives_up(g, pa, t, c.id) {
                         g.ai_cmd(player, Command::Demolish { id: c.id });
                         return true;
                     }
