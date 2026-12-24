@@ -143,6 +143,8 @@
  "Changing an option of a built-in preset no longer makes a new copy every time: there is one copy for each, until you give it a name.": "更改内置预设的选项不再每次都生成新副本：每个预设只有一个副本，直到你为它命名。",
  "A whole group of presets can be shared as one text or one file. Pasting a text or dropping a file on the window takes all presets in it, and says which ones you have already.": "整组预设可以作为一段文字或一个文件分享。粘贴文字或把文件拖到窗口上，即可取得其中所有预设，并说明哪些你已经有了。",
  "The options begin with the ones most people look for. \"Everything\" shows all of them, \"Changed\" shows what your preset does differently, with a way back, and the search always goes through everything.": "选项以大多数人最常找的内容开头。“全部”显示所有选项，“已改动”显示你的预设有何不同并可还原，搜索始终会查找全部内容。",
+ "The Settlers IV: ships sail through seaweed and reed as in the original, only reefs stop them.": "工人物语4：与原版一样，船只可以穿过海藻和芦苇，只有礁石会挡住它们。",
+ "The Settlers IV: ports and shipyards turn to fit the shore, in eight directions as in the original; ships are built and moored right at their berth.": "工人物语4：港口和造船厂会根据海岸转向，与原版一样有八个方向；船只就在泊位上建造和停靠。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
