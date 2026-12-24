@@ -2447,7 +2447,12 @@ impl EcoAi {
             };
             let job = match req.goal {
                 Goal::Chain { good: gd_, target } => {
-                    let steps = chain(gd_, tribe);
+                    let mut steps = chain(gd_, tribe);
+                    steps.retain(|t| Self::is_of_use(g, pa, *t));
+                    if steps.is_empty() {
+                        self.results.push((req.id, true));
+                        return;
+                    }
                     PlanJob {
                         id: req.id,
                         steps,
@@ -2463,7 +2468,11 @@ impl EcoAi {
                     }
                 }
                 Goal::Weakest { good: gd_ } => {
-                    let links: Vec<(u16, Pos)> = self.groups(g, pa, tribe, gd_).iter().map(|x| x.weakest).collect();
+                    let links: Vec<(u16, Pos)> = self.groups(g, pa, tribe, gd_).iter().map(|x| x.weakest).filter(|x| Self::is_of_use(g, pa, x.0)).collect();
+                    if links.is_empty() {
+                        self.results.push((req.id, true));
+                        return;
+                    }
                     PlanJob {
                         id: req.id,
                         steps: links.iter().map(|x| x.0).collect(),

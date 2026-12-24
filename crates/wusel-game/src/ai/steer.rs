@@ -350,8 +350,7 @@ impl EcoAi {
         }
         let tribe = g.tribe_of(player);
         let next = steer.wants.iter().find(|&&(t, n)| {
-            let of_use = !Self::has_no_work(pa, t) && !Self::is_starving(g, pa, t);
-            self.count_all(pa, t) < usize::from(n) && of_use && !self.no_place.iter().any(|x| x.0 == t) && info(g, tribe, t).is_some()
+            self.count_all(pa, t) < usize::from(n) && Self::is_of_use(g, pa, t) && !self.no_place.iter().any(|x| x.0 == t) && info(g, tribe, t).is_some()
         });
         let Some(&(btype, _)) = next else { return };
         if btype == bt::SMALL_TOWER {

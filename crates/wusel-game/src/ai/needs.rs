@@ -174,14 +174,14 @@ impl EcoAi {
 
     /// What there is of a kind of workshop does not even have enough to work with: another one
     /// would only cost stones, and fill its shelves with what the first one lacks.
-    pub(super) fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
+    fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
         let workshop = matches!(btype, b::SAWMILL | b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
         let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
         workshop && pa.steer.is_some() && Self::digs_like_people(pa) && pa.census.count(btype) > 0 && prod(btype).is_some_and(|p| p.inputs.iter().any(lacks))
     }
 
     /// The people in its mines of a kind have nothing to eat: another one is of no use.
-    pub(super) fn is_starving(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
+    fn is_starving(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
         if mine_kind(btype).is_none() || !Self::digs_like_people(pa) || Self::working(pa, btype) == 0 || FOODS.iter().any(|f| pa.census.stock(*f) > 0) {
             return false;
         }
@@ -190,6 +190,11 @@ impl EcoAi {
             piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| FOODS.contains(&p.good)).map(|p| u32::from(p.amount)).sum()
         };
         Self::mines(pa, btype).all(|id| food(id) < 2)
+    }
+
+    /// Another one of a type would have something to do.
+    pub(super) fn is_of_use(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
+        !Self::has_no_work(pa, btype) && !Self::is_starving(g, pa, btype)
     }
 
     fn mines(pa: &PlayerAi, btype: u16) -> impl Iterator<Item = Id> {

@@ -2,15 +2,14 @@
   "games": ["s4"],
   "character": { "attack": 20, "defence": 95, "expansion": 30, "economy": 60, "risk": 15, "patience": 90, "magic": 60 },
   "plan": [
-    { "key": 1, "name": "Start", "minutes": 8, "want": [
-      { "what": "woodcutter", "count": 4 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 4 }, { "what": "forester", "count": 2 } ] },
-    { "key": 2, "name": "Walls", "minutes": 14, "want": [
-      { "what": "tower-big", "count": 2 }, { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "fisher", "count": 2 } ] },
-    { "key": 3, "name": "Fortress", "minutes": 12, "want": [ { "what": "castle", "count": 1 }, { "what": "tower-big", "count": 4 }, { "what": "healer", "count": 1 }, { "what": "weaponsmith", "count": 2 }, { "what": "coal-mine", "count": 3 }, { "what": "iron-mine", "count": 2 } ] },
-    { "key": 4, "name": "Food and faith", "minutes": 16, "want": [
-      { "what": "farm", "count": 2 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "well", "count": 1 }, { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "drink", "count": 1 }, { "what": "temple-small", "count": 1 }, { "what": "temple-big", "count": 1 }, { "what": "drink", "count": 2 } ] },
-    { "key": 5, "name": "Engines", "want": [
-      { "what": "siege-workshop", "count": 1 }, { "what": "ammo-maker", "count": 1 }, { "what": "barracks", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "coal-mine", "count": 4 }, { "what": "weaponsmith", "count": 3 }, { "what": "statue", "count": 3 } ] }
+    { "key": 1, "name": "Start", "minutes": 7, "want": [
+      { "what": "woodcutter", "count": 5 }, { "what": "forester", "count": 4 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 4 }, { "what": "fisher", "count": 1 }, { "what": "home", "count": 1 } ] },
+    { "key": 2, "name": "Walls", "minutes": 16, "want": [
+      { "what": "stone-mine", "count": 1 }, { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "fisher", "count": 2 }, { "what": "farm", "count": 1 }, { "what": "well", "count": 1 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "home", "count": 2 }, { "what": "tower-big", "count": 1 } ] },
+    { "key": 3, "name": "Food and faith", "minutes": 18, "want": [
+      { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "toolsmith", "count": 1 }, { "what": "stone-mine", "count": 2 }, { "what": "drink", "count": 1 }, { "what": "temple-small", "count": 1 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "temple-big", "count": 1 }, { "what": "healer", "count": 1 }, { "what": "tower-big", "count": 2 }, { "what": "weaponsmith", "count": 2 }, { "what": "iron-smelter", "count": 2 } ] },
+    { "key": 4, "name": "Fortress", "want": [
+      { "what": "castle", "count": 1 }, { "what": "siege-workshop", "count": 1 }, { "what": "ammo-maker", "count": 1 }, { "what": "tower-big", "count": 4 }, { "what": "drink", "count": 2 }, { "what": "barracks", "count": 2 }, { "what": "farm", "count": 4 }, { "what": "bakery", "count": 2 }, { "what": "weaponsmith", "count": 3 }, { "what": "iron-mine", "count": 3 }, { "what": "home-big", "count": 1 }, { "what": "statue", "count": 3 } ] }
   ],
   "rules": [
     { "name": "Strike back", "when": [ { "ask": "quiet", "is": "below", "than": 2 }, { "ask": "attackers", "is": "below", "than": 1 }, { "ask": "strength", "is": "min", "than": 200 } ], "then": [ { "do": "attack", "of": "easiest", "n": 50 } ], "pause": 8 },
