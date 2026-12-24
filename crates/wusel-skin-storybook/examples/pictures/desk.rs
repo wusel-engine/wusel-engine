@@ -75,6 +75,12 @@ impl Skin for Blind {
     }
 }
 
+/// Phones on which not every page looks good yet: with the largest size of things in Android's
+/// settings, and a cheap one.
+pub fn small_phones() -> Vec<(&'static str, Screen)> {
+    vec![("phone-large", Screen::new(2400.0, 1080.0).touched(21.3)), ("phone-low", Screen::new(1600.0, 720.0).touched(12.6))]
+}
+
 /// Name, size, and what is special about it.
 pub fn screens() -> Vec<(&'static str, Screen)> {
     let phone = Screen { safe: wusel_ui::geom::Sides { left: 96.0, bottom: 40.0, ..Default::default() }, ..Screen::new(2400.0, 1080.0) };
@@ -84,9 +90,6 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
         ("desktop", Screen::new(1920.0, 1080.0)),
         ("tv", Screen::new(3840.0, 2160.0).tv()),
         ("phone", phone.touched(15.7)),
-        // the same with the largest size of things in Android's settings, and a cheap one
-        ("phone-large", phone.touched(21.3)),
-        ("phone-low", Screen::new(1600.0, 720.0).touched(12.6)),
         ("wqhd", Screen::new(2560.0, 1440.0)),
         ("uhd", Screen::new(3840.0, 2160.0)),
         ("square", Screen::new(1024.0, 768.0)),

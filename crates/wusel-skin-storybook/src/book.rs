@@ -581,10 +581,12 @@ impl<'a> Maker<'a> {
                     let w = if list_left { s.inner(wl) } else { iw };
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
-                    let n = if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
+                    // (a card that is cut has no name: where there is no room for a whole one there are lines)
+                    let finger = self.room.finger;
+                    let make = Box::new(move |room| if shelved && room >= card_size(l, w, finger).1 { shelf(l, w, told, finger) } else { lines(l, w, finger) });
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
-                    let mut n = piece(n, least, 4.0, rank);
+                    let mut n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank };
                     if let Some((placed, need)) = placed {
                         // (names that lie on each other can be neither read nor touched)
                         let list = n.make;

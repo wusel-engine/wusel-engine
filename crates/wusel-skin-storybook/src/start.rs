@@ -215,7 +215,7 @@ impl Maker<'_> {
         let s = self.stand;
         let leaves = if s.spread { 2 } else { 1 };
         let lw = s.w / leaves as f32;
-        if lw < 700.0 || s.h < 400.0 || l.items.is_empty() {
+        if lw < 600.0 || s.h < 400.0 || l.items.is_empty() {
             return None;
         }
         // the lower end: what the campaign is about, and the rules
