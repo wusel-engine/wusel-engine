@@ -2,8 +2,8 @@
 //! the game. A tower with enemies about cannot be pulled down.
 
 use super::{Ui, UiEvent};
-use wusel_game::command::Command;
 use wusel_game::entity::Id;
+use wusel_game::game::Command;
 
 /// The page with the question.
 pub(super) const PAGE: usize = 43;
@@ -84,10 +84,8 @@ impl Ui {
     /// The answer to the question, if one is asked. After a no the building has its page again.
     pub fn answer_crush(&mut self, yes: bool) -> Option<UiEvent> {
         let q = self.question.take().filter(|_| self.is_open(PAGE))?;
-        if !yes {
-            self.close_slot(2);
-        } else if self.snap.ctx.besieged {
-            // (they came while it was asked)
+        if !yes || self.snap.ctx.besieged {
+            // (the enemies may have come while it was asked)
             self.close_slot(2);
         } else if let Some(q) = next(q, self.snap.ctx.last_tower, crate::options::value("ask_crush")) {
             self.ask_crush(q);
@@ -120,5 +118,51 @@ mod tests {
         assert_eq!((asked(false, ask::TWICE), asked(true, ask::TWICE)), (vec![false], vec![false, true]));
         assert_eq!((asked(false, ask::LAST), asked(true, ask::LAST)), (vec![], vec![true]));
         assert_eq!((asked(false, ask::NEVER), asked(true, ask::NEVER)), (vec![], vec![]));
+    }
+
+    /// A click on the land closes the pages of the menu but not those for building; the last
+    /// tower is asked about in the game's words, and after a no its page is there again (with
+    /// the installed game only).
+    #[test]
+    fn the_panel_asks_and_goes_back() {
+        use wusel_game::{game::Game, ids::building, rules::Rules};
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Campaign/roman01.map")) else { return };
+        let rules = std::sync::Arc::new(Rules::load(&dir, false).unwrap());
+        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        for _ in 0..50 {
+            g.step(&[]);
+        }
+        let mut ui = Ui::new(&dir, g.players[0].tribe, rules.names()).unwrap();
+        let sound = crate::audio::Settings::default();
+        ui.open_tab(2, 0);
+        assert!(!ui.is_open(9));
+        ui.land_clicked();
+        assert!(ui.is_open(9));
+        ui.open_tab(0, 2);
+        let page = ui.pages[&ui.bar];
+        ui.land_clicked();
+        assert!(ui.is_open(page) && page != 9);
+
+        assert_eq!(ui.context_container(&g, 0, building::TOOLSMITH, false), 19);
+
+        let tower = g.mil.towers.iter().find(|(id, t)| t.occupied && g.entities.get(**id).is_some_and(|e| e.owner == 1)).map(|(id, _)| *id).unwrap();
+        ui.show_building(tower);
+        ui.update(&g, 1, &sound);
+        let own = ui.snap.ctx.container;
+        assert!(ui.is_open(own) && own != PAGE);
+        ui.ask_crush(Question { id: tower, last: true });
+        ui.update(&g, 1, &sound);
+        assert!(ui.is_open(PAGE) && !ui.is_open(own));
+        let words = ui.text_by_name("GUI_WARN_TOWER_LAST_CRUSH");
+        let page = ui.dialog(PAGE).unwrap();
+        assert!(!words.is_empty() && page.ctl.values().any(|k| k.text.as_ref() == Some(&words)));
+        assert!(ui.press_on_panel(&["GUI_Q_NO_TT"]).is_some());
+        ui.update(&g, 1, &sound);
+        assert!(ui.is_open(own) && !ui.is_open(PAGE) && ui.take_commands().is_empty());
+        ui.ask_crush(Question { id: tower, last: true });
+        assert!(ui.press_on_panel(&["GUI_Q_YES_TT"]).is_some());
+        assert!(matches!(ui.take_commands()[..], [Command::Demolish { id }] if id == tower));
+        assert!(ui.is_open(9));
     }
 }

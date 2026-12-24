@@ -706,7 +706,7 @@ impl Ui {
     // ---- context panels ----
 
     /// Container for a building.
-    fn context_container(&self, g: &Game, tribe: u8, btype: u16, site: bool) -> usize {
+    pub(super) fn context_container(&self, g: &Game, tribe: u8, btype: u16, site: bool) -> usize {
         if site {
             return 14;
         }
@@ -2531,7 +2531,7 @@ impl Ui {
             return Some(UiEvent::PlaceBuilding(self.selected_building));
         }
         let ev = match c {
-            14..=24 => self.context_action(c, k),
+            14..=24 | super::crush::PAGE => self.context_action(c, k),
             25 => self.priority_action(k),
             45 => self.units_action(k),
             40..=42 => self.vehicles_action(k),

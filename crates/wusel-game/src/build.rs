@@ -83,10 +83,11 @@ impl Game {
     pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
         let info = self.building_info(self.tribe_of(player), btype)?;
         let own = !crate::workshop::products(btype).is_empty() || crate::trade::is_trade_building(btype);
-        let (x, y) = if own { info.working_pos } else { info.flag };
+        let at = |(x, y): (i8, i8)| (i32::from(x), i32::from(y));
+        let first = if own { at(info.working_pos) } else { info.flag };
         // (the farms people play with have their mushrooms all around them)
         let around = btype == crate::dark::set::FARM && self.dark_playable(player);
-        Some(if around { (0, 0) } else { (x as i32, y as i32) })
+        Some(if around { (0, 0) } else { first })
     }
 
     /// Whether `btype` can be built at `at` for `player`. "A port" (32) and "a shipyard" (31)
