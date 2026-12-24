@@ -142,15 +142,33 @@ impl Scene {
 
     /// The edges of the working areas: of all buildings, or of those like the one whose
     /// panel is open.
+    /// And of the building that is about to be placed.
     pub(super) fn draw_work_areas(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
         const COLOURS: [[u8; 3]; 6] = [[255, 226, 92], [112, 214, 255], [255, 150, 90], [150, 240, 130], [236, 150, 255], [255, 255, 255]];
-        if !self.hand.areas {
+        let planned = self.preview().filter(|_| crate::options::on("placement_preview"));
+        if !self.hand.areas && planned.is_none() {
             return;
         }
         let g = self.session.game();
         let only = self.ui.building_shown().and_then(|id| Some(building::plain(g.entities.building(id)?.btype)));
         let mut dots: Vec<([f32; 2], [u8; 3])> = Vec::new();
-        for e in g.entities.iter().filter(|e| e.alive && e.owner == self.player) {
+        let mut ring = |centre: Pos, radius: i32, btype: u16| {
+            let radius = radius.min(wusel_game::grid::SPIRAL_MAX_RING);
+            let colour = COLOURS[usize::from(building::plain(btype)) % COLOURS.len()];
+            for s in Spiral::get().up_to(radius as usize).iter().filter(|s| i32::from(s.ring) == radius) {
+                let at = centre.offset(s.dx.into(), s.dy.into());
+                if g.world.inside(at) {
+                    let p = landscape::point_pos(at.x as u32, at.y as u32, g.world.height[g.world.idx(at)]);
+                    dots.push((to_screen(&self.camera, w, h, p), colour));
+                }
+            }
+        };
+        if let Some(p) = planned
+            && let Some((centre, radius)) = super::preview::area(g, self.player, p)
+        {
+            ring(centre, radius, p.btype);
+        }
+        for e in g.entities.iter().filter(|e| self.hand.areas && e.alive && e.owner == self.player) {
             let Kind::Building(b) = &e.kind else { continue };
             if only.is_some_and(|k| k != building::plain(b.btype)) {
                 continue;
@@ -159,16 +177,7 @@ impl Scene {
             if radius <= 0 {
                 continue;
             }
-            let radius = radius.min(wusel_game::grid::SPIRAL_MAX_RING);
-            let centre = e.pos.offset(b.work_center.0, b.work_center.1);
-            let colour = COLOURS[usize::from(building::plain(b.btype)) % COLOURS.len()];
-            for s in Spiral::get().up_to(radius as usize).iter().filter(|s| i32::from(s.ring) == radius) {
-                let at = centre.offset(s.dx.into(), s.dy.into());
-                if g.world.inside(at) {
-                    let p = landscape::point_pos(at.x as u32, at.y as u32, g.world.height[g.world.idx(at)]);
-                    dots.push((to_screen(&self.camera, w, h, p), colour));
-                }
-            }
+            ring(e.pos.offset(b.work_center.0, b.work_center.1), radius, b.btype);
         }
         let white = self.white(gpu);
         let size = (6.0 * self.camera.zoom).clamp(4.0, 12.0);

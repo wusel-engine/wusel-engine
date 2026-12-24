@@ -9,7 +9,8 @@
 //!
 //! The files hold two sizes. The small one, about the originals' own detail,
 //! serves all zooms up to 1:1; the full one is asked for only when the camera
-//! is nearer, for what is in view then.
+//! is nearer, for what is in view then. If the card has no room for all of them,
+//! the rest stays small.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -27,8 +28,9 @@ use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
 const UPLOAD: usize = 4 << 20;
 /// How long not to ask again for something there was no room for.
 const PAUSE: Duration = Duration::from_secs(2);
-/// Screen pixels per game pixel from which on the full size is worth it.
-const NEAR: f32 = 1.25;
+/// Screen pixels per game pixel from which on the full size is worth it: the small one has a
+/// pixel for each of the game's and gets soft as soon as it is made larger.
+const NEAR: f32 = 1.01;
 
 /// The HD graphics of the installation in use, if there are any.
 pub fn folder() -> Option<&'static HdFolder> {
@@ -284,7 +286,7 @@ impl Hd {
             let Some(done) = self.arrived.pop_front() else { break };
             self.offered.remove(&done.key);
             self.taken.remove(&done.key);
-            let state = put(store, device, queue, &done.pictures);
+            let state = put(store, device, queue, &done.pictures, done.key.full && self.sizes[0]);
             self.states.insert(done.key, state);
         }
         // Only what was asked for in the last frame: things that have left
@@ -294,9 +296,16 @@ impl Hd {
             self.offered.remove(&job.key);
         }
         self.taken.extend(self.offered.drain());
+        // first all the small ones: the whole view is HD soon, and gets sharp then
+        self.missing.sort_by_key(|j| j.key.full);
         q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
         self.offered.extend(q.jobs.iter().map(|j| j.key));
         drop(q);
+        if !(self.asked.is_empty() && self.arrived.is_empty()) {
+            let small = self.asked.iter().filter(|k| !k.full).count();
+            let (asked, busy, arrived) = (self.asked.len(), self.taken.len(), self.arrived.len());
+            log::trace!("HD graphics: {asked} animations missing ({small} small), {busy} being loaded, {arrived} arrived");
+        }
         self.asked.clear();
         self.shared.wake.notify_all();
     }
@@ -326,7 +335,8 @@ fn animation_starts(gfx: &GfxFile) -> Vec<u32> {
     v
 }
 
-fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>]) -> State {
+/// `extra`: the small ones do as well.
+fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>], extra: bool) -> State {
     let mut layers: Vec<(u32, u32)> = Vec::new();
     let mut shown = Vec::with_capacity(pictures.len());
     for p in pictures {
@@ -334,8 +344,8 @@ fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictur
             shown.push(None);
             continue;
         };
-        let Some(spot) = store.add(device, queue, &p.picture) else {
-            return State::Later(Instant::now() + PAUSE);
+        let Some(spot) = store.add(device, queue, &p.picture, extra) else {
+            return State::Later(Instant::now() + if extra { PAUSE * 5 } else { PAUSE });
         };
         if !layers.contains(&(spot.layer, spot.age)) {
             layers.push((spot.layer, spot.age));

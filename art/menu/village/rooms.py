@@ -35,6 +35,12 @@ def forge():
         for a, b in around(x - q, y + 34 - 2 * w, x + q, y + 34)[:3]:
             ashlar("stone", a, b, z + 92 + i * 9, z + 101 + i * 9, 9, 14, 5, None, WARM, lean=2, bevel=1.4)
     core("dark", x - 24, y - 2, x + 24, y + 30, z + 92, z + 127)
+    # and the chimney on it, up into the beams
+    q, w = 32, 24
+    for i in range(30):
+        for a, b in around(x - q, y + 34 - 2 * w, x + q, y + 34)[:3]:
+            ashlar("stone", a, b, z + 128 + i * 9, z + 137 + i * 9, 9, 14, 5, None, WARM, bevel=1.4)
+    core("dark", x - 24, y - 6, x + 24, y + 30, z + 127, z + 128 + 30 * 9)
     beam("beam", (x - 48, y - 36, z + 90), (x + 48, y - 36, z + 90), 4, tint=(.8, .7, .6))
     for s in (-1, 1):
         beam("beam", (x + s * 44, y - 34, z + 36), (x + s * 44, y - 34, z + 90), 3.2, tint=(.8, .7, .6))
