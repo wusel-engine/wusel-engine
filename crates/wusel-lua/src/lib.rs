@@ -45,5 +45,6 @@ pub mod saved {
 
 pub use library::written;
 pub use value::{Object, Ref, Table, Text, Value};
-pub use look::{Globals, Word, globals, words};
+pub use lexer::KEYWORDS;
+pub use look::{Globals, Paint, Word, globals, paints, words};
 pub use vm::{Args, Error, Host, Lua, Memory, Nobody, Result, Resumed, Status, Went};

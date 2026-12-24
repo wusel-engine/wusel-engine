@@ -949,10 +949,10 @@ impl Ui {
                 out.push(a);
                 self.close_all();
             }
-            Act::Game(a @ Action::Answer { question, .. }) => {
+            Act::Game(Action::Answer { question, choice }) => {
                 // (nobody means what lies there since a moment ago)
                 if self.now >= self.asked.map_or(0, |a| a.1) + ANSWER_MS {
-                    out.push(a);
+                    out.push(Action::Answer { question, choice });
                     self.answered = Some(question);
                     self.close();
                 }

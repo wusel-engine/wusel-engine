@@ -18,6 +18,7 @@ pub mod check;
 mod desk;
 pub mod events;
 pub mod head;
+pub mod hints;
 pub mod lines;
 mod objects;
 pub mod state;

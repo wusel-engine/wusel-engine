@@ -128,6 +128,9 @@ impl Reader {
     }
 }
 
+/// What may stand in the braces of a setting.
+pub(super) const IN_SETTING: &[&str] = &["default", "text", "about", "from", "to", "choices"];
+
 /// What may stand in a head.
 pub(super) fn known(kind: Kind) -> &'static [&'static str] {
     match kind {
@@ -142,7 +145,7 @@ const SETTINGS: &str = "settings are written like this: { minutes = { default = 
 pub(super) fn setting(lua: &Lua, key: String, v: &Value, words: &dyn Fn(&Value) -> Result<Words>) -> Result<Choice> {
     let mut c = Choice { key, from: i64::MIN, to: i64::MAX, ..Choice::default() };
     let mut usual = Value::Nil;
-    for (key, v) in fields(lua, v, &["default", "text", "about", "from", "to", "choices"])? {
+    for (key, v) in fields(lua, v, IN_SETTING)? {
         match key.as_str() {
             "default" => usual = v,
             "from" => c.from = v.integer().ok_or_else(|| Error::new(SETTINGS))?,

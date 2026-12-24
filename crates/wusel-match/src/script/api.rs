@@ -99,6 +99,12 @@ pub(super) enum Run {
     There,
 }
 
+/// What may stand in the braces of some functions.
+const IN_GOAL: &[&str] = &["text", "count", "of", "players", "hidden"];
+const IN_CLOCK: &[&str] = &["text", "seconds", "paused", "players"];
+const IN_SCORE: &[&str] = &["text", "count", "hidden"];
+const IN_QUESTION: &[&str] = &["text", "who", "answers", "seconds", "otherwise"];
+
 pub struct Row {
     pub of: Of,
     pub name: &'static str,
@@ -114,6 +120,22 @@ impl Row {
     /// It is called, not read.
     pub fn is_called(&self) -> bool {
         matches!(self.run, Run::Do(_) | Run::Together(_)) || !self.takes.is_empty()
+    }
+
+    /// The names that can stand in its braces.
+    pub fn fields(&self) -> &'static [&'static str] {
+        match (self.of, self.name) {
+            (Of::Global, "goal") => IN_GOAL,
+            (Of::Global, "clock") => IN_CLOCK,
+            (Of::Global, "score") => IN_SCORE,
+            (Of::Global, "map") => head::known(Kind::Map),
+            (Of::Global, "mode") => head::known(Kind::Mode),
+            (Of::Global, "text") => &["en", "de", "es", "fr", "ru"],
+            (Of::Player, "ask") => IN_QUESTION,
+            (Of::Player, "create") | (Of::Building, "man") => &["level"],
+            (Of::Player, "build") => &["site"],
+            _ => &[],
+        }
     }
 }
 
@@ -801,7 +823,7 @@ fn send(d: &mut Desk, lua: &mut Lua, me: &[Value], target: Target) -> Answer {
 fn new_goal(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     let mut goal = Goal { text: Default::default(), state: GoalState::Open, now: 0, of: 0, players: d.shared.people.clone(), hidden: false, count: None, failed: 0 };
     let (mut has_text, mut has_of) = (false, false);
-    for (key, v) in fields(lua, a.get(0), &["text", "count", "of", "players", "hidden"])? {
+    for (key, v) in fields(lua, a.get(0), IN_GOAL)? {
         match key.as_str() {
             "text" => (goal.text, has_text) = (d.say_of(lua, &v)?, true),
             "count" => goal.count = Some(d.keep_function(lua, &v, "count")?),
@@ -829,7 +851,7 @@ fn new_goal(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
 fn new_clock(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     let mut clock = Clock { text: Default::default(), ends: None, left: 0, players: d.everybody() };
     let (mut paused, mut seconds) = (false, None);
-    for (key, v) in fields(lua, a.get(0), &["text", "seconds", "paused", "players"])? {
+    for (key, v) in fields(lua, a.get(0), IN_CLOCK)? {
         match key.as_str() {
             "text" => clock.text = d.say_of(lua, &v)?,
             "seconds" => seconds = Some(super::desk::time(&v)?),
@@ -848,7 +870,7 @@ fn new_clock(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
 fn ask(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
     const MOST: usize = 6;
     let mut q = Question { player: one(me), who: None, text: Default::default(), answers: Vec::new(), ends: None, otherwise: None };
-    for (key, v) in fields(lua, a.get(0), &["who", "text", "answers", "seconds", "otherwise"])? {
+    for (key, v) in fields(lua, a.get(0), IN_QUESTION)? {
         match key.as_str() {
             "who" => q.who = Some(d.say_of(lua, &v)?),
             "text" => q.text = d.say_of(lua, &v)?,
@@ -882,7 +904,7 @@ fn ask(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
 
 fn new_score(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     let (mut text, mut count, mut hidden) = (Default::default(), None, false);
-    for (key, v) in fields(lua, a.get(0), &["text", "count", "hidden"])? {
+    for (key, v) in fields(lua, a.get(0), IN_SCORE)? {
         match key.as_str() {
             "text" => text = d.say_of(lua, &v)?,
             "count" => count = Some(d.keep_function(lua, &v, "count")?),

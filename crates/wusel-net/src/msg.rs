@@ -539,9 +539,9 @@ mod forms {
         let mode = r#"mode{
             name = { en = "M", de = "N" }, about = "A", author = "B", games = { "s4" }, areas = { hill = 8 },
             settings = {
-                a = { text = "a", usual = 2, from = 1, to = 3 },
-                b = { text = "b", usual = true },
-                c = { text = "c", usual = "x", choices = { x = "X", y = "Y" } },
+                a = { text = "a", default = 2, from = 1, to = 3 },
+                b = { text = "b", default = true },
+                c = { text = "c", default = "x", choices = { x = "X", y = "Y" } },
             },
         }"#;
         assert!(s.add_mode(Mode::read(Kind::Mode, "mode", mode).unwrap()));

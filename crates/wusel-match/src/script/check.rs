@@ -21,7 +21,7 @@ pub struct Found {
 }
 
 /// Functions whose first argument is a word for something in the games.
-const WITH_WORDS: [&str; 13] = ["count", "buildings", "units", "has", "allowed", "give", "take", "create", "build", "forbid", "allow", "is", "man"];
+pub(super) const WITH_WORDS: [&str; 13] = ["count", "buildings", "units", "has", "allowed", "give", "take", "create", "build", "forbid", "allow", "is", "man"];
 
 /// What Lua itself has.
 struct Own {
@@ -37,6 +37,15 @@ static OWN: LazyLock<Own> = LazyLock::new(|| {
     globals.retain(|n| !GONE.iter().any(|g| g.0 == n));
     Own { globals, methods }
 });
+
+/// What everybody has in Lua, and what texts can do.
+pub(super) fn globals() -> impl Iterator<Item = &'static str> {
+    OWN.globals.iter().map(String::as_str)
+}
+
+pub(super) fn methods() -> impl Iterator<Item = &'static str> {
+    OWN.methods.iter().map(String::as_str)
+}
 
 /// Not there, and what is instead.
 const GONE: [(&str, &str); 6] = [
