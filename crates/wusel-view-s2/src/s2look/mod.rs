@@ -20,6 +20,7 @@ use crate::scene::Player;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wusel_drawings::land;
+use wusel_drawings::wares::{self, Ware};
 use wusel_formats_s2::archive::Archive;
 use wusel_formats_s2::bob::Bob;
 use wusel_formats_s2::content::{self, AnimalPictures, Building, Good, MapPicture, Nation, Sprite};
@@ -63,6 +64,8 @@ const OWN: u32 = 19;
 const OWN_LAND: u32 = 20;
 /// And of people and pack animals. The number is made by [`people::clothes_id`].
 const OWN_FOLK: u32 = 21;
+/// And of wares. The number is made by [`ware_id`].
+const OWN_WARE: u32 = 22;
 
 /// Colours of the gateway that move.
 const GATEWAY_COLORS: PaletteAnim =
@@ -82,6 +85,17 @@ fn land_image(number: usize) -> Option<Image> {
     let picture = if number & 1 == 0 { it } else { shadow };
     let p = picture.get();
     Some(Image { width: p.width, height: p.height, origin: picture.origin, rgba: p.rgba.clone(), player: None })
+}
+
+fn ware_id(ware: Ware, place: wares::Place) -> PictureId {
+    id(OWN_WARE, ware.number() << 2 | place as usize)
+}
+
+fn ware_image(number: usize) -> Option<Image> {
+    let place = [wares::Place::Window, wares::Place::Flag, wares::Place::Basket].into_iter().nth(number & 3)?;
+    let cut = Ware::all().nth(number >> 2)?.picture(place);
+    let p = cut.pixels;
+    Some(Image { width: p.width, height: p.height, origin: cut.origin, rgba: p.rgba, player: None })
 }
 
 fn map(number: usize) -> PictureId {
@@ -282,6 +296,7 @@ impl Look for S2Look {
             OWN => buildings::own_image(n),
             OWN_LAND => land_image(n),
             OWN_FOLK => people::clothes_image(n),
+            OWN_WARE => ware_image(n),
             _ => self.picture(source, n).map(|p| image(p, &self.palette)),
         }
     }
@@ -384,6 +399,14 @@ impl Look for S2Look {
             GoodPlace::Icon => extra::Place::Icon,
         };
         ware(out, good, place, 0.0, 0.0);
+        true
+    }
+
+    fn foreign_good(&self, ware: Ware, place: GoodPlace, out: &mut Parts) -> bool {
+        out.push(ware_id(ware, match place {
+            GoodPlace::Ground => wares::Place::Flag,
+            GoodPlace::Icon => wares::Place::Window,
+        }));
         true
     }
 

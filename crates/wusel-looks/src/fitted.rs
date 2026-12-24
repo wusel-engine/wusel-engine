@@ -5,6 +5,7 @@
 //! larger.
 
 use std::sync::Arc;
+use wusel_drawings::wares::Ware;
 use wusel_formats_s1::content::object;
 use wusel_formats_s2::content::{Building, Good, MapPicture, Nation, map};
 use wusel_view_s2::look::{
@@ -211,6 +212,10 @@ impl Look for Fitted {
 
     fn good(&self, good: Good, place: GoodPlace, out: &mut Parts) -> bool {
         sized(out, self.size(|s| s.people), |out| self.look.good(good, place, out))
+    }
+
+    fn foreign_good(&self, ware: Ware, place: GoodPlace, out: &mut Parts) -> bool {
+        sized(out, self.size(|s| s.people), |out| self.look.foreign_good(ware, place, out))
     }
 
     fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {

@@ -142,12 +142,16 @@ pub(super) fn carrier(
 /// The game has nobody who carries a good of the addons: it lies on his shoulder.
 fn shoulder(out: &mut Parts, good: Option<Good>, dir: Direction, step: usize, x: f32, y: f32) {
     if let Some(good) = good.filter(|g| Good::EXTRA.contains(g)) {
-        const PLACE: [[f32; 2]; 6] =
-            [[-1.0, -15.0], [-3.0, -14.0], [3.0, -14.0], [1.0, -15.0], [3.0, -15.0], [-3.0, -15.0]];
-        let [dx, dy] = PLACE[dir as usize];
-        let nod = if matches!(step % 4, 1 | 2) { 1.0 } else { 0.0 };
-        ware(out, good, extra::Place::Donkey, x + dx, y + dy + nod);
+        let [dx, dy] = on_shoulder(dir, step);
+        ware(out, good, extra::Place::Donkey, x + dx, y + dy);
     }
+}
+
+fn on_shoulder(dir: Direction, step: usize) -> [f32; 2] {
+    const PLACE: [[f32; 2]; 6] =
+        [[-1.0, -15.0], [-3.0, -14.0], [3.0, -14.0], [1.0, -15.0], [3.0, -15.0], [-3.0, -15.0]];
+    let [x, y] = PLACE[dir as usize];
+    [x, if matches!(step % 4, 1 | 2) { y + 1.0 } else { y }]
 }
 
 /// Among the numbers of the trades, where the pack animals begin.
@@ -198,6 +202,20 @@ pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
         Pose::Fight { left, act, progress } => return fighting(what, left, act, progress, out),
         Pose::Stand => STANDING,
     };
+    walking(what, dir, step, out);
+    if let Some(load) = what.load {
+        let [x, y] = match (what.clothes, what.person) {
+            (Some(Clothes::Beast(beast)), _) => beast.load(dir as usize, step).map(|v| v as f32),
+            (None, Person::Donkey) => DONKEY_GOOD[dir as usize][step].map(|v| v as f32),
+            (None, Person::Boat) => BOAT_GOOD[dir as usize].map(|v| v as f32),
+            _ => on_shoulder(dir, step),
+        };
+        out.push(ware_id(load, wares::Place::Basket)).at(x, y);
+    }
+}
+
+/// Also whoever stands.
+fn walking(what: &SettlerInfo, dir: Direction, step: usize, out: &mut Parts) {
     match what.clothes {
         Some(Clothes::Trade { trade, tool }) => return dressed(out, trade, tool, what.carrying, dir, step),
         Some(Clothes::Beast(beast)) => {
@@ -418,6 +436,7 @@ mod tests {
             pose: Pose::Stand,
             armored: false,
             clothes: None,
+            load: None,
         };
         let at = |what: &mut SettlerInfo, action, done| {
             what.pose = Pose::Work(action, Progress::new(done, 1000));
@@ -451,6 +470,7 @@ mod tests {
             pose: Pose::Walk { cycle: 1.5 },
             armored: false,
             clothes: None,
+            load: None,
         };
         let shadow = (900 + 2 * 8 + 4, true);
         assert_eq!(
@@ -480,6 +500,7 @@ mod tests {
             pose: Pose::Stand,
             armored: false,
             clothes: None,
+            load: None,
         };
         let ours = |what| pictures(what).into_iter().filter(|(p, _)| p >> 32 == OWN_FOLK.into()).map(|(p, _)| p as u32 as usize);
         for (direction, step) in Direction::ALL.into_iter().flat_map(|d| (0..8).map(move |s| (d, s))) {
@@ -502,5 +523,35 @@ mod tests {
         what.clothes = Some(Clothes::Trade { trade: Trade::ClayDigger, tool: true });
         what.pose = Pose::Work(Work::Level, Progress::new(1, 2));
         assert_eq!(ours(what).count(), 0);
+    }
+
+    /// Whoever carries a ware that we have drawn has it once, over everything else.
+    #[test]
+    fn wares_of_our_own() {
+        let mut what = SettlerInfo {
+            person: Person::Donkey,
+            nation: Nation::Romans,
+            carrying: None,
+            direction: Direction::East,
+            pose: Pose::Stand,
+            armored: false,
+            clothes: None,
+            load: None,
+        };
+        let dress = Clothes::Trade { trade: Trade::Weaver, tool: false };
+        for ware in Ware::all() {
+            for place in [wares::Place::Window, wares::Place::Flag, wares::Place::Basket] {
+                assert!(ware_image(ware_id(ware, place).0 as u32 as usize).is_some(), "{} {place:?}", ware.name());
+            }
+            for clothes in [None, Some(dress), Some(Clothes::Beast(Beast::Ox))] {
+                for person in [Person::Donkey, Person::Boat, Person::Carrier { fat: true }, Person::Worker(Job::Baker)] {
+                    (what.person, what.clothes, what.load) = (person, clothes, None);
+                    let without = pictures(what);
+                    what.load = Some(ware);
+                    let with = pictures(what);
+                    assert_eq!(with.split_last(), Some((&(ware_id(ware, wares::Place::Basket).0, false), &without[..])));
+                }
+            }
+        }
     }
 }

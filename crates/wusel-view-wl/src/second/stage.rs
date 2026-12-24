@@ -13,6 +13,7 @@ use crate::second::equals::{self, Heap, House, Plant, Who};
 use crate::second::own::OwnLook;
 use std::collections::HashMap;
 use std::sync::Arc;
+use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::{Good, Job, Nation};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::model::{BuildingId, Data, ImmovableId, Item, ShipId, WareId};
@@ -54,6 +55,8 @@ pub struct Tables {
     /// By kind of worker, too: whom we have drawn.
     clothes: Vec<Option<Clothes>>,
     goods: Vec<Option<Good>>,
+    /// The others, if we have drawn them.
+    drawn: Vec<Option<Ware>>,
     stones: Vec<bool>,
     plants: Vec<Option<Plant>>,
     critters: Vec<[Option<Species>; 2]>,
@@ -95,6 +98,7 @@ impl Tables {
             workers: data.workers.iter().map(|w| equals::worker(split(data, &w.object.name).1).thing().unwrap_or(Who::Carrier)).collect(),
             clothes: data.workers.iter().map(|w| equals::clothes(split(data, &w.object.name).1)).collect(),
             goods: data.wares.iter().map(|w| equals::ware(&w.object.name).thing()).collect(),
+            drawn: data.wares.iter().map(|w| Ware::of_widelands(&w.object.name)).collect(),
             stones: data.wares.iter().map(|w| equals::is_stone(&w.object.name)).collect(),
             burns: burns.collect(),
             critters: data.critters.iter().map(|c| [false, true].map(|winter| equals::critter(&c.object.name, winter).thing())).collect(),
@@ -352,10 +356,13 @@ impl Stage {
             Stood::Flag => {
                 let flag = id.filter(|_| live).and_then(|id| state.as_flag(id));
                 let mut goods = [None; 8];
+                let mut drawn = Vec::new();
                 let mut kind = FlagKind::Normal;
                 if let Some(f) = flag {
                     for (good, w) in goods.iter_mut().zip(&f.wares) {
-                        *good = state.as_ware(w.ware).and_then(|w| self.tables.goods[w.kind.index()]);
+                        let kind = state.as_ware(w.ware).map(|w| w.kind.index());
+                        *good = kind.and_then(|n| self.tables.goods[n]);
+                        drawn.push(kind.and_then(|n| self.tables.drawn[n]));
                     }
                     for r in f.roads.iter().flatten().filter_map(|r| state.as_road(*r)) {
                         kind = match (kind, r.waterway, r.busy) {
@@ -368,7 +375,7 @@ impl Stage {
                 let (flag, wares) = sprites.split_at(sprites.len().min(1));
                 let wares: Vec<Part> = wares.iter().take(8).filter_map(|s| self.own.part(&Sprite { place: [0.0; 2], ..*s }, self.zoom)).collect();
                 let whole = self.parts(flag);
-                self.push(p, owner, What::Flag { kind, goods }, Foreign { whole, goods: wares, ..Default::default() });
+                self.push(p, owner, What::Flag { kind, goods }, Foreign { whole, goods: wares, wares: drawn, ..Default::default() });
             }
             Stood::Immovable(kind) => self.immovable(state, eyes, p, (owner, kind), id.filter(|_| live), now, sprites),
             Stood::Building(kind) => {
@@ -380,7 +387,8 @@ impl Stage {
                 if let (Some(b), Some(id)) = (b, id) {
                     self.life(state, id, b, now, &mut info);
                 }
-                self.push(p, owner, What::Building(info), Foreign { whole, goods, ..Default::default() });
+                let wares = self.tables.heaps[kind.index()].map(|w| self.tables.drawn[w?.index()]).to_vec();
+                self.push(p, owner, What::Building(info), Foreign { whole, goods, wares, ..Default::default() });
             }
             Stood::Site { becomes, was, done, goes } => {
                 let b = id.filter(|_| live).and_then(|id| state.as_building(id));
@@ -516,7 +524,7 @@ impl Stage {
             (true, _) => Direction::SouthEast,
             (false, _) => Direction::SouthWest,
         };
-        let info = SettlerInfo { person: Person::Worker(Job::Builder), nation, carrying: None, direction, pose, armored: false, clothes: None };
+        let info = SettlerInfo { person: Person::Worker(Job::Builder), nation, carrying: None, direction, pose, armored: false, clothes: None, load: None };
         // (Widelands' own picture of him stays where it is)
         let closer = GRID.width as f32 / Grid::SECOND.width as f32;
         let mut scratch = std::mem::take(&mut self.scratch);
@@ -650,6 +658,7 @@ impl Stage {
                 if let Some(ware) = w.ware.and_then(|w| state.as_ware(w)) {
                     info.carrying = self.tables.goods[ware.kind.index()];
                     if info.carrying.is_none() {
+                        info.load = self.tables.drawn[ware.kind.index()];
                         other.beside.extend(self.in_arms(eyes, ware.kind, info.direction));
                     }
                 }

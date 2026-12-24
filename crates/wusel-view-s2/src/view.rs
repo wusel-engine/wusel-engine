@@ -14,6 +14,7 @@ use crate::scene::*;
 use crate::sprites::{Draw, Key, Ready, Sprites, ready};
 use std::cell::Cell;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::palette::shades_of;
 use wusel_gpu::ahead::{Ahead, Patience, deadline};
@@ -817,11 +818,17 @@ impl View {
 
     fn thing(&mut self, canvas: &Canvas, number: usize, place: [f32; 2]) {
         const NOTHING: &Foreign =
-            &Foreign { whole: Vec::new(), goods: Vec::new(), beside: Vec::new(), over: Vec::new(), shift: [0.0; 2] };
+            &Foreign { whole: Vec::new(), goods: Vec::new(), wares: Vec::new(), beside: Vec::new(), over: Vec::new(), shift: [0.0; 2] };
         let other = canvas.scene.others.get(number).unwrap_or(NOTHING);
         let drawn = self.thing_itself(canvas, number, add(place, other.shift), other);
         let Some((brush, answer)) = drawn else { return };
-        let beside = &other.beside[..if answer.is_some_and(|a| !a.itself) { other.beside.len() } else { 0 }];
+        // (what somebody carries, unless he was drawn with it)
+        let load = match canvas.scene.things[number].what {
+            What::Settler(info, _) => info.load,
+            _ => None,
+        };
+        let has_all = |a: Answer| a.itself || load.is_some_and(|w| self.looks.get(a.who).foreign_good(w, GoodPlace::Ground, &mut Parts::default()));
+        let beside = if answer.is_some_and(|a| !has_all(a)) { &other.beside[..] } else { &[] };
         for more in [beside, &other.over] {
             if !more.is_empty() {
                 self.ask(canvas, Group::Marks, brush, more, |_, _| false);
@@ -863,7 +870,7 @@ impl View {
                 brush.folk = Some(info.folk);
                 let answer = self.ask(canvas, Group::Buildings, brush, own, |l, o| l.building(&info, at, o));
                 if let (Stage::Finished, Some(Answer { who, itself: false })) = (info.stage, answer) {
-                    self.heap(canvas, brush, &info, &other.goods, who);
+                    self.heap(canvas, brush, &info, other, who);
                 }
                 answer
             }
@@ -882,9 +889,8 @@ impl View {
                         continue;
                     }
                     let brush = Brush { at: add(brush.at, place), ..brush };
-                    self.ask(canvas, Group::Goods, brush, own, |l, o| {
-                        good.is_some_and(|good| l.good(good, GoodPlace::Ground, o))
-                    });
+                    let ware = other.wares.get(i).copied().flatten();
+                    self.ask(canvas, Group::Goods, brush, own, |l, o| on_ground(l, good, ware, o));
                 }
                 answer
             }
@@ -948,9 +954,9 @@ impl View {
         Some((brush, answer))
     }
 
-    /// See [`BuildingInfo::heap`]; `own`: the pictures of these goods in the game that is played.
-    fn heap(&mut self, canvas: &Canvas, brush: Brush, info: &BuildingInfo, own: &[Part], who: usize) {
-        if info.heap == [None; 3] && own.is_empty() {
+    /// See [`BuildingInfo::heap`]; `other`: these goods in the game that is played.
+    fn heap(&mut self, canvas: &Canvas, brush: Brush, info: &BuildingInfo, other: &Foreign, who: usize) {
+        if info.heap == [None; 3] && other.goods.is_empty() {
             return;
         }
         let look = self.looks.get(who);
@@ -960,11 +966,10 @@ impl View {
         let door = look.door_of(info).place(info.flag);
         let closer = canvas.scene.land.grid.width as f32 / Grid::SECOND.width as f32;
         for (n, place) in HEAP.into_iter().enumerate() {
-            let (good, own) = (info.heap[n], own.get(n..=n).unwrap_or_default());
+            let (good, own) = (info.heap[n], other.goods.get(n..=n).unwrap_or_default());
+            let ware = other.wares.get(n).copied().flatten();
             let brush = Brush { at: add(brush.at, add(door, place.map(|v| v * closer))), ..brush };
-            self.ask(canvas, Group::Goods, brush, own, |l, o| {
-                good.is_some_and(|good| l.good(good, GoodPlace::Ground, o))
-            });
+            self.ask(canvas, Group::Goods, brush, own, |l, o| on_ground(l, good, ware, o));
         }
     }
 
@@ -993,6 +998,15 @@ impl View {
             let stone = ShotInfo::Flying { shadow: false, flight: shot.flight };
             self.ask(canvas, Group::Buildings, brush, &[], |l, o| l.shot(&stone, o));
         }
+    }
+}
+
+/// One of both, if any: a good, or a ware that The Settlers II does not know.
+fn on_ground(look: &dyn Look, good: Option<Good>, ware: Option<Ware>, out: &mut Parts) -> bool {
+    match (good, ware) {
+        (Some(good), _) => look.good(good, GoodPlace::Ground, out),
+        (None, Some(ware)) => look.foreign_good(ware, GoodPlace::Ground, out),
+        (None, None) => false,
     }
 }
 

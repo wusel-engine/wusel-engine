@@ -49,6 +49,7 @@ use wusel_formats_s2::map::Resource;
 
 pub use wusel_drawings::Kind as Own;
 use wusel_drawings::folk;
+use wusel_drawings::wares::Ware;
 pub use wusel_formats_s2::bob::Direction;
 
 /// A picture of a look; the number means whatever the look wants.
@@ -468,6 +469,9 @@ pub struct SettlerInfo {
     /// We have drawn somebody like that for The Settlers II, which does not know this trade. Its
     /// look shows him so while he walks and stands; at work, and in other looks, he is `person`.
     pub clothes: Option<Clothes>,
+    /// Instead of `carrying`: a ware of Widelands that The Settlers II does not know and we have
+    /// drawn. A look that shows it says so in [`Look::foreign_good`].
+    pub load: Option<Ware>,
 }
 
 /// See [`wusel_drawings::folk`].
@@ -855,6 +859,12 @@ pub trait Look: Send + Sync {
     }
 
     fn good(&self, _good: Good, _place: GoodPlace, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// A ware of Widelands that The Settlers II does not know. Whoever draws it here also draws it
+    /// with those who carry it, [`SettlerInfo::load`].
+    fn foreign_good(&self, _ware: Ware, _place: GoodPlace, _out: &mut Parts) -> bool {
         false
     }
 

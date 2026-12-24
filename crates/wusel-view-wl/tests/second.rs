@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::{Building, Size};
 use wusel_formats_wl::model::{BuildingKind, BuildingSize, TerrainKind};
 use wusel_formats_wl::{Data, Files, Options, load};
@@ -123,6 +124,10 @@ fn people_and_wares_are_known() {
         let mut seen = HashMap::new();
         for ware in t.wares.iter().flatten().map(|w| &data.wares[w.ware.index()].object.name) {
             assert!(nth(ware).is_some());
+            // Settlers II's own picture or one of ours, never both
+            if equals::ware(ware).thing().is_some() == Ware::of_widelands(ware).is_some() {
+                wrong.push(format!("{}: {ware} has no picture, or two", t.name));
+            }
             if let Some(good) = equals::ware(ware).thing()
                 && let Some(other) = seen.insert(good, ware)
             {

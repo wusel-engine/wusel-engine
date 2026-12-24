@@ -30,6 +30,7 @@ pub fn fight(fighters: [Option<Fighter>; 2], progress: Progress) -> impl Iterato
             pose: Pose::Fight { left, act, progress },
             armored,
             clothes: None,
+            load: None,
         };
         Some((player, What::Settler(info, None)))
     })

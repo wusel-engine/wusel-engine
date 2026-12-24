@@ -13,6 +13,7 @@
 //! in milliseconds of game time.
 
 use crate::look::*;
+use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::palette::shades_of;
 use wusel_formats_s2::terrain::{HEIGHT_STEP, Landscape, TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
@@ -388,6 +389,8 @@ pub struct Foreign {
     /// The same for each good at a flag as `whole` for the flag; for a building the good that
     /// lies before a stand-in ([`BuildingInfo::heap`]).
     pub goods: Vec<Part>,
+    /// For looks that know them, [`Look::foreign_good`]: what lies at the same place as in `goods`.
+    pub wares: Vec<Option<Ware>>,
     /// Drawn over it wherever it does not look as in its own game: what others have no picture
     /// of, such as a good that somebody carries.
     pub beside: Vec<Part>,

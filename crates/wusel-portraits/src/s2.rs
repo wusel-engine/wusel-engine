@@ -35,7 +35,7 @@ pub fn person(name: &str) -> Option<Person> {
 
 /// Somebody who does nothing.
 pub fn standing(person: Person, nation: Nation) -> SettlerInfo {
-    SettlerInfo { person, nation, carrying: None, direction: Direction::SouthWest, pose: Pose::Stand, armored: false, clothes: None }
+    SettlerInfo { person, nation, carrying: None, direction: Direction::SouthWest, pose: Pose::Stand, armored: false, clothes: None, load: None }
 }
 
 pub struct Second {
