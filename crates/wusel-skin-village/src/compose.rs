@@ -646,6 +646,12 @@ impl<'a> Maker<'a> {
                     right.push(piece(people(x, iw), least, 5.0, 0).most(all + 20.0));
                 }
                 Body::Party(x) => left.push(piece(crate::party::area(x, iw, 104.0), 104.0, 0.0, 0)),
+                // all about what is chosen on the other board
+                Body::Own(f) if p.slot == "story" => {
+                    let room = Room { w: s.inner(if one_board { s.w } else { wl }), ..*self.room };
+                    let body = if p.opens_itself() { None } else { Some(&p.body) };
+                    left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, most: f32::MAX, rank: 5 });
+                }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_board { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, most: f32::MAX, rank: 0 });
