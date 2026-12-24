@@ -254,7 +254,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     let mut kids: Vec<Node> = Vec::new();
     let mut names = vec![head(&t.name).lines(2)];
     if !t.note.is_empty() {
-        names.push(note(&t.note).lines(2));
+        // (a house may belong to four chains)
+        names.push(note(&t.note).lines(4));
     }
     let names = column(names).gap(0.0);
     if room.h < 700.0 {

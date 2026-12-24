@@ -592,7 +592,10 @@ impl Build<'_> {
         let least = if self.small() { 0.0 } else { 300.0 };
         // (letters the fine font lacks come from a wider one)
         let one = |c: char| self.skin.wide(c.encode_utf8(&mut [0; 4])).max(if c > '\u{24f}' { 0.74 } else { 0.0 });
-        (self.page.title.chars().map(one).sum::<f32>() * 62.0).max(least) + 190.0
+        let title = self.page.title.chars().map(one).sum::<f32>() * 62.0;
+        // what stands below the name may be longer than it
+        let told = if self.low() { 0.0 } else { (self.skin.wide(&self.page.note) * 27.0).min(self.inner() * 0.5) };
+        title.max(told).max(least) + 190.0
     }
 
     /// The name of the page on its field, the way back beside it.
