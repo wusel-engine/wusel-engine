@@ -519,6 +519,7 @@ impl<'a> Maker<'a> {
                     to.push(piece(if here || one_leaf { pick(k, above) } else { on_slip(pick(k, above)) }, h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
+                Body::Party(x) => left.push(piece(crate::party::area(x, iw, 104.0), 104.0, 0.0, 0)),
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_leaf { &mut right } else { &mut left };
@@ -764,6 +765,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
             Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
             Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
             Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
+            Body::Party(x) => rest.push(crate::party::area(x, part - 20.0, 84.0)),
             Body::Pick(k) => rest.push(pick(k, false)),
             Body::Search { .. } => rest.extend(search(&p.body)),
             Body::Options(o) => rest.push(column(o.iter().map(skin::entry).collect()).gap(6.0)),

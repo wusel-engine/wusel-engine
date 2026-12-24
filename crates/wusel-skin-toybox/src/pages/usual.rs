@@ -61,6 +61,7 @@ fn contents(b: &Body) -> String {
         }
         Body::Search { hint, .. } => hint.to_string(),
         Body::Story { title, .. } => title.to_string(),
+        Body::Party(p) => p.first(),
         Body::People(_) | Body::Explain(_) | Body::Own(_) => String::new(),
     }
 }
@@ -729,6 +730,7 @@ impl Build<'_> {
                 Body::Pick(k) => kids.push(Node { key: None, ..pick(k) }),
                 b @ Body::Search { .. } => kids.push(search(b).unwrap_or_else(space).wide()),
                 b @ Body::People(_) => kids.push(skin::part(b, self.room).height(Len::Fit)),
+                Body::Party(p) => kids.push(self.shelf(p, 520.0, 100.0)),
                 b @ Body::Own(_) => long.push(skin::part(b, self.room)),
             }
         }

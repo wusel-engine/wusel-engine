@@ -45,7 +45,8 @@ fn shown(ui: &mut Ui, now: f64) -> Vec<(Pic, u8)> {
 
 fn wait(ui: &mut Ui, now: f64) {
     while ui.large().1 {
-        assert!(ui.paint(now).again, "it has to ask again");
+        let again = ui.paint(now).again;
+        assert!(again || !ui.large().1, "it has to ask again");
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }

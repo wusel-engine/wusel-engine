@@ -117,6 +117,7 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
             Body::Pick(k) => there(k.id),
             Body::Options(o) => o.iter().all(|e| matches!(e.value, Value::Head) || there(e.id)),
             Body::Search { id, .. } => there(*id),
+            Body::Party(p) => there(p.id),
             Body::People(p) => p.rows.iter().flat_map(|r| &r.cells).all(|c| if let Cell::Press { id, .. } = c { there(*id) } else { true }),
             Body::Story { title, text, .. } => {
                 let shown = |t: &Rc<str>| t.is_empty() || seen.texts.iter().any(|s| s.contains(&**t) || (s.len() > 20 && t.contains(&**s)));
@@ -287,6 +288,7 @@ fn contents(b: &Body) -> String {
         }
         Body::Search { hint, .. } => hint.to_string(),
         Body::Story { title, .. } => title.to_string(),
+        Body::Party(p) => p.first(),
         _ => String::new(),
     }
 }

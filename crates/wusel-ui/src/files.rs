@@ -5,7 +5,13 @@
 //! wide, is shown while `start` is being read; without it the picture before
 //! stays for as long.
 
-use crate::draw::Pic;
+use crate::{
+    draw::Pic,
+    page::Page,
+    scene::dusk,
+    screen::Screen,
+    skin::{Backdrop, Skin},
+};
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -61,6 +67,26 @@ fn is_too_large((w, h): (u32, u32), screen: (u32, u32)) -> bool {
 pub fn read(file: &[u8], screen: (u32, u32)) -> Result<Large, String> {
     let (w, h, rgba) = decode(file)?;
     Ok(crate::pixels::levels(w, h, &rgba, |w, h| is_too_large((w, h), screen)))
+}
+
+/// What is behind `page`, read here and now: for a thread that gets the first
+/// page ready before there is a window. Each goes to `Ui::give`.
+pub fn behind(skin: &dyn Skin, page: &Page, screen: &Screen, hour: f32) -> Vec<(String, Large)> {
+    let names: Vec<String> = match skin.backdrop(page) {
+        Backdrop::Picture(name) => vec![name],
+        Backdrop::Scene(s) => {
+            let room = screen.room(skin.theme());
+            let n = s.choose(&room).unwrap_or_else(|| s.nearest(room.screen));
+            s.layouts.get(n).map(|l| l.files(dusk(hour)).into_iter().map(String::from).collect()).unwrap_or_default()
+        }
+        Backdrop::Live | Backdrop::Clear => Vec::new(),
+    };
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let size = (screen.w as u32, screen.h as u32);
+    let files = skin.files().into_iter().filter(|f| names.contains(&f.0));
+    files.filter_map(|(name, bytes)| Some((name, read(&bytes, size).ok()?))).collect()
 }
 
 struct Job {
@@ -130,6 +156,8 @@ pub struct Files {
     all: HashMap<Pic, File>,
     reader: Reader,
     changes: Vec<Change>,
+    /// So many are being read, some of them for another size.
+    awaited: usize,
     screen: (u32, u32),
     /// Those of the last picture of the interface: they stay.
     seen: Vec<Pic>,
@@ -144,7 +172,7 @@ impl Files {
                 self.changes.push(Change::Remove(pic));
             }
         }
-        self.reader = Reader::default();
+        (self.reader, self.awaited) = (Reader::default(), 0);
         let mut tiny = Vec::new();
         for (name, bytes) in &files {
             if let (true, Ok((w, h, rgba))) = (name.ends_with(".tiny"), decode(bytes)) {
@@ -182,6 +210,7 @@ impl Files {
         for (pic, f) in &self.all {
             if matches!(f.at, At::There { .. }) && halves(f, screen) != halves(f, self.screen) {
                 self.reader.ask(Job { pic: *pic, file: f.bytes.clone(), screen });
+                self.awaited += 1;
             }
         }
         self.screen = screen;
@@ -198,6 +227,7 @@ impl Files {
             }
             At::Rest => {
                 f.at = At::Asked;
+                self.awaited += 1;
                 self.reader.ask(Job { pic, file: f.bytes.clone(), screen });
                 None
             }
@@ -227,7 +257,7 @@ impl Files {
 
     /// Being read now.
     pub fn busy(&self) -> bool {
-        self.all.values().any(|f| f.at == At::Asked)
+        self.awaited > 0
     }
 
     pub fn is_empty(&self) -> bool {
@@ -239,6 +269,7 @@ impl Files {
     pub fn pass(&mut self, now: f64) -> bool {
         let mut new = false;
         while let Some((pic, large)) = self.reader.lines.as_ref().and_then(|l| l.1.try_recv().ok()) {
+            self.awaited = self.awaited.saturating_sub(1);
             let Some(f) = self.all.get_mut(&pic) else { continue };
             match large {
                 Ok(large) => {

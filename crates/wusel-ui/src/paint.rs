@@ -280,7 +280,8 @@ impl<'a> Painter<'a> {
         let edge = (line / 4.0).round().max(1.0);
         self.late.clip(self.clip.grow(line * 1.5 + m.px(self.th.ring_gap)));
         let mut out = m.px(self.th.ring_gap);
-        for h in who.iter().take(3) {
+        let ringed = if self.several && !self.th.token.rings { 0 } else { 3 };
+        for h in who.iter().take(ringed) {
             let color = if self.several { self.th.seats[h.seat % 12] } else { self.th.ring_color };
             // it closes in from a little outside
             let r = at.grow(out + line + (1.0 - h.t) * line * 1.5);
@@ -292,14 +293,7 @@ impl<'a> Painter<'a> {
             out += line + edge;
         }
         if self.several {
-            self.badges.clip(self.clip.grow(m.px(24.0)));
-            let d = m.px(34.0).max(m.styles[Role::Note as usize].min + m.px(8.0));
-            let mut x = at.right() - d * 0.7;
-            for h in who.iter().rev() {
-                self.seat_badge(Rect::new(x, at.y - d * 0.62, d, d), h.seat);
-                x -= d + 2.0;
-            }
-            self.badges.pop();
+            self.tokens(at, who);
         }
         if self.th.confirm_badge && who.iter().any(|h| h.seat == self.hint_seat) {
             let px = m.hint;
@@ -310,22 +304,81 @@ impl<'a> Painter<'a> {
         self.late.pop();
     }
 
+    /// Width and height of a token: its number can be read.
+    fn token_size(&self) -> (f32, f32) {
+        let (t, m) = (&self.th.token, self.m);
+        let h = m.px(t.h).max(m.styles[Role::Note as usize].min + m.px(8.0));
+        (h * t.w / t.h.max(1.0), h)
+    }
+
+    /// The tokens of everybody at `at`: in one row, in two, and with "+3" for
+    /// those there is no room for. All of them are on the screen.
+    fn tokens(&mut self, at: Rect, who: &[Here]) {
+        let (m, t) = (self.m, self.th.token.clone());
+        let (w, h) = self.token_size();
+        let reach = if t.rise < 0.9 { h * t.rise } else { h * 2.0 + 2.0 };
+        self.badges.clip(self.clip.grow(reach.max(m.px(24.0))));
+        // they may stick out a little at the ends
+        let row = (((at.w + 0.6 * w) / (w + 2.0)).floor() as usize).clamp(1, (t.row as usize).max(1));
+        let shown = if who.len() > 2 * row { 2 * row - 1 } else { who.len() };
+        let mut seats: Vec<Option<usize>> = who[..shown].iter().map(|h| Some(h.seat)).collect();
+        if shown < who.len() {
+            seats.push(None);
+        }
+        for (n, line) in seats.chunks(row).enumerate() {
+            let long = line.len() as f32 * (w + 2.0) - 2.0;
+            let x = at.x - 0.3 * w + (at.w + 0.6 * w - long) * t.along;
+            let y = match n {
+                0 => at.y - h * t.rise,
+                _ if t.rise < 0.9 => at.bottom() - h * (1.0 - t.rise),
+                _ => at.y - h * t.rise - h - 2.0,
+            };
+            let s = m.screen;
+            let (x, y) = (x.min(s.right() - long).max(s.x), y.min(s.bottom() - h).max(s.y));
+            for (i, seat) in line.iter().enumerate() {
+                let to = Rect::new(x + i as f32 * (w + 2.0), y, w, h);
+                match seat {
+                    Some(seat) => self.seat_badge(to, *seat),
+                    None => self.badge(to, [40, 40, 44, 255], WHITE, &format!("+{}", who.len() - shown)),
+                }
+            }
+        }
+        self.badges.pop();
+    }
+
     fn seat_badge(&mut self, at: Rect, seat: usize) {
+        self.badge(at, self.th.seats[seat % 12], self.th.seat_inks[seat % 12], &(seat + 1).to_string());
+    }
+
+    fn badge(&mut self, at: Rect, color: Color, ink: Color, says: &str) {
         let at = at.snapped();
-        let (c, ink) = (self.th.seats[seat % 12], self.th.seat_inks[seat % 12]);
-        self.badges.fill(at.grow(1.5), at.h, [255, 255, 255, 230]);
-        self.badges.fill(at, at.h, c);
-        let s = self.small(seat + 1);
+        let t = &self.th.token;
+        let pic = id(&t.picture);
+        if !t.picture.is_empty() && self.art.known.contains_key(&pic) {
+            self.badges.picture(pic, at, 0.0, color);
+            let rim = id(&format!("{}.rim", t.picture));
+            if self.art.known.contains_key(&rim) {
+                self.badges.picture(rim, at, 0.0, WHITE);
+            }
+        } else {
+            if !t.picture.is_empty() {
+                self.art.want(pic);
+            }
+            self.badges.fill(at.grow(1.5), at.h, [255, 255, 255, 230]);
+            self.badges.fill(at, at.h, color);
+        }
+        let s = self.small(says);
+        let middle = at.shift((t.number_x - 0.5) * at.w, (t.number_y - 0.5) * at.h);
         std::mem::swap(&mut self.out, &mut self.badges);
-        self.lay_down(&s, at, 0.5, 0.5, ink, Role::Note);
+        self.lay_down(&s, middle, 0.5, 0.5, ink, Role::Note);
         std::mem::swap(&mut self.out, &mut self.badges);
     }
 
-    fn small(&mut self, n: usize) -> Rc<Laid> {
+    fn small(&mut self, says: &str) -> Rc<Laid> {
         let mut s = self.m.styles[Role::Note as usize];
         s.size = s.min;
         s.chain = self.m.styles[Role::Label as usize].chain;
-        self.fonts.lay(&Rc::from(n.to_string()), false, &s, f32::INFINITY, 1)
+        self.fonts.lay(&Rc::from(says), false, &s, f32::INFINITY, 1)
     }
 
     // ---- text ----
@@ -567,8 +620,12 @@ impl<'a> Painter<'a> {
             Kind::Text(x) => {
                 let color = self.tone(x.tone, ink);
                 if let Some(l) = it.laid.clone() {
-                    let (text, align, role) = (x.text.clone(), x.align, x.role);
+                    let (text, align, role, brief) = (x.text.clone(), x.align, x.role, it.node.brief);
+                    let known = self.texts.len();
                     self.show(&text, &l, inner, align, color, role, ink.since);
+                    if let Some(p) = self.texts.get_mut(known) {
+                        p.fits |= brief;
+                    }
                 }
             }
             Kind::Picture { pic, fit, tint, radius } => {
@@ -580,7 +637,8 @@ impl<'a> Painter<'a> {
                 self.sign(s, inner, c);
             }
             Kind::Disc { color, text } => {
-                let (c, text) = (*color, text.clone());
+                let own = || self.th.seats[text.parse::<usize>().unwrap_or(1).max(1).wrapping_sub(1) % 12];
+                let (c, text) = (color.unwrap_or_else(own), text.clone());
                 let d = inner.w.min(inner.h);
                 self.disc(inner.anchor(d, d, 0.5, 0.5).snapped(), c, &text);
             }
@@ -1019,10 +1077,10 @@ impl<'a> Painter<'a> {
                 _ => {}
             }
         }
-        let d = self.m.px(34.0).max(self.m.styles[Role::Note as usize].min + self.m.px(8.0));
-        for (list, y) in [(up, view.y), (down, view.bottom() - d)] {
+        let (d, h) = self.token_size();
+        for (list, y) in [(up, view.y), (down, view.bottom() - h)] {
             for (n, seat) in list.into_iter().enumerate() {
-                self.seat_badge(Rect::new(view.right() - d * (1.6 + n as f32), y, d, d), seat);
+                self.seat_badge(Rect::new(view.right() - d * (1.6 + n as f32), y, d, h), seat);
             }
         }
     }

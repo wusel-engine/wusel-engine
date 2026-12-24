@@ -32,6 +32,7 @@
 //!
 //!     [place options]
 //!     at = 1300 700
+//!     stand = 1340,760
 //!     ways = left:play up:play
 //!
 //!     [box people]                 # room for a part of the page, by its slot
@@ -112,7 +113,8 @@ pub struct Place {
     pub shows: Option<Rect>,
     /// Where whoever is at it stands.
     pub stand: Option<Point>,
-    /// Where a push in each direction leads, in the order of `DIRS`.
+    /// Where a push in each direction leads, in the order of `DIRS`: to
+    /// another entry or into a box.
     pub ways: [String; 4],
 }
 
@@ -246,8 +248,13 @@ impl Layout {
         let along = |from: f32, all: f32, room: f32, a: f32, (a0, a1): (f32, f32)| {
             let rest = room - all * k;
             let at = rest * a;
-            let at = if at + a0 * k < 0.0 { -a0 * k } else { at };
-            let at = if at + a1 * k > room { room - a1 * k } else { at };
+            let at = match () {
+                // (not even that has room: its middle)
+                _ if (a1 - a0) * k > room => (room - (a0 + a1) * k) / 2.0,
+                _ if at + a0 * k < 0.0 => -a0 * k,
+                _ if at + a1 * k > room => room - a1 * k,
+                _ => at,
+            };
             from + at.clamp(rest.min(0.0), 0.0)
         };
         let keep = self.keep;
@@ -467,6 +474,7 @@ impl Scene {
                 }
                 for (dir, to) in DIRS.iter().zip(&p.ways).filter(|w| !w.1.is_empty()) {
                     match l.places.iter().find(|o| o.name == *to) {
+                        None if l.boxes.iter().any(|b| b.0 == *to) => {}
                         None => say(format!("{name} leads {dir:?} to {to}, which is not there")),
                         Some(o) if !o.ways.contains(name) => say(format!("no way back from {to} to {name}")),
                         _ => {}
