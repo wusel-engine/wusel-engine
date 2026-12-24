@@ -239,6 +239,15 @@ fn framed(p: Pic, w: f32, h: f32) -> Node {
     n
 }
 
+/// A map or another picture of which nothing may be missing.
+fn plan(p: Pic, w: f32, h: f32) -> Node {
+    let mut n = framed(p, w, h);
+    if let Kind::Picture { fit, .. } = &mut n.kind {
+        *fit = Fit::Whole;
+    }
+    n
+}
+
 /// An item as one line. `marks`: something in this list is chosen, so all
 /// lines keep a place for its sign. `turns`: its name may go on below.
 fn line(i: &Item, chosen: bool, marks: bool, turns: bool) -> Node {
@@ -394,9 +403,21 @@ impl Build<'_> {
         let name = id("story").at(slot.len());
         // a title of two lines, a window for the text, what is around them
         let left = high - 92.0 - 2.0 * self.finger.max(64.0) - 70.0;
+        // more of it for the picture if the words are few
+        let w = self.inner() / 2.9 - 60.0;
+        let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w).max(1)).sum();
+        let left = left.max(high - 48.0 * self.lines_of(title, 41.0, w).min(2) as f32 - 38.0 * lines as f32 - 66.0);
         let roomy = left > if pic.is_some() { 150.0 } else { 0.0 };
         let h = if roomy { (self.h * 0.26).min(280.0).min(left) } else { (high * 0.4).max(90.0) };
-        let pic = pic.map(|p| framed(p, 100.0, h).wide());
+        if let Some(p) = pic.filter(|_| !roomy && w > 420.0 && high > 200.0) {
+            // low, but wide: the words beside the picture
+            let mut words = vec![head(title).lines(2)];
+            words.extend((!text.is_empty()).then(|| rich(text)));
+            let words = scroll(name, column(words).gap(8.0).pad(4.0, 2.0)).width(Len::Fill(1.0)).tall();
+            let pic = plan(p, w * 0.44, 100.0).tall();
+            return column(vec![row(vec![pic, words]).gap(12.0).align(Align::Stretch, Align::Start).fill()]).plate(Plate::Panel).pad(-6.0, -4.0);
+        }
+        let pic = pic.map(|p| plan(p, 100.0, h).wide());
         let mut kids = vec![head(title).lines(2)];
         if !roomy {
             kids.splice(0..0, pic);

@@ -37,7 +37,7 @@ impl Build<'_> {
             tale = Some((title, text, *pic));
         }
         dropped.extend(rest.0);
-        top.extend(opens_all(&dropped));
+        top.extend(self.opens_rest(&dropped, free + 110.0));
         let heads: Vec<&'static str> = l.items.iter().map(|i| self.skin.looks.of(i.id, &i.badge)).collect();
         let (items, chosen) = (l.items.clone(), l.chosen);
         // (no word of a name is cut, not even with the smallest letters)
@@ -127,7 +127,7 @@ impl Build<'_> {
             foot_h = a.items.iter().map(|i| self.button_h(i, self.stands_w(i))).fold(foot_h, f32::max);
         }
         dropped.extend(rest.0);
-        top.extend(opens_all(&dropped));
+        top.extend(self.opens_rest(&dropped, free + 110.0));
         let on_map = l.items.iter().any(|i| i.place.is_some());
         let world = tale.as_ref().and_then(|t| t.2).filter(|_| on_map);
         let mut words = Vec::new();

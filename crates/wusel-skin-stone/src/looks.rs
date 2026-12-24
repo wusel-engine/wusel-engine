@@ -95,6 +95,22 @@ impl Medals {
     }
 }
 
+/// The head of a tribe, such as `s4-1`.
+pub fn of_tribe(tag: &str) -> &'static str {
+    match tag {
+        "s4-0" | "s2-0" => "roman",
+        "s4-1" | "s2-1" | "wl-0" => "viking",
+        "s4-2" => "mayan",
+        "s4-4" | "wl-2" => "trojan",
+        "s3-0" | "wl-1" => "roman3",
+        "s3-1" | "s2-3" => "egyptian",
+        "s3-2" | "s2-2" => "asian",
+        "s3-3" | "wl-4" => "amazon",
+        "s4-3" => "legion",
+        _ => "smith",
+    }
+}
+
 impl Default for Medals {
     fn default() -> Self {
         Medals::new()

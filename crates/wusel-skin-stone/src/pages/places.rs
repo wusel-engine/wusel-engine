@@ -109,10 +109,10 @@ impl Build<'_> {
                     dropped.push(p);
                 }
             }
-            foot.extend(opens_all(&dropped));
+            foot.extend(self.opens_rest(&dropped, room - 190.0 - wide(&acts, false)));
             foot.extend(acts.into_iter().map(|i| self.stands(i)));
         } else {
-            foot.extend(opens_all(&dropped));
+            foot.extend(self.opens_rest(&dropped, self.inner() - 700.0));
         }
         let room = self.inner() - if left.is_empty() { 0.0 } else { side + 20.0 };
         // wide enough for the longest name
@@ -122,7 +122,7 @@ impl Build<'_> {
         let (here, afar) = table.rows.split_at(first);
         let names: Vec<Rc<str>> = here.iter().filter_map(name).collect();
         let most = |cols: usize| {
-            let w = (room / cols as f32 - 34.0) * SEAT_NAME - 98.0;
+            let w = room / cols as f32 - SEAT_REST;
             names.iter().map(|n| self.lines_of(n, 27.5, w)).max().unwrap_or(1)
         };
         // and for tribe, colour and team beside each other
@@ -139,31 +139,43 @@ impl Build<'_> {
         while cols > 3 && here.len() > cols && here.len().div_ceil(cols - 1) == here.len().div_ceil(cols) {
             cols -= 1;
         }
-        while cols > 2 && most(cols) > 2 || cols > 1 && word > (room / cols as f32 - 34.0) * SEAT_NAME - 98.0 {
+        let whole = |cols: usize| cols == 1 || word <= room / cols as f32 - SEAT_REST;
+        let widest = cols;
+        while cols > 2 && most(cols) > 2 || !whole(cols) {
             cols -= 1;
         }
-        let strips = |some: &[Person]| some.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max();
         // what stands on the chairs nobody has taken needs its room too
-        let w = (room / cols as f32 - 34.0) * FREE_NAME - 30.0;
-        let words = |c: &Cell| match c {
-            Cell::Name(t) => 38.0 * self.lines_of(t, 30.0, w).min(2) as f32 + 8.0,
-            Cell::Note(t) => 34.0 * self.lines_of(t, 27.0, w).min(5) as f32 + 8.0,
-            Cell::Number(_) => 54.0,
-            Cell::Sign(_) => 46.0,
-            _ => 0.0,
+        let least = |cols: usize| {
+            let w = (room / cols as f32 - 34.0) * FREE_NAME - 30.0;
+            let words = |c: &Cell| match c {
+                Cell::Name(t) => 38.0 * self.lines_of(t, 30.0, w).min(2) as f32 + 8.0,
+                Cell::Note(t) => 34.0 * self.lines_of(t, 27.0, w).min(5) as f32 + 8.0,
+                Cell::Number(_) => 54.0,
+                Cell::Sign(_) => 46.0,
+                _ => 0.0,
+            };
+            let free = here.iter().filter(|p| Seated::of(p, &table.columns).is_none());
+            free.map(|p| p.cells.iter().map(words).sum::<f32>() + 30.0).fold(0.0, f32::max)
         };
-        let free = here.iter().filter(|p| Seated::of(p, &table.columns).is_none());
-        let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 30.0).fold(0.0, f32::max);
+        let strips = |some: &[Person]| some.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max();
         // rows in which nobody sits yet, or only somebody who watches, are lower: all twelve places on one screen
-        let lines = most(cols).clamp(1, 3);
-        let sizes = |less: (f32, f32)| -> Vec<(SeatSize, f32)> {
+        let sizes = |cols: usize, less: (f32, f32)| -> Vec<(SeatSize, f32)> {
+            let (lines, least) = (most(cols).clamp(1, 3), least(cols));
             let size = |strips: usize| SeatSize { lines, strips, less };
             here.chunks(cols).map(|r| strips(r).map_or((size(0), least), |n| (size(n), self.seat_h(size(n)).max(least)))).collect()
         };
         let all = |s: &[(SeatSize, f32)]| s.iter().map(|s| s.1 + 4.0).sum::<f32>() + 14.0;
+        let none = (0.0, 0.0);
+        // names on three lines are better than places out of sight
+        if all(&sizes(cols, none)) > body_h
+            && let Some(more) = (cols + 1..=widest).find(|c| whole(*c) && most(*c) <= 3 && all(&sizes(*c, none)) <= body_h)
+        {
+            cols = more;
+        }
         // a little less air if all of them can be seen at once then
         let keys = here.iter().filter_map(|p| Seated::of(p, &table.columns)).any(|s| matches!(s.who, Some(Cell::Press { .. })));
-        let (mut sizes, close) = (sizes((0.0, 0.0)), sizes((if keys || lines > 1 { 0.0 } else { 22.0 }, 12.0)));
+        let close = sizes(cols, (if keys || most(cols) > 1 { 0.0 } else { 22.0 }, 12.0));
+        let mut sizes = sizes(cols, none);
         if all(&sizes) > body_h && all(&close) <= body_h {
             sizes = close;
         }
@@ -198,7 +210,7 @@ impl Build<'_> {
         }];
         if !left.is_empty() {
             // (a map alone is not higher than it is wide)
-            let left = if left.len() == 1 && map.is_some() { left.into_iter().map(|n| n.most(0.0, side * 1.12)).collect() } else { left };
+            let left = if left.len() == 1 && map.is_some() { left.into_iter().map(|n| n.most(0.0, side * 0.94)).collect() } else { left };
             body.insert(0, column(left).gap(8.0).width(Len::Units(side)).tall());
         }
         let body = row(body).align(Align::Stretch, Align::Start).gap(20.0).fill();
@@ -210,7 +222,7 @@ impl Build<'_> {
     /// The map, and what is played on it. `small`: with the names beside it.
     fn map_card(&self, i: &Item, small: bool) -> Node {
         let mut over = match i.pic {
-            Some(p) => framed(p, 1.0, 1.0).fill(),
+            Some(p) => plan(p, 1.0, 1.0).fill(),
             None => column(vec![Mark::Own("maps").node(90.0)]).align(Align::Center, Align::Center).fill(),
         };
         let mut names: Vec<Node> = Vec::new();
@@ -311,12 +323,20 @@ impl Build<'_> {
         let mut mine = p.seat;
         let mut begins = |n: Node| if n.press { n.begins(mine.take()) } else { n };
         // the head of a settler and the number, beside it the name, below that the signs
-        let head = crate::chisel::HEADS[p.seat.unwrap_or(s.number.max(1) - 1) % crate::chisel::HEADS.len()];
+        // (with a die if that is left to chance)
+        let head = match self.page.folks.iter().find(|f| f.0 == p.id) {
+            Some((_, tag)) => Some(looks::of_tribe(tag)),
+            None if s.below.len() > 1 => None,
+            None => Some(crate::chisel::HEADS[p.seat.unwrap_or(s.number.max(1) - 1) % crate::chisel::HEADS.len()]),
+        };
         // (long names need the room more)
         let d = (cloth_h - 8.0).min(if size.lines > 1 { 110.0 } else { 124.0 });
         let mut face = Vec::new();
         if s.taken {
-            face.push(sized(&format!("medal.{head}.lit"), d, d).anchor(0.5, 0.5));
+            face.push(match head {
+                Some(head) => sized(&format!("medal.{head}.lit"), d, d),
+                None => glazed(Mark::Usual(Sign::Dice), d * 0.84),
+            }.anchor(0.5, 0.5));
         }
         // (its number at the shoulder, not over the face)
         face.push(coin(&s.number.to_string(), s.color, 42.0).anchor(0.0, 1.0));
@@ -370,8 +390,8 @@ impl Build<'_> {
 
 /// A map with its names beside it.
 const MAP_LOW: f32 = 180.0;
-/// How much of a place's card the name may take.
-const SEAT_NAME: f32 = 0.66;
+/// Units of a place's card that are not for the name: the head, and what is around both.
+const SEAT_REST: f32 = 214.0;
 const FREE_NAME: f32 = 0.62;
 
 /// The same for all cards of a row.

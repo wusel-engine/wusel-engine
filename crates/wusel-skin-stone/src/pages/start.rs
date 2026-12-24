@@ -50,7 +50,7 @@ struct Parts<'a> {
 
 /// How large the round with the sign is beside letters of this size.
 fn round_of(size: f32) -> f32 {
-    (size * 1.5).round()
+    (size * if size < 35.0 { 1.4 } else { 1.5 }).round()
 }
 
 fn mortar() -> Node {
@@ -331,8 +331,8 @@ impl Build<'_> {
         let size = s.two;
         let whole = self.skin.wide(&i.name) * size * 1.03 + 3.0;
         let word = i.name.split([' ', '\u{ad}']).map(|w| self.skin.wide(w)).fold(0.0, f32::max) * size;
-        let signs = if mark_of(i).is_some() { round_of(size) + 14.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
-        if two { whole.min(word.max(whole * 0.62)) } else { whole }.max(60.0) + signs + 52.0
+        let signs = if mark_of(i).is_some() { round_of(size) + 12.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
+        if two { whole.min(word.max(whole * 0.62)) } else { whole }.max(60.0) + signs + 38.0
     }
 
     /// A stone with a sign and a name in its middle.
@@ -343,9 +343,9 @@ impl Build<'_> {
         let size = if role == Role::Head { LARGE } else { SMALL };
         let mut kids: Vec<Node> = mark_of(i).map(|m| glazed(m, round_of(size))).into_iter().collect();
         kids.push(label(&i.name).role(role).lines(2));
-        let inside = row(kids).gap(14.0).align(Align::Center, Align::Center);
+        let inside = row(kids).gap(12.0).align(Align::Center, Align::Center);
         let mut n = press(i.id, inside).plate(Plate::Button);
-        n.pad = Sides::of(-6.0, -8.0);
+        n.pad = Sides::of(-11.0, -8.0);
         (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
         n.help(help_of(i))
     }
@@ -359,8 +359,8 @@ impl Build<'_> {
         let mut kids = Vec::new();
         let mut left = w;
         if let Some(l) = p.people {
-            // as wide whether there are news or not
-            let wide = (w - 300.0).min(940.0);
+            // as wide whoever is there, and whether there are news or not
+            let wide = (w - 300.0).min(860.0);
             left -= wide + 18.0;
             kids.push(at(self.company(l, (wide, h - 4.0)), (x + w - wide, y + 4.0, wide, h - 4.0), all));
         }
@@ -376,16 +376,17 @@ impl Build<'_> {
         };
         let words = self.skin.wide(&i.name) * SMALL;
         let whole = (words + 96.0).max(310.0 * s);
-        // the crane and the stone it lifts, as on the drawing
-        let k = (whole / 310.0).min((h - 6.0) / 236.0).min(1.15);
-        let (stone, lines, high) = if 512.0 * k.max(0.7) + 60.0 <= left && whole <= 330.0 * k.max(0.7) + 60.0 {
+        // the crane and the stone it lifts, as on the drawing; smaller where the stone is long
+        let most = (whole / 310.0).min((h - 6.0) / 236.0).clamp(0.7, 1.15);
+        let k = (0..16).map(|n| most - 0.03 * n as f32).find(|k| *k >= 0.7 && left - 6.0 - whole / 2.0 - 357.0 * k >= -14.0);
+        let (stone, lines, high) = if k.is_some() {
             (whole, 1, 74.0f32.max(self.finger))
         } else {
             let word = i.name.split(' ').map(|w| self.skin.wide(w)).fold(0.0, f32::max) * SMALL;
             ((words * 0.6).max(word) + 84.0, 2, 96.0f32.max(self.finger))
         };
         let stone = stone.min(left - 8.0);
-        let k = if lines == 1 { k.max(0.7) } else { 0.62f32.min((h - 6.0) / 236.0) };
+        let k = k.unwrap_or(0.62f32.min((h - 6.0) / 236.0));
         let right = x + left - 6.0;
         let hook = right - stone / 2.0;
         // its hook is at 408, 100 of 512 x 236

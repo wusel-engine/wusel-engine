@@ -66,36 +66,45 @@ fn is_tabs(p: &Part) -> bool {
 
 /// What a button says that opens a part: what is in there.
 fn contents(b: &Body) -> String {
-    let some = |names: Vec<&str>| {
-        let more = if names.len() > 3 { " …" } else { "" };
-        format!("{}{more}", names[..names.len().min(3)].join(", "))
-    };
+    some_of(&names_in(b), 3)
+}
+
+/// So many of the names at most.
+fn some_of(names: &[String], most: usize) -> String {
+    let more = if names.len() > most { " …" } else { "" };
+    format!("{}{more}", names[..names.len().min(most)].join(", "))
+}
+
+fn names_in(b: &Body) -> Vec<String> {
     match b {
-        Body::Items(l) => some(l.items.iter().map(|i| &*i.name).collect()),
+        Body::Items(l) => l.items.iter().map(|i| i.name.to_string()).collect(),
         Body::Pick(k) => {
             let now = k.names.get(k.at).map_or("", |n| n);
-            if k.name.is_empty() { now.into() } else { format!("{}: {now}", k.name) }
+            vec![if k.name.is_empty() { now.into() } else { format!("{}: {now}", k.name) }]
         }
         Body::Options(o) => {
-            let heads: Vec<&str> = o.iter().filter(|e| matches!(e.value, Value::Head)).map(|e| &*e.name).collect();
-            if heads.is_empty() { some(o.iter().map(|e| &*e.name).collect()) } else { some(heads) }
+            let heads: Vec<String> = o.iter().filter(|e| matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
+            if heads.is_empty() { o.iter().map(|e| e.name.to_string()).collect() } else { heads }
         }
-        Body::Search { hint, .. } => hint.to_string(),
-        Body::Story { title, .. } => title.to_string(),
-        Body::Party(p) => p.first(),
-        Body::People(_) | Body::Explain(_) | Body::Own(_) => String::new(),
+        Body::Search { hint, .. } => vec![hint.to_string()],
+        Body::Story { title, .. } => vec![title.to_string()],
+        Body::Party(p) => vec![p.first()],
+        Body::People(_) | Body::Explain(_) | Body::Own(_) => Vec::new(),
     }
 }
 
 pub(super) fn opens(p: &Part) -> Node {
-    let text = contents(&p.body);
+    opens_with(p, &contents(&p.body))
+}
+
+fn opens_with(p: &Part, text: &str) -> Node {
     let sign_ = match p.slot {
         "filter" => Mark::Usual(Sign::Search),
         "rules" => Mark::Own("anvil"),
         "chat" => Mark::Own("feather"),
         _ => Mark::Own("dots"),
     };
-    press(behind(p.slot), row(vec![sign_.node(30.0), label(&text).lines(2).wide()]).gap(14.0)).plate(Plate::Button).help(&text)
+    press(behind(p.slot), row(vec![sign_.node(30.0), label(text).lines(2).wide()]).gap(14.0)).plate(Plate::Button).help(&contents(&p.body))
 }
 
 /// Buttons of known widths, which get all of it: what stands beside them has
@@ -118,6 +127,30 @@ pub(super) fn opens_all(parts: &[&Part]) -> Option<Node> {
 }
 
 impl Build<'_> {
+    /// Such a button among blocks: as many names as it has room for.
+    fn opens_block(&self, p: &Part) -> Node {
+        let fits = |t: &String| self.lines_of(t, 31.0, 210.0) <= 2;
+        let names = names_in(&p.body);
+        let text = [3, 2].into_iter().map(|n| some_of(&names, n)).find(fits);
+        opens_with(p, &text.unwrap_or_else(|| some_of(&names, 1)))
+    }
+
+    /// The button for all of them, with as many names as this room has
+    /// place for.
+    pub(super) fn opens_rest(&self, parts: &[&Part], room: f32) -> Option<Node> {
+        let mut n = opens_all(parts)?;
+        // what leads on before what is only set there
+        let (on, set): (Vec<&&Part>, Vec<&&Part>) = parts.iter().partition(|p| matches!(p.body, Body::Items(_)));
+        let names: Vec<String> = on.into_iter().chain(set).flat_map(|p| names_in(&p.body)).filter(|t| !t.is_empty()).collect();
+        let wide = |t: &str| self.text_w(t) + 120.0;
+        let text = (1..=3).rev().map(|n| some_of(&names, n)).find(|t| !t.is_empty() && wide(t) <= room.min(620.0));
+        if let Some(text) = text {
+            n.kids = vec![Mark::Own("dots").node(30.0), label(&text).wide()];
+            n = n.gap(14.0).align(Align::Center, Align::Start).width(Len::Units(wide(&text)));
+        }
+        Some(n)
+    }
+
     /// Units for a text of one line in the letters of buttons.
     pub(super) fn text_w(&self, s: &str) -> f32 {
         self.skin.wide(s) * 31.0
@@ -329,13 +362,14 @@ impl Build<'_> {
         let mut top = Vec::new();
         let mut free = self.inner() - self.head_w() - 24.0;
         let mut tools = Vec::new();
-        let mut blocks = None;
+        let (mut blocks, mut blocks_h) = (None, 0.0);
         for p in rest.take(is_tabs) {
             let Body::Pick(k) = &p.body else { continue };
             let high = k.names.len() as f32 * (BLOCK.max(self.finger) + 4.0);
             let long = k.names.iter().any(|n| n.chars().count() > 4);
             if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.body_h(0.0) {
                 blocks = Some(self.tab_blocks(k));
+                blocks_h = high;
             } else if self.pick_w(k, false) + 14.0 < free {
                 free -= self.pick_w(k, false) + 14.0;
                 top.push(pick(k));
@@ -413,7 +447,7 @@ impl Build<'_> {
             // nothing beside the middle: a row below it
             let mut room = self.inner() - act.map_or(0.0, |p| self.row_w(p)) - if self.explains() { 620.0 } else { 0.0 };
             for p in rest.take(|p| matches!(&p.body, Body::Items(l) if only_buttons(l))) {
-                let w = if let Body::Items(l) = &p.body { l.items.iter().map(|i| self.stands_w(i) + 10.0).sum() } else { 0.0 };
+                let w = self.row_w(p);
                 if !low && w < room
                     && let Body::Items(l) = &p.body
                 {
@@ -430,7 +464,21 @@ impl Build<'_> {
             side.push(self.story(slot, title, text, *pic, spare + self.story_least()).height(Len::Fill(1.0)));
         }
         side.extend(below);
-        let more = opens_all(&dropped);
+        // the way to the rest says what is there where a block has room for that
+        // (with a name on two lines)
+        let step = BLOCK.max(self.finger) + 24.0;
+        let more = match &mut blocks {
+            Some(b) if !dropped.is_empty() && blocks_h + step + 26.0 < body_h => {
+                b.kids.push(space().height(Len::Units(18.0)));
+                // the last of them opens all for which there is no block
+                let room = ((body_h - blocks_h - 26.0) / step) as usize;
+                let (one, many) = if dropped.len() <= room { (&dropped[..], &dropped[..0]) } else { dropped.split_at(room - 1) };
+                b.kids.extend(one.iter().map(|p| self.opens_block(p)));
+                b.kids.extend(opens_all(many).map(|n| n.width(Len::Fill(1.0))));
+                None
+            }
+            _ => self.opens_rest(&dropped, free + 110.0),
+        };
         match &acts {
             Some(l) if tale.is_some() => side.push(self.buttons(l, 180.0)),
             Some(l) => foot.extend(l.items.iter().map(|i| self.stands(i))),
@@ -609,7 +657,7 @@ impl Build<'_> {
             kids.push(turning(l.items.iter().map(|i| self.stands(i)).collect()).align(Align::Center, Align::Center));
         }
         let body = column(kids).gap(GAP).align(Align::Stretch, Align::Center).fill().most(1180.0, 0.0).own(Align::Center);
-        self.whole(opens_all(&dropped).into_iter().collect(), vec![body], Vec::new(), 0.0)
+        self.whole(self.opens_rest(&dropped, self.inner() - self.head_w() - 24.0).into_iter().collect(), vec![body], Vec::new(), 0.0)
     }
 
     /// What is to be said, by somebody.
