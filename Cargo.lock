@@ -5124,11 +5124,14 @@ dependencies = [
  "log",
  "wgpu",
  "winit",
+ "wusel-formats-s2",
  "wusel-formats-wl",
  "wusel-gpu",
  "wusel-input",
+ "wusel-looks",
  "wusel-players",
  "wusel-s2",
+ "wusel-view-s2",
  "wusel-view-wl",
  "wusel-wl",
 ]
@@ -5372,10 +5375,12 @@ dependencies = [
  "log",
  "png",
  "wgpu",
+ "wusel-formats-s2",
  "wusel-formats-wl",
  "wusel-gpu",
  "wusel-players",
  "wusel-s2",
+ "wusel-view-s2",
  "wusel-wl",
 ]
 

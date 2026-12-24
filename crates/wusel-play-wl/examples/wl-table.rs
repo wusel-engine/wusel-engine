@@ -8,7 +8,9 @@ use wusel_formats_wl::po::Texts;
 use wusel_formats_wl::{Files, Options as Reading, load};
 use wusel_gpu::Gpu;
 use wusel_gpu::shot::render_to_png;
+use wusel_looks::wardrobe::Folders;
 use wusel_play_wl::act::{Act, Subject, Switch, Topic};
+use wusel_play_wl::options::{Guise, Style};
 use wusel_play_wl::{Beside, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
@@ -28,14 +30,52 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     point X,Y       moves the pointer (pixels of the picture)
     road X,Y        begins a road at the warehouse's flag and goes on to there
     zoom Z  run SECONDS  close  shot NAME
+    center X,Y      looks at a place, from the first warehouse on
+    find NAME       looks at a building of this kind, whoever it belongs to
+    look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
+                    =s2 =s3 =s4 or without for Widelands' own; TRIBE=NUMBER for a tribe
+    film NAME WHAT  the same without waiting; tells how long the pictures take that come meanwhile
 
-  --size WxH 1600x900   --language de   --player 1   --seats 1
+  --size WxH 1600x900   --language de   --player 1   --seats 1   --bare 1 without the interface
+  --s2 --s3 --s4 FOLDER   of the other games
 ";
+
+/// The options with these pictures.
+fn dressed(text: &str) -> Result<Options> {
+    const GROUPS: [&str; 5] = ["buildings", "settlers", "goods", "nature", "ground"];
+    let mut options = Options::recommended();
+    for part in text.split(' ').filter(|p| !p.is_empty() && *p != "own") {
+        let (what, game) = part.split_once('=').with_context(|| format!("no game: {part}"))?;
+        let style = match game {
+            "s2" => Style::SettlersTwo,
+            "s3" => Style::SettlersThree,
+            "s4" => Style::SettlersFour,
+            number => {
+                let guise = Guise::all().nth(number.parse()?).context("nobody has this number")?;
+                options.guises.push((what.into(), guise));
+                continue;
+            }
+        };
+        match GROUPS.iter().position(|g| *g == what) {
+            Some(n) => options.styles[n] = style,
+            None => options = options.with_style(style),
+        }
+    }
+    Ok(options)
+}
+
+/// Megabytes that this program has in memory.
+fn memory() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = status.lines().find(|l| l.starts_with("VmRSS")).unwrap_or_default();
+    line.split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1024
+}
 
 fn main() -> Result<()> {
     let mut words = std::env::args().skip(1);
     let mut plain = Vec::new();
     let (mut size, mut language, mut player, mut seats) = ((1600u32, 900u32), String::new(), 1u8, 1usize);
+    let (mut others, mut bare) = (Folders::default(), false);
     while let Some(w) = words.next() {
         let mut value = || words.next().with_context(|| format!("{w} needs a value"));
         match w.as_str() {
@@ -47,6 +87,10 @@ fn main() -> Result<()> {
             "--language" => language = value()?,
             "--player" => player = value()?.parse()?,
             "--seats" => seats = value()?.parse()?,
+            "--bare" => bare = value()? == "1",
+            "--s2" => others.two = Some(value()?.into()),
+            "--s3" => others.three = Some(value()?.into()),
+            "--s4" => others.four = Some(value()?.into()),
             _ => plain.push(w),
         }
     }
@@ -60,7 +104,7 @@ fn main() -> Result<()> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let who = (0..state.players.len() - 1).map(|n| Who { name: format!("Player {}", n + 1), color: wusel_view_wl::scene::color(n), computer: false });
-    let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect() };
+    let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect(), others };
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
     let mut table = Table::new(&gpu, format, &state, beside, people.collect(), Options::recommended())?;
     table.patient(true);
@@ -86,6 +130,11 @@ fn main() -> Result<()> {
         }
     };
     frame(&mut table, &mut state);
+    let land = wusel_view_wl::Eyes::new(&state, table.index(), None).land;
+    let mut place = land.place(home.x.into(), home.y.into());
+    if bare {
+        table.show_land(place, 1.0);
+    }
     for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let (name, value) = step.split_once(' ').map_or((step, ""), |(a, b)| (a, b.trim()));
         let near = |v: &str| -> Result<Pt> {
@@ -151,6 +200,67 @@ fn main() -> Result<()> {
                 };
                 table.act(&state, 0, Act::Toggle(switch));
             }
+            "center" | "find" => {
+                let p = match name {
+                    "center" => near(value)?,
+                    _ => {
+                        let kind = kind(value)?;
+                        state.things().find_map(|(id, _)| state.as_building(id).filter(|b| b.meant().index() == kind)).context("none there")?.at
+                    }
+                };
+                place = land.place(p.x.into(), p.y.into());
+                table.show_place(p.x, p.y);
+                if bare {
+                    table.show_land(place, table.place(0).eye.zoom);
+                }
+            }
+            "look" => {
+                let begun = std::time::Instant::now();
+                table.set_options(&gpu, &state, dressed(value)?);
+                table.finish_looks(&gpu, &state);
+                println!("{value}: there after {:.0?}", begun.elapsed());
+            }
+            "film" => {
+                let (file, look) = value.split_once(' ').context("a name and what")?;
+                let path = std::path::Path::new(into).join(format!("{file}.png"));
+                let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                let target = texture.create_view(&Default::default());
+                let picture = |table: &mut Table, state: &mut State| {
+                    let begun = std::time::Instant::now();
+                    frame(table, state);
+                    table.render(&gpu, &target, size, state);
+                    _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                    begun.elapsed().as_secs_f64() * 1000.0
+                };
+                table.patient(false);
+                let before = (0..20).map(|_| picture(&mut table, &mut state)).fold(0.0, f64::max);
+                let begun = std::time::Instant::now();
+                table.set_options(&gpu, &state, dressed(look)?);
+                let asked = begun.elapsed().as_secs_f64() * 1000.0;
+                let mut all = Vec::new();
+                while table.is_changing_looks() && all.len() < 3000 {
+                    all.push(picture(&mut table, &mut state));
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                let there = begun.elapsed();
+                let after: Vec<f64> = (0..20).map(|_| picture(&mut table, &mut state)).collect();
+                let longest = all.iter().copied().fold(0.0, f64::max);
+                println!(
+                    "{look}: before {before:.1} ms, asked {asked:.1} ms, {} pictures of at most {longest:.1} ms, changed after {there:.0?}, first {:.1} ms, then {:.1} ms; {} MB",
+                    all.len(), after[0], after[1..].iter().copied().fold(0.0, f64::max), memory()
+                );
+                table.patient(true);
+                render_to_png(&gpu, format, size, &path, |target, _, _| table.render(&gpu, target, size, &state))?;
+            }
             "point" => table.place_mut(0).pointer = pair(value)?,
             "road" => {
                 let to = near(value)?;
@@ -158,6 +268,7 @@ fn main() -> Result<()> {
                 table.act(&state, 0, Act::Road(flag));
                 table.press_place(&state, 0, to);
             }
+            "zoom" if bare => table.show_land(place, value.parse()?),
             "zoom" => {
                 let by = value.parse::<f32>()? / table.place(0).eye.zoom;
                 table.act(&state, 0, Act::ZoomBy(by));
