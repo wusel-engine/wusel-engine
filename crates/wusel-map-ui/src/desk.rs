@@ -1156,12 +1156,15 @@ impl Desk {
             Doing::Start(p) => {
                 let Some(at) = self.sight().point(self.pointer) else { return };
                 self.put_start(p, at);
-                // the next one that has no place yet
-                let players = &self.ed.doc().info().players;
-                self.hand.player = players.iter().position(|p| p.start.is_none()).unwrap_or(p);
+                self.hand.player = self.next_start(p);
             }
             _ => {}
         }
+    }
+
+    /// The player whose start is next after that of `p`: the first without a place.
+    pub(crate) fn next_start(&self, p: usize) -> usize {
+        self.ed.doc().info().players.iter().position(|p| p.start.is_none()).unwrap_or(p)
     }
 
     pub(crate) fn put_start(&mut self, p: usize, at: usize) {

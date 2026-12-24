@@ -836,7 +836,13 @@ impl Desk {
     }
 
     fn undo(&mut self, forward: bool) {
+        let starts = |d: &Document| d.info().players.iter().map(|p| p.start).collect::<Vec<_>>();
+        let before = starts(self.ed.doc());
         if forward { self.ed.redo() } else { self.ed.undo() };
+        // the next click is about the player whose start this was
+        if let Some(p) = starts(self.ed.doc()).iter().zip(&before).position(|(a, b)| a != b) {
+            self.hand.player = if forward { self.next_start(p) } else { p };
+        }
         let doc = self.ed.doc();
         self.hand.fit(doc);
         let cells = doc.cells();

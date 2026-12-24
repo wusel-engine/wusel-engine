@@ -243,8 +243,8 @@ impl Person {
         ui.rect(what).or_else(|| ui.places().into_iter().find(|p| p.0 == what).map(|p| p.1))
     }
 
-    /// Clicks on something of the interface; first moves the list it is in, if need be.
-    pub fn click(&mut self, what: impl Into<Id>) {
+    /// Moves the list something of the interface is in until it is in view.
+    pub fn show(&mut self, what: impl Into<Id>) {
         let what = what.into();
         for _ in 0..30 {
             let r = self.place_of(what).unwrap_or_else(|| panic!("{what:?} is not there: {:?}", self.texts()));
@@ -260,6 +260,12 @@ impl Person {
             self.wheel(if y > p.center().1 { -1.0 } else { 1.0 });
             self.wait(0.2);
         }
+    }
+
+    /// Clicks on something of the interface; first moves the list it is in, if need be.
+    pub fn click(&mut self, what: impl Into<Id>) {
+        let what = what.into();
+        self.show(what);
         let r = self.place_of(what).unwrap();
         self.press(MouseButton::Left, r.center());
         self.wait(0.3);
