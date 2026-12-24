@@ -530,7 +530,7 @@ fn keep(file: &Path, m: &Match) {
         std::fs::create_dir_all(folder())?;
         let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
         std::io::Write::write_all(&mut z, &m.to_bytes())?;
-        let new = file.with_extension("new");
+        let new = wusel_formats::home::unfinished(file);
         std::fs::write(&new, z.finish()?)?;
         std::fs::rename(&new, file)?;
         // the oldest ones go

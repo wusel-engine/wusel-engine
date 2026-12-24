@@ -196,7 +196,7 @@ fn search(given: &[PathBuf]) -> Found {
             }
         }
     }
-    for folder in given {
+    for folder in given.iter().chain(&wusel_formats::home::near()) {
         look_in(folder, &mut found);
     }
     for game in GameId::ALL {

@@ -397,6 +397,7 @@ pub fn run_next() {
             true => c.env_remove(FAILED),
             false => c.env(FAILED, &next.version),
         };
+        wusel_formats::home::leave();
         c.spawn()
     });
     if let Err(e) = own.and_then(|c| c) {

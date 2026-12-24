@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
+use wusel_formats::home::{self, Lock};
 
 /// Where releases are published.
 pub const REPO: &str = "wusel-engine/wusel-engine";
@@ -205,13 +206,22 @@ pub fn start() {
         return;
     }
     set_status(Status::Checking);
-    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match check() {
+    let _ = std::thread::Builder::new().name("update-check".into()).spawn(|| match alone(check) {
         Ok(s) => set_status(s),
         Err(e) => {
             log::info!("update check: {e:#}");
             set_status(Status::Failed(format!("{e:#}")));
         }
     });
+}
+
+/// Two running programs with the same folder would load into the same files: the other one does it.
+fn alone(work: impl FnOnce() -> Result<Status>) -> Result<Status> {
+    let _lock = match home::lock(&dir().join("lock")) {
+        Lock::Taken => return Ok(Status::Idle),
+        ours => ours,
+    };
+    work()
 }
 
 /// Look for a newer release, cache the notes, download and verify it.
@@ -270,6 +280,11 @@ pub fn install_pending() {
         // the system installer runs once the activity is up (`android_install`)
         return;
     }
+    // (another one that is loading or installing right now: then the next start does it)
+    let _lock = match home::lock(&dir().join("lock")) {
+        Lock::Taken => return,
+        ours => ours,
+    };
     match install(&file) {
         Ok(exe) => {
             log::info!("update: installed {}", p.version);
@@ -287,6 +302,7 @@ pub fn install_pending() {
 /// Start `exe` with this run's arguments and end this process.
 fn restart(exe: &Path) {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    home::leave();
     match std::process::Command::new(exe).args(&args).spawn() {
         Ok(_) => std::process::exit(0),
         Err(e) => log::warn!("update: starting {}: {e}", exe.display()),
@@ -319,6 +335,7 @@ fn install_target() -> Result<(PathBuf, PathBuf)> {
 /// program to start.
 fn install(package: &Path) -> Result<PathBuf> {
     let (target, exe) = install_target()?;
+    let _lock = in_folder(&target)?;
     let stage = dir().join("stage");
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage)?;
@@ -356,7 +373,6 @@ fn install(package: &Path) -> Result<PathBuf> {
             }
             if dest.exists() {
                 let old = old_name(&dest);
-                let _ = std::fs::remove_file(&old);
                 std::fs::rename(&dest, &old)?;
                 moved.push((dest.clone(), old));
             }
@@ -374,15 +390,41 @@ fn install(package: &Path) -> Result<PathBuf> {
     }
     let _ = std::fs::remove_dir_all(&stage);
     // the old files go on the next start (a running program cannot be deleted everywhere)
-    let olds: Vec<PathBuf> = moved.into_iter().map(|(_, old)| old).collect();
-    let _ = std::fs::write(dir().join("old-files.json"), serde_json::to_vec(&olds).unwrap_or_default());
+    let list = dir().join("old-files.json");
+    let mut olds: Vec<PathBuf> = std::fs::read(&list).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+    olds.extend(moved.into_iter().map(|(_, old)| old));
+    let _ = std::fs::write(list, serde_json::to_vec(&olds).unwrap_or_default());
     Ok(exe)
 }
 
+/// Two of us with folders of their own, but in the same program folder.
+struct InFolder(PathBuf, Option<Lock>);
+
+fn in_folder(target: &Path) -> Result<InFolder> {
+    // (macOS: the folder is the .app, which is moved away)
+    let path = if cfg!(target_os = "macos") { target.with_extension("update") } else { target.join("update.lock") };
+    match home::lock(&path) {
+        Lock::Taken => bail!("another one installs it right now"),
+        lock => Ok(InFolder(path, Some(lock))),
+    }
+}
+
+impl Drop for InFolder {
+    fn drop(&mut self) {
+        self.1 = None;
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A free name for the old one. (Windows cannot delete one that still runs, say in another window.)
 fn old_name(p: &Path) -> PathBuf {
-    let mut s = p.as_os_str().to_owned();
-    s.push(".old");
-    PathBuf::from(s)
+    let name = |n: u32| {
+        let mut s = p.as_os_str().to_owned();
+        s.push(if n == 0 { ".old".into() } else { format!(".{n}.old") });
+        PathBuf::from(s)
+    };
+    let free = |old: &PathBuf| std::fs::remove_file(old).is_ok() || !old.exists();
+    (0..100).map(name).find(free).unwrap_or_else(|| name(0))
 }
 
 /// Leftovers of the last update (the old program files it moved aside).
@@ -396,10 +438,14 @@ fn cleanup_old() {
     let list = dir().join("old-files.json");
     let Ok(data) = std::fs::read(&list) else { return };
     let olds: Vec<PathBuf> = serde_json::from_slice(&data).unwrap_or_default();
-    for f in olds.iter().filter(|f| f.extension().is_some_and(|e| e == "old")) {
-        let _ = std::fs::remove_file(f);
+    let ours = olds.into_iter().filter(|f| f.extension().is_some_and(|e| e == "old"));
+    let left: Vec<PathBuf> = ours.filter(|f| std::fs::remove_file(f).is_err() && f.exists()).collect();
+    if left.is_empty() {
+        let _ = std::fs::remove_file(list);
+    } else {
+        // still running: the next start
+        let _ = std::fs::write(list, serde_json::to_vec(&left).unwrap_or_default());
     }
-    let _ = std::fs::remove_file(list);
 }
 
 pub(crate) fn walk(root: &Path) -> Vec<PathBuf> {
@@ -500,6 +546,20 @@ mod tests {
         assert!(newer("v1.0.0", "0.9.99"));
         assert!(!newer("0.3.9", "0.3.9"));
         assert!(!newer("0.3.8", "0.3.9"));
+    }
+
+    #[test]
+    fn the_old_program_gets_a_free_name() {
+        let tmp = std::env::temp_dir().join(format!("wusel-old-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let exe = tmp.join("wusel-engine.exe");
+        assert_eq!(old_name(&exe), tmp.join("wusel-engine.exe.old"));
+        std::fs::write(tmp.join("wusel-engine.exe.old"), b"").unwrap();
+        assert_eq!(old_name(&exe), tmp.join("wusel-engine.exe.old"), "a leftover goes");
+        // (a folder stands for what cannot be deleted)
+        std::fs::create_dir(tmp.join("wusel-engine.exe.old")).unwrap();
+        assert_eq!(old_name(&exe), tmp.join("wusel-engine.exe.1.old"));
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

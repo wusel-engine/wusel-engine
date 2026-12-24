@@ -23,8 +23,16 @@ const CONNECT: Duration = Duration::from_secs(10);
 pub struct Lan;
 
 /// This player's identity on the network: a random id kept in the user
-/// directory, so a reconnect (also after a restart) gets the seat back.
+/// directory, so a reconnect (also after a restart) gets the seat back. A second
+/// program with the same directory is another player.
 pub fn identity() -> String {
+    match wusel_formats::home::instance() {
+        1 => identity_kept(),
+        n => format!("{}-{n}", identity_kept()),
+    }
+}
+
+fn identity_kept() -> String {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
         let path = crate::paths::user_dir().join("player-id");

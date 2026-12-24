@@ -167,6 +167,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--ticks" => ticks = it.next().context("--ticks N")?.parse()?,
             "--wander" => wander = true,
             "--host" => host = true,
+            // (paths.rs has read it)
+            "--home" => _ = it.next(),
             "--repeat" => online::set_repeat(&it.next().context("--repeat 2x3")?)?,
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),
@@ -2307,6 +2309,7 @@ fn until_loaded(mut draw: impl FnMut() -> bool) {
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
     memory::begin();
+    paths::use_argument();
     env_logger::Builder::from_env(
         env_logger::Env::default()
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
@@ -2315,6 +2318,8 @@ pub fn run() -> Result<()> {
     crash::install();
     platform::get().init();
     let args = parse_args()?;
+    // (whoever starts first is the first one)
+    wusel_formats::home::instance();
     home::window::use_folders();
     home::minds::install();
     if let Ok(script) = std::env::var("WUSEL_PAGES") {
@@ -3276,7 +3281,7 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
     };
     if sc.autosave_due() {
         // written in the background (compressing takes a moment)
-        let path = savegame::path_of("autosave", sc.session.running());
+        let path = savegame::path_of(&savegame::slot("autosave"), sc.session.running());
         let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
@@ -3307,14 +3312,14 @@ pub fn quick_save(r: &mut Running) {
     let Some(sc) = r.scene.as_ref() else { return };
     if let Some(roster) = sc.session.roster() {
         // network game: a save any of its players can host again
-        let path = savegame::network_dir().join("quicksave.s4mp");
+        let path = savegame::network_dir().join(savegame::slot("quicksave") + ".s4mp");
         match savegame::save_network(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster) {
             Ok(()) => log::info!("saved {}", path.display()),
             Err(e) => log::warn!("save failed: {e:#}"),
         }
         return;
     }
-    save_as(r, "quicksave");
+    save_as(r, &savegame::slot("quicksave"));
 }
 
 /// Save the running game under a name (save page, quick save).

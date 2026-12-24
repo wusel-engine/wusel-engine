@@ -1,24 +1,24 @@
 //! Per-user directories. `user_dir` is the machine's (settings.cfg, caches;
-//! `WUSEL_HOME` overrides it); savegames, progress and options are the
+//! `wusel_formats::home` says where); savegames, progress and options are the
 //! player's (`Platform::save_dir`: the platform may keep one per account).
 
 use std::path::{Path, PathBuf};
 
 pub fn user_dir() -> PathBuf {
-    if let Some(h) = std::env::var_os("WUSEL_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(h);
-    }
-    if cfg!(windows) {
-        if let Some(a) = std::env::var_os("APPDATA") {
-            return PathBuf::from(a).join("wusel-engine");
-        }
-    }
-    if let Some(x) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(x).join("wusel-engine");
-    }
-    std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join(".local/share/wusel-engine"))
-        .unwrap_or_else(|| PathBuf::from("wusel-engine-data"))
+    wusel_formats::home::folder()
+}
+
+/// `--home <folder>`: everything of ours is kept there. The same as `WUSEL_HOME`, for whoever starts
+/// two of us on one machine. Before anything asks for a folder, and before there is a second thread.
+pub fn use_argument() {
+    let Some(folder) = argument(std::env::args_os().skip(1)) else { return };
+    let folder = std::path::absolute(&folder).unwrap_or(folder);
+    // SAFETY: nothing else runs yet
+    unsafe { std::env::set_var("WUSEL_HOME", folder) };
+}
+
+fn argument(all: impl Iterator<Item = std::ffi::OsString>) -> Option<PathBuf> {
+    all.skip_while(|a| a != "--home").nth(1).filter(|f| !f.is_empty()).map(PathBuf::from)
 }
 
 /// What a settings file says; nothing if there is none. One wrong byte does not cost the rest.
@@ -28,9 +28,7 @@ pub fn text_of(path: &Path) -> String {
 
 /// Writes a small file so that a crash or a full disk in the middle leaves the old one.
 pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    let new = path.with_extension("new");
-    std::fs::write(&new, text)?;
-    std::fs::rename(&new, path)
+    wusel_formats::home::replace(path, text.as_bytes())
 }
 
 /// A new file for a picture of the screen.
@@ -49,4 +47,14 @@ pub fn handed_dir() -> PathBuf {
 /// The current account's savegames.
 pub fn saves_dir() -> PathBuf {
     crate::platform::get().save_dir().join("saves")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_argument() {
+        let of = |line: &[&str]| super::argument(line.iter().map(|a| a.into())).map(|p| p.display().to_string());
+        assert_eq!(of(&["--windowed", "--home", "D:/Größe 2", "map.s4m"]).as_deref(), Some("D:/Größe 2"));
+        assert_eq!((of(&["--home"]), of(&["--home", ""]), of(&["map.s4m"])), (None, None, None));
+    }
 }

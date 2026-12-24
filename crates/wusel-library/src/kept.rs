@@ -6,10 +6,10 @@
 
 use crate::known::Known;
 use crate::store::Folders;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::{Path, PathBuf};
+use wusel_formats::home;
 
 const FILE: &str = "sources.json";
 /// The newest layout this version reads. Fields it does not know are kept.
@@ -19,6 +19,7 @@ const FORMAT: u32 = 1;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Watched {
+    #[serde(serialize_with = "written", deserialize_with = "read")]
     pub folder: PathBuf,
     /// Id of the known source, or [`crate::index::OWN`].
     pub source: String,
@@ -28,6 +29,15 @@ pub struct Watched {
     pub game: String,
     /// Seconds since 1970.
     pub added: u64,
+}
+
+/// (what lies beside the program moves with it)
+fn written<S: Serializer>(folder: &Path, to: S) -> Result<S::Ok, S::Error> {
+    home::written(folder).serialize(to)
+}
+
+fn read<'a, D: Deserializer<'a>>(from: D) -> Result<PathBuf, D::Error> {
+    PathBuf::deserialize(from).map(|p| home::read(&p))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -57,14 +67,7 @@ impl Kept {
 
     pub fn write(&mut self, folders: &Folders) -> std::io::Result<()> {
         self.format = self.format.max(FORMAT);
-        std::fs::create_dir_all(&folders.maps)?;
-        let path = folders.maps.join(FILE);
-        let new = path.with_extension("new");
-        let mut file = std::fs::File::create(&new)?;
-        file.write_all(&serde_json::to_vec_pretty(self)?)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&new, &path)
+        home::replace(&folders.maps.join(FILE), &serde_json::to_vec_pretty(self)?)
     }
 
     pub fn is_on(&self, source: &str) -> bool {

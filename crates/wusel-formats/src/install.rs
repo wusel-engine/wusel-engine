@@ -25,7 +25,7 @@ pub fn find() -> Option<PathBuf> {
 
 /// All copies in the usual places, without unpacking anything.
 pub fn copies() -> Vec<PathBuf> {
-    ubisoft_folder(UBISOFT_ID).into_iter().chain(candidates()).filter(|p| looks_like_install(p)).collect()
+    places().filter(|p| looks_like_install(p)).collect()
 }
 
 fn find_root() -> Option<PathBuf> {
@@ -39,12 +39,13 @@ fn find_root() -> Option<PathBuf> {
         }
         log::warn!("WUSEL_DATA={} does not look like a game directory", p.display());
     }
-    if let Some(p) = ubisoft_folder(UBISOFT_ID) {
-        if looks_like_install(&p) {
-            return Some(p);
-        }
-    }
-    candidates().into_iter().find(|p| looks_like_install(p))
+    places().find(|p| looks_like_install(p))
+}
+
+/// Where it may lie, the likeliest place first: what somebody has put beside
+/// the program is meant before all others.
+fn places() -> impl Iterator<Item = PathBuf> {
+    beside().into_iter().chain(ubisoft_folder(UBISOFT_ID)).chain(usual_places())
 }
 
 /// Settlers IV History Edition in Ubisoft Connect.
@@ -66,7 +67,17 @@ pub fn ubisoft_folder(_product: u32) -> Option<PathBuf> {
     None
 }
 
-fn candidates() -> Vec<PathBuf> {
+/// The folders for games beside the program and what lies directly in them.
+fn beside() -> Vec<PathBuf> {
+    let with_content = |p: PathBuf| {
+        let mut all: Vec<PathBuf> = std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        all.sort();
+        std::iter::once(p).chain(all)
+    };
+    crate::home::near().into_iter().flat_map(with_content).collect()
+}
+
+fn usual_places() -> Vec<PathBuf> {
     const REL: [&str; 4] = [
         "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/thesettlers4",
         "Program Files/Ubisoft/Ubisoft Game Launcher/games/thesettlers4",
@@ -118,21 +129,9 @@ fn collect_drive_c(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 /// (install root, extracted archive contents) pairs; see [`resolve`].
 static OVERLAYS: std::sync::Mutex<Vec<(PathBuf, PathBuf)>> = std::sync::Mutex::new(Vec::new());
 
-/// Per-user cache base: `WUSEL_HOME`, else the platform's data dir (as the game
-/// client's own `paths::user_dir`), plus `lib-cache`.
+/// Where unpacked archives lie: never in the folder of the game.
 fn cache_base() -> PathBuf {
-    let base = if let Some(h) = std::env::var_os("WUSEL_HOME").filter(|v| !v.is_empty()) {
-        PathBuf::from(h)
-    } else if let Some(a) = std::env::var_os("APPDATA").filter(|_| cfg!(windows)) {
-        PathBuf::from(a).join("wusel-engine")
-    } else if let Some(x) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        PathBuf::from(x).join("wusel-engine")
-    } else if let Some(h) = std::env::var_os("HOME") {
-        PathBuf::from(h).join(".local/share/wusel-engine")
-    } else {
-        PathBuf::from("wusel-engine-data")
-    };
-    base.join("lib-cache")
+    crate::home::folder().join("lib-cache")
 }
 
 /// The Gold Edition keeps Config, GameData, Menu, Script, Txt and part of Gfx

@@ -499,7 +499,7 @@ impl Play {
         let (m, crew) = (self.session.running().clone(), self.session.crew_memory());
         let desk = self.desk();
         let ground = self.texture_set;
-        let path = savegame::path_of("autosave", &m);
+        let path = savegame::path_of(&savegame::slot("autosave"), &m);
         let write = move || {
             let done = savegame::save_with(&path, &m, &crew, ground, &desk);
             savegame::autosaved(&path, &done);

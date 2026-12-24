@@ -381,9 +381,7 @@ fn keep(name: String, text: String) -> Result<()> {
     all.insert(name, text);
     let folder = crate::platform::get().save_dir();
     std::fs::create_dir_all(&folder)?;
-    let (new, path) = (folder.join(format!("{KEPT}.new")), folder.join(KEPT));
-    std::fs::write(&new, serde_json::to_string_pretty(&all)?)?;
-    Ok(std::fs::rename(new, path)?)
+    Ok(crate::paths::replace(&folder.join(KEPT), &serde_json::to_string_pretty(&all)?)?)
 }
 
 /// Whose pictures a tribe has, by its name in the data.

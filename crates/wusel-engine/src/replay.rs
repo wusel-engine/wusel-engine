@@ -414,12 +414,13 @@ impl Store for FileStore {
             self.dir.join(format!("{}{n}-{kind}{}-{}.{EXTENSION}", header.started, header.texture_set, slug(&header.map)))
         };
         let mut n = 0;
-        let mut path = name(0);
-        while path.exists() {
-            n += 1;
-            path = name(n);
-        }
-        let file = std::fs::File::create(&path).with_context(|| format!("recording {}", path.display()))?;
+        let (file, path) = loop {
+            let path = name(n);
+            match std::fs::File::create_new(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                file => break (file.with_context(|| format!("recording {}", path.display()))?, path),
+            }
+        };
         let mut w = FileWriter { out: std::io::BufWriter::new(file), path, start: game.tick() as u64, last: game.tick() as u64 };
         w.out.write_all(MAGIC)?;
         let h = serde_json::to_vec(&header)?;

@@ -38,6 +38,16 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
     crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
 }
 
+/// The name of a savegame that is written over again and again: two running programs with the
+/// same folder keep theirs apart.
+pub fn slot(name: &str) -> String {
+    slot_of(name, wusel_formats::home::instance())
+}
+
+fn slot_of(name: &str, instance: usize) -> String {
+    if instance == 1 { name.into() } else { format!("{name} {instance}") }
+}
+
 /// The longest name the games' own windows take.
 const NAME_LENGTH: usize = 40;
 
@@ -275,7 +285,7 @@ fn save_match(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = wusel_formats::home::unfinished(path);
     std::fs::write(&tmp, out)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
@@ -374,7 +384,7 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = wusel_formats::home::unfinished(path);
     std::fs::write(&tmp, out)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
@@ -501,7 +511,7 @@ pub fn save_network_with(
     desk: &Desk,
     roster: &wusel_net::msg::Roster,
 ) -> Result<()> {
-    let tmp = path.with_extension("part");
+    let tmp = wusel_formats::home::unfinished(path);
     save_with(&tmp, m, crew, texture_set, desk)?;
     let inner = std::fs::read(&tmp)?;
     let r = bincode::serialize(roster)?;

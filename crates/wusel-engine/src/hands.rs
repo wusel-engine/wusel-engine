@@ -298,7 +298,7 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::Chat => sc.net.open_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),
-        Action::QuickLoad => load_into(r, &savegame::latest("quicksave")),
+        Action::QuickLoad => load_into(r, &savegame::latest(&savegame::slot("quicksave"))),
         Action::ScrollLeft => sc.camera.center[0] -= step,
         Action::ScrollRight => sc.camera.center[0] += step,
         Action::ScrollUp => sc.camera.center[1] -= step,

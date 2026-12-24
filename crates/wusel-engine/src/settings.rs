@@ -11,8 +11,9 @@
 //! older and newer versions can share it.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use wusel_formats::home;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -242,11 +243,11 @@ impl Settings {
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
                 "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
                 "options_view" => s.options_view = v.into(),
-                "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
+                "last_map" => s.last_map = (!v.is_empty()).then(|| home::read(Path::new(v))),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
-                        s.folders.insert(tag.into(), v.into());
+                        s.folders.insert(tag.into(), home::read(Path::new(v)));
                     }
                 }
             }
@@ -302,7 +303,8 @@ impl Settings {
             kv("options_view", self.options_view.clone());
         }
         // (a line break in a name would be a line of its own here)
-        let line = |p: &PathBuf| p.to_str().filter(|p| !p.contains(['\n', '\r'])).map(str::to_owned);
+        // what lies beside the program moves with it
+        let line = |p: &PathBuf| home::written(p).to_str().filter(|p| !p.contains(['\n', '\r'])).map(str::to_owned);
         if let Some(v) = self.last_map.as_ref().and_then(line) {
             kv("last_map", v);
         }
@@ -485,6 +487,33 @@ pub fn reload() {
     }
 }
 
+/// What to write: `now`, but of what has not changed here since `before`, what is in the file. That
+/// is where another running program with the same folder has written meanwhile. A key that this
+/// version does not know stays, unless it is `foreign` to this file.
+fn with_changes(file: &str, before: &str, now: &str, foreign: impl Fn(&str) -> bool) -> String {
+    let lines = |text: &str| -> Vec<(String, String)> {
+        let of = |l: &str| l.split_once('=').map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()));
+        text.lines().map(str::trim).filter(|l| !l.starts_with(['#', ';'])).filter_map(of).collect()
+    };
+    let (file, before, now_lines) = (lines(file), lines(before), lines(now));
+    let value = |all: &[(String, String)], key: &str| all.iter().rfind(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let mut out: String = now.lines().filter(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
+    let mut done: Vec<&str> = Vec::new();
+    for (key, _) in now_lines.iter().chain(&file) {
+        if done.contains(&key.as_str()) || foreign(key) {
+            continue;
+        }
+        done.push(key);
+        let (old, new, there) = (value(&before, key), value(&now_lines, key), value(&file, key));
+        // (a file that lacks it: it was never written, or by an older version)
+        let kept = if old == new { there.or(new) } else { new };
+        if let Some(v) = kept {
+            out.push_str(&format!("{key} = {v}\n"));
+        }
+    }
+    out
+}
+
 /// Change the settings and write them to disk (if anything changed).
 pub fn update(f: impl FnOnce(&mut Settings)) {
     let mut s = get();
@@ -505,9 +534,7 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
         if new == before && p.is_file() {
             continue;
         }
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
+        let new = with_changes(&crate::paths::text_of(&p), &before, &new, |k| is_account_key(k) != account);
         if let Err(e) = crate::paths::replace(&p, &new) {
             log::warn!("writing {}: {e}", p.display());
         }
@@ -548,6 +575,24 @@ pub fn load_texts(game_dir: &std::path::Path) -> (Option<wusel_formats::text::Te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two running programs with the same folder, and an older version's file.
+    #[test]
+    fn only_what_was_changed_here_is_written() {
+        let of = |text: &str| Settings::parse(text).text("# head\n", |k| !is_account_key(k));
+        let started = of("language = 1\nfx_volume = 30\npreset = mine\n");
+        // the other one has chosen another preset and a folder, and is of a later version
+        let file = of("language = 1\nfx_volume = 30\npreset = theirs\nfolder_s3 = /games/III\n") + "later = 7\nscroll_speed = 9\n";
+        let mut here = Settings::parse(&started);
+        (here.language, here.fx) = (2, None);
+        let new = with_changes(&file, &started, &here.text("# head\n", |k| !is_account_key(k)), is_account_key);
+        let read = Settings::parse(&new);
+        assert_eq!((read.language, read.fx, read.preset.as_str()), (2, None, "theirs"));
+        assert_eq!(read.folders["s3"], PathBuf::from("/games/III"));
+        assert!(new.starts_with("# head\n") && new.contains("\nlater = 7\n") && !new.contains("scroll_speed"), "{new}");
+        // nothing there yet
+        assert_eq!(with_changes("", &started, &started, is_account_key), started);
+    }
 
     #[test]
     fn roundtrip() {

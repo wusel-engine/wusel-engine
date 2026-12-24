@@ -428,7 +428,7 @@ impl Keys {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        let new = path.with_extension("new");
+        let new = wusel_formats::home::unfinished(&path);
         std::fs::write(&new, self.changes.text())?;
         std::fs::rename(new, path)?;
         // (a match may be running behind the pages)
