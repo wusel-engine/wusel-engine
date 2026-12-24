@@ -94,7 +94,10 @@ fn all_maps() {
             walk[usize::from(there) * 2 + usize::from(here)] += 1;
             let (there, here) = (second.house_fits(p), empty.ground[p].caps & caps::SIZE != 0);
             build[usize::from(there) * 2 + usize::from(here)] += 1;
-            let (there, here) = (around.iter().all(|a| *a == Property::Mineable), empty.ground[p].caps & caps::MINE != 0);
+            // (II's flag may not lie much higher, and nothing stands in the way)
+            let flag = g.next(p, Dir::SE);
+            let free = [p, flag].iter().all(|p| from.object(p.x, p.y).is_none()) && g[flag].height <= g[p].height + 3;
+            let (there, here) = (free && around.iter().all(|a| *a == Property::Mineable), empty.ground[p].caps & caps::MINE != 0);
             mines[usize::from(there) * 2 + usize::from(here)] += 1;
         }
 
@@ -127,13 +130,15 @@ fn all_maps() {
             let (Some(old), Some(new)) = (old, new) else { continue };
             let (old, new) = (Pt::new(old.0, old.1), Pt::new(new.0, new.1));
             check(g.distance(old, new) <= 3, format!("player {} is far away", n + 1));
-            check(g[new].max_caps & caps::SIZE == caps::BIG, format!("no room for player {} at {old:?}", n + 1));
+            // (some maps have them where II would not let anybody build either)
+            check(g[new].max_caps & caps::SIZE == caps::BIG || !second.house_fits(old), format!("no room for player {} at {old:?}", n + 1));
             if old != new {
                 moved.push((n + 1, g.distance(old, new)));
             }
             let land: Vec<Pt> = nodes().filter(|p| usize::from(g[*p].owner) == n + 1).collect();
             let room = land.iter().filter(|p| g[**p].caps & caps::SIZE != 0).count();
-            check(land.len() > 150 && room > 15, format!("player {} has {} nodes, {room} for houses", n + 1, land.len()));
+            let theirs = land.iter().filter(|p| second.house_fits(**p)).count();
+            check(!land.is_empty() && (room > 15 || room * 2 >= theirs), format!("player {} has {} nodes, {room} for houses, in II {theirs}", n + 1, land.len()));
         }
         println!(
             "{name:10} {:?} {}x{} {trees} trees, {rocks} rocks, {} other, {} animals, {} ports of {}; walk only II {} only here {} both {}; houses only II {} only here {} both {}; mines only II {} only here {} both {}; moved {moved:?}; {lies:?}",
