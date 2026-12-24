@@ -575,6 +575,7 @@ page-key-paste-help = Prend la clé du presse-papiers.
 page-key-ours = Notre générateur
 page-key-ours-help = Plus de réglages, et des cartes pour d’autres jeux aussi.
 page-template = Modèle
+page-template-help = Des réglages tout prêts pour tous les groupes à la fois.
 page-own-settings = Mes réglages
 page-locks = Garder…
 page-locks-help = Les réglages que « Surprends-moi » laisse tranquilles.

@@ -575,6 +575,7 @@ page-key-paste-help = Takes the key from the clipboard.
 page-key-ours = Our own generator
 page-key-ours-help = More settings, and maps for other games too.
 page-template = Template
+page-template-help = Settings of all groups at once, ready to use.
 page-own-settings = Own settings
 page-locks = Keep…
 page-locks-help = Settings that “Surprise me” leaves alone.

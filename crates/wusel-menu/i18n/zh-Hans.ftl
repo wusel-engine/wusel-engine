@@ -572,6 +572,7 @@ page-key-paste-help = 读取剪贴板中的密钥。
 page-key-ours = 我们的生成器
 page-key-ours-help = 设置更多，也能为其他游戏生成地图。
 page-template = 模板
+page-template-help = 一次套用所有分组的现成设置。
 page-own-settings = 自定义
 page-locks = 保留…
 page-locks-help = “给我惊喜”不会改动的设置。

@@ -176,11 +176,29 @@ impl Menu {
                 _ => out.extend(self.dial(id).map(|d| self.dial_entry(d))),
             }
         }
+        // (no marks at so few: they need the room)
+        out.iter_mut().for_each(|e| e.changed = false);
         // (its maps are made anew from their key every time: nothing to work on in the editor)
         if !g.for_editor {
             out.extend(self.key_line(g.recipe.game));
         }
         out
+    }
+
+    /// Which of the ready recipes it is, or that it is none.
+    fn template(&self) -> Option<Entry> {
+        let w = &self.world.generator;
+        let same = |v: &BTreeMap<String, Setting>| w.dials.iter().all(|d| self.setting(d) == *v.get(&d.id).unwrap_or(&d.usual));
+        let at = w.presets.iter().position(|(_, v)| same(v));
+        let mut names: Vec<_> = w.presets.iter().map(|(n, _)| self.text(&n.text).into()).collect();
+        if names.is_empty() {
+            return None;
+        }
+        if at.is_none() {
+            names.push(self.t("own-settings").into());
+        }
+        let at = at.unwrap_or(names.len() - 1);
+        Some(Entry::new(self.id("recipe"), &self.t("template"), &self.t("template-help"), Value::Choice { names, at }))
     }
 
     fn dial(&self, id: &str) -> Option<&Dial> {
@@ -248,7 +266,7 @@ impl Menu {
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let (across, down) = (self.times("tiles_across"), self.times("tiles_down"));
         let mut facts: Vec<String> = self.state(&w.state, "generating").into_iter().collect();
-        facts.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
+        facts.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")).chain(w.notes.iter().cloned()));
         let story = Body::Story { title: format!("{across} × {down}").into(), text: plain(&facts.join("\n")).into(), pic };
         p = p.with("story", story);
         p.with("act", Body::Items(Items::new("symmetry-act", vec![self.main("done", "starts-done", Some(Sign::Check))]))).with("help", Body::Explain(2))
@@ -287,25 +305,29 @@ impl Menu {
             }
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
         }
+        // (behind "more" the map needs the room)
         let games = self.games_with_maps();
-        if games.len() > 1 {
+        if basic && games.len() > 1 {
             let at = games.iter().position(|x| *x == g.recipe.game).unwrap_or(0);
             let names = games.iter().map(|x| badge(tag(*x)).to_string()).collect();
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
         }
-        let entries = match basic {
+        let entries: Vec<Entry> = match basic {
             true => self.basics(),
-            false => w.dials.iter().filter(|d| !is_basic(d) && d.group == groups[at - 1]).map(|d| self.marked_entry(d)).collect(),
+            false => {
+                let dials = w.dials.iter().filter(|d| !is_basic(d) && d.group == groups[at - 1]);
+                self.template().filter(|_| at == 1).into_iter().chain(dials.map(|d| self.marked_entry(d))).collect()
+            }
         };
         p = p.with("main", Body::Options(entries.into()));
         let mut lines = Vec::new();
         if let Some(s) = self.state(&w.state, "generating") {
             lines.push(s);
         }
-        if g.recipe.sketch.is_some() {
+        if g.recipe.sketch.is_some() && basic {
             lines.push(self.t("has-sketch"));
         }
-        lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
+        lines.extend(w.facts.iter().filter(|_| basic).map(|(a, b)| format!("{a}: {b}")));
         if let Some(f) = w.fairness {
             lines.push(self.tw("fairness", &[("part", &f.to_string())]));
         }
@@ -313,6 +335,7 @@ impl Menu {
         if hidden > 0 {
             lines.push(self.tw("generator-changed", &[("n", &hidden.to_string())]));
         }
+        lines.extend(w.notes.iter().cloned());
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         p = p.with("story", Body::Story { title: g.recipe.seed.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
         let take = if g.for_editor { "generator-edit" } else { "generator-take" };
@@ -324,17 +347,6 @@ impl Menu {
             act.push(self.small("no-sketch", "no-sketch", Some(Sign::Rubber)));
         }
         p = p.with("act", Body::Items(Items::new("generator-act", act)));
-        if !basic && !w.presets.is_empty() {
-            // which one it is, or that it is none
-            let same = |v: &BTreeMap<String, Setting>| w.dials.iter().all(|d| self.setting(d) == *v.get(&d.id).unwrap_or(&d.usual));
-            let at = w.presets.iter().position(|(_, v)| same(v));
-            let mut names: Vec<String> = w.presets.iter().map(|(n, _)| self.text(&n.text)).collect();
-            if at.is_none() {
-                names.push(self.t("own-settings"));
-            }
-            let at = at.unwrap_or(names.len() - 1);
-            p = p.with("preset", Body::Pick(self.pick("recipe", "template", names, at)));
-        }
         let locks = w.dials.iter().map(|d| {
             Entry::new(self.id(&format!("lock:{}", d.id)), &self.text(&d.name), &self.t("lock-help"), Value::Switch(self.is_kept(d)))
         });

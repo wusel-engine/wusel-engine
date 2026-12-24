@@ -534,6 +534,8 @@ impl<'a> Maker<'a> {
         let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
+        // a map that is seen while somebody turns its settings stays in sight
+        let pictured = settings && has(&|p| p.slot == "story" && matches!(p.body, Body::Story { pic: Some(_), .. }));
         let act_less = self.act().is_none();
         // what is told is told on the right, unless something large is there
         let story_right = !(table || settings || own);
@@ -583,6 +585,8 @@ impl<'a> Maker<'a> {
             Body::Items(l) => l.items.is_empty() || p.slot == "bar" || self.act().is_some_and(|a| a.0 == p.slot),
             _ => false,
         });
+        // (the numbers of the games are short: all of them in one row, and more room for a picture)
+        let games = |p: &Part, k: &Pick| p.slot == "game" && pick_w(k, self.room).0 <= s.inner(wl);
         let below = if one_board || table { None } else { self.below(s.inner(wl)) };
         // on paper, which has no frame, they need no distance from it
         let words = Rc::new(std::cell::Cell::new(WORDS));
@@ -615,13 +619,13 @@ impl<'a> Maker<'a> {
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, most: f32::MAX, rank };
             match &p.body {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
-                Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 || drawer) && !lists => {
+                Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 && !games(p, k) || drawer) && !lists => {
                     // many parts: signs under each other
                     let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(if drawer { s.t } else { s.t.min(58.0).max(self.room.finger) }))).collect();
                     let n = signs.len() as f32;
                     let all = n * (s.t + 7.0) + 24.0;
                     // a contents page with a few lines is as long as these
-                    let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
+                    let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(if pictured { 3.0 } else { 4.5 } * s.t), 3.0) };
                     left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
                 }
                 Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, pick(k, false))),

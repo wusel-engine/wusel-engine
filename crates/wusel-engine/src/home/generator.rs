@@ -63,7 +63,8 @@ pub struct Workshop {
     wanted: bool,
     /// Not play, but work on it.
     edits: bool,
-    image: Option<Image>,
+    /// The newest pictures with their numbers. The page may ask for one after the next has come.
+    images: VecDeque<(u64, Image)>,
     /// Pictures on the graphics card, the oldest first.
     shown: VecDeque<Pic>,
 }
@@ -75,7 +76,22 @@ impl Default for Workshop {
         if let Err(e) = std::thread::Builder::new().name("random maps".into()).spawn(move || work(&asked, &send)) {
             log::error!("no thread for random maps: {e}");
         }
-        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, edits: false, image: None, shown: VecDeque::new() }
+        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, edits: false, images: VecDeque::new(), shown: VecDeque::new() }
+    }
+}
+
+impl Workshop {
+    fn keep(&mut self, number: u64, i: Image) {
+        self.images.push_back((number, i));
+        // (nobody asks for older ones any more)
+        if self.images.len() > 3 {
+            self.images.pop_front();
+        }
+    }
+
+    fn picture(&mut self, number: u64) -> Option<Image> {
+        let at = self.images.iter().position(|i| i.0 == number)?;
+        self.images.remove(at).map(|i| i.1)
     }
 }
 
@@ -447,7 +463,7 @@ impl Home {
         // (the page's recipe stays, its map is made again)
         (w.ready, w.wanted) = (None, false);
         let g = &mut self.menu.world.generator;
-        g.fairness = None;
+        (g.fairness, g.notes) = (None, Vec::new());
         g.facts = vec![(tr!("gen-size-of"), format!("{0} × {0}", key.size())), (tr!("gen-players-on"), key.players().to_string())];
         self.ask_for(Wish::Key(key));
     }
@@ -555,7 +571,7 @@ impl Home {
             match made {
                 Made::Drawn(i) => {
                     g.picture += 1;
-                    self.workshop.image = Some(i);
+                    self.workshop.keep(g.picture, i);
                 }
                 Made::Ready(m) => {
                     (g.state, g.fairness) = (Net::Ready, Some((100 - m.report.difference).clamp(0, 100) as u8));
@@ -571,12 +587,12 @@ impl Home {
                     ];
                     let notes: Vec<String> = m.notes.iter().map(|n| note(n, &g.dials)).collect();
                     let troubles = m.troubles.iter().map(|t| trouble(t.what));
-                    g.facts.extend(notes.into_iter().chain(troubles).map(|n| (tr!("gen-note"), n)));
+                    g.notes = notes.into_iter().chain(troubles).map(|n| format!("{}: {n}", tr!("gen-note"))).collect();
                     self.workshop.ready = Some(Playable::Map(m));
                     self.take_generated();
                 }
                 Made::World(path) => {
-                    (g.state, g.fairness) = (Net::Ready, None);
+                    (g.state, g.fairness, g.notes) = (Net::Ready, None, Vec::new());
                     let number = self.workshop.recipe.as_ref().map(|r| r.world().0).unwrap_or_default();
                     g.facts = vec![(tr!("gen-world-number"), number)];
                     if let Some(f) = wusel_catalog::format_of(&path, &wusel_catalog::FORMATS)
@@ -607,9 +623,9 @@ impl Home {
         self.fresh.push_back((pic, Image { w: p.width, h: p.height, rgba: p.rgba }));
     }
 
-    /// The newest picture, asked for by the page.
-    pub(super) fn generated_picture(&mut self, pic: Pic) {
-        let Some(i) = self.workshop.image.take() else { return };
+    /// A picture of the map that is made, asked for by the page.
+    pub(super) fn generated_picture(&mut self, pic: Pic, number: u64) {
+        let Some(i) = self.workshop.picture(number) else { return };
         self.ui.picture(pic, i.w as f32, i.h as f32);
         self.fresh.push_back((pic, i));
         self.workshop.shown.push_back(pic);
@@ -643,6 +659,17 @@ mod tests {
                 let v = &page.values[&d.id];
                 assert!(matches!((&d.kind, v), (DialKind::Switch, Setting::On(_)) | (DialKind::Choice(_), Setting::Name(_)) | (DialKind::Amount { .. }, Setting::Number(_))), "{}", d.id);
             }
+        }
+    }
+
+    #[test]
+    fn a_picture_is_still_there_when_the_next_has_come() {
+        let mut w = Workshop::default();
+        let i = |w: u32| Image { w, h: 1, rgba: vec![0; 4 * w as usize] };
+        (1..=4).for_each(|n| w.keep(n, i(n as u32)));
+        // (each once, in any order)
+        for (n, there) in [(3, true), (4, true), (4, false), (1, false), (2, true)] {
+            assert_eq!(w.picture(n).map(|i| i.w), there.then_some(n as u32), "{n}");
         }
     }
 

@@ -574,6 +574,7 @@ page-key-paste-help = Nimmt den Schlüssel aus der Zwischenablage.
 page-key-ours = Unser Generator
 page-key-ours-help = Mehr Einstellungen, und auch Karten für andere Spiele.
 page-template = Vorlage
+page-template-help = Fertige Einstellungen für alle Gruppen auf einmal.
 page-own-settings = Eigene
 page-locks = Behalten…
 page-locks-help = Einstellungen, die „Überrasch mich“ in Ruhe lässt.

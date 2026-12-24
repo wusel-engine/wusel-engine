@@ -575,6 +575,7 @@ page-key-paste-help = Toma la clave del portapapeles.
 page-key-ours = Nuestro generador
 page-key-ours-help = Más ajustes, y mapas para otros juegos también.
 page-template = Plantilla
+page-template-help = Ajustes ya preparados para todos los grupos a la vez.
 page-own-settings = Ajustes propios
 page-locks = Conservar…
 page-locks-help = Ajustes que «Sorpréndeme» deja en paz.

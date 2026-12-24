@@ -217,15 +217,13 @@ impl Menu {
                     _ => self.t(&format!("key-{list}-{n}")),
                 }
             };
-            // (how many players there can be depends on the rest)
-            let changed = if *list == "players" { key.players() != usual(&key).players() } else { at != place(&usual(&key), list).0 };
-            entries.push(Entry { changed, ..line(list, Value::Choice { names: (0..all).map(|n| name(n).into()).collect(), at }) });
+            entries.push(line(list, Value::Choice { names: (0..all).map(|n| name(n).into()).collect(), at }));
         }
         let all = teams(&key);
         if all.len() > 1 {
             let at = all.iter().position(|n| *n == k.teams).unwrap_or(0);
             let names = all.iter().map(|n| if *n == 0 { self.t("key-teams-none") } else { n.to_string() }.into()).collect();
-            entries.push(Entry { changed: at > 0, ..line("teams", Value::Choice { names, at }) });
+            entries.push(line("teams", Value::Choice { names, at }));
         }
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));

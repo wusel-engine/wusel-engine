@@ -578,6 +578,7 @@ page-key-paste-help = Берёт ключ из буфера обмена.
 page-key-ours = Наш генератор
 page-key-ours-help = Больше настроек и карты для других игр.
 page-template = Шаблон
+page-template-help = Готовые настройки сразу для всех групп.
 page-own-settings = Свои настройки
 page-locks = Закрепить…
 page-locks-help = Настройки, которые «Удиви меня» не трогает.
