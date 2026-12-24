@@ -42,7 +42,7 @@ impl Menu {
             press: self.t("press-to-join").into(),
             count: self.afar_count(&afar).into(),
             more: Rc::new(move |n| more.replace('\u{1}', &n.to_string()).into()),
-            says: self.host_chooses().unwrap_or_default().into(),
+            says: self.host_chooses().or_else(|| (w.host() && self.others()).then(|| self.t("party-open"))).unwrap_or_default().into(),
             help: self.t(if w.can.people > 1 { "people-add-help" } else { "person-help" }).into(),
             afar,
         }
@@ -78,6 +78,11 @@ impl Menu {
         let s = w.setup.as_ref().filter(|_| w.machine != 0 && w.lobby.chooses)?;
         let name = s.person(0, 0).map(|p| p.name.as_str()).or(s.machines.first().map(|m| m.name.as_str()))?;
         Some(self.tw("party-chooses", &[("name", name)]))
+    }
+
+    /// The people here look for something else to play, which others in the room may know.
+    pub fn is_choosing(&self) -> bool {
+        !["free", "starts", "people", "loading"].contains(&self.page())
     }
 
     /// Another machine and its people. One alone is a single row.
@@ -192,6 +197,9 @@ impl Menu {
         if here > 1 {
             act.push(self.small("leave", "people-leave", Some(Sign::Cross)));
         }
+        if self.world.together() && self.others() {
+            act.push(self.small("apart", if self.world.host() { "room-close" } else { "room-leave" }, Some(Sign::Globe)));
+        }
         Page::new("people", "people", &self.t("people"))
             .note(&note)
             .with("people", Body::People(People { id: self.id("seats"), columns, rows }))
@@ -207,6 +215,7 @@ impl Menu {
         }
         match name {
             "begin" => self.open(ui, "free"),
+            "apart" => self.ask_apart(ui, Vec::new()),
             "leave" => {
                 // whoever pressed it; the last one stays
                 if self.world.people.len() > 1 && self.world.people.iter().any(|p| p.seat == seat) {

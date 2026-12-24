@@ -32,6 +32,8 @@ struct Quad {
     @location(6) rim: vec4f,
     // 0 shape, 1 picture, 2 letter, 3 line: half its width, 1 if it goes up,
     // 4 mist: the rim is the size of its billows, and it is soft only outside
+    // 5 an edge of a letter: where it is and what lies `form.x` pixels to the
+    // upper left of it is not, or with `form.y` the other way round
     @location(7) kind: u32,
     // the place on the picture of nearness
     @location(8) more: vec4f,
@@ -55,7 +57,7 @@ struct Out {
 fn vs(@builtin(vertex_index) i: u32, q: Quad) -> Out {
     let corner = vec2f(f32(i & 1u), f32(i >> 1u));
     // room for the soft edge; letters are exactly their pixels
-    let grow = select(q.form.z + 1.0, 0.0, q.kind == 2u);
+    let grow = select(q.form.z + 1.0, 0.0, q.kind == 2u || q.kind == 5u);
     let p = q.at.xy - grow + corner * (q.at.zw + 2.0 * grow);
     let t = (p - q.at.xy) / max(q.at.zw, vec2f(0.001));
     var o: Out;
@@ -143,8 +145,19 @@ fn fs(v: Out) -> @location(0) vec4f {
     var c: vec4f;
     if kind == 2u {
         // light letters on dark look bolder than dark ones on light
-        let light = dot(v.fill.rgb, vec3f(0.3, 0.6, 0.1));
-        let a = pow(texel.a, mix(0.68, 1.05, light)) * v.fill.a;
+        var f = v.fill;
+        if v.form.y > 0.0 {
+            // metal: three colours over the height of a line
+            let t = clamp(v.more.y, 0.0, 1.0);
+            f = select(mix(v.fill2, v.rim, (t - v.form.y) / (1.0 - v.form.y)), mix(v.fill, v.fill2, t / v.form.y), t < v.form.y);
+        }
+        let light = dot(f.rgb, vec3f(0.3, 0.6, 0.1));
+        let a = pow(texel.a, mix(0.68, 1.05, light)) * f.a;
+        c = vec4f(linear(f.rgb) * a, a);
+    } else if kind == 5u {
+        let step = v.form.x * 0.7071 / vec2f(textureDimensions(tex));
+        let beside = textureSampleLevel(tex, smp, v.uv - step, 0.0).a;
+        let a = select(texel.a * (1.0 - beside), (1.0 - texel.a) * beside, v.form.y > 0.0) * v.fill.a;
         c = vec4f(linear(v.fill.rgb) * a, a);
     } else if kind == 3u {
         let a = v.at.xy + vec2f(0.0, v.form.y * v.at.w);

@@ -20,6 +20,8 @@ pub struct Item {
     pub node: Node,
     pub parent: usize,
     pub kids: Vec<usize>,
+    /// Ornaments, which need no room.
+    pub floats: Vec<usize>,
     pub rect: Rect,
     pub pad: Sides,
     /// Left out: there was no room for its column.
@@ -133,6 +135,7 @@ impl Tree {
             node,
             parent,
             kids: Vec::with_capacity(kids.len()),
+            floats: Vec::new(),
             rect: Rect::default(),
             pad: Sides::default(),
             gone: false,
@@ -155,8 +158,10 @@ impl Tree {
             heights: [(f32::NAN, 0.0); 2],
         });
         for k in kids {
+            let floats = k.float.is_some();
             let j = self.add(k, i);
-            self.items[i].kids.push(j);
+            let it = &mut self.items[i];
+            if floats { it.floats.push(j) } else { it.kids.push(j) }
         }
         i
     }
@@ -164,7 +169,7 @@ impl Tree {
     /// An item and everything in it: they follow each other.
     pub fn inside(&self, i: usize) -> std::ops::RangeInclusive<usize> {
         let mut last = i;
-        while let Some(k) = self.items[last].kids.last() {
+        while let Some(k) = self.items[last].kids.last().max(self.items[last].floats.last()) {
             last = *k;
         }
         i..=last
@@ -277,8 +282,7 @@ impl Lay<'_> {
             let it = &self.t.items[i];
             let n = &it.node;
             let mut p = n.pad.scaled(self.m.k);
-            if let Some(s) = n.plate {
-                let l = self.th.look(s);
+            if let Some(l) = self.th.box_of(n) {
                 if !n.tight {
                     p = p.plus(Sides::of(l.pad_x, l.pad_y).scaled(self.m.k));
                 }
@@ -357,7 +361,7 @@ impl Lay<'_> {
     fn control(&mut self, i: usize) -> (f32, f32) {
         let m = self.m;
         match &self.t.items[i].node.kind {
-            Kind::Switch(_) => (m.px(84.0).max(m.finger), m.px(84.0).max(m.finger)),
+            Kind::Switch(_) => (m.px(self.th.switch.w).max(m.finger), m.px(self.th.switch.w).max(m.finger)),
             Kind::Slider { unit, .. } => {
                 let number = if unit.is_empty() { 0.0 } else { m.px(110.0) };
                 (m.px(170.0) + number, m.px(300.0) + number)
@@ -465,7 +469,9 @@ impl Lay<'_> {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let w = if x.lines == 1 { self.fonts.width(&x.text, x.rich, &s) } else { self.fonts.word(&x.text, x.rich, &s) };
-                (w * s.min / s.size).ceil() + 1.0
+                let w = (w * s.min / s.size).ceil() + 1.0;
+                // it moves past if there is less
+                if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
             }
             Kind::Hint { .. } => self.natural_in(i),
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
@@ -638,7 +644,7 @@ impl Lay<'_> {
                 let rows = kids.len().saturating_sub(1).min(2) as f32;
                 (rows + 1.0) * m.target
             }
-            Kind::Switch(_) => m.px(44.0),
+            Kind::Switch(_) => m.px(self.th.switch.h),
             // inside a row it leaves room for the row's edge
             _ if self.t.items[i].target != i => (m.target - self.t.items[self.t.items[i].target].pad.high()).max(m.px(46.0)),
             _ => m.target,
@@ -683,6 +689,29 @@ impl Lay<'_> {
     pub fn place(&mut self, i: usize, at: Rect) {
         let at = at.snapped();
         self.t.items[i].rect = at;
+        self.place_kids(i);
+        for k in self.t.items[i].floats.clone() {
+            let Some(f) = self.t.items[k].node.float else { continue };
+            let (w, h) = (self.t.items[k].node.w, self.t.items[k].node.h);
+            let w = match w {
+                Len::Units(u) => self.m.px(u),
+                Len::Part(p) => at.w * p,
+                Len::Fill(_) => at.w,
+                Len::Fit => self.natural(k),
+            };
+            let h = match h {
+                Len::Units(u) => self.m.px(u),
+                Len::Part(p) => at.h * p,
+                Len::Fill(_) => at.h,
+                Len::Fit => self.height(k, w),
+            };
+            let x = at.x + at.w * f.at.0 - w * f.pin.0 + f.by.0 * self.m.k;
+            let y = at.y + at.h * f.at.1 - h * f.pin.1 + f.by.1 * self.m.k;
+            self.place(k, Rect::new(x, y, w, h));
+        }
+    }
+
+    fn place_kids(&mut self, i: usize) {
         let inner = self.t.items[i].inner();
         let kids = self.kids(i);
         let turned = self.turned(i, inner.w);

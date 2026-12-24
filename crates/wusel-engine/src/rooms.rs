@@ -17,6 +17,7 @@ use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
+use wusel_net::msg::Stand;
 use wusel_net::transport::{DynLink, LinkEvent, Transport};
 
 /// A match that people are arranging.
@@ -66,6 +67,23 @@ impl Room {
         match self {
             Room::Host { lobby, .. } => lobby.say(text),
             Room::Guest(g) => g.say(text),
+        }
+    }
+
+    /// How every machine is doing, by its number, and whether the host is
+    /// looking for something else to play.
+    pub fn stands(&self) -> (Vec<(u32, Stand)>, bool) {
+        match self {
+            Room::Host { lobby, .. } => (lobby.stands(), lobby.chooses()),
+            Room::Guest(g) => (g.stands.clone(), g.host_chooses),
+        }
+    }
+
+    /// Every frame: how this machine is doing. `chooses` counts for a host.
+    pub fn stand(&mut self, own: Stand, chooses: bool) {
+        match self {
+            Room::Host { lobby, .. } => lobby.stand(own, chooses),
+            Room::Guest(g) => g.stand(own),
         }
     }
 

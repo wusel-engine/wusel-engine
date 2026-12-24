@@ -498,7 +498,7 @@ pub fn people(p: &People, w: f32) -> Node {
         }
         r
     });
-    skin::people(&People { id: p.id, columns: columns.collect(), rows: rows.collect() })
+    skin::people_with(&People { id: p.id, columns: columns.collect(), rows: rows.collect() }, &|p| wusel_ui::party::house_cell(p, crate::party::sails(38.0)))
 }
 
 /// The button that opens a part that has no room: `behind:<slot>`. Its name
