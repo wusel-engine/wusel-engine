@@ -47,6 +47,11 @@ impl Ui {
         }
     }
 
+    /// Whether a control of a page shows a settler of this type.
+    pub(super) fn is_figure(&self, container: usize, k: &Control, stype: u16) -> bool {
+        matches!((k.width, k.height), (28..=32, 44..=50)) && self.figure(container, k) == Some(stype)
+    }
+
     /// The settler whose picture a control has in the original.
     fn figure(&self, container: usize, k: &Control) -> Option<u16> {
         let name = self.tname(k.tooltip);

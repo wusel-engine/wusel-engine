@@ -336,7 +336,7 @@ impl Desk {
         for _ in 0..7 {
             let kids = lay.t.items[i].kids.clone();
             let mut high = Vec::new();
-            for k in &kids {
+            for k in kids.iter() {
                 let w = lay.t.items[*k].rect.w;
                 high.push(lay.height(*k, w) / m.k);
             }

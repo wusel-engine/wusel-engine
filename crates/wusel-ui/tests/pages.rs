@@ -21,7 +21,7 @@ use wusel_input::{
     key::Key,
 };
 use wusel_ui::{
-    node::{Id, Len, column, id, label, rich, scroll},
+    node::{Id, Len, column, id, label, press, rich, scroll, space},
     screen::Screen,
     ui::{Event, Grip, Place, What},
 };
@@ -124,6 +124,32 @@ fn a_page_as_high_as_the_window_can_be_a_sheet() {
             d.wait(0.5);
         }
     }
+}
+
+/// With the first thing of a window one sees what stands above it, though nobody can go there.
+#[test]
+fn a_title_is_seen_with_the_first_thing_below_it() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show(KINDS[0]);
+    let button = |n: usize| press(Id::from("line").at(n), label("Line")).height(Len::Units(60.0));
+    let mut kids = vec![label("Title"), space().height(Len::Units(120.0))];
+    kids.extend((0..12).map(button));
+    let page = column(vec![scroll("window", column(kids).gap(8.0)).height(Len::Units(300.0))]).width(Len::Units(500.0));
+    d.ui.open_sheet("titled", page, None, Place::Center);
+    d.wait(0.5);
+    let title = |d: &Desk| d.ui.texts().iter().any(|t| &*t.text == "Title");
+    for _ in 0..3 {
+        d.push(1, B::Down);
+    }
+    d.wait(1.0);
+    assert!(!title(&d), "further down there is no room for it");
+    for _ in 0..4 {
+        d.push(1, B::Up);
+    }
+    d.wait(1.0);
+    assert_eq!(d.ui.focused(0).unwrap().id, Id::from("line").at(0));
+    assert!(title(&d));
 }
 
 /// A text in a place with room for more begins at its upper edge, whether it has one line or many.

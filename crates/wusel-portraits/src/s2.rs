@@ -38,6 +38,26 @@ pub fn standing(person: Person, nation: Nation) -> SettlerInfo {
     SettlerInfo { person, nation, carrying: None, direction: Direction::SouthWest, pose: Pose::Stand, armored: false, clothes: None, load: None }
 }
 
+/// A finished one, with nobody in it.
+pub fn house(name: &str, nation: Nation) -> Option<BuildingInfo> {
+    let own = (name == "Charburner").then_some(Own::Charburner);
+    Some(BuildingInfo { own, ..BuildingInfo::new(building(name)?, nation) })
+}
+
+pub fn sailing(nation: Nation) -> ShipInfo {
+    ShipInfo { nation, direction: Direction::SouthWest, sailing: true, loaded: false, expedition: false }
+}
+
+/// Every nation has shields of its own.
+pub fn good_of(name: &str, nation: Nation) -> Option<content::Good> {
+    Some(match (good(name)?, nation) {
+        (content::Good::ShieldRomans, Nation::Vikings) => content::Good::ShieldVikings,
+        (content::Good::ShieldRomans, Nation::Japanese) => content::Good::ShieldJapanese,
+        (content::Good::ShieldRomans, Nation::Africans) => content::Good::ShieldAfricans,
+        (good, _) => good,
+    })
+}
+
 pub struct Second {
     look: S2Look,
     color: [u8; 3],
@@ -57,8 +77,7 @@ fn nation(who: Who) -> Option<Nation> {
 
 impl Source for Second {
     fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
-        let own = (name == "Charburner").then_some(Own::Charburner);
-        let info = BuildingInfo { own, ..BuildingInfo::new(building(name)?, nation(who)?) };
+        let info = house(name, nation(who)?)?;
         let mut parts = Parts::default();
         self.look.building(&info, Moment::default(), &mut parts).then_some(())?;
         Portrait::of(&layers!(self.look, parts, self.color))
@@ -68,8 +87,7 @@ impl Source for Second {
         let nation = nation(who)?;
         let mut parts = Parts::default();
         let is_there = if name == SHIP {
-            let info = ShipInfo { nation, direction: Direction::SouthWest, sailing: true, loaded: false, expedition: false };
-            self.look.ship(&info, Moment::default(), &mut parts)
+            self.look.ship(&sailing(nation), Moment::default(), &mut parts)
         } else {
             self.look.settler(&standing(person(name)?, nation), Moment::default(), &mut parts)
         };
@@ -78,12 +96,7 @@ impl Source for Second {
     }
 
     fn good(&mut self, who: Who, name: &str) -> Option<Portrait> {
-        let good = match (good(name)?, nation(who)?) {
-            (content::Good::ShieldRomans, Nation::Vikings) => content::Good::ShieldVikings,
-            (content::Good::ShieldRomans, Nation::Japanese) => content::Good::ShieldJapanese,
-            (content::Good::ShieldRomans, Nation::Africans) => content::Good::ShieldAfricans,
-            (good, _) => good,
-        };
+        let good = good_of(name, nation(who)?)?;
         let mut parts = Parts::default();
         self.look.good(good, GoodPlace::Icon, &mut parts).then_some(())?;
         Portrait::of(&layers!(self.look, parts, self.color))
