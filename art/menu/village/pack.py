@@ -5,6 +5,7 @@ import json
 import os
 import sys
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 # boards that hang or stand before something; planks and the like lie flat on it
@@ -157,6 +158,50 @@ def shine(im, scale, day, day_scale, x, y):
     return ImageChops.add(im, land.crop((0, 0, *im.size)))
 
 
+# Where the light comes from in the evening, in pixels of the room: x, y, how far it reaches to the sides and up and down, how
+# bright, how white (or its colour), and how large the flame is that is seen, if there is one that does not burn at day.
+LIGHTS = {
+    "": [(350, 880, 850, 520, .8, .05, 0), (1300, 960, 1200, 400, .45, 0, 0)],
+    "hall": [(514, 600, 900, 760, .9, 0, 0), (1500, 900, 900, 500, .5, 0, 0), (330, 900, 600, 400, .4, .2, 0)],
+    "store": [(558, 178, 820, 860, .9, .1, 15), (900, 980, 1300, 420, .6, 0, 0)],
+    "armoury": [(556, 305, 900, 820, .95, 0, 0), (1100, 960, 1100, 420, .6, .05, 0), (300, 900, 560, 420, .45, .1, 0)],
+    "treasury": [(526, 640, 900, 800, .95, 0, 0), (1400, 960, 1000, 460, .6, 0, 0)],
+    "gate": [(538, 590, 900, 780, .95, 0, 0), (1400, 960, 1000, 460, .5, 0, 0)],
+    "lab": [(185, 900, 620, 560, .9, (90, 255, 130), 0), (185, 1020, 460, 260, .8, 0, 0), (1150, 960, 1200, 480, .65, .05, 0)],
+    "toolmaker": [(330, 860, 760, 700, .95, 0, 0), (1250, 960, 1000, 460, .55, 0, 0)],
+    "inn": [(700, 190, 760, 760, .8, .1, 15), (1560, 190, 760, 760, .8, .1, 15), (1050, 960, 1300, 460, .7, 0, 0), (270, 860, 420, 420, .45, 0, 0)],
+}
+
+
+# how dark a room is in the evening: `dusk` in rooms.rs
+DUSK = (0x4A, 0x50, 0x88)
+
+
+def lit(im, lights, wide=1200):
+    """What the lamps of a room light up, added to its darkened picture in the evening: the picture itself, warmer, round each
+    of them."""
+    im = im.convert("RGB").resize((wide, round(wide * im.height / im.width)), Image.LANCZOS)
+    k, out = wide / 2400, Image.new("RGB", im.size)
+    for x, y, rx, ry, power, white, flame in lights:
+        near = Image.new("L", (im.width // 4, im.height // 4), 0)
+        d = ImageDraw.Draw(near)
+        for i in range(60):                                # weaker with the distance
+            q = (1 - i / 60) * k / 4
+            d.ellipse((x * k / 4 - rx * q, y * k / 4 - ry * q, x * k / 4 + rx * q, y * k / 4 + ry * q), fill=round(255 * power * (i / 59) ** 1.5))
+        near = near.filter(ImageFilter.GaussianBlur(3)).resize(im.size, Image.BICUBIC)
+        warm = white if isinstance(white, tuple) else tuple(round(a + (b - a) * white) for a, b in zip((255, 168, 88), (255, 236, 210)))
+        out = ImageChops.add(out, Image.composite(ImageChops.multiply(im, Image.new("RGB", im.size, warm)), Image.new("RGB", im.size), near))
+        if flame:                                          # what burns there, and its halo
+            for size, soft, color in ((flame * 5, flame * 2, (70, 38, 12)), (flame, flame * .4, (255, 214, 130))):
+                spot = Image.new("RGB", im.size)
+                ImageDraw.Draw(spot).ellipse(((x - size) * k, (y - size) * k, (x + size) * k, (y + size) * k), fill=color)
+                out = ImageChops.add(out, spot.filter(ImageFilter.GaussianBlur(soft * k)))
+    # the card adds light, not the numbers of a file: what gives the same together with the dark room
+    dark, more = np.asarray(im) / 255 * np.array(DUSK) / 255, np.asarray(out) / 255
+    more = (np.clip(dark + more, 0, 1) ** 2.2 - dark ** 2.2) ** (1 / 2.2)
+    return Image.fromarray((more * 255).round().astype("uint8"))
+
+
 def start(src, out, name, scale, crops, quality, wide=0, gain=0, fire=None):
     """One render with land around the page: a picture for each shape of window. crops: name -> x, y, w, h in pixels of it at
     100 percent."""
@@ -222,6 +267,8 @@ def main():
             # a few pixels, shown until the file is read
             tiny = im.convert("RGB").resize((48, max(1, round(48 * im.height / im.width))), Image.LANCZOS)
             tiny.save(os.path.join(out, n + ".tiny.webp"), quality=70, method=6)
+            lit(im, LIGHTS.get(n, LIGHTS[""])).save(os.path.join(out, n + "-lamps.webp"), quality=80, method=6)
+            total += os.path.getsize(os.path.join(out, n + "-lamps.webp"))
         total += os.path.getsize(to)
         print(f"{n:20} {im.width}x{im.height} {os.path.getsize(to) / 1024:7.0f} kB")
     print(f"together {total / 1048576:.2f} MB")
