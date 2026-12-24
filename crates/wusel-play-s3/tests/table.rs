@@ -194,7 +194,8 @@ fn all_pages() {
 /// Pages of units: soldiers, specialists, mages, ships, donkeys.
 #[test]
 fn units() {
-    let mut state = settlement(2, 40);
+    // (without a war, in which all of them may fall)
+    let mut state = settlement(2, 0);
     use MovableKind::*;
     for kind in [Pioneer, Geologist, Thief] {
         trial::train(&mut state, 0, kind, 2);
@@ -223,7 +224,7 @@ fn units() {
 /// Machines of war have a page of their own, and with soldiers around only those are chosen.
 #[test]
 fn machines() {
-    let mut state = settlement(2, 40);
+    let mut state = settlement(2, 0);
     let army = state.movables.iter().filter(|m| m.player == 0 && m.visible && m.kind.is_soldier()).map(|m| m.id);
     let army: Vec<_> = army.take(3).collect();
     assert_eq!(army.len(), 3);
