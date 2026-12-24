@@ -1,7 +1,7 @@
 //! Host and guest lockstep sessions.
 
-use crate::lobby::Countdown;
-use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, encode, frames};
+use crate::lobby::{BEAT, Countdown};
+use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, Stand, compress, decompress, encode, frames};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
@@ -878,6 +878,12 @@ pub struct GuestSession<T: Transport> {
     /// People at this machine who could not begin where they wanted, and why
     /// not.
     pub refused: Vec<(u8, No)>,
+    /// How every machine of the room is doing, by its number, …
+    pub stands: Vec<(u32, Stand)>,
+    /// … and that the host is looking for something else to play.
+    pub host_chooses: bool,
+    /// What the host heard from us last, and when.
+    told: Option<(Stand, Instant)>,
     countdown: Option<Countdown>,
     pub chat: Vec<(String, String)>,
     /// The link to the host is down; the next peer to join is taken as the
@@ -919,6 +925,9 @@ impl<T: Transport> GuestSession<T> {
             land: None,
             spots: None,
             refused: Vec::new(),
+            stands: Vec::new(),
+            host_chooses: false,
+            told: None,
             countdown: None,
             chat: Vec::new(),
             host_lost: false,
@@ -981,6 +990,16 @@ impl<T: Transport> GuestSession<T> {
     fn hello(&mut self) {
         self.send(&Msg::Hello { protocol: PROTOCOL, game_version: self.game_version.clone() });
         self.wish(Wish::Files { games: wusel_match::files::installed() });
+    }
+
+    /// Before the match, every frame: how the people at this machine are
+    /// doing. The host hears it when it changes, and now and then.
+    pub fn stand(&mut self, own: Stand) {
+        let now = Instant::now();
+        if self.game.is_none() && self.told.is_none_or(|(s, at)| s != own || now.duration_since(at) >= BEAT) {
+            self.told = Some((own, now));
+            self.send(&Msg::Stand(own));
+        }
     }
 
     /// Before the match: what a person at this machine wants.
@@ -1099,6 +1118,7 @@ impl<T: Transport> GuestSession<T> {
                     Err(e) => log::warn!("the land from the host: {e}"),
                 },
                 Msg::NoStart { local, why } => self.refused.push((local, why)),
+                Msg::Stands { chooses, stands } => (self.host_chooses, self.stands) = (chooses, stands),
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => self.paused = by,
                 Msg::Options { values } => self.options = Some(values),

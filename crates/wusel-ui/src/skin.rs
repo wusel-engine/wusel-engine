@@ -552,9 +552,19 @@ pub fn options_list(all: &Rc<[Entry]>, _room: &Room) -> Node {
 }
 
 pub fn people(p: &People) -> Node {
+    people_with(p, &|_| None)
+}
+
+/// The same with a picture of the skin's own in the first column of some rows: of another machine
+/// ([`Who::House`](crate::page::Who)), or of whoever sits there. At most 44 units high.
+pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node {
     let rows = p.rows.iter().map(|r| {
         let mut mine = r.seat;
+        let mut own = first(r);
         let cells = r.cells.iter().zip(&p.columns).map(|(c, column)| {
+            if let Some(n) = own.take() {
+                return n;
+            }
             let mut n = cell(c);
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;

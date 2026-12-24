@@ -254,7 +254,7 @@ impl Menu {
             (What::Press, "join-code") => {
                 let code = self.at.online.code.trim().to_string();
                 ui.notify(&self.t("joining"), 4.0);
-                self.out(Out::JoinCode(code));
+                self.out_alone(ui, Out::JoinCode(code));
             }
             (What::Press, "host") => {
                 // the first kind of room that others can find
@@ -318,7 +318,7 @@ impl Menu {
                     return self.error(ui, &why);
                 }
                 ui.notify(&self.t("joining"), 4.0);
-                self.out(if what == "join" { Out::Join(r.id) } else { Out::Watch(r.id) });
+                self.out_alone(ui, if what == "join" { Out::Join(r.id) } else { Out::Watch(r.id) });
             }
             "accept" if net.incoming.iter().any(|r| r.0 == id) => self.out(Out::AnswerFriend { id, yes: true }),
             "accept" => {}

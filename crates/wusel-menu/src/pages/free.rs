@@ -596,7 +596,7 @@ impl Menu {
                 p = p.with("say", self.search("say", &self.at.free.say, "chat-hint"));
             }
         }
-        if let Some(s) = self.state(&w.lobby.state, "room-opening").filter(|_| w.together()) {
+        if let Some(s) = self.state(&w.lobby.state, "room-opening").filter(|_| w.together()).or_else(|| self.host_chooses()) {
             p = p.note(&s);
         }
         let mut more = Vec::new();
