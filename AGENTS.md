@@ -286,6 +286,8 @@ every `Link`.
 - Seen as another player, everything is that player's, also the panels: `Table` keeps a set for each
   person, `Scene::dress` (`ui/another.rs`) changes those of Settlers IV. The debug view
   (`debug_view.rs`) looks around the same way. With the whole map the panels of the last one stay.
+  If that player plays another game of a mixed match, `screens.rs` hands the match over to the screen
+  of that game; the other one waits. (Several people at one screen stay with the first game's.)
 - Playing on (`wusel_net::again`, `setup/take.rs`, the engine's `again.rs`): with `Show::from` in the
   set-up everybody chooses one of the settlements of that moment (`Setup::keeper` says who has it),
   `Setup::go_on` makes the match, and `HostLobby::start` starts it as any other. The match keeps the
