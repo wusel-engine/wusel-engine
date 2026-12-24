@@ -126,7 +126,7 @@ fn main() -> anyhow::Result<()> {
             let t = UdpGuest::connect(addr, "duel-guest", &identity, Duration::from_secs(10))?;
             let host_peer = t.host_peer().expect("connected");
             let mut g = GuestSession::new(t, host_peer, "udp_duel", rules()?);
-            let mut asked = false;
+            let (mut asked, mut gave_up) = (false, false);
             let war = args.get(4).is_some_and(|a| a == "war");
             let deadline = Instant::now() + Duration::from_secs(ticks as u64 * MS_PER_TICK as u64 / 1000 + 60);
             while g.game.as_ref().is_none_or(|gm| gm.tick() < ticks) && Instant::now() < deadline {
@@ -145,7 +145,9 @@ fn main() -> anyhow::Result<()> {
                 while g.game.as_ref().is_some_and(|gm| gm.tick() < ticks) && g.try_tick() {
                     let gm = g.game.as_ref().unwrap();
                     let (tick, player) = (gm.tick(), g.player);
-                    if war && tick + 200 == ticks {
+                    if war && !gave_up && tick + 200 >= ticks {
+                        gave_up = true;
+                        println!("gives up at tick {tick}");
                         g.command(Command::GiveUp { player });
                     } else if war && tick % 420 == 100 {
                         let order = to_war(gm.s4().expect("this game"), player);

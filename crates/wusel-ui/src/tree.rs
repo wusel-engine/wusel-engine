@@ -89,9 +89,12 @@ impl Tree {
         let mut t = Tree::default();
         t.add(root, NONE);
         for i in 0..t.items.len() {
-            if t.items[i].node.holds
-                && let Some(j) = t.inside(i).find(|j| *j != i && t.items[*j].can_focus())
-            {
+            if !t.items[i].node.holds {
+                continue;
+            }
+            let some = |t: &Tree, which: fn(&Item) -> bool| t.inside(i).find(|j| *j != i && which(&t.items[*j]));
+            // (one that is off belongs to its row as well, which says why)
+            if let Some(j) = some(&t, Item::can_focus).or_else(|| some(&t, |x| x.node.press || is_control(&x.node.kind))) {
                 t.items[j].target = i;
                 if t.items[j].node.help.is_empty() {
                     t.items[j].node.help = t.items[i].node.help.clone();
@@ -1144,6 +1147,20 @@ mod tests {
         assert_eq!(whole(vec![33.4; 5]).iter().sum::<f32>(), 167.0);
         assert_eq!([0, 1, 2].map(|n| cell(n, 3, 100.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 28.0)]);
         assert_eq!([0, 1, 2].map(|n| cell(n, 3, 101.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 29.0)]);
+    }
+
+    /// A setting that is off is as high as the others, and whoever goes there can read why.
+    #[test]
+    fn what_is_off_says_why() {
+        use crate::node::{id, label, switch, turning};
+        for (off, help) in [(false, ""), (false, "Why"), (true, "Why"), (true, "")] {
+            let row = Node { holds: true, ..turning(vec![label("Name"), switch(true).id("one")]) }.off(off).help(help);
+            let t = Tree::new(row);
+            let i = t.find(id("one")).unwrap();
+            assert_eq!((t.items[i].target, t.items[0].mark), (0, i), "{off} {help:?}");
+            assert_eq!(&*t.items[i].node.help, help);
+            assert_eq!(t.items[i].can_focus(), !off || !help.is_empty(), "{off} {help:?}");
+        }
     }
 
     #[test]
