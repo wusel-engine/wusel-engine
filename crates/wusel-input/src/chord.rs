@@ -239,10 +239,22 @@ impl Chord {
 
     /// For people: with the labels of their own keyboard and controller.
     pub fn label(&self, labels: &Labels, pad: PadKind) -> String {
+        self.words(labels, pad, &|_| None)
+    }
+
+    /// The same in their language. `say`: what is called differently there, by the name it has
+    /// in the player's file (`Space`, `Shift`, `MouseLeft`).
+    pub fn words(&self, labels: &Labels, pad: PadKind, say: &dyn Fn(&str) -> Option<String>) -> String {
         let mut parts: Vec<String> =
-            Mods::ALL.iter().filter(|m| self.mods.has(m.0)).map(|m| m.1.to_string()).collect();
+            Mods::ALL.iter().filter(|m| self.mods.has(m.0)).map(|m| say(m.1).unwrap_or(m.1.into())).collect();
         parts.extend(self.holds().map(|b| pad.label(b).to_string()));
-        parts.push(match self.input {
+        let known = match self.input {
+            // (what is written on a key that types something is the same in every language)
+            Input::Key(k) if labels.char_of(k).is_some() => None,
+            Input::Char(_) => None,
+            input => say(&input_name(input)),
+        };
+        parts.push(known.unwrap_or_else(|| match self.input {
             Input::Key(k) => labels.label(k),
             Input::Char(c) => c.to_uppercase().collect(),
             Input::Mouse(MouseButton::Left) => "Left click".into(),
@@ -254,7 +266,7 @@ impl Chord {
             Input::Pad(b) => pad.label(b).into(),
             Input::Stick(Stick::Left, d) => format!("Left stick {}", dir_name(d).to_lowercase()),
             Input::Stick(Stick::Right, d) => format!("Right stick {}", dir_name(d).to_lowercase()),
-        });
+        }));
         parts.join(" + ")
     }
 }
@@ -303,6 +315,22 @@ mod tests {
             }
         }
         assert_eq!(Chord::parse_list(&Chord::list_text(&all)), Some(all));
+    }
+
+    #[test]
+    fn keys_in_words() {
+        let german = |name: &str| match name {
+            "Shift" => Some("Umschalt".to_string()),
+            "Space" => Some("Leertaste".into()),
+            "MouseLeft" => Some("Linksklick".into()),
+            "KeyA" => Some("never asked".into()),
+            _ => None,
+        };
+        let mut labels = Labels::default();
+        labels.learn(crate::key::Key::KeyA, 'q');
+        let of = |c: &str| Chord::parse(c).unwrap().words(&labels, PadKind::Xbox, &german);
+        assert_eq!(["Shift+Space", "MouseLeft", "KeyA", "'q'", "Ctrl+F5"].map(of), ["Umschalt + Leertaste", "Linksklick", "Q", "Q", "Ctrl + F5"]);
+        assert_eq!(Chord::parse("Shift+Space").unwrap().label(&labels, PadKind::Xbox), "Shift + Space");
     }
 
     #[test]
