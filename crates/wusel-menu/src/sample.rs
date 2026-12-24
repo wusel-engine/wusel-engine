@@ -652,11 +652,12 @@ pub fn room_world() -> World {
     w
 }
 
-/// A match of a hundred, in teams of all sizes, and what the page after it says.
+/// A match of a hundred on a map that is repeated, in teams of all sizes, and what the page
+/// after it says.
 pub fn crowd_world() -> World {
     let mut w = room_world();
     if let Some(s) = &mut w.setup {
-        s.set_places(100);
+        s.set_repeat(6, 3, false);
         s.fill(&Computer::new("bertha", 2));
         s.share_teams(8);
         s.set_computer(77, None);

@@ -90,7 +90,7 @@ pub fn sizes() -> Vec<(&'static str, Screen)> {
 /// `list:3` is a line of a list.
 pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
     let mut all: Vec<(String, &str, &[&str])> = KINDS.iter().filter(|k| !["mind", "files"].contains(k)).map(|k| (k.to_string(), *k, &[][..])).collect();
-    let more: [(&str, &str, &[&str]); 20] = [
+    let more: [(&str, &str, &[&str]); 21] = [
         ("empty-start", "start", &[]),
         ("empty-campaigns", "campaigns", &[]),
         ("empty-maps", "maps", &[]),
@@ -110,6 +110,7 @@ pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
         ("twelve-options", "options", &[]),
         ("crowd-free", "free", &[]),
         ("crowd-all", "free", &["behind:*", "everybody"]),
+        ("crowd-repeat", "repeat", &[]),
         ("crowd-end", "result", &[]),
     ];
     all.extend(more.into_iter().map(|m| (m.0.to_string(), m.1, m.2)));
