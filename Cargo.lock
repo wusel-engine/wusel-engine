@@ -5048,6 +5048,7 @@ dependencies = [
  "winit",
  "wusel-formats-s1",
  "wusel-formats-s2",
+ "wusel-formats-s3",
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",

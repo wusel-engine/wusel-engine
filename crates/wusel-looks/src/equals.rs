@@ -792,8 +792,11 @@ pub fn terrain_s3(landscape: Landscape, terrain: u8) -> Equal<Soil> {
             12 | 13 => Same(tinted("mountain", T::Mountain, [190, 165, 140])),
             3 => Near(tinted("mountain", T::Mountain, [80, 75, 85]), "cold lava with many stones"),
             4 | 7 => Same(tinted("desert", T::Desert, [225, 200, 190])),
-            5 | 6 | 19 => Composed(tinted("water", T::Water3, [190, 170, 75]), "moor: brown green water"),
-            14 => Near(tinted("dry earth", T::DryEarth, [215, 215, 185]), "light steppe"),
+            5 | 6 | 19 => Composed(
+                tinted("murky water", T::FlattenedDesert, [140, 205, 255]),
+                "moor: smooth earth in brown green that moves like water",
+            ),
+            14 => Near(tinted("dry earth", T::Flattened, [225, 245, 255]), "light steppe"),
             18 => Near(tinted("mud", T::Mud, [150, 165, 160]), "alpine pasture"),
             _ => LAVA,
         },

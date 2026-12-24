@@ -28,7 +28,7 @@ struct Textures {
 }
 
 fn is_water(soil: &Soil) -> bool {
-    (Three::Water8.texture()..=Three::Water1.texture()).contains(&(soil.page as u16))
+    soil.name == "murky water" || (Three::Water8.texture()..=Three::Water1.texture()).contains(&(soil.page as u16))
 }
 
 fn is_lava(soil: &Soil) -> bool {
