@@ -10,10 +10,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 const QUARTER: i32 = 46;
+/// Sites a village begins with, and those it always has.
+const SITES: usize = 50;
+const OPEN: usize = 15;
 
 struct Town {
     s: State,
-    sites: Vec<BuildingId>,
+    /// Sites and houses that were sites, by village.
+    sites: Vec<Vec<BuildingId>>,
+    corners: Vec<Pos>,
+    height: i32,
+    rnd: Rnd,
     trees: Vec<Pos>,
     stones: Vec<Pos>,
     ores: Vec<(Pos, Resource)>,
@@ -30,10 +37,11 @@ impl Rnd {
 
 fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
     use BuildingKind::*;
-    let columns = ((f64::from(villages).sqrt() * 0.6).ceil() as i32).max(1);
+    let height = if villages > 14 { 58 } else { 80 };
+    let columns = ((f64::from(villages).sqrt() * 0.75).ceil() as i32).max(1);
     let rows = (villages + columns - 1) / columns;
-    let size = (columns * 3 * QUARTER + 40).max(rows * QUARTER + 40).max(200);
-    let corner = |v: i32| at(20 + v % columns * 3 * QUARTER, 20 + v / columns * QUARTER);
+    let size = (columns * 3 * QUARTER + 40).max(rows * height + 40).max(200);
+    let corner = |v: i32| at(20 + v % columns * 3 * QUARTER, 20 + v / columns * height);
     let (mut trees, mut stones, mut ores, mut water) = (Vec::new(), Vec::new(), Vec::new(), BTreeSet::new());
     for v in 0..villages {
         let (wood, food, rock) = (corner(v), corner(v).plus((QUARTER, 0)), corner(v).plus((2 * QUARTER, 0)));
@@ -52,12 +60,12 @@ fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
     });
     let players = vec![Player::new(people_kind, 0), Player::new(People::Asian, 1)];
     let mut s = State::new(land, players, Options { players_lose: false, last_team_wins: false, transport_order: order, ..Default::default() }, 7);
-    let mut sites = Vec::new();
-    let mut rnd = Rnd(1);
+    let mut rnd = Rnd(2);
     s.with(|w| {
         w.take_tiles(0, &(4..size - 4).flat_map(|y| (4..size - 4).map(move |x| at(x, y))).collect::<Vec<_>>());
     });
-    let mut t = Town { s, sites: Vec::new(), trees, stones, ores };
+    let corners = (0..villages).map(corner).collect();
+    let mut t = Town { s, sites: vec![Vec::new(); villages as usize], corners, height, rnd: Rnd(1), trees, stones, ores };
     t.renew();
     let s = &mut t.s;
     for (kind, target) in [(MovableKind::Bricklayer, 40 * villages), (MovableKind::Digger, 10 * villages)] {
@@ -100,20 +108,7 @@ fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
                 stock(w, food.plus((40, 6)), good, 16);
             }
         }
-        let want = [
-            SmallResidence, Lumberjack, SmallResidence, Sawmill, MediumResidence, Forester, Mill, SmallResidence, Stonecutter, Baker,
-            MediumResidence, Forester, IronMelt, SmallResidence, Slaughterhouse,
-        ];
         for v in 0..villages {
-            for k in 0..50 {
-                for _ in 0..20 {
-                    let near = corner(v).plus((rnd.below(3 * QUARTER), 4 + rnd.below(QUARTER - 4)));
-                    if let Some(id) = house(w, want[k % want.len()], near, 8, false) {
-                        sites.push(id);
-                        break;
-                    }
-                }
-            }
             for (kind, n) in [(MovableKind::Bricklayer, 40), (MovableKind::Digger, 10), (MovableKind::Bearer, carriers + 32)] {
                 for _ in 0..n {
                     let near = corner(v).plus((rnd.below(3 * QUARTER), rnd.below(QUARTER)));
@@ -123,11 +118,50 @@ fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
             }
         }
     });
-    t.sites = sites;
+    (0..villages as usize).for_each(|v| t.wishes(v, SITES));
     t
 }
 
 impl Town {
+    /// The player wants more houses, all at once. They stay empty: as many people as before.
+    fn wishes(&mut self, village: usize, n: usize) {
+        use BuildingKind::*;
+        let want = [SmallResidence, MediumResidence, SmallResidence, BigResidence, MediumResidence];
+        for _ in 0..n {
+            let kind = want[self.sites[village].len() % want.len()];
+            for _ in 0..20 {
+                let near = self.corners[village].plus((self.rnd.below(3 * QUARTER), 4 + self.rnd.below(self.height - 4)));
+                let placed = self.s.with(|w| {
+                    let p = rings(near, 0, 8).find(|&p| w.can_build(0, kind, p))?;
+                    let id = w.add_building(0, kind, p, false)?;
+                    if let Some(Part::Residence(r)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) {
+                        r.settlers = u8::MAX;
+                    }
+                    Some(id)
+                });
+                if let Some(id) = placed.flatten() {
+                    self.sites[village].push(id);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Now and then; returns how many houses were built.
+    fn go_on(&mut self) -> usize {
+        let mut all = 0;
+        for v in 0..self.sites.len() {
+            let stand = |id: &&BuildingId| self.s.buildings.get(**id).is_some_and(|b| b.is_finished());
+            let done = self.sites[v].iter().filter(stand).count();
+            all += done;
+            let open = self.sites[v].len() - done;
+            if open < OPEN {
+                self.wishes(v, OPEN - open);
+            }
+        }
+        all
+    }
+
     /// Forests grow again, rock never becomes empty.
     fn renew(&mut self) {
         let Town { s, trees, stones, ores, .. } = self;
@@ -154,6 +188,7 @@ fn haul_bench() {
     let (mut trips, mut to_pile, mut loaded, mut idle, mut samples) = (0u64, 0u64, 0u64, 0u64, 0u64);
     let mut lacks: BTreeMap<(BuildingId, Good), u32> = BTreeMap::new();
     let mut waits: Vec<u32> = Vec::new();
+    let mut stand = 0;
     let (begin, mut worst) = (Instant::now(), Duration::ZERO);
     for tick in 1..=minutes * 60 * 40 {
         let b = Instant::now();
@@ -182,25 +217,27 @@ fn haul_bench() {
             samples += 1;
         }
         if tick % 200 == 0 {
-            let mut now = BTreeSet::new();
+            // who lacks a good that is not even on its way, and whether it lies somewhere
+            let mut now = BTreeMap::new();
             t.s.with(|w| {
+                let there: BTreeSet<(PartitionId, Good)> = w.s.economy.offers.iter().filter(|(_, o)| o.amount > o.promised).map(|(_, o)| (w.partition_at(o.at), o.good)).collect();
                 for (_, r) in w.s.economy.requests.iter() {
                     let wanted = r.missing.is_none_or(|m| m > r.coming) && r.stock.is_none();
                     let works = r.missing.is_some() || w.s.buildings.get(r.building).is_some_and(|b| b.worker.is_some());
                     if wanted && works && r.coming == 0 && w.stack_size(r.at, r.good) == 0 {
-                        now.insert((r.building, r.good));
+                        now.insert((r.building, r.good), there.contains(&(w.partition_at(r.at), r.good)));
                     }
                 }
             });
-            lacks.retain(|k, since| {
-                let still = now.contains(k);
+            lacks.retain(|k, waited| {
+                let still = now.contains_key(k);
                 if !still {
-                    waits.push(tick - *since);
+                    waits.push(*waited);
                 }
                 still
             });
-            now.into_iter().for_each(|k| _ = lacks.entry(k).or_insert(tick));
-            let stand = t.sites.iter().filter(|&&b| t.s.buildings.get(b).is_some_and(|b| b.is_finished())).count();
+            now.into_iter().for_each(|(k, lies)| *lacks.entry(k).or_insert(0) += if lies { 200 } else { 0 });
+            stand = t.go_on();
             for &m in marks.iter().filter(|&&m| stand >= m) {
                 when.entry(m).or_insert(tick);
             }
@@ -208,10 +245,10 @@ fn haul_bench() {
         if tick % (15 * 2400) == 0 || tick == minutes * 2400 {
             let produced = &t.s.players[0].statistics.produced;
             let sum = |goods: &[Good]| goods.iter().map(|g| produced[g.index()]).sum::<u32>();
-            let stand = |done: bool| t.s.buildings.iter().filter(|b| b.is_finished() == done).count();
+            let count = |done: bool| t.s.buildings.iter().filter(|b| b.is_finished() == done).count();
             let m = tick / 2400;
             out += &format!(
-                " all{m}={} boards{m}={} stone{m}={} food{m}={} bars{m}={} tools{m}={} weapons{m}={} houses{m}={} sites{m}={} people{m}={}",
+                " all{m}={} built{m}={stand} boards{m}={} stone{m}={} food{m}={} bars{m}={} tools{m}={} weapons{m}={} houses{m}={} sites{m}={} people{m}={}",
                 produced.iter().sum::<u32>(),
                 sum(&[Good::Plank]),
                 sum(&[Good::Stone]),
@@ -219,8 +256,8 @@ fn haul_bench() {
                 sum(&[Good::Iron, Good::Gold]),
                 sum(&Good::TOOLS),
                 sum(&Good::WEAPONS),
-                stand(true),
-                stand(false),
+                count(true),
+                count(false),
                 t.s.movables.len(),
             );
         }
@@ -229,7 +266,8 @@ fn haul_bench() {
         out += &format!(" t{m}={}", when.get(&m).map_or("-".into(), |t| (t / 40).to_string()));
     }
     let end = minutes * 2400;
-    waits.extend(lacks.values().map(|&s| end - s));
+    waits.extend(lacks.values().copied());
+    waits.retain(|&t| t > 0);
     waits.sort_unstable();
     let share = |per: usize| waits.get(waits.len().saturating_sub(1) * per / 100).copied().unwrap_or(0) / 40;
     let mean = waits.iter().map(|&x| u64::from(x)).sum::<u64>() / waits.len().max(1) as u64 / 40;

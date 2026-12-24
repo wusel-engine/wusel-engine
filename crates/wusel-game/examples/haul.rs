@@ -20,8 +20,11 @@ use wusel_game::rules::Rules;
 use wusel_game::world::{flag, ground};
 
 const GRASS: u8 = ground::GRASS;
-/// Side of the square of one quarter; a village has three of them in a row.
+/// Width of one quarter; a village has three of them in a row.
 const QUARTER: i32 = 46;
+/// Sites a village begins with, and those it always has.
+const SITES: usize = 50;
+const OPEN: usize = 15;
 
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -30,10 +33,11 @@ fn main() -> anyhow::Result<()> {
     let rules = Arc::new(Rules::load(&data, false)?);
     match a[..] {
         ["town", order, tribe, villages, carriers, minutes] => {
-            let mut g = Town::new(rules, tribe.parse()?, villages.parse()?, carriers.parse()?)?;
-            set_order(&mut g.g, order)?;
+            let mut t = Town::new(rules, tribe.parse()?, villages.parse()?, carriers.parse()?)?;
+            set_order(&mut t.g, order)?;
             let name = format!("town order={order} tribe={tribe} villages={villages} carriers={carriers}");
-            run(g.g, &g.sites, Some(&g.fields), villages.parse()?, minutes.parse()?, &name);
+            let g = std::mem::replace(&mut t.g, Game::from_map_with_tribes(&small(), t.rules.clone(), &[0])?);
+            run(g, Some(t), villages.parse()?, minutes.parse()?, &name);
         }
         ["computers", order, map, minutes] => {
             let path = std::path::PathBuf::from(map);
@@ -49,11 +53,16 @@ fn main() -> anyhow::Result<()> {
             let n = g.players.len() as u8;
             (1..=n).for_each(|p| g.set_ai(p, 2));
             let name = path.file_stem().unwrap_or_default().to_string_lossy().replace(' ', "_");
-            run(g, &[], None, i32::from(n), minutes.parse()?, &format!("computers order={order} map={name}"));
+            run(g, None, i32::from(n), minutes.parse()?, &format!("computers order={order} map={name}"));
         }
         _ => anyhow::bail!("see the head of the file"),
     }
     Ok(())
+}
+
+fn small() -> MapFile {
+    let p = wusel_game::randmap::Params { size: 256, players: 1, ..Default::default() };
+    MapFile::parse(wusel_game::randmap::generate(&p)).expect("a map")
 }
 
 fn set_order(g: &mut Game, order: &str) -> anyhow::Result<()> {
@@ -76,7 +85,11 @@ struct Fields {
 
 struct Town {
     g: Game,
-    sites: Vec<Id>,
+    rules: Arc<Rules>,
+    /// Sites and houses that were sites, by village.
+    sites: Vec<Vec<Id>>,
+    corners: Vec<Pos>,
+    height: i32,
     fields: Fields,
     rnd: u32,
 }
@@ -84,13 +97,13 @@ struct Town {
 impl Town {
     fn new(rules: Arc<Rules>, tribe: u8, villages: i32, carriers: i32) -> anyhow::Result<Town> {
         let size = match villages {
-            0..=2 => 384,
-            3..=14 => 640,
+            0..=2 => 256,
+            3..=14 => 576,
             _ => 1024,
         };
         let p = wusel_game::randmap::Params { seed: 1, size, land: 90, players: 1, ..Default::default() };
         let map = MapFile::parse(wusel_game::randmap::generate(&p))?;
-        let mut g = Game::from_map_with_tribes(&map, rules, &[tribe])?;
+        let mut g = Game::from_map_with_tribes(&map, rules.clone(), &[tribe])?;
         g.entities = Default::default();
         g.sched = Default::default();
         g.mil = Default::default();
@@ -108,12 +121,15 @@ impl Town {
         }
         g.players[0].beds = 1_000_000;
         g.tweaks.settler_limit = 2;
-        let mut t = Town { g, sites: Vec::new(), fields: Fields::default(), rnd: 1 };
+        let height = if villages > 14 { 58 } else { 80 };
+        let mut t = Town { g, rules, sites: Vec::new(), corners: Vec::new(), height, fields: Fields::default(), rnd: 1 };
         // the villages lie in columns around the middle
         let (columns, mid) = ((size as i32 - 40) / (3 * QUARTER), size as i32 / 2);
-        let columns = columns.min((f64::from(villages).sqrt() * 0.6).ceil() as i32).max(1);
+        let columns = columns.min((f64::from(villages).sqrt() * 0.75).ceil() as i32).max(1);
         let rows = (villages + columns - 1) / columns;
-        let corner = |v: i32| Pos::new(mid - columns * 3 * QUARTER / 2 + v % columns * 3 * QUARTER, mid - rows * QUARTER / 2 + v / columns * QUARTER);
+        let corner = |v: i32| Pos::new(mid - columns * 3 * QUARTER / 2 + v % columns * 3 * QUARTER, mid - rows * height / 2 + v / columns * height);
+        t.corners = (0..villages).map(corner).collect();
+        t.sites = vec![Vec::new(); villages as usize];
         for v in 0..villages {
             t.ground(corner(v));
         }
@@ -124,7 +140,7 @@ impl Town {
             t.village(corner(v));
         }
         for v in 0..villages {
-            t.wishes(corner(v));
+            t.wishes(v as usize, SITES);
             t.people(corner(v), carriers);
         }
         let accept: Vec<Id> = t.houses("STORAGEAREA");
@@ -226,23 +242,43 @@ impl Town {
         }
     }
 
-    /// Fifty houses the player wants, all at once.
-    fn wishes(&mut self, c: Pos) {
-        let want = [
-            "RESIDENCESMALL", "WOODCUTTERHUT", "RESIDENCESMALL", "SAWMILL", "RESIDENCEMEDIUM", "FORESTERHUT", "MILL", "RESIDENCESMALL",
-            "STONECUTTERHUT", "BAKERY", "RESIDENCEMEDIUM", "HUNTERHUT", "SMELTIRON", "RESIDENCESMALL", "SLAUGHTERHOUSE",
-        ];
-        for k in 0..50 {
-            let t = self.kind(want[k % want.len()]);
+    /// The player wants more houses, all at once. They stand empty: as many people as before.
+    fn wishes(&mut self, village: usize, n: usize) {
+        let want = ["RESIDENCESMALL", "RESIDENCEMEDIUM", "RESIDENCESMALL", "RESIDENCEBIG", "RESIDENCEMEDIUM"];
+        for _ in 0..n {
+            let t = self.kind(want[self.sites[village].len() % want.len()]);
             for _ in 0..20 {
-                let near = c.offset(self.random(3 * QUARTER), 4 + self.random(QUARTER - 4));
+                let near = self.corners[village].offset(self.random(3 * QUARTER), 4 + self.random(self.height - 4));
                 let at = self.place_for(t, near, 8);
                 if let Some(id) = at.and_then(|at| self.g.place_site(1, t, at)) {
-                    self.sites.push(id);
+                    self.sites[village].push(id);
                     break;
                 }
             }
         }
+    }
+
+    fn stands(&self, id: Id) -> bool {
+        self.g.entities.building(id).is_some_and(|b| b.site.is_none())
+    }
+
+    /// Now and then; returns how many houses were built.
+    fn go_on(&mut self) -> usize {
+        let mut all = 0;
+        for v in 0..self.sites.len() {
+            for k in 0..self.sites[v].len() {
+                let id = self.sites[v][k];
+                if let Some(b) = self.g.entities.building_mut(id).filter(|b| b.site.is_none()) {
+                    b.to_release = 0;
+                    all += 1;
+                }
+            }
+            let open = self.sites[v].iter().filter(|&&s| !self.stands(s)).count();
+            if open < OPEN {
+                self.wishes(v, OPEN - open);
+            }
+        }
+        all
     }
 
     fn people(&mut self, c: Pos, carriers: i32) {
@@ -278,6 +314,7 @@ impl Fields {
             if g.world.deco[i] == 0 && g.world.map_obj[i] == 0 && g.world.pile[i] == 0 && g.world.flags[i] & !flag::WORK == 0 {
                 g.plant_tree(p);
                 g.world.deco_stage[i] = 3;
+                g.world.resource[i] = wusel_game::nature::RES_WOOD | 1;
             }
         }
         for &p in &self.stones {
@@ -296,6 +333,9 @@ impl Fields {
     }
 }
 
+/// Ticks between two looks at who lacks what.
+const EVERY: u32 = 64;
+
 /// What is measured on the way.
 #[derive(Default)]
 struct Watch {
@@ -304,7 +344,7 @@ struct Watch {
     trips: u64,
     to_pile: u64,
     loaded: u64,
-    /// Whoever lacks a good that is not even on its way, and since when.
+    /// Whoever lacks a good that is not even on its way while it lies somewhere, and how long.
     lacks: BTreeMap<(Id, u8), u32>,
     waits: Vec<u32>,
     idle: u64,
@@ -343,46 +383,81 @@ impl Watch {
         self.samples += 1;
     }
 
+    /// Every [`EVERY`] ticks.
     fn lacks(&mut self, g: &Game) {
         let mut now = BTreeSet::new();
+        let mut there = BTreeSet::new();
         for e in g.entities.iter().filter(|e| e.alive) {
+            if let Kind::Pile(p) = &e.kind {
+                if p.available() > 0 && matches!(p.role, PileRole::Production | PileRole::Storage | PileRole::Anywhere | PileRole::Trade) {
+                    there.insert((e.owner, g.eco_of(e.pos), p.good));
+                }
+            }
             let Kind::Building(b) = &e.kind else { continue };
-            let mut look = |p: Id, wanted: u32| {
-                if let Some(p) = g.entities.pile(p) {
-                    if p.amount + p.coming == 0 && wanted > 0 {
-                        now.insert((e.id, p.good));
-                    }
+            let mut look = |p: Id| {
+                if let Some(p) = g.entities.pile(p).filter(|p| p.amount + p.coming == 0) {
+                    now.insert((e.id, p.good));
                 }
             };
             match &b.site {
-                Some(s) => (0..3).for_each(|k| look(s.piles[k], u32::from(s.cost[k].saturating_sub(s.consumed[k])))),
+                Some(s) if s.stage >= 4 => (0..3).filter(|&k| s.cost[k] > s.consumed[k]).for_each(|k| look(s.piles[k])),
                 None if b.working && b.worker_inside => {
-                    for &p in &b.piles {
-                        if g.entities.pile(p).is_some_and(|p| p.role == PileRole::Deliver) {
-                            look(p, 1);
-                        }
-                    }
+                    b.piles.iter().filter(|&&p| g.entities.pile(p).is_some_and(|p| p.role == PileRole::Deliver)).for_each(|&p| look(p));
                 }
-                None => {}
+                _ => {}
             }
         }
         let over: Vec<_> = self.lacks.iter().filter(|(k, _)| !now.contains(k)).map(|(k, t)| (*k, *t)).collect();
-        for (k, since) in over {
-            self.waits.push(g.tick - since);
+        for (k, waited) in over {
+            self.waits.push(waited);
             self.lacks.remove(&k);
         }
         for k in now {
-            self.lacks.entry(k).or_insert(g.tick);
+            let Some(e) = g.entities.get(k.0) else { continue };
+            let lies = there.contains(&(e.owner, g.entity_eco(k.0), k.1));
+            *self.lacks.entry(k).or_insert(0) += if lies { EVERY } else { 0 };
         }
     }
 }
 
-fn run(mut g: Game, sites: &[Id], fields: Option<&Fields>, villages: i32, minutes: u32, name: &str) {
+/// Who does what (`HAUL_LOOK`, each minute).
+fn look(g: &Game) {
+    println!("--- tick {}", g.tick);
+    let mut all: BTreeMap<String, u32> = BTreeMap::new();
+    for e in g.entities.iter().filter(|e| e.alive) {
+        let what = match &e.kind {
+            Kind::Settler(s) => {
+                let a = match &s.activity {
+                    Activity::Job(r) => format!("job {} node {}", r.list, r.node),
+                    a => format!("{a:?}").chars().take(24).collect(),
+                };
+                format!("settler {} {a} {:?} strike {}", s.stype, s.walker.state, s.strike)
+            }
+            Kind::Building(b) if b.site.is_some() => {
+                let x = b.site.as_ref().unwrap();
+                format!("site stage {} level {}/{} diggers {} builders {} came {}", x.stage, x.level_left, x.level_total, x.diggers.len(), x.builders.len(), x.digger_came)
+            }
+            Kind::Building(b) => {
+                let piles: Vec<String> = b.piles.iter().filter_map(|&p| g.entities.pile(p)).map(|p| format!("{:?}:{}={}+{}-{}", p.role, p.good, p.amount, p.coming, p.leaving)).collect();
+                format!("house {} {:?} working {} inside {} {piles:?}", b.btype, b.role, b.working, b.worker_inside)
+            }
+            Kind::Pile(p) => format!("pile {:?} {} eco {}", p.role, p.good, g.eco_of(e.pos) != 0),
+            _ => "other".into(),
+        };
+        *all.entry(what).or_default() += 1;
+    }
+    for (what, n) in all {
+        println!("{n:4} {what}");
+    }
+}
+
+fn run(mut g: Game, mut town: Option<Town>, villages: i32, minutes: u32, name: &str) {
     let ticks = minutes * 60 * TICKS_PER_SECOND;
     let mut w = Watch::default();
     let mut out = format!("{name} haul={}", std::env::var("WUSEL_HAUL").unwrap_or_else(|_| "-".into()).replace(',', ";"));
     // houses that stand, per village and in all
     let marks: Vec<usize> = [1, 10, 25, 50].iter().map(|n| n * villages.max(1) as usize).chain([1]).collect();
+    let mut stand = 0;
     let mut when: BTreeMap<usize, u32> = BTreeMap::new();
     g.prof = Some(Default::default());
     let begin = Instant::now();
@@ -394,14 +469,19 @@ fn run(mut g: Game, sites: &[Id], fields: Option<&Fields>, villages: i32, minute
         if g.tick % 16 == 15 {
             w.trips(&g);
         }
-        if t % 64 == 0 {
+        if t % EVERY == 0 {
             w.lacks(&g);
         }
-        if let Some(f) = fields.filter(|_| t % 200 == 0) {
-            f.renew(&mut g);
+        if std::env::var_os("HAUL_LOOK").is_some() && t % (60 * TICKS_PER_SECOND) == 0 {
+            look(&g);
         }
-        if t % 64 == 0 && !sites.is_empty() {
-            let stand = sites.iter().filter(|&&s| g.entities.building(s).is_some_and(|b| b.site.is_none())).count();
+        if let Some(town) = town.as_mut().filter(|_| t % 64 == 0) {
+            std::mem::swap(&mut town.g, &mut g);
+            stand = town.go_on();
+            if t % 192 == 0 {
+                town.fields.renew(&mut town.g);
+            }
+            std::mem::swap(&mut town.g, &mut g);
             for &m in marks.iter().filter(|&&m| stand >= m) {
                 when.entry(m).or_insert(t);
             }
@@ -412,27 +492,28 @@ fn run(mut g: Game, sites: &[Id], fields: Option<&Fields>, villages: i32, minute
                 goods.iter().map(|n| g.players.iter().map(|p| p.produced[of(n)]).sum::<u32>()).sum()
             };
             let all: u32 = g.players.iter().map(|p| p.produced.iter().sum::<u32>()).sum();
-            let stand = |site: bool| g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Building(b) if b.site.is_some() == site)).count();
+            let count = |site: bool| g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Building(b) if b.site.is_some() == site)).count();
             let people = g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Settler(_))).count();
             let m = t / 60 / TICKS_PER_SECOND;
             out += &format!(
-                " all{m}={all} boards{m}={} stone{m}={} food{m}={} bars{m}={} tools{m}={} weapons{m}={} houses{m}={} sites{m}={} people{m}={people}",
+                " all{m}={all} built{m}={stand} boards{m}={} stone{m}={} food{m}={} bars{m}={} tools{m}={} weapons{m}={} houses{m}={} sites{m}={} people{m}={people}",
                 sum(&["BOARD"]),
                 sum(&["STONE"]),
                 sum(&["BREAD", "MEAT", "FISH"]),
                 sum(&["IRONBAR", "GOLDBAR"]),
                 sum(&["AXE", "PICKAXE", "SAW", "SCYTHE", "ROD", "HAMMER", "SHOVEL"]),
                 sum(&["SWORD", "BOW", "ARMOR", "BATTLEAXE", "BLOWGUN", "BACKPACKCATAPULT"]),
-                stand(false),
-                stand(true),
+                count(false),
+                count(true),
             );
         }
     }
     for m in marks {
         out += &format!(" t{m}={}", when.get(&m).map_or("-".into(), |t| (t / TICKS_PER_SECOND).to_string()));
     }
-    let open: Vec<u32> = w.lacks.values().map(|&t| g.tick - t).collect();
+    let open: Vec<u32> = w.lacks.values().copied().collect();
     w.waits.extend(open);
+    w.waits.retain(|&t| t > 0);
     w.waits.sort_unstable();
     let at = |per: usize| w.waits.get(w.waits.len().saturating_sub(1) * per / 100).copied().unwrap_or(0) / TICKS_PER_SECOND;
     let mean = w.waits.iter().map(|&x| u64::from(x)).sum::<u64>() / w.waits.len().max(1) as u64 / u64::from(TICKS_PER_SECOND);
