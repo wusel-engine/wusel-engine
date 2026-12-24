@@ -989,7 +989,7 @@ impl Ui {
             self.update_workshop(g, id);
         }
         if c == 17 {
-            self.update_trade(id);
+            self.update_trade(g, id);
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
             self.update_dark_temple(g);

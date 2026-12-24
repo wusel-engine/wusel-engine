@@ -84,6 +84,8 @@ fn shared_or_personal() {
         "archers_retreat",
         "signs_stay",
         "cheats",
+        "blow_counts",
+        "trade_both_ways",
         "first_fog",
         "more_tribes",
         "open_map",
