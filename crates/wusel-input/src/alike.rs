@@ -275,7 +275,7 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
     let is_key = |c: &Chord| Slot::of(c) == Slot::KeysAndMouse;
     let here = || actions.list().iter().filter(|i| matches!(i.context, Context::Match | Context::Global));
     let keys_of = |i: (Context, Action)| original.chords(i.0, i.1).iter().copied().filter(is_key).collect::<Vec<_>>();
-    let mut set = Vec::new();
+    let (mut set, mut with_own) = (Vec::new(), Vec::new());
     for i in here() {
         let Some(f) = of(&i.id) else { continue };
         let place = (i.context, i.action);
@@ -286,6 +286,10 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
         }
         b.set(place.0, place.1, &chords);
         set.push(place);
+        // (what cannot be taken back is not done by a key that loads a game elsewhere)
+        if f.id != "match.s3_skip_minute" {
+            with_own.push(place);
+        }
     }
     // what only one game has gives way
     for i in here().filter(|i| !set.contains(&(i.context, i.action))) {
@@ -295,7 +299,7 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
         b.set(i.context, i.action, &chords);
     }
     // the original's keys, where they are free
-    for (context, action) in set {
+    for (context, action) in with_own {
         let mut chords = b.chords(context, action).to_vec();
         if chords.iter().any(is_key) {
             let written = |c: &Chord| c.label(&labels, PadKind::default());

@@ -373,6 +373,13 @@ mod tests {
     }
 
     #[test]
+    fn nobody_skips_a_minute_who_wants_to_load() {
+        use wusel_input::{chord::Input, key::{Key, Mods}};
+        let f9 = |layout| Keys::new(layout, Controls::default()).bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]).len();
+        assert_eq!([Layout::default(), Layout { same: true, wasd: false }].map(f9), [1, 0]);
+    }
+
+    #[test]
     fn every_chord_can_be_read() {
         for line in TABLE {
             for chords in [line.1, line.2, line.3.unwrap_or(""), line.4, line.5] {
