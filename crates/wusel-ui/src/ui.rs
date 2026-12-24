@@ -959,9 +959,9 @@ impl Ui {
     /// Arrange and lay out a page if something has changed.
     fn ready(&mut self, l: usize) {
         if !self.layers[l].arranged {
-            let tree = Tree::new(self.arrange(l));
+            let node = self.arrange(l);
             let layer = &mut self.layers[l];
-            layer.tree = tree;
+            layer.tree = std::mem::take(&mut layer.tree).again(node);
             (layer.arranged, layer.laid) = (true, false);
             if let Source::Page(p) = &layer.source {
                 layer.first = p.first;
@@ -980,7 +980,7 @@ impl Ui {
             let mut node = self.arrange(l);
             let (rim, depth) = self.th.box_of(&node).map_or((0.0, 0.0), |b| (if node.tight { 0.0 } else { b.pad_y }, b.depth));
             (node.pad.top, node.pad.bottom) = (node.pad.top - rim, node.pad.bottom - rim - depth);
-            tree = Tree::new(node);
+            tree = tree.again(node);
         }
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
@@ -991,7 +991,7 @@ impl Ui {
             if place.is_some() {
                 (all.plate, all.w, all.h) = (plate, Len::Fit, Len::Units(area.h / self.m.k));
             }
-            tree = Tree::new(all);
+            tree = tree.again(all);
         }
         let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
         let at = match place {

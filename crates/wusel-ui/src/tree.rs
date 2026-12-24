@@ -46,7 +46,7 @@ pub struct Item {
     /// Of `Rows`: next to each other, distance of rows, the rows in view.
     pub cols: usize,
     pub step: (f32, f32),
-    pub rows: HashMap<usize, Tree>,
+    pub rows: HashMap<usize, Tree, Quickly>,
     natural: f32,
     least: f32,
     heights: [(f32, f32); 2],
@@ -58,6 +58,8 @@ pub struct Tree {
     pub by_id: HashMap<Id, usize, Quickly>,
     /// Ids used twice; a mistake of the page.
     pub twice: Vec<Id>,
+    /// `Item::pad` is known; like the sizes it stays as long as the tree.
+    padded: bool,
     /// The children of all that have none.
     none: Rc<[usize]>,
 }
@@ -93,8 +95,18 @@ impl Item {
 
 impl Tree {
     pub fn new(root: Node) -> Tree {
+        Tree::default().again(root)
+    }
+
+    /// Another page in the memory of this one: the items of a long page are
+    /// large together, and fetching that much anew after every change takes
+    /// longer than filling it.
+    pub fn again(self, root: Node) -> Tree {
+        let Tree { mut items, mut by_id, mut twice, none, .. } = self;
+        (items.clear(), by_id.clear(), twice.clear());
         // (a long page is not moved again and again while it grows)
-        let mut t = Tree { items: Vec::with_capacity(count(&root)), ..Tree::default() };
+        items.reserve(count(&root));
+        let mut t = Tree { items, by_id, twice, padded: false, none };
         t.add(root, NONE);
         for i in 0..t.items.len() {
             if t.items[i].node.holds
@@ -160,7 +172,7 @@ impl Tree {
             parts: Vec::new(),
             cols: 1,
             step: (0.0, 0.0),
-            rows: HashMap::new(),
+            rows: HashMap::default(),
             natural: f32::NAN,
             least: f32::NAN,
             heights: [(f32::NAN, 0.0); 2],
@@ -290,9 +302,11 @@ impl Lay<'_> {
         self.t.items[i].node.gap.map_or(self.m.gap, |g| self.m.px(g))
     }
 
-    /// The whole page into a rectangle.
     /// Between the edge of everything and what is in it.
     fn pads(&mut self) {
+        if std::mem::replace(&mut self.t.padded, true) {
+            return;
+        }
         for i in 0..self.t.items.len() {
             let it = &self.t.items[i];
             let n = &it.node;
@@ -314,6 +328,7 @@ impl Lay<'_> {
         }
     }
 
+    /// The whole page into a rectangle.
     pub fn run(&mut self, at: Rect) {
         self.pads();
         if !self.t.items.is_empty() {
