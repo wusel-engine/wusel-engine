@@ -313,14 +313,13 @@ impl Ui {
             0 => None,
             target => g.no_trade(id, target),
         };
-        let text = match why.and_then(no_way) {
-            Some(why) => why,
-            None if picking => tr!("ui-trade-click-dest"),
-            None => return,
-        };
         let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
-        let high = if why.is_some() { 30.0 } else { 17.0 };
-        self.extras.push(Extra { wrap: why.is_some(), ..Extra::label([x, y, 176.0, high], text) });
+        if let Some(why) = why.and_then(no_way) {
+            // (two lines: some languages need them)
+            self.extras.push(Extra { wrap: true, ..Extra::label([x, y, 176.0, 30.0], why) });
+        } else if picking {
+            self.extras.push(Extra { font: 9, ..Extra::label([x, y, 176.0, 17.0], tr!("ui-trade-click-dest")) });
+        }
     }
 
     pub(super) fn trade_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {

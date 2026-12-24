@@ -1309,20 +1309,14 @@ fn stopping_a_house_locks_no_pile() {
         assert!(usize::from(p.leaving) <= runs(|r| r.source), "{p:?} at {:?}", e.pos);
     }
     assert!(g.requests[gd("LOG") as usize].iter().all(|&b| b != mill));
-    // somebody else gets all of it, also what lies in the stopped house
+    // somebody else gets the logs, also those that lie in the stopped house
+    let lying = |g: &Game| piles.iter().filter_map(|&p| g.entities.pile(p)).filter(|p| p.good == gd("LOG")).map(|p| p.amount).sum::<u8>();
     let before = produced(&g, 1, gd("BOARD"));
+    give(&mut g, 1, gd("SAW"), 1);
     let other = place_where(&mut g, 1, "SAWMILL", 60, |_, _| true).expect("another sawmill");
-    let logs = |g: &Game| -> u32 {
-        (g.entities.iter())
-            .filter(|e| e.alive && e.owner == 1)
-            .filter_map(|e| match &e.kind {
-                Kind::Pile(p) if p.good == gd("LOG") => Some(u32::from(p.amount)),
-                _ => None,
-            })
-            .sum()
-    };
-    run_until(&mut g, 30_000, |g| logs(g) == 0).unwrap_or_else(|| panic!("{} logs left; {}", logs(&g), describe(&g, other)));
-    assert!(produced(&g, 1, gd("BOARD")) - before >= 20);
+    // (until its pile of boards is full: nobody needs them)
+    run_until(&mut g, 30_000, |g| lying(g) == 0 && produced(g, 1, gd("BOARD")) - before >= 8)
+        .unwrap_or_else(|| panic!("{} logs in the stopped one; {}", lying(&g), describe(&g, other)));
 }
 
 /// Sites that are torn down while their ground is levelled count no longer: the next one always
