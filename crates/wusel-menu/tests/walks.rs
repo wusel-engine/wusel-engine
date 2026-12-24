@@ -788,6 +788,24 @@ fn help_in_its_place() {
     assert!(d.ui.is_open("message") && d.ui.texts().iter().any(|t| t.text.contains("Vanilla+: ")), "{:?}", d.ui.texts());
 }
 
+/// The parts of the page with the keys: with the first key at hand, and all of them in a list.
+#[test]
+fn parts_of_the_keys() {
+    let mut d = desk(sample::full());
+    d.show("controls");
+    d.push(1, B::Down);
+    d.push(1, B::Up);
+    assert!(d.ui.texts().iter().any(|t| t.text.contains("Press it, then the new key")));
+    let has = |d: &Desk, id: &str| d.ui.places().iter().any(|(at, _)| *at == wusel_ui::node::id(id));
+    assert!(has(&d, "key:control-0") && !has(&d, "key:control-14"));
+    d.say("group", What::Press);
+    d.wait(0.3);
+    assert!(d.ui.is_open("choose") && d.ui.texts().iter().any(|t| &*t.text == "In menus"));
+    d.click("choice:1");
+    d.wait(0.3);
+    assert!(!has(&d, "key:control-0") && has(&d, "key:control-14"));
+}
+
 /// Nobody waits, neither for a page nor for a letter.
 #[test]
 fn thousands_of_presets_are_quick() {

@@ -560,7 +560,7 @@ impl Menu {
                 names.push(self.t("options-found"));
             }
             let at = if finding { groups.len() } else { at };
-            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
+            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) })).opening("group");
         }
         let names = vec![self.t("keyboard"), self.t("controller")];
         let mut act = vec![self.small("reset", "reset-keys", None)];
@@ -599,6 +599,7 @@ impl Menu {
                 self.at.controls.text.clear();
                 self.at.controls.group = *n;
             }
+            (What::Press, "group") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Choose(n), "device") => self.at.controls.pad = *n == 1,
             (What::Text(t), "search") => self.at.controls.text = t.clone(),
             (What::Press, "reset") => {

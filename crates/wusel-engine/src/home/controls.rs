@@ -442,9 +442,11 @@ impl Home {
     pub(super) fn look_keys(&mut self) -> bool {
         if self.menu.page() != "controls" {
             self.keys.old = true;
-            return false;
-        }
-        if !std::mem::take(&mut self.keys.old) {
+            // (on the way there for the first time: it opens with its keys, and the first has the focus)
+            if self.menu.page() != "options" || !self.menu.world.controls.is_empty() {
+                return false;
+            }
+        } else if !std::mem::take(&mut self.keys.old) {
             return false;
         }
         self.keys.gather();
