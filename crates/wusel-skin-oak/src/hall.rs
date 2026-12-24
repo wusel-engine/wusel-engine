@@ -410,14 +410,21 @@ impl<'a> Maker<'a> {
         }
         let mut gone: Vec<usize> = (0..pieces.len()).filter(|i| out[*i] && pieces[*i].body.is_some() && pieces[*i].slot != "help").collect();
         let all = tiny && gone.len() > widest;
-        // a single button takes a free place beside the doors
-        let beside = (0..pieces.len()).find(|i| {
-            let (p, places) = (&pieces[*i], gone.len() + 1);
-            let Some(Body::Items(l)) = p.body.filter(|_| !out[*i] && p.slot == "more" && !gone.is_empty() && places <= widest) else { return false };
-            matches!(&l.items[..], [one] if one.pic.is_none() && one.progress.is_none() && Self::need(one) < w / places as f32 - 12.0)
+        // doors and small buttons share their rows, if that saves one
+        let rows_h = |n: usize| n as f32 * (self.stand.t + 12.0) - 12.0 + gap;
+        let shared = (0..pieces.len()).find_map(|i| {
+            let p = &pieces[i];
+            let Some(Body::Items(l)) = p.body.filter(|_| !out[i] && p.slot == "more" && !gone.is_empty() && !all) else { return None };
+            let long = l.items.iter().map(Self::need).fold(170.0, f32::max);
+            let across = (((w + 12.0) / (long + 12.0)) as usize).min(widest).max(1);
+            let one = (w + 12.0) / across as f32 - 12.0;
+            let plain = l.items.iter().all(|i| i.pic.is_none() && i.progress.is_none() && board_h(i, one) <= self.stand.t);
+            let rows = (l.items.len() + gone.len()).div_ceil(across);
+            let saved = p.least + gap + rows_h(gone.len().div_ceil(widest)) - rows_h(rows);
+            (plain && saved > 1.0).then_some((i, l, across, one, saved))
         });
-        let many = (gone.len() + beside.is_some() as usize).clamp(1, widest);
-        let taken = used(&out) - beside.map_or(0.0, |i| pieces[i].least + gap);
+        let many = shared.map_or(gone.len().clamp(1, widest), |s| s.2);
+        let taken = used(&out) - shared.map_or(0.0, |s| s.4);
         let free = (room - taken).max(0.0);
         // what cannot go and still is too much: whatever can be moved in its
         // place gets less of it, without such a thing the main one
@@ -445,8 +452,9 @@ impl<'a> Maker<'a> {
                 }
                 continue;
             }
-            if beside == Some(i) {
-                row_of.push((p.make)(p.least).height(Len::Units(self.stand.t)));
+            if let Some((_, l, _, one, _)) = shared.filter(|s| s.0 == i) {
+                let board = |(n, i): (usize, &Item)| board(i, one).chosen(l.chosen == Some(n)).height(Len::Units(self.stand.t));
+                row_of.splice(0..0, l.items.iter().enumerate().map(board));
                 continue;
             }
             grows |= p.grows > 0.0;
