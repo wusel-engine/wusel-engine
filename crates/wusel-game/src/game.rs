@@ -389,6 +389,9 @@ pub struct Tweaks {
     /// Archers and other shooters run away from an enemy who came too close. (The original's
     /// always run to the left, wherever he stands.)
     pub archers_retreat: bool,
+    /// The signs of the geologists stay until somebody builds there. (The original's vanish
+    /// after a while.)
+    pub signs_stay: bool,
     /// Players can say how much of a good they want in stock (`targets.rs`).
     pub stock_targets: bool,
     /// Whoever has no tower left is not out yet: the match says when
@@ -1189,7 +1192,7 @@ impl Game {
             let r = self.rng.next();
             if self.world.deco[i] != 0 {
                 if crate::specialists::is_sign(self.world.deco[i]) {
-                    if r < sign {
+                    if r < sign && !self.tweaks.signs_stay {
                         self.remove_sign(i);
                     }
                 } else if r < rot {

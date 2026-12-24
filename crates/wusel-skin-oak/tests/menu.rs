@@ -98,7 +98,7 @@ fn nothing_is_cut_on_the_first_day() {
     everywhere(&["first"], &LANGUAGES, |d, kind| {
         let mut out = whole(d);
         // (whatever somebody answers, it is explained)
-        for name in if kind == "welcome" { &["manner-old", "manner-handy", "manner-modern"][..] } else { &[] } {
+        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
             d.say(name, What::Press);
             out.extend(whole(d));
         }

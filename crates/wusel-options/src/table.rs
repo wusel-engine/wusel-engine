@@ -218,6 +218,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -234,7 +236,7 @@ pub const OPTIONS: &[Opt] = &[
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
-    local("more_keys", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
+    local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
@@ -261,6 +263,7 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

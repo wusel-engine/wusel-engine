@@ -77,6 +77,7 @@ pub mod own;
 pub mod s1;
 pub mod s2;
 pub mod s3;
+pub mod signal;
 pub mod speaker;
 pub mod spectrum;
 pub mod timbre;

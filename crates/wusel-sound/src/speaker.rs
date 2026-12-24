@@ -23,6 +23,8 @@ const FOLLOW_MS: u32 = 60;
 const LOUD: f32 = 0.6;
 /// The group of the interface's sounds. Worlds use their own number.
 pub const INTERFACE: Group = Group::MAX;
+/// How loud the signals of allies are among the sounds of the games.
+pub(crate) const SIGNAL: f32 = 0.6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
@@ -330,6 +332,11 @@ impl Speaker {
             self.clicked = Some((s.number, now));
             self.desk.play(INTERFACE, sample.clone(), s.volume[1], pan, false);
         }
+    }
+
+    /// Allies show something: a sound of our own.
+    pub fn signal(&mut self, kind: crate::signal::Kind) {
+        self.desk.play(INTERFACE, crate::signal::sample(kind), SIGNAL, 0.5, false);
     }
 
     /// A sound of a game by its number, once. For games that know themselves

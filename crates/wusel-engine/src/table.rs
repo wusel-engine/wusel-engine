@@ -16,6 +16,7 @@ use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
 use crate::session::Session;
+use crate::signals::{self, Button, Eye, Finger, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -24,6 +25,7 @@ use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_gpu::{Other, WorldView};
+use wusel_players::marks::Mark;
 
 /// When a player's number is to be seen beside the colour.
 pub(crate) fn numbers() -> wusel_players::Show {
@@ -100,6 +102,8 @@ pub trait Table {
     /// and tests.) `others`: people at this screen play another game, so the
     /// client hands out the devices ([`Table::hand_out`]).
     fn attach(&mut self, _music: bool, _others: bool) {}
+    /// The keys as they were changed; [`Self::attach`] does it, too.
+    fn read_keys(&mut self) {}
     /// For tests that press buttons.
     fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
         None
@@ -145,6 +149,29 @@ pub trait Table {
     fn hides_pointer(&self) -> bool {
         false
     }
+    // --- What allies show each other ([`crate::signals`]); places as the game's rules count ---
+
+    /// Where a place is for a seat, in pixels of the land.
+    fn spot(&self, _seat: usize, _at: (u16, u16)) -> Option<[f32; 2]> {
+        None
+    }
+    /// The place at a point of a seat's view, in pixels of the window; none under its windows.
+    fn node_at(&self, _m: &Match, _seat: usize, _x: f32, _y: f32) -> Option<(u16, u16)> {
+        None
+    }
+    /// Somebody plays there with their fingers.
+    fn touched(&self, _seat: usize) -> bool {
+        false
+    }
+    /// So many pixels at the left of a seat's view are always covered.
+    fn covered(&self, _seat: usize) -> u32 {
+        0
+    }
+    /// On the small maps of a seat.
+    fn mark(&mut self, _seat: usize, _marks: Vec<Mark>) {}
+    /// A line for a seat that leads there.
+    fn signal(&mut self, _seat: usize, _text: &str, _at: (u16, u16)) {}
+    fn signal_sound(&mut self, _kind: wusel_sound::signal::Kind) {}
     /// Shows the first person a place, in the coordinates of the game's own rules.
     fn show_place(&mut self, _x: u16, _y: u16) {}
     /// For a picture without a window: it waits for everything that is read beside the match.
@@ -198,6 +225,15 @@ pub trait Land: Send {
     /// [`Table::frame`].
     fn look(&mut self, m: &Match, eyes: &[([f32; 2], f32)], dt: f32, part: f32, size: (u32, u32));
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
+}
+
+/// The colour a player has in the game that is played.
+pub fn color(m: &Match, player: u8) -> [u8; 3] {
+    match m.game_of(player) {
+        GameId::S1 | GameId::S2 => s2::color(m, player),
+        GameId::S3 => s3::color(m, player),
+        _ => wusel_formats::gfx::player_color(m.color(player).into()),
+    }
 }
 
 /// The lands this version has, with so many views (arranged as those of so
@@ -256,6 +292,14 @@ pub struct Play {
     view: u8,
     /// They want to play on from here.
     play_on: bool,
+    format: wgpu::TextureFormat,
+    signals: Signals,
+    /// Made when somebody gives the first one.
+    signs: Option<Paint>,
+    /// For the fingers of every seat.
+    buttons: Vec<Button>,
+    /// There are some on the small maps.
+    marked: bool,
 }
 
 /// What a table beside the scene of Settlers IV needs of it for a frame.
@@ -316,6 +360,11 @@ impl Play {
             playback: None,
             view: 0,
             play_on: false,
+            format,
+            signals: Signals::default(),
+            signs: None,
+            buttons: Vec::new(),
+            marked: false,
         })
     }
 
@@ -334,6 +383,11 @@ impl Play {
 
     pub fn hand_out(&mut self, seat: usize, device: &str) {
         self.table.hand_out(seat, device);
+    }
+
+    /// For pictures without a window.
+    pub fn read_keys(&mut self) {
+        self.table.read_keys();
     }
 
     pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
@@ -475,7 +529,73 @@ impl Play {
         {
             return;
         }
+        if let WindowEvent::Touch(t) = event {
+            for t in self.finger(t) {
+                self.table.window_event(&WindowEvent::Touch(t));
+            }
+            return;
+        }
         self.table.window_event(event);
+    }
+
+    /// The signals' button takes some of what fingers do; the rest is for the table.
+    fn finger(&mut self, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
+        const SLOP: f32 = 14.0;
+        self.buttons.resize_with(self.seats.len(), Default::default);
+        let views = self.table.views();
+        let (x, y) = (t.location.x as f32, t.location.y as f32);
+        let within = |[left, top, w, h]: [f32; 4]| x >= left && x < left + w && y >= top && y < top + h;
+        for (i, view) in views.iter().take(self.seats.len()).enumerate() {
+            let area = view.area.map(|v| v as f32);
+            if !self.has_button(i) || t.phase == winit::event::TouchPhase::Started && !within(area) {
+                continue;
+            }
+            let open = self.open_land(i, area);
+            match self.buttons[i].finger(t, open, SLOP * signals::scale(area[3])) {
+                Finger::Taken => return Vec::new(),
+                Finger::Pass(all) if all.len() > 1 => return all,
+                Finger::Pass(_) => {}
+                Finger::Show(signal, [x, y], all) => {
+                    let at = self.node_at(i, x, y);
+                    let Some((at, player)) = at.zip(self.seats[i].player) else { return all };
+                    self.buttons[i].disarm();
+                    self.give_signal(player, signal, at.into());
+                    return Vec::new();
+                }
+            }
+        }
+        vec![*t]
+    }
+
+    pub fn views(&self) -> Vec<WorldView> {
+        self.table.views()
+    }
+
+    /// What lies at a point of a seat's view.
+    pub fn node_at(&self, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        self.table.node_at(self.session.running(), seat, x, y)
+    }
+
+    /// The allies whose signals can be switched off.
+    pub fn mates(&self) -> Vec<String> {
+        let here: Vec<u8> = self.seats.iter().filter_map(|s| s.player).collect();
+        signals::mates(self.session.running(), self.session.player_names(), &here)
+    }
+
+    /// A player with fingers, and somebody who could see the signal.
+    fn has_button(&self, seat: usize) -> bool {
+        let Some(player) = self.seats.get(seat).and_then(|s| s.player) else { return false };
+        let m = self.session.running();
+        crate::options::on("signals")
+            && !self.session.is_replay()
+            && self.table.touched(seat)
+            && names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
+    }
+
+    /// The part of a seat's view that no panel covers.
+    fn open_land(&self, seat: usize, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+        let covered = self.table.covered(seat) as f32;
+        [x + covered, y, w - covered, h]
     }
 
     pub fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
@@ -616,8 +736,11 @@ impl Play {
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
-        for out in self.table.frame(m, dt, part, size) {
+        let wishes = self.table.frame(m, dt, part, size);
+        self.look_for_signals(dt);
+        for out in wishes {
             match out {
+                Out::Order(player, Order::Signal { signal, at }) => self.give_signal(player, signal, at),
                 Out::Order(player, order) => {
                     if self.seats.iter().any(|s| s.player == Some(player)) {
                         self.session.command(player, order);
@@ -649,6 +772,7 @@ impl Play {
             self.seats.iter_mut().for_each(|s| s.player = player);
         }
         self.render_table(gpu, target, size, owner);
+        self.draw_signals(gpu, target, size);
         if let Some(p) = &mut self.playback {
             p.render(gpu, target, size);
         }
@@ -670,6 +794,64 @@ impl Play {
             }
         }
         self.table.render(gpu, target, size, self.session.running());
+    }
+
+    /// `at`: as the player's game counts.
+    fn give_signal(&mut self, player: u8, signal: wusel_match::signals::Signal, at: [u16; 2]) {
+        if !self.seats.iter().any(|s| s.player == Some(player)) {
+            return;
+        }
+        let at = self.session.running().place_for_all(player, at);
+        if let Some(order) = self.signals.give(player, signal, at) {
+            self.session.command(player, order);
+        }
+    }
+
+    fn look_for_signals(&mut self, dt: f32) {
+        let m = self.session.running();
+        for new in self.signals.look(m, dt, || names(&self.session, &self.seats)) {
+            let s = new.shown;
+            let to: Vec<usize> = (0..self.seats.len()).filter(|&i| self.seats[i].player.is_none_or(|p| m.is_shown(s.player, p))).collect();
+            if to.is_empty() {
+                continue;
+            }
+            if signals::may_sound() {
+                self.table.signal_sound(signals::sound_of(s.signal));
+            }
+            let who = names(&self.session, &self.seats).remove(&s.player).unwrap_or_else(|| tr!("player-number", n = s.player.to_string().as_str()));
+            for seat in to.into_iter().filter(|_| !new.own) {
+                let at = self.seats[seat].player.map_or(s.at, |p| m.place_for(p, s.at));
+                self.table.signal(seat, &signals::line(s.signal, &who), at.into());
+            }
+        }
+        // (once more when the last one is gone)
+        let any = !self.signals.is_empty();
+        if any || std::mem::replace(&mut self.marked, any) {
+            for (i, s) in self.seats.iter().enumerate() {
+                self.table.mark(i, self.signals.marks(m, s.player));
+            }
+            self.marked = any;
+        }
+    }
+
+    fn draw_signals(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32)) {
+        let with_button = (0..self.seats.len()).any(|i| self.has_button(i));
+        if self.signals.is_empty() && !with_button {
+            return;
+        }
+        self.buttons.resize_with(self.seats.len(), Default::default);
+        let m = self.session.running();
+        let eye = |(i, (view, seat)): (usize, (WorldView, &Seat))| {
+            let area = view.area.map(|v| v as f32);
+            let spot = |s: &signals::Seen| {
+                let at = seat.player.map_or(s.shown.at, |p| m.place_for(p, s.shown.at));
+                Some(signals::in_window(&view.camera, area, self.table.spot(i, at.into())?))
+            };
+            Eye { viewer: seat.player, open: self.open_land(i, area), button: self.has_button(i), height: area[3], spots: self.signals.of(m, seat.player).map(spot).collect() }
+        };
+        let eyes: Vec<Eye> = self.table.views().into_iter().zip(&self.seats).enumerate().map(eye).collect();
+        let paint = self.signs.get_or_insert_with(|| Paint::new(gpu, self.format));
+        paint.draw(gpu, target, size, &self.signals, &self.buttons, m, &eyes);
     }
 
     /// The next picture has everything the options say, however long it takes.

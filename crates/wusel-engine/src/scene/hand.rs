@@ -3,13 +3,14 @@
 
 use std::time::{Duration, Instant};
 
-use winit::keyboard::KeyCode;
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Command;
 use wusel_game::grid::Pos;
 use wusel_game::orders::mv;
+use wusel_input::action::Action;
 
 use super::{Scene, to_screen};
+use crate::keys::{Keys, Own};
 use crate::landscape;
 use crate::mil_view::{SelKind, Sort, sel_kind, selectable, sort_of};
 use crate::minimap::{self, Minimap};
@@ -48,17 +49,32 @@ pub enum Pressed {
     Event(UiEvent),
 }
 
-/// The number pressed last, and when.
 #[derive(Default)]
 pub struct Hand {
+    /// The number pressed last, and when.
     digit: Option<(u8, Instant)>,
+    /// The building looked at last, going from one to the next: unique number and type.
+    pub(super) house: Option<(u32, u16)>,
+    /// The type that was placed last.
+    pub(super) placed: Option<u16>,
+    pub(super) places: super::extra::Places,
+    /// All working areas are shown.
+    pub(super) areas: bool,
+}
+
+/// What a number does with its group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Select,
+    Make,
+    Add,
 }
 
 impl Scene {
     // ---- who is selected ----
 
     /// Select these (nobody: the panel closes).
-    fn set_selection(&mut self, ids: Vec<Id>) {
+    pub(super) fn set_selection(&mut self, ids: Vec<Id>) {
         if ids.is_empty() {
             self.clear_selection();
             self.ui.close_context();
@@ -70,7 +86,7 @@ impl Scene {
     }
 
     /// All of the player's own who can be selected.
-    fn own_units(&self) -> Vec<(Id, Sort)> {
+    pub(super) fn own_units(&self) -> Vec<(Id, Sort)> {
         let g = self.session.game();
         let p = self.player;
         let known = g.mil.units.keys().chain(g.veh.ids.keys()).chain(g.specialists.units.keys()).chain(g.dark.kopters.keys()).copied();
@@ -300,6 +316,7 @@ impl Scene {
             return;
         }
         self.player_command(Command::Build { player, btype, at });
+        self.hand.placed = Some(btype);
         let again = match crate::options::value("repeat_build") {
             1 => shift,
             2 => true,
@@ -472,78 +489,92 @@ impl Scene {
         self.camera.zoom = (self.camera.zoom * f).clamp(0.05, 8.0);
     }
 
-    /// A key on the map view.
-    pub fn key(&mut self, key: KeyCode, held: Mods, repeat: bool) -> Pressed {
-        if let Some(n) = digit(key) {
-            if !repeat {
-                self.group_key(n, held);
-            }
-            return Pressed::Done;
-        }
-        match key {
-            KeyCode::PageUp | KeyCode::NumpadSubtract => self.zoom_by(ZOOM),
-            KeyCode::PageDown | KeyCode::NumpadAdd => self.zoom_by(1.0 / ZOOM),
-            _ if repeat || held.ctrl || held.alt => return Pressed::Nothing,
-            KeyCode::Backspace => self.ui.keep_wounded(!held.shift),
-            KeyCode::Home | KeyCode::KeyH => {
+    /// What a key or a button does on the map view.
+    pub fn act(&mut self, keys: &Keys, action: Action) -> Pressed {
+        let event = |e: Option<UiEvent>| e.map_or(Pressed::Nothing, Pressed::Event);
+        let done = |done: bool| if done { Pressed::Done } else { Pressed::Nothing };
+        match action {
+            Action::Group(n) => self.group_key(n, Group::Select),
+            Action::MakeGroup(n) => self.group_key(n, Group::Make),
+            Action::ZoomIn => self.zoom_by(ZOOM),
+            Action::ZoomOut => self.zoom_by(1.0 / ZOOM),
+            Action::ZoomReset => self.camera.zoom = 1.0,
+            Action::Faster => return done(self.change_speed(true)),
+            Action::Slower => return done(self.change_speed(false)),
+            Action::NormalSpeed => return done(self.normal_speed()),
+            Action::GoHome => {
                 if let Some(p) = self.session.game().players.get(usize::from(self.player).saturating_sub(1)) {
                     let start = p.start;
                     self.center_on(start);
                 }
             }
-            KeyCode::KeyG => self.stop_vehicles(),
-            // (F7 alone is the original's key for the clock)
-            KeyCode::F7 if held.shift && crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
-            KeyCode::F12 if held.shift && crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
-            KeyCode::F7 => {
-                // (a countdown stays)
-                let clock = &mut self.ui.script.clock;
-                *clock = match *clock {
-                    None => Some(0),
-                    Some(0) => None,
-                    more => more,
-                };
+            Action::Halt => self.stop_vehicles(),
+            Action::SwitchLook if crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
+            Action::Ping | Action::PingAttack | Action::PingDefend => {
+                let at = self.cursor;
+                return done(crate::signals::of_action(action).is_some_and(|s| self.give_signal(s, at)));
             }
-            KeyCode::F6 => return self.ui.show_players().map_or(Pressed::Nothing, Pressed::Event),
-            KeyCode::Space => return self.ui.newest_message().map_or(Pressed::Nothing, Pressed::Event),
-            _ => {
+            Action::LastMessage => return event(self.ui.newest_message()),
+            Action::SelectSoldiers => return done(self.select_soldiers()),
+            Action::NextOfKind => return done(self.next_of_kind(false)),
+            Action::PreviousOfKind => return done(self.next_of_kind(true)),
+            Action::StopWork => return event(self.ui.press_on_panel(&["GUI_CT_STPWRK_TT"])),
+            Action::StopWorkOfKind => return done(self.stop_kind()),
+            Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
+            Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
+            Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
+            Action::RepeatBuilding => return event(self.place_again()),
+            other => match keys.own(other) {
+                Some(Own::Wounded) => self.ui.keep_wounded(true),
+                Some(Own::Healthy) => self.ui.keep_wounded(false),
+                Some(Own::GroupZero) => self.group_key(0, Group::Select),
+                Some(Own::MakeGroupZero) => self.group_key(0, Group::Make),
+                Some(Own::AddGroup(n)) => self.group_key(n, Group::Add),
+                Some(Own::LastPlace) => return done(self.last_place(true)),
+                Some(Own::NextPlace) => return done(self.last_place(false)),
+                Some(Own::Clock) => {
+                    // (a countdown stays)
+                    let script = &mut self.ui.script;
+                    let clock = &mut script.clock;
+                    if clock.is_none_or(|c| c == 0) && crate::options::on("clock") {
+                        (*clock, script.clock_off) = (None, !script.clock_off);
+                        return Pressed::Done;
+                    }
+                    *clock = match *clock {
+                        None => Some(0),
+                        Some(0) => None,
+                        more => more,
+                    };
+                }
+                Some(Own::Players) => return event(self.ui.show_players()),
+                Some(Own::Settings) if crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
                 // (a tutorial says itself what may be pressed)
-                let page = page(key).filter(|_| !self.ui.script.tutorial_game);
-                return page.and_then(|(main, tab)| self.ui.open_tab(main, tab)).map_or(Pressed::Nothing, Pressed::Event);
-            }
+                Some(Own::Page(main, tab)) if !self.ui.script.tutorial_game => {
+                    return event(self.ui.open_tab(main.into(), tab.into()));
+                }
+                _ => {
+                    let Some(house) = keys.house(other) else { return Pressed::Nothing };
+                    let btype = self.session.game().rules().names().g(&format!("BUILDING_{house}"));
+                    return event(u16::try_from(btype).ok().filter(|b| *b > 0).and_then(|b| self.place_house(b)));
+                }
+            },
         }
         Pressed::Done
     }
 
-    /// Numbers select a control group, and go there when pressed twice. With Ctrl the
-    /// selected become the group, with Shift the group joins them.
-    fn group_key(&mut self, n: u8, held: Mods) {
+    /// Numbers select a control group, and go there when pressed twice.
+    fn group_key(&mut self, n: u8, what: Group) {
         let last = self.hand.digit.take();
-        if held.ctrl {
-            self.assign_group(n);
-        } else if held.shift {
-            self.add_group(n);
-        } else if last.is_some_and(|(d, t)| d == n && t.elapsed() < TWICE) {
-            self.look_at_group(n);
-        } else {
-            self.select_group(n);
-            self.hand.digit = Some((n, Instant::now()));
+        match what {
+            Group::Make => self.assign_group(n),
+            Group::Add => self.add_group(n),
+            Group::Select if last.is_some_and(|(d, t)| d == n && t.elapsed() < TWICE) => self.look_at_group(n),
+            Group::Select => {
+                self.select_group(n);
+                self.hand.digit = Some((n, Instant::now()));
+            }
         }
     }
-}
-
-fn digit(key: KeyCode) -> Option<u8> {
-    use KeyCode::*;
-    const DIGITS: [KeyCode; 10] = [Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9];
-    DIGITS.iter().position(|&d| d == key).map(|i| i as u8)
-}
-
-/// The page of the side panel that a letter opens: main tab, and tab below it. The three
-/// rows of letters are those of buildings, settlers and goods.
-fn page(key: KeyCode) -> Option<(usize, usize)> {
-    use KeyCode::*;
-    const ROWS: [&[KeyCode]; 3] = [&[KeyQ, KeyW, KeyE, KeyR, KeyT], &[KeyA, KeyS, KeyD, KeyF], &[KeyZ, KeyX, KeyC]];
-    ROWS.iter().enumerate().find_map(|(row, keys)| Some((row, keys.iter().position(|&k| k == key)?)))
 }
 
 #[cfg(test)]
@@ -557,14 +588,5 @@ mod tests {
         assert_eq!(Mods::new(true, true, false), m(false, false, true));
         assert_eq!(Mods::new(false, true, true), m(false, false, true));
         assert_eq!(Mods::new(true, false, true), m(true, false, true));
-    }
-
-    #[test]
-    fn letters_open_pages() {
-        assert_eq!(page(KeyCode::KeyT), Some((0, 4)));
-        assert_eq!(page(KeyCode::KeyA), Some((1, 0)));
-        assert_eq!(page(KeyCode::KeyC), Some((2, 2)));
-        assert_eq!(page(KeyCode::KeyG), None);
-        assert_eq!(digit(KeyCode::Digit0), Some(0));
     }
 }
