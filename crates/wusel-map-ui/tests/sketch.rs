@@ -161,7 +161,7 @@ fn starting_places() {
     for (screen, look, game) in [(1, "village", Game::S4), (0, "storybook", Game::Widelands), (1, "living", Game::S1), (1, "toybox", Game::S2)] {
         let mut p = at_the_sheet(&format!("starts-{game:?}"), look, screen, game, true);
         let starts = |p: &Person| p.desk.recipe().and_then(|r| r.sketch.as_ref()).map_or(0, |s| s.starts().count());
-        assert!(p.reads("Starting places") && p.reads("0 of 2 set"), "{:?}", p.texts());
+        assert!(p.reads("Starting places") && p.reads("0 / 2"), "{:?}", p.texts());
         p.click(id("pen-start").at(1));
         assert!(p.has("kind:1") && p.reads("Press where player 1 begins"), "{:?}", p.texts());
         let all = [(0.1, -0.12), (0.4, 0.12), (0.12, 0.2)].map(|(x, y)| p.land(x, y));
@@ -192,11 +192,10 @@ fn starting_places() {
         // a flag in the sea is no place, and it is said why
         p.click(id("pen-brush"));
         p.click(id("paint-water"));
-        p.drag(MouseButton::Left, p.land(0.05, -0.12), p.land(0.16, -0.12));
-        for _ in 0..12 {
+        for _ in 0..8 {
             p.key(Key::NumpadAdd);
         }
-        p.drag(MouseButton::Left, p.land(0.05, -0.12), p.land(0.16, -0.12));
+        p.press(MouseButton::Left, all[0]);
         let word = p.words.fill("gen-sketch-in-water", &[("n", "1")]);
         p.until(|p| p.reads(&word));
     }

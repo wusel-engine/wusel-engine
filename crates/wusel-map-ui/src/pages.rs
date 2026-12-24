@@ -1305,7 +1305,7 @@ impl Desk {
             }
             if pen != Pen::Start {
                 // (the pens are signs without names: nobody would look for it there)
-                let e = self.entry("pen-start", Do::Pen(Pen::Start), Value::Press(of.clone().into()));
+                let e = self.entry("pen-start", Do::Pen(Pen::Start), Value::Press(format!("{placed} / {players}").into()));
                 self.acts.insert(e.id.at(1), Do::Pen(Pen::Start));
                 lines.push(Entry { id: e.id.at(1), ..e });
             }
@@ -1374,7 +1374,10 @@ impl Desk {
                 }
                 Some((of, text))
             }
-            None if blank => Some((String::new(), self.words.say("map-sketch-how"))),
+            None if blank => {
+                let how = self.words.say("map-sketch-how");
+                Some((String::new(), if small { how } else { format!("{how} {}", self.words.say("map-sketch-how-rest")) }))
+            }
             None if !self.made.why.is_empty() => Some((self.words.say("map-random-failed"), self.made.why.clone())),
             None if self.made.waits && !small => Some((String::new(), self.words.say("map-random-waits"))),
             None => None,
