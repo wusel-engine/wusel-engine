@@ -11,6 +11,14 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 LIFTED = {"big": 1.0, "big-red": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small": .8, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
           "card": .8, "card-gold": .8, "card-red": .8, "bubble": .8, "frame": .8, "seal": .6, "knob": .6}
 QUALITY = {"rooms": 80, "start": 84}
+# what stands on the village is a little brighter than it was rendered: it is to be read before the houses
+BRIGHT = {"big": 1.13, "big-red": 1.15, "big-gold": 1.13, "big-gold-red": 1.15, "small": 1.13, "small-red": 1.15}
+
+
+def light(im, k):
+    r, g, b, a = im.split()
+    up = [round(255 * min(1, v / 255 * k - max(0, v / 255 * k - .86) * .45)) for v in range(256)]
+    return Image.merge("RGBA", (r.point(up), g.point(up), b.point(up), a))
 
 
 def shadow(im, k):
@@ -61,6 +69,13 @@ def party(src, out):
     all_ |= {f"tent{i}": cell(i, 7) for i in range(10)} | {"place": cell(0, 6), "fire": im.crop((C, 6 * D, 9 * C, 7 * D))}
     total = 0
     for n, c in all_.items():
+        c = light(c, 1.0 if n == "fire" else 1.14)
+        if n.startswith("folk"):                           # no shadow of the row below
+            px = c.load()
+            for y in range(D - 9, D):
+                for x in range(C):
+                    if max(px[x, y][:3]) < 30:
+                        px[x, y] = (0, 0, 0, 0)
         c.save(os.path.join(out, n + ".webp"), quality=86, alpha_quality=90, method=6)
         total += os.path.getsize(os.path.join(out, n + ".webp"))
     print(f"{len(all_)} pictures, {total / 1024:.0f} kB, cell {C}x{D}")
@@ -148,6 +163,7 @@ def main():
                 im = im.crop((x0 - 1, y0, x1 + 1, y1))
             if n == "panel":
                 im = quiet(im)
+            im = light(im, BRIGHT.get(n, 1)) if n in BRIGHT else im
             if n in LIFTED:
                 im = shadow(im, LIFTED[n])
             im.save(to, quality=88, alpha_quality=90, method=6)
