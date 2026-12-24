@@ -947,6 +947,7 @@ thought-land = Needs more land
 order-refused = That is not possible here, or not any more.
 screenshot-saved = Picture saved: { $file }
 screenshot-failed = The picture could not be saved: { $error }
+text-saved = Saved as a file: { $file }
 
 # Random maps
 gen-group-map = Map

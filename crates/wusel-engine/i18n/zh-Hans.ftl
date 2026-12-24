@@ -947,6 +947,7 @@ thought-land = 需要更多土地
 order-refused = 这里不能这样做，或者已经不能了。
 screenshot-saved = 图片已保存：{ $file }
 screenshot-failed = 无法保存图片：{ $error }
+text-saved = 已保存为文件：{ $file }
 
 # Random maps
 gen-group-map = 地图
