@@ -17,6 +17,7 @@ pub(crate) mod leave;
 mod library;
 pub(crate) mod over;
 mod pictures;
+mod places;
 mod platform;
 pub mod playback;
 mod monkey;
@@ -185,6 +186,7 @@ pub struct Home {
     /// The settings over a match ([`over`]), and the page under them: whoever goes back
     /// to it is done.
     below: Option<&'static str>,
+    places: Option<places::Places>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -304,6 +306,8 @@ impl Home {
     }
 
     fn prepare_with(size: (u32, u32), world: fn() -> World) -> Prepared {
+        #[cfg(target_os = "android")]
+        crate::android::read_later();
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let (world, pictures) = std::thread::scope(|s| {
@@ -435,6 +439,7 @@ impl Home {
             lively: 0.0,
             touched: 0.0,
             below: None,
+            places: places::Places::wanted(),
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -920,6 +925,9 @@ impl Home {
         self.paint.draw(&mut pass);
         drop(pass);
         gpu.queue.submit([enc.finish()]);
+        if let Some(p) = &mut self.places {
+            p.tell(&self.menu, &self.ui);
+        }
     }
 }
 

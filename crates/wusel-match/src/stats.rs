@@ -31,6 +31,8 @@ pub fn bases(game: GameId) -> Vec<(&'static str, Changes)> {
     let none = Options::default();
     match game {
         GameId::S3 => vec![
+            // (first, since the others have steps of their own)
+            ("quick_steps", mono::base(&Options { quick_steps: true, ..none })),
             ("mono_economy", mono::base(&Options { mono_economy: true, ..none })),
             ("mono_military", mono::base(&Options { mono_military: true, ..none })),
             ("fast_trails", mono::base(&Options { fast_trails: true, ..none })),

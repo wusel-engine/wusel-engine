@@ -49,11 +49,10 @@ use crate::ground::Standing;
 use crate::kinds::{Action, Good, MovableKind};
 use crate::magic::Influences;
 use crate::notify::Notice;
-use crate::numbers::Numbers;
 use crate::objects::Effect;
 use crate::path::{Path, Walker};
 use crate::read::Reader;
-use crate::state::World;
+use crate::state::{State, World};
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -165,8 +164,8 @@ impl Movable {
         self.path.is_none() && !matches!(self.action, Walking | Action1 | Action2 | Action3 | BendDown | RaiseUp)
     }
 
-    pub fn is_wounded(&self, numbers: &Numbers) -> bool {
-        self.health < numbers.person(self.kind).health
+    pub fn is_wounded(&self, state: &State) -> bool {
+        self.health < state.full_health(self.player, self.kind)
     }
 
     /// The building somebody works in.
@@ -238,7 +237,7 @@ impl World<'_> {
             player,
             pos,
             dir,
-            health: self.s.numbers.person(kind).health,
+            health: self.s.full_health(player, kind),
             visible: true,
             carries: None,
             action: Action::None,
@@ -302,10 +301,11 @@ impl World<'_> {
     /// The movable takes up another profession. It keeps its number.
     pub(crate) fn change_kind(&mut self, id: MovableId, kind: MovableKind) {
         self.leave_map(id);
-        let health = |kind: MovableKind| self.s.numbers.person(kind).health as i64;
+        let Some(m) = self.s.movables.get(id) else { return };
+        let (old, new) = (self.s.full_health(m.player, m.kind) as i64, self.s.full_health(m.player, kind) as i64);
         let Some(m) = self.s.movables.get_mut(id) else { return };
-        // the health stays the same in proportion, and nobody who lives dies of it
-        m.health = ((m.health as i64 * health(kind) / health(m.kind)) as i32).max(m.health.min(1));
+        // the health stays the same in proportion; nobody dies of it
+        m.health = (m.health as i64 * new / old).max(1) as i32;
         if m.kind != kind {
             m.carries = None;
         }

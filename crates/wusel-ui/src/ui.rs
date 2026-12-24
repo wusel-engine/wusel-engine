@@ -303,6 +303,8 @@ pub struct Ui {
     /// Who did something last, and whose buttons are shown.
     last: usize,
     hint_seat: usize,
+    /// Keys or a controller are in use here (see `has_buttons`).
+    buttons: bool,
     now: f64,
     painted_at: f64,
     out: List,
@@ -383,6 +385,7 @@ impl Ui {
             seats: (0..MAX_SEATS).map(|_| Seat::default()).collect(),
             last: 0,
             hint_seat: 0,
+            buttons: false,
             now: 0.0,
             painted_at: 0.0,
             out: List::default(),
@@ -784,6 +787,31 @@ impl Ui {
         (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.target(l, self.layers[l].tree.find(id)?)))
     }
 
+    /// Everything in view that can be pressed on what lies uppermost, and where. Rows of a list
+    /// by their own names.
+    pub fn places(&self) -> Vec<(Id, Rect)> {
+        let Some(l) = (0..self.layers.len()).rev().find(|l| self.is_seen(*l)) else { return Vec::new() };
+        let t = &self.layers[l].tree;
+        let mut out = Vec::new();
+        for (i, it) in t.items.iter().enumerate().filter(|(_, it)| it.can_focus()) {
+            let view = self.seen_in(l, i);
+            let mut take = |id: Id, r: Rect| {
+                let (x, y) = r.center();
+                if view.contains(x, y) {
+                    out.push((id, r));
+                }
+            };
+            match &it.node.kind {
+                Kind::Rows(r) => {
+                    let row = |n: usize| Some((*r.ids.get(n)?, self.spot_rect(l, Spot { id: it.node.id, index: n })?));
+                    (0..r.count).filter_map(row).for_each(|(id, r)| take(id, r));
+                }
+                _ => take(it.node.id, self.target(l, i)),
+            }
+        }
+        out
+    }
+
     /// Where something of the interface is: plates and whatever can be used, the outermost only.
     /// Beside them lies what the application draws there (`Backdrop::Clear`). A sheet for
     /// everybody covers everything.
@@ -837,7 +865,12 @@ impl Ui {
     fn arrange(&self, l: usize) -> Node {
         let (room, layer) = (self.room(), &self.layers[l]);
         let mut node = match &layer.source {
-            Source::Page(p) => self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th)),
+            Source::Page(p) => {
+                // (on a phone without a controller their place would stay empty)
+                let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
+                let p = bare.as_ref().unwrap_or(p);
+                self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th))
+            }
             Source::Made(f) => f(&room, &self.th),
         };
         if layer.sheet.is_some() && node.plate.is_none() {
@@ -1628,8 +1661,8 @@ impl Ui {
         }
         // on a scene the house belongs to its board
         let house = || (0..t.items.len()).rev().find(|i| scene::inside(&t.items[*i].area, (x, y)) && self.allowed(l, *i, seat));
-        if near.is_none()
-            && let Some(i) = house()
+        if near.is_none_or(|n| n.0 > 0.0)
+            && let Some(i) = self.meant(l, seat, x, y).or_else(|| near.is_none().then(house)?)
         {
             return Some((Spot { id: t.items[i].node.id, index: 0 }, Part::Whole));
         }
@@ -1649,6 +1682,17 @@ impl Ui {
             return (index < r.count && self.spot_rect(l, spot)?.contains(x, y)).then_some((spot, Part::Whole));
         }
         Some((Spot { id, index: 0 }, parts::under(it, &self.th, &self.m, x - dx, y - dy)))
+    }
+
+    /// What the thing under a pointer belongs to (`Node::means`).
+    fn meant(&self, l: usize, seat: usize, x: f32, y: f32) -> Option<usize> {
+        let t = &self.layers[l].tree;
+        let here = |i: &usize| {
+            let (it, (dx, dy)) = (&t.items[*i], self.shift(l, *i));
+            !it.node.means.is_none() && !it.gone && it.rect.shift(dx, dy).contains(x, y) && self.seen_in(l, *i).contains(x, y)
+        };
+        let i = t.find(t.items[(0..t.items.len()).rev().find(here)?].node.means)?;
+        self.allowed(l, i, seat).then_some(i)
     }
 
     /// The innermost window here that can be moved.
@@ -2160,13 +2204,34 @@ impl Ui {
         }
         let set = HintSet::of(input, who);
         self.show_hints(who, set);
+        if input.devices.pads().next().is_some() {
+            self.has_buttons();
+        }
     }
 
     /// Button pictures for this person; `None`: none.
     pub fn show_hints(&mut self, seat: usize, set: Option<HintSet>) {
+        if set.is_some() {
+            self.has_buttons();
+        }
         if self.art.hints != set || self.hint_seat != seat {
             (self.art.hints, self.hint_seat) = (set, seat);
             self.stir();
+        }
+    }
+
+    /// There is a controller, or somebody has used keys: from now on their pictures have a place
+    /// on a touch screen as well, also while fingers are used. Nothing may move under a finger.
+    fn has_buttons(&mut self) {
+        if !std::mem::replace(&mut self.buttons, true) && self.screen.touch {
+            self.layers.iter_mut().for_each(|l| l.arranged = false);
+            self.settle_all();
+            // (the lists are a little shorter now)
+            for l in (0..self.layers.len()).filter(|l| self.is_seen(*l)).collect::<Vec<_>>() {
+                for spot in self.layers[l].memory.here.into_iter().flatten() {
+                    self.reveal(l, spot);
+                }
+            }
         }
     }
 

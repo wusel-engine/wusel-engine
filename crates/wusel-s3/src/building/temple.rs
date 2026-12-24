@@ -64,7 +64,7 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     if b.kind == BuildingKind::BigTemple {
         return next_priest(w, id);
     }
-    let (player, stack) = (b.player, b.requests().next());
+    let (player, people, stack) = (b.player, b.people, b.requests().next());
     if let Part::Temple(temple) = &b.part
         && temple.next_priest > w.s.now
     {
@@ -73,7 +73,7 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     if !stack.is_some_and(|key| w.use_good(key)) {
         return Some(WAIT);
     }
-    w.s.players[player as usize].mana.add(w.s.numbers.offering_mana);
+    w.s.players[player as usize].mana.add(w.s.numbers.offering_mana(people));
     let time = w.s.numbers.house(BuildingKind::Temple).time;
     if time > LONGEST
         && let Some(Part::Temple(temple)) = w.s.buildings.get_mut(id).map(|b| &mut b.part)

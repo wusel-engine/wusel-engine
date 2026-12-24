@@ -118,6 +118,7 @@ pub(super) fn take_order() -> Guard {
             unit.machine.collects = None;
             if is_soldier && let Some(to) = unit.goes_to {
                 unit.goes_to = unit.soldier.order(pos, to, unit.mode);
+                unit.soldier.break_off();
             }
             specialists::take_order(w, id);
         }),
@@ -140,6 +141,8 @@ pub(super) fn next_waypoint(w: &mut World<'_>, id: MovableId) {
     let unit = state_mut(w, id);
     unit.goes_to = unit.waypoints[0].take();
     unit.waypoints.rotate_left(1);
+    // whoever has arrived looks around
+    unit.soldier.alert |= unit.goes_to.is_none();
 }
 
 /// Orders a unit to go somewhere. Soldiers of a tower do not listen.

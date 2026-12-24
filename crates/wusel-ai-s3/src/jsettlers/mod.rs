@@ -46,7 +46,6 @@
 pub mod army;
 pub mod build;
 pub mod explore;
-mod food;
 pub mod healing;
 pub mod home;
 pub mod minister;
@@ -427,8 +426,8 @@ impl Mind {
                 commands.extend(self.clear(s));
                 self.limit_builders(s, commands);
                 self.hurry(s, commands);
+                self.share_alike(s, commands);
                 self.order_tools(s, commands);
-                self.share_food(s, commands);
                 Phase::Pioneers
             }
             Phase::Pioneers => {
