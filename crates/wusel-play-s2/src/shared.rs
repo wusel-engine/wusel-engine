@@ -134,7 +134,7 @@ impl Shared {
             desks: state.players.iter().map(|_| Desk::default()).collect(),
             nobody: Letters::default(),
             viewers: Vec::new(),
-            worn: wardrobe.looks(&options.looks(state.world.land.steep())),
+            worn: wardrobe.looks(&options.looks(wardrobe.is_first())),
             wardrobe,
             colors,
             terrain,

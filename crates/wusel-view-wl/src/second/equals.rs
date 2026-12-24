@@ -572,13 +572,13 @@ pub fn critter(name: &str, winter: bool) -> Equal<Species> {
 /// The ground of Settlers II: the same numbers in each of its landscapes.
 pub fn terrain(name: &str, kind: TerrainKind) -> u8 {
     match name {
-        "summer_meadow1" | "winter_tundra" | "meadow" | "hardground1" => 8,
-        "summer_meadow2" | "tundra_taiga" | "mountainmeadow" | "hardground2" => 9,
-        "summer_meadow3" | "winter_taiga1" | "highmountainmeadow" | "hardground3" => 10,
-        "summer_meadow4" | "winter_taiga2" | "hardground4" => 15,
-        "summer_steppe" | "winter_taiga3" | "desert4" | "ashes1" => 14,
-        "summer_steppe_barren" | "drysoil" | "desert_steppe" | "ashes2" | "hardlava" => 0,
-        "summer_mountain_meadow" | "snow" => 18,
+        "summer_meadow1" | "meadow" | "tundra_taiga" | "ashes1" | "hardground3" => 8,
+        "summer_meadow2" | "mountainmeadow" | "winter_taiga2" | "hardground2" => 9,
+        "summer_meadow3" | "highmountainmeadow" | "desert_steppe" | "winter_taiga1" | "hardground1" => 10,
+        "summer_meadow4" | "winter_taiga3" => 15,
+        "summer_steppe" | "winter_tundra" | "hardground4" => 0,
+        "summer_steppe_barren" | "drysoil" | "desert4" | "ashes2" => 14,
+        "summer_mountain_meadow" | "snow" | "hardlava" => 18,
         "summer_beach" | "desert_beach" | "winter_beach" | "wasteland_beach" | "desert1" | "ice" => 4,
         "desert2" | "desert3" => 7,
         "summer_swamp" | "ice_floes" | "ice_floes2" => 3,
@@ -592,7 +592,9 @@ pub fn terrain(name: &str, kind: TerrainKind) -> u8 {
             TerrainKind::Water => 5,
             TerrainKind::Unreachable => 16,
             TerrainKind::Unwalkable => 3,
-            // the higher the number, the darker the rock in both games
+            // the higher the number, the darker the rock in both games; Widelands' wasteland is
+            // nearly black
+            TerrainKind::Mineable if name.starts_with("wasteland") => [12, 12, 13, 12, 13][last_number(name).min(4)],
             TerrainKind::Mineable => [1, 1, 11, 12, 13][last_number(name).min(4)],
         },
     }
