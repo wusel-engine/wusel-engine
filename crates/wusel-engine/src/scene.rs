@@ -23,6 +23,7 @@ mod area;
 mod extra;
 pub mod hand;
 mod house_signs;
+mod large_map;
 mod marks;
 mod near_work;
 mod preview;
@@ -806,6 +807,7 @@ pub struct Scene {
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
     minimap_sprite: Option<SpriteRef>,
+    large: large_map::LargeMap,
     /// Sound effects and music (silent until `audio.start()`).
     pub audio: crate::audio::Audio,
     /// Fog of war, missiles, angels, unit selection.
@@ -1098,7 +1100,7 @@ impl Scene {
         let cp = Pos::new(c[0] as i32, c[1] as i32);
         let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
         let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
-        let minimap = crate::minimap::Minimap::new();
+        let minimap = crate::minimap::Minimap::default();
         let audio = crate::audio::Audio::new(&data, wusel_game::folk::kin(game.tribe_of(player)));
         let mut s = Self {
             land,
@@ -1129,6 +1131,7 @@ impl Scene {
             audio,
             minimap,
             minimap_sprite: None,
+            large: Default::default(),
             mil,
             hand: Default::default(),
             signs: Default::default(),
@@ -1289,6 +1292,7 @@ impl Scene {
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
+        self.follow_large_map();
         if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
             self.camera.zoom = zoom;
         }
@@ -1326,12 +1330,16 @@ impl Scene {
     }
 
     /// Click on the minimap: the view's top-left corner goes to that cell,
-    /// like the original. Returns true if handled.
+    /// like the original; on the large map the view's middle does. Returns true if handled.
     pub fn minimap_click(&mut self, x: f32, y: f32) -> bool {
+        if let Some(p) = self.cell_on_large_map(x, y) {
+            self.center_on(p);
+            return true;
+        }
         if x >= crate::minimap::W as f32 || y >= crate::minimap::H as f32 {
             return false;
         }
-        let Some(p) = crate::minimap::Minimap::cell_at(&self.session.game().world, x, y) else {
+        let Some(p) = crate::minimap::SMALL.cell_at(&self.session.game().world, x, y) else {
             return false;
         };
         let (w, h) = self.ui.screen;
@@ -3082,12 +3090,14 @@ impl Scene {
             me: self.player,
             fog: self.mil.fog.as_ref(),
             mask: self.ui.minimap_mask,
+            live: crate::options::on("live_map"),
             numbered: self.numbered(),
             worn: &self.sprites.worn,
         };
         let others = || self.session.running().mixed().map(|m| m.people(GameId::S4)).unwrap_or_default();
         let begun = std::time::Instant::now();
         let img = self.minimap.update(&shown, begun, others);
+        let people = if shown.live { crate::minimap::people(crate::minimap::SMALL, &shown, &others()) } else { Vec::new() };
         log::trace!("the small map took {:?}", begun.elapsed());
         if let Some(img) = img {
             match &self.minimap_sprite {
@@ -3108,10 +3118,14 @@ impl Scene {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
         let white = self.white(gpu);
+        for ([x, y], [r, g, b]) in people {
+            self.ui_batch.push_rect(&white, [x, y, 1.0, 1.0], crate::sprite::linear([r, g, b, 255]));
+        }
         let size = (self.session.game().world.w, self.session.game().world.h);
-        for line in crate::minimap::Minimap::frame(size, self.minimap_view(w, h)) {
+        for line in crate::minimap::SMALL.frame(size, self.minimap_view(w, h)) {
             self.ui_batch.push_rect(&white, line, [255; 4]);
         }
+        self.draw_large_map(gpu, (w, h));
         self.mark_signals(gpu);
         crate::fps::lap(4);
         self.ui.draw(

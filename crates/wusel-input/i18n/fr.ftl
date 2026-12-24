@@ -104,6 +104,7 @@ action-match-messages = Messages
 action-match-last-message = Aller au dernier message
 action-match-go-home = Aller au premier bâtiment
 action-match-minimap-view = Minicarte : voir, changer
+action-match-large-map = Agrandir la petite carte
 action-match-numbers = Temps et images/s
 
 # Match: buildings

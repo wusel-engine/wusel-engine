@@ -13,7 +13,6 @@ use super::{Scene, to_screen};
 use crate::keys::{Keys, Own};
 use crate::landscape;
 use crate::mil_view::{SelKind, Sort, sel_kind, selectable, sort_of};
-use crate::minimap::{self, Minimap};
 use crate::ui::UiEvent;
 use crate::ui::keys::Jump;
 use crate::ui::zoom::Reach;
@@ -374,8 +373,7 @@ impl Scene {
     /// spell, sends the selected units or closes the panel of a building. On the small
     /// map it is the same; on the interface see [`Jump`].
     pub fn right_click(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) {
-        let small = x < minimap::W as f32 && y < minimap::H as f32;
-        if let Some(at) = small.then(|| Minimap::cell_at(&self.session.game().world, x, y)).flatten() {
+        if let Some(at) = self.cell_on_map(x, y) {
             self.order_at(at, held);
         } else if self.ui.covers(x, y) {
             match self.ui.right_click(self.session.game(), x, y, held.ctrl) {
@@ -558,6 +556,7 @@ impl Scene {
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
             Action::AllSigns => self.hand.signs = !self.hand.signs,
+            Action::LargeMap => self.enlarge_map(),
             Action::Numbers => self.ui.pulse_hidden = !self.ui.pulse_hidden,
             Action::RepeatBuilding => return event(self.place_again()),
             Action::NextGroup => return done(self.next_group(false)),

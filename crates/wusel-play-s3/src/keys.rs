@@ -129,6 +129,7 @@ const TABLE: &[Line] = {
         (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
         (A(Numbers), "", "", None, "", ""),
+        (A(LargeMap), "", "", None, "", ""),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),
         // (they do nothing without their option)
         (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),

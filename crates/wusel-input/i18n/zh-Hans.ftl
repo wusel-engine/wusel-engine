@@ -104,6 +104,7 @@ action-match-messages = 消息
 action-match-last-message = 前往最近的消息
 action-match-go-home = 前往第一座建筑
 action-match-minimap-view = 小地图：显示或切换
+action-match-large-map = 放大小地图
 action-match-numbers = 时间与帧率
 
 # Match: buildings

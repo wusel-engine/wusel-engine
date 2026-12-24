@@ -140,6 +140,8 @@ pub enum Action {
     LastMessage,
     GoHome,
     MinimapView,
+    /// The small map larger, step by step, and closed again.
+    LargeMap,
     /// The time, the frame rate and so on at the small map, or not.
     Numbers,
     NextOfKind,
@@ -307,6 +309,7 @@ const PANELS: &[Row] = &[
     (Action::LastMessage, "last_message", "Go to the last message", Use::Press),
     (Action::GoHome, "go_home", "Go to the first building", Use::Press),
     (Action::MinimapView, "minimap_view", "Change the small map", Use::Press),
+    (Action::LargeMap, "large_map", "Enlarge the small map", Use::Press),
     (Action::Numbers, "numbers", "Time and frame rate", Use::Press),
 ];
 

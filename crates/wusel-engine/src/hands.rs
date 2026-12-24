@@ -285,6 +285,9 @@ pub(crate) fn zoom(r: &mut Running, steps: f32) {
     let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
     let anchored = r.drag.is_some();
     let Some(sc) = r.scene.as_mut() else { return };
+    if anchored && sc.pinch_map((r.cursor.0 as f32, r.cursor.1 as f32), steps) {
+        return;
+    }
     let cam = &mut sc.camera;
     let z0 = cam.zoom;
     cam.zoom = Reach::now().stepped(z0, steps, anchored);

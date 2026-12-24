@@ -10,7 +10,7 @@ use wusel_match::signals::Signal;
 use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
-use crate::minimap::{self, Minimap};
+use crate::minimap;
 use crate::signals::{self, Button, Pictures, Signals};
 
 #[derive(Default)]
@@ -37,7 +37,7 @@ impl Scene {
     /// The cell under a point of the view, also on the small map; none under the interface.
     fn shown_cell(&self, x: f32, y: f32) -> Option<Pos> {
         let world = &self.session.game().world;
-        if let Some(p) = Minimap::cell_at(world, x, y) {
+        if let Some(p) = self.cell_on_map(x, y) {
             return Some(p);
         }
         let (w, h) = self.ui.screen;
@@ -154,11 +154,14 @@ impl Scene {
         }
         let Some(pictures) = &self.signs.pictures else { return };
         for (at, age) in attacks {
-            pictures.draw_mark(&mut self.ui_batch, ATTACK, age, Minimap::spot(world, at));
+            for spot in self.spots_on_maps(at) {
+                pictures.draw_mark(&mut self.ui_batch, ATTACK, age, spot);
+            }
         }
         for s in self.signs.all.of(m, self.viewer()) {
-            let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
-            pictures.draw_mark(&mut self.ui_batch, s.color, s.age, at);
+            for spot in self.spots_on_maps(Pos::new(s.shown.at[0].into(), s.shown.at[1].into())) {
+                pictures.draw_mark(&mut self.ui_batch, s.color, s.age, spot);
+            }
         }
     }
 

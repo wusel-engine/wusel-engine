@@ -190,6 +190,7 @@ const TABLE: &[Line] = {
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (A(Numbers), "", "", "", ""),
+        (A(LargeMap), "", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
         (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),

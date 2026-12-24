@@ -13,6 +13,7 @@ pub mod guise;
 mod history;
 pub mod keys;
 mod leaves;
+mod map_sign;
 mod menu_names;
 mod military;
 mod own_names;
@@ -327,6 +328,8 @@ pub struct Ui {
     /// The numbers at the small map (`crate::pulse`), and whether the player hides them.
     pub pulse: Vec<String>,
     pub pulse_hidden: bool,
+    /// The sign at the small map was pressed.
+    pub enlarge: bool,
     /// What the panel asks before it pulls a building down.
     question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
@@ -419,6 +422,7 @@ impl Ui {
         };
         let (set, mut dat) = pages(folk::kin(tribe))?;
         leaves::add(&mut dat);
+        map_sign::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -531,6 +535,7 @@ impl Ui {
             question: None,
             pulse: Vec::new(),
             pulse_hidden: false,
+            enlarge: false,
             work_area: None,
             units: Vec::new(),
             patrol: false,
