@@ -16,6 +16,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};
+use std::time::Instant;
 use wusel_formats_s3::contents::Landscape;
 
 /// Points along a side of a chunk.
@@ -211,7 +212,8 @@ impl GroundRenderer {
     }
 
     /// Takes over the changes of the land and makes ready what is visible in
-    /// `area` (left, top, right, bottom in land pixels).
+    /// `area` (left, top, right, bottom in land pixels), at most `until` then.
+    /// False: more of it is to be done.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -223,7 +225,8 @@ impl GroundRenderer {
         area: [f32; 4],
         view: [[f32; 4]; 4],
         zoom: f32,
-    ) {
+        until: Option<Instant>,
+    ) -> bool {
         self.visible.clear();
         if changes.all || self.size != land.size() {
             self.start(device, land);
@@ -233,10 +236,11 @@ impl GroundRenderer {
         }
         let (width, height) = self.size;
         if width < 2 || height < 2 {
-            return;
+            return true;
         }
         self.replace(queue, look, land, &changes.landscape);
         let columns = width.div_ceil(CHUNK);
+        let (mut made, mut all) = (0, true);
         for index in 0..self.chunks.len() {
             let (cx, cy) = (index as u32 % columns, index as u32 / columns);
             let rows = cy as usize * CHUNK as usize..(cy as usize + 1) * CHUNK as usize + 1;
@@ -244,6 +248,11 @@ impl GroundRenderer {
                 continue;
             }
             if self.chunks[index].is_none() {
+                if made > 0 && until.is_some_and(|until| Instant::now() >= until) {
+                    all = false;
+                    continue;
+                }
+                made += 1;
                 let vertices = self.vertices(look, land, cx, cy);
                 let bytes: &[u8] = bytemuck::cast_slice(&vertices);
                 let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -265,6 +274,7 @@ impl GroundRenderer {
             step: [land.step(); 4],
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        all
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {

@@ -122,6 +122,7 @@ pub const OPTIONS: &[Opt] = &[
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
+    local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -146,6 +147,18 @@ pub const OPTIONS: &[Opt] = &[
             ("off", "sp-off"),
             ("touch", "opt-building-places-touch"),
             ("always", "opt-building-places-always"),
+        ]),
+        [0, 1, 1],
+    ),
+    // (with the usual colours it begins at nine players)
+    local(
+        "player_numbers",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("alike", "opt-player-numbers-alike"),
+            ("always", "opt-player-numbers-always"),
         ]),
         [0, 1, 1],
     ),
@@ -445,6 +458,14 @@ pub const OPTIONS: &[Opt] = &[
     ),
     rule("start_apart", C::Multiplayer, ALL, amount(Unit::Fields, 0, (0, 200), 5), [0, 0, 20]),
     rule("start_secret", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
+    // (how often exactly is chosen on the page of a match)
+    rule(
+        "repeat_map",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[("map", "opt-repeat-map-once"), ("needed", "opt-repeat-map-needed")]),
+        [0, 0, 0],
+    ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),

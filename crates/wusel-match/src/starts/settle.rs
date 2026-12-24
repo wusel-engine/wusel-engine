@@ -94,12 +94,56 @@ impl Setup {
         loop {
             let Err(player) = self.spread(spots, &new, seed) else { return Ok(()) };
             if self.starts.apart <= least {
+                // as close together as may be; from there everybody looks for something better
+                if self.pack(spots, &new) && self.spread(spots, &new, seed).is_ok() {
+                    return Ok(());
+                }
                 *self = before;
                 return Err(format!("no room on this land for player {player} to begin"));
             }
             self.starts.apart = (self.starts.apart / 4 * 3).max(least);
             log::info!("too narrow here: people may begin {} from each other", self.starts.apart);
         }
+    }
+
+    /// Places for `new` side by side, row by row, which leaves the least land between them: more
+    /// people than that do not fit. `false` if they are too many.
+    fn pack(&mut self, spots: &Spots, new: &[u8]) -> bool {
+        let (w, h) = (i32::from(spots.width), i32::from(spots.height));
+        let mut free = spots.room.clone();
+        let block = |free: &mut [bool], at: Node, apart: u32| {
+            let far = apart as i32;
+            for y in i32::from(at.1) - far..=i32::from(at.1) + far {
+                let y = if spots.wraps { y.rem_euclid(h) } else { y };
+                if !(0..h).contains(&y) {
+                    continue;
+                }
+                let row = y as usize * w as usize;
+                for x in 0..w {
+                    if free[row + x as usize] && spots.distance(at, (x as u16, y as u16)) < apart {
+                        free[row + x as usize] = false;
+                    }
+                }
+            }
+        };
+        let apart = u32::from(self.starts.apart.max(home(spots.game).apart));
+        for n in self.players() {
+            if !new.contains(&n) && let Some(at) = self.begins_at(spots, n) {
+                block(&mut free, at, apart);
+            }
+        }
+        for &n in new {
+            // (the others do not matter here: what is too near to them is not free)
+            let mut allowed = self.allowed(spots, n);
+            allowed.others.clear();
+            let node = |i: usize| ((i % w as usize) as u16, (i / w as usize) as u16);
+            let at = free.iter().enumerate().filter(|(_, free)| **free).map(|(i, _)| node(i)).find(|&at| allowed.at(at).is_ok());
+            drop(allowed);
+            let Some(at) = at else { return false };
+            block(&mut free, at, apart);
+            self.places[usize::from(n) - 1].at = Some(at);
+        }
+        true
     }
 
     /// Gives every one of `new` a place, or tells for whom there was none.

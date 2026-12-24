@@ -25,6 +25,7 @@ use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::{Container, Control, GuiDat};
+use wusel_game::entity::Id;
 use wusel_game::folk;
 use wusel_game::game::Command;
 use std::collections::HashMap;
@@ -85,9 +86,13 @@ pub(super) enum Local {
     /// Switch the vehicle panel view (0 list, 1 cargo).
     VehView(u8),
     /// Pick the trade destination of this building on the map.
-    TradePick(u16),
+    TradePick(Id),
+    /// The next eight players of a page, or those before.
+    Leaf { next: bool },
     /// Other pictures, or the original's again.
     SwitchLook,
+    /// All settings, over the match.
+    Settings,
 }
 
 impl Extra {
@@ -159,6 +164,8 @@ pub enum UiEvent {
     FindSettler(u16, u8),
     /// Other pictures, or the original's again ([`crate::pictures`]).
     SwitchLook,
+    /// All settings, over the match.
+    Settings,
 }
 
 /// What the context panel shows.
@@ -167,7 +174,7 @@ pub enum Context {
     None,
     /// A building (entity id) — site or finished.
     Building {
-        id: u16,
+        id: Id,
     },
     /// Selected units (container 45).
     Units,
@@ -196,8 +203,10 @@ struct Sel {
     stat_good: u8,
     land_mode: u8,
     war_mode: u8,
-    /// Players hidden in the statistics charts (bit per player).
-    stat_hidden: u8,
+    /// Players hidden in the statistics charts, from 0.
+    stat_hidden: wusel_players::Players,
+    /// Which eight players the statistics and the chat page list, see `Ui::leaf`.
+    leaf: usize,
     /// Statistics time range: 0 = 15 minutes, 1 = one hour, 2 = four hours.
     stat_range: u8,
     /// Statistics chart: y scale, cursor sample (15 = newest), rescale due.
@@ -231,15 +240,17 @@ pub struct Ui {
     gone_buttons: Vec<u16>,
     /// Whose pictures of Settlers III the player has (`crate::guise`).
     pub(crate) guise: Option<wusel_formats_s3::contents::People>,
+    /// The colours of the players.
+    pub(crate) worn: crate::worn::Worn,
     /// Whose pages are those of the Dark Tribe (`dark.rs`).
     dark: bool,
     pub text: TextRenderer,
     pub selected_building: Option<u16>,
     pub context: Context,
     /// Set-working-area mode: the next map click moves this building's area.
-    pub work_area: Option<u16>,
+    pub work_area: Option<Id>,
     /// Selected own units (kept in sync with the scene's selection).
-    pub units: Vec<u16>,
+    pub units: Vec<Id>,
     /// Minimap filter mask: 1 buildings, 2 military, 4 civilians, 8
     /// territory fill; 7 at game start.
     pub minimap_mask: u8,
@@ -281,6 +292,8 @@ pub struct Ui {
     commands: Vec<Command>,
     audio: Option<crate::audio::Settings>,
     audio_cur: crate::audio::Settings,
+    /// Somebody plays with fingers.
+    pub touch: bool,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -308,7 +321,7 @@ pub struct Ui {
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
     /// Trade building waiting for a map click on its destination.
-    pub trade_pick: Option<u16>,
+    pub trade_pick: Option<Id>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
     pub shaman_cast: Option<u8>,
     /// The small second view of the map, and how much of the interface lies below it.
@@ -484,6 +497,7 @@ impl Ui {
             commands: Vec::new(),
             audio: None,
             audio_cur: crate::audio::Settings::default(),
+            touch: false,
             audio_saved: (100, 100),
             player: 1,
             screen: (1600, 900),
@@ -514,6 +528,7 @@ impl Ui {
             build_buttons,
             gone_buttons,
             guise: None,
+            worn: Default::default(),
             dark: false,
             about: None,
             text: TextRenderer::new()?,
@@ -768,7 +783,7 @@ impl Ui {
     }
 
     /// Show the context panel of a building (filled by `update`).
-    pub fn show_building(&mut self, id: u16) {
+    pub fn show_building(&mut self, id: Id) {
         self.context = Context::Building { id };
         self.work_area = None;
         self.close_slot(3);
@@ -920,12 +935,15 @@ impl Ui {
                     self.shaman_cast = on.then_some(s);
                 }
                 Some(Local::VehView(v)) => self.veh_view = v,
+                // (the page knows where it ends)
+                Some(Local::Leaf { next }) => self.sel.leaf = if next { self.sel.leaf + 1 } else { self.sel.leaf.saturating_sub(1) },
                 Some(Local::TradePick(id)) => {
                     let on = self.trade_pick != Some(id);
                     self.leave_modes();
                     self.trade_pick = on.then_some(id);
                 }
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
+                Some(Local::Settings) => return Some(UiEvent::Settings),
                 None => {}
             }
             return Some(match e.goto {

@@ -45,7 +45,7 @@ fn everywhere(languages: &[&'static str], looks: &[Look], check: impl Fn(&mut De
             s.spawn(move || {
                 let mut out = Vec::new();
                 for (look, language) in looks.iter().flat_map(|l| languages.iter().map(move |g| (l, *g))) {
-                    for kind in kinds().filter(|k| !look.empty || !["room", "world"].contains(k)) {
+                    for kind in kinds().filter(|k| !look.empty || !["room", "world"].contains(k) && !k.starts_with("crowd")) {
                         let mut d = sit(kind, language, screen, *look);
                         let name = format!("{kind} {size} {language} {}{}", look.people, if look.empty { " empty" } else { "" });
                         out.extend(check(&mut d, kind).into_iter().map(|p| format!("{name}: {p}")));
@@ -156,7 +156,7 @@ fn everything_can_be_reached_with_a_stick() {
 fn hints_do_not_move_anything() {
     everywhere(&["de"], &[Look::default()], |d, kind| {
         // those that were opened by a mouse on the way have moved already
-        if ["choose", "colors", "seat", "message", "behind"].contains(&kind) {
+        if ["choose", "colors", "seat", "message", "behind", "crowd-all"].contains(&kind) {
             return Vec::new();
         }
         let places = |d: &Desk| d.ui.texts().iter().map(|t| (t.text.clone(), t.at)).collect::<Vec<_>>();

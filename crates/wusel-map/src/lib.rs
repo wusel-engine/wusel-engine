@@ -110,8 +110,11 @@ pub mod grid;
 pub mod heights;
 pub mod land;
 pub mod light;
+pub mod memory;
 pub mod names;
+pub mod pattern;
 pub mod picture;
+pub mod repeat;
 pub mod rings;
 pub mod s2;
 pub mod select;
@@ -129,6 +132,9 @@ pub enum Error {
     Invalid(String),
     #[error("too many {0}")]
     TooMany(&'static str),
+    /// In MB ([`memory`]).
+    #[error("this land needs about {need} MB of memory, and this device can give it {have} MB")]
+    Memory { need: u32, have: u32 },
     #[error("{0}")]
     Symmetry(#[from] grid::WhyNot),
     #[error("{0}")]

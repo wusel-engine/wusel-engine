@@ -41,7 +41,7 @@ impl Game {
         if player == 0 || usize::from(player) > self.players.len() || self.defeated(player) {
             return None;
         }
-        let first = || self.entities.iter().find(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.site.is_none()));
+        let first = || self.entities.of(player).find(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.site.is_none()));
         self.ai_pick_base(player).or_else(|| first().map(|e| e.pos))
     }
 

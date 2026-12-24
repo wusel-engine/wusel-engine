@@ -500,8 +500,9 @@ pub struct Military {
     /// Specialists and donkeys: they are no fighters, but fighters look for
     /// them as well (id → unique id, looked up every 16 ticks).
     pub others: BTreeMap<Id, u32>,
-    /// Influence gate: per 16×16 square, bit `a` = alliance `a` has a
-    /// warrior-typed entity in this or a neighbouring square (derived).
+    /// Influence gate: per 16×16 square, which alliance has a warrior-typed
+    /// entity in this or a neighbouring square; [`NOBODY_NEAR`] and
+    /// [`SEVERAL_NEAR`] are no alliances (derived).
     #[serde(skip)]
     pub gate: Vec<u16>,
     /// Border-stone bit per cell (derived, cosmetic).
@@ -516,6 +517,9 @@ pub struct Military {
 }
 
 pub const MAX_DOOR_HP: i32 = 50;
+
+const NOBODY_NEAR: u16 = u16::MAX;
+const SEVERAL_NEAR: u16 = u16::MAX - 1;
 
 impl Game {
     /// Military setup after a map was loaded: players, map soldiers,
@@ -720,7 +724,8 @@ impl Game {
         }
         for p in 1..=self.players.len() {
             let tribe = self.players[p - 1].tribe;
-            let base = 768 / (n + 4);
+            // (for more players than the original has: as for its eight)
+            let base = 768 / (n.min(8) + 4);
             let mut t: i64;
             let played = self.dark_playable(p as u8);
             if played {
@@ -801,14 +806,16 @@ impl Game {
             self.mil.others = self.entities.iter().filter(other).map(|e| (e.id, e.uid)).collect();
         }
         let (sq, rows) = self.world.squares(16);
-        let mut gate = vec![0u16; (sq * rows) as usize];
+        let mut gate = vec![NOBODY_NEAR; (sq * rows) as usize];
         let mut mark = |p: Pos, a: u8| {
+            let a = u16::from(a);
             let (vx, vy) = (p.x / 16, p.y / 16);
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let (x, y) = (vx + dx, vy + dy);
                     if x >= 0 && y >= 0 && x < sq && y < rows {
-                        gate[(y * sq + x) as usize] |= 1 << (a & 15);
+                        let near = &mut gate[(y * sq + x) as usize];
+                        *near = if *near == NOBODY_NEAR || *near == a { a } else { SEVERAL_NEAR };
                     }
                 }
             }
@@ -855,8 +862,8 @@ impl Game {
     pub fn enemy_near(&self, pos: Pos, owner: u8) -> bool {
         let sq = self.world.squares(16).0;
         let i = ((pos.y / 16) * sq + pos.x / 16) as usize;
-        let mine = 1u16 << (self.alliance(owner) & 15);
-        self.mil.gate.get(i).is_some_and(|&m| m & !mine != 0)
+        let mine = u16::from(self.alliance(owner));
+        self.mil.gate.get(i).is_some_and(|&near| near != NOBODY_NEAR && near != mine)
     }
 
     /// An enemy fighter (wt 2–5) of `owner` stands within `r` cells of `p`.

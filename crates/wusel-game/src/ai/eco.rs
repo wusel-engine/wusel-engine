@@ -1820,7 +1820,7 @@ impl EcoAi {
         let mut v = Vec::new();
         for sy in 0..g.ai.res.h {
             for sx in 0..n {
-                if g.ai.res.sq[(sy * n + sx) as usize].owner[player as usize] > 0 {
+                if g.ai.res.sq[(sy * n + sx) as usize].owned_by(player) > 0 {
                     v.push((sx, sy));
                 }
             }
@@ -1851,12 +1851,12 @@ impl EcoAi {
                 let full =
                     g.ai.res
                         .get(sx, sy)
-                        .is_some_and(|s| s.owner[p] as i32 == SQ * SQ);
+                        .is_some_and(|s| s.owned_by(p) as i32 == SQ * SQ);
                 !full
                     || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
                         g.ai.res
                             .get(sx + dx, sy + dy)
-                            .is_none_or(|s| (s.owner[p] as i32) < SQ * SQ)
+                            .is_none_or(|s| (s.owned_by(p) as i32) < SQ * SQ)
                     })
             })
             .collect();
@@ -2041,11 +2041,11 @@ impl EcoAi {
         for sy in 0..g.ai.res.h {
             for sx in 0..n {
                 let s = &g.ai.res.sq[(sy * n + sx) as usize];
-                if s.owner[p] > 0 || !pa.has_seen(g, (sx, sy)) {
+                if s.owned_by(p) > 0 || !pa.has_seen(g, (sx, sy)) {
                     continue;
                 }
                 // foreign land is not expansion space (the original aims at it, too)
-                if pa.sturdy(g) && s.owner[1..].iter().enumerate().any(|(k, &c)| k + 1 != p && c > 0) {
+                if pa.sturdy(g) && s.owners().any(|k| usize::from(k) != p) {
                     continue;
                 }
                 let a = if code == NEAR_BORDER {
@@ -2610,7 +2610,7 @@ impl EcoAi {
                     for dx in -1..=1 {
                         for dy in -1..=1 {
                             let q = (sx + dx, sy + dy);
-                            if g.ai.res.get(q.0, q.1).is_some_and(|s| s.owner[p] > 0) && !v.contains(&q) {
+                            if g.ai.res.get(q.0, q.1).is_some_and(|s| s.owned_by(p) > 0) && !v.contains(&q) {
                                 v.push(q);
                             }
                         }

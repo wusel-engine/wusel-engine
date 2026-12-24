@@ -284,6 +284,10 @@ impl Place {
         node_at(land, &self.eye.camera(self.k), self.area.size(), self.local())
     }
 
+    pub fn unsay(&mut self, text: &str) {
+        self.lines.retain(|l| l.text != text);
+    }
+
     pub fn say(&mut self, clock: f64, text: impl Into<String>) {
         let text = text.into();
         self.lines.retain(|l| l.text != text);

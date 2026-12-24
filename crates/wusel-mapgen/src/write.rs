@@ -394,11 +394,11 @@ fn level(e: &mut Editor) {
 }
 
 /// What the file of the game cannot hold, as notes for the player.
-pub fn losses(plan: &Plan) -> Vec<Note> {
+pub fn losses(plan: &Plan, copies: usize) -> Vec<Note> {
     let most = match plan.game() {
         Game::S4 => 8,
         Game::S2 => 7,
         _ => usize::MAX,
     };
-    if plan.starts.len() > most { vec![Note::FileHolds { players: most }] } else { Vec::new() }
+    if plan.starts.len() * copies > most { vec![Note::FileHolds { players: most }] } else { Vec::new() }
 }

@@ -32,7 +32,7 @@ pub const LEAST: u16 = 24;
 pub const MOST: u16 = 96;
 /// Sheets of later versions may be larger than those of this one.
 const LARGEST: u16 = 256;
-const MOST_STARTS: usize = 20;
+const MOST_STARTS: usize = wusel_map::doc::MAX_PLAYERS;
 /// Places are in 256ths of a cell.
 pub const CELL: i32 = 256;
 /// From a row to the next one in the same measure.

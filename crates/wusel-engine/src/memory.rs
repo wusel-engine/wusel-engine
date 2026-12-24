@@ -40,6 +40,13 @@ pub fn give_back() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub fn give_back() {}
 
+/// Whether the machine has memory for what is only nice to have, such as a match behind the
+/// menu: not a phone or handheld with less than 5 GB.
+pub fn is_plenty() -> bool {
+    // (half of what there is; 0: not known)
+    !(1..2500).contains(&wusel_map::memory::here())
+}
+
 /// Megabytes of the program itself by kind, as far as the system says it.
 fn own() -> String {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();

@@ -31,6 +31,7 @@ use crate::gpu::Gpu;
 use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Rooms};
 use crate::session::Session;
+use wusel_match::repeat::Repeat;
 use crate::{audio, options, settings, table, whatsnew};
 use anyhow::Result;
 use std::path::PathBuf;
@@ -338,6 +339,7 @@ impl Home {
     fn world() -> World {
         let language = gather::language();
         let mut world = World {
+            power: gather::power(),
             first: !settings::first_launch_done(),
             campaigns: gather::campaigns(language),
             progress: progress(),
@@ -353,6 +355,7 @@ impl Home {
             ..Self::settings()
         };
         world.last = gather::last(&world.saves);
+        gather::previews(&mut world);
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
@@ -638,10 +641,21 @@ impl Home {
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
                 Some(Picture::Generated(_)) => self.generated_picture(pic),
+                Some(Picture::Symmetry(game, choice)) => self.symmetry_picture(pic, &game, &choice),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
                 Some(Picture::Land(_)) => {
                     if let Some(map) = &self.map {
-                        self.pictures.want_land(pic, &map.path);
+                        let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
+                        self.pictures.want_land(pic, map.clone(), repeat);
+                    }
+                }
+                Some(Picture::Repeated { path, across, down, mirrored, .. }) => {
+                    let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
+                    let repeat = Repeat { across, down, mirrored, ..repeat };
+                    match (path, &self.map) {
+                        (Some(path), _) => self.pictures.want_repeated(pic, path, repeat),
+                        (None, Some(map)) => self.pictures.want_land(pic, map.clone(), repeat),
+                        _ => {}
                     }
                 }
                 Some(what) => self.pictures.want(pic, &what, &self.menu.world.campaigns),
@@ -708,7 +722,7 @@ impl Home {
     /// The look leaves room for a match behind the pages, and the player wants
     /// one. (Not while another one begins: that needs all there is.)
     fn shows_match(&self) -> bool {
-        self.below.is_none() && options::on("menu_match") && self.ui.live() && self.starting.is_none()
+        self.below.is_none() && options::on("menu_match") && crate::memory::is_plenty() && self.ui.live() && self.starting.is_none()
     }
 
     /// What has come from the threads and the network.
@@ -733,6 +747,7 @@ impl Home {
                 w.maps.clone_from(&self.maps.maps);
                 gather::lacking(&mut w.maps, &w.campaigns);
                 w.maps_done = self.maps.done;
+                gather::previews(w);
                 changed = true;
             }
         }
@@ -822,6 +837,11 @@ impl Home {
             return false;
         }
         self.shown = Some((setup.clone(), room.chat().len()));
+        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat) {
+            // (more people have come, and the land has grown)
+            self.menu.forget_land();
+        }
+        let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
         match online::provider().caps().address {
@@ -887,8 +907,10 @@ impl Home {
         // (a guest may still have a map of their own from before)
         let own = self.map.take().filter(|_| machine == 0);
         let (title, map) = match (own, &setup) {
+            // (what the map says of itself is about the one map)
+            (Some(_), Some(s)) if !s.repeat.is_once() => (s.title(), None),
             (Some(m), _) => (m.title, Some(m.path)),
-            (None, Some(s)) => (s.map.name.clone(), None),
+            (None, Some(s)) => (s.title(), None),
             _ => Default::default(),
         };
         // (a tribe by chance leaves no trace)

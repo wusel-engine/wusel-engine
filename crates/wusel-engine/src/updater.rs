@@ -185,6 +185,12 @@ fn check() -> Result<Status> {
         bail!("the download of {name} is damaged (checksum)");
     }
     std::fs::write(pending_file(), serde_json::to_vec(&p)?)?;
+    // an older package that was put off
+    for e in std::fs::read_dir(dir())?.flatten() {
+        if e.file_name().to_str().is_some_and(|n| n != name && n.ends_with(suffix)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
     log::info!("update: {version} is ready");
     Ok(Status::Ready(version))
 }
@@ -240,7 +246,7 @@ fn restart(exe: &Path) {
 /// if the player says no there.
 pub fn restart_now() {
     #[cfg(target_os = "android")]
-    android_install();
+    android_install(true);
     #[cfg(not(target_os = "android"))]
     install_pending();
 }
@@ -400,10 +406,11 @@ fn unpack(package: &Path, to: &Path) -> Result<()> {
 
 /// Android: hand a waiting update to the system installer (the player
 /// confirms there). The package goes to the app's cache, where the app's
-/// provider serves it. It waits until the new version runs: who says no is
-/// asked again at the next start, without another download.
+/// provider serves it. It waits until the new version runs, without another
+/// download: a start asks once for each version (`by_player` false), and who
+/// said no finds "Restart now" in the menu.
 #[cfg(target_os = "android")]
-pub fn android_install() {
+pub fn android_install(by_player: bool) {
     if BUILT_WITHOUT || crate::platform::get().manages_updates() {
         return;
     }
@@ -411,12 +418,17 @@ pub fn android_install() {
     let (updates, name) = (cache.join("updates"), "update.apk");
     let served = updates.join(name);
     let waiting = read_pending().map(|p| (dir().join(&p.file), p.version)).filter(|(file, v)| newer(v, VERSION) && file.is_file());
-    let Some((file, _)) = waiting else {
+    let Some((file, version)) = waiting else {
         // nothing to do, or this is the new version
         let _ = std::fs::remove_dir_all(&updates);
         let _ = std::fs::remove_dir_all(dir());
         return;
     };
+    let asked = dir().join("asked");
+    if !by_player && std::fs::read_to_string(&asked).is_ok_and(|v| v == version) {
+        return;
+    }
+    let _ = std::fs::write(&asked, &version);
     let _ = std::fs::create_dir_all(&updates);
     // (the same file under a second name; a copy if that cannot be)
     let _ = std::fs::remove_file(&served);

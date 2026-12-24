@@ -11,7 +11,7 @@ pub(crate) use wl::kept;
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
-use crate::options::on;
+use crate::options::{on, value};
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -24,6 +24,16 @@ use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_gpu::{Other, WorldView};
+
+/// When a player's number is to be seen beside the colour.
+pub(crate) fn numbers() -> wusel_players::Show {
+    use wusel_players::Show;
+    match value("player_numbers") {
+        0 => Show::Never,
+        1 => Show::Alike,
+        _ => Show::Always,
+    }
+}
 
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -126,6 +136,8 @@ pub trait Table {
     fn mode(&mut self, mode: Mode);
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
+    /// It is no longer true.
+    fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
     fn mute(&mut self, on: bool);
@@ -135,6 +147,8 @@ pub trait Table {
     }
     /// Shows the first person a place, in the coordinates of the game's own rules.
     fn show_place(&mut self, _x: u16, _y: u16) {}
+    /// For a picture without a window: it waits for everything that is read beside the match.
+    fn patient(&mut self) {}
     /// The first person watches this player from now on, or everybody.
     fn watch(&mut self, _gpu: &Gpu, _m: &Match, _player: Option<u8>) {}
     /// Somebody writes: a phone shows its keyboard.
@@ -450,6 +464,11 @@ impl Play {
         self.table.show_place(x, y);
     }
 
+    /// See [`Table::patient`].
+    pub fn patient(&mut self) {
+        self.table.patient();
+    }
+
     pub fn window_event(&mut self, event: &WindowEvent) {
         if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session)
             && p.window_event(v, event, &mut self.play_on)
@@ -719,6 +738,10 @@ impl Play {
 
     pub fn message(&mut self, text: &str) {
         self.table.message(text);
+    }
+
+    pub fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
     }
 
     /// Another match in place of the running one (a savegame).

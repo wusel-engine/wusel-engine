@@ -22,7 +22,7 @@ use wusel_drawings::{Picture, Pixels, people::{Cut, Frame, Tribe}};
 use wusel_formats::defines::SETTLER_TYPES;
 use wusel_formats::own;
 use wusel_formats::gamedata::BuildingInfo as Plan;
-use wusel_formats::gfx::{GfxFile, player_color};
+use wusel_formats::gfx::GfxFile;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_game::entity::{Activity, Building as House, Entity, Kind, RoleState};
 use wusel_game::game::{Game, MS_PER_TICK};
@@ -107,6 +107,8 @@ type Bounds = [f32; 4];
 /// The pictures of Settlers III as they are needed here.
 pub struct Faces {
     look: S3Look,
+    /// The colours of the players.
+    worn: crate::worn::Worn,
     sprites: HashMap<Key, Option<SpriteRef>>,
     /// Shadow and body; those of plants have no row and frame.
     figures: HashMap<FigureKey, [Option<SpriteRef>; 2]>,
@@ -118,7 +120,7 @@ impl Faces {
     pub fn open() -> Option<Self> {
         let folder = files::folder(GameId::S3)?;
         match S3Look::open(&folder) {
-            Ok(look) => Some(Self { look, sprites: HashMap::new(), figures: HashMap::new(), fits: HashMap::new(), parts: Parts::default() }),
+            Ok(look) => Some(Self { look, sprites: HashMap::new(), figures: HashMap::new(), fits: HashMap::new(), parts: Parts::default(), worn: Default::default() }),
             Err(e) => {
                 log::warn!("no graphics of The Settlers III: {e:#}");
                 None
@@ -136,7 +138,7 @@ impl Faces {
         let image = self.look.image(part.picture).filter(|i| i.width > 0 && i.height > 0);
         let sprite = image.map(|image| {
             let shown = if color >= GREY { 0 } else { color };
-            let mut rgba = painted(&image, player_color(shown as usize), part.shadow);
+            let mut rgba = painted(&image, self.worn.rgb(shown), part.shadow);
             if color == GREY {
                 bleach(&mut rgba);
             }
@@ -158,7 +160,7 @@ impl Faces {
         }
         let frame = shot.act.frame(shot.row, shot.frame);
         let shown = if color >= GREY { 0 } else { color };
-        let mut body = dressed(&frame, shot.tribe, player_color(shown as usize));
+        let mut body = dressed(&frame, shot.tribe, self.worn.rgb(shown));
         if color == GREY {
             bleach(&mut body.rgba);
         }
@@ -295,7 +297,8 @@ impl SpriteCache {
 
     /// The pictures of Settlers III; opened when somebody asks for them first.
     pub fn faces(&mut self) -> Option<&mut Faces> {
-        self.faces.get_or_insert_with(|| Faces::open().map(Box::new)).as_deref_mut()
+        let worn = &self.worn;
+        self.faces.get_or_insert_with(|| Faces::open().map(|f| Box::new(Faces { worn: worn.clone(), ..f }))).as_deref_mut()
     }
 }
 

@@ -16,6 +16,7 @@ use crate::{
     window::Window,
 };
 use wusel_formats_s2::content::io::{self, ButtonColor};
+use wusel_players::Players;
 
 /// What pressing a control does.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -37,6 +38,8 @@ pub enum Act {
     Pick(usize),
     Count(i32),
     Flip(u8),
+    /// A player whose curve is shown or not.
+    Hide(u8),
     /// Lines of the window's long text.
     Scroll(i32),
     Letter(char),
@@ -60,6 +63,8 @@ pub struct State {
     pub pick: Option<usize>,
     pub count: i32,
     pub flags: u8,
+    /// Players that are left out of the diagram.
+    pub hidden: Players,
     pub scroll: i32,
     pub text: String,
 }

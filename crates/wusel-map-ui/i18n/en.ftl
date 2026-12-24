@@ -244,9 +244,9 @@ map-show-owners-help = Whose land it is when the game begins.
 # Mirror images
 
 map-symmetry-none = No mirror
-map-symmetry-diagonal = Across one corner line
-map-symmetry-anti-diagonal = Across the other corner line
-map-symmetry-both-diagonals = Across both corner lines
+map-symmetry-diagonal = One diagonal
+map-symmetry-anti-diagonal = The other diagonal
+map-symmetry-both-diagonals = Both diagonals
 map-symmetry-half-turn = Half turn
 map-symmetry-left-right = Left and right
 map-symmetry-up-down = Top and bottom
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Turned by thirds
 map-symmetry-sixth-turns = Turned by sixths
 map-symmetry-quarter-turns = Turned by quarters
 map-symmetry-parts = { $n } equal parts
-map-symmetry-not = Not possible on this map
 map-why-slanted = Maps of this game lean, so this mirror does not fit them.
 map-why-not-slanted = Only for maps that lean, as those of Settlers III and IV.
 map-why-six = Every place has six neighbours, so a quarter turn is not possible.
@@ -269,6 +268,27 @@ map-why-odd-width = The width has to be an even number.
 map-why-height-by-4 = The height has to be a multiple of four.
 map-why-odd-height = The height has to be an even number.
 map-why-no-room = It does not fit into a map of this size.
+map-symmetry-repeat = The same { $n } times
+map-symmetry-how = What you choose
+map-symmetry-how-help = Kept while painting: whatever you do appears in every part. Done once: the first part is copied to the others now.
+map-symmetry-how-keep = Keep while painting
+map-symmetry-how-once = Do it once to the whole map
+map-tiles = Equal parts
+map-tiles-across = Side by side
+map-tiles-across-help = So many parts from left to right.
+map-tiles-down = Below each other
+map-tiles-down-help = So many parts from top to bottom.
+map-tiles-fit = Change the size to { $size }
+map-tiles-fit-help = This map cannot be divided into so many equal parts. That is the nearest size that can.
+map-tiles-never = No map can be divided like this
+map-enlarge-head = Make the map larger
+map-tiles-mirrored = Mirrored
+map-tiles-mirrored-help = Every other copy is a mirror image.
+map-enlarge = Repeat it { $n } times: { $size }
+map-enlarge-help = The whole map again and again on larger land, each copy with players of its own. A script and texts are left out. Can be undone.
+map-enlarge-not = No map can be that large
+map-enlarge-memory = Larger map { $n }: needs about { $need } GB of memory, this device can give it { $have } GB
+map-why-unequal = The map cannot be divided into so many equal parts.
 
 # Questions
 

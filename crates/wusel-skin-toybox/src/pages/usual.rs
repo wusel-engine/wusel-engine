@@ -45,9 +45,16 @@ fn is_tabs(p: &Part) -> bool {
 
 /// What a button says that opens a part: what is in there.
 fn contents(b: &Body) -> String {
+    // three of them, or as many as two lines of large letters have room for
     let some = |names: Vec<&str>| {
-        let more = if names.len() > 3 { " …" } else { "" };
-        format!("{}{more}", names[..names.len().min(3)].join(", "))
+        let mut long = 0;
+        let fits = |n: &&&str| {
+            long += n.chars().count() + 2;
+            long <= 38
+        };
+        let count = names.iter().take(3).take_while(fits).count().max(1).min(names.len());
+        let more = if names.len() > count { " …" } else { "" };
+        format!("{}{more}", names[..count].join(", "))
     };
     match b {
         Body::Items(l) => some(l.items.iter().map(|i| &*i.name).collect()),
@@ -290,7 +297,9 @@ impl Build<'_> {
             let Body::Pick(k) = &p.body else { continue };
             let high = k.names.len() as f32 * (BLOCK.max(self.finger) + 4.0);
             let long = k.names.iter().any(|n| n.chars().count() > 4);
-            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.h - if low { 140.0 } else { 290.0 } {
+            // (the buttons at the foot need a row of their own)
+            let foot = if low && self.page.part("act").is_some() { BLOCK.max(self.finger) + 8.0 } else { 0.0 };
+            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.h - foot - if low { 140.0 } else { 290.0 } {
                 blocks = Some(self.tab_blocks(k));
             } else if low && self.pick_w(k, false) + 14.0 < free {
                 free -= self.pick_w(k, false) + 14.0;
@@ -342,6 +351,20 @@ impl Build<'_> {
                 l.items = some.clone().into();
             }
             if let Body::Items(all) = &p.body && all.items.len() > some.len() {
+                dropped.push(p);
+            }
+        }
+        // the same in one row, where nothing stands beside the middle
+        if let (Some(p), Some(l), None) = (act, &mut acts, tale) {
+            let wide = |some: &[Item]| some.iter().map(|i| self.stands_w(i) + 8.0).sum::<f32>();
+            let mut some = l.items.to_vec();
+            while wide(&some) > self.w - 2.0 * mx
+                && let Some(n) = some.iter().rposition(|i| i.rank != Rank::Main)
+            {
+                some.remove(n);
+            }
+            if some.len() < l.items.len() {
+                l.items = some.into();
                 dropped.push(p);
             }
         }
@@ -492,7 +515,12 @@ impl Build<'_> {
             }
         }
         let list = middle.iter().find(|p| p.slot == "list").filter(|_| middle.len() > 1);
-        for p in &middle {
+        // a picture and what changes it: one above the other they have no room
+        let beside = tiny && options && self.w > 800.0 && middle.len() == 2 && middle.iter().any(|p| matches!(p.body, Body::Own(_)));
+        if beside {
+            kids.push(row(middle.iter().map(|p| self.part(p.slot, &p.body).fill()).collect()).gap(10.0).fill());
+        }
+        for p in middle.iter().filter(|_| !beside) {
             match (&p.body, list) {
                 // both have to be seen: the list becomes a button
                 (Body::Items(l), Some(q)) if std::ptr::eq(*q, *p) && options => {
@@ -748,8 +776,10 @@ impl Build<'_> {
             taken += 48.0 * self.lines_of(&p.title, 44.0, inner).min(2) as f32 + 14.0;
         }
         if !p.note.is_empty() {
-            all.push(note(&p.note).lines(2));
-            taken += 32.0 * self.lines_of(&p.note, 27.0, inner).min(2) as f32 + 14.0;
+            // (how many can play, and that a large match may be slow: that takes three)
+            let lines = if self.low() { 2 } else { 3 };
+            all.push(note(&p.note).lines(lines));
+            taken += 32.0 * self.lines_of(&p.note, 27.0, inner).min(lines.into()) as f32 + 14.0;
         }
         // rather buttons that scroll with the rest than a sheet that is too high
         let mut foot_h: f32 = foot.iter().map(|f| f.1).sum();

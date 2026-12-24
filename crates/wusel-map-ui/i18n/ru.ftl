@@ -244,9 +244,9 @@ map-show-owners-help = Чья это земля в начале игры.
 # Mirror images
 
 map-symmetry-none = Без зеркала
-map-symmetry-diagonal = По одной диагонали
-map-symmetry-anti-diagonal = По другой диагонали
-map-symmetry-both-diagonals = По обеим диагоналям
+map-symmetry-diagonal = Одна диагональ
+map-symmetry-anti-diagonal = Другая диагональ
+map-symmetry-both-diagonals = Обе диагонали
 map-symmetry-half-turn = Пол-оборота
 map-symmetry-left-right = Слева и справа
 map-symmetry-up-down = Сверху и снизу
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Поворот на треть
 map-symmetry-sixth-turns = Поворот на шестую
 map-symmetry-quarter-turns = Поворот на четверть
 map-symmetry-parts = Равных частей: { $n }
-map-symmetry-not = На этой карте невозможно
 map-why-slanted = Карты этой игры наклонены, такое зеркало к ним не подходит.
 map-why-not-slanted = Только для наклонных карт, как в Settlers III и IV.
 map-why-six = У каждого места шесть соседей, поворот на четверть невозможен.
@@ -269,6 +268,27 @@ map-why-odd-width = Ширина должна быть чётной.
 map-why-height-by-4 = Высота должна делиться на четыре.
 map-why-odd-height = Высота должна быть чётной.
 map-why-no-room = Не помещается на карту такого размера.
+map-symmetry-repeat = Одно и то же { $n } раз
+map-symmetry-how = Что выбрано
+map-symmetry-how-help = Сохранять при рисовании: всё, что вы делаете, появляется в каждой части. Один раз: первая часть сейчас копируется в остальные.
+map-symmetry-how-keep = Сохранять при рисовании
+map-symmetry-how-once = Применить один раз ко всей карте
+map-tiles = Равные части
+map-tiles-across = Рядом
+map-tiles-across-help = Сколько частей слева направо.
+map-tiles-down = Друг под другом
+map-tiles-down-help = Сколько частей сверху вниз.
+map-tiles-fit = Изменить размер на { $size }
+map-tiles-fit-help = Эту карту нельзя разделить на столько равных частей. Это ближайший размер, при котором можно.
+map-tiles-never = Так нельзя разделить ни одну карту
+map-enlarge-head = Увеличить карту
+map-tiles-mirrored = Зеркально
+map-tiles-mirrored-help = Каждая вторая копия — зеркальное отражение.
+map-enlarge = Повторить { $n } раз: { $size }
+map-enlarge-help = Вся карта снова и снова на большей земле, у каждой копии свои игроки. Сценарий и тексты опускаются. Можно отменить.
+map-enlarge-not = Такой большой карта быть не может
+map-enlarge-memory = Карта больше, { $n }: нужно около { $need } ГБ памяти, на этом устройстве доступно { $have } ГБ
+map-why-unequal = Карту нельзя разделить на столько равных частей.
 
 # Questions
 
