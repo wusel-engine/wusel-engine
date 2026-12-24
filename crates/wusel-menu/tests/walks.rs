@@ -836,10 +836,10 @@ fn teams_from_the_sheet_of_a_place() {
 /// With a hundred places nobody does it one by one: computer players, strength and teams for all.
 #[test]
 fn all_places_at_once() {
-    let mut w = sample::full();
-    w.setup.as_mut().expect("a match").set_places(100);
-    let mut d = desk(w);
+    let mut d = desk(sample::full());
     d.show("free");
+    d.menu.world.setup.as_mut().expect("a match").set_places(100);
+    d.wait(0.1);
     d.click("everybody");
     assert!(d.ui.is_open("seat"));
     if !setup(&d).computer_places().is_empty() {
@@ -864,10 +864,10 @@ fn all_places_at_once() {
     d.click("all-empty");
     assert_eq!(setup(&d).players().len(), people);
     // a team for each copy of a repeated map
-    let mut w = sample::full();
-    assert!(w.setup.as_mut().expect("a match").set_repeat(2, 2, false));
-    let mut d = desk(w);
+    let mut d = desk(sample::full());
     d.show("free");
+    assert!(d.menu.world.setup.as_mut().expect("a match").set_repeat(2, 2, false));
+    d.wait(0.1);
     d.click("everybody");
     assert_eq!(setup(&d).copies_teamed(), Some(false));
     d.say("all-teams", What::Choose(1));

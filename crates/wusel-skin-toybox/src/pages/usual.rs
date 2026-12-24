@@ -289,7 +289,9 @@ impl Build<'_> {
             let Body::Pick(k) = &p.body else { continue };
             let high = k.names.len() as f32 * (BLOCK.max(self.finger) + 4.0);
             let long = k.names.iter().any(|n| n.chars().count() > 4);
-            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.h - if low { 140.0 } else { 290.0 } {
+            // (the buttons at the foot need a row of their own)
+            let foot = if low && self.page.part("act").is_some() { BLOCK.max(self.finger) + 8.0 } else { 0.0 };
+            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.h - foot - if low { 140.0 } else { 290.0 } {
                 blocks = Some(self.tab_blocks(k));
             } else if low && self.pick_w(k, false) + 14.0 < free {
                 free -= self.pick_w(k, false) + 14.0;
@@ -341,6 +343,20 @@ impl Build<'_> {
                 l.items = some.clone().into();
             }
             if let Body::Items(all) = &p.body && all.items.len() > some.len() {
+                dropped.push(p);
+            }
+        }
+        // the same in one row, where nothing stands beside the middle
+        if let (Some(p), Some(l), None) = (act, &mut acts, tale) {
+            let wide = |some: &[Item]| some.iter().map(|i| self.stands_w(i) + 8.0).sum::<f32>();
+            let mut some = l.items.to_vec();
+            while wide(&some) > self.w - 2.0 * mx
+                && let Some(n) = some.iter().rposition(|i| i.rank != Rank::Main)
+            {
+                some.remove(n);
+            }
+            if some.len() < l.items.len() {
+                l.items = some.into();
                 dropped.push(p);
             }
         }
