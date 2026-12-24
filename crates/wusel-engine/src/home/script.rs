@@ -241,6 +241,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
+                crate::pictures::begin(super::look::host(), &b.session.running().games());
                 println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
                 let seconds: f32 = first.parse()?;
                 let on = if table::wanted(&b.session, &b.seats) {
