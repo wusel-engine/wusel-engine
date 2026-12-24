@@ -13,7 +13,7 @@ use std::ops::Range;
 use wusel_lua::{Paint, paints};
 
 /// What a word can be about.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub enum About {
     Row(&'static Row),
     Event(EventKind),
@@ -36,15 +36,35 @@ pub enum About {
     Lua,
 }
 
+impl About {
+    /// Its kind and name.
+    fn parts(&self) -> (&'static str, &'static str) {
+        match self {
+            About::Row(r) => (r.of.word(), r.name),
+            About::Event(e) => ("event", e.name()),
+            About::Thing(w) => ("thing", w.name.as_str()),
+            About::Ability => ("ability", ""),
+            About::Area => ("area of the map", ""),
+            About::Named => ("name in the map", ""),
+            About::Setting => ("setting", ""),
+            About::Field(r) => ("part of", r.name),
+            About::Part(e) => ("part of an event", e.name()),
+            About::Own => ("own", ""),
+            About::Lua => ("Lua", ""),
+        }
+    }
+}
+
 impl PartialEq for About {
     fn eq(&self, other: &About) -> bool {
-        use About::*;
-        match (self, other) {
-            (Row(a), Row(b)) | (Field(a), Field(b)) => (a.of, a.name) == (b.of, b.name),
-            (Event(a), Event(b)) | (Part(a), Part(b)) => a == b,
-            (Thing(a), Thing(b)) => a.name == b.name,
-            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
-        }
+        self.parts() == other.parts()
+    }
+}
+
+impl std::fmt::Debug for About {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let (kind, name) = self.parts();
+        write!(f, "{kind} {name}")
     }
 }
 
@@ -84,6 +104,8 @@ pub struct Map<'a> {
     pub games: &'a [GameId],
 }
 
+/// So many pieces back for an open bracket: a long table shall not make writing slow.
+const FAR: usize = 5000;
 /// More than that nobody reads.
 const MOST: usize = 40;
 
@@ -128,7 +150,7 @@ impl<'a> Look<'a> {
     fn inside(&self, i: usize) -> Inside<'a> {
         let mut out = Inside::default();
         let (mut depth, mut commas, mut is_first) = (0, 0, true);
-        for at in (0..i).rev() {
+        for at in (0..i).rev().take(FAR) {
             match self.text(at) {
                 ")" | "}" | "]" => depth += 1,
                 "end" => return Inside::default(),
@@ -230,12 +252,18 @@ impl<'a> Look<'a> {
     /// The names the script gives itself, before this place.
     fn own(&self, i: usize) -> BTreeSet<&'a str> {
         let mut own = BTreeSet::new();
+        let mut depth = 0;
         for at in 0..self.all.len().min(i) {
+            match self.text(at) {
+                "(" | "{" | "[" => depth += 1,
+                ")" | "}" | "]" => depth -= 1,
+                _ => {}
+            }
             let is_new = match self.before(at, 1) {
                 "local" | "for" => true,
                 "function" => !matches!(self.text(at + 1), "." | ":"),
                 "," => (0..at).rev().step_by(2).take_while(|&n| self.text(n) == ",").last().is_some_and(|n| matches!(self.before(n, 2), "local" | "for")),
-                _ => self.text(at + 1) == "=" && self.inside(at) == Inside::default() && !matches!(self.before(at, 1), "." | ":"),
+                before => depth == 0 && self.text(at + 1) == "=" && !matches!(before, "." | ":"),
             };
             if is_new {
                 own.extend(self.name(at));
@@ -246,9 +274,23 @@ impl<'a> Look<'a> {
 
     /// The settings in the head of the script.
     fn settings(&self) -> Vec<&'a str> {
-        let is_head = |n: &Inside| matches!(n.name, "map" | "mode") && n.is_key && n.keys == ["settings"];
-        let named = (0..self.all.len()).filter(|&i| self.text(i + 1) == "=" && is_head(&self.inside(i)));
-        named.filter_map(|i| self.name(i)).collect()
+        let is_head = |&i: &usize| matches!(self.text(i), "map" | "mode") && matches!(self.text(i + 1), "{" | "(");
+        let Some(head) = (0..self.all.len()).find(is_head) else { return Vec::new() };
+        let mut depth = 0;
+        let ends = |&i: &usize| {
+            match self.text(i) {
+                "(" | "{" | "[" => depth += 1,
+                ")" | "}" | "]" => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        };
+        let end = (head + 1..self.all.len()).find(ends).unwrap_or(self.all.len());
+        let is_setting = |i: &usize| {
+            let inside = self.inside(*i);
+            self.text(*i + 1) == "=" && inside.is_key && inside.keys == ["settings"]
+        };
+        (head..end).filter(is_setting).filter_map(|i| self.name(i)).collect()
     }
 }
 
@@ -297,20 +339,23 @@ fn inner(text: &str) -> &str {
 fn fit(written: &str, text: &str, said: &str) -> Option<u8> {
     let (written, text, said) = (words::plain(written), text.to_lowercase(), said.to_lowercase());
     let bare = text.split_once(':').map_or(text.as_str(), |x| x.1);
-    if written.is_empty() || text.starts_with(&written) {
+    if text == written {
         return Some(0);
+    }
+    if text.starts_with(&written) {
+        return Some(1);
     }
     let spaced = written.replace('_', " ");
     if bare.starts_with(&written) || said.starts_with(&spaced) {
-        return Some(1);
+        return Some(2);
     }
     if text.contains(&written) || said.contains(&spaced) {
-        return Some(2);
+        return Some(3);
     }
     // the letters in this order, the first one first: `bfin` for `building_finished`
     let mut rest = bare.chars();
     let is_short = written.len() > 1 && bare.starts_with(&written[..written.chars().next().map_or(0, char::len_utf8)]);
-    (is_short && written.chars().all(|c| rest.any(|r| r == c))).then_some(3)
+    (is_short && written.chars().all(|c| rest.any(|r| r == c))).then_some(4)
 }
 
 /// What may stand at byte `cursor` of a script, for a reader of this language.

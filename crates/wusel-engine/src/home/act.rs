@@ -148,7 +148,7 @@ impl Home {
 
             Out::Modes => {
                 self.menu.world.modes = gather::modes();
-                self.menu.refresh();
+                self.menu.refresh(&mut self.ui);
             }
 
             // ---- computer players ----
