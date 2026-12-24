@@ -302,3 +302,45 @@ impl EcoAi {
         2 * self.count_all(pa, b::WATERWORKS) > drink
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Bld, steer::Steer};
+    use super::*;
+
+    /// A computer player as fair as people who has these buildings (or sites), and so many of
+    /// every good.
+    fn town(buildings: &[(u16, bool)], each: u32) -> PlayerAi {
+        let steer = Steer { dials: vec![(dial::FAIR, dial::FAIR_MINES)], ..Steer::default() };
+        let mut pa = PlayerAi { level: 3, steer: Some(steer), ..PlayerAi::default() };
+        let one = |(uid, &(btype, built)): (u32, &(u16, bool))| {
+            let progress = if built { 100 } else { 0 };
+            Bld { id: uid as Id, uid, btype, pos: Pos::new(0, 0), built, progress, working: true, manned: built }
+        };
+        pa.census.buildings = (1..).zip(buildings).map(one).collect();
+        pa.census.stock = vec![each; 64];
+        pa
+    }
+
+    #[test]
+    fn another_workshop_only_with_work_for_it() {
+        let idle = |buildings: &[(u16, bool)], each: u32, btype: u16| EcoAi::has_no_work(&town(buildings, each), btype);
+        assert!(!idle(&[], 0, b::SMELTIRON), "the first one is always of use");
+        assert!(idle(&[(b::SMELTIRON, true)], 0, b::SMELTIRON), "there is no ore");
+        assert!(!idle(&[(b::SMELTIRON, true)], 20, b::SMELTIRON), "ore lies about");
+        assert!(idle(&[(b::SMELTIRON, false)], 20, b::SMELTIRON), "one is being built");
+        assert!(!idle(&[(b::SAWMILL, true)], 0, b::SAWMILL), "boards are always short");
+        let mut original = town(&[(b::SMELTIRON, true)], 0);
+        original.steer = None;
+        assert!(!EcoAi::has_no_work(&original, b::SMELTIRON), "only steered ones think of it");
+    }
+
+    #[test]
+    fn a_town_with_mines_needs_no_rocks() {
+        let wood = [(b::SAWMILL, true), (b::WOODCUTTER, true), (b::WOODCUTTER, true)];
+        assert!(begins(&town(&wood, 0)), "without a stonecutter it has not begun");
+        let mines = [&wood[..], &[(b::COALMINE, true)]].concat();
+        assert!(!begins(&town(&mines, 0)), "its rocks are used up: it digs for stones");
+        assert!(begins(&town(&mines[1..], 0)), "but nothing goes on without a sawmill");
+    }
+}
