@@ -451,6 +451,8 @@ impl<'a> Maker<'a> {
         let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
+        // a map that is seen while somebody turns its settings stays in sight
+        let pictured = settings && has(&|p| p.slot == "story" && matches!(p.body, Body::Story { pic: Some(_), .. }));
         // what is told is told on the right, unless something large is there
         let story_right = !(table || settings || own);
         // a page of its own kind gets both leaves
@@ -519,16 +521,18 @@ impl<'a> Maker<'a> {
                 left.insert(0, Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
             }
         }
+        // (the numbers of the games are short: all of them in one row, and more room for a picture)
+        let games = |p: &Part, k: &Pick| p.slot == "game" && pick_w(k, self.room).0 <= s.inner(wl);
         for p in parts {
             let iw = s.inner(if one_leaf { s.w } else if list_left && !matches!(p.body, Body::People(_)) { wl } else { wr });
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, rank };
             match &p.body {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
-                Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
+                Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !games(p, k) && !lists => {
                     // many parts: a register down the leaf
                     let marks: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(s.t.min(58.0).max(self.room.finger)))).collect();
                     let n = marks.len() as f32;
-                    left.push(piece(scroll(p.slot, column(marks).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1));
+                    left.push(piece(scroll(p.slot, column(marks).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(if pictured { 3.0 } else { 4.5 } * s.t), 3.0, 1));
                 }
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
@@ -599,7 +603,7 @@ impl<'a> Maker<'a> {
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else { 5 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else if pictured { 3 } else { 5 } };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {

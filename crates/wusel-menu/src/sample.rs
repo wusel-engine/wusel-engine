@@ -21,7 +21,11 @@ use wusel_match::{
     starts::{self, Area, Rect, Spots},
 };
 use wusel_stats::{Changes, Stat, Subject, Unit};
-use wusel_ui::ui::Ui;
+use wusel_ui::{
+    draw::{Cmd, List},
+    geom::Rect as At,
+    ui::{Event, Ui, What as Did},
+};
 
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
@@ -566,6 +570,46 @@ pub fn full() -> World {
         }),
         ..World::default()
     }
+}
+
+/// The pages on which somebody makes a map: the first of them also with a group behind "more".
+pub const MAP_PAGES: [(&str, usize); 3] = [("generator", 0), ("generator", 1), ("map-key", 0)];
+
+/// As many games and groups of settings as the client has: there these pages have the least room.
+pub fn maps_world() -> World {
+    let mut w = full();
+    let g = &mut w.generator;
+    g.games = vec![GameId::S4, GameId::S3, GameId::S2, GameId::S1];
+    let one = g.dials.iter().find(|d| d.id == "mountains").cloned();
+    let more = one.iter().flat_map(|d| (1..=5).map(|n| Dial { id: format!("more_{n}"), group: format!("Group {n}"), ..d.clone() }));
+    g.dials.extend(more);
+    w
+}
+
+/// Open one of the [`MAP_PAGES`].
+pub fn open_maps(menu: &mut Menu, ui: &mut Ui, (page, group): (&str, usize)) {
+    menu.open(ui, page);
+    if page == "generator" {
+        let e = Event { seat: 0, page: menu.top(), id: "group".into(), index: 0, what: Did::Choose(group) };
+        menu.event(ui, &e);
+    }
+}
+
+/// How much of the picture of the new map is seen (0 to 1), and where it is.
+pub fn map_seen(menu: &Menu, list: &List) -> Option<(f32, At)> {
+    let mut seen: Option<(f32, At)> = None;
+    list.each(|c, s| {
+        if let Cmd::Picture { pic, at, part, .. } = c
+            && matches!(menu.picture(*pic), Some(Picture::Generated(_)))
+        {
+            let at = s.rect(*at);
+            let share = at.cut(&s.clip).area() / at.area().max(1.0) * part.w * part.h;
+            if seen.is_none_or(|x| x.0 < share) {
+                seen = Some((share, at));
+            }
+        }
+    });
+    seen
 }
 
 /// Somebody who has been collecting for years: two thousand presets, and one that is only changed for now.

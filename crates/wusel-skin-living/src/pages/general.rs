@@ -442,7 +442,12 @@ fn story(key: Id, name: &str, text: &str, pic: Option<wusel_ui::draw::Pic>, page
     if let Some(p) = pic {
         // beside a list its name has to be seen as well
         let most = if alone { 400.0 } else { (high * 0.32 - 145.0).clamp(90.0, 200.0) };
-        kids.push(pictured(p, 1.0, most).wide());
+        let mut n = pictured(p, 1.0, most).wide();
+        // (of the map that somebody is making nothing is missing)
+        if let (Kind::Picture { fit, .. }, Some(Body::Options(_))) = (&mut n.kind, page.part("main")) {
+            *fit = Fit::Whole;
+        }
+        kids.push(n);
     } else if empty {
         kids.push(own_picture("asleep", 210.0, 150.0).own(Align::Center));
     }
