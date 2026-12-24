@@ -13,7 +13,8 @@
 //! ticks whether the games agree. `--list 1` also prints what the tribes of Settlers IV have, what
 //! their sites wait for and what their computer players want, and in the end what the tribes of
 //! Settlers III have ordered, and their buildings, people and goods. Rules that can be switched are as
-//! in the recommended preset, with `--vanilla 1` as in the original games.
+//! in the recommended preset, with `--vanilla 1` as in the original games; any of them can be set
+//! by its name, as in `--stone_mine 1`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -182,6 +183,10 @@ fn run() -> Result<(), String> {
         options.push(("sturdy_computers".into(), 1));
         setup.set_options(options);
     }
+    // (`--stone_mine 1`: any other rule of the match by its name)
+    const OWN: [&str; 7] = ["minutes", "every", "seed", "check", "goods", "list", "vanilla"];
+    let rules = options.iter().filter(|o| !OWN.contains(&o.0.as_str())).map(|(key, &value)| (key.clone(), value as i32));
+    setup.set_options(setup.options.iter().cloned().chain(rules).collect());
     let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         // (many maps would make them allies)

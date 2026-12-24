@@ -182,9 +182,19 @@ pub(super) fn is_supplied(w: &World<'_>, id: MovableId, good: Good) -> bool {
     input(w, id, good).is_some_and(|p| w.stack_size(p, good) >= pieces_in(w, id, good))
 }
 
-/// There is room for what the worker will bring.
+/// There is room for what the worker will bring, and not enough of it yet.
 pub(super) fn has_room(good: Good) -> Node {
+    test(move |w, id| output(w, id, good).is_some_and(|p| is_open(w, id, p)) && !has_enough(w, id, good))
+}
+
+/// There is a place to put it down, whether it is wanted or not.
+pub(super) fn has_place(good: Good) -> Node {
     test(move |w, id| output(w, id, good).is_some_and(|p| is_open(w, id, p)))
+}
+
+/// The player does not want more of the good for now.
+pub(super) fn has_enough(w: &mut World<'_>, id: MovableId, good: Good) -> bool {
+    home(w, id).map(|b| b.door()).is_some_and(|door| w.has_enough(door, good))
 }
 
 /// There is enough for a piece of work.

@@ -22,7 +22,7 @@ macro_rules! layout {
 pub static HISTORY: History = History {
     root: "State",
     current: SAVE_VERSION as u32,
-    layouts: &[layout!(3, "0.5.0 –", "3.json"), layout!(2, "0.4.0 – 0.4.357", "2.json")],
+    layouts: &[layout!(4, "0.6.0 –", "4.json"), layout!(3, "0.5", "3.json"), layout!(2, "0.4.0 – 0.4.357", "2.json")],
     renames: &[],
 };
 
@@ -43,6 +43,10 @@ pub fn upgrade(state: &mut State, from: u32) {
                 stock.add_goods();
             }
         }
+    }
+    if from < 4 {
+        // nobody had set a target stock
+        state.economy.add_goods();
     }
 }
 

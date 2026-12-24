@@ -16,6 +16,7 @@ mod borders;
 pub mod goods;
 mod manager;
 pub mod settings;
+pub mod targets;
 mod theft;
 
 use crate::arena::{Arena, BuildingId, Id, Key, MovableId, PartitionId, Slots};
