@@ -448,30 +448,19 @@ fn races<'a, 'i>(names: &Names, root: Node<'a, 'i>) -> Vec<(usize, Node<'a, 'i>)
         .collect()
 }
 
-/// Only the table of objects, from the same directory: trees, stones and all
-/// else that can stand on a map.
-pub fn objects(dir: &Path) -> Result<HashMap<i32, ObjectInfo>> {
-    let mut gd = GameData::empty();
-    gd.load_objects(&dir.join("objectInfo.xml"))?;
-    Ok(gd.objects)
-}
-
 impl GameData {
-    fn empty() -> Self {
-        GameData {
+    /// Load from the game's `GameData` directory; `multiplayer` selects
+    /// `SettlerValuesMp.xml` where there is one.
+    pub fn load(dir: &Path, multiplayer: bool) -> Result<Self> {
+        let names = Names::default();
+        let mut gd = GameData {
             buildings: vec![HashMap::new(); TRIBES],
             jobs: vec![HashMap::new(); TRIBES],
             objects: HashMap::new(),
             settlers: vec![HashMap::new(); TRIBES],
             vehicles: vec![HashMap::new(); TRIBES],
-            names: Names::default(),
-        }
-    }
-
-    /// Load from the game's `GameData` directory; `multiplayer` selects
-    /// `SettlerValuesMp.xml` where there is one.
-    pub fn load(dir: &Path, multiplayer: bool) -> Result<Self> {
-        let mut gd = GameData::empty();
+            names,
+        };
         gd.load_buildings(&dir.join("buildingInfo.xml"))?;
         gd.load_jobs(&dir.join("jobInfo.xml"))?;
         gd.load_objects(&dir.join("objectInfo.xml"))?;

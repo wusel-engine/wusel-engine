@@ -184,9 +184,9 @@ pub struct Sizes(Vec<(u8, u8)>);
 impl Sizes {
     /// From the game's own table.
     pub fn read(game: &Path) -> wusel_formats::Result<Sizes> {
-        let all = wusel_formats::gamedata::objects(&game.join("GameData"))?;
+        let all = wusel_formats::gamedata::GameData::load(&game.join("GameData"), false)?;
         let mut sizes = vec![(0, 0); 256];
-        for o in all.values() {
+        for o in all.objects.values() {
             if let Some(s) = usize::try_from(o.id).ok().and_then(|id| sizes.get_mut(id)) {
                 *s = (o.blocking.clamp(0, 15) as u8, o.building.clamp(0, 15) as u8);
             }
