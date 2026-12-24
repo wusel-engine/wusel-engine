@@ -237,7 +237,12 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
         }
         n
     };
-    let w = if room.w < 1000.0 { 220.0 } else if longest_note(l) > 17 { 292.0 } else { 260.0 };
+    let w = match () {
+        _ if room.w < 1000.0 => 220.0,
+        _ if longest > 44 => 330.0,
+        _ if longest_note(l) > 17 => 292.0,
+        _ => 260.0,
+    };
     let mut n = cards(l.id, l.items.len(), w, high, card);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
@@ -452,17 +457,19 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
     let mut out: Vec<Node> = heading(short.as_ref().unwrap_or(page), Vec::new()).into_iter().collect();
     let main = parts.take("main");
     let help = parts.take("help").filter(|_| !low);
-    let act = parts.take("act");
+    // (a frame may need the lower right corner for itself)
+    let act = parts.take("act").map(|p| skin::part(&p.body, room));
+    let corner = act.as_ref().map_or(0.0, |n| if let Len::Units(h) = n.h { h } else { 0.0 });
     let mut foot: Vec<Node> = parts.0.drain(..).map(|p| aside(p, room, low)).collect();
-    let lines = if low { 1 } else { 2 };
     // what is not picture: names, the lines below, the title
     let look = theme.look(Plate::Card);
     let high = |r: Role| (theme.texts[r as usize].size * theme.texts[r as usize].line).ceil();
-    let words = |notes: f32| 2.0 * look.pad_y + 4.0 + if low { high(Role::Label) + 6.0 } else { 2.0 * high(Role::Label) + 12.0 + notes * high(Role::Note) };
+    let words = |names: f32, notes: f32| 2.0 * look.pad_y + 4.0 + names * high(Role::Label) + if low { 6.0 } else { 12.0 + notes * high(Role::Note) };
     // (on a phone the pictures are worth more than a line about the buttons)
     let hints = skin::hints(page).filter(|_| room.h >= 820.0);
     let line = room.finger.max(56.0) + 24.0;
-    let others = foot.len() as f32 * line + help.map_or(0.0, |_| 2.0 * high(Role::Body) + 12.0) + hints.as_ref().map_or(0.0, |_| 56.0) + if out.is_empty() { 20.0 } else { 90.0 };
+    let below = foot.len() as f32 * line + help.map_or(0.0, |_| 2.0 * high(Role::Body) + 12.0) + hints.as_ref().map_or(0.0, |_| 56.0);
+    let others = below.max(corner) + if out.is_empty() { 20.0 } else { 90.0 };
     if let Some(Body::Items(l)) = main.map(|p| &p.body) {
         const GAP: f32 = 14.0;
         let n = l.items.len().max(1) as f32;
@@ -472,7 +479,10 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
         let each = (wide + GAP) / n - GAP;
         // upright there are fewer beside each other, and one can move them
         let turns = each < 170.0;
-        let size = |notes: f32| if turns { 260.0 } else { each.min((room.h - others - words(notes)) * 0.75 + 2.0 * look.pad_x).max(150.0) };
+        let free = |names: f32, notes: f32| (room.h - others - words(names, notes)) * 0.75 + 2.0 * look.pad_x;
+        // a second line for the names, where the pictures do not get smaller by it
+        let lines: u16 = if low && (turns || free(2.0, 0.0) < each) { 1 } else { 2 };
+        let size = |notes: f32| if turns { 260.0 } else { each.min(free(f32::from(lines), notes)).max(150.0) };
         // (where it is narrow, what stands below a name goes on in a second line)
         let slim = !low && size(1.0) < 290.0;
         let w = size(if slim { 2.0 } else { 1.0 });
@@ -503,7 +513,7 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
     foot.extend(hints);
     let foot = column(foot).gap(8.0);
     out.push(match act {
-        Some(p) => row(vec![foot.wide(), skin::part(&p.body, room)]).gap(20.0),
+        Some(corner) => row(vec![foot.wide(), corner]).gap(20.0),
         None => foot,
     });
     out

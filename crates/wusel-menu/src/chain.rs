@@ -285,7 +285,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
                     sides.push(lines(from).wide());
                 }
                 if !to.is_empty() {
-                    sides.push(sign(Sign::Right, 30.0).tone(Tone::Accent));
+                    // (the first to go where it is narrow)
+                    sides.push(sign(Sign::Right, 30.0).tone(Tone::Accent).spare());
                     sides.push(lines(to).wide());
                 }
                 let work = row(sides).gap(8.0);
