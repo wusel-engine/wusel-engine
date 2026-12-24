@@ -125,12 +125,13 @@ gen-passes-help = Combien de chemins mènent d’un voisin à l’autre.
 gen-pass-width = Largeur des passages
 gen-pass-width-help = La largeur des chemins entre voisins.
 gen-middle = Milieu de la carte
-gen-middle-help = Ce qu’il y a au milieu de la carte.
+gen-middle-help = Ce qu’il y a au milieu de la carte. La colline recèle de l’or, des armes et des montagnes pleines ; un marais l’entoure, avec un passage pour chaque joueur.
 gen-middle-nothing = Rien de spécial
 gen-middle-mountain = Une montagne avec tout minerai
 gen-middle-gold = Une montagne pleine d’or
 gen-middle-lake = Un lac
 gen-middle-treasure = Un trésor
+gen-middle-hill = Une colline à conquérir
 
 # Mountains
 
@@ -248,6 +249,8 @@ gen-preset-sea-trade = Commerce maritime
 gen-preset-sea-trade-help = Une île pour chacun, d’autres îles à prendre, des ports partout.
 gen-preset-gold-rush = Ruée vers l’or
 gen-preset-gold-rush-help = Une montagne pleine d’or au milieu, presque rien ailleurs.
+gen-preset-king-of-the-hill = Le roi de la colline
+gen-preset-king-of-the-hill-help = De l’or, des armes et des montagnes pleines sur une colline au milieu, avec un passage pour chaque joueur.
 gen-preset-twelve = Douze joueurs
 gen-preset-twelve-help = Un immense continent pour une longue soirée.
 gen-preset-valleys = Vallées de montagne

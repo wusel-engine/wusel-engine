@@ -125,12 +125,13 @@ gen-passes-help = Сколько путей ведёт от одного сос�
 gen-pass-width = Ширина проходов
 gen-pass-width-help = Насколько широки пути между соседями.
 gen-middle = Середина карты
-gen-middle-help = Что лежит в середине карты.
+gen-middle-help = Что лежит в середине карты. На холме лежат золото и оружие, а горы полны руды; вокруг болото с одним проходом для каждого игрока.
 gen-middle-nothing = Ничего особенного
 gen-middle-mountain = Гора со всеми рудами
 gen-middle-gold = Гора, полная золота
 gen-middle-lake = Озеро
 gen-middle-treasure = Сокровище
+gen-middle-hill = Холм, за который стоит биться
 
 # Mountains
 
@@ -248,6 +249,8 @@ gen-preset-sea-trade = Морская торговля
 gen-preset-sea-trade-help = По острову каждому, ещё острова на выбор и всюду гавани.
 gen-preset-gold-rush = Золотая лихорадка
 gen-preset-gold-rush-help = Гора, полная золота, в середине, а в других местах его почти нет.
+gen-preset-king-of-the-hill = Царь горы
+gen-preset-king-of-the-hill-help = Золото, оружие и полные руды горы на холме в середине, с одним проходом для каждого игрока.
 gen-preset-twelve = Двенадцать игроков
 gen-preset-twelve-help = Огромный континент на долгий вечер.
 gen-preset-valleys = Горные долины

@@ -285,8 +285,8 @@ pub fn about(game: Game) -> Vec<Setting> {
         "open".into(), "What lies between neighbours");
     add("passes", Land, amount(0, 3, (1, 3)), 1.into(), "Ways through between two neighbours");
     add("pass_width", Land, if s2 { amount(3, 30, (4, 12)) } else { amount(6, 80, (10, 30)) }, if s2 { 7 } else { 18 }.into(), "Width of the ways through");
-    add("middle", Land, choice(&[("nothing", "Nothing special"), ("mountain", "A mountain with all ores"), ("gold", "A mountain full of gold"), ("lake", "A lake"), ("treasure", "A treasure")],
-        &["nothing", "nothing", "mountain", "gold", "lake", "treasure"]), "nothing".into(), "What lies in the middle of the map");
+    add("middle", Land, choice(&[("nothing", "Nothing special"), ("mountain", "A mountain with all ores"), ("gold", "A mountain full of gold"), ("lake", "A lake"), ("treasure", "A treasure"),
+        ("hill", "A hill to fight for")], &["nothing", "nothing", "mountain", "gold", "lake", "treasure", "hill"]), "nothing".into(), "What lies in the middle of the map");
 
     add("mountains", Mountains, half((30, 70)), 50.into(), "Amount of mountains; 50 = usual for the style");
     add("mountain_size", Mountains, half((25, 75)), 50.into(), "Few large mountains or many small ones");

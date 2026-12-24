@@ -51,6 +51,9 @@ pub const PRESETS: &[Preset] = &[
     preset("gold_rush", "Gold rush", "A mountain full of gold in the middle, hardly any elsewhere", &[
         ("middle", "gold", "gold"), ("gold", "3", "4"), ("near_start", "60", "60"), ("layout", "ring", "ring"), ("water", "40", "40"),
     ]),
+    preset("king_of_the_hill", "King of the Hill", "Gold, weapons and full mountains on a hill in the middle, with one pass for each player", &[
+        ("middle", "hill", "hill"), ("layout", "ring", "ring"), ("water", "35", "35"), ("gold", "6", "6"), ("near_start", "75", "75"),
+    ]),
     preset("twelve", "Twelve players", "A huge continent for a long evening", &[
         ("players", "12", "8"), ("size", "1024", "256"), ("water", "35", "35"), ("rivers", "60", "15"),
     ]),

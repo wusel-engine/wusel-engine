@@ -12,6 +12,7 @@
 //! are exact, and ores shared out for each home on its own.
 
 use crate::Note;
+use crate::hill;
 use crate::game::{ANIMALS, DUCK, Mix, Wood, ores as ores_of, pick, small_things, stones as stones_of, treasures as goods_of, trees};
 use crate::num::{Random, at, hash, ranks};
 use crate::plan::{Class, Plan, Spot};
@@ -45,6 +46,13 @@ impl Places {
             p.take(plan, t.0, 1);
         }
         p
+    }
+
+    /// Nothing grows on a hill to fight for: whoever comes up is seen.
+    fn keep_hill(&mut self, plan: &Plan) {
+        for (i, busy) in self.busy.iter_mut().enumerate() {
+            *busy |= plan.is_on_hill(i);
+        }
     }
 
     fn take(&mut self, plan: &Plan, i: usize, r: i32) {
@@ -122,6 +130,7 @@ pub fn forest(plan: &mut Plan, set: &Values, seed: u64) {
     let rules = plan.rules;
     let small = plan.has_triangles();
     let mut places = Places::new(plan);
+    places.keep_hill(plan);
     let woods = plan.noise(seed, "woods", rules.wood_width * 2, if small { 2 } else { 6 });
     let zones = ranks(&plan.noise(seed, "kinds", rules.wood_width * 3, rules.wood_width / 2));
     let shore = plan.from_water(6);
@@ -206,6 +215,7 @@ pub fn stones(plan: &mut Plan, set: &Values, seed: u64) {
     clear(plan, is_kind(wusel_map::names::ObjectKind::Stone));
     let rules = plan.rules;
     let mut places = Places::new(plan);
+    places.keep_hill(plan);
     let mut random = Random::new(hash(seed, "quarries"));
     let grass = (0..plan.len()).filter(|&i| plan.class[i] == Class::Grass && plan.may(i)).count() as i64;
     let mut left = grass * i64::from(rules.stones) * i64::from(set.n("stone")) / 500_000;
@@ -280,7 +290,7 @@ pub fn ores(plan: &mut Plan, set: &Values, seed: u64) {
         }
     }
     if all == 0 {
-        return;
+        return hill::fill(plan, &ground, seed);
     }
     let width = (rules.vein_width * (40 + set.n("vein_size") * 6 / 5) / 100).max(2);
     let holes = plan.noise_at(seed, "holes", width, 2, |i| ground[i]);
@@ -290,7 +300,7 @@ pub fn ores(plan: &mut Plan, set: &Values, seed: u64) {
         (1000 - plan.first_distance[i] * 4 / (plan.spacing * STEP / 1000).max(1)).clamp(-1000, 1000)
     };
     let field: Vec<i32> = (0..plan.len())
-        .map(|i| if ground[i] && plan.may(i) { holes[i] + close(plan, i) * bias / 60 } else { i32::MIN })
+        .map(|i| if ground[i] && plan.may(i) && !plan.is_on_hill(i) { holes[i] + close(plan, i) * bias / 60 } else { i32::MIN })
         .collect();
     let rank = ranks(&field);
     let rich_middle = matches!(set.word("middle"), "mountain" | "gold");
@@ -351,6 +361,7 @@ pub fn ores(plan: &mut Plan, set: &Values, seed: u64) {
         let n = rules.usual * 16 * factor / 100 * near / 100 * (1000 + amounts[i] / 2) / 1000;
         plan.resource[i] = ore.value((n / 16).clamp(1, rules.most) as u8);
     }
+    hill::fill(plan, &ground, seed);
 }
 
 /// As many of the sorted points as wanted, but no group of images in halves.
@@ -510,6 +521,31 @@ pub fn harbours(plan: &mut Plan, set: &Values, seed: u64) {
     plan.separate();
 }
 
+/// The heap on a hill to fight for.
+fn heap(plan: &mut Plan, places: &mut Places) {
+    let goods = hill::hoard(plan.game());
+    let centres = plan.hill.as_ref().map_or_else(Vec::new, |h| h.centres.clone());
+    if goods.is_empty() {
+        return;
+    }
+    let mut n = 0;
+    for c in centres.into_iter().filter(|&c| plan.space.is_first(c)) {
+        for j in plan.space.around(c, hill::HOARD.0) {
+            let group = plan.space.orbit(j);
+            // room to walk between them
+            let apart = |&k: &usize| group.iter().all(|&o| o == k || plan.space.grid.distance(o, k) > 1);
+            if !group.iter().all(|k| !places.busy[*k] && plan.object[*k] == 0 && plan.is_on_hill(*k) && apart(k)) {
+                continue;
+            }
+            for k in group {
+                plan.things.push((k, goods[n % goods.len()], hill::HOARD.1));
+                places.take(plan, k, 1);
+            }
+            n += 1;
+        }
+    }
+}
+
 /// Piles of goods to be found.
 pub fn treasures(plan: &mut Plan, set: &Values, seed: u64) {
     if plan.area.is_empty() {
@@ -521,6 +557,7 @@ pub fn treasures(plan: &mut Plan, set: &Values, seed: u64) {
     }
     let mut random = Random::new(hash(seed, "treasures"));
     let mut places = Places::new(plan);
+    heap(plan, &mut places);
     let mut centres: Vec<usize> = Vec::new();
     if set.word("middle") == "treasure" {
         centres.extend(plan.middle.iter().flat_map(|m| m.0.iter().copied()));
@@ -534,7 +571,7 @@ pub fn treasures(plan: &mut Plan, set: &Values, seed: u64) {
         let shore = plan.from_water(5);
         let mut list: Vec<(i32, usize)> = (0..plan.len())
             .filter(|&i| {
-                plan.space.is_first(i) && lands[i] != 0 && plan.may(i) && shore[i] >= 4 && plan.class[i] == Class::Grass && !places.busy[i]
+                plan.space.is_first(i) && lands[i] != 0 && plan.may(i) && shore[i] >= 4 && plan.class[i] == Class::Grass && !places.busy[i] && !plan.is_on_hill(i)
             })
             .map(|i| {
                 let alone = !homes.contains(&lands[i]) && sizes[lands[i] as usize - 1] > 60;

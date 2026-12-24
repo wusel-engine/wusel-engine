@@ -125,12 +125,13 @@ gen-passes-help = How many ways lead from one neighbour to the next.
 gen-pass-width = Width of ways through
 gen-pass-width-help = How wide the ways between neighbours are.
 gen-middle = Middle of the map
-gen-middle-help = What lies in the middle of the map.
+gen-middle-help = What lies in the middle of the map. The hill holds gold, weapons and full mountains; around it lies a swamp with one pass for each player.
 gen-middle-nothing = Nothing special
 gen-middle-mountain = A mountain with all ores
 gen-middle-gold = A mountain full of gold
 gen-middle-lake = A lake
 gen-middle-treasure = A treasure
+gen-middle-hill = A hill to fight for
 
 # Mountains
 
@@ -248,6 +249,8 @@ gen-preset-sea-trade = Sea trade
 gen-preset-sea-trade-help = An island for everybody, more islands to take, harbours everywhere.
 gen-preset-gold-rush = Gold rush
 gen-preset-gold-rush-help = A mountain full of gold in the middle, hardly any elsewhere.
+gen-preset-king-of-the-hill = King of the Hill
+gen-preset-king-of-the-hill-help = Gold, weapons and full mountains on a hill in the middle, with one pass for each player.
 gen-preset-twelve = Twelve players
 gen-preset-twelve-help = A huge continent for a long evening.
 gen-preset-valleys = Mountain valleys

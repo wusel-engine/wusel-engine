@@ -276,7 +276,13 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
     let is_free = matches!(set.word("middle"), "nothing" | "");
     let middle = if is_free { Vec::new() } else { plan.space.orbit(plan.space.middle()) };
     // between the middle and the edge there has to be a ring for the starts
-    let clear = (set.n("start_area") + if plan.has_triangles() { 12 } else { 40 }).min(widest).min((half - margin) * 3 / 4);
+    let room_there = match (set.word("middle"), plan.has_triangles()) {
+        ("hill", true) => 20,
+        ("hill", false) => 48,
+        (_, true) => 12,
+        (_, false) => 40,
+    };
+    let clear = (set.n("start_area") + room_there).min(widest).min((half - margin) * 3 / 4);
     let guide = plan.guide.as_ref();
     let mut fixed: Vec<Vec<usize>> = Vec::new();
     for &(_, i) in guide.iter().flat_map(|g| &g.starts) {
