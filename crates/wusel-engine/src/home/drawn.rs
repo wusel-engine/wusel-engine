@@ -13,8 +13,11 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, OnceLock};
 use wusel_input::draw::Image;
 use wusel_skin_storybook::Storybook;
+use wusel_ui::{draw::Pic, node::id};
 
-pub type Pictures = Vec<(String, Image)>;
+type Pictures = Vec<(String, Image)>;
+/// As the card gets them.
+pub type Ready = Vec<(Pic, wusel_ui::render::Ready)>;
 
 /// So many files are kept: three looks or sizes.
 const KEPT: usize = 9;
@@ -26,8 +29,8 @@ const LARGEST: u32 = 8192;
 /// What the pages begin with, and what comes part by part when it is ready.
 #[derive(Default)]
 pub struct Drawn {
-    pub now: Pictures,
-    pub later: Option<Receiver<Pictures>>,
+    pub now: Ready,
+    pub later: Option<Receiver<Ready>>,
 }
 
 /// In any thread.
@@ -37,10 +40,10 @@ pub fn begin(chosen: i32, unit: f32) -> Drawn {
     let (mut now, mut new) = (Vec::new(), Vec::new());
     for n in 0..at_once {
         let (some, kept) = part(chosen, unit, n, processors());
+        now.extend(ready(&some));
         if !kept {
-            new.push((n, some.clone()));
+            new.push((n, some));
         }
-        now.extend(some);
     }
     let (to, later) = channel();
     std::thread::spawn(move || {
@@ -51,7 +54,7 @@ pub fn begin(chosen: i32, unit: f32) -> Drawn {
             // (the first page is there now, and shall be quick)
             let (some, kept) = part(chosen, unit, n, processors().div_ceil(2));
             // (nobody may wait for them any more: they are kept all the same)
-            let _ = to.send(some.clone());
+            let _ = to.send(ready(&some));
             if !kept {
                 keep(&file(chosen, unit, n), &some);
             }
@@ -60,11 +63,20 @@ pub fn begin(chosen: i32, unit: f32) -> Drawn {
     Drawn { now, later: Some(later) }
 }
 
-/// All of them at once.
+/// All of them at once, for whoever shows this look, too.
 pub fn all(chosen: i32, unit: f32) -> Pictures {
-    let Drawn { mut now, later } = begin(chosen, unit);
-    now.extend(later.into_iter().flatten().flatten());
-    now
+    let one = |n| {
+        let (some, kept) = part(chosen, unit, n, processors());
+        if !kept {
+            keep(&file(chosen, unit, n), &some);
+        }
+        some
+    };
+    (0..parts(chosen)).flat_map(one).collect()
+}
+
+fn ready(all: &[(String, Image)]) -> Ready {
+    each(all, |(name, i)| (id(name), wusel_ui::render::Ready::new(i.w, i.h, &i.rgba)))
 }
 
 /// How many parts the pictures of a look have.

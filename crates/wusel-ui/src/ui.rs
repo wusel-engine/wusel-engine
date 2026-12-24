@@ -434,6 +434,12 @@ impl Ui {
         self.stir();
     }
 
+    /// The same for one that was there before the page: it does not fade in.
+    pub fn picture_at_once(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
+        self.art.known.insert(pic.into(), (w, h, f64::NEG_INFINITY));
+        self.stir();
+    }
+
     /// Pictures that are visible and missing, each named once. Until they
     /// come their place is kept.
     pub fn take_wanted(&mut self) -> Vec<Pic> {

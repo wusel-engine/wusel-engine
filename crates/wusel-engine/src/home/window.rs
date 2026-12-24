@@ -95,7 +95,11 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             // (a match has begun: the next frame is its own)
             let Some(home) = r.home.as_mut() else { return r.window.request_redraw() };
             home.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
+            let opened = home.opened.take();
             crate::show(r, frame);
+            if let Some(since) = opened {
+                log::info!("the first page is seen {:?} after that", since.elapsed());
+            }
             r.window.request_redraw();
         }
         _ => r.window.request_redraw(),

@@ -56,7 +56,7 @@ use wusel_ui::geom::Rect;
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::skin::{Plain, Skin};
-use wusel_ui::text::Fonts;
+use wusel_ui::text::{Faces, Fonts};
 use wusel_ui::ui::Ui;
 
 /// What the pages want from the client around them.
@@ -122,11 +122,15 @@ pub struct Home {
     paint: Renderer,
     pictures: pictures::Pictures,
     /// Those of the look that the first page does not need.
-    later: Option<Receiver<drawn::Pictures>>,
+    later: Option<Receiver<drawn::Ready>>,
     /// Another look that is being drawn, and for how many pixels per unit.
     changing: Option<(i32, f32, Receiver<drawn::Drawn>)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
+    /// Those of the look, which come before them.
+    coming: std::collections::VecDeque<(Pic, wusel_ui::render::Ready)>,
+    /// Until its first picture is on the screen.
+    opened: Option<std::time::Instant>,
     /// The menu music and clicks of Settlers IV.
     audio: Option<audio::Audio>,
     maps: MapList,
@@ -203,6 +207,22 @@ fn fonts() -> Fonts {
     f
 }
 
+/// These and the ones of a look, read: that takes some time, in any thread.
+fn read_fonts(skin: &dyn Skin) -> Faces {
+    let mut f = fonts();
+    let mut names = vec!["regular".to_string(), "bold".into()];
+    if gather::language() == wusel_catalog::Language::Chinese {
+        names.push("chinese".into());
+    }
+    for (name, bytes) in skin.fonts() {
+        if !f.has(&name) {
+            f.add(&name, bytes);
+        }
+        names.push(name);
+    }
+    f.read(&names)
+}
+
 /// The look the player has chosen, made for a screen with so many pixels per
 /// unit.
 struct Look {
@@ -258,6 +278,7 @@ pub struct Prepared {
     world: World,
     look: (i32, f32),
     pictures: drawn::Drawn,
+    fonts: Faces,
 }
 
 impl Home {
@@ -268,13 +289,14 @@ impl Home {
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let look = (options::value("menu"), unit);
-        let (world, pictures) = std::thread::scope(|s| {
+        let (world, pictures, fonts) = std::thread::scope(|s| {
             let pictures = s.spawn(|| (drawn::begin(look.0, look.1), begun.elapsed()));
-            (Self::world(), pictures.join())
+            let fonts = s.spawn(|| read_fonts(&*Look::skin(look.0, look.1)));
+            (Self::world(), pictures.join(), fonts.join().unwrap_or_else(|_| crate::home::fonts().read(&[])))
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
-        Prepared { world, look, pictures }
+        Prepared { world, look, pictures, fonts }
     }
 
     fn world() -> World {
@@ -332,7 +354,7 @@ impl Home {
             // (the window has another size now)
             false => drawn::begin(look.chosen, look.unit),
         };
-        let mut ui = Ui::with_pictures(look.skin.clone(), pictures.now, fonts(), screen(size));
+        let mut ui = Ui::with_pictures(look.skin.clone(), Vec::new(), ready.fonts.into(), screen(size));
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
@@ -345,6 +367,8 @@ impl Home {
             later: pictures.later,
             changing: None,
             fresh: Default::default(),
+            coming: Default::default(),
+            opened: Some(std::time::Instant::now()),
             audio: None,
             maps: MapList::start(maps_to_read()),
             rooms: Rooms::default(),
@@ -383,6 +407,7 @@ impl Home {
             awake: false,
             places: places::Places::wanted(),
         };
+        home.wear(pictures.now);
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
@@ -580,9 +605,20 @@ impl Home {
         };
         self.look = Look::of(*chosen, *for_unit);
         (self.changing, self.later) = (None, drawn.later);
-        self.ui.put_on(self.look.skin.clone(), drawn.now);
+        self.coming.clear();
+        self.wear(drawn.now);
+        self.ui.put_on(self.look.skin.clone(), Vec::new());
         if let Some(b) = &mut self.bench {
             b.desk.wear(self.look.skin.clone());
+        }
+    }
+
+    /// The pictures of the look the pages begin with.
+    fn wear(&mut self, pictures: drawn::Ready) {
+        for (pic, ready) in pictures {
+            let (w, h) = ready.size();
+            self.ui.picture_at_once(pic, w as f32, h as f32);
+            self.paint.put(&self.gpu.device, &self.gpu.queue, pic, ready);
         }
     }
 
@@ -612,10 +648,10 @@ impl Home {
         while let Some(later) = &self.later {
             match later.try_recv() {
                 Ok(all) => {
-                    for (name, i) in all {
-                        let pic = Pic::from(wusel_ui::node::id(&name));
-                        self.ui.picture(pic, i.w as f32, i.h as f32);
-                        self.fresh.push_back((pic, i));
+                    for (pic, ready) in all {
+                        let (w, h) = ready.size();
+                        self.ui.picture(pic, w as f32, h as f32);
+                        self.coming.push_back((pic, ready));
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -795,10 +831,14 @@ impl Home {
 
     fn take_fresh(&mut self, gpu: &Gpu, time: std::time::Duration) {
         let begun = std::time::Instant::now();
-        while begun.elapsed() < time
-            && let Some((pic, i)) = self.fresh.pop_front()
-        {
-            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+        while begun.elapsed() < time {
+            if let Some((pic, ready)) = self.coming.pop_front() {
+                self.paint.put(&gpu.device, &gpu.queue, pic, ready);
+            } else if let Some((pic, i)) = self.fresh.pop_front() {
+                self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+            } else {
+                return;
+            }
         }
     }
 
