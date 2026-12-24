@@ -907,7 +907,6 @@ look-needs-other = Aquí no hay otros gráficos. Hace falta The Settlers III o I
 look-needs-any = Aquí no hay otros gráficos. Hace falta The Settlers II, III o IV.
 look-needs-files = Aquí no hay otros gráficos. Hace falta el paquete de gráficos HD o The Settlers III.
 settings-coming = Abriendo los ajustes…
-statistics-coming = Las estadísticas se abren enseguida …
 options-of-mission = Una misión de campaña conserva las opciones que le pertenecen. En el menú principal se pueden cambiar para todas las demás partidas.
 opt-national-catapults = Catapultas por pueblo
 opt-national-catapults-desc = La madera de las catapultas tiene un tono algo distinto para cada pueblo. Se aplica a partir de la próxima partida.

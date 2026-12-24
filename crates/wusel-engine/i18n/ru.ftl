@@ -908,7 +908,6 @@ look-needs-other = Другой графики здесь нет. Для неё 
 look-needs-any = Другой графики здесь нет. Для неё нужна The Settlers II, III или IV.
 look-needs-files = Другой графики здесь нет. Для неё нужен набор HD-графики или The Settlers III.
 settings-coming = Открываются настройки…
-statistics-coming = Статистика сейчас откроется …
 options-of-mission = Миссия кампании сохраняет свои настройки. В главном меню их можно изменить для всех остальных игр.
 opt-national-catapults = Катапульты народов
 opt-national-catapults-desc = У каждого народа дерево катапульт немного другого оттенка. Действует со следующей игры.

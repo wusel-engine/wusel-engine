@@ -908,13 +908,11 @@ page-honour-done = Logrado
 page-honour-open = Aún no
 page-loading = Cargando
 page-result = La partida ha terminado
-page-statistics = Estadísticas
 page-victory = ¡Victoria!
 page-defeat = Derrota
 page-next-mission = Siguiente misión
 page-again = Otra vez
 page-to-start = Al menú
-page-to-match = Volver a la partida
 
 # Thanks
 

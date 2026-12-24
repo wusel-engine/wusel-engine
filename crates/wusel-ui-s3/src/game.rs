@@ -120,6 +120,10 @@ pub trait Game {
     fn settings(&self) -> Settings;
     /// When the match is over for the player.
     fn end(&self) -> Option<End>;
+    /// How the match stands, while somebody reads that page.
+    fn standing(&self) -> Option<Arc<Standing>> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -475,6 +479,39 @@ pub struct Score {
     pub values: [u32; 9],
 }
 
+/// How the match stands: numbers of those whom the player may know them of. The original has
+/// such a table only at the end of a match.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Standing {
+    pub tables: Vec<Sums>,
+    pub courses: Vec<Course>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Sums {
+    pub name: String,
+    pub columns: Vec<String>,
+    /// Colour and name of a player, and a number for each column.
+    pub rows: Vec<(Color, String, Vec<String>)>,
+}
+
+/// One of the numbers in the course of the match.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Course {
+    pub name: String,
+    /// Everybody's part of the whole counts, not the number.
+    pub shares: bool,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Line {
+    pub color: Color,
+    pub name: String,
+    /// Second of the match and number, in the order of time.
+    pub points: Vec<(u32, u32)>,
+}
+
 /// A number the player sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Setting {
@@ -631,8 +668,6 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
-    /// How the match stands, on the pages of the program.
-    Statistics,
     SkipMinute,
     Play(Click),
 }

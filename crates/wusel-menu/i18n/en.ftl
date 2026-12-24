@@ -908,13 +908,11 @@ page-honour-done = Done
 page-honour-open = Not yet
 page-loading = Loading
 page-result = The match is over
-page-statistics = Statistics
 page-victory = Victory!
 page-defeat = Defeat
 page-next-mission = Next mission
 page-again = Again
 page-to-start = To the menu
-page-to-match = Back to the match
 
 # Thanks
 

@@ -283,7 +283,6 @@ impl Menu {
             return Page::new("result", "result", &self.t("result")).with("act", Body::Items(Items::new("result-act", act)));
         };
         let title = self.t(match r.won {
-            _ if r.running => "statistics",
             Some(true) => "victory",
             Some(false) => "defeat",
             None => "result",
@@ -326,7 +325,7 @@ impl Menu {
         };
         add(r.next, "next", "next-mission", Some(Sign::Right));
         add(r.again, "again", "again", None);
-        add(true, "start", if r.running { "to-match" } else { "to-start" }, None);
+        add(true, "start", "to-start", None);
         add(r.replay.is_some(), "watch", "watch-replay", None);
         let first = act.first().map_or(Id::NONE, |i| i.id);
         p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))

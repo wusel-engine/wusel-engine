@@ -349,7 +349,7 @@ fn per_minute(made: &[(u32, u32)]) -> Vec<(u32, u32)> {
 
 /// How everybody has done: tables, and the same in the course of the match. `seen`: whose
 /// numbers the reader may know.
-fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8) -> bool) -> (Vec<Score>, Vec<Course>) {
+pub(crate) fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8) -> bool) -> (Vec<Score>, Vec<Course>) {
     let title = |n: Number| match n {
         Number::Land => tr!("flow-stat-land"),
         Number::Buildings => tr!("flow-stat-buildings"),
@@ -428,16 +428,6 @@ fn of_goal(m: &Match, who: &[(u8, String, u8)]) -> Option<Score> {
     };
     let rows = race.teams.iter().flat_map(of_team).collect();
     Some(Score { name: goal::title(race.goal), columns: vec![goal::counted(race.goal)], rows })
-}
-
-/// How a match stands for whoever sits at a table: their own numbers and those of their
-/// allies, and everybody's for those who only watch.
-pub(super) fn standing(session: &Session, seats: &[table::Seat], title: &str) -> Outcome {
-    let m = session.running();
-    let own: Vec<u8> = seats.iter().filter_map(|s| s.player).collect();
-    let all = session.is_replay() || own.is_empty();
-    let (tables, courses) = numbers(m, &table::names(session, seats), |p| all || own.iter().any(|o| m.allied(*o, p)));
-    Outcome { running: true, title: title.into(), seconds: m.seconds(), tables, courses, ..Outcome::default() }
 }
 
 /// While a match of another game runs: a won mission is written down at once.

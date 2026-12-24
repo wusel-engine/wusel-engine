@@ -241,18 +241,6 @@ fn numbers_of_a_time() {
     assert!(d.reads("Time: 44:00") && ["33 %", "28 %", "23 %", "16 %"].iter().all(|n| d.reads(n)));
 }
 
-/// How a match stands that goes on: nothing but the numbers, and the way back.
-#[test]
-fn a_match_that_runs() {
-    let mut world = sample::full();
-    let r = world.result.as_mut().unwrap();
-    *r = Outcome { running: true, title: "Green Valley".into(), seconds: 75, tables: r.tables.clone(), courses: r.courses.clone(), ..Outcome::default() };
-    let mut d = desk(world);
-    d.show("result");
-    d.wait(0.5);
-    assert!(d.reads("Statistics") && d.reads("Back to the match") && !d.reads("To the menu") && !d.reads("Again"));
-}
-
 /// The host gives a computer player and themself a handicap; the option decides whether anybody has one.
 #[test]
 fn a_handicap_for_somebody() {

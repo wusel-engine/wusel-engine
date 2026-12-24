@@ -7,6 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
+use crate::home::window::numbers;
 use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame;
@@ -24,7 +25,8 @@ use wusel_players::marks::Mark;
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
-use wusel_ui_s3::game::{Hearers, Save};
+use wusel_menu::world::{self as menu, Score};
+use wusel_ui_s3::game::{Course, Hearers, Line, Save, Standing, Sums};
 
 /// This match, for the speaker.
 pub(crate) const HERE: u32 = 1;
@@ -55,6 +57,10 @@ pub struct Screen {
     strangers_in: f32,
     /// Seconds until the lines about the goal of the match are written again.
     goal_in: f32,
+    /// Seconds until whoever reads how the match stands gets newer numbers.
+    standing_in: f32,
+    /// People watch the match, or look at others in it.
+    watches: bool,
     paused: bool,
     /// In a match with Settlers IV: the version of its land.
     land: Option<u64>,
@@ -130,6 +136,8 @@ impl Screen {
             levels_in: 0.0,
             strangers_in: 0.0,
             goal_in: 0.0,
+            standing_in: 0.0,
+            watches: false,
             paused: false,
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
         };
@@ -186,7 +194,6 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s3::Out::Settings => Out::Settings,
-            s3::Out::Statistics => Out::Statistics,
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
@@ -211,6 +218,25 @@ impl Screen {
                 return None;
             }
         })
+    }
+
+    /// How the match stands for those who sit here: their own numbers and those of their
+    /// allies, and everybody's for those who only watch.
+    fn standing(&self, m: &Match) -> Standing {
+        let own: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
+        let all = self.watches || self.open || own.is_empty();
+        let names = (1..).zip(self.table.who().iter().map(|w| w.name.clone())).collect();
+        let (tables, courses) = numbers(m, &names, |p| all || own.iter().any(|o| *o == p || m.allied(*o, p)));
+        let sums = |t: Score| Sums {
+            name: t.name,
+            columns: t.columns,
+            rows: t.rows.into_iter().map(|(p, name, _, values)| (color(m, p), name, values)).collect(),
+        };
+        let course = |c: menu::Course| {
+            let line = |l: menu::Line| Line { color: color(m, l.who.0), name: l.who.1, points: l.points };
+            Course { name: c.name, shares: c.shares, lines: c.lines.into_iter().map(line).collect() }
+        };
+        Standing { tables: tables.into_iter().map(sums).collect(), courses: courses.into_iter().map(course).collect() }
     }
 
     fn listen(&mut self) {
@@ -356,6 +382,16 @@ impl Table for Screen {
             let all = std::iter::once(None).chain((1..=m.players()).map(Some));
             self.table.client().goal = all.map(|p| crate::goal::lines(m, p, &names)).collect();
         }
+        self.standing_in -= dt;
+        if !self.table.reads_standing() {
+            // (nobody finds old numbers the next time)
+            self.standing_in = 0.0;
+            self.table.client().standing = None;
+        } else if self.standing_in <= 0.0 {
+            self.standing_in = 1.0;
+            let now = self.standing(m);
+            self.table.client().standing = Some(now.into());
+        }
         let wanted = self.table.frame(state, m.s3_news(self.seen), dt, part, size);
         self.seen = m.tick();
         let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
@@ -404,9 +440,9 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.table.mode(s3::Mode { paused, speed, network, chat });
-        self.paused = paused;
+        (self.paused, self.watches) = (paused, watches);
         self.tell_world();
     }
 

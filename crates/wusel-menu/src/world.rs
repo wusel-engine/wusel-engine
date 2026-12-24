@@ -759,8 +759,6 @@ pub struct Loading {
 /// After a match.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
-    /// The match goes on, and this is how it stands: the page only leads back to it.
-    pub running: bool,
     /// `None`: watched, or left.
     pub won: Option<bool>,
     pub title: String,

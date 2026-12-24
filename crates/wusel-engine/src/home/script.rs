@@ -28,7 +28,6 @@
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
-//! | `statistics <file>` | the same with how the match stands, at a table |
 //! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
@@ -361,8 +360,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            // (over the match, `statistics` only at a table)
-            "settings" | "statistics" => {
+            "settings" => {
                 let on = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
                     crate::signals::set_people(match on {
@@ -370,10 +368,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         On::Scene(s) => s.scene.mates(),
                     });
                     h.menu.world.options = super::gather::options();
-                    h.over_match(match on {
-                        On::Table(t) if what == "statistics" => Some(super::window::standing(&t.session, &t.seats, t.title())),
-                        _ => None,
-                    });
+                    h.over_match();
                 }
                 frames(&mut h, size, &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);

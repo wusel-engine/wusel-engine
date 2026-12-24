@@ -915,13 +915,11 @@ page-honour-done = Получено
 page-honour-open = Ещё нет
 page-loading = Загрузка
 page-result = Игра окончена
-page-statistics = Статистика
 page-victory = Победа!
 page-defeat = Поражение
 page-next-mission = Следующая миссия
 page-again = Ещё раз
 page-to-start = В меню
-page-to-match = Вернуться в игру
 
 # Thanks
 

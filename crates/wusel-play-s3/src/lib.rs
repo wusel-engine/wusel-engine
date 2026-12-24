@@ -105,7 +105,7 @@
 //! | Fish | not known | on some of the places where the rules have fish |
 //! | Buildings behind the fog | as they were last seen | the same; after loading a savegame as they are now |
 //! | Buildings that cannot stand somewhere | the order does nothing | the nearest place at most three points away, else a sound |
-//! | Statistics after the match | curves | sums |
+//! | Statistics after the match | curves | sums; tables and curves during it, if the client gives them ([`ClientInfo::standing`]) |
 //!
 //! With [`Options::vanilla`] everything that makes playing easier is off; what
 //! is in the table stays.

@@ -906,7 +906,6 @@ look-needs-other = There are no other graphics here. They need The Settlers III 
 look-needs-any = There are no other graphics here. They need The Settlers II, III or IV.
 look-needs-files = There are no other graphics here. They need the HD graphics pack or The Settlers III.
 settings-coming = The settings are opening …
-statistics-coming = The statistics open in a moment …
 options-of-mission = A mission of a campaign keeps the options that belong to it. In the main menu they can be changed for all other matches.
 opt-national-catapults = Catapults by nation
 opt-national-catapults-desc = Each nation's catapults have wood of a slightly different color. Applies from the next match on.

@@ -906,7 +906,6 @@ look-needs-other = Hier gibt es keine andere Grafik. Sie braucht Die Siedler III
 look-needs-any = Hier gibt es keine andere Grafik. Sie braucht Die Siedler II, III oder IV.
 look-needs-files = Hier gibt es keine andere Grafik. Sie braucht das HD-Grafikpaket oder Die Siedler III.
 settings-coming = Die Einstellungen werden geöffnet …
-statistics-coming = Die Statistik öffnet sich gleich …
 options-of-mission = Eine Mission einer Kampagne behält die Optionen, die zu ihr gehören. Im Hauptmenü lassen sie sich für alle anderen Partien ändern.
 opt-national-catapults = Katapulte je Volk
 opt-national-catapults-desc = Die Katapulte jedes Volkes haben Holz in einem etwas anderen Farbton. Gilt ab dem nächsten Spiel.

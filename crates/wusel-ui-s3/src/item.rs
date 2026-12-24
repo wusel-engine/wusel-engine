@@ -2,12 +2,14 @@
 //! state whenever it is needed; what a control does is an [`Act`].
 
 use crate::{
-    game::{Action, Color, Good, Setting},
+    curves,
+    game::{Action, Color, Good, Setting, Standing},
     geom::{Rect, rect},
     look::{Font, Look, Pic, Size},
     pages::{Mode, Page},
     paint::{self, Align, CYAN, GREY, Painter, WHITE, YELLOW},
 };
+use std::sync::Arc;
 use wusel_formats_s3::contents::{PictureRef, ui};
 
 /// What pressing a control does.
@@ -61,6 +63,8 @@ pub struct Button {
     pub dot: Option<Pic>,
     /// Without stone behind the words.
     pub plain: bool,
+    /// Pressed in: what the page shows.
+    pub on: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +82,8 @@ pub enum Kind {
     Edit { text: String },
     /// Made per minute, the present last.
     Chart { values: Vec<u32> },
+    /// One of the courses, with a mark at a second of the match.
+    Curves { of: Arc<Standing>, course: usize, moment: Option<u32> },
     /// The table at the end of the match.
     Table(Box<Table>),
     Map,
@@ -132,7 +138,7 @@ impl Item {
         !self.off
             && match &self.kind {
                 Kind::Button(_) => self.act != Act::Nothing,
-                Kind::Bar { .. } | Kind::Map | Kind::Edit { .. } => true,
+                Kind::Bar { .. } | Kind::Map | Kind::Edit { .. } | Kind::Curves { .. } => true,
                 Kind::List { rows, .. } => !rows.is_empty(),
                 _ => false,
             }
@@ -175,6 +181,13 @@ impl Item {
     pub fn dark_if(mut self, dark: bool) -> Self {
         if let Kind::Button(b) = &mut self.kind {
             b.dark = dark;
+        }
+        self
+    }
+
+    pub fn on_if(mut self, on: bool) -> Self {
+        if let Kind::Button(b) = &mut self.kind {
+            b.on = on;
         }
         self
     }
@@ -388,6 +401,11 @@ pub fn draw(p: &mut Painter, item: &Item, touch: Touch) {
             p.fill(rect(x, y, 1, line), [WHITE[0], WHITE[1], WHITE[2], 255]);
         }
         Kind::Chart { values } => draw_chart(p, at, values),
+        Kind::Curves { of, course, moment } => {
+            if let Some(c) = of.courses.get(*course) {
+                curves::draw(p, at, c, *moment);
+            }
+        }
         Kind::Table(t) => {
             let mut left = 0;
             let cell = |p: &mut Painter, text: &str, from: i32, to: i32, y: i32, h: i32, color, first: bool| {
@@ -399,7 +417,18 @@ pub fn draw(p: &mut Painter, item: &Item, touch: Touch) {
             };
             for (i, right) in t.columns.iter().enumerate() {
                 let head = t.head.get(i).map_or("", String::as_str);
-                cell(p, head, left, *right, 0, t.head_height, WHITE, i == 0);
+                // (two lines where there is room for them)
+                let high = p.look.height(Font::Small, p.size);
+                let two = 2 * high <= t.head_height && i > 0;
+                match line(p.look, Font::Text, p.size, head, *right - left - 6, t.head_height) {
+                    (Font::Small, lines) if two && lines.len() > 1 => {
+                        for (n, part) in lines.iter().enumerate() {
+                            let y = at.y + t.head_height / 2 + (n as i32 - 1) * high;
+                            p.text(Font::Small, part, at.x + (left + *right) / 2, y, Align::Center, WHITE);
+                        }
+                    }
+                    _ => cell(p, head, left, *right, 0, t.head_height, WHITE, i == 0),
+                }
                 for (n, (color, values)) in t.rows.iter().enumerate() {
                     let y = t.head_height + 4 + n as i32 * t.row_height;
                     let color = if i == 0 { *color } else { WHITE };
@@ -421,7 +450,7 @@ pub(crate) fn label_width(at: Rect, plain: bool) -> i32 {
 fn draw_button(p: &mut Painter, at: Rect, b: &Button, off: bool, over: bool, down: bool) {
     let shade = if off || b.dark {
         [90, 90, 90, 255]
-    } else if down {
+    } else if down || b.on {
         [170, 170, 170, 255]
     } else {
         [255; 4]
@@ -441,7 +470,7 @@ fn draw_button(p: &mut Painter, at: Rect, b: &Button, off: bool, over: bool, dow
         let y = at.y + (at.h - high * lines.len() as i32) / 2;
         let color = match () {
             _ if off || b.dark => GREY,
-            _ if over => YELLOW,
+            _ if over || b.on => YELLOW,
             _ => WHITE,
         };
         for (i, label) in lines.iter().enumerate() {

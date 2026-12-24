@@ -574,6 +574,11 @@ impl Table {
         &mut self.shared.client
     }
 
+    /// Somebody reads how the match stands: [`ClientInfo::standing`] is wanted.
+    pub fn reads_standing(&self) -> bool {
+        self.places.iter().any(|p| p.ui.page() == Some(Page::Standing))
+    }
+
     /// Something to read for everybody here.
     pub fn message(&mut self, text: &str) {
         self.chat(None, text, &[]);
@@ -934,7 +939,6 @@ impl Table {
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
-            Action::Statistics => self.out.push(Out::Statistics),
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {

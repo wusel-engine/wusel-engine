@@ -900,13 +900,11 @@ page-honour-done = 已达成
 page-honour-open = 尚未达成
 page-loading = 加载中
 page-result = 对局结束
-page-statistics = 统计
 page-victory = 胜利！
 page-defeat = 失败
 page-next-mission = 下一个任务
 page-again = 再来一局
 page-to-start = 回到菜单
-page-to-match = 返回对局
 
 # Thanks
 

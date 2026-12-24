@@ -562,7 +562,6 @@ pub fn full() -> World {
             seconds: 5321,
             tables: vec![table("Buildings", &["Houses", "Farms", "Mines", "Towers", "Lost"]), table("Soldiers", &["Swords", "Bows", "Fallen"]), table("Goods", &["Boards", "Stone", "Bread", "Iron"])],
             courses: vec![course("Land", 40), course("Soldiers", 1), Course { name: "Share of land".into(), shares: true, ..course("", 40) }],
-            running: false,
             next: true,
             again: true,
             replay: Some("replay-1".into()),

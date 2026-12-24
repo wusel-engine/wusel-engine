@@ -105,8 +105,9 @@ fn press(demo: &mut Demo, ui: &mut Ui, name: &str) -> Vec<Action> {
 fn check(what: &str, demo: &Demo, ui: &Ui, real: bool) {
     let shown = ui.shown(demo);
     let view = rect(0, 0, ui.size.0, ui.size.1);
-    let area = shown.window.unwrap_or(view);
-    assert!(view.holds(area), "{what}: window {area:?} in {view:?}");
+    assert!(shown.window.is_none_or(|w| view.holds(w)), "{what}: window {:?} in {view:?}", shown.window);
+    // (the panel is still there beside the window with the statistics)
+    let area = shown.window.filter(|_| ui.small || shown.page == Some(Page::End)).unwrap_or(view);
     for i in &shown.items {
         assert!(area.holds(i.at) && !i.at.is_empty(), "{what}: {i:?} outside {area:?}");
         if let Kind::Text { text, wrap: true, font, .. } = &i.kind {
@@ -733,7 +734,7 @@ fn few_texts_are_cut() {
     for look in looks().iter().skip(1) {
         for (scene, page, _) in scenes() {
             // Names of players and saved games are as long as they like.
-            if matches!(page, Page::Saves | Page::End) {
+            if matches!(page, Page::Saves | Page::Standing | Page::End) {
                 continue;
             }
             for view in [VIEWS[0], VIEWS[1], VIEWS[2], VIEWS[6]] {
@@ -793,6 +794,87 @@ fn twelve_players() {
         ui.tick(&demo, 1);
         ui.show(Page::TABS[i / 4][i % 4]);
         check(&format!("view {i}"), &demo, &ui, false);
+    }
+}
+
+/// Every leaf of the statistics has its place, for few players and for a crowd.
+#[test]
+fn the_statistics_have_their_place() {
+    for look in looks().iter().take(2) {
+        for count in [1, 4, 20] {
+            for view in VIEWS {
+                let (mut demo, mut ui) = open_with(Demo::new(People::Asian, count), look, "statistics", view, Options::all());
+                let mut seen = Vec::new();
+                for leaf in 0..99 {
+                    check(&format!("{count} players, {view:?}, leaf {leaf}"), &demo, &ui, false);
+                    let shown = ui.shown(&demo).items;
+                    let titles = shown.iter().filter_map(|i| match &i.kind {
+                        Kind::Text { text, font: Font::Title, .. } => Some(text.clone()),
+                        _ => None,
+                    });
+                    seen.extend(titles);
+                    send(&mut demo, &mut ui, Event::Key(Key::Next));
+                    if ui.state.first == leaf {
+                        break;
+                    }
+                }
+                for name in ["Numbers", "Occupations", "Kinds of soldiers", "Land", "Share of land", "Defeated"] {
+                    assert!(seen.iter().any(|s| s == name), "{count} {view:?}: no {name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn statistics_by_hand() {
+    for view in [VIEWS[1], VIEWS[4], VIEWS[6]] {
+        let look = Arc::new(Look::plain());
+        let (mut demo, mut ui) = open(&look, People::Roman, "statistics", view, Options::all());
+        let curves = |ui: &Ui, demo: &Demo| {
+            let items = ui.shown(demo).items;
+            items.into_iter().find_map(|i| match i.kind {
+                Kind::Curves { course, moment, .. } => Some((i.at, course, moment)),
+                _ => None,
+            })
+        };
+        assert!(curves(&ui, &demo).is_none());
+        if ui.small {
+            while curves(&ui, &demo).is_none() {
+                press(&mut demo, &mut ui, "Menu 78");
+            }
+        } else {
+            // the panel has a button for each
+            press(&mut demo, &mut ui, "Goods per minute");
+            assert_eq!(curves(&ui, &demo).expect("curves").1, 6);
+            press(&mut demo, &mut ui, "Land");
+        }
+        let (at, course, moment) = curves(&ui, &demo).expect("curves");
+        assert_eq!((course, moment), (0, None));
+        // the mark goes with the pointer and stays
+        let to = middle(&ui, at);
+        point(&mut demo, &mut ui, to);
+        let there = curves(&ui, &demo).expect("curves").2.expect("a time");
+        assert!((1800..2600).contains(&there), "{there}");
+        point(&mut demo, &mut ui, (1, 1));
+        assert_eq!(curves(&ui, &demo).expect("curves").2, Some(there));
+        // clicks there are none on the map
+        assert_eq!(click(&mut demo, &mut ui, to, Button::Left), []);
+        // with the cross: take hold of the curves, and to an earlier time
+        ui.keys = true;
+        ui.in_panel = true;
+        ui.chosen = Some(at);
+        send(&mut demo, &mut ui, Event::Key(Key::Confirm));
+        send(&mut demo, &mut ui, Event::Focus(Way::Left));
+        assert!(curves(&ui, &demo).expect("curves").2.expect("a time") < there);
+        send(&mut demo, &mut ui, Event::Key(Key::Back));
+        assert_eq!(ui.page(), Some(Page::Standing));
+        press(&mut demo, &mut ui, "Menu 252");
+        assert_ne!(ui.page(), Some(Page::Standing));
+        // from the game menu
+        ui.show(Page::System);
+        press(&mut demo, &mut ui, "Statistics");
+        assert_eq!((ui.page(), ui.state.moment), (Some(Page::Standing), None));
     }
 }
 

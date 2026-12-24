@@ -38,7 +38,7 @@ pub struct Options {
     pub all_settings: bool,
     /// The same for whoever plays with fingers.
     pub touch_settings: bool,
-    /// A button there for the statistics of the program, and the numbers of the curve of
+    /// A button there for how the match stands, and the numbers of the curve of
     /// what was made below the pointer.
     pub statistics: bool,
     /// How large the pointer is, in percent.
