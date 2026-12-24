@@ -1406,7 +1406,7 @@ impl Table {
             let menu = place.ui.range(&game).map(|(at, reach)| (names::rules_point(at), u32::from(reach)));
             let here = || {
                 let known = aid::known(state, place.seat.player, q).filter(|_| hovers && !place.over_window(around!(self, state)));
-                known.map(|typ| (q, state.reach(typ)))
+                known.map(|typ| (q, state.reach(place.seat.player.unwrap_or(0), typ)))
             };
             if let Some((center, reach)) = menu.or_else(here) {
                 let ring = aid::ring(state, center, reach);

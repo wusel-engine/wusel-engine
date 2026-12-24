@@ -76,6 +76,10 @@ pub struct Task {
     pub shield_next: bool,
     /// What the metalworker is making.
     pub tool: Option<Tool>,
+    /// (first game) The miner or the pigs have had enough for one more round of work.
+    pub fed: bool,
+    /// (first game) So often in a row somebody has found nothing: no node to work at, no ore.
+    pub misses: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -148,14 +152,16 @@ impl State {
     pub(super) fn worker_walked(&mut self, id: ObjId) {
         let worker = self.worker(id);
         let Some(building) = worker.building else { return };
-        match worker.state {
-            WorkState::EnterBuilding if worker.ware.is_some() => {
+        let (state, carries) = (worker.state, worker.ware.is_some());
+        match state {
+            WorkState::EnterBuilding if carries => {
                 self.worker_mut(id).state = WorkState::WaitForSpace;
                 if self.flag_has_space(self.flag_of(building)) {
                     self.worker_free_place_at_flag(id);
                 }
                 self.usual_starts_idling(building);
             }
+            WorkState::EnterBuilding if self.another_pig(id, building) => {}
             WorkState::EnterBuilding => {
                 self.back_from_work(id, building);
                 self.try_to_work(id);

@@ -383,12 +383,19 @@ impl State {
         }
         let (format, body) = data.split_first_chunk::<4>().ok_or(SaveError::Damaged)?;
         let (mut state, from) = save_layout::HISTORY.read::<Self>(body, u32::from_le_bytes(*format)).map_err(SaveError::Format)?;
-        let pace = state.settings.options.pace;
-        state.numbers = std::mem::take(&mut state.numbers).at_pace(pace);
+        state.take_pace();
         if let Some(from) = from {
             save_layout::upgrade(&mut state, from.format);
         }
         Ok(state)
+    }
+
+    /// The numbers follow the pace that the match's options name.
+    pub(crate) fn take_pace(&mut self) {
+        let (pace, first) = (self.settings.options.pace, self.settings.options.first_pace);
+        for numbers in [&mut self.numbers, &mut self.first_numbers] {
+            *numbers = std::mem::take(numbers).at_pace(pace, first);
+        }
     }
 
     /// A number that is the same on all machines as long as the match is.

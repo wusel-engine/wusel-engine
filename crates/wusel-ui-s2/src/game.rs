@@ -385,6 +385,8 @@ pub struct Node {
     /// The largest building there is room for. [`Size::Harbor`]: a castle or
     /// harbour.
     pub site: Option<Size>,
+    /// In the first game: the largest building that can take the place of the player's own here.
+    pub instead: Option<Size>,
     /// Too close to a building that holds land for another military building.
     pub no_military: bool,
     /// A flag can be set.
@@ -414,6 +416,9 @@ pub struct Attack {
     pub soldiers: u16,
     /// Over the sea.
     pub by_sea: u16,
+    /// In the first game: how many are near, far, very far and farthest away, and how many the window offers at first.
+    pub groups: [u16; 4],
+    pub offer: u16,
 }
 
 /// A building of this player, for its window.
@@ -751,6 +756,18 @@ pub struct Sight {
     pub owner: Option<u8>,
     pub house: bool,
     pub road: bool,
+    /// The player's own building or its site.
+    pub kind: Option<Building>,
+    /// A flag of the player's with a road on which nobody works, or with more goods than it has room for.
+    pub jam: bool,
+}
+
+/// What the first game's map shows alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sought {
+    Kind(Building),
+    /// Flags where something is wrong with the roads.
+    Jams,
 }
 
 impl Outline {
