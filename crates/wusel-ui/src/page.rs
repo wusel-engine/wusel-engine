@@ -31,6 +31,9 @@ pub struct Page {
     /// The game and tribe somebody played last, such as `s4-1` for the Vikings;
     /// empty: nothing yet. For skins that show it.
     pub folk: Rc<str>,
+    /// Choices with so much behind them that their arrows only go through a few: pressing the name
+    /// between them is a `What::Press`, and the page opens a list of all. No skin has to care.
+    pub opens: Vec<Id>,
 }
 
 /// The id of the button that leads back.
@@ -206,6 +209,12 @@ impl Page {
 
     pub fn hint(mut self, a: Action, word: &str) -> Page {
         self.hints.push((a, word.into()));
+        self
+    }
+
+    /// This choice opens something, see [`Page::opens`].
+    pub fn opening(mut self, id: impl Into<Id>) -> Page {
+        self.opens.push(id.into());
         self
     }
 

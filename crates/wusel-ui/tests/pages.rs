@@ -265,6 +265,30 @@ fn settings_change_with_every_device() {
     assert_eq!(d.ui.page(), id("start"));
 }
 
+/// A choice with so much behind it that its name opens a list: the arrows still go through a few,
+/// and a skin that would show all of them side by side shows one.
+#[test]
+fn a_name_that_opens_something() {
+    for skin in SKINS {
+        let mut d = Desk::new(skin, "en", HD);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.app.opens = true;
+        d.show("options");
+        let pressed = [(0, id("preset"), What::Press)];
+        let r = d.ui.rect(id("preset")).unwrap();
+        let (x, y) = r.center();
+        assert_eq!(did(&d.click(x, y)), pressed, "{skin}");
+        assert_eq!(d.app.preset, 2);
+        assert_eq!(did(&d.push(1, B::West)), pressed, "{skin}");
+        d.ui.focus(0, "preset", 0);
+        assert_eq!(did(&d.push(1, B::Left)), [(0, id("preset"), What::Choose(1))], "{skin}");
+        assert_eq!(did(&d.push(1, B::South)), pressed, "{skin}");
+        assert_eq!(d.app.preset, 1);
+        let problems = d.ui.problems();
+        assert!(problems.is_empty(), "{skin}: {problems:?}");
+    }
+}
+
 #[test]
 fn twelve_people_at_one_page() {
     let mut d = Desk::new("night", "de", HD);

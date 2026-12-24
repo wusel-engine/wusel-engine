@@ -1193,7 +1193,13 @@ impl<'a> Painter<'a> {
             self.sign(s, r.shift(dx, dy).anchor(d, d, 0.5, 0.5), l.ink);
         }
         if let Some(n) = names.get(*at) {
-            let r = Rect::new(left.right(), body.y, right.x - left.right(), body.h);
+            let mut r = Rect::new(left.right(), body.y, right.x - left.right(), body.h);
+            if it.node.opens {
+                let room = m.px(crate::tree::OPENS);
+                r = r.inset(Sides::of(room, 0.0));
+                let d = m.px(22.0);
+                self.sign(Sign::Down, Rect::new(r.right() + dx, r.y, room, r.h).anchor(d, d, 0.5, 0.5), l.note);
+            }
             self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
             self.words(n, Role::Label, Rect { x: r.x + dx, ..r }, 0.5, l.ink, 1);
             self.made = None;

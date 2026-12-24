@@ -941,7 +941,11 @@ impl Ui {
                 // (on a phone without a controller their place would stay empty)
                 let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
                 let p = bare.as_ref().unwrap_or(p);
-                self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th))
+                let mut node = self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th));
+                if !p.opens.is_empty() {
+                    node.open_with(&p.opens);
+                }
+                node
             }
             Source::Made(f) => f(&room, &self.th),
         };
@@ -1596,6 +1600,7 @@ impl Ui {
         let what = match (&it.node.kind, part) {
             (Kind::Switch(on), _) => What::Switch(!on),
             (Kind::Choice { .. }, Part::Option(n)) => What::Choose(n),
+            (Kind::Choice { .. }, Part::Whole) if it.node.opens => What::Press,
             (Kind::Choice { names, at, .. }, _) => {
                 let n = names.len().max(1);
                 What::Choose(if part == Part::Less { (at + n - 1) % n } else { (at + 1) % n })
