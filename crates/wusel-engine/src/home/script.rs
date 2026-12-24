@@ -317,6 +317,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "settings" => {
                 let on = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
+                    crate::signals::set_people(match on {
+                        On::Table(t) => t.mates(),
+                        On::Scene(s) => s.scene.mates(),
+                    });
                     h.over_match();
                 }
                 frames(&mut h, size, &mut begun, |_| true)?;
