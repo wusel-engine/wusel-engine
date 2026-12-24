@@ -2512,12 +2512,13 @@ pub fn run() -> Result<()> {
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
             t.patient();
             t.run_ticks(args.ticks);
+            // (else the land of The Settlers III would get its light only little by little)
+            t.jumped();
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
             t.frame(0.0, args.size);
-            // (the land of The Settlers III gets its light little by little, picture by picture)
-            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| (0..100).for_each(|_| t.render(&gpu, view, (w, h))));
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
         }
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
         scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
