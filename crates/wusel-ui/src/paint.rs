@@ -867,7 +867,7 @@ impl<'a> Painter<'a> {
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
                 self.groove(track.grow(0.0), x);
                 let marks = it.node.marks.clone();
-                self.marks(&marks, track, (from, to));
+                self.marks(&marks, track, (*from, *to));
                 self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
                     let w = m.px(104.0);

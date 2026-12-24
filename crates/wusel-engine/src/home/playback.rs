@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The bar of somebody who watches a replay or a running match, in all games: at the upper edge,
-//! in the look of the menu. Mouse and fingers use it where it is; keys and controllers have their
+//! in the look of the game below. Mouse and fingers use it where it is; keys and controllers have their
 //! own for the most of it ([`Context::Replay`]) and one to go there. It goes away when nobody
 //! needs it, and is back when the pointer comes to its edge, a key of it is pressed or something
 //! has happened.
@@ -22,6 +22,7 @@ use wusel_input::input::{Input, Out};
 use wusel_input::key::Mods;
 use wusel_input::kind::PadKind;
 use wusel_input::mapper::{Act, Phase, key_inputs};
+use wusel_match::GameId;
 use wusel_match::setup::Keeper;
 use wusel_ui::geom::Rect;
 use wusel_ui::node::{Id, Sign, id};
@@ -43,6 +44,8 @@ const EDGE: f32 = 70.0;
 pub struct Playback {
     ui: Ui,
     look: Look,
+    /// Whose look that is: the game of the player whose land is shown.
+    game: Option<GameId>,
     input: Input,
     /// Tells which key it is; the pages' own would press things with it.
     keys: Devices,
@@ -165,6 +168,7 @@ impl Playback {
         Self {
             ui,
             look,
+            game: None,
             input: Input::new(Devices::simulated(), bindings, crate::touch::is_phone()),
             keys: Devices::simulated(),
             paint: Renderer::new(&gpu.device, format),
@@ -356,8 +360,11 @@ impl Playback {
         if screen(size) != self.ui.screen() {
             self.ui.set_screen(screen(size));
         }
-        if self.look.is_old(self.ui.screen().unit()) {
-            self.look = Look::new(self.ui.screen().unit());
+        // (the whole map keeps that of the last one)
+        let game = if v.view() == 0 { self.game } else { None }.unwrap_or_else(|| v.game().game_of(v.view().max(1)));
+        let unit = self.ui.screen().unit();
+        if self.game != Some(game) || self.look.is_old(unit) {
+            (self.game, self.look) = (Some(game), Look::over(game, unit));
             self.ui.wear(self.look.skin.clone());
         }
         for e in self.ui.run(&mut self.input, self.clock) {
