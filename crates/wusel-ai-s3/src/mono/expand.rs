@@ -20,7 +20,7 @@ use wusel_s3::command::Command;
 use wusel_s3::geo::{Dir, Pos};
 use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::*;
-use wusel_s3::kinds::{Arm, Good, MovableKind, People, Resource, SoldierClass};
+use wusel_s3::kinds::{Arm, Good, MovableKind, Resource, SoldierClass};
 use wusel_s3::movable::Movable;
 
 /// Fewer stones or trees than this are soon used up, and fewer than the second number of stones
