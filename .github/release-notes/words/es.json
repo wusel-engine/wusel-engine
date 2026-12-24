@@ -207,5 +207,7 @@
   "Partidas en red sin servidor; quien pierde la conexión vuelve a su colonia.",
   "Tres perfiles, y cada añadido es una opción aparte.",
   "Repeticiones, pantalla dividida, mandos y pantallas táctiles, actualizaciones automáticas."
- ]
+ ],
+ "Modes for The Settlers III and IV: small scripts that change how a match is played or won, chosen before the match, several at once. Five are there: King of the hill, Capital, Only bows, Waves (all people together against raiders) and Helping hand.": "Modos para The Settlers III y IV: pequeños guiones que cambian cómo se juega o se gana una partida; se eligen antes de empezar, también varios a la vez. Hay cinco: El rey de la colina, Capital, Solo arcos, Oleadas (todas las personas juntas contra asaltantes) y Una mano amiga.",
+ "Scripts of your own in Lua for maps and modes of The Settlers III and IV: goals, clocks, messages, questions, new troops and what makes somebody win. A file with the map's name and \".lua\" beside the map starts with it; modes belong into the folder \"modes\". Everything is saved with the match and works with several players.": "Guiones propios en Lua para mapas y modos de The Settlers III y IV: objetivos, relojes, mensajes, preguntas, tropas nuevas y lo que da la victoria. Un archivo con el nombre del mapa y «.lua» junto al mapa empieza con él; los modos van en la carpeta «modes». Todo se guarda con la partida y funciona con varios jugadores."
 }
