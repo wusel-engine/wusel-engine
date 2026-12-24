@@ -396,7 +396,7 @@ impl Stage {
                 let stage = self.stage(b, done, goes, enhances);
                 self.push(p, owner, What::Building(BuildingInfo { stage, ..info }), other);
                 if let (Some(b), Some(id)) = (b, id) {
-                    self.builder(state, id, b, owner, now);
+                    self.builder(state, eyes, id, b, owner, now);
                 }
             }
         }
@@ -474,9 +474,16 @@ impl Stage {
         walks(b.at, Dir::NW) || walks(state.ground.next(b.at, Dir::SE), Dir::SE)
     }
 
-    /// Widelands' builders work out of sight. Those of Settlers II walk about and hammer.
-    fn builder(&mut self, state: &State, id: Id, b: &House_, owner: u8, now: u32) {
-        let Some(site) = b.site().filter(|s| s.builder.is_some()) else { return };
+    /// Whether this is the builder of a site who is there: [`Self::builder`] shows him.
+    fn builds(&self, state: &State, id: Id, b: &Bob) -> bool {
+        let site = state.ground[b.at].standing.and_then(|s| state.as_building(s.id)).filter(|h| h.at == b.at);
+        b.walking.is_none() && site.and_then(|h| h.site()).is_some_and(|s| s.builder == Some(id))
+    }
+
+    /// Widelands' builders hammer in one place. Those of Settlers II walk about on their site.
+    fn builder(&mut self, state: &State, eyes: &Eyes, id: Id, b: &House_, owner: u8, now: u32) {
+        let Some(site) = b.site() else { return };
+        let Some(builder) = site.builder else { return };
         let Some(nation) = state.players.get(usize::from(owner)).map(|p| self.tables.nations[usize::from(p.tribe)]) else { return };
         let (turn, walks) = BUILDER;
         let time = now.wrapping_add(fixed(id) % turn);
@@ -505,8 +512,16 @@ impl Stage {
             (false, _) => Direction::SouthWest,
         };
         let info = SettlerInfo { person: Person::Worker(Job::Builder), nation, carrying: None, direction, pose, armored: false };
-        // (Widelands' own picture of a site has nobody there: the look with it has nothing for him)
-        self.push(b.at, owner, What::Settler(info, Some(Way::FromDoor(at))), Foreign::default());
+        // (Widelands' own picture of him stays where it is)
+        let closer = GRID.width as f32 / Grid::SECOND.width as f32;
+        let mut scratch = std::mem::take(&mut self.scratch);
+        scratch.sprites.clear();
+        if state.as_bob(builder).is_some_and(|b| b.animation != NO_ANIMATION) {
+            eyes.figure(state, builder, now, &mut scratch, at.map(|v| -v * closer));
+        }
+        let whole = self.parts(&scratch.sprites);
+        self.scratch = scratch;
+        self.push(b.at, owner, What::Settler(info, Some(Way::FromDoor(at))), Foreign { whole, ..Default::default() });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -591,7 +606,7 @@ impl Stage {
     }
 
     fn somebody(&mut self, state: &State, eyes: &Eyes, id: Id, now: u32) {
-        let Some(b) = state.as_bob(id).filter(|b| b.animation != NO_ANIMATION) else { return };
+        let Some(b) = state.as_bob(id).filter(|b| b.animation != NO_ANIMATION && !self.builds(state, id, b)) else { return };
         let owner = state.owner(id);
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.sprites.clear();
