@@ -9,7 +9,7 @@
 pub use wusel_layout::{History, Layout};
 
 /// The number of the layout that [`crate::State::save`] writes. Raise it when a stored type changes.
-pub const SAVE_FORMAT: u32 = 3;
+pub const SAVE_FORMAT: u32 = 4;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -22,7 +22,8 @@ pub static HISTORY: History = History {
     root: "State",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(3, "0.5.0 –", "3.json"),
+        layout!(4, "0.5.1010 –", "4.json"),
+        layout!(3, "0.5.0 – 0.5.1001", "3.json"),
         layout!(2, "0.4.350 – 0.4.357", "2.json"),
         layout!(1, "0.4.0 – 0.4.205", "1.json"),
     ],
@@ -115,6 +116,7 @@ mod tests {
             crate::seas::ShipDir,
             crate::settings::StartWares,
             crate::settings::Pace,
+            crate::settings::FirstPace,
             crate::settings::Exploration,
             crate::settings::Objective,
             crate::settings::Task,

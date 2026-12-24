@@ -67,6 +67,8 @@ pub struct Pages {
     pub table: usize,
     /// The players whose curves somebody picked out of a crowd.
     pub curves: Option<Vec<u8>>,
+    /// The answer to how somebody wants to play (first start), if it was changed.
+    pub manner: Option<usize>,
 }
 
 /// A list with a search: what is chosen, and what somebody looks at.

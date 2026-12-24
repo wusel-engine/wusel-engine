@@ -3,7 +3,7 @@ use crate::ai::{self, Computer};
 use crate::setup::{Device, Map};
 
 /// A land with room everywhere but on a border and in a lake.
-fn spots(game: GameId, w: u16, h: u16) -> Spots {
+pub(super) fn spots(game: GameId, w: u16, h: u16) -> Spots {
     let wraps = matches!(game, GameId::S1 | GameId::S2 | GameId::Wl);
     let lake = |x: u16, y: u16| x.abs_diff(w / 2) < w / 8 && y.abs_diff(h / 2) < h / 8;
     let edge = |x: u16, y: u16| !wraps && (x < 8 || y < 8 || x + 8 >= w || y + 8 >= h);
@@ -13,7 +13,7 @@ fn spots(game: GameId, w: u16, h: u16) -> Spots {
 }
 
 /// The host's person on the first place, computer players on the others.
-fn setup(game: GameId, players: usize, teams: &[u8]) -> Setup {
+pub(super) fn setup(game: GameId, players: usize, teams: &[u8]) -> Setup {
     let map = Map { game, name: "Test".into(), checksum: 0 };
     let mut s = Setup::new(map, vec![None; players], "Host", GameId::ALL.to_vec());
     s.apply(0, Wish::Join { local: 0, name: "Host".into(), device: Device::Mouse });
@@ -28,7 +28,7 @@ fn setup(game: GameId, players: usize, teams: &[u8]) -> Setup {
     s
 }
 
-const GAMES: [(GameId, u16, u16); 5] =
+pub(super) const GAMES: [(GameId, u16, u16); 5] =
     [(GameId::S1, 128, 128), (GameId::S2, 160, 128), (GameId::Wl, 128, 192), (GameId::S3, 384, 384), (GameId::S4, 448, 448)];
 
 #[test]

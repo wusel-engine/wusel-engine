@@ -1781,7 +1781,8 @@ mod tests {
                 let effect = folk::effect(f.tribe, n);
                 let button = ui.spell_buttons.get(&k.id);
                 let fits = match effect {
-                    Effect::Of(_, spell::GIFT | spell::CONVERT_GOODS | spell::TERRAIN) => button.is_none(),
+                    Effect::Of(_, spell::GIFT) => button.is_none(),
+                    Effect::Of(_, spell::CONVERT_GOODS | spell::TERRAIN) => matches!(button, Some(sidebars::Button::Drawn(_))),
                     Effect::Of(tribe, m) if (tribe, m) == (f.kin, n) => button.is_none(),
                     Effect::Of(..) => matches!(button, Some(sidebars::Button::Of(set, image, _)) if *set != ui.set && *image > 0),
                     _ => matches!(button, Some(sidebars::Button::Drawn(_))),

@@ -81,6 +81,13 @@ page-welcome = Willkommen
 page-welcome-title = Schön, dass du da bist
 page-welcome-text = Vorab ein paar Fragen. Du kannst alles später in den Einstellungen ändern.
 page-welcome-ok = Los geht's
+page-manner = Wie möchtest du spielen?
+page-manner-old = Wie früher
+page-manner-old-desc = So nah an den alten Spielen wie möglich, mit ihren eigenen Oberflächen. Nur dieses Menü ist neu.
+page-manner-handy = Wie früher, nur bequemer
+page-manner-handy-desc = Die alten Spiele mit naheliegenden Erleichterungen und behobenen Fehlern.
+page-manner-modern = Modern
+page-manner-modern-desc = Noch etwas mehr: schönere Grafik, mehr Tasten und Helfer. Die Regeln der Spiele bleiben gleich.
 
 # Campaigns
 

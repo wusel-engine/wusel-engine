@@ -74,7 +74,8 @@ impl Ware {
 }
 
 /// A miracle or spell that no tribe of the other game has. The first eleven are those of the tribes
-/// of IV, for the panels of III; the others those of the peoples of III.
+/// of IV, for the panels of III; the others those of the peoples of III, at last what they make of
+/// what: goods of goods and one ground of another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spell {
     Bloodlust,
@@ -98,10 +99,22 @@ pub enum Spell {
     NoArrows,
     /// Soldiers come from afar.
     CallHelp,
+    FishToMeat,
+    StoneToIron,
+    GoldToStone,
+    IronToGold,
+    /// Meadow instead of a swamp.
+    Drain,
+    /// Rock instead of snow.
+    Thaw,
+    /// Desert instead of a meadow.
+    MakeDesert,
+    /// The other way round.
+    MakeMeadow,
 }
 
 impl Spell {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 24] = [
         Self::Bloodlust,
         Self::Fear,
         Self::WrathOfThor,
@@ -118,6 +131,14 @@ impl Spell {
         Self::Forest,
         Self::NoArrows,
         Self::CallHelp,
+        Self::FishToMeat,
+        Self::StoneToIron,
+        Self::GoldToStone,
+        Self::IronToGold,
+        Self::Drain,
+        Self::Thaw,
+        Self::MakeDesert,
+        Self::MakeMeadow,
     ];
 
     /// By a name like `RAISE_RANK`, or like that of the variant.
@@ -129,8 +150,18 @@ impl Spell {
     /// Whose panels have the button: it is made like its neighbours there.
     pub const fn panel(self) -> u8 {
         match self {
-            Self::Pioneers | Self::BurnWood | Self::Forest | Self::NoArrows | Self::CallHelp => 4,
-            _ => 3,
+            Self::Bloodlust
+            | Self::Fear
+            | Self::WrathOfThor
+            | Self::PunishBowmen
+            | Self::RaiseRank
+            | Self::RestockMines
+            | Self::FortifyDoors
+            | Self::Invisibility
+            | Self::Pacify
+            | Self::Lightning
+            | Self::MoreResources => 3,
+            _ => 4,
         }
     }
 }
@@ -163,6 +194,9 @@ pub enum Small {
     /// The net over somebody: the first [`FALLS`] frames it falls over him, the others go round
     /// while he tugs at it. Its point is that of the man.
     Caught,
+    /// The stone of a catapult. In the first row it turns once on its way, its point is its middle;
+    /// in the second one is its shadow on the ground.
+    Boulder,
 }
 
 /// The frame in which the blow of Thor's hammer hits.
@@ -265,6 +299,9 @@ mod tests {
             let sign = find(Small::Mark(s)).unwrap_or_else(|| panic!("{s:?}: no sign")).1.frame(0, 0).body;
             assert_eq!((sign.pixels.width, sign.pixels.height, sign.origin), (10, 10, [5, 5]), "{s:?}");
         }
+        let stone = find(Small::Boulder).expect("a stone").1;
+        assert!(stone.rows() == 2 && (0..8).all(|n| seen(stone, n) > 100));
+        assert!(stone.frame(1, 0).shadow.pixels.width > 8 && stone.frame(1, 0).body.pixels.width == 0);
         let (net, over) = (find(Small::Net).expect("a net").1, find(Small::Caught).expect("a net").1);
         assert!((1..net.frames()).all(|n| seen(net, n) > 0) && seen(net, net.frames() - 1) > seen(net, 0));
         assert!(over.frames() > FALLS + 2);

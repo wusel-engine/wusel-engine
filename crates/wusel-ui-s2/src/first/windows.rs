@@ -6,7 +6,7 @@ use super::{GREEN, HEADS, INSIDE, SLIDER, WINDOW, entry, good, head, house};
 use crate::{
     game::{
         Action, Building, First, Garrison, Good, House, Inside, Job, Kept, Layers, Military, News, Outline, Point,
-        Setting, Size, Store, StoreCommand, Work,
+        Setting, Size, Sought, Store, StoreCommand, Work,
     },
     geom::{Rect, rect},
     item::{Act, Around, Chart, Face, Item, Kind, Show, State, text},
@@ -224,6 +224,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::First(Leaf::MaterialChain) => chain(&mut s, MATERIAL_CHAIN, &MATERIAL_DIALS),
         Window::Statistics => comparison(&mut s, state),
         Window::First(Leaf::Faces) => faces(&mut s, state),
+        Window::First(Leaf::Seek) => seek(&mut s, state),
         Window::Merchandise => production(&mut s, state),
         Window::Post => message(&mut s),
         Window::First(Leaf::Ground(at)) => ground(&mut s, at),
@@ -297,14 +298,17 @@ fn place(s: &mut Sheet, at: Point, state: &State) -> usize {
     let node = s.cx.game.node(at);
     if let Some(attack) = node.attack {
         let most = attack.soldiers as i32;
-        let count = if state.count == 0 { most.min(1) } else { state.count.clamp(most.min(1), most) };
+        let offer = i32::from(attack.offer.max(1)).min(most);
+        let count = if state.count == 0 { offer } else { state.count.clamp(most.min(1), most) };
         s.pic(4, 14, house(Building::Barracks).unwrap_or(Pic::White));
         s.pic(9, 6, house(Building::Woodcutter).unwrap_or(Pic::White));
-        for (i, share) in [4, 2, 1].into_iter().enumerate() {
-            let n = (most + share - 1) / share;
-            let x = 1 + 5 * i as i32;
-            s.press(x, 62, 216 + i, Act::Count(n)).off = most == 0;
-            s.write(x, 82, &n.to_string());
+        // Those near, and with them those far, very far and farthest away.
+        let mut n = 0;
+        for (i, more) in attack.groups.into_iter().enumerate() {
+            n += i32::from(more);
+            let x = 4 * i as i32;
+            s.press(x, 62, 216 + i, Act::Count(n)).off = n == 0;
+            s.write(x + 1, 82, &more.to_string());
         }
         s.press(3, 102, sign::MINUS, Act::Count((count - 1).max(1))).off = count <= 1;
         s.lines(106, [count.to_string().as_str()]);
@@ -329,7 +333,9 @@ fn place(s: &mut Sheet, at: Point, state: &State) -> usize {
         s.exit();
         return pattern::CHECKS;
     }
-    let pages: &[&[Site]] = match node.site {
+    // In place of a building of his own the player builds with a special click only, so that none burns by mistake.
+    let instead = node.site.is_none() && node.instead.is_some();
+    let pages: &[&[Site]] = match node.site.or(node.instead) {
         Some(Size::Mine) => &[&MINES],
         Some(Size::Hut) => &[&SMALL],
         Some(_) if s.cx.opt.largest_first => &[&LARGE, &LARGEST, &SMALL],
@@ -340,7 +346,9 @@ fn place(s: &mut Sheet, at: Point, state: &State) -> usize {
     let page = state.page.min(pages.len().saturating_sub(1));
     for &(kind, x, y) in pages.get(page).copied().unwrap_or_default() {
         let Some(pic) = house(kind).filter(|_| s.cx.game.may_build(kind)) else { continue };
-        s.button(x, y, pic, Act::All(vec![Act::Close, game(Action::Build(at, kind))]));
+        let act = Act::All(vec![Act::Close, game(Action::Build(at, kind))]);
+        let item = s.button(x, y, pic, if instead { Act::Nothing } else { act.clone() });
+        item.special = act;
         s.tip(s.cx.texts().building(kind));
     }
     let mine = node.site == Some(Size::Mine);
@@ -553,7 +561,8 @@ fn orders(s: &mut Sheet, at: Point, store: &Store) {
             }
             let y = y + 16 * way as i32;
             let act = if way == now { Act::Nothing } else { Act::All(acts) };
-            s.press(9, y, if way == now { sign::CHECK } else { sign::MINUS }, act);
+            let switch = s.press(9, y, if way == now { sign::CHECK } else { sign::MINUS }, act.clone());
+            switch.special = act;
         }
     }
     if store.reserve.is_some() {
@@ -757,6 +766,21 @@ fn buildings(s: &mut Sheet, state: &State) -> usize {
         let more = sites > 0 && s.cx.opt.building_counts;
         s.write(left / 8, under, &if more { format!("{done}+{sites}") } else { done.to_string() });
     }
+    s.turn(0, Act::Page((page + 1) % COUNTED.len()));
+    s.exit();
+    pattern::STRIPES
+}
+
+/// The same page of buildings to choose what the map shows, and the flags where goods do not go on.
+fn seek(s: &mut Sheet, state: &State) -> usize {
+    let page = state.page % COUNTED.len();
+    for &(kind, (x, y), _) in COUNTED[page] {
+        let Some(pic) = house(kind) else { continue };
+        s.button(x, y, pic, Act::Seek(Some(Sought::Kind(kind))));
+        s.tip(s.cx.texts().building(kind));
+    }
+    let me = s.cx.game.me() % 4;
+    s.button(2, 128, entry(1378 + 4 * me), Act::Seek(Some(Sought::Jams)));
     s.turn(0, Act::Page((page + 1) % COUNTED.len()));
     s.exit();
     pattern::STRIPES
@@ -1419,13 +1443,16 @@ fn map(mut s: Sheet, state: &State) -> Layout {
     let (roads, houses) = (state.flag(2), state.flag(1));
     let outline = s.cx.game.outline(Layers { territory: false, houses: false, roads: false, square: 0 });
     let (edges, small) = (state.flag(3), state.flag(4));
+    let sought = s.cx.sought;
     let image = Arc::new(around(s.cx, &outline, mode, roads, houses, edges, !small));
     let look = Around { large: !small, edges, image };
     let kind = Kind::Around { outline, look };
     s.add(Item::new(rect(0, 0, 128, 128), kind));
     s.press(0, 128, mode, Act::Tab(mode + 1));
     s.press(4, 128, if roads { 3 } else { 4 }, Act::Flip(2));
-    s.press(8, 128, if houses { 5 } else { 6 }, Act::Flip(1));
+    // A special click asks which houses are to be seen, the next click shows all of them again.
+    let all = if sought.is_some() { Act::Seek(None) } else { Act::Flip(1) };
+    s.press(8, 128, if houses || sought.is_some() { 5 } else { 6 }, all).special = Act::Open(Window::First(Leaf::Seek));
     s.press(12, 128, if edges { 7 } else { 8 }, Act::Flip(3));
     s.press(14, 128, if small { 92 } else { 91 }, Act::Flip(4));
     s.done(pattern::STRIPES)
@@ -1452,13 +1479,18 @@ fn around(cx: &Ctx, o: &Outline, mode: usize, roads: bool, houses: bool, edges: 
             };
             let sight = cx.game.sight(at);
             let owner = sight.owner.and_then(|p| colors.get(p as usize).copied());
+            let (house, houses) = match cx.sought {
+                None => (sight.house, houses),
+                Some(Sought::Kind(kind)) => (sight.kind == Some(kind), true),
+                Some(Sought::Jams) => (sight.jam, true),
+            };
             // The first of a node's pixels.
             let corner = !large || dy & 1 == 0 && (dx + o.center.y as i32 + at.y as i32) & 1 == 0;
             let edge = at.y == 0 && corner && at.x & 1 == 0 || o.place(at).0 == at.y as i32 / 2 && corner;
             let color = match () {
                 _ if edges && edge => [255; 3],
-                _ if houses && sight.house && mode == 2 => [255; 3],
-                _ if houses && sight.house => owner.unwrap_or([255; 3]),
+                _ if houses && house && (mode == 2 || cx.sought.is_some()) => [255; 3],
+                _ if houses && house => owner.unwrap_or([255; 3]),
                 _ if roads && sight.road && (!large || dy & 1 == 0) => [0; 3],
                 _ if mode == 2 => owner.unwrap_or([0; 3]),
                 _ if mode == 1 && corner && (large || (dx + dy) & 1 == 0) => owner.unwrap_or_else(|| land(at)),

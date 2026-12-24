@@ -131,9 +131,15 @@ impl State {
     }
 
     /// Frames until a worker in his house may begin again.
-    pub(crate) fn pause_before_work(&self, id: ObjId, building: ObjId) -> u32 {
+    pub(crate) fn pause_before_work(&mut self, id: ObjId, building: ObjId) -> u32 {
         let pause = self.house(building).pause.max(1);
         match self.pace(self.fig(id).player) {
+            // He looks for work at once, and has his pause when he finds none.
+            _ if self.as_first_original(self.fig(id).player) && self.works_outside(building) => 1,
+            _ if self.as_first_original(self.fig(id).player) && self.building(building).typ.is_mine() => {
+                // Between less than a third of the usual pause and nearly twice as much.
+                (pause * 2 / 7).max(1) + self.rng.rand(pause * 10 / 7 + 1)
+            }
             Pace::Roots => pause,
             // Goods that come are noticed at the next beat.
             Pace::Original => self.worker(id).rests_until.saturating_sub(self.events.now()).max(beats(1) / 2),

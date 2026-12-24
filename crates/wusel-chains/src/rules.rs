@@ -47,7 +47,7 @@ pub fn economy(book: &Rulebook, values: &[(String, i32)], changes: &AllChanges, 
         GameId::S1 => {
             let mut settings = Default::default();
             options::apply_s2(values, &mut settings);
-            Some(s2::first_economy(&wusel_s2::numbers::Numbers::first(changed.clone()), &settings.options))
+            Some(s2::first_economy(&wusel_s2::numbers::Numbers::first(settings.options.first_pace, changed.clone()), &settings.options))
         }
         GameId::Wl => wl::economy(book.wl.as_ref()?, WL_TRIBES.get(usize::from(tribe.number))?),
     }

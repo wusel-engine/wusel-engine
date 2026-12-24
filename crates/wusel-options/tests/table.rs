@@ -106,6 +106,7 @@ fn shared_or_personal() {
         "start_apart",
         "start_secret",
         "pace",
+        "first_pace",
         // the same land for all
         "repeat_map",
     ];
