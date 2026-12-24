@@ -60,6 +60,7 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         B::Ironmine => same("BUILDING_IRONMINE"),
         B::Goldmine => same("BUILDING_GOLDMINE"),
         B::Sulfurmine => same("BUILDING_SULFURMINE"),
+        B::Stonemine => same("BUILDING_STONEMINE"),
         B::Gemsmine => {
             stand("BUILDING_STONEMINE", tribe, "no gems in Settlers IV: the stone mine", "GemsMine")
         }

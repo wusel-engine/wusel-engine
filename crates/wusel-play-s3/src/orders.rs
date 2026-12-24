@@ -255,6 +255,14 @@ impl Desk<'_> {
                 Some(good) => Command::OrderGoods { at, good, amount: value as u32 },
                 None => return Vec::new(),
             },
+            Setting::Target(building, good) => match self.good(good) {
+                Some(good) => {
+                    let house = building.and_then(|id| self.state.buildings.get(building_id(id)));
+                    let at = house.map_or(at, |b| b.door());
+                    Command::SetTarget { at, good, amount: value.min(200) as u8 }
+                }
+                None => return Vec::new(),
+            },
             Setting::Recruit(arm) => Command::OrderSoldiers { arm: names::arm(arm), count: value.min(99) as u8 },
             Setting::Carriers => limit(MovableKind::Bearer),
             Setting::Diggers => limit(MovableKind::Digger),

@@ -13,7 +13,7 @@ use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good};
 use crate::notify::Notice;
 use crate::read::Reader;
-use crate::state::World;
+use crate::state::{State, World};
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
 use wusel_players::Players;
@@ -92,6 +92,20 @@ impl<'a> Reader<'a> {
         !self.s.players[player as usize].playing
     }
 
+    /// How many places are not water; `each` hears the owner of every one of
+    /// them.
+    pub fn dry_land(self, mut each: impl FnMut(Option<u8>)) -> u32 {
+        let (width, height) = self.g.size();
+        let mut land = 0;
+        for p in (0..height).flat_map(|y| (0..width).map(move |x| Pos::new(x, y))) {
+            if !self.g.landscape(p).is_water() {
+                land += 1;
+                each(self.g.owner(p));
+            }
+        }
+        land
+    }
+
     /// Goods that lie on the land of a player and may be fetched by everybody
     /// there. Those on the stacks of workshops are as good as used.
     pub fn goods_stored(self, player: u8, good: Good) -> u32 {
@@ -108,6 +122,28 @@ impl<'a> Reader<'a> {
     pub fn is_over(self) -> bool {
         let mut playing = self.s.players.iter().filter(|p| p.playing);
         self.is_mission_failed() || playing.all(|p| p.lost)
+    }
+}
+
+/// For a match that has a goal of its own.
+impl State {
+    /// Whether a player has a finished tower or castle.
+    pub fn has_tower(&self, player: u8) -> bool {
+        self.buildings.iter().any(|b| b.player == player && b.kind.is_military() && b.is_finished())
+    }
+
+    /// The player has lost, whatever the usual rule says.
+    pub fn declare_lost(&mut self, player: u8) {
+        if self.players.get(usize::from(player)).is_some_and(|p| !p.lost && !p.won) {
+            self.with(|w| w.lose(player));
+        }
+    }
+
+    /// The team of this player wins now, unless somebody has won already.
+    pub fn decide(&mut self, winner: u8) {
+        if usize::from(winner) < self.players.len() && !self.players.iter().any(|p| p.won) {
+            self.with(|w| w.end(winner));
+        }
     }
 }
 

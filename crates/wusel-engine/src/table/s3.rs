@@ -49,6 +49,8 @@ pub struct Screen {
     levels_in: f32,
     /// Seconds until the people of the other games are looked at again.
     strangers_in: f32,
+    /// Seconds until the lines about the goal of the match are written again.
+    goal_in: f32,
     paused: bool,
     /// In a match with Settlers IV: the version of its land.
     land: Option<u64>,
@@ -122,6 +124,7 @@ impl Screen {
             written: savegame::written(),
             levels_in: 0.0,
             strangers_in: 0.0,
+            goal_in: 0.0,
             paused: false,
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
         };
@@ -301,6 +304,14 @@ impl Table for Screen {
                 self.table.refused(r.player - 1, command, why);
             }
         }
+        self.goal_in -= dt;
+        if m.race().is_some() && self.goal_in <= 0.0 {
+            self.goal_in = 0.5;
+            let who = self.table.who().iter().map(|w| w.name.clone());
+            let names = (1..).zip(who).collect();
+            let all = std::iter::once(None).chain((1..=m.players()).map(Some));
+            self.table.client().goal = all.map(|p| crate::goal::lines(m, p, &names)).collect();
+        }
         let wanted = self.table.frame(state, m.s3_news(self.seen), dt, part, size);
         self.seen = m.tick();
         let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
@@ -444,6 +455,7 @@ fn options(treaties: bool) -> s3::Options {
             look_switch: may_switch_pictures(),
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            reasons: on("workshop_reasons"),
             ..ui
         },
         language: language(),
