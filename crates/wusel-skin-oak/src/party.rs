@@ -164,7 +164,7 @@ impl Crowd<'_> {
         let mut x_ = (w - count_w - tag_w) / 2.0;
         for (words, w) in [(&*says, count_w), (&*more, tag_w)] {
             if w > 0.0 {
-                all.put(row(vec![note(words).tone(BURNT).lines(1).centered().wide()]).plate(Plate::Card).pad(4.0, -8.0), x_, 0.0, w, title_h);
+                all.put(row(vec![note(words).tone(BURNT).lines(1).centered().wide()]).plate(Plate::Bubble).pad(-14.0, -6.0), x_, 0.0, w, title_h);
             }
             x_ += w;
         }

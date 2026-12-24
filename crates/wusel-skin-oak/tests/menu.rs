@@ -24,7 +24,12 @@ use std::{
 };
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
-use wusel_ui::{draw::Pic, node::id, screen::Screen};
+use wusel_skin_oak::pieces;
+use wusel_ui::{
+    draw::{Cmd, Pic},
+    node::id,
+    screen::Screen,
+};
 
 const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
@@ -119,6 +124,37 @@ fn what_moves_is_on_the_page() {
             out.extend(l.pictures().filter(|p| !there.contains(p)).map(|p| format!("{p:?} is not on the card at {hour}")));
         }
         out.dedup();
+        out
+    });
+}
+
+/// The middle of a board is never pressed to less than half its size in one
+/// direction: it would be drawn from a smaller picture, blurred and beside its
+/// ends.
+#[test]
+fn no_board_is_squeezed() {
+    everywhere(&["full"], &["en"], |d, _| {
+        let now = d.now;
+        let mut out = Vec::new();
+        for c in &d.ui.paint(now).list.cmds {
+            let Cmd::Nine { pic, at, edge, scale, tile, .. } = c else { continue };
+            let Some(p) = pieces::all().iter().find(|p| id(&pieces::picture(p.name)) == *pic) else {
+                out.push(format!("{pic:?} is none of ours"));
+                continue;
+            };
+            let (w, h) = (p.outer().0 * p.scale, p.outer().1 * p.scale);
+            let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
+            let (x, y) = ((at.w - (edge.left + edge.right) * k) / (w - edge.left - edge.right), (at.h - (edge.top + edge.bottom) * k) / (h - edge.top - edge.bottom));
+            if ["groove", "brass", "grip", "field"].contains(&p.name) {
+                continue; // the same all along
+            }
+            // (along the grain the wood is cut, not pressed)
+            for (part, cut, way) in [(x, tile.x, "across"), (y, tile.y, "down")] {
+                if !cut && part < 0.4 * k {
+                    out.push(format!("{} at {at:?} is pressed to {:.2} {way}", p.name, part / k));
+                }
+            }
+        }
         out
     });
 }

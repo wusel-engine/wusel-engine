@@ -5,7 +5,8 @@ the settlers of the workshop. Nothing in them comes from a game. There is no pic
 rendered by itself, and the skin puts them together, so that a page fits every shape of window.
 
 Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like. The figures are those of `art/people`. The wood and bark on the
-beams are pictures from Poly Haven (https://polyhaven.com, CC0), which `fetch.sh` gets; they are not in this repository.
+beams are five pictures from Poly Haven (https://polyhaven.com, CC0), which `fetch.sh` gets; they are not in this
+repository, `NOTICE.md` names them.
 The letters of the name on the beam are Vollkorn (SIL Open Font License 1.1, `crates/wusel-skin-storybook/assets`).
 
 | File | What |

@@ -248,8 +248,10 @@ impl<'a> Maker<'a> {
 
     /// The board with the last game.
     fn hanging(&self, i: &Item, w: f32, h: f32) -> Node {
-        let plank = || space().plate(Plate::Card).wide().tall();
-        let mut kids = vec![column(vec![plank(), plank()]).gap(0.0).fill()];
+        // as many planks as keep about their own height, no two alike beside each other
+        let kind = |n: usize| if n % 2 == 0 { Plate::Row } else { Plate::Bubble };
+        let planks = (0..(h / 68.0).round().max(1.0) as usize).map(|n| space().plate(kind(n)).wide().tall()).collect();
+        let mut kids = vec![column(planks).gap(0.0).fill()];
         let pic_h = h - 44.0;
         // (the picture is smaller if the name needs the room)
         let need = (wide(&i.name, 44.0) * 1.06).max(Hand::Told.wide(&i.note, 28.0) * 0.55) + 8.0;
@@ -445,8 +447,8 @@ impl<'a> Maker<'a> {
         let sign_h = (58.0 * z).max(50.0).max(self.room.finger);
         if let Some(n) = &t.news {
             let mut line: Vec<Node> = n.sign.map(|s| sign(s, 26.0).tone(Tone::Good)).into_iter().collect();
-            line.push(note(&Hand::Told.short(&n.name, 26.0, w - 128.0, 1)).tone(BURNT).wide());
-            let mut b = press(n.id, row(line).gap(10.0)).plate(Plate::Card).pad(8.0, -6.0).help(&n.help);
+            line.push(note(&Hand::Told.short(&n.name, 26.0, w - 152.0, 1)).tone(BURNT).wide());
+            let mut b = press(n.id, row(line).gap(10.0)).plate(Plate::Bubble).pad(2.0, -4.0).help(&n.help);
             (b.first, b.off) = (n.first, n.locked);
             let nh = 48.0f32.max(self.room.finger);
             on.put(b, x + 24.0, y, w - 48.0, nh);

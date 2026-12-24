@@ -68,8 +68,22 @@ Copyright 2017 The Literata Project Authors; see `Vollkorn-OFL.txt` and `Literat
 
 `crates/wusel-skin-oak/assets/AlegreyaSans-*.ttf` (one look of the menus) is Alegreya Sans,
 Copyright 2013 The Alegreya Sans Project Authors, with fewer letters and lining figures; see
-`AlegreyaSans-OFL.txt` there. The wood in that look's pictures was made with textures from
-Poly Haven (https://polyhaven.com, CC0).
+`AlegreyaSans-OFL.txt` there.
+
+## Pictures of wood and bark from Poly Haven — CC0 1.0
+
+The pictures of `crates/wusel-skin-oak` are rendered by the programs in `art/menu/oak`. On their
+boards and beams lie five pictures from Poly Haven (https://polyhaven.com/license: CC0, no rights
+reserved), which are not in this repository themselves:
+
+- Rough Wood, by Rob Tuytel: https://polyhaven.com/a/rough_wood
+- Oak Veneer 01, by Jenelle van Heerden: https://polyhaven.com/a/oak_veneer_01
+- White Oak Veneer, by Jenelle van Heerden: https://polyhaven.com/a/white_oak_veneer
+- Pine Bark, by Dimitrios Savva: https://polyhaven.com/a/pine_bark
+- Wood Peeling Paint Weathered, by Dimitrios Savva and Rob Tuytel:
+  https://polyhaven.com/a/wood_peeling_paint_weathered
+
+Everything else in them (shapes, settlers, signs, colours) was made for this project.
 
 ## rttr-map-generator — GPL-2.0-or-later
 

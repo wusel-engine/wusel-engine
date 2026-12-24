@@ -75,7 +75,7 @@ fn join(list: &mut List) {
         let mut over = Vec::new();
         if let Cmd::Nine { pic, at, edge, scale, tint, tile } = &mut c
             && tile.x
-            && let Some((w, h)) = long().get(pic)
+            && let Some((w, h, clear)) = long().get(pic)
         {
             let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
             let (a, b) = ((at.x + edge.left * k).round(), (at.right() - edge.right * k).round());
@@ -85,7 +85,13 @@ fn join(list: &mut List) {
                 let left = tile.from.0 < 0.5;
                 tile.from.0 = if left { 0.0 } else { 1.0 };
                 let (t, u) = ((at.y + edge.top * k).round(), (at.bottom() - edge.bottom * k).round());
-                let rows = [((at.y, t), (0.0, edge.top / h)), ((t, u), (edge.top / h, 1.0 - edge.bottom / h)), ((u, at.bottom()), (1.0 - edge.bottom / h, 1.0))];
+                // (only the wood: its shadow would be there twice)
+                let (top, low) = ((at.y + clear.0 * k).round(), (at.bottom() - clear.1 * k).round());
+                let rows = [
+                    ((top, t), ((top - at.y) / k / h, edge.top / h)),
+                    ((t, u), (edge.top / h, 1.0 - edge.bottom / h)),
+                    ((u, low), (1.0 - edge.bottom / h, 1.0 - (at.bottom() - low) / k / h)),
+                ];
                 for (x, from, part) in overlay((a, b), wood, k * w, (edge.left / w, 1.0 - edge.right / w), left) {
                     for (y, v) in rows {
                         let (at, part_) = (Rect::new(x.0, y.0, x.1 - x.0, y.1 - y.0), Rect::new(from.0, v.0, from.1 - from.0, v.1 - v.0));
@@ -134,10 +140,12 @@ fn overlay((a, b): (f32, f32), long: f32, all: f32, of: (f32, f32), at_the_end: 
         .collect()
 }
 
-/// How large the pictures are, in pixels.
-fn long() -> &'static HashMap<Pic, (f32, f32)> {
-    static ALL: OnceLock<HashMap<Pic, (f32, f32)>> = OnceLock::new();
-    ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), (p.outer().0 * p.scale, p.outer().1 * p.scale))).collect())
+/// How large the pictures are, in pixels, and how much above and below is not
+/// wood.
+fn long() -> &'static HashMap<Pic, (f32, f32, (f32, f32))> {
+    static ALL: OnceLock<HashMap<Pic, (f32, f32, (f32, f32))>> = OnceLock::new();
+    let sizes = |p: &Piece| (p.outer().0 * p.scale, p.outer().1 * p.scale, ((p.room + p.high - 0.5) * p.scale, (p.room + 1.5) * p.scale));
+    ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), sizes(p))).collect())
 }
 
 /// Over the running match behind the boards: by day, and in the evening.
@@ -223,12 +231,13 @@ fn grown(list: &mut List) {
 /// In the frame of the start page, between its beam and its shelf, the land lies
 /// in the shade: the toys on the shelf stand out from trees and houses.
 fn shade(list: &List, late: f32) -> Option<Shape> {
-    let of = |name: &str| list.cmds.iter().find_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == id(name)).then_some(*at) } else { None });
-    let (beam, shelf, p) = (of("oak.beam")?, of("oak.shelf")?, piece("shelf")?);
-    let k = shelf.h / p.outer().1;
+    let all = |name: &'static str| list.cmds.iter().filter_map(move |c| if let Cmd::Picture { pic, at, .. } = c { (*pic == id(name)).then_some(*at) } else { None });
+    let (beam, shelf) = (all("oak.beam").next()?, all("oak.shelf").next()?);
+    let posts = || all("oak.post").map(|at| at.center().0).filter(|x| (shelf.x..shelf.right()).contains(x));
+    let (left, right) = (posts().reduce(f32::min)?, posts().reduce(f32::max)?);
     // (its sides end behind the posts, above and below behind the wood)
     let (top, bottom) = (beam.y + beam.h / 2.0, shelf.y + shelf.h / 2.0);
-    let at = Rect::new(shelf.x + 44.0 * k, top, shelf.w - 88.0 * k, bottom - top);
+    let at = Rect::new(left, top, right - left, bottom - top);
     let dark = |a: f32| [16, 18, 8, (a * (1.0 - 0.5 * late)) as u8];
     Some(Shape { at, fill: dark(SHADE.0), fill2: dark(SHADE.1), ..Shape::default() })
 }
@@ -415,8 +424,8 @@ fn cut(p: &Piece, at: Rect) -> Vec<(Rect, Rect, f32)> {
         (Rect { x: b, w: r, ..at }, Rect::new(to, 0.0, 1.0 - to, 1.0), 1.0),
     ];
     let over = overlay((a, b), (to - from) * k * w, k * w, (from, to), true);
-    // (only the wood: its shadow would be there twice)
-    let (top, bottom) = (((p.room + p.high + 1.5) * k).round(), ((p.room + p.high + p.h - 1.5) * k).round());
+    // (only the wood: its shadow, which falls down, would be there twice)
+    let (top, bottom) = (((p.room + p.high - 0.5) * k).round(), ((p.room + p.high + p.h - 1.5) * k).round());
     let wood = |x: (f32, f32)| Rect::new(x.0, at.y + top, x.1 - x.0, bottom - top);
     out.extend(over.into_iter().map(|(x, u, strong)| (wood(x), Rect::new(u.0, top / at.h, u.1 - u.0, (bottom - top) / at.h), strong)));
     out

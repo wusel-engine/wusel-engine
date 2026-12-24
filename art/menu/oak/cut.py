@@ -7,7 +7,7 @@ import os
 import sys
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import gaussian_filter, median_filter
+from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates, median_filter
 import icons
 import letters
 
@@ -20,6 +20,7 @@ FIGURES = ("sit", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "l
 TURNED = ("sign", "brace")
 BACK = "sign-1"  # the only sign that also points to the left
 SMALLER = {"sheet": .78}  # used so much smaller than it was made: its timber is thinner
+LONG = ("sign", "painted-blue", "painted-green", "painted-red", "old", "new", "chosen", "plank", "plank-chosen")  # as long as needed: any part of the wood may stand beside an end
 READ = {"wall": 0, "sheet": 54}  # texts stand on these; so many units around it are the frame
 
 
@@ -73,6 +74,29 @@ def calm(a, s, rim):
     out = a.copy()
     out[..., :3] += (wood - a[..., :3]) * part
     return out
+
+
+def straight(a, s, room, edges, left=.25):
+    """The upper and the lower edge of a board keep only so much of their waves: wood from anywhere fits its ends."""
+    h, w = a.shape[:2]
+    solid = a[..., 3] > .5
+    x0, x1 = round((room + edges[0]) * s), w - round((room + edges[2]) * s)
+    wood = np.arange(x0, x1)
+    top, low = solid[:, x0:x1].argmax(0).astype(float), h - 1. - solid[::-1, x0:x1].argmax(0)
+    at = np.arange(w)
+    new, old = [], []
+    for e in (top, low):
+        e = gaussian_filter1d(e, 2 * s)
+        middle = np.median(e)
+        e = np.interp(at, wood, e)
+        old.append(e)
+        new.append(middle + (e - middle) * left)
+    y = np.arange(h, dtype=float)[:, None]
+    t = (y - new[0]) / (new[1] - new[0])
+    source = np.where(t < 0, y - new[0] + old[0], np.where(t > 1, y - new[1] + old[1], old[0] + t * (old[1] - old[0])))
+    where = np.stack([source, np.broadcast_to(at, (h, w))])
+    print(f"  waves of {np.ptp(old[0]) / s:.1f} and {np.ptp(old[1]) / s:.1f} units", file=sys.stderr)
+    return np.stack([map_coordinates(a[..., i], where, order=3, mode="nearest") for i in range(4)], -1).clip(0, 1).astype(np.float32)
 
 
 def soft_edge(a, n, x=True, y=True):
@@ -136,6 +160,8 @@ def cut(name, folder, out, quality):
         s *= COARSE[base]
         size = (round(raw.shape[1] * COARSE[base]), round(raw.shape[0] * COARSE[base]))
         raw = smaller(raw, size)
+    if base in LONG:
+        raw = straight(raw, s, q["room"], q["edges"])
     for turned in (False, True) if name == BACK or base in TURNED and base != "sign" else (False,):
         a = raw[:, ::-1] if turned else raw
         if tile:
