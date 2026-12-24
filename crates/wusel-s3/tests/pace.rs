@@ -10,6 +10,7 @@ use wusel_formats_s3::map::{MapFile, StartGoods};
 use wusel_s3::building::Phase;
 use wusel_s3::command::Command;
 use wusel_s3::geo::Pos;
+use wusel_s3::ground::Ground as _;
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind, People};
 use wusel_s3::load::{Setup, start};
 use wusel_s3::movable::Job;
