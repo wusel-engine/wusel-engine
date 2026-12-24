@@ -478,6 +478,13 @@ impl Place {
                     self.eye.jump(&a.shared.viewers[self.viewer].eyes.scene.land, at);
                 }
             }
+            Do::Chains if down => {
+                if a.shared.options.ui.chains {
+                    let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+                    let house = self.open_house().and_then(|at| game.house(at)).map(|h| h.kind);
+                    self.todo.push(Action::Chains(house));
+                }
+            }
             Do::SwitchLook if down => {
                 if a.shared.options.ui.look_switch {
                     self.out.push(Out::SwitchLook);

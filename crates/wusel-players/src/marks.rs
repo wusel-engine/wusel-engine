@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What allies show each other, on the small maps: a ring that grows around the place again
-//! and again, in the colour of whoever shows it.
+//! and again, in the colour of whoever shows it. The same for a place where the player is
+//! attacked, in [`ATTACK`].
 
 /// A place on a small map that is to be noticed.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -12,6 +13,11 @@ pub struct Mark {
     /// Seconds since it was made.
     pub age: f32,
 }
+
+/// The colour of an attack, and for how many seconds of the match it is shown: the games report
+/// a fight that goes on again after this time.
+pub const ATTACK: [u8; 3] = [255, 56, 32];
+pub const ATTACK_LASTS: f32 = 30.0;
 
 /// Seconds from one ring to the next.
 const BEAT: f32 = 0.8;

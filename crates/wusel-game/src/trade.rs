@@ -179,20 +179,11 @@ impl Game {
         Some(e.pos.offset(info.flag.0, info.flag.1))
     }
 
-    /// Where ships berth at a port/shipyard: the navigable cell nearest to
-    /// the centre of the building's water mask.
+    /// Where ships berth at a port/shipyard. (Those of old savegames may have a berth that is
+    /// too shallow: then the nearest place a ship gets to.)
     pub fn dock_of(&self, b: Id) -> Option<Pos> {
-        let e = self.entities.get(b)?;
-        let info = self.building_info(e.tribe, self.entities.building(b)?.btype)?;
-        let cells: Vec<(i32, i32)> = info.water.cells(info.hotspot).collect();
-        let c = if cells.is_empty() {
-            e.pos
-        } else {
-            let n = cells.len() as i32;
-            let (sx, sy) = cells.iter().fold((0, 0), |a, &(x, y)| (a.0 + x, a.1 + y));
-            e.pos.offset(sx / n, sy / n)
-        };
-        Some(self.vehicle_goal_near(vt::TRANSPORT, c))
+        let at = self.berth_of(b).or_else(|| Some(self.entities.get(b)?.pos))?;
+        Some(self.vehicle_goal_near(vt::TRANSPORT, at))
     }
 
     fn trade_alive(&self, b: Id, uid: u32) -> bool {

@@ -26,6 +26,7 @@
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages or in a frame on this one |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
+//! | `chains <file> [house] [n/of]` | the same with the chains of goods, at this house; in the nth part of a split screen for so many |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
@@ -38,7 +39,7 @@
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
-use super::{Act, Home, hit, monkey};
+use super::{Act, Home, hit, monkey, over::Goal};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::split::Screen;
@@ -392,27 +393,37 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" => {
+            "settings" | "chains" => {
                 let on = played.as_mut().context("no match was played")?;
-                if h.is_done() || h.below.is_none() {
+                let mut words = rest.split(' ');
+                let file = words.next().unwrap_or_default();
+                let (parts, house): (Vec<&str>, Vec<&str>) = words.partition(|w| w.contains('/'));
+                let part = parts.first().and_then(|p| p.split_once('/')).and_then(|(n, of)| Some((n.parse::<usize>().ok()?, of.parse().ok()?)));
+                let part = part.and_then(|(n, of)| crate::split::rects(of, size.0, size.1).get(n.wrapping_sub(1)).copied());
+                let part = part.unwrap_or([0, 0, size.0, size.1]);
+                let asked = h.is_done() || h.below.is_none();
+                if what == "chains" && asked {
+                    let all = super::chains::of_match(on.session().running(), 1);
+                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE });
+                } else if asked {
                     crate::signals::set_people(match on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),
                     });
                     h.menu.world.options = super::gather::options();
-                    h.over_match();
+                    h.over_match(Goal::Settings);
                 }
-                frames(&mut h, size, &mut begun, |_| true)?;
+                frames(&mut h, (part[2], part[3]), &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);
                 if let On::Table(t) = on {
                     t.finish(&gpu);
                 }
-                shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| {
+                shot::render_to_png(&gpu, format, size, Path::new(file), |view, w, x| {
                     match on {
                         On::Table(t) => t.render(&gpu, view, (w, x)),
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
-                    h.render(&gpu, view, (w, x));
+                    h.render_in(&gpu, view, part);
                 })?;
             }
             "save" => {

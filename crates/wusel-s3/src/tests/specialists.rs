@@ -86,6 +86,23 @@ fn geologists_put_signs() {
     });
 }
 
+/// They vanish after a while, or never with the option for it. A house takes them away.
+#[test]
+fn signs_stay() {
+    let mut left = Vec::new();
+    for stay in [false, true] {
+        let mut s = meadow(|_| Tile { landscape: Landscape::Mountain, ..Default::default() });
+        s.options.signs_stay = stay;
+        s.with(|w| (30..40).for_each(|x| w.put_sign(at(x, 30)))).unwrap();
+        assert_eq!(signs(&mut s).len(), 10);
+        run(&mut s, 600);
+        left.push(signs(&mut s).len());
+        s.with(|w| w.remove_signs(at(30, 30))).unwrap();
+        assert_eq!(signs(&mut s).len(), left[usize::from(stay)].saturating_sub(1));
+    }
+    assert_eq!(left, [0, 10]);
+}
+
 #[test]
 fn pioneers_take_land() {
     let mut s = village();
