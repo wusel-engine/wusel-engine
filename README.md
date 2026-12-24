@@ -200,6 +200,9 @@ This engine stands on years of work by people who love these games.
   the first Settlers works.
 - **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
   and IV alive with fixes, a lobby and the HD graphics our engine can draw.
+- **[The players' wiki of Settlers IV](https://docs.settlers-united.com/siedler-iv-wiki-de)**
+  — years of counting and timing, by people who wanted to know exactly; we
+  hold our rules against their numbers.
 - **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
 
 **We build with** [Rust](https://www.rust-lang.org/),

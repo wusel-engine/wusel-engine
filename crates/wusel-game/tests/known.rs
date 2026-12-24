@@ -8,6 +8,7 @@ use wusel_game::entity::{Id, PileRole};
 use wusel_game::game::Game;
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::{bt, fight_part};
+use wusel_game::production;
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
@@ -123,6 +124,12 @@ fn cycle(base: &Game, name: &str) -> u32 {
     (1..=4).find_map(steady).unwrap_or_else(|| panic!("{name}: no steady work: {taken:?}"))
 }
 
+/// The same as the rules calculate it.
+fn told(g: &Game, tribe: u8, name: &str) -> Option<u32> {
+    let house = g.rules().names().g(&format!("BUILDING_{name}")) as u16;
+    production::round_ticks(g.rules().as_ref(), tribe, house)
+}
+
 /// Ticks per unit by tribe (0: the tribe has none): what players' lists say, what is right.
 const WORKSHOPS: &[(&str, [u32; 4], [u32; 4])] = &[
     ("SAWMILL", [271, 274, 252, 284], [271, 274, 252, 284]),
@@ -150,6 +157,8 @@ fn workshops(of: usize) {
     for (house, lists, right) in WORKSHOPS {
         if right[of] > 0 {
             let ours = cycle(&base, house);
+            // (what the help pages say without playing)
+            assert_eq!(told(&base, tribe, house), Some(ours), "{name}, {house}: the rules know it");
             good &= row(&format!("ticks per unit, {name}, {}", house.to_lowercase()), &lists[of].to_string(), &ours.to_string(), &right[of].to_string());
         }
     }
@@ -182,7 +191,7 @@ fn mine(base: &Game, name: &str, fill: u8, ticks: u32) -> (u32, u32, Option<u32>
     let mut g = base.clone();
     let id = with_building(&mut g, name);
     let at = g.entities.get(id).expect("the mine").pos;
-    let kind = wusel_game::production::mine_kind(g.entities.building(id).expect("a mine").btype).expect("a mine").0;
+    let kind = production::mine_kind(g.entities.building(id).expect("a mine").btype).expect("a mine").0;
     let mut tries: Vec<(u32, bool)> = Vec::new();
     for _ in 0..ticks {
         for e in &Spiral::get().entries[..64] {
@@ -219,6 +228,7 @@ fn mines() {
         let Some(base) = match_of(&[tribe, 0]) else { return };
         for (name, ticks) in known {
             let (_, _, success, _) = mine(&base, name, 15, 1500);
+            assert_eq!(told(&base, tribe, name), success, "{who}, {name}: the rules know it");
             let ours = success.expect("a full mine finds something").to_string();
             let lists = ticks[of].to_string();
             good &= row(&format!("ticks per find, {who}, {}", name.to_lowercase()), &lists, &ours, &lists);
