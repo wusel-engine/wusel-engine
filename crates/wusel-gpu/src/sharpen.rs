@@ -103,7 +103,7 @@ mod tests {
         })
         .unwrap();
         let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).ok()?)).read_info().ok()?;
-        let mut all = vec![0; reader.output_buffer_size()?];
+        let mut all = vec![0; reader.output_buffer_size()];
         reader.next_frame(&mut all).ok()?;
         Some(all[..40].chunks(4).map(|p| p[0]).collect())
     }
