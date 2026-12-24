@@ -2590,7 +2590,7 @@ pub fn run() -> Result<()> {
             if options::on("own_pointer") {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
-                pointer.choose(cursor::Look { id, percent: cursor::percent(), painted: true });
+                pointer.choose(cursor::Look { shown: id.map(cursor::Shown::Four), percent: cursor::percent(), painted: true });
                 pointer.paint(&gpu, format, view, (w, h), scene.cursor);
             }
         });
