@@ -1028,8 +1028,6 @@ fn a_number_and_back() {
     assert_eq!(changed(&d), 0);
 }
 
-/// An option can give a game other usual numbers: the page shows them as such, and what is
-/// changed lies on top.
 /// Many numbers in one go, but nobody has to guess what that does.
 #[test]
 fn several_numbers_at_once() {
@@ -1098,6 +1096,8 @@ fn a_balance_of_ones_own() {
     assert_eq!(d.asked(|o| matches!(o, Out::Copy(_))), 1);
 }
 
+/// An option can give a game other usual numbers: the page shows them as such, and what is
+/// changed lies on top.
 #[test]
 fn an_option_brings_its_own_numbers() {
     let mut w = sample::full();
