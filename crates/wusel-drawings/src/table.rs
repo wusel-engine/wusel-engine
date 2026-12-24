@@ -698,6 +698,17 @@ static S2_NUBIANS_TRAININGCAMP: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S2_NUBIANS_SECONDBREWERY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-house.png"), [24, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-shadow.png"), [-6, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-frame.png"), [27, 51], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-frameshadow.png"), [23, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-winter.png"), [24, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/secondbrewery-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
 static S2_NUBIANS_WEAVINGMILL: [Picture; 7] = [
     Picture::new(include_bytes!("../pictures/s2-nubians/weavingmill-house.png"), [65, 46], false),
     Picture::new(include_bytes!("../pictures/s2-nubians/weavingmill-shadow.png"), [-13, 7], true),
@@ -830,6 +841,61 @@ static S2_NUBIANS_RARETREECUTTER: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S2_NUBIANS_HIGHTOWER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-house.png"), [38, 100], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-shadow.png"), [39, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-frame.png"), [37, 78], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-frameshadow.png"), [34, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-winter.png"), [38, 100], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/hightower-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_NUBIANS_SENTRY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-house.png"), [58, 72], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-shadow.png"), [35, 3], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-frame.png"), [33, 62], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-frameshadow.png"), [31, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-winter.png"), [58, 72], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/sentry-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_NUBIANS_COOK: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-house.png"), [32, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-shadow.png"), [27, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-frame.png"), [30, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-frameshadow.png"), [28, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-winter.png"), [32, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/cook-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_NUBIANS_GOLDSMELTER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-house.png"), [45, 34], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-shadow.png"), [6, 3], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-frame.png"), [48, 29], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-frameshadow.png"), [46, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-winter.png"), [45, 34], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/goldsmelter-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_NUBIANS_STONEWORKSHOP: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-house.png"), [19, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-shadow.png"), [-8, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-frame.png"), [19, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-frameshadow.png"), [17, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-winter.png"), [19, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/stoneworkshop-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
 static S2_JAPANESE_CHARBURNER: [Picture; 7] = [
     Picture::new(include_bytes!("../pictures/s2-japanese/charburner-house.png"), [36, 40], false),
     Picture::new(include_bytes!("../pictures/s2-japanese/charburner-shadow.png"), [-3, 9], true),
@@ -929,6 +995,17 @@ static S2_JAPANESE_MARKET: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S2_JAPANESE_OUTPOST: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-house.png"), [44, 77], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-shadow.png"), [-14, 18], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-frame.png"), [41, 64], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-frameshadow.png"), [39, 21], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-door.png"), [-7, 8], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-winter.png"), [44, 77], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/outpost-winterdoor.png"), [-7, 8], false),
+];
+
+#[rustfmt::skip]
 static S2_JAPANESE_SECONDCROP: [Picture; 7] = [
     Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-house.png"), [27, 50], false),
     Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-shadow.png"), [-16, 15], true),
@@ -981,6 +1058,17 @@ static S2_JAPANESE_GOLDSPINNER: [Picture; 7] = [
     Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-door.png"), [-7, 8], false),
     Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-winter.png"), [25, 63], false),
     Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-winterdoor.png"), [-7, 8], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_HIGHTOWER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-house.png"), [39, 109], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-shadow.png"), [-27, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-frame.png"), [39, 97], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-frameshadow.png"), [36, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-winter.png"), [39, 109], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/hightower-winterdoor.png"), [-7, 7], false),
 ];
 
 #[rustfmt::skip]
@@ -1783,7 +1871,7 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
 ];
 
-pub static ALL: [Art; 189] = [
+pub static ALL: [Art; 197] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -2478,6 +2566,17 @@ pub static ALL: [Art; 189] = [
         stand: None,
     },
     Art {
+        kind: Kind::SecondBrewery,
+        manner: Manner::S2Nubians,
+        pictures: &S2_NUBIANS_SECONDBREWERY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [-8, 3])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::WeavingMill,
         manner: Manner::S2Nubians,
         pictures: &S2_NUBIANS_WEAVINGMILL,
@@ -2610,6 +2709,61 @@ pub static ALL: [Art; 189] = [
         stand: None,
     },
     Art {
+        kind: Kind::HighTower,
+        manner: Manner::S2Nubians,
+        pictures: &S2_NUBIANS_HIGHTOWER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Sentry,
+        manner: Manner::S2Nubians,
+        pictures: &S2_NUBIANS_SENTRY,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Cook,
+        manner: Manner::S2Nubians,
+        pictures: &S2_NUBIANS_COOK,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [54, -9])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::GoldSmelter,
+        manner: Manner::S2Nubians,
+        pictures: &S2_NUBIANS_GOLDSMELTER,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-25, -29])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::StoneWorkshop,
+        manner: Manner::S2Nubians,
+        pictures: &S2_NUBIANS_STONEWORKSHOP,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S2Japanese,
         pictures: &S2_JAPANESE_CHARBURNER,
@@ -2709,6 +2863,17 @@ pub static ALL: [Art; 189] = [
         stand: None,
     },
     Art {
+        kind: Kind::Outpost,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_OUTPOST,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::SecondCrop,
         manner: Manner::S2Japanese,
         pictures: &S2_JAPANESE_SECONDCROP,
@@ -2756,6 +2921,17 @@ pub static ALL: [Art; 189] = [
         kind: Kind::GoldSpinner,
         manner: Manner::S2Japanese,
         pictures: &S2_JAPANESE_GOLDSPINNER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::HighTower,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_HIGHTOWER,
         snow: true,
         door_y: 13,
         smoke: None,

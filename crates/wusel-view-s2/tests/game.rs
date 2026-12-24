@@ -461,7 +461,7 @@ fn our_own_buildings_are_drawn() {
                 _ => None,
             };
             let ours = wusel_drawings::all().iter().filter_map(|a| Some((a.kind, nation(a)?)));
-            assert_eq!(ours.clone().count(), 4 + 19 + 15 + 19 + 18 + 14);
+            assert_eq!(ours.clone().count(), 4 + 19 + 15 + 19 + 24 + 16);
             let (drawn, mut stood_in) = (ours.clone(), 0);
             for (own, nation) in ours {
                 let plain = BuildingInfo::new(Building::Woodcutter, nation);

@@ -39,12 +39,13 @@ BUILDINGS += [(name, kind, "S2Romans") for name, kind in EMPIRE2.items()]
 # What its Amazons need, for the Nubians (amazon2.py).
 AMAZON2 = dict(acharcoal="Charburner", agarden="GardeningCentre", atraining="TrainingCamp", agathering="Arena", atailor="Tailor", arope="WeavingMill",
                afortress="Citadel", amarket="Market", ainitiation="Barracks", acocoa="DrinkFarm", ascout="ScoutHouse", acassava="SecondCrop",
-               asmoke="Smokery", aliana="LianaCutter", araretrees="RareTrees", ararecut="RareTreeCutter", aferry="FerryYard", akeeper="Gamekeeper")
+               asmoke="Smokery", aliana="LianaCutter", araretrees="RareTrees", ararecut="RareTreeCutter", aferry="FerryYard", akeeper="Gamekeeper",
+               acook="Cook", achocolate="SecondBrewery", afurnace="GoldSmelter", astone="StoneWorkshop", aobserve="HighTower", asentry="Sentry")
 BUILDINGS += [(name, kind, "S2Nubians") for name, kind in AMAZON2.items()]
 # What its Atlanteans need, for the Japanese (atlantean2.py).
 ATLANTEAN2 = dict(jcharcoal="Charburner", jmarket="Market", jbarracks="Barracks", jblackroot="SecondCrop", jferry="FerryYard", jfish="FishBreeder",
                   jgold="GoldSpinner", jscout="ScoutHouse", jsmoke="Smokery", jspider="SpiderFarm", jweaving="WeavingMill", jarmor="ArmorSmithy",
-                  jlabyrinth="Arena", jdungeon="TrainingCamp")
+                  jlabyrinth="Arena", jdungeon="TrainingCamp", jguard="Outpost", jtower="HighTower")
 BUILDINGS += [(name, kind, "S2Japanese") for name, kind in ATLANTEAN2.items()]
 # What its Frisians need, for the Vikings again, with walls of brick (frisian2.py).
 FRISIAN2 = dict(foutpost="Outpost", fclaypit="ClayPit", fsmoke="Smokery", fbees="Beekeeper", fcoal="CoalBurner", fsewing="SewingRoom", faqua="FishBreeder",
@@ -66,6 +67,7 @@ KINDS += ["Vineyard", "Winery", "SheepFarm", "Stonemason", "Colosseum", "Outpost
 KINDS += ["GardeningCentre", "Tailor", "SecondCrop", "Smokery", "LianaCutter", "RareTrees", "RareTreeCutter"]
 KINDS += ["FishBreeder", "SpiderFarm", "GoldSpinner"]
 KINDS += ["ClayPit", "Beekeeper", "CoalBurner", "SewingRoom", "BerryFarm", "Collector", "Diker", "SecondBakery", "RecyclingCentre", "HighTower", "Sentry"]
+KINDS += ["Cook", "GoldSmelter", "StoneWorkshop"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]

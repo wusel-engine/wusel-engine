@@ -664,7 +664,7 @@ class Canvas:
                 rgb[y, x] = swap[c]
         F = self.model.faces
         for (x, y), p in self.info.items():
-            if not self.solid[y, x] or self.what[y, x] in ("stamp", "bush", "fire", "glow", "water", "gravel", "ashes"):
+            if not self.solid[y, x] or self.what[y, x] in ("stamp", "bush", "fire", "glow", "water", "gravel", "ashes", "molten", "brew", "mash"):
                 continue
             mat, nz = F[p.n][1], self.normals[p.n][2]
             lit = p.tone > .55
