@@ -321,6 +321,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),
                     });
+                    h.menu.world.options = super::gather::options();
                     h.over_match();
                 }
                 frames(&mut h, size, &mut begun, |_| true)?;

@@ -276,7 +276,7 @@ fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32, lines: f32, edge_used:
 /// The nearest place along the edge of `[x0, y0, x1, y1]` that is not `used`: signals from the same
 /// direction do not cover each other.
 fn beside(at: [f32; 2], [x0, y0, x1, y1]: [f32; 4], gap: f32, used: &[[f32; 2]]) -> [f32; 2] {
-    let upright = at[0] <= x0 || at[0] >= x1;
+    let upright = at[0] < x0 + 1.0 || at[0] > x1 - 1.0;
     let mut places = (0..=2 * used.len() as i32).map(|n| {
         let by = gap * ((n + 1) / 2) as f32 * if n % 2 == 1 { 1.0 } else { -1.0 };
         if upright { [at[0], (at[1] + by).clamp(y0, y1)] } else { [(at[0] + by).clamp(x0, x1), at[1]] }
@@ -608,6 +608,19 @@ mod tests {
             assert!(there.iter().all(|s| s.0 != RING));
             let [x, y, w, h] = there[1].1;
             assert!(x >= open[0] && y >= open[1] && x + w <= open[0] + open[2] && y + h <= open[1] + open[3], "{at:?}");
+        }
+    }
+
+    /// Along the edge, not into the land.
+    #[test]
+    fn beside_each_other_along_the_edge() {
+        let open = [180.0, 0.0, 773.0, 541.0];
+        for at in [[-700.0, 250.0], [-650.0, 260.0], [5000.0, 333.0]] {
+            let mut used = Vec::new();
+            for _ in 0..3 {
+                stamps(&seen(3.0), at, open, 0.83, 0.0, &mut used);
+            }
+            assert!(used.iter().all(|u| (u[0] - used[0][0]).abs() < 1.0), "{at:?}: {used:?}");
         }
     }
 
