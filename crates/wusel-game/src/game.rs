@@ -618,7 +618,7 @@ impl Game {
             let player = pi as u8 + 1;
             let count = |g: &Game, t: u16| {
                 g.entities
-                    .iter()
+                    .of(player)
                     .filter(|e| {
                         e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == t)
                     })
@@ -626,7 +626,7 @@ impl Game {
             };
             let stock = |g: &Game, good: u8| -> i16 {
                 g.entities
-                    .iter()
+                    .of(player)
                     .filter(|e| e.owner == player)
                     .filter_map(|e| match &e.kind {
                         Kind::Pile(p) if p.good == good => Some(p.amount as i16),
@@ -657,7 +657,7 @@ impl Game {
     /// Number of settlers of `stype` a player owns.
     pub fn count_settlers(&self, player: u8, stype: u16) -> usize {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| {
                 e.alive
                     && e.owner == player

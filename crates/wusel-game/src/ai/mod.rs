@@ -520,7 +520,7 @@ impl Game {
     /// else small tower.
     pub(crate) fn ai_pick_base(&self, player: u8) -> Option<Pos> {
         for t in [bt::CASTLE, bt::BIG_TOWER, bt::SMALL_TOWER] {
-            for e in self.entities.iter() {
+            for e in self.entities.of(player) {
                 if e.owner != player || !e.alive {
                     continue;
                 }
@@ -572,7 +572,7 @@ impl Game {
             }
         }
         let special = crate::production::special_weapon(self.tribe_of(p));
-        for e in self.entities.iter() {
+        for e in self.entities.of(p) {
             if e.owner != p || !e.alive {
                 continue;
             }
@@ -609,7 +609,7 @@ impl Game {
         c.settlers = vec![0; 80];
         c.stock = vec![0; good::COUNT];
         c.occupied.clear();
-        for e in self.entities.iter() {
+        for e in self.entities.of(player) {
             if e.owner != player || !e.alive {
                 continue;
             }

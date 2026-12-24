@@ -585,7 +585,7 @@ fn kill_settler(g: &mut Game, id: Id, visible: bool) {
 
 fn buildings_of(g: &Game, p: i32, btype: i32) -> Vec<Id> {
     g.entities
-        .iter()
+        .of(u8::try_from(p).unwrap_or(0))
         .filter(|e| {
             e.alive
                 && e.owner as i32 == p
@@ -771,7 +771,7 @@ fn find_any_unit(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         return n(0);
     }
     let c = Pos::new(x, y);
-    let found = g.entities.iter().any(|e| {
+    let found = g.entities.of(u8::try_from(p).unwrap_or(0)).any(|e| {
         e.alive
             && e.owner as i32 == p
             && matches!(&e.kind, Kind::Settler(s) if s.visible)
@@ -1143,7 +1143,7 @@ fn settlers_amount_in_sector(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     };
     let c = g
         .entities
-        .iter()
+        .of(u8::try_from(p).unwrap_or(0))
         .filter(|e| {
             e.alive
                 && e.owner as i32 == p

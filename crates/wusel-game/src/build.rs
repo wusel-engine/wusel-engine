@@ -564,7 +564,7 @@ impl Game {
     /// Priority sites of a player's eco-sector.
     fn priority_sites(&self, owner: u8, eco: u32) -> Vec<(Id, Site)> {
         self.entities
-            .iter()
+            .of(owner)
             .filter(|e| e.alive && e.owner == owner)
             .filter_map(|e| match &e.kind {
                 Kind::Building(b) if b.priority => b.site.clone().map(|s| (e.id, s)),
@@ -622,7 +622,7 @@ impl Game {
         }
         let idle = self
             .entities
-            .iter()
+            .of(owner)
             .filter(|x| x.owner == owner)
             .filter(|x| matches!(&x.kind, Kind::Settler(s) if s.stype == stype && s.is_idle() && s.home == 0))
             .filter(|x| self.eco_of(x.pos) == eco)
@@ -664,7 +664,7 @@ impl Game {
 
     fn idle_nearest(&self, owner: u8, stype: u16, near: Pos, eco: u32) -> Option<Id> {
         let mut best: Option<(i32, std::cmp::Reverse<(u32, u32)>, Id)> = None;
-        for e in self.entities.iter() {
+        for e in self.entities.of(owner) {
             let Kind::Settler(s) = &e.kind else { continue };
             if e.owner != owner
                 || s.stype != stype
@@ -887,7 +887,7 @@ impl Game {
         }
         let strikers = self
             .entities
-            .iter()
+            .of(owner)
             .filter(|e| e.owner == owner && matches!(&e.kind, Kind::Settler(s) if s.strike))
             .count() as u16;
         let rules = self.rules();

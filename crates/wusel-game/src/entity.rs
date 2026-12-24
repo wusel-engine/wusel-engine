@@ -317,12 +317,38 @@ impl Pile {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(from = "Stored")]
 pub struct Entities {
     slots: Vec<Option<Entity>>,
     lowest_free: usize,
     next_uid: u32,
     /// One past the highest slot ever used (bounds iteration).
     high: usize,
+    /// By owner what is his, in id order: with many players nobody looks through the things of all
+    /// the others. Of nobody (0) nothing is noted.
+    #[serde(skip)]
+    owned: Vec<Vec<Id>>,
+}
+
+/// What a savegame has of [`Entities`].
+#[derive(Deserialize)]
+#[serde(rename = "Entities")]
+struct Stored {
+    slots: Vec<Option<Entity>>,
+    lowest_free: usize,
+    next_uid: u32,
+    high: usize,
+}
+
+impl From<Stored> for Entities {
+    fn from(s: Stored) -> Self {
+        let mut all = Self { slots: s.slots, lowest_free: s.lowest_free, next_uid: s.next_uid, high: s.high, owned: Vec::new() };
+        let owners: Vec<(Id, u8)> = all.iter().map(|e| (e.id, e.owner)).collect();
+        for (id, owner) in owners {
+            all.note(id, owner);
+        }
+        all
+    }
 }
 
 impl Default for Entities {
@@ -332,11 +358,51 @@ impl Default for Entities {
             lowest_free: 7,
             next_uid: 1,
             high: 7,
+            owned: Vec::new(),
         }
     }
 }
 
 impl Entities {
+    fn note(&mut self, id: Id, owner: u8) {
+        let owner = usize::from(owner);
+        if owner == 0 {
+            return;
+        }
+        if self.owned.len() <= owner {
+            self.owned.resize_with(owner + 1, Vec::new);
+        }
+        let list = &mut self.owned[owner];
+        if let Err(at) = list.binary_search(&id) {
+            list.insert(at, id);
+        }
+    }
+
+    fn forget(&mut self, id: Id, owner: u8) {
+        if let Some(list) = self.owned.get_mut(usize::from(owner))
+            && let Ok(at) = list.binary_search(&id)
+        {
+            list.remove(at);
+        }
+    }
+
+    /// Whoever changes the owner does it here.
+    pub fn set_owner(&mut self, id: Id, owner: u8) {
+        let Some(e) = self.get_mut(id) else { return };
+        let old = std::mem::replace(&mut e.owner, owner);
+        if old != owner {
+            self.forget(id, old);
+            self.note(id, owner);
+        }
+    }
+
+    /// What `owner` has, in id order (as [`Entities::iter`] would find it).
+    pub fn of(&self, owner: u8) -> impl Iterator<Item = &Entity> {
+        let noted = self.owned.get(usize::from(owner)).map_or(&[][..], |l| l);
+        let nobody = if owner == 0 { &self.slots[..self.high] } else { &[] };
+        noted.iter().filter_map(|&id| self.get(id)).chain(nobody.iter().flatten().filter(|e| e.owner == 0))
+    }
+
     pub fn create(&mut self, owner: u8, tribe: u8, pos: Pos, kind: Kind) -> Option<Id> {
         let free = (self.lowest_free..self.slots.len()).find(|&i| self.slots[i].is_none());
         let id = free.unwrap_or(self.slots.len());
@@ -357,12 +423,15 @@ impl Entities {
             health: 0,
             kind,
         });
+        self.note(id as Id, owner);
         Some(id as Id)
     }
 
     /// Release the slot (after the 31-tick grace period).
     pub fn destroy(&mut self, id: Id) {
-        self.slots[id as usize] = None;
+        if let Some(e) = self.slots[id as usize].take() {
+            self.forget(id, e.owner);
+        }
         self.lowest_free = self.lowest_free.min(id as usize);
     }
 

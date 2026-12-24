@@ -419,8 +419,8 @@ impl Game {
         }
         self.territory_update(at, id);
         for e in [id, t.door] {
-            if let Some(e) = self.entities.get_mut(e).filter(|e| matches!(e.kind, Kind::Building(_) | Kind::Settler(_))) {
-                e.owner = player;
+            if self.entities.get(e).is_some_and(|e| matches!(e.kind, Kind::Building(_) | Kind::Settler(_))) {
+                self.entities.set_owner(e, player);
             }
         }
         if let Some(p) = self.mil_player(player) {

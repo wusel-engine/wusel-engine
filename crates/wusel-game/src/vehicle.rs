@@ -1175,7 +1175,7 @@ impl Game {
             } else {
                 (15, "WheelerRepairRate")
             };
-            let near = self.entities.iter().any(|b| {
+            let near = self.entities.of(owner).any(|b| {
                 b.alive
                     && b.owner == owner
                     && b.pos.dist(pos) <= range
@@ -1206,7 +1206,7 @@ impl Game {
         let piles: Vec<Id> = if is_ship(v.vtype) {
             // the ammunition pile of an own shipyard of the same tribe within 20
             self.entities
-                .iter()
+                .of(owner)
                 .filter(|b| {
                     b.alive
                         && b.owner == owner

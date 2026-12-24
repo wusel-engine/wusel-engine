@@ -687,7 +687,7 @@ impl Game {
     /// Loss rule: no finished, occupied small/big tower, castle, dark temple
     /// or fortress.
     pub fn loss_rule(&self, p: i32) -> bool {
-        !self.entities.iter().any(|e| {
+        !self.entities.of(u8::try_from(p).unwrap_or(0)).any(|e| {
             e.owner as i32 == p
                 && matches!(&e.kind, Kind::Building(b) if matches!(b.btype, 46 | 47 | 48 | 50 | 51))
                 && self.building_inhabited(e.id)

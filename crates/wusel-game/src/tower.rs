@@ -539,11 +539,8 @@ impl Game {
         };
         // resolution while the building is out of the world (no influence, no burning)
         self.territory_update(at, tower);
-        self.entities.get_mut(tower).unwrap().owner = new_owner;
-        let d = self.mil.towers[&tower].door;
-        if let Some(e) = self.entities.get_mut(d) {
-            e.owner = new_owner;
-        }
+        self.entities.set_owner(tower, new_owner);
+        self.entities.set_owner(self.mil.towers[&tower].door, new_owner);
         // footprint forced to the new owner
         let cells: Vec<Pos> = info
             .footprint

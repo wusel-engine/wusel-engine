@@ -649,6 +649,7 @@ fn trade_route_moves_goods_between_market_places() {
     let imp = g.trade_state(b).unwrap().imports[0];
     assert!(
         g.nearest_offered_pile(
+            g.entities.get(imp).unwrap().owner,
             g.eco_of(g.entities.get(imp).unwrap().pos),
             gd("BOARD"),
             ap,

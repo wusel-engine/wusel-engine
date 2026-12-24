@@ -254,7 +254,7 @@ impl TribeAi {
     fn free_people(&self, g: &Game, player: u8, f: impl Fn(u16) -> bool) -> Vec<(Id, u32, Pos)> {
         let kept = g.has_script_units(player) && g.script_calls_units();
         g.entities
-            .iter()
+            .of(player)
             .filter(|e| e.alive && e.owner == player)
             .filter(|e| matches!(&e.kind, Kind::Settler(s) if s.visible && f(s.stype)))
             .filter(|e| g.on_map(e.id) && g.unit(e.id).is_none_or(|u| u.free()))
@@ -1005,7 +1005,7 @@ impl TribeAi {
                     break;
                 }
                 let btype = list[(start + k) % list.len()];
-                for e in g.entities.iter().filter(|e| e.alive && e.owner == p) {
+                for e in g.entities.of(p).filter(|e| e.alive && e.owner == p) {
                     if !matches!(&e.kind, Kind::Building(b) if b.btype == btype) {
                         continue;
                     }

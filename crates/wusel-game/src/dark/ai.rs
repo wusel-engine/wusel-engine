@@ -93,7 +93,7 @@ impl Game {
             return;
         }
         let (mut sw, mut bw, mut gard, mut sham) = (0i32, 0i32, 0i32, 0i32);
-        for e in self.entities.iter() {
+        for e in self.entities.of(p) {
             if !e.alive || e.owner != p {
                 continue;
             }

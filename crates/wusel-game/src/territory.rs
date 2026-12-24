@@ -123,10 +123,8 @@ impl Game {
             let i = self.world.idx(c);
             let p = self.world.pile[i];
             let owner = self.world.owner[i];
-            if let Some(e) = self.entities.get_mut(p) {
-                if matches!(e.kind, Kind::Pile(_)) {
-                    e.owner = owner;
-                }
+            if self.entities.pile(p).is_some() {
+                self.entities.set_owner(p, owner);
             }
         }
         if let Some(t) = self.tiling.as_mut() {
