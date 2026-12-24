@@ -211,10 +211,10 @@ impl Skin for Stone {
 
     /// The building stands there with the first picture of the program.
     fn first(&self, page: &Page, _room: &Room) -> Vec<String> {
-        let start = ["gate", "hall", "painted", "foot", "things", "crew"];
+        let start = ["gate", "hall", "painted", "things", "crew"];
         let other = ["room", "foot", "things", "crew"];
-        let all = if &*page.kind == "start" { &start[..] } else { &other[..] };
-        all.iter().map(|f| sheet::file_name(self.folk, f)).chain(["stone.land".into()]).collect()
+        let (all, more) = if &*page.kind == "start" { (&start[..], &["stone.land", "stone.street"][..]) } else { (&other[..], &["stone.land"][..]) };
+        all.iter().map(|f| sheet::file_name(self.folk, f)).chain(more.iter().map(|f| f.to_string())).collect()
     }
 }
 

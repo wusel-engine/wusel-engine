@@ -143,8 +143,7 @@ impl Build<'_> {
         let sky = h - foot - high - 6.0 - BASE * s;
         let g = Plan { x: (w - 1936.0 * s) / 2.0, y: sky, s };
         let all = (w, h);
-        let mut kids = self.reads(&["land", "gate", "hall", "painted", "things", "crew", "foot"]);
-        kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
+        let mut kids = self.reads(&["land", "gate", "hall", "painted", "things", "crew", "street"]);
         // what holds the stones together: the land does not shine through their joints
         let top = g.y + BASE * s;
         kids.push(at(mortar(), ((w - wide) / 2.0 + 10.0, top - 12.0, wide - 20.0, h - foot - top + 18.0), all));
@@ -155,10 +154,11 @@ impl Build<'_> {
         for (n, x) in joints.into_iter().enumerate() {
             kids.push(at(piece(&format!("tuft.{}", n % 4)), ((w - wide) / 2.0 + x - 38.0, top + high - 33.0, 76.0, 36.0), all));
         }
+        kids.push(at(piece("street").bleed(), (0.0, h - foot, w, foot), all));
         let line = g.of(640.0, 0.0, 1890.0, ROOF);
         kids.extend(self.roof(p, (line.0, 0.0, line.2, line.1 + line.3), s, all));
-        // the plinth
-        kids.push(at(at_walk(foot), (0.0, h - foot, w, foot), all));
+        // whoever goes along the middle of the street
+        kids.push(at(piece("walk").bleed(), (0.0, h - foot + 84.0 - 116.0, w, 116.0), all));
         if self.explains() {
             let bw = (w * 0.5).clamp(760.0, 1040.0);
             let bh = foot.min(104.0) - 10.0;
@@ -463,17 +463,17 @@ impl Build<'_> {
         let stones_y = h - foot - high;
         let hall = Plan { x: hall_x - 620.0 * s, y: stones_y - JOINT - plate + 2.0 - 652.0 * s, s };
         let g = Plan { x: x - 52.0 * gate, y: h - foot + 8.0 - 784.0 * gate, s: gate };
-        let mut kids = self.reads(&["land", "gate", "hall", "painted", "things", "crew", "foot"]);
-        kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
+        let mut kids = self.reads(&["land", "gate", "hall", "painted", "things", "crew", "street"]);
         kids.push(at(mortar(), (hall_x + 8.0, stones_y - 10.0, row_w - 16.0, h - foot - stones_y + 16.0), all));
         kids.extend(self.building(p, g, hall, all, Some(plate)));
         let blocks = course.iter().map(|(s, w)| self.block(s, role).width(Len::Units(*w)).height(Len::Units(high))).collect();
         kids.push(at(row(blocks).gap(JOINT), (hall_x, stones_y, row_w, high), all));
+        kids.push(at(piece("street").bleed(), (0.0, h - foot, w, foot), all));
         // on the roof
         let roof = hall.y + ROOF * s;
         let area = (hall_x + 16.0, 0.0, row_w - 20.0, roof);
         kids.extend(self.phone_roof(p, area, all));
-        kids.push(at(at_walk(foot + 12.0), (0.0, h - foot - 12.0, w, foot + 12.0), all));
+        kids.push(at(piece("walk").bleed(), (0.0, h - foot + 60.0 - 80.0, w, 80.0), all));
         // what it does stands in the plinth, not over the building
         if self.page.parts.iter().any(|p| matches!(p.body, Body::Explain(_))) {
             // (it is only as wide as what it says)

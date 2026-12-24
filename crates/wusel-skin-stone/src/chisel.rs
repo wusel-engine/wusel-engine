@@ -61,6 +61,8 @@ pub const NEEDED: [&str; 30] = [
 enum What {
     Lintel,
     Foot,
+    /// The street before the building of the first page.
+    Street,
     Hall,
     Bay(Spot),
     /// Bare or painted; the second one if somebody is at it.
@@ -134,11 +136,11 @@ pub fn mark(what: &str) -> Pic {
 
 /// The names of all of them: the toolkit has to know that they are there.
 pub fn marks() -> Vec<String> {
-    let mut all: Vec<String> = ["lintel", "foot", "hall", "walk", "work", "chief", "rest", "flag", "around"].map(|n| format!("v:{n}")).to_vec();
+    let mut all: Vec<String> = ["lintel", "foot", "street", "hall", "walk", "work", "chief", "rest", "flag", "around"].map(|n| format!("v:{n}")).to_vec();
     all.extend(BAYS.map(|n| format!("v:bay.{n}")));
     all.extend(BAYS.map(|n| format!("v:hung.{n}")));
     for n in HEADS {
-        all.extend([format!("v:medal.{n}"), format!("v:medal.{n}.lit")]);
+        all.extend([format!("v:medal.{n}"), format!("v:medal.{n}.lit"), format!("v:face.{n}")]);
     }
     all.extend(THINGS.iter().map(|t| format!("v:{}", t.0)));
     all.push("v:board.main".into());
@@ -156,7 +158,7 @@ impl Chisel {
         let spot = |name: &str| table.spots.get(name).copied();
         let placed = |name: &str| Some((spot(name)?, *table.places.get(&format!("{name}.at"))?));
         let mut what = HashMap::new();
-        for (name, w) in [("lintel", What::Lintel), ("foot", What::Foot), ("hall", What::Hall), ("walk", What::Walk), ("around", What::Around)] {
+        for (name, w) in [("lintel", What::Lintel), ("foot", What::Foot), ("street", What::Street), ("hall", What::Hall), ("walk", What::Walk), ("around", What::Around)] {
             what.insert(mark(name), w);
         }
         for n in BAYS {
@@ -166,6 +168,9 @@ impl Chisel {
             if let (Some(lit), Some(bare)) = (spot(&format!("medal.{n}")), spot(&format!("medal.{n}.bare"))) {
                 what.insert(mark(&format!("medal.{n}")), What::Medal(bare, lit));
                 what.insert(mark(&format!("medal.{n}.lit")), What::Medal(lit, lit));
+            }
+            if let Some(large) = spot(&format!("face.{n}")) {
+                what.insert(mark(&format!("face.{n}")), What::Medal(large, large));
             }
         }
         for (n, edge) in THINGS {
@@ -190,7 +195,7 @@ impl Chisel {
             files.insert(id(&name), id(&name));
             files.insert(id(&format!("{name}.tiny")), id(&name));
         }
-        for name in ["stone.medals", "stone.land"] {
+        for name in ["stone.medals", "stone.faces", "stone.land", "stone.street"] {
             files.insert(id(name), id(name));
             files.insert(id(&format!("{name}.tiny")), id(name));
         }
@@ -383,6 +388,43 @@ impl Chisel {
         }
     }
 
+    /// The street before the building: `at` begins at the foot of the wall, a little of the picture
+    /// stands out above it. Both ends of a narrow window are ends of the street, a wide one sees it again.
+    fn street(&self, out: &mut List, at: Rect, k: f32, loads: &Loads) {
+        const WIDE: f32 = 1920.0;
+        /// Lines of the picture, and those above the foot of the wall.
+        const HIGH: (f32, f32) = (220.0, 60.0);
+        let k = k.max(at.h / (HIGH.0 - HIGH.1));
+        let (top, high) = (at.y - HIGH.1 * k, (HIGH.1 * k + at.h).round());
+        let mut put = |x: (f32, f32), from: f32, t: f32| {
+            let (a, b) = (x.0.max(at.x).round(), x.1.min(at.right()).round());
+            if b > a {
+                let part = Rect::new((from + (a - x.0) / k) / WIDE, 0.0, (b - a) / k / WIDE, high / k / HIGH.0);
+                for (pic, there) in loads.get(&id("stone.street")).into_iter().flatten() {
+                    out.cmds.push(Cmd::Picture { pic: *pic, at: Rect::new(a, top.round(), b - a, high), part, radius: 0.0, tint: faded(WHITE, there * t) });
+                }
+            }
+        };
+        let middle = at.x + at.w / 2.0;
+        if at.w >= WIDE * k - 1.0 {
+            let left = middle - WIDE / 2.0 * k;
+            for n in -2..=2 {
+                let x = left + n as f32 * WIDE * k;
+                put((x, x + WIDE * k), 0.0, 1.0);
+            }
+            return;
+        }
+        let half = at.w / 2.0 / k;
+        put((at.x, middle), 0.0, 1.0);
+        put((middle, at.right()), WIDE - half, 1.0);
+        // in the middle one goes over into the other
+        let (over, steps) = (60.0f32.min(WIDE / 2.0 - half), 6);
+        for n in 0..steps {
+            let (a, b) = (over * n as f32 / steps as f32, over * (n + 1) as f32 / steps as f32);
+            put((middle + a * k, middle + b * k), half + a, 1.0 - (n + 1) as f32 / (steps + 1) as f32);
+        }
+    }
+
     fn plain(&self, out: &mut List, c: Cmd) {
         match c {
             Cmd::Text { glyphs, color, outline } if outline == 0.0 => letters(out, glyphs, color),
@@ -406,6 +448,7 @@ impl Chisel {
         let px = k / self.scale;
         match what {
             What::Lintel | What::Foot | What::Around => {}
+            What::Street => self.street(out, at, k, loads),
             What::Hall => {
                 let Some(s) = self.hall else { return };
                 // as wide as its place, and what is below that is left out
@@ -608,7 +651,7 @@ impl Shade {
 }
 
 fn shade(page: &[Cmd]) -> Option<Shade> {
-    let (hall, foot) = (mark("hall"), mark("foot"));
+    let (hall, foot) = (mark("hall"), mark("street"));
     let find = |what: Pic| page.iter().find_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == what).then_some(*at) } else { None });
     // (its middle course is half as dark)
     find(hall).zip(find(foot)).map(|(h, f)| Shade { from: h.bottom(), to: f.y })
@@ -1005,7 +1048,7 @@ mod tests {
                 let mut l = List::default();
                 l.cmds.push(plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)));
                 if read {
-                    let all = ["things", "crew", "gate", "hall", "painted", "room", "foot"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into()]);
+                    let all = ["things", "crew", "gate", "hall", "painted", "room", "foot"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into(), "stone.faces".into(), "stone.street".into()]);
                     l.cmds.extend(all.map(|n| picture(n, Rect::new(0.0, 0.0, 2.0, 2.0))));
                 }
                 l.cmds.extend([plate("stone:cool", at), plate("stone:hot", at), picture(format!("v:{what}"), at.inset(Sides::all(4.0)))]);
@@ -1013,7 +1056,7 @@ mod tests {
                 // (without the light around what is in focus)
                 l.cmds.iter().filter(|c| !matches!(c, Cmd::Shape(_))).count()
             };
-            for name in THINGS.iter().map(|t| t.0).filter(|n| NEEDED.contains(n)).chain(["hall", "bay.free", "medal.roman", "work"]) {
+            for name in THINGS.iter().map(|t| t.0).filter(|n| NEEDED.contains(n)).chain(["hall", "bay.free", "medal.roman", "face.roman", "work", "street"]) {
                 assert_eq!(of(false, name), 0, "{} {name} without its file", f.name);
                 assert!(of(true, name) > 0, "{} {name}", f.name);
             }

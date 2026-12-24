@@ -42,7 +42,9 @@ impl Build<'_> {
         dropped.extend(rest.0);
         top.extend(self.opens_rest(&dropped, free + 110.0));
         let heads: Vec<&'static str> = l.items.iter().map(|i| self.skin.looks.of(i.id, &i.badge)).collect();
-        let (items, chosen) = (l.items.clone(), l.chosen);
+        // which one the large plate tells about: a second one in another colour would only confuse
+        let told = tale.and_then(|(title, _, pic)| l.items.iter().position(|i| if i.pic.is_some() { i.pic == pic } else { i.name == *title }));
+        let (items, chosen) = (l.items.clone(), told.or(l.chosen));
         // (no word of a name is cut, not even with the smallest letters)
         let word = l.items.iter().flat_map(|i| i.name.split([' ', '\u{ad}'])).map(|w| self.skin.wide(w)).fold(0.0, f32::max);
         let wide = if self.w < 1000.0 { 200.0f32 } else { 236.0 }.max(word * 24.0 + 44.0);
@@ -68,22 +70,26 @@ impl Build<'_> {
         if let Some((title, text, pic)) = tale {
             let item = l.items.iter().find(|i| i.pic.is_some() && i.pic == pic);
             let w = (self.inner() * 0.31).clamp(380.0, 540.0);
-            let left = self.teller(title, text, pic, item).width(Len::Units(w)).tall();
+            let left = self.teller(title, text, pic, item, (w - 60.0, self.body_h(0.0))).width(Len::Units(w)).tall();
             main = row(vec![left, main]).align(Align::Stretch, Align::Start).gap(20.0).fill();
         }
         let mut all = self.whole(top, vec![main], Vec::new(), 0.0);
-        all.kids.splice(0..0, self.reads(&["medals"]));
+        all.kids.splice(0..0, self.reads(if self.w >= 1250.0 { &["medals", "faces"] } else { &["medals"] }));
         Some(all)
     }
 
     /// The large plate: a settler of this campaign, and what it is about.
-    fn teller(&self, name: &str, text: &str, pic: Option<Pic>, item: Option<&Item>) -> Node {
+    fn teller(&self, name: &str, text: &str, pic: Option<Pic>, item: Option<&Item>, (w, h): (f32, f32)) -> Node {
         let mut over = Vec::new();
+        // few words leave more room for the settler
+        let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w).max(1)).sum();
+        let words_h = 38.0 * lines as f32 + 48.0 * self.lines_of(name, 41.0, w).min(2) as f32 + 38.0 + 34.0 + 40.0;
+        let few = !self.low() && words_h < h * 0.5 - 20.0;
         match item {
             Some(i) => {
-                let d = (self.h * 0.3).min(300.0);
+                let d = if few { (h - words_h - 70.0).min(w - 40.0).min(344.0) } else { (self.h * 0.28).min(300.0) };
                 let head = self.skin.looks.of(i.id, &i.badge);
-                over.push(sized(&format!("medal.{head}.lit"), d, d).anchor(0.5, 0.5));
+                over.push(sized(&format!("face.{head}"), d, d).anchor(0.5, 0.5));
                 over.push(at_corner(row(coins(&i.badge, 60.0)).gap(2.0), 0.0));
             }
             None => over.extend(pic.map(|p| framed(p, 1.0, 1.0).fill())),
@@ -100,11 +106,11 @@ impl Build<'_> {
             // get to with a stick
             words.push(rich(text));
             let words = column(words).gap(8.0).pad(10.0, 4.0);
-            scroll("teller", column(vec![stack(over).width(Len::Fill(1.0)).height(Len::Units(self.h * 0.34)), words]).gap(10.0))
+            scroll("teller", column(vec![stack(over).width(Len::Fill(1.0)).height(Len::Units(self.h * 0.37)), words]).gap(10.0))
         } else {
             words.push(scroll("teller", column(vec![rich(text)])));
             let words = column(words).gap(8.0).pad(10.0, 4.0).fill();
-            column(vec![stack(over).width(Len::Fill(1.0)).height(Len::Fill(1.0)), words.height(Len::Fill(1.0))]).gap(10.0).fill()
+            column(vec![stack(over).width(Len::Fill(1.0)).height(Len::Fill(1.0)), words.height(if few { Len::Units(words_h) } else { Len::Fill(1.0) })]).gap(10.0).fill()
         };
         tray(vec![inside])
     }

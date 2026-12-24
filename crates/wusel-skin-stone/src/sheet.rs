@@ -45,8 +45,12 @@ pub const FOLKS: [Folk; 7] = [folk!("roman"), folk!("viking"), folk!("mayan"), f
 
 /// Heads of settlers of all peoples, shared.
 const MEDALS: (&str, &[u8]) = (include_str!("../assets/medals.txt"), include_bytes!("../assets/roman-medals.webp"));
+/// The same, larger: one of them is seen on the large plate of a campaign.
+const FACES: (&str, &[u8]) = (include_str!("../assets/faces.txt"), include_bytes!("../assets/faces.webp"));
 /// A valley with a village, for as long as no match runs behind the pages.
 pub const LAND: &[u8] = include_bytes!("../assets/land.webp");
+/// The street before the building on the first page: `art/menu/stone/street.py`.
+pub const STREET: &[u8] = include_bytes!("../assets/street.webp");
 const MARKS: (&str, &[u8]) = (include_str!("../assets/marks.txt"), include_bytes!("../assets/marks.webp"));
 
 /// Where a piece lies. All in pixels of its file.
@@ -88,8 +92,8 @@ impl Table {
     pub fn read(folk: &Folk) -> Table {
         let mut t = Table { scale: 1.0, spots: HashMap::new(), places: HashMap::new() };
         let sizes: HashMap<&str, (f32, f32)> =
-            folk.files.iter().chain([&("sheet", folk.plates), &("medals", MEDALS.1)]).filter_map(|(n, b)| size(b).map(|(w, h)| (*n, (w as f32, h as f32)))).collect();
-        for line in folk.table.lines().chain(MEDALS.0.lines().filter(|l| !l.starts_with("scale"))) {
+            folk.files.iter().chain([&("sheet", folk.plates), &("medals", MEDALS.1), &("faces", FACES.1)]).filter_map(|(n, b)| size(b).map(|(w, h)| (*n, (w as f32, h as f32)))).collect();
+        for line in folk.table.lines().chain(MEDALS.0.lines().chain(FACES.0.lines()).filter(|l| !l.starts_with("scale"))) {
             let w: Vec<&str> = line.split_whitespace().collect();
             let num = |n: usize| w.get(n).and_then(|x| x.parse::<f32>().ok()).unwrap_or(0.0);
             match w[..] {
@@ -98,7 +102,7 @@ impl Table {
                 ["-", name, ..] => _ = t.places.insert(name.into(), Rect::new(num(2), num(3), num(4), num(5))),
                 [file, name, ..] => {
                     let of = sizes.get(file).copied().unwrap_or((1.0, 1.0));
-                    let pic = if file == "medals" { id("stone.medals") } else { id(&file_name(folk, file)) };
+                    let pic = if matches!(file, "medals" | "faces") { id(&format!("stone.{file}")) } else { id(&file_name(folk, file)) };
                     t.spots.insert(name.into(), Spot { file: pic, at: Rect::new(num(2), num(3), num(4), num(5)), out: num(6), of });
                     if w.len() > 7 {
                         // where this picture lies on the whole, in units
@@ -238,7 +242,8 @@ pub fn marks() -> impl Iterator<Item = (&'static str, Rect)> {
 /// What the toolkit reads when a page shows it.
 pub fn files(folk: &Folk) -> Vec<(String, Bytes)> {
     let own = folk.files.iter().map(|(n, b)| (file_name(folk, n), Bytes::Borrowed(*b)));
-    own.chain([("stone.medals".to_string(), Bytes::Borrowed(MEDALS.1)), ("stone.land".to_string(), Bytes::Borrowed(LAND))]).collect()
+    let shared = [("medals", MEDALS.1), ("faces", FACES.1), ("land", LAND), ("street", STREET)];
+    own.chain(shared.map(|(n, b)| (format!("stone.{n}"), Bytes::Borrowed(b)))).collect()
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """Puts finished pictures of `pieces.py` into the crate: trims them, writes WebP and a table of places.
 
-    python3 pack.py FOLDER TRIBE… [medals]
+    python3 pack.py FOLDER TRIBE… [medals faces land street]
 
 FOLDER has TRIBE-gate.png, TRIBE-hall.png, TRIBE-painted-*.png, TRIBE-room.png, TRIBE-crew.png, TRIBE-sheet.png and TRIBE-cloths.png with their
 json files, and roman-medals.png for `medals`.
@@ -162,14 +162,6 @@ def golden(im, color=(255, 214, 134)):
     return out
 
 
-def fresh(im):
-    """A painted head is small on the pages: more light, and less orange."""
-    a = im.getchannel("A")
-    rgb = ImageEnhance.Color(im.convert("RGB")).enhance(.86).point([round(255 * (v / 255) ** .74) for v in range(256)] * 3)
-    rgb.putalpha(a)
-    return rgb
-
-
 def load(path):
     with open(path + ".json") as f:
         return Image.open(path + ".png").convert("RGBA"), json.load(f)
@@ -179,7 +171,17 @@ def load(path):
 THINGS = ("linen", "tuft", "board", "back", "coin", "cloth", "hang", "pole", "rack", "token", "laid", "laurel", "frame")
 
 
-def sheet(folder, tribe, kinds, lines, quality=76):
+def ending(im, far):
+    """The shadow of a head does not end at a line, where its piece of the sheet does."""
+    a, w, h = im.getchannel("A"), im.width, im.height
+    across, down = Image.new("L", (w, 1)), Image.new("L", (1, h))
+    across.putdata([min(255, int(255 * (w - 1 - i) / far)) for i in range(w)])
+    down.putdata([min(255, int(255 * (h - 1 - i) / far)) for i in range(h)])
+    im.putalpha(ImageChops.multiply(ImageChops.multiply(a, across.resize((w, h))), down.resize((w, h))))
+    return im
+
+
+def sheet(folder, tribe, kinds, lines, quality=76, called=None):
     """Pieces beside each other; the plates and the other things of a people in two files."""
     files, spare, kind_of = {}, {}, {}
     for kind in kinds:
@@ -192,7 +194,7 @@ def sheet(folder, tribe, kinds, lines, quality=76):
             files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out, im))
             spare[name], kind_of[name] = out * k, kind
     for to, all_ in files.items():
-        wide, x, y, row, spots = 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
+        wide, x, y, row, spots = 2660 if to == "faces" else 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
         for h, w, name, r, out, im in sorted(all_, key=lambda p: p[:3], reverse=True):
             if x + w > wide:
                 x, y, row = 0, y + row, 0
@@ -215,8 +217,8 @@ def sheet(folder, tribe, kinds, lines, quality=76):
                 piece = golden(piece)
             if name.endswith(".hot") and tribe != "viking":
                 piece = polished(piece, .85)
-            if kind_of[name] == "medals" and name.endswith(".lit"):
-                piece = fresh(piece)
+            if kind_of[name] in ("medals", "faces"):
+                piece = ending(piece, spare[name] * .8)
             if name.split(".")[0] in PLATES and name != "row":
                 piece = cast(piece, spare[name])
             out_.paste(piece, (x, y))
@@ -228,7 +230,7 @@ def sheet(folder, tribe, kinds, lines, quality=76):
                 ends.putdata([min(255, max(0, min(i - 6, w - 7 - i) * 9)) for i in range(w)])
                 line.putalpha(ImageChops.multiply(line.getchannel("A"), ends.resize((w, h))))
                 out_.paste(line, (x, y))
-        save(soft(out_), f"{tribe}-{to}", quality)
+        save(soft(out_, 11, 4) if called else soft(out_), called or f"{tribe}-{to}", quality)
     return k
 
 
@@ -285,8 +287,21 @@ def main():
             im = ImageEnhance.Color(ImageEnhance.Contrast(Image.open(f"{folder}/land.png").convert("RGB")).enhance(1.10)).enhance(1.08)
             save(im, "land", 74)
             continue
+        if t == "street":
+            # its last columns go over into the first ones: what is wider sees it again
+            im = Image.open(f"{folder}/street.png").convert("RGBA")
+            over = im.width - 1920
+            fade = Image.new("L", (over, 1))
+            fade.putdata([round(255 * i / over) for i in range(over)])
+            first, last = im.crop((0, 0, over, im.height)), im.crop((1920, 0, im.width, im.height))
+            im.paste(Image.composite(first, last, fade.resize((over, im.height))), (0, 0))
+            im = im.crop((0, 40, 1920, 260))
+            save(ImageEnhance.Color(im).enhance(.92), "street", int(os.environ.get("QUALITY", 72)))
+            continue
         if t == "medals":
             k = sheet(folder, "roman", ["medals"], lines, 84)
+        elif t == "faces":
+            k = sheet(folder, "roman", ["faces"], lines, int(os.environ.get("QUALITY", 66)), "faces")
         else:
             k = sheet(folder, t, ["sheet", "cloths"], lines)
             sheet(folder, t, ["crew"], lines, 82)

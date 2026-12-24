@@ -545,7 +545,8 @@ impl Build<'_> {
         let one: Rc<[bool]> = l.items.iter().map(|i| self.skin.wide(&i.name) * 28.0 < card - EDGE).collect();
         let most = if one.iter().all(|o| *o) { 1 } else { 2 };
         let rows = ((h - 10.0) / (180.0 + most as f32 * LINE_H)).floor().max(1.0);
-        let high = (h - 10.0) / rows - 11.0;
+        // (a little less, so that whole rows fill the window however they are rounded)
+        let high = (h - 10.0) / rows - 12.5;
         let (items, chosen, drawn) = (l.items.clone(), l.chosen, &*self.page.kind == "maps");
         let make = move |n: usize| map_tile(&items[n], chosen == Some(n), (one[n], most), drawn);
         let mut all = cards(l.id, l.items.len(), card, high, make).gap(8.0);

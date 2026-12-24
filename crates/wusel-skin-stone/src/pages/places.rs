@@ -161,7 +161,7 @@ impl Build<'_> {
         // rows in which nobody sits yet, or only somebody who watches, are lower: all twelve places on one screen
         let sizes = |cols: usize, less: (f32, f32)| -> Vec<(SeatSize, f32)> {
             let (lines, least) = (most(cols).clamp(1, 3), least(cols));
-            let size = |strips: usize| SeatSize { lines, strips, less };
+            let size = |strips: usize| SeatSize { lines, strips, less, head: 0.0 };
             here.chunks(cols).map(|r| strips(r).map_or((size(0), least), |n| (size(n), self.seat_h(size(n)).max(least)))).collect()
         };
         let all = |s: &[(SeatSize, f32)]| s.iter().map(|s| s.1 + 4.0).sum::<f32>() + 14.0;
@@ -178,6 +178,18 @@ impl Build<'_> {
         let mut sizes = sizes(cols, none);
         if all(&sizes) > body_h && all(&close) <= body_h {
             sizes = close;
+        }
+        // a few places fill the room there is, with more cloth
+        if rules.is_none() && afar.is_empty() && here.len() > 1 && sizes.iter().all(|s| s.0.strips > 0 && s.0.less == none) {
+            let more = ((body_h - all(&sizes) - 2.0) / sizes.len() as f32).clamp(0.0, 90.0);
+            // a larger head only where the names have room beside it
+            let w = room / cols as f32 - SEAT_REST;
+            let head = (more * 0.6).min(28.0);
+            let head = if names.iter().all(|n| self.lines_of(n, 28.6, w - head) <= most(cols)) { head } else { 0.0 };
+            for (size, high) in &mut sizes {
+                (size.less.0, size.head) = (-more, head);
+                *high += more;
+            }
         }
         let taken = all(&sizes);
         let below = rules.filter(|_| afar.is_empty() && body_h - taken > 330.0).map(|n| left.remove(n));
@@ -334,7 +346,7 @@ impl Build<'_> {
             None => Some(crate::chisel::HEADS[p.seat.unwrap_or(s.number.max(1) - 1) % crate::chisel::HEADS.len()]),
         };
         // (long names need the room more)
-        let d = (cloth_h - 8.0).min(if size.lines > 1 { 110.0 } else { 124.0 });
+        let d = (cloth_h - 8.0).min(if size.lines > 1 { 110.0 } else { 124.0 } + size.head);
         let mut face = Vec::new();
         if s.taken {
             face.push(match head {
@@ -347,7 +359,7 @@ impl Build<'_> {
             face.extend([disc, sign(Sign::Plus, d * 0.4).tone(Tone::Note).anchor(0.5, 0.5)]);
         }
         // (its number at the shoulder, not over the face)
-        face.push(coin(&s.number.to_string(), s.color, 42.0).anchor(0.0, 1.0));
+        face.push(coin(&s.number.to_string(), s.color, 48.0).anchor(0.0, 1.0));
         let face = stack(face).width(Len::Units(d + 14.0)).tall();
         let mut right: Vec<Node> = Vec::new();
         match s.who {
@@ -415,6 +427,8 @@ struct SeatSize {
     strips: usize,
     /// How much lower the cloth and what is around it are than usual.
     less: (f32, f32),
+    /// How much larger the heads are than usual.
+    head: f32,
 }
 
 /// What the cells of a place say.

@@ -316,7 +316,8 @@ fn tile(i: &Item, chosen: bool, head: Option<(&str, f32)>, noted: bool, (most, s
     let mut over = Vec::new();
     match (head, i.pic) {
         (Some((h, d)), _) => {
-            let mut medal = sized(&format!("medal.{h}"), d, d).anchor(0.5, 0.5);
+            // (bare stone as long as it cannot be played)
+            let mut medal = sized(&format!("medal.{h}{}", if locked { "" } else { ".lit" }), d, d).anchor(0.5, 0.5);
             medal.off = locked;
             over.push(medal);
         }
@@ -456,6 +457,8 @@ impl Build<'_> {
     /// that is little, the picture goes with the words when they are read on.
     fn story(&self, slot: &str, title: &str, text: &str, pic: Option<Pic>, (wide, high): (f32, f32)) -> Node {
         let name = id("story").at(slot.len());
+        // (no line ends within a size: "384 × 384")
+        let text = &*text.replace(" × ", "\u{a0}×\u{a0}");
         // a title of two lines, a window for the text, what is around them
         let left = high - 92.0 - 2.0 * self.finger.max(64.0) - 70.0;
         // more of it for the picture if the words are few
@@ -470,11 +473,18 @@ impl Build<'_> {
         let word = title.split([' ', '\u{ad}']).map(|t| self.skin.wide(t)).fold(0.0, f32::max) * 43.0;
         // the name in one line over both, and a picture as large as that leaves
         let below = high - 48.0 - 60.0;
-        let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w * 0.44).max(1)).sum();
+        // (the words need so much room beside it)
+        let fits = |part: f32| {
+            let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w * (1.0 - part) - 34.0).max(1)).sum();
+            let word = text.split([' ', '\n']).map(|t| self.skin.wide(t)).fold(0.0, f32::max) * 28.0;
+            word.max(150.0) < w * (1.0 - part) - 34.0 && 38.0 * lines as f32 <= below + 1.0
+        };
+        let part = [0.68, 0.62, 0.57, 0.52].into_iter().find(|p| fits(*p));
         let badge = self.page.parts.iter().find_map(|x| if let Body::Items(l) = &x.body { l.items.iter().find(|i| pic.is_some() && i.pic == pic) } else { None });
         let badge = badge.filter(|_| &*self.page.kind == "maps").map_or("", |i| &i.badge);
-        if let Some(p) = pic.filter(|_| !roomy && below > 150.0 && w > 460.0 && self.lines_of(title, 41.0, w) == 1 && 38.0 * lines as f32 <= below + 1.0) {
-            let pic = land(p, badge, w * 0.52, 100.0).tall();
+        let beside = pic.zip(part).filter(|_| !roomy && below > 150.0 && w > 460.0 && self.lines_of(title, 41.0, w) == 1);
+        if let Some((p, part)) = beside {
+            let pic = land(p, badge, w * part, 100.0).tall();
             let words = column(vec![rich(text)]).width(Len::Fill(1.0)).tall().align(Align::Stretch, Align::Center);
             let both = row(vec![pic, words]).gap(18.0).align(Align::Stretch, Align::Start).fill();
             return column(vec![head(title), both]).gap(10.0).plate(Plate::Panel).pad(6.0, 0.0);
@@ -638,7 +648,7 @@ impl Build<'_> {
     /// So that the toolkit reads these pictures.
     fn reads(&self, files: &[&str]) -> Vec<Node> {
         let one = |f: &&str| {
-            let name = if matches!(*f, "medals" | "land") { format!("stone.{f}") } else { format!("{}.{f}", self.skin.folk.name) };
+            let name = if matches!(*f, "medals" | "faces" | "land" | "street") { format!("stone.{f}") } else { format!("{}.{f}", self.skin.folk.name) };
             picture(&*name, 2.0, 2.0)
         };
         files.iter().map(one).collect()
