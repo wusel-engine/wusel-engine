@@ -96,7 +96,7 @@ pub fn plays(s3: &S3, player: u8) -> bool {
 pub struct TowerPair {
     pub s3: BuildingId,
     pub s4: Id,
-    uid: u32,
+    pub(super) uid: u32,
     /// In this game it is real.
     pub real_in_s3: bool,
     /// Whose it is, counted from 1.
