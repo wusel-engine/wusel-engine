@@ -17,7 +17,7 @@ fn ammo(s: &State, id: MovableId) -> u8 {
     s.movables.get(id).unwrap().ammo().unwrap()
 }
 
-fn machine_at(s: &mut State, player: u8, kind: MovableKind, p: Pos) -> MovableId {
+pub(super) fn machine_at(s: &mut State, player: u8, kind: MovableKind, p: Pos) -> MovableId {
     s.with(|w| {
         let id = w.add_movable(kind, player, p);
         machine::fill(w, id);
@@ -26,7 +26,7 @@ fn machine_at(s: &mut State, player: u8, kind: MovableKind, p: Pos) -> MovableId
     .unwrap()
 }
 
-fn go(s: &mut State, id: MovableId, to: Pos) {
+pub(super) fn go(s: &mut State, id: MovableId, to: Pos) {
     s.apply(0, &Command::Move { movables: vec![id], to }).unwrap();
 }
 

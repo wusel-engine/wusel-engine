@@ -434,8 +434,10 @@ impl Mind {
         self.staff(&f, &mut free, commands);
         self.follow_strikes(&f, &mut free);
         self.follow_campaign(&f, &mut free);
-        self.defend(&f, &mut free);
-        self.raid(&f, &mut free);
+        if !s.v.reader().peace() {
+            self.defend(&f, &mut free);
+            self.raid(&f, &mut free);
+        }
         self.begin_campaign(&f, &mut free);
         self.send_to_hospital(&f, &mut free);
         self.guard(&f, &free);

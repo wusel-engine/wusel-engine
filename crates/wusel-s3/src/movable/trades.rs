@@ -152,7 +152,11 @@ fn fisherman() -> Node {
             select(vec![
                 test(|w, id| {
                     let m = me(w, id);
-                    w.g.take_resource(m.pos.step(m.dir), Resource::Fish)
+                    let at = m.pos.step(m.dir);
+                    if w.s.options.agreed.endless_fish {
+                        return matches!(w.g.resource(at), (Resource::Fish, 1..));
+                    }
+                    w.g.take_resource(at, Resource::Fish)
                 }),
                 seq(vec![play(Action2, 2000), fail()]),
             ]),

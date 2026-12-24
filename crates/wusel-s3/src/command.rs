@@ -102,6 +102,8 @@ pub enum Command {
     SetHall { building: BuildingId, machine: bool, ammunition: bool },
     /// Machines of war go to a hall for ammunition.
     LoadMachines { movables: Vec<MovableId> },
+    /// The player gives up and has lost.
+    GiveUp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -126,6 +128,8 @@ pub enum CommandError {
     NoMana,
     #[error("there is no room left")]
     NoRoom,
+    #[error("there is peace")]
+    Peace,
 }
 
 use CommandError as E;
@@ -230,6 +234,9 @@ impl World<'_> {
                 if at.is_some_and(|at| !self.g.inside(at)) {
                     return Err(E::BadPlace);
                 }
+                if at.is_some_and(|at| self.beyond_axis(player, at)) {
+                    return Err(E::Peace);
+                }
                 let mut units = self.own_units(player, movables)?;
                 ferry::expect_no_more(self, &units);
                 units.retain(|&id| self.s.movables.get(id).is_some_and(|m| m.kind.is_specialist()));
@@ -291,6 +298,9 @@ impl World<'_> {
                 if !owner.mana.can_pay(spell, &self.s.numbers) {
                     return Err(E::NoMana);
                 }
+                if self.breaks_peace(player, spell, at) || spell.needs_presence() && self.beyond_axis(player, at) {
+                    return Err(E::Peace);
+                }
                 ferry::expect_no_more(self, &[mage]);
                 send_to_cast(self, mage, spell, at);
                 Ok(())
@@ -334,6 +344,10 @@ impl World<'_> {
                 ferry::expect_no_more(self, &units);
                 let sent = units.into_iter().filter(|&id| machine::send_for_ammo(self, id)).count();
                 if sent == 0 { Err(E::NoMovable) } else { Ok(()) }
+            }
+            Command::GiveUp => {
+                self.give_up(player);
+                Ok(())
             }
         }
     }
@@ -401,6 +415,9 @@ impl World<'_> {
         if !self.g.inside(to) {
             return Err(E::BadPlace);
         }
+        if self.beyond_axis(player, to) {
+            return Err(E::Peace);
+        }
         let units = self.units_to_send(player, movables)?;
         ferry::expect_no_more(self, &units);
         self.send_units(&units, to, send);
@@ -415,7 +432,7 @@ impl World<'_> {
         for p in crate::geo::rings(to, 0, FARTHEST).filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0) {
             let can_go = |&id: &MovableId| {
                 let Some(who) = self.s.movables.get(id).map(|m| m.walker()) else { return false };
-                !who.is_blocked(&*self.g, p) && self.g.connected(who.pos, p, who.ship)
+                !who.is_blocked(&*self.g, p) && self.g.connected(who.pos, p, who.ship) && !self.beyond_axis(who.player, p)
             };
             if let Some(i) = left.iter().position(can_go) {
                 send(self, left.remove(i), p);
