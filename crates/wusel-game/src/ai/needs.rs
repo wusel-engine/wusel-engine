@@ -37,6 +37,20 @@ const GROWS: u32 = 2000;
 /// With fewer carriers without work than this it wants another house for them.
 const IDLE: usize = 8;
 
+/// Carriers that stay carriers, however many weapons there are: with fewer of them nobody
+/// brings the next house its material, and then nobody comes any more.
+const KEEPS: usize = 25;
+/// With fewer than this the next house comes before (almost) everything else.
+const FEW: u32 = 40;
+
+impl Game {
+    /// A sturdy computer player makes no soldiers of its last carriers.
+    pub(crate) fn ai_spares_a_soldier(&self, player: u8) -> bool {
+        let sturdy = self.ai_level(player) > 0 && self.ai.players.get(usize::from(player).wrapping_sub(1)).is_some_and(|p| p.sturdy(self));
+        !sturdy || self.carriers_left(player, None) > KEEPS
+    }
+}
+
 impl EcoAi {
     /// How much of a raw material lies in the own ground.
     pub(super) fn in_ground(&self, g: &Game, player: u8, code: i32) -> u32 {
@@ -97,6 +111,11 @@ impl EcoAi {
         let coming: usize = homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum();
         let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle());
         coming < IDLE && g.entities.iter().filter(|e| idle(e)).take(IDLE).count() + coming < IDLE
+    }
+
+    /// It has too few people to carry things, or to make soldiers of.
+    pub(super) fn few_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
+        pa.census.settlers(settler::CARRIER) < FEW || Self::all_busy(g, player, pa)
     }
 
     /// Food its mines want: how much more of one its buildings should be able to make.

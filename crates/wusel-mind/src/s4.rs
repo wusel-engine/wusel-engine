@@ -38,6 +38,10 @@ const LATELY: u32 = 10 * 60;
 /// Counting everybody in sight takes a while.
 const LOOK_SECONDS: u32 = 6;
 const EXPAND_SECONDS: u32 = 8 * 60;
+/// Coal and iron in the squares of the land; with less of one of them it looks for more.
+const COAL: usize = 1;
+const IRON: usize = 2;
+const LITTLE_ORE: u32 = 200;
 /// Before that everybody has something better to do.
 const SCOUT_FROM: u32 = 4 * 60;
 
@@ -213,11 +217,21 @@ impl Body {
         }
     }
 
+    /// There is hardly any coal or iron in the land it has seen and that is not somebody else's.
+    fn lacks_ore(&self, g: &Game, own: &PlayerAi) -> bool {
+        let squares = &g.ai.res;
+        let free = |i: i32, s: &wusel_game::ai::SqStat| s.owners().all(|o| o == self.player) && own.has_seen(g, (i % squares.w, i / squares.w));
+        [COAL, IRON].iter().any(|&k| (0i32..).zip(&squares.sq).filter(|(i, s)| s.res[k] > 0 && free(*i, s)).map(|(_, s)| u32::from(s.res[k])).sum::<u32>() < LITTLE_ORE)
+    }
+
     /// As long as it knows no enemy, one soldier walks through the unknown, first away from
-    /// home. (Whoever sees everything need not look.)
+    /// home; and before that all around home if there is no coal or iron in sight. (Whoever sees
+    /// everything need not look.)
     fn look_around(&mut self, g: &Game) {
-        let Some(own) = self.own(g).filter(|_| self.curious && !self.sees_all && self.now > SCOUT_FROM) else { return };
-        if !self.land_of_others.is_empty() || !self.memory.seen.is_empty() {
+        let Some(own) = self.own(g).filter(|_| !self.sees_all) else { return };
+        let for_ore = self.lacks_ore(g, own);
+        let for_enemies = self.curious && self.now > SCOUT_FROM && self.land_of_others.is_empty() && self.memory.seen.is_empty();
+        if !for_ore && !for_enemies {
             self.memory.scout = None;
             return;
         }
@@ -253,7 +267,8 @@ impl Body {
                 let p = sq_center(q.0, q.1);
                 g.world.inside(p) && !g.world.blocked(p) && g.eco_of(p) != 0
             };
-            scout.goal = unknown.filter(can_go).min_by_key(|&q| (2 * far(q, here) - far(q, home), q));
+            let first = |q: (i32, i32)| if for_ore { far(q, here) + 2 * far(q, home) } else { 2 * far(q, here) - far(q, home) };
+            scout.goal = unknown.filter(can_go).min_by_key(|&q| (first(q), q));
         }
         scout.was = (at.x, at.y);
         self.memory.scout = Some(scout);

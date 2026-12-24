@@ -140,13 +140,32 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let houses: Vec<String> = houses.iter().map(|(t, n)| format!("{t}:{n}")).collect();
                 let stock = [("log", good::LOG), ("board", good::BOARD), ("stone", good::STONE), ("coal", good::COAL), ("ore", good::IRONORE), ("iron", good::IRONBAR), ("fish", good::FISH), ("meat", good::MEAT), ("bread", good::BREAD), ("grain", good::GRAIN)];
                 let stock: Vec<String> = stock.iter().map(|(name, good)| format!("{name} {}/{}", c.stock(*good), g.players[usize::from(p) - 1].produced[usize::from(*good)])).collect();
-                let sites: Vec<String> = c.buildings.iter().filter(|b| !b.built).map(|b| format!("{}:{}", b.btype, b.progress)).collect();
+                // (what a site waits for: `off`, it was told to rest, the ground, boards or stones; `!`, it comes first)
+                let waits = |id: u32| {
+                    let Some(b) = g.entities.building(id) else { return String::new() };
+                    let Some(s) = &b.site else { return String::new() };
+                    let lacks = |k: usize| s.cost[k] > s.consumed[k].saturating_add(g.entities.pile(s.piles[k]).map_or(0, |p| p.amount));
+                    let what = [(!b.working, "off"), (s.level_left > 0, "d"), (lacks(0), "b"), (lacks(1), "s"), (b.priority, "!")];
+                    what.iter().filter(|w| w.0).map(|w| w.1).collect()
+                };
+                let sites: Vec<String> = c.buildings.iter().filter(|b| !b.built).map(|b| format!("{}:{}{}", b.btype, b.progress, waits(b.id))).collect();
+                // coal, iron, gold and stones in its own ground, and in what it knows of nobody's
+                let ores = [1usize, 2, 3, 5].map(|k| {
+                    let sum = |own: bool| -> u32 {
+                        let squares = (0i32..).zip(&g.ai.res.sq).filter(|(i, s)| match s.owned_by(usize::from(p)) > 0 {
+                            true => own,
+                            false => !own && s.owners().next().is_none() && g.ai.players[usize::from(p) - 1].has_seen(g, (i % g.ai.res.w, i / g.ai.res.w)),
+                        });
+                        squares.map(|(_, s)| u32::from(s.res[k])).sum()
+                    };
+                    format!("{}/{}", sum(true), sum(false))
+                });
                 // (who has nothing to do, and all of them)
                 let people = [("carriers", settler::CARRIER), ("diggers", settler::DIGGER), ("builders", settler::BUILDER)].map(|(name, t)| {
                     let all = || g.entities.iter().filter(|e| e.alive && e.owner == p).filter_map(|e| if let Kind::Settler(s) = &e.kind { Some(s) } else { None }).filter(|s| s.stype == t);
                     format!("{name} {}/{}", all().filter(|s| s.is_idle()).count(), all().count())
                 });
-                println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), people.join(" "));
+                println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), people.join(" "), ores.join(" "));
             }
         }
         if g.loss_rule(1) != g.loss_rule(2) {

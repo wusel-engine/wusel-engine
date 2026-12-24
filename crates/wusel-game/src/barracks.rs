@@ -193,7 +193,7 @@ impl Game {
         }
         // (counting is only worth it if somebody could go)
         let (_, first) = *free.iter().min()?;
-        self.may_take_carriers(owner, Some(eco)).then_some(first)
+        (self.may_take_carriers(owner, Some(eco)) && self.ai_spares_a_soldier(owner)).then_some(first)
     }
 
     /// Change a recruitment order.

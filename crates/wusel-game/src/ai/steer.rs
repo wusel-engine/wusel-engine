@@ -412,6 +412,8 @@ impl EcoAi {
             vec![id]
         } else if let Some(id) = furthest(b::STONEMINE).filter(|_| pa.census.stock(good::STONE) < SCARCE) {
             vec![id]
+        } else if let Some(id) = [b::RES_BIG, b::RES_MEDIUM].into_iter().find_map(furthest).filter(|_| Self::few_people(g, player, pa)) {
+            vec![id]
         } else {
             let wants = pa.steer.iter().flat_map(|s| &s.wants);
             let want = wants.filter(|w| pa.census.built(w.0) < usize::from(w.1)).find_map(|w| furthest(w.0));
@@ -450,7 +452,7 @@ impl EcoAi {
     pub(super) fn is_urgent(g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> bool {
         match btype {
             b::STONECUTTER | b::STONEMINE => pa.census.stock(good::STONE) < SCARCE && pa.census.count(btype) == 0,
-            b::RES_MEDIUM | b::RES_BIG => Self::all_busy(g, player, pa),
+            b::RES_MEDIUM | b::RES_BIG => Self::few_people(g, player, pa),
             _ => false,
         }
     }
