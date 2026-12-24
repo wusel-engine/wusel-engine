@@ -11,6 +11,7 @@ publish = false
 wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
 wusel-stats = { path = "../wusel-stats" }
+wusel-threads = { path = "../wusel-threads" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 bincode = "1"

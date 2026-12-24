@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::ops::{Index, IndexMut};
+use wusel_threads::pieces::Pieces;
 
 /// A number that names a thing in an [`Arena`].
 pub trait Id: Copy {
@@ -120,18 +121,18 @@ pub struct Key {
 /// Things that come and go often.
 #[derive(Clone, Debug)]
 pub struct Slots<T> {
-    items: Vec<(u32, Option<T>)>,
+    items: Pieces<(u32, Option<T>)>,
     free: Vec<u32>,
 }
-wusel_layout::nameless!(Slots { items, free });
+wusel_layout::nameless!(Slots: Clone { items, free });
 
 impl<T> Default for Slots<T> {
     fn default() -> Self {
-        Slots { items: Vec::new(), free: Vec::new() }
+        Slots { items: Pieces::default(), free: Vec::new() }
     }
 }
 
-impl<T> Slots<T> {
+impl<T: Clone> Slots<T> {
     pub fn add(&mut self, item: T) -> Key {
         match self.free.pop() {
             Some(slot) => {
@@ -178,14 +179,14 @@ impl<T> Slots<T> {
     }
 }
 
-impl<T> Index<Key> for Slots<T> {
+impl<T: Clone> Index<Key> for Slots<T> {
     type Output = T;
     fn index(&self, key: Key) -> &T {
         self.get(key).expect("the thing is gone")
     }
 }
 
-impl<T> IndexMut<Key> for Slots<T> {
+impl<T: Clone> IndexMut<Key> for Slots<T> {
     fn index_mut(&mut self, key: Key) -> &mut T {
         self.get_mut(key).expect("the thing is gone")
     }
@@ -196,10 +197,10 @@ impl<T> IndexMut<Key> for Slots<T> {
 #[derive(Clone, Debug)]
 pub struct Things<T> {
     /// First thing of every tile.
-    first: Vec<Option<Key>>,
+    first: Pieces<Option<Key>>,
     things: Slots<Thing<T>>,
 }
-wusel_layout::nameless!(Things { first, things });
+wusel_layout::nameless!(Things: Clone { first, things });
 
 #[derive(Clone, Debug)]
 struct Thing<T> {
@@ -209,9 +210,9 @@ struct Thing<T> {
 }
 wusel_layout::nameless!(Thing { tile, next, item });
 
-impl<T> Things<T> {
+impl<T: Clone> Things<T> {
     pub fn new(tiles: usize) -> Self {
-        Things { first: vec![None; tiles], things: Slots::default() }
+        Things { first: Pieces::of(None, tiles), things: Slots::default() }
     }
 
     pub fn tiles(&self) -> usize {

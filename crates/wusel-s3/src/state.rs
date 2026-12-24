@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use wusel_stats::Changes;
+use wusel_threads::pieces::Pieces;
 
 /// Largest width and height of a map: as far as numbers for places go ([`crate::geo::Pos`]).
 pub const MAX_SIZE: i32 = i16::MAX as i32;
@@ -131,7 +132,7 @@ pub struct State {
     pub(crate) finder: PathFinder,
     /// The building on every tile, its number + 1.
     #[serde(skip)]
-    sites: Vec<u32>,
+    sites: Pieces<u32>,
 }
 
 /// A saved game cannot be loaded.
@@ -199,7 +200,7 @@ impl State {
             notices: Vec::new(),
             guard_changes: 0,
             finder: PathFinder::default(),
-            sites: vec![0; tiles],
+            sites: Pieces::of(0, tiles),
         }
     }
 
@@ -525,7 +526,7 @@ impl World<'_> {
 
     /// Puts together what is not saved.
     fn restore(&mut self) {
-        self.s.sites = vec![0; (self.s.size.0 * self.s.size.1) as usize];
+        self.s.sites = Pieces::of(0, (self.s.size.0 * self.s.size.1) as usize);
         for id in self.s.buildings.ids::<BuildingId>() {
             let Some(b) = self.s.buildings.get(id) else { continue };
             let area: Vec<Pos> = b.data().area_at(b.pos).collect();

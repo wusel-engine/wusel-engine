@@ -29,6 +29,7 @@ use goods::{Offer, Queues, Request};
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 use std::collections::VecDeque;
+use wusel_threads::pieces::Pieces;
 
 impl Id for PartitionId {
     fn from_number(number: u32) -> Self {
@@ -174,7 +175,7 @@ impl Partition {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Economy {
     /// A label for every tile, row by row.
-    labels: Vec<u32>,
+    labels: Pieces<u32>,
     /// The partition of every label. When partitions join, only this changes.
     homes: Vec<PartitionId>,
     pub partitions: Arena<Partition>,
@@ -182,7 +183,7 @@ pub struct Economy {
     /// has no economy and is never joined to others.
     pub(crate) outside: Vec<PartitionId>,
     /// How many towers of the owner protect each tile.
-    guards: Vec<u8>,
+    guards: Pieces<u8>,
     pub towers: Vec<Tower>,
     pub offers: Slots<Offer>,
     pub requests: Slots<Request>,
@@ -197,11 +198,11 @@ impl Economy {
     /// `settings`: how a people begins.
     pub fn new(tiles: usize, players: &[People], settings: impl Fn(People) -> Settings) -> Self {
         let mut e = Economy {
-            labels: vec![0; tiles],
+            labels: Pieces::of(0, tiles),
             homes: Vec::new(),
             partitions: Arena::default(),
             outside: Vec::new(),
-            guards: vec![0; tiles],
+            guards: Pieces::of(0, tiles),
             towers: Vec::new(),
             offers: Slots::default(),
             requests: Slots::default(),

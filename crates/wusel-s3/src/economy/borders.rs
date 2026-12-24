@@ -21,6 +21,7 @@ use crate::state::World;
 use crate::timer::{SLICE, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use wusel_threads::pieces::Pieces;
 
 /// A tower or castle that holds land.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,13 +44,13 @@ impl Tower {
 #[derive(Clone, Debug, Default)]
 pub struct Seen {
     turn: u32,
-    marks: Vec<u32>,
+    marks: Pieces<u32>,
 }
 
 impl Seen {
     fn begin(&mut self, tiles: usize) {
         if self.marks.len() != tiles || self.turn == u32::MAX {
-            self.marks = vec![0; tiles];
+            self.marks = Pieces::of(0, tiles);
             self.turn = 0;
         }
         self.turn += 1;

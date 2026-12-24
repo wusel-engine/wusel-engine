@@ -10,6 +10,7 @@ use crate::rows::Rows;
 use crate::state::World;
 use crate::timer::{SLICE, Task};
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 /// Every player's view is brought up to date once in this time.
 const PERIOD: u32 = 1000;
@@ -24,11 +25,11 @@ pub enum View {
 
 /// One bit per tile.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct Bits(Vec<u64>);
+struct Bits(Pieces<u64>);
 
 impl Bits {
     fn new(tiles: usize) -> Self {
-        Bits(vec![0; tiles.div_ceil(64)])
+        Bits(Pieces::of(0, tiles.div_ceil(64)))
     }
 
     fn get(&self, tile: usize) -> bool {
@@ -57,15 +58,13 @@ impl Bits {
             self.0[first] |= begin & end;
         } else {
             self.0[first] |= begin;
-            self.0[first + 1..last].fill(u64::MAX);
+            (first + 1..last).for_each(|w| self.0[w] = u64::MAX);
             self.0[last] |= end;
         }
     }
 
     fn add(&mut self, other: &Bits) {
-        for (a, b) in self.0.iter_mut().zip(&other.0) {
-            *a |= b;
-        }
+        self.0.join(&other.0, |a, b| a | b);
     }
 }
 
@@ -76,6 +75,9 @@ pub struct Fog {
     /// Follows from who stands where, so it is not saved.
     #[serde(skip)]
     visible: Vec<Bits>,
+    /// What somebody sees who sees nothing. Everybody's view shares with it what is dark there.
+    #[serde(skip)]
+    dark: Bits,
     /// By player: where the view has changed.
     #[serde(skip)]
     news: Vec<Rows>,
@@ -95,8 +97,9 @@ struct Eye {
 
 impl Fog {
     pub fn new(tiles: usize, playing: &[bool]) -> Self {
-        let bits = || playing.iter().map(|&p| Bits::new(if p { tiles } else { 0 })).collect();
-        Fog { explored: bits(), visible: bits(), news: vec![Rows::default(); playing.len()], next: 0, eyes: Vec::new() }
+        let dark = Bits::new(tiles);
+        let bits = || playing.iter().map(|&p| if p { dark.clone() } else { Bits::default() }).collect();
+        Fog { explored: bits(), visible: bits(), dark, news: vec![Rows::default(); playing.len()], next: 0, eyes: Vec::new() }
     }
 
     pub(crate) fn open_eye(&mut self, player: u8, circle: Option<Circle>, until: u32) {
@@ -189,7 +192,7 @@ impl World<'_> {
         let sees_all = eyes().any(|e| e.circle.is_none());
         circles.retain(|c| c.radius > 0);
         let (width, height) = self.g.size();
-        let mut bits = Bits::new((width * height) as usize);
+        let mut bits = self.s.fog.dark.clone();
         if sees_all {
             bits.0.fill(u64::MAX);
         } else if self.g.inside(Pos::new(-1, -1)) {
@@ -208,7 +211,7 @@ impl World<'_> {
         let fog = &mut self.s.fog;
         let (Some(visible), Some(news)) = (fog.visible.get_mut(player as usize), fog.news.get_mut(player as usize)) else { return };
         let mut changed: Option<(usize, usize)> = None;
-        for (i, (new, old)) in bits.0.iter().zip(&visible.0).enumerate().filter(|(_, (new, old))| new != old) {
+        for (i, new, old) in bits.0.differences(&visible.0) {
             let differ = new ^ old;
             let row = |bit: u32| (i * 64 + bit as usize) / width as usize;
             let (first, last) = (row(differ.trailing_zeros()), row(63 - differ.leading_zeros()));
@@ -232,8 +235,11 @@ impl World<'_> {
     pub(crate) fn restore_view(&mut self) {
         let (width, height) = self.g.size();
         let tiles = (width * height) as usize;
+        let dark = Bits::new(tiles);
+        self.s.fog.explored.iter_mut().for_each(|e| e.0.share(&dark.0));
         self.s.fog.visible =
-            self.s.players.iter().map(|p| Bits::new(if p.playing { tiles } else { 0 })).collect();
+            self.s.players.iter().map(|p| if p.playing { dark.clone() } else { Bits::default() }).collect();
+        self.s.fog.dark = dark;
         self.s.fog.news = vec![Rows::default(); self.s.players.len()];
         for player in 0..self.s.players.len() {
             self.look_around(player as u8);
