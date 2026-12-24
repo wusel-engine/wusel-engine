@@ -193,7 +193,9 @@ impl Desk {
         let picked = self.picked.clone();
         self.pulled(key, |d| match picked {
             Some(Picked::Thing(i, t)) => match key {
-                "owner" => d.put(i, Thing { owner: n as u8 + 1, ..t }),
+                // (the list begins with nobody as long as the thing is nobody's)
+                "owner" if t.owner == 0 && n == 0 => {}
+                "owner" => d.put(i, Thing { owner: n as u8 + u8::from(t.owner > 0), ..t }),
                 "count" => d.put(i, Thing { amount: n.clamp(1, PILE) as u8, ..t }),
                 _ => {}
             },
@@ -450,8 +452,11 @@ impl Desk {
                 if t.kind == ThingKind::Goods {
                     lines.push(self.entry("count", Do::Its("count"), slider(t.amount.into(), 1, PILE)));
                 } else {
-                    let names = (1..=players.max(t.owner.into()) as u8).map(|o| self.player_name(o).into()).collect();
-                    lines.push(self.entry("owner", Do::Its("owner"), Value::Choice { names, at: usize::from(t.owner.max(1)) - 1 }));
+                    // (a thing of nobody can only be given to somebody)
+                    let nobody = (t.owner == 0).then(|| self.words.say("map-nobody").into());
+                    let all = (1..=players.max(t.owner.into()) as u8).map(|o| self.player_name(o).into());
+                    let (names, at) = (nobody.into_iter().chain(all).collect(), usize::from(t.owner.max(1)) - 1);
+                    lines.push(self.entry("owner", Do::Its("owner"), Value::Choice { names, at }));
                 }
                 let plan = self.rules().filter(|_| t.kind == ThingKind::Building).and_then(|h| houses::plan_of(self.ed.doc(), &*h, t));
                 if let Some(plan) = plan.filter(|p| p.places != (0, 0)) {
