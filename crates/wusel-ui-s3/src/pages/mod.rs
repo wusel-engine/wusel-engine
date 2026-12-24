@@ -367,6 +367,9 @@ fn build(cx: &Ctx, tab: u8) -> Sheet {
                     (n, more) => format!("{n}+{more}"),
                 });
             }
+            if cx.options.menu_names {
+                b = b.name(name.replace('\n', " "));
+            }
             g.add(b.mark_if(chosen, cx.pic(ui::SELECTED_BUILDING)).off_if(!cx.game.can_build(house)));
         }
     }

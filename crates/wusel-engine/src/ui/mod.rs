@@ -13,6 +13,7 @@ pub mod guise;
 mod history;
 pub mod keys;
 mod leaves;
+mod menu_names;
 mod military;
 mod own_names;
 mod panels;
@@ -1318,6 +1319,8 @@ impl Ui {
         self.fill_message_rows(device, queue, cache);
         // building pictures need the tribe's building set
         let mut pics: Vec<(u16, [f32; 4], bool)> = Vec::new();
+        let mut names: Vec<(String, [f32; 4], bool)> = Vec::new();
+        let with_names = crate::options::on("menu_names");
         let mut texts: Vec<(String, u8, [f32; 4], u8, bool)> = Vec::new();
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         for ci in open {
@@ -1356,6 +1359,9 @@ impl Ui {
                 }
                 let (kx, ky) = (cx + k.x as f32, cy + k.y as f32);
                 let hover = self.hover == Some((ci, k.id));
+                if let Some(name) = with_names.then(|| self.menu_name(ci, k)).flatten() {
+                    names.push((name, [kx, ky, k.width as f32, k.height as f32], st.disabled));
+                }
                 // whoever has a guise sees his own buildings, settlers and goods
                 let own = self.guise.zip(self.shown(ci, k, &st)).map_or_else(Vec::new, |(people, what)| {
                     cache.icon((device, queue), what, people, self.player.saturating_sub(1), st.disabled)
@@ -1558,6 +1564,15 @@ impl Ui {
                         [look.tint[0], look.tint[1], look.tint[2], 255],
                     );
                 }
+            }
+        }
+        for (name, [x, y, w, h], dim) in names {
+            use menu_names::{FONT, LINE, SCALE};
+            let (lines, small) = menu_names::lines(&name, w - 2.0, |s| self.text.line_width(s, FONT) * SCALE);
+            let top = y + h - LINE * lines.len() as f32 - 1.0;
+            for (i, line) in lines.iter().enumerate() {
+                let r = [x, top + LINE * i as f32, w, LINE];
+                self.text.draw_styled(device, queue, &mut cache.atlas, batch, line, FONT, r, Align::Center, false, SCALE * small, false, dim);
             }
         }
         for (s, font, rect, fmt, dis) in texts {

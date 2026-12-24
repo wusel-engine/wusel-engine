@@ -194,6 +194,7 @@ fn shared_or_personal() {
         "placement_preview",
         "near_work",
         "map_marks",
+        "menu_names",
         "ask_crush",
         "more_keys",
         "workshop_reasons",

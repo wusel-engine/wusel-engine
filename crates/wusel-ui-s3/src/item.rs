@@ -60,8 +60,10 @@ pub struct Button {
     pub mark: Option<Pic>,
     /// Darker: switched off, but can be pressed.
     pub dark: bool,
-    /// Small, in the lower right corner.
+    /// Small, in the lower right corner, or in the upper one above a name.
     pub note: String,
+    /// Small, on the lower part of the picture, in two lines if need be.
+    pub name: String,
     pub dot: Option<Pic>,
     /// Without stone behind the words.
     pub plain: bool,
@@ -162,6 +164,13 @@ impl Item {
     pub fn note(mut self, note: String) -> Self {
         if let Kind::Button(b) = &mut self.kind {
             b.note = note;
+        }
+        self
+    }
+
+    pub fn name(mut self, name: String) -> Self {
+        if let Kind::Button(b) = &mut self.kind {
+            b.name = name;
         }
         self
     }
@@ -494,7 +503,16 @@ fn draw_button(p: &mut Painter, at: Rect, b: &Button, off: bool, over: bool, dow
     }
     if !b.note.is_empty() {
         let line = p.look.height(Font::Small, p.size);
-        p.text(Font::Small, &b.note, at.right() - 4, at.bottom() - line - 2, Align::Right, WHITE);
+        let y = if b.name.is_empty() { at.bottom() - line - 2 } else { at.y };
+        p.text(Font::Small, &b.note, at.right() - 4, y, Align::Right, WHITE);
+    }
+    if !b.name.is_empty() {
+        let high = p.look.height(Font::Small, p.size);
+        let (_, lines) = line(p.look, Font::Small, p.size, &b.name, at.w - 2, 2 * high);
+        let color = if off || b.dark { GREY } else { WHITE };
+        for (i, name) in lines.iter().rev().enumerate() {
+            p.text(Font::Small, name, at.x + at.w / 2, at.bottom() - high * (i as i32 + 1), Align::Center, color);
+        }
     }
     if let Some(mark) = b.mark {
         p.centered(mark, at, [255; 4]);

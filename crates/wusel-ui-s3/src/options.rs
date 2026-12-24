@@ -16,6 +16,8 @@ pub struct Options {
     pub quick_bars: bool,
     /// How many buildings of a kind there are, in the building menus.
     pub building_counts: bool,
+    /// The names of the buildings on their pictures there.
+    pub menu_names: bool,
     /// A button to the next building of the same kind.
     pub next_building: bool,
     /// The page of a workshop says why it stands still, and how the last pieces
@@ -53,6 +55,7 @@ impl Options {
             show_keys: false,
             quick_bars: false,
             building_counts: false,
+            menu_names: false,
             next_building: false,
             reasons: false,
             ranks: false,
@@ -77,6 +80,7 @@ impl Options {
             show_keys: true,
             quick_bars: true,
             building_counts: true,
+            menu_names: true,
             next_building: true,
             reasons: true,
             ranks: true,
