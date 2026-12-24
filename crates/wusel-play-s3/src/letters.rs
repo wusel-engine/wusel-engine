@@ -29,6 +29,10 @@ const MOST: usize = 100;
 const ATTACK: u32 = 30_000;
 /// So far around counts as the same fight.
 const FIGHT: i32 = 30;
+/// Milliseconds until the player is told again that the same worker finds
+/// nothing to do. In the original between 16 and 20 minutes, no matter whether
+/// there was work in between or the area was moved.
+const REMIND: u32 = 1_050_000;
 /// Milliseconds nobody has worked in a finished building.
 const EMPTY: u32 = 20_000;
 /// Milliseconds between two looks at the player's buildings and geologists.
@@ -256,6 +260,13 @@ impl Letters {
         }
     }
 
+    /// Whether the player got the same message about the same place not long ago.
+    fn was_told(&self, now: u32, news: &News, at: Pos) -> bool {
+        let at = names::point(at);
+        let same = |l: &&Letter| l.news == *news && l.at == Some((at.x, at.y));
+        self.list.iter().rev().find(same).is_some_and(|l| now.saturating_sub(l.time) < REMIND)
+    }
+
     /// Something the rules called out. `true`: `me` got a message.
     pub fn take(&mut self, state: &State, me: u8, names: &[String], notice: &Notice) -> bool {
         let now = state.now;
@@ -286,7 +297,11 @@ impl Letters {
             }
             Notice::NoWork { player, building, at } if player == me => {
                 let Some(b) = state.buildings.get(building) else { return false };
-                (News::NoWork { building: b.kind.name().to_string() }, Some(at))
+                let news = News::NoWork { building: b.kind.name().to_string() };
+                if self.was_told(now, &news, at) {
+                    return false;
+                }
+                (news, Some(at))
             }
             Notice::ShipFinished { player, movable, at } if player == me => {
                 let trade = state.movables.get(movable).is_some_and(|m| m.kind == MovableKind::CargoShip);
@@ -400,6 +415,19 @@ mod tests {
         }
         assert!(letters.is_new_fight(2_000_000, Pos::new(200, 50)), "another place");
         assert!(letters.is_new_fight(4_000_000, at), "much later");
+    }
+
+    #[test]
+    fn nothing_to_do_is_told_once_in_a_while() {
+        let mut letters = Letters::default();
+        let (hut, other) = (Pos::new(50, 50), Pos::new(70, 50));
+        let news = News::NoWork { building: "LUMBERJACK".into() };
+        assert!(!letters.was_told(60_000, &news, hut));
+        letters.write(60_000, news.clone(), Some(hut));
+        assert!(letters.was_told(105_000, &news, hut) && letters.was_told(900_000, &news, hut));
+        assert!(!letters.was_told(105_000, &news, other), "each hut tells for itself");
+        assert!(!letters.was_told(105_000, &News::NoWork { building: "STONECUTTER".into() }, hut));
+        assert!(!letters.was_told(60_000 + REMIND, &news, hut));
     }
 
     /// The names in the words are those of the rules.
