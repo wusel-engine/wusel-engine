@@ -17,9 +17,9 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 /// What a map or campaign can consist of; everything else stays packed.
-pub const ENDINGS: [&str; 10] = ["map", "edm", "swd", "wld", "wmf", "rtx", "eng", "ger", "lua", "txt"];
-/// Of these, the maps.
-pub const MAP_ENDINGS: [&str; 5] = ["map", "edm", "swd", "wld", "wmf"];
+pub const ENDINGS: [&str; 11] = ["map", "edm", "swd", "wld", "wmf", "wuselmap", "rtx", "eng", "ger", "lua", "txt"];
+/// Of these, the maps. (The first game has no files for them; its worlds are the editor's own.)
+pub const MAP_ENDINGS: [&str; 6] = ["map", "edm", "swd", "wld", "wmf", "wuselmap"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {

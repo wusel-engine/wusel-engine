@@ -121,7 +121,9 @@ the same authors.
 
 ## Widelands — GPL-2.0-or-later
 
-`crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps),
+`crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps, and
+the writer of maps, `save.rs`), `crates/wusel-map/src/wl.rs` (its terrains, what grows where and
+what can be built where, for the map editor and the generator),
 `crates/wusel-wl` (the rules) and `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`,
 `ground.wgsl`: how a match is drawn), `crates/wusel-play-wl/src/pages` (what its windows
 show) and `crates/wusel-sound/src/wl.rs` (which sounds are played, and from which side) are partly and largely ported from Widelands, https://github.com/widelands/widelands
