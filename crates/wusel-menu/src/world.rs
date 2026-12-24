@@ -201,8 +201,8 @@ pub struct Save {
     pub elsewhere: bool,
     /// Why it cannot be loaded.
     pub broken: Option<String>,
-    /// There is a picture of it.
-    pub picture: bool,
+    /// Of the map it is from, if that is here.
+    pub picture: Option<Picture>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -217,7 +217,8 @@ pub struct Replay {
     pub players: Vec<String>,
     /// Never deleted to make room.
     pub kept: bool,
-    pub picture: bool,
+    /// As in [`Save`].
+    pub picture: Option<Picture>,
 }
 
 /// Who may join a match.
@@ -732,9 +733,9 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Generated(_) | Tribe(_) => true,
+            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Save(_) | Replay(_) | Generated(_) | Tribe(_) => true,
             Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
-            Save(_) | Replay(_) | Honour(_) | Game(_) => false,
+            Honour(_) | Game(_) => false,
         }
     }
 

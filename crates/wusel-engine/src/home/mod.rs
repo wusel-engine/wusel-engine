@@ -352,6 +352,7 @@ impl Home {
             ..Self::settings()
         };
         world.last = gather::last(&world.saves);
+        gather::previews(&mut world);
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
@@ -716,6 +717,7 @@ impl Home {
                 w.maps.clone_from(&self.maps.maps);
                 gather::lacking(&mut w.maps, &w.campaigns);
                 w.maps_done = self.maps.done;
+                gather::previews(w);
                 changed = true;
             }
         }

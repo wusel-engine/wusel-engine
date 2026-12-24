@@ -253,7 +253,9 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);
         let auto = auto(&name);
-        let save = Save { id: id(&path), name, games: head.games(), map: head.map, when: date, seconds: head.seconds.into(), auto, ..Save::default() };
+        let games = head.games();
+        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
+        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds: head.seconds.into(), auto, picture, ..Save::default() };
         all.push((when(&path), save));
     }
     for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {
@@ -292,9 +294,45 @@ pub fn replays() -> Vec<Replay> {
         players: e.players,
         kept: replay::is_kept(&e.path),
         id: e.path.to_string_lossy().into_owned(),
-        picture: false,
+        picture: None,
     };
     replay::list().into_iter().map(one).collect()
+}
+
+/// Savegames and replays get the picture of the map they are from, if it is here. Replays and
+/// most savegames know no more of it than its name.
+pub fn previews(w: &mut World) {
+    let mut all: HashMap<String, Vec<(GameId, Picture)>> = HashMap::new();
+    let mut add = |name: &wusel_catalog::Text, game, picture| all.entry(name.show(w.language)).or_default().push((game, picture));
+    for m in &w.maps {
+        if let Some(path) = m.path() {
+            add(&m.name, m.game, Picture::Map(path.into()));
+        }
+    }
+    for c in &w.campaigns {
+        for m in c.missions.iter().filter(|m| m.path().is_some()) {
+            add(&m.title, c.game, Picture::Mission(c.id.clone(), m.id.clone()));
+        }
+    }
+    // `games`: empty if nobody knows, and then a name that several games have says nothing
+    let find = |map: &str, games: &[GameId]| {
+        let found = all.get(map).filter(|_| !map.is_empty())?;
+        let (game, first) = found.iter().find(|m| games.is_empty() || games.contains(&m.0))?;
+        (!games.is_empty() || found.iter().all(|m| m.0 == *game)).then(|| first.clone())
+    };
+    let is_here = |p: &Picture| match p {
+        Picture::Mission(campaign, mission) => {
+            let campaign = w.campaigns.iter().find(|c| c.id == *campaign);
+            campaign.and_then(|c| c.mission(mission)?.path()).is_some()
+        }
+        _ => false,
+    };
+    for s in &mut w.saves {
+        s.picture = s.picture.take().filter(is_here).or_else(|| find(&s.map, &s.games));
+    }
+    for r in &mut w.replays {
+        r.picture = find(&r.map, &r.games);
+    }
 }
 
 // ---- others ----
@@ -374,4 +412,50 @@ pub fn account() -> Option<Account> {
 /// Folders with the player's own maps.
 pub fn own_maps() -> Vec<PathBuf> {
     vec![crate::paths::user_dir().join("maps")]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_catalog::{Text, What};
+
+    fn map(game: GameId, name: &str, path: &str) -> MapEntry {
+        MapEntry { name: Text::Game(name.into()), what: What::File(path.into()), ..wusel_catalog::random_maps(game) }
+    }
+
+    #[test]
+    fn savegames_show_the_map_they_are_from() {
+        let save = |map: &str, games: &[GameId], picture| Save { map: map.into(), games: games.to_vec(), picture, ..Save::default() };
+        let replay = |map: &str| Replay { map: map.into(), ..Replay::default() };
+        let gone = Picture::Mission("s4:roman".into(), "1".into());
+        let mut w = World {
+            maps: vec![
+                wusel_catalog::random_maps(GameId::S4),
+                map(GameId::S3, "Two Islands", "/s3/islands.map"),
+                map(GameId::S4, "Two Islands", "/s4/islands.map"),
+                map(GameId::S4, "Green Valley", "/s4/valley.map"),
+            ],
+            saves: vec![
+                save("Two Islands", &[GameId::S4], None),
+                save("Two Islands", &[GameId::S2], None),
+                save("Green Valley", &[GameId::S4], Some(gone)),
+                save("Somewhere", &[GameId::S4], None),
+                save("", &[GameId::S4], None),
+            ],
+            replays: vec![replay("Green Valley"), replay("Two Islands")],
+            ..World::default()
+        };
+        for _ in 0..2 {
+            previews(&mut w);
+            let of = |path: &str| Some(Picture::Map(path.into()));
+            let saves: Vec<_> = w.saves.iter().map(|s| s.picture.clone()).collect();
+            assert_eq!(saves, [of("/s4/islands.map"), None, of("/s4/valley.map"), None, None]);
+            let replays: Vec<_> = w.replays.iter().map(|r| r.picture.clone()).collect();
+            assert_eq!(replays, [of("/s4/valley.map"), None], "two games have such a map");
+        }
+        // the map is gone
+        w.maps.clear();
+        previews(&mut w);
+        assert!(w.saves.iter().all(|s| s.picture.is_none()) && w.replays.iter().all(|r| r.picture.is_none()));
+    }
 }
