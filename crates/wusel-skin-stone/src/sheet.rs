@@ -123,6 +123,28 @@ fn cut(sheet: &(u32, u32, Vec<u8>), at: Rect) -> Image {
     Image { w, h, rgba }
 }
 
+/// How wide the painted field of a switch is: so small that the toolkit keeps
+/// it at hand, also where the page does not name it.
+pub const SWITCH: u32 = 150;
+
+/// Both ends of a plate with less between them, one going over into the other.
+fn narrower(i: &Image, w: u32) -> Image {
+    const OVER: u32 = 30;
+    if i.w <= w {
+        return Image { w: i.w, h: i.h, rgba: i.rgba.clone() };
+    }
+    let mut rgba = Vec::with_capacity((w * i.h * 4) as usize);
+    for y in 0..i.h {
+        for x in 0..w {
+            let at = |x: u32| ((y * i.w + x) * 4) as usize;
+            let (a, b) = (&i.rgba[at(x)..][..4], &i.rgba[at(x + i.w - w)..][..4]);
+            let t = (x + OVER / 2).saturating_sub(w / 2).min(OVER);
+            rgba.extend((0..4).map(|n| ((a[n] as u32 * (OVER - t) + b[n] as u32 * t) / OVER) as u8));
+        }
+    }
+    Image { w, h: i.h, rgba }
+}
+
 /// What the theme calls the picture of a plate; there are three rough stones.
 pub fn plate_name(piece: &str) -> String {
     let n = ["stone.a", "stone.b", "stone.c"].iter().position(|s| *s == piece);
@@ -136,6 +158,9 @@ pub fn pictures(folk: &Folk, table: &Table) -> Vec<(String, Image)> {
         Ok(all) => {
             let of = id(&file_name(folk, "sheet"));
             out.extend(table.spots.iter().filter(|s| s.1.file == of).map(|(name, s)| (plate_name(name), cut(&all, s.at))));
+            if let Some(field) = out.iter().find(|p| p.0 == "stone:tab.hot").map(|p| narrower(&p.1, SWITCH)) {
+                out.push(("stone:switch".into(), field));
+            }
         }
         Err(e) => eprintln!("the stones of the menu cannot be read: {e}"),
     }

@@ -198,12 +198,15 @@ impl Chisel {
         };
         let solid = ["panel", "field"].map(|n| id(&format!("stone:{n}"))).into_iter().chain(states.keys().copied()).collect();
         let sheet = id(&file_name(folk, "sheet"));
-        let plates = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), ((s.at.w, s.at.h), s.out))).collect();
+        let mut plates: HashMap<_, _> = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), ((s.at.w, s.at.h), s.out))).collect();
+        if let Some(t) = spot("tab.hot") {
+            plates.insert(id("stone:switch"), ((t.at.w.min(crate::sheet::SWITCH as f32), t.at.h), t.out));
+        }
         Chisel {
             what,
             files,
             plates,
-            level: (id("stone:level"), (id("stone:tab.hot"), Sides::all(18.0 * table.scale + spot("tab.hot").map_or(0.0, |s| s.out)))),
+            level: (id("stone:level"), (id("stone:switch"), Sides::all(18.0 * table.scale + spot("tab.hot").map_or(0.0, |s| s.out)))),
             signs: crate::sheet::marks().map(|m| id(&format!("mark:{}", m.0))).collect(),
             frames: ["stone:cool", "stone:hot", "stone:kept", "stone:down"].map(id),
             states,
