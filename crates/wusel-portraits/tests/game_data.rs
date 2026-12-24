@@ -159,3 +159,49 @@ fn things_of_widelands() {
     }
     assert!(portraits.find(GameId::Wl, None, &Thing::Good("nothing of the kind".into())).is_none());
 }
+
+/// Settlers II and III in the graphics of IV: nearly everything has a picture there, and another
+/// one than at home.
+fn dressed_as_four(game: GameId) {
+    if files::folder(game).is_none() || files::folder(GameId::S4).is_none() {
+        eprintln!("skipped: {} and Settlers IV are needed", game.title());
+        return;
+    }
+    let mut portraits = Portraits::default();
+    let (mut all, mut without) = (0, Vec::new());
+    for s in stats(game, &Rulebook::default()) {
+        let tribe = Tribe { game, number: s.tribe.unwrap_or(0) };
+        let thing = match s.subject {
+            Subject::Building => Thing::Building(s.of),
+            Subject::Unit => Thing::Unit(s.of),
+            Subject::Good => Thing::Good(s.of),
+            Subject::Spell | Subject::General => continue,
+        };
+        if tribe.is_adopted() {
+            assert_eq!(portraits.dressed(tribe, &thing), None, "{tribe:?} is dressed already");
+            continue;
+        }
+        let Some(own) = portraits.get(tribe, &thing) else { continue };
+        all += 1;
+        match portraits.dressed(tribe, &thing) {
+            Some(p) => assert!(p != own, "{tribe:?} {thing:?} looks as always"),
+            None => without.push((tribe.number, thing)),
+        }
+    }
+    without.sort_by_key(|w| format!("{w:?}"));
+    without.dedup();
+    println!("{} of {all} without: {without:?}", without.len());
+    assert!(all > 100 && without.len() * 5 < all, "{} of {all}: {without:?}", without.len());
+    portraits.close();
+    assert!(!portraits.is_open());
+}
+
+#[test]
+fn settlers_ii_in_the_graphics_of_iv() {
+    dressed_as_four(GameId::S2);
+}
+
+#[test]
+fn settlers_iii_in_the_graphics_of_iv() {
+    dressed_as_four(GameId::S3);
+}

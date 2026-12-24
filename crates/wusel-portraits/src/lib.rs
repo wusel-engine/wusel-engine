@@ -23,6 +23,7 @@
 //! [`Portraits::close`]: ask on a thread, and close when nobody asks any more. A game that is
 //! not installed has no pictures, which is no error.
 
+mod dressed;
 mod drawn;
 mod guests;
 mod picture;
@@ -83,11 +84,13 @@ pub struct Portraits {
     pub color: [u8; 3],
     /// With the folder they came from. `None`: it cannot be read, which is said once.
     open: Vec<(GameId, PathBuf, Option<Box<dyn Source>>)>,
+    /// The same in the pictures of Settlers IV.
+    dressed: Vec<(GameId, Option<Box<dyn Source>>)>,
 }
 
 impl Default for Portraits {
     fn default() -> Self {
-        Self { color: [200, 40, 32], open: Vec::new() }
+        Self { color: [200, 40, 32], open: Vec::new(), dressed: Vec::new() }
     }
 }
 
@@ -121,14 +124,44 @@ impl Portraits {
         order.find_map(|number| self.get(Tribe { game, number }, thing))
     }
 
+    /// The same in the pictures of Settlers IV, if whoever plays with them sees them there: for
+    /// things of II and III. `None`: they look as always.
+    pub fn dressed(&mut self, tribe: Tribe, thing: &Thing) -> Option<Portrait> {
+        if tribe.is_adopted() || !matches!(tribe.game, GameId::S2 | GameId::S3) {
+            return None;
+        }
+        let at = match self.dressed.iter().position(|d| d.0 == tribe.game) {
+            Some(at) => at,
+            None => {
+                let (own, four) = (files::folder(tribe.game)?, files::folder(GameId::S4)?);
+                let source: Result<Box<dyn Source>, String> = match tribe.game {
+                    GameId::S2 => dressed::second(&four, self.color).map(|s| Box::new(s) as _),
+                    _ => dressed::Third::open(&own, &four, self.color).map(|s| Box::new(s) as _),
+                };
+                let source = source.map_err(|e| log::warn!("no pictures of Settlers IV for {}: {e}", tribe.game.title())).ok();
+                self.dressed.push((tribe.game, source));
+                self.dressed.len() - 1
+            }
+        };
+        let source = self.dressed[at].1.as_deref_mut()?;
+        let who = Who { tribe, home: tribe.number };
+        match thing {
+            Thing::Tribe => None,
+            Thing::Building(name) => source.building(who, name),
+            Thing::Unit(name) => source.unit(who, name),
+            Thing::Good(name) => source.good(who, name),
+        }
+    }
+
     /// Files are open.
     pub fn is_open(&self) -> bool {
-        !self.open.is_empty()
+        !self.open.is_empty() || !self.dressed.is_empty()
     }
 
     /// Closes all files.
     pub fn close(&mut self) {
         self.open.clear();
+        self.dressed.clear();
     }
 
     fn source(&mut self, game: GameId, folder: PathBuf) -> Option<&mut (dyn Source + 'static)> {

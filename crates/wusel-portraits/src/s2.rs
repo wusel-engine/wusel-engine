@@ -39,14 +39,19 @@ pub fn standing(person: Person, nation: Nation) -> SettlerInfo {
 }
 
 pub struct Second {
-    look: S2Look,
+    look: Box<dyn Look>,
     color: [u8; 3],
 }
 
 impl Second {
     pub fn open(folder: &Path, color: [u8; 3]) -> Result<Self, String> {
         let look = S2Look::open(folder, Landscape::Greenland).map_err(|e| format!("{e:#}"))?;
-        Ok(Self { look, color })
+        Ok(Self::with(look, color))
+    }
+
+    /// In the graphics of another game.
+    pub fn with(look: impl Look + 'static, color: [u8; 3]) -> Self {
+        Self { look: Box::new(look), color }
     }
 }
 
