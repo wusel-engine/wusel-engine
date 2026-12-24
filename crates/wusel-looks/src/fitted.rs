@@ -4,10 +4,11 @@
 //! whose fields are smaller and whose ground has other numbers.
 
 use std::sync::Arc;
-use wusel_formats_s2::content::{Building, Good, Nation};
+use wusel_formats_s1::content::object;
+use wusel_formats_s2::content::{Building, Good, MapPicture, Nation, map};
 use wusel_view_s2::look::{
     BuildingInfo, Door, FireInfo, FlagKind, GoodPlace, Ground, GroundTexture, Image, Look, Mapping, MarkInfo, Moment,
-    NatureInfo, Parts, PictureId, SettlerInfo, ShipInfo, ShotInfo,
+    NatureInfo, Parts, PictureId, SettlerInfo, ShipInfo, ShotInfo, TreePhase,
 };
 
 /// How large things are on other land than that of Settlers II.
@@ -28,6 +29,30 @@ impl Sizes {
 /// For each kind of ground of Settlers I the one of Settlers II that is most like it: four
 /// waters, four meadows, three deserts, three mountains, snow.
 const FIRST_GROUND: [u8; 16] = [5, 5, 5, 5, 8, 9, 10, 15, 4, 7, 7, 1, 11, 12, 2, 2];
+
+/// What Settlers II has like an object of the land of Settlers I.
+fn like_first(object: usize) -> Option<NatureInfo> {
+    let lies = |n| NatureInfo::Decoration(MapPicture::Map(n));
+    let grown = |kind| NatureInfo::Tree { kind, phase: TreePhase::Grown };
+    let lying = |kind| NatureInfo::Tree { kind, phase: TreePhase::Lying };
+    Some(match u8::try_from(object).ok()? {
+        n @ object::PALM..object::WATER_TREE => grown(3 + n % 2),
+        object::WATER_TREE..32 => grown(1),
+        object::SANDSTONE | 81 => lies(511),
+        object::STUMP => lies(map::STUMP),
+        object::SMALL_STONE => lies(502),
+        85 => lies(555),
+        n @ (object::SKELETON | 87) => NatureInfo::Skeleton { kind: n % 2 },
+        object::WATER_STONE | 89 => lies(504),
+        object::CACTUS => lies(512),
+        91 => lies(513),
+        object::DEAD_TREE => lies(506),
+        object::FELLED_PINE..object::FELLED_TREE => lying(0),
+        object::FELLED_TREE..object::NEW_PINE => lying(1),
+        // a cross
+        _ => return None,
+    })
+}
 
 pub struct Fitted {
     look: Arc<dyn Look>,
@@ -167,7 +192,14 @@ impl Look for Fitted {
     }
 
     fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
-        sized(out, self.size(|s| s.nature), |out| self.look.nature(what, at, out))
+        let what = match what {
+            NatureInfo::Decoration(MapPicture::First(object)) => match like_first(*object) {
+                Some(like) => like,
+                None => return false,
+            },
+            what => *what,
+        };
+        sized(out, self.size(|s| s.nature), |out| self.look.nature(&what, at, out))
     }
 
     fn shot(&self, what: &ShotInfo, out: &mut Parts) -> bool {

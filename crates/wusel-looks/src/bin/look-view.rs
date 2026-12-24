@@ -76,7 +76,7 @@ fn main() -> Result<()> {
         4 => _ = looks.add(Box::new(S4Look::open(&folder("WUSEL_DATA")?, landscape, tribe)?)),
         _ => {}
     }
-    for group in Group::ALL.into_iter().filter(|g| only.is_none_or(|o| o == *g)) {
+    for group in Group::ALL.into_iter().filter(|g| game > 2 && only.is_none_or(|o| o == *g)) {
         looks.prefer(group, 1);
     }
     let mut scene = demo::from_map(&map, 41_300)?;
