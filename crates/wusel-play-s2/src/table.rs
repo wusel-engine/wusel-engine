@@ -558,10 +558,11 @@ impl Table {
         if let Some(outside) = outside {
             self.places.iter_mut().for_each(|p| p.outside = outside);
         }
-        match event {
-            E::ModifiersChanged(m) => self.typed.mods = m.state(),
-            E::KeyboardInput { event, is_synthetic: false, .. } if self.cheat_key(event) => return,
-            _ => {}
+        if let E::KeyboardInput { event, is_synthetic: false, .. } = event
+            && let Some((key, ch)) = wusel_input::window::pressed(event)
+            && self.cheat_key(key, ch)
+        {
+            return;
         }
         self.input.devices.window_event(event);
     }

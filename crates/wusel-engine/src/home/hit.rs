@@ -31,8 +31,12 @@ pub fn at_table(t: &mut Play, name: &str, (x, y): (f32, f32)) -> Result<()> {
     let held = || HELD.iter().filter(|h| c.mods.has(h.0)).map(|h| h.1);
     d.window(MOUSE, EventKind::Cursor { x, y, dx: 0.0, dy: 0.0 });
     held().for_each(|k| d.window(KEYBOARD, key(k, true)));
+    // (what a window gives the table first)
+    let ours = matches!(input, Input::Key(k) if t.cheat_key(k, k.us_char()));
+    let d = t.devices().context("nobody plays")?;
     for down in [true, false] {
         match input {
+            Input::Key(_) if ours => {}
             Input::Key(k) => d.window(KEYBOARD, key(k, down)),
             Input::Mouse(button) => d.window(MOUSE, EventKind::Button { button, down }),
             _ => bail!("neither a key nor a mouse button: {name}"),

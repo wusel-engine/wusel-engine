@@ -108,6 +108,11 @@ pub trait Table {
     fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
         None
     }
+    /// For the same tests: a key that goes down, before the devices hear of it. True: it was for the
+    /// cheats of the original.
+    fn cheat_key(&mut self, _key: wusel_input::key::Key, _ch: Option<char>) -> bool {
+        false
+    }
     /// From now on this device belongs to a seat.
     fn hand_out(&mut self, _seat: usize, _device: &str) {}
     /// Only this part of the window (x, y, width and height) is the table's;
@@ -409,6 +414,10 @@ impl Play {
 
     pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
         self.table.devices()
+    }
+
+    pub fn cheat_key(&mut self, key: wusel_input::key::Key, ch: Option<char>) -> bool {
+        self.table.cheat_key(key, ch)
     }
 
     /// What the savegame remembered of the people here.

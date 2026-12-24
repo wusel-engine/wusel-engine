@@ -284,6 +284,10 @@ impl Table for Screen {
         Some(&mut self.table.input.devices)
     }
 
+    fn cheat_key(&mut self, key: wusel_input::key::Key, ch: Option<char>) -> bool {
+        self.table.cheat_key(key, ch)
+    }
+
     fn spot(&self, seat: usize, at: (u16, u16)) -> Option<[f32; 2]> {
         self.table.spot(seat, at)
     }

@@ -5,8 +5,7 @@
 //! here is only what the people at this screen press and see.
 
 use wusel_input::device::KEYBOARD;
-use winit::event::{ElementState, KeyEvent};
-use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
+use wusel_input::key::{Key, Mods};
 use wusel_ui_s2::game::Point;
 
 /// How it is with one player: [`crate::Table::set_cheats`].
@@ -44,33 +43,22 @@ pub(crate) enum Pressed {
 #[derive(Default)]
 pub(crate) struct Typed {
     letters: String,
-    pub mods: ModifiersState,
 }
 
 impl Typed {
-    /// `on`: the cheats of whoever has the keyboard are on.
-    pub fn key(&mut self, event: &KeyEvent, on: bool) -> Option<Pressed> {
-        if event.state != ElementState::Pressed || event.repeat {
-            return None;
-        }
-        let PhysicalKey::Code(code) = event.physical_key else { return None };
-        self.press(code, &event.logical_key, on)
-    }
-
-    fn press(&mut self, code: KeyCode, key: &Key, on: bool) -> Option<Pressed> {
-        const NUMBERS: [KeyCode; 6] =
-            [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
-        if on && self.mods.is_empty() && code == KeyCode::F7 {
+    /// A key goes down. `on`: the cheats of whoever has the keyboard are on.
+    fn press(&mut self, key: Key, ch: Option<char>, held: Mods, on: bool) -> Option<Pressed> {
+        const NUMBERS: [Key; 6] = [Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4, Key::Digit5, Key::Digit6];
+        if on && held == Mods::NONE && key == Key::F7 {
             return Some(Pressed::WholeMap);
         }
         if on
-            && self.mods == ModifiersState::ALT
-            && let Some(n) = NUMBERS.iter().position(|k| *k == code)
+            && held == Mods::ALT
+            && let Some(n) = NUMBERS.iter().position(|k| *k == key)
         {
             return Some(Pressed::Speed(n as f32 + 1.0));
         }
-        let Key::Character(text) = key else { return None };
-        self.letters.push_str(&text.to_lowercase());
+        self.letters.extend(ch?.to_lowercase());
         let longest = WORDS.iter().map(|w| w.len()).max().unwrap_or(0);
         while self.letters.chars().count() > longest {
             self.letters.remove(0);
@@ -106,8 +94,9 @@ impl crate::Table {
         Ok(())
     }
 
-    /// A key of the window. True: it was for the cheats.
-    pub(crate) fn cheat_key(&mut self, event: &KeyEvent) -> bool {
+    /// A key of the window goes down, before the devices hear of it; `ch`: what it types.
+    /// True: it was for the cheats.
+    pub fn cheat_key(&mut self, key: Key, ch: Option<char>) -> bool {
         if self.is_typing() {
             self.typed.forget();
             return false;
@@ -119,7 +108,8 @@ impl crate::Table {
         if !now.allowed {
             return false;
         }
-        let Some(pressed) = self.typed.key(event, now.on) else { return false };
+        let held = Mods::ALL.iter().filter(|m| self.input.devices.holds(m.0)).fold(Mods::NONE, |all, m| all.with(m.0));
+        let Some(pressed) = self.typed.press(key, ch, held, now.on) else { return false };
         self.out.push(match pressed {
             Pressed::Word => crate::Out::Cheat { player, cheat: Cheat::Switch(!now.on) },
             Pressed::WholeMap => crate::Out::Cheat { player, cheat: Cheat::Sight(!now.sight) },
@@ -134,23 +124,11 @@ impl crate::Table {
 mod tests {
     use super::*;
 
-    fn code(c: char) -> KeyCode {
-        use KeyCode::*;
-        match c.to_ascii_lowercase() {
-            'w' => KeyW,
-            'i' => KeyI,
-            'n' => KeyN,
-            't' => KeyT,
-            'e' => KeyE,
-            _ => KeyR,
-        }
-    }
-
     #[test]
     fn a_word_without_a_line() {
         let mut t = Typed::default();
         let mut say = |text: &str| {
-            text.chars().filter_map(|c| t.press(code(c), &Key::Character(c.to_string().into()), false)).collect::<Vec<_>>()
+            text.chars().filter_map(|c| t.press(Key::KeyA, Some(c), Mods::NONE, false)).collect::<Vec<_>>()
         };
         assert_eq!(say("WINTE"), []);
         assert_eq!(say("R"), [Pressed::Word]);
@@ -158,10 +136,9 @@ mod tests {
         assert_eq!(say("wwinter"), [Pressed::Word]);
         assert_eq!(say("winer"), []);
         let mut t = Typed::default();
-        let f7 = Key::Named(winit::keyboard::NamedKey::F7);
-        assert_eq!(t.press(KeyCode::F7, &f7, false), None);
-        assert_eq!(t.press(KeyCode::F7, &f7, true), Some(Pressed::WholeMap));
-        t.mods = ModifiersState::ALT;
-        assert_eq!(t.press(KeyCode::Digit3, &Key::Character("3".into()), true), Some(Pressed::Speed(3.0)));
+        assert_eq!(t.press(Key::F7, None, Mods::NONE, false), None);
+        assert_eq!(t.press(Key::F7, None, Mods::NONE, true), Some(Pressed::WholeMap));
+        assert_eq!(t.press(Key::F7, None, Mods::SHIFT, true), None);
+        assert_eq!(t.press(Key::Digit3, Some('3'), Mods::ALT, true), Some(Pressed::Speed(3.0)));
     }
 }
