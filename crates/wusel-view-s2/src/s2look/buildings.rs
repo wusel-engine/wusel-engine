@@ -57,6 +57,10 @@ fn mast(art: &Art) -> Option<(f32, f32)> {
         (Manner::S2Vikings, Own::HighTower) => (-12.0, -79.0),
         (Manner::S2Vikings, Own::Sentry) => (-13.0, -72.0),
         (Manner::S2Nubians, Own::Citadel) => (-16.0, -90.0),
+        (Manner::S2Nubians, Own::HighTower) => (-1.0, -98.0),
+        (Manner::S2Nubians, Own::Sentry) => (-15.0, -70.0),
+        (Manner::S2Japanese, Own::Outpost) => (8.0, -75.0),
+        (Manner::S2Japanese, Own::HighTower) => (2.0, -107.0),
         _ => return None,
     })
 }
