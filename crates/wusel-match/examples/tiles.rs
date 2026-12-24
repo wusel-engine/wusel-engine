@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A match on a map that is repeated, with a computer player on every place:
-//! `tiles <s1|s2|s3|s4|wl> <map> <2x2, 3x1m, …> [minutes of the game]`.
+//! `tiles <s1|s2|s3|s4|wl> <map> <2x2, 3x1m, …> [minutes of the game] [file]`.
 //! Prints how fast it runs, how many are still there, what it takes of memory, and a sum that
 //! has to be the same on every machine; at the end it is saved, loaded and played on.
+//! The file gets a match of Widelands as `wl-view` draws it.
 
 use std::path::Path;
 use std::time::Instant;
@@ -89,6 +90,9 @@ fn main() -> Result<(), String> {
                 (1..=m.players()).filter(|n| m.defeated(*n)).count(), m.players(), memory().0, m.state_hash()
             );
         }
+    }
+    if let (Some(file), Some(state)) = (rest.get(1), m.wl()) {
+        std::fs::write(file, state.save()).map_err(|e| e.to_string())?;
     }
     let clock = Instant::now();
     let bytes = m.to_bytes();
