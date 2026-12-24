@@ -531,8 +531,7 @@ impl Ui {
     /// A picture of the application is there now, `w` by `h` pixels.
     pub fn picture(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
         let pic = pic.into();
-        self.art.packed.forget(pic);
-        self.art.small.remove(&pic);
+        self.art.packed.forget(pic, (w, h));
         self.art.known.insert(pic, (w, h, self.now));
         self.stir();
     }

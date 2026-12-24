@@ -121,9 +121,10 @@ impl Packed {
         self.0.contains_key(&pic)
     }
 
-    /// The application has another picture of this name.
-    pub fn forget(&mut self, pic: Pic) {
-        self.0.remove(&pic);
+    /// The application has another picture of this name. (If it only says how large
+    /// this one is, nothing changes.)
+    pub fn forget(&mut self, pic: Pic, (w, h): (f32, f32)) {
+        self.0.retain(|p, o| *p != pic || (o.picture.w as f32, o.picture.h as f32) == (w, h));
     }
 
     /// These are to be seen now. The answer: those that were not on the card.
