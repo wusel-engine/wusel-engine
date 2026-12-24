@@ -30,6 +30,7 @@ game from the player's own installation.
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Every rules crate and `wusel-match` has its own `save_layout.rs` |
 | `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |
 | `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
+| `crates/wusel-files` | Writes files so that everybody finds either the old or the new one, also with several threads and programs at once. Use it for all that is written more than once (settings, progress, savegames, caches) |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
@@ -70,6 +71,10 @@ with an installation they run too (`WUSEL_DATA=<game folder>`).
 without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
+`--no-world` leaves out the land and everybody on it, on the screen too: for
+computers with a weak graphics card and to try the interface. The option
+`debug_view` puts a page over a match (ticks, times, pictures, memory, seed and
+checksum, what is under the pointer; Ctrl+F3 hides it).
 `--repeat 2x3` plays the map that often side by side with somebody on every
 place (`2x3m`: every other copy mirrored); `wusel_match::repeat` makes such
 land for all games, and `wusel_map::memory` says how much memory it takes: a

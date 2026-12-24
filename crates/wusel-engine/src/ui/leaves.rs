@@ -5,7 +5,7 @@
 
 use super::Ui;
 use crate::painter::own_control;
-use wusel_formats::guidat::{Container, Control, GuiDat};
+use wusel_formats::guidat::{Container, GuiDat};
 
 /// Rows of a page.
 pub(super) const ROWS: usize = 8;

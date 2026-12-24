@@ -314,16 +314,12 @@ impl Table {
     }
 
     /// The line that turns to the other players, if `n` are more than the page has lines for.
-    fn others(&self, look: &Look, n: usize, st: &mut HashMap<u16, MCtl>) {
-        for id in [WHICH, BACK, NEXT] {
-            st.insert(id, hidden(n <= LINES));
-        }
-        if n > LINES {
-            let last = (look.first + LINES).min(n);
-            st.insert(WHICH, MCtl { font: Some(3), ..said(format!("{}-{last} / {n}", look.first + 1)) });
-            st.insert(BACK, MCtl { disabled: look.first == 0, ..MCtl::default() });
-            st.insert(NEXT, MCtl { disabled: last == n, ..MCtl::default() });
-        }
+    fn others(&self, look: &Look, n: usize) -> [(u16, MCtl); 3] {
+        let last = (look.first + LINES).min(n);
+        let which = MCtl { font: Some(3), ..said(format!("{}-{last} / {n}", look.first + 1)) };
+        let button = |end: bool| MCtl { disabled: end, ..MCtl::default() };
+        let all = [(WHICH, which), (BACK, button(look.first == 0)), (NEXT, button(last == n))];
+        all.map(|(id, c)| (id, MCtl { hidden: n <= LINES, ..c }))
     }
 
     /// A key turns the page: one line or a page up or down, to the first or the last.
@@ -430,7 +426,7 @@ impl Table {
         for (id, n) in (2663..).zip(heads) {
             st.insert(id, shown(n));
         }
-        self.others(look, self.lines.len(), &mut st);
+        st.extend(self.others(look, self.lines.len()));
         let best = self.lines.iter().map(|l| l.account.score).max().unwrap_or(0);
         for i in 0..LINES as u16 {
             let Some(l) = self.lines.get(look.first + usize::from(i)) else {
@@ -492,7 +488,7 @@ impl Table {
         } else {
             self.lines.iter().skip(look.first).take(LINES).cloned().collect()
         };
-        self.others(look, if look.second { sides.len() } else { self.lines.len() }, &mut st);
+        st.extend(self.others(look, if look.second { sides.len() } else { self.lines.len() }));
         let all: Vec<[u32; 7]> = if look.second { sides.iter().map(|l| l.stock).collect() } else { self.lines.iter().map(|l| l.stock).collect() };
         for i in 0..LINES {
             let id = i as u16;

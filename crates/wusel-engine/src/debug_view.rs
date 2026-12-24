@@ -11,7 +11,7 @@ use crate::scene::Scene;
 use crate::session::Session;
 use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use crate::text::{Align, TextRenderer};
-use crate::{memory, options, painter, signals, tr};
+use crate::{memory, options, painter, signals};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;

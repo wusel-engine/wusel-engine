@@ -186,6 +186,14 @@ impl Demo {
         }
     }
 
+    /// Computer players until there are `count` players.
+    pub fn crowd(&mut self, count: usize) {
+        for n in self.players.len()..count {
+            let like = self.players[n % 4].clone();
+            self.players.push(Player { name: format!("Computer {n}"), color: wusel_players::color::color(n), computer: true, ..like });
+        }
+    }
+
     /// With everything the addons bring.
     pub fn with_addons() -> Self {
         let mut demo = Self::new();
