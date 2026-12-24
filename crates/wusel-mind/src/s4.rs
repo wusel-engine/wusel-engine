@@ -44,6 +44,8 @@ const BIG_TEMPLE: u16 = 44;
 const COAL: usize = 1;
 const IRON: usize = 2;
 const LITTLE_ORE: u32 = 200;
+/// What lies in the squares, and who digs for it.
+const MINES: [(usize, u16); 4] = [(COAL, building::COALMINE), (IRON, building::IRONMINE), (3, building::GOLDMINE), (5, building::STONEMINE)];
 /// Before that everybody has something better to do.
 const SCOUT_FROM: u32 = 4 * 60;
 
@@ -219,11 +221,16 @@ impl Body {
         }
     }
 
-    /// There is hardly any coal or iron in the land it has seen and that is not somebody else's.
+    /// There is hardly any coal or iron in the land it has seen and that is not somebody else's;
+    /// or a mine has found no place in its own land, and it knows of none outside.
     fn lacks_ore(&self, g: &Game, own: &PlayerAi) -> bool {
         let squares = &g.ai.res;
-        let free = |i: i32, s: &wusel_game::ai::SqStat| s.owners().all(|o| o == self.player) && own.has_seen(g, (i % squares.w, i / squares.w));
-        [COAL, IRON].iter().any(|&k| (0i32..).zip(&squares.sq).filter(|(i, s)| s.res[k] > 0 && free(*i, s)).map(|(_, s)| u32::from(s.res[k])).sum::<u32>() < LITTLE_ORE)
+        let known = |k: usize, outside: bool| -> u32 {
+            let counts = |i: i32, s: &wusel_game::ai::SqStat| s.owners().all(|o| !outside && o == self.player) && own.has_seen(g, (i % squares.w, i / squares.w));
+            (0i32..).zip(&squares.sq).filter(|(i, s)| s.res[k] > 0 && counts(*i, s)).map(|(_, s)| u32::from(s.res[k])).sum()
+        };
+        let has_no_place = |mine: u16| own.without_place().any(|t| t == mine);
+        MINES.iter().any(|&(k, mine)| (k == COAL || k == IRON) && known(k, false) < LITTLE_ORE || has_no_place(mine) && known(k, true) < LITTLE_ORE)
     }
 
     /// As long as it knows no enemy, one soldier walks through the unknown, first away from
@@ -243,6 +250,11 @@ impl Body {
             Some((e.pos, u.dest))
         };
         let scout = self.memory.scout.filter(|s| place(s.id, s.uid).is_some());
+        // (from where one does not come back nobody else goes)
+        let fell = |s: &Scout| g.entities.get(s.id).is_none_or(|e| !e.alive || e.uid != s.uid);
+        if scout.is_none() && let Some(goal) = self.memory.scout.take().filter(fell).and_then(|s| s.goal) {
+            self.memory.in_vain.push(goal);
+        }
         let someone = || {
             let all = g.mil.units.iter().filter(|(id, u)| place(**id, u.uid).is_some());
             // the least valuable one
