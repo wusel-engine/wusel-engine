@@ -249,15 +249,21 @@ pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
     with_letters(named(rows(l.id, items.len(), high, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
 }
 
+/// The same for lines that stand alone: letters are rounded up on some screens, and nothing beside them hides that.
+fn answer_size(l: &Items, w: f32, finger: f32) -> (f32, f32) {
+    let (room, high) = line_size(l, w, finger);
+    (room, if high > 62.0 { high + 5.0 } else { high }.max(finger))
+}
+
 /// A few lines that are all seen, `gap` between two of them, and how high they are.
 pub fn answers(l: &Items, w: f32, finger: f32, gap: f32) -> (Node, f32) {
-    let (room, high) = line_size(l, w, finger);
-    let line = |(n, i): (usize, &Item)| line(i, l.chosen == Some(n), room).wide().height(Len::Units(high.max(finger)));
+    let (room, high) = answer_size(l, w, finger);
+    let line = |(n, i): (usize, &Item)| line(i, l.chosen == Some(n), room).wide().height(Len::Units(high));
     (column(l.items.iter().enumerate().map(line).collect()).gap(gap), answers_h(l, w, finger, gap))
 }
 
 pub fn answers_h(l: &Items, w: f32, finger: f32, gap: f32) -> f32 {
-    l.items.len() as f32 * (line_size(l, w, finger).1.max(finger) + gap) - gap + uneven(l.items.len())
+    l.items.len() as f32 * (answer_size(l, w, finger).1 + gap) - gap + uneven(l.items.len())
 }
 
 /// Every line and every space is rounded to whole pixels: so much higher can `n` lines be.

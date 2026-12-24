@@ -23,6 +23,9 @@ pub use wusel_ui::page::Stand;
 #[derive(Default)]
 pub struct World {
     pub version: String,
+    /// The number of the rules of each game: who has the same can play together, whatever their
+    /// releases are.
+    pub rules: Vec<(GameId, String)>,
     /// Of the texts in the catalogue.
     pub language: Language,
     pub can: Can,
@@ -240,6 +243,26 @@ pub struct Replay {
     pub kept: bool,
     /// As in [`Save`].
     pub picture: Option<Picture>,
+    /// Another release made it, and only that one can show it.
+    pub needs: Option<Needs>,
+}
+
+/// A match or a replay is of a release whose rules or messages are not ours.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Needs {
+    /// That release.
+    pub version: String,
+    pub way: Way,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Way {
+    /// It can be brought here, beside this one (`Out::OtherRelease`).
+    Fetch,
+    /// It is here already.
+    Here,
+    /// There is no way from here: what to do instead, ready to read.
+    Instead(String),
 }
 
 /// Who may join a match.
@@ -270,6 +293,8 @@ pub struct Lobby {
     /// The host has left the page of the match to look for something else to
     /// play. The room stays open meanwhile.
     pub chooses: bool,
+    /// What a guest needs if the setup says that the rules here are others (`Problem::Release`).
+    pub needs: Option<Needs>,
 }
 
 /// How far something with a network behind it is.
@@ -462,6 +487,8 @@ pub struct Room {
     pub modded: bool,
     pub watchable: bool,
     pub running: bool,
+    /// Only another release can take part.
+    pub needs: Option<Needs>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
