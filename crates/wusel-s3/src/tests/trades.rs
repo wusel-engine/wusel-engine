@@ -354,3 +354,37 @@ fn targets_need_the_option() {
     };
     assert_eq!(play(false), play(true));
 }
+
+/// People who stand about on his field and all around him do not keep a farmer there: they make
+/// room, and he goes on with his work. (Friends of another player do too.)
+#[test]
+fn a_farmer_in_a_crowd() {
+    let kind = BuildingKind::Farm;
+    for player in [0, 1] {
+        let (mut s, farm, store) = workshop(People::Roman, kind);
+        s.players[1].team = 0;
+        assert!(run_until(&mut s, 60, |s| s.buildings.get(farm).unwrap().worker.is_some()));
+        let farmer = s.buildings.get(farm).unwrap().worker.unwrap();
+        let sows = |s: &State| s.movables.get(farmer).is_some_and(|m| m.action == crate::kinds::Action::Action2);
+        for round in 0..3 {
+            assert!(run_until(&mut s, 200, sows), "{round}: he sows");
+            let field = s.movables.get(farmer).unwrap().pos;
+            let crowd = s
+                .with(|w| {
+                    let free = |w: &World<'_>, p: Pos| !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody;
+                    let places: Vec<Pos> = crate::geo::rings(field, 1, 3).filter(|&p| free(w, p)).collect();
+                    places.into_iter().map(|p| w.add_movable(MovableKind::Swordsman1, player, p)).collect::<Vec<_>>()
+                })
+                .unwrap();
+            assert!(crowd.len() >= 20, "{}", crowd.len());
+            let home = |s: &State| !s.movables.get(farmer).unwrap().visible;
+            assert!(run_until(&mut s, 60, home), "{round}: he cannot leave {field:?}: {:?}", s.movables.get(farmer));
+            check(&mut s);
+            s.with(|w| crowd.into_iter().for_each(|id| w.vanish(id)));
+        }
+        assert!((0..1200).any(|_| {
+            run(&mut s, 1);
+            stored(&mut s, store, &[Good::Crop]) > 0
+        }));
+    }
+}

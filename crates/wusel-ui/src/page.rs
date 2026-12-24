@@ -31,9 +31,15 @@ pub struct Page {
     /// The game and tribe somebody played last, such as `s4-1` for the Vikings;
     /// empty: nothing yet. For skins that show it.
     pub folk: Rc<str>,
+    /// Choices with so much behind them that their arrows only go through a few: pressing the name
+    /// between them is a `What::Press`, and the page opens a list of all. No skin has to care.
+    pub opens: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
 }
+
+/// About as wide as a small sign: spaces that stay with their word.
+pub(crate) const SIGN_ROOM: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
 
 /// The id of the button that leads back.
 pub const BACK: Id = crate::node::id("back");
@@ -208,6 +214,34 @@ impl Page {
 
     pub fn hint(mut self, a: Action, word: &str) -> Page {
         self.hints.push((a, word.into()));
+        self
+    }
+
+    /// The same page with room for a sign behind the names of the choices that open something: whoever
+    /// asks how wide a name is, a skin too, hears it with that.
+    pub(crate) fn with_room_for_signs(mut self) -> Page {
+        let wider = |names: &mut Vec<Rc<str>>| names.iter_mut().for_each(|n| *n = format!("{n}{SIGN_ROOM}").into());
+        for p in &mut self.parts {
+            match &mut p.body {
+                Body::Pick(k) if self.opens.contains(&k.id) => wider(&mut k.names),
+                Body::Options(all) if all.iter().any(|e| self.opens.contains(&e.id)) => {
+                    let mut new = all.to_vec();
+                    for e in new.iter_mut().filter(|e| self.opens.contains(&e.id)) {
+                        if let Value::Choice { names, .. } = &mut e.value {
+                            wider(names);
+                        }
+                    }
+                    *all = new.into();
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// This choice opens something, see [`Page::opens`].
+    pub fn opening(mut self, id: impl Into<Id>) -> Page {
+        self.opens.push(id.into());
         self
     }
 

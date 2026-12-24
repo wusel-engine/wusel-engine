@@ -570,6 +570,7 @@ impl Table {
                 }
                 let eyes = &self.viewers[place.viewer].eyes;
                 let (width, height) = minimap::size(eyes);
+                let begun = std::time::Instant::now();
                 let dressed = self.viewers[place.viewer].dressed.as_ref().filter(|_| !self.closet.is_plain());
                 let other = dressed.and_then(Dressed::colors);
                 let colors = other.as_deref().unwrap_or(self.view.colors());
@@ -577,6 +578,7 @@ impl Table {
                 for m in marks {
                     m.draw(&mut rgba, (width, height), [f32::from(m.at.0) * 2.0 + f32::from(m.at.1 & 1), m.at.1.into()], true, 1.0);
                 }
+                log::debug!("the small map took {:?}", begun.elapsed());
                 self.art.put(w.id, 0, Picture { width, height, rgba });
             }
         }

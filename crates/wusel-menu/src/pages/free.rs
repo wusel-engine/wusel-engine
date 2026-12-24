@@ -562,8 +562,8 @@ impl Menu {
                 out.push(Entry { off: false, ..entry("repeat", "repeat", Value::Press(times.into())) });
             }
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
-                let names = self.world.presets.iter().map(|p| self.preset_name(p).into()).collect();
-                out.push(entry("rules-preset", "rules-word", Value::Choice { names, at: self.world.preset }));
+                let few = self.preset_pick();
+                out.push(entry("rules-preset", "rules-word", Value::Choice { names: few.names, at: few.at }));
             }
             if let Some(wl) = &s.wl {
                 let choice = |all: Vec<u8>, names: &[&str], what: &str, at: u8| Value::Choice {
@@ -640,7 +640,7 @@ impl Menu {
         };
         p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
         if let Some(s) = &w.setup {
-            p = p.with("rules", Body::Options(self.free_rules(s).into()));
+            p = p.with("rules", Body::Options(self.free_rules(s).into())).opening("rules-preset");
         }
         let doors = self.door_names();
         if w.host() && doors.len() > 1 {
@@ -743,7 +743,8 @@ impl Menu {
             (What::Press, _) if name.starts_with("tribe:") || name.starts_with("team:") => {
                 self.over(ui, Some(seat), Place::At(e.id), Over::Choose(name.into(), seat));
             }
-            (What::Choose(n), "rules-preset") => self.use_preset(*n),
+            (What::Choose(n), "rules-preset") => self.step_preset(*n),
+            (What::Press, "rules-preset") => self.choose_preset(ui, false),
             (What::Choose(n), "tribes-of") => self.play_with(ui, *n),
             (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
             (What::Choose(n), "wl-goal") => self.change_wl(|w| w.goal = w.goals().get(*n).copied().unwrap_or(w.goal)),

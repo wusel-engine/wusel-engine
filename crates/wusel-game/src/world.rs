@@ -47,6 +47,16 @@ pub mod ground {
     pub const DUSTY_PATH: u8 = 0x1C;
     pub const PAVED_PATH: u8 = 0x1D;
     pub const GRASS: u8 = 0x10;
+
+    /// Grass or a path (`new`) may lie beside this ground: there are pictures in which one
+    /// runs into the other.
+    pub fn goes_beside(new: u8, other: u8) -> bool {
+        match new {
+            DUSTY_PATH | PAVED_PATH => matches!(other, GRASS | DUSTY_PATH | PAVED_PATH),
+            GRASS => matches!(other, 0x10 | 0x11 | 0x12 | 0x14 | 0x15 | 0x17 | 0x19 | 0x1C | 0x1D | 0x30 | 0x60..=0x63 | 0x72),
+            _ => new == other,
+        }
+    }
 }
 
 /// Move-cost classes.
@@ -314,6 +324,22 @@ impl World {
         }
     }
 
+    /// The ground of a cell may turn into grass or a path (`new`) only where it goes with all
+    /// six neighbours. So a site on a beach or in a desert keeps its ground, and paths end
+    /// before they reach other ground than grass.
+    pub fn may_become(&self, p: Pos, new: u8) -> bool {
+        (0..6).map(|d| p.step(d)).all(|n| !self.inside(n) || ground::goes_beside(new, self.ground[self.idx(n)]))
+    }
+
+    /// Bare earth, where builders have trodden or dug.
+    pub fn bare_earth(&mut self, p: Pos) {
+        let i = self.idx(p);
+        if self.ground[i] != ground::DUSTY_PATH && self.may_become(p, ground::DUSTY_PATH) {
+            self.ground[i] = ground::DUSTY_PATH;
+            self.ground_changed(i);
+        }
+    }
+
     fn set_road(&mut self, i: usize, class: u8, g: u8) {
         if self.walk[i] & 7 == cost::REPELLED {
             return;
@@ -321,7 +347,7 @@ impl World {
         self.walk[i] = (self.walk[i] & !7) | class;
         // the road texture only replaces ground of the same properties (e.g.
         // not the slow grass→mountain edge): pathfinding tiles stay valid
-        if self.ground[i] != g && ground::props(self.ground[i]) == ground::props(g) {
+        if self.ground[i] != g && ground::props(self.ground[i]) == ground::props(g) && self.may_become(self.pos(i), g) {
             self.ground[i] = g;
             self.ground_changed(i);
         }
@@ -365,6 +391,40 @@ pub(crate) mod tests {
         assert!(w.inside(Pos::new(11, 6)) && !w.inside(Pos::new(6, 7)) && !w.inside(Pos::new(-1, 0)));
         assert!(w.near_edge(Pos::new(5, 5), 2) && !w.near_edge(Pos::new(5, 4), 2));
         assert_eq!(w.squares(5), (3, 2));
+    }
+
+    #[test]
+    fn earth_stays_away_from_sand() {
+        // grass with a beach (column 6) and an edge of rock (column 0)
+        let mut w = world(12, 8, Edge::End);
+        for i in 0..w.cells() {
+            w.ground[i] = match w.pos(i).x {
+                0 => 0x11,
+                6 => 0x30,
+                _ => ground::GRASS,
+            };
+        }
+        for i in 0..w.cells() {
+            w.bare_earth(w.pos(i));
+        }
+        for i in 0..w.cells() {
+            let p = w.pos(i);
+            let earth = matches!(p.x, 2..=4 | 8..=11);
+            assert_eq!(w.ground[i] == ground::DUSTY_PATH, earth, "{p:?}");
+            // everything lies beside something it goes with
+            for n in (0..6).map(|d| p.step(d)).filter(|&n| w.inside(n)) {
+                let (a, b) = (w.ground[i], w.ground[w.idx(n)]);
+                assert!(a == b || ground::goes_beside(a, b) || ground::goes_beside(b, a), "{a} beside {b}");
+            }
+        }
+        // a road over it has the speed of a road, but its picture only on the earth and grass
+        let (road, sand) = (Pos::new(3, 4), Pos::new(5, 4));
+        for _ in 0..15 {
+            w.increase_walk_count(road);
+            w.increase_walk_count(sand);
+        }
+        assert_eq!((w.move_class(road), w.ground[w.idx(road)]), (cost::PAVED, ground::PAVED_PATH));
+        assert_eq!((w.move_class(sand), w.ground[w.idx(sand)]), (cost::PAVED, ground::GRASS));
     }
 
     /// Every cell of a wrapping map has six different neighbours, and each
