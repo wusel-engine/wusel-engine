@@ -54,6 +54,7 @@ fn no_seam_without_an_edge() {
                         corners.sort_unstable();
                         there.sort_unstable();
                         let on_line = mirrored && corners.windows(2).any(|c| c[0] == c[1]);
+                        // (such a one is like the triangle beside it)
                         assert!(corners == there || on_line && corners.iter().all(|c| there.contains(c)), "{here}, triangle {second}: {corners:?} {there:?}");
                     }
                 }
@@ -158,4 +159,48 @@ fn teams_of_every_copy() {
     let out = document(&doc, Repeat::new(2, 1)).unwrap().doc;
     assert_eq!(out.info.setups[0].places, [(0, 0), (1, 2), (0, 1), (2, 0), (3, 2), (2, 1)]);
     assert_eq!(out.info.title, "Isle 2 × 1");
+}
+
+/// The land of an island of Settlers II reaches every copy, and everything
+/// is still the same in each.
+#[test]
+fn an_isthmus_to_every_copy() {
+    // (in the greenland of Settlers II 8 is meadow, 5 water, 2 snow)
+    let island = |snow: bool| {
+        let mut doc = Document::new(Game::S2, 0, 64, 48).unwrap();
+        let grid = doc.grid();
+        for i in 0..grid.len() {
+            let (x, y) = grid.xy(i);
+            let land = (14..50).contains(&x) && (9 + x / 8..36).contains(&y);
+            for l in [Layer::Ground, Layer::Ground2] {
+                doc.put(l, i, if land { 8 } else if snow { 2 } else { 5 });
+            }
+            doc.put(Layer::Height, i, if land { 12 + x % 3 } else if snow { 30 } else { 10 });
+        }
+        let mut e = Editor::new(doc);
+        e.place_start(0, 20 * 64 + 20).unwrap();
+        e.place_start(1, 30 * 64 + 42).unwrap();
+        e.into_doc()
+    };
+    for (snow, doc) in [(false, island(false)), (true, island(true))] {
+        for (across, down, mirrored) in [(2, 1, false), (1, 3, false), (3, 3, false), (2, 2, true), (3, 1, true), (4, 3, true)] {
+            let here = format!("{across}×{down} mirrored: {mirrored}, snow: {snow}");
+            let out = document(&doc, Repeat { across, down, mirrored }).unwrap();
+            assert_eq!(out.joined, Joined::ByLand, "{here}");
+            let new = &out.doc;
+            let lands = Lands::of(new);
+            let grid = new.grid();
+            let starts: Vec<u32> = new.info.players.iter().filter_map(|p| p.start).map(|(x, y)| lands.number[grid.index(x, y).unwrap()]).collect();
+            assert_eq!(starts.len(), usize::from(across * down) * 2, "{here}");
+            assert!(starts.iter().all(|&n| n == starts[0] && n != 0), "{here}: {starts:?}");
+            // what a point is, it is in all copies
+            let mut first = vec![None; doc.cells()];
+            for j in 0..new.cells() {
+                let (_, i) = out.layout.source(j);
+                let here_now = (new.get(Layer::Height, j), new.get(Layer::Object, j));
+                assert_eq!(*first[i].get_or_insert(here_now), here_now, "{here}");
+            }
+            assert_eq!(document(&doc, Repeat { across, down, mirrored }).unwrap().doc, *new);
+        }
+    }
 }

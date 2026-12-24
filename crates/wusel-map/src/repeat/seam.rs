@@ -9,7 +9,7 @@
 //! the narrowest places. Every seam gets the same ones, so all copies stay as
 //! good as each other.
 
-use super::{Layout, Repeat, lay};
+use super::{Layout, Repeat, lay, trees};
 use crate::Result;
 use crate::brush::{Random, noise};
 use crate::doc::{Document, Layer};
@@ -17,7 +17,6 @@ use crate::edit::Editor;
 use crate::grid::{Grid, Hex, hex};
 use crate::heights;
 use crate::land::{Lands, walkable};
-use crate::names::ObjectKind;
 use crate::rings::Grow;
 use crate::terrain::{BEACH, DEEP, GRASS, Kind, kinds};
 use crate::tools::Tool;
@@ -262,18 +261,6 @@ fn build(doc: &Document, cut: [u16; 4], pair: Repeat, bridges: &[(Hex, Hex)]) ->
     e.commit();
     debug_assert_eq!(names, doc.names.len(), "the trees of the map have a name already");
     Ok(changes)
-}
-
-/// The three most frequent trees of the map.
-fn trees(doc: &Document) -> Vec<String> {
-    let kinds = crate::tidy::object_kinds(doc);
-    let mut count = vec![0usize; kinds.len()];
-    for &o in doc.layer(Layer::Object) {
-        count[usize::from(o)] += 1;
-    }
-    let mut all: Vec<usize> = (1..kinds.len()).filter(|&n| kinds[n] == ObjectKind::Tree && count[n] > 0).collect();
-    all.sort_unstable_by_key(|&n| (std::cmp::Reverse(count[n]), n));
-    all.into_iter().take(3).map(|n| doc.names.get(n as u16).to_owned()).collect()
 }
 
 /// The middle line of a bridge and how wide it is there: narrow in the

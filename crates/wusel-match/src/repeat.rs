@@ -10,14 +10,17 @@
 use crate::ai::Computer;
 use crate::setup::{COLORS, MapData, Place, Setup, Tribe, s1_parties, usual_color};
 use crate::starts::{Kind, Node, Spots};
-use crate::{GameId, Rulebook};
+use crate::{GameId, Rulebook, files};
 use serde::{Deserialize, Serialize};
 use wusel_formats_s2::Map as S2Map;
 use wusel_formats_s3::map::MapFile as S3Map;
 use wusel_formats_wl::map::{Immovable, Map as WlMap};
-use wusel_map::doc::Document;
+use wusel_formats_wl::model::TerrainKind;
+use wusel_map::doc::{Document, Game};
 use wusel_map::formats;
+use wusel_map::repeat::isthmus::Isle;
 use wusel_map::repeat::{self, Layout, Repeat as Times};
+use wusel_map::terrain::Kind as Floor;
 
 /// The part of a [`Setup`] about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +118,7 @@ impl MapData {
         let times = repeat.times();
         let many = |doc: wusel_map::Result<Document>| -> Result<Vec<u8>, String> {
             let doc = doc.map_err(|e| text(&e))?;
-            let large = repeat::document(&doc, times).map_err(|e| text(&e))?;
+            let large = repeat::document_for(&doc, times, repeat.places.len()).map_err(|e| text(&e))?;
             drop(doc);
             formats::for_playing(&large.doc).map_err(|e| text(&e))
         };
@@ -123,7 +126,7 @@ impl MapData {
             MapData::S4(m) => MapData::S4(Box::new(wusel_formats::map::MapFile::parse(many(formats::read(m.data.clone()))?).map_err(|e| text(&e))?)),
             MapData::S3(m) => MapData::S3(Box::new(S3Map::parse(many(formats::read(m.bytes().to_vec()))?).map_err(|e| text(&e))?)),
             MapData::S2(m) => MapData::S2(Box::new(S2Map::parse(&many(formats::of_s2(m))?).map_err(|e| text(&e))?)),
-            MapData::Wl(m) => MapData::Wl(Box::new(widelands(m, times)?)),
+            MapData::Wl(m) => MapData::Wl(Box::new(widelands(m, times, repeat.places.len())?)),
             MapData::S1(world) => {
                 let (across, down) = world.size.repeat();
                 let times = across.checked_mul(repeat.across).zip(down.checked_mul(repeat.down));
@@ -151,12 +154,62 @@ fn has_script(map: &MapData) -> bool {
     }
 }
 
+/// A way from every copy to the next, if nobody could leave them on foot:
+/// `None` if nothing has to change.
+fn joined(map: &WlMap, times: Times) -> Result<Option<WlMap>, String> {
+    let data = files::widelands()?.data.clone();
+    let kind = |name: &String| {
+        data.terrains.iter().find(|t| t.name == *name).map(|t| match t.kind {
+            TerrainKind::Arable => Floor::Grass,
+            TerrainKind::Walkable => Floor::Desert,
+            TerrainKind::Mineable => Floor::Mountain,
+            TerrainKind::Water => Floor::Water,
+            TerrainKind::Unwalkable => Floor::Swamp,
+            TerrainKind::Unreachable => Floor::Lava,
+        })
+    };
+    let (right, down): (Vec<u16>, Vec<u16>) = map.terrains.iter().map(|t| (t[0], t[1])).unzip();
+    let heights: Vec<u16> = map.heights.iter().map(|h| u16::from(*h)).collect();
+    let w = usize::from(map.info.width);
+    let index = |(x, y): (u16, u16)| usize::from(y) * w + usize::from(x);
+    let isle = Isle {
+        ground: Game::Widelands,
+        size: (map.info.width, map.info.height),
+        kinds: map.terrain_names.iter().map(kind).collect(),
+        // (first: the triangle below the node, second: the one at its right)
+        terrain: [&down, &right],
+        heights: &heights,
+        starts: map.starting_positions.iter().flatten().map(|p| index(*p)).collect(),
+        harbours: map.port_spaces.iter().map(|p| index(*p)).collect(),
+    };
+    let all = isle.joined(times).map_err(|e| e.to_string())?;
+    if all.is_empty() {
+        return Ok(None);
+    }
+    let mut out = map.clone();
+    let mut new = vec![false; map.terrains.len()];
+    for dug in &all {
+        for &(i, second, terrain) in &dug.triangles {
+            out.terrains[i][usize::from(!second)] = terrain;
+            new[i] = true;
+        }
+        for &(i, h) in &dug.heights {
+            out.heights[i] = h as u8;
+        }
+    }
+    // (what lies in the ground follows from the ground when a match begins)
+    out.resources.iter_mut().zip(&new).filter(|r| *r.1).for_each(|(r, _)| *r = None);
+    out.immovables.retain(|i| i.owner != 0 || !new[index(i.place)]);
+    Ok(Some(out))
+}
+
 /// A map of Widelands has no form in the editor yet, so it is repeated here.
-fn widelands(map: &WlMap, times: Times) -> Result<WlMap, String> {
-    use wusel_map::doc::Game;
+fn widelands(map: &WlMap, times: Times, players: usize) -> Result<WlMap, String> {
+    let joined = joined(map, times)?;
+    let map = joined.as_ref().unwrap_or(map);
     let layout = Layout::new(Game::Widelands, map.info.width, map.info.height, times, [0; 4]).map_err(|e| e.to_string())?;
-    let players = map.info.players.len();
-    let room = (most_players(GameId::Wl) / players.max(1)).min(layout.copies());
+    let players = players.max(1);
+    let room = (most_players(GameId::Wl) / players).min(layout.copies());
     let copies = 0..layout.copies();
     let owner = |copy: usize, owner: u8| match owner {
         0 => 0,

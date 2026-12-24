@@ -9,16 +9,20 @@
 //! * Settlers I, II and Widelands have maps without an edge: copies fit
 //!   together without a seam. The rows of II and Widelands stand upright, so
 //!   every other copy can also be a mirror image, and that fits as well.
+//!   Copies that nobody could leave on foot get a way to the next ones
+//!   ([`isthmus`]).
 //! * Maps of III and IV end in the sea on all sides. Where two copies meet,
 //!   the rows and columns that are open sea all along are taken away, and if
 //!   everybody on the map lives on the same land, land bridges join the
 //!   copies ([`seam`]). Their rows are slanted: a mirror image would tear
 //!   neighbours apart.
 
+pub mod isthmus;
 mod seam;
 
 use crate::doc::{Document, Game, Info, Layer, Mode, Setup, Thing};
 use crate::grid::{DIRS, EAST, Grid, Hex, Rows, SOUTH_EAST, SOUTH_WEST};
+use crate::names::ObjectKind;
 use crate::{Error, Result, light, s2};
 
 /// How often a map is repeated.
@@ -155,6 +159,29 @@ impl Layout {
     /// The triangle of the map a triangle of the large one is (see
     /// [`Grid::corners`]).
     pub fn source_triangle(&self, j: usize, second: bool) -> (usize, bool) {
+        if let Some((j, second)) = self.beside_mirror(j, second) {
+            return self.triangle_of(j, second);
+        }
+        self.triangle_of(j, second)
+    }
+
+    /// A triangle that lies across the line of a mirror has no original: on
+    /// the map it would join the left side to the right one. It becomes like
+    /// the triangle beside it.
+    fn beside_mirror(&self, j: usize, second: bool) -> Option<(usize, bool)> {
+        let x = j as i32 % self.new.w % self.old.w;
+        if !self.repeat.mirrored || x > 0 && x < self.old.w - 1 {
+            return None;
+        }
+        let corners = Grid::corners(self.new.hex(j), second).map(|p| self.new.at(p).unwrap_or(j));
+        let of = corners.map(|c| self.source(c).1);
+        let (twice, line) = [(0, 1, 2), (0, 2, 1), (1, 2, 0)].into_iter().find(|&(a, b, _)| of[a] == of[b]).map(|(a, _, c)| (corners[a], corners[c]))?;
+        let beside = self.new.triangles_around(line);
+        let mut both = self.new.triangles_around(twice).into_iter().filter(|t| beside.contains(t)).flatten();
+        both.find(|t| *t != (j, second))
+    }
+
+    fn triangle_of(&self, j: usize, second: bool) -> (usize, bool) {
         let (copy, i) = self.source(j);
         // the point itself may lie on the line where the next copy begins, but
         // turning goes by the copy the point belongs to
@@ -241,7 +268,7 @@ impl Layout {
 /// How the copies of a map were joined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Joined {
-    /// The map has no edge.
+    /// The map has no edge, and nothing had to change.
     Seamless,
     /// Everybody can walk to everybody.
     ByLand,
@@ -265,7 +292,16 @@ pub struct Repeated {
 /// empty. The script and the goal of the map are left out, they count on its
 /// places and players.
 pub fn document(doc: &Document, repeat: Repeat) -> Result<Repeated> {
-    let players = players_of(doc);
+    document_for(doc, repeat, players_of(doc))
+}
+
+/// The same for a match where a copy has places for so many players, whatever
+/// the map says itself.
+pub fn document_for(doc: &Document, repeat: Repeat, players: usize) -> Result<Repeated> {
+    let players = players.max(1);
+    let dug = if doc.ground() == Game::S2 { isthmus::of_document(doc, repeat)? } else { None };
+    let is_dug = dug.is_some();
+    let doc = dug.as_ref().unwrap_or(doc);
     let ends = doc.ground().has_rings();
     let shore = ends.then(|| seam::Shore::of(doc));
     let cut = shore.as_ref().map_or([0; 4], |s| s.cut);
@@ -280,6 +316,7 @@ pub fn document(doc: &Document, repeat: Repeat) -> Result<Repeated> {
     out.original.version = doc.original.version;
     out.original.parts = doc.original.parts.iter().filter(|p| p.data.is_none()).cloned().collect();
     let joined = match &shore {
+        None if is_dug => Joined::ByLand,
         None => Joined::Seamless,
         Some(s) => {
             s.join(doc, &layout, &mut out)?;
@@ -305,11 +342,23 @@ fn players_of(doc: &Document) -> usize {
 fn owner_in(owner: u16, copy: usize, players: usize) -> Option<u16> {
     match usize::from(owner) {
         0 => Some(0),
-        // (nobody of the map: the Dark Tribe, or a mistake)
-        n if n > players => Some(owner),
+        // (nobody of the map, but somebody of the next copy)
+        n if n > players => None,
         _ if (copy + 1) * players > crate::doc::MAX_PLAYERS => None,
         n => Some((copy * players + n) as u16),
     }
+}
+
+/// The three most frequent trees of the map.
+fn trees(doc: &Document) -> Vec<String> {
+    let kinds = crate::tidy::object_kinds(doc);
+    let mut count = vec![0usize; kinds.len()];
+    for &o in doc.layer(Layer::Object) {
+        count[usize::from(o)] += 1;
+    }
+    let mut all: Vec<usize> = (1..kinds.len()).filter(|&n| kinds[n] == ObjectKind::Tree && count[n] > 0).collect();
+    all.sort_unstable_by_key(|&n| (std::cmp::Reverse(count[n]), n));
+    all.into_iter().take(3).map(|n| doc.names.get(n as u16).to_owned()).collect()
 }
 
 /// All layers but those that are worked out from the others.
