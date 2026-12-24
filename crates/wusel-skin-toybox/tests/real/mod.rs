@@ -228,6 +228,15 @@ impl Desk {
                     d.wait(0.02);
                     d.push(1, B::South);
                 }
+                // (one may have to scroll there)
+                _ if *p == "everybody" => {
+                    d.plug(1);
+                    d.wait(0.02);
+                    d.push(1, B::Up);
+                    d.ui.focus(0, id(p), 0);
+                    d.wait(0.3);
+                    d.push(1, B::South);
+                }
                 _ => d.click(p),
             }
             d.wait(0.8);
