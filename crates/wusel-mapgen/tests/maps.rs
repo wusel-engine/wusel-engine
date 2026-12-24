@@ -36,6 +36,12 @@ fn make(r: &Recipe) -> Map {
     if let Some(table) = wusel_map::terrain::Table::of(map.doc.ground()) {
         assert!(rings::misfits(&map.doc.grid(), table, map.doc.layer(Layer::Ground)).is_empty(), "{}", what());
     }
+    if let Some(&Value::Number(asked)) = r.get("players") {
+        let mut starts: Vec<_> = map.doc.info().players.iter().filter_map(|p| p.start).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        assert_eq!(starts.len(), asked as usize, "places to begin: {}", what());
+    }
     if r.game() != Game::S3 {
         formats::for_playing(&map.doc).unwrap_or_else(|e| panic!("{e}: {}", what()));
     }
