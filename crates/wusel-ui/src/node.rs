@@ -446,6 +446,9 @@ pub struct Node {
     pub group: bool,
     /// At the end of a group: go on at its other end.
     pub wraps: bool,
+    /// Whoever points at this or touches it means the one with this name: the
+    /// picture above a button, for example.
+    pub means: Id,
     pub help: Rc<str>,
     /// Its box reaches the edge of the screen, over the safe area.
     pub bleed: bool,
@@ -483,6 +486,7 @@ impl Node {
             spare: false,
             group: false,
             wraps: false,
+            means: Id::NONE,
             help: "".into(),
             bleed: false,
             kids: Vec::new(),
@@ -618,6 +622,11 @@ impl Node {
 
     pub fn wraps(mut self) -> Node {
         (self.group, self.wraps) = (true, true);
+        self
+    }
+
+    pub fn means(mut self, id: impl Into<Id>) -> Node {
+        self.means = id.into();
         self
     }
 

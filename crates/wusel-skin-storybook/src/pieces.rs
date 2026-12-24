@@ -207,25 +207,33 @@ pub fn icon_of(i: &Item) -> Option<Node> {
 }
 
 /// Notes longer than this stand below the name.
-fn below(i: &Item) -> bool {
-    i.note.chars().count() > 16
+fn below(i: &Item, w: f32, tall: bool) -> bool {
+    // (or where the name would be cut because of it)
+    let whole = |below| *short(&i.name, 28.0, words_room(i, w, below), name_lines(below, tall)) == *i.name;
+    i.note.chars().count() > 16 || !i.note.is_empty() && !whole(false) && whole(true)
+}
+
+/// How many lines a name can have. `tall`: large letters or fingers, a line has room for three.
+fn name_lines(below: bool, tall: bool) -> u16 {
+    if below && !tall { 1 } else { 2 }
 }
 
 /// What a line of a list has for its words, of a list `w` wide.
-fn words_room(i: &Item, w: f32) -> f32 {
+fn words_room(i: &Item, w: f32, below: bool) -> f32 {
     let mut room = w - 78.0;
     room -= if i.badge.is_empty() { 0.0 } else { 56.0 };
     room -= if i.progress.is_some() { 124.0 } else { 0.0 };
     room -= if sign_of(i).is_some() { 44.0 } else { 0.0 };
-    room -= if !below(i) && !i.note.is_empty() { wide(&i.note, 28.0) + 20.0 } else { 0.0 };
+    room -= if !below && !i.note.is_empty() { wide(&i.note, 28.0) + 20.0 } else { 0.0 };
     // the picture goes before the words do
     if i.pic.is_some() && room > 330.0 { room - 90.0 } else { room }.max(80.0)
 }
 
 /// One line of a long list, `w` wide. What is too long ends early: the page
 /// tells all about the chosen one, and the help has the whole name.
-pub fn line(i: &Item, chosen: bool, w: f32) -> Node {
-    let room = words_room(i, w);
+pub fn line(i: &Item, chosen: bool, w: f32, tall: bool) -> Node {
+    let below = below(i, w, tall);
+    let room = words_room(i, w, below);
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         kids.push(shield(&i.badge, chosen, 42.0));
@@ -233,16 +241,16 @@ pub fn line(i: &Item, chosen: bool, w: f32) -> Node {
     if let Some(p) = i.pic {
         kids.push(picture(p, 72.0, 46.0).spare());
     }
-    let name = short(&i.name, 28.0, room, if below(i) { 1 } else { 2 });
+    let name = short(&i.name, 28.0, room, name_lines(below, tall));
     let mut names = vec![label(&name).lines(2)];
-    if below(i) {
+    if below {
         names.push(note(&short(&i.note, 27.0, room, 1)));
     }
     kids.push(column(names).gap(0.0).wide());
     if let Some(p) = i.progress {
         kids.push(progress(p).width(Len::Units(110.0)).spare());
     }
-    if !below(i) && !i.note.is_empty() {
+    if !below && !i.note.is_empty() {
         kids.push(note(&i.note).right());
     }
     if let Some(s) = sign_of(i) {
@@ -320,12 +328,17 @@ fn with_letters(n: Node, l: &Items, finger: f32) -> Node {
 /// Cards beside each other on a leaf `w` wide.
 pub fn shelf(l: &Items, w: f32, told: bool, finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
+    let (one, high) = card_size(l, w, finger);
+    let n = cards(l.id, items.len(), one - 1.0, high, move |i| card(&items[i], chosen == Some(i), told, one));
+    with_letters(named(n.gap(12.0), l), l, finger)
+}
+
+/// How wide and high a card on a shelf is.
+pub fn card_size(l: &Items, w: f32, finger: f32) -> (f32, f32) {
     // beside the bar and the letters
     let w = w + 12.0 - 20.0 - if l.sorted { finger.max(48.0) } else { 0.0 };
     let one = w / (w / 212.0).floor().max(1.0) - 12.0;
-    let least = one - 1.0;
-    let n = cards(l.id, items.len(), least, least * 0.92, move |i| card(&items[i], chosen == Some(i), told, one));
-    with_letters(named(n.gap(12.0), l), l, finger)
+    (one, (one - 1.0) * 0.92)
 }
 
 /// A list `w` wide.
@@ -333,8 +346,9 @@ pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
     // two lines of text need more room
     let w = if l.sorted { w - finger.max(48.0) } else { w } - 28.0;
-    let high = l.items.iter().take(200).any(|i| below(i) || lines_of(&i.name, 28.0, words_room(i, w)) > 1);
-    with_letters(named(rows(l.id, items.len(), if high { 82.0 } else { 62.0 }, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
+    let tall = finger >= 100.0;
+    let high = l.items.iter().take(200).any(|i| below(i, w, tall) || lines_of(&i.name, 28.0, words_room(i, w, false)) > 1);
+    with_letters(named(rows(l.id, items.len(), if high { 82.0 } else { 62.0 }, move |i| line(&items[i], chosen == Some(i), w, tall)).gap(6.0), l), l, finger)
 }
 
 /// One of a few, with its name before it, or `above` it. The gold sheet lies

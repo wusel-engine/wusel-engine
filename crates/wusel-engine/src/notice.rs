@@ -65,6 +65,7 @@ pub struct Notice {
     batch: Batch,
     text: TextRenderer,
     pub lines: Vec<String>,
+    pub ground: [f64; 4],
 }
 
 impl Notice {
@@ -77,6 +78,7 @@ impl Notice {
             batch: Batch::default(),
             text: TextRenderer::new()?,
             lines,
+            ground: [0.05, 0.04, 0.03, 1.0],
         })
     }
 
@@ -97,6 +99,7 @@ impl Notice {
         }
         .matrix(w, h);
         self.pipe.prepare(dev, q, &self.batch, view);
+        let [r, g, b, a] = self.ground;
         let mut enc = dev.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -106,12 +109,7 @@ impl Notice {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.05,
-                            g: 0.04,
-                            b: 0.03,
-                            a: 1.0,
-                        }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

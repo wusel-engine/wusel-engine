@@ -286,6 +286,85 @@ fn soldiers_fight_in_the_open() {
     assert_eq!(again.state_hash(), m.state_hash());
 }
 
+#[test]
+fn soldiers_have_the_usual_health() {
+    let Some((mut m, _)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    let (_, s4) = parts(&mut m);
+    for (first, kinds) in [(29, [MovableKind::Swordsman1, MovableKind::Swordsman2, MovableKind::Swordsman3]), (32, [MovableKind::Bowman1, MovableKind::Bowman2, MovableKind::Bowman3])] {
+        for (stype, kind) in (first..).zip(kinds) {
+            assert_eq!(i64::from(s4.max_hp(2, stype)), super::s3_link::usual_points(kind)[1], "{kind:?}");
+        }
+    }
+}
+
+/// Whom one kind of soldier of Settlers III meets, how often each side wins and how many are
+/// left: 8 against 8 in the open, on nobody's land and without gold. `S3_FIGHTS=12` fights more.
+#[test]
+#[ignore = "a measurement"]
+fn how_even_fights_are() {
+    use MovableKind::*;
+    let fights: u64 = std::env::var("S3_FIGHTS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
+    let kinds = [
+        ("swordsmen 1", Swordsman1, 29),
+        ("swordsmen 2", Swordsman2, 30),
+        ("swordsmen 3", Swordsman3, 31),
+        ("bowmen 1", Bowman1, 32),
+        ("bowmen 3", Bowman3, 34),
+        ("pikemen and swordsmen 1", Pikeman1, 29),
+        ("pikemen and swordsmen 3", Pikeman3, 31),
+    ];
+    std::thread::scope(|scope| {
+        for part in kinds.chunks(2) {
+            scope.spawn(move || {
+                for &(name, kind, stype) in part {
+                    let ends: Vec<_> = (0..fights).filter_map(|i| fight(kind, stype, i)).collect();
+                    let sum = |f: &dyn Fn(&(usize, usize, u32)) -> usize| ends.iter().map(f).sum::<usize>();
+                    let (won, lost) = (sum(&|e| usize::from(e.0 > e.1)), sum(&|e| usize::from(e.0 < e.1)));
+                    let ticks = sum(&|e| e.2 as usize) / ends.len().max(1);
+                    println!("{name}: III wins {won}, IV wins {lost}; left {} to {}, {} s: {ends:?}", sum(&|e| e.0), sum(&|e| e.1), ticks / 20);
+                }
+            });
+        }
+    });
+}
+
+/// Who is left of each side and after how many ticks. Every other fight the sides change places.
+fn fight(kind: MovableKind, stype: u16, number: u64) -> Option<(usize, usize, u32)> {
+    let (mut m, _) = begin(&[EGYPTIANS, MAYANS])?;
+    for _ in 0..20 + number {
+        m.step(&[]);
+    }
+    let (s3, s4) = parts(&mut m);
+    let (a, b) = (s4.players[0].start, s4.players[1].start);
+    let middle = Pos::new((a.x + b.x) / 2, (a.y + b.y) / 2);
+    let is_open = |c: Pos| s4.world.inside(c) && !s4.world.blocked(c) && s4.world.map_obj[s4.world.idx(c)] == 0;
+    let is_field = |c: &Pos| (-14..=14).all(|dy| (-14..=14).all(|dx| is_open(c.offset(dx, dy)))) && s4.world.owner_at(*c) == 0;
+    let all = (0..s4.world.h).flat_map(|y| (0..s4.world.w).map(move |x| Pos::new(x, y)));
+    let middle = all.filter(is_field).min_by_key(|c| (c.dist(middle), c.y, c.x)).expect("no open field");
+    let places = [middle.offset(-2, -5), middle.offset(3, 5)];
+    let (at3, at4) = if number.is_multiple_of(2) { (places[0], places[1]) } else { (places[1], places[0]) };
+    let ours = s3.spawn_for_test(0, kind, 8, s3_ground::to_s3(at3));
+    let theirs: Vec<_> = (0..8)
+        .map(|_| {
+            let at = s4.free_cell_near(at4).unwrap();
+            let id = s4.spawn_settler(2, stype, at).unwrap();
+            s4.make_unit(id);
+            id
+        })
+        .collect();
+    assert_eq!(ours.len(), 8);
+    let begun = m.tick();
+    loop {
+        m.step(&[]);
+        let (s3, s4) = parts(&mut m);
+        let left3 = ours.iter().filter(|id| s3.movables.get(**id).is_some()).count();
+        let left4 = theirs.iter().filter(|id| s4.entities.get(**id).is_some_and(|e| e.alive && e.owner == 2)).count();
+        if left3 == 0 || left4 == 0 || m.tick() - begun > 6000 {
+            return Some((left3, left4, m.tick() - begun));
+        }
+    }
+}
+
 /// Settlers II, III and IV on one map.
 #[test]
 fn three_games() {

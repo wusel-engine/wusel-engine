@@ -99,6 +99,14 @@ impl Soldier {
         (self.forced, self.patrol, self.stands) = (None, None, false);
     }
 
+    /// Whoever gets an order leaves the fight at once, as in the original, and
+    /// begins another one when it is hit, when more enemies come into view or
+    /// when it has arrived.
+    // After a change to JSettlers by TheRealDrNick (commit 83c8c3408 of their fork).
+    pub(super) fn break_off(&mut self) {
+        (self.alert, self.enemy, self.follows_from) = (false, None, None);
+    }
+
     /// A new order. Returns where to go with open eyes.
     pub(super) fn order(&mut self, from: Pos, to: Pos, mode: Mode) -> Option<Pos> {
         self.clear();
@@ -172,7 +180,7 @@ fn afraid() -> Guard {
 /// Whether a medic of `player` at `from` can do something for somebody. Gives
 /// what is left of their health, in thousandths.
 fn needs_medic(w: &World, player: u8, from: Pos, m: &Movable) -> Option<i32> {
-    let whole = w.s.numbers.person(m.kind).health.max(1);
+    let whole = w.s.full_health(m.player, m.kind).max(1);
     let is_near = m.pos != from && m.pos.distance(from) <= MEDIC_REACH;
     let is_hurt = is_near && m.visible && m.kind.is_soldier() && m.health > 0 && m.health < whole;
     (is_hurt && w.same_team(m.player, player)).then(|| (m.health as i64 * 1000 / whole as i64) as i32)
@@ -480,7 +488,8 @@ fn can_hit(w: &World, id: MovableId) -> bool {
 
 fn hit_of(w: &World, id: MovableId) -> Hit {
     let m = me(w, id);
-    Hit { strength: w.hit_strength(m), player: m.player, from: m.pos, by: Some(id) }
+    let (strength, magic) = w.blow(m);
+    Hit { strength, magic, player: m.player, from: m.pos, by: Some(id) }
 }
 
 fn attack() -> Node {
@@ -501,7 +510,6 @@ fn attack() -> Node {
                 w.seen(id, true);
             }
             if is_bowman(w, id)
-                && !me(w, id).influences.has(Influence::NoArrows, w.s.now)
                 && let Some(to) = enemy_place(w, id)
             {
                 let (hit, kind) = (hit_of(w, id), me(w, id).kind);
