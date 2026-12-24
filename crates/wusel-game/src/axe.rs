@@ -40,7 +40,7 @@ impl Game {
                 continue;
             };
             let d = be.pos.dist(pos);
-            if d > SCAN_RANGE || self.dark_untouchable(be) || !self.enemies(owner, be.owner) {
+            if d > SCAN_RANGE || self.dark_untouchable(be) || !self.at_war(owner, be.owner) {
                 continue;
             }
             let Some(bl) = self.entities.building(b) else {

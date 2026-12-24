@@ -246,7 +246,7 @@ impl Mind {
         // for the soldiers who die before there are weapons.
         let has_new = f.s.v.sees_all() || f.has_recruits();
         let is_time = self.is_in_the_mood(f.s.v.now()) && has_new;
-        if self.war.campaign.is_some() || f.groups.iter().any(|g| g.invades && g.is_armed()) {
+        if f.s.v.reader().waits_for_war() || self.war.campaign.is_some() || f.groups.iter().any(|g| g.invades && g.is_armed()) {
             return;
         }
         let mut ready = free.clone();

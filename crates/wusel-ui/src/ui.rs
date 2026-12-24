@@ -10,9 +10,9 @@ use crate::{
     geom::{DIRS, Dir, Rect},
     node::*,
     packed::Picture,
-    page::Page,
+    page::{Body, Page, Told},
     scene::{self, Cover, Drawn, Point, Scene},
-    paint::{Held, Here, Painted, Painter, Typed, token_reach},
+    paint::{Asks, Held, Here, Painted, Painter, Typed, token_reach},
     parts::{self, Part},
     screen::{Measures, Room, Screen},
     scroll::Scroll,
@@ -207,6 +207,10 @@ struct Layer {
     live: Option<Rect>,
     /// The page shows no help itself, or not this one.
     unexplained: bool,
+    /// The strip with the help below it (`Page::told`): its lines, and its height in pixels.
+    foot: (u16, f32),
+    /// Somebody has touched something here: before that the help is about nothing.
+    touched: bool,
     memory: Memory,
     enter: Option<Change>,
 }
@@ -386,6 +390,8 @@ pub struct Ui {
 const BOARD: Id = id("keyboard");
 /// Seconds until help appears next to what somebody is at.
 const HELP: f64 = 0.7;
+/// So little height, in units, that every line counts: very large letters.
+const LOW: f32 = 640.0;
 /// More messages at once hide what they are about.
 const NOTES: usize = 4;
 /// How far a press moves the cross on a plot, and how far it goes in a second, in heights of the
@@ -676,6 +682,8 @@ impl Ui {
             texts: Vec::new(),
             live: None,
             unexplained: true,
+            foot: (0, 0.0),
+            touched: false,
             memory: self.kept.get(&id).cloned().unwrap_or_default(),
             enter: None,
         }
@@ -998,8 +1006,92 @@ impl Ui {
         self.layers.iter().rposition(|l| l.sheet.is_none()).is_none_or(|base| l >= base)
     }
 
+    /// How a page is told about its help (`Page::told`). Sheets use the strip of the page below.
+    fn told(&self, l: usize) -> Option<&Told> {
+        match &self.layers[l] {
+            Layer { source: Source::Page(p), sheet: None, .. } => p.told.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The page with the strip whose help is about whatever lies over it.
+    fn told_below(&self, l: usize) -> Option<usize> {
+        self.layers[..=l].iter().rposition(|x| x.sheet.is_none()).filter(|base| self.told(*base).is_some())
+    }
+
+    /// The screen without that strip. (The keyboard may cover it: whoever types needs the room.)
+    fn area_of(&self, l: usize) -> Rect {
+        let mut area = self.m.area;
+        if self.layers[l].sheet.is_some_and(|at| at != Place::Bottom)
+            && let Some(base) = self.told_below(l)
+        {
+            area.h -= self.layers[base].foot.1;
+        }
+        area
+    }
+
+    /// Always equally wide, whatever stands in it.
+    fn strip(told: &Told, lines: u16, room: &Room) -> Node {
+        let low = room.h < LOW;
+        let more = Node::new(Kind::More { word: told.word.clone(), mouse: told.mouse.clone(), touch: told.touch.clone() });
+        let all = row(vec![explain(lines).wide(), more.own(Align::Center)]).gap(30.0).pad(10.0, 0.0).plate(Plate::Bubble);
+        let edge = if low { 2.0 } else { 8.0 };
+        column(vec![all.width(Len::Units((room.w - 32.0).min(1720.0))).own(Align::Center)]).pad(16.0, edge).wide()
+    }
+
+    /// As many lines as the longest help of the page needs, so that the strip is always as high and
+    /// every help fits, and its height.
+    fn foot_of(&mut self, l: usize) -> (u16, f32) {
+        let Some(told) = self.told(l).cloned() else { return (0, 0.0) };
+        let mut all = vec![told.idle.clone()];
+        if let Source::Page(p) = &self.layers[l].source {
+            for part in &p.parts {
+                match &part.body {
+                    Body::Options(o) => all.extend(o.iter().map(|e| e.help.clone())),
+                    Body::Items(i) => all.extend(i.items.iter().map(|i| i.help.clone())),
+                    Body::Pick(k) => all.push(k.help.clone()),
+                    _ => {}
+                }
+            }
+        }
+        all.retain(|t| !t.is_empty());
+        let (area, room) = (self.m.area, self.room());
+        // (not one line here and two on the next part of the page, unless every line counts)
+        let mut n = if room.h < LOW { 1 } else { 2 };
+        loop {
+            let mut tree = Tree::new(Self::strip(&told, n, &room));
+            let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
+            let high = lay.wanted((area.w, area.h)).1;
+            lay.run(Rect::new(0.0, 0.0, area.w, high));
+            let w = tree.items.iter().find(|i| matches!(i.node.kind, Kind::Explain { .. })).map_or(0.0, |i| i.inner().w);
+            let styles = [Role::Body, Role::Note].map(|r| self.m.styles[r as usize]);
+            if n == 5 || all.iter().all(|t| styles.iter().any(|s| self.fonts.lay(t, false, s, w, n).fits)) {
+                return (n, high);
+            }
+            n += 1;
+        }
+    }
+
     fn arrange(&self, l: usize) -> Node {
-        let (room, layer) = (self.room(), &self.layers[l]);
+        self.with_strip(l, self.arrange_page(l))
+    }
+
+    fn with_strip(&self, l: usize, mut node: Node) -> Node {
+        let Some(told) = self.told(l) else { return node };
+        (node.w, node.h) = (Len::Fill(1.0), Len::Fill(1.0));
+        let (lines, high) = self.layers[l].foot;
+        let room = self.room();
+        let mut strip = Self::strip(told, lines, &room);
+        let high = high / self.m.k;
+        if let Some(n) = self.skin.ground(&Room { h: room.h - high, ..room }, high) {
+            strip = stack(vec![n, strip]);
+        }
+        column(vec![node, strip]).gap(0.0).fill()
+    }
+
+    fn arrange_page(&self, l: usize) -> Node {
+        let (mut room, layer) = (self.room(), &self.layers[l]);
+        room.h -= (self.m.area.h - self.area_of(l).h + layer.foot.1) / self.m.k;
         let mut node = match &layer.source {
             Source::Page(p) => {
                 // (on a phone without a controller their place would stay empty)
@@ -1026,6 +1118,7 @@ impl Ui {
     /// Arrange and lay out a page if something has changed.
     fn ready(&mut self, l: usize) {
         if !self.layers[l].arranged {
+            self.layers[l].foot = self.foot_of(l);
             let node = self.arrange(l);
             let layer = &mut self.layers[l];
             layer.tree = std::mem::take(&mut layer.tree).again(node);
@@ -1038,12 +1131,12 @@ impl Ui {
         if self.layers[l].laid || self.layers[l].tree.items.is_empty() {
             return;
         }
-        let area = self.m.area;
+        let area = self.area_of(l);
         let place = self.layers[l].sheet;
         let mut tree = std::mem::take(&mut self.layers[l].tree);
         // a page that fills the window by itself, shown as a sheet: only the
         // paper around it is too much, and that can go
-        if place.is_some() && self.too_high(&mut tree, true) {
+        if place.is_some() && self.too_high(&mut tree, area, true) {
             let mut node = self.arrange(l);
             let (rim, depth) = self.th.box_of(&node).map_or((0.0, 0.0), |b| (if node.tight { 0.0 } else { b.pad_y }, b.depth));
             (node.pad.top, node.pad.bottom) = (node.pad.top - rim, node.pad.bottom - rim - depth);
@@ -1051,14 +1144,14 @@ impl Ui {
         }
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
-        if self.too_high(&mut tree, place.is_some()) {
-            let mut node = self.arrange(l);
+        if self.too_high(&mut tree, area, place.is_some()) {
+            let mut node = self.arrange_page(l);
             let plate = node.plate.take();
             let mut all = column(vec![scroll("all of it", node).height(Len::Fill(1.0))]).fill();
             if place.is_some() {
                 (all.plate, all.w, all.h) = (plate, Len::Fit, Len::Units(area.h / self.m.k));
             }
-            tree = tree.again(all);
+            tree = tree.again(self.with_strip(l, all));
         }
         let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
         let at = match place {
@@ -1089,15 +1182,14 @@ impl Ui {
     }
 
     /// It needs more height than the window has.
-    fn too_high(&mut self, tree: &mut Tree, sheet: bool) -> bool {
-        let area = self.m.area;
+    fn too_high(&mut self, tree: &mut Tree, area: Rect, sheet: bool) -> bool {
         let mut lay = Lay { t: tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
         let w = lay.wanted((area.w, area.h)).0;
         lay.height(0, if sheet { w } else { area.w }) > area.h + 0.5
     }
 
     fn sheet_at(&self, l: usize, p: Place, w: f32, h: f32) -> Rect {
-        let area = self.m.area;
+        let area = self.area_of(l);
         match p {
             Place::Center => area.anchor(w, h, 0.5, 0.5),
             Place::Bottom => {
@@ -2044,6 +2136,7 @@ impl Ui {
             return;
         }
         if let Some((s, part)) = hit {
+            self.layers[l].touched = true;
             if self.layers[l].memory.here[seat] != Some(s) {
                 self.set_here(l, seat, s);
             }
@@ -2546,6 +2639,7 @@ impl Ui {
                 let held = self.seats[seat].press.is_some_and(|p| p.hold > 0.0);
                 self.end_press(seat);
                 if let Some((s, part)) = self.hit(l, seat, x, y).filter(|_| !held) {
+                    self.layers[l].touched = true;
                     self.set_here(l, seat, s);
                     self.stir();
                     if part == Part::Plot {
@@ -2855,7 +2949,21 @@ impl Ui {
             Some((n, c.id, c.at, c.down))
         });
         let crosses = crosses.collect();
-        let help = self.help_of(l);
+        let mut help = self.help_of(l);
+        // (the last person may be on a sheet over the page that tells it)
+        let on = self.layer_of(self.last).filter(|on| *on >= l && self.told(l).is_some());
+        let mut asks = Asks::Nothing;
+        if let Some(told) = self.told(l) {
+            help = on.map_or_else(|| help.clone(), |on| self.help_of(on));
+            // (a sign says its name where there is no strip; that is no help)
+            if matches!(&self.layers[l].source, Source::Page(p) if p.back.as_ref() == Some(&help)) {
+                help = "".into();
+            }
+            asks = self.asks(l, told, &help);
+            if help.is_empty() {
+                help = told.idle.clone();
+            }
+        }
         let several = self.several();
         let mut tree = std::mem::take(&mut self.layers[l].tree);
         let layer = &mut self.layers[l];
@@ -2863,7 +2971,7 @@ impl Ui {
         let mut p = Painter::new(look, &mut self.fonts, &mut self.art, &layer.memory.scrolls, &mut layer.memory.slides, now);
         p.out = std::mem::take(&mut layer.list);
         (p.here, p.held, p.typed, p.help, p.crosses) = (here, held, typed, help, crosses);
-        (p.several, p.hint_seat, p.dt, p.calm) = (several, self.hint_seat, dt, self.calm);
+        (p.several, p.hint_seat, p.dt, p.calm, p.asks) = (several, self.hint_seat, dt, self.calm, asks);
         p.typing = (0..MAX_SEATS).any(|s| layer.id == BOARD.at(s));
         p.dusk = scene::dusk(self.hour);
         p.out.clear();
@@ -2875,6 +2983,19 @@ impl Ui {
         self.work.painted += 1;
     }
 
+    /// How the last person can hear more about what they are at.
+    fn asks(&self, l: usize, told: &Told, help: &str) -> Asks {
+        let here = self.layer_of(self.last).filter(|on| *on == l).and_then(|_| self.layers[l].memory.here[self.last]);
+        if help.is_empty() || !here.is_some_and(|s| told.more.contains(&s.id)) {
+            return Asks::Nothing;
+        }
+        match self.seats[self.last].mode {
+            Mode::Mouse => Asks::Mouse,
+            Mode::Touch => Asks::Touch,
+            Mode::Pad | Mode::Keys => Asks::Buttons,
+        }
+    }
+
     /// The help of what the last person is at.
     fn help_of(&self, l: usize) -> Rc<str> {
         let none: Rc<str> = "".into();
@@ -2882,6 +3003,9 @@ impl Ui {
         let who = &self.seats[seat];
         if who.mode == Mode::Mouse && !who.shown && who.edit.is_none() {
             // the pointer is at nothing: it would be about something that nobody sees
+            return none;
+        }
+        if who.mode == Mode::Touch && !self.layers[l].touched && !who.shown && self.told_below(l).is_some() {
             return none;
         }
         let Some(s) = self.layers[l].memory.here[seat] else { return none };
@@ -2901,7 +3025,7 @@ impl Ui {
     fn tip(&self) -> Option<(Rc<str>, Rect)> {
         let l = self.layer_of(self.last)?;
         let s = &self.seats[self.last];
-        if s.edit.is_some() || !self.layers[l].unexplained {
+        if s.edit.is_some() || !self.layers[l].unexplained || self.told_below(l).is_some() {
             return None;
         }
         let spot = if s.held {
@@ -2919,7 +3043,7 @@ impl Ui {
     fn tip_soon(&self) -> bool {
         let s = &self.seats[self.last];
         let waits = s.used && s.shown && self.now - s.since < HELP;
-        waits && self.layer_of(self.last).is_some_and(|l| self.layers[l].unexplained && !self.help_of(l).is_empty())
+        waits && self.layer_of(self.last).is_some_and(|l| self.layers[l].unexplained && self.told_below(l).is_none() && !self.help_of(l).is_empty())
     }
 
     /// A small thing over everything else.

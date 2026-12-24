@@ -89,7 +89,7 @@ pub(super) fn recent() -> Vec<Recent> {
                 ("", Some(f)) => f.to_string_lossy().split('~').next().unwrap_or_default().to_owned(),
                 (t, _) => t.to_owned(),
             };
-            Some((changed, Recent { name, game: game_id(head.ground)?, when: replay::date(changed), is_copy: left.contains(&path), path }))
+            Some((changed, Recent { name, game: game_id(head.ground)?, when: crate::dates::moment(changed), is_copy: left.contains(&path), path }))
         })
         .collect();
     all.sort_by_key(|r| std::cmp::Reverse(r.0));

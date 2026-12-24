@@ -204,6 +204,10 @@ impl Names {
             }
         }
         if let Some(t) = name.strip_prefix("CEntityTask::") {
+            if t.is_empty() {
+                // two steps of the Trojan ammunition maker have no name: walks in the house
+                return 0;
+            }
             return TASKS.iter().find(|e| e.0 == t).map_or(-1, |e| e.1);
         }
         if let Some(p) = name.strip_prefix("CDecoObjMgr::") {

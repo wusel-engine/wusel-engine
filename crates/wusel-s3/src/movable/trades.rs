@@ -152,7 +152,12 @@ fn fisherman() -> Node {
             select(vec![
                 test(|w, id| {
                     let m = me(w, id);
-                    let caught = w.g.take_resource(m.pos.step(m.dir), Resource::Fish);
+                    let at = m.pos.step(m.dir);
+                    let caught = if w.s.options.agreed.endless_fish {
+                        matches!(w.g.resource(at), (Resource::Fish, 1..))
+                    } else {
+                        w.g.take_resource(at, Resource::Fish)
+                    };
                     if let Some(b) = state(w, id).building.and_then(|b| w.s.buildings.get_mut(b)) {
                         b.note_catch(caught);
                     }

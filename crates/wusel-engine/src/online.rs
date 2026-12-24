@@ -17,7 +17,7 @@ use wusel_match::setup::{Device, FirstWorld, MapData, Problem, Setup, Tribe, Wis
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
-use wusel_net::release::{Other, Release};
+use wusel_net::release::{Other, Release, Why};
 use wusel_net::transport::DynLink;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -62,6 +62,9 @@ impl HostVis {
     }
 }
 
+/// So many can watch a replay together, as far as the list of games says it.
+pub const WATCHERS: usize = 32;
+
 /// A game in the list of games to join.
 #[derive(Clone, Debug)]
 pub struct RoomEntry {
@@ -81,6 +84,8 @@ pub struct RoomEntry {
     pub friends: bool,
     /// Spectators may watch.
     pub watchable: bool,
+    /// They do not play: they watch a replay together.
+    pub replay: bool,
 }
 
 impl RoomEntry {
@@ -90,7 +95,13 @@ impl RoomEntry {
 
     /// What it is played with, if this release cannot take part.
     pub fn other(&self) -> Option<Other> {
-        other_release(&self.version, self.release.as_ref(), &[self.game])
+        let oldest = if self.replay { wusel_net::show::PROTOCOL } else { 0 };
+        let too_old = |r: &Release| r.protocol < oldest;
+        let other = other_release(&self.version, self.release.as_ref(), &[self.game]);
+        other.or_else(|| {
+            let release = self.release.clone().filter(too_old)?;
+            Some(Other { release, why: Why::Messages, games: vec![self.game] })
+        })
     }
 }
 
@@ -127,6 +138,12 @@ pub trait Online: Send + Sync {
     fn caps(&self) -> Caps;
     /// Open a lobby for `map`.
     fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)>;
+    /// Open a room for a replay that people watch together; `setup` has the settlements of its
+    /// match and this player as the only person. The host gives the replay to everybody through
+    /// the link, as in a match.
+    fn host_show(&self, _setup: Setup, _vis: HostVis) -> Result<HostLobby<DynLink>> {
+        bail!("{}", tr!("show-not-here"))
+    }
     /// Join a game's lobby (returns once connected to its host).
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>>;
     /// Host `map` straight away, without a lobby (`--host`).
@@ -434,6 +451,9 @@ impl HostMap {
                 };
                 let mut g = wusel_game::game::Game::from_map(map, rules)?;
                 g.tweaks = crate::options::tweaks();
+                if is_campaign_map(&self.path) {
+                    g.tweaks.agreed = Default::default();
+                }
                 g.into()
             }
             _ => {

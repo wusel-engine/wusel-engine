@@ -152,6 +152,7 @@ action-replay-slower = Slower
 action-replay-back = Jump back
 action-replay-forward = Jump forward
 action-replay-view = See another player
+action-replay-bar = Buttons and who watches
 
 # Playing on from a replay
 action-takeover-start = Play on from here

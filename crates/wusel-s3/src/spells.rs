@@ -87,11 +87,12 @@ struct Cast {
 }
 
 impl World<'_> {
-    /// A priest casts a spell, if they are close enough and there is mana.
+    /// A priest casts a spell, if they are close enough, there is mana and no peace to break.
     pub(crate) fn cast(&mut self, mage: MovableId, spell: Spell, at: Pos) -> bool {
         let Some((player, from)) = self.s.movables.get(mage).map(|m| (m.player, m.pos)) else { return false };
         let is_near = !spell.needs_presence() || from.distance(at) <= self.s.numbers.mage_range;
-        if !is_near || !self.s.players[player as usize].mana.pay(spell, &self.s.numbers) {
+        let is_peace = self.breaks_peace(player, spell, at);
+        if !is_near || is_peace || !self.s.players[player as usize].mana.pay(spell, &self.s.numbers) {
             self.notify(Notice::CastFailed { player, movable: mage, spell, at });
             return false;
         }
@@ -286,11 +287,12 @@ impl World<'_> {
                 return places;
             }
             Spell::BurnForest => {
-                let trees = self.circle_from(at, magic.radius, from).into_iter().filter(|&p| self.g.burn_tree(p));
+                let trees = self.open_circle(c, at).into_iter().filter(|&p| self.g.burn_tree(p));
                 return trees.take(magic.limit as usize).collect();
             }
             Spell::SummonStone => {
                 let places = self.circle(at, magic.radius).into_iter().step_by(STONE_DISTANCE);
+                let places = places.filter(|&p| !self.spared(player, p)).collect::<Vec<_>>().into_iter();
                 let is_free = |w: &Self, p| {
                     w.g.can_plant(p, Crop::Stone) && rings(p, 0, 1).all(|q| w.g.standing(q) == Standing::Nobody)
                 };
@@ -302,7 +304,9 @@ impl World<'_> {
                         && !p.neighbours().any(|n| w.g.is_protected(n))
                         && w.g.standing(p) == Standing::Nobody
                 };
-                let places = self.circle(at, magic.radius).into_iter();
+                let mut places = self.circle(at, magic.radius);
+                places.retain(|&p| !self.spared(player, p));
+                let places = places.into_iter();
                 let time = self.s.numbers.growth(Crop::Tree);
                 return places.filter(|&p| is_free(self, p) && self.g.plant(p, Crop::Tree, time)).collect();
             }
@@ -336,12 +340,19 @@ impl World<'_> {
         places
     }
 
+    /// Those of them where the priest may change something: not on the land of enemies in peace.
+    fn open_circle(&self, c: Cast, center: Pos) -> Vec<Pos> {
+        let mut places = self.circle_from(center, c.magic.radius, c.from);
+        places.retain(|&p| !self.spared(c.player, p));
+        places
+    }
+
     // --- goods ---
 
     /// Moves what everybody may fetch around `source` to `target`.
     fn move_goods(&mut self, c: Cast, source: Pos, target: Pos, fits: impl Fn(&Self, Pos) -> bool) {
         let mut left = c.magic.limit;
-        for p in self.circle_from(source, c.magic.radius, c.from) {
+        for p in self.open_circle(c, source) {
             if !fits(self, p) {
                 continue;
             }
@@ -357,7 +368,7 @@ impl World<'_> {
     fn convert_goods(&mut self, c: Cast, from: Good, to: Good) -> Vec<Pos> {
         let mut left = c.magic.limit;
         let mut places = Vec::new();
-        for p in self.circle_from(c.at, c.magic.radius, c.from) {
+        for p in self.open_circle(c, c.at) {
             let before = left;
             while left > 0 && self.take_offered(p, from) {
                 left -= 1;
@@ -456,7 +467,7 @@ impl World<'_> {
         new_flat: Landscape,
     ) {
         let mut places = self.circle(c.at, c.magic.radius);
-        places.retain(|&p| old(self.g.landscape(p)));
+        places.retain(|&p| old(self.g.landscape(p)) && !self.spared(c.player, p));
         let flat: Vec<Pos> = places.iter().copied().filter(|&p| flat(self.g.landscape(p))).collect();
         terraform::fill(self.g, new, &places);
         terraform::fill(self.g, new_flat, &flat);

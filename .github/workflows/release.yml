@@ -34,6 +34,7 @@ jobs:
           echo "version=$(.github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
           echo "code=$(.github/scripts/version.sh code)" >> "$GITHUB_OUTPUT"
       - run: .github/scripts/release-notes.sh > notes.md && cat notes.md
+      - run: .github/scripts/release-notes.sh --missing
       - env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
@@ -266,9 +267,11 @@ jobs:
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
           sha256sum wusel-engine-* > SHA256SUMS
           cat SHA256SUMS
+          # (what the updater of an older version shows in the player's language)
+          cp history.json whats-new.json
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Wusel Engine $V" --notes-file release.md \
-            wusel-engine-* SHA256SUMS
+            wusel-engine-* SHA256SUMS whats-new.json
       - name: Publish on warpzone.gg
         env:
           WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}

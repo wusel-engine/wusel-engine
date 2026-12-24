@@ -679,7 +679,6 @@ impl FirstLaunch {
                 }
             }
             s.first_launch_done = true;
-            s.options_view = wusel_menu::world::VIEWS[0].into();
         });
         Effect::Back
     }

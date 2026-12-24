@@ -91,6 +91,9 @@ pub trait Link: Transport + std::any::Any + Send {
     /// Host: the games in the match as it is arranged now: they say which rules a guest needs
     /// (`release::stamp`). Called every frame, like `announce`.
     fn plays(&mut self, _games: &[wusel_match::GameId]) {}
+    /// Host: people do not play here, they watch a replay together. For the list of matches;
+    /// called every frame, like `announce` and before it.
+    fn shows_replay(&mut self, _on: bool) {}
     /// Peers connected now.
     fn peer_count(&self) -> usize;
     /// A rated match whose result is not reported yet.

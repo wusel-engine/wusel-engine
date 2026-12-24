@@ -38,11 +38,15 @@ pub enum Notice {
     /// A vehicle is finished.
     Vehicle { vtype: u8, tribe: u8 },
     StorageReady,
+    /// The peace the players agreed on lasts one more minute.
+    PeaceEnds,
+    /// From now on everybody may be attacked.
+    PeaceOver,
 }
 
 impl Game {
     pub(crate) fn notice(&mut self, player: u8, at: Pos, what: Notice) {
-        if player != 0 && !self.is_guest(player) {
+        if player != 0 && !self.is_guest(player) && !self.gave_up(player) {
             self.notices.push((player, at, what));
         }
     }

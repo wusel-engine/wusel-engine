@@ -138,7 +138,11 @@ preset still match its description?
    **The value 0 is the original.** If another game has the same idea already,
    add your game to that option instead of making a second one.
 2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
-   each choice. Say what it does and how the original behaves, for players.
+   each choice. Say what it does and how the original behaves, for players, in
+   one or two short sentences: they stand in a strip at the lower edge. What is
+   really needed beyond that goes into `opt-<key>-more`, which people read behind
+   "Details". A choice whose values need words of their own has
+   `<text of the value>-help`, also short.
 3. If it is a rule: a line in both directions in
    `crates/wusel-match/src/options.rs`, which turns options into the types of the
    rules. The rules themselves know nothing of presets, and the option must be
@@ -150,10 +154,11 @@ preset still match its description?
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
-6. The page with the options begins with the few that most people look for
-   (`EVERYDAY` in the same table, at most 25). A new one belongs there only if
+6. The page with the options begins with picture, sound, controls and language
+   (`SHORT` in the same table, about a dozen). A new one belongs there only if
    somebody who has never opened the settings before would look for it;
-   everything else is found by the search and under "Everything".
+   everything else is found by the search and behind "Advanced", which shows the
+   options of one game at a time.
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
@@ -258,6 +263,25 @@ A service that brings strangers together compares one word for what a match is
 played by, a *stamp* (`wusel_net::release::stamp`: rules and `OLDEST`), and knows
 all those of a release (`stamps`, or `rules.sh stamps` when it is published).
 `Link::plays` tells it which games are in the match a host arranges.
+
+## Replays that several people watch
+
+A replay can be watched, and played on, by a room full of people. The room is that of a match being
+arranged, with `Setup::show` (`wusel_match::setup::Show`): the same code, list, people and chat, over
+every `Link`.
+
+- `wusel_net::show` is all of it without a window: everybody gets the replay from the host as a
+  `Film` (first state, orders, checksums) and calculates the match for themselves; the large states in
+  between are fetched one by one when a jump needs them. Shared are only the place, the speed and the
+  pause: the host has the `Clock`, the others ask it (`Ask`). It keeps to the faster half of the
+  machines, and after a jump it waits a moment for the others, never long. `tests/show.rs` has two
+  and three machines, late ones, slow ones and a host who leaves.
+- `replay::Viewer` is somebody who watches, alone or in a `rooms::Room`; `along.rs` is what they
+  see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
+- `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
+  (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
+  machine, and whoever has watched the one of a match they left cannot go back into it.
 
 ## Any number of players
 
@@ -492,3 +516,10 @@ The last line of the notes on GitHub is a comment for programs, with the protoco
 and the numbers of the rules.
 A later commit takes back a line that is not released yet with
 `Changelog-drop:` and the text it begins with.
+
+The game shows these lines ("What's new") in the player's language if there is a
+translation in `.github/release-notes/words/<language>.json`: the English line,
+without its dash, and beside it the same in that language, with the words the menus use.
+`release-notes.sh --missing [language]` lists what the next release has in English
+only; every branch and release says it as a hint. A line whose text changes needs its
+translation anew, because it is found by that text.

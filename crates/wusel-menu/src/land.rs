@@ -6,8 +6,8 @@
 //!
 //! Slots: `tools` (signs, one below the other), beside them a panel with `drawer` (more tools),
 //! `kind` (small pictures to choose from), `set` (settings) and `act` (buttons), whichever there
-//! are; `play`, `time` and `seats` (somebody watches, at the upper edge: a slider, a list to
-//! choose from and buttons, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
+//! are; `play`, `time`, `seats` and `news` (somebody watches, at the upper edge: a slider, a list
+//! to choose from, buttons and what others have just done, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
 //! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
 //! middle of the screen, each with its place).
 //!
@@ -121,16 +121,22 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     if let Some(Body::Items(l)) = page.part("seats") {
         top.push(label(&page.title).own(Align::Center));
-        top.push(Node { id: l.id, ..column(l.items.iter().map(|i| named(i, false)).collect()) }.gap(4.0));
+        let all = l.items.iter().enumerate().map(|(n, i)| named(i, l.chosen == Some(n))).collect();
+        let all = Node { id: l.id, ..column(all) }.gap(4.0);
+        // (the list moves, what is above and below it stays)
+        top.push(scroll(page.id.at(3), all).height(Len::Fit));
     }
     if let Some(Body::Items(l)) = page.part("play") {
         let all = l.items.iter().map(|i| sign_button(i, false, room)).collect();
         top.push(Node { id: l.id, ..row(all) }.gap(6.0));
     }
+    if let Some(Body::Story { text, .. }) = page.part("news") {
+        top.push(note(text).own(Align::Center));
+    }
     if !top.is_empty() {
         let only_buttons = page.part("time").is_none() && page.part("seats").is_none();
         let plate = if only_buttons { bar_plate(theme) } else { under_lines(theme) };
-        layers.push(column(top).gap(2.0).align(Align::Stretch, Align::Start).plate(plate).most(860.0, 0.0).anchor(0.5, 0.0));
+        layers.push(column(top).gap(2.0).align(Align::Stretch, Align::Start).plate(plate).most(860.0, high).anchor(0.5, 0.0));
     }
     let free = room.w - 2.0 * rim - taken.0 - taken.1;
     let mut low = Vec::new();
@@ -354,6 +360,9 @@ fn named(i: &Item, chosen: bool) -> Node {
 fn named_in(i: &Item, chosen: bool, lines: u16) -> Node {
     let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
     kids.push(label(&i.name).lines(lines).wide());
+    if !i.note.is_empty() {
+        kids.push(note(&i.note).right());
+    }
     let mut n = press(i.id, row(kids).gap(8.0)).plate(Plate::Row).chosen(chosen);
     (n.off, n.hold) = (i.locked, i.hold);
     n.help(&i.help)

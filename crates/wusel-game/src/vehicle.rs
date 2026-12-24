@@ -1316,7 +1316,7 @@ impl Game {
     /// Priority of `t` as a target of vehicle `id` (class V), if valid.
     fn vehicle_target_prio(&self, owner: u8, warship: bool, t: Id) -> Option<u8> {
         let e = self.entities.get(t)?;
-        if !self.on_map(t) || !self.enemies(owner, e.owner) {
+        if !self.on_map(t) || !self.at_war(owner, e.owner) {
             return None;
         }
         let (w, f) = self.target_props(t)?;
