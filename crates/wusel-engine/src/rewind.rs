@@ -303,3 +303,126 @@ impl Timeline for Hand<'_> {
         self.turn.ways
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replay::{FileStore, Recorder, Store, Viewer};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    use wusel_game::game::{Command, Game};
+    use wusel_match::Order;
+
+    /// The smallest match there is, or nothing without the game.
+    fn small() -> Option<Match> {
+        let data = wusel_formats::install::find()?;
+        let folder = wusel_formats::text::find_ci(&data.join("Map"), "Multiplayer")?;
+        let maps = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path());
+        let maps = maps.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")));
+        let map = maps.min_by_key(|p| (p.metadata().map_or(u64::MAX, |m| m.len()), p.clone()))?;
+        let rules = Arc::new(wusel_game::rules::Rules::load(&data, false).ok()?);
+        Some(Match::from(Game::from_map(&wusel_game::randmap::open_map(&map).ok()?, rules).ok()?))
+    }
+
+    /// Until the picture is where the bar says, as frames of a window do it.
+    fn arrive(session: &mut Session, acc: &mut f32) {
+        let begun = Instant::now();
+        while session.turn().is_some_and(|t| !t.past.is_there()) {
+            assert!(begun.elapsed() < Duration::from_secs(60), "a jump never ends");
+            std::thread::sleep(Duration::from_millis(3));
+            session.advance(0.0, acc);
+        }
+    }
+
+    fn press(session: &mut Session, paused: &mut bool, control: Control) {
+        session.timeline(paused).expect("the match can be turned back").press(control);
+    }
+
+    /// Back by a step of the bar, another order there, and the way it went at first again.
+    #[test]
+    fn back_and_another_way() {
+        let Some(game) = small() else {
+            eprintln!("no game data: skipped");
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("wusel-rewind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let store = FileStore { dir: folder.clone() };
+        let mut rec = Recorder::start_with(&store, &game, false, 2, "back", &[(1, Some("Tester".into()), false)], false).unwrap();
+        let (tick_ms, mut acc, mut paused) = (game.tick_ms() as f32, 0.0, false);
+        let mut session = Session::local(game, 1);
+        let Session::Local { game, crew, past, .. } = &mut session else { unreachable!() };
+        *past = Some(Box::new(Turn::new(game, crew)));
+        let mut hashes = vec![0];
+        let wander = |on| Order::from(Command::Wander { player: 1, on });
+        for t in 0..600 {
+            if t % 100 == 50 {
+                session.command(1, wander(t % 200 == 50));
+            }
+            session.advance_with(tick_ms, &mut acc, |m, orders| {
+                rec.tick(orders, m);
+                hashes.push(m.state_hash());
+            });
+        }
+        assert_eq!((session.running().tick(), hashes.len()), (600, 601));
+
+        // ten seconds back, and a single step on: that stands still
+        press(&mut session, &mut paused, Control::By(Step::Ten, false));
+        assert!(session.is_back() && !paused);
+        press(&mut session, &mut paused, Control::By(Step::Tick, true));
+        assert!(paused);
+        arrive(&mut session, &mut acc);
+        let there = 600 - Step::Ten.ticks(session.running().tick_ms()) + 1;
+        assert_eq!((session.running().tick(), session.live().tick()), (there, 600));
+        assert_eq!(session.running().state_hash(), hashes[there as usize]);
+        assert!(session.take_jumped() && !session.take_jumped());
+        // to look at a player, or to show a place, is not to play
+        session.command(1, Order::Cheat(wusel_match::cheats::Trick::Look));
+        session.advance(0.0, &mut acc);
+        assert!(session.is_back());
+
+        // another order
+        session.command(1, wander(there % 200 < 100));
+        session.advance(0.0, &mut acc);
+        assert!(!session.is_back());
+        assert_eq!(session.running().tick(), there);
+        let (tick, film) = session.take_turned().expect("another way");
+        assert_eq!((tick, film.end), (there, there));
+        assert!(rec.turn(tick, &film));
+        for _ in 0..200 {
+            session.advance_with(tick_ms, &mut acc, |m, orders| rec.tick(orders, m));
+        }
+        assert!(session.running().cheats().used(), "it counts for something");
+        let (end, hash) = (session.running().tick(), session.running().state_hash());
+
+        // the replay has the way that was played
+        let path = rec.path.clone();
+        drop(rec);
+        let mut v = Viewer::of(store.open(&path).unwrap()).unwrap();
+        v.set_speed(8.0);
+        let mut part = 0.0;
+        while !v.ended() {
+            v.advance(250.0, &mut part, |_, _| {});
+        }
+        assert_eq!((v.tick(), v.game().state_hash(), v.desyncs()), (end, hash, 0));
+
+        // and the first one is still there
+        press(&mut session, &mut paused, Control::Ways);
+        let line = session.timeline(&mut paused).unwrap();
+        assert_eq!(line.list(), [Control::Way(0), Control::Way(1)]);
+        assert!(line.is_chosen(Control::Way(1)) && !line.note(Control::Way(1)).is_empty());
+        drop(line);
+        press(&mut session, &mut paused, Control::Way(0));
+        assert_eq!((session.running().tick(), session.running().state_hash()), (600, hashes[600]));
+        assert!(paused && session.take_jumped());
+
+        // a second further than anybody has played, while it stands still
+        press(&mut session, &mut paused, Control::By(Step::Second, true));
+        let begun = Instant::now();
+        while session.is_on_its_way() && begun.elapsed() < Duration::from_secs(60) {
+            session.advance(0.0, &mut acc);
+        }
+        assert_eq!(session.running().tick(), 600 + Step::Second.ticks(session.running().tick_ms()));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}
