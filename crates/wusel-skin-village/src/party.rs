@@ -54,7 +54,14 @@ fn nearest(c: Color) -> usize {
 struct Ground {
     w: f32,
     h: f32,
+    /// How large names and boards are written.
+    size: f32,
     kids: Vec<Node>,
+}
+
+/// What is written so large.
+fn role(size: f32) -> Role {
+    if size > NAME { Role::Body } else { Role::Note }
 }
 
 impl Ground {
@@ -83,16 +90,16 @@ impl Ground {
     /// than the place. Returns how far it reaches to the right.
     fn name(&mut self, g: &Guest, x: f32, y: f32, step: f32) -> f32 {
         let extra = 2.0 * SIDE + 30.0;
-        let one = wide(&g.name, NAME) * NARROW + extra;
-        let two = halved(&g.name, NAME).map(|w| w * 1.02 + 2.0 * SIDE + 4.0);
+        let one = wide(&g.name, self.size) * NARROW + extra;
+        let two = halved(&g.name, self.size).map(|w| w * 1.02 + 2.0 * SIDE + 4.0);
         if let Some(w) = two.filter(|w| one > 2.0 * step - 12.0 && *w <= step + 8.0) {
             // (what they play with only if there is room for it, too)
             let (w, signed) = if w + 30.0 <= step + 8.0 { (w + 30.0, true) } else { (w, false) };
-            let mut kids = vec![note(&g.name).tone(Tone::Is(CREAM)).centered().lines(2).wide()];
+            let mut kids = vec![note(&g.name).role(role(self.size)).tone(Tone::Is(CREAM)).centered().lines(2).wide()];
             if signed {
                 kids.insert(0, sign(g.sign, 24.0).tone(Tone::Is(GOLD)));
             }
-            self.put(row(kids).gap(6.0).align(Align::Center, Align::Start).look("name").pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 64.0);
+            self.put(row(kids).gap(6.0).align(Align::Center, Align::Start).look("name").pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, self.size * 2.0 + 10.0);
             return x + w / 2.0;
         }
         let most = 2.0 * step - 12.0;
@@ -103,11 +110,11 @@ impl Ground {
     /// Words on a small dark board, their middle here; `most` wide.
     fn words(&mut self, text: &str, before: Option<(Sign, Color)>, x: f32, y: f32, most: f32) {
         let extra = 2.0 * SIDE + if before.is_some() { 30.0 } else { 0.0 };
-        let text = short(text, NAME, (most - extra) / NARROW, 1);
-        let w = (wide(&text, NAME) * NARROW + extra).min(most);
+        let text = short(text, self.size, (most - extra) / NARROW, 1);
+        let w = (wide(&text, self.size) * NARROW + extra).min(most);
         let mut kids: Vec<Node> = before.into_iter().map(|(s, c)| sign(s, 24.0).tone(Tone::Is(c))).collect();
-        kids.push(note(&text).tone(Tone::Is(CREAM)).centered().lines(1).wide());
-        self.put(row(kids).gap(6.0).look("name").pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 32.0);
+        kids.push(note(&text).role(role(self.size)).tone(Tone::Is(CREAM)).centered().lines(1).wide());
+        self.put(row(kids).gap(6.0).look("name").pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, self.size + 5.0);
     }
 }
 
@@ -129,7 +136,7 @@ fn state(h: &House) -> Option<(Sign, Color)> {
 
 /// The meeting place of the village, `w` by `h` units large.
 pub fn camp(p: &Party, w: f32, h: f32) -> Node {
-    let mut g = Ground { w, h, kids: Vec::new() };
+    let mut g = Ground { w, h, size: NAME, kids: Vec::new() };
     let k = (h / 280.0).min(w / 844.0);
     if p.here.len() <= 4 && p.afar.is_empty() {
         few(p, &mut g, k);
@@ -147,9 +154,9 @@ fn whole(p: &Party, g: Ground) -> Node {
 
 /// A board that says what a press does, red while somebody is there.
 fn board(g: &mut Ground, text: &str, x: f32, y: f32, most: f32) {
-    let text = short(text, NAME, most - 40.0, 1);
-    let w = wide(&text, NAME) * 1.04 + 40.0;
-    g.put(row(vec![label(&text).centered().lines(1).wide()]).plate(Plate::Tab), x - w / 2.0, y, w, 44.0);
+    let text = short(text, g.size, most - 40.0, 1);
+    let w = wide(&text, g.size) * 1.04 + 40.0;
+    g.put(row(vec![label(&text).centered().lines(1).wide()]).plate(Plate::Tab), x - w / 2.0, y, w, g.size + 17.0);
 }
 
 /// Up to four, large and with their whole names, then a free place.
@@ -158,6 +165,8 @@ fn few(p: &Party, g: &mut Ground, k: f32) {
     let step = if p.here.len() < 3 { 190.0 } else { 140.0 } * k;
     let at = |i: usize| (104.0 * k + i as f32 * step, 164.0 * k + (i % 2) as f32 * (30.0 * k).max(36.0));
     let n = p.here.len();
+    // one or two have room for larger letters
+    g.size = if n < 3 && k >= 0.99 { 32.0 } else { NAME };
     // whoever is in front is drawn last
     for even in [0, 1] {
         for (i, x) in p.here.iter().enumerate().filter(|x| x.0 % 2 == even) {
@@ -175,7 +184,7 @@ fn few(p: &Party, g: &mut Ground, k: f32) {
     }
     if n < p.places {
         let (x, y) = at(n);
-        let half = (wide(&p.join, NAME) * 1.04 + 40.0).min(2.0 * step) / 2.0;
+        let half = (wide(&p.join, g.size) * 1.04 + 40.0).min(2.0 * step) / 2.0;
         // beside a long name, not below it
         let x = if n % 2 == 0 { x } else { x.max(right + 8.0 + half) };
         board(g, &p.join, x, y + 22.0 * k, 2.0 * step);
@@ -256,7 +265,7 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
 
 /// One button for all of them, where there is no room for a place: a phone.
 pub fn banner(p: &Party, w: f32, h: f32) -> Node {
-    let mut g = Ground { w, h, kids: Vec::new() };
+    let mut g = Ground { w, h, size: NAME, kids: Vec::new() };
     let k = (h / 190.0).min(1.7);
     let (x, y) = (62.0 * k, 104.0 * k);
     match p.here.first() {
@@ -293,7 +302,7 @@ pub const TABLE: Table = Table { top: 880.0, first: 454.0, step: 124.3, least: 4
 /// to us and wears their number.
 pub fn table(here: &[(usize, Color)], room: &Room, k: f32) -> Node {
     let (w, h) = (SEATED.0 * k, SEATED.1 * k);
-    let mut g = Ground { w: room.w, h: room.h, kids: Vec::new() };
+    let mut g = Ground { w: room.w, h: room.h, size: NAME, kids: Vec::new() };
     // the picture begins at the edge of the screen, the page inside of it; a
     // window of 16:10 does not show all of the table: they move together
     let (left, top) = (room.screen.x, room.screen.y);
@@ -322,7 +331,7 @@ pub fn area(p: &Party, w: f32, h: f32) -> Node {
     let high = h - 20.0;
     let n = p.here.len();
     let room = w - 32.0;
-    let mut g = Ground { w: 0.0, h: high, kids: Vec::new() };
+    let mut g = Ground { w: 0.0, h: high, size: NAME, kids: Vec::new() };
     let k = high / CELL.1;
     let step = 82.0 * k;
     let half = p.places.div_ceil(2).max(1);

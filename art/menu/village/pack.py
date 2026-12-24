@@ -15,6 +15,9 @@ QUALITY = {"rooms": 80, "start": 84}
 # what stands on the village is a little brighter than it was rendered: it is to be read before the houses
 BRIGHT = {"big": 1.13, "big-red": 1.15, "big-gold": 1.13, "big-gold-red": 1.15, "small": 1.13, "small-red": 1.15}
 
+# what is chosen is honey-brown wood: quieter than the red of where somebody is
+CHOSEN = {"slip-gold": (.86, .83, 1.0), "card-gold": (.86, .82, 1.0), "plank-gold": (.89, .81, .80)}
+
 
 def light(im, k):
     r, g, b, a = im.split()
@@ -303,6 +306,8 @@ def main():
             if n == "panel":
                 im = quiet(im)
             im = light(im, BRIGHT.get(n, 1)) if n in BRIGHT else im
+            if n in CHOSEN:
+                im = Image.merge("RGBA", (*(c.point(lambda v, k=k: round(v * k)) for c, k in zip(im.split(), CHOSEN[n])), im.getchannel("A")))
             if n in LIFTED:
                 im = shadow(im, LIFTED[n])
             im.save(to, quality=88, alpha_quality=90, method=6)

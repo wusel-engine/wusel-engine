@@ -18,7 +18,7 @@ Everything one sees in the look "village" of the menus (`crates/wusel-skin-villa
 | `signs.py` | boards, planks, paper: pictures that are cut in nine by the program |
 | `letters.py` | the fonts, cut down to what is used |
 | `batch.py`, `compose.py`, `mask.py`, `paste.py`, `dark.py` | several renders in one go, and what is done to them afterwards |
-| `pack.py` | from the renders to the WebP files in `crates/wusel-skin-village/assets` |
+| `pack.py` | from the renders to the WebP files in `crates/wusel-skin-village/assets`; calms the grass, and makes the wood of what is chosen darker than it was rendered |
 
     blender -b --python scene.py -- desktop day.png 150 12 more=320,0,320,120       # with land for 16:10 and 21:9
     blender -b --python scene.py -- phone phone.png 130 12 evening
