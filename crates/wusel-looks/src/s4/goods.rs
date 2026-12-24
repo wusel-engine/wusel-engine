@@ -126,8 +126,8 @@ impl S4Look {
     pub(super) fn draw_shot(&self, what: &ShotInfo, out: &mut Parts) -> Option<()> {
         match what {
             ShotInfo::Flying { shadow, flight } => {
-                // The machine needs a moment to swing, and it stands high.
-                const SWINGS: u32 = 250;
+                // The machine needs a moment to swing (its picture still has the stone), and it stands high.
+                const SWINGS: u32 = 100;
                 const HIGH: f32 = 36.0;
                 if flight.done < SWINGS && flight.length > SWINGS {
                     return Some(());
