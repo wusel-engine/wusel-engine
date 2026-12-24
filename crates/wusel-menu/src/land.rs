@@ -297,8 +297,9 @@ fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
     for p in &page.parts {
         match (&p.body, p.slot) {
             (Body::Items(l), "drawer") => {
-                // (rows for fingers have room for two lines, and what is below them stays in sight)
-                let (lines, part) = if room.finger > 90.0 { (2, 2.7) } else { (1, 2.3) };
+                // (rows for fingers have room for two lines, and the kinds below them stay in sight)
+                let tight = room.finger > 90.0 && page.part("kind").is_some();
+                let (lines, part) = if tight { (2, 2.7) } else { (1, 2.3) };
                 let one = |(n, i): (usize, &Item)| named_in(i, l.chosen == Some(n), lines);
                 kids.push(grid(panel_width(room) / part, 2, l.items.iter().enumerate().map(one).collect()).gap(6.0));
             }
