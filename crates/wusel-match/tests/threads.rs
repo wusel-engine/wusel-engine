@@ -98,6 +98,7 @@ fn widelands() {
 fn it_is_known_what_would_take_long() {
     let crowd = crowd(GameId::S1, 4, 128).unwrap();
     let mut m = Live::from(crowd.begin(11));
+    let from = m.tick();
     // alone, nobody else is ever at it
     pool::with(1, || {
         m.think();
@@ -119,5 +120,5 @@ fn it_is_known_what_would_take_long() {
             m.step(&[]);
         }
     });
-    assert_eq!(m.tick(), 51);
+    assert_eq!(m.tick(), from + 51);
 }
