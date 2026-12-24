@@ -22,11 +22,11 @@ pub mod script_squads;
 pub mod steer;
 pub mod tribe;
 
-use crate::entity::{Id, Kind, PileRole};
+use crate::entity::{Entity, Id, Kind, PileRole, Settler};
 use crate::game::{Command, Game};
 use crate::grid::Pos;
 use crate::ids::good;
-use crate::military::bt;
+use crate::military::{Unit, bt};
 use serde::{Deserialize, Serialize};
 
 /// Square size in cells (conventions).
@@ -529,20 +529,24 @@ impl Game {
         None
     }
 
+    /// The units of a player in the order of their numbers. (With hundreds of players nobody may go
+    /// through everybody's for each of them.)
+    pub(crate) fn units_of(&self, player: u8) -> impl Iterator<Item = (&Entity, &Unit, &Settler)> {
+        self.entities.of(player).filter(|e| e.alive).filter_map(|e| {
+            let Kind::Settler(s) = &e.kind else { return None };
+            let u = self.mil.units.get(&e.id).filter(|u| u.uid == e.uid)?;
+            Some((e, u, s))
+        })
+    }
+
     /// Player evaluation.
     pub(crate) fn ai_evaluate(&mut self, p: u8) {
         use crate::military::{level, warrior_type, wt};
         let mut ev = Eval::default();
-        for (&id, u) in &self.mil.units {
-            let Some(e) = self.entities.get(id).filter(|e| e.alive && e.owner == p) else {
-                continue;
-            };
-            if u.uid != e.uid || u.recruit.is_some() {
+        for (_, u, s) in self.units_of(p) {
+            if u.recruit.is_some() {
                 continue;
             }
-            let Some(s) = self.entities.settler(id) else {
-                continue;
-            };
             let l = level(s.stype) as i32;
             ev.units += 1;
             match warrior_type(s.stype) {

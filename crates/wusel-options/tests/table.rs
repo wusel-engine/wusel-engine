@@ -136,6 +136,8 @@ fn shared_or_personal() {
         "game_speed",
         "split_screen",
         "frame_log",
+        // how a machine computes the match, never what comes out
+        "threads",
         "look_buildings",
         "look_settlers",
         "look_goods",

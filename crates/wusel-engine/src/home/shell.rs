@@ -131,6 +131,7 @@ impl Stage {
 
 impl Other {
     fn go_on(&mut self, dt: f32) {
+        options::use_cores();
         let tick = self.game.tick_ms() as f32;
         self.dt += dt;
         // after a pause of the machine it does not have to catch up

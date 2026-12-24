@@ -310,20 +310,11 @@ impl MilAi {
         // them if no script will ever call for them
         let kept = pa.steer.is_none() && g.has_script_units(player) && !(pa.sturdy(g) && !g.script_calls_units());
         let mut v = Vec::new();
-        for (&id, u) in &g.mil.units {
+        for (e, u, s) in g.units_of(player) {
+            let id = e.id;
             if !u.free() || u.spell.is_some() {
                 continue;
             }
-            let Some(e) = g
-                .entities
-                .get(id)
-                .filter(|e| e.alive && e.owner == player && e.uid == u.uid)
-            else {
-                continue;
-            };
-            let Some(s) = g.entities.settler(id) else {
-                continue;
-            };
             if !g.on_map(id)
                 || self.in_squad(id)
                 || self.occupation.iter().any(|o| o.1 == id)
@@ -1583,12 +1574,8 @@ impl MilAi {
 
     /// Where at least six own soldiers stand idle, too far from `at` to come in time: most of them.
     fn help_from(g: &Game, player: u8, at: Pos) -> Option<Pos> {
-        let idle = g.mil.units.iter().filter(|(_, u)| !u.inside && u.recruit.is_none() && u.target == 0);
-        let far: Vec<Pos> = idle
-            .filter_map(|(&id, u)| g.entities.get(id).filter(|e| e.alive && e.uid == u.uid && e.owner == player))
-            .filter(|e| g.entities.settler(e.id).is_some_and(|s| is_fighter(s.stype)) && e.pos.dist(at) > 30)
-            .map(|e| e.pos)
-            .collect();
+        let idle = g.units_of(player).filter(|(_, u, _)| !u.inside && u.recruit.is_none() && u.target == 0);
+        let far: Vec<Pos> = idle.filter(|(e, _, s)| is_fighter(s.stype) && e.pos.dist(at) > 30).map(|(e, ..)| e.pos).collect();
         let around = |c: Pos| far.iter().filter(|p| p.dist(c) <= 8).count();
         let best = far.iter().map(|&c| (around(c), std::cmp::Reverse((c.x, c.y)), c)).max_by_key(|b| (b.0, b.1))?;
         (best.0 >= 6).then_some(best.2)
