@@ -306,7 +306,7 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
     out.many(Lost::Heights(255), doc.layer(Layer::Height).iter().filter(|&&h| h > 255).count());
 
     let info = doc.info();
-    let tribe = |t: &str| !t.is_empty() && (format == Format::S2 || names::tribe_number(game, t).is_none());
+    let tribe = |t: &str| !t.is_empty() && (format == Format::S2 || names::tribe_number(game, t).is_none_or(|n| format == Format::S3 && n > 3));
     out.many(Lost::Tribes, info.players.iter().filter(|p| tribe(&p.tribe)).count());
     out.many(Lost::Places, info.places.len());
     match format {

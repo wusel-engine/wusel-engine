@@ -176,9 +176,10 @@ impl Game {
                 .footprint
                 .cells(info.hotspot)
                 .any(|(dx, dy)| burn.contains(&e.pos.offset(dx, dy)));
-            // an occupied military building keeps its land (hotspot = 255)
+            // an occupied military building keeps its land (hotspot = 255); a guest's one stands
+            // as long as it does in the other game, where the conqueror may still be at the door
             let occupied = self.mil.towers.get(&e.id).is_some_and(|t| t.occupied);
-            if hit && !occupied {
+            if hit && !occupied && !self.is_guest_tower(e.id) {
                 victims.push(e.id);
             }
         }

@@ -66,7 +66,8 @@ fn place(w: &World<'_>, player: u8) -> Option<Pos> {
 
 fn people(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind>) {
     if let Some(at) = place(w, player) {
-        appear(w, player, kinds, at);
+        let people = w.s.players[usize::from(player)].people;
+        appear(w, player, kinds.map(|kind| people.own(kind)), at);
     }
 }
 

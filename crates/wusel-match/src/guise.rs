@@ -43,7 +43,7 @@ pub fn guises(game: GameId) -> Vec<Tribe> {
 impl Place {
     /// Whose pictures it has: its own tribe's if nothing else is chosen.
     pub fn looks_like(&self) -> Option<Tribe> {
-        self.guise.or(self.tribe)
+        self.guise.or(self.tribe.map(Tribe::home))
     }
 
     /// `tribe` can have this guise; without one (chance decides) some tribe of these games can.

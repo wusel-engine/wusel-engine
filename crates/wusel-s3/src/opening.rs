@@ -45,7 +45,7 @@ pub fn play(state: &mut State, player: u8, list: &[BuildingKind]) -> Vec<Option<
 /// Everything from the tree to the sword and the ingot of gold, in an order
 /// that never needs what cannot be made yet. Houses a people does not have are
 /// left out.
-const EVERYTHING: [BuildingKind; 50] = {
+const EVERYTHING: [BuildingKind; 54] = {
     use BuildingKind::*;
     [
         Lumberjack, Sawmill, Stonecutter, Lumberjack, SmallResidence, Farm, MediumResidence, Forester,
@@ -57,6 +57,7 @@ const EVERYTHING: [BuildingKind; 50] = {
         Weaponsmith, GoldMine, GoldMelt, BigResidence, CharcoalBurner, Stock, Waterworks, Farm, Forester,
         // what only some have
         Winegrower, Brewery, RiceFarm, SulfurMine, GemsMine, Beekeeping, Distillery, MeadBrewery, Laboratory,
+        AgaveFarm, AgaveDistillery, SunflowerFarm, OilPress,
         // for war, magic and trade
         Barrack, Tower, Temple, DonkeyFarm, MarketPlace, BigTemple,
     ]
