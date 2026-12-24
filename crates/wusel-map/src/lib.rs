@@ -111,6 +111,7 @@ pub mod heights;
 pub mod land;
 pub mod light;
 pub mod names;
+pub mod pattern;
 pub mod picture;
 pub mod repeat;
 pub mod rings;

@@ -19,6 +19,7 @@ use wusel_map::{
     fair::Good,
     formats::{Loss, Lost},
     grid::{Symmetry, WhyNot},
+    repeat, whole,
     names,
 };
 use wusel_mapgen::sketch::{Close, Paint, Wrong};
@@ -113,6 +114,7 @@ fn symmetry_key(s: Symmetry) -> &'static str {
         Symmetry::ThirdTurns { .. } => "third-turns",
         Symmetry::SixthTurns { .. } => "sixth-turns",
         Symmetry::QuarterTurns => "quarter-turns",
+        Symmetry::Repeat { .. } => "repeat",
     }
 }
 
@@ -127,6 +129,7 @@ fn why_key(w: WhyNot) -> &'static str {
         WhyNot::HeightNotBy4 => "height-by-4",
         WhyNot::OddHeight => "odd-height",
         WhyNot::DoesNotFit => "no-room",
+        WhyNot::UnequalParts => "unequal",
     }
 }
 
@@ -680,21 +683,27 @@ impl Desk {
     }
 
     fn symmetry_page(&mut self) -> Page {
-        let p = Page::new("symmetry", "behind", &self.words.say("map-symmetry"));
+        let p = Page::new("symmetry", "symmetry", &self.words.say("map-symmetry"));
+        let (grid, game, t) = (*self.ed.grid(), self.ed.doc().ground(), self.tiles);
         let mut list = Vec::new();
         // the others, with the reason: several may have the same
         let mut without: Vec<(WhyNot, Vec<String>)> = Vec::new();
-        for (s, can) in self.ed.grid().symmetries() {
+        for (s, can) in grid.symmetries() {
+            // (chosen below, for any number of parts)
+            if matches!(s, Symmetry::RepeatAcross | Symmetry::RepeatDown | Symmetry::RepeatBoth) || t.once && s == Symmetry::None {
+                continue;
+            }
             let key = symmetry_key(s);
             let name = self.words.say(&format!("map-symmetry-{key}"));
             match can {
                 Ok(images) => {
                     let id = self.does(&format!("symmetry:{key}"), Do::Mirrored(s));
                     let mut i = Item::new(id, &name);
+                    i.pic = Some(self.small_picture(&format!("symmetry {game:?} {key}"), Small::Pattern(game, s)));
                     if images.parts() > 1 {
                         i.note = self.words.fill("map-symmetry-parts", &[("n", &images.parts().to_string())]).into();
                     }
-                    i.first = s == self.symmetry;
+                    i.first = !t.once && s == self.symmetry;
                     list.push(i);
                 }
                 Err(why) => match without.iter_mut().find(|w| w.0 == why) {
@@ -703,8 +712,52 @@ impl Desk {
                 },
             }
         }
+        // so many parts as are chosen beside it
+        let parts = Symmetry::Repeat { across: t.across, down: t.down };
+        let times = format!("{} × {}", t.across, t.down);
+        let fits = grid.symmetry(parts).is_ok();
+        let several = t.across * t.down > 1;
+        if several && fits {
+            let id = self.does("symmetry:repeat", Do::Mirrored(parts));
+            let mut i = Item::new(id, &self.words.fill("map-symmetry-repeat", &[("n", &times)]));
+            i.pic = Some(self.small_picture(&format!("symmetry {game:?} {times}"), Small::Pattern(game, parts)));
+            i.note = self.words.fill("map-symmetry-parts", &[("n", &(t.across * t.down).to_string())]).into();
+            i.first = !t.once && self.symmetry == parts;
+            list.push(i);
+        }
         let chosen = list.iter().position(|i| i.first);
-        let p = p.with("list", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
+        let mut p = p.with("main", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
+
+        let mut lines = vec![self.entry("symmetry-how", Do::SymmetryHow, self.choice("symmetry-how", &["keep", "once"], usize::from(t.once)))];
+        lines.push(self.head("tiles"));
+        let count = |now: u16| {
+            let names = (1..=(now + 4).max(8)).map(|n| n.to_string().into()).collect();
+            Value::Choice { names, at: usize::from(now) - 1 }
+        };
+        lines.push(self.entry("tiles-across", Do::TilesAcross, count(t.across)));
+        lines.push(self.entry("tiles-down", Do::TilesDown, count(t.down)));
+        let named = |e: Entry, name: String| Entry { name: name.into(), ..e };
+        let size = |(w, h): (u16, u16)| format!("{w} × {h}");
+        if several && !fits {
+            let near = whole::dividing_size(game, self.ed.doc().size(), t.across, t.down);
+            let e = self.line_to_press("tiles-fit", Do::TilesFit);
+            let name = near.map_or_else(|| self.words.say("map-tiles-never"), |s| self.words.fill("map-tiles-fit", &[("size", &size(s))]));
+            lines.push(Entry { off: near.is_none(), ..named(e, name) });
+        }
+        lines.push(self.head("enlarge-head"));
+        let mirrors = repeat::Repeat::can_mirror(game);
+        if mirrors {
+            lines.push(self.entry("tiles-mirrored", Do::TilesMirrored, Value::Switch(t.mirrored)));
+        }
+        let (w, h) = self.ed.doc().size();
+        let large = w.checked_mul(t.across).zip(h.checked_mul(t.down)).filter(|(w, h)| *w <= MAX_SIDE && *h <= MAX_SIDE);
+        let e = self.line_to_press("enlarge", Do::Enlarge);
+        let name = match large {
+            Some(s) => self.words.fill("map-enlarge", &[("n", &times), ("size", &size(s))]),
+            None => self.words.say("map-enlarge-not"),
+        };
+        lines.push(Entry { off: large.is_none() || !several, ..named(e, name) });
+        p = p.with("rules", Body::Options(lines.into()));
         if without.is_empty() {
             return p;
         }

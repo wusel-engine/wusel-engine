@@ -269,6 +269,26 @@ map-why-odd-width = Die Breite muss eine gerade Zahl sein.
 map-why-height-by-4 = Die Höhe muss durch vier teilbar sein.
 map-why-odd-height = Die Höhe muss eine gerade Zahl sein.
 map-why-no-room = Das passt nicht in eine Karte dieser Größe.
+map-symmetry-repeat = { $n } Mal dasselbe
+map-symmetry-how = Was du wählst
+map-symmetry-how-help = Beim Malen beibehalten: Alles, was du tust, erscheint in jedem Teil. Einmal: Der erste Teil wird jetzt auf die anderen kopiert.
+map-symmetry-how-keep = Beim Malen beibehalten
+map-symmetry-how-once = Einmal auf die ganze Karte anwenden
+map-tiles = Gleiche Teile
+map-tiles-across = Nebeneinander
+map-tiles-across-help = So viele Teile von links nach rechts.
+map-tiles-down = Untereinander
+map-tiles-down-help = So viele Teile von oben nach unten.
+map-tiles-fit = Größe auf { $size } ändern
+map-tiles-fit-help = Diese Karte lässt sich nicht in so viele gleiche Teile teilen. Das ist die nächste Größe, bei der es geht.
+map-tiles-never = So lässt sich keine Karte teilen
+map-enlarge-head = Karte vergrößern
+map-tiles-mirrored = Gespiegelt
+map-tiles-mirrored-help = Jede zweite Kopie ist ein Spiegelbild.
+map-enlarge = { $n } Mal wiederholen: { $size }
+map-enlarge-help = Die ganze Karte immer wieder auf größerem Land, jede Kopie mit eigenen Spielern. Skript und Texte entfallen. Lässt sich rückgängig machen.
+map-enlarge-not = So groß kann keine Karte sein
+map-why-unequal = Die Karte lässt sich nicht in so viele gleiche Teile teilen.
 
 # Questions
 

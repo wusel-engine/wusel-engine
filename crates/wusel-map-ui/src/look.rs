@@ -219,6 +219,8 @@ pub fn kinds(game: Game) -> std::ops::Range<usize> {
 // ---- small pictures ----
 
 pub const PICTURE: (u32, u32) = (72, 52);
+/// Of a symmetry: larger, for what it shows is fine.
+pub const PATTERN: (u32, u32) = (168, 120);
 
 fn image(paint: impl Fn(f32, f32) -> [u8; 4]) -> Image {
     let (w, h) = PICTURE;
