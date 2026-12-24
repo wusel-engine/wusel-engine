@@ -35,6 +35,37 @@ fn is_lava(soil: &Soil) -> bool {
     soil.name == "lava"
 }
 
+/// Takes the large light and dark areas out of a texture, which show as stripes over the whole land
+/// where it repeats; what is smaller than a bush stays.
+fn level(texture: &mut GroundTexture) {
+    const REACH: usize = 14;
+    let width = texture.width as usize;
+    let (w, h) = (width.min(PERIOD as usize), (texture.height as usize).min(PERIOD as usize));
+    let mut light = vec![0.0; w * h];
+    for (i, light) in light.iter_mut().enumerate() {
+        let p = &texture.rgba[(i / w * width + i % w) * 4..][..3];
+        *light = p.iter().map(|c| f32::from(*c)).sum::<f32>() / 3.0;
+    }
+    let mean = light.iter().sum::<f32>() / light.len() as f32;
+    // Three means over a neighbourhood, one after the other, are nearly a soft blur.
+    for _ in 0..3 {
+        for across in [true, false] {
+            let near = |i: usize, by: usize| match across {
+                true => i / w * w + (i % w + w + by - REACH) % w,
+                false => (i / w + h + by - REACH) % h * w + i % w,
+            };
+            let mean = |i: usize| (0..=2 * REACH).map(|by| light[near(i, by)]).sum::<f32>() / (2 * REACH + 1) as f32;
+            light = (0..w * h).map(mean).collect();
+        }
+    }
+    let height = texture.height as usize;
+    for (i, p) in texture.rgba.chunks_exact_mut(4).enumerate().take(width * height) {
+        let around = light[i / width % h * w + i % width % w];
+        let factor = mean / around.max(1.0);
+        p[..3].iter_mut().for_each(|c| *c = (f32::from(*c) * factor).min(255.0) as u8);
+    }
+}
+
 /// Where the pixel of a tile lies on its texture.
 fn on_texture([x, y]: [f32; 2]) -> [f32; 2] {
     [x * FINE, y * FINE * 16.0 / 9.0]
@@ -87,7 +118,7 @@ impl Pages for Textures {
 }
 
 pub fn make(original: &Original, landscape: Landscape) -> Option<Ground> {
-    let textures = Textures { all: original.ground()?.textures };
+    let mut textures = Textures { all: original.ground()?.textures };
     let whole = |soil: &Soil| {
         textures.all.get(soil.page as usize).is_some_and(|t| {
             t.width >= 32 && t.height >= 32 && t.rgba.len() as u32 == t.width * t.height * 4
@@ -117,16 +148,45 @@ pub fn make(original: &Original, landscape: Landscape) -> Option<Ground> {
             soil_of_three("road", Three::Flattened, [205, 205, 215]),
         ],
     };
+    let usable: Vec<usize> = landscape
+        .terrains()
+        .iter()
+        .filter_map(|t| terrain_s3(landscape, t.id).thing().filter(whole))
+        .map(|soil| soil.page as usize)
+        .collect();
     if !whole(&plan.snow) || !plan.roads.iter().all(whole) {
         return None;
     }
-    let soil = |t| terrain_s3(landscape, t).thing().filter(whole);
+    let solid = |soil: &Soil| !is_water(soil) && !is_lava(soil);
+    let mut uneven: Vec<usize> = landscape
+        .terrains()
+        .iter()
+        .filter_map(|t| terrain_s3(landscape, t.id).thing().filter(solid))
+        .map(|soil| soil.page as usize)
+        .filter(|n| usable.contains(n))
+        .collect();
+    uneven.sort_unstable();
+    uneven.dedup();
+    uneven.into_iter().for_each(|n| level(&mut textures.all[n]));
+    let soil = |t| terrain_s3(landscape, t).thing().filter(|soil: &Soil| usable.contains(&(soil.page as usize)));
     atlas::make(landscape, &plan, &textures, soil, &flowers)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stripes_go_and_grass_stays() {
+        let light = |x: usize, y: usize| if x < 64 { 80 } else { 120 } + if (x + y) % 2 == 0 { 20 } else { 0 };
+        let rgba = (0..128 * 128).flat_map(|i| [light(i % 128, i / 128) as u8; 4]).collect();
+        let mut texture = GroundTexture { width: 128, height: 128, rgba };
+        level(&mut texture);
+        let mean = |x: usize| (0..32).map(|i| u32::from(texture.rgba[(i / 8 * 128 + x + i % 8) * 4])).sum::<u32>() / 32;
+        assert!(mean(28).abs_diff(mean(92)) < 6, "{} {}", mean(28), mean(92));
+        let grass = |x: usize| texture.rgba[x * 4].abs_diff(texture.rgba[x * 4 + 4]);
+        assert!(grass(28) > 12 && grass(92) > 12);
+    }
 
     #[test]
     fn tiles_repeat() {

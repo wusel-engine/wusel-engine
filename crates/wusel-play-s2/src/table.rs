@@ -52,7 +52,7 @@ use wusel_ui_s2::look::FirstTexts;
 use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
-use wusel_view_s2::look::{Look, MarkInfo, Site};
+use wusel_view_s2::look::{MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
 use wusel_view_s2::view;
@@ -113,6 +113,8 @@ pub struct Table {
     /// Seconds of the clock when the next bird sings.
     bird: f64,
     out: Vec<Out>,
+    /// The folder of Settlers II, for its pictures between chapters.
+    folder: PathBuf,
     /// The look of Settlers II.
     own_look: Option<Arc<S2Look>>,
     /// Those of other games, which a thread opens while the match goes on.
@@ -242,6 +244,7 @@ impl Table {
             dice: 1,
             bird: 0.0,
             out: Vec::new(),
+            folder: files.s2.clone(),
             own_look,
             coming: None,
             rehearses: false,
@@ -981,7 +984,7 @@ impl Table {
     /// What the end of a chapter shows.
     fn behind_the_gate(&self) -> Option<(Arc<Image>, String)> {
         let (file, words, chapter) = self.shared.book.behind_the_gate()?;
-        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.files.s2, file)).ok()?;
+        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.folder, file)).ok()?;
         let words = words.map_or(String::new(), |n| self.shared.look.texts.game(n).replace("%d", &chapter.to_string()));
         Some((Arc::new(picture.picture.rgba(&picture.palette)), words))
     }
