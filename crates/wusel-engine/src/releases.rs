@@ -89,8 +89,7 @@ pub fn way(version: &str, replay: bool) -> Way {
         let ours_is_old = updater::newer(version, updater::VERSION);
         return Way::Instead(match replay {
             true => String::new(),
-            false if ours_is_old => tr!("release-update"),
-            false => tr!("release-ask-host"),
+            false => platform::get().release_advice(version).unwrap_or_else(|| if ours_is_old { tr!("release-update") } else { tr!("release-ask-host") }),
         });
     }
     way_in(&dir(), version)
@@ -127,7 +126,7 @@ impl Kept {
     }
 
     fn write(&self, folder: &Path) -> Result<()> {
-        Ok(paths::replace(&folder.join("release.json"), &serde_json::to_string(self)?)?)
+        Ok(wusel_files::replace(&folder.join("release.json"), serde_json::to_string(self)?.as_bytes())?)
     }
 }
 

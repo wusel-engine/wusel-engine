@@ -345,7 +345,12 @@ fn numbers(m: &Match, names: &BTreeMap<u8, String>) -> (Vec<Score>, Vec<Course>)
         let own = || m.computer(p).map_or_else(|| tr!("net-player", player = u32::from(p)), |c| computers::name(&c));
         names.get(&p).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(own)
     };
-    let who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
+    let mut who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
+    // (computer players of one kind are told apart by their number)
+    let all: Vec<String> = who.iter().map(|w| w.1.clone()).collect();
+    for w in who.iter_mut().filter(|w| all.iter().filter(|n| **n == w.1).count() > 1) {
+        w.1 = format!("{} {}", w.1, w.0);
+    }
     let (now, end) = (m.samples(), m.seconds() as u32);
     let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
     let row = |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, Number::ALL.map(|n| of(*p, n).to_string()).to_vec());
@@ -382,7 +387,7 @@ pub fn follow(r: &mut Running) {
         let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
         if ended(m, player) == Some(true) {
             *written = true;
-            won(mission, m.seconds() as u32);
+            won(mission, (!m.cheats().used()).then_some(m.seconds() as u32));
         }
     }
 }
@@ -430,7 +435,7 @@ pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
     if let (Some((m, false)), Some(o)) = (&mission, &outcome)
         && o.won == Some(true)
     {
-        won(m, o.seconds as u32);
+        won(m, Some(o.seconds as u32));
     }
     open(r)?;
     let (bench, Some(home)) = (r.bench.take(), r.home.as_mut()) else { return Ok(()) };

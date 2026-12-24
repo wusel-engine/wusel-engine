@@ -306,6 +306,9 @@ impl Transport for WzTransport {
                     if let Event::RoomUpdated(r) = &other {
                         self.spectator_delay_s = r.spectator_delay_s;
                     }
+                    if let Event::RoomJoined { room: r, .. } | Event::RoomUpdated(r) = &other {
+                        crate::release::follow(&mut self.client, r);
+                    }
                     if let Event::RoomHosted { room, code, invite } = &other {
                         self.spectator_delay_s = room.spectator_delay_s;
                         self.hosted = Some((room.id.clone(), code.clone(), invite.clone()));
@@ -388,6 +391,11 @@ impl Link for WzTransport {
         if self.hosted.is_some() && self.announced.as_ref().is_none_or(|a| (a.0.as_str(), a.1) != (map, game)) {
             self.client.set_metadata(crate::net::about(map, game));
             self.announced = Some((map.into(), game));
+        }
+    }
+    fn plays(&mut self, games: &[wusel_match::GameId]) {
+        if self.hosted.is_some() && self.ranked.is_none() {
+            crate::release::play(&mut self.client, games);
         }
     }
     fn set_code(&mut self, code: Option<String>) {

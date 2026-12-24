@@ -240,7 +240,7 @@ fn warp_ui(sc: &mut Scene) -> Option<&mut warpmenu::WarpUi> {
 fn open_warp_ui(sc: &mut Scene, remote: Vec<Vec<String>>) {
     let network = sc.session.roster().is_some();
     let game = sc.game();
-    let me = sc.player;
+    let me = sc.own_player();
     let names = sc.session.player_names();
     let tiles = (1..=game.players.len() as u8)
         .map(|p| {
@@ -525,6 +525,10 @@ impl Platform for Warpzone {
         true
     }
 
+    fn release_advice(&self, version: &str) -> Option<String> {
+        crate::release::advice(version)
+    }
+
     fn report_crash(&self, report: &CrashReport) -> bool {
         crate::crash::report(report)
     }
@@ -764,7 +768,7 @@ impl Platform for Warpzone {
     }
 
     fn progress(&self, sc: &mut Scene) -> Vec<String> {
-        let (game, player) = (sc.session.game(), sc.player);
+        let (game, player) = (sc.session.game(), sc.own_player());
         let t = sc
             .ext
             .get_or_insert_with(|| Box::new(achievements::Tracker::default()))

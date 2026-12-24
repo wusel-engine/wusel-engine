@@ -57,6 +57,7 @@ pub mod shortage;
 pub mod sites;
 pub mod world;
 
+use crate::mono::first_of;
 use build::Wish;
 use explore::Explorers;
 use healing::Patients;
@@ -339,6 +340,9 @@ pub struct Mind {
     counts: PerKind,
     goods: Option<Goods>,
     wishes: VecDeque<Wish>,
+    /// All of them at the beginning of the last round: only for [`Brain::plans`].
+    #[serde(skip)]
+    wanted: VecDeque<Wish>,
     /// What found no place, and until when it is not tried again.
     pauses: Vec<(Wish, u32)>,
     pioneers: Pioneers,
@@ -392,6 +396,7 @@ impl Mind {
             counts: PerKind::default(),
             goods: None,
             wishes: VecDeque::new(),
+            wanted: VecDeque::new(),
             pauses: Vec::new(),
             pioneers: Pioneers::default(),
             explorers: Explorers::default(),
@@ -493,6 +498,7 @@ impl Mind {
             Phase::Explore => {
                 self.explorers.explore(s, &BTreeSet::new(), commands);
                 self.wish(s);
+                self.wanted.clone_from(&self.wishes);
                 Phase::Build
             }
             _ => {
@@ -523,5 +529,17 @@ impl Brain for Mind {
 
     fn memory(&self) -> Vec<u8> {
         bincode::serialize(&Memory::V1(self.clone())).unwrap_or_default()
+    }
+
+    fn plans(&self, _m: &Match) -> Vec<String> {
+        let mut lines = vec![format!("{:?}", self.phase)];
+        if !self.wanted.is_empty() {
+            lines.push(format!("wants: {}", first_of(self.wanted.iter())));
+        }
+        if !self.pauses.is_empty() {
+            lines.push(format!("no place for: {}", first_of(self.pauses.iter().map(|p| p.0))));
+        }
+        lines.push(if self.attacks { "its soldiers attack" } else { "its soldiers wait" }.into());
+        lines
     }
 }

@@ -3,6 +3,7 @@ menu-warp = Warp
 menu-warp-tip = Warp: go on where you left off
 menu-downloading-save = Downloading the savegame…
 menu-sync-off = Warpzone sync is off
+release-launcher = Join it from the Warpzone launcher: it fetches that release and starts it.
 friends-now = You and { $name } are friends now
 friends-request-sent = Friend request sent to { $name }
 friends-accepted = Request accepted

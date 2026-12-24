@@ -24,7 +24,7 @@ use wusel_s2::data::BuildingType;
 use wusel_s2::geometry::Pt;
 use wusel_s2::object::Kind;
 use wusel_ui_s2::geom::{Rect, rect};
-use wusel_ui_s2::look::Font;
+use wusel_ui_s2::look::{Font, Pic};
 use wusel_ui_s2::paint::{Align, Draw, GREY, Painter, RED, WHITE, YELLOW, ink};
 use wusel_view_s2::scene::Fog;
 use wusel_view_s2::view::Window;
@@ -35,6 +35,9 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
     let (state, look) = (a.state, a.shared.look.clone());
     let language = a.shared.options.language;
     let land = place.land(a.shared);
+    // (with the cheats of the original also those of others)
+    let all = a.shared.cheats_of(Some(player)).on;
+    let shown = |p: u8, x, y| p == player || all && land.fog[land.index(x, y)] == Fog::Visible;
     // The original tells of a site only that it is one.
     let vanilla = !place.ui.options.percentages;
     let scale = place.ui.scale() as f32;
@@ -46,11 +49,11 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
             let object = state.object_at(Pt::new(nx, ny)).and_then(|id| Some((id, state.obj(id)?)));
             let Some((id, object)) = object else { continue };
             let (typ, line) = match &object.kind {
-                Kind::Site(s) if s.node.player == player && vanilla => {
+                Kind::Site(s) if shown(s.node.player, nx, ny) && vanilla => {
                     (s.typ, Some((Word::Site.get(language).to_string(), YELLOW)))
                 }
-                Kind::Site(s) if s.node.player == player => (s.typ, Some((site(state, s), GREY))),
-                Kind::Building(b) if b.node.player == player => {
+                Kind::Site(s) if shown(s.node.player, nx, ny) => (s.typ, Some((site(state, s), GREY))),
+                Kind::Building(b) if shown(b.node.player, nx, ny) => {
                     let line = match &b.what {
                         What::Military(m) => {
                             let n = m.troops.len();
@@ -170,6 +173,10 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
     }
     if a.shared.mode.paused && place.ui.options.busy_pause && banner.is_none() {
         y = strip(p, Word::Paused.get(language), y, width, Font::Large) + 2;
+    }
+    if a.shared.cheats_of(place.seat.player).on {
+        // the exclamation mark of the original
+        p.pic(Pic::io(75), width - 56, 32);
     }
     let high = p.look.height(Font::Medium) + 3;
     for line in &place.lines {

@@ -3785,8 +3785,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "warpzone-core"
-version = "0.3.84"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.84#b224ff17350fdf2edd0f68f4d0d5d728507a7dc5"
+version = "0.3.86"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.86#70311979d224a06c7e4b1e6aa803281658e18605"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3817,8 +3817,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-kit"
-version = "0.3.84"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.84#b224ff17350fdf2edd0f68f4d0d5d728507a7dc5"
+version = "0.3.86"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.86#70311979d224a06c7e4b1e6aa803281658e18605"
 dependencies = [
  "fluent-bundle",
  "hex",
@@ -3837,8 +3837,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-protocol"
-version = "0.3.84"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.84#b224ff17350fdf2edd0f68f4d0d5d728507a7dc5"
+version = "0.3.86"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.86#70311979d224a06c7e4b1e6aa803281658e18605"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -4630,6 +4630,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "wusel-files",
  "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",
@@ -4686,6 +4687,7 @@ dependencies = [
  "wusel-ai-wl",
  "wusel-catalog",
  "wusel-drawings",
+ "wusel-files",
  "wusel-formats",
  "wusel-formats-hd",
  "wusel-formats-s2",
@@ -4736,6 +4738,10 @@ dependencies = [
  "winit",
  "wusel-engine",
 ]
+
+[[package]]
+name = "wusel-files"
+version = "0.5.0"
 
 [[package]]
 name = "wusel-formats"
@@ -4865,6 +4871,7 @@ dependencies = [
  "thiserror 2.0.21",
  "ureq",
  "wusel-catalog",
+ "wusel-files",
  "wusel-formats",
  "wusel-formats-s2",
  "wusel-match",
@@ -4916,6 +4923,7 @@ dependencies = [
  "flate2",
  "png",
  "thiserror 2.0.21",
+ "wusel-files",
  "wusel-formats",
  "wusel-formats-s2",
  "wusel-formats-s3",
@@ -5032,6 +5040,7 @@ dependencies = [
  "serde_json",
  "wusel-ai",
  "wusel-ai-s2",
+ "wusel-files",
  "wusel-formats",
  "wusel-game",
  "wusel-match",
@@ -5077,6 +5086,7 @@ name = "wusel-options"
 version = "0.5.0"
 dependencies = [
  "serde_json",
+ "wusel-files",
  "wusel-share",
  "wusel-stats",
 ]
@@ -5469,6 +5479,7 @@ dependencies = [
  "wgpu",
  "winit",
  "wusel-engine",
+ "wusel-files",
  "wusel-formats",
  "wusel-game",
  "wusel-match",

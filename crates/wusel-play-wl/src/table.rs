@@ -114,6 +114,10 @@ pub struct Table {
     muted: bool,
     /// Only the land, without an interface.
     bare: bool,
+    /// See [`Table::open_land`].
+    open: bool,
+    /// Only the interface is drawn, for weak machines.
+    blind: bool,
     clock: f64,
     /// When the small maps were made, by window.
     maps: HashMap<u32, (u32, minimap::Layers, u32)>,
@@ -161,6 +165,8 @@ impl Table {
             land_changed: false,
             muted: false,
             bare: false,
+            open: false,
+            blind: false,
             clock: 0.0,
             maps: HashMap::new(),
             out: Vec::new(),
@@ -205,16 +211,22 @@ impl Table {
         self.viewers.len() - 1
     }
 
+    /// Everybody here sees the whole land without fog, whoever's windows they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their windows and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.viewer(state, seat.player);
+            let viewer = self.viewer(state, seat.player.filter(|_| !self.open));
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.seat.player == seat.player);
             let place = match same {
                 Some(mut place) => {
-                    place.seat = seat;
+                    (place.seat, place.viewer) = (seat, viewer);
                     place
                 }
                 None => Place::new(around!(self, state, viewer), seat, viewer, i),
@@ -380,6 +392,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.blind = on;
     }
 
     /// No sounds while the window is in the background.
@@ -855,7 +872,8 @@ impl Table {
         let is_plain = self.closet.is_plain();
         let mut behind = None;
         let mut shown = None;
-        if let Some(dressed) = dressed {
+        let blind = self.blind;
+        if let Some(dressed) = dressed.as_mut().filter(|_| !blind) {
             match is_plain {
                 false => {
                     dressed.prepare(gpu, size, state, eyes, &camera, ahead);
@@ -865,7 +883,7 @@ impl Table {
                 true => {}
             }
         }
-        let whole = shown.is_none() || self.closet.becomes_plain();
+        let whole = !blind && (shown.is_none() || self.closet.becomes_plain());
         let scene = if whole || self.listen { eyes.scene(state, view::window(&camera, size), ahead) } else { Scene::default() };
         if whole || shown.is_some_and(|d| !d.has_ground()) {
             let nothing = Scene::default();
@@ -880,6 +898,7 @@ impl Table {
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, right - x, bottom - y);
             match shown {
+                None if blind => {}
                 None => self.view.paint(&mut pass),
                 Some(dressed) => {
                     if !dressed.has_ground() {

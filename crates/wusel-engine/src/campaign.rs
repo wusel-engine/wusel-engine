@@ -342,10 +342,7 @@ impl Progress {
 
     pub fn save(&self) {
         let p = progress_path();
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        if let Err(e) = std::fs::write(&p, self.to_text()) {
+        if let Err(e) = wusel_files::replace(&p, self.to_text().as_bytes()) {
             log::warn!("writing {}: {e}", p.display());
         }
     }

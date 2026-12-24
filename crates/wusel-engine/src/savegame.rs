@@ -216,12 +216,16 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 }
 
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
-    match m.only_s4() {
-        Some(_) => save_s4(path, m, crew, texture_set, desk),
-        None => save_match(path, m, crew, texture_set, desk),
-    }?;
+    wusel_files::replace(path, &bytes_of(m, crew, texture_set, desk)?)?;
     WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok(())
+}
+
+fn bytes_of(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<u8>> {
+    match m.only_s4() {
+        Some(_) => save_s4(m, crew, texture_set, desk),
+        None => save_match(m, crew, texture_set, desk),
+    }
 }
 
 /// The savegame of any game. Those of Settlers IV need its rules.
@@ -257,7 +261,7 @@ pub fn latest(name: &str) -> std::path::PathBuf {
 }
 
 /// (Settlers IV keeps its own format.)
-fn save_match(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
+fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<u8>> {
     let mut out = MATCH_MAGIC.to_vec();
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
@@ -272,13 +276,7 @@ fn save_match(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk
     out.extend_from_slice(&head);
     out.extend_from_slice(&wusel_net::msg::compress(&bincode::serialize(&(m.to_bytes(), crew, &desk.memory))?));
     seal(&mut out);
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, out)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    Ok(out)
 }
 
 /// Whether a file is a savegame of a match of Settlers II or III.
@@ -376,7 +374,7 @@ pub fn display_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
+fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<u8>> {
     let game = m.only_s4().context("not a match of Settlers IV")?;
     let body = wusel_net::lockstep::game_bytes(game);
     let mut out = Vec::with_capacity(body.len() + 24);
@@ -397,13 +395,7 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -
     out.extend_from_slice(&players);
     out.extend_from_slice(&body);
     seal(&mut out);
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, out)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    Ok(out)
 }
 
 /// What a savegame of Settlers IV says about itself, for lists: read without the rest. `None`:
@@ -527,17 +519,15 @@ pub fn save_network_with(
     desk: &Desk,
     roster: &wusel_net::msg::Roster,
 ) -> Result<()> {
-    let tmp = path.with_extension("part");
-    save_with(&tmp, m, crew, texture_set, desk)?;
-    let inner = std::fs::read(&tmp)?;
+    let inner = bytes_of(m, crew, texture_set, desk)?;
     let r = bincode::serialize(roster)?;
     let mut out = Vec::with_capacity(inner.len() + r.len() + 12);
     out.extend_from_slice(NET_MAGIC);
     out.extend_from_slice(&(r.len() as u32).to_le_bytes());
     out.extend_from_slice(&r);
     out.extend_from_slice(&inner);
-    std::fs::write(&tmp, out)?;
-    std::fs::rename(&tmp, path)?;
+    wusel_files::replace(path, &out)?;
+    WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 
