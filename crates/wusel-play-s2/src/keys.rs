@@ -101,7 +101,7 @@ const TABLE: &[Line] = {
         (O(Own::Music), "F10", "", None, "", ""),
         (O(Own::Quit), "Alt+'q'", "", None, "", ""),
         (O(Own::Bar), "", "", None, "PadMenu", ""),
-        (O(Own::Settings), "", "", None, "", ""),
+        (O(Own::Settings), "", "Shift+F12", None, "", ""),
     ]
 };
 
