@@ -112,6 +112,20 @@ impl MapData {
         }
     }
 
+    /// How far the map is moved before it is mirrored ([`repeat::away_from_mirrors`]), for
+    /// pictures that are made without the large map.
+    pub fn moved_for_mirrors(&self, repeat: &Repeat) -> (u16, u16) {
+        match self {
+            _ if !repeat.mirrored => (0, 0),
+            MapData::S2(m) => formats::of_s2(m).map_or((0, 0), |doc| {
+                let starts = doc.info().players.iter().filter_map(|p| p.start);
+                repeat::away_from_mirrors(doc.size(), starts, repeat.times())
+            }),
+            MapData::Wl(m) => away(m, repeat.times()),
+            _ => (0, 0),
+        }
+    }
+
     /// The map as often as `repeat` says. The same on every machine.
     pub fn repeated(&self, repeat: &Repeat) -> Result<MapData, String> {
         let text = |e: &dyn std::fmt::Display| e.to_string();
@@ -203,8 +217,38 @@ fn joined(map: &WlMap, times: Times) -> Result<Option<WlMap>, String> {
     Ok(Some(out))
 }
 
+fn away(map: &WlMap, times: Times) -> (u16, u16) {
+    let starts = map.starting_positions.iter().flatten().copied();
+    repeat::away_from_mirrors((map.info.width, map.info.height), starts, times)
+}
+
+/// The same land with another first column and row: it has no edge. `down` is even.
+fn moved(map: &WlMap, (right, down): (u16, u16)) -> WlMap {
+    let (w, h) = (map.info.width, map.info.height);
+    let place = |(x, y): (u16, u16)| ((x + right) % w, (y + down) % h);
+    let mut out = map.clone();
+    fn all<T: Clone>(from: &[T], to: &mut [T], index: impl Fn(usize) -> usize) {
+        from.iter().enumerate().for_each(|(i, v)| to[index(i)] = v.clone());
+    }
+    let index = |i: usize| {
+        let (x, y) = place(((i % usize::from(w)) as u16, (i / usize::from(w)) as u16));
+        usize::from(y) * usize::from(w) + usize::from(x)
+    };
+    all(&map.heights, &mut out.heights, index);
+    all(&map.terrains, &mut out.terrains, index);
+    all(&map.resources, &mut out.resources, index);
+    all(&map.owners, &mut out.owners, index);
+    out.starting_positions.iter_mut().flatten().chain(&mut out.port_spaces).chain(&mut out.valuable_places).for_each(|p| *p = place(*p));
+    out.immovables.iter_mut().for_each(|i| i.place = place(i.place));
+    out.critters.iter_mut().for_each(|c| c.1 = place(c.1));
+    out
+}
+
 /// A map of Widelands has no form in the editor yet, so it is repeated here.
 fn widelands(map: &WlMap, times: Times, players: usize) -> Result<WlMap, String> {
+    let by = away(map, times);
+    let shifted = (by != (0, 0)).then(|| moved(map, by));
+    let map = shifted.as_ref().unwrap_or(map);
     let joined = joined(map, times)?;
     let map = joined.as_ref().unwrap_or(map);
     let layout = Layout::new(Game::Widelands, map.info.width, map.info.height, times, [0; 4]).map_err(|e| e.to_string())?;

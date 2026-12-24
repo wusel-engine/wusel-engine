@@ -521,6 +521,11 @@ impl Menu {
             let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
             out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
         } else {
+            if s.can_repeat() && (host || !s.repeat.is_once()) {
+                // (a page of its own, which guests may look at, too)
+                let times = format!("{} × {}", s.repeat.across, s.repeat.down);
+                out.push(Entry { off: false, ..entry("repeat", "repeat", Value::Press(times.into())) });
+            }
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
                 let names = self.world.presets.iter().map(|p| self.preset_name(p).into()).collect();
                 out.push(entry("rules-preset", "rules-word", Value::Choice { names, at: self.world.preset }));
@@ -615,12 +620,6 @@ impl Menu {
         if self.starts_open() {
             more.push(self.small("starts", "starts", Some(Sign::Flag)));
         }
-        if w.setup.as_ref().is_some_and(|s| s.can_repeat() && (w.host() || !s.repeat.is_once())) {
-            more.push(self.small("repeat", "repeat", Some(Sign::Layers)));
-        }
-        if w.host() && w.setup.as_ref().is_some_and(|s| s.repeat.as_needed) {
-            more.push(self.small("one-more", "computer-more", Some(Sign::Computer)));
-        }
         if w.host() && w.can.generator {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
         }
@@ -665,7 +664,6 @@ impl Menu {
                     self.out(Out::Door(*door));
                 }
             }
-            (What::Press, "one-more") if host => self.one_more(ui),
             (What::Text(t), "say") => self.at.free.say = t.clone(),
             (What::Done, "say") => {
                 let line = std::mem::take(&mut self.at.free.say);

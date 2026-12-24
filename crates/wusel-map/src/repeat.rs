@@ -21,9 +21,9 @@ pub mod isthmus;
 mod seam;
 
 use crate::doc::{Document, Game, Info, Layer, Mode, Setup, Thing};
-use crate::grid::{DIRS, EAST, Grid, Hex, Rows, SOUTH_EAST, SOUTH_WEST};
+use crate::grid::{DIRS, EAST, Grid, Hex, Rows, SOUTH_EAST, SOUTH_WEST, hex};
 use crate::names::ObjectKind;
-use crate::{Error, Result, light, s2};
+use crate::{Error, Result, light, s2, whole};
 
 /// How often a map is repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -287,6 +287,28 @@ pub struct Repeated {
     pub players: usize,
 }
 
+/// How far a map without an edge is moved before it is mirrored: columns and rows. The lines of
+/// the mirror are its first column and its first row, and whoever begins beside one of them has
+/// their own image as a neighbour. (0, 0) if all starts are far enough away already.
+pub fn away_from_mirrors((w, h): (u16, u16), starts: impl Iterator<Item = (u16, u16)>, repeat: Repeat) -> (u16, u16) {
+    /// Half of what lies between two that begin far enough from each other.
+    const FAR: u32 = 24;
+    let (columns, rows): (Vec<u16>, Vec<u16>) = starts.unzip();
+    let best = |side: u16, step: usize, at: &[u16], copies: u16| {
+        if !repeat.mirrored || copies < 2 || side == 0 {
+            return 0;
+        }
+        let near = |by: u16| {
+            let to_line = |a: &u16| (u32::from(*a) + u32::from(by)) % u32::from(side);
+            at.iter().map(to_line).map(|a| a.min(u32::from(side) - a)).min().unwrap_or(FAR)
+        };
+        // (the first of the best: the same everywhere)
+        if near(0) >= FAR { 0 } else { (0..side).step_by(step).rev().max_by_key(|by| near(*by)).unwrap_or(0) }
+    };
+    // (rows are shifted by turns: only an even number of them fits)
+    (best(w, 1, &columns, repeat.across), best(h, 2, &rows, repeat.down))
+}
+
 /// Repeats a map with everything on it. Player `n` of copy `c` becomes
 /// `c * players + n`, as far as player numbers go: the last copies may stay
 /// empty. The script and the goal of the map are left out, they count on its
@@ -299,6 +321,10 @@ pub fn document(doc: &Document, repeat: Repeat) -> Result<Repeated> {
 /// the map says itself.
 pub fn document_for(doc: &Document, repeat: Repeat, players: usize) -> Result<Repeated> {
     let players = players.max(1);
+    let starts = doc.info.players.iter().filter_map(|p| p.start);
+    let by = if doc.grid().wraps { away_from_mirrors((doc.w, doc.h), starts, repeat) } else { (0, 0) };
+    let moved = (by != (0, 0)).then(|| whole::shift(doc, hex(i32::from(by.0) + i32::from(by.1 / 2), i32::from(by.1))));
+    let doc = moved.as_ref().unwrap_or(doc);
     let dug = if doc.ground() == Game::S2 { isthmus::of_document(doc, repeat)? } else { None };
     let is_dug = dug.is_some();
     let doc = dug.as_ref().unwrap_or(doc);

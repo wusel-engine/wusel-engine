@@ -124,6 +124,30 @@ fn heights_fit(doc: &Document) -> bool {
     crate::heights::too_steep(doc).is_empty() && (0..doc.cells()).all(|i| !crate::heights::is_pinned(doc, i) || doc.get(Layer::Height, i) == 0)
 }
 
+/// Nobody begins beside their own mirror image.
+#[test]
+fn mirrors_keep_away_from_starts() {
+    let mut e = Editor::new(Document::new(Game::S2, 0, 64, 64).unwrap());
+    for (n, (x, y)) in [(2, 1), (60, 30)].into_iter().enumerate() {
+        e.place_start(n, y * 64 + x).unwrap();
+    }
+    let doc = e.into_doc();
+    let near = |mirrored: bool| {
+        let new = document(&doc, Repeat { mirrored, ..Repeat::new(4, 2) }).unwrap().doc;
+        let grid = new.grid();
+        let at: Vec<usize> = new.info.players.iter().map(|p| p.start.unwrap()).map(|(x, y)| grid.index(x, y).unwrap()).collect();
+        assert_eq!(at.len(), 16);
+        (0..16).flat_map(|a| (0..a).map(move |b| (a, b))).map(|(a, b)| grid.distance(at[a], at[b])).min().unwrap()
+    };
+    assert!(near(true) >= 30, "{}", near(true));
+    // only what is needed is moved
+    let far = [(32, 32), (28, 30)].into_iter();
+    let how = Repeat { mirrored: true, ..Repeat::new(4, 2) };
+    assert_eq!(away_from_mirrors((64, 64), far.clone(), how), (0, 0));
+    assert_eq!(away_from_mirrors((64, 64), [(0, 32)].into_iter(), Repeat { across: 1, ..how }), (0, 0));
+    assert_eq!(away_from_mirrors((64, 64), [(0, 32)].into_iter(), how), (32, 0));
+}
+
 /// Starts on two islands: the sea stays, wide enough for ships.
 #[test]
 fn islands_stay_islands() {

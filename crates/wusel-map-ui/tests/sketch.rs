@@ -132,7 +132,7 @@ fn settings_of_the_sheet() {
 #[test]
 fn both_halves_of_the_sheet_and_the_land_twice() {
     for game in [Game::S2, Game::S4] {
-        let mut p = at_the_sheet(&format!("mirror-{game:?}"), "living", 1, game, true);
+        let mut p = at_the_sheet(&format!("mirror-{game:?}"), "storybook", 1, game, true);
         p.click(id("sketch-mirror"));
         p.click(id("sketch-mirror:half_turn"));
         assert!(!p.has("symmetries"), "the sheet again: {:?}", p.texts());

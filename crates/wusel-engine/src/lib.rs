@@ -688,6 +688,14 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
         return Ok(None);
     }
+    // a repeated map is played like one of a lobby with somebody on every place
+    if online::is_repeated() {
+        let map = online::HostMap::open(&args.map)?;
+        let game = map.begin_open()?;
+        let (w, h) = game.sides();
+        log::info!("{}: {w} × {h}, {} places", args.map.display(), game.players());
+        return Ok(Some((session::Session::local(game, 1), map.texture_set())));
+    }
     let Some(game) = game.filter(|&g| g != wusel_match::GameId::S4) else { return Ok(None) };
     let title = args.map.file_stem().unwrap_or_default().to_string_lossy();
     let text = |e: String| anyhow::anyhow!("{}: {e}", args.map.display());
