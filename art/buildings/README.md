@@ -30,6 +30,8 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `parts3.py`, `garden3.py` | More parts: turned shapes, round walls of bricks, vaults, metal; leaves, flowers, columns, figures, a scaffold for what is half built |
 | `works3.py` | For The Settlers III: makers of ammunition (Romans, Egyptians, Amazons), vine grower (Romans), barley farm (Egyptians), sulfur mines (Romans, Egyptians) |
 | `last3.py` | For The Settlers III: gems mines (Romans, Asians), laboratories (Romans, Egyptians, Asians), the hunter's hut of the Asians |
+| `heads3.py`, `guards3.py`, `cata3.py` | What only The Settlers II knows, for all four peoples of The Settlers III: headquarters, guard hut, emplacement of a catapult (its machine is a figure, `../people/engines3.py`) |
+| `places3.py` | Where flag, door, goods and machine are at them |
 | `fields3.py` | The plants of the two growers: vines and barley, six stages each |
 | `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
 | `pack.py` | Puts finished pictures into the crate and writes its table |
@@ -57,6 +59,7 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     python3 finish4.py OUT mayan4-house 4
     blender -b --python works3.py -- OUT ammo_roman house 4 40     # and the names in UNIT; house and frame
     blender -b --python last3.py -- OUT gems_roman,lab_roman house 4 40   # one or several of the names in UNIT; house and frame
+    blender -b --python heads3.py -- OUT head_roman house 4 24    # and guards3.py, cata3.py: guard_asian, cata_egypt ...; house and frame
     blender -b --python ornaments3.py -- OUT roman house 4 30 1,5  # writes ornament-roman1-house; without numbers all twelve
     blender -b --python fields3.py -- OUT vine 4 30                # and barley; writes field-vine-ripe and so on
     python3 pack.py OUT

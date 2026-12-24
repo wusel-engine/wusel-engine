@@ -18,8 +18,9 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `cart.py` | Trade carts with their donkey |
 | `ship.py` | Warships |
 | `guests.py` | People only The Settlers II has, for the tribes of The Settlers IV: scouts and the officer, the fourth of five ranks |
-| `boats.py` | The carrier in his rowing boat for the same tribes, and he alone, to be drawn over a load |
-| `engines.py` | The machines of their catapults; they stand on the emplacements of `../buildings/cata4.py` |
+| `guests3.py` | The same scouts and officers for the peoples of The Settlers III |
+| `boats.py`, `boats3.py` | The carrier in his rowing boat, and he alone, to be drawn over a load; for the tribes of The Settlers IV and the peoples of The Settlers III |
+| `engines.py`, `engines3.py` | The machines of their catapults; they stand on the emplacements of `../buildings/cata4.py` and `cata3.py` |
 | `paint.py` | Camera, light, materials; makes the renderings as small as the games', splits off the player's colour and the shadow |
 | `people.py` | The program to call for people |
 | `pack.py` | Puts finished figures into the crate and writes its table; `--add` adds moves to figures that are there, `--new` new figures |
@@ -45,6 +46,7 @@ Needs Blender 4.5 (its Python has numpy) and, for `pack.py`, Pillow:
     blender -b --python ship.py -- OUT roman walk,fight,turn,build
     blender -b --python boats.py -- OUT roman,viking walk,over
     blender -b --python engines.py -- OUT roman,viking walk,fight
+    blender -b --python boats3.py -- OUT roman,asian walk,over         and engines3.py: egyptian, amazon
     python3 pack.py OUT                                               `--new OUT` keeps the figures that are there
 
 For the people, animals and wares of Widelands:
