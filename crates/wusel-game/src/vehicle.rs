@@ -305,11 +305,12 @@ pub fn shoots_with_mana(tribe: u8) -> bool {
     tribe == 1 || crate::folk::get(tribe).is_some_and(|f| f.ammo.is_none())
 }
 
+/// Water without rocks in it. Weed, reed and wrecks are only to look at.
 pub(crate) fn is_water_cell(g: &Game, i: usize) -> bool {
-    ground::is_water(g.world.ground[i]) && g.world.deco[i] == 0
+    ground::is_water(g.world.ground[i]) && !crate::shore::is_rock(&g.world, i)
 }
 
-/// 0 = no water for ships, 1 = water, 3 = water that a port or shipyard keeps closed.
+/// Bit 0 = water for ships, bit 1 = closed by a reef, a port or a shipyard.
 fn water_kind(g: &Game, i: usize) -> u8 {
     u8::from(is_water_cell(g, i)) | u8::from(crate::shore::is_shut(&g.world, i)) << 1
 }

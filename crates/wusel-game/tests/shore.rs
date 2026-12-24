@@ -185,6 +185,50 @@ fn its_own_water() {
     assert!(g.ship_nav(berth) == 1);
 }
 
+/// What only lies in the water (weed, wrecks, flat reefs) is in nobody's way. High reefs are, and
+/// around those that a map brings along, where it closes the water, it is as shallow as at land.
+#[test]
+fn reefs_and_weed() {
+    let Some(mut g) = game(SHORES) else { return };
+    let (&at, &t) = places(&g, 1, PORT).iter().next().expect("a place for a port");
+    let info = g.building_info(g.tribe_of(1), t).unwrap();
+    let berth = at.offset(info.working_pos.0.into(), info.working_pos.1.into());
+    let own: BTreeSet<Pos> = [&info.water, &info.water_block, &info.water_free]
+        .into_iter()
+        .flat_map(|m| m.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)).collect::<Vec<_>>())
+        .collect();
+    let near = Spiral::get().up_to(4).iter().map(|e| berth.offset(e.dx.into(), e.dy.into()));
+    let beside = near.into_iter().filter(|c| !own.contains(c)).last().expect("water near the berth that is not the port's");
+    let open = |g: &mut Game| {
+        for c in [berth, beside] {
+            g.world.note_ground(g.world.idx(c));
+        }
+        g.ensure_water();
+        (g.ship_nav(berth), g.ship_nav(beside) > 0, g.check_build(1, PORT, at).map(|c| c.btype) == Some(t))
+    };
+    let was = open(&mut g);
+    assert_eq!(was, (1, true, true));
+    for weed in [55, 108, 110, 163, 166, 171] {
+        for c in [berth, beside] {
+            let i = g.world.idx(c);
+            g.world.deco[i] = weed;
+        }
+        assert_eq!(open(&mut g.clone()), was, "{weed}");
+    }
+    let (i, k) = (g.world.idx(berth), g.world.idx(beside));
+    (g.world.deco[i], g.world.deco[k]) = (0, 0);
+    // a script's reef closes its own cell only
+    let mut reef = g.clone();
+    reef.world.deco[k] = 107;
+    assert_eq!(open(&mut reef), (1, false, true));
+    reef.world.deco[i] = 109;
+    assert_eq!(open(&mut reef), (0, false, false));
+    // the closed water of a map
+    g.world.flags[k] |= flag::REPELLING;
+    let (nav, there, fits) = open(&mut g);
+    assert!(nav != 1 && !there && !fits, "{nav} {there} {fits}");
+}
+
 /// A shipyard builds at its berth, one ship after the other: a finished one makes room.
 #[test]
 fn ships_leave_the_berth() {

@@ -25,7 +25,7 @@ const SEAWARD: [u8; 8] = [2, 3, 3, 5, 5, 0, 4, 1];
 /// By letter: how a new ship lies at a shipyard; `None` = any way.
 const SHIP_LIES: [Option<u8>; 8] = [Some(4), None, Some(5), Some(1), None, Some(2), Some(0), Some(3)];
 
-/// Water this far from land (and from what stands in the water) is not open.
+/// Water this far from land and rocks is not open.
 const SHALLOWS: usize = 4;
 
 /// All directions of what is asked for as "a port" or "a shipyard".
@@ -62,9 +62,17 @@ fn berth(info: &BuildingInfo, at: Pos) -> Pos {
     at.offset(info.working_pos.0.into(), info.working_pos.1.into())
 }
 
-/// Water with the basin of a port or shipyard in it.
+/// The reefs that stop ships. The other two kinds lie flat in the water.
+const REEFS: [u16; 2] = [107, 109];
+
+/// Water closed to ships: reefs, and the basin of a port or shipyard.
 pub(crate) fn is_shut(w: &World, i: usize) -> bool {
-    w.flags[i] & flag::REPELLING != 0 && ground::is_water(w.ground[i])
+    ground::is_water(w.ground[i]) && (w.flags[i] & flag::REPELLING != 0 || REEFS.contains(&w.deco[i]))
+}
+
+/// Water that the map itself closes, around its reefs. To ships it is like land: it has shallows.
+pub(crate) fn is_rock(w: &World, i: usize) -> bool {
+    w.flags[i] & (flag::REPELLING | flag::BUILDING) == flag::REPELLING && ground::is_water(w.ground[i])
 }
 
 impl Game {
@@ -162,7 +170,7 @@ impl Game {
         fits.then_some(n)
     }
 
-    /// Deep enough for every ship: no land and nothing that stands in the water near it.
+    /// Deep enough for every ship: no land and no rocks near it.
     fn open_water(&self, c: Pos) -> bool {
         let w = &self.world;
         let near = || Spiral::get().up_to(SHALLOWS).iter().map(|e| c.offset(e.dx.into(), e.dy.into()));
