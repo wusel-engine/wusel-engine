@@ -68,6 +68,8 @@ BUILDINGS += [("gems_roman", "GemsMine", "S3Romans"), ("gems_asian", "GemsMine",
               ("lab_egypt", "Laboratory", "S3Egyptians"), ("lab_asian", "Laboratory", "S3Asians"), ("hunter_asian", "Hunter", "S3Asians")]
 BUILDINGS += [(f"{name}_{who}", kind, manner) for name, kind in (("head", "Headquarters"), ("guard", "GuardHut"), ("cata", "Catapult"))
               for who, manner in zip(("roman", "egypt", "asian", "amazon"), PEOPLES.values())]
+BUILDINGS += [(f"{name}_{who}", kind, manner) for name, kind in TRADES.items()       # trades3.py; the Romans have vine_roman
+              for who, manner in zip(("roman", "egypt", "asian", "amazon"), PEOPLES.values()) if (who, name) != ("roman", "vineyard")]
 BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
 KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"] + [k for k in VIKING2.values() if k != "Charburner"]
 KINDS += ["Vineyard", "Winery", "SheepFarm", "Stonemason", "Colosseum", "Outpost", "Barrier"]

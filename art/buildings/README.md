@@ -32,6 +32,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `works3.py` | For The Settlers III: makers of ammunition (Romans, Egyptians, Amazons), vine grower (Romans), barley farm (Egyptians), sulfur mines (Romans, Egyptians) |
 | `last3.py` | For The Settlers III: gems mines (Romans, Asians), laboratories (Romans, Egyptians, Asians), the hunter's hut of the Asians |
 | `heads3.py`, `guards3.py`, `cata3.py` | What only The Settlers II knows, for all four peoples of The Settlers III: headquarters, guard hut, emplacement of a catapult (its machine is a figure, `../people/engines3.py`) |
+| `trades3.py` | The same trades as in `trades4.py` for the peoples of The Settlers III: skinner, tannery, leather works, winery and vineyard (that of the Romans is `vine_roman` in `works3.py`) |
 | `places3.py` | Where flag, door, goods and machine are at them |
 | `fields3.py` | The plants of the two growers: vines and barley, six stages each |
 | `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
@@ -136,6 +137,20 @@ Settlers IV (`skins4.py`, `wine4.py`). Small huts stand low on such sheets: the 
 The Mayans' skinner took four designs (10.3 and 9.3 before) and their leather works two (9.7): broad roofs of straw over thin frames read badly, a
 block or a round hall of stone with a painted band and a shed of red boards beside it read well. The Trojans' vineyard went from 8.3 to 5.3
 with tiles instead of dark reed. Shown our trades and three of a tribe's own houses, a judge put every trade to the right picture, for all four.
+
+The same trades for the peoples of The Settlers III (`trades3.py`), whose own fisher, forester and coal mine came to 10 to 12 on these sheets, the
+tower to 7 to 9:
+
+| | Romans | Egyptians | Asians | Amazons |
+|---|---|---|---|---|
+| Skinner | 7.3 | 7.7 | 6.3 | 7.3 |
+| Tannery | 5.0 | 6.7 | 1.7 | 6.0 |
+| Leather works | 3.7 | 5.0 | 6.7 | 7.0 |
+| Winery | 1.7 | 6.3 | 5.7 | 5.0 |
+| Vineyard | (`works3.py`) | 4.3 | 6.3 | 5.3 |
+
+The Amazons' vineyard and leather works were drawn twice (9.7 and 8.7 before): a round terrace with one ring of vines instead of a loose grid,
+one armour instead of two. Shown our trades and three of a people's own houses, a judge put every name to the right picture, for all four peoples.
 
 The houses of `viking2.py`, each among eleven of the Vikings' original houses drawn at random, three judges:
 citadel, deep mine, tavern, inn and big inn 1.0, market and micro brewery 1.3, helm smithy and ferry yard 1.7, war mill and arena 2.0,

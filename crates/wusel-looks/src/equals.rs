@@ -230,7 +230,7 @@ pub fn own_for_s4(name: &str) -> Option<Kind> {
     })
 }
 
-pub fn building_s3(kind: Building) -> Equal<s3::Building> {
+pub fn building_s3(kind: Building, people: s3::People) -> Equal<s3::Building> {
     use Building as B;
     use s3::Building as T;
     match kind {
@@ -268,8 +268,13 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Harbor => Same(T::Harbor),
         B::Charburner => Same(T::CharcoalBurner),
         B::Temple => Same(T::Temple),
-        B::Vineyard | B::Winery => Same(T::Winegrower),
-        B::Skinner | B::Tannery | B::LeatherWorks => Equal::None(ADDON),
+        // the Romans' vine grower is drawn already; the game's own house of that name makes the wine and shows their brewery
+        B::Vineyard if people == s3::People::Roman => Drawn(Kind::DrinkFarm, OURS),
+        B::Vineyard => Drawn(Kind::Vineyard, OURS),
+        B::Winery => Drawn(Kind::Winery, OURS),
+        B::Skinner => Drawn(Kind::Skinner, OURS),
+        B::Tannery => Drawn(Kind::Tannery, OURS),
+        B::LeatherWorks => Drawn(Kind::LeatherWorks, OURS),
     }
 }
 
@@ -968,9 +973,18 @@ mod tests {
             (Building::Catapult, Kind::Catapult),
         ];
         for (building, kind) in drawn {
-            let equal = building_s3(building);
-            assert_eq!((equal.own(), equal.thing()), (Some(kind), None));
+            for people in s3::People::ALL {
+                let equal = building_s3(building, *people);
+                assert_eq!((equal.own(), equal.thing()), (Some(kind), None));
+            }
             assert!(peoples.iter().all(|&m| art(kind, m).is_some()), "{kind:?}");
+        }
+        for (people, manner) in s3::People::ALL.iter().zip(peoples) {
+            for building in Building::every() {
+                let equal = building_s3(building, *people);
+                let ours = equal.own().is_some_and(|k| art(k, manner).is_some());
+                assert!(equal.thing().is_some() || ours, "{people:?} {building:?}");
+            }
         }
         assert!(peoples.iter().all(|&m| art(Kind::Catapult, m).is_some_and(|a| a.stand.is_some())));
         // These two have a charcoal burner in their game, all others one of ours.
@@ -1000,11 +1014,13 @@ mod tests {
             assert!(matches!(equal, Same(_)) || !equal.note().is_empty(), "{equal:?}");
         }
         for tribe in Tribe::ALL {
-            Building::ALL.iter().for_each(|&b| check(building_s4(b, tribe)));
+            Building::every().for_each(|b| check(building_s4(b, tribe)));
             Job::ALL.iter().for_each(|&j| check(job_s4(j, tribe)));
             Good::ALL.iter().for_each(|&g| check(good_s4(g, tribe)));
         }
-        Building::ALL.iter().for_each(|&b| check(building_s3(b)));
+        for people in s3::People::ALL {
+            Building::every().for_each(|b| check(building_s3(b, *people)));
+        }
         Job::ALL.iter().for_each(|&j| check(job_s3(j)));
         Good::ALL.iter().for_each(|&g| check(good_s3(g)));
     }
