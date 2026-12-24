@@ -455,8 +455,10 @@ impl Game {
                     && b.to_release > 0
                     && self.world.inside(door)
                     && self.world.free(door)
-                    && self.spawn_settler(owner, settler::PRIEST, door).is_some()
+                    && let Some(priest) = self.spawn_settler(owner, settler::PRIEST, door)
                 {
+                    // (he obeys from his first step on, like a soldier)
+                    self.make_unit(priest);
                     self.entities.building_mut(id).unwrap().to_release -= 1;
                 }
                 let bm = self.entities.building_mut(id).unwrap();

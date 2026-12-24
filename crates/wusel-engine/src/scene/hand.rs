@@ -330,6 +330,7 @@ impl Scene {
                 self.select(id);
             } else if !held.ctrl {
                 self.set_selection(Vec::new());
+                self.ui.land_clicked();
             }
         }
     }

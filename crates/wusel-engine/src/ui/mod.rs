@@ -850,9 +850,25 @@ impl Ui {
         if self.context != Context::None {
             self.context = Context::None;
             self.work_area = None;
-            self.close_slot(3);
-            let (bar, page) = (self.bar, *self.pages.get(&self.bar).unwrap_or(&9));
-            self.open_bar(bar, page);
+            self.show_main_tab(tables::MAIN_TABS[0]);
+        }
+    }
+
+    /// The first page of a main tab: the game's panel does not keep which one was open last.
+    fn show_main_tab(&mut self, (name, bar, page): (&str, usize, usize)) {
+        self.press_tooltip(0, name);
+        self.close_slot(3);
+        // an economic contest shows its goods there
+        self.pages.insert(bar, if bar == 8 && self.economy { 77 } else { page });
+        self.open_bar(bar, page);
+    }
+
+    /// Nothing was clicked but the land: whatever the panel showed gives way to the pages for
+    /// building.
+    pub fn land_clicked(&mut self) {
+        let builds = (9..=13).chain([tables::ORNAMENTS]).any(|c| self.is_open(c));
+        if self.context == Context::None && !builds {
+            self.show_main_tab(tables::MAIN_TABS[0]);
         }
     }
 

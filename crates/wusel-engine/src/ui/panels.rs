@@ -2456,13 +2456,11 @@ impl Ui {
                 self.minimap_mask ^= bit;
                 return Some(UiEvent::Clicked);
             }
-            if let Some(&(_, bar, page)) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
-                self.press_radio(0, k.id);
+            if let Some(&tab) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
                 self.context = super::Context::None;
                 self.work_area = None;
                 self.selected_building = None;
-                self.close_slot(3);
-                self.open_bar(bar, page);
+                self.show_main_tab(tab);
                 return Some(UiEvent::PlaceBuilding(None));
             }
             return None;
