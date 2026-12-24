@@ -289,11 +289,11 @@ fn a_whole_economy() {
     for (i, at) in state.players.iter().map(|p| p.start).enumerate().collect::<Vec<_>>() {
         state.apply(i as u8, &Command::OrderGoods { at, good: Good::Hammer, amount: 2 }).unwrap();
     }
-    settle(&mut state, &mut settlements, 0..30);
+    settle(&mut state, &mut settlements, 0..45);
     let (mut loaded, mut others) = (State::load(&state.save()).unwrap(), settlements.clone());
     std::thread::scope(|s| {
-        s.spawn(|| settle(&mut loaded, &mut others, 30..45));
-        settle(&mut state, &mut settlements, 30..45);
+        s.spawn(|| settle(&mut loaded, &mut others, 45..60));
+        settle(&mut state, &mut settlements, 45..60);
     });
     assert_eq!(state.hash(), loaded.hash());
 

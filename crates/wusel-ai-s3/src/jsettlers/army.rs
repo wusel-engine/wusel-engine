@@ -19,6 +19,9 @@ use wusel_s3::kinds::{Arm, MovableKind, SoldierClass};
 use wusel_s3::movable::units::Mode;
 use wusel_s3::movable::{Job, Movable, soldier::Duty};
 
+/// With more soldiers than so many it attacks a tenth more eagerly for each so many more.
+const LARGE_ARMY: u32 = 100;
+const MORE_EAGER: u32 = 25;
 /// No attack with fewer, and none with more than half as many wounded.
 const FEWEST_ATTACKERS: u32 = 20;
 /// Against so many bowmen others do not even get close.
@@ -174,9 +177,10 @@ impl Mind {
         if is_deadly && !self.fixes.mixed_army {
             troops.free.retain(|m| m.kind.shoots());
         }
+        let bored = if self.fixes.breaks_peace { ready.saturating_sub(LARGE_ARMY) / MORE_EAGER } else { 0 };
         // in thousandths
         let effective = troops.free.len() as u32 * self.strength(s);
-        if effective >= FEWEST_ATTACKERS * 1000 && effective * self.level().eagerness > soldiers * 10_000 {
+        if effective >= FEWEST_ATTACKERS * 1000 && effective * (self.level().eagerness + bored) > soldiers * 10_000 {
             self.attacks = true;
             troops.send_all(door, commands);
         }

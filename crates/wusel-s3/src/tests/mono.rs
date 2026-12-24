@@ -215,8 +215,8 @@ fn building_a_house_takes_time() {
     };
     let (usual, mono) = (time(OFF), time(ECONOMY));
     println!("a medium residence stands after {usual} s, {mono} s with the other balancing");
-    // a builder needs 1.5 s for a board there, not 12
-    assert!(mono > 30 && mono < usual, "{usual} {mono}");
+    // a builder needs 1.5 s for a board there, not 32, and nobody digs on even ground
+    assert!(mono > 15 && mono < usual, "{usual} {mono}");
 }
 
 // --- mines ---

@@ -12,7 +12,9 @@ use wusel_s3::command::Command;
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind, People};
 use wusel_s3::load::{Setup, start};
+use wusel_s3::movable::Job;
 use wusel_s3::state::State;
+use wusel_s3::timer::SLICE;
 
 fn begin(people: People, goods: StartGoods) -> Option<State> {
     let Some(folder) = std::env::var_os(DATA_VARIABLE) else {
@@ -93,9 +95,22 @@ fn first_production() {
     }
     let mut finished = 0.0;
     let mut level = Vec::new();
+    // what the diggers do
+    let digging = |s: &State| {
+        let land = s.land().unwrap();
+        for b in s.buildings.iter().filter(|b| b.player == 0 && b.phase == Phase::Levelling) {
+            let uneven = b.data().area_at(b.pos).filter(|&p| land.height(p) != b.height).count();
+            let of_site = s.movables.iter().filter(|m| matches!(&m.job, Job::Digger(d) if d.site == Some(b.id)));
+            let far: Vec<i32> = of_site.map(|m| m.pos.distance(b.pos)).collect();
+            eprintln!("{:.0} s: {:?}, {uneven} of {} fields uneven, diggers so far away: {far:?}", time(s), b.kind, b.data().area.len());
+        }
+    };
     for minute in 1..=12 {
         for _ in 0..60 * 40 {
             s.step();
+            if minute <= 2 && s.now % 10_000 < SLICE {
+                digging(&s);
+            }
             for b in s.buildings.iter().filter(|b| b.player == 0) {
                 let step = (b.kind, b.phase);
                 if matches!(b.phase, Phase::Bricklaying | Phase::Finished) && !level.contains(&step) {

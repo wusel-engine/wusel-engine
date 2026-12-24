@@ -155,8 +155,8 @@ fn ammunition_waits_for_the_machines() {
 }
 
 /// What the manual says about them: two balls of a cannon break a small tower,
-/// one bang of a gong any building, and a whole load of a catapult is often not
-/// enough.
+/// one bang of a gong any building, and a whole load of a catapult is not enough:
+/// in the original six hits set a tower on fire, and it went on standing.
 #[test]
 fn machines_break_towers() {
     let mut shots = Vec::new();
@@ -187,7 +187,7 @@ fn machines_break_towers() {
         shots.push((broken, used));
     }
     let [catapult, ballista, cannon, gong] = shots[..] else { unreachable!() };
-    assert!((1..12).contains(&catapult.0), "{catapult:?}");
+    assert_eq!(catapult, (0, 72));
     assert!(ballista.0 >= 10 && ballista.1 > cannon.1, "{ballista:?}");
     // (a gong needs no ammunition)
     assert_eq!((cannon, gong), ((12, 24), (12, 0)));
@@ -223,7 +223,8 @@ fn a_broken_building_stays_broken() {
 fn people_are_hit_where_the_shot_lands() {
     let mut s = meadow(|_| Tile::default());
     let id = machine_at(&mut s, 0, Cannon, at(60, 60));
-    let [enemy, friend] = s.with(|w| [(1, 75), (0, 76)].map(|(p, x)| w.add_movable(Gong, p, at(x, 60)))).unwrap();
+    let [enemy, friend] = s.with(|w| [(1, 75), (0, 76)].map(|(p, x)| w.add_movable(Catapult, p, at(x, 60)))).unwrap();
+    s.with(|w| [enemy, friend].map(|id| machine::empty(w, id)));
     let health = |s: &State, id| s.movables.get(id).unwrap().health / HEALTH_UNIT;
     assert!(run_until(&mut s, 30, |s| ammo(s, id) == 5 && s.war.shots.is_empty()));
     assert_eq!((health(&s, enemy), health(&s, friend)), (421, 421));

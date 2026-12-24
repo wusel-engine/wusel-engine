@@ -80,6 +80,11 @@ const fn k(b: Building) -> House {
 }
 
 impl Demo {
+    /// The machines of the Amazons and the Vikings make do without.
+    fn needs_ammo(&self) -> bool {
+        self.people != People::Amazon && self.guest != Some(Guest::Viking)
+    }
+
     /// A match with `count` players, one of them this one.
     pub fn new(people: People, count: u8) -> Self {
         Self::of(people, None, count)
@@ -232,7 +237,7 @@ impl Demo {
             }
             "hall" => {
                 let goods = [(Good::Plank, 2), (Good::Iron, 1), (Good::Coal, 1)];
-                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: Some(false) }, &goods)
+                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: self.needs_ammo().then_some(false) }, &goods)
             }
             "soldiers" => picked(&[
                 (S::SwordsmanL1, 12, 2),
