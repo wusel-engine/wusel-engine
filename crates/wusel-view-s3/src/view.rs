@@ -43,7 +43,10 @@ pub struct Statistics {
 pub struct View {
     looks: Looks,
     format: wgpu::TextureFormat,
+    /// With the number of the look it is from.
     ground: (usize, GroundRenderer),
+    /// The one that was shown before: people go to and fro between two.
+    ground_before: Option<(usize, GroundRenderer)>,
     land: Tracker,
     sprites: Sprites<Thing>,
     batch: Batch,
@@ -66,6 +69,7 @@ impl View {
         let sprites = Sprites::new(device);
         Ok(Self {
             ground: ground(device, queue, format, &looks)?,
+            ground_before: None,
             pipeline: SpritePipeline::new(device, format, sprites.atlas()),
             looks,
             format,
@@ -82,14 +86,34 @@ impl View {
         &self.looks
     }
 
-    /// Other pictures for the same match.
-    pub fn set_looks(
+    /// For [`Looks::prefer`] and [`Looks::add`] while the match goes on. Pictures that are on
+    /// the graphics card stay there.
+    pub fn change_looks(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        looks: Looks,
+        change: impl FnOnce(&mut Looks),
     ) -> Result<()> {
-        *self = Self::new(device, queue, self.format, looks)?;
+        change(&mut self.looks);
+        if self.among {
+            return Ok(());
+        }
+        for i in self.looks.grounds() {
+            if i == self.ground.0 {
+                break;
+            }
+            let mut other = match self.ground_before.take_if(|b| b.0 == i) {
+                Some((_, ground)) => ground,
+                None => {
+                    let Some(ground) = self.looks.get(i).ground() else { continue };
+                    GroundRenderer::new(device, queue, self.format, &ground)?
+                }
+            };
+            // (it was not told what has changed since)
+            other.forget();
+            self.ground_before = Some(std::mem::replace(&mut self.ground, (i, other)));
+            break;
+        }
         Ok(())
     }
 

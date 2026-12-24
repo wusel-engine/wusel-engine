@@ -728,12 +728,13 @@ pub fn part_boards(boards: &mut [Board], fixed: &[Rect], area: Rect, gap: f32) {
     for _ in 0..400 {
         let mut moved = false;
         for a in 0..boards.len() {
-            for b in 0..boards.len() + fixed.len() {
+            // both of a pair move in the same step: else one between two others only goes to and fro
+            for b in a + 1..boards.len() + fixed.len() {
                 let other = if b < boards.len() { boards[b].at } else { fixed[b - boards.len()] };
-                if a == b || !boards[a].at.grow(gap / 2.0).overlaps(&other.grow(gap / 2.0), 0.1) {
+                if !boards[a].at.grow(gap / 2.0).overlaps(&other.grow(gap / 2.0), 0.1) {
                     continue;
                 }
-                // the one that has to go the shorter way moves a little
+                // each a little, to the side where it gets away
                 let (p, q) = (boards[a].at.center(), other.center());
                 let step = |n: usize, away: (f32, f32), of: &Board| {
                     [-0.02f32, 0.02].into_iter().filter_map(|d| {
@@ -745,9 +746,13 @@ pub fn part_boards(boards: &mut [Board], fixed: &[Rect], area: Rect, gap: f32) {
                     }).max_by(|a, b| a.0.total_cmp(&b.0))
                 };
                 let away = (p.0 - q.0 + 0.01 * (a as f32 - b as f32), p.1 - q.1);
-                if let Some((_, t, r)) = step(a, away, &boards[a]) {
-                    (far[a], boards[a].at) = (t, r);
-                    moved = true;
+                let one = step(a, away, &boards[a]);
+                let two = boards.get(b).and_then(|x| step(b, (-away.0, -away.1), x));
+                for (n, to) in [(a, one), (b, two)] {
+                    if let Some((_, t, r)) = to {
+                        (far[n], boards[n].at) = (t, r);
+                        moved = true;
+                    }
                 }
             }
         }
@@ -773,6 +778,19 @@ mod tests {
 
     fn room(w: f32, h: f32) -> Room {
         Room { w, h, touch: false, finger: 0.0, screen: Rect::new(0.0, 0.0, w, h) }
+    }
+
+    /// The one in the middle has to give way to the right and pushes the left one on.
+    #[test]
+    fn a_row_of_boards_makes_room() {
+        let board = |x: f32, w: f32, from: f32, to: f32| Board { at: Rect::new(x, 960.0, w, 60.0), line: [(from, 0.0), (to, 0.0)] };
+        let mut all = [board(255.0, 102.0, -40.0, 26.0), board(357.0, 181.0, -28.0, 22.0), board(532.0, 170.0, -24.0, 22.0)];
+        let fixed = [Rect::new(707.0, 940.0, 300.0, 100.0)];
+        part_boards(&mut all, &fixed, Rect::new(0.0, 0.0, 1920.0, 1080.0), 6.0);
+        for (n, a) in all.iter().enumerate() {
+            let others = all[n + 1..].iter().map(|b| b.at).chain(fixed);
+            assert!(others.into_iter().all(|b| !a.at.grow(3.0).overlaps(&b.grow(3.0), 0.2)), "{all:?}");
+        }
     }
 
     const TWO: &str = "

@@ -446,6 +446,11 @@ impl Place {
                 self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::SwitchLook if down => {
+                if a.shared.options.ui.look_switch {
+                    self.out.push(Out::SwitchLook);
+                }
+            }
             Do::Faster | Do::Slower if down && !a.shared.mode.network => {
                 self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
             }

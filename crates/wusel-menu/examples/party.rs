@@ -105,6 +105,8 @@ fn show(d: &mut Desk, page: &str, here: usize) {
     }
     for seat in 0..here {
         d.ui.focus(seat, "options", 0);
+        // the first push only shows where somebody is
+        d.push(seat as u64 + 1, B::Down);
     }
     d.wait(1.0);
 }

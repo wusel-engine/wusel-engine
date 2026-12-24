@@ -22,7 +22,7 @@ use crate::arena::MovableId;
 use crate::geo::Dir::{self, *};
 use crate::ground::Crop;
 use crate::kinds::Action::{Action1, Action2, Action3};
-use crate::kinds::{Good, MovableKind, Resource};
+use crate::kinds::{Good, MovableKind, People, Resource};
 use crate::notify::{Notice, Sound};
 use crate::numbers::{CUTTING_STROKES, FELLING_STROKES, House, SAWING_STROKES};
 use crate::search::Goal;
@@ -40,6 +40,8 @@ pub(super) fn tree(kind: MovableKind) -> Node {
         K::Farmer => farmer(),
         K::RiceFarmer => rice_farmer(),
         K::Beekeeper => beekeeper(),
+        K::AgaveFarmer => field_worker(Crop::Agave, Good::Agave),
+        K::SunflowerFarmer => field_worker(Crop::Sunflower, Good::Sunflower),
         K::Sawmiller => sawmiller(),
         K::Miller => miller(),
         K::Slaughterer => slaughterer(),
@@ -47,6 +49,8 @@ pub(super) fn tree(kind: MovableKind) -> Node {
         K::Brewer => brewer(),
         K::Distiller => distiller(),
         K::MeadBrewer => mead_brewer(),
+        K::AgaveDistiller => cook([(Good::Water, NorthWest), (Good::Agave, NorthWest)], Good::AgaveSpirit, None),
+        K::OilPresser => oil_presser(),
         K::Smith => crafts::smith(),
         K::Melter => crafts::melter(),
         K::Miner => crafts::miner(),
@@ -249,19 +253,40 @@ fn farmer() -> Node {
 }
 
 fn rice_farmer() -> Node {
+    field_worker(Crop::Rice, Good::Rice)
+}
+
+fn field_worker(crop: Crop, product: Good) -> Node {
     let harvest = vec![
         hold(None),
         show(),
-        work_at(Goal::Harvest(Crop::Rice), vec![hold(Some(Good::Rice)), play_for(Action1, time_of(|h| h.time))]),
-        bring_out(Good::Rice, None),
+        work_at(Goal::Harvest(crop), vec![hold(Some(product)), play_for(Action1, time_of(|h| h.time))]),
+        bring_out(product, None),
     ];
     let plant = vec![
         hold(Some(Good::Plant)),
         show(),
-        work_at(Goal::Plant(Crop::Rice), vec![look(NorthWest), play_for(Action1, time_of(|h| h.plant_time))]),
+        work_at(Goal::Plant(crop), vec![look(NorthWest), play_for(Action1, time_of(|h| h.plant_time))]),
         hold(None),
     ];
-    grow(Crop::Rice, Good::Rice, harvest, plant)
+    grow(crop, product, harvest, plant)
+}
+
+/// Carries flowers in and brings the oil out.
+fn oil_presser() -> Node {
+    seq(vec![
+        rest(),
+        wait_until(vec![may_work(), has(Good::Sunflower), has_room(Good::SunflowerOil)]),
+        trip(vec![
+            get(Good::Sunflower, None),
+            enter_home(),
+            hold(None),
+            sleep_for(time_of(|h| h.time)),
+            hold(Some(Good::SunflowerOil)),
+            show(),
+            bring_out(Good::SunflowerOil, None),
+        ]),
+    ])
 }
 
 fn beekeeper() -> Node {
@@ -351,21 +376,26 @@ fn sound(sound: Sound) -> Node {
 }
 
 /// Five planks for one coal, as in the game's manual; JSettlers takes four.
+/// The Vikings burn trunks.
 fn charcoal_burner() -> Node {
     let ready = || wait_until(vec![may_work(), has_room(Good::Coal)]);
-    let fetch = seq(vec![
-        wait_until(vec![may_work(), has(Good::Plank)]),
-        hold(None),
-        show(),
-        get(Good::Plank, Some(East)),
-        enter_home(),
-        sleep(500),
-    ]);
+    let fetch = |good| {
+        seq(vec![
+            wait_until(vec![may_work(), has(good)]),
+            hold(None),
+            show(),
+            get(good, Some(East)),
+            enter_home(),
+            sleep(500),
+        ])
+    };
+    let burns_logs = |w: &World<'_>, id| w.s.players[me(w, id).player as usize].people == People::Viking;
     seq(vec![
         rest(),
         anyway(seq(vec![
             ready(),
-            times_by(|w, _| w.s.numbers.charcoal_boards, fetch),
+            times_by(move |w, id| if burns_logs(w, id) { w.s.numbers.charcoal_logs } else { 0 }, fetch(Good::Trunk)),
+            times_by(move |w, id| if burns_logs(w, id) { 0 } else { w.s.numbers.charcoal_boards }, fetch(Good::Plank)),
             sleep(500),
             smoke(time_of(|h| h.time + 500)),
             sleep_for(time_of(|h| h.time)),

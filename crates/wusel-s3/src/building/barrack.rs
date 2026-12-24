@@ -30,7 +30,7 @@ fn arm_of(weapon: Good) -> Option<Arm> {
     Some(match weapon {
         Good::Sword => Arm::Swordsman,
         Good::Bow => Arm::Bowman,
-        Good::Spear => Arm::Pikeman,
+        Good::Spear | Good::BattleAxe | Good::Blowgun | Good::BackpackCatapult | Good::MedicBag => Arm::Pikeman,
         _ => return None,
     })
 }
@@ -107,7 +107,7 @@ pub(crate) fn weapon_arrived(w: &mut World<'_>, id: BuildingId) {
 /// Takes a weapon from the barrack; returns what kind of soldier it makes.
 pub(crate) fn take_weapon(w: &mut World<'_>, id: BuildingId) -> Option<MovableKind> {
     let b = w.s.buildings.get(id)?;
-    let player = b.player as usize;
+    let (player, people) = (b.player as usize, b.people);
     let recruits = &w.s.players.get(player)?.recruits;
     let is_wanted = |arm: Arm| recruits.automatic || recruits.ordered[arm as usize] > 0;
     let weapon = |w: &World<'_>, key: Key| {
@@ -123,7 +123,7 @@ pub(crate) fn take_weapon(w: &mut World<'_>, id: BuildingId) -> Option<MovableKi
     if !p.recruits.automatic {
         p.recruits.ordered[arm as usize] -= 1;
     }
-    Some(MovableKind::soldier(arm, p.mana.level(arm)))
+    Some(people.soldier(arm, p.mana.level(arm)))
 }
 
 /// Where the new soldier goes: the middle of the barrack's work area, which

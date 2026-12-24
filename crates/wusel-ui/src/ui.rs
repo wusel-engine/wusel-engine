@@ -694,7 +694,7 @@ impl Ui {
 
     /// The application has to draw what is behind the page.
     pub fn live(&self) -> bool {
-        let live = |l: &Layer| !matches!(self.backdrop(l), Backdrop::Picture(_));
+        let live = |l: &Layer| matches!(self.backdrop(l), Backdrop::Live | Backdrop::Clear);
         self.layers.iter().rev().find(|l| l.sheet.is_none()).is_none_or(live) || self.leaving.as_ref().is_some_and(|l| live(&l.0))
     }
 

@@ -66,6 +66,13 @@ pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
     meals > 0
 }
 
+/// The gods give the miner food for so many more pieces of work.
+pub(crate) fn feed(w: &mut World<'_>, id: BuildingId, work: u32) {
+    if let Some(Part::Mine(mine)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) {
+        mine.meals = mine.meals.max(work.min(250) as u8);
+    }
+}
+
 /// Where the miners of a mine at `pos` dig: under it, or around its middle.
 pub fn reach(data: &BuildingData, pos: Pos, numbers: &Numbers) -> Vec<Pos> {
     match numbers.mine_radius {

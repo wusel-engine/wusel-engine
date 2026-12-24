@@ -32,7 +32,7 @@ fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
 
 pub fn page(cx: &Ctx, h: &HouseInfo) -> Sheet {
     let mut s = Sheet::new("");
-    let name = cx.t(h.house.name(h.people));
+    let name = cx.house_name(h.house, h.people, h.guest);
     let head = rect(27, 0, 104, 24);
     match &h.inside {
         Inside::Trade(t) => {
@@ -140,8 +140,13 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
             Inside::Shipyard(yard) => shipyard(cx, s, h, yard),
             Inside::Machines { machine: makes, ammo } => {
                 let ([machine, ammunition], tip) = machine(h.people);
-                let two = [(machine, *makes, tip, Product::Machine), (ammunition, *ammo, 165, Product::Ammunition)];
-                products(cx, s, h, two, true);
+                let pics = [machine.normal, machine.active].map(|pic| cx.machine_pic(pic, h.people, h.guest));
+                let tip = h.guest.map_or(cx.t(tip), |g| g.machine(cx.look.language));
+                let first = (pics, *makes, tip, Product::Machine);
+                let pics = [ammunition.normal, ammunition.active].map(|pic| cx.pic(pic));
+                let second = (pics, *ammo, cx.t(165), Product::Ammunition);
+                let loads = h.guest.is_none_or(|g| g.has_ammunition());
+                products(cx, s, h, &[first, second][..1 + loads as usize], true);
             }
             _ => {}
         }
@@ -161,16 +166,16 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
     }
 }
 
-type Choice = (ui::Button, bool, u16, Product);
+/// Buttons for off and on, whether it is on, the hint.
+type Choice<'a> = ([Pic; 2], bool, &'a str, Product);
 
-fn products(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, choices: [Choice; 2], can: bool) {
+fn products(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, choices: &[Choice], can: bool) {
     let g = s.group(3, 58, if cx.small { 100 } else { 48 }, if cx.small { 32 } else { 66 });
-    for (i, (pics, on, tip, product)) in choices.into_iter().enumerate() {
+    for (i, &(pics, on, tip, product)) in choices.iter().enumerate() {
         let i = i as i32;
         let at = if cx.small { rect(50 * i, 0, 48, 32) } else { rect(0, 34 * i, 48, 32) };
         let act = Act::Game(Action::Make { building: h.id, product, on: !on });
-        let pic = cx.pic(if on { pics.active } else { pics.normal });
-        g.add(button(at, pic, cx.t(if on { 161 } else { tip }), act).off_if(!can));
+        g.add(button(at, pics[on as usize], if on { cx.t(161) } else { tip }, act).off_if(!can));
     }
 }
 
@@ -178,13 +183,13 @@ fn shipyard(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, yard: &Shipyard) {
     let ship = |kind, product, tip| {
         let nothing = ui::Button { normal: ui::PLACE_DOCK, active: ui::PLACE_DOCK };
         let pics = ui::ship_icon(h.people, kind).unwrap_or(nothing);
-        (pics, yard.making == Some(product), tip, product)
+        ([cx.pic(pics.normal), cx.pic(pics.active)], yard.making == Some(product), cx.t(tip), product)
     };
     let two = [
         ship(Settler::Ferry, Product::TransportShip, 168),
         ship(Settler::CargoShip, Product::TradeShip, 167),
     ];
-    products(cx, s, h, two, yard.has_dock);
+    products(cx, s, h, &two, yard.has_dock);
 }
 
 fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
@@ -226,9 +231,9 @@ fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
         let others = [garrison.count[2], 0, garrison.count[0]][i] as i32;
         let more = (now as i32 + 1).min((places - others).max(now as i32));
         let tip = 115 + 2 * i as u16;
-        g.add(cx.set(at(x, 0), [27, 21, 24][i], tip, setting, now, more));
+        g.add(cx.set(at(x, 0), [27, 21, 24][i], tip, setting, now, more).tip(cx.arm_tip(arm, tip)));
         g.add(text(rect(x - 6, 27, 36, 18), now.to_string()).number(setting, now));
-        g.add(cx.set(at(x, 49), [36, 30, 33][i], tip + 1, setting, now, now as i32 - 1));
+        g.add(cx.set(at(x, 49), [36, 30, 33][i], tip + 1, setting, now, now as i32 - 1).tip(cx.arm_tip(arm, tip + 1)));
     }
 }
 

@@ -747,6 +747,7 @@ pub fn tag(g: GameId) -> &'static str {
 
 /// `s4-1`: the Vikings of Settlers IV.
 pub fn tribe_tag(t: wusel_match::setup::Tribe) -> String {
+    let t = t.home();
     format!("{}-{}", tag(t.game), t.number)
 }
 

@@ -57,6 +57,7 @@ action-match-drag-map = 拖动地图
 action-match-zoom-in = 放大
 action-match-zoom-out = 缩小
 action-match-zoom-reset = 标准缩放
+action-match-switch-look = 切换到其他画面并返回
 
 # Match: orders
 action-match-select = 选择，拖动框选

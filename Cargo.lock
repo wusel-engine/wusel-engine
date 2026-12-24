@@ -4564,7 +4564,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wusel-ai"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "wusel-s2",
@@ -4573,7 +4573,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-ai-s2"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -4586,7 +4586,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-ai-s3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -4601,7 +4601,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-ai-wl"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -4614,7 +4614,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-catalog"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "encoding_rs",
  "log",
@@ -4633,14 +4633,14 @@ dependencies = [
 
 [[package]]
 name = "wusel-drawings"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
 ]
 
 [[package]]
 name = "wusel-engine"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -4716,7 +4716,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-engine-android"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "winit",
  "wusel-engine",
@@ -4724,7 +4724,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-formats"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "encoding_rs",
  "log",
@@ -4736,7 +4736,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-formats-hd"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "png",
@@ -4748,7 +4748,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-formats-s1"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "thiserror 2.0.21",
@@ -4756,7 +4756,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-formats-s2"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "serde",
@@ -4765,7 +4765,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-formats-s3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "thiserror 2.0.21",
@@ -4773,7 +4773,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-formats-wl"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "flate2",
  "png",
@@ -4783,7 +4783,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-game"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bincode",
@@ -4800,7 +4800,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-gpu"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -4813,7 +4813,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-input"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gilrs",
  "log",
@@ -4824,7 +4824,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-layout"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -4834,7 +4834,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-library"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -4855,7 +4855,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-looks"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "log",
  "png",
@@ -4873,7 +4873,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-lua"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "libm",
@@ -4883,7 +4883,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-lzhl"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "thiserror 2.0.21",
  "wusel-formats",
@@ -4891,7 +4891,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-map"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -4905,7 +4905,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-map-ui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -4932,7 +4932,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-mapgen"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -4942,7 +4942,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-match"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "log",
@@ -4974,7 +4974,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-menu"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "log",
  "png",
@@ -4997,7 +4997,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-mind"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "log",
@@ -5015,7 +5015,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-mind-ui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "log",
  "png",
@@ -5028,7 +5028,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-net"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bincode",
@@ -5045,7 +5045,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-options"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde_json",
  "wusel-share",
@@ -5054,7 +5054,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-play-s2"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "log",
@@ -5075,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-play-s3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "log",
@@ -5096,7 +5096,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-play-wl"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "fontdue",
@@ -5113,7 +5113,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-s2"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -5127,7 +5127,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-s3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -5140,7 +5140,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-script"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
@@ -5149,7 +5149,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-share"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "serde",
@@ -5158,7 +5158,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-skin-living"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "wgpu",
@@ -5171,7 +5171,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-skin-storybook"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "wgpu",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-skin-toybox"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "ttf-parser",
@@ -5208,7 +5208,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-sound"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cpal",
  "log",
@@ -5222,7 +5222,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-stats"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5230,7 +5230,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-tool"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5241,7 +5241,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-ui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -5254,7 +5254,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-ui-s2"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -5266,7 +5266,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-ui-s3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -5278,7 +5278,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-view-s2"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5292,7 +5292,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-view-s3"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5306,7 +5306,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-view-wl"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -5321,7 +5321,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-warpzone"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bincode",
@@ -5348,7 +5348,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-warpzone-android"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "winit",
  "wusel-engine",
@@ -5357,7 +5357,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-wl"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
