@@ -15,7 +15,7 @@ pub fn speed() -> u32 {
     static SPEED: OnceLock<u32> = OnceLock::new();
     *SPEED.get_or_init(|| {
         // (the best of some, because something else may be running)
-        let rounds = (0..5).map(|n| {
+        let rounds = (0..12).map(|n| {
             let clock = Instant::now();
             std::hint::black_box(round(n));
             clock.elapsed().as_secs_f32()

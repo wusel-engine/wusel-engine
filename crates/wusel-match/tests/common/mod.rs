@@ -48,6 +48,14 @@ fn roomiest(folder: &Path) -> Option<MapData> {
     Some(best.2)
 }
 
+/// The map side by side with itself until it is at least `size` nodes wide and high.
+fn repeated(map: MapData, size: u16) -> MapData {
+    let mut s = Setup::for_map(&map, "Crowd", "Host", files::installed()).unwrap();
+    let times = |side: u16| size.div_ceil(side.max(1)).max(1);
+    let (w, h) = s.repeat.size;
+    if s.set_repeat(times(w), times(h), false) { map.repeated(&s.repeat).unwrap() } else { map }
+}
+
 /// Land with as much room as `size` says (nodes along a side), from the generator where it
 /// can make some.
 fn land(game: GameId, size: u16) -> Option<MapData> {
@@ -57,7 +65,7 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
             let world = (4..8).find(|n| 32 << (n / 2) >= size).unwrap_or(8);
             return MapData::open(game, &PathBuf::from(format!("8667715887436237-{world}.s1world"))).ok();
         }
-        GameId::Wl => return roomiest(&files::folder(game)?),
+        GameId::Wl => return roomiest(&files::folder(game)?).map(|map| repeated(map, size)),
         GameId::S2 => Game::S2,
         GameId::S3 => Game::S3,
         GameId::S4 => Game::S4,
