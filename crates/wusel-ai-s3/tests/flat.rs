@@ -82,6 +82,25 @@ fn builds_an_economy_with_few_mistakes() {
     assert!(t.refusals() * 50 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
 }
 
+/// The match above with other seeds, to see what is chance when it fails:
+/// `cargo test -p wusel-ai-s3 --test flat -- --ignored --nocapture`
+#[test]
+#[ignore = "prints what each of twelve seeds comes to"]
+fn seeds() {
+    std::thread::scope(|threads| {
+        for part in 0..3 {
+            threads.spawn(move || {
+                for seed in (1..=12).filter(|seed| seed % 3 == part) {
+                    let mut t = a_match(seed, [People::Roman, People::Egyptian], [jsettlers(4, false), jsettlers(4, true)]);
+                    t.play(25 * MINUTE);
+                    let of = |p| [Lumberjack, Sawmill, Forester, Fisher, MediumResidence].map(|kind| t.count(p, kind));
+                    println!("seed {seed}: {:?} fish {}, {:?} fish {}", of(1), t.made(1, &[Good::Fish]), of(2), t.made(2, &[Good::Fish]));
+                }
+            });
+        }
+    });
+}
+
 /// Who may not see everything has to send geologists.
 #[test]
 fn finds_ore_without_the_cheat() {
