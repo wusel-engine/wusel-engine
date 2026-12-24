@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use winit::platform::android::EventLoopBuilderExtAndroid;
-use winit::platform::android::activity::AndroidApp;
+use winit::platform::android::activity::{AndroidApp, WindowManagerFlags};
 use wusel_match::{GameId, files, folders};
 
 /// Where the game data may be (first match wins).
@@ -543,6 +543,28 @@ pub fn soft_keyboard(show: bool) {
         app.show_soft_input(false);
     } else {
         app.hide_soft_input(false);
+    }
+}
+
+/// For work that lets the window wait, such as opening a match: until this is dropped, no finger
+/// reaches the window. Android ends an app that leaves one unanswered for five seconds, and a slow
+/// phone opens a large map for longer than that while its player presses the button once more.
+pub struct Busy(());
+
+impl Busy {
+    pub fn new() -> Self {
+        if let Some(app) = APP.get() {
+            app.set_window_flags(WindowManagerFlags::NOT_TOUCHABLE, WindowManagerFlags::empty());
+        }
+        Self(())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(app) = APP.get() {
+            app.set_window_flags(WindowManagerFlags::empty(), WindowManagerFlags::NOT_TOUCHABLE);
+        }
     }
 }
 

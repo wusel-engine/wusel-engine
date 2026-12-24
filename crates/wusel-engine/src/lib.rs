@@ -2155,6 +2155,8 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
 /// What the people in a match of another game asked the client for.
 fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
     let Some(t) = r.table.as_mut() else { return };
+    #[cfg(target_os = "android")]
+    let _busy = matches!(wish, table::Out::Load(_)).then(android::Busy::new);
     let result = match wish {
         table::Out::Save(name) => t
             .save(&name)
@@ -3290,6 +3292,8 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
 /// Replace the running local game by a savegame.
 fn load_into(r: &mut Running, path: &std::path::Path) {
     let Some(sc) = r.scene.as_mut() else { return };
+    #[cfg(target_os = "android")]
+    let _busy = android::Busy::new();
     let Some(rules) = sc.session.game_mut().map(|g| g.rules()) else {
         sc.ui.push_message(
             tr!("game-load-network"),
