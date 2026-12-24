@@ -13,7 +13,7 @@ use std::time::Instant;
 use wusel_map::doc::Game;
 use wusel_map::picture::Picture;
 use wusel_mapgen::sketch::{CELL, Close, Sketch};
-use wusel_mapgen::{Generator, Recipe, settings};
+use wusel_mapgen::{Generator, Preview, Recipe, settings};
 
 /// The sheet as it looks in the editor.
 fn draw(sketch: &Sketch, game: Game, side: usize) -> Picture {
