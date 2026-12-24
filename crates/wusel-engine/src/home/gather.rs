@@ -270,15 +270,6 @@ fn kept_preset(p: &Preset) -> options::Preset {
     own
 }
 
-/// How the page with the options begins.
-pub fn options_view() -> String {
-    let s = settings::get();
-    match s.options_view.as_str() {
-        "" if s.first_launch_done => "everything".into(),
-        view => view.into(),
-    }
-}
-
 /// All campaigns, but those of a game that cannot be played as it is.
 pub fn campaigns(language: Language) -> Vec<Campaign> {
     let mut all = wusel_catalog::campaigns::all(language);
@@ -378,6 +369,12 @@ pub fn replays() -> Vec<Replay> {
         players: e.players,
         kept: replay::is_kept(&e.path),
         needs: e.needs.map(|v| releases::needs(&v, true)),
+        parent: e.parent.map(|(began, at)| (if began > 0 { replay::date(began) } else { String::new() }, at)),
+        still: match crate::secret::own().still(&e.path) {
+            crate::secret::Still::Over => Still::Over,
+            crate::secret::Still::Here => Still::Here,
+            crate::secret::Still::Left(_) => Still::Left,
+        },
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };
@@ -446,6 +443,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         modded: r.modded,
         watchable: r.watchable,
         running: false,
+        replay: r.replay,
         needs: r.other().map(|o| releases::needs(&o.release.version, false)),
     };
     to.rooms = b.rooms.iter().map(room).collect();

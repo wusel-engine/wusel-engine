@@ -295,12 +295,17 @@ impl Build<'_> {
         let mut blocks = None;
         for p in rest.take(is_tabs) {
             let Body::Pick(k) = &p.body else { continue };
-            let high = k.names.len() as f32 * (BLOCK.max(self.finger) + 4.0);
             let long = k.names.iter().any(|n| n.chars().count() > 4);
             // (the buttons at the foot need a row of their own)
             let foot = if low && self.page.part("act").is_some() { BLOCK.max(self.finger) + 8.0 } else { 0.0 };
-            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.h - foot - if low { 140.0 } else { 290.0 } {
-                blocks = Some(self.tab_blocks(k));
+            // (lower where there are many of them beside options; if a name needs two lines all of them have no room)
+            let most = BLOCK.max(self.finger);
+            let (told, longest) = (self.page.told.is_some(), k.names.iter().map(|n| self.text_w(n)).fold(0.0, f32::max));
+            let across = if told { (longest + 50.0).clamp(370.0, 460.0) } else { 370.0 };
+            let least = if !told { most } else if longest > 410.0 { f32::MAX } else { most.min(self.finger.max(70.0)) };
+            let each = ((self.h - foot - if low { 140.0 } else { 290.0 }) / k.names.len().max(1) as f32 - 4.0).min(most);
+            if self.w >= 1500.0 && long && !two && blocks.is_none() && each >= least {
+                blocks = Some(self.tab_blocks(k, (across, each)));
             } else if low && self.pick_w(k, false) + 14.0 < free {
                 free -= self.pick_w(k, false) + 14.0;
                 top.push(pick(k));
@@ -411,7 +416,8 @@ impl Build<'_> {
             side.push(tray(vec![f(&inner).fill()]).height(Len::Fill(1.0)));
         }
         side.extend(below);
-        let more = opens_all(&dropped);
+        // one thing that leads on says where to, instead of a button that hides it
+        let more = self.lone(&dropped, free + 124.0).map(|i| self.stands(i)).or_else(|| opens_all(&dropped));
         match &acts {
             Some(l) if tale.is_some() => side.push(self.buttons(l, 180.0)),
             Some(l) => foot.extend(l.items.iter().map(|i| self.stands(i))),
@@ -446,6 +452,14 @@ impl Build<'_> {
             }
         }
         self.whole(kids)
+    }
+
+    /// The only button in what has no room below the middle, if there is some in the first row.
+    fn lone<'a>(&self, dropped: &[&'a Part], free: f32) -> Option<&'a Item> {
+        let &[p] = dropped else { return None };
+        let Body::Items(l) = &p.body else { return None };
+        let [i] = &l.items[..] else { return None };
+        (only_buttons(l) && i.rank != Rank::Main && self.stands_w(i) + 14.0 < free).then_some(i)
     }
 
     /// Units for buttons in one row.
@@ -508,7 +522,10 @@ impl Build<'_> {
                 }
             }
         }
-        if let Some(p) = rest.slot("act") {
+        // (no row for them where help has a strip: the list is what matters)
+        if !(tiny && self.page.told.is_some())
+            && let Some(p) = rest.slot("act")
+        {
             if let Body::Items(l) = &p.body {
                 let first = l.items.first().map(|i| if tiny { Item { note: "".into(), ..i.clone() } } else { i.clone() });
                 foot.extend(first.map(|i| button(&i).wide()));
@@ -628,10 +645,13 @@ impl Build<'_> {
     }
 
     /// Parts of a page as blocks under each other.
-    fn tab_blocks(&self, k: &Pick) -> Node {
+    fn tab_blocks(&self, k: &Pick, (across, high): (f32, f32)) -> Node {
         let blocks = skin::pick_items(k, |_, name| row(vec![label(name).lines(2).wide()]));
-        let blocks: Vec<Node> = blocks.into_iter().map(|b| b.plate(Plate::Button).least(0.0, BLOCK)).collect();
-        column(blocks).gap(4.0).width(Len::Units(370.0)).id(k.id)
+        // (a lower one is that high, whatever `held` says)
+        let whole = high >= BLOCK.max(self.finger);
+        let one = |b: Node| if whole { b.least(0.0, high) } else { b.height(Len::Units(high)) };
+        let blocks: Vec<Node> = blocks.into_iter().map(|b| one(b.plate(Plate::Button))).collect();
+        column(blocks).gap(4.0).width(Len::Units(across)).id(k.id)
     }
 
     /// Whether a tray is only as high as what lies in it: with a few options

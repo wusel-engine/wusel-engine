@@ -123,6 +123,14 @@ impl Skin for Oak {
         Some(all.plate(Plate::Page))
     }
 
+    fn ground(&self, room: &Room, high: f32) -> Option<Node> {
+        let posts = hall::Stand::of(room).below(high);
+        // (the same land goes on)
+        let land = (self.seen.get() < 1.0).then(|| wares::full(life::LAND).bleed());
+        let all: Vec<Node> = land.into_iter().chain(posts).collect();
+        (!all.is_empty()).then(|| stack(all).fill())
+    }
+
     /// Whoever comes for the first time has no match yet: our own land.
     fn backdrop(&self, page: &Page) -> Backdrop {
         if matches!(&*page.kind, "files" | "welcome") { Backdrop::Picture(life::LAND.into()) } else { Backdrop::Live }

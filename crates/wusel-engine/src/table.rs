@@ -22,10 +22,13 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use wusel_input::action::Context;
+use wusel_input::mapper::Act;
 use wusel_match::ai::Thought;
+use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
-use wusel_gpu::{Other, WorldView};
+use wusel_gpu::{Camera, Other, WorldView};
 use wusel_players::marks::Mark;
 
 /// When a player's number is to be seen beside the colour.
@@ -86,6 +89,10 @@ pub struct Mode {
 pub enum Out {
     /// An order of a player (counted from 1).
     Order(u8, Order),
+    /// Somebody shows the others a place, as the rules of their game count.
+    Point(usize, Signal, [u16; 2]),
+    /// Somebody uses the bar of a replay with a controller ([`Table::before`]).
+    Bar(usize, Act),
     Say(String),
     Pause(bool),
     /// Times normal.
@@ -220,9 +227,13 @@ pub trait Table {
     fn show_place(&mut self, _x: u16, _y: u16) {}
     /// For a picture without a window: it waits for everything that is read beside the match.
     fn patient(&mut self) {}
-    /// The first person watches this player from now on, or everybody. `open`: they see the whole
-    /// land without fog, whoever's windows they have.
-    fn watch(&mut self, _gpu: &Gpu, _m: &Match, _player: Option<u8>, _open: bool) {}
+    /// Each person watches this player from now on, or everybody. `open`: they see the whole land
+    /// without fog, whoever's windows they have.
+    fn watch(&mut self, _gpu: &Gpu, _m: &Match, _players: &[Option<u8>], _open: bool) {}
+    /// For each person: what the buttons of a controller mean before anything else ([`Out::Bar`]).
+    fn before(&mut self, _all: Vec<&'static [Context]>) {}
+    /// Moves the view of a seat; the camera as in [`Table::views`].
+    fn look_at(&mut self, _seat: usize, _camera: Camera) {}
     /// Somebody writes: a phone shows its keyboard.
     fn is_typing(&self) -> bool {
         false
@@ -333,9 +344,9 @@ pub struct Play {
     options: u32,
     /// The bar of somebody who watches a replay or somebody else's match.
     playback: Option<Playback>,
-    /// What the table shows: a player instead of the own ones, or the one that a replay follows,
-    /// and whether without fog ([`crate::look`]).
-    view: (u8, bool),
+    /// What the table shows: a player instead of the own ones, or those that the people here follow
+    /// in a replay, and whether without fog ([`crate::look`]).
+    view: (Vec<u8>, bool),
     /// The first person looks at this player instead of their own.
     looked: Option<u8>,
     /// What they come back to.
@@ -388,7 +399,8 @@ impl Play {
         let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
         play.session = session;
         if let Session::Replay(v) = &play.session {
-            (play.playback, play.view) = (Some(Playback::new(gpu, format)), (v.view, v.open));
+            // (the seats begin with it, `seen_as`)
+            (play.playback, play.view) = (Some(Playback::new(gpu, format)), (vec![v.view(); play.seats.len()], v.open));
         }
         play.tell_mode();
         play.remember();
@@ -415,7 +427,7 @@ impl Play {
             mode: None,
             options,
             playback: None,
-            view: (0, false),
+            view: (vec![0], false),
             looked: None,
             kept: None,
             play_on: false,
@@ -447,6 +459,11 @@ impl Play {
     /// For pictures without a window.
     pub fn read_keys(&mut self) {
         self.table.read_keys();
+    }
+
+    /// What is watched, and its bar.
+    pub fn bar(&mut self) -> (&mut Session, Option<&mut Playback>) {
+        (&mut self.session, self.playback.as_mut())
     }
 
     pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
@@ -532,7 +549,7 @@ impl Play {
         let seats: Vec<SeatInfo> = (1..=self.session.running().players()).map(seat).collect();
         let network = self.session.is_multiplayer();
         match Recorder::start(self.session.running(), network, self.texture_set, &self.title, &seats, stream) {
-            Ok(r) => self.replay = Some(r),
+            Ok(r) => self.replay = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
     }
@@ -594,7 +611,7 @@ impl Play {
 
     pub fn window_event(&mut self, event: &WindowEvent) {
         if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session)
-            && p.window_event(v, event, &mut self.play_on)
+            && p.window_event(v, event, self.table.is_typing(), &mut self.play_on)
         {
             return;
         }
@@ -626,9 +643,9 @@ impl Play {
                 Finger::Pass(_) => {}
                 Finger::Show(signal, [x, y], all) => {
                     let at = self.node_at(i, x, y);
-                    let Some((at, player)) = at.zip(self.seats[i].player) else { return all };
+                    let Some(at) = at else { return all };
                     self.buttons[i].disarm();
-                    self.give_signal(player, signal, at.into());
+                    self.point(i, signal, at.into());
                     return Vec::new();
                 }
             }
@@ -653,11 +670,15 @@ impl Play {
 
     /// A player with fingers, and somebody who could see the signal.
     fn has_button(&self, seat: usize) -> bool {
+        if !crate::options::on("signals") || !self.table.touched(seat) {
+            return false;
+        }
+        if let Session::Replay(v) = &self.session {
+            return !v.company().is_empty();
+        }
         let Some(player) = self.seats.get(seat).and_then(|s| s.player) else { return false };
         let m = self.session.running();
-        crate::options::on("signals")
-            && !self.session.is_replay()
-            && self.table.touched(seat)
+        true
             && names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
     }
 
@@ -674,12 +695,39 @@ impl Play {
     /// The bar of who watches: before the frame.
     fn watch(&mut self, dt: f32, size: (u32, u32)) {
         let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) else { return };
-        let tick = v.sim.game.tick();
         self.play_on |= p.frame(v, dt, size);
-        if v.sim.game.tick() != tick {
-            self.jumped();
-        }
+        self.table.before((0..self.seats.len()).map(|i| p.contexts(i)).collect());
         self.tell_mode();
+        self.look_along(dt);
+    }
+
+    /// Everybody's view goes to the others who watch, and some see what one of those sees.
+    fn look_along(&mut self, dt: f32) {
+        let Session::Replay(v) = &mut self.session else { return };
+        if !v.is_shared() {
+            return;
+        }
+        let covered = |t: &dyn Table, i: usize, zoom: f32| t.covered(i) as f32 / 2.0 / zoom.max(0.001);
+        for (i, now) in self.table.views().into_iter().take(self.seats.len()).enumerate() {
+            let player = self.seats[i].player;
+            if let Some(eye) = v.goal(i) {
+                let at = player.map_or(eye.at, |p| v.game().place_for(p, eye.at));
+                let Some([x, y]) = self.table.spot(i, at.into()) else { continue };
+                // (in the middle of what no panel covers)
+                let at = [x - covered(&*self.table, i, now.camera.zoom), y];
+                if let Some(to) = v.glide(i, now.camera, at, eye, now.area, dt) {
+                    self.table.look_at(i, to);
+                    if let Some(there) = self.table.views().get(i) {
+                        v.put(i, there.camera);
+                    }
+                }
+            }
+            let [x, y, w, h] = now.area.map(|n| n as f32);
+            let middle = x + (w + self.table.covered(i) as f32) / 2.0;
+            let at = self.table.node_at(v.game(), i, middle, y + h / 2.0);
+            let at = at.map(|at| player.map_or(at.into(), |p| v.game().place_for_all(p, at.into())));
+            v.show_eye(i, at, now.area, now.camera.zoom);
+        }
     }
 
     /// The match is somewhere else in time.
@@ -701,9 +749,10 @@ impl Play {
         self.look_up();
     }
 
-    /// The host has sent the match anew.
+    /// The host has sent the match anew, or a replay is somewhere else in time.
     fn look_up(&mut self) {
-        if self.session.resyncs() != self.resyncs {
+        let jumped = if let Session::Replay(v) = &mut self.session { v.take_jumped() } else { false };
+        if jumped || self.session.resyncs() != self.resyncs {
             self.resyncs = self.session.resyncs();
             self.table.reset(self.session.running());
         }
@@ -753,7 +802,6 @@ impl Play {
                     if let Session::Replay(v) = &mut self.session {
                         v.jump((ms / 1000.0) as i64);
                     }
-                    self.jumped();
                 }
                 Out::Speed(speed) if !self.session.is_multiplayer() => {
                     self.speed = speed.clamp(0.25, 16.0);
@@ -811,9 +859,14 @@ impl Play {
         self.look_for_signals(dt);
         for out in wishes {
             match out {
+                Out::Point(seat, signal, at) => self.point(seat, signal, at),
+                Out::Bar(seat, act) => {
+                    if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) {
+                        self.play_on |= p.pad(v, seat, &act);
+                    }
+                }
                 // (whoever looks at another player plays for nobody)
                 Out::Order(..) if self.looked.is_some() => {}
-                Out::Order(player, Order::Signal { signal, at }) => self.give_signal(player, signal, at),
                 Out::Order(player, order) => {
                     if self.seats.iter().any(|s| s.player == Some(player)) {
                         self.session.command(player, order);
@@ -847,20 +900,29 @@ impl Play {
     /// The table shows whom it is to show, if that is somebody else now.
     pub fn follow_view(&mut self, gpu: &Gpu) {
         let view = match &self.session {
-            Session::Replay(v) => (v.view, v.open),
-            _ => (self.looked.unwrap_or(0), self.looked.is_some()),
+            Session::Replay(v) => ((0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect(), v.open),
+            _ => (vec![self.looked.unwrap_or(0)], self.looked.is_some()),
         };
+        if view == self.view {
+            return;
+        }
         let before = std::mem::replace(&mut self.view, view);
-        if before == view {
-            return;
-        }
         self.tell_mode();
-        let (player, open) = ((view.0 > 0).then_some(view.0), view.1);
-        if self.session.is_replay() {
-            self.table.watch(gpu, self.session.running(), player, open);
-            self.seats.iter_mut().for_each(|s| s.player = player);
+        let (players, open): (Vec<Option<u8>>, bool) = (self.view.0.iter().map(|v| (*v > 0).then_some(*v)).collect(), self.view.1);
+        if let Session::Replay(v) = &mut self.session {
+            let cameras: Vec<Camera> = self.table.views().into_iter().map(|v| v.camera).collect();
+            self.table.watch(gpu, v.game(), &players, open);
+            for (i, camera) in cameras.into_iter().enumerate().filter(|(i, _)| before.0.get(*i) != self.view.0.get(*i)) {
+                v.forget(i);
+                // (whoever looks along with somebody is on the way there)
+                if v.with(i).is_some() {
+                    self.table.look_at(i, camera);
+                }
+            }
+            self.seats.iter_mut().zip(players).for_each(|(s, p)| s.player = p);
             return;
         }
+        let player = players[0];
         if open && self.kept.is_none() {
             let middle = self.table.views().first().map(|v| v.area.map(|n| n as f32)).map(|[x, y, w, h]| (x + w / 2.0, y + h / 2.0));
             let at = middle.and_then(|(x, y)| self.node_at(0, x, y));
@@ -871,9 +933,9 @@ impl Play {
             // (this table has no windows for the people of another one: it shows the land)
             let table = |game: GameId| if game == GameId::S1 { GameId::S2 } else { game };
             let same = |p: &u8| Some(table(m.game_of(*p))) == game_at(m, &self.seats).map(table);
-            self.table.watch(gpu, m, player.filter(same), true);
+            self.table.watch(gpu, m, &[player.filter(same)], true);
         } else if let Some(kept) = self.kept.take() {
-            self.table.watch(gpu, m, self.seats.first().and_then(|s| s.player), false);
+            self.table.watch(gpu, m, &[self.seats.first().and_then(|s| s.player)], false);
             self.table.remember(m, &kept.memory);
             if let Some((x, y)) = kept.at {
                 self.table.show_place(x, y);
@@ -896,7 +958,7 @@ impl Play {
     /// The player somebody looks at now.
     pub fn looks_at(&self) -> Option<u8> {
         match &self.session {
-            Session::Replay(v) => v.open.then_some(v.view),
+            Session::Replay(v) => v.open.then_some(v.view()),
             _ => self.looked,
         }
     }
@@ -926,18 +988,38 @@ impl Play {
         self.table.render(gpu, target, size, self.session.running());
     }
 
-    /// `at`: as the player's game counts.
-    fn give_signal(&mut self, player: u8, signal: wusel_match::signals::Signal, at: [u16; 2]) {
-        if self.looked.is_some() || !self.seats.iter().any(|s| s.player == Some(player)) {
+    /// Somebody shows the others a place; `at`: as the game of the player counts whom they play or
+    /// watch.
+    fn point(&mut self, seat: usize, signal: Signal, at: [u16; 2]) {
+        let Some(player) = self.seats.get(seat).map(|s| s.player) else { return };
+        let at = player.map_or(at, |p| self.session.running().place_for_all(p, at));
+        if let Session::Replay(v) = &mut self.session {
+            if on("signals") {
+                v.point(seat, signal, at);
+            }
             return;
         }
-        let at = self.session.running().place_for_all(player, at);
+        let Some(player) = player.filter(|_| self.looked.is_none()) else { return };
         if let Some(order) = self.signals.give(player, signal, at) {
             self.session.command(player, order);
         }
     }
 
     fn look_for_signals(&mut self, dt: f32) {
+        if let Session::Replay(v) = &mut self.session {
+            // (one table for all views here)
+            for p in v.points(0) {
+                let own = v.is_here(p.who);
+                self.signals.show(p.signal, p.at, crate::along::color(p.who));
+                if signals::may_sound() {
+                    self.table.signal_sound(signals::sound_of(p.signal));
+                }
+                for (seat, s) in self.seats.iter().enumerate().filter(|_| !own) {
+                    let at = s.player.map_or(p.at, |n| v.game().place_for(n, p.at));
+                    self.table.signal(seat, &signals::line(p.signal, v.name_of(p.who)), at.into());
+                }
+            }
+        }
         let m = self.session.running();
         for new in self.signals.look(m, dt, || names(&self.session, &self.seats)) {
             let s = new.shown;
@@ -998,7 +1080,7 @@ impl Play {
 
     pub fn paused(&self) -> bool {
         match &self.session {
-            Session::Replay(v) => v.paused || v.ended,
+            Session::Replay(v) => v.paused() || v.ended(),
             _ => self.paused || self.session.paused_by() != 0,
         }
     }
@@ -1010,7 +1092,7 @@ impl Play {
                 self.session.toggle_pause();
             }
         } else if let Session::Replay(v) = &mut self.session {
-            v.paused = on;
+            v.set_paused(on);
         } else {
             (self.paused, self.skip) = (on, if on { 0.0 } else { self.skip });
         }
@@ -1021,10 +1103,10 @@ impl Play {
         let mode = Mode {
             paused: self.paused(),
             speed: match &self.session {
-                Session::Replay(v) => crate::replay::SPEEDS[v.speed],
+                Session::Replay(v) => v.speed(),
                 _ => self.speed,
             },
-            network: self.session.is_multiplayer(),
+            network: self.session.is_shared(),
             chat: self.session.chat_allowed(),
             watches: self.session.is_replay() || self.looked.is_some(),
         };

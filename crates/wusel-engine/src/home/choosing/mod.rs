@@ -996,13 +996,13 @@ impl Home {
         let mut alone = match &self.rooms.room {
             Some(_) => None,
             None => {
-                let map = self.map.clone().context("no map")?;
+                let map = Some(self.map.clone().context("no map")?);
                 let link: DynLink = Box::new(Nobody);
                 Some(Room::Host { lobby: Box::new(HostLobby::new(link, (*setup).clone())), map, code: None })
             }
         };
         let Some(Room::Host { lobby, map, .. }) = alone.as_mut().or(self.rooms.room.as_mut()) else { anyhow::bail!("not hosting") };
-        lobby.texture_set = map.texture_set();
+        lobby.texture_set = map.as_ref().map_or(0, online::HostMap::texture_set);
         lobby.change(|s| *s = *setup);
         lobby.spots = Some(spots.clone());
         let choosing = Choosing::new(&gpu, format, made, spots, None, before)?;
