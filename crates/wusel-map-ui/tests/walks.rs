@@ -134,6 +134,17 @@ fn walk(name: &str, game: Game, side: u16) -> Person {
     Person::new("storybook", "en", screens()[1].1, island(game, side), &folder(name))
 }
 
+/// A tool that can change nothing says why.
+#[test]
+fn refusals() {
+    let mut p = walk("refusals", Game::S4, 96);
+    let before = p.desk.doc().layer(Layer::Resource).to_vec();
+    p.key(Key::Digit4);
+    p.press(MouseButton::Left, p.land(0.0, 0.0));
+    assert!(p.reads("ore lies in mountains"), "{:?}", p.texts());
+    assert_eq!(p.desk.doc().layer(Layer::Resource), &before[..]);
+}
+
 /// The editor's menu, one of its tabs. (Escape first puts away what is in the hand.)
 fn tab(p: &mut Person, name: &str) {
     for _ in 0..4 {
