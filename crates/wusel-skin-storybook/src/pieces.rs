@@ -383,13 +383,20 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
     (above, room.finger.max(64.0) + 12.0 + if above { 46.0 } else { 0.0 })
 }
 
+/// Texts are only estimated here: a name that nearly fills its line may need two.
+const SURE: f32 = 0.96;
+
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
     let control = match &e.value {
         Value::Head => return 52.0,
-        Value::Press(_) => return t,
+        // (what it says stands beside the name, which then may have two lines)
+        Value::Press(says) => {
+            let both = (wide(&e.name, 28.0) + wide(says, 28.0)) * 1.03 + 20.0;
+            return if both <= (w - 36.0) * SURE { t } else { t.max(84.0) };
+        }
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03).fold(0.0, f32::max).max(400.0),
         Value::Slider { unit, .. } => if unit.is_empty() { 170.0 } else { 280.0 },
@@ -404,7 +411,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
             Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03 + arrows).fold(control, f32::max),
             _ => control,
         };
-        return if need + all <= w - 36.0 { t } else { t.max(84.0) };
+        return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }
 }

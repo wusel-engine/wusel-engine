@@ -2322,6 +2322,7 @@ fn until_loaded(mut draw: impl FnMut() -> bool) {
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
+    memory::begin();
     env_logger::Builder::from_env(
         env_logger::Env::default()
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),

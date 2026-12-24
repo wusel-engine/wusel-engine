@@ -222,11 +222,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut r = Renderer::new(&gpu.device, format);
-    for (pic, i) in ui.take_pictures() {
-        r.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
-    }
     let mut list = List::default();
     list.append(ui.paint(2.0).list);
+    r.take_from(&gpu.device, &gpu.queue, &mut ui);
     let size = (screen.w as u32, screen.h as u32);
     r.prepare(&gpu.device, &gpu.queue, size, &list, ui.fonts());
     render_to_png(&gpu, format, size, out.as_ref(), |view, _, _| {
