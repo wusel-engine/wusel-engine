@@ -418,12 +418,14 @@ impl Build<'_> {
         // a title of two lines, a window for the text, what is around them
         let left = high - 92.0 - 2.0 * self.finger.max(64.0) - 76.0;
         let roomy = left > if pic.is_some() { 150.0 } else { 0.0 };
-        // of the map that somebody is making nothing is missing, and it has what a few words leave
+        // of the map that somebody is making nothing is missing. It has what a few words leave;
+        // where there are more they are scrolled to, and it has all but its name
         let made = matches!(self.page.part("main"), Some(Body::Options(_)));
         let few = high - 96.0 - 38.0 * text.lines().count().max(1) as f32;
         let h = match () {
             _ if roomy => (self.h * 0.26).min(280.0).min(left),
-            _ if made => few.min(high * 0.62).max(high * 0.4).max(90.0),
+            _ if made && few > high * 0.5 => few.min(high * 0.62).max(90.0),
+            _ if made => (high - 96.0).max(90.0),
             _ => (high * 0.4).max(90.0),
         };
         let pic = pic.map(|p| {

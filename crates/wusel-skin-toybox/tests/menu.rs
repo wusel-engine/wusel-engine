@@ -98,7 +98,7 @@ fn a_new_map_stays_in_sight() {
                 }
                 d.wait(0.5);
                 let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
-                if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.09) {
+                if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.1) {
                     wrong.push(format!("{page:?} {w} × {h} {language}: {seen:?}"));
                 }
             }
