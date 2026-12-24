@@ -5,7 +5,6 @@
 
 use super::*;
 use std::sync::{Arc, OnceLock};
-use wusel_game::entity::Kind;
 use wusel_game::grid::Spiral;
 use wusel_game::ids::{good, settler};
 use wusel_game::randmap::{Params, map_for_path, name_of};
@@ -115,12 +114,13 @@ fn war_machines_are_ordered_and_sent() {
     let mut calm = g.clone();
     let peaceful = Aims { peace: true, ..aims(&[(Trait::Attack, 100)]) };
     assert_eq!(orders(&play(&mut calm, &mut Body::new(1, 2, false, &[]), 20, |b, g| b.machines(g, &peaceful))), 0);
-    assert!(g.entities.iter().any(|e| e.owner == 1 && matches!(&e.kind, Kind::Pile(p) if p.good == good::IRONBAR && p.amount > 0)));
+    assert_eq!(orders(&play(&mut g, &mut body, 20, |b, g| b.machines(g, &warlike))), 0, "no iron for it");
+    let start = g.players[0].start;
+    g.drop_goods(start, good::IRONBAR, 8);
     assert_eq!(orders(&play(&mut g, &mut body, 20, |b, g| b.machines(g, &warlike))), 1);
 
     let tower = build(&mut g, bt::SMALL_TOWER);
     let tower = g.entities.get(tower).unwrap().pos;
-    let start = g.players[0].start;
     let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into()));
     let places: Vec<Pos> = near.filter(|p| g.world.inside(*p) && p.dist(tower) > 12).collect();
     let machine = places.into_iter().find_map(|p| g.add_vehicle(1, vt::WARMACHINE, p, -1)).unwrap();
