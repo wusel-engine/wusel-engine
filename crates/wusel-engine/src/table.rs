@@ -126,6 +126,8 @@ pub trait Table {
     fn mode(&mut self, mode: Mode);
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
+    /// It is no longer true.
+    fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
     fn mute(&mut self, on: bool);
@@ -700,6 +702,10 @@ impl Play {
 
     pub fn message(&mut self, text: &str) {
         self.table.message(text);
+    }
+
+    pub fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
     }
 
     /// Another match in place of the running one (a savegame).

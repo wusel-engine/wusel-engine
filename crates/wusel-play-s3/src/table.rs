@@ -566,6 +566,12 @@ impl Table {
         self.chat(None, text, &[]);
     }
 
+    /// A message is no longer true.
+    pub fn take_back(&mut self, text: &str) {
+        let text = Words::Plain(text.to_string());
+        self.places.iter_mut().for_each(|p| p.unsay(&text));
+    }
+
     /// A line somebody wrote. `from`: the player, from 0. `to`: the seats that
     /// can read it, by the numbers of their players; empty: all.
     pub fn chat(&mut self, from: Option<u8>, text: &str, to: &[u8]) {
@@ -694,6 +700,7 @@ impl Table {
         for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
             place.touch = self.input.is_touch(i);
+            place.ui.touch = place.touch;
             place.place(&self.shared, area, people);
         }
     }
@@ -777,6 +784,7 @@ impl Table {
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
         self.places[i].touch = self.input.is_touch(i);
+        self.places[i].ui.touch = self.places[i].touch;
         let a = around!(self, state);
         let place = &mut self.places[i];
         match out {
@@ -1265,7 +1273,6 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
-        self.places[i].ui.touch = self.places[i].touch;
         let place = &self.places[i];
         let mut draws = place.ui.paint(&place.me.answers(a.shared, state));
         let mut above = Painter::new(&a.shared.look, Size::Small);

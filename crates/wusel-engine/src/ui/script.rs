@@ -91,8 +91,13 @@ impl Ui {
 
     /// How something is now: said anew, also if it was so before.
     pub fn push_state(&mut self, text: String) {
-        self.script.messages.retain(|m| m.text != text);
+        self.take_state(&text);
         self.push_message(text, None, false);
+    }
+
+    /// It is no longer so.
+    pub fn take_state(&mut self, text: &str) {
+        self.script.messages.retain(|m| m.text != text);
     }
 
     /// A message of the game by the name of its text, unless the settings keep this kind away or

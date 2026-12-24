@@ -7,6 +7,7 @@ mod common;
 
 use common::*;
 use std::time::Instant;
+use wusel_input::device::PadButton;
 use wusel_input::key::Key;
 use wusel_play_s3::options::{Options, Style};
 use wusel_play_s3::{Files, Guise, Out, trial};
@@ -198,6 +199,21 @@ fn the_settings() {
     desk.draw("settings-menu");
     desk.click(at);
     assert_eq!(asked(&mut desk), 1);
+
+    // the choice of a controller comes by there, too
+    desk.plug(1);
+    let reached = (0..20).any(|n| {
+        (0..4).for_each(|_| desk.press(1, PadButton::East));
+        desk.table.place_mut(0).show(Page::System);
+        (0..n / 2).for_each(|_| desk.press(1, PadButton::Down));
+        (0..n % 2).for_each(|_| desk.press(1, PadButton::Right));
+        desk.press(1, PadButton::South);
+        desk.wait(0.1);
+        asked(&mut desk) == 1
+    });
+    assert!(reached, "not with a controller");
+    (0..4).for_each(|_| desk.press(1, PadButton::East));
+    desk.unplug(1);
 
     desk.table.set_options(&state, with(false, true));
     desk.wait(0.1);

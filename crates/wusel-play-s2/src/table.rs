@@ -508,6 +508,11 @@ impl Table {
         self.places.iter_mut().for_each(|p| p.say(clock, text));
     }
 
+    /// A message is no longer true.
+    pub fn take_back(&mut self, text: &str) {
+        self.places.iter_mut().for_each(|p| p.unsay(text));
+    }
+
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);

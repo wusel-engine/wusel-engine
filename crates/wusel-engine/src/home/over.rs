@@ -35,6 +35,17 @@ pub(crate) fn open(r: &mut Running) {
     }
 }
 
+/// They no longer come.
+fn unsay(r: &mut Running) {
+    let text = tr!("settings-coming");
+    for t in [r.table.as_mut(), r.beside.as_mut().map(|b| &mut b.play)].into_iter().flatten() {
+        t.take_back(&text);
+    }
+    for sc in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)) {
+        sc.ui.take_state(&text);
+    }
+}
+
 /// The same for whoever says it themselves. False: they are open or will be soon.
 pub(crate) fn ask(r: &mut Running) -> bool {
     if r.over.is_some() {
@@ -71,16 +82,19 @@ pub(crate) fn look(r: &mut Running) {
         Some(Ok(ready)) => ready,
         Some(Err(TryRecvError::Disconnected)) => {
             r.over = None;
-            return;
+            return unsay(r);
         }
         _ => return,
     };
     o.coming = None;
+    unsay(r);
     let size = (r.config.width, r.config.height);
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
             home.over_match();
-            o.home = Some(Box::new(home));
+            if let Some(o) = r.over.as_mut() {
+                o.home = Some(Box::new(home));
+            }
             let_go(r);
         }
         Err(e) => {
