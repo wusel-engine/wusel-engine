@@ -14,7 +14,7 @@ use wusel_s3::building::status::Idle;
 use wusel_s3::command::Command;
 use wusel_s3::data;
 use wusel_s3::kinds::BuildingKind::{self, *};
-use wusel_s3::kinds::{Good, MovableKind, People, Priority};
+use wusel_s3::kinds::{Good, MovableKind, People, Priority, Resource};
 use wusel_s3::state::State;
 
 /// With so many planks to spare there is enough for everything.
@@ -22,6 +22,11 @@ const PLENTY: u32 = 12;
 const FISHERS_AT_ONCE: u32 = 3;
 /// Where nobody has caught a fish for so long there are none.
 const IN_VAIN: u32 = 240_000;
+/// With fewer heaps of stone at home and no more stones than this lying ready a stone mine is worth
+/// its food, but not more than so many of them.
+const FEW_STONES: usize = 12;
+const MANY_STONES: u32 = 40;
+const STONE_MINES: u32 = 2;
 /// A full bar on the page of the shares.
 const FULL: u32 = 100;
 
@@ -154,6 +159,18 @@ pub fn watch_fishers(state: &State, me: u8, catches: &mut BTreeMap<BuildingId, u
 
 pub fn fishes_in_vain(catches: &BTreeMap<BuildingId, u32>, b: &Building, now: u32) -> bool {
     catches.get(&b.id).is_some_and(|last| now > last + IN_VAIN)
+}
+
+/// Stones run out, and the mountains have more of them, for those who have stone mines in this
+/// match.
+pub fn wants_stone_mine(s: &Scene) -> bool {
+    let c = s.census;
+    let is_allowed = s.v.state().options.stone_mine && data::building(s.v.people(), StoneMine).is_some();
+    let has_granite = s.home.riches.ore[Resource::Gemstone.index()] > 0;
+    let is_short = s.home.stones.len() < FEW_STONES && c.offered(Good::Stone) < MANY_STONES;
+    let is_coming = c.all[StoneMine] > c.finished[StoneMine] || c.of(StoneMine).any(waits_for_worker);
+    let is_worth_it = is_allowed && has_granite && is_short && !is_coming && c.all[StoneMine] < STONE_MINES;
+    is_worth_it && has_tool(s, StoneMine)
 }
 
 /// The miners of coal or iron have nothing to eat.

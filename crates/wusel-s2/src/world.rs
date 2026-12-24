@@ -13,7 +13,7 @@
 use crate::arena::ObjId;
 use crate::data::Quality;
 use crate::geometry::{Dir, Pt, Size};
-use crate::ground::{Ground, Land, Surface, SurfaceKind, Use};
+use crate::ground::{Ground, Land, ResourceKind, Surface, SurfaceKind, Use};
 use crate::seas::Seas;
 use crate::visibility::{Fog, Sight};
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,8 @@ pub struct World {
     pub(crate) sight: Vec<Sight>,
     /// The land before the start, if the players know it from the beginning.
     pub(crate) first_look: Vec<Fog>,
+    /// How much gold lay in the ground when somebody counted it last, for the morale of the first game's knights.
+    pub(crate) gold: u32,
 }
 
 impl World {
@@ -78,6 +80,7 @@ impl World {
             seas: Seas::empty(count),
             fog: Vec::new(),
             squares: vec![Vec::new(); squares],
+            gold: 0,
             sight: vec![Sight::new(count, visible); players],
             first_look: Vec::new(),
         }
@@ -100,6 +103,11 @@ impl World {
     }
 
     /// Player who owns the node, counted from 1, 0 for nobody.
+    pub(crate) fn gold_in_the_ground(&self) -> u32 {
+        let amount = |p| Some(self.land.resource(p)).filter(|r| r.kind == ResourceKind::Gold).map_or(0, |r| r.amount.into());
+        self.size.points().map(amount).sum()
+    }
+
     pub fn owner(&self, p: Pt) -> u8 {
         self.owner[self.index(p)]
     }

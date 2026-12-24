@@ -23,8 +23,12 @@ pub enum Idle {
     Hungry(Vec<Good>),
     /// The stack of the product is full.
     NoRoom(Good),
+    /// There is as much in stock as the player wants, see
+    /// [`crate::economy::targets`].
+    Enough(Good),
     /// Nothing to cut, to catch or to plant in the work area. Farmers say so,
-    /// too, while everything they planted still grows.
+    /// too, while everything they planted still grows. Mines: nothing is left
+    /// in the ground.
     NothingFound,
     /// A smith without orders, see [`crate::economy::settings::Production`],
     /// or a hall for machines without any.
@@ -33,6 +37,25 @@ pub enum Idle {
     Growing,
     /// A healer without patients.
     NoPatients,
+}
+
+/// So many of the last pieces of work are remembered.
+pub(crate) const RUNS: usize = 12;
+
+impl Building {
+    /// Whether the last pieces of work brought something, the last one first.
+    /// Only for those who need some luck: miners and fishermen.
+    pub fn last_runs(&self) -> &[bool] {
+        match &self.part {
+            Part::Mine(mine) => mine.found(),
+            _ => &self.catches,
+        }
+    }
+
+    pub(crate) fn note_catch(&mut self, caught: bool) {
+        self.catches.insert(0, caught);
+        self.catches.truncate(RUNS);
+    }
 }
 
 impl<'a> Reader<'a> {
@@ -49,13 +72,17 @@ impl<'a> Reader<'a> {
             let tool = kind.tool().filter(|&tool| self.goods_offered(home, tool) == 0);
             return Some(Idle::NoWorker { worker: kind, tool });
         };
+        let waits = matches!(&worker.job, Job::Worker(w) if w.idle);
+        // (they go on planting, but harvest nothing)
+        use MovableKind::{AgaveFarmer, Beekeeper, Farmer, RiceFarmer, SunflowerFarmer, Winegrower};
+        let grows = matches!(kind, AgaveFarmer | Beekeeper | Farmer | RiceFarmer | SunflowerFarmer | Winegrower);
+        if let Some(good) = self.enough_for(b).filter(|_| waits || b.cannot_work || grows) {
+            return Some(Idle::Enough(good));
+        }
         if b.cannot_work {
             return Some(Idle::NothingFound);
         }
-        match &worker.job {
-            Job::Worker(w) if w.idle => self.what_is_missing(b),
-            _ => None,
-        }
+        if waits { self.what_is_missing(b) } else { None }
     }
 
     fn what_is_missing(self, b: &Building) -> Option<Idle> {

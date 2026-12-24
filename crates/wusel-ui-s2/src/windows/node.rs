@@ -174,7 +174,8 @@ pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
     {
         s.sub = pages(cx, site, n.no_military).len().saturating_sub(1);
     }
-    s.count = 1;
+    // (0: the number the first game offers)
+    s.count = i32::from(cx.look.first.is_none());
 }
 
 /// Closes the window and does something.

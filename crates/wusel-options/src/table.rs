@@ -229,6 +229,7 @@ pub const OPTIONS: &[Opt] = &[
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
+    local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -256,6 +257,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
+    rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
     // (tribes to choose besides the game's own: nothing changes for whoever does not)
     rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
@@ -268,6 +270,37 @@ pub const OPTIONS: &[Opt] = &[
     rule("mono_economy", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("mono_military", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("fast_trails", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    // (ways to win a free match; a mission has its own)
+    rule(
+        "goal",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("usual", "opt-goal-usual"),
+            ("territorial-lord", "opt-goal-territorial-lord"),
+            ("territorial-time", "opt-goal-territorial-time"),
+            ("collectors", "opt-goal-collectors"),
+            ("most-settlers", "opt-goal-most-settlers"),
+            ("last-soldier", "opt-goal-last-soldier"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "goal_time",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("120", "opt-economy-match-120"),
+            ("30", "opt-economy-match-30"),
+            ("60", "opt-economy-match-60"),
+            ("90", "opt-economy-match-90"),
+            ("180", "opt-economy-match-180"),
+            ("240", "opt-economy-match-240"),
+            ("360", "opt-goal-time-360"),
+            ("480", "opt-economy-match-480"),
+        ]),
+        [0, 0, 0],
+    ),
     rule(
         "economy_match",
         C::Gameplay,
@@ -309,6 +342,10 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("everywhere", "opt-well-water-everywhere"), ("exhaustible", "opt-well-water-exhaustible")]),
         [0, 0, 0],
     ),
+    // (nothing changes until somebody sets a number)
+    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    // (only where somebody lives by the rules of Settlers III)
+    rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
     rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),

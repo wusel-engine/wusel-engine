@@ -66,14 +66,15 @@ pub fn mine_kind(btype: u16) -> Option<(u8, [u8; 3])> {
 }
 
 /// Round robin over `goods` starting after `last`: the first with an
-/// order > 0 (decremented unless 100 = continuous).
-fn select_order(goods: &[u8], last: u8, orders: &mut [u8]) -> Option<u8> {
+/// order > 0 (decremented unless 100 = continuous). What there is `enough` of
+/// is made only if somebody ordered a number of it.
+fn select_order(goods: &[u8], last: u8, orders: &mut [u8], enough: &[u8]) -> Option<u8> {
     let n = goods.len();
     let start = goods.iter().position(|&g| g == last).map_or(0, |i| i + 1);
     for k in 0..n {
         let g = goods[(start + k) % n];
         let o = orders.get_mut(g as usize)?;
-        if *o > 0 {
+        if *o > 0 && !(*o == 100 && enough.contains(&g)) {
             if *o != 100 {
                 *o -= 1;
             }
@@ -107,6 +108,12 @@ impl Game {
             return Next::Wait(31);
         };
         let rules = self.rules();
+        // (a smith chooses among his products below)
+        let one = |k| matches!(k, house::WORKUP | house::ANIMALRANCH | house::GATHER | house::FARM | house::MINE);
+        let out_full = match outs[..] {
+            [out] if one(info.house_kind) => self.has_enough(id, out.good) || out_full,
+            _ => out_full,
+        };
         let sinfo = rules.data.settlers[tribe as usize].get(&info.inhabitant);
         let slists: Vec<i32> = sinfo.map(|s| s.anim_lists.clone()).unwrap_or_default();
         let searches: Vec<i32> = sinfo.map(|s| s.searches.clone()).unwrap_or_default();
@@ -134,11 +141,12 @@ impl Game {
                     return Next::Wait(31);
                 }
                 let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
+                let enough: Vec<u8> = goods.iter().copied().filter(|&g| self.has_enough(id, g)).collect();
                 let product = if b.btype == building::TOOLSMITH {
                     let p = self.player_mut(owner).unwrap();
-                    select_order(&goods, b.last_product, &mut p.tool_orders)
+                    select_order(&goods, b.last_product, &mut p.tool_orders, &enough)
                 } else {
-                    self.select_weapon(owner, tribe, &goods, b.last_product)
+                    self.select_weapon(owner, tribe, &goods, b.last_product, &enough)
                 };
                 let Some(product) = product else {
                     return Next::Wait(31);
@@ -200,7 +208,12 @@ impl Game {
                 };
                 if s == Search::Fish {
                     // 33 % no catch; otherwise one fish is taken at once
-                    if self.rng.percent(self.numbers().fisher_miss as u32) {
+                    let miss = self.rng.percent(self.numbers().fisher_miss as u32);
+                    if let Some(b) = self.entities.building_mut(id) {
+                        b.catches.insert(0, !miss);
+                        b.catches.truncate(crate::idle::RUNS);
+                    }
+                    if miss {
                         return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
                     }
                     if let Some(c) = self.fish_cell(t) {
@@ -318,10 +331,11 @@ impl Game {
         }
     }
 
-    /// Weaponsmith product: explicit orders first, else automatic shares.
-    fn select_weapon(&mut self, owner: u8, tribe: u8, goods: &[u8], last: u8) -> Option<u8> {
+    /// Weaponsmith product: explicit orders first, else automatic shares of
+    /// what there is not `enough` of.
+    fn select_weapon(&mut self, owner: u8, tribe: u8, goods: &[u8], last: u8, enough: &[u8]) -> Option<u8> {
         let p = self.player_mut(owner)?;
-        if let Some(g) = select_order(goods, last, &mut p.weapon_orders) {
+        if let Some(g) = select_order(goods, last, &mut p.weapon_orders, enough) {
             return Some(g);
         }
         if !p.auto_weapons {
@@ -334,18 +348,21 @@ impl Game {
             .collect();
         let made = |g: u8| p.weapons_made[g as usize] as u64;
         let total: u64 = kinds.iter().map(|&g| made(g)).sum();
+        let makes = |g: u8| p.weapon_pct[g as usize] > 0 && goods.contains(&g) && !enough.contains(&g);
         for &g in &kinds[..3] {
             let pct = p.weapon_pct[g as usize] as u64;
-            if pct > 0 && made(g) <= total * pct / 100 && goods.contains(&g) {
+            if makes(g) && made(g) <= total * pct / 100 {
                 return Some(g);
             }
         }
-        if let Some(s) = special {
-            if p.weapon_pct[s as usize] > 0 && goods.contains(&s) {
-                return Some(s);
-            }
+        if let Some(s) = special.filter(|&s| makes(s)) {
+            return Some(s);
         }
-        (last != 0).then_some(last)
+        if enough.is_empty() {
+            return (last != 0).then_some(last);
+        }
+        // (the shares wait for a weapon of which there is enough: another one is made meanwhile)
+        kinds.into_iter().find(|&g| makes(g))
     }
 
     /// Productivity of a mine in percent: successes of the last 15 attempts.
