@@ -18,6 +18,8 @@ pub struct SpriteCache {
     pub finer: bool,
     /// Those of Settlers III (`crate::guise`), if they were asked for; `Some(None)`: there are none.
     pub(crate) faces: Option<Option<Box<crate::guise::Faces>>>,
+    /// Our own buttons of spells: number of the sheet and how it looks.
+    pub(crate) spells: HashMap<(usize, crate::guise::SpellLook), SpriteRef>,
     /// The colours of the players it is asked for.
     pub(crate) worn: crate::worn::Worn,
 }
@@ -30,6 +32,7 @@ impl SpriteCache {
             hd: None,
             finer: false,
             faces: None,
+            spells: HashMap::new(),
             worn: Default::default(),
         }
     }

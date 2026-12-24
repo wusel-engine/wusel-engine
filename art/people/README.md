@@ -19,7 +19,11 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `ship.py` | Warships |
 | `paint.py` | Camera, light, materials; makes the renderings as small as the games', splits off the player's colour and the shadow |
 | `people.py` | The program to call for people |
-| `pack.py` | Puts finished figures into the crate and writes its table |
+| `pack.py` | Puts finished figures into the crate and writes its table; `pack.py --add FOLDER` adds moves to figures that are there |
+| `wares.py` | Goods: piles of one to eight, on a carrier's back, as icons; the geologist's sign for gems |
+| `signs.py` | Pictures for the buttons of spells and miracles |
+| `effects.py` | What is seen when a spell works, the net in flight and over a soldier, signs over soldiers' heads (needs only numpy) |
+| `pack_small.py` | Puts goods, signs and effects into the crate and writes its table; makes the buttons: III's in slate, IV's with their edges |
 
 Clothes are made anew around the bones in every frame, so cloth follows the knees and nothing tears. Light and shade are
 worked out in the colours of the screen, as in 1998 and 2001. Nobody throws a shadow on himself.

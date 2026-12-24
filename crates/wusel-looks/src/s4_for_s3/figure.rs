@@ -4,7 +4,7 @@
 //! [`wusel_drawings::people`]. Who has none yet is shown by somebody else of the tribe.
 
 use super::settler::{CYCLES, GUARD, Held, rounds, work_of};
-use super::{S4Look, picture_id};
+use super::{S4Look, on_point, picture_id, put};
 use crate::s4::pictures::own_figure;
 use crate::s4::play::walk_frame;
 use wusel_drawings::people::{Act, Good as Ware, Move, Person};
@@ -13,6 +13,10 @@ use wusel_view_s3::look::*;
 
 /// A figure and its number in [`wusel_drawings::people::all`].
 pub(super) type Figure = (u32, &'static Person);
+
+/// Parts of the time in which a soul rises: until then the body falls, and lies there.
+const FALLS: f32 = 0.6;
+const LIES: f32 = 0.8;
 
 /// What the figures call a good.
 fn ware(good: Good) -> Option<Ware> {
@@ -99,6 +103,20 @@ impl S4Look {
             }
             _ => show(walk, 0, held),
         }
+        Some(())
+    }
+
+    /// One of ours falls; for the others Settlers IV has no pictures of that.
+    pub(super) fn draw_dying(&self, kind: Settler, dir: u32, progress: f32, out: &mut Parts) -> Option<()> {
+        let (number, who) = self.figure(kind)?;
+        let (n, falls) = act(who, Move::Die)?;
+        let count = falls.frames() as u32;
+        let frame = (progress / FALLS * count as f32) as u32;
+        put(out, &on_point(), own_figure(number, n, dir, frame.min(count - 1)), [0.0; 2]);
+        // Lies there for a moment and is gone.
+        out.list.iter_mut().for_each(|p| {
+            p.alpha(((1.0 - progress) / (1.0 - LIES)).min(1.0));
+        });
         Some(())
     }
 

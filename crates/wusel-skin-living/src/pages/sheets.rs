@@ -14,7 +14,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
     // a question says its name itself
     let mut kids = if kind == "message" { Vec::new() } else { vec![row(top)] };
     let mut says = Vec::new();
-    let (mut answers, mut long, mut colors, mut pairs) = (Vec::new(), None, false, false);
+    let (mut answers, mut long, mut colors, mut pairs, mut drawn) = (Vec::new(), None, false, false, false);
     for p in &page.parts {
         match &p.body {
             Body::Items(l) if p.slot == "act" => answers.extend(l.items.iter()),
@@ -29,7 +29,10 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
                     c
                 });
                 colors |= tiny;
-                let least = if tiny { 170.0 } else { 270.0 };
+                // a picture beside the name of a tribe needs its own room
+                let pics = !tiny && l.items.iter().any(|i| i.pic.is_some());
+                drawn |= pics;
+                let least = if tiny { 170.0 } else if pics { 340.0 } else { 270.0 };
                 let most = if tiny { 4 } else if l.items.len() > 5 { 2 } else { 1 };
                 pairs |= most == 2;
                 says.push(grid(least, most, all.collect()).gap(4.0));
@@ -75,7 +78,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
     }
     let (least, most) = match kind {
         // two beside each other need their room, or the list is higher than it was measured
-        "choose" => (if colors { 760.0 } else if pairs { 620.0 } else { 420.0 }, 760.0),
+        "choose" => (if colors || pairs && drawn { 760.0 } else if pairs { 620.0 } else if drawn { 480.0 } else { 420.0 }, 760.0),
         "message" => (600.0, 860.0),
         // not as wide as the longest line: rounded, that may be a hair too
         // narrow, and the line breaks after the height was measured

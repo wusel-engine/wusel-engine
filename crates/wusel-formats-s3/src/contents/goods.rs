@@ -57,26 +57,42 @@ fn entry(good: Good) -> Option<(u16, u8, u16)> {
         | Good::Plant
         | Good::EmptyBucket
         | Good::Chemicals
-        | Good::Metals => return None,
+        | Good::Metals
+        | Good::Sling
+        | Good::FireLance
+        | Good::Net
+        | Good::Standard
+        | Good::FirePots
+        | Good::Grapes => return None,
     })
 }
 
 impl Good {
+    /// Goods that only the rules of another game give to a people of this one. The files have no
+    /// pictures of them.
+    pub const GUESTS: [Self; 6] = [
+        Good::Sling,
+        Good::FireLance,
+        Good::Net,
+        Good::Standard,
+        Good::FirePots,
+        Good::Grapes,
+    ];
+
     /// Settler sequence in file 1; frame `n` shows a stack of `n + 1` pieces
-    /// (at most eight). For ammunition the six frames are flight directions.
+    /// (at most eight, of ammunition six).
     pub fn stack_sequence(self) -> Option<u16> {
         entry(self).map(|e| e.0)
     }
 
-    /// A stack of `count` pieces (1–8); ammunition has none.
+    /// A stack of `count` pieces (1–8); one of ammunition grows only to six.
     pub fn stack(self, count: u16) -> Option<PictureRef> {
-        if matches!(
+        let ammunition = matches!(
             self,
             Good::CannonAmmo | Good::BallistaAmmo | Good::CatapultAmmo
-        ) {
-            return None;
-        }
+        );
         let frame = count.checked_sub(1).filter(|&f| f < 8)?;
+        let frame = frame.min(if ammunition { 5 } else { 7 });
         Some(PictureRef::settler(
             STACK_FILE,
             self.stack_sequence()?,

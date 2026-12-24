@@ -46,6 +46,9 @@ def material(name, look, manner):
     t = m.node_tree
     n, l = t.nodes, t.links
     n.clear()
+    if look.get("mask"):  # hides what is behind and is not seen itself
+        l.new(n.new("ShaderNodeHoldout").outputs[0], n.new("ShaderNodeOutputMaterial").inputs["Surface"])
+        return m
     out, dif = n.new("ShaderNodeOutputMaterial"), n.new("ShaderNodeBsdfDiffuse")
     c = look["color"]
     team = c == "team"
@@ -163,15 +166,16 @@ def read(path):
     return out
 
 
-def sheet(shapes, looks, manner, out, times=3, samples=2, headings=HEADINGS, cell=None, point=None, **light):
-    """shapes: one per frame. Writes OUT.npz with body, grey of the player's cloth, shadow for every heading and frame."""
+def sheet(shapes, looks, manner, out, times=3, samples=2, headings=HEADINGS, cell=None, point=None, masks=None, **light):
+    """shapes: one per frame; masks: what hides them in the same frames. Writes OUT.npz with body, grey of the player's cloth, shadow for every heading and frame."""
     m = {**MANNERS[manner], **light}
     cell, point = cell or m["cell"], point or m["point"]
     reset(samples)
     w, h = cell[0] * len(shapes), cell[1] * len(headings)
     right, up, back = view(m, w, h, times)
     sun(m)
-    objects = []
+    objects, veils = [], []
+    hidden = [mesh(f"mask{i}", q, looks, m) for i, q in enumerate(masks or [])]
     for i, shape in enumerate(shapes):
         me = mesh(f"frame{i}", shape, looks, m)
         for j, a in enumerate(headings):
@@ -180,10 +184,16 @@ def sheet(shapes, looks, manner, out, times=3, samples=2, headings=HEADINGS, cel
             place = Matrix.Translation(right * (i * cell[0] + point[0]) - up * (j * cell[1] + point[1]))
             objects.append((o, place, Matrix.Rotation(-math.radians(a), 4, "Z") @ Matrix.Scale(m["scale"], 4)))
             o.matrix_world = place @ objects[-1][2]
+            if masks:
+                q = bpy.data.objects.new(f"mask{i}-{j}", hidden[i])
+                bpy.context.scene.collection.objects.link(q)
+                q.matrix_world, _ = o.matrix_world.copy(), veils.append(q)
     s = bpy.context.scene
     s.render.filepath = out + "-tmp.exr"
     bpy.ops.render.render(write_still=True)
     light = read(out + "-tmp.exr")
+    for q in veils:
+        q.hide_render = True
     # the same scene, pressed flat on the ground along the light
     t = m["fall"]
     flat = Matrix(((1, 0, t[0], 0), (0, 1, t[1], 0), (0, 0, .002, 0), (0, 0, 0, 1)))

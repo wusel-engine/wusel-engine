@@ -15,7 +15,7 @@ use crate::{
     geom::{Rect, rect},
     guest::Guest,
     item::{Act, Item, button},
-    kinds::{Arm, House, Miracle, is_made_by, settler_icon},
+    kinds::{Arm, House, Miracle, ammunition, is_made_by, settler_icon},
     layout::Sheet,
     look::{Look, Pic, Size, Thing, fill},
     options::Options,
@@ -171,9 +171,17 @@ impl Ctx<'_> {
         own.unwrap_or_else(|| self.t(usual))
     }
 
-    /// The button in the building menus.
+    /// The button in the building menus. For a building that the people of the game itself never
+    /// had, it is made from what stands on the map, so that a new drawing has its button at once.
     pub fn house_pic(&self, house: House, people: People) -> Pic {
-        self.of_player(self.pic(house.icon(people)), Thing::House(house.0, people, self.color()))
+        let thing = Thing::HouseButton(house.0, people, self.color());
+        match house.icon(people) {
+            Some(icon) => self.of_player(self.pic(icon), thing),
+            None => {
+                let (w, h) = [(36, 34), (48, 44), (60, 54)][self.size as usize];
+                Pic::Lent { look: self.game.lent(thing).unwrap_or(0), thing, w, h }
+            }
+        }
     }
 
     pub fn settler_pic(&self, kind: Settler, people: People) -> Pic {
@@ -185,6 +193,23 @@ impl Ctx<'_> {
         let kind = [Settler::Catapult, Settler::Ballista, Settler::Cannon, Settler::Gong][people as usize];
         let thing = Thing::Settler(kind, people, self.color());
         if guest.is_some() { self.of_player(self.pic(usual), thing) } else { self.pic(usual) }
+    }
+
+    /// The button of a miracle; one of a guest's own is drawn by us.
+    pub fn miracle_pic(&self, miracle: Miracle) -> Pic {
+        let Some(name) = miracle.own() else { return self.pic(miracle.icon()) };
+        let (w, h) = [(36, 24), (48, 32), (60, 40)][self.size as usize];
+        Pic::Lent { look: 0, thing: Thing::Miracle(name), w, h }
+    }
+
+    /// The ammunition of the machine of a people: normal, or as the button that is on.
+    pub fn ammunition_pic(&self, button: ui::Button, people: People, guest: Option<Guest>, on: bool) -> Pic {
+        let usual = self.pic(if on { button.active } else { button.normal });
+        let good = match guest {
+            Some(Guest::Mayan | Guest::Trojan) => ammunition(people),
+            _ => None,
+        };
+        good.map_or(usual, |g| self.of_player(usual, Thing::Ammunition(g, on)))
     }
 
     /// The colour of the player whose interface this is.
