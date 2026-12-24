@@ -107,6 +107,12 @@ pub trait Skin {
         f64::INFINITY
     }
 
+    /// Where whatever goes on behind the pages is seen best, as parts of the screen, such as
+    /// the way through a gate: what is worth seeing goes there. `None`: the middle.
+    fn window(&self) -> Option<(f32, f32)> {
+        None
+    }
+
     /// Its own drawing for something on a page, such as a game (`folder:s1`).
     /// `there`: not something that is still missing.
     fn emblem(&self, _of: Id, _there: bool) -> Option<Pic> {

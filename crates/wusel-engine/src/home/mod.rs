@@ -642,6 +642,7 @@ impl Home {
         // (another page may be open now)
         self.fit();
         if self.shows_match() {
+            self.shell.window = self.look.skin.window();
             self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
         } else {
             self.shell.rest(dt, self.starting.is_some());
