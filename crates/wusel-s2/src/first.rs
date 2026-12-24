@@ -26,6 +26,7 @@ use crate::notes::Note;
 use crate::numbers::{House, Numbers, Start};
 use crate::object::{Blocking, Kind};
 use crate::player::Player;
+use crate::settings::Pace;
 use crate::table::Table;
 use serde::{Deserialize, Serialize};
 
@@ -621,8 +622,12 @@ impl State {
     /// How bravely a party's knights fight away from home, in percent: a quarter, and more
     /// with its share of all gold that lies in stores and military houses.
     pub fn morale(&self, player: u8) -> u32 {
-        let (own, all) = (self.gold_of(player), (0..self.players.len() as u8).map(|p| self.gold_of(p)).sum::<u32>());
-        let gold = if all == 0 { 100 } else { 25 + 1000 * own / all };
+        let all: u64 = (0..self.players.len() as u8).map(|p| u64::from(self.gold_of(p))).sum();
+        // Whoever has as much as everybody else is as brave among many as among four, the most
+        // that game had.
+        let parties = self.players.iter().filter(|p| p.is_used() && !p.defeated).count().max(4) as u64;
+        let share = |own: u32| (250 * u64::from(own) * parties / all).min(1000) as u32;
+        let gold = if all == 0 { 100 } else { 25 + share(self.gold_of(player)) };
         // A castle taken gives them heart, the loss of the own one frightens them.
         let castles = self.player(player).first.map_or(0, |f| i32::from(f.castles));
         gold.saturating_add_signed(25 * castles).max(1)
@@ -777,13 +782,16 @@ impl State {
     }
 
     /// The height of the ground under a new large house. The second game takes the height of
-    /// its middle; where land is steep the first one takes the mean, but nothing around may
-    /// become too steep.
+    /// its flag, Return to the Roots that of its middle; where land is steep the first one
+    /// takes the mean, but nothing around may become too steep.
     pub(crate) fn levelled_height(&self, p: Pt) -> u8 {
         let world = &self.world;
         let own = world.height(p);
         if !world.land.steep() {
-            return own;
+            return match self.world_pace() {
+                Pace::Roots => own,
+                Pace::Original => world.height(world.next(p, Dir::SE)),
+            };
         }
         let sum: u32 = world.size().neighbours(p).iter().map(|&n| u32::from(world.height(n))).sum();
         let mean = (sum + 2 * u32::from(own)) / 8;

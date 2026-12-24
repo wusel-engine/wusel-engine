@@ -1,7 +1,7 @@
 //! Host and guest lockstep sessions.
 
 use crate::lobby::Countdown;
-use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, encode, frames};
+use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, encode, frames, unpack};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
@@ -173,6 +173,12 @@ pub struct Host<T: Transport> {
     next_member: u32,
     /// Messages from guests that came in parts.
     joiner: Joiner,
+    /// The state of this tick as guests get it: with many who come at the
+    /// same time, making it once for each would take longer than sending it.
+    packed: Option<(u32, Vec<Vec<u8>>)>,
+    /// Somebody came or went since everybody was told, and when that was.
+    news: bool,
+    told: Option<Instant>,
 }
 
 /// Who has which seats, the old host included.
@@ -242,6 +248,9 @@ impl<T: Transport> Host<T> {
             options: None,
             next_member: 1,
             joiner: Joiner::default(),
+            packed: None,
+            news: false,
+            told: None,
         }
     }
 
@@ -388,9 +397,19 @@ impl<T: Transport> Host<T> {
         at(&self.players) + self.guests.values().map(|g| at(&g.players)).sum::<usize>()
     }
 
+    /// Everybody has to know who is there: with the next [`Host::poll`], in a
+    /// crowd once a second.
     fn broadcast_roster(&mut self) {
-        let r = Msg::Roster(self.roster());
-        self.broadcast(&r);
+        self.news = true;
+    }
+
+    fn tell_roster(&mut self) {
+        let wait = if self.guests.len() > 16 { Duration::from_secs(1) } else { Duration::ZERO };
+        if self.news && self.told.is_none_or(|t| t.elapsed() >= wait) {
+            (self.news, self.told) = (false, Some(Instant::now()));
+            let r = Msg::Roster(self.roster());
+            self.broadcast(&r);
+        }
     }
 
     /// The options every player must share: told to every guest now and
@@ -482,29 +501,20 @@ impl<T: Transport> Host<T> {
     }
 
     fn send_snapshot(&mut self, peer: PeerId) {
-        let data = compress(&self.game.to_bytes());
-        self.snapshot_id += 1;
-        let id = self.snapshot_id;
-        let parts = data.len().div_ceil(PART) as u32;
-        self.send(
-            peer,
-            &Msg::SnapshotBegin {
-                tick: self.game.tick(),
-                id,
-                parts,
-                size: data.len() as u32,
-            },
-        );
-        for (i, chunk) in data.chunks(PART).enumerate() {
-            self.send(
-                peer,
-                &Msg::SnapshotPart {
-                    id,
-                    index: i as u32,
-                    data: chunk.to_vec(),
-                },
-            );
+        let tick = self.game.tick();
+        let made = self.packed.take().filter(|p| p.0 == tick).map(|p| p.1);
+        let made = made.unwrap_or_else(|| {
+            let data = compress(&self.game.to_bytes());
+            self.snapshot_id += 1;
+            let id = self.snapshot_id;
+            let begin = Msg::SnapshotBegin { tick, id, parts: data.len().div_ceil(PART) as u32, size: data.len() as u32 };
+            let part = |(i, chunk): (usize, &[u8])| encode(&Msg::SnapshotPart { id, index: i as u32, data: chunk.to_vec() });
+            std::iter::once(encode(&begin)).chain(data.chunks(PART).enumerate().map(part)).collect()
+        });
+        for f in &made {
+            self.transport.send(peer, true, f);
         }
+        self.packed = Some((tick, made));
         // bundles already created after the snapshot tick must reach the guest again
         let resend: Vec<(u32, Bundle)> = self
             .bundles
@@ -664,6 +674,8 @@ impl<T: Transport> Host<T> {
 
     /// Handle network traffic; call every frame.
     pub fn poll(&mut self) {
+        // (somebody may have changed the state without a tick)
+        self.packed = None;
         for ev in self.transport.poll() {
             match ev {
                 NetEvent::PeerJoined(peer) => {
@@ -717,6 +729,8 @@ impl<T: Transport> Host<T> {
             }
         }
         self.update_detached();
+        self.tell_roster();
+        self.packed = None;
     }
 
     /// Stop waiting for a guest that stalls; wait for it again once it is
@@ -812,6 +826,7 @@ impl<T: Transport> Host<T> {
 
     /// Run one tick (call every 71 ms when `can_tick`).
     pub fn tick(&mut self) {
+        self.packed = None;
         self.update_delay();
         let target = self.game.tick() + 1 + self.delay;
         while self.next_bundle <= target {
@@ -862,6 +877,7 @@ pub struct GuestSession<T: Transport> {
     /// campaign lobby, see `set_rules`).
     pub single_player_rules: bool,
     bundles: BTreeMap<u32, Bundle>,
+    /// Number, tick, parts that are missing, parts.
     snapshot: Option<(u32, u32, u32, Vec<Option<Vec<u8>>>)>,
     pub kicked: Option<String>,
     pub resyncs: u32,
@@ -1061,10 +1077,12 @@ impl<T: Transport> GuestSession<T> {
                     self.snapshot = Some((id, tick, parts, vec![None; parts as usize]));
                 }
                 Msg::SnapshotPart { id, index, data } => {
-                    if let Some((sid, tick, _, parts)) = &mut self.snapshot {
+                    if let Some((sid, tick, missing, parts)) = &mut self.snapshot {
                         if *sid == id && (index as usize) < parts.len() {
-                            parts[index as usize] = Some(data);
-                            if parts.iter().all(Option::is_some) {
+                            if parts[index as usize].replace(data).is_none() {
+                                *missing -= 1;
+                            }
+                            if *missing == 0 {
                                 let bytes: Vec<u8> =
                                     parts.iter().flatten().flatten().copied().collect();
                                 let tick = *tick;
@@ -1085,6 +1103,10 @@ impl<T: Transport> GuestSession<T> {
                 }
                 Msg::Kicked { reason } => self.kicked = Some(reason),
                 Msg::Lobby { machine, setup } => {
+                    let Some(setup) = unpack(&setup) else {
+                        log::warn!("the setup from the host: damaged data");
+                        continue;
+                    };
                     self.machine = machine;
                     self.players = setup.players_of(machine);
                     self.player = first(&self.players);

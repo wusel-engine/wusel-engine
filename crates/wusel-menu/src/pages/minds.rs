@@ -57,7 +57,13 @@ impl Menu {
         cheats.sort();
         cheats.dedup();
         text.push(self.cheat_text(&cheats));
-        let tribes: Vec<String> = m.tribes.iter().map(|t| self.tribe_name(*t)).collect();
+        let mut tribes: Vec<String> = Vec::new();
+        for name in m.tribes.iter().map(|t| self.tribe_name(*t)) {
+            // (there are Romans in several games)
+            if !tribes.contains(&name) {
+                tribes.push(name);
+            }
+        }
         if !tribes.is_empty() {
             text.push(plain(&self.tw("mind-tribes", &[("names", &tribes.join(", "))])));
         }

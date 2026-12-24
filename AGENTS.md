@@ -20,11 +20,11 @@ game from the player's own installation.
 | `crates/wusel-ai-s2` | Computer players for Settlers II. `aijh` is the one of Return to the Roots. `cargo run --release -p wusel-ai-s2 --example arena` plays matches and tournaments without a window |
 | `crates/wusel-ai-s3` | Computer players for Settlers III. `jsettlers` is the one of JSettlers, with its known faults repaired by the switches in `Fixes`. `cargo run --release -p wusel-ai-s3 --example arena` plays matches without a window |
 | `crates/wusel-ai-wl` | Computer players for Widelands. `wl-steward` reads from the data files what each building makes and needs, so it plays every tribe. `cargo run --release -p wusel-ai-wl --example arena` plays matches without a window and tells what is missing (`--list`, `--houses`, `--wishes`) |
-| `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window |
+| `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window. The tribes of Settlers IV are further peoples here: their buildings are the tables `data/buildings-{viking,mayan,trojan,roman-iv}.txt`, their numbers are in `numbers.rs` (with monoSettlers' balancing: `mono.rs`), what else is their own in `kinds.rs` and `magic.rs`. `examples/duel.rs` compares the armies of all peoples, `wusel-ai-s3`'s example `arena` lets computer players do it. (*Guests* are something else: players of another game on the same map, `guests.rs`) |
 | `crates/wusel-wl` | The rules of Widelands, ported from the original in the same way: one `State` with everything in it, stepped every 50 ms, players counted from 1. It knows no tribe by name: everything comes from the data files. `src/sweep.rs` tries every building of every tribe, `src/fights.rs` the soldiers (both with `WUSEL_DATA_WL`) |
 | `crates/wusel-script` | The Lua dialect of the map scripts of Settlers IV |
 | `crates/wusel-lua` | Lua 5.3 for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
-| `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
+| `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `adopted.rs` lists the tribes of one game that are full tribes of another |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds everywhere (`src/worlds.rs`; `cargo run --release -p wusel-match --example worlds` looks for good ones) |
 | `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release; at the moment it has only the data of Widelands (`Can::community` shows the page of maps). Nothing of another site is in this repository except small sketches of maps whose authors allow it |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Every rules crate and `wusel-match` has its own `save_layout.rs` |
@@ -41,6 +41,7 @@ game from the player's own installation.
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
+| `crates/wusel-players` | Any number of players: a set of them that grows, a colour and a number for everybody |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
@@ -173,6 +174,25 @@ generator only, a fixed order of everything (no iteration over hash maps),
 no clocks, no threads. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
+
+## Any number of players
+
+No game has a limit of players of ours: what a computer and a line can take is
+the limit, and the menus say so before (`Setup::cost`). Only a map that is
+repeated so often that somebody's device has no memory for it is refused
+(`wusel_map::memory`). So:
+
+- no array and no bit mask per player: `Vec`s, and `wusel_players::Players` for
+  a set of them. `wusel_players::MOST` (250) is only what the byte with a
+  player's number can hold, and the readers of original maps have the limits of
+  their format.
+- where a rule of an original goes by the number of players and ends at 8 or 20,
+  the last value holds for more.
+- colours and numbers come from a rule for any number (`wusel_players::color`,
+  `Numbers`), lists turn pages or scroll.
+- nothing in a tick goes over all things once for each player. `examples/crowd.rs`
+  in `wusel-match` tells how fast a match with so many is, and the tests `crowd`
+  (there and in `wusel-net`) play with a hundred.
 
 ## Savegames load in every later version
 

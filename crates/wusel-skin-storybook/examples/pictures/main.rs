@@ -111,18 +111,22 @@ fn main() -> Result<(), Box<dyn Error>> {
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
                 }
-                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
+                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k))).chain(["free", "result", "everybody"].map(|k| ("crowd", k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
                     // that one opens only from within another page
                     if page == "mind" || !wanted(&name) {
                         continue;
                     }
-                    let content = if world == "menu" { sample::full() } else { sample::room_world() };
+                    let content = match world {
+                        "menu" => sample::full(),
+                        "crowd" => sample::crowd_world(),
+                        _ => sample::room_world(),
+                    };
                     let skin = s.skin(screen);
                     let mut d = real::Desk::new(Some(skin), language, screen, content);
                     d.plug_pad(1);
-                    if world == "sheet" {
+                    if world == "sheet" || page == "everybody" {
                         sheet(&mut d, page);
                     } else {
                         d.show(page);
@@ -151,15 +155,20 @@ fn sheet(d: &mut real::Desk, which: &str) {
         "tribe" => ("free", "tribe:1"),
         "rename" => ("saves", "rename"),
         "behind" => ("free", "behind:rules"),
+        "everybody" => ("free", "everybody"),
         _ => ("options", "reset"),
     };
     d.show(page);
-    d.ui.focus(0, what, 0);
-    d.wait(0.4);
-    if let Some(at) = d.at(what) {
-        d.click_at(at);
+    // (it may be behind another button)
+    let folded = ["behind:more", "behind:*"].into_iter().find(|b| d.at(what).is_none() && d.at(*b).is_some());
+    for what in folded.into_iter().chain([what]) {
+        d.ui.focus(0, what, 0);
+        d.wait(0.4);
+        if let Some(at) = d.at(what) {
+            d.click_at(at);
+        }
+        d.wait(0.6);
     }
-    d.wait(0.6);
 }
 
 type Pixels = (u32, u32, Vec<u8>);

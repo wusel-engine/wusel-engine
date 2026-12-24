@@ -938,7 +938,7 @@ impl Table {
                 // A page of the diary tells it.
                 Note::Won { .. } if state.mission.is_some() => {}
                 Note::Won { players } => {
-                    let won = (0..names.len()).filter(|p| players >> p & 1 != 0).map(name);
+                    let won = (0..names.len()).filter(|&p| players.contains(p)).map(name);
                     let text = format!("{} {}", Word::Won.get(language), won.collect::<Vec<_>>().join(", "));
                     self.places.iter_mut().for_each(|p| p.say(clock, text.clone()));
                 }
@@ -1306,6 +1306,7 @@ impl Table {
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());
         let window = view::window(place.land(a.shared), &camera, place.area.size());
+        overlay::numbers(place, a, &window, &mut below);
         overlay::buildings(place, a, &window, &mut below);
         let mut draws = below.out;
         let game = a.shared.answers(state, place.viewpoint(a.shared));

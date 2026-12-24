@@ -87,6 +87,7 @@ impl Person {
             state,
             player,
             who: &shared.who,
+            numbers: shared.numbers(),
             lent: shared.lent_to(player),
             counts: shared.census.of(number),
             tally: shared.desks.get(number as usize).map(|d| &d.tally),
@@ -97,7 +98,7 @@ impl Person {
             minis: &viewer.minis,
             client: &shared.client,
             mode: shared.mode,
-            own: self.own,
+            own: self.own.clone(),
             selection: &self.selection,
             home: self.home,
             area: self.eye.area(),
@@ -197,7 +198,7 @@ impl Place {
             scroll_speed: options.scroll_speed,
             edge_scroll: options.edge_scroll,
             hears: Hearers::All,
-            marked: 0,
+            marked: Default::default(),
         };
         Self {
             me: Person {

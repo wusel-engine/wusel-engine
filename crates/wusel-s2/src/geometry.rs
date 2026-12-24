@@ -217,6 +217,19 @@ impl Size {
             .unwrap_or_default()
     }
 
+    /// The straight way, not the steps: nodes, rounded down.
+    pub fn straight(self, a: Pt, b: Pt) -> u32 {
+        let (half, rows) = self.way(a, b);
+        ((half * half + 4 * rows * rows) as u32 / 4).isqrt()
+    }
+
+    /// Does the shortest way between two nodes stay on this side of the map's edges? `distance`
+    /// is its length. (A leaning world has no edges.)
+    pub fn on_one_sheet(self, a: Pt, b: Pt, distance: u32) -> bool {
+        let side = |p: Pt| 2 * i32::from(p.x) + i32::from(p.y & 1);
+        self.shift != 0 || steps(side(b) - side(a), i32::from(b.y) - i32::from(a.y)) as u32 == distance
+    }
+
     /// The node half way between two others.
     pub fn middle(self, a: Pt, b: Pt) -> Pt {
         let (dx, dy) = self.way(a, b);

@@ -14,31 +14,28 @@ use crate::notify::Notice;
 use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
+use wusel_players::Players;
 
-/// What a player has agreed with the others, one bit for each of them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What a player has agreed with the others.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Treaties {
     /// Those with whom it is not as the teams say: a friend from another
     /// team, or an enemy from the own one.
-    changed: u32,
+    changed: Players,
     /// Who was offered an alliance and has not answered yet.
-    offered: u32,
-}
-
-fn bit(player: u8) -> u32 {
-    1u32.checked_shl(player.into()).unwrap_or(0)
+    offered: Players,
 }
 
 impl Reader<'_> {
     /// Whether the two are allies now, or the same player.
     pub fn same_team(self, a: u8, b: u8) -> bool {
-        let of = |p: u8| self.s.players.get(p as usize).map(|p| (p.team, p.treaties.changed));
-        a == b || of(a).zip(of(b)).is_some_and(|(x, y)| (x.0 == y.0) != (x.1 & bit(b) != 0))
+        let of = |p: u8| self.s.players.get(p as usize).map(|p| (p.team, &p.treaties.changed));
+        a == b || of(a).zip(of(b)).is_some_and(|(x, y)| (x.0 == y.0) != x.1.contains(b))
     }
 
     /// Whether `player` has offered `to` an alliance and waits for the answer.
     pub fn offers_alliance(self, player: u8, to: u8) -> bool {
-        self.s.players.get(player as usize).is_some_and(|p| p.treaties.offered & bit(to) != 0)
+        self.s.players.get(player as usize).is_some_and(|p| p.treaties.offered.contains(to))
     }
 }
 
@@ -59,7 +56,7 @@ impl World<'_> {
                 self.notify(Notice::AllianceMade { player, with: other });
             }
             (true, false) if !offered => {
-                self.s.players[player as usize].treaties.offered |= bit(other);
+                self.s.players[player as usize].treaties.offered.insert(other);
                 self.notify(Notice::AllianceOffered { player: other, by: player });
             }
             (false, true) => {
@@ -70,7 +67,9 @@ impl World<'_> {
                     self.s.movables.iter().filter(|m| m.player == player || m.player == other).map(|m| m.id).collect();
                 both.into_iter().for_each(|id| self.seen(id, true));
             }
-            (false, false) if offered => self.s.players[player as usize].treaties.offered &= !bit(other),
+            (false, false) if offered => {
+                self.s.players[player as usize].treaties.offered.remove(other);
+            }
             _ => return false,
         }
         true
@@ -80,8 +79,8 @@ impl World<'_> {
     fn turn_over(&mut self, a: u8, b: u8) {
         for (one, other) in [(a, b), (b, a)] {
             let t = &mut self.s.players[one as usize].treaties;
-            t.changed ^= bit(other);
-            t.offered &= !bit(other);
+            t.changed.toggle(other);
+            t.offered.remove(other);
         }
     }
 }

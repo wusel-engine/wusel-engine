@@ -153,7 +153,7 @@ singleplayer = true
 bots = true
 local_players = 12
 local_modes = ["split"]
-online_players = 8
+online_players = 64
 online_native = false
 resilient = true
 ladder = true
@@ -178,7 +178,7 @@ spectators = true
 replay_resume = true
 translations = ["en", "de", "fr", "es", "zh-Hans", "ru"]
 bot_training = "n/a"
-unsupported_reason = { online_native = "The original plays only by exact simulation lockstep (and the History Edition only over Ubisoft's services); a clean-room engine cannot stay in sync with it.", online_players = "8 players is the original game's limit.", leaderboards = "Rankings come from the 1 vs 1 ladder.", bot_training = "Training bots is out of reach for a full RTS AI." }
+unsupported_reason = { online_native = "The original plays only by exact simulation lockstep (and the History Edition only over Ubisoft's services); a clean-room engine cannot stay in sync with it.", leaderboards = "Rankings come from the 1 vs 1 ladder.", bot_training = "Training bots is out of reach for a full RTS AI." }
 
 [[data]]
 id = "game"

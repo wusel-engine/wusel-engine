@@ -50,9 +50,10 @@ pub mod walk;
 pub mod workshop;
 pub mod world;
 
-/// The most players (tribes, not people) a match can have. The original has
-/// eight; its maps and interface still do.
-pub const MAX_PLAYERS: usize = 20;
+/// The most players (tribes, not people) a match can have: as many as a byte
+/// can tell apart, there is no limit of the rules. The original has eight; its
+/// maps and interface still do.
+pub const MAX_PLAYERS: usize = wusel_players::MOST;
 
 /// Version of the serialized game state (savegames, network snapshots).
 /// The state is stored with bincode, which has no field names, so every

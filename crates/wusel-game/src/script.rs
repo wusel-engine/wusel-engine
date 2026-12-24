@@ -14,7 +14,7 @@
 //! — scripts and the default victory check are the only writers — and the
 //! `outbox` of messages/effects for the client.
 
-use crate::entity::Kind;
+use crate::entity::{Id, Kind};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::house;
@@ -687,7 +687,7 @@ impl Game {
     /// Loss rule: no finished, occupied small/big tower, castle, dark temple
     /// or fortress.
     pub fn loss_rule(&self, p: i32) -> bool {
-        !self.entities.iter().any(|e| {
+        !self.entities.of(u8::try_from(p).unwrap_or(0)).any(|e| {
             e.owner as i32 == p
                 && matches!(&e.kind, Kind::Building(b) if matches!(b.btype, 46 | 47 | 48 | 50 | 51))
                 && self.building_inhabited(e.id)
@@ -800,27 +800,35 @@ impl Game {
 
     /// `AddBuilding(Ex)`: first suitable site in spiral entries
     /// 0..Last(ring)−1; finished building; military buildings claim land.
-    pub fn script_add_building(&mut self, x: i32, y: i32, p: u8, btype: u16, ring: usize) -> u16 {
+    pub fn script_add_building(&mut self, x: i32, y: i32, p: u8, btype: u16, ring: usize) -> Id {
         let tribe = self.tribe_of(p);
         let military = self.is_military_type(tribe, btype);
         let sp = Spiral::get();
         let end = sp.last(ring);
         for e in &sp.entries[..end] {
             let at = Pos::new(x + e.dx as i32, y + e.dy as i32);
-            if !self.can_place_script(p, btype, at, military) {
-                continue;
+            let id = self.script_building_at(p, btype, at, military);
+            if id != 0 {
+                return id;
             }
-            let Some(id) = self.place_finished_building(p, btype, at) else {
-                continue;
-            };
-            if crate::military::bt::is_tower(btype) && self.ensure_tower(id) {
-                // One start soldier; entering occupies the tower and
-                // claims the land.
-                self.add_soldier_to_start_tower(id, 29); // swordsman L1
-            }
-            return id;
         }
         0
+    }
+
+    /// The building if it can stand at this very place, else 0.
+    pub(crate) fn script_building_at(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> Id {
+        if !self.can_place_script(p, btype, at, military) {
+            return 0;
+        }
+        let Some(id) = self.place_finished_building(p, btype, at) else {
+            return 0;
+        };
+        if crate::military::bt::is_tower(btype) && self.ensure_tower(id) {
+            // One start soldier; entering occupies the tower and
+            // claims the land.
+            self.add_soldier_to_start_tower(id, 29); // swordsman L1
+        }
+        id
     }
 
     /// Normal placement rules; in the military placement mode unowned land

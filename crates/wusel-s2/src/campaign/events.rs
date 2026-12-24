@@ -14,7 +14,7 @@
 use super::{
     Campaign, Event, Goal, HUMAN, Mission, Outcome, Page, PageKind, Picture, Place, TextFile, TextId, Trigger,
 };
-use crate::State;
+use crate::{Players, State};
 use crate::geometry::Pt;
 use crate::ground::ResourceKind;
 use crate::nature::Picture as MapPicture;
@@ -180,7 +180,7 @@ impl State {
             if let Some(progress) = &mut self.mission {
                 progress.outcome = Outcome::Won;
             }
-            self.win(1 << HUMAN);
+            self.win(Players::one(HUMAN));
         }
     }
 

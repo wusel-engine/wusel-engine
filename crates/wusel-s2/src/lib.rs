@@ -161,6 +161,7 @@ pub mod notes;
 pub mod numbers;
 pub mod object;
 pub mod opening;
+pub mod pace;
 pub mod pacts;
 pub mod path;
 pub mod pile;
@@ -198,6 +199,7 @@ use crate::statistics::STATISTICS_INTERVAL;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+pub use wusel_players::Players;
 
 /// A whole match.
 #[derive(Clone, Serialize, Deserialize)]
@@ -212,8 +214,8 @@ pub struct State {
     pub(crate) harbor_sites_from_sea: Vec<ObjId>,
     /// The objective is reached.
     pub decided: bool,
-    /// A bit for each player who has reached it.
-    pub winners: u32,
+    /// Who has reached it.
+    pub winners: Players,
     /// Only in a campaign.
     pub mission: Option<campaign::Progress>,
     /// Only with [`Objective::Economy`](settings::Objective::Economy).
@@ -381,6 +383,8 @@ impl State {
         }
         let (format, body) = data.split_first_chunk::<4>().ok_or(SaveError::Damaged)?;
         let (mut state, from) = save_layout::HISTORY.read::<Self>(body, u32::from_le_bytes(*format)).map_err(SaveError::Format)?;
+        let pace = state.settings.options.pace;
+        state.numbers = std::mem::take(&mut state.numbers).at_pace(pace);
         if let Some(from) = from {
             save_layout::upgrade(&mut state, from.format);
         }

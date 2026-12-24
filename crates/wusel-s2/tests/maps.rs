@@ -10,10 +10,11 @@ use wusel_s2::State;
 use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType, Good, Job, Nation, Quality};
 use wusel_s2::geometry::{Dir, Pt};
+use wusel_s2::ground::{Ground, ResourceKind};
 use wusel_s2::notes::{Message, Note};
 use wusel_s2::object::{Blocking, Kind};
 use wusel_s2::opening::{Economy, Invasion, build_near_headquarters};
-use wusel_s2::settings::{Control, Exploration, Objective, PlayerSetup, Settings};
+use wusel_s2::settings::{Control, Exploration, Objective, Options, Pace, PlayerSetup, Settings};
 
 fn roots() -> Vec<PathBuf> {
     let Some(var) = std::env::var_os("WUSEL_DATA_S2") else {
@@ -287,7 +288,7 @@ struct War {
     /// By player.
     captured: [u32; 2],
     defeated: Option<u8>,
-    won: u32,
+    won: wusel_s2::Players,
     frames: u32,
 }
 
@@ -308,7 +309,7 @@ fn war(map: &Map, reload: bool) -> War {
     let mut war = War::default();
     let mut known = std::collections::BTreeSet::new();
     let mut in_fights = 0;
-    while war.won == 0 && state.now() < 100_000 {
+    while war.won.is_empty() && state.now() < 100_000 {
         state.step();
         let frame = state.now();
         for note in state.take_notes() {
@@ -351,7 +352,7 @@ fn a_war_has_a_winner() {
     });
     assert_eq!(first, second, "two runs");
     assert_eq!(first, reloaded, "saved and loaded on the way");
-    assert_eq!((first.defeated, first.won), (Some(1), 1), "{first:?}");
+    assert_eq!((first.defeated, first.won.iter().collect::<Vec<_>>()), (Some(1), vec![0]), "{first:?}");
     assert!(first.fights >= 20 && first.captured[0] >= 2, "{first:?}");
 }
 
@@ -395,4 +396,31 @@ fn start_positions_can_be_mixed() {
         mixed.sort_by_key(|p| (p.y, p.x));
         assert_eq!(fixed, mixed, "{name}");
     }
+}
+
+/// Wells find water where the map file says so, and nowhere else; at the pace of Return to the
+/// Roots the ground alone decides.
+#[test]
+fn wells_find_water_where_the_map_has_it() {
+    let mut dry = 0;
+    for (name, map) in maps(0, 7) {
+        let start = |pace| {
+            let options = Options { pace, ..Options::default() };
+            State::from_map(&map, &everybody(&map), Settings { options, ..Settings::default() }).unwrap()
+        };
+        let [original, roots] = [Pace::Original, Pace::Roots].map(start);
+        let points: Vec<Pt> = original.world.size().points().collect();
+        if !points.iter().any(|p| map.has_water(p.x, p.y)) {
+            continue;
+        }
+        let water = |state: &State, p: Pt| {
+            let found = state.world.land.resource(p);
+            found.kind == ResourceKind::Water && found.amount > 0
+        };
+        for &p in &points {
+            assert_eq!(water(&original, p), map.has_water(p.x, p.y), "{name}: {p:?}");
+        }
+        dry += points.iter().filter(|&&p| water(&roots, p) && !water(&original, p)).count();
+    }
+    assert!(roots().is_empty() || dry > 0);
 }

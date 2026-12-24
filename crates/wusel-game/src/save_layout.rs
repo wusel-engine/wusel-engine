@@ -19,8 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(7, "0.4.351 –", "7.json"),
-        layout!(6, "0.4.350", "6.json"),
+        layout!(7, "0.5.0 –", "7.json"),
+        layout!(6, "0.4.350 – 0.4.357", "6.json"),
         layout!(5, "0.4.0 – 0.4.205", "5.json"),
         layout!(4, "0.3.14 – 0.3.15", "4.json"),
         layout!(3, "0.2.34 – 0.3.13", "3.json"),
@@ -69,5 +69,11 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
         for id in ports {
             g.sched.register(id, crate::eco::PILE_TICKS);
         }
+    }
+    if from < 7 && !g.ai.res.sq.is_empty() {
+        // whose land the squares are was a table with a place for each of twenty players
+        let cursor = g.ai.res.cursor;
+        g.ai_resmap_full();
+        g.ai.res.cursor = cursor;
     }
 }

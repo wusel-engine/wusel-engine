@@ -101,6 +101,12 @@ impl<'a> View<'a> {
         self.sees_all || self.reader.view(self.me, p) != fog::View::Unknown
     }
 
+    /// The player knows any of the `count` tiles to the right from `p` on: at most 64, all of
+    /// them on the map.
+    pub fn knows_some(self, p: Pos, count: u32) -> bool {
+        self.sees_all || self.reader.knows_some(self.me, p, count)
+    }
+
     /// The player sees who is here now.
     pub fn sees(self, p: Pos) -> bool {
         self.sees_all || self.reader.view(self.me, p) == fog::View::Visible

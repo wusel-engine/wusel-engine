@@ -14,6 +14,7 @@
 //! - `--ticks N`: game frames before the first picture, 20 are a second
 //! - `--opening`: all players build a settlement, one house after the other
 //! - `--war N`: everybody gets N soldiers and sends them to the others
+//! - `--siege N`: everybody has N machines at a tower of the others
 //! - `--seats N`: people at the screen, for the players in turn
 //! - `--players N`: fewer players than the map has places for
 //! - `--people roman,egyptian,asian,amazon`: instead of those of the map
@@ -48,6 +49,7 @@ use wusel_play_s3::options::{Language, Style};
 use wusel_play_s3::table::FRAME_MS;
 use wusel_play_s3::trial::{self, Builders};
 use wusel_play_s3::{Files, Mode, Options, Out, Seat, Table, Who};
+use wusel_s3::battle;
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::{Action, BuildingKind, People};
 use wusel_s3::load::{Setup, start};
@@ -63,6 +65,7 @@ struct Args {
     ticks: u32,
     opening: bool,
     war: usize,
+    siege: usize,
     seats: usize,
     players: Option<usize>,
     people: Vec<People>,
@@ -112,6 +115,10 @@ fn people(name: &str) -> Result<People> {
         "egyptian" => People::Egyptian,
         "asian" => People::Asian,
         "amazon" => People::Amazon,
+        "viking" => People::Viking,
+        "mayan" => People::Mayan,
+        "trojan" => People::Trojan,
+        "roman4" => People::RomanFour,
         other => bail!("no such people: {other}"),
     })
 }
@@ -123,6 +130,7 @@ fn args() -> Result<Args> {
         ticks: 0,
         opening: false,
         war: 0,
+        siege: 0,
         seats: 1,
         players: None,
         people: Vec::new(),
@@ -154,6 +162,7 @@ fn args() -> Result<Args> {
             "--ticks" => a.ticks = value()?.parse()?,
             "--opening" => a.opening = true,
             "--war" => a.war = value()?.parse()?,
+            "--siege" => a.siege = value()?.parse()?,
             "--seats" => a.seats = value()?.parse()?,
             "--players" => a.players = Some(value()?.parse()?),
             "--people" => a.people = value()?.split(',').map(people).collect::<Result<_>>()?,
@@ -228,11 +237,11 @@ fn resolve(folder: &Path, name: &str) -> PathBuf {
 fn world(a: &Args) -> Result<State> {
     let rules = Rules { fog: a.fog, ..Rules::default() };
     if let Some(size) = a.map.strip_prefix("meadow:") {
-        let all = [People::Roman, People::Egyptian, People::Asian, People::Amazon];
+        let all = People::NATIVE;
         let all = if a.people.is_empty() { &all[..] } else { &a.people };
         // Somebody to look at, for each seat, and an enemy.
         let count = a.players.unwrap_or(a.people.len().max(a.seats).max(2));
-        let peoples: Vec<People> = all.iter().copied().cycle().take(count.clamp(1, 20)).collect();
+        let peoples: Vec<People> = all.iter().copied().cycle().take(count.clamp(1, wusel_s3::player::MAX_PLAYERS)).collect();
         return Ok(trial::meadow(pair(size, 'x')?, &peoples, rules));
     }
     let path = resolve(&a.data, &a.map);
@@ -307,6 +316,9 @@ impl Play {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat, a: &Args) -> Result<Self> {
         let mut state = world(a)?;
         let builders = (a.opening || a.war > 0).then(|| Builders::new(&mut state, a.war));
+        if a.siege > 0 {
+            battle::besiege(&mut state, a.siege);
+        }
         let count = state.players.len();
         let who = (0..count).map(|i| Who {
             name: format!("Player {}", i + 1),

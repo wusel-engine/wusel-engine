@@ -9,7 +9,7 @@
 pub use wusel_layout::{History, Layout};
 
 /// The number of the layout that [`crate::State::save`] writes. Raise it when a stored type changes.
-pub const SAVE_FORMAT: u32 = 2;
+pub const SAVE_FORMAT: u32 = 3;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -21,7 +21,11 @@ macro_rules! layout {
 pub static HISTORY: History = History {
     root: "State",
     current: SAVE_FORMAT,
-    layouts: &[layout!(2, "0.4.350 –", "2.json"), layout!(1, "0.4.0 – 0.4.205", "1.json")],
+    layouts: &[
+        layout!(3, "0.5.0 –", "3.json"),
+        layout!(2, "0.4.350 – 0.4.357", "2.json"),
+        layout!(1, "0.4.0 – 0.4.205", "1.json"),
+    ],
     renames: &[],
 };
 
@@ -35,6 +39,16 @@ pub fn upgrade(state: &mut crate::State, from: u32) {
         for first in state.players.iter_mut().filter_map(|p| p.first.as_mut()) {
             *first = first.with_usual_orders();
         }
+    }
+    if from < 3 {
+        // Goods in a warehouse have a queue of their own.
+        let warehouses: Vec<_> = state.players.iter().flat_map(|p| p.warehouses.iter().copied()).collect();
+        for id in warehouses {
+            state.schedule_goods(id);
+        }
+        // What the players know is kept in pieces.
+        let fog = std::mem::take(&mut state.world.fog);
+        state.world.sight = fog.iter().map(|nodes| crate::visibility::Sight::of(nodes)).collect();
     }
 }
 
@@ -100,6 +114,7 @@ mod tests {
             crate::roads::RoadKind,
             crate::seas::ShipDir,
             crate::settings::StartWares,
+            crate::settings::Pace,
             crate::settings::Exploration,
             crate::settings::Objective,
             crate::settings::Task,
@@ -120,6 +135,7 @@ mod tests {
             crate::statistics::Stat,
             crate::trade::Part,
             crate::visibility::Fog,
+            crate::visibility::Piece,
             crate::visibility::Seen,
             crate::wares::Next,
             crate::wares::WareState,

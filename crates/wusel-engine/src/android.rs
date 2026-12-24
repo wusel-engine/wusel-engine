@@ -327,6 +327,86 @@ pub fn open_web(url: &str) -> bool {
     opened.is_some()
 }
 
+/// `Context.getSystemService("clipboard")`.
+fn clipboard_manager<'j>(env: &mut Env<'j>, activity: &JObject<'j>) -> jni::errors::Result<JObject<'j>> {
+    let name = env.new_string("clipboard")?;
+    env.call_method(
+        activity,
+        jni::jni_str!("getSystemService"),
+        jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+        &[JValue::Object(&name)],
+    )?
+    .l()
+}
+
+/// Puts a text on the system's clipboard. False: it is not there.
+pub fn copy(text: &str) -> bool {
+    let copied = with_activity(|env, activity| {
+        let clipboard = clipboard_manager(env, activity)?;
+        if clipboard.is_null() {
+            return Ok(false);
+        }
+        let (label, text) = (env.new_string("Wusel Engine")?, env.new_string(text)?);
+        let clip = env
+            .call_static_method(
+                jni::jni_str!("android/content/ClipData"),
+                jni::jni_str!("newPlainText"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"),
+                &[JValue::Object(&label), JValue::Object(&text)],
+            )?
+            .l()?;
+        env.call_method(
+            &clipboard,
+            jni::jni_str!("setPrimaryClip"),
+            jni::jni_sig!("(Landroid/content/ClipData;)V"),
+            &[JValue::Object(&clip)],
+        )?;
+        Ok(true)
+    });
+    copied.unwrap_or(false)
+}
+
+/// The text on the system's clipboard, whoever has put it there. The system shows it only to the
+/// app that the player is using.
+pub fn paste() -> Option<String> {
+    with_activity(|env, activity| {
+        let clipboard = clipboard_manager(env, activity)?;
+        if clipboard.is_null() {
+            return Ok(None);
+        }
+        let clip = env
+            .call_method(&clipboard, jni::jni_str!("getPrimaryClip"), jni::jni_sig!("()Landroid/content/ClipData;"), &[])?
+            .l()?;
+        if clip.is_null() || env.call_method(&clip, jni::jni_str!("getItemCount"), jni::jni_sig!("()I"), &[])?.i()? == 0 {
+            return Ok(None);
+        }
+        let item = env
+            .call_method(
+                &clip,
+                jni::jni_str!("getItemAt"),
+                jni::jni_sig!("(I)Landroid/content/ClipData$Item;"),
+                &[JValue::Int(0)],
+            )?
+            .l()?;
+        // (chats copy with bold letters and the like: only the text of it)
+        let text = env
+            .call_method(
+                &item,
+                jni::jni_str!("coerceToText"),
+                jni::jni_sig!("(Landroid/content/Context;)Ljava/lang/CharSequence;"),
+                &[JValue::Object(activity)],
+            )?
+            .l()?;
+        if text.is_null() {
+            return Ok(None);
+        }
+        let text = env.call_method(&text, jni::jni_str!("toString"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let text = unsafe { JString::from_raw(env, text.into_raw()) };
+        Ok(Some(text.try_to_string(env)?))
+    })
+    .flatten()
+}
+
 /// The player has not allowed us yet to see their files.
 pub fn needs_all_files_access() -> bool {
     with_activity(|env, activity| {

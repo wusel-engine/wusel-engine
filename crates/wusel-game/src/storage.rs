@@ -22,7 +22,7 @@ impl Game {
             return None;
         }
         let mut best: Option<(i32, Id)> = None;
-        for e in self.entities.iter() {
+        for e in self.entities.of(owner) {
             let Kind::Building(b) = &e.kind else { continue };
             if e.owner != owner
                 || !e.alive

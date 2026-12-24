@@ -147,7 +147,7 @@ impl Index {
     /// Of a player's things. (Nobody's are never coloured.)
     pub fn color(&self, player: u8) -> [u8; 3] {
         let n = usize::from(player.max(1) - 1);
-        self.colors.get(n).copied().unwrap_or(crate::scene::COLORS[n % 16])
+        self.colors.get(n).copied().unwrap_or_else(|| crate::scene::color(n))
     }
 
     pub fn ware(&self, w: WareId, a: AnimationId) -> u32 {

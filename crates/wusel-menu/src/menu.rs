@@ -10,6 +10,8 @@ use crate::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use wusel_catalog::Description;
+use wusel_formats::gfx::player_color;
+use wusel_match::setup::COLORS;
 use wusel_input::{action::Action, draw::Image};
 use wusel_ui::{
     draw::Pic,
@@ -124,6 +126,8 @@ pub(crate) enum Over {
     /// A short list next to a cell: its name (`tribe:3`), and who opened it.
     Choose(Rc<str>, usize),
     Seat(u8),
+    /// All places at once.
+    Everybody,
     Behind(String),
     Ask(Question, Then),
 }
@@ -214,8 +218,8 @@ impl Menu {
         if std::mem::replace(&mut self.colors, true) {
             return Vec::new();
         }
-        let plain = |c: &[u8; 3]| Image { w: 8, h: 8, rgba: [c[0], c[1], c[2], 255].repeat(64) };
-        PLAYER_COLORS.iter().enumerate().map(|(n, c)| (id(&format!("color:{n}")), plain(c))).collect()
+        let plain = |c: [u8; 3]| Image { w: 8, h: 8, rgba: [c[0], c[1], c[2], 255].repeat(64) };
+        (0..usize::from(COLORS)).map(|n| (id(&format!("color:{n}")), plain(player_color(n)))).collect()
     }
 
     // ---- pages ----
@@ -427,6 +431,7 @@ impl Menu {
         let name = match &over {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
             Over::Seat(_) => id("seat"),
+            Over::Everybody => id("everybody"),
             Over::Behind(_) => id("behind"),
             Over::Ask(..) => id("message"),
         };
@@ -446,6 +451,7 @@ impl Menu {
         let mut p = match &s.over {
             Over::Choose(cell, seat) => self.choose(cell, *seat)?,
             Over::Seat(place) => self.place_sheet(*place)?,
+            Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
@@ -551,6 +557,10 @@ impl Menu {
                 if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_)) && self.on_place(place, e, name) {
                     self.close(ui, sheet);
                 }
+                self.refresh(ui);
+            }
+            Over::Everybody => {
+                self.on_all(e, name);
                 self.refresh(ui);
             }
             Over::Behind(slot) => {
@@ -765,8 +775,7 @@ impl Menu {
 
 /// One of the players' colours.
 pub(crate) fn color(n: u8) -> [u8; 4] {
-    let c = PLAYER_COLORS[n as usize % PLAYER_COLORS.len()];
-    [c[0], c[1], c[2], 255]
+    let [r, g, b] = player_color(n.into());
+    [r, g, b, 255]
 }
 
-pub(crate) use wusel_formats::gfx::PLAYER_COLORS;

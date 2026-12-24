@@ -176,10 +176,10 @@ fn widelands_anywhere() {
     five_starts(GameId::Wl);
 }
 
-/// The Dark Tribe begins with its temple, dark land, a farm and slaves where it chose to.
+/// The Dark Tribe begins with its temple, dark land, a farm and slaves near where it chose to.
 #[test]
 fn the_dark_tribe_anywhere() {
-    use wusel_game::dark::SLAVE;
+    use wusel_game::dark::{SLAVE, set};
     let (book, mut played) = (book(), 0);
     for path in maps(GameId::S4).iter().step_by(9) {
         let map = MapData::open(GameId::S4, path).unwrap();
@@ -196,19 +196,21 @@ fn the_dark_tribe_anywhere() {
         let mut m = s.begin(&map, Some(path), &book, 3).unwrap_or_else(|e| panic!("{name}: {e}"));
         let look = |m: &Match| {
             let g = m.s4().unwrap();
-            let p = &g.dark.players[usize::from(n) - 1];
-            (g.dark_playable(n), p.land, g.mushroom_farms(n), g.count_settlers(n, SLAVE))
+            let farms = g.dark_houses(n).iter().filter(|h| h.1 == set::FARM).count();
+            (g.dark_seats(n).len(), g.dark.players[usize::from(n) - 1].land, farms, g.count_settlers(n, SLAVE))
         };
         let house = first_house(&m, n).unwrap_or_else(|| panic!("{name}: nothing at {at:?}"));
         let begun = look(&m);
         println!("{name}: player {n} chose {at:?}, is at {house:?}: {begun:?}");
-        assert!(spots.distance(at, house) <= 12, "{name}: chose {at:?}, is at {house:?}");
-        assert!(begun.0 && begun.1 > 100 && begun.2 == 1 && begun.3 > 0, "{name}: {begun:?}");
+        // (the temple wants more room than the towers of the others)
+        assert!(spots.distance(at, house) <= 40, "{name}: chose {at:?}, is at {house:?}");
+        assert!(begun.0 == 1 && begun.1 > 100 && begun.2 == 1 && begun.3 > 0, "{name}: {begun:?}");
         for _ in 0..TICKS {
             m.step(&[]);
         }
         let after = look(&m);
-        assert!(!m.defeated(n) && after.1 > 0 && after.2 == 1, "{name}: {begun:?}, later {after:?}");
+        // (the computer player may have built more farms by now)
+        assert!(!m.defeated(n) && after.1 > 0 && after.2 >= 1, "{name}: {begun:?}, later {after:?}");
         played += 1;
     }
     assert!(played > 2 || files::folder(GameId::S4).is_none());

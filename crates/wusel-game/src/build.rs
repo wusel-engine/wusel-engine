@@ -104,8 +104,7 @@ impl Game {
             return None;
         }
         let water_building = !info.water.is_empty();
-        let foot = cells(&info, &info.footprint, at);
-        for &c in &foot {
+        for c in info.footprint.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)) {
             if !w.inside(c) {
                 return None;
             }
@@ -173,9 +172,11 @@ impl Game {
             (0..N).contains(&i).then_some(())?;
             (0..N).contains(&j).then_some((j * N + i) as usize)
         };
-        let mut h = vec![0i32; (N * N) as usize];
-        let mut orig = vec![0i32; (N * N) as usize];
-        let mut st = vec![0u8; (N * N) as usize];
+        let mut h = [0i32; (N * N) as usize];
+        let mut orig = [0i32; (N * N) as usize];
+        let mut st = [0u8; (N * N) as usize];
+        // the rows in which something has moved
+        let mut moved = 0u32;
         const FIXED: u8 = 100;
         for j in 0..N {
             for i in 0..N {
@@ -211,10 +212,14 @@ impl Game {
             let k = win(c)?;
             h[k] = h0;
             st[k] = 1;
+            moved |= 1 << (k as i32 / N);
         }
-        loop {
-            let mut changed = false;
+        while moved != 0 {
             for j in 1..N - 1 {
+                if moved & 1 << j == 0 {
+                    continue;
+                }
+                moved &= !(1 << j);
                 for i in 1..N - 1 {
                     let k = (j * N + i) as usize;
                     if st[k] != 1 {
@@ -237,7 +242,7 @@ impl Game {
                                 if st[nk] == 0 {
                                     h[nk] = bound;
                                     st[nk] = 1;
-                                    changed = true;
+                                    moved |= 1 << (j + dy);
                                 } else {
                                     return None;
                                 }
@@ -245,9 +250,6 @@ impl Game {
                         }
                     }
                 }
-            }
-            if !changed {
-                break;
             }
         }
         let mut cost = 0u32;
@@ -564,7 +566,7 @@ impl Game {
     /// Priority sites of a player's eco-sector.
     fn priority_sites(&self, owner: u8, eco: u32) -> Vec<(Id, Site)> {
         self.entities
-            .iter()
+            .of(owner)
             .filter(|e| e.alive && e.owner == owner)
             .filter_map(|e| match &e.kind {
                 Kind::Building(b) if b.priority => b.site.clone().map(|s| (e.id, s)),
@@ -622,7 +624,7 @@ impl Game {
         }
         let idle = self
             .entities
-            .iter()
+            .of(owner)
             .filter(|x| x.owner == owner)
             .filter(|x| matches!(&x.kind, Kind::Settler(s) if s.stype == stype && s.is_idle() && s.home == 0))
             .filter(|x| self.eco_of(x.pos) == eco)
@@ -664,7 +666,7 @@ impl Game {
 
     fn idle_nearest(&self, owner: u8, stype: u16, near: Pos, eco: u32) -> Option<Id> {
         let mut best: Option<(i32, std::cmp::Reverse<(u32, u32)>, Id)> = None;
-        for e in self.entities.iter() {
+        for e in self.entities.of(owner) {
             let Kind::Settler(s) = &e.kind else { continue };
             if e.owner != owner
                 || s.stype != stype
@@ -887,7 +889,7 @@ impl Game {
         }
         let strikers = self
             .entities
-            .iter()
+            .of(owner)
             .filter(|e| e.owner == owner && matches!(&e.kind, Kind::Settler(s) if s.strike))
             .count() as u16;
         let rules = self.rules();

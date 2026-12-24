@@ -4,7 +4,7 @@
 use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Kind, PileRole};
 use wusel_game::game::{Command, Game};
-use wusel_game::grid::Spiral;
+use wusel_game::grid::{Pos, Spiral};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -45,6 +45,76 @@ fn finished(g: &Game, p: u8) -> usize {
 
 fn land(g: &Game, p: u8) -> usize {
     g.world.owner.iter().filter(|&&o| o == p).count()
+}
+
+/// A stonecutter of a computer player whose stones run out goes on in the square next to him that
+/// has some; he is only given up when none is left around.
+#[test]
+fn a_stonecutter_moves_on_before_he_is_given_up() {
+    let Some(mut g) = game(RUSH) else { return };
+    g.step(&[(0, Command::SetAi { player: 1, level: 2 })]);
+    let hut = |g: &Game| {
+        let is = |b: &wusel_game::entity::Building| b.btype == 4 && b.site.is_none() && b.worker_inside;
+        g.entities.iter().find(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if is(b))).map(|e| (e.id, e.pos))
+    };
+    let (id, at) = (0..4_000).find_map(|_| {
+        g.step(&[]);
+        hut(&g)
+    })
+    .expect("a stonecutter");
+    let eco = g.entity_eco(id);
+    let clear = |g: &mut Game| {
+        for i in 0..g.world.cells() {
+            if g.world.resource[i] >> 4 == 6 && g.world.pos(i).dist(at) < 60 {
+                g.world.resource[i] = 0;
+            }
+        }
+    };
+    clear(&mut g);
+    let square = |p: Pos| (p.x / 16, p.y / 16);
+    let area = |g: &Game| g.entities.building(id).map(|b| square(at.offset(b.work_center.0, b.work_center.1)));
+    let here = area(&g).unwrap();
+    // two stones in another square
+    let there = (Spiral::get().up_to(24).iter())
+        .map(|e| at.offset(e.dx as i32, e.dy as i32))
+        .find(|&p| {
+            let (s, own) = (square(p), square(at));
+            s != here && (s.0 - own.0).abs() <= 1 && (s.1 - own.1).abs() <= 1 && g.eco_of(p) == eco && g.eco_of(p.offset(2, 2)) == eco
+        })
+        .expect("land around him");
+    let i = g.world.idx(there);
+    g.world.resource[i] = 0x62;
+    let moved = (0..2_500).any(|_| {
+        g.step(&[]);
+        assert!(area(&g).is_some(), "given up too early");
+        area(&g) == Some(square(there))
+    });
+    assert!(moved, "he works in {:?}, the stones lie in {:?}", area(&g), square(there));
+    clear(&mut g);
+    assert!((0..2_500).any(|_| {
+        g.step(&[]);
+        g.entities.get(id).is_none_or(|e| !e.alive || e.pos != at)
+    }));
+}
+
+/// A forester comes as soon as there is a woodcutter's site, not when the hut is finished.
+#[test]
+fn a_woodcutters_site_asks_for_a_forester() {
+    let Some(mut g) = game(RUSH) else { return };
+    let players = 1..=g.players.len() as u8;
+    for player in players.clone() {
+        g.step(&[(0, Command::SetAi { player, level: 2 })]);
+    }
+    let of = |g: &Game, player: u8, btype: u16, built: bool| {
+        let is = |b: &wusel_game::entity::Building| b.btype == btype && b.site.is_none() == built;
+        g.entities.iter().any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if is(b)))
+    };
+    // who has one before his first woodcutter works
+    let early = (0..4_000).any(|_| {
+        g.step(&[]);
+        players.clone().any(|p| of(&g, p, 2, false) && of(&g, p, 1, false) && !of(&g, p, 1, true))
+    });
+    assert!(early, "no forester before a woodcutter is finished");
 }
 
 /// (1) An AI builds up a working economy on a multiplayer map with start

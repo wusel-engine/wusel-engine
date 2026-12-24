@@ -246,6 +246,12 @@ const HEAVY: u32 = 10_000;
 /// Tiles of the own land to look at in a tick.
 const TILES: i32 = 3_000;
 
+/// When the player begins to act: one after the other, so that not all think in the same tick, but
+/// also of a crowd the last one after half a minute.
+fn turn(v: View) -> u32 {
+    1250.min(30_000 / v.state().players.len().max(1) as u32) * u32::from(v.me())
+}
+
 /// What it is doing. In every tick there is time for a part of it only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 enum Phase {
@@ -375,7 +381,7 @@ impl Mind {
         self.known.look(state, self.me);
         for b in state.buildings.iter().filter(|b| b.player == self.me && b.is_finished() && b.cannot_work) {
             if b.kind == Fisher && !self.known.is_fished_out(b.work_center) {
-                self.known.fished_out(b.work_center, state.numbers().house(b.kind).radius);
+                self.known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
             } else if let Some((resource, _)) = b.kind.mined() {
                 self.known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
             }
@@ -390,8 +396,8 @@ impl Mind {
         self.world.look(v);
         // not everybody at the same time
         if self.next_light == 0 {
-            self.next_light = now + 100 * u32::from(self.me) + 1;
-            self.next_heavy = now + 1250 * u32::from(self.me) + 1;
+            self.next_light = now + turn(v) * 2 / 25 + 1;
+            self.next_heavy = now + turn(v) + 1;
         }
         if now >= self.next_light {
             self.next_light = now + LIGHT;

@@ -14,7 +14,7 @@ use crate::{Error, Result, file, grid::Grid};
 pub const MAX_SIDE: u16 = i16::MAX as u16;
 /// Smallest side of a map.
 pub const MIN_SIDE: u16 = 16;
-pub const MAX_PLAYERS: usize = 64;
+pub const MAX_PLAYERS: usize = wusel_players::MOST;
 pub const MAX_THINGS: usize = 2_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

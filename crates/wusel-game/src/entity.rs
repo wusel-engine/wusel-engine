@@ -1,11 +1,15 @@
-//! Entities: one id space (1..65535, ids 1..6 reserved), lowest free
-//! id first, ids reusable 31 ticks after death.
+//! Entities: one id space (from 1, ids 1..6 reserved), lowest free id first,
+//! ids reusable 31 ticks after death. The original has 65535 of them, which
+//! is enough for eight players; here the list grows when it is full.
 
 use crate::grid::Pos;
 use crate::walk::Walker;
 use serde::{Deserialize, Serialize};
 
-pub type Id = u16;
+pub type Id = u32;
+
+/// Places that every match has from the beginning.
+const USUAL: usize = 65536;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Entity {
@@ -252,8 +256,8 @@ pub struct Building {
     pub warned: bool,
     /// Residence: carriers still to release.
     pub to_release: u16,
-    /// Ranch herd, charcoal counter etc.
-    pub counter: u16,
+    /// Ranch herd, charcoal counter, the patient of a healer's hut etc.
+    pub counter: u32,
     /// Storage area: accepted goods, bit per good id.
     pub accept: u64,
     /// Smiths: product of the running job, and the last selected product.
@@ -313,28 +317,98 @@ impl Pile {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(from = "Stored")]
 pub struct Entities {
     slots: Vec<Option<Entity>>,
     lowest_free: usize,
     next_uid: u32,
     /// One past the highest slot ever used (bounds iteration).
     high: usize,
+    /// By owner what is his, in id order: with many players nobody looks through the things of all
+    /// the others. Of nobody (0) nothing is noted.
+    #[serde(skip)]
+    owned: Vec<Vec<Id>>,
+}
+
+/// What a savegame has of [`Entities`].
+#[derive(Deserialize)]
+#[serde(rename = "Entities")]
+struct Stored {
+    slots: Vec<Option<Entity>>,
+    lowest_free: usize,
+    next_uid: u32,
+    high: usize,
+}
+
+impl From<Stored> for Entities {
+    fn from(s: Stored) -> Self {
+        let mut all = Self { slots: s.slots, lowest_free: s.lowest_free, next_uid: s.next_uid, high: s.high, owned: Vec::new() };
+        let owners: Vec<(Id, u8)> = all.iter().map(|e| (e.id, e.owner)).collect();
+        for (id, owner) in owners {
+            all.note(id, owner);
+        }
+        all
+    }
 }
 
 impl Default for Entities {
     fn default() -> Self {
         Self {
-            slots: vec![None; 65536],
+            slots: vec![None; USUAL],
             lowest_free: 7,
             next_uid: 1,
             high: 7,
+            owned: Vec::new(),
         }
     }
 }
 
 impl Entities {
+    fn note(&mut self, id: Id, owner: u8) {
+        let owner = usize::from(owner);
+        if owner == 0 {
+            return;
+        }
+        if self.owned.len() <= owner {
+            self.owned.resize_with(owner + 1, Vec::new);
+        }
+        let list = &mut self.owned[owner];
+        if let Err(at) = list.binary_search(&id) {
+            list.insert(at, id);
+        }
+    }
+
+    fn forget(&mut self, id: Id, owner: u8) {
+        if let Some(list) = self.owned.get_mut(usize::from(owner))
+            && let Ok(at) = list.binary_search(&id)
+        {
+            list.remove(at);
+        }
+    }
+
+    /// Whoever changes the owner does it here.
+    pub fn set_owner(&mut self, id: Id, owner: u8) {
+        let Some(e) = self.get_mut(id) else { return };
+        let old = std::mem::replace(&mut e.owner, owner);
+        if old != owner {
+            self.forget(id, old);
+            self.note(id, owner);
+        }
+    }
+
+    /// What `owner` has, in id order (as [`Entities::iter`] would find it).
+    pub fn of(&self, owner: u8) -> impl Iterator<Item = &Entity> {
+        let noted = self.owned.get(usize::from(owner)).map_or(&[][..], |l| l);
+        let nobody = if owner == 0 { &self.slots[..self.high] } else { &[] };
+        noted.iter().filter_map(|&id| self.get(id)).chain(nobody.iter().flatten().filter(|e| e.owner == 0))
+    }
+
     pub fn create(&mut self, owner: u8, tribe: u8, pos: Pos, kind: Kind) -> Option<Id> {
-        let id = (self.lowest_free..65536).find(|&i| self.slots[i].is_none())?;
+        let free = (self.lowest_free..self.slots.len()).find(|&i| self.slots[i].is_none());
+        let id = free.unwrap_or(self.slots.len());
+        if id == self.slots.len() {
+            self.slots.resize_with(id + USUAL / 4, || None);
+        }
         self.lowest_free = id + 1;
         self.high = self.high.max(id + 1);
         let uid = self.next_uid;
@@ -349,12 +423,15 @@ impl Entities {
             health: 0,
             kind,
         });
+        self.note(id as Id, owner);
         Some(id as Id)
     }
 
     /// Release the slot (after the 31-tick grace period).
     pub fn destroy(&mut self, id: Id) {
-        self.slots[id as usize] = None;
+        if let Some(e) = self.slots[id as usize].take() {
+            self.forget(id, e.owner);
+        }
         self.lowest_free = self.lowest_free.min(id as usize);
     }
 

@@ -89,10 +89,10 @@ type Bad = BTreeMap<(String, String, &'static str, &'static str), (u32, String)>
 
 fn check(g: &mut wusel_game::game::Game, m: &str, ticks: u32, out: &mut Bad) {
     let mut bad = Bad::new();
-    let trace: Option<u16> = std::env::var("WUSEL_ANIM_TRACE").ok().and_then(|v| v.parse().ok());
+    let trace: Option<u32> = std::env::var("WUSEL_ANIM_TRACE").ok().and_then(|v| v.parse().ok());
     let mut last = String::new();
     // since when a settler stands on a blocked cell
-    let mut on_blocked: std::collections::BTreeMap<u16, u32> = Default::default();
+    let mut on_blocked: std::collections::BTreeMap<u32, u32> = Default::default();
     {
         for _ in 0..ticks {
             g.step(&[]);
@@ -113,7 +113,7 @@ fn check(g: &mut wusel_game::game::Game, m: &str, ticks: u32, out: &mut Bad) {
             }
             // where a visible settler stands still: a blocked cell (inside a
             // wall, a tree, a stone) or a cell another one stands on
-            let mut seen: std::collections::BTreeMap<(i32, i32), u16> = Default::default();
+            let mut seen: std::collections::BTreeMap<(i32, i32), u32> = Default::default();
             for e in g.entities.iter() {
                 let Kind::Settler(s) = &e.kind else { continue };
                 if !e.alive || !s.visible || s.vpos.is_some() {

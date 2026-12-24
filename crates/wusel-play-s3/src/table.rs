@@ -14,14 +14,14 @@ use crate::orders;
 use crate::out::Out;
 use crate::overlay;
 use crate::seat::{Around, Place, SENT, Seat, speed};
-use crate::shared::{Mode, Setup, Shared, Who};
+use crate::shared::{Costume, Mode, Setup, Shared, Who};
 use crate::terrain::{Among, Terrain};
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
-use wusel_formats_s3::contents::{Building, People};
+use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
 use wusel_input::device::{KEYBOARD, MOUSE};
@@ -35,7 +35,7 @@ use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
 use wusel_s3::geo::Pos;
-use wusel_s3::kinds::BuildingKind;
+use wusel_s3::kinds::{BuildingKind, People};
 use wusel_s3::notify::Notice;
 use wusel_s3::state::State;
 use wusel_sound::ear;
@@ -61,7 +61,7 @@ macro_rules! around {
 }
 
 /// Where one goes into a building and works before it, in land pixels from its point.
-pub fn ways(kind: Building, people: People) -> Option<Ways> {
+pub fn ways(kind: Building, people: Shown) -> Option<Ways> {
     let (people, kind) = (names::rules_people(people)?, names::rules_building(kind)?);
     let data = wusel_s3::data::building(people, kind)?;
     let land = |(x, y): (f32, f32)| wusel_view_s3::grid::to_land(x, y, 0.0);
@@ -72,6 +72,30 @@ pub fn ways(kind: Building, people: People) -> Option<Ways> {
     Some(Ways { door: land((x as f32, y as f32)), anvil: land((reach(stand.at.0, dx), reach(stand.at.1, dy))) })
 }
 
+/// Who a guest is at home.
+pub(crate) fn home(people: People) -> Option<Tribe> {
+    Some(match people {
+        People::Viking => Tribe::Viking,
+        People::Mayan => Tribe::Mayan,
+        People::Trojan => Tribe::Trojan,
+        People::RomanFour => Tribe::Roman,
+        People::Roman | People::Egyptian | People::Asian | People::Amazon => return None,
+    })
+}
+
+/// How a player looks who chooses nothing: a guest as at home, on its own ground plans.
+pub fn own_costume(people: People) -> Costume {
+    let like = || tribe_for(names::people(people));
+    Costume { tribe: home(people).unwrap_or_else(like), home: home(people).is_some() }
+}
+
+/// Land pixels for a pixel of the picture, as the ground plan of the tribe's own building has it.
+pub fn plan(kind: Building, tribe: Tribe) -> Option<f32> {
+    let people = People::ALL.iter().copied().find(|&p| home(p) == Some(tribe))?;
+    let data = wusel_s3::data::building(people, names::own_building(kind, people)?)?;
+    Some(data.scale as f32 / 100.0)
+}
+
 /// The looks of all tribes that somebody of the match wears.
 fn tribes(
     files: &Files,
@@ -79,18 +103,22 @@ fn tribes(
     state: &State,
     who: &[Who],
     options: &Options,
-) -> Vec<(Tribe, Arc<dyn Look>)> {
-    let mut wanted: Vec<Tribe> = who.iter().filter_map(|w| w.guise).collect();
-    if options.styles.contains(&Style::SettlersFour) {
-        wanted.extend(state.players.iter().map(|p| tribe_for(names::people(p.people))));
-    }
-    wanted.sort_by_key(|&t| t as usize);
+) -> Vec<(Costume, Arc<dyn Look>)> {
+    let guise = |w: &Who| Some(Costume { tribe: w.guise?, home: false });
+    let mut wanted: Vec<Costume> = who.iter().filter_map(guise).collect();
+    let four = options.styles.contains(&Style::SettlersFour);
+    let usual = state.players.iter().filter(|p| four || home(p.people).is_some());
+    wanted.extend(usual.map(|p| own_costume(p.people)));
+    wanted.sort_by_key(|c| (c.home, c.tribe as usize));
     wanted.dedup();
     let Some(root) = files.s4.as_ref().filter(|_| !wanted.is_empty()) else { return Vec::new() };
     match Source::open(root, original.clone(), ways) {
         Ok(source) => {
-            let look = |tribe| -> Arc<dyn Look> { Arc::new(S4Look::new(source.clone(), tribe)) };
-            wanted.into_iter().map(|tribe| (tribe, look(tribe))).collect()
+            let look = |c: Costume| -> Arc<dyn Look> {
+                let look = S4Look::new(source.clone(), c.tribe);
+                Arc::new(if c.home { look.at_home(plan) } else { look })
+            };
+            wanted.into_iter().map(|costume| (costume, look(costume))).collect()
         }
         Err(error) => {
             log::warn!("no graphics of Settlers IV: {error:#}");
@@ -103,7 +131,7 @@ fn tribes(
 #[derive(Clone, Debug)]
 pub struct Files {
     pub s3: PathBuf,
-    /// For players with a guise and for [`Style::SettlersFour`].
+    /// For its tribes, players with a guise and [`Style::SettlersFour`].
     pub s4: Option<PathBuf>,
 }
 
@@ -686,7 +714,8 @@ impl Table {
         let me = place.me.player(state);
         match action {
             Action::SelectKind { kind, reach } => {
-                if let Some(kind) = names::rules_settler(kind) {
+                let people = state.players.get(me.unwrap_or(0) as usize).map_or(People::Roman, |p| p.people);
+                if let Some(kind) = names::own_settler(kind, people) {
                     place.choose_kind(a, kind, reach);
                 }
             }
@@ -714,8 +743,11 @@ impl Table {
             }
             Action::SetHearers(to) => place.me.own.hears = to,
             Action::SetHears { player, on } => {
-                let bit = 1u32 << (player % 32);
-                place.me.own.marked = if on { place.me.own.marked | bit } else { place.me.own.marked & !bit };
+                if on {
+                    place.me.own.marked.insert(player);
+                } else {
+                    place.me.own.marked.remove(player);
+                }
                 place.me.own.hears = Hearers::Marked;
             }
             Action::ReadMessage(id) => {
@@ -783,7 +815,8 @@ impl Table {
             }
             // What is known to be impossible need not travel to the others.
             (Build { house, .. }, _) => {
-                let site = names::rules_house(*house).zip(pointed).and_then(|(kind, p)| {
+                let people = state.players[player as usize].people;
+                let site = names::own_house(*house, people).zip(pointed).and_then(|(kind, p)| {
                     let p = names::point(p);
                     self.places[i].sites.nearest(state, player, kind, (p.x, p.y))
                 });
@@ -1048,14 +1081,15 @@ impl Table {
         let [x, y] = place.local().map(|v| v as i32);
         let over = !place.touch && x >= place.ui.panel_width() as i32;
         let pointed = place.point(&self.shared, Spot::View { x, y }).filter(|_| over);
-        let radius = |kind: BuildingKind| state.numbers().house(kind).radius as f32;
+        let radius = |people, kind| state.numbers().house_of(people, kind).radius as f32;
         match place.ui.mode() {
             Some(Aim::Build(house)) => {
-                let Some(kind) = names::rules_house(house) else { return marks };
-                let radius = radius(kind);
+                let people = state.players[player as usize].people;
+                let Some(kind) = names::own_house(house, people) else { return marks };
+                let radius = radius(people, kind);
                 let sites = &mut self.places[i].sites;
                 marks.construction = sites.update(state, player, kind, visible);
-                let people = names::people(state.players[player as usize].people);
+                let people = names::whose(kind, people);
                 let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, player, fits };
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
@@ -1077,7 +1111,7 @@ impl Table {
                 marks.work_area = building.map(|b| {
                     let own = names::point(b.work_center);
                     let (x, y) = pointed.unwrap_or((own.x, own.y));
-                    (x, y, radius(b.kind))
+                    (x, y, radius(b.people, b.kind))
                 });
             }
             _ => {}
@@ -1089,7 +1123,10 @@ impl Table {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
         let place = &self.places[i];
-        let mut draws = place.ui.paint(&place.me.answers(a.shared, state));
+        let mut below = Painter::new(&a.shared.look, Size::Small);
+        overlay::numbers(place, a, &mut below);
+        let mut draws = below.out;
+        draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
         overlay::texts(place, a, self.banner.as_deref(), &mut above);

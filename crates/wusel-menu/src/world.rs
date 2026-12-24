@@ -698,7 +698,7 @@ pub struct Outcome {
 pub struct Score {
     pub name: String,
     pub columns: Vec<String>,
-    /// Player number, name, colour (`PLAYER_COLORS`), values.
+    /// Player number, name, colour (`gfx::player_color`), values.
     pub rows: Vec<(u8, String, u8, Vec<String>)>,
 }
 
@@ -711,7 +711,7 @@ pub struct Course {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
-    /// Player number, name, colour (`PLAYER_COLORS`).
+    /// Player number, name, colour (`gfx::player_color`).
     pub who: (u8, String, u8),
     /// Seconds since the start, number.
     pub points: Vec<(u32, u32)>,

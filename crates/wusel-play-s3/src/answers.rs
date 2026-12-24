@@ -23,6 +23,7 @@ use wusel_s3::movable::Movable;
 use wusel_s3::read::Reader;
 use wusel_s3::state::State;
 use wusel_ui_s3::game as ui;
+use wusel_ui_s3::guest::Guest;
 use wusel_ui_s3::kinds::{Arm, House, Miracle};
 use wusel_ui_s3::look::Thing;
 use wusel_view_s3::look::Lent;
@@ -55,7 +56,7 @@ impl Minis {
         self.list.borrow_mut().clear();
     }
 
-    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32)) -> Arc<Picture> {
+    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool) -> Arc<Picture> {
         let mut list = self.list.borrow_mut();
         let now = state.now;
         if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
@@ -81,6 +82,7 @@ impl Minis {
             settlers: show.settlers != ui::Dots::None,
             only_soldiers: show.settlers == ui::Dots::Soldiers,
             viewer: eyes.player.unwrap_or(wusel_view_s3::scene::NOBODY),
+            numbers,
         };
         let drawn = minimap::draw(&eyes.whole_map(state, crowd), options, size.0, size.1);
         let image = Arc::new(Picture {
@@ -118,7 +120,7 @@ impl Default for ClientInfo {
 }
 
 /// What a person has set in the game's own settings.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Own {
     /// 0 to 9: 9 only shows the most important messages.
     pub messages: u8,
@@ -126,8 +128,8 @@ pub struct Own {
     pub scroll_speed: u8,
     pub edge_scroll: bool,
     pub hears: ui::Hearers,
-    /// Bits: whom the person writes to with "individual setup".
-    pub marked: u32,
+    /// Whom the person writes to with "individual setup".
+    pub marked: wusel_s3::Players,
 }
 
 /// One seat's view of the running match.
@@ -136,6 +138,8 @@ pub struct Answers<'a> {
     /// Nothing: somebody who watches.
     pub player: Option<u8>,
     pub who: &'a [Who],
+    /// Everybody's number is to be seen beside their colour.
+    pub numbers: bool,
     /// Which looks show what is the player's.
     pub lent: Lent,
     pub counts: Option<&'a Counts>,
@@ -165,6 +169,15 @@ impl<'a> Answers<'a> {
         self.state.players.get(self.me_or_first() as usize)
     }
 
+    fn own_people(&self) -> wusel_s3::kinds::People {
+        self.own_player().map_or(wusel_s3::kinds::People::Roman, |p| p.people)
+    }
+
+    /// What a good of the pages is for this player.
+    fn ware(&self, good: Good) -> Option<Ware> {
+        names::own_good(good, self.own_people())
+    }
+
     fn reader(&self) -> Option<Reader<'a>> {
         self.state.read()
     }
@@ -182,10 +195,11 @@ impl<'a> Answers<'a> {
         ui::HouseInfo {
             id: b.id.0 as u64,
             house: names::house(b.kind),
-            people: names::people(b.people),
+            people: names::whose(b.kind, b.people),
+            guest: names::guest(b.people),
             work: orders::work(b.priority),
             can_stop: b.priorities().contains(&wusel_s3::kinds::Priority::Stopped),
-            has_area: b.is_finished() && self.state.numbers().house(b.kind).radius > 0 && !b.kind.is_military(),
+            has_area: b.is_finished() && self.state.numbers().house_of(b.people, b.kind).radius > 0 && !b.kind.is_military(),
             goods: self.goods_of(b),
             inside: self.inside(b),
         }
@@ -230,14 +244,18 @@ impl<'a> Answers<'a> {
                 let takes = Ware::droppable().iter().copied();
                 let reader = self.reader();
                 let takes = takes.filter(|&g| reader.is_some_and(|r| stock::accepts(r, b.id, g)));
-                ui::Inside::Store { takes: takes.map(names::good).collect() }
+                let own = |g: &Ware| self.ware(names::good(*g)) == Some(*g);
+                ui::Inside::Store { takes: takes.filter(own).map(names::good).collect() }
             }
             Part::Market(_) | Part::Harbor(_) => {
                 let Some(trade) = b.trade() else { return ui::Inside::Plain };
                 let amount = |n: u32| if n == trade::UNLIMITED { ui::UNLIMITED } else { n.min(999) as u16 };
                 ui::Inside::Trade(ui::Trade {
                     by_sea: matches!(b.part, Part::Harbor(_)),
-                    goods: trade.orders.iter().map(|&(g, n)| (names::good(g), amount(n))).collect(),
+                    goods: {
+                        let own = trade.orders.iter().filter(|o| self.ware(names::good(o.0)) == Some(o.0));
+                        own.map(|&(g, n)| (names::good(g), amount(n))).collect()
+                    },
                     places: trade.waypoints.map(|w| w.is_some()),
                     has_dock: b.dock().is_some(),
                 })
@@ -339,7 +357,11 @@ fn percent(have: u32, price: u32) -> u8 {
 
 impl ui::Game for Answers<'_> {
     fn people(&self) -> People {
-        self.own_player().map_or(People::Roman, |p| names::people(p.people))
+        names::people(self.own_people())
+    }
+
+    fn guest(&self) -> Option<Guest> {
+        names::guest(self.own_people())
     }
 
     fn lent(&self, thing: Thing) -> Option<u8> {
@@ -362,7 +384,7 @@ impl ui::Game for Answers<'_> {
                 team: p.team,
                 human: who.human,
                 gone: p.lost || who.gone,
-                hears: self.own.marked >> (i as u32 % 32) & 1 != 0,
+                hears: self.own.marked.contains(i),
                 ally: self.is_ally(i as u8),
                 offers: self.reader().is_some_and(|r| r.offers_alliance(i as u8, self.me_or_first())),
             }
@@ -389,7 +411,7 @@ impl ui::Game for Answers<'_> {
         if width == 0 || height == 0 {
             return None;
         }
-        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height));
+        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);
         let part = |v: f32, all: u32| (v / all as f32).clamp(0.0, 1.0);
         let view = [part(x, width), part(y, height), part(x + w, width), part(y + h, height)];
@@ -398,51 +420,52 @@ impl ui::Game for Answers<'_> {
 
     fn can_build(&self, house: House) -> bool {
         let people = self.own_player().map(|p| p.people);
-        match (people, names::rules_house(house)) {
+        match (people, names::own_house(house, self.own_people())) {
             (Some(people), Some(kind)) => self.player.is_some() && data::building(people, kind).is_some(),
             _ => false,
         }
     }
 
     fn count(&self, house: House) -> (u32, u32) {
-        let kind = names::rules_house(house);
+        let kind = names::own_house(house, self.own_people());
         self.counts.zip(kind).map_or((0, 0), |(c, kind)| c.buildings(kind))
     }
 
     fn stock(&self, good: Good) -> u32 {
-        names::rules_good(good).map_or(0, |g| self.stock_of(g))
+        self.ware(good).map_or(0, |g| self.stock_of(g))
     }
 
     fn is_stored(&self, good: Good) -> bool {
-        let good = names::rules_good(good);
+        let good = self.ware(good);
         good.zip(self.settings()).is_some_and(|(g, s)| s.stock.get(g.index()).copied().unwrap_or(false))
     }
 
     fn shares(&self, good: Good) -> Vec<(House, u8)> {
-        let shares = names::rules_good(good).zip(self.settings()).and_then(|(g, s)| s.distribution(g));
+        let shares = self.ware(good).zip(self.settings()).and_then(|(g, s)| s.distribution(g));
         let shares = shares.into_iter().flat_map(|s| s.iter());
         shares.map(|(kind, share)| (names::house(kind), share.min(100) as u8)).collect()
     }
 
     fn transport(&self) -> Vec<Good> {
         let order = self.settings().map_or(&Ware::DEFAULT_PRIORITIES[..], |s| &s.priorities);
-        order.iter().copied().map(names::good).collect()
+        // Goods of peoples of another game have no place of their own.
+        order.iter().filter(|&&g| self.ware(names::good(g)) == Some(g)).map(|&g| names::good(g)).collect()
     }
 
     fn production(&self, good: Good) -> (u8, u8) {
-        let Some((good, settings)) = names::rules_good(good).zip(self.settings()) else { return (0, 0) };
+        let Some((good, settings)) = self.ware(good).zip(self.settings()) else { return (0, 0) };
         let p = &settings.production;
         let share = p.weapon_shares.get(good) + p.tool_shares.get(good);
         (p.ordered(good).min(99) as u8, share.min(100) as u8)
     }
 
     fn produced(&self, good: Good) -> Vec<u32> {
-        let Some((good, player)) = names::rules_good(good).zip(self.own_player()) else { return Vec::new() };
+        let Some((good, player)) = self.ware(good).zip(self.own_player()) else { return Vec::new() };
         self.tally.map_or(Vec::new(), |t| t.of(good, &player.statistics.produced))
     }
 
     fn settlers(&self, kind: Settler) -> u32 {
-        self.counts.zip(names::rules_settler(kind)).map_or(0, |(c, kind)| c.settlers(kind))
+        self.counts.zip(names::own_settler(kind, self.own_people())).map_or(0, |(c, kind)| c.settlers(kind))
     }
 
     fn beds(&self) -> ui::Beds {

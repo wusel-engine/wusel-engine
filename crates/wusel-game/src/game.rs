@@ -388,6 +388,8 @@ pub struct Tweaks {
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
 pub const MAX_GROUP: usize = 100;
+/// The middle of a working area is nearer to its building than this.
+pub const WORK_AREA_REACH: i32 = 60;
 pub const MAX_GROUP_BIG: usize = 2500;
 
 /// Phases timed by `Game::prof`.
@@ -620,7 +622,7 @@ impl Game {
             let player = pi as u8 + 1;
             let count = |g: &Game, t: u16| {
                 g.entities
-                    .iter()
+                    .of(player)
                     .filter(|e| {
                         e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == t)
                     })
@@ -628,7 +630,7 @@ impl Game {
             };
             let stock = |g: &Game, good: u8| -> i16 {
                 g.entities
-                    .iter()
+                    .of(player)
                     .filter(|e| e.owner == player)
                     .filter_map(|e| match &e.kind {
                         Kind::Pile(p) if p.good == good => Some(p.amount as i16),
@@ -659,7 +661,7 @@ impl Game {
     /// Number of settlers of `stype` a player owns.
     pub fn count_settlers(&self, player: u8, stype: u16) -> usize {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| {
                 e.alive
                     && e.owner == player
@@ -745,6 +747,15 @@ impl Game {
             }
         }
         self.eco_of(e.pos)
+    }
+
+    /// Where the middle of a building's working area comes to lie for a click at `at`:
+    /// on the nearest land of an economy, which must be the building's own.
+    pub fn work_center(&self, id: Id, at: Pos) -> Option<Pos> {
+        let home = self.entities.building(id).and(self.entities.get(id))?.pos;
+        let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
+        let c = near.into_iter().find(|&c| self.eco_of(c) != 0)?;
+        (home.dist(c) < WORK_AREA_REACH && self.eco_of(c) == self.entity_eco(id)).then_some(c)
     }
 
     /// First free cell in spiral order around `p` (radius 15).
@@ -988,7 +999,7 @@ impl Game {
             Command::SetWorkArea { id, at } => {
                 let pos = self.entities.get(id).map(|e| e.pos);
                 if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {
-                    if pos.dist(at) <= 40 {
+                    if pos.dist(at) < WORK_AREA_REACH {
                         b.work_center = (at.x - pos.x, at.y - pos.y);
                         b.search = [(0, 0); 2];
                     }
@@ -998,7 +1009,7 @@ impl Game {
                 player,
                 ref ids,
                 to,
-                ..
+                flags,
             } => {
                 // specialists in the selection get a specialist order
                 let spec: Vec<Id> = ids
@@ -1012,6 +1023,9 @@ impl Game {
                     .collect();
                 if !spec.is_empty() {
                     self.order_specialists(player, &spec, to);
+                    if flags & crate::orders::mv::FORCED != 0 {
+                        self.only_walk(&spec);
+                    }
                 }
                 self.apply_military(cmd);
             }
@@ -1063,6 +1077,7 @@ impl Game {
             }
         };
         self.tick = self.tick.wrapping_add(1);
+        self.ai.units_moved();
         self.notices.clear();
         for (p, c) in commands {
             self.apply(*p, c);
@@ -1087,6 +1102,8 @@ impl Game {
             self.update_entity(id);
         }
         for id in self.sched.finish_tick() {
+            // (somebody else may get the number)
+            self.leave_groups(id);
             self.entities.destroy(id);
         }
         mark(self, 5);
@@ -1103,6 +1120,7 @@ impl Game {
         mark(self, 7);
         // step 2: computer players
         self.ai_update();
+        self.ai.units_moved();
         mark(self, 8);
         // step 4 (after logic, AI and tiling).
         self.explore_update();

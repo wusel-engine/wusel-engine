@@ -68,6 +68,46 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
+/// as long as the option allows it.
+#[test]
+fn a_tribe_of_another_game() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut world = sample::full();
+    let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
+    let more = Opt { key: "more_tribes".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), value: 1, lobby: false, ..rule };
+    world.options.push(Opt { games: vec![GameId::S3], ..more });
+    world.preset = 2; // (Recommended)
+    let mut d = desk(world);
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S3 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let vikings = Tribe { game: GameId::S3, number: 4 };
+    let all = d.menu.world.setup.as_ref().unwrap().all_tribes(own);
+    let at = 1 + all.iter().position(|t| *t == vikings).expect("they are offered");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list is longer than its window)
+    d.ui.focus(0, format!("choice:{at}").as_str(), 0);
+    d.wait(0.6);
+    let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
+    assert!(d.reads("Vikings"), "{:?}", texts(&d));
+    d.click(&format!("choice:{at}"));
+    d.wait(0.4);
+    let place = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().clone();
+    assert_eq!((place(&d).tribe, place(&d).guise), (Some(vikings), None));
+    // (the Vikings of Settlers IV themselves can play here, too)
+    assert!(all.contains(&vikings.home()));
+    assert!(d.reads("III Vikings (IV)"), "{:?}", texts(&d));
+    d.click("begin");
+    assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
+}
+
 #[test]
 fn another_computer_player_and_its_tribes() {
     let mut d = desk(sample::full());
@@ -791,6 +831,47 @@ fn teams_from_the_sheet_of_a_place() {
     // the cross closes it
     d.click_at(d.ui.rect(wusel_ui::page::BACK).unwrap().center(), 0.0);
     assert!(!d.ui.is_open("seat"));
+}
+
+/// With a hundred places nobody does it one by one: computer players, strength and teams for all.
+#[test]
+fn all_places_at_once() {
+    let mut w = sample::full();
+    w.setup.as_mut().expect("a match").set_places(100);
+    let mut d = desk(w);
+    d.show("free");
+    d.click("everybody");
+    assert!(d.ui.is_open("seat"));
+    if !setup(&d).computer_places().is_empty() {
+        d.click("all-empty");
+    }
+    let people = setup(&d).players().len();
+    assert!(setup(&d).computer_places().is_empty());
+    d.click("all-fill");
+    let there = setup(&d).computer_places();
+    assert_eq!(there.len() + people, 100);
+    let level = |d: &Desk| there.iter().map(|n| setup(d).place(*n).unwrap().computer.clone().unwrap().level).collect::<Vec<_>>();
+    d.say("all-level", What::Choose(0));
+    assert!(level(&d).iter().all(|l| *l == 1), "{:?}", level(&d));
+    d.say("all-teams", What::Choose(3));
+    let s = setup(&d);
+    assert_eq!(s.teams_shared(), Some(4));
+    for team in 1..=4 {
+        assert_eq!((1..=100).filter(|n| s.place(*n).unwrap().team == team).count(), 25);
+    }
+    d.say("all-teams", What::Choose(0));
+    assert!((1..=100).all(|n| setup(&d).place(n).unwrap().team == 0));
+    d.click("all-empty");
+    assert_eq!(setup(&d).players().len(), people);
+    // a team for each copy of a repeated map
+    let mut w = sample::full();
+    assert!(w.setup.as_mut().expect("a match").set_repeat(2, 2, false));
+    let mut d = desk(w);
+    d.show("free");
+    d.click("everybody");
+    assert_eq!(setup(&d).copies_teamed(), Some(false));
+    d.say("all-teams", What::Choose(1));
+    assert_eq!(setup(&d).copies_teamed(), Some(true));
 }
 
 /// On a phone most buttons of a page are behind one.

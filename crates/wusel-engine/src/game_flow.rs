@@ -153,7 +153,7 @@ impl Scene {
         use wusel_game::entity::{Activity, Kind};
         let player = self.player;
         let g = self.session.game();
-        let now: std::collections::BTreeSet<u16> = g
+        let now: std::collections::BTreeSet<wusel_game::entity::Id> = g
             .entities
             .iter()
             .filter(|e| e.owner == player && e.alive)
@@ -164,7 +164,7 @@ impl Scene {
             })
             .map(|e| e.id)
             .collect();
-        let done: Vec<u16> = self
+        let done: Vec<wusel_game::entity::Id> = self
             .converting
             .difference(&now)
             .copied()
@@ -303,7 +303,7 @@ impl Scene {
             _ => 0,
         };
         let me = self.player;
-        let ids: Vec<(u16, Pos)> = self
+        let ids: Vec<(wusel_game::entity::Id, Pos)> = self
             .game()
             .entities
             .iter()

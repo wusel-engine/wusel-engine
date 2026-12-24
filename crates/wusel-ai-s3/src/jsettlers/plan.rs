@@ -6,6 +6,7 @@
 
 //! How many buildings of each kind the map has room and resources for (`AiMapInformation`).
 
+use super::minister;
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, Index, IndexMut};
 use wusel_s3::data;
@@ -82,16 +83,6 @@ impl Riches {
     pub fn stretched(self, known: u32, all: u32) -> Self {
         let known = known.max(1);
         self.with(self, |a, _| (u64::from(a) * u64::from(all.max(known)) / u64::from(known)) as u32)
-    }
-}
-
-/// The building that makes what the priests offer.
-pub fn mana_building(people: People) -> BuildingKind {
-    match people {
-        People::Roman => BuildingKind::Winegrower,
-        People::Egyptian => BuildingKind::Brewery,
-        People::Asian => BuildingKind::Distillery,
-        People::Amazon => BuildingKind::MeadBrewery,
     }
 }
 
@@ -189,9 +180,12 @@ fn counts(most: Most, riches: &Riches, people: People) -> PerKind {
     let hungry = smiths.saturating_sub(fishers * 2 / 3);
     let for_beer = if people == People::Egyptian { most.mana } else { 0 };
     let farms = (hungry.div_ceil(2) + for_beer).max((riches.grass + 3100) / 6200);
-    let for_mead = if people == People::Amazon { most.mana } else { 0 };
+    let for_drink = match people.drink_maker() {
+        MeadBrewery | AgaveDistillery => most.mana,
+        _ => 0,
+    };
     let lumberjacks = ((riches.grass + 680) / 1360).min((smiths * 2 / 5).max(8)).max(3);
-    let lumberjacks = if people == People::Asian { 2 * lumberjacks } else { lumberjacks };
+    let lumberjacks = if minister::likes_wood(people) { 2 * lumberjacks } else { lumberjacks };
     let mut counts = PerKind::default();
     for (kind, count) in [
         (CoalMine, smiths),
@@ -204,7 +198,7 @@ fn counts(most: Most, riches: &Riches, people: People) -> PerKind {
         (Farm, farms),
         (Baker, farms),
         (Mill, farms.div_ceil(3)),
-        (Waterworks, farms.div_ceil(3) + for_mead),
+        (Waterworks, farms.div_ceil(3) + for_drink),
         (Slaughterhouse, farms.div_ceil(6)),
         (PigFarm, farms.div_ceil(3)),
         (Lumberjack, lumberjacks),
@@ -217,8 +211,10 @@ fn counts(most: Most, riches: &Riches, people: People) -> PerKind {
         (BigTemple, most.big_temples),
         (RiceFarm, most.rice_farms),
         (Beekeeping, most.mana * 5 / 2),
+        (AgaveFarm, 2 * most.mana),
+        (SunflowerFarm, 2 * most.mana),
         (Temple, most.mana),
-        (mana_building(people), most.mana),
+        (people.drink_maker(), most.mana),
     ] {
         counts[kind] = count;
     }
@@ -255,6 +251,11 @@ mod tests {
         assert_eq!([CoalMine, IronMine, IronMelt, Barrack].map(|k| counts[k]), [14, 8, 14, 5]);
         assert_eq!([Fisher, Farm, Lumberjack, Stonecutter].map(|k| counts[k]), [6, 15, 8, 9]);
         assert_eq!([Winegrower, Temple, BigTemple, GoldMelt, GemsMine].map(|k| counts[k]), [3, 3, 1, 2, 0]);
+        for people in People::ALL {
+            let counts = building_counts(&riches(90_000), *people, true);
+            assert!(counts[Temple] > 0 && counts[people.drink_maker()] == counts[Temple], "{people:?}");
+            assert!(people.drink_farm().is_none_or(|farm| counts[farm] > counts[Temple]), "{people:?}");
+        }
         // less land, fewer buildings
         let mut before = counts.sum();
         for grass in [40_000, 20_000, 15_000] {

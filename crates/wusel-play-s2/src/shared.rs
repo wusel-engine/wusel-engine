@@ -240,6 +240,11 @@ impl Shared {
         Ok(self.viewers.len() - 1)
     }
 
+    /// Whether everybody's number is to be seen beside their colour.
+    pub fn numbers(&self) -> bool {
+        self.options.numbers.now(self.who.iter().map(|w| w.color))
+    }
+
     pub fn answers<'a>(&'a self, state: &'a State, at: Viewpoint) -> Answers<'a> {
         let viewer = &self.viewers[at.viewer];
         let player = at.player.filter(|&p| (p as usize) < state.players.len());
@@ -248,6 +253,7 @@ impl Shared {
             player: player.unwrap_or(0),
             watches: player.is_none(),
             who: &self.who,
+            numbers: self.numbers(),
             letters: player.map_or(&self.nobody, |p| &self.desks[p as usize].letters),
             eyes: &viewer.eyes,
             ground: viewer.view.ground(),

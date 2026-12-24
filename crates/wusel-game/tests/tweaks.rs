@@ -239,3 +239,44 @@ fn people_make_way() {
     assert_eq!(vanilla, 0, "in the original they stand there for ever");
     assert!(steps > 0);
 }
+
+/// `each` carriers come from either side of a lane one cell wide and want to get to its other
+/// end: after how many ticks the last of them is there (at most two minutes).
+fn through_a_lane(each: usize, tweaks: Tweaks) -> Option<Option<u32>> {
+    let mut g = game("Map/Multiplayer/Issos Brawl.map", tweaks)?;
+    let start = g.players[0].start;
+    let cells = |middle: Pos, radius: usize| Spiral::get().up_to(radius).iter().map(move |e| middle.offset(e.dx as i32, e.dy as i32)).collect::<Vec<_>>();
+    let middle = cells(start, 40).into_iter().find(|&p| cells(p, 10).into_iter().all(|q| g.world.free(q) && g.world.owner_at(q) == 1))?;
+    let at = |x: i32| middle.offset(x, 0);
+    for c in cells(middle, 5).into_iter().filter(|c| c.y != middle.y) {
+        let i = g.world.idx(c);
+        g.world.flags[i] |= wusel_game::world::flag::BLOCKED;
+    }
+    g.rebuild_tiling();
+    let mut people = Vec::new();
+    for i in 0..each as i32 {
+        for side in [-1, 1] {
+            let to = at(-side * (9 - i));
+            let id = g.spawn_settler(1, 1, at(side * (2 + i))).unwrap();
+            g.start_activity(id, Activity::GoTo { to, enter: false });
+            people.push((id, side));
+        }
+    }
+    let through = |g: &Game, &(id, side): &(Id, i32)| (g.entities.get(id).unwrap().pos.x - middle.x) * -side > 5;
+    Some((0..14 * 120).find(|_| {
+        g.step(&[]);
+        people.iter().all(|p| through(&g, p))
+    }))
+}
+
+#[test]
+fn people_who_meet_in_a_lane_get_past_each_other() {
+    for each in [1, 2, 4] {
+        let Some(vanilla) = through_a_lane(each, Tweaks::default()) else {
+            return;
+        };
+        let way = through_a_lane(each, Tweaks { make_way: true, ..Tweaks::default() }).unwrap();
+        eprintln!("{each} from either side: original {vanilla:?} ticks, making way {way:?}");
+        assert!(vanilla.is_some() && way.is_some());
+    }
+}

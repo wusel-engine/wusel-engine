@@ -60,7 +60,7 @@ fn progress(state: &State) -> &Progress {
 fn unexplored(players: usize) -> State {
     let setup = vec![PlayerSetup::human(Nation::Romans); players];
     let land = Land::S2(S2Ground::flat(Size::new(64, 40), Surface::MEADOW));
-    let settings = Settings { exploration: Exploration::Classic, ..Settings::default() };
+    let settings = Settings { exploration: Exploration::Classic, ..settings() };
     let mut state = State::new(land, &setup, settings).unwrap();
     for p in state.world.size().points() {
         state.update_quality(p);
@@ -232,9 +232,10 @@ fn the_gate_opens() {
     state.take_notes();
     state.play_mission(&mission);
     let notes = state.take_notes();
-    let [Note::Mission(page), Note::NodeChanged { at }, Note::Won { players: 1 }] = &notes[..] else {
+    let [Note::Mission(page), Note::NodeChanged { at }, Note::Won { players }] = &notes[..] else {
         panic!("{notes:?}");
     };
+    assert_eq!(*players, Players::one(0u8));
     assert_eq!((page.kind, page.at, *at), (PageKind::Won, Some(gate), gate));
     let text = |number| Some(TextId { file: TextFile::Chapter(200), number });
     assert_eq!((page.text, page.hint), (text(18), text(19)));

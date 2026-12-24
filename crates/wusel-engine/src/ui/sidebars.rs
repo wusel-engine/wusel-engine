@@ -6,7 +6,7 @@ use wusel_formats::guidat::Control;
 use wusel_game::game::Game;
 
 /// Spell index 0..7 of a spell button (`GUI_CT_SPELLS_<TRIBE>nn_TT`).
-fn spell_of(name: &str) -> Option<u8> {
+pub(super) fn spell_of(name: &str) -> Option<u8> {
     let rest = name.strip_prefix("GUI_CT_SPELLS_")?.strip_suffix("_TT")?;
     let digits: String = rest
         .chars()
@@ -78,12 +78,10 @@ impl Ui {
 
     pub(super) fn magic_action(&mut self, k: &Control) -> Option<UiEvent> {
         let spell = spell_of(self.tname(k.tooltip))?;
-        // choose the spell; the next map click casts it
-        self.spell = if self.spell == Some(spell) {
-            None
-        } else {
-            Some(spell)
-        };
+        // choose the spell; clicks on the map with the right button cast it
+        let on = self.spell != Some(spell);
+        self.leave_modes();
+        self.spell = on.then_some(spell);
         Some(UiEvent::Clicked)
     }
 

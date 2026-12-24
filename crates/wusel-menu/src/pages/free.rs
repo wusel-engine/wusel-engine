@@ -37,6 +37,8 @@ pub struct Free {
     pub auto: bool,
     /// What was chosen for a map of Widelands.
     pub wl: Option<WlGame>,
+    /// The computer player that somebody chose for all places.
+    pub all: Option<Computer>,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -359,7 +361,8 @@ impl Menu {
 
     /// What somebody plays at place `n`, with the game where there is a choice
     /// between several: most of them have Romans. Whoever has the pictures of another game's tribe
-    /// is called after that one, with the tribe whose economy it has.
+    /// is called after that one, with the tribe whose economy it has. Who lives by the rules of
+    /// another game than at home is "III Vikings (IV)": those who play at home are "IV Vikings".
     pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
         let tribe = s.place(n).and_then(|p| p.tribe);
         if let Some(guise) = s.place(n).and_then(|p| p.guise) {
@@ -367,8 +370,12 @@ impl Menu {
         }
         let Some(t) = tribe else { return self.t("by-chance") };
         let name = self.tribe_name(t);
+        let badge = |t: Tribe| crate::world::badge(crate::world::tag(t.game));
+        if t.is_adopted() {
+            return format!("{} {name} ({})", badge(t), badge(t.home()));
+        }
         match s.all_tribes(n).iter().any(|o| o.game != t.game) {
-            true => format!("{} {name}", crate::world::badge(crate::world::tag(t.game))),
+            true => format!("{} {name}", badge(t)),
             false => name,
         }
     }
@@ -577,14 +584,17 @@ impl Menu {
         p = p.with("map", Body::Items(Items::new("free-map", vec![self.map_item()])));
         // the button is always there and says what is in the way
         let way = self.in_the_way();
+        let hint = way.clone().or_else(|| self.too_large(w.setup.as_ref()?)).unwrap_or_default();
         let begin = if w.host() {
             let item = self.main("begin", "begin", Some(Sign::Flag));
             // not by accident where several people wait
             let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
-            Item { hold, note: way.clone().unwrap_or_default().into(), ..item }
+            Item { hold, note: hint.into(), ..item }
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
-            self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check))
+            let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
+            // (what is in the way is the host's business)
+            Item { note: if way.is_none() { hint.into() } else { Default::default() }, ..item }
         };
         p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
         if let Some(s) = &w.setup {
@@ -618,6 +628,9 @@ impl Menu {
             p = p.note(&s);
         }
         let mut more = Vec::new();
+        if self.all_open() {
+            more.push(self.small("everybody", "all-places", Some(Sign::Computer)));
+        }
         if self.starts_open() {
             more.push(self.small("starts", "starts", Some(Sign::Flag)));
         }
@@ -673,6 +686,7 @@ impl Menu {
                 }
             }
             (What::Undone, "say") => self.at.free.say.clear(),
+            (What::Press, "everybody") if host => self.over(ui, None, Place::Center, Over::Everybody),
             (What::Press, _) if name.starts_with("who:") => {
                 if let Ok(n) = name[4..].parse() {
                     self.over(ui, None, Place::At(e.id), Over::Seat(n));

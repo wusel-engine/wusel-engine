@@ -33,7 +33,7 @@ fn set_left(land: &mut S2Ground, size: Size, p: Pt, dir: Dir, surface: Surface) 
 }
 
 fn world(land: S2Ground) -> State {
-    let settings = Settings { exploration: Exploration::Classic, ..Settings::default() };
+    let settings = Settings { exploration: Exploration::Classic, ..settings() };
     State::new(Land::S2(land), &[PlayerSetup::human(Nation::Romans)], settings).unwrap()
 }
 

@@ -174,7 +174,7 @@ impl Game {
             return None;
         }
         let mut free: Vec<(i32, Id)> = Vec::new();
-        for e in self.entities.iter() {
+        for e in self.entities.of(owner) {
             let Kind::Settler(s) = &e.kind else { continue };
             if e.alive
                 && e.owner == owner

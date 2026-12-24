@@ -1,0 +1,9 @@
+[package]
+name = "wusel-players"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Any number of players: sets of them, their colours and signs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

@@ -11,6 +11,7 @@ use super::sea::{far, islands, place, ring};
 use super::war::{War, surfaces};
 use super::*;
 use crate::data::{Job, MILITARY_SCALE, Quality, SOLDIERS};
+use crate::figures::Phase;
 use crate::figures::soldier::{Act, Task};
 use crate::nature::Granite;
 use crate::object::Kind;
@@ -37,12 +38,12 @@ struct Shores {
 }
 
 fn see_everything(state: &mut State, player: usize) {
-    state.world.fog[player].fill(Fog::Visible);
+    state.world.sight[player].see_everything();
 }
 
 fn hide(state: &mut State, player: usize, p: Pt) {
     let node = state.world.index(p);
-    state.world.fog[player][node] = Fog::Remembered(Box::new(Memory::default()));
+    state.world.set_fog(node, player, Fog::Remembered(Box::new(Memory::default())));
 }
 
 /// The coast at a harbour place.
@@ -276,7 +277,7 @@ fn no_sea_attacks_on_friends() {
     }
     shores.refused(hq0, Refused::Forbidden);
     let node = shores.war.state.world.index(hq0);
-    shores.state().world.fog[1][node] = Fog::Visible;
+    shores.state().world.set_fog(node, 1, Fog::Visible);
     // The friend's harbour does not stand in the way.
     assert_eq!(shores.can_send(hq0), (0, 5));
     shores.sends(hq0, 1);
@@ -581,4 +582,32 @@ fn soldiers_who_wait_for_a_ship_defend_the_harbor() {
     run_until(state, 9000, |s| !s.exists(harbor) || s.building(harbor).garrison.attackers.is_empty());
     let left = if state.exists(harbor) { state.harbor(harbor).soldiers.len() } else { 0 };
     assert!(left < 2, "nobody else has defended the harbour");
+}
+
+/// Nobody can walk from the building they have taken back to the ship: it leaves without him,
+/// his old home does not count on him any more, and he looks for a way until he dies.
+#[test]
+fn the_way_back_to_the_ship_is_cut() {
+    let mut crossing = crossing(true);
+    let at = Pt::new(30, 27);
+    let goal = crossing.war.build(1, BuildingType::Barracks, at);
+    let guard = crossing.war.station(goal, 1, 0)[0];
+    crossing.war.weaken(guard);
+    crossing.attack(at);
+    let goes_back = |s: &State| attackers(s).into_iter().find(|&id| s.act(id) == Act::ToShip);
+    run_until(&mut crossing.war.state, 9000, |s| goes_back(s).is_some());
+    let state = &mut crossing.war.state;
+    let last = goes_back(state).unwrap();
+    let generals = state.players[0].stock.people[Job::General];
+    let center = state.pos(last);
+    let size = state.world.size();
+    for p in size.points().filter(|&p| size.distance(center, p) == 3).collect::<Vec<_>>() {
+        surfaces(state, p, Some(Surface::LAVA), Some(Surface::LAVA));
+    }
+    run_until(state, 100, |s| s.fig(last).phase == Phase::Wander);
+    assert_eq!(state.soldier(last).home, None);
+    crossing.finish();
+    assert_eq!((crossing.war.troops(goal), crossing.war.troops(crossing.tower)), (2, 2));
+    run_until(&mut crossing.war.state, 9000, |s| !s.exists(last));
+    assert_eq!(crossing.war.people(0, Job::General), generals - 1);
 }

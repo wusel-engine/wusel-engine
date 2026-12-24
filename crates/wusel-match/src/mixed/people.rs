@@ -27,6 +27,23 @@ pub struct Somebody {
 }
 
 impl Mixed {
+    /// Where the finished military buildings of the guests stand, with the player.
+    pub fn towers(&self) -> Vec<(Pos, u8)> {
+        let mut all = Vec::new();
+        if let Some(s3) = self.s3() {
+            let own = s3.buildings.iter().filter(|b| b.kind.is_military() && !s3.is_guest(b.player));
+            all.extend(own.map(|b| (to_s4(b.pos), b.player + 1)));
+        }
+        if let Some(s2) = self.s2() {
+            all.extend(s2.objects().filter_map(|(_, o)| {
+                let Kind2::Building(b) = &o.kind else { return None };
+                let holds = matches!(b.what, wusel_s2::buildings::What::Military(_)) || b.typ == wusel_s2::data::BuildingType::Headquarters;
+                (holds && !s2.is_guest(b.node.player)).then(|| (self.grid().cell(o.pos), b.node.player + 1))
+            }));
+        }
+        all
+    }
+
     /// Everybody who can be seen outside, and all buildings, but not of the game `but`.
     pub fn people(&self, but: GameId) -> Vec<Somebody> {
         let mut all = Vec::new();

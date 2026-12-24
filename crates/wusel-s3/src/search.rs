@@ -57,6 +57,8 @@ impl Goal {
             BuildingKind::Winegrower => Goal::Plant(Crop::Wine),
             BuildingKind::RiceFarm => Goal::Plant(Crop::Rice),
             BuildingKind::Beekeeping => Goal::Plant(Crop::Hive),
+            BuildingKind::AgaveFarm => Goal::Plant(Crop::Agave),
+            BuildingKind::SunflowerFarm => Goal::Plant(Crop::Sunflower),
             BuildingKind::Forester => Goal::Plant(Crop::Tree),
             _ => return None,
         })
@@ -151,6 +153,11 @@ impl World<'_> {
 
     pub(crate) fn find_path(&mut self, who: Walker, from: Pos, to: Pos) -> Option<Path> {
         self.s.finder.find(&*self.g, who, from, to)
+    }
+
+    /// The same, but gives up after `most` tiles.
+    pub(crate) fn find_path_within(&mut self, who: Walker, from: Pos, to: Pos, most: u32) -> Option<Path> {
+        self.s.finder.find_within(&*self.g, who, from, to, most)
     }
 
     /// The way to the nearest place that fits, closer than `radius` to

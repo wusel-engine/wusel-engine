@@ -29,8 +29,9 @@ use wusel_s3::kinds::People as S3People;
 
 /// Most people of one machine: one screen shows no more views.
 pub const MAX_LOCAL: usize = 12;
-/// Colours to choose from (`wusel_formats::gfx::PLAYER_COLORS`).
-pub const COLORS: u8 = wusel_formats::gfx::PLAYER_COLORS.len() as u8;
+/// Numbers of colours (`wusel_formats::gfx::player_color`): one for everybody. How many of them
+/// people choose from tells [`Setup::colors`].
+pub const COLORS: u8 = crate::MOST_PLAYERS as u8;
 /// Names are cut to this many characters.
 const NAME: usize = 32;
 
@@ -47,7 +48,8 @@ pub struct Tribe {
 pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
 
 impl GameId {
-    /// The numbers of the tribes people can choose.
+    /// The numbers of the game's own tribes that people can choose. (Those of other games
+    /// follow in [`GameId::adopted`].)
     pub fn tribes(self) -> &'static [u8] {
         match self {
             GameId::S1 => &[0],
@@ -381,7 +383,7 @@ impl Setup {
                 let info = m.info().map_err(|e| e.to_string())?;
                 let mission = info.single_player;
                 let people = |p: &wusel_formats_s3::map::Player| {
-                    let number = p.people.and_then(|p| s3_people(p.name()))?;
+                    let number = s3_number(p)?;
                     mission.then_some(Tribe { game: GameId::S3, number })
                 };
                 let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
@@ -442,7 +444,7 @@ impl Setup {
             }
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
-                let number = |p: &wusel_formats_s3::map::Player| p.people.and_then(|p| s3_people(p.name())).unwrap_or(0);
+                let number = |p: &wusel_formats_s3::map::Player| s3_number(p).unwrap_or(0);
                 players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
             }
             MapData::S1(_) => {
@@ -558,9 +560,12 @@ impl Setup {
                 at: None,
                 guise: None,
             });
-            if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
-                // (here it can be the tribe whose pictures it had)
-                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game)));
+            // (whoever was adopted elsewhere is at home here)
+            let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.map.game;
+            if p.fixed || fixed.is_some() || p.tribe.is_some_and(moves) {
+                // (here it can be the tribe whose pictures it had, or the same one by this game's rules)
+                let was = p.tribe.filter(|_| !p.fixed);
+                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game))).or_else(|| self.moved(was?));
             }
             p.fixed = fixed.is_some();
             p.at = None;
@@ -572,7 +577,7 @@ impl Setup {
                 });
                 if !can {
                     let tribe = p.tribe.or_else(|| ai::tribes_of(&[self.map.game]).into_iter().next());
-                    p.computer = tribe.and_then(ai::stand_in).map(|new| as_strong(old, &new));
+                    p.computer = tribe.and_then(ai::stand_in).map(|new| Computer::like(&new.ai, old));
                 }
             }
             self.places.push(p);
@@ -595,9 +600,10 @@ impl Setup {
     /// Host: more places than the map has, or fewer again. Only where people
     /// choose where to begin; before that is over again, the host has to set the
     /// number of the map ([`Spots::own`](crate::starts::Spots::own)). At most
-    /// what the rules of the game can do.
+    /// [`MOST_PLAYERS`](crate::MOST_PLAYERS): what the land and the machine can bear is for the
+    /// host to say.
     pub fn set_places(&mut self, count: usize) {
-        let count = count.clamp(1, most_players(self.map.game));
+        let count = count.clamp(1, crate::MOST_PLAYERS);
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
@@ -651,7 +657,7 @@ impl Setup {
     /// player goes. The place keeps its tribe if people can play it.
     fn computer_makes_room(&mut self) -> Option<u8> {
         let can_go = |p: &Place| {
-            let playable = p.tribe.is_none_or(|t| t.game.tribes().contains(&t.number));
+            let playable = p.tribe.is_none_or(|t| t.game.all_tribes().any(|n| n == t.number));
             !p.closed && p.computer.is_some() && (playable || !p.fixed)
         };
         let at = self.places.iter().position(can_go)?;
@@ -737,12 +743,12 @@ impl Setup {
                 }
             }
             Wish::Guise { local, tribe, guise } => {
-                let all = self.offered();
-                let offered = |p: &Place| match p.fixed {
+                let offered = self.offered();
+                let can = |p: &Place| match p.fixed {
                     true => tribe == p.tribe,
-                    false => tribe.is_none_or(|t| all.contains(&t)),
+                    false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
-                if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
+                if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
                     (p.tribe, p.guise) = (tribe, guise);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
@@ -803,6 +809,14 @@ impl Setup {
     fn own_place(&mut self, machine: u32, local: u8) -> Option<&mut Place> {
         let at = self.person(machine, local)?.place?;
         self.place_mut(at)
+    }
+
+    /// How many colours there are to choose from: all that have a name, and more if there are
+    /// more players.
+    pub fn colors(&self) -> u8 {
+        let named = wusel_formats::gfx::PLAYER_COLORS.len();
+        let worn = self.places.iter().map(|p| usize::from(p.color) + 1).max().unwrap_or(0);
+        named.max(self.places.len()).max(worn).min(COLORS.into()) as u8
     }
 
     /// Give `player` a colour. A colour has one owner: whoever had it takes
@@ -888,36 +902,79 @@ impl Setup {
         (levels > 0).then(|| all.swap_remove(levels.div_ceil(2) - 1))
     }
 
+    /// Host: this computer player on every free place, as many as there are; where it cannot play,
+    /// one that can, about as strong. Says how many came.
+    pub fn fill(&mut self, computer: &Computer) -> usize {
+        let free = |s: &Setup, n: u8| s.place(n).is_some_and(|p| !p.closed) && !s.taken(n);
+        let places: Vec<u8> = (1..=self.places.len() as u8).filter(|n| free(self, *n)).collect();
+        places.into_iter().filter(|n| self.set_like(*n, computer)).count()
+    }
+
+    /// Host: this one for all computer players that are there.
+    pub fn set_computers(&mut self, computer: &Computer) {
+        for n in self.computer_places() {
+            self.set_like(n, computer);
+        }
+    }
+
+    /// Host: every computer player stays who it is and becomes as strong as this one.
+    pub fn set_strength(&mut self, like: &Computer) {
+        for n in self.computer_places() {
+            let Some(old) = self.place(n).and_then(|p| p.computer.clone()) else { continue };
+            self.set_computer(n, Some(if old.ai == like.ai { like.clone() } else { Computer::like(&old.ai, like) }));
+        }
+    }
+
+    /// Places with a computer player.
+    pub fn computer_places(&self) -> Vec<u8> {
+        (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(|p| p.computer.is_some())).collect()
+    }
+
+    fn set_like(&mut self, player: u8, computer: &Computer) -> bool {
+        let fixed = self.place(player).filter(|p| p.fixed).and_then(|p| p.tribe);
+        let plays = ai::find(computer).is_some_and(|a| fixed.is_none_or(|t| a.about().plays(t)));
+        let other = || self.usual_computer(player).map(|c| Computer::like(&c.ai, computer));
+        let Some(c) = (if plays { Some(computer.clone()) } else { other() }) else { return false };
+        self.set_computer(player, Some(c))
+    }
+
+    /// Host: this many teams, all about as large; 0: nobody is in one. The players take turns,
+    /// after them the empty places, so that whoever comes later goes where somebody is missing.
+    pub fn share_teams(&mut self, teams: u8) {
+        for (place, team) in self.shared_teams(teams) {
+            self.places[place].team = team;
+        }
+    }
+
+    /// The number of teams if they are as [`Setup::share_teams`] makes them.
+    pub fn teams_shared(&self) -> Option<u8> {
+        let most = self.places.iter().map(|p| p.team).max()?;
+        self.shared_teams(most).into_iter().all(|(place, team)| self.places[place].team == team).then_some(most)
+    }
+
+    fn shared_teams(&self, teams: u8) -> Vec<(usize, u8)> {
+        let mut order: Vec<usize> = (0..self.places.len()).collect();
+        order.sort_by_key(|i| !self.taken(*i as u8 + 1));
+        order.into_iter().enumerate().map(|(turn, place)| (place, if teams == 0 { 0 } else { (turn % usize::from(teams)) as u8 + 1 })).collect()
+    }
+
+    /// Host: whoever begins on the same copy of a repeated map is in one team.
+    pub fn team_copies(&mut self) {
+        let of_map = self.repeat.places.len().max(1);
+        self.places.iter_mut().enumerate().for_each(|(i, p)| p.team = (i / of_map) as u8 + 1);
+    }
+
+    /// Whether teams could be ([`Some`]) and are as [`Setup::team_copies`] makes them.
+    pub fn copies_teamed(&self) -> Option<bool> {
+        let of_map = self.repeat.places.len();
+        let can = !self.repeat.is_once() && of_map > 1;
+        can.then(|| self.places.iter().enumerate().all(|(i, p)| usize::from(p.team) == i / of_map + 1))
+    }
+
     /// The games whose tribes can take part on this map.
     pub(crate) fn playable(&self) -> &'static [GameId] {
         let all = self.map.game.guests();
         if self.campaign { &all[..1] } else { all }
-    }
-
-    /// The tribes to choose from where the map leaves it open, those of its
-    /// game first.
-    pub fn offered(&self) -> Vec<Tribe> {
-        let mut all = ai::tribes_of(self.playable());
-        if self.map.game == GameId::S4 && !self.campaign && wusel_options::value_in(&self.options, "dark_tribe") != 0 {
-            let of_map = all.iter().filter(|t| t.game == GameId::S4).count();
-            all.insert(of_map, DARK_TRIBE);
-        }
-        all
-    }
-
-    /// Host: the options of the match. Whoever has a tribe that they do not
-    /// offer any more gets one by chance.
-    pub fn set_options(&mut self, options: Vec<(String, i32)>) {
-        self.options = options;
-        self.check_tribes();
-    }
-
-    fn check_tribes(&mut self) {
-        let offered = self.offered();
-        for p in self.places.iter_mut().filter(|p| !p.fixed) {
-            p.tribe = p.tribe.filter(|t| offered.contains(t));
-        }
-        self.check_guises();
     }
 
     /// Like [`Setup::tribes`], if another computer player may take the place over
@@ -941,7 +998,7 @@ impl Setup {
         }
         let Some(p) = self.place(player).filter(|_| self.all_tribes(player).iter().any(|t| Some(*t) == tribe)) else { return false };
         let (Some(old), Some(new)) = (&p.computer, tribe.and_then(ai::stand_in)) else { return false };
-        let new = as_strong(old, &new);
+        let new = Computer::like(&new.ai, old);
         self.set_computer(player, Some(new)) && self.set_tribe(player, tribe)
     }
 
@@ -1210,6 +1267,8 @@ impl Setup {
         self.numbers(GameId::S1)?;
         let (mut players, mut settings) = (self.s2_players(), self.s2_settings(seed));
         settings.options.influence = true;
+        // trees and fields have the first game's own times, which are made for this pace
+        settings.options.pace = s2::Pace::Roots;
         // there is no fog in the first game
         if wusel_options::value_in(&self.options, "first_fog") == 0 {
             settings.exploration = s2::Exploration::Disabled;
@@ -1251,9 +1310,12 @@ impl Setup {
         let peoples = self.numbers(GameId::S3)?;
         let teams = self.teams();
         let seat = |i: usize| {
-            let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
+            let people = S3_PEOPLES[peoples[i] as usize];
             self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
         };
+        if let Some(n) = peoples.iter().find(|&&n| usize::from(n) >= S3_PEOPLES.len()) {
+            return Err(format!("this version does not know tribe {n} of {}", GameId::S3.title()));
+        }
         // (of a mission: also who plays, and with whom)
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
@@ -1429,7 +1491,10 @@ pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
     use wusel_s2::data::Nation::*;
     [Romans, Vikings, Japanese, Africans]
 };
-pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
+pub const S3_PEOPLES: [S3People; 8] = {
+    use S3People::*;
+    [Roman, Egyptian, Asian, Amazon, Viking, Mayan, Trojan, RomanFour]
+};
 
 /// The tribes of Widelands in the same way, by their names in its files.
 pub const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
@@ -1458,6 +1523,7 @@ fn people_of(tribe: Tribe) -> S3People {
 /// How the buildings of a tribe look in Settlers II: its own nation, or the one most like it.
 fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
     use wusel_s2::data::Nation::*;
+    let tribe = tribe.home();
     match (tribe.game, tribe.number) {
         (GameId::S2, n) => S2_NATIONS[usize::from(n) % S2_NATIONS.len()],
         // Egyptians, Asians, Amazons
@@ -1471,15 +1537,9 @@ fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
     }
 }
 
-/// `new` at the level that is about as strong as `old`.
-fn as_strong(old: &Computer, new: &Computer) -> Computer {
-    let levels = |c: &Computer| ai::find(c).map_or(1, |a| a.about().levels.len()).max(1);
-    let level = (usize::from(old.level) * levels(new)).div_ceil(levels(old));
-    Computer::new(&new.ai, level as u8)
-}
-
 /// The tribe of Settlers IV that is most like another game's.
 fn tribe_like(tribe: Tribe) -> u8 {
+    let tribe = tribe.home();
     match (tribe.game, tribe.number) {
         (GameId::S4, n) => n,
         // Vikings
@@ -1527,6 +1587,11 @@ fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission
 
 fn s3_people(name: &str) -> Option<u8> {
     S3_PEOPLES.iter().position(|p| p.name() == name).map(|i| i as u8)
+}
+
+/// The people a map gives a player.
+fn s3_number(p: &wusel_formats_s3::map::Player) -> Option<u8> {
+    p.people.and_then(|p| s3_people(p.name())).or(p.guest.filter(|g| usize::from(*g) < S3_PEOPLES.len()))
 }
 
 /// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).

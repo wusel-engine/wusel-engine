@@ -4,6 +4,7 @@
 
 mod campaigns;
 mod editor;
+mod everybody;
 mod files;
 pub(crate) mod free;
 mod generator;
@@ -60,6 +61,8 @@ pub struct Pages {
     pub credits: List,
     /// Table of the statistics after a match.
     pub table: usize,
+    /// The players whose curves somebody picked out of a crowd.
+    pub curves: Option<Vec<u8>>,
 }
 
 /// A list with a search: what is chosen, and what somebody looks at.
@@ -210,6 +213,7 @@ impl Menu {
     }
 
     pub(crate) fn tribe_name(&self, t: wusel_match::setup::Tribe) -> String {
+        let t = t.home();
         self.t(&format!("tribe-{}-{}", crate::world::tag(t.game), t.number))
     }
 

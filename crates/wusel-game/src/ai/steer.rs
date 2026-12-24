@@ -205,16 +205,20 @@ impl Game {
         }
     }
 
+    /// People of a player change places where they would stand in each other's way: those of
+    /// steered players, and all with `Tweaks::make_way`.
+    pub(crate) fn makes_way(&self, owner: u8) -> bool {
+        self.tweaks.make_way || self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.steer.is_some())
+    }
+
     /// Two people of a player have both stood in each other's crowd for a long time: people who
-    /// walk in a ring wait for each other for ever unless two of them change places. That is for
-    /// steered players, and for all with `Tweaks::make_way`.
+    /// walk in a ring wait for each other for ever unless two of them change places.
     pub(crate) fn ai_in_a_jam(&self, id: Id, other: Id) -> bool {
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
-        let steered = self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.steer.is_some());
         let stands = |id: Id| self.entities.settler(id).is_some_and(|s| s.step_start + JAM < self.tick);
         // whoever works on his cell stays there
         let may_go = |id: Id| self.entities.settler(id).is_some_and(|s| s.is_idle() || !matches!(s.walker.state, State::Idle | State::Arrived | State::Failed));
-        (steered || self.tweaks.make_way) && self.entities.get(other).is_some_and(|e| e.alive && e.owner == owner) && stands(id) && stands(other) && may_go(other)
+        self.makes_way(owner) && self.entities.get(other).is_some_and(|e| e.alive && e.owner == owner) && stands(id) && stands(other) && may_go(other)
     }
 
     /// Mark the squares that a player's people see now.
@@ -233,12 +237,12 @@ impl Game {
         let (w, h) = (self.ai.res.w, self.ai.res.h);
         for y in 0..h {
             for x in 0..w {
-                if self.ai.res.sq[(y * w + x) as usize].owner[usize::from(player)] > 0 {
+                if self.ai.res.sq[(y * w + x) as usize].owned_by(player) > 0 {
                     f(x, y);
                 }
             }
         }
-        for e in self.entities.iter().filter(|e| e.alive && e.owner == player) {
+        for e in self.entities.of(player).filter(|e| e.alive && e.owner == player) {
             let sight = match &e.kind {
                 Kind::Settler(s) if !matches!(warrior_type(s.stype), 0 | crate::military::wt::DOOR) && self.on_map(e.id) => 15,
                 Kind::Building(b) if b.site.is_none() => match b.btype {
@@ -391,7 +395,7 @@ impl EcoAi {
     /// Somebody who has learnt what a building needs, and has no work.
     pub(super) fn has_jobless(g: &Game, player: u8, btype: u16) -> bool {
         let who = info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
-        who > 0 && g.entities.iter().any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if i32::from(s.stype) == who && s.is_idle()))
+        who > 0 && g.entities.of(player).any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if i32::from(s.stype) == who && s.is_idle()))
     }
 
     /// There are no stones (boards) left, and what would bring new ones is a site and lacks

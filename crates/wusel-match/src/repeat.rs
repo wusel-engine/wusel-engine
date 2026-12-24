@@ -606,6 +606,9 @@ mod tests {
         colors.sort_unstable();
         colors.dedup();
         assert_eq!(colors.len(), count);
+        assert_eq!(s.copies_teamed(), Some(false));
+        s.team_copies();
+        assert_eq!((s.copies_teamed(), s.place(4).unwrap().team, s.place(5).unwrap().team, s.place(16).unwrap().team), (Some(true), 1, 2, 4));
         s.people[0].place = Some(14);
         assert!(s.set_repeat(1, 1, false));
         assert_eq!((s.places.len(), s.people[0].place, s.title()), (4, Some(1), "Isle".into()));

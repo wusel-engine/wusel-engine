@@ -191,6 +191,13 @@ impl Computer {
         computer
     }
 
+    /// `ai` at the level that is about as strong as `other` among its own.
+    pub fn like(ai: &str, other: &Computer) -> Computer {
+        let levels = |ai: &str| get(ai).map_or(1, |a| a.about().levels.len()).max(1);
+        let level = (usize::from(other.level) * levels(ai)).div_ceil(levels(&other.ai));
+        Computer::new(ai, level as u8)
+    }
+
     /// One of which no more is known.
     fn bare(ai: &str, level: u8) -> Computer {
         Computer { ai: ai.into(), level, name: ai.into(), cheats: Vec::new(), recipe: String::new(), gifts: Vec::new() }
@@ -365,9 +372,10 @@ pub trait Brain: Send {
     }
 }
 
-/// All tribes of these games that people can play, for [`About::tribes`].
+/// All tribes of these games that people can play, for [`About::tribes`]: also those of other
+/// games that are [full tribes](crate::adopted) of one of them.
 pub fn tribes_of(games: &[GameId]) -> Vec<Tribe> {
-    games.iter().flat_map(|&game| game.tribes().iter().map(move |&number| Tribe { game, number })).collect()
+    games.iter().flat_map(|&game| game.all_tribes().map(move |number| Tribe { game, number })).collect()
 }
 
 /// Seats as text, for tests and the command line: `"3:2,4:lazy:1"` puts the
@@ -568,7 +576,7 @@ impl S4Own {
             author: "Wusel Engine".into(),
             text: "Plays like the computer in the original game.".into(),
             // the Dark Tribe too, where a map has it
-            tribes: (0..5).map(|number| Tribe { game: GameId::S4, number }).collect(),
+            tribes: (0..5).chain(GameId::S4.adopted().iter().map(|a| a.0)).map(|number| Tribe { game: GameId::S4, number }).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
             cheats: vec![(1, Cheat::Sight), (1, Cheat::Mines), (2, Cheat::Strength)],
             choices: Cheat::GIFTS.to_vec(),

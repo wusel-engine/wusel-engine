@@ -506,7 +506,7 @@ mod tests {
         r.set_game(Game::S2);
         assert_eq!(r.get("size"), Some(&128.into()));
         assert_eq!(r.get("water"), Some(&80.into()));
-        assert_eq!(r.get("players"), Some(&8.into()));
+        assert_eq!(r.get("players"), Some(&20.into()));
         assert_eq!(r.get("theme"), Some(&"greenland".into()));
     }
 }

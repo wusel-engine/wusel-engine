@@ -23,7 +23,7 @@ use wusel_s2::geometry::Pt;
 use wusel_s2::object::Kind;
 use wusel_s2::opening::build_near_headquarters;
 use wusel_s2::rng::Rng;
-use wusel_s2::settings::{PlayerSetup, Settings};
+use wusel_s2::settings::{Pace, PlayerSetup, Settings};
 use wusel_view_s2::look::*;
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Player, Thing, What};
@@ -99,8 +99,8 @@ fn eyes(state: &State, player: Option<u8>) -> Eyes {
 fn nobody_is_forgotten() {
     let seeds = [1, 2, 12, 14];
     let seen: Vec<_> = std::thread::scope(|s| {
-        let one = |seed| s.spawn(move || walk(seed, 12_000));
-        let all: Vec<_> = seeds.map(one).into_iter().collect();
+        let one = |seed| [Pace::Original, Pace::Roots].map(|pace| s.spawn(move || walk(wild_at(seed, pace), seed, 12_000)));
+        let all: Vec<_> = seeds.map(one).into_iter().flatten().collect();
         all.into_iter().map(|t| t.join().unwrap()).collect()
     });
     let mut acts = BTreeMap::new();
@@ -114,11 +114,11 @@ fn nobody_is_forgotten() {
     assert!(acts.keys().any(|k| k.starts_with("Fish")));
 }
 
-fn walk(seed: u64, frames: u32) -> HashMap<String, u32> {
+fn walk(world: State, seed: u64, frames: u32) -> HashMap<String, u32> {
     let mut acts = HashMap::new();
     let mut places: HashMap<ObjId, [f32; 2]> = HashMap::new();
     let mut view = None;
-    play(wild(seed), seed, frames, |state| {
+    play(world, seed, frames, |state| {
         let view = view.get_or_insert_with(|| eyes(state, None));
         view.look(state, &[]);
         let land = &view.scene.land;

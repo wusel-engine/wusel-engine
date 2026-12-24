@@ -321,6 +321,11 @@ impl Map {
         })
     }
 
+    /// Does a well find water here? The maps mark dry ground too, mostly around mountains.
+    pub fn has_water(&self, x: u16, y: u16) -> bool {
+        matches!(self.at(Layer::Resources, x, y), 0x21..=0x27)
+    }
+
     pub fn animal(&self, x: u16, y: u16) -> Option<Animal> {
         Some(match self.at(Layer::Animals, x, y) {
             1 => Animal::Rabbit,

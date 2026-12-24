@@ -78,7 +78,8 @@ const RETRY: Duration = Duration::from_millis(500);
 const MEMBERS_EVERY: Duration = Duration::from_secs(2);
 /// Each successor in line gets this long to open the continuation.
 const MIGRATE_TURN: Duration = Duration::from_secs(5);
-const MAX_PEERS: usize = 64;
+/// Not a limit for players or spectators: a flood of false handshakes shall not fill the memory.
+const MAX_PEERS: usize = 4096;
 const MAX_TEXT: usize = 128;
 
 /// A random number (seeded per process by the std hasher, plus the time).
@@ -381,6 +382,18 @@ impl Channel {
         self.ack_due = false;
         frames
     }
+
+    /// A frame from [`Channel::flush`] did not get out: with the next one it is as if new.
+    pub fn stuck(&mut self, frame: &[u8]) {
+        if frame.first() == Some(&F_RELIABLE)
+            && let Some(p) = read_u32(frame, FRAME_HEAD).and_then(|seq| self.out.get_mut(&seq))
+        {
+            p.tries -= 1;
+            if p.tries == 0 {
+                p.sent = None;
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -648,9 +661,15 @@ impl UdpTransport {
         format!("{ip}:{}", self.local_port())
     }
 
-    fn send_to(&self, addr: SocketAddr, p: &[u8]) {
-        if let Err(e) = self.socket.send_to(p, addr) {
-            log::debug!("udp: send to {addr}: {e}");
+    /// False: there is no room for it at the moment.
+    fn send_to(&self, addr: SocketAddr, p: &[u8]) -> bool {
+        match self.socket.send_to(p, addr) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+            Err(e) => {
+                log::debug!("udp: send to {addr}: {e}");
+                true
+            }
+            Ok(_) => true,
         }
     }
 
@@ -707,8 +726,13 @@ impl UdpTransport {
         let Some(p) = self.peers.get_mut(&id) else { return };
         let frames = p.chan.flush(now);
         let (addr, session) = (p.addr, p.session);
+        let mut full = false;
         for f in frames {
-            self.send_to(addr, &session_packet(K_FRAME, session, &f));
+            // (the system takes no more now: what is left waits for the next time)
+            full = full || !self.send_to(addr, &session_packet(K_FRAME, session, &f));
+            if full && let Some(p) = self.peers.get_mut(&id) {
+                p.chan.stuck(&f);
+            }
         }
     }
 
@@ -837,7 +861,9 @@ impl UdpTransport {
                             self.events.push(NetEvent::Data { peer: id, data });
                         }
                     }
-                    None => self.send_to(from, &session_packet(K_RESET, session, &[])),
+                    None => {
+                        self.send_to(from, &session_packet(K_RESET, session, &[]));
+                    }
                 }
             }
             K_BYE | K_RESET => {
@@ -1371,6 +1397,64 @@ mod tests {
         let (a, b, _) = simulate(99, 60, 20, 300, 120_000);
         check(&a, 300);
         check(&b, 300);
+    }
+
+    /// A host sends `size` bytes to each of its guests over one line of `rate` bytes per second,
+    /// whose router keeps `keeps` milliseconds of it: when the last one has everything, and
+    /// how many bytes went out for each that arrived.
+    fn share(guests: usize, size: usize, rate: usize, keeps: usize) -> (Duration, f32) {
+        let t0 = Instant::now();
+        let mut hosts: Vec<Channel> = (0..guests).map(|_| Channel::new(t0)).collect();
+        let mut theirs: Vec<Channel> = (0..guests).map(|_| Channel::new(t0)).collect();
+        let parts = size.div_ceil(MAX_DATAGRAM);
+        for h in &mut hosts {
+            (0..parts).for_each(|_| h.queue_reliable(&[7; MAX_DATAGRAM]));
+        }
+        let (mut line, mut waits, mut room) = (std::collections::VecDeque::new(), 0, 0);
+        let mut wire: std::collections::VecDeque<(u64, usize, bool, Vec<u8>)> = Default::default();
+        let (mut got, mut out) = (vec![0; guests], 0);
+        for ms in (0..600_000).step_by(5) {
+            let now = t0 + Duration::from_millis(ms);
+            for (n, h) in hosts.iter_mut().enumerate() {
+                for f in h.flush(now) {
+                    out += f.len();
+                    if waits + f.len() <= rate * keeps / 1000 {
+                        waits += f.len();
+                        line.push_back((n, f));
+                    }
+                }
+            }
+            room += rate / 200;
+            while let Some((n, f)) = line.pop_front_if(|(_, f): &mut (usize, Vec<u8>)| f.len() <= room) {
+                (room, waits) = (room - f.len(), waits - f.len());
+                wire.push_back((ms + 20, n, true, f));
+            }
+            room = room.min(4 * MAX_DATAGRAM);
+            while let Some((_, n, there, f)) = wire.pop_front_if(|w| w.0 <= ms) {
+                if there { got[n] += theirs[n].receive(now, &f).len() } else { _ = hosts[n].receive(now, &f) }
+            }
+            for (n, g) in theirs.iter_mut().enumerate() {
+                wire.extend(g.flush(now).into_iter().map(|f| (ms + 20, n, false, f)));
+            }
+            wire.make_contiguous().sort_by_key(|w| w.0);
+            if got.iter().all(|g| *g == parts) {
+                return (Duration::from_millis(ms), out as f32 / (guests * parts * MAX_DATAGRAM) as f32);
+            }
+        }
+        panic!("the game did not get through: {got:?} of {parts}");
+    }
+
+    /// Many guests get their game over one line of 40 Mbit/s: not as fast as the line alone would
+    /// allow, but nobody is left behind.
+    #[test]
+    fn a_narrow_line_is_shared() {
+        for (guests, size, keeps) in [(20, 2_000_000, 250), (20, 2_000_000, 50), (100, 500_000, 250), (250, 100_000, 250)] {
+            let rate = 5_000_000;
+            let (time, times) = share(guests, size, rate, keeps);
+            let least = (guests * size) as f32 / rate as f32;
+            println!("{guests} guests, {size} bytes each: {:.1} s (the line alone: {least:.1} s), sent {times:.2} times", time.as_secs_f32());
+            assert!(time.as_secs_f32() < 8.0 * least, "{guests}: {time:?}, the line alone needs {least} s");
+        }
     }
 
     #[test]

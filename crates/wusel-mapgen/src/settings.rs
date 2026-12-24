@@ -256,7 +256,7 @@ pub fn about(game: Game) -> Vec<Setting> {
         add("edge", Map, amount(9, 64, (10, 30)), 16.into(), "Width of the sea at the edge of the map");
     }
 
-    let most = if s2 { 8 } else { 20 };
+    let most = wusel_map::doc::MAX_PLAYERS as i32;
     add("players", Players, amount(1, most, (2, 6)), 4.into(), "Number of players");
     add("teams", Players, amount(0, most, (0, 0)), 0.into(), "Number of teams; 0 = everybody alone");
     add("team_layout", Players, choice(&[("together", "Side by side"), ("opposite", "Far apart"), ("mixed", "By chance")], &["together", "opposite", "mixed"]),

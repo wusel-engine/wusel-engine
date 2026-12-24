@@ -7,8 +7,12 @@ use crate::world::{World, flag, ground};
 use std::collections::VecDeque;
 
 pub const SQUARE: i32 = 16;
-/// Tile ids below this are per-owner pseudo tiles of excluded cells.
-pub const FIRST_REAL: u32 = 10;
+/// Tile ids below this are per-owner pseudo tiles of excluded cells: one for every number an
+/// owner can have.
+pub const FIRST_REAL: u32 = u8::MAX as u32 + 1;
+
+/// The bits of [`Tile::ty`] with the owner.
+const OWNER: u32 = 0xFF;
 
 pub const CLASS_LANDING: u32 = 1 << 26;
 pub const CLASS_CATAPULT: u32 = 1 << 27;
@@ -30,7 +34,7 @@ pub struct Tile {
 
 impl Tile {
     pub fn owner(&self) -> u8 {
-        (self.ty & 15) as u8
+        (self.ty & OWNER) as u8
     }
 }
 
@@ -55,8 +59,7 @@ fn cell_type(w: &World, p: Pos) -> Option<u32> {
     if !water && w.flags[i] & flag::BLOCKED != 0 {
         return None;
     }
-    let owner = w.owner[i] as u32;
-    let mut t = owner | (16 << owner);
+    let mut t = w.owner[i] as u32;
     t |= if water { CLASS_WATER } else { CLASS_LAND };
     if props & ground::SLOW != 0 {
         t |= CLASS_SLOW;

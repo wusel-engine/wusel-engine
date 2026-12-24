@@ -174,7 +174,7 @@ impl Game {
             swords += 5; // as the other tribes' computers
         }
         let own = |g: &Game| {
-            g.entities.iter().find_map(|e| match &e.kind {
+            g.entities.of(player).find_map(|e| match &e.kind {
                 Kind::Building(b) if e.owner == player && crate::military::bt::is_tower(b.btype) => Some(e.id),
                 _ => None,
             })
@@ -183,10 +183,9 @@ impl Game {
         if home.is_none() {
             // the temple wants room: something smaller if there is none
             for (btype, ring) in [(set::TEMPLE, 40), (set::FORTRESS, 40), (set::TOWER, 60)] {
-                let id = self.script_add_building(start.x, start.y, player, btype, ring);
-                if id != 0 {
+                home = self.dark_first_house(player, start, btype, ring);
+                if let Some(id) = home {
                     self.add_soldier_to_start_tower(id, BOWMAN);
-                    home = Some(id);
                     break;
                 }
             }
@@ -219,7 +218,7 @@ impl Game {
         let door = home.and_then(|id| self.door_of(id)).unwrap_or(start);
         let soldiers = self
             .entities
-            .iter()
+            .of(player)
             .any(|e| e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == SWORDSMAN && s.visible));
         let people = [
             (SLAVE, slaves),
@@ -244,6 +243,26 @@ impl Game {
         p.mana += mana;
         p.mana_total += mana;
         self.count_dark_land();
+    }
+
+    /// Builds the nearest one to the start that can be walked to from there: not on the island
+    /// next to it.
+    fn dark_first_house(&mut self, player: u8, start: Pos, btype: u16, ring: usize) -> Option<Id> {
+        let land = |g: &Game, c: Pos| if g.world.inside(c) { g.tiling().sector(&g.world, c) } else { 0 };
+        let own = land(self, start);
+        let military = self.is_military_type(self.tribe_of(player), btype);
+        for e in Spiral::get().up_to(ring) {
+            let c = start.offset(e.dx.into(), e.dy.into());
+            // (the start itself can lie in a wood or in the water)
+            if own != 0 && land(self, c) != own {
+                continue;
+            }
+            let id = self.script_building_at(player, btype, c, military);
+            if id != 0 {
+                return Some(id);
+            }
+        }
+        None
     }
 
     // ------------------------------------------------------------ building
@@ -397,7 +416,7 @@ impl Game {
     fn dark_poor(&mut self, player: u8) {
         let price = set::house(set::FARM).map_or(0, |h| h.mana);
         if self.players[usize::from(player) - 1].mana >= price
-            || self.entities.iter().any(|e| {
+            || self.entities.of(player).any(|e| {
                 e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == set::FARM)
             })
             || !self.dark_houses(player).iter().any(|h| crate::military::bt::is_tower(h.1))
@@ -413,7 +432,7 @@ impl Game {
     /// only with somebody in them; id order.
     pub fn dark_houses(&self, player: u8) -> Vec<(Id, u16, Pos)> {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| e.alive && e.owner == player && e.tribe == DARK_TRIBE)
             .filter_map(|e| match &e.kind {
                 Kind::Building(b) if b.site.is_none() => Some((e.id, b.btype, e.pos)),
@@ -732,7 +751,7 @@ impl Game {
         }
         let seats: BTreeSet<Id> = self.dark_seats(owner).into_iter().map(|h| h.0).collect();
         let mut best: Option<(u8, i32, Id)> = None;
-        for e in self.entities.iter().filter(|e| e.alive && e.owner == owner && e.tribe == DARK_TRIBE) {
+        for e in self.entities.of(owner).filter(|e| e.alive && e.owner == owner && e.tribe == DARK_TRIBE) {
             let Kind::Building(b) = &e.kind else { continue };
             let n = load.get(&e.id).copied().unwrap_or(0);
             let d = e.pos.dist(pos);
