@@ -267,13 +267,15 @@ def land(src):
         for what in ("", "-shadow"):
             im, extra = small(Image.open(f"{src}/{name}{what}.png"))
             im.save(f"{folder}/{name}{what}.png", optimize=True, **extra)
-    rows = "".join("    &[\n" + "".join(
-        f"        Picture::new(include_bytes!(\"../pictures/land/{thing}{stage}{what}.png\"), "
+    # (a table for each thing: a constant must not borrow what is decoded later)
+    tables = "".join(f"#[rustfmt::skip]\nstatic {thing.upper()}: [Picture; {2 * stages}] = [\n" + "".join(
+        f"    Picture::new(include_bytes!(\"../pictures/land/{thing}{stage}{what}.png\"), "
         f"[{', '.join(map(str, about[f'{thing}{stage}'][key]))}], {str(bool(what)).lower()}),\n"
-        for stage in range(stages) for what, key in (("", "plant"), ("-shadow", "shadow"))) + "    ],\n" for thing, stages in LAND.items())
+        for stage in range(stages) for what, key in (("", "plant"), ("-shadow", "shadow"))) + "];\n\n" for thing, stages in LAND.items())
+    rows = "".join(f"    &{thing.upper()},\n" for thing in LAND)
     with open(f"{CRATE}/src/land_table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\nuse crate::Picture;\n\n"
-                f"/// For each thing its stages, each with its shadow.\n#[rustfmt::skip]\npub static LAND: [&[Picture]; {len(LAND)}] = [\n{rows}];\n")
+                f"{tables}/// For each thing its stages, each with its shadow.\npub static LAND: [&[Picture]; {len(LAND)}] = [\n{rows}];\n")
 
 
 def rust(kind):
