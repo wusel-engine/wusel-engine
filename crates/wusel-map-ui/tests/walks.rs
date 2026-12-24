@@ -295,7 +295,9 @@ fn players_with_tribe_and_team() {
     p.click(id("team:0"));
     p.click(id("who:1"));
     let places = p.desk.doc().info().setups[0].places.clone();
-    assert_eq!((places[0].0, places[1].1), (2, 1), "{places:?}");
+    assert_eq!((places[0].0, places[1]), (1, (1, 1)), "{places:?}");
+    // two in the second team of the file, which is how the game counts them
+    assert_eq!(p.texts().iter().filter(|t| t.contains("Team 2")).count(), 2, "{:?}", p.texts());
     p.click(id("start:1"));
     let at = p.land(0.1, 0.1);
     p.press(MouseButton::Left, at);

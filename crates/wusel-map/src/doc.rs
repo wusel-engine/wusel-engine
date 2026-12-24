@@ -53,6 +53,12 @@ impl Game {
         !self.has_rings()
     }
 
+    /// The number of the first team in its files. With 0 everybody is in a
+    /// team, with 1 those with a 0 have none.
+    pub fn first_team(self) -> u8 {
+        u8::from(matches!(self, Game::S1 | Game::S2))
+    }
+
     /// Every row starts half a point left of the row above it, so that a
     /// whole map is a parallelogram on the screen.
     pub fn is_slanted(self) -> bool {
@@ -264,7 +270,8 @@ pub struct Player {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Setup {
     pub name: String,
-    /// For every player the team, and who may take the place (see [`slot`]).
+    /// For every player the team (see [`Game::first_team`]), and who may take
+    /// the place (see [`slot`]).
     pub places: Vec<(u8, u8)>,
 }
 

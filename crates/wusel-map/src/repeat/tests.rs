@@ -185,6 +185,16 @@ fn teams_of_every_copy() {
     assert_eq!(out.info.title, "Isle 2 × 1");
 }
 
+/// In the games that count teams from 1 a 0 is nobody's team, in every copy.
+#[test]
+fn whoever_has_no_team_has_none_in_any_copy() {
+    let mut doc = Document::new(Game::S1, 0, 64, 64).unwrap();
+    doc.info.players = vec![crate::doc::Player::default(); 3];
+    doc.info.setups = vec![Setup { name: String::new(), places: vec![(0, 0), (1, 0), (1, 0)] }];
+    let out = document(&doc, Repeat::new(2, 1)).unwrap().doc;
+    assert_eq!(out.info.setups[0].places, [(0, 0), (1, 0), (1, 0), (0, 0), (3, 0), (3, 0)]);
+}
+
 /// The land of an island of Settlers II reaches every copy, and everything
 /// is still the same in each.
 #[test]

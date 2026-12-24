@@ -358,6 +358,9 @@ fn teams() {
         let map = make(&r);
         let lands = lands(&map.doc);
         assert_eq!(map.doc.info().setups.len(), 2);
+        for s in &map.doc.info().setups {
+            assert_eq!(s.places.iter().map(|p| p.0).min(), Some(game.first_team()), "{game:?}: {s:?}");
+        }
         for p in 0..6 {
             for q in 0..p {
                 let together = match n {

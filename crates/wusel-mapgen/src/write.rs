@@ -339,12 +339,14 @@ fn info(plan: &Plan, set: &Values, recipe: &Recipe) -> Info {
         texts: vec![Text { kind: TextKind::Description, language: "*".into(), text: about }],
         ..Info::default()
     };
+    // (the first generator counted from 1 for all games)
+    let first = if recipe.generator < 2 { 1 } else { plan.space.game.first_team() };
     let places = |team: &dyn Fn(usize) -> u8| (0..plan.starts.len()).map(|p| (team(p), slot::OPEN)).collect();
     if teams > 1 {
-        info.setups.push(Setup { name: "Teams".into(), places: places(&|p| plan.teams[p]) });
+        info.setups.push(Setup { name: "Teams".into(), places: places(&|p| plan.teams[p] - 1 + first) });
     }
     if plan.starts.len() > 1 {
-        info.setups.push(Setup { name: "Everybody alone".into(), places: places(&|p| p as u8 + 1) });
+        info.setups.push(Setup { name: "Everybody alone".into(), places: places(&|p| p as u8 + first) });
     }
     info.start_goods = match set.word("start_goods") {
         "few" => StartGoods::Few,

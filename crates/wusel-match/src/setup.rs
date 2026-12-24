@@ -506,8 +506,10 @@ impl Setup {
             Some(Tribe { game: GameId::S4, number })
         });
         let mut s = Setup::new(Map { game: GameId::S4, name: title.into(), checksum: 0 }, tribes.collect(), host, games);
+        // (random maps of older versions begin with the second team)
+        let least = of_map.slots.iter().map(|s| s.team).min().filter(|_| !of_map.campaign).unwrap_or(1).max(1) - 1;
         for (p, slot) in s.places.iter_mut().zip(&of_map.slots) {
-            p.team = slot.team;
+            p.team = slot.team - least;
         }
         s.goods = of_map.start_resources.clamp(1, 3);
         Ok(s)

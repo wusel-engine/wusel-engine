@@ -160,6 +160,7 @@ pub(crate) fn text_of(doc: &Document, kind: TextKind, language: &str) -> String 
 
 /// The first choice of teams, with a place for every player.
 fn setup(ed: &mut Editor, f: impl FnOnce(&mut Setup)) {
+    let first = ed.doc().ground().first_team();
     ed.edit_info("players", |i| {
         if i.setups.is_empty() {
             i.setups.push(Setup::default());
@@ -167,7 +168,7 @@ fn setup(ed: &mut Editor, f: impl FnOnce(&mut Setup)) {
         let n = i.players.len();
         let s = &mut i.setups[0];
         for p in s.places.len()..n {
-            s.places.push((p as u8 + 1, slot::OPEN));
+            s.places.push((p as u8 + first, slot::OPEN));
         }
         f(s);
     });
@@ -450,10 +451,13 @@ impl Desk {
                 self.ed.edit_info("players", |i| i.players[p].tribe = t);
                 self.close_top();
             }
-            Do::Team(p) => setup(&mut self.ed, |s| {
-                let most = s.places.len().min(8) as u8;
-                s.places[p].0 = if s.places[p].0 >= most { 0 } else { s.places[p].0 + 1 };
-            }),
+            Do::Team(p) => {
+                let first = self.ed.doc().ground().first_team();
+                setup(&mut self.ed, |s| {
+                    let last = s.places.len().min(8) as u8 - 1 + first;
+                    s.places[p].0 = if s.places[p].0 >= last { 0 } else { s.places[p].0 + 1 };
+                });
+            }
             Do::Who(p) => setup(&mut self.ed, |s| s.places[p].1 = (s.places[p].1 + 1) % 3),
             Do::Start(p) => {
                 let at = self.ed.doc().info().players[p].start.and_then(|(x, y)| self.ed.grid().index(x, y));

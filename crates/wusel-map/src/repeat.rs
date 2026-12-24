@@ -339,7 +339,7 @@ pub fn document_for(doc: &Document, repeat: Repeat, players: usize) -> Result<Re
     out.unknown = Vec::new();
     lay(doc, &layout, players, &mut out);
     put(doc, &layout, players, &mut out);
-    out.info = info(&doc.info, &layout, players);
+    out.info = info(&doc.info, &layout, players, doc.ground().first_team());
     out.original.version = doc.original.version;
     out.original.parts = doc.original.parts.iter().filter(|p| p.data.is_none()).cloned().collect();
     let joined = match &shore {
@@ -437,7 +437,7 @@ fn put(doc: &Document, layout: &Layout, players: usize, out: &mut Document) {
 }
 
 /// Players, teams and places of all copies.
-fn info(old: &Info, layout: &Layout, players: usize) -> Info {
+fn info(old: &Info, layout: &Layout, players: usize, first_team: u8) -> Info {
     let copies = layout.copies();
     let mut out = Info {
         title: title(&old.title, layout.repeat),
@@ -457,9 +457,12 @@ fn info(old: &Info, layout: &Layout, players: usize) -> Info {
     }
     for s in &old.setups {
         // teams of different copies have nothing to do with each other
-        let team = |n: usize| s.places.get(n).copied().unwrap_or((n as u8, 0));
+        let team = |n: usize| s.places.get(n).copied().unwrap_or((n as u8 + first_team, 0));
         let teams = (0..players).map(|n| team(n).0).max().map_or(1, |t| usize::from(t) + 1);
-        let place = |copy: usize, n: usize| (u8::try_from(copy * teams + usize::from(team(n).0)).unwrap_or(u8::MAX), team(n).1);
+        let place = |copy: usize, n: usize| match team(n) {
+            (0, who) if first_team > 0 => (0, who),
+            (t, who) => (u8::try_from(copy * teams + usize::from(t)).unwrap_or(u8::MAX), who),
+        };
         let places = (0..room).flat_map(|c| (0..players).map(move |n| (c, n))).map(|(c, n)| place(c, n));
         out.setups.push(Setup { name: s.name.clone(), places: places.collect() });
     }

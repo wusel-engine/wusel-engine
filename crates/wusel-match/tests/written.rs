@@ -83,6 +83,29 @@ fn begin(path: &Path, game: Game, book: &Rulebook) -> (Match, usize) {
     (s.begin(&map, Some(path), book, 5).unwrap(), players)
 }
 
+/// The teams of a random map in the lobby are the first, the second and so on, whichever version
+/// has made it.
+#[test]
+fn teams_begin_with_the_first() {
+    for (generator, first) in [(1, 1), (wusel_mapgen::GENERATOR, 0)] {
+        for (teams, wanted) in [("2", [1, 1, 2, 2]), ("0", [1, 2, 3, 4])] {
+            let mut r = Recipe::new(Game::S4, "teams");
+            for (key, value) in [("size", "192"), ("players", "4"), ("teams", teams)] {
+                r.set_text(key, value).unwrap();
+            }
+            r.generator = generator;
+            let doc = wusel_mapgen::generate(&r).unwrap().doc;
+            assert_eq!(doc.info().setups[0].places.iter().map(|p| p.0).min(), Some(first));
+            let path = file(&doc, &format!("teams-{generator}-{teams}"));
+            let map = MapData::open(GameId::S4, &path).unwrap();
+            let s = Setup::for_map(&map, "Teams", "Host", Vec::new()).unwrap();
+            let mut all: Vec<u8> = s.places.iter().map(|p| p.team).collect();
+            all.sort_unstable();
+            assert_eq!(all, wanted, "generator {generator}, {teams} teams");
+        }
+    }
+}
+
 /// How many have a first building.
 fn at_home(m: &Match) -> usize {
     (1..=m.players()).filter(|&n| m.samples()[usize::from(n) - 1][wusel_match::chronicle::Number::Land as usize] > 0).count()

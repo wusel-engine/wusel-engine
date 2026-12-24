@@ -941,10 +941,11 @@ impl Desk {
         }
         columns.push(column(&self.words, "column-team", 0.8, 130.0, 1));
         columns.push(column(&self.words, "column-who", 1.0, 170.0, 2));
+        let first = game.first_team();
         let mut rows = Vec::new();
         for (n, player) in players.iter().enumerate() {
             let [r, g, b] = owner_color(n as u8 + 1);
-            let (team, who) = setup.places.get(n).copied().unwrap_or((n as u8 + 1, slot::OPEN));
+            let (team, who) = setup.places.get(n).copied().unwrap_or((n as u8 + first, slot::OPEN));
             let name = self.player_name(n as u8 + 1);
             let press = |desk: &mut Desk, key: &str, name: String, d: Do| {
                 let id = desk.does(&format!("{key}:{n}"), d);
@@ -956,7 +957,9 @@ impl Desk {
                 let tribe = if player.tribe.is_empty() { self.words.say("map-tribe-any") } else { self.words.name(&player.tribe) };
                 cells.push(press(self, "tribe", tribe, Do::Tribe(n)));
             }
-            let team = if team == 0 { self.words.say("map-team-none") } else { self.words.fill("map-team", &[("n", &team.to_string())]) };
+            // (a number the game does not know is that of its first team)
+            let team = if first == 0 && usize::from(team) > players.len().max(8) { 0 } else { team };
+            let team = if team < first { self.words.say("map-team-none") } else { self.words.fill("map-team", &[("n", &(u32::from(team - first) + 1).to_string())]) };
             cells.push(press(self, "team", team, Do::Team(n)));
             let who = self.words.say(["map-who-open", "map-who-human", "map-who-computer"][usize::from(who).min(2)]);
             cells.push(press(self, "who", who, Do::Who(n)));
