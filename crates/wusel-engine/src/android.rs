@@ -88,6 +88,19 @@ fn read_places() {
     log::info!("looked for the games in {:?}", begun.elapsed());
 }
 
+/// A property of the system (`adb shell setprop`), if it is set.
+fn property(name: &std::ffi::CStr) -> Option<String> {
+    unsafe extern "C" {
+        fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> std::ffi::c_int;
+    }
+    // (PROP_VALUE_MAX, with the zero at the end)
+    let mut value = [0u8; 92];
+    // SAFETY: both end with a zero, and there is room for the longest value
+    let n = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr().cast()) };
+    let n = usize::try_from(n).ok().filter(|n| *n > 0)?;
+    Some(String::from_utf8_lossy(value.get(..n)?).into_owned())
+}
+
 /// Run the game in the activity of `app` (a platform's own `android_main`
 /// installs its `Platform` first, then calls this).
 pub fn main(app: AndroidApp) {
@@ -112,6 +125,9 @@ pub fn main(app: AndroidApp) {
         }
         if let Some(p) = app.external_data_path() {
             std::env::set_var("WUSEL_EXTERNAL", &p);
+        }
+        if property(c"debug.wusel.places").is_some_and(|v| v != "0") {
+            std::env::set_var("WUSEL_PLACES", "1");
         }
     }
     // the platform's start (a launcher's extras become arguments)

@@ -698,6 +698,31 @@ impl Ui {
         (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.target(l, self.layers[l].tree.find(id)?)))
     }
 
+    /// Everything in view that can be pressed on what lies uppermost, and where. Rows of a list
+    /// by their own names.
+    pub fn places(&self) -> Vec<(Id, Rect)> {
+        let Some(l) = (0..self.layers.len()).rev().find(|l| self.is_seen(*l)) else { return Vec::new() };
+        let t = &self.layers[l].tree;
+        let mut out = Vec::new();
+        for (i, it) in t.items.iter().enumerate().filter(|(_, it)| it.can_focus()) {
+            let view = self.seen_in(l, i);
+            let mut take = |id: Id, r: Rect| {
+                let (x, y) = r.center();
+                if view.contains(x, y) {
+                    out.push((id, r));
+                }
+            };
+            match &it.node.kind {
+                Kind::Rows(r) => {
+                    let row = |n: usize| Some((*r.ids.get(n)?, self.spot_rect(l, Spot { id: it.node.id, index: n })?));
+                    (0..r.count).filter_map(row).for_each(|(id, r)| take(id, r));
+                }
+                _ => take(it.node.id, self.target(l, i)),
+            }
+        }
+        out
+    }
+
     /// Where something of the interface is: plates and whatever can be used, the outermost only.
     /// Beside them lies what the application draws there (`Backdrop::Clear`). A sheet for
     /// everybody covers everything.

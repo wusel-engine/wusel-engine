@@ -16,6 +16,7 @@ mod ground;
 pub(crate) mod leave;
 mod library;
 mod pictures;
+mod places;
 mod platform;
 pub mod playback;
 mod monkey;
@@ -174,6 +175,7 @@ pub struct Home {
     asked: Option<folders::Asked>,
     /// The window is there, with sound and devices.
     awake: bool,
+    places: Option<places::Places>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -376,6 +378,7 @@ impl Home {
             arriving: false,
             asked: folders::left_open(),
             awake: false,
+            places: places::Places::wanted(),
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -803,6 +806,9 @@ impl Home {
         self.paint.draw(&mut pass);
         drop(pass);
         gpu.queue.submit([enc.finish()]);
+        if let Some(p) = &mut self.places {
+            p.tell(&self.menu, &self.ui);
+        }
     }
 }
 
