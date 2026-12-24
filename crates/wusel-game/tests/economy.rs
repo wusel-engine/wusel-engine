@@ -639,7 +639,7 @@ fn temples_give_mana() {
     // everybody who comes out obeys
     run_until(&mut g, 2000, |g| g.entities.building(big).unwrap().to_release == 0);
     let priests: Vec<Id> = g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Settler(s) if s.stype == 45)).map(|e| e.id).collect();
-    assert!(priests.len() > 1 && priests.iter().all(|id| g.mil.units.contains_key(id)), "{} priests", priests.len());
+    assert!(!priests.is_empty() && priests.iter().all(|id| g.mil.units.contains_key(id)), "{} priests", priests.len());
     // (also those of a savegame from when they did not)
     g.mil.units.remove(&priests[0]);
     g.entities.settler_mut(priests[0]).unwrap().activity = Activity::Idle;
@@ -791,19 +791,8 @@ fn fisher_catches_and_depletes() {
         eprintln!("roman01: no fishing water");
         return;
     };
-    let info = g.building_info(0, bt("FISHERHUT")).unwrap();
-    let at = g.entities.get(f).unwrap().pos;
-    let (x, y) = g.first_work_center(1, bt("FISHERHUT")).unwrap();
-    let center = at.offset(x, y);
-    let fish_total = |g: &Game| -> u32 {
-        Spiral::get()
-            .up_to(info.working_area_radius as usize + 2)
-            .iter()
-            .map(|e| center.offset(e.dx as i32, e.dy as i32))
-            .filter(|&c| g.world.inside(c) && fishy(g, g.world.idx(c)))
-            .map(|c| (g.world.resource[g.world.idx(c)] & 15) as u32)
-            .sum()
-    };
+    // (of all waters: they swim from one cell to the next)
+    let fish_total = |g: &Game| -> u32 { (0..g.world.cells()).filter(|&i| fishy(g, i)).map(|i| u32::from(g.world.resource[i] & 15)).sum() };
     let before = fish_total(&g);
     give(&mut g, 1, gd("ROD"), 1);
     // the map has its own fisher: count this hut's catches

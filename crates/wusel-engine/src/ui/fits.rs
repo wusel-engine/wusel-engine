@@ -112,6 +112,18 @@ impl Ui {
     }
 }
 
+const DARK: u8 = wusel_game::military::DARK_TRIBE;
+
+/// Player 1 plays the Dark Tribe.
+fn dark_game(dir: &std::path::Path, rules: &std::sync::Arc<wusel_game::rules::Rules>) -> Option<Game> {
+    let map = wusel_game::randmap::open_map(&dir.join("Map/Multiplayer/Rush Me.map")).ok()?;
+    let mut setup = wusel_game::script::GameSetup::from_map(&map);
+    setup.tribes = vec![0; setup.slots.len()];
+    setup.tribes[0] = DARK;
+    let g = Game::from_map_with(&map, rules.clone(), setup).ok()?;
+    g.dark_playable(1).then_some(g)
+}
+
 /// A game in which player 1 has one of everything, and where.
 fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
     let start = g.players[0].start;
@@ -198,9 +210,14 @@ fn nothing_of_ours_lies_on_something_else() {
     // fault -> where first, how often
     let mut faults: BTreeMap<String, (String, usize)> = BTreeMap::new();
     let (mut pages, mut lines) = (0, 0);
-    for tribe in [0, 1, 2, 4] {
+    for tribe in [0, 1, 2, 4, DARK] {
         let mut g = Game::from_map(&map, rules.clone()).unwrap();
         g.players[0].tribe = tribe;
+        if tribe == DARK {
+            // (its own pages and orders, on a map made for one's own choice)
+            let Some(dark) = dark_game(&dir, &rules) else { continue };
+            g = dark;
+        }
         g.tweaks.stock_targets = true;
         let (houses, groups) = everything(&mut g);
         assert!(houses.len() > 40, "{} houses", houses.len());
@@ -210,7 +227,7 @@ fn nothing_of_ours_lies_on_something_else() {
         g.step(&[(1, Command::SetTarget { player: 1, good: wusel_game::ids::good::BOARD, amount: 25 })]);
         let sites = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Building(b) if b.site.is_some()) && e.owner == 1).map(|e| e.id);
         let houses: Vec<u32> = houses.iter().copied().chain(sites).collect();
-        let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        let mut ui = Ui::new(&dir, tribe, g.rules().names()).unwrap();
         for (lang, _) in crate::tr::CATALOGS {
             crate::tr::SPOKEN.set(Some(lang));
             for every in 1..=3 {
