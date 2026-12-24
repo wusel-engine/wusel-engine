@@ -244,7 +244,10 @@ impl Session {
     }
 
     fn go_on(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
-        *acc += ms.min(1000.0);
+        // (whoever watches counts the time at the speed they chose)
+        if !self.is_replay() {
+            *acc += ms.min(1000.0);
+        }
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
