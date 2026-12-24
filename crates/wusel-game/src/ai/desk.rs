@@ -7,7 +7,6 @@ use super::PlayerAi;
 use crate::game::{Command, Game};
 use crate::rng::Rand16;
 use std::ops::Deref;
-use wusel_threads::pool;
 
 /// The match to look at (everything of [`Game`] can be asked for, nothing changed), chance and
 /// paper.
@@ -67,7 +66,7 @@ impl Game {
     pub(super) fn ai_think(&mut self, mut thinkers: Vec<(u8, PlayerAi)>) {
         let game = &*self;
         let mut papers: Vec<_> = thinkers.iter_mut().map(|(player, notes)| (*player, notes, Vec::new())).collect();
-        pool::each(&mut papers, |_, (player, notes, orders)| {
+        wusel_threads::pool::each(&mut papers, |_, (player, notes, orders)| {
             let mut desk = Desk::new(game, game.ai_chance(*player));
             notes.think(&mut desk, *player);
             *orders = desk.orders;

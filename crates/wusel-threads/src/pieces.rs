@@ -96,8 +96,10 @@ impl<T: Clone + PartialEq, const SIZE: usize> Pieces<T, SIZE> {
 
     /// Shares the pieces with `other` that are the same there.
     pub fn share(&mut self, other: &Self) {
-        for (a, b) in self.pieces.iter_mut().zip(&other.pieces) {
-            if !Arc::ptr_eq(a, b) && a == b {
+        // (what the last piece is filled up with does not matter)
+        let own = |n: usize| if self.len == other.len { (self.len - n * SIZE).min(SIZE) } else { SIZE };
+        for (n, (a, b)) in self.pieces.iter_mut().zip(&other.pieces).enumerate() {
+            if !Arc::ptr_eq(a, b) && a[..own(n)] == b[..own(n)] {
                 *a = b.clone();
             }
         }
