@@ -18,6 +18,8 @@ def flat(name, w, h, build_, scale=1.0, margin=14):
     material("night_", [(24, 34, 46), (38, 52, 68), (60, 78, 96)], (.45, .45, .035), 6, (.25, .7), .35, .7, crevice=.4)
     material("red_", [(120, 18, 14), (176, 32, 24), (212, 62, 44)], (.45, .45, .035), 6, (.25, .7), .35, .7, crevice=.4)
     material("dark_", [(44, 24, 12), (82, 48, 24), (124, 78, 42)], (.5, .5, .05), 6, (.25, .7), .6, .8, crevice=.6)
+    material("honey_", [(206, 146, 44), (242, 190, 82), (252, 216, 128)], (.45, .45, .035), 6, (.25, .7), .35, .85, crevice=.4)
+    material("paper_", [(222, 200, 152), (240, 224, 184), (248, 238, 208)], (.03, .03, .03), 7, (.25, .75), .12, .9, crevice=.15)
     material("green_", [(58, 92, 30), (84, 124, 42), (112, 154, 62)], (.45, .45, .035), 6, (.25, .7), .3, .7, crevice=.4)
     material("bronze", [(112, 70, 24), (164, 108, 44), (206, 150, 76)], (.12, .12, .12), 3, (.1, .9), .08, .38, .55, crevice=.8)
     build_(w, h)
@@ -112,8 +114,92 @@ def choice(w, h):
         piece("dark", [(x - s * 4, -5, h / 2 - 7), (x - s * 4, -5, h / 2 + 7), (x + s * 6.4, -5, h / 2)], [(0, 1, 2) if s < 0 else (0, 2, 1)], vary=0)
 
 
-for n, f, w, h in (("big", big("paint_"), 300, 92), ("big-red", big("red_"), 300, 92), ("big-gold", big("paint_", "gilt"), 300, 92), ("big-gold-red", big("red_", "gilt"), 300, 92), ("small", small("paint_"), 200, 46), ("small-red", small("red_"), 200, 46), ("small-dark", small("night_"), 200, 46), ("post", post, 9, 90),
-                   ("on", switch(True), 96, 46), ("off", switch(False), 96, 46), ("knob", knob, 46, 46), ("rail", rail, 260, 22), ("choice", choice, 320, 50)):
-    if len(sys.argv) and not any(k.startswith("only=") for k in sys.argv) or n in next((k[5:].split(",") for k in sys.argv if k.startswith("only=")), []):
-        flat(n, w, h, f, 2.0)
+def panel(w, h):
+    """The board a page is written on: long planks between two posts, iron at the corners."""
+    core("dark", 4, 6, w - 4, 9, 4, h - 4)
+    boards_("paint_", w - 12, h - 8, max(1, round(h / 74)), 3, 4, [(.95, .945, .93), (.93, .925, .91), (.965, .96, .95)], 0, 6)
+    for z in (-4, h - 8):
+        box("dark_", (-6, -4, z), (0, 10, 0), (0, 0, 12), (w + 12, 0, 0), 2.4, .3, vary=.05)
+    for x in (-3, w - 9):
+        box("dark_", (x, -3, 2), (12, 0, 0), (0, 9, 0), (0, 0, h - 4), 2.2, .3, vary=.05)
+    for x, s in ((-3, 1), (w + 3, -1)):
+        for z, t in ((-3, 1), (h + 3, -1)):
+            box("iron", (x - s * 3, -6, z - t * 3), (s * 30, 0, 0), (0, 2.4, 0), (0, 0, t * 13), .9, .1, vary=.05)
+            for e in (5, 20):
+                rock("iron", (x + s * e, -7, z + t * 3.4), (2.5, 1.7, 2.5), 1, 0, tint=(1.4, 1.4, 1.4), vary=0)
+
+
+def plank(paint, tint=(1, 1, 1), wide=1):
+    """A row: one plank without ends; its grain does not repeat for 1400 pixels."""
+    def f(w, h):
+        core("dark", -30, 4, w + 30, 6, -2, h + 2)
+        box(paint, (-30, 0, .5), (0, 4, 0), (0, 0, h - 1), (w + 60, 0, 0), 1.6, .1, tint=tint, vary=0)
+    return f
+
+
+def slip(paint):
+    """A plain button: a planed board with two nails."""
+    def f(w, h):
+        box(paint, (0, 0, 0), (0, 6, 0), (0, 0, h), (w, 0, 0), 2.6, .2, vary=0)
+        nails([(7, h / 2), (w - 7, h / 2)])
+    return f
+
+
+def card(paint, frame):
+    """A framed little picture: only the frame and the board below; the picture is laid into it."""
+    def f(w, h):
+        box(paint, (3, 2, 3), (0, 4, 0), (0, 0, h - 6), (w - 6, 0, 0), .8, .1, vary=0)
+        for z in (0, h - 7):
+            box(frame, (-2, -2, z), (0, 7, 0), (0, 0, 7), (w + 4, 0, 0), 1.6, .2, vary=.05)
+        for x in (0, w - 7):
+            box(frame, (x, -1, 1), (7, 0, 0), (0, 6, 0), (0, 0, h - 2), 1.5, .2, vary=.05)
+        nails([(3.5, 3.5), (3.5, h - 3.5), (w - 3.5, 3.5), (w - 3.5, h - 3.5)])
+    return f
+
+
+def sheet_(w, h):
+    """Paper that is nailed on, its edge a little torn."""
+    n = 60
+    pts = []
+    for (ax, az), (bx, bz) in (((0, 0), (w, 0)), ((w, 0), (w, h)), ((w, h), (0, h)), ((0, h), (0, 0))):
+        for i in range(n):
+            t = i / n
+            nx, nz = (bz - az), -(bx - ax)
+            k = (noise.noise(((ax + (bx - ax) * t) * .06, (az + (bz - az) * t) * .06, 3)) * 2.4 + r(-.5, .5)) / max(w, h)
+            pts.append(V((ax + (bx - ax) * t + nx * k, 1.4 + 1.0 * noise.noise((t * 6, ax * .01, 1)), az + (bz - az) * t + nz * k)))
+    c = V((w / 2, 1.2, h / 2))
+    m = len(pts)
+    inner = [c + (p - c) * .985 for p in pts]
+    piece("paper_", pts + inner + [c], [(i, (i + 1) % m, m + (i + 1) % m, m + i) for i in range(m)] + [(m + i, m + (i + 1) % m, 2 * m) for i in range(m)], [V((1, 0, 0)), V((0, 1, 0)), V((0, 0, 1))], V((0, 0, 0)), vary=0)
+    nails([(9, 9), (w - 9, 9), (9, h - 9), (w - 9, h - 9)])
+
+
+def groove(w, h):
+    """A field to write in: cut into the wood."""
+    box("dark_", (0, 0, 0), (0, 5, 0), (0, 0, h), (w, 0, 0), 2.6, .1, vary=0, tint=(.9, .85, .8))
+    box("dark", (5, -.6, 5), (w - 10, 0, 0), (0, 2, 0), (0, 0, h - 10), 1.4, 0, vary=0)
+
+
+def bubble(w, h):
+    """Slate for small hints."""
+    box("night_", (0, 0, 0), (0, 5, 0), (0, 0, h), (w, 0, 0), 5, .2, vary=0, tint=(.7, .72, .78))
+
+
+def disc_(w, h):
+    """A ground for the colour of a person: it is tinted by the page."""
+    AT.append(Matrix.Translation((w / 2, 2, h / 2)) @ Matrix.Rotation(math.radians(90), 4, "X"))
+    lathe("lime", [(w * .44, 0), (w * .46, 2), (w * .44, 4), (.1, 5)], 44, vary=0, tint=(1.3, 1.3, 1.3))
+    AT.pop()
+
+
+ALL = dict(big=(big("paint_"), 300, 92), big_red=(big("red_"), 300, 92), big_gold=(big("paint_", "gilt"), 300, 92), big_gold_red=(big("red_", "gilt"), 300, 92), small=(small("paint_"), 200, 46), small_red=(small("red_"), 200, 46),
+           small_dark=(small("night_"), 200, 46), post=(post, 9, 90), on=(switch(True), 96, 46), off=(switch(False), 96, 46), knob=(knob, 46, 46), rail=(rail, 260, 22), choice=(choice, 320, 50),
+           panel=(panel, 700, 460), plank0=(plank("paint_"), 700, 48), plank1=(plank("paint_", (.965, .955, .94)), 700, 48), plank2=(plank("paint_", (1.03, 1.02, 1.0)), 700, 48), plank3=(plank("paint_", (.985, .965, .935)), 700, 48),
+           plank_gold=(plank("paint_", (1.12, .90, .46)), 700, 48), plank_red=(plank("red_"), 700, 48), slip=(slip("paint_"), 220, 44), slip_gold=(slip("honey_"), 220, 44), slip_red=(slip("red_"), 220, 44),
+           card=(card("paint_", "dark_"), 200, 190), card_gold=(card("honey_", "gilt"), 200, 190), card_red=(card("red_", "dark_"), 200, 190), sheet=(sheet_, 420, 320), groove=(groove, 240, 44), bubble=(bubble, 200, 60))
+only = next((k[5:].split(",") for k in sys.argv if k.startswith("only=")), None)
+for n, (f, w, h) in ALL.items():
+    n = n.replace("_", "-")
+    if not only or n in only:
+        flat(n, w, h, f, 2.0, margin=0 if n.startswith("plank") else 14)
         print("made", n, flush=True)
