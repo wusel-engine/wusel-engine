@@ -148,8 +148,8 @@ fn keep(file: &Path, all: &[(Pic, Picture)]) {
     let write = || -> std::io::Result<()> {
         let dir = file.parent().unwrap_or(Path::new("."));
         wusel_files::replace(file, &pack(all))?;
-        // those of older versions go, and the oldest sizes
-        let mut others: Vec<_> = std::fs::read_dir(dir)?.flatten().filter(|e| e.path() != file && !wusel_files::unfinished(&e.path())).collect();
+        // those of older versions go, and the oldest sizes (not what another program is writing)
+        let mut others: Vec<_> = std::fs::read_dir(dir)?.flatten().map(|e| (e.path(), e)).filter(|(p, _)| p != file && (!wusel_files::unfinished(p) || wusel_files::left_behind(p))).map(|(_, e)| e).collect();
         others.sort_by_key(|e| std::cmp::Reverse(e.metadata().and_then(|m| m.modified()).ok()));
         let of_this = |e: &std::fs::DirEntry| {
             let name = e.file_name();
@@ -272,11 +272,17 @@ mod tests {
         for old in ["0.0.1-0-2-0.pictures", "0.0.1-0-2-0.77.new"] {
             std::fs::write(dir.join(old), "old").unwrap();
         }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        std::fs::File::options().write(true).open(dir.join("0.0.1-0-2-0.77.new")).unwrap().set_modified(long_ago).unwrap();
+        let of_another = dir.join("0.0.1-0-2-1.pictures.new");
+        std::fs::write(&of_another, "half").unwrap();
         let names: Vec<_> = (0..KEPT + 3).map(|n| dir.join(format!("{}{n}.pictures", program()))).collect();
         for f in &names {
             keep(f, &some());
             assert_eq!(read(f), Some(some()));
         }
+        assert!(of_another.exists(), "another program is writing it");
+        std::fs::remove_file(of_another).unwrap();
         let left = std::fs::read_dir(&dir).unwrap().count();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(left, KEPT);

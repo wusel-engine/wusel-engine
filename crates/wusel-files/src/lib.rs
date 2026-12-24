@@ -38,7 +38,7 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
-/// Whether this is a file that somebody is still writing (or has left behind).
+/// Whether this is a file that somebody is still writing (or has left behind: [`left_behind`]).
 pub fn unfinished(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).and_then(|e| e.strip_prefix(ENDING)).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -50,7 +50,7 @@ fn beside(path: &Path) -> Result<(File, PathBuf)> {
         let mut name = path.file_name().ok_or(ErrorKind::InvalidInput)?.to_owned();
         name.push(if n == 0 { format!(".{ENDING}") } else { format!(".{ENDING}{n}") });
         let new = path.with_file_name(name);
-        if left_behind(&new) {
+        if old(&new) {
             _ = std::fs::remove_file(&new);
         }
         match OpenOptions::new().write(true).create_new(true).open(&new) {
@@ -63,8 +63,12 @@ fn beside(path: &Path) -> Result<(File, PathBuf)> {
     Err(last)
 }
 
-/// Of a program that ended in the middle.
-fn left_behind(new: &Path) -> bool {
+/// Whether this is an unfinished file of a program that ended in the middle, which can go.
+pub fn left_behind(path: &Path) -> bool {
+    unfinished(path) && old(path)
+}
+
+fn old(new: &Path) -> bool {
     let date = new.metadata().and_then(|m| m.modified()).ok();
     date.and_then(|d| d.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(3600))
 }
@@ -124,6 +128,22 @@ mod tests {
         std::fs::create_dir_all(file.join("full")).unwrap();
         assert!(replace(&file, b"text").is_err());
         assert_eq!(folder.names(), ["a.json"]);
+    }
+
+    #[test]
+    fn unfinished_files_go_when_they_are_old() {
+        let folder = Folder::new("old");
+        let file = folder.0.join("a.json");
+        replace(&file, b"1").unwrap();
+        for (name, hours) in [("a.json.new", 2), ("a.json.new1", 0), ("b.json", 2)] {
+            let f = File::create(folder.0.join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600 * hours)).unwrap();
+        }
+        let gone: Vec<_> = folder.names().into_iter().filter(|n| left_behind(&folder.0.join(n))).collect();
+        assert_eq!(gone, ["a.json.new"]);
+        // the old one is in nobody's way, the new one is somebody else's
+        replace(&file, b"2").unwrap();
+        assert_eq!(folder.names(), ["a.json", "a.json.new1", "b.json"]);
     }
 
     #[test]
