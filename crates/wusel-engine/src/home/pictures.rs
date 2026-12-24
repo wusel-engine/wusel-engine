@@ -4,10 +4,13 @@
 //! scroll through hundreds of maps.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
 use wusel_catalog::Campaign;
 use wusel_input::draw::Image;
+use wusel_match::setup::Tribe;
 use wusel_menu::world::Picture;
+use wusel_portraits::{Portraits, Thing};
 use wusel_ui::draw::Pic;
 
 /// Pixels of a map's preview, at most.
@@ -16,36 +19,32 @@ const MAP: (u32, u32) = (640, 480);
 /// Pixels of a land to point at.
 const LAND: u32 = 1024;
 
-#[derive(Clone, Copy)]
+/// Pixels of a building or a good, with the air around it: enough for a line of a list on a
+/// phone, and in the shape lists have for pictures.
+const THING: (u32, u32) = (240, 160);
+
+/// How long the games' files stay open when nobody asks for more.
+const KEEP: Duration = Duration::from_secs(2);
+
 enum What {
-    Preview,
-    /// All of it and no more, to point at.
-    Whole,
+    /// Of a map.
+    Preview(PathBuf),
+    /// All of a map and no more, to point at.
+    Whole(PathBuf),
+    /// Something from a game's own pictures.
+    Thing(Tribe, Thing),
 }
 
 pub struct Pictures {
-    ask: Sender<(Pic, PathBuf, What)>,
+    ask: Sender<(Pic, What)>,
     made: Receiver<(Pic, Image)>,
 }
 
 impl Default for Pictures {
     fn default() -> Self {
-        let (ask, asked) = channel::<(Pic, PathBuf, What)>();
+        let (ask, asked) = channel();
         let (send, made) = channel();
-        let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || {
-            let mut waiting: Vec<(Pic, PathBuf, What)> = Vec::new();
-            while let Some(next) = waiting.pop().or_else(|| asked.recv().ok()) {
-                waiting.push(next);
-                // what somebody looks at now was asked for last
-                waiting.extend(asked.try_iter());
-                let Some((pic, path, what)) = waiting.pop() else { continue };
-                if let Some(image) = map(&path, what)
-                    && send.send((pic, image)).is_err()
-                {
-                    return;
-                }
-            }
-        });
+        let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || make(&asked, &send));
         if let Err(e) = thread {
             log::error!("no thread for pictures: {e}");
         }
@@ -53,15 +52,51 @@ impl Default for Pictures {
     }
 }
 
-fn map(path: &Path, what: What) -> Option<Image> {
-    let own = path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION);
-    if own && matches!(what, What::Preview) {
+fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
+    let mut portraits = Portraits::default();
+    let mut waiting: Vec<(Pic, What)> = Vec::new();
+    loop {
+        if waiting.is_empty() {
+            let next = match portraits.is_open() {
+                true => asked.recv_timeout(KEEP),
+                false => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match next {
+                Ok(next) => waiting.push(next),
+                Err(RecvTimeoutError::Timeout) => {
+                    portraits.close();
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        // what somebody looks at now was asked for last
+        waiting.extend(asked.try_iter());
+        let Some((pic, what)) = waiting.pop() else { continue };
+        let image = match &what {
+            What::Preview(path) => preview(path),
+            What::Whole(path) => drawn(path, wusel_catalog::whole(path, LAND)),
+            What::Thing(tribe, thing) => portraits.get(*tribe, thing).map(|p| {
+                let p = p.framed(THING.0, THING.1);
+                Image { w: p.width, h: p.height, rgba: p.rgba }
+            }),
+        };
+        if let Some(image) = image
+            && send.send((pic, image)).is_err()
+        {
+            return;
+        }
+    }
+}
+
+fn preview(path: &Path) -> Option<Image> {
+    if path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) {
         return super::bench::picture(path);
     }
-    let made = match what {
-        What::Preview => wusel_catalog::preview(path, MAP.0, MAP.1),
-        What::Whole => wusel_catalog::whole(path, LAND),
-    };
+    drawn(path, wusel_catalog::preview(path, MAP.0, MAP.1))
+}
+
+fn drawn<E: std::fmt::Display>(path: &Path, made: Result<wusel_catalog::Picture, E>) -> Option<Image> {
     match made {
         Ok(p) => Some(Image { w: p.width, h: p.height, rgba: p.rgba }),
         Err(e) => {
@@ -81,20 +116,21 @@ impl Pictures {
                 None => c.missions.iter().find_map(|m| m.path()),
             }
         };
-        let path = match what {
-            Picture::Map(path) => Some(path.as_path()),
-            Picture::Campaign(c) => mission(c, None),
-            Picture::Mission(c, m) => mission(c, Some(m)),
+        let what = match what {
+            Picture::Map(path) => Some(What::Preview(path.clone())),
+            Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
+            Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
+            Picture::Tribe(tribe) => Some(What::Thing(*tribe, Thing::Tribe)),
             _ => None,
         };
-        if let Some(path) = path {
-            let _ = self.ask.send((pic, path.to_owned(), What::Preview));
+        if let Some(what) = what {
+            let _ = self.ask.send((pic, what));
         }
     }
 
     /// The land of a map as it is pointed at.
     pub fn want_land(&self, pic: Pic, path: &Path) {
-        let _ = self.ask.send((pic, path.to_owned(), What::Whole));
+        let _ = self.ask.send((pic, What::Whole(path.to_owned())));
     }
 
     pub fn take(&self) -> impl Iterator<Item = (Pic, Image)> + '_ {

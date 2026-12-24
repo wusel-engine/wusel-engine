@@ -731,8 +731,17 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Generated(_) => true,
-            Save(_) | Replay(_) | Subject(..) | Tribe(_) | Honour(_) | Game(_) => false,
+            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Generated(_) | Tribe(_) => true,
+            Save(_) | Replay(_) | Subject(..) | Honour(_) | Game(_) => false,
+        }
+    }
+
+    /// The game whose files it is made from, if it needs a certain one.
+    pub fn game(&self) -> Option<&str> {
+        match self {
+            Picture::Tribe(t) => Some(tag(t.home().game)),
+            Picture::Subject(game, ..) => Some(game),
+            _ => None,
         }
     }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "wusel-portraits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pictures of a tribe's buildings, units and goods from the installed games, for menus and help pages"
+
+[dependencies]
+log.workspace = true
+wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
+wusel-looks = { path = "../wusel-looks" }
+wusel-match = { path = "../wusel-match" }
+wusel-s2 = { path = "../wusel-s2" }
+wusel-view-s2 = { path = "../wusel-view-s2" }
+wusel-view-s3 = { path = "../wusel-view-s3" }
+
+[dev-dependencies]
+png.workspace = true

@@ -167,7 +167,7 @@ mod tree;
 use std::path::PathBuf;
 
 pub use files::Files;
-pub use loader::{Options, Translate, load};
+pub use loader::{Options, Translate, animations, load};
 pub use model::Data;
 
 #[derive(Debug, thiserror::Error)]

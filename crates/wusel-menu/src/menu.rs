@@ -716,7 +716,7 @@ impl Menu {
 
     pub(crate) fn pic(&self, p: Picture) -> Option<Pic> {
         // no frame that stays empty
-        if !p.is_made() {
+        if !p.is_made() || p.game().is_some_and(|g| !self.world.installed(g)) {
             return None;
         }
         let pic = id(&format!("{p:?}"));
