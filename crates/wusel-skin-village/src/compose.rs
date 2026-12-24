@@ -537,7 +537,9 @@ impl<'a> Maker<'a> {
         let alone = own && parts.iter().all(|p| matches!(p.body, Body::Own(_) | Body::Explain(_)));
         // a table that needs more than one of two boards as well
         let right_w = s.inner(s.w * 0.6);
-        let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
+        // (and rather all about a few people than all of many)
+        let few = |x: &People| &*self.page.kind == "people" && x.rows.iter().filter(|r| r.who != Who::Free).count() <= 4;
+        let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w || few(x) && !all_columns(x, right_w)));
         let one_board = !s.spread || alone || broad;
         let list_left = (told && story_right) || settings || table;
         // everybody on a large board, and what to do beside it
@@ -553,7 +555,7 @@ impl<'a> Maker<'a> {
         } else if settings || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
         } else if crowd {
-            0.66
+            0.69
         } else if table {
             // (a long name of a computer player on one line)
             if s.rack { 0.315 } else { 0.36 }

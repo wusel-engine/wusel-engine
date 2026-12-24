@@ -364,7 +364,7 @@ fn least_w(p: &People, n: usize) -> f32 {
     let words = |c: &Cell| match c {
         Cell::Name(s) => wide(s, 30.0) + 8.0,
         Cell::Press { name, .. } => wide(name, 30.0) + 30.0,
-        Cell::Note(s) | Cell::Number(s) => wide(s, 28.0) + 8.0,
+        Cell::Note(s) | Cell::Number(s) => wide(s, LEAN) + 8.0,
         _ => 0.0,
     };
     let c = &p.columns[n];
@@ -376,6 +376,8 @@ fn least_w(p: &People, n: usize) -> f32 {
 /// a row and the scroll bar, without the last gap.
 const RIM: f32 = 44.0;
 const NEXT: f32 = 16.0;
+/// Notes are 27 high, but of leaner letters than those that are measured.
+const LEAN: f32 = 24.0;
 /// The rims of what can be pressed in a row.
 const PRESS: f32 = 28.0;
 
@@ -388,8 +390,10 @@ struct Plan {
     lines: u16,
     /// Columns there is no room for.
     gone: Vec<usize>,
-    /// The column with the names gets all that is left.
+    /// The column with the names, the only one whose words may end early.
     first: Option<usize>,
+    /// It gets all that is left.
+    tight: bool,
 }
 
 fn name_of(c: &Cell) -> Option<&str> {
@@ -403,7 +407,7 @@ fn plan(p: &People, w: f32) -> Plan {
         Cell::Press { name, .. } => wide(name, 30.0) + PRESS,
         _ => 0.0,
     };
-    let fixed = |c: &Cell| if let Cell::Note(s) | Cell::Number(s) = c { wide(s, 28.0) } else { 0.0 };
+    let fixed = |c: &Cell| if let Cell::Note(s) | Cell::Number(s) = c { wide(s, LEAN) } else { 0.0 };
     let one = |(n, c): (usize, &Column)| {
         let most = |f: &dyn Fn(&Cell) -> f32| p.rows.iter().take(40).filter_map(|r| r.cells.get(n)).map(f).fold(0.0, f32::max) * 1.03 + NEXT;
         let least = least_w(p, n).max(wide(&c.title, 28.0)) + NEXT;
@@ -416,7 +420,8 @@ fn plan(p: &People, w: f32) -> Plan {
     let kept: Vec<(usize, f32, f32)> = columns().filter(|(_, c)| c.drop == 0).map(|(n, c)| (n, one((n, c)))).map(|(n, (a, b))| (n, a, b)).collect();
     // who it is stands first
     let first = kept.iter().find(|c| c.2 > 0.0).map(|c| c.0);
-    let longest = kept.iter().find(|c| Some(c.0) == first).map_or(0.0, |c| c.2);
+    // (what is said in a row without a name is never cut)
+    let (said, longest) = kept.iter().find(|c| Some(c.0) == first).map_or((0.0, 0.0), |c| (c.1, c.2));
     let others: f32 = kept.iter().map(|c| if Some(c.0) == first { 0.0 } else { c.1.max(c.2) }).sum();
     let all = (w - RIM - others).max(w * 0.35);
     let least = |most: f32| kept.iter().map(|c| c.1.max(c.2.min(most))).collect();
@@ -424,15 +429,15 @@ fn plan(p: &People, w: f32) -> Plan {
     rest.sort_by_key(|r| r.0);
     let sum = |r: &[(u8, usize, f32)]| r.iter().map(|r| r.2).sum::<f32>();
     let gone = |r: &[(u8, usize, f32)]| r.iter().map(|r| r.1).collect::<Vec<_>>();
-    if longest <= all - sum(&rest) {
-        return Plan { least: least(all), most: all, lines: 1, gone: Vec::new(), first: None };
+    if longest.max(said) <= all - sum(&rest) {
+        return Plan { least: least(all), most: all, lines: 1, gone: Vec::new(), first, tight: false };
     }
     // the names a little smaller, if only the least important columns have to
     // go for it
     for keep in (rest.len().min(1)..=rest.len()).rev() {
         let left = all - sum(&rest[..keep]);
-        if longest * 0.92 <= left {
-            return Plan { least: least(left), most: longest, lines: 1, gone: gone(&rest[keep..]), first };
+        if (longest * 0.92).max(said) <= left {
+            return Plan { least: least(left), most: longest, lines: 1, gone: gone(&rest[keep..]), first, tight: true };
         }
     }
     // rather a name on two lines than nothing about the teams; the other
@@ -440,18 +445,23 @@ fn plan(p: &People, w: f32) -> Plan {
     let names = columns().filter(|(_, c)| c.drop == 0).flat_map(|(n, _)| p.rows.iter().take(40).filter_map(move |r| name_of(r.cells.get(n)?))).collect::<Vec<_>>();
     let (mut left, mut keep) = (all, 0);
     for (i, (_, _, w)) in rest.iter().enumerate() {
-        if left - w < 200.0 || (i > 0 && names.iter().any(|s| lines_of(s, 30.0, left - w - NEXT - PRESS) > 2)) {
+        if left - w < said.max(200.0) || (i > 0 && names.iter().any(|s| lines_of(s, 30.0, left - w - NEXT - PRESS) > 2)) {
             break;
         }
         (left, keep) = (left - w, i + 1);
     }
     let (most, lines) = if keep > 0 { (left - NEXT - PRESS, 2) } else { ((left - NEXT - PRESS) / 0.85, 1) };
-    Plan { least: least(left), most, lines, gone: gone(&rest[keep..]), first }
+    Plan { least: least(left), most, lines, gone: gone(&rest[keep..]), first, tight: true }
 }
 
 /// The least width of a table where there is room for `w`.
 pub fn table_w(p: &People, w: f32) -> f32 {
     plan(p, w).least.iter().sum::<f32>() + RIM
+}
+
+/// Whether a table `w` wide has all its columns.
+pub fn all_columns(p: &People, w: f32) -> bool {
+    plan(p, w).gone.is_empty()
 }
 
 /// How high a table `w` wide is, with rows at least `line` high.
@@ -465,12 +475,12 @@ pub fn table_h(p: &People, w: f32, line: f32) -> f32 {
 /// Everything about one of many people.
 /// `w`: how wide the table will be.
 pub fn people(p: &People, w: f32) -> Node {
-    let Plan { most, lines, gone, first, .. } = plan(p, w);
+    let Plan { most, lines, gone, first, tight, .. } = plan(p, w);
     let columns = p.columns.iter().enumerate().map(|(n, c)| {
         let w = match column_w(c.w) {
             // (the table leaves out what never fits)
             _ if gone.contains(&n) => Len::Units(9999.0),
-            Len::Fill(_) if first.is_some_and(|f| f != n) => Len::Fill(0.05),
+            Len::Fill(_) if tight && first.is_some_and(|f| f != n) => Len::Fill(0.05),
             w => w,
         };
         Column { title: c.title.clone(), w, least: if let Len::Units(w) = w { w } else { least_w(p, n) }, ..*c }
@@ -482,7 +492,7 @@ pub fn people(p: &People, w: f32) -> Node {
             Some((who, what)) => format!("{} ({})", short(who, size, most, 1), short(what, 27.0, most * 1.21, 1)),
             None => short(s, size, most, lines),
         };
-        for c in &mut r.cells {
+        if let Some(c) = first.and_then(|f| r.cells.get_mut(f)) {
             match c {
                 Cell::Name(s) => *s = short(s, 30.0, most, lines).into(),
                 Cell::Press { name, help, .. } if wide(name, 30.0) > most => {
@@ -558,4 +568,44 @@ pub fn door(slot: &str, b: &Body, w: f32, h: f32) -> Node {
     }
     kids.push(sign(Sign::Down, 22.0));
     press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide().height(Len::Units(h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(n: &Node, to: &mut Vec<String>) {
+        if let Kind::Text(t) = &n.kind {
+            to.push(t.text.to_string());
+        }
+        n.kids.iter().for_each(|k| words(k, to));
+    }
+
+    #[test]
+    fn only_names_end_early() {
+        let column = |title: &str, w, least, drop| Column { title: title.into(), w, least, align: 0.0, drop };
+        let press = |name: &str| Cell::Press { id: id(name), name: name.into(), help: "".into() };
+        let row = |n: usize, name: Cell| Person {
+            id: id("row").at(n),
+            seat: None,
+            who: Who::Here,
+            cells: vec![Cell::Place { number: n, color: [0; 4] }, name, press("By chance"), press("Team 12"), press("Ready?")],
+        };
+        let columns = || vec![column("", Len::Units(56.0), 56.0, 0), column("Player", Len::Fill(2.0), 170.0, 0), column("Tribe", Len::Fill(2.0), 160.0, 0), column("Team", Len::Fill(1.4), 130.0, 1), column("Ready", Len::Fill(1.2), 130.0, 0)];
+        let long = "Computer (normal, cheats)";
+        for names in [vec![Cell::Name("Jo".into()), Cell::Note("Press a button to join".into())], vec![Cell::Name("Jo".into()), press(long)]] {
+            let p = People { id: id("all"), columns: columns(), rows: names.into_iter().enumerate().map(|(n, c)| row(n, c)).collect() };
+            for w in (500..1500).step_by(20) {
+                let mut all = Vec::new();
+                words(&people(&p, w as f32), &mut all);
+                for whole in ["Jo", "By chance", "Team 12", "Ready?"] {
+                    assert!(all.iter().any(|t| t == whole), "{whole} at {w}: {all:?}");
+                }
+                // on two lines nothing is lost
+                if w >= 760 && all.iter().any(|t| t.starts_with("Computer")) {
+                    assert!(all.iter().any(|t| t == long || t == "normal, cheats"), "{w}: {all:?}");
+                }
+            }
+        }
+    }
 }
