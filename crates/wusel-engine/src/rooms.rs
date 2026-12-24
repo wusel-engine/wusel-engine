@@ -18,7 +18,7 @@ use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::{HOST, HostLobby};
-use wusel_net::lockstep::{GuestSession, VALUES_ALONE};
+use wusel_net::lockstep::GuestSession;
 use wusel_net::msg::Stand;
 use wusel_net::release::Other;
 use wusel_net::show::{self, Ask, Clock, Eye, Film, Now, Point, Shelf, Who};
@@ -310,13 +310,10 @@ impl Room {
 
 /// The match of this room begins, with everybody who has a place in it.
 pub(crate) fn begin(lobby: HostLobby<DynLink>, code: Option<String>, game: Match, texture_set: u8) -> Session {
-    let (name, identity) = (lobby.name(), lobby.transport.identity());
+    let (name, identity, again) = (lobby.name(), lobby.transport.identity(), lobby.show.is_some());
     let mut host = lobby.start(game, texture_set);
-    let mut options = crate::options::session_rules(&host.game);
-    if host.game.s4().is_some_and(|g| !g.rules.multiplayer) {
-        options.push((VALUES_ALONE.into(), 1));
-    }
-    host.set_options(options);
+    let rules = if again { crate::options::session_rules_again } else { crate::options::session_rules };
+    host.set_options(rules(&host.game));
     (host.name, host.identity) = (name, identity);
     host.set_room_code(code);
     Session::Host(Box::new(host))

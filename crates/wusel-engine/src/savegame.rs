@@ -118,6 +118,8 @@ pub struct Desk {
     pub memory: Vec<(u8, String)>,
     /// Campaign and mission, if the match is one.
     pub mission: Option<(String, String)>,
+    /// It goes on from a replay ([`crate::session::Session::is_again`]).
+    pub again: bool,
 }
 
 /// The beginning of a match's savegame, for lists: read without the rest, and
@@ -136,6 +138,8 @@ pub struct Head {
     pub people: Vec<(u8, String)>,
     /// Campaign and mission, if the match is one.
     pub mission: Option<(String, String)>,
+    /// It goes on from a replay.
+    pub again: bool,
 }
 
 impl Head {
@@ -324,7 +328,7 @@ fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
         bincode::deserialize(&state).context("savegame is damaged")?;
     let game = Match::from_bytes(&state, book)
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
-    let desk = Desk { map: head.map, people: head.people, memory, mission: head.mission };
+    let desk = Desk { map: head.map, people: head.people, memory, mission: head.mission, again: head.again };
     Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk })
 }
 
@@ -363,7 +367,7 @@ fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<
     // show, at the end, where earlier versions do not look
     let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
     let (map, mission) = (desk.map.clone(), desk.mission.clone());
-    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, ..Head::default() };
+    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, again: desk.again, ..Head::default() };
     let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
@@ -462,7 +466,7 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     if let Some((extras, remembered, head)) = players {
         game.set_extras(&extras).map_err(anyhow::Error::msg)?;
         crew = Crew::from_bytes(&remembered);
-        (desk.map, desk.mission) = (head.map, head.mission);
+        (desk.map, desk.mission, desk.again) = (head.map, head.mission, head.again);
     }
     // (only now it has the numbers that were changed for this match)
     if game.s4().is_some_and(|g| g.rules().hash != hash) {
@@ -759,7 +763,7 @@ mod tests {
             m.step(&[]);
         }
         let people = vec![(1, "Ann".to_owned())];
-        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())) };
+        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())), again: true };
         let path = std::env::temp_dir().join(format!("wusel-{}-test.wsave", std::process::id()));
         save_with(&path, &m, &Crew::default().to_bytes(), 0, &desk).unwrap();
         let data = std::fs::read(&path).unwrap();

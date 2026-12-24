@@ -2262,7 +2262,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             let wishes = t.frame(interval.as_secs_f32(), size);
             let sim = now.elapsed();
             for w in wishes {
-                table_wish(r, el, w);
+                table_wish(r, w);
             }
             if again::follow(r, el) {
                 return;
@@ -2282,7 +2282,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
 }
 
 /// What the people in a match of another game asked the client for.
-fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
+fn table_wish(r: &mut Running, wish: table::Out) {
     let Some(t) = r.table.as_mut() else { return };
     #[cfg(target_os = "android")]
     let _busy = matches!(wish, table::Out::Load(_)).then(android::Busy::new);

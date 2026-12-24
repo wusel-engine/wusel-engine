@@ -419,7 +419,7 @@ impl Viewer {
         }
         let others = self.unready();
         let waits = self.room.is_some() && !others.is_empty();
-        self.trouble().or_else(|| waits.then(|| tr!("again-waits", names = others.join(", "))))
+        self.trouble().or_else(|| waits.then(|| tr!("again-waits", names = others.join(", ").as_str())))
     }
 
     /// Everybody who arranges it closes one page after the other. False: there is none.
@@ -580,7 +580,7 @@ fn go_on(mut v: Box<Viewer>, behind: &mut Option<Box<Viewer>>) -> Go {
             Some(Room::Host { lobby, code, .. }) => begin(*lobby, code, game, texture_set as u8),
             _ => {
                 v.choice.last = v.choice.alone.take();
-                Session::local(game, places.first().copied().flatten().unwrap_or(1))
+                Session::again(game, places.first().copied().flatten().unwrap_or(1))
             }
         };
         (session, places)

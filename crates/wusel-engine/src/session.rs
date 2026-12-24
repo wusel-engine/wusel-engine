@@ -35,6 +35,21 @@ impl Session {
         Session::alone(game, me, Crew::default(), Desk::default())
     }
 
+    /// Go on from a replay, alone.
+    pub fn again(game: Match, me: u8) -> Session {
+        Session::alone(game, me, Crew::default(), Desk { again: true, ..Desk::default() })
+    }
+
+    /// The match goes on from a replay: it counts for nothing, whoever wins.
+    pub fn is_again(&self) -> bool {
+        match self {
+            Session::Local { desk, .. } => desk.again,
+            Session::Host(h) => crate::options::is_again(h.options.as_deref()),
+            Session::Guest(g) => crate::options::is_again(g.options.as_deref()),
+            Session::Replay(_) => false,
+        }
+    }
+
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
         let desk = Desk { people: saved.people(), ..saved.desk };
@@ -66,7 +81,13 @@ impl Session {
 
     /// What the savegame remembered for the screen of the match, once.
     pub fn take_desk(&mut self) -> Desk {
-        if let Session::Local { desk, .. } = self { std::mem::take(desk) } else { Desk::default() }
+        match self {
+            Session::Local { desk, .. } => {
+                let again = desk.again;
+                std::mem::replace(desk, Desk { again, ..Desk::default() })
+            }
+            _ => Desk::default(),
+        }
     }
 
     /// What the computer players running here remember, for a savegame.

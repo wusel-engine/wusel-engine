@@ -4,14 +4,15 @@
 //! those of made-up maps of Settlers II.)
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use wusel_match::setup::{Device, Map, Setup, Wish};
+use wusel_match::setup::{Device, Keeper, Map, Setup, Wish};
 use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::lobby::HostLobby;
-use wusel_net::lockstep::GuestSession;
+use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::msg::compress;
 use wusel_net::release::{Release, Why};
 use wusel_net::show::{Ask, Did, Eye, Film, Point, SPEEDS, Screen, Shelf, Who};
@@ -19,18 +20,18 @@ use wusel_net::transport::{Link, Transport};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 use wusel_net::udp::{UdpGuest, UdpHost, UdpTransport};
 
-/// A match of three on a green map in which somebody does something now and then.
+/// A match of four on a green map in which somebody does something now and then.
 fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
     use wusel_s2::{State as S2, data::Nation, geometry::Size, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
     let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
-    let players = [Nation::Romans, Nation::Japanese, Nation::Vikings].map(PlayerSetup::human);
+    let players = [Nation::Romans, Nation::Japanese, Nation::Vikings, Nation::Africans].map(PlayerSetup::human);
     let mut game: Match = S2::new(Land::S2(land), &players, Settings::default()).unwrap().into();
     let mut film = Film { head: b"{}".to_vec(), start: game.tick(), first: compress(&game.to_bytes()), ..Film::default() };
-    let mut states = std::collections::BTreeMap::new();
+    let mut states = BTreeMap::new();
     let mut hashes = vec![game.state_hash()];
     for t in 1..=ticks {
         let flag = wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new((t % 61) as u16, (t % 59) as u16) };
-        let orders: Vec<(u8, Order)> = if t % 40 == 3 { vec![((t % 3) as u8 + 1, Order::S2(flag))] } else { Vec::new() };
+        let orders: Vec<(u8, Order)> = if t % 40 == 3 { vec![((t % 4) as u8 + 1, Order::S2(flag))] } else { Vec::new() };
         game.step(&orders);
         if !orders.is_empty() {
             film.orders.insert(t, bincode::serialize(&orders).unwrap());
@@ -52,7 +53,7 @@ fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
 /// The room of a replay on its host's machine.
 fn room<T: Transport>(link: T, film: &Arc<Film>, shelf: &Shelf) -> HostLobby<T> {
     let map = Map { game: GameId::S2, name: "green".into(), checksum: 0 };
-    let mut lobby = HostLobby::new(link, Setup::new(map, vec![None; 3], "Host", GameId::ALL.to_vec()));
+    let mut lobby = HostLobby::new(link, Setup::new(map, vec![None; 4], "Host", GameId::ALL.to_vec()));
     let tick_ms = film.begin(&Rulebook::default()).unwrap().tick_ms();
     lobby.show(film.clone(), shelf.clone(), tick_ms, vec![GameId::S2]);
     lobby
@@ -64,22 +65,33 @@ struct Machine<T: Transport> {
     screen: Option<Screen>,
     /// It calculates for so long in every frame, one tick at least.
     most: Duration,
+    /// Of the match: what has passed of the next tick, and how it was at some of them.
+    acc: f32,
+    log: BTreeMap<u32, u64>,
 }
 
 const FAST: Duration = Duration::from_millis(20);
 
 enum Side<T: Transport> {
     Host(HostLobby<T>),
+    /// They play on from the replay.
+    Match(Host<T>),
     Guest(GuestSession<T>),
+    /// Only for a moment.
+    Nobody,
 }
 
 impl<T: Transport> Machine<T> {
+    fn new(side: Side<T>, screen: Option<Screen>) -> Self {
+        Machine { side, screen, most: FAST, acc: 0.0, log: BTreeMap::new() }
+    }
+
     fn host(lobby: HostLobby<T>) -> Self {
-        Machine { side: Side::Host(lobby), screen: None, most: FAST }
+        Self::new(Side::Host(lobby), None)
     }
 
     fn guest(link: T, host: u32) -> Self {
-        Machine { side: Side::Guest(GuestSession::with_release(link, host, Release::own(), Rulebook::default())), screen: None, most: FAST }
+        Self::new(Side::Guest(GuestSession::with_release(link, host, Release::own(), Rulebook::default())), None)
     }
 
     /// A frame of `ms`, as the client does it.
@@ -93,8 +105,29 @@ impl<T: Transport> Machine<T> {
                 let screen = self.screen.get_or_insert_with(|| Screen::new(show.film().clone(), show.shelf.clone(), Rulebook::default(), true).unwrap());
                 screen.keep_up(&show.clock, self.most, |_| {});
             }
+            Side::Nobody => {}
+            Side::Match(h) => {
+                h.poll();
+                self.acc += ms;
+                let tick_ms = h.game.tick_ms() as f32;
+                while self.acc >= tick_ms && h.can_tick() {
+                    self.acc -= tick_ms;
+                    h.tick();
+                    note(&mut self.log, &h.game);
+                }
+                self.acc = self.acc.min(tick_ms);
+            }
             Side::Guest(g) => {
                 g.poll();
+                if g.over {
+                    g.back_to_replay();
+                }
+                if g.game.is_some() {
+                    while g.try_tick() {
+                        note(&mut self.log, g.game.as_ref().unwrap());
+                    }
+                    return;
+                }
                 g.run_show(ms, mine);
                 let Some(show) = &mut g.show else { return };
                 let Some(film) = show.film.clone() else { return };
@@ -112,15 +145,74 @@ impl<T: Transport> Machine<T> {
     fn lobby(&mut self) -> &mut HostLobby<T> {
         match &mut self.side {
             Side::Host(h) => h,
-            Side::Guest(_) => panic!("a guest"),
+            _ => panic!("no room here"),
         }
     }
 
     fn session(&mut self) -> &mut GuestSession<T> {
         match &mut self.side {
-            Side::Host(_) => panic!("the host"),
             Side::Guest(g) => g,
+            _ => panic!("the host"),
         }
+    }
+
+    fn playing(&mut self) -> &mut Host<T> {
+        match &mut self.side {
+            Side::Match(h) => h,
+            _ => panic!("no match here"),
+        }
+    }
+
+    /// The match as it is here.
+    fn game(&self) -> Option<&Match> {
+        match &self.side {
+            Side::Match(h) => Some(&h.game),
+            Side::Guest(g) => g.game.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn change(&mut self, f: impl FnOnce(Side<T>) -> Side<T>) {
+        self.side = f(std::mem::replace(&mut self.side, Side::Nobody));
+    }
+
+    /// The people here take a settlement and are ready.
+    fn sit(&mut self, local: u8, place: u8) {
+        for wish in [Wish::Sit { local, place: Some(place) }, Wish::Ready { local, on: true }] {
+            match &mut self.side {
+                Side::Host(h) => h.wish(wish),
+                Side::Guest(g) => g.wish(wish),
+                _ => panic!("no room here"),
+            }
+        }
+    }
+
+    /// The host: everybody chooses a settlement of this moment.
+    fn take_over(&mut self) {
+        let screen = self.screen.as_ref().unwrap();
+        let Side::Host(h) = &mut self.side else { panic!("no room here") };
+        assert_eq!(h.show.as_mut().unwrap().takes.take(), Some(true));
+        assert_eq!(screen.at(), Some(h.show.as_ref().unwrap().clock.tick()));
+        h.take_over(&screen.game);
+    }
+
+    /// The host: the match begins.
+    fn play_on(&mut self) -> u32 {
+        let mut m = self.screen.as_ref().unwrap().game.clone();
+        let open = self.lobby().setup.go_on(&mut m, &Rulebook::default()).unwrap();
+        self.log.clear();
+        self.change(|side| match side {
+            Side::Host(h) => Side::Match(h.start(m, 0)),
+            _ => panic!("no room here"),
+        });
+        open.len() as u32
+    }
+
+    fn back_to_replay(&mut self) {
+        self.change(|side| match side {
+            Side::Match(h) => Side::Host(h.back_to_replay().expect("it began in one")),
+            _ => panic!("no match here"),
+        });
     }
 
     fn ask(&mut self, ask: Ask) {
@@ -129,6 +221,7 @@ impl<T: Transport> Machine<T> {
                 h.show.as_mut().unwrap().ask(Who::default(), ask);
             }
             Side::Guest(g) => g.show.as_mut().unwrap().ask(0, ask),
+            _ => panic!("nothing is watched here"),
         }
     }
 
@@ -136,12 +229,26 @@ impl<T: Transport> Machine<T> {
         match &self.side {
             Side::Host(h) => h.show.as_ref().map(|s| s.clock.tick()),
             Side::Guest(g) => g.show.as_ref()?.clock.as_ref().map(|c| c.tick()),
+            _ => None,
         }
     }
 
     fn tick(&self) -> Option<u32> {
         self.screen.as_ref()?.at()
     }
+}
+
+fn note(log: &mut BTreeMap<u32, u64>, m: &Match) {
+    if m.tick() % 10 == 0 {
+        log.insert(m.tick(), m.state_hash());
+    }
+}
+
+/// How many times all were at the same tick, always with the same match.
+fn agree<T: Transport>(all: &[&mut Machine<T>]) -> usize {
+    let (first, others) = all.split_first().unwrap();
+    let both = first.log.iter().filter(|(t, _)| others.iter().all(|m| m.log.contains_key(t)));
+    both.inspect(|(t, h)| assert!(others.iter().all(|m| m.log[t] == **h), "they differ at tick {t}")).count()
 }
 
 /// So many frames of 20 ms; the background calculates in real time meanwhile.
@@ -364,7 +471,7 @@ fn the_host_leaves_and_they_watch_on() {
     hub.borrow_mut().drop_link(1, 3);
     play(&hub, &mut [&mut a, &mut b], 10);
     let Side::Guest(g) = a.side else { unreachable!() };
-    let mut a = Machine { side: Side::Host(HostLobby::from_guest(g).expect("it has everything")), screen: a.screen, most: FAST };
+    let mut a = Machine::new(Side::Host(HostLobby::from_guest(g).expect("it has everything")), a.screen);
     hub.borrow_mut().join_as(2, 3, "b");
     play(&hub, &mut [&mut a, &mut b], 100);
     assert!(a.goal().unwrap() > 3000 && !b.session().host_lost);
@@ -394,12 +501,19 @@ fn live(all: &mut [&mut Machine<UdpTransport>], time: Duration) {
                 g.transport.reconnect();
                 continue;
             }
-            let (turn, token) = (g.show_turn(), g.lobby.as_ref().unwrap().show.as_ref().unwrap().token);
+            // (from a match, or from a replay)
+            let plays = g.game.is_some();
+            let (turn, token) = match (&g.roster, &g.lobby) {
+                (Some(r), _) if plays => (g.migration_turn(), r.token),
+                (_, lobby) => (g.show_turn(), lobby.as_ref().unwrap().show.as_ref().unwrap().token),
+            };
             if g.transport.migrate(token, turn) {
                 g.transport.host_continuation(token, 8);
-                let spare = GuestSession::with_release(UdpHost::bind(0, "x", "x").unwrap(), 0, Release::own(), Rulebook::default());
-                let old = std::mem::replace(g, spare);
-                m.side = Side::Host(HostLobby::from_guest(old).expect("it has everything"));
+                m.change(|side| match side {
+                    Side::Guest(g) if plays => Side::Match(Host::from_guest(g).expect("it has everything")),
+                    Side::Guest(g) => Side::Host(HostLobby::from_guest(g).expect("it has everything")),
+                    side => side,
+                });
             }
         }
     }
@@ -460,4 +574,169 @@ fn over_udp() {
     b.ask(Ask::Pause(true));
     live(&mut [&mut a, &mut b], second / 5);
     assert!((2500..2600).contains(&ready(&mut [&mut a, &mut b])));
+}
+
+/// Two people, a computer and a settlement that waits for somebody: the match begins with the
+/// fourth, goes on for five minutes, and then all of them watch again.
+#[test]
+fn they_play_on_and_go_back() {
+    let (film, shelf, hashes) = film(5000);
+    let hub = Hub::new(20);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join_as(1, 2, "a");
+    let mut a = Machine::guest(end(&hub, 2), 1);
+    play(&hub, &mut [&mut host, &mut a], 100);
+    host.ask(Ask::Go(3000));
+    play(&hub, &mut [&mut host, &mut a], 100);
+    // a guest wants to
+    a.ask(Ask::Take(true));
+    play(&hub, &mut [&mut host, &mut a], 10);
+    let from = settle(&mut [&mut host, &mut a], &hub, &hashes);
+    host.take_over();
+    play(&hub, &mut [&mut host, &mut a], 10);
+    let show = |m: &mut Machine<Endpoint>| m.session().lobby.clone().unwrap().show.unwrap();
+    assert_eq!(show(&mut a).from, Some(from));
+    a.ask(Ask::Go(100));
+    a.sit(0, 2);
+    host.sit(0, 1);
+    host.lobby().change(|s| assert!(s.set_keeper(4, Keeper::Open) && s.keeper(3) == Keeper::Computer));
+    play(&hub, &mut [&mut host, &mut a], 10);
+    assert_eq!(host.goal(), Some(from), "it stands still while they choose");
+    assert!(host.lobby().all_ready());
+    assert_eq!(host.play_on(), 1);
+    play(&hub, &mut [&mut host, &mut a], 100);
+    assert_eq!(a.session().players, [2]);
+    assert!(a.game().is_some_and(|m| m.tick() == from && m.computer(3).is_some() && m.computer(2).is_none()));
+    std::thread::sleep(wusel_net::again::COUNTDOWN);
+    play(&hub, &mut [&mut host, &mut a], 100);
+    assert_eq!((host.game().unwrap().tick(), host.playing().seats_back()), (from, (0, 1)), "it waits for somebody");
+    // who comes needs no replay, and is told when it begins
+    hub.borrow_mut().join_as(1, 3, "c");
+    let mut c = Machine::guest(end(&hub, 3), 1);
+    play(&hub, &mut [&mut host, &mut a, &mut c], 60);
+    assert_eq!(c.session().players, [4]);
+    assert!(a.session().begins_in().is_some() && c.session().begins_in().is_some() && host.playing().begins_in().is_some());
+    std::thread::sleep(wusel_net::again::COUNTDOWN);
+    let flag = |x: u16| Order::S2(wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new(x, 9) });
+    let five_minutes = 5 * 60 * 1000 / 20;
+    for part in 0..10 {
+        host.playing().command(flag(part));
+        a.session().command(flag(20 + part));
+        c.session().command(flag(40 + part));
+        play(&hub, &mut [&mut host, &mut a, &mut c], five_minutes / 10);
+    }
+    let ticks = host.game().unwrap().tick() - from;
+    assert!(ticks * host.game().unwrap().tick_ms() > 290_000, "{ticks} ticks");
+    assert!(agree(&[&mut host, &mut a, &mut c]) > ticks as usize / 10 - 10);
+    assert_eq!((host.playing().desyncs, a.session().begins_in()), (0, None));
+    // back, with the one who came later
+    host.back_to_replay();
+    play(&hub, &mut [&mut host, &mut a, &mut c], 100);
+    assert!(a.game().is_none() && c.game().is_none());
+    assert_eq!(settle(&mut [&mut host, &mut a, &mut c], &hub, &hashes), from);
+    assert_eq!(host.lobby().setup.people.len(), 3);
+    assert!(show(&mut c).from.is_none(), "everybody watches");
+    // from another moment, with the settlements of before
+    host.ask(Ask::Go(4000));
+    play(&hub, &mut [&mut host, &mut a, &mut c], 100);
+    host.ask(Ask::Take(true));
+    settle(&mut [&mut host, &mut a, &mut c], &hub, &hashes);
+    host.take_over();
+    let of = |s: &Setup| (1..=4).map(|p| (s.keeper(p), s.at(p).map(|p| p.machine).collect::<Vec<_>>())).collect::<Vec<_>>();
+    let people = |machine| (Keeper::People, vec![machine]);
+    let now = of(&host.lobby().setup);
+    assert_eq!(now[..3], [people(0), people(1), (Keeper::Computer, Vec::new())]);
+    // and nobody wants to
+    host.ask(Ask::Take(false));
+    assert_eq!(host.lobby().show.as_mut().unwrap().takes.take(), Some(false));
+    host.lobby().take_nothing();
+    a.ask(Ask::Go(50));
+    play(&hub, &mut [&mut host, &mut a, &mut c], 100);
+    assert_eq!(settle(&mut [&mut host, &mut a, &mut c], &hub, &hashes), 50);
+}
+
+/// Whoever does not get the match in time does not hold up the others, and people can share a
+/// settlement.
+#[test]
+fn it_begins_without_those_who_sleep() {
+    let (film, shelf, hashes) = film(1500);
+    let hub = Hub::new(20);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join_as(1, 2, "a");
+    let mut a = Machine::guest(end(&hub, 2), 1);
+    play(&hub, &mut [&mut host, &mut a], 100);
+    host.ask(Ask::Go(1000));
+    play(&hub, &mut [&mut host, &mut a], 50);
+    host.ask(Ask::Take(true));
+    settle(&mut [&mut host, &mut a], &hub, &hashes);
+    host.take_over();
+    host.sit(0, 3);
+    host.lobby().change(|s| {
+        (1..=4).filter(|p| *p != 3).for_each(|p| assert!(s.set_keeper(p, Keeper::Computer)));
+        s.seat_everybody();
+    });
+    assert_eq!(host.lobby().setup.at(3).count(), 2, "nothing waits for somebody: they share one");
+    assert_eq!(host.play_on(), 0);
+    // (the guest is silent)
+    play(&hub, &mut [&mut host], 50);
+    assert!(host.playing().begins_in().is_none());
+    play(&hub, &mut [&mut host, &mut a], 50);
+    assert_eq!(a.session().players, [3]);
+    assert!(host.playing().begins_in().is_some());
+}
+
+/// The host leaves the match over real sockets: another one goes on as the host, and can go back to
+/// the replay with those who are left.
+#[test]
+fn the_new_host_goes_back_over_udp() {
+    let (film, shelf, hashes) = film(3000);
+    let link = UdpHost::bind(0, "Host", "h").unwrap();
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], link.local_port()));
+    let mut host = Machine::host(room(link, &film, &shelf));
+    let second = Duration::from_secs(1);
+    let join = |name: &'static str, all: &mut [&mut Machine<UdpTransport>]| {
+        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
+        while !t.is_finished() {
+            live(all, Duration::from_millis(20));
+        }
+        let t = t.join().unwrap();
+        let peer = t.host_peer().expect("connected");
+        Machine::guest(t, peer)
+    };
+    let mut a = join("a", &mut [&mut host]);
+    let mut b = join("b", &mut [&mut host, &mut a]);
+    live(&mut [&mut host, &mut a, &mut b], 2 * second);
+    host.ask(Ask::Go(2000));
+    live(&mut [&mut host, &mut a, &mut b], second);
+    host.ask(Ask::Take(true));
+    live(&mut [&mut host, &mut a, &mut b], 2 * second);
+    host.take_over();
+    let from = host.goal().unwrap();
+    live(&mut [&mut host, &mut a, &mut b], second / 5);
+    host.sit(0, 1);
+    a.sit(0, 2);
+    b.sit(0, 3);
+    live(&mut [&mut host, &mut a, &mut b], second / 5);
+    assert!(host.lobby().all_ready());
+    host.play_on();
+    live(&mut [&mut host, &mut a, &mut b], 6 * second);
+    assert!(agree(&[&mut host, &mut a, &mut b]) > 3);
+    drop(host);
+    let begin = Instant::now();
+    while !matches!(a.side, Side::Match(_)) || b.session().host_lost {
+        live(&mut [&mut a, &mut b], second / 10);
+        assert!(begin.elapsed() < 30 * second, "nobody goes on as the host");
+    }
+    (a.log.clear(), b.log.clear());
+    a.playing().set_paused(false, 2);
+    live(&mut [&mut a, &mut b], 3 * second);
+    assert!(agree(&[&mut a, &mut b]) > 3);
+    a.back_to_replay();
+    live(&mut [&mut a, &mut b], 3 * second);
+    assert!(b.game().is_none());
+    for m in [&a, &b] {
+        assert_eq!((m.goal(), m.tick()), (Some(from), Some(from)));
+        assert_eq!(m.screen.as_ref().unwrap().game.state_hash(), hashes[from as usize]);
+    }
+    assert_eq!(a.lobby().setup.people.len(), 2);
 }
