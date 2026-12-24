@@ -749,7 +749,7 @@ impl<'a> Painter<'a> {
     }
 
     fn kids(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
-        for k in t.items[i].kids.clone() {
+        for &k in t.items[i].kids.clone().iter() {
             self.item(t, k, dx, dy, ink, None);
         }
     }

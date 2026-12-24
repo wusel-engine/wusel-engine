@@ -86,6 +86,8 @@ struct Unit {
 }
 
 type Key = (Rc<str>, bool, [u32; 6], u32, u32, u16);
+/// A text, whether it is rich, and what of its style matters for widths.
+type WideKey = (Rc<str>, bool, [u32; 4]);
 
 /// All fonts, and what has been measured with them.
 #[derive(Clone, Default)]
@@ -94,6 +96,8 @@ pub struct Fonts {
     chains: Vec<Chain>,
     infos: HashMap<(u16, char), Info>,
     laid: HashMap<Key, Rc<Laid>>,
+    /// Widths of whole texts and of their longest words.
+    wide: HashMap<WideKey, (f32, f32)>,
 }
 
 /// Characters that may be followed by a new line without a space.
@@ -128,6 +132,7 @@ impl Fonts {
         self.chains.clear();
         self.infos.clear();
         self.laid.clear();
+        self.wide.clear();
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -302,6 +307,22 @@ impl Fonts {
             }
         }
         (most * s.size).ceil()
+    }
+
+    /// `width` and `word` of a text that is measured again and again: every page is laid out anew
+    /// after every change, and most of its texts are the same.
+    pub fn widths(&mut self, text: &Rc<str>, rich: bool, s: &Style) -> (f32, f32) {
+        let bits = [s.chain as u32 | (s.strong as u32) << 16, s.size.to_bits(), s.gap.to_bits(), s.even_digits as u32];
+        let key = (text.clone(), rich, bits);
+        if let Some(w) = self.wide.get(&key) {
+            return *w;
+        }
+        if self.wide.len() > 4000 {
+            self.wide.clear();
+        }
+        let w = (self.width(text, rich, s), self.word(text, rich, s));
+        self.wide.insert(key, w);
+        w
     }
 
     /// Cut into at most `most` lines (0: any number) of width `w`, smaller
