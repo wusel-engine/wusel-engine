@@ -43,6 +43,12 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
   --s2 --s3 --s4 FOLDER   of the other games
 ";
 
+/// Milliseconds that this thread has had a processor: the same on a busy machine.
+fn worked() -> f64 {
+    let times = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
+    times.split(' ').next().and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0) / 1e6
+}
+
 /// The options with these pictures.
 fn dressed(text: &str) -> Result<Options> {
     const GROUPS: [&str; 5] = ["buildings", "settlers", "goods", "nature", "ground"];
@@ -256,14 +262,15 @@ fn main() -> Result<()> {
                 });
                 let target = texture.create_view(&Default::default());
                 let picture = |table: &mut Table, state: &mut State| {
-                    let begun = std::time::Instant::now();
+                    let (begun, worked) = (std::time::Instant::now(), worked());
                     frame(table, state);
                     table.render(&gpu, &target, size, state);
                     _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-                    begun.elapsed().as_secs_f64() * 1000.0
+                    [begun.elapsed().as_secs_f64() * 1000.0, self::worked() - worked]
                 };
+                let most = |all: &[[f64; 2]]| [0, 1].map(|i| all.iter().map(|a| a[i]).fold(0.0, f64::max));
                 table.patient(false);
-                let before = (0..20).map(|_| picture(&mut table, &mut state)).fold(0.0, f64::max);
+                let before: Vec<_> = (0..20).map(|_| picture(&mut table, &mut state)).collect();
                 let begun = std::time::Instant::now();
                 table.set_options(&gpu, &state, dressed(look)?);
                 let asked = begun.elapsed().as_secs_f64() * 1000.0;
@@ -273,11 +280,11 @@ fn main() -> Result<()> {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
                 let there = begun.elapsed();
-                let after: Vec<f64> = (0..20).map(|_| picture(&mut table, &mut state)).collect();
-                let longest = all.iter().copied().fold(0.0, f64::max);
+                let after: Vec<_> = (0..20).map(|_| picture(&mut table, &mut state)).collect();
+                // (milliseconds, and those of them that this thread has worked)
                 println!(
-                    "{look}: before {before:.1} ms, asked {asked:.1} ms, {} pictures of at most {longest:.1} ms, changed after {there:.0?}, first {:.1} ms, then {:.1} ms; {} MB",
-                    all.len(), after[0], after[1..].iter().copied().fold(0.0, f64::max), memory()
+                    "{look}: before {:.1?}, asked {asked:.1}, {} pictures of at most {:.1?}, changed after {there:.0?}, first {:.1?}, then {:.1?}; {} MB",
+                    most(&before), all.len(), most(&all), after[0], most(&after[1..]), memory()
                 );
                 table.patient(true);
                 render_to_png(&gpu, format, size, &path, |target, _, _| table.render(&gpu, target, size, &state))?;
