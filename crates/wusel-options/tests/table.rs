@@ -162,6 +162,7 @@ fn shared_or_personal() {
         "site_houses",
         "placement_preview",
         "more_keys",
+        "workshop_reasons",
         "explain_refusals",
         "edge_scroll",
         "drag_land",

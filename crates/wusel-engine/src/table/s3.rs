@@ -444,6 +444,7 @@ fn options(treaties: bool) -> s3::Options {
             look_switch: may_switch_pictures(),
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            reasons: on("workshop_reasons"),
             ..ui
         },
         language: language(),

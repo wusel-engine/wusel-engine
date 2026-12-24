@@ -998,6 +998,7 @@ impl Ui {
             self.update_dark_house(g, id, c);
         } else {
             self.update_target(g, id, c);
+            self.update_reason(g, id, c);
         }
     }
 

@@ -44,6 +44,24 @@ words! {
     Target = "Ziel|Target|Obiettivo|Objectif|Cel|Objetivo|목표|目標",
     NoTarget = "Kein Ziel: es wird immer weiter hergestellt|No target: work never pauses|Nessun obiettivo: si produce sempre|Aucun objectif : on produit toujours|Bez celu: produkcja trwa stale|Sin objetivo: se produce siempre|목표 없음: 계속 생산|目標なし：作り続ける",
     TargetHelp = "So viel soll auf Lager liegen; dann pausieren die Betriebe|So much shall lie in stock; then the workshops pause|Scorta desiderata; poi i laboratori fanno pausa|Stock souhaité ; ensuite les ateliers s'arrêtent|Tyle ma leżeć w magazynie; potem warsztaty stają|Existencias deseadas; después los talleres paran|이만큼 쌓이면 작업장이 쉰다|この数に達すると作業場は休む",
+    /// Why a workshop stands still, see [`crate::game::Why`].
+    Stopped = "Angehalten|Stopped|Fermo|À l'arrêt|Zatrzymane|Parado|중지됨|停止中",
+    NoWorker = "Hier arbeitet niemand|Nobody works here|Nessuno lavora qui|Personne ne travaille ici|Nikt tu nie pracuje|Nadie trabaja aquí|일하는 사람이 없음|働く人がいない",
+    NoCarrier = "Kein Träger frei|No carrier free|Nessun portatore libero|Aucun porteur libre|Brak wolnego tragarza|Ningún porteador libre|빈 운반꾼 없음|手の空いた運搬人がいない",
+    /// With a tool behind it.
+    NoTool = "Kein Werkzeug|No tool|Manca l'attrezzo|Pas d'outil|Brak narzędzia|Falta la herramienta|도구 없음|道具がない",
+    /// With goods behind it.
+    Missing = "Es fehlt|Missing|Manca|Il manque|Brakuje|Falta|부족|不足",
+    NoFood = "Nichts zu essen|No food|Niente cibo|Rien à manger|Brak jedzenia|Sin comida|음식 없음|食べ物がない",
+    StoreFull = "Lager voll|Store full|Magazzino pieno|Stock plein|Magazyn pełny|Almacén lleno|보관소 가득 참|置き場が満杯",
+    TargetReached = "Ziel erreicht|Target reached|Obiettivo raggiunto|Objectif atteint|Cel osiągnięty|Objetivo alcanzado|목표 달성|目標達成",
+    NothingInArea = "Nichts im Arbeitsbereich|Nothing in the work area|Nulla nell'area di lavoro|Rien dans la zone de travail|Nic w obszarze pracy|Nada en la zona de trabajo|작업 구역에 할 일 없음|作業範囲に何もない",
+    NothingLeft = "Nichts mehr im Boden|Nothing left in the ground|Il suolo è esaurito|Plus rien dans le sol|W ziemi nic już nie ma|No queda nada en el suelo|땅속에 남은 것이 없음|地中に何も残っていない",
+    NoOrders = "Kein Auftrag|No orders|Nessun ordine|Aucune commande|Brak zamówień|Sin encargos|주문 없음|注文なし",
+    AnimalsGrow = "Die Tiere wachsen noch|The animals are growing|Gli animali crescono|Les animaux grandissent|Zwierzęta rosną|Los animales crecen|동물이 자라는 중|動物が成長中",
+    NobodyHurt = "Niemand ist verletzt|Nobody is hurt|Nessun ferito|Aucun blessé|Nikt nie jest ranny|Nadie está herido|다친 사람 없음|けが人なし",
+    /// How the last pieces of work went; `{a}` and `{b}` are numbers.
+    LastRuns = "Zuletzt: {a}-mal etwas, {b}-mal nichts gefunden|Last runs: {a} made, {b} nothing found|Ultimi turni: {a} riusciti, {b} a vuoto|Derniers essais : {a} réussis, {b} sans rien|Ostatnio: {a} udane, {b} bez skutku|Últimos intentos: {a} con éxito, {b} sin nada|최근: 성공 {a}, 허탕 {b}|直近：成功{a}、空振り{b}",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 

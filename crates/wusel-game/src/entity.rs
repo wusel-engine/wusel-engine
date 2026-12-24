@@ -271,6 +271,9 @@ pub struct Building {
     pub history_len: u8,
     /// Goods it does not make now, as there are enough of them (`targets.rs`).
     pub enough: Vec<u8>,
+    /// Fishermen: whether the last trips brought something, the last one first
+    /// (only for the window of the building, `idle.rs`).
+    pub catches: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

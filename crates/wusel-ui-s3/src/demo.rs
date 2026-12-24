@@ -175,6 +175,13 @@ impl Demo {
                 House(Building::Coalmine) => Some((Good::Coal, 12)),
                 _ => None,
             },
+            why: match house {
+                House(Building::Sawmill) => Some(Why::Enough),
+                House(Building::Ironmelt) => Some(Why::NoGoods(vec![Good::Coal, Good::Ironore])),
+                House(Building::Lumberjack) => Some(Why::NothingFound),
+                _ => None,
+            },
+            runs: matches!(house, House(Building::Coalmine | Building::Fisher)).then_some([7, 5]),
             inside,
         }))
     }

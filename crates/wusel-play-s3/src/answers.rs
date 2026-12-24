@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_formats_s3::contents::{Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
+use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
 use wusel_s3::data;
 use wusel_s3::geo::{Pos, rings};
@@ -202,8 +203,35 @@ impl<'a> Answers<'a> {
             has_area: b.is_finished() && self.state.numbers().house_of(b.people, b.kind).radius > 0 && !b.kind.is_military(),
             goods: self.goods_of(b),
             makes: self.makes(b),
+            why: self.why_idle(b),
+            runs: Some(b.last_runs()).filter(|runs| b.is_finished() && !runs.is_empty()).map(|runs| {
+                let made = runs.iter().filter(|&&made| made).count();
+                [made as u8, (runs.len() - made) as u8]
+            }),
             inside: self.inside(b),
         }
+    }
+
+    fn why_idle(&self, b: &Building) -> Option<ui::Why> {
+        let reader = self.reader()?;
+        let goods = |goods: Vec<Ware>| goods.into_iter().map(names::good).collect();
+        Some(match reader.why_idle(b.id)? {
+            Idle::Stopped => ui::Why::Stopped,
+            Idle::NoWorker { tool: Some(tool), .. } => ui::Why::NoTool(names::good(tool)),
+            Idle::NoWorker { .. } => {
+                let home = reader.partition(reader.partition_at(b.door()));
+                if home.is_some_and(|p| p.idle_bearers() > 0) { ui::Why::NoWorker } else { ui::Why::NoCarrier }
+            }
+            Idle::NoGoods(missing) => ui::Why::NoGoods(goods(missing)),
+            Idle::Hungry(_) => ui::Why::Hungry,
+            Idle::NoRoom(_) => ui::Why::NoRoom,
+            Idle::Enough(_) => ui::Why::Enough,
+            Idle::NothingFound if b.kind.is_mine() => ui::Why::Empty,
+            Idle::NothingFound => ui::Why::NothingFound,
+            Idle::NoOrders => ui::Why::NoOrders,
+            Idle::Growing => ui::Why::Growing,
+            Idle::NoPatients => ui::Why::NoPatients,
+        })
     }
 
     /// The good a workshop is for, if it makes only one.

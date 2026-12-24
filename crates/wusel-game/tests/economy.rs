@@ -1360,3 +1360,91 @@ fn no_target_no_change() {
     };
     assert_eq!(play(false), play(true));
 }
+
+/// The window of a workshop says why it stands still, and how the last tries went.
+#[test]
+fn workshops_say_why_they_stand_still() {
+    use wusel_game::idle::Idle;
+    let Some(mut g) = game("Map/Campaign/viking01.map") else { return };
+    // nobody can become a miner without a pickaxe
+    for good in ["PICKAXE", "BREAD", "FISH", "MEAT", "GRAIN"] {
+        for id in g.entities.ids() {
+            if let Some(p) = g.entities.pile_mut(id).filter(|p| p.good == gd(good)) {
+                p.amount = 0;
+            }
+        }
+    }
+    let mine = place_mine(&mut g, "COALMINE", 1).unwrap();
+    let mill = place(&mut g, 1, "MILL");
+    // (the map has some miners)
+    let miner = rules().names().g("SETTLER_MINEWORKER") as u16;
+    assert!(miner > 0);
+    for id in g.entities.ids() {
+        if matches!(&g.entities.get(id).unwrap().kind, Kind::Settler(s) if s.stype == miner) {
+            g.kill_entity(id, 0);
+        }
+    }
+    run(&mut g, 400);
+    assert_eq!(g.why_idle(mine), Some(Idle::NoTool(gd("PICKAXE"))), "{}", describe(&g, mine));
+    assert!(g.last_runs(mine).is_empty());
+    assert_eq!(g.why_idle(mill), Some(Idle::NoGoods(vec![gd("GRAIN")])), "{}", describe(&g, mill));
+    cmd(&mut g, Command::SetWorking { id: mill, on: false });
+    assert_eq!(g.why_idle(mill), Some(Idle::Stopped));
+    cmd(&mut g, Command::SetMinCarriers { player: 1, count: 500 });
+    run(&mut g, 100);
+    assert_eq!(g.why_idle(mine), Some(Idle::NoCarrier));
+    cmd(&mut g, Command::SetMinCarriers { player: 1, count: 0 });
+    give(&mut g, 1, gd("PICKAXE"), 1);
+    // (somebody takes the coal away, or there is no room for more)
+    let until = |g: &mut Game, ticks: u32, is_so: &dyn Fn(&Game) -> bool| {
+        (0..ticks / 50).any(|_| {
+            for id in g.entities.building(mine).unwrap().piles.clone() {
+                if let Some(p) = g.entities.pile_mut(id).filter(|p| p.good == gd("COAL")) {
+                    p.amount = 0;
+                }
+            }
+            run(g, 50);
+            is_so(g)
+        })
+    };
+    let hungry = until(&mut g, 8000, &|g| g.why_idle(mine) == Some(Idle::Hungry));
+    assert!(hungry, "{:?} {}", g.why_idle(mine), describe(&g, mine));
+    give(&mut g, 1, gd("BREAD"), 16);
+    let done = until(&mut g, 12_000, &|g| g.last_runs(mine).len() == 15);
+    assert!(done, "{:?} {}", g.last_runs(mine), describe(&g, mine));
+    let made = g.last_runs(mine).iter().filter(|&&made| made).count() as u32;
+    assert_eq!(g.mine_productivity(mine), made * 100 / 15);
+    // the mountain is empty
+    let at = g.entities.get(mine).unwrap().pos;
+    for e in &Spiral::get().entries[..64] {
+        let i = g.world.idx(at.offset(e.dx as i32, e.dy as i32));
+        g.world.resource[i] = 0;
+    }
+    let t = run_until(&mut g, 4000, |g| g.why_idle(mine) == Some(Idle::Empty));
+    assert!(t.is_some(), "{:?} {}", g.why_idle(mine), describe(&g, mine));
+
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    let [cutter, smith] = ["WOODCUTTERHUT", "TOOLSMITH"].map(|name| place(&mut g, 1, name));
+    for good in ["AXE", "HAMMER"] {
+        give(&mut g, 1, gd(good), 1);
+    }
+    for good in ["COAL", "IRONBAR"] {
+        give(&mut g, 1, gd(good), 8);
+    }
+    let t = run_until(&mut g, 4000, |g| g.why_idle(smith) == Some(Idle::NoOrders));
+    assert!(t.is_some(), "{:?} {}", g.why_idle(smith), describe(&g, smith));
+    assert!(run_until(&mut g, 2000, |g| g.entities.building(cutter).unwrap().worker_inside).is_some());
+    // (in the sea, or wherever no tree is)
+    let far = Spiral::get().up_to(70).iter().map(|e| g.players[0].start.offset(e.dx as i32, e.dy as i32));
+    let far: Vec<Pos> = far.filter(|&p| g.world.inside(p)).collect();
+    let bare = far.into_iter().find(|&p| {
+        cmd(&mut g, Command::SetWorkArea { id: cutter, at: p });
+        run(&mut g, 1);
+        let b = g.entities.building(cutter).unwrap();
+        b.role == wusel_game::entity::RoleState::WorkCheck && g.why_idle(cutter) == Some(Idle::NothingFound)
+    });
+    if bare.is_some() {
+        run(&mut g, 1000);
+        assert_eq!(g.why_idle(cutter), Some(Idle::NothingFound));
+    }
+}

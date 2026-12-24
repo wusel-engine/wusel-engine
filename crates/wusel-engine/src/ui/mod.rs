@@ -13,6 +13,7 @@ pub mod keys;
 mod military;
 mod own_names;
 mod panels;
+mod reasons;
 mod saves;
 pub mod script;
 mod sidebars;
@@ -82,6 +83,8 @@ pub(super) struct Extra {
     pub clear: bool,
     /// The text is in the middle even if nothing can be clicked.
     pub center: bool,
+    /// In as many lines as it needs, in the middle.
+    pub wrap: bool,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -117,6 +120,7 @@ impl Extra {
             local: None,
             clear: false,
             center: false,
+            wrap: false,
         }
     }
 
@@ -1489,7 +1493,11 @@ impl Ui {
                 );
             }
             let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
-            let fmt = if e.clickable() { 4 } else { 3 };
+            let fmt = match e {
+                Extra { wrap: true, .. } => 7,
+                _ if e.clickable() || e.center => 4,
+                _ => 3,
+            };
             self.draw_text(device, queue, cache, batch, &e.text, e.font, r, fmt, false);
         }
         if let Some(r) = self.autosave_rect() {

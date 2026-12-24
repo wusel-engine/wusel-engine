@@ -273,7 +273,36 @@ pub struct HouseInfo {
     /// The only good that is made here, if it can have a target stock, and how
     /// much of it is in stock.
     pub makes: Option<(Good, u32)>,
+    /// Why nobody works in a finished building; nothing while they do.
+    pub why: Option<Why>,
+    /// How the last pieces of work of those went who need some luck: so many
+    /// brought something, so many nothing.
+    pub runs: Option<[u8; 2]>,
     pub inside: Inside,
+}
+
+/// Why a workshop stands still.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    Stopped,
+    NoWorker,
+    /// Nobody can learn the work.
+    NoCarrier,
+    NoTool(Good),
+    /// All of these are needed.
+    NoGoods(Vec<Good>),
+    /// The miner has nothing to eat.
+    Hungry,
+    NoRoom,
+    /// The target stock is reached.
+    Enough,
+    /// The work area has nothing to do.
+    NothingFound,
+    /// Nothing is left under a mine.
+    Empty,
+    NoOrders,
+    Growing,
+    NoPatients,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

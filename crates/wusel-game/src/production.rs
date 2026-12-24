@@ -208,7 +208,12 @@ impl Game {
                 };
                 if s == Search::Fish {
                     // 33 % no catch; otherwise one fish is taken at once
-                    if self.rng.percent(self.numbers().fisher_miss as u32) {
+                    let miss = self.rng.percent(self.numbers().fisher_miss as u32);
+                    if let Some(b) = self.entities.building_mut(id) {
+                        b.catches.insert(0, !miss);
+                        b.catches.truncate(crate::idle::RUNS);
+                    }
+                    if miss {
                         return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
                     }
                     if let Some(c) = self.fish_cell(t) {

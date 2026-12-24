@@ -152,7 +152,11 @@ fn fisherman() -> Node {
             select(vec![
                 test(|w, id| {
                     let m = me(w, id);
-                    w.g.take_resource(m.pos.step(m.dir), Resource::Fish)
+                    let caught = w.g.take_resource(m.pos.step(m.dir), Resource::Fish);
+                    if let Some(b) = state(w, id).building.and_then(|b| w.s.buildings.get_mut(b)) {
+                        b.note_catch(caught);
+                    }
+                    caught
                 }),
                 seq(vec![play(Action2, 2000), fail()]),
             ]),

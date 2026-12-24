@@ -27,7 +27,8 @@ pub enum Idle {
     /// [`crate::economy::targets`].
     Enough(Good),
     /// Nothing to cut, to catch or to plant in the work area. Farmers say so,
-    /// too, while everything they planted still grows.
+    /// too, while everything they planted still grows. Mines: nothing is left
+    /// in the ground.
     NothingFound,
     /// A smith without orders, see [`crate::economy::settings::Production`],
     /// or a hall for machines without any.
@@ -36,6 +37,25 @@ pub enum Idle {
     Growing,
     /// A healer without patients.
     NoPatients,
+}
+
+/// So many of the last pieces of work are remembered.
+pub(crate) const RUNS: usize = 12;
+
+impl Building {
+    /// Whether the last pieces of work brought something, the last one first.
+    /// Only for those who need some luck: miners and fishermen.
+    pub fn last_runs(&self) -> &[bool] {
+        match &self.part {
+            Part::Mine(mine) => mine.found(),
+            _ => &self.catches,
+        }
+    }
+
+    pub(crate) fn note_catch(&mut self, caught: bool) {
+        self.catches.insert(0, caught);
+        self.catches.truncate(RUNS);
+    }
 }
 
 impl<'a> Reader<'a> {

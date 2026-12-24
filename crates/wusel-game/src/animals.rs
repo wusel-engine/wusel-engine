@@ -725,6 +725,20 @@ impl Game {
 
     // ------------------------------------------------------------ hunter
 
+    /// Whether a hunter sees something in his work area (see `hunter_next`).
+    pub(crate) fn sees_game(&self, b: Id, bld: &crate::entity::Building, info: &wusel_formats::gamedata::BuildingInfo) -> bool {
+        let Some(at) = self.entities.get(b).map(|e| e.pos) else { return false };
+        let center = at.offset(bld.work_center.0, bld.work_center.1);
+        let radius = info.working_area_radius.max(1);
+        let eco = self.entity_eco(b);
+        self.animals.iter().any(|(_, a)| {
+            !matches!(a.state, AState::Dead { .. })
+                && a.pos.dist(center) <= radius
+                && self.species(a.species).huntable
+                && self.eco_of(a.pos) == eco
+        })
+    }
+
     /// Hunter hut work check (search `VENISON`): the nearest free huntable animal within the
     /// radius of the working area that stands in the hut's eco-sector is reserved and hunted.
     pub(crate) fn hunter_next(&mut self, b: Id, lists: &[i32]) -> Next {

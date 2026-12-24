@@ -142,6 +142,9 @@ pub struct Building {
     /// What machines of war broke of it, in [`crate::kinds::HEALTH_UNIT`]s. It
     /// falls down when this reaches [`crate::numbers::House::health`].
     pub damage: i32,
+    /// Fishermen: whether the last trips brought something, the last one first
+    /// (only for the page of the building, see [`Building::last_runs`]).
+    pub(crate) catches: Vec<bool>,
 }
 
 impl Building {
@@ -365,6 +368,7 @@ impl World<'_> {
             busy: false,
             part,
             damage: 0,
+            catches: Vec::new(),
         });
         for p in data.area_at(pos) {
             self.g.set_protected(p, true);

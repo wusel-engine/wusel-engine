@@ -169,6 +169,12 @@ fn try_workshop(people: People, kind: BuildingKind) {
     }
     let produced: Vec<_> = made.iter().map(|g| (g.name(), s.players[0].statistics.produced[g.index()])).collect();
     println!("{name:<28} 2 delivered after {second:>4} s, {produced:?}");
+    let runs = s.buildings.get(work).unwrap().last_runs();
+    if kind.is_mine() || kind == BuildingKind::Fisher {
+        assert!(runs.contains(&true), "{name}: {runs:?}");
+    } else {
+        assert!(runs.is_empty(), "{name}: {runs:?}");
+    }
     if kind == BuildingKind::Toolsmith {
         assert_eq!(s.players[0].statistics.produced[Good::Axe.index()], 1, "{name}");
         assert_eq!(s.players[0].statistics.produced[Good::Scythe.index()], 1, "{name}");
