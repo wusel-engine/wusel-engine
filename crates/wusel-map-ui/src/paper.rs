@@ -65,6 +65,8 @@ pub struct Paper {
     erases: bool,
     /// Whose starts the pen holds, each with the number of its image.
     held: Vec<(usize, usize)>,
+    /// From the pen to the flag it took, so that a flag does not jump when it is only touched.
+    grip: Place,
     /// Where the last stroke ended.
     last: Option<Place>,
     pub troubles: Vec<Trouble>,
@@ -99,6 +101,7 @@ impl Paper {
             before: None,
             erases: false,
             held: Vec::new(),
+            grip: (0, 0),
             last: None,
             troubles: Vec::new(),
             used: recipe.sketch.clone(),
@@ -256,7 +259,10 @@ impl Paper {
             }
             Pen::Start if !self.erases => {
                 self.put_starts(at);
-                self.turn();
+                // (whoever only touches a flag has chosen it: the next place is for the same player)
+                if old != self.sketch {
+                    self.turn();
+                }
             }
             _ => {}
         }
@@ -288,7 +294,14 @@ impl Paper {
     /// The pen takes the flag it was put on, or else that of the player whose turn it is. What the
     /// sheet is mirrored to comes along: images of a place are places as well.
     fn grasp(&mut self, at: Place) {
-        self.player = self.flag_at(at).unwrap_or(self.player);
+        self.grip = (0, 0);
+        if let Some(p) = self.flag_at(at) {
+            self.player = p;
+            if let Some(i) = self.sketch.start(p) {
+                let (x, y) = self.sketch.place(&self.grid, i);
+                self.grip = (x - at.0, y - at.1);
+            }
+        }
         self.held = self.in_hand(self.player, at);
     }
 
@@ -321,6 +334,7 @@ impl Paper {
     }
 
     fn put_starts(&mut self, at: Place) {
+        let at = (at.0 + self.grip.0, at.1 + self.grip.1);
         let Some(i) = self.sketch.cell(&self.grid, at) else { return };
         let images = self.images.of(&self.grid, i);
         for &(p, k) in &self.held {
@@ -337,7 +351,9 @@ impl Paper {
         for (p, _) in self.group(i) {
             self.sketch.set_start(p, None);
         }
-        self.player = player.min(self.players - 1);
+        if player < self.players {
+            self.player = player;
+        }
     }
 
     /// The place of the player whose turn it is, as one step.
@@ -584,7 +600,10 @@ mod tests {
             assert!(p.release(here));
         }
         let old = p.sketch.clone();
-        let (from, to) = (at(&p, 9, 11), at(&p, 14, 16));
+        // whoever only touches a flag does not move it
+        let (from, to) = (at(&p, 9, 10), at(&p, 15, 16));
+        p.press(from, false);
+        assert!(!p.release(from) && p.sketch == old && p.player == 0);
         p.press(from, false);
         p.go_on(to);
         assert!(p.release(to));
@@ -605,6 +624,7 @@ mod tests {
         assert!(!p.take_place(), "that one has none");
         // the rubber takes a flag whatever the pen is, if it is put on it
         p.pen = Pen::Brush;
+        let to = at(&p, 14, 16);
         p.press(to, true);
         assert!(p.release(to));
         assert_eq!((p.sketch.start(0), p.sketch.start(1), p.placed()), (None, None, 2));

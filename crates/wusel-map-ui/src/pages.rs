@@ -1357,7 +1357,9 @@ impl Desk {
             p = p.with("size", Body::Options(vec![e].into()));
         }
         if small && self.drawer.is_none() && self.wheel.is_none() && pen == Pen::Start {
-            let e = self.entry("sketch-players", Do::SketchSet("players"), amount(players));
+            // one after the other: a finger does not hit one of two hundred on a slider
+            let names = (least..=(players + 4).max(8).min(most)).map(|n| n.to_string().into()).collect();
+            let e = self.entry("sketch-players", Do::SketchSet("player-list"), Value::Choice { names, at: players.max(least) - least });
             p = p.with("size", Body::Options(vec![e].into()));
         }
         let say = match wrong {

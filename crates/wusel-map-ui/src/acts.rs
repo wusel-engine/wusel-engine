@@ -741,6 +741,7 @@ impl Desk {
 
     /// Settings of the sheet.
     fn set_paper(&mut self, key: &str, n: usize) {
+        let (key, n) = if key == "player-list" { ("players", n + self.sketch_players().0) } else { (key, n) };
         let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) else { return };
         match key {
             "wide" => return p.wide = (n as i32).clamp(1, crate::paper::WIDEST),
