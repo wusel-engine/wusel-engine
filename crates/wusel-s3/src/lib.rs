@@ -482,6 +482,7 @@ pub mod read;
 pub mod rng;
 pub mod rows;
 pub mod save_layout;
+pub mod scripts;
 pub mod search;
 pub mod siege;
 pub mod spells;

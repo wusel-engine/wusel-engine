@@ -131,6 +131,7 @@ pub(crate) fn feed_donkey(w: &mut World<'_>, id: BuildingId) -> bool {
         put(w, id, place, None);
         let donkey = w.add_movable(MovableKind::Donkey, player, p);
         w.ask_to_leave(donkey);
+        w.made(donkey);
     }
     true
 }

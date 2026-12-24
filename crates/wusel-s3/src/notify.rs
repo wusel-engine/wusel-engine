@@ -33,6 +33,12 @@ pub enum Notice {
     /// A worker finds nothing to do in the work area, or a mine is empty.
     NoWork { player: u8, building: BuildingId, at: Pos },
     BuildingFinished { player: u8, building: BuildingId, at: Pos },
+    /// A building site.
+    BuildingPlaced { player: u8, building: BuildingId, at: Pos },
+    /// Somebody was born, bought or taught something.
+    Made { player: u8, movable: MovableId, kind: MovableKind, at: Pos },
+    /// A tower that was the player's was given to `to`, with everybody inside.
+    TowerGiven { building: BuildingId, player: u8, to: u8, at: Pos },
     /// Torn down by the player, or lost, with the land, to `by`.
     BuildingGone { player: u8, building: BuildingId, kind: BuildingKind, at: Pos, by: Option<u8> },
     /// `by`: whose soldiers, tower or priest did it. `None`: the player's own

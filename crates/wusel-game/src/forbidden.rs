@@ -4,7 +4,6 @@
 //! beforehand, so menus can show it and computer players keep to it.
 
 use crate::game::Game;
-use crate::ids::good;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -71,7 +70,8 @@ impl Game {
     pub(crate) fn weapon_is_of_use(&self, player: u8, weapon: u8) -> bool {
         let Some(f) = self.forbidden_of(player).filter(|f| !f.people.is_empty()) else { return true };
         let tribe = self.tribe_of(player);
-        let mut carriers = (0..10).filter_map(|slot| crate::barracks::recruit_need(tribe, slot)).filter(|n| n.weapon == weapon || n.extra == weapon);
-        weapon == good::NONE || carriers.any(|n| !f.people.contains(&n.stype))
+        let needs = (0..10).filter_map(|slot| crate::barracks::recruit_need(tribe, slot));
+        let mut carriers = needs.filter(|n| n.weapon == weapon || n.extra == weapon).peekable();
+        carriers.peek().is_none() || carriers.any(|n| !f.people.contains(&n.stype))
     }
 }
