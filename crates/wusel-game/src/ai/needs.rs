@@ -64,6 +64,53 @@ const LIES_ABOUT: u32 = 6;
 /// When it is short of stones after so many ticks it digs for them (in so many places).
 const DIGS: [u32; 3] = [7000, 20_000, 36_000];
 
+/// One kind of food, for one kind of mine.
+#[derive(Clone, Copy, Default)]
+struct Food {
+    stock: u32,
+    /// Some of it is in those mines already.
+    at_table: bool,
+}
+
+/// Where the stones come from.
+#[derive(Clone, Copy, PartialEq)]
+enum Stones {
+    LieAbout,
+    Mined,
+    /// There are none, and nothing goes on without them.
+    Missing,
+}
+
+/// The shares of fish, meat and bread that the mines of a kind get. People in a mine work five
+/// times as long for the food they like best (iron and sulfur: meat, gold: fish, coal and stone:
+/// bread). They get that, and something else only while there is none of it:
+///
+/// - coal: fish, and meat only when there is neither bread nor fish, but plenty of meat;
+/// - iron, sulfur: fish, or bread if there is plenty;
+/// - gold: meat, then bread, of what there is plenty;
+/// - stone: as long as stones lie about only bread that nobody else needs. Fish and meat only when
+///   there are no stones left to build with.
+fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
+    let there = |f: Food| f.stock > 0 || f.at_table;
+    let plenty = |f: Food| f.stock >= SPARE_FOOD;
+    let instead = |yes: bool| match (yes, stones) {
+        (false, _) => 0,
+        (true, Stones::Missing) => 20,
+        (true, _) => 50,
+    };
+    match mine {
+        b::COALMINE => [instead(!there(bread)), instead(!there(bread) && !there(fish) && plenty(meat)), 100],
+        b::GOLDMINE => [100, instead(!there(fish) && plenty(meat)), instead(!there(fish) && !plenty(meat) && plenty(bread))],
+        b::STONEMINE => match stones {
+            Stones::LieAbout => [0, 0, if plenty(bread) { 50 } else { 0 }],
+            Stones::Mined => [0, 0, 50],
+            Stones::Missing if there(bread) => [0, 0, 100],
+            Stones::Missing => [100; 3],
+        },
+        _ => [instead(!there(meat)), 100, instead(!there(meat) && plenty(bread))],
+    }
+}
+
 impl Game {
     /// A sturdy computer player makes no soldiers of its last carriers.
     pub(crate) fn ai_spares_a_soldier(&self, player: u8) -> bool {
@@ -265,31 +312,31 @@ impl EcoAi {
             good::MEAT => MEAT_EACH * has(b::IRONMINE),
             // (there long before any bread)
             good::FISH if must_eat => {
-                let mines = has(b::COALMINE) + has(b::IRONMINE) + has(b::STONEMINE);
+                let mines = has(b::COALMINE) + has(b::IRONMINE) + has(b::GOLDMINE) + has(b::SULFURMINE);
                 (trial(pa, "fish", FISH_EACH) * (1 + mines)).min(trial(pa, "mostfish", MOST_FISH))
             }
             _ => 0,
         }
     }
 
-    /// People in a mine work five times as long for the food they like best: they get that. What
-    /// others like best they get only when there is plenty of it, and fish when they have
-    /// nothing else. This is settled before the first mine stands, or whoever carries takes the
-    /// few provisions of the start wherever somebody asks for them.
-    pub(super) fn feed_mines(g: &mut Game, player: u8, pa: &PlayerAi) {
-        let digs_for_stones = Self::digs_like_people(pa) && pa.census.stock(good::STONE) < SCARCE && Self::working(pa, b::STONEMINE) > 0;
-        for mine in [b::COALMINE, b::IRONMINE, b::STONEMINE, b::GOLDMINE, b::SULFURMINE] {
-            let Some((_, foods)) = mine_kind(mine) else { continue };
+    /// Who gets what to eat, by what there is ([`meals`]). This is settled before the first mine
+    /// stands, or whoever carries takes the few provisions of the start wherever somebody asks for
+    /// them.
+    pub(super) fn feed_mines(&self, g: &mut Game, player: u8, pa: &PlayerAi) {
+        let short = Self::digs_like_people(pa) && pa.census.stock(good::STONE) < SCARCE && Self::working(pa, b::STONEMINE) > 0;
+        let stones = match (self.in_ground(g, player, ROCKS) >= LITTLE, short) {
             // (without stones there will be no farm and no mine more)
-            let first = mine == b::STONEMINE && digs_for_stones;
-            let hungry = pa.census.stock(foods[0]) == 0;
-            for (i, food) in foods.into_iter().enumerate() {
-                let weight = match pa.census.stock(food) {
-                    _ if i == 0 || first => 100,
-                    _ if digs_for_stones && hungry => 20,
-                    n if hungry && (food == good::FISH || n >= SPARE_FOOD) => 50,
-                    _ => 0,
-                };
+            (false, true) => Stones::Missing,
+            (false, false) => Stones::Mined,
+            (true, _) => Stones::LieAbout,
+        };
+        for mine in [b::COALMINE, b::IRONMINE, b::STONEMINE, b::GOLDMINE, b::SULFURMINE] {
+            let holds = |food: u8| {
+                let piles = Self::mines(pa, mine).filter_map(|id| g.entities.building(id)).flat_map(|m| &m.piles);
+                piles.filter_map(|p| g.entities.pile(*p)).any(|p| p.good == food && p.amount > 0)
+            };
+            let there = FOODS.map(|food| Food { stock: pa.census.stock(food), at_table: holds(food) });
+            for (food, weight) in FOODS.into_iter().zip(meals(mine, there, stones)) {
                 let now = g.players.get(usize::from(player) - 1).and_then(|p| p.supply.get(&(mine, food))).copied();
                 if now != Some(weight) {
                     g.ai_cmd(player, Command::SetSupplyWeight { player, btype: mine, good: food, weight });
@@ -336,6 +383,26 @@ mod tests {
         let mut original = town(&[(b::SMELTIRON, true)], 0);
         original.steer = None;
         assert!(!EcoAi::has_no_work(&original, b::SMELTIRON), "only steered ones think of it");
+    }
+
+    #[test]
+    fn everybody_gets_what_they_like() {
+        let some = |stock| Food { stock, at_table: false };
+        let plenty = some(2 * SPARE_FOOD);
+        let table = |mine, there: [Food; 3]| [Stones::LieAbout, Stones::Mined, Stones::Missing].map(|s| meals(mine, there, s));
+        assert_eq!(table(b::COALMINE, [plenty; 3]), [[0, 0, 100]; 3]);
+        assert_eq!(table(b::COALMINE, [some(1), plenty, some(0)])[0], [50, 0, 100], "no meat while there is a fish");
+        let eating = Food { stock: 0, at_table: true };
+        assert_eq!(table(b::COALMINE, [eating, plenty, some(0)])[0], [50, 0, 100], "nor while they have one");
+        assert_eq!(table(b::COALMINE, [some(0), plenty, some(0)])[0], [50, 50, 100]);
+        assert_eq!(table(b::COALMINE, [some(0), some(3), some(0)])[0], [50, 0, 100], "the iron mines need it");
+        assert_eq!(table(b::IRONMINE, [plenty; 3]), [[0, 100, 0]; 3]);
+        assert_eq!(table(b::IRONMINE, [plenty, some(0), some(3)])[0], [50, 100, 0]);
+        assert_eq!(table(b::GOLDMINE, [plenty; 3]), [[100, 0, 0]; 3]);
+        assert_eq!(table(b::GOLDMINE, [some(0), plenty, plenty])[0], [100, 50, 0]);
+        assert_eq!(table(b::STONEMINE, [plenty; 3]), [[0, 0, 50], [0, 0, 50], [0, 0, 100]]);
+        assert_eq!(table(b::STONEMINE, [plenty, plenty, some(3)])[0], [0; 3], "stones lie about: the bread is for the coal");
+        assert_eq!(table(b::STONEMINE, [plenty, plenty, some(0)]), [[0; 3], [0, 0, 50], [100; 3]]);
     }
 
     #[test]

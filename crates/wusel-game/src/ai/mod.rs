@@ -375,6 +375,33 @@ impl Game {
         }
     }
 
+    /// The computer player never sends its army out, or sends it early and against almost anybody.
+    /// Once, when the match begins; it is kept in the variables that the maps' scripts know.
+    pub fn set_ai_temper(&mut self, player: u8, aggressive: bool) {
+        let n = self.players.len();
+        if self.ai.players.len() < n {
+            self.ai.players.resize_with(n, PlayerAi::new);
+        }
+        let Some(p) = usize::from(player).checked_sub(1).and_then(|i| self.ai.players.get_mut(i)) else {
+            return;
+        };
+        if p.vars.len() != var::COUNT {
+            p.vars = VARS.iter().map(|v| v.3).collect();
+        }
+        if !aggressive {
+            p.vars[var::ATTACK_MODE] = [0; 3];
+            return;
+        }
+        for (k, percent) in [
+            (var::ATTACK_DELAY, 40),
+            (var::ATTACK_THRESHOLD_PARTIAL, 65),
+            (var::ATTACK_THRESHOLD_TOTAL, 65),
+            (var::DT_ATTACK_CHECK_DELAY, 50),
+        ] {
+            p.vars[k] = p.vars[k].map(|v| (v * percent / 100).max(VARS[k].1));
+        }
+    }
+
     /// Set a script variable (`AI.SetPlayerVar`) for levels 1/2/3;
     /// `player` 0 = all players. Unknown names are ignored.
     pub fn ai_set_var(&mut self, player: u8, name: &str, values: [i32; 3]) {

@@ -17,6 +17,7 @@
 //! name as in `numbers.txt`, value). `WUSEL_TRACE`: tells every so many
 //! minutes what each has (1: every ten).
 //! `WUSEL_STURDY=0`: they stand still where the original's do.
+//! `WUSEL_TEMPER=aggressive,usual`: how quick the two are to go to war.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,7 +36,7 @@ use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
 use wusel_game::vehicle::vt;
-use wusel_match::ai::{self, Ai, Brain, Computer, S4_OWN, Seat};
+use wusel_match::ai::{self, Ai, Brain, Computer, S4_OWN, Seat, Temper};
 use wusel_match::{Changes, Match, Order, changed_rules};
 use wusel_mind::play::{self, Made, seconds};
 use wusel_mind::recipe::Recipe;
@@ -115,12 +116,15 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
         g.set_ai(p, level);
     }
     let mut m = Match::from(g);
+    let tempers = std::env::var("WUSEL_TEMPER").unwrap_or_default();
+    m.set_tempers(tempers.split(',').map(|t| Temper::from_name(t).unwrap_or_default()).collect());
     let mut minds: Vec<(u8, Box<dyn Brain>)> = Vec::new();
     for ((p, who), level) in (1..).zip(&who).zip(levels) {
         let c = who.as_ref().map_or(Computer::new(S4_OWN, level), |w| Computer::of(w, level));
         m.set_computer(p, Some(c.clone()));
         if let Some(w) = who {
-            minds.push((p, w.begin(Seat::of(p, &c, number.into()), &m, None)));
+            let seat = Seat { temper: m.temper(p), ..Seat::of(p, &c, number.into()) };
+            minds.push((p, w.begin(seat, &m, None)));
         }
     }
     let mut orders: Vec<(u8, Order)> = Vec::new();
@@ -222,7 +226,8 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let made = |goods: &[u8]| -> u32 { goods.iter().map(|k| u32::from(g.players[usize::from(p) - 1].produced[usize::from(*k)])).sum() };
                 let tools = made(&[good::AXE, good::HAMMER, good::PICKAXE, good::ROD, good::SAW, good::SCYTHE, good::SHOVEL]);
                 let special = made(&[good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT, good::SLING, good::FIRELANCE, good::NET]);
-                println!("  {now} min {} {} iron: tools {tools} special {special} armour {} land {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], made(&[good::ARMOR]), g.world.owner.iter().filter(|o| **o == p).count() / 40);
+                let attacks = g.ai.players[usize::from(p) - 1].mil.as_ref().map_or(0, |m| m.attacks);
+                println!("  {now} min {} {} iron: tools {tools} special {special} attacks {attacks} armour {} land {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], made(&[good::ARMOR]), g.world.owner.iter().filter(|o| **o == p).count() / 40);
                 let folk = format!("could [{}] {} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", could.join(" "), people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));
             }

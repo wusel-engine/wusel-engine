@@ -70,7 +70,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use wusel_ai::s3::{Known, View};
-use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, Temper, tribes_of};
 use wusel_match::{GameId, Match, Order};
 use wusel_s3::arena::BuildingId;
 use wusel_s3::building::mine;
@@ -287,6 +287,10 @@ impl Ai for JSettlers {
         &self.about
     }
 
+    fn has_tempers(&self) -> bool {
+        true
+    }
+
     fn begin(&self, seat: Seat, _: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
         Box::new(Mind::new(seat, self.fixes, memory))
     }
@@ -326,6 +330,8 @@ pub struct Mind {
     sees_all: bool,
     #[serde(skip)]
     fixes: Fixes,
+    #[serde(skip)]
+    temper: Temper,
     /// For [`wusel_ai::chance::Chance`].
     chance: u64,
     known: Known,
@@ -378,13 +384,14 @@ impl Mind {
         if let Some(Memory::V1(mut old)) = old
             && old.counts.fits()
         {
-            return Self { me, level, sees_all: seat.sees_all, fixes, ..old };
+            return Self { me, level, sees_all: seat.sees_all, fixes, temper: seat.temper, ..old };
         }
         Self {
             me,
             level,
             sees_all: seat.sees_all,
             fixes,
+            temper: seat.temper,
             chance: seat.seed,
             known: Known::default(),
             world: World::default(),

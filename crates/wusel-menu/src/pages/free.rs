@@ -14,7 +14,7 @@ use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
 use wusel_match::{
     GameId,
-    ai::{self, Computer},
+    ai::{self, Computer, Temper},
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
 };
 use wusel_ui::{
@@ -343,6 +343,11 @@ impl Menu {
     /// "Anna (hard, cheats)": whoever cheats is marked, also where only the
     /// host has that computer player.
     pub(crate) fn computer_name(&self, c: &Computer) -> String {
+        self.computer_with(c, Temper::Usual)
+    }
+
+    /// The same with its temper, if that is another than usual.
+    pub(crate) fn computer_with(&self, c: &Computer, temper: Temper) -> String {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let name = about.map_or_else(|| c.name.clone(), |a| self.ai_title(a));
@@ -351,7 +356,8 @@ impl Menu {
             Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| self.level_name(l)),
             None => Some(c.level.to_string()),
         };
-        let more: Vec<String> = level.into_iter().chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
+        let more: Vec<String> = level.chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -402,7 +408,7 @@ impl Menu {
         let who = if !names.is_empty() {
             names.join(" + ")
         } else if let Some(c) = &p.computer {
-            self.computer_name(c)
+            self.computer_with(c, s.temper(n))
         } else {
             self.t(if p.closed { "place-closed" } else { "place-open" })
         };

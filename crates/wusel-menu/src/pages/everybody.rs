@@ -5,7 +5,7 @@
 
 use crate::menu::Menu;
 use wusel_match::{
-    ai::{self, Computer},
+    ai::{self, Computer, Temper},
     setup::Setup,
 };
 use wusel_ui::{
@@ -98,6 +98,14 @@ impl Menu {
             let names = ai.about().levels.iter().map(|l| self.level_name(l)).collect();
             page = page.with("level", Body::Pick(self.pick("all-level", "all-level", names, usize::from(c.level).saturating_sub(1))));
         }
+        if now.as_ref().and_then(ai::find).is_some_and(|a| a.has_tempers()) {
+            let mut names = self.temper_names();
+            let at = s.temper_of_all().and_then(|now| Temper::ALL.iter().position(|t| *t == now));
+            if at.is_none() {
+                names.push(self.t("all-teams-own"));
+            }
+            page = page.with("temper", Body::Pick(self.pick("all-temper", "all-temper", names, at.unwrap_or(Temper::ALL.len()))));
+        }
         let (teams, at) = Menu::teams_of_all(s);
         let name = |t: &Teams| match t {
             Teams::Own => self.t("all-teams-own"),
@@ -148,6 +156,10 @@ impl Menu {
                 let Some(new) = now.map(|c| Computer::new(&c.ai, *l as u8 + 1)) else { return };
                 self.at.free.all = Some(new.clone());
                 self.change(|s| s.set_strength(&new));
+            }
+            (What::Choose(t), "all-temper") => {
+                let Some(temper) = Temper::ALL.get(*t).copied() else { return };
+                self.change(|s| s.set_temper_of_all(temper));
             }
             (What::Choose(t), "all-teams") => {
                 let teams = Menu::teams_of_all(s).0.get(*t).copied();

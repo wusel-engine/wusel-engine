@@ -9,6 +9,7 @@
 
 use super::{Mind, Scene};
 use std::collections::BTreeSet;
+use wusel_match::ai::Temper;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Building;
 use wusel_s3::command::Command;
@@ -162,7 +163,8 @@ impl Mind {
         let wounded = self.patients.len() as u32;
         let ready = troops.free.len() as u32;
         self.attacks = false;
-        if !has_all || ready == 0 || 2 * wounded > ready || s.v.reader().waits_for_war() {
+        let peaceful = self.temper == Temper::Peaceful;
+        if peaceful || !has_all || ready == 0 || 2 * wounded > ready || s.v.reader().waits_for_war() {
             return;
         }
         let mut enemies: Vec<(u32, u8)> = s.v.enemies().map(|p| (s.v.soldiers_of(p), p)).collect();
@@ -179,7 +181,8 @@ impl Mind {
         }
         // in thousandths
         let effective = troops.free.len() as u32 * self.strength(s);
-        if effective >= FEWEST_ATTACKERS * 1000 && effective * self.level().eagerness > soldiers * 10_000 {
+        let eagerness = self.level().eagerness * self.temper.of(0, 2, 3) / 2;
+        if effective >= FEWEST_ATTACKERS * 1000 && effective * eagerness > soldiers * 10_000 {
             self.attacks = true;
             troops.send_all(door, commands);
         }

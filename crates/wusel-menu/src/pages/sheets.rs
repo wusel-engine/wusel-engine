@@ -11,7 +11,7 @@ use crate::{
 };
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
-    ai::{self, Cheat, Computer},
+    ai::{self, Cheat, Computer, Temper},
     setup::{Setup, Tribe, Wish},
 };
 use wusel_ui::{
@@ -295,6 +295,10 @@ impl Menu {
                 let names = levels.iter().map(|l| self.level_name(l)).collect();
                 page = page.with("level", Body::Pick(self.pick("level", "level", names, usize::from(c.level).saturating_sub(1))));
             }
+            if ai.has_tempers() {
+                let at = Temper::ALL.iter().position(|t| *t == p.temper).unwrap_or_default();
+                page = page.with("temper", Body::Pick(self.pick("temper", "temper", self.temper_names(), at)));
+            }
             if self.can_choose_tribe(s, n) {
                 page = page.with("tribe", Body::Items(self.tribe_items(s, n, "its-tribe")));
             }
@@ -313,6 +317,10 @@ impl Menu {
         Some(page.with("help", Body::Explain(2)).first(first))
     }
 
+    pub(crate) fn temper_names(&self) -> Vec<String> {
+        Temper::ALL.iter().map(|t| self.t(&format!("temper-{}", t.name()))).collect()
+    }
+
     pub(crate) fn ai_text(&self, a: &ai::About) -> String {
         self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
     }
@@ -328,6 +336,9 @@ impl Menu {
                 text.push(plain(&self.tw("by", &[("name", &a.author)])));
             }
             text.push(plain(&self.ai_text(a)));
+        }
+        if known.as_ref().is_some_and(|a| !a.has_tempers()) {
+            text.push(self.t("temper-own"));
         }
         text.push(self.cheat_text(&c.cheats));
         text.retain(|t| !t.is_empty());
@@ -347,6 +358,11 @@ impl Menu {
                     old.cheats.iter().filter(|c| !before.contains(c)).for_each(|c| _ = new.set_cheat(*c, true));
                     self.change(|s| _ = s.set_computer(n, Some(new)));
                 }
+                return false;
+            }
+            (What::Choose(t), "temper") => {
+                let temper = Temper::ALL.get(*t).copied().unwrap_or_default();
+                self.change(|s| _ = s.set_temper(n, temper));
                 return false;
             }
             (What::Choose(t), "its-team") => {

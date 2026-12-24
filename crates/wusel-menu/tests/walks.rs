@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_match::{
     GameId,
-    ai::Cheat,
+    ai::{Cheat, Temper},
     setup::{Tribe, Wish},
 };
 use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
@@ -254,6 +254,7 @@ fn another_computer_player_and_its_tribes() {
     d.click("ai:gudrun");
     assert!(who(&d, 2).contains("Gudrun the Quick") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
     assert!(d.reads("knows the whole map"));
+    assert!(d.reads("only a temper of its own"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
     // the tribes it can play, all of this game
@@ -271,6 +272,10 @@ fn another_computer_player_and_its_tribes() {
     // one that does not cheat, unless people let it
     d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
+    assert!(!d.reads("only a temper of its own"));
+    choose(&mut d, "temper", 0);
+    assert_eq!(d.menu.world.setup.as_ref().unwrap().temper(2), Temper::Peaceful);
+    assert!(who(&d, 2).contains("peaceful"), "{}", who(&d, 2));
     d.click("cheat:sight");
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
     assert!(who(&d, 2).contains("cheats"));
@@ -1549,6 +1554,9 @@ fn all_places_at_once() {
     let level = |d: &Desk| there.iter().map(|n| setup(d).place(*n).unwrap().computer.clone().unwrap().level).collect::<Vec<_>>();
     choose(&mut d, "all-level", 0);
     assert!(level(&d).iter().all(|l| *l == 1), "{:?}", level(&d));
+    choose(&mut d, "all-temper", 2);
+    assert!(there.iter().all(|n| setup(&d).place(*n).unwrap().temper == Temper::Aggressive));
+    assert_eq!(setup(&d).temper_of_all(), Some(Temper::Aggressive));
     // (none, 2, 3, 4 …, and before them "as chosen for each" while it is so)
     let own = |d: &Desk| usize::from(setup(d).teams_shared().is_none());
     let four = own(&d) + 3;

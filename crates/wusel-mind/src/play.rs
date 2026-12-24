@@ -73,6 +73,10 @@ impl Ai for Made {
         self.about.cheats.iter().filter_map(|c| self.recipe.gift(c.1)).collect()
     }
 
+    fn has_tempers(&self) -> bool {
+        true
+    }
+
     fn begin(&self, seat: Seat, m: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
         Box::new(Player::new(&self.recipe, seat, m, memory))
     }
@@ -150,6 +154,7 @@ impl Player {
     pub fn new(recipe: &Recipe, seat: Seat, m: &Match, memory: Option<&[u8]>) -> Player {
         let memory = memory.and_then(|b| bincode::deserialize::<Memory>(b).ok());
         let mut mind = Mind::new(recipe, seat.level, seat.seed, seconds(m));
+        mind.temper = seat.temper;
         let mut body: &[u8] = &[];
         if let Some(memory) = &memory {
             mind.remember(&memory.mind);

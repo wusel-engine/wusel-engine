@@ -1704,7 +1704,7 @@ impl EcoAi {
         }
         let _ = tribe;
         if pa.sturdy(g) {
-            Self::feed_mines(g, player, pa);
+            self.feed_mines(g, player, pa);
             self.want_buildings(g, player, pa);
             if trial(pa, "teardown", 0) > 0 {
                 self.tear_down(g, player, pa);
