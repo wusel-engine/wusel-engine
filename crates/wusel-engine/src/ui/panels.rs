@@ -2469,6 +2469,10 @@ impl Ui {
         if c == 0 {
             if let Some(bit) = minimap_bit(k.id) {
                 self.minimap_mask ^= bit;
+                if crate::options::on("map_marks") {
+                    let marks = self.minimap_mask;
+                    crate::settings::update(|s| s.map_marks = Some(marks));
+                }
                 return Some(UiEvent::Clicked);
             }
             if let Some(&tab) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
@@ -2608,7 +2612,16 @@ mod tests {
     }
 }
 
-/// Minimap filter button (container 0) → mask bit (UpdateGuiDlgMinimap).
+/// What the small map shows when a match begins: buildings, soldiers and settlers as in the
+/// original, or what the player had last, at first the soldiers.
+pub(super) fn first_marks() -> u8 {
+    match crate::options::on("map_marks") {
+        true => crate::settings::get().map_marks.unwrap_or(2),
+        false => 7,
+    }
+}
+
+/// Minimap filter button (container 0) → mask bit.
 fn minimap_bit(id: u16) -> Option<u8> {
     match id {
         614 => Some(1),

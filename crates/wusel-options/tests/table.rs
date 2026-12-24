@@ -193,6 +193,7 @@ fn shared_or_personal() {
         "site_houses",
         "placement_preview",
         "near_work",
+        "map_marks",
         "ask_crush",
         "more_keys",
         "workshop_reasons",

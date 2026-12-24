@@ -67,6 +67,8 @@ pub struct Settings {
     pub last_map: Option<PathBuf>,
     /// The tribe played last (`s4-1`), for looks of the menu that show it.
     pub last_tribe: Option<String>,
+    /// What the small map of Settlers IV shows, as the player left it (the bits of its buttons).
+    pub map_marks: Option<u8>,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
     /// What the bar in the corner of a match counts, by the tag of the game (glance.rs).
@@ -101,6 +103,7 @@ impl Default for Settings {
             options_view: String::new(),
             last_map: None,
             last_tribe: None,
+            map_marks: None,
             folders: BTreeMap::new(),
             counters: BTreeMap::new(),
         }
@@ -247,6 +250,7 @@ impl Settings {
                 "options_view" => s.options_view = v.into(),
                 "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
+                "map_marks" => s.map_marks = v.parse().ok().filter(|m| *m < 16),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
                         s.folders.insert(tag.into(), v.into());
@@ -315,6 +319,9 @@ impl Settings {
         }
         if let Some(v) = &self.last_tribe {
             kv("last_tribe", v.clone());
+        }
+        if let Some(v) = self.map_marks {
+            kv("map_marks", v.to_string());
         }
         for (tag, folder) in &self.folders {
             if let Some(v) = line(folder) {
@@ -587,6 +594,7 @@ mod tests {
             options_view: "changed".into(),
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
+            map_marks: Some(2),
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
             counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
         };

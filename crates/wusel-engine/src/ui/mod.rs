@@ -542,7 +542,7 @@ impl Ui {
             sel: Sel::default(),
             economy: false,
             view_center: None,
-            minimap_mask: 7,
+            minimap_mask: panels::first_marks(),
             zoom_wish: None,
             snap: panels::Snap::default(),
             hover: None,
