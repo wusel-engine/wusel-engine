@@ -163,6 +163,8 @@ pub enum Action {
     JumpBack,
     JumpForward,
     OtherView,
+    /// To the bar of a replay, and away from it again.
+    ReplayBar,
     // map editor
     Paint,
     Erase,
@@ -337,6 +339,7 @@ const REPLAY: &[Row] = &[
     (Action::JumpBack, "back", "Jump back", Use::Press),
     (Action::JumpForward, "forward", "Jump forward", Use::Press),
     (Action::OtherView, "view", "See another player", Use::Press),
+    (Action::ReplayBar, "bar", "To the buttons, and who else watches", Use::Press),
 ];
 
 const TAKEOVER: &[Row] = &[

@@ -168,6 +168,8 @@ struct Info {
     /// (these two since protocol 19)
     oldest: u32,
     rules: Rules,
+    /// They watch a replay. (Since protocol 20.)
+    replay: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +474,7 @@ struct HostSide {
     instance: u64,
     discovery: Option<UdpSocket>,
     advert: Option<Advert>,
+    replay: bool,
     /// Continuation of this game (host migration): admits its knocks.
     token: Option<u64>,
     max_peers: usize,
@@ -550,6 +553,7 @@ impl UdpHost {
             instance: random_u64(),
             discovery,
             advert: None,
+            replay: false,
             token: None,
             max_peers: MAX_PEERS,
             last_members: None,
@@ -966,6 +970,7 @@ impl UdpTransport {
             advert,
             oldest: self.release.oldest,
             rules: self.release.rules.clone(),
+            replay: h.replay,
         };
         let p = packet(K_INFO, &bincode::serialize(&info).unwrap_or_default());
         let socket = match (&h.discovery, discovery) {
@@ -1134,6 +1139,12 @@ impl Link for UdpTransport {
         std::mem::take(&mut self.link_events)
     }
 
+    fn shows_replay(&mut self, on: bool) {
+        if let Role::Host(h) = &mut self.role {
+            h.replay = on;
+        }
+    }
+
     fn announce(&mut self, map: &str, game: wusel_match::GameId, places: usize) {
         if let Role::Host(h) = &mut self.role
             && let Some(a) = &mut h.advert
@@ -1209,6 +1220,7 @@ impl Link for UdpTransport {
             instance: random_u64(),
             discovery: None,
             advert: None,
+            replay: false,
             token: Some(token),
             max_peers: (max_players as usize).clamp(1, MAX_PEERS),
             last_members: None,
@@ -1249,6 +1261,8 @@ pub mod discovery {
         /// Address to connect to (game port).
         pub addr: SocketAddr,
         pub advert: Advert,
+        /// People watch a replay there.
+        pub replay: bool,
         pub release: Release,
         /// When the host last answered.
         pub seen: Instant,
@@ -1324,6 +1338,7 @@ pub mod discovery {
                         let g = self.games.entry(info.instance).or_insert_with(|| LanGame {
                             addr,
                             advert: info.advert.clone(),
+                            replay: info.replay,
                             release: release.clone(),
                             seen: Instant::now(),
                             instance: info.instance,
@@ -1332,7 +1347,7 @@ pub mod discovery {
                         if !addr.ip().is_loopback() || g.addr.ip().is_loopback() {
                             g.addr = addr;
                         }
-                        g.advert = info.advert;
+                        (g.advert, g.replay) = (info.advert, info.replay);
                         g.release = release;
                         g.seen = Instant::now();
                     }

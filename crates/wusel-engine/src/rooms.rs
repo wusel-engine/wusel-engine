@@ -5,8 +5,10 @@
 //! again. The menus show what is here and say what people want.
 
 use crate::online::{self, HostMap, HostVis, RankedStatus, Target};
+use crate::replay::{self, Viewer};
+use crate::secret;
 use crate::session::Session;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -15,16 +17,26 @@ use wusel_match::ai::Computer;
 use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
-use wusel_net::lobby::HostLobby;
+use wusel_net::lobby::{HOST, HostLobby};
 use wusel_net::lockstep::GuestSession;
 use wusel_net::msg::Stand;
 use wusel_net::release::Other;
+use wusel_net::show::{self, Ask, Clock, Eye, Film, Now, Point, Shelf, Who};
 use wusel_net::transport::{DynLink, LinkEvent, Transport};
 
-/// A match that people are arranging.
+/// A match that people are arranging, or a replay that they watch together.
 pub enum Room {
-    Host { lobby: Box<HostLobby<DynLink>>, map: HostMap, code: Option<String> },
+    /// `map`: a replay has none.
+    Host { lobby: Box<HostLobby<DynLink>>, map: Option<HostMap>, code: Option<String> },
     Guest(Box<GuestSession<DynLink>>),
+}
+
+/// Why this machine is not in the room any more.
+pub struct Gone {
+    /// Ready to read.
+    pub why: String,
+    /// Another release could.
+    pub other: Option<Box<Other>>,
 }
 
 impl Room {
@@ -119,6 +131,192 @@ impl Room {
             Room::Guest(_) => None,
         }
     }
+
+    pub fn link(&mut self) -> &mut DynLink {
+        match self {
+            Room::Host { lobby, .. } => &mut lobby.transport,
+            Room::Guest(g) => &mut g.transport,
+        }
+    }
+
+    /// Every frame: hear the others and answer them.
+    pub fn tend(mut self) -> Result<Room, Gone> {
+        match &mut self {
+            Room::Host { lobby, code, .. } => {
+                lobby.poll(|t, p| t.peer_name(p));
+                // (the map may be another one, or repeated, since the room was opened)
+                let (title, watches) = (lobby.setup.title(), lobby.setup.show.is_some());
+                let places = if watches { online::WATCHERS } else { lobby.setup.places.len() };
+                lobby.transport.shows_replay(watches);
+                lobby.transport.announce(&title, lobby.setup.map.game, places);
+                lobby.transport.plays(&lobby.setup.games());
+                for e in lobby.transport.take_events() {
+                    match e {
+                        LinkEvent::Code(c) => {
+                            log::info!("lobby: code {}", c.as_deref().unwrap_or("-"));
+                            *code = c;
+                        }
+                        // (they come back to a room that has got another host)
+                        LinkEvent::Knock { knock, name, .. } => {
+                            log::info!("{name} knocks: admitted");
+                            lobby.transport.answer_knock(&knock, true);
+                        }
+                    }
+                }
+            }
+            Room::Guest(g) => {
+                g.poll();
+                if let Some(why) = g.kicked.clone() {
+                    return Err(Gone { why, other: g.other.take().map(Box::new) });
+                }
+                if let Some(token) = g.lobby.as_ref().and_then(|s| s.show.as_ref()).map(|s| s.token) {
+                    if !g.host_lost {
+                        g.transport.host_back();
+                    } else if !g.transport.host_gone() {
+                        g.transport.reconnect();
+                    } else if g.transport.migrate(token, g.show_turn()) {
+                        return self.take_over(token);
+                    }
+                }
+            }
+        }
+        Ok(self)
+    }
+
+    /// The host has gone, and everybody goes on watching with this machine as the host.
+    fn take_over(self, token: u64) -> Result<Room, Gone> {
+        let Room::Guest(mut g) = self else { return Ok(self) };
+        let machines = g.lobby.as_ref().map_or(1, |s| s.machines.len());
+        g.transport.host_continuation(token, machines as u32);
+        log::info!("the host has gone: this machine goes on as the host");
+        let lobby = HostLobby::from_guest(*g).ok_or(Gone { why: tr!("net-host-lost"), other: None })?;
+        Ok(Room::Host { lobby: Box::new(lobby), map: None, code: None })
+    }
+
+    // ---- a replay that is watched together ----
+
+    /// The replay, once all of it is here.
+    pub fn film(&self) -> Option<(Arc<Film>, Shelf)> {
+        match self {
+            Room::Host { lobby, .. } => lobby.show.as_ref().map(|s| (s.film().clone(), s.shelf.clone())),
+            Room::Guest(g) => g.show.as_ref().and_then(|s| Some((s.film.clone()?, s.shelf.clone()))),
+        }
+    }
+
+    /// How much of the replay is here, in percent; `None`: all of it, or there is none.
+    pub fn loading(&self) -> Option<u8> {
+        if let Room::Guest(g) = self { g.show.as_ref().and_then(|s| s.loading()) } else { None }
+    }
+
+    /// The length of a tick is known now, and the clock can run.
+    pub fn set_tick_ms(&mut self, ms: u32) {
+        if let Room::Guest(g) = self
+            && let Some(show) = &mut g.show
+        {
+            show.set_tick_ms(ms);
+        }
+    }
+
+    pub fn clock(&self) -> Option<&Clock> {
+        match self {
+            Room::Host { lobby, .. } => lobby.show.as_ref().map(|s| &s.clock),
+            Room::Guest(g) => g.show.as_ref().and_then(|s| s.clock.as_ref()),
+        }
+    }
+
+    /// Where it is, and who did the last thing.
+    pub fn now(&self) -> Option<Now> {
+        match self {
+            Room::Host { lobby, .. } => lobby.show.as_ref().map(|s| s.now()),
+            Room::Guest(g) => g.show.as_ref().map(|s| s.now),
+        }
+    }
+
+    /// See `HostLobby::run_show`.
+    pub fn run_show(&mut self, ms: f32, mine: Option<u32>) {
+        match self {
+            Room::Host { lobby, .. } => lobby.run_show(ms, mine),
+            Room::Guest(g) => g.run_show(ms, mine),
+        }
+    }
+
+    /// This machine is allowed to steer.
+    pub fn may_steer(&self) -> bool {
+        self.is_host() || self.setup().and_then(|s| s.show.as_ref()).is_some_and(|s| !s.host_steers)
+    }
+
+    /// One of the people here wants something. False if they may not.
+    pub fn ask(&mut self, local: u8, ask: Ask) -> bool {
+        let may = self.may_steer();
+        match self {
+            Room::Host { lobby, .. } => lobby.show.as_mut().is_some_and(|s| s.ask(Who { machine: HOST, local }, ask)),
+            Room::Guest(g) => {
+                if let Some(show) = g.show.as_mut().filter(|_| may) {
+                    show.ask(local, ask);
+                }
+                may
+            }
+        }
+    }
+
+    /// The state of this tick would help.
+    pub fn want(&mut self, tick: u32) {
+        if let Room::Guest(g) = self
+            && let Some(show) = &mut g.show
+        {
+            show.want(tick);
+        }
+    }
+
+    /// Where one of the people here looks.
+    pub fn look(&mut self, local: u8, eye: Eye) {
+        match self {
+            Room::Host { lobby, .. } => lobby.show.iter_mut().for_each(|s| s.look(local, eye)),
+            Room::Guest(g) => g.show.iter_mut().for_each(|s| s.look(local, eye)),
+        }
+    }
+
+    /// Everybody in the room as they watch, this machine's people included.
+    pub fn others(&self) -> &[show::Other] {
+        match self {
+            Room::Host { lobby, .. } => lobby.show.as_ref().map_or(&[], |s| s.others()),
+            Room::Guest(g) => g.show.as_ref().map_or(&[], |s| &s.others),
+        }
+    }
+
+    /// One of the people here points at a place.
+    pub fn point(&mut self, point: Point) {
+        let point = Point { who: Who { machine: self.machine(), ..point.who }, ..point };
+        match self {
+            Room::Host { lobby, .. } => lobby.show.iter_mut().for_each(|s| s.point(point)),
+            Room::Guest(g) => g.show.iter_mut().for_each(|s| s.point(point)),
+        }
+    }
+
+    /// What people pointed at since the last look.
+    pub fn points(&mut self) -> Vec<Point> {
+        match self {
+            Room::Host { lobby, .. } => lobby.show.as_mut().map(|s| std::mem::take(&mut s.points)),
+            Room::Guest(g) => g.show.as_mut().map(|s| std::mem::take(&mut s.points)),
+        }
+        .unwrap_or_default()
+    }
+
+    pub fn name_of(&self, who: Who) -> Option<&str> {
+        let person = self.setup()?.person(who.machine, who.local)?;
+        Some(person.name.as_str())
+    }
+}
+
+/// Open a room for a replay.
+fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
+    let (recording, of) = replay::read(path)?;
+    let (setup, tick_ms, games) = recording.set_up(&crate::platform::get().player_name())?;
+    let mut lobby = online::provider().host_show(setup, vis)?;
+    lobby.show(recording.film, recording.shelf, tick_ms, games);
+    lobby.change(|s| s.show.iter_mut().for_each(|s| s.of = of.unwrap_or(0)));
+    people.into_iter().for_each(|p| lobby.wish(p));
+    Ok(Room::Host { lobby: Box::new(lobby), map: None, code: None })
 }
 
 /// What a connection in the background ends in.
@@ -213,8 +411,14 @@ impl Rooms {
         self.connect(move || {
             let (mut lobby, map) = online::provider().host_lobby(&map, vis)?;
             lobby.change(begin);
-            Ok(Connected::Room(Room::Host { lobby: Box::new(lobby), map, code: None }))
+            Ok(Connected::Room(Room::Host { lobby: Box::new(lobby), map: Some(map), code: None }))
         })
+    }
+
+    /// Watch a replay with these people at this screen, and others can come and watch, too.
+    pub fn host_show(&mut self, replay: &Path, vis: HostVis, people: Vec<Wish>) -> Result<()> {
+        let replay = replay.to_path_buf();
+        self.connect(move || Ok(Connected::Room(show_room(&replay, vis, people)?)))
     }
 
     pub fn join(&mut self, target: Target) -> Result<()> {
@@ -354,6 +558,7 @@ impl Rooms {
         let teams: Vec<(u8, Option<Computer>)> = s.places.iter().map(|p| (p.team, p.computer.clone())).collect();
         let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
         let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
+        let map = map.context("no map")?;
         crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
         let game: Match = map.begin(s)?;
         let texture_set = map.texture_set();
@@ -377,6 +582,8 @@ impl Rooms {
         self.connecting = None;
         self.ranked = None;
         Some(match r {
+            // (whoever opens a room for a replay watches it from now on)
+            Ok(Connected::Room(room)) if room.film().is_some() => watching(room),
             Ok(Connected::Room(room)) => {
                 self.room = Some(room);
                 News::Opened
@@ -403,23 +610,14 @@ impl Rooms {
         if let Some(news) = self.connected() {
             return Some(news);
         }
+        match self.room.take()?.tend() {
+            Ok(room) => self.room = Some(room),
+            Err(Gone { why, other }) => return Some(other.map_or(News::Kicked(why), News::Other)),
+        }
         match self.room.as_mut()? {
-            Room::Host { lobby, code, .. } => {
-                lobby.poll(|t, p| t.peer_name(p));
-                // (the map may be another one, or repeated, since the room was opened)
-                let (title, places) = (lobby.setup.title(), lobby.setup.places.len());
-                lobby.transport.announce(&title, lobby.setup.map.game, places);
-                lobby.transport.plays(&lobby.setup.games());
-                for e in lobby.transport.take_events() {
-                    if let LinkEvent::Code(c) = e {
-                        log::info!("lobby: code {}", c.as_deref().unwrap_or("-"));
-                        *code = c;
-                    }
-                }
-                self.again(false)
-            }
+            Room::Host { .. } => self.again(false),
             Room::Guest(g) => {
-                g.poll();
+                g.run_show(0.0, None);
                 // a campaign mission is played with the original rules
                 let campaign = g.lobby.as_ref().is_some_and(|l| l.campaign);
                 if campaign != g.single_player_rules
@@ -430,17 +628,50 @@ impl Rooms {
                         Err(e) => log::warn!("rules: {e:#}"),
                     }
                 }
-                if let Some(why) = g.kicked.clone() {
-                    let other = g.other.take();
-                    self.room = None;
-                    return Some(other.map_or(News::Kicked(why), |o| News::Other(Box::new(o))));
+                if let Some(show) = &g.show {
+                    if show.broken {
+                        self.room = None;
+                        return Some(News::Failed(tr!("show-broken")));
+                    }
+                    let games = g.lobby.as_ref().map(Setup::games).unwrap_or_default();
+                    if let Some(game) = games.iter().find(|&&game| wusel_match::files::folder(game).is_none()) {
+                        let why = tr!("show-missing-files", game = game.title());
+                        self.room = None;
+                        return Some(News::Failed(why));
+                    }
+                    show.film.as_ref()?;
+                    // (it shows what a match that still goes on hides from its players)
+                    let of = g.lobby.as_ref().and_then(|s| s.show.as_ref()).map_or(0, |s| s.of);
+                    if of != 0 && secret::own().is_played(of) {
+                        self.room = None;
+                        return Some(News::Failed(tr!("replay-still-here")));
+                    }
+                    secret::own().remember(of);
+                    return self.room.take().map(watching);
                 }
                 g.game.as_ref()?;
+                // (who takes part is told right after it)
+                let token = g.roster.as_ref()?.token;
+                if g.players.iter().any(|p| *p > 0) && secret::own().has_seen(token) {
+                    self.room = None;
+                    return Some(News::Failed(tr!("replay-was-watched")));
+                }
                 let ts = g.texture_set as u32;
                 let Some(Room::Guest(g)) = self.room.take() else { return None };
                 Some(News::Started(Session::Guest(g), ts))
             }
         }
+    }
+}
+
+/// All of the replay is here.
+fn watching(room: Room) -> News {
+    match Viewer::together(room) {
+        Ok(v) => {
+            let ts = v.texture_set;
+            News::Started(Session::Replay(Box::new(v)), ts)
+        }
+        Err(e) => News::Failed(format!("{e:#}")),
     }
 }
 

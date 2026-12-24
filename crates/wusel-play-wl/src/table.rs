@@ -105,6 +105,8 @@ pub struct Table {
     size: (u32, u32),
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
+    /// [`Table::set_before`].
+    before: Vec<&'static [Context]>,
     /// Of the running step.
     part: f32,
     /// Milliseconds of the state that was looked at last.
@@ -160,6 +162,7 @@ impl Table {
             banner: None,
             size: (640, 480),
             area: None,
+            before: Vec::new(),
             part: 0.0,
             seen: state.time,
             land_changed: false,
@@ -488,6 +491,12 @@ impl Table {
         }
     }
 
+    /// Somebody else moves a seat's view: as in [`Self::views`].
+    pub fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        let Some(place) = self.places.get_mut(seat) else { return };
+        place.eye.put(&self.viewers[place.viewer].eyes.land, place.k, camera);
+    }
+
     /// From now on the first seat's view is all there is, without an interface,
     /// around a place in pixels of the land; `zoom`: pixels of the screen for
     /// one of these. To be told before [`Self::frame`].
@@ -603,12 +612,26 @@ impl Table {
         self.maps.retain(|id, _| open.contains(id));
     }
 
+    /// Something of the client goes before what the devices of each seat do here, such as the bar
+    /// of a replay: [`Out::Before`]. (Not while somebody writes.)
+    pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
+        self.before = all;
+    }
+
+    fn contexts(&self, place: &Place) -> Vec<Context> {
+        let own = place.contexts(&self.options);
+        match self.before.get(place.number).filter(|_| !own.contains(&Context::Text)) {
+            Some(before) => before.iter().copied().chain(own).collect(),
+            None => own,
+        }
+    }
+
     fn take_input(&mut self, state: &State, dt: f32) {
         let all = self.places.iter().map(|place| {
             let area = place.area;
             input::View {
                 rect: Rect::new(area.x as f32, area.y as f32, area.w as f32, area.h as f32),
-                contexts: place.contexts(&self.options),
+                contexts: self.contexts(place),
                 targets: place.targets().into_iter().map(|[x, y, w, h]| Rect::new(x, y, w, h)).collect(),
             }
         });
@@ -620,6 +643,12 @@ impl Table {
                 if let input::Out::Seat(event) = out {
                     self.out.push(Out::Seat { seat: i, event });
                 }
+                continue;
+            }
+            if let input::Out::Act(act) = &out
+                && self.before.get(i).is_some_and(|b| b.contains(&act.context))
+            {
+                self.out.push(Out::Before { seat: i, act: *act });
                 continue;
             }
             self.input_of(state, i, out);

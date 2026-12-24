@@ -575,6 +575,9 @@ page-room-friends = de un amigo
 page-room-running = en curso
 page-room-full = Esta partida está llena.
 page-room-players = { $n } de { $most } jugadores
+page-room-replay = repetición
+page-room-replay-text = Allí todos ven juntos una repetición. Puedes entrar en cualquier momento.
+page-room-watchers = { $n } de { $most } personas mirando
 page-room-modded = con archivos modificados
 page-rooms-none = No hay partidas abiertas
 page-rooms-none-text = Las partidas de tu red aparecen aquí solas. O abre una tú.
@@ -654,10 +657,16 @@ page-replays-none = Aún no hay repeticiones
 page-replays-none-text = Las partidas terminadas aparecen aquí si «Repeticiones» está activado en las opciones.
 page-replay-network = partida en red
 page-replay-kept = se conserva
+page-replay-left = Dejaste esta partida antes de que terminara: si ves su repetición, no podrás volver a ella
+page-replay-here = Todavía estás jugando esta partida. Podrás ver su repetición cuando termine.
 page-replay-keep = Conservar
 page-replay-keep-help = No se borrará para hacer sitio.
 page-replay-let-go = No conservar
 page-watch-replay = Ver
+page-watch-together = Ver juntos
+page-watch-together-help = Otros la ven contigo, cada uno en su pantalla. Elige quién puede venir.
+page-replay-parent = continuada desde { $time } de la partida del { $when }
+page-replay-parent-lost = continuada desde { $time } de otra partida
 
 # Options
 

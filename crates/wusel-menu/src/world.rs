@@ -253,6 +253,21 @@ pub struct Replay {
     pub picture: Option<Picture>,
     /// Another release made it, and only that one can show it.
     pub needs: Option<Needs>,
+    /// When the match began that people played on from (empty: nobody knows), and the seconds
+    /// into it.
+    pub parent: Option<(String, u64)>,
+    pub still: Still,
+}
+
+/// A replay shows what the match hides from its players.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Still {
+    #[default]
+    Over,
+    /// The match is being played at this machine right now: nobody can watch it yet.
+    Here,
+    /// It was left before its end. Whoever watches it cannot go back into the match.
+    Left,
 }
 
 /// A match or a replay is of a release whose rules or messages are not ours.
@@ -525,6 +540,8 @@ pub struct Room {
     pub modded: bool,
     pub watchable: bool,
     pub running: bool,
+    /// People watch a replay together there: `players` are those who watch.
+    pub replay: bool,
     /// Only another release can take part.
     pub needs: Option<Needs>,
 }

@@ -150,6 +150,7 @@ action-replay-slower = Медленнее
 action-replay-back = Перемотать назад
 action-replay-forward = Перемотать вперёд
 action-replay-view = Смотреть за другим игроком
+action-replay-bar = К кнопкам и к списку зрителей
 
 # Playing on from a replay
 action-takeover-start = Играть дальше отсюда
