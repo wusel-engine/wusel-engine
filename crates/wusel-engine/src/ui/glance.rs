@@ -231,14 +231,17 @@ impl Ui {
         let time = clock.as_ref().map_or(0, |c| wide(c, NUMBER).max(wide("0:00:00", NUMBER)));
         // (beside the buttons for fingers)
         let (w, h) = (self.screen.0 as f32, self.screen.1 as i32);
-        let right = if self.touch { crate::scene::Scene::touch_buttons(self.screen.0)[0][0] - 4.0 } else { w };
+        let buttons = self.touch.then(|| crate::scene::Scene::touch_buttons(self.screen.0)[0]);
+        let right = buttons.map_or(w, |b| b[0] - 4.0);
         let left = (crate::minimap::W as f32).min(w / 2.0);
         let room = Room { right: right as i32, top: 0, width: (right - left) as i32, height: h };
         let bar = places::bar(room, sizes, &numbers, people, time);
         let list = self.glance.open.then(|| {
             let all = &self.glance.all;
             let people = all.iter().filter(|c| matches!(c.0, What::Idle(_))).count();
-            let below = Room { top: bar.area[3] + 4, right: w as i32 - 4, width: (w - left) as i32 - 8, height: h - bar.area[3] - 8 };
+            // (and below them)
+            let top = buttons.map_or(0, |b| (b[1] + b[3]) as i32).max(bar.area[3]) + 4;
+            let below = Room { top, right: w as i32 - 4, width: (w - left) as i32 - 8, height: h - top - 4 };
             let cell = (pic + 14, pic + 10 + TextRenderer::line_height(SMALL) as i32);
             places::list(below, Sizes { gap: 5, ..sizes }, cell, TextRenderer::line_height(HEAD) as i32, people, all.len() - people)
         });
