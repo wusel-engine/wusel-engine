@@ -285,7 +285,7 @@ fn beside(at: [f32; 2], [x0, y0, x1, y1]: [f32; 4], gap: f32, used: &[[f32; 2]])
     places.find(is_free).unwrap_or(at)
 }
 
-/// The other games than Settlers IV have their messages at the upper edge.
+/// The other games than Settlers IV have their messages at the upper edge, in small views no smaller.
 const LINES: f32 = 45.0;
 
 /// How much larger everything is in a view of this height.
@@ -560,7 +560,7 @@ impl Paint {
                 self.pictures.draw_button(&mut self.batch, b, e.open);
             }
             let k = scale(e.height);
-            self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, k, LINES * k);
+            self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, k, LINES * k.max(1.0));
         }
         if self.batch.is_empty() {
             return;
