@@ -640,6 +640,50 @@ def caught(n=10):
     return frame
 
 
+def boulder(n=8):
+    """The stone of a catapult: it turns in the air (first row); its shadow (second row)."""
+    r = np.random.RandomState(12)
+    lumps = [(v / np.linalg.norm(v), much) for v, much in zip(r.normal(size=(26, 3)), r.uniform(-.16, .12, 26))]
+    grain = [(v / np.linalg.norm(v), k, p) for v, k, p in zip(r.normal(size=(12, 3)), r.uniform(5, 13, 12), r.uniform(0, TAU, 12))]
+    size, middle, radius = 20, 10, 7.4
+    q = (np.arange(size * TIMES) + .5) / TIMES - middle
+    x, y = np.meshgrid(q, q)
+    body, light = np.zeros((2, n, size, size, 4), np.uint8), np.array([-.55, -.62, .56])
+    stops, colors = [0, .28, .55, .8, 1], np.array([(30, 28, 30), (84, 80, 78), (138, 132, 124), (196, 190, 176), (244, 240, 226)], float)
+    for i in range(n):
+        w = -i * TAU / n
+        turn = np.array([[math.cos(w), -math.sin(w), 0], [math.sin(w), math.cos(w), 0], [0, 0, 1]]) @ np.array([[1, 0, 0], [0, .8, -.6], [0, .6, .8]])
+
+        def far(p):
+            """How far the stone reaches in a direction."""
+            p = p @ turn
+            out = np.full(p.shape[:-1], radius)
+            for v, much in lumps:
+                out += radius * much * np.exp((p @ v - 1) * 9)
+            return out
+        z = np.sqrt(np.maximum(0, radius ** 2 - x ** 2 - y ** 2))
+        p = np.stack([x, y, z], -1) / np.maximum(np.sqrt(x ** 2 + y ** 2 + z ** 2), .01)[..., None]
+        reach = far(p)
+        inside = x ** 2 + y ** 2 < reach ** 2
+        z = np.where(inside, np.sqrt(np.maximum(0, reach ** 2 - x ** 2 - y ** 2)), 0)
+        gy, gx = np.gradient(z, 1 / TIMES)
+        normal = np.stack([-gx, -gy, np.ones_like(z)], -1)
+        normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+        turned = p @ turn
+        speckles = sum(np.sin(turned @ v * k + s) for v, k, s in grain) / 12
+        shade = np.clip(.16 + .84 * np.maximum(0, normal @ light) + speckles * .42, 0, 1)
+        rgb = np.stack([np.interp(shade, stops, colors[:, c]) for c in range(3)], -1)
+        cover = inside.reshape(size, TIMES, size, TIMES).mean((1, 3))
+        small = (rgb * inside[..., None]).reshape(size, TIMES, size, TIMES, 3).sum((1, 3)) / np.maximum(inside.reshape(size, TIMES, size, TIMES).sum((1, 3)), 1)[..., None]
+        solid = cover > .5
+        edge = solid & ~(np.roll(solid, 1, 0) & np.roll(solid, -1, 0) & np.roll(solid, 1, 1) & np.roll(solid, -1, 1))
+        small[edge] *= .62
+        body[0, i, solid] = np.concatenate([small, np.full((size, size, 1), 255)], -1)[solid].round()
+    shadow = np.zeros((2, n, size, size), bool)
+    shadow[1] = ((x / 7.6) ** 2 + (y / 4.2) ** 2 < 1).reshape(size, TIMES, size, TIMES).mean((1, 3)) > .5
+    return body, shadow, (middle, middle)
+
+
 # --- signs over the heads: as small as those of The Settlers III, drawn dot by dot
 
 SIGNS = {
@@ -709,6 +753,9 @@ def main(out, which):
                  "mines": (22, 36), "riches": (42, 58)}[name]
         np.savez_compressed(f"{out}/fx-{name}.npz", body=body, shadow=np.zeros(body.shape[:-1], bool), point=point)
         print(name, body.shape[1:4], int((body[..., 3] > 0).sum() / n), flush=True)
+    if not which or "boulder" in which:
+        body, shadow, point = boulder()
+        np.savez_compressed(f"{out}/fx-boulder.npz", body=body, shadow=shadow, point=point)
     for name in SIGNS:
         np.savez_compressed(f"{out}/fx-sign-{name}.npz", body=sign(name), shadow=np.zeros((1, 1, 10, 10), bool), point=(5, 5))
 

@@ -17,12 +17,15 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `trades.py`, `workers.py`, `fighters.py` | The figures themselves |
 | `cart.py` | Trade carts with their donkey |
 | `ship.py` | Warships |
+| `guests.py` | People only The Settlers II has, for the tribes of The Settlers IV: scouts and the officer, the fourth of five ranks |
+| `boats.py` | The carrier in his rowing boat for the same tribes, and he alone, to be drawn over a load |
+| `engines.py` | The machines of their catapults; they stand on the emplacements of `../buildings/cata4.py` |
 | `paint.py` | Camera, light, materials; makes the renderings as small as the games', splits off the player's colour and the shadow |
 | `people.py` | The program to call for people |
-| `pack.py` | Puts finished figures into the crate and writes its table; `pack.py --add FOLDER` adds moves to figures that are there |
+| `pack.py` | Puts finished figures into the crate and writes its table; `--add` adds moves to figures that are there, `--new` new figures |
 | `wares.py` | Goods: piles of one to eight, on a carrier's back, as icons; the geologist's sign for gems |
 | `signs.py` | Pictures for the buttons of spells and miracles |
-| `effects.py` | What is seen when a spell works, the net in flight and over a soldier, signs over soldiers' heads (needs only numpy) |
+| `effects.py` | What is seen when a spell works, the net in flight and over a soldier, the stone of a catapult, signs over soldiers' heads (needs only numpy) |
 | `pack_small.py` | Puts goods, signs and effects into the crate and writes its table; makes the buttons: III's in slate, IV's with their edges |
 
 Clothes are made anew around the bones in every frame, so cloth follows the knees and nothing tears. Light and shade are
@@ -34,7 +37,9 @@ Needs Blender 4.5 (its Python has numpy) and, for `pack.py`, Pillow:
     blender -b --python people.py -- OUT s4-roman-burner walk 3 draft  four frames from three sides
     blender -b --python cart.py -- OUT roman full,empty,turn,build
     blender -b --python ship.py -- OUT roman walk,fight,turn,build
-    python3 pack.py OUT
+    blender -b --python boats.py -- OUT roman,viking walk,over
+    blender -b --python engines.py -- OUT roman,viking walk,fight
+    python3 pack.py OUT                                               `--new OUT` keeps the figures that are there
 
 A new figure is one function with the decorator `@figure(name, manner, body, colours, moves)`: it dresses a body in one pose.
 The name says the game, the tribe and the trade; the names of the moves are those of `Move` in the crate (`pack.py`).

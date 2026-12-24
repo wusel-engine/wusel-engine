@@ -205,7 +205,10 @@ def normal(along, down):
 
 
 class warp:
-    """Moves every point that is built inside the `with`: f(x, y, z) -> (x, y, z), in the coordinates of the picture."""
+    """Moves every point that is built inside the `with`: f(x, y, z) -> (x, y, z), in the coordinates of the picture, or
+    with `warp.local` in those of the place where it is built."""
+    local = False
+
     def __init__(self, f):
         self.f = f
 
@@ -213,9 +216,11 @@ class warp:
         self.before = {k: p["n"] for k, p in PILES.items()}
 
     def __exit__(self, *_):
+        there = AT[-1] if warp.local else Matrix.Identity(4)
+        back = there.inverted()
         for k, p in PILES.items():
             for i in range(self.before.get(k, 0), p["n"]):
-                p["v"][i] = self.f(*p["v"][i])
+                p["v"][i] = tuple(there @ V(self.f(*(back @ V(p["v"][i]))))) if warp.local else self.f(*p["v"][i])
 
 
 def hanging(axis, a, b, z0, z1, amount):

@@ -6,7 +6,7 @@
 //!
 //! No picture comes with this crate. Everything is read from the user's own
 //! installation when it is needed, and changed at run time where the games
-//! differ (snow on trees, silver armour, an empty bucket). The few things that
+//! differ (snow on trees, an empty bucket). The few things that
 //! Settlers IV lacks are drawn by [`drawn`]; buildings that a game lacks are in the crate
 //! `wusel-drawings`, and [`equals`] tells which one to take.
 //!

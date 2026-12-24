@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from figure import Body, Shape
 from outfits import F
 import trades
-for more in ("workers", "fighters"):
+for more in ("workers", "fighters", "guests"):
     if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), more + ".py")):
         __import__(more)
 
