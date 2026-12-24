@@ -9,7 +9,8 @@
 //! ammunition and its Romans somebody who grows their vines. The peoples of The Settlers III have
 //! what the economy of The Settlers IV needs besides, and its twelve ornaments. What only some of
 //! them have in their game the others have here: the gems mine is drawn for the Romans and the
-//! Asians, the laboratory for all but the Amazons.
+//! Asians, the laboratory for all but the Amazons. The tribes of The Settlers IV also have what only
+//! The Settlers II knows: headquarters, a guard hut and a catapult.
 //!
 //! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
 //! ships.
@@ -56,11 +57,18 @@ pub enum Kind {
     SulfurMine,
     /// For looks only, without door, flag and workers; by its number in The Settlers IV, 1 to 12.
     Ornament(u8),
+    /// The house with which a match on the rules of The Settlers II begins.
+    Headquarters,
+    /// For the two soldiers of the smallest military building of The Settlers II.
+    GuardHut,
+    /// The emplacement of a catapult. The machine stands on [`Art::stand`], turns there and throws: it is a
+    /// figure, [`people::Job::Catapult`].
+    Catapult,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 26] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -84,6 +92,9 @@ impl Kind {
         Self::Ornament(10),
         Self::Ornament(11),
         Self::Ornament(12),
+        Self::Headquarters,
+        Self::GuardHut,
+        Self::Catapult,
     ];
 
     /// Its place in [`Self::ALL`].
@@ -235,6 +246,8 @@ pub struct Art {
     pub yard: Option<Yard>,
     /// Only for The Settlers IV, where every building has a ground plan of its own.
     pub plan: Option<Plan>,
+    /// Of an emplacement: where its machine stands.
+    pub stand: Option<[i16; 2]>,
 }
 
 impl Art {
@@ -393,7 +406,7 @@ mod tests {
                 // Those of The Settlers IV are half as large again, and high gables throw long shadows.
                 let (wide, high) = match a.plan {
                     Some(_) if p.shadow => (360, 260),
-                    Some(_) => (260, 260),
+                    Some(_) => (260, 280),
                     None => (180, 160),
                 };
                 assert!(i.width > 5 && i.width < wide && i.height > 5 && i.height < high, "{what}");

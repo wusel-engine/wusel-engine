@@ -6,7 +6,7 @@ use crate::sheet::Sheet;
 use crate::small::{Small, Spell, Ware};
 
 #[rustfmt::skip]
-pub static ALL: [(Small, Sheet); 112] = [
+pub static ALL: [(Small, Sheet); 113] = [
     (Small::Pile(Ware::Sling), Sheet::new(include_bytes!("../small/sling-pile.png"), [1, 8], [13, 12])),
     (Small::Carried(Ware::Sling), Sheet::new(include_bytes!("../small/sling-back.png"), [6, 1], [12, 28])),
     (Small::Icon(Ware::Sling, 32), Sheet::new(include_bytes!("../small/sling-icon.png"), [1, 1], [0, 0])),
@@ -119,4 +119,5 @@ pub static ALL: [(Small, Sheet); 112] = [
     (Small::Blow, Sheet::new(include_bytes!("../small/fx-blow.png"), [1, 8], [30, 99])),
     (Small::Net, Sheet::new(include_bytes!("../small/fx-net.png"), [1, 8], [17, 10])),
     (Small::Caught, Sheet::new(include_bytes!("../small/fx-caught.png"), [1, 10], [14, 38])),
+    (Small::Boulder, Sheet::new(include_bytes!("../small/fx-boulder.png"), [2, 8], [8, 8])),
 ];

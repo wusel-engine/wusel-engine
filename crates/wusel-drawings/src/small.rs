@@ -194,6 +194,9 @@ pub enum Small {
     /// The net over somebody: the first [`FALLS`] frames it falls over him, the others go round
     /// while he tugs at it. Its point is that of the man.
     Caught,
+    /// The stone of a catapult. In the first row it turns once on its way, its point is its middle;
+    /// in the second one is its shadow on the ground.
+    Boulder,
 }
 
 /// The frame in which the blow of Thor's hammer hits.
@@ -296,6 +299,9 @@ mod tests {
             let sign = find(Small::Mark(s)).unwrap_or_else(|| panic!("{s:?}: no sign")).1.frame(0, 0).body;
             assert_eq!((sign.pixels.width, sign.pixels.height, sign.origin), (10, 10, [5, 5]), "{s:?}");
         }
+        let stone = find(Small::Boulder).expect("a stone").1;
+        assert!(stone.rows() == 2 && (0..8).all(|n| seen(stone, n) > 100));
+        assert!(stone.frame(1, 0).shadow.pixels.width > 8 && stone.frame(1, 0).body.pixels.width == 0);
         let (net, over) = (find(Small::Net).expect("a net").1, find(Small::Caught).expect("a net").1);
         assert!((1..net.frames()).all(|n| seen(net, n) > 0) && seen(net, net.frames() - 1) > seen(net, 0));
         assert!(over.frames() > FALLS + 2);

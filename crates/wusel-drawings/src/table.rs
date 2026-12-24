@@ -657,6 +657,30 @@ static S4_ROMANS_STOREHOUSE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_ROMANS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/headquarters-house.png"), [137, 183], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/headquarters-shadow.png"), [122, 78], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/headquarters-frame.png"), [135, 168], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/headquarters-frameshadow.png"), [127, 80], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/guardhut-house.png"), [82, 101], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/guardhut-shadow.png"), [77, 49], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/guardhut-frame.png"), [73, 116], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/guardhut-frameshadow.png"), [69, 47], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/catapult-house.png"), [107, 104], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/catapult-shadow.png"), [93, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/catapult-frame.png"), [85, 101], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/catapult-frameshadow.png"), [81, 53], true),
+];
+
+#[rustfmt::skip]
 static S4_VIKINGS_LABORATORY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-house.png"), [122, 141], false),
     Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-shadow.png"), [111, 39], true),
@@ -686,6 +710,30 @@ static S4_VIKINGS_STOREHOUSE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-shadow.png"), [99, 80], true),
     Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-frame.png"), [104, 183], false),
     Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-frameshadow.png"), [98, 78], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/headquarters-house.png"), [116, 196], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/headquarters-shadow.png"), [117, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/headquarters-frame.png"), [89, 192], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/headquarters-frameshadow.png"), [78, 64], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/guardhut-house.png"), [85, 126], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/guardhut-shadow.png"), [60, 33], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/guardhut-frame.png"), [65, 121], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/guardhut-frameshadow.png"), [62, 35], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/catapult-house.png"), [94, 151], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/catapult-shadow.png"), [89, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/catapult-frame.png"), [74, 146], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/catapult-frameshadow.png"), [59, 55], true),
 ];
 
 #[rustfmt::skip]
@@ -721,6 +769,30 @@ static S4_MAYANS_STOREHOUSE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_MAYANS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/headquarters-house.png"), [137, 174], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/headquarters-shadow.png"), [131, 70], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/headquarters-frame.png"), [126, 145], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/headquarters-frameshadow.png"), [124, 67], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/guardhut-house.png"), [83, 103], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/guardhut-shadow.png"), [80, 37], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/guardhut-frame.png"), [51, 86], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/guardhut-frameshadow.png"), [47, 30], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/catapult-house.png"), [102, 103], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/catapult-shadow.png"), [98, 49], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/catapult-frame.png"), [89, 96], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/catapult-frameshadow.png"), [86, 46], true),
+];
+
+#[rustfmt::skip]
 static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-house.png"), [59, 94], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-shadow.png"), [53, 42], true),
@@ -752,7 +824,31 @@ static S4_TROJANS_STOREHOUSE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/storehouse-frameshadow.png"), [88, 99], true),
 ];
 
-pub static ALL: [Art; 92] = [
+#[rustfmt::skip]
+static S4_TROJANS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/headquarters-house.png"), [122, 178], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/headquarters-shadow.png"), [118, 75], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/headquarters-frame.png"), [124, 162], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/headquarters-frameshadow.png"), [119, 74], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/guardhut-house.png"), [82, 108], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/guardhut-shadow.png"), [73, 32], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/guardhut-frame.png"), [54, 68], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/guardhut-frameshadow.png"), [42, 25], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/catapult-house.png"), [92, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/catapult-shadow.png"), [88, 49], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frame.png"), [73, 106], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
+];
+
+pub static ALL: [Art; 104] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -762,6 +858,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((2, [-20, -16])),
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Residence,
@@ -772,6 +869,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Healer,
@@ -782,6 +880,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -792,6 +891,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((1, [13, -48])),
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -802,6 +902,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [15, -80])),
         yard: Some(Yard { flag: [4, -32], door: [16, 18], goods: [25, 37] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -812,6 +913,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-6, -62])),
         yard: Some(Yard { flag: [32, -27], door: [25, 16], goods: [-18, 22] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -822,6 +924,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-19, -73], door: [-29, 17], goods: [-2, 28] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::GemsMine,
@@ -832,6 +935,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [13, -54], door: [-22, 29], goods: [13, 36] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::AmmoMaker,
@@ -842,6 +946,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-1, -63])),
         yard: Some(Yard { flag: [-12, -52], door: [20, 14], goods: [14, 35] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::DrinkFarm,
@@ -852,6 +957,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-3, -72])),
         yard: Some(Yard { flag: [-14, -60], door: [26, 20], goods: [35, 35] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::SulfurMine,
@@ -862,6 +968,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-37, -80])),
         yard: Some(Yard { flag: [-6, -49], door: [-32, 21], goods: [27, 35] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(1),
@@ -872,6 +979,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(2),
@@ -882,6 +990,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(3),
@@ -892,6 +1001,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(4),
@@ -902,6 +1012,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(5),
@@ -912,6 +1023,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(6),
@@ -922,6 +1034,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(7),
@@ -932,6 +1045,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(8),
@@ -942,6 +1056,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(9),
@@ -952,6 +1067,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(10),
@@ -962,6 +1078,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(11),
@@ -972,6 +1089,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(12),
@@ -982,6 +1100,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Charburner,
@@ -992,6 +1111,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [61, -67])),
         yard: Some(Yard { flag: [9, -53], door: [-10, 10], goods: [22, 27] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -1002,6 +1122,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-1, -55], door: [32, 19], goods: [64, 14] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -1012,6 +1133,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-14, -58], door: [-29, 6], goods: [-15, 29] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -1022,6 +1144,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-20, -53], door: [-21, 11], goods: [-14, 29] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::AmmoMaker,
@@ -1032,6 +1155,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [1, -54], door: [21, 14], goods: [44, 38] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::DrinkFarm,
@@ -1042,6 +1166,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [20, -75], door: [19, 19], goods: [33, 35] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::SulfurMine,
@@ -1052,6 +1177,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-16, -53], door: [22, 15], goods: [57, 14] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(1),
@@ -1062,6 +1188,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(2),
@@ -1072,6 +1199,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(3),
@@ -1082,6 +1210,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(4),
@@ -1092,6 +1221,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(5),
@@ -1102,6 +1232,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(6),
@@ -1112,6 +1243,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(7),
@@ -1122,6 +1254,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(8),
@@ -1132,6 +1265,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(9),
@@ -1142,6 +1276,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(10),
@@ -1152,6 +1287,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(11),
@@ -1162,6 +1298,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(12),
@@ -1172,6 +1309,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Charburner,
@@ -1182,6 +1320,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [39, -9])),
         yard: Some(Yard { flag: [17, -45], door: [-18, 15], goods: [-1, 27] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -1192,6 +1331,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-4, -56], door: [13, 17], goods: [24, 35] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -1202,6 +1342,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-5, -56], door: [-24, 12], goods: [5, 34] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -1212,6 +1353,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [0, -63], door: [-14, 12], goods: [-3, 29] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::GemsMine,
@@ -1222,6 +1364,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [0, -67], door: [-19, 26], goods: [20, 33] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(1),
@@ -1232,6 +1375,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(2),
@@ -1242,6 +1386,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(3),
@@ -1252,6 +1397,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(4),
@@ -1262,6 +1408,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(5),
@@ -1272,6 +1419,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(6),
@@ -1282,6 +1430,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(7),
@@ -1292,6 +1441,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(8),
@@ -1302,6 +1452,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(9),
@@ -1312,6 +1463,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(10),
@@ -1322,6 +1474,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(11),
@@ -1332,6 +1485,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(12),
@@ -1342,6 +1496,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Charburner,
@@ -1352,6 +1507,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-28, -21])),
         yard: Some(Yard { flag: [6, -63], door: [24, 9], goods: [33, 14] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -1362,6 +1518,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [0, -61], door: [-12, 15], goods: [4, 30] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -1372,6 +1529,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [0, -68], door: [-36, 29], goods: [-2, 33] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::AmmoMaker,
@@ -1382,6 +1540,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [16, -87])),
         yard: Some(Yard { flag: [-18, -58], door: [30, 23], goods: [-18, 47] }),
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(1),
@@ -1392,6 +1551,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(2),
@@ -1402,6 +1562,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(3),
@@ -1412,6 +1573,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(4),
@@ -1422,6 +1584,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(5),
@@ -1432,6 +1595,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(6),
@@ -1442,6 +1606,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(7),
@@ -1452,6 +1617,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(8),
@@ -1462,6 +1628,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(9),
@@ -1472,6 +1639,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(10),
@@ -1482,6 +1650,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(11),
@@ -1492,6 +1661,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Ornament(12),
@@ -1502,6 +1672,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: None,
         plan: None,
+        stand: None,
     },
     Art {
         kind: Kind::Charburner,
@@ -1512,6 +1683,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-25, -15])),
         yard: Some(Yard { flag: [31, -50], door: [38, 13], goods: [57, 39] }),
         plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -1, 1), (0, 0, 2), (1, -1, 3), (2, -1, 4), (3, 0, 2), (4, 1, 3)], door: [3, 3], takes: [5, 3], gives: [4, 5], works: [2, 5] }),
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -1522,6 +1694,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-2, -110])),
         yard: Some(Yard { flag: [31, -49], door: [-32, 50], goods: [-30, 76] }),
         plan: Some(Plan { blocked: &[(-2, -2, 0), (-1, -2, 1), (0, -3, 2), (1, -3, 2), (2, -2, 1), (3, -1, 2), (4, 2, 2)], door: [1, 4], takes: [4, 6], gives: [2, 6], works: [0, 4] }),
+        stand: None,
     },
     Art {
         kind: Kind::GemsMine,
@@ -1532,6 +1705,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-17, -135], door: [-25, 19], goods: [-17, 53] }),
         plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -5, -1), (-2, -4, -1), (-1, -4, 1), (0, -3, 2), (1, 0, 2), (2, 0, 3), (3, -1, -1), (3, 3, 3)], door: [-1, 1], takes: [4, 4], gives: [1, 4], works: [-1, 4] }),
+        stand: None,
     },
     Art {
         kind: Kind::DrinkFarm,
@@ -1542,6 +1716,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-6, -94])),
         yard: Some(Yard { flag: [32, -42], door: [-3, 28], goods: [-10, 79] }),
         plan: Some(Plan { blocked: &[(-2, -2, -1), (-1, -2, 1), (0, -2, 2), (1, -2, 2), (2, -2, 3), (3, -2, 3), (4, 0, 3), (5, 1, 3)], door: [3, 6], takes: [4, 6], gives: [3, 7], works: [2, 6] }),
+        stand: None,
     },
     Art {
         kind: Kind::Storehouse,
@@ -1552,6 +1727,40 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [0, -161], door: [46, -22], goods: [21, 14] }),
         plan: Some(Plan { blocked: &[(-8, -4, -4), (-7, -4, -3), (-6, -4, -1), (-5, -4, 0), (-4, -4, 1), (-3, -4, -3), (-3, 0, 2), (-2, -4, -4), (-2, 1, 3), (-1, 2, 3)], door: [1, -1], takes: [-2, -1], gives: [1, 1], works: [1, 0] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-12, -139], door: [84, 27], goods: [70, 57] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -1), (-3, -4, 0), (-2, -4, 1), (-1, -4, 3), (0, -5, 3), (1, -4, -2), (1, 0, 4), (2, -3, -2), (2, 1, 3)], door: [5, 3], takes: [5, 6], gives: [5, 4], works: [-1, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-3, -89], door: [36, 21], goods: [-25, 67] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, 0), (-1, -2, 1), (0, -2, 2), (1, -2, 1), (2, -1, 1), (3, 0, 1)], door: [2, 1], takes: [4, 6], gives: [2, 6], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-4, -96], door: [31, 44], goods: [-14, 81] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -2, 1), (0, -2, 2), (1, -3, 3), (2, -2, 2), (3, -1, 2), (4, 0, 2), (5, 1, 1)], door: [3, 4], takes: [4, 6], gives: [3, 7], works: [-1, 4] }),
+        stand: Some([-4, -7]),
     },
     Art {
         kind: Kind::Laboratory,
@@ -1562,6 +1771,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-29, 9])),
         yard: Some(Yard { flag: [32, -50], door: [3, 43], goods: [6, 76] }),
         plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, -1), (-1, -5, 1), (0, -4, 2), (1, -4, 3), (2, -3, 2), (3, -2, 1), (4, 0, 1)], door: [2, 4], takes: [-1, 5], gives: [3, 6], works: [2, 5] }),
+        stand: None,
     },
     Art {
         kind: Kind::GemsMine,
@@ -1572,6 +1782,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [31, -77], door: [-27, 18], goods: [-42, 67] }),
         plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -2, 1), (0, -3, 2), (1, -2, 2), (2, -1, 2), (3, 0, 2), (4, 2, 2)], door: [1, 4], takes: [-3, 2], gives: [1, 6], works: [-1, 4] }),
+        stand: None,
     },
     Art {
         kind: Kind::AmmoMaker,
@@ -1582,6 +1793,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-70, -62])),
         yard: Some(Yard { flag: [32, -48], door: [-15, 21], goods: [17, 71] }),
         plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, 0), (-1, -2, 1), (0, -3, 2), (1, -3, 3), (2, -2, 3), (3, -1, 1), (4, 0, 1), (5, 1, 1)], door: [2, 3], takes: [-2, 3], gives: [4, 6], works: [2, 6] }),
+        stand: None,
     },
     Art {
         kind: Kind::Storehouse,
@@ -1592,6 +1804,40 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [92, -93], door: [30, -24], goods: [21, 14] }),
         plan: Some(Plan { blocked: &[(-6, -1, -1), (-5, -4, -4), (-5, -2, 0), (-4, -4, 1), (-3, -4, -3), (-3, -1, 2), (-2, -4, -4), (-2, 1, 3), (-1, -4, -4), (-1, 2, 3), (0, 3, 3)], door: [0, -2], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-15, -136], door: [57, 18], goods: [71, 64] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -3, 2), (0, -4, 3), (1, -2, 3), (2, -1, 4), (3, 0, 4), (4, 1, 1), (4, 3, 3)], door: [4, 1], takes: [4, 6], gives: [6, 6], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [4, -70], door: [41, 22], goods: [-20, 59] }),
+        plan: Some(Plan { blocked: &[(-2, -2, -1), (-1, -2, 1), (0, -3, 2), (1, -2, 2), (2, 0, 2), (3, 1, 2)], door: [3, 2], takes: [3, 5], gives: [2, 5], works: [-1, 3] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-5, -95], door: [55, 36], goods: [-9, 79] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -2, -1), (-2, -3, 0), (-1, -3, 1), (0, -2, 2), (1, -2, 3), (2, -2, 3), (3, -1, 3), (4, 1, 2)], door: [4, 3], takes: [4, 6], gives: [3, 7], works: [-1, 4] }),
+        stand: Some([-5, -12]),
     },
     Art {
         kind: Kind::Charburner,
@@ -1602,6 +1848,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-39, -24])),
         yard: Some(Yard { flag: [12, -44], door: [36, 11], goods: [52, 33] }),
         plan: Some(Plan { blocked: &[(-4, 0, 0), (-3, -1, 1), (-2, -1, 2), (-1, -2, 2), (0, -1, 2), (1, -2, 3), (2, -2, 1), (3, -2, 3), (4, -1, 3), (5, 1, 1)], door: [2, 2], takes: [4, 2], gives: [4, 3], works: [2, 5] }),
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -1612,6 +1859,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [-31, -8])),
         yard: Some(Yard { flag: [2, -111], door: [-49, 17], goods: [17, 78] }),
         plan: Some(Plan { blocked: &[(-2, -2, 0), (-1, -2, 1), (0, -2, 2), (1, -1, 2), (2, 0, 1), (3, 0, 2), (4, 1, 2), (5, 2, 2)], door: [-1, 2], takes: [-2, 3], gives: [4, 7], works: [1, 6] }),
+        stand: None,
     },
     Art {
         kind: Kind::GemsMine,
@@ -1622,6 +1870,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [11, -104], door: [-43, 29], goods: [-41, 67] }),
         plan: Some(Plan { blocked: &[(-3, -1, -1), (-2, -2, 0), (-1, -2, 1), (0, -2, 3), (1, -2, 2), (2, 0, 3), (3, 1, 3), (4, 2, 3)], door: [-1, 2], takes: [-4, 1], gives: [1, 5], works: [-1, 4] }),
+        stand: None,
     },
     Art {
         kind: Kind::Storehouse,
@@ -1632,6 +1881,40 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [2, -174], door: [37, -25], goods: [21, 14] }),
         plan: Some(Plan { blocked: &[(-7, -4, -3), (-6, -4, -2), (-5, -5, -1), (-4, -5, -3), (-4, -1, 1), (-3, -5, -3), (-3, 0, 2), (-2, -4, -3), (-2, 1, 3), (-1, 2, 3)], door: [0, -2], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [17, -109], door: [38, -3], goods: [65, 60] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -4, -1), (-2, -4, 1), (-1, -4, 2), (0, -4, 3), (1, -4, 3), (2, -3, 4), (3, -1, 3), (4, 0, 2), (5, 1, 2), (6, 2, 2)], door: [5, 4], takes: [4, 6], gives: [5, 5], works: [-1, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-1, -95], door: [35, 24], goods: [-18, 66] }),
+        plan: Some(Plan { blocked: &[(-2, -2, 0), (-1, -2, 1), (0, -1, 1), (1, -2, 2), (2, -1, -1), (2, 1, 1)], door: [2, 2], takes: [3, 5], gives: [2, 5], works: [0, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-4, -98], door: [39, 33], goods: [-16, 81] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -3, 1), (0, -3, 2), (1, -2, 3), (2, -2, 3), (3, -1, 3), (4, 1, 3)], door: [5, 5], takes: [4, 6], gives: [3, 7], works: [-1, 4] }),
+        stand: Some([-4, -14]),
     },
     Art {
         kind: Kind::Charburner,
@@ -1642,6 +1925,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [53, -9])),
         yard: Some(Yard { flag: [19, -58], door: [-14, 13], goods: [-44, 28] }),
         plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 0), (0, -2, 2), (1, 1, 3), (2, 2, 4), (3, 1, 4), (4, 4, 4)], door: [0, 1], takes: [-1, 2], gives: [1, 4], works: [3, 4] }),
+        stand: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -1652,6 +1936,7 @@ pub static ALL: [Art; 92] = [
         smoke: Some((0, [76, -77])),
         yard: Some(Yard { flag: [-5, -84], door: [-17, 20], goods: [36, 70] }),
         plan: Some(Plan { blocked: &[(-2, -2, 1), (-1, -2, 3), (0, -3, 4), (1, -2, 4), (2, 0, 3), (3, 3, 4)], door: [1, 3], takes: [-1, 4], gives: [4, 5], works: [2, 5] }),
+        stand: None,
     },
     Art {
         kind: Kind::GemsMine,
@@ -1662,6 +1947,7 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [-3, -147], door: [-35, 23], goods: [-36, 69] }),
         plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -1), (-3, -2, -1), (-2, -1, -1), (-1, -2, 3), (0, -3, 3), (1, -2, 4), (2, -1, 4), (3, -1, -1), (3, 1, 1), (3, 3, 4)], door: [0, 3], takes: [-3, 2], gives: [1, 5], works: [-1, 5] }),
+        stand: None,
     },
     Art {
         kind: Kind::Storehouse,
@@ -1672,6 +1958,40 @@ pub static ALL: [Art; 92] = [
         smoke: None,
         yard: Some(Yard { flag: [93, -100], door: [40, -26], goods: [21, 14] }),
         plan: Some(Plan { blocked: &[(-7, -4, -3), (-6, -4, -1), (-5, -4, 1), (-4, -4, 2), (-3, -4, -3), (-3, -1, 3), (-2, -4, -4), (-2, 1, 3), (-1, 2, 3), (0, 3, 3)], door: [1, -1], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-20, -140], door: [76, 22], goods: [67, 57] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -1), (-3, -3, 0), (-2, -3, 1), (-1, -4, 2), (0, -4, 3), (1, -3, -3), (1, 1, 4), (2, -3, -2), (2, 2, 4), (3, 3, 4)], door: [5, 3], takes: [4, 5], gives: [5, 5], works: [-1, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [24, -61], door: [41, 30], goods: [-22, 69] }),
+        plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 1), (0, -1, 2), (1, -1, 2), (2, -1, 2), (3, 1, 1)], door: [3, 3], takes: [3, 5], gives: [2, 6], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-5, -120], door: [53, 35], goods: [-8, 80] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -3, 0), (-1, -3, 1), (0, -2, 2), (1, -2, 3), (2, -2, 3), (3, -1, 3), (4, 1, 3)], door: [4, 3], takes: [4, 6], gives: [3, 7], works: [-1, 5] }),
+        stand: Some([-5, -13]),
     },
 ];
 

@@ -354,11 +354,11 @@ def main(src):
                 one = button(rgb, solid, 70 + n, False)
                 full = sparks(np.concatenate([one, np.full((*one.shape[:-1], 1), 255, np.uint8)], -1), spots)[None, None]
             put(f"spell-{key}{px}", f"Spell(Spell::{spell}, {px})", full, dark, 4 if px == 34 else 3, (0, 0), cut=False)
-    effects = [(f"fx-{k}", f"Effect(Spell::{v})") for k, v in SPELLS.items()] + [(f"fx-sign-{k}", f"Mark(Spell::{SPELLS[k]})") for k in ("bloodlust", "fear", "unseen")] + [("fx-blow", "Blow"), ("fx-net", "Net"), ("fx-caught", "Caught")]
+    effects = [(f"fx-{k}", f"Effect(Spell::{v})") for k, v in SPELLS.items()] + [(f"fx-sign-{k}", f"Mark(Spell::{SPELLS[k]})") for k in ("bloodlust", "fear", "unseen")] + [("fx-blow", "Blow"), ("fx-net", "Net"), ("fx-caught", "Caught"), ("fx-boulder", "Boulder")]
     for name, what in effects:
         z = load(name)
         if z:
-            put(name, what, z["body"], z["shadow"], 3, z["point"])
+            put(name, what, z["body"], z["shadow"], 4 if name == "fx-boulder" else 3, z["point"])
     with open(f"{CRATE}/src/small_table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/people/pack_small.py`.\n\nuse crate::sheet::Sheet;\nuse crate::small::{Small, Spell, Ware};\n\n"
                 f"#[rustfmt::skip]\npub static ALL: [(Small, Sheet); {len(rows)}] = [\n{''.join(rows)}];\n")

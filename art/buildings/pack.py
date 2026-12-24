@@ -24,6 +24,8 @@ BUILDINGS += [(name, "Charburner", manner) for name, manner in (("roman4", "S4Ro
 BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in (("store", "Storehouse"), ("gems", "GemsMine"), ("lab", "Laboratory"))
               for tribe in ("roman", "viking", "mayan", "trojan")]
 BUILDINGS += [("viking4-ammo", "AmmoMaker", "S4Vikings"), ("roman4-vines", "DrinkFarm", "S4Romans")]
+BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in (("head", "Headquarters"), ("guard", "GuardHut"), ("cata", "Catapult"))
+              for tribe in ("roman", "viking", "mayan", "trojan")]
 KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine", "GemsMine", "AmmoMaker", "DrinkFarm", "Storehouse", "SulfurMine"]
 FOLDER = dict(S2Romans="s2-romans", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
               S4Romans="s4-romans", S4Vikings="s4-vikings", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
@@ -34,7 +36,7 @@ BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker
 BUILDINGS += [("gems_roman", "GemsMine", "S3Romans"), ("gems_asian", "GemsMine", "S3Asians"), ("lab_roman", "Laboratory", "S3Romans"),
               ("lab_egypt", "Laboratory", "S3Egyptians"), ("lab_asian", "Laboratory", "S3Asians"), ("hunter_asian", "Hunter", "S3Asians")]
 BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
-KINDS += [f"Ornament{n}" for n in range(1, 13)]
+KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
@@ -179,6 +181,8 @@ def cut4(src, name):
             about[part] = [node[0] - x, node[1] - y]
         if what == "house":
             about["plan"] = places4.plan(name, model["ground"])
+            if "stand" in spots:
+                about["stand"] = spots["stand"]
             if model.get("smoke"):
                 x, y = model["smoke"][0]
                 about["smoke"] = [0, round(x - node[0]), round(y - node[1])]
@@ -238,6 +242,7 @@ def table():
             smoke, yard = about.get("smoke"), about.get("yard")
             smoke = f"Some(({smoke[0]}, [{smoke[1]}, {smoke[2]}]))" if smoke else "None"
             yard = f"Some(Yard {{ {', '.join(f'{k}: [{x}, {y}]' for k, (x, y) in yard.items())} }})" if yard else "None"
+            stand = "Some([{}, {}])".format(*about["stand"]) if "stand" in about else "None"
             plan = "None"
             if "plan" in about:
                 cells = about["plan"]
@@ -246,7 +251,7 @@ def table():
             statics.append(f"#[rustfmt::skip]\nstatic {own}: [Picture; {len(pictures)}] = [\n{''.join(pictures)}];\n")
             rows.append(f"    Art {{\n        kind: Kind::{rust(kind)},\n        manner: Manner::{manner},\n        pictures: &{own},\n"
                         f"        snow: {str('winter' in about).lower()},\n        door_y: {about['door_y']},\n        smoke: {smoke},\n"
-                        f"        yard: {yard},\n        plan: {plan},\n    }},\n")
+                        f"        yard: {yard},\n        plan: {plan},\n        stand: {stand},\n    }},\n")
     with open(f"{CRATE}/src/table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\n"
                 "use crate::{Art, Kind, Manner, Picture, Plan, Yard};\n\n" + "\n".join(statics) +

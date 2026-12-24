@@ -3,13 +3,14 @@
 //! Goods, flags and border stones.
 
 use super::files::set;
-use super::pictures::{Paint, Picture, WAVES};
-use super::place::Place;
+use super::pictures::{Paint, Picture, WAVES, own_small};
+use super::place::{Place, SCALE};
 use super::{S4Look, on_node, pictures, put};
 use crate::drawn::Drawing;
 use crate::equals::{Tribe, good_s4};
 use crate::look::*;
 use crate::picture;
+use wusel_drawings::small::{self, Small};
 use wusel_formats_s2::content::Good;
 
 /// Goods are a little smaller at flags, where up to eight lie side by side.
@@ -119,15 +120,20 @@ impl S4Look {
 
     pub(super) fn draw_shot(&self, what: &ShotInfo, out: &mut Parts) -> Option<()> {
         match what {
-            ShotInfo::Flying { shadow } => {
-                let place = Place { scale: 0.35, origin: [0.0; 2] };
-                let stone = self.pile("GOOD_STONE", 1)?;
-                out.scale = place.scale;
-                let id = if *shadow { stone.shadow() } else { stone.id() };
+            ShotInfo::Flying { shadow, flight } => {
+                // The machine needs a moment to swing, and it stands high.
+                const SWINGS: u32 = 250;
+                const HIGH: f32 = 36.0;
+                if flight.done < SWINGS && flight.length > SWINGS {
+                    return Some(());
+                }
+                let (sheet, _) = small::find(Small::Boulder)?;
+                out.scale = SCALE;
                 if *shadow {
-                    out.shadow(id);
+                    out.shadow(own_small(sheet, 1, 0).shadow());
                 } else {
-                    out.push(id);
+                    let stone = own_small(sheet, 0, flight.done / 70 % 8);
+                    out.push(stone.id()).at = [0.0, HIGH * (flight.fraction() - 1.0)];
                 }
             }
             ShotInfo::Bursting(progress) => {

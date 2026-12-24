@@ -18,8 +18,6 @@ const SHADOW: u8 = 88;
 pub enum Paint {
     None,
     Snow,
-    /// Gold becomes silver.
-    Silver,
     EmptyBucket,
     /// Flags in objects 544-551, one animation per player.
     PlayerFlag,
@@ -40,10 +38,9 @@ pub enum Paint {
 pub const WAVES: u32 = 8;
 
 impl Paint {
-    const PLAIN: [Self; 10] = [
+    const PLAIN: [Self; 9] = [
         Self::None,
         Self::Snow,
-        Self::Silver,
         Self::EmptyBucket,
         Self::PlayerFlag,
         Self::PlayerStone,
@@ -250,7 +247,6 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     match picture.paint {
         Paint::None => {}
         Paint::Snow => picture::snow(&mut image),
-        Paint::Silver => picture::silver(&mut image),
         Paint::EmptyBucket => picture::empty_bucket(&mut image),
         Paint::White => picture::white(&mut image),
         Paint::Pale => picture::dry(&mut image, [226, 196, 176]),
