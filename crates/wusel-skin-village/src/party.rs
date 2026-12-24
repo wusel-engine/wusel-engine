@@ -32,9 +32,10 @@ const CLOTH: (f32, f32) = (-27.0, -26.0);
 const SEATED: (f32, f32) = (150.0, 250.0);
 const SEATED_OVER: f32 = 50.0;
 const SEATED_BACK: f32 = 112.0;
-/// Letters of what stands below somebody, how much narrower they are than
+/// Letters of what stands below somebody, the smallest of them, how much narrower they are than
 /// [`wide`] says, and what is left free beside them.
 const NAME: f32 = 27.0;
+const LEAST: f32 = 24.0;
 const NARROW: f32 = 0.98;
 const SIDE: f32 = 6.0;
 
@@ -152,11 +153,21 @@ fn whole(p: &Party, g: Ground) -> Node {
     press(p.id, stack(g.kids).fill()).help(&help).width(Len::Units(g.w)).height(Len::Units(g.h)).rim(Default::default())
 }
 
-/// A board that says what a press does, red while somebody is there.
+/// A board that says what a press does, red while somebody is there. Letters get smaller before
+/// words are left out.
 fn board(g: &mut Ground, text: &str, x: f32, y: f32, most: f32) {
-    let text = short(text, g.size, most - 40.0, 1);
-    let w = wide(&text, g.size) * 1.04 + 40.0;
+    let text = short(text, LEAST, most - 40.0, 1);
+    let w = (wide(&text, g.size) * 1.04 + 40.0).min(most);
     g.put(row(vec![label(&text).centered().lines(1).wide()]).plate(Plate::Tab), x - w / 2.0, y, w, g.size + 17.0);
+}
+
+/// The same with a second line for what is too long for one.
+fn tall_board(g: &mut Ground, text: &str, x: f32, y: f32, most: f32) {
+    if wide(text, LEAST) * 1.04 + 40.0 <= most {
+        return board(g, text, x, y, most);
+    }
+    let text = short(text, g.size, most - 40.0, 2);
+    g.put(row(vec![label(&text).centered().lines(2).wide()]).plate(Plate::Tab), x - most / 2.0, y, most, 2.0 * g.size + 24.0);
 }
 
 /// Up to four, large and with their whole names, then a free place.
@@ -273,12 +284,13 @@ pub fn banner(p: &Party, w: f32, h: f32) -> Node {
         None => g.stand("place", x, y, k * 1.2),
     }
     let left = 118.0 * k;
-    let name = label(&short(&p.first(), 40.0, w - left - 44.0, 1)).role(Role::Head).centered().lines(1);
+    // (how many there are must stand whole: smaller letters before fewer)
+    let name = label(&short(&p.first(), 28.0, w - left - 44.0, 1)).role(Role::Head).centered().lines(1);
     let bw = (wide(&p.first(), 40.0) * 1.04 + 60.0).min(w - left);
     g.put(row(vec![name.wide()]).plate(Plate::Main).chosen(true), left, y - 74.0 * k, bw, 72.0);
     let below = if p.says.is_empty() { &p.count } else { &p.says };
     if !below.is_empty() {
-        board(&mut g, below, left + bw / 2.0, y - 74.0 * k + 76.0, w - left);
+        tall_board(&mut g, below, left + bw / 2.0, y - 74.0 * k + 76.0, w - left);
     }
     whole(p, g)
 }
