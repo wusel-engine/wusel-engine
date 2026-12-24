@@ -5,6 +5,7 @@ use crate::{
     art::{Art, HintSet},
     board::{self, Do},
     draw::{Cmd, Color, List, Pic, State, WHITE, faded},
+    files::{self, Large},
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
@@ -289,6 +290,10 @@ pub struct Ui {
     painted_at: f64,
     out: List,
     fresh: bool,
+    /// What was behind the last page that had everything.
+    before: Option<Backdrop>,
+    /// Something behind the pages moves.
+    moves: bool,
     /// Help was shown in the last picture.
     tipped: bool,
     /// The texts of help and messages.
@@ -348,6 +353,8 @@ impl Ui {
             painted_at: 0.0,
             out: List::default(),
             fresh: true,
+            before: None,
+            moves: false,
             tipped: false,
             floating: Vec::new(),
             notes: Vec::new(),
@@ -381,13 +388,14 @@ impl Ui {
                 self.fonts.add(&name, bytes);
             }
         }
-        for (name, image) in pictures {
-            let pic = id(&name);
+        let tiny = self.art.files.put(skin.files());
+        for (pic, image) in pictures.into_iter().map(|(name, i)| (id(&name), i)).chain(tiny) {
             self.art.known.insert(pic, (image.w as f32, image.h as f32, f64::NEG_INFINITY));
             self.art.fresh.push((pic, image));
         }
         self.th = skin.theme().clone();
         self.skin = skin;
+        self.before = None;
         self.renew();
     }
 
@@ -407,6 +415,7 @@ impl Ui {
     }
 
     fn renew(&mut self) {
+        self.art.files.set_screen((self.screen.w as u32, self.screen.h as u32));
         self.m = Measures::new(&self.screen, &self.th, &mut self.fonts);
         for l in &mut self.layers {
             l.arranged = false;
@@ -439,6 +448,23 @@ impl Ui {
     /// Pictures the renderer has to know: signs, buttons, those of the skin.
     pub fn take_pictures(&mut self) -> Vec<(Pic, Image)> {
         std::mem::take(&mut self.art.fresh)
+    }
+
+    /// Large pictures that were read since the last time, and those nobody
+    /// needs any more. `Renderer::take_from` does all this.
+    pub fn take_large(&mut self) -> Vec<files::Change> {
+        self.art.files.take()
+    }
+
+    /// A large picture of the skin that was read before (`files::read`), as in
+    /// another thread while the program starts.
+    pub fn give(&mut self, name: &str, picture: Large) {
+        self.art.files.give(id(name), picture);
+    }
+
+    /// Bytes of large pictures the renderer holds, and whether one is being read.
+    pub fn large(&self) -> (usize, bool) {
+        (self.art.files.bytes(), self.art.files.busy())
     }
 
     /// The keys people pressed when asked for one (`Input::listen`).
@@ -2311,6 +2337,9 @@ impl Ui {
         self.now = now;
         let dt = (now - self.painted_at).clamp(0.0, 0.1) as f32;
         self.painted_at = now;
+        if self.art.files.pass(now) {
+            self.stir();
+        }
         self.ready_all();
         let mut again = false;
         for l in 0..self.layers.len() {
@@ -2338,11 +2367,19 @@ impl Ui {
         self.notes.retain(|n| n.until > now);
         let tip = self.tip();
         let moving = self.leaving.is_some() || self.layers.iter().any(|l| l.enter.is_some());
-        if changed || moving || !self.notes.is_empty() || tip.is_some() || self.tipped {
+        if changed || moving || self.moves || !self.notes.is_empty() || tip.is_some() || self.tipped {
+            self.moves = false;
             self.compose(tip);
             changed = true;
+            if !self.art.files.is_empty() {
+                let pics = self.out.cmds.iter().filter_map(|c| match c {
+                    Cmd::Picture { pic, .. } | Cmd::Nine { pic, .. } => Some(*pic),
+                    _ => None,
+                });
+                self.art.files.seen(pics);
+            }
         }
-        again |= moving || !self.notes.is_empty() || self.tip_soon();
+        again |= moving || self.moves || self.art.files.busy() || !self.notes.is_empty() || self.tip_soon();
         self.fresh = false;
         Frame { list: &self.out, changed, again }
     }
@@ -2481,18 +2518,30 @@ impl Ui {
         self.out.pop();
     }
 
+    /// Seconds in which a picture comes that was read from its file.
+    fn fade(&self) -> f32 {
+        if self.calm { 0.0 } else { 2.0 * self.th.quick }
+    }
+
+    /// What is behind a page is not there yet, not even roughly.
+    fn is_missing(&mut self, b: &Backdrop) -> bool {
+        let Backdrop::Picture(name) = b else { return false };
+        self.art.files.has(id(name)) && self.art.look(id(name), self.now, 0.0).is_none()
+    }
+
     fn behind(&mut self, b: &Backdrop, alpha: f32) {
         let screen = self.m.screen;
         self.out.push(State { alpha, ..State::default() });
         if let Backdrop::Picture(name) = b {
-            let pic = id(name);
-            if let Some(&(w, h, _)) = self.art.known.get(&pic) {
+            if let Some(seen) = self.art.look(id(name), self.now, self.fade()) {
+                let (w, h) = seen.size;
                 let k = (screen.w / w.max(1.0)).max(screen.h / h.max(1.0));
                 let (pw, ph) = (screen.w / (w * k), screen.h / (h * k));
                 let part = Rect::new((1.0 - pw) / 2.0, (1.0 - ph) / 2.0, pw, ph);
-                self.out.cmds.push(crate::draw::Cmd::Picture { pic, at: screen, part, radius: 0.0, tint: WHITE });
-            } else {
-                self.art.want(pic);
+                self.moves |= seen.moves();
+                for (pic, t) in seen.of {
+                    self.out.cmds.push(Cmd::Picture { pic, at: screen, part, radius: 0.0, tint: faded(WHITE, t) });
+                }
             }
         }
         if *b != Backdrop::Clear {
@@ -2508,7 +2557,15 @@ impl Ui {
         let screen = self.m.screen;
         let skin = self.skin.clone();
         let base = self.layers.iter().rposition(|l| l.sheet.is_none());
-        let new = base.map(|b| self.backdrop(&self.layers[b]));
+        let mut new = base.map(|b| self.backdrop(&self.layers[b]));
+        // until it is read, what was there before stays
+        if let Some(b) = &new {
+            if !self.is_missing(b) {
+                self.before = new.clone();
+            } else if self.before.is_some() {
+                new = self.before.clone();
+            }
+        }
         // pages that change, with what is behind them
         let leaving = self.leaving.take();
         if let Some((old, c)) = &leaving {

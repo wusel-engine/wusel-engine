@@ -84,12 +84,14 @@
 pub mod art;
 pub mod board;
 pub mod draw;
+pub mod files;
 pub mod focus;
 pub mod geom;
 pub mod node;
 pub mod page;
 pub mod paint;
 pub mod parts;
+pub mod pixels;
 #[cfg(feature = "gpu")]
 pub mod render;
 pub mod screen;

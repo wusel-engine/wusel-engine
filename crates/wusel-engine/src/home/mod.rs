@@ -766,9 +766,6 @@ impl Home {
         if self.render_choosing(gpu, target, size) {
             return;
         }
-        for (pic, i) in self.ui.take_pictures() {
-            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
-        }
         // the others appear one after the other: a page with many of them
         // shall not stop the picture
         self.take_fresh(gpu, UPLOAD);
@@ -781,6 +778,7 @@ impl Home {
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
         }
         let mut page = self.ui.paint(self.clock).list.clone();
+        self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui);
         self.look.skin.alive(&mut page, self.clock, self.ui.calm);
         list.append(&page);
         self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };

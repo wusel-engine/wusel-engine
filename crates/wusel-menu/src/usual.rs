@@ -74,6 +74,10 @@ impl Skin for Usual {
     fn pictures(&self) -> Vec<(String, Image)> {
         self.0.pictures()
     }
+
+    fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
+        self.0.files()
+    }
 }
 
 // ---- nothing may be lost ----

@@ -13,12 +13,15 @@ gpu = ["dep:wgpu", "dep:bytemuck"]
 [dependencies]
 wusel-input = { path = "../wusel-input", default-features = false }
 fontdue = "0.9.4"
+# large pictures of a skin are WebP files
+image-webp = { version = "0.2.5", default-features = false }
 wgpu = { version = "30.0.1", optional = true }
 bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
 
 [dev-dependencies]
 wusel-gpu = { path = "../wusel-gpu" }
 png.workspace = true
+image-webp = { version = "0.2.5", default-features = false }
 
 [[example]]
 name = "pages"
