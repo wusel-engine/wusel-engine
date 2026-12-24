@@ -135,7 +135,7 @@ impl Table {
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
         }
         let view = View::new(gpu, format, files.clone(), state, &who.iter().map(|w| w.color).collect::<Vec<_>>())?;
-        let keys = Keys::default();
+        let keys = Keys::new(options.keys, Default::default());
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
         input.actions = keys.actions.clone();
         let mut closet = Closet::new(format, files.clone(), view.index(), others, state);
@@ -333,6 +333,10 @@ impl Table {
         let old = std::mem::replace(&mut self.options, options);
         if old == self.options {
             return;
+        }
+        self.keys.layout = self.options.keys;
+        for (i, place) in self.places.iter().enumerate() {
+            self.input.player_mut(i).bindings = self.keys.bindings(self.options.pad, self.options.quick_orders, place.alone);
         }
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         self.closet.change(gpu, state, &self.options, &mut all);

@@ -22,6 +22,7 @@ mod places;
 mod platform;
 pub mod playback;
 mod hit;
+mod hotkeys;
 mod release;
 mod monkey;
 pub mod script;

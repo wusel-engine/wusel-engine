@@ -60,7 +60,9 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
         return Ok(());
     }
     let keys = Keys::new(Rules::now(true), &super::controls::read());
-    let actions = keys.pressed(&[input], c.mods, false);
+    // (a key also is what is written on it)
+    let written = if let Input::Key(k) = input { k.us_char().map(Input::Char) } else { None };
+    let actions = keys.pressed(&[Some(input), written].into_iter().flatten().collect::<Vec<_>>(), c.mods, false);
     println!("{name}: {actions:?}");
     for a in actions {
         if let Pressed::Event(e) = sc.act(&keys, a) {

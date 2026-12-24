@@ -3,7 +3,7 @@
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
-use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, session, toggle_fullscreen, ui_event};
+use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -81,7 +81,8 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
         if a == Action::LastMessage && !space && let Some(sc) = r.scene.as_mut() {
             sc.tutorial_event(7, &[]);
         }
-        act(r, el, a);
+        // (the key goes on to the menu when there is nothing to step back from)
+        act(r, el, if a == Action::Cancel { Action::GameMenu } else { a });
     }
     r.window.request_redraw();
 }
@@ -294,7 +295,19 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
     let step = STEP / sc.camera.zoom;
     match action {
         Action::Fullscreen => toggle_fullscreen(r),
+        Action::Screenshot => {
+            let text = screenshot(r);
+            if let Some(sc) = r.scene.as_mut() {
+                sc.ui.push_state(text);
+            }
+        }
         Action::GameMenu => drop(game_escape(r, el)),
+        // a button does not end a match by accident
+        Action::Cancel => {
+            if r.building.take().is_none() {
+                sc.step_back();
+            }
+        }
         Action::Chat => sc.net.open_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),

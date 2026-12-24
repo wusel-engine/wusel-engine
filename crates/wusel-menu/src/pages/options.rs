@@ -395,12 +395,19 @@ impl Menu {
         let mut entries = Vec::new();
         for (n, g) in groups.iter().enumerate().filter(|(n, _)| finding || *n == at) {
             let title = self.theirs(g);
-            let of: Vec<Entry> =
-                w.controls.iter().filter(|x| x.group == **g && (c.pad || !x.only_pad) && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
-            if finding && !of.is_empty() {
+            // (whoever searches finds a key of all games once, unless it is another one here)
+            let fits = |x: &&Control| {
+                x.group == **g && (c.pad || !x.only_pad) && !(finding && x.common && !x.changed) && Menu::fits(&c.text, &[&x.name, &title])
+            };
+            let (common, own): (Vec<&Control>, Vec<&Control>) = w.controls.iter().filter(fits).partition(|x| x.common && !finding);
+            if finding && !own.is_empty() {
                 entries.push(Entry::new(self.id(&format!("head:{n}")), &title, "", Value::Head));
             }
-            entries.extend(of);
+            entries.extend(own.into_iter().map(|x| self.control_entry(x)));
+            if !common.is_empty() {
+                entries.push(Entry::new(self.id("head:common"), &self.t("key-common"), "", Value::Head));
+                entries.extend(common.into_iter().map(|x| self.control_entry(x)));
+            }
         }
         if entries.is_empty() {
             p = p.with("story", self.empty("no-hits", "no-hits-text"));
@@ -412,7 +419,10 @@ impl Menu {
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
         }
         let names = vec![self.t("keyboard"), self.t("controller")];
-        let act = vec![self.small("reset", "reset-keys", None)];
+        let mut act = vec![self.small("reset", "reset-keys", None)];
+        if w.other_keys && !finding {
+            act.push(self.small("take-keys", "import-keys", None));
+        }
         p.with("device", Body::Pick(self.pick("device", "", names, c.pad as usize)))
             .with("search", self.search("search", &c.text, "search"))
             .with("act", Body::Items(Items::new("controls-act", act)))
@@ -428,6 +438,10 @@ impl Menu {
         let help = match &c.clash {
             Some(with) => self.tw("key-clash", &[("with", with)]),
             None => self.t("key-help"),
+        };
+        let help = match &c.others {
+            Some(games) => format!("{} {help}", self.tw("key-other", &[("games", games)])),
+            None => help.to_string(),
         };
         let mut name = c.name.clone();
         if c.clash.is_some() {
@@ -447,6 +461,10 @@ impl Menu {
                 let title = group.as_deref().map_or(String::new(), |g| self.theirs(g));
                 let q = Question { text: self.tw("ask-reset-keys", &[("name", &title)]), ..self.question("reset-keys", "", &["no", "reset"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ResetKeys(group)])));
+            }
+            (What::Press, "take-keys") => {
+                let q = self.question("take-keys", "ask-take-keys", &["no", "take-over"]);
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::TakeKeys])));
             }
             (What::Press, _) if name.starts_with("key:") => {
                 let id = name[4..].to_string();

@@ -2355,15 +2355,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Save(name) => save_as(r, &name),
         table::Out::Load(path) => return load_into(r, &path),
-        table::Out::Screenshot => {
-            let size = (r.config.width, r.config.height);
-            let path = paths::screenshot();
-            let views = &mut r.views;
-            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| split::render(&r.gpu, view, w, h, sc, views, Some(b))).map_or_else(
-                |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
-                |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
-            )
-        }
+        table::Out::Screenshot => screenshot(r),
         table::Out::Fullscreen => return toggle_fullscreen(r),
         table::Out::Pointer { x, y } => {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
@@ -2385,6 +2377,18 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
     }
+}
+
+/// Keeps what the window shows of a match with a scene as a file, and says where.
+fn screenshot(r: &mut Running) -> String {
+    let Some(sc) = r.scene.as_mut() else { return String::new() };
+    let size = (r.config.width, r.config.height);
+    let path = paths::screenshot();
+    let (gpu, views, beside) = (&r.gpu, &mut r.views, &mut r.beside);
+    shot::render_to_png(gpu, r.format, size, &path, |view, w, h| split::render(gpu, view, w, h, sc, views, beside.as_mut())).map_or_else(
+        |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
+        |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
+    )
 }
 
 /// Draw a picture again until all HD graphics in it are there; after 20 seconds, or
