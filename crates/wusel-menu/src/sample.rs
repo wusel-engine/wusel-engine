@@ -26,7 +26,7 @@ use wusel_ui::ui::Ui;
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
 /// Texts of a client for the options below: key, English, German.
-const TEXTS: [(&str, &str, &str); 63] = [
+const TEXTS: [(&str, &str, &str); 64] = [
     ("optcat-picture", "Picture", "Bild"),
     ("optcat-sound", "Sound", "Ton"),
     ("optcat-play", "While playing", "Beim Spielen"),
@@ -680,6 +680,7 @@ pub fn first(name: &str) -> World {
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
         intro: false,
+        manual: false,
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {
