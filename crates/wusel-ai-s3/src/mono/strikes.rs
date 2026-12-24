@@ -39,7 +39,6 @@ const FIRE: i64 = 50;
 const FRONT: (i32, i32) = (45, 55);
 /// With fewer on foot outside of the towers those are not filled where no enemy is close.
 const FEW_SOLDIERS: usize = 10;
-const MANY_SOLDIERS: usize = 30;
 /// From so far away others come along to a fight.
 const HELPERS: i32 = 100;
 /// How often a tower is told the same.
@@ -85,12 +84,8 @@ impl Mind {
     pub(super) fn staff(&mut self, f: &Field, free: &mut Vec<&Movable>, commands: &mut Vec<Command>) {
         let (r, now) = (f.s.v.reader(), f.s.v.now());
         let infantry = free.iter().filter(|m| is_infantry(m)).count();
-        let mut has_few = infantry < FEW_SOLDIERS;
-        let mut saves = self.has(Habit::FrontGarrison) || self.needs_soldiers;
-        if super::tried(512) {
-            saves = self.has(Habit::FrontGarrison) || has_few;
-            has_few = self.has(Habit::FrontGarrison) || infantry < MANY_SOLDIERS;
-        }
+        let has_few = infantry < FEW_SOLDIERS;
+        let saves = self.has(Habit::FrontGarrison) || self.needs_soldiers;
         self.strikes.small.retain(|id, _| f.towers.iter().any(|b| b.id == *id));
         for b in &f.towers {
             let count = |class| {

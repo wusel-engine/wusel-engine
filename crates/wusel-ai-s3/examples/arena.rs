@@ -223,7 +223,6 @@ fn play() -> Result<(), String> {
     let numbers = numbers.filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?))).collect();
     let mut m = begin(map, seats, number("goods", 2) as u8, list("options"), number("seed", 1), Changes(numbers))?;
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
-    wusel_ai_s3::mono::TRY.store(number("try", 0), std::sync::atomic::Ordering::Relaxed);
     let mut crew = Crew::default();
     let mut orders: Vec<(u8, Order)> = Vec::new();
     let (mut ordered, mut refused) = (BTreeMap::<String, u32>::new(), BTreeMap::<String, u32>::new());
@@ -306,14 +305,7 @@ fn print_list(m: &Match, p: u8) {
     let mut all = BTreeMap::<String, u32>::new();
     for b in state.buildings.iter().filter(|b| b.player == p - 1) {
         let why = r.why_idle(b.id).map(|why| format!(" {why:?}")).unwrap_or_default();
-        let mut site = if b.is_finished() { String::new() } else { format!(" {:?}", b.phase) };
-        use wusel_s3::ground::Ground;
-        for (name, o) in [("oven", b.data().oven.at), ("anvil", b.data().anvil.at), ("drop", b.data().smith_drop)] {
-            let p = b.pos.plus(o);
-            if o != (0, 0) && state.land().is_some_and(|g| g.is_blocked(p)) {
-                site += &format!(" DEBUG {name} blocked");
-            }
-        }
+        let site = if b.is_finished() { String::new() } else { format!(" {:?}", b.phase) };
         *all.entry(format!("{:?}{site}{why}", b.kind)).or_default() += 1;
     }
     println!("{p}: {all:?}");
