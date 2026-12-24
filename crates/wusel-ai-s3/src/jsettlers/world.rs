@@ -19,7 +19,8 @@ use wusel_s3::kinds::Resource;
 
 /// Tiles along the side of a square.
 const SIDE: i32 = 8;
-/// The whole map is looked at once in so many ticks: a minute. The first time it is faster.
+/// The whole map is looked at once in so many ticks: a minute. The first time it is faster:
+/// with many players those whose turn comes later (see [`super::turn`]) take the time until then.
 const ROUND: usize = 1200;
 const FIRST_ROUND: usize = 100;
 
@@ -93,14 +94,15 @@ pub struct World {
 }
 
 impl World {
-    pub fn new((width, height): (i32, i32)) -> Self {
+    pub fn new(size: (i32, i32)) -> Self {
+        let (width, squares, tiles) = Self::measures(size);
+        Self { width, squares: vec![Square::default(); squares], tiles, ..Self::default() }
+    }
+
+    /// Squares side by side, all of them, and tiles.
+    fn measures((width, height): (i32, i32)) -> (i32, usize, u32) {
         let (columns, rows) = ((width + SIDE - 1) / SIDE, (height + SIDE - 1) / SIDE);
-        Self {
-            width: columns,
-            squares: vec![Square::default(); (columns * rows) as usize],
-            tiles: (width * height) as u32,
-            ..Self::default()
-        }
+        (columns, (columns * rows) as usize, (width * height) as u32)
     }
 
     pub fn is_complete(&self) -> bool {
@@ -109,13 +111,13 @@ impl World {
 
     /// It was not made for a map of this size: there is none yet, or the saved one is broken.
     pub fn is_for_another(&self, size: (i32, i32)) -> bool {
-        let new = Self::new(size);
-        (self.width, self.squares.len(), self.tiles) != (new.width, new.squares.len(), new.tiles)
+        (self.width, self.squares.len(), self.tiles) != Self::measures(size)
     }
 
     /// Looks at some more squares.
     pub fn look(&mut self, v: View) {
-        let count = self.squares.len().div_ceil(if self.complete { ROUND } else { FIRST_ROUND });
+        let first = FIRST_ROUND.max(super::turn(v) as usize * ROUND / 60_000);
+        let count = self.squares.len().div_ceil(if self.complete { ROUND } else { first });
         for _ in 0..count {
             let first = self.corner(self.next);
             if let Some(square) = self.squares.get_mut(self.next) {
