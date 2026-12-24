@@ -98,7 +98,8 @@ pub(crate) fn rest_rounds(info: &BuildingInfo) -> u16 {
 pub fn round_ticks(rules: &Rules, tribe: u8, btype: u16) -> Option<u32> {
     let info = rules.data.buildings.get(usize::from(tribe))?.get(&btype.into())?;
     let rest = 14 * (u32::from(rest_rounds(info)) + 2);
-    let round = |list: &i32| Some(crate::job::list_ticks(rules, tribe, *list, info.door)? + rest + 1);
+    // (one tick to see that there is work, one to begin it)
+    let round = |list: &i32| Some(crate::job::list_ticks(rules, tribe, *list, info.door)? + rest + 2);
     match info.house_kind {
         // five times "fetch a log", then "burn"
         house::WORKUP if btype == building::CHARCOALMAKER && info.anim_lists.len() >= 2 => {

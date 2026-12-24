@@ -17,7 +17,6 @@ const TRIBES: [(u8, &str); 4] = [(0, "Romans"), (1, "Vikings"), (2, "Mayas"), (4
 const CARRIER: u16 = 1;
 const SWORD: u16 = 29;
 const BOW: u16 = 32;
-const GEOLOGIST: u16 = 49;
 
 /// None: the game is not here.
 fn rules() -> Option<Arc<Rules>> {
@@ -102,20 +101,21 @@ fn cycle(base: &Game, name: &str) -> u32 {
         *n = 100;
     }
     let mut taken = Vec::new();
-    for _ in 0..12_000 {
+    for _ in 0..14_000 {
         g.step(&[]);
         set_piles(&mut g, id, PileRole::Production, 0);
         if set_piles(&mut g, id, PileRole::Deliver, 8) < 8 {
             taken.push(g.tick);
         }
-        if taken.len() > 24 {
+        if taken.len() > 28 {
             break;
         }
     }
-    assert!(taken.len() > 8, "{name} works: {taken:?}");
-    // several goods are taken one after the other: the time after which it repeats
+    assert!(taken.len() > 12, "{name} works: {taken:?}");
+    // several goods are taken one after the other: the time after which it repeats (at the start
+    // the first of them are there sooner)
     let steady = |k: usize| {
-        let d: Vec<u32> = taken.windows(k + 1).map(|w| w[k] - w[0]).collect();
+        let d: Vec<u32> = taken[4..].windows(k + 1).map(|w| w[k] - w[0]).collect();
         let least = *d.iter().min().expect("some");
         let share = d.iter().filter(|&&x| x == least).count() * 100 / d.len();
         // (a ranch that has an animal ready looks after it first, three times out of four)
@@ -269,7 +269,10 @@ fn hits(tribe: u8, stype: u16, far: i32) -> Option<(i32, u32)> {
     let me = g.spawn_settler(1, stype, me)?;
     g.make_unit(me);
     let foe = g.free_cell_near(at.offset(far, 0))?;
-    let foe = g.spawn_settler(2, GEOLOGIST, foe)?;
+    // (somebody without weapons steps aside between two blows: a soldier who cannot move does not)
+    let foe = g.spawn_settler(2, SWORD, foe)?;
+    g.make_unit(foe);
+    g.mil.units.get_mut(&foe)?.frozen_until = u32::MAX;
     let mut last = 100_000;
     g.entities.get_mut(foe)?.health = last;
     // (full strength, wherever they stand)
@@ -445,9 +448,15 @@ fn strength_of_a_player() {
             if players > 2 || round == 3 {
                 break;
             }
-            // one more set of the twelve ornaments, somewhere
+            // one more set of the twelve ornaments, somewhere (pioneers have made room for them)
+            for e in Spiral::get().up_to(70) {
+                let c = start.offset(e.dx as i32, e.dy as i32);
+                if g.world.inside(c) && g.world.owner_at(c) == 0 {
+                    g.pioneer_claim(1, c);
+                }
+            }
             for t in bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST {
-                let near = Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+                let near = Spiral::get().up_to(70).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
                 let at = near.into_iter().find(|&p| g.check_build(1, t, p).is_some()).expect("a place for an ornament");
                 g.place_finished_building(1, t, at).expect("an ornament");
                 ornaments += info(&g, t);
