@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{self as choices, has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -18,6 +18,7 @@ use wusel_formats::gfx::player_color;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
+use wusel_looks::guise::{self as looks, Guise};
 use wusel_s2::ground::Ground as _;
 use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
@@ -74,7 +75,7 @@ pub(crate) fn open(
         (own, _) => own.context("the files of Settlers II are missing")?,
     };
     let options = options(state);
-    let files = Files { s2: own, s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
+    let files = Files { s2: own, s3: files::folder(GameId::S3), s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let landscape = m.scenery().landscape();
     let terrain = match m.scenery().triangles(state.world.size().count()) {
@@ -91,7 +92,7 @@ pub(crate) fn open(
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut play::Table, gpu: &Gpu, state: &wusel_s2::State) {
-    table.set_options(gpu, state, options(state));
+    table.set_options(gpu, options(state));
 }
 
 impl Land for play::Table {
@@ -500,12 +501,28 @@ fn catalog_language() -> wusel_catalog::Language {
     }
 }
 
+/// Who shows a people, by the value of its option.
+fn guise(key: &str) -> Option<Guise> {
+    let (game, number) = choices::find(key)?.people(value(key))?;
+    let game = match game {
+        choices::Game::S4 => looks::Game::Four,
+        choices::Game::S3 => looks::Game::Three,
+        _ => looks::Game::Two,
+    };
+    Guise::all().filter(|g| g.game() == game).nth(number.into())
+}
+
 /// What the active preset says about the picture and the interface.
 fn options(state: &wusel_s2::State) -> s2::Options {
     let comfort = on("window_comfort");
     let rules = &state.settings.options;
     let ui = if comfort { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
-    let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersTwo };
+    let style = |key: &str| match value(key) {
+        1 => Style::SettlersFour,
+        2 => Style::SettlersThree,
+        3 => Style::SettlersTwo,
+        _ => Style::Original,
+    };
     s2::Options {
         // what the rules allow has its buttons
         ui: wusel_ui_s2::Options {
@@ -515,8 +532,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             soldier_health: on("soldier_health"),
             ranges: on("building_ranges"),
             thoughts: on("computer_thoughts"),
-            // (Settlers I has only its own)
-            look_switch: may_switch_pictures() && !state.world.land.steep(),
+            look_switch: may_switch_pictures(),
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             ..ui
@@ -530,8 +546,11 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             style("look_goods"),
             style("look_nature"),
             style("look_ground"),
-            Style::SettlersTwo,
+            Style::Original,
         ],
+        // in the order of the nations' numbers
+        guises: ["look_romans", "look_vikings", "look_japanese", "look_nubians"].map(guise),
+        first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         soft_fog: on("soft_fog"),

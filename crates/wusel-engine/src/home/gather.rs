@@ -134,6 +134,14 @@ pub fn meant(o: &options::Opt, v: i32) -> i32 {
     }
 }
 
+/// Whom the values of an option name, if it is about peoples.
+fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
+    let Kind::Choice(words) = o.kind else { return Vec::new() };
+    let tribe = |(game, number)| Some(Tribe { game: game_of(tag_of(game))?, number });
+    let all: Vec<_> = (0..words.len() as i32).map(|v| o.people(v).and_then(tribe)).collect();
+    if all.iter().any(Option::is_some) { all } else { Vec::new() }
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -158,6 +166,7 @@ pub fn options() -> Vec<Opt> {
         lobby: o.scope == Scope::Rule,
         restart: false,
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+        peoples: peoples(o),
     };
     options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect()
 }

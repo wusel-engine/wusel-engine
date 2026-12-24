@@ -84,6 +84,8 @@ impl Menu {
 
     pub(crate) fn option_entry(&self, o: &Opt, value: i32) -> Entry {
         let control = match &o.kind {
+            // (a list with pictures opens)
+            OptKind::Choice(_) if !o.peoples.is_empty() => Value::Press(self.value_name(o, value).into()),
             OptKind::Switch => Value::Switch(value != 0),
             OptKind::Choice(all) => Value::Choice { names: all.iter().map(|c| self.text(&c.text).into()).collect(), at: value.max(0) as usize },
             OptKind::Amount { from, to, step, unit } => {
@@ -97,6 +99,19 @@ impl Menu {
             off: o.off.is_some() || fixed,
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o), control)
         }
+    }
+
+    /// The values of an option about peoples, with their pictures.
+    pub(crate) fn people_items(&self, o: &Opt) -> Items {
+        let make = |(value, people): (usize, &Option<Tribe>)| {
+            let name = self.value_name(o, value as i32);
+            let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{value}")), &name) };
+            let Some(t) = people else { return item };
+            let item = Item { badge: badge(tag(t.game)).into(), pic: self.pic(Picture::Tribe(*t)), ..item };
+            if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
+        };
+        let items = o.peoples.iter().enumerate().map(make).collect();
+        Items { chosen: Some(self.option_value(o).max(0) as usize), ..Items::new("choice", items) }
     }
 
     /// The value an event asks for.
@@ -265,6 +280,9 @@ impl Menu {
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
             }
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
+            (What::Press, _) if self.world.options.iter().any(|o| name.strip_prefix("opt:") == Some(&o.key) && !o.peoples.is_empty()) => {
+                self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat));
+            }
             (w, _) if name.starts_with("opt:") => {
                 let key = &name[4..];
                 let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, w));

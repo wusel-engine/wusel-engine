@@ -293,6 +293,8 @@ pub struct Opt {
     pub restart: bool,
     /// Why nobody can change it now.
     pub off: Option<String>,
+    /// For a choice of peoples: whom each value names. They are chosen by their pictures.
+    pub peoples: Vec<Option<Tribe>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
