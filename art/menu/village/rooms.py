@@ -317,7 +317,10 @@ def hall_room():
             box("velvet_", (x, -31.6 - math.sin(i * 1.3) * .8, 30), (150 / 24 + .2, 0, 0), (0, 1.2, 0), (0, 0, 13), .3, 0, vary=.05)
         tube("rope", [V((-75 + 150 * i / 40, -33, 30.5 - abs(math.sin(i / 40 * math.pi * 6)) * 1.6)) for i in range(41)], .9, 5, tint=(1.3, 1.0, .4))
     placed("land_table", little_land, V((c.x, c.y, Z0 + 43.4)))
-    person_("s3-roman-leader", "point2", POINT, V((c.x - 4, c.y + 44, Z0)), 180, RED, 1.95)
+    # who plans stands on a step behind it
+    with at(c.x - 4, c.y + 46, Z0):
+        planks("board", (-30, -13, 0), (60, 0, 0), (0, 26, 0), 3, 19, [(.62, .46, .36)])
+    person_("s3-roman-leader", "point2", POINT, V((c.x - 4, c.y + 46, Z0 + 19)), 180, RED, 1.95)
     person("s4-roman-pikeman2", "walk", 0, floor(1800, 1040), 180, RED, 2.0)
     # what the start is about: goods for the first houses
     for px, py, kind in ((800, 1036, "boards"), (1010, 1040, "stones"), (1232, 1036, "sacks"), (1460, 1040, "crates")):
