@@ -2512,7 +2512,8 @@ pub fn run() -> Result<()> {
                 t.show_place(x as u16, y as u16);
             }
             t.frame(0.0, args.size);
-            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
+            // (the land of The Settlers III gets its light little by little, picture by picture)
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| (0..100).for_each(|_| t.render(&gpu, view, (w, h))));
         }
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
         scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
