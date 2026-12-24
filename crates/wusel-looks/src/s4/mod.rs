@@ -24,19 +24,36 @@ use files::{Files, Frames, set};
 use pictures::Picture;
 use place::{Place, SCALE};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use wusel_formats::defines;
 use wusel_formats_s2::content::{Building, Good, Nation};
 use wusel_formats_s2::terrain::Landscape;
 
-pub struct S4Look {
+/// What the looks of all tribes share.
+pub struct Source {
     files: Files,
     landscape: Landscape,
-    /// For each nation of Settlers II.
-    tribes: [Tribe; 4],
     /// The tribes' buildings in the order of [`every`].
     models: [OnceLock<Vec<Option<Model>>>; 5],
     ground: OnceLock<Option<Ground>>,
+}
+
+impl Source {
+    /// `root`: folder of a Settlers IV installation.
+    pub fn open(root: &Path, landscape: Landscape) -> wusel_formats::Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            files: Files::open(root)?,
+            landscape,
+            models: std::array::from_fn(|_| OnceLock::new()),
+            ground: OnceLock::new(),
+        }))
+    }
+}
+
+pub struct S4Look {
+    source: Arc<Source>,
+    /// For each nation of Settlers II.
+    tribes: [Tribe; 4],
 }
 
 impl S4Look {
@@ -47,13 +64,13 @@ impl S4Look {
         landscape: Landscape,
         tribe: Option<Tribe>,
     ) -> wusel_formats::Result<Self> {
-        Ok(Self {
-            files: Files::open(root)?,
-            landscape,
-            tribes: Nation::ALL.map(|n| tribe.unwrap_or(Tribe::for_nation(n))),
-            models: std::array::from_fn(|_| OnceLock::new()),
-            ground: OnceLock::new(),
-        })
+        let tribes = Nation::ALL.map(|n| tribe.unwrap_or(Tribe::for_nation(n)));
+        Ok(Self { source: Source::open(root, landscape)?, tribes })
+    }
+
+    /// Everybody as one tribe.
+    pub fn new(source: Arc<Source>, tribe: Tribe) -> Self {
+        Self { source, tribes: [tribe; 4] }
     }
 
     /// Does what takes a while and is otherwise done for the first picture: for a thread,
@@ -61,13 +78,17 @@ impl S4Look {
     pub fn warm(&self, nations: &[Nation], ground: bool) {
         for tribe in nations.iter().map(|n| self.tribe(*n)) {
             for set in set::of(tribe as u8) {
-                self.files.set(set);
+                self.files().set(set);
             }
             self.model(tribe, Building::Headquarters);
         }
         if ground {
-            self.ground.get_or_init(|| ground::make(&self.files, self.landscape));
+            self.made_ground();
         }
+    }
+
+    fn made_ground(&self) -> &Option<Ground> {
+        self.source.ground.get_or_init(|| ground::make(self.files(), self.source.landscape))
     }
 
     /// Chooses the tribe for one nation. Pictures already shown stay valid.
@@ -80,12 +101,12 @@ impl S4Look {
     }
 
     pub fn files(&self) -> &Files {
-        &self.files
+        &self.source.files
     }
 
     fn model(&self, tribe: Tribe, kind: Building) -> Option<&Model> {
-        let all = self.models[tribe as usize].get_or_init(|| {
-            every().map(|b| Model::new(&self.files, tribe, b)).collect()
+        let all = self.source.models[tribe as usize].get_or_init(|| {
+            every().map(|b| Model::new(self.files(), tribe, b)).collect()
         });
         // The buildings' numbers have gaps.
         all[every().position(|b| b == kind)?].as_ref()
@@ -94,13 +115,13 @@ impl S4Look {
     /// Pictures of an object by the name of its animation.
     fn object(&self, name: &str) -> Option<Frames> {
         let job = number(defines::MAP_OBJECT_ANIMATION_JOBS, name)?;
-        self.files.set(set::OBJECTS)?.frames(job, 0)
+        self.files().set(set::OBJECTS)?.frames(job, 0)
     }
 
     /// A pile of a good: 1 to 8 pieces.
     fn pile(&self, good: &str, amount: u32) -> Option<Picture> {
         let good = number(defines::GOODS, good)?;
-        let frames = self.files.set(set::GOODS)?.frames(good, amount.clamp(1, 8) - 1)?;
+        let frames = self.files().set(set::GOODS)?.frames(good, amount.clamp(1, 8) - 1)?;
         Some(Picture::new(set::GOODS, frames.first))
     }
 }
@@ -141,7 +162,11 @@ impl Look for S4Look {
     }
 
     fn image(&self, picture: PictureId) -> Option<Image> {
-        pictures::load(&self.files, picture)
+        pictures::load(self.files(), picture)
+    }
+
+    fn files(&self) -> Option<usize> {
+        Some(Arc::as_ptr(&self.source) as usize)
     }
 
     fn native_zoom(&self) -> f32 {
@@ -197,6 +222,6 @@ impl Look for S4Look {
     }
 
     fn ground(&self) -> Option<Ground> {
-        self.ground.get_or_init(|| ground::make(&self.files, self.landscape)).clone()
+        self.made_ground().clone()
     }
 }

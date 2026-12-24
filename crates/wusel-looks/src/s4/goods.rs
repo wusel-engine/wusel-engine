@@ -132,7 +132,7 @@ impl S4Look {
             }
             ShotInfo::Bursting(progress) => {
                 let job = super::number(wusel_formats::defines::EFFECTS, "EFFECT_IMPACT_GROUND")?;
-                let f = self.files.set(set::EFFECTS)?.frames(job, 0)?;
+                let f = self.files().set(set::EFFECTS)?.frames(job, 0)?;
                 let frame = f.first + progress.step(f.count);
                 put(out, &on_node(), Picture::new(set::EFFECTS, frame), [0.0; 2]);
             }
