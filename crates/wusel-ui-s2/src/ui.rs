@@ -252,6 +252,7 @@ impl Ui {
             look: &self.look,
             game,
             opt: &self.options,
+            touch: self.touch,
             small: self.small.then_some(self.size),
             road: self.road.as_ref(),
             pending: &self.pending,

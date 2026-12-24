@@ -118,6 +118,8 @@ pub struct Table {
     coming: Option<Receiver<Option<Arc<dyn Look>>>>,
     /// It has been there or was tried in vain.
     has_four: bool,
+    /// Other pictures are being made ready.
+    rehearses: bool,
     /// A chapter is over: a picture and the words below it, until somebody presses something.
     closing: Option<(Arc<Image>, String)>,
 }
@@ -252,6 +254,7 @@ impl Table {
             own_look,
             coming: None,
             has_four,
+            rehearses: false,
             closing: None,
         };
         table.set_seats(gpu, state, seats)?;
@@ -272,8 +275,8 @@ impl Table {
 
     /// Other options while the match goes on: windows, views and what people are doing stay as
     /// they are. So does the language; the interface was made with it. The pictures of
-    /// Settlers IV are opened in a thread the first time they are wanted, and the others stay
-    /// until they are there (or [`Self::finish_looks`]).
+    /// Settlers IV are opened in a thread the first time they are wanted. The others stay until
+    /// those for the next picture are ready (or [`Self::finish_looks`]).
     pub fn set_options(&mut self, gpu: &Gpu, state: &State, options: Options) {
         let options = Options { language: self.shared.options.language, ..options };
         let old = std::mem::replace(&mut self.shared.options, options);
@@ -296,17 +299,41 @@ impl Table {
         if let Some(look) = &self.own_look {
             look.national_catapults(new.national_catapults);
         }
+        self.shared.viewers.iter_mut().for_each(|v| v.view.soft_fog = new.soft_fog);
         if state.world.land.steep() {
-            self.shared.viewers.iter_mut().for_each(|v| v.view.soft_fog = new.soft_fog);
             return;
         }
         if new.styles.contains(&Style::SettlersFour) && !std::mem::replace(&mut self.has_four, true) {
             self.open_four(state);
         }
-        self.dress(gpu);
+        self.rehearse(gpu);
+    }
+
+    /// The other pictures are made ready behind those that are shown.
+    fn rehearse(&mut self, gpu: &Gpu) {
+        // (until their files are there everything stays as it is)
+        self.rehearses = self.coming.is_none() && self.shared.rehearse(gpu);
+    }
+
+    /// After every picture, until they can be shown.
+    fn go_on_rehearsing(&mut self, gpu: &Gpu) {
+        if !self.rehearses {
+            return;
+        }
+        let mut ready = true;
+        for (i, viewer) in self.shared.viewers.iter_mut().enumerate() {
+            // (nobody looks at those of people who have left)
+            if self.places.iter().any(|p| p.viewer == i) {
+                ready &= viewer.view.is_rehearsed();
+            }
+        }
+        if ready {
+            self.dress(gpu);
+        }
     }
 
     fn dress(&mut self, gpu: &Gpu) {
+        self.rehearses = false;
         if let Err(error) = self.shared.dress(gpu) {
             log::warn!("other pictures: {error:#}");
         }
@@ -343,13 +370,21 @@ impl Table {
         self.coming = None;
         if let Some(look) = look {
             self.shared.add_look(look);
-            self.dress(gpu);
         }
+        self.rehearse(gpu);
+    }
+
+    /// The pictures of [`Self::set_options`] are not to be seen yet.
+    pub fn is_changing_looks(&self) -> bool {
+        self.coming.is_some() || self.rehearses
     }
 
     /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
     pub fn finish_looks(&mut self, gpu: &Gpu) {
         self.take_looks(gpu, true);
+        if self.rehearses {
+            self.dress(gpu);
+        }
     }
 
     /// The devices of this computer: `Devices::open(..)`. Until then only the
@@ -471,6 +506,11 @@ impl Table {
     pub fn message(&mut self, text: &str) {
         let clock = self.shared.clock;
         self.places.iter_mut().for_each(|p| p.say(clock, text));
+    }
+
+    /// A message is no longer true.
+    pub fn take_back(&mut self, text: &str) {
+        self.places.iter_mut().for_each(|p| p.unsay(text));
     }
 
     /// A text that stays until it is taken away: "Waiting for ...".
@@ -812,6 +852,7 @@ impl Table {
             Action::ToggleProductivity => place.productivity = !place.productivity,
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::Settings => self.out.push(Out::Settings),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
                 let now = self.shared.mode.speed;
@@ -1174,7 +1215,7 @@ impl Table {
         let now = Now::new(state, self.part);
         self.worlds(gpu, target, state, now, others);
         if self.shared.bare {
-            return;
+            return self.go_on_rehearsing(gpu);
         }
         self.renderer.begin();
         for i in 0..self.places.len() {
@@ -1206,6 +1247,7 @@ impl Table {
             }
         }
         gpu.queue.submit([encoder.finish()]);
+        self.go_on_rehearsing(gpu);
     }
 
     /// The worlds of all seats' views. A view on the graphics card can hold one

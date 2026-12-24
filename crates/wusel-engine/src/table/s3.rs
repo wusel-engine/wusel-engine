@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -359,6 +359,10 @@ impl Table for Screen {
         self.table.message(text);
     }
 
+    fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
+    }
+
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
     }
@@ -435,7 +439,13 @@ fn options(treaties: bool) -> s3::Options {
     let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersThree };
     let ui = if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() };
     s3::Options {
-        ui: wusel_ui_s3::Options { diplomacy: treaties, look_switch: may_switch_pictures(), ..ui },
+        ui: wusel_ui_s3::Options {
+            diplomacy: treaties,
+            look_switch: may_switch_pictures(),
+            all_settings: may_open_settings(),
+            touch_settings: has_touch_buttons(),
+            ..ui
+        },
         language: language(),
         // in the order of `wusel_view_s3::look::Group::ALL`; marks belong to the interface
         styles: [

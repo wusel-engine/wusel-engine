@@ -95,6 +95,19 @@ impl Ui {
         self.push_message(text, None, false);
     }
 
+    /// It is no longer so. The window that opened for it alone closes.
+    pub fn take_state(&mut self, text: &str) {
+        let before = self.script.messages.len();
+        self.script.messages.retain(|m| m.text != text);
+        if self.script.messages.len() == before {
+            return;
+        }
+        self.messages_changed(false, false);
+        if self.script.messages.iter().all(|m| m.hidden) {
+            self.close_messages();
+        }
+    }
+
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
     pub fn push_warning(&mut self, name: &str, at: Pos, kind: u32) {

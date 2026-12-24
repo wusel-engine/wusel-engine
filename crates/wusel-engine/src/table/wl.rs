@@ -263,6 +263,10 @@ impl Table for Screen {
         self.table.message(text);
     }
 
+    fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
+    }
+
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
     }

@@ -69,6 +69,8 @@ pub struct Ui {
     pub options: Options,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// A finger is used here.
+    pub touch: bool,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -132,6 +134,7 @@ impl Ui {
             look,
             options,
             show_pointer: true,
+            touch: false,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -266,6 +269,7 @@ impl Ui {
             options: self.options,
             state: &self.state,
             small: self.small,
+            touch: self.touch,
             size: self.picture_size(),
         }
     }

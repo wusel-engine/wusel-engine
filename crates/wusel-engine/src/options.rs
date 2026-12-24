@@ -282,7 +282,21 @@ fn originals(a: &Active, kind: Pictures) -> bool {
 /// The key for other pictures does something. (The player's own preset counts
 /// in a campaign, too: pictures change no rules.)
 pub fn may_switch_pictures() -> bool {
-    !forced_vanilla() && find("look_switch").is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
+    players_own("look_switch")
+}
+
+/// The settings can be opened during a match, with a key and a button.
+pub fn may_open_settings() -> bool {
+    players_own("match_settings")
+}
+
+/// Whoever plays with fingers has buttons for what is a key elsewhere.
+pub fn has_touch_buttons() -> bool {
+    players_own("touch_buttons")
+}
+
+fn players_own(key: &str) -> bool {
+    !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
 }
 
 /// From the originals to the other pictures or back, until the player does it

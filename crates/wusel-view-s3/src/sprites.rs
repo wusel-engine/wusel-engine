@@ -9,7 +9,7 @@ use crate::{
     look::{Lent, Look, Looks, Part, Parts, PictureId},
     pixels::{half, spread_colors, to_linear},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wusel_gpu::sprite::{Atlas, Batch, SpriteRef};
 
 /// Shadows are drawn as if they stood so many rows farther away: they darken
@@ -88,6 +88,19 @@ impl Mask {
 /// The number of a look, one of its pictures, and how often it was halved.
 type Key = (u8, PictureId, u8);
 
+/// A picture that is missing, and whether it is a shadow.
+pub type Wanted = (Key, bool);
+
+/// A picture as the graphics card gets it.
+pub struct Ready {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    player: Option<Vec<u8>>,
+    offset: [f32; 2],
+    mask: Mask,
+}
+
 struct Item {
     order: u64,
     sprite: SpriteRef,
@@ -120,6 +133,8 @@ pub struct Sprites<T> {
     /// row, for rows that have some; see [`Self::flat`].
     rows: Vec<(i32, usize)>,
     flat: usize,
+    /// Nothing is drawn, only what is missing for it is written down.
+    noted: Option<HashSet<Wanted>>,
 }
 
 impl<T: Copy> Sprites<T> {
@@ -134,6 +149,25 @@ impl<T: Copy> Sprites<T> {
             white: None,
             rows: Vec::new(),
             flat: 0,
+            noted: None,
+        }
+    }
+
+    /// What is added from now on is not drawn, until [`Self::missing`].
+    pub fn only_note(&mut self) {
+        self.noted = Some(HashSet::new());
+    }
+
+    /// The pictures of it that are not there yet.
+    pub fn missing(&mut self) -> HashSet<Wanted> {
+        self.noted.take().unwrap_or_default()
+    }
+
+    /// One of them; `None`: there is no such picture.
+    pub fn put(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, (key, _): Wanted, ready: Option<Ready>) {
+        if !self.pictures.contains_key(&key) {
+            let picture = ready.map(|r| self.upload(device, queue, r));
+            self.pictures.insert(key, picture);
         }
     }
 
@@ -173,9 +207,15 @@ impl<T: Copy> Sprites<T> {
             // a picture drawn much smaller than it is: take a smaller version
             let level = (-(self.zoom * part.scale).log2()).floor().clamp(0.0, MAX_LEVEL as f32);
             let key = (look as u8, part.picture, level as u8);
+            if let Some(noted) = &mut self.noted {
+                if !self.pictures.contains_key(&key) {
+                    noted.insert((key, part.shadow));
+                }
+                continue;
+            }
             if !self.pictures.contains_key(&key) {
-                let picture = self.upload(device, queue, looks.get(look), part, key.2);
-                self.pictures.insert(key, picture);
+                let wanted = (key, part.shadow);
+                self.put(device, queue, wanted, ready(looks.get(look), wanted));
             }
             let Some(Some(picture)) = self.pictures.get(&key) else { continue };
             let scale = part.scale * (1 << key.2) as f32;
@@ -227,45 +267,10 @@ impl<T: Copy> Sprites<T> {
             && end[1] > self.area[1]
     }
 
-    fn upload(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        look: &dyn Look,
-        part: &Part,
-        level: u8,
-    ) -> Option<Picture> {
-        let mut image = look.image(part.picture)?;
-        let (mut w, mut h) = (image.width, image.height);
-        let bytes = w as usize * h as usize * 4;
-        let fits = |rgba: &Vec<u8>| rgba.len() == bytes;
-        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || !fits(&image.rgba) {
-            return None;
-        }
-        image.player = image.player.filter(fits);
-        if part.shadow {
-            // the original mixes colours as they are on the screen, the
-            // graphics card mixes light
-            for pixel in image.rgba.chunks_exact_mut(4) {
-                let rest = to_linear(1.0 - pixel[3] as f32 / 255.0);
-                pixel.copy_from_slice(&[0, 0, 0, ((1.0 - rest) * 255.0).round() as u8]);
-            }
-        }
-        let size = (1u32 << level) as f32;
-        for _ in 0..level {
-            let (before, player) = ((w, h), image.player.take());
-            (image.rgba, w, h) = half(&image.rgba, before.0, before.1);
-            image.player = player.map(|p| half(&p, before.0, before.1).0);
-        }
-        let offset = image.origin.map(|o| -o as f32 / size);
-        let mask = Mask::new(w, &image.rgba, image.player.as_deref());
-        spread_colors(&mut image.rgba, w as usize, 2);
-        let sprite = self.atlas.add(device, queue, w, h, &image.rgba, offset);
-        let player = image.player.filter(|p| p.chunks_exact(4).any(|p| p[3] > 0)).map(|mut p| {
-            spread_colors(&mut p, w as usize, 2);
-            self.atlas.add(device, queue, w, h, &p, offset)
-        });
-        Some(Picture { sprite, player, mask })
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, ready: Ready) -> Picture {
+        let Ready { width, height, rgba, player, offset, mask } = ready;
+        let mut add = |rgba: &[u8]| self.atlas.add(device, queue, width, height, rgba, offset);
+        Picture { sprite: add(&rgba), player: player.map(|p| add(&p)), mask }
     }
 
     /// A rectangle in one colour, given as left, top, width, height.
@@ -342,6 +347,40 @@ impl<T: Copy> Sprites<T> {
         }
         best.map(|b| b.1)
     }
+}
+
+/// Everything about a picture that needs no graphics card.
+pub fn ready(look: &dyn Look, ((_, picture, level), shadow): Wanted) -> Option<Ready> {
+    let mut image = look.image(picture)?;
+    let (mut w, mut h) = (image.width, image.height);
+    let bytes = w as usize * h as usize * 4;
+    let fits = |rgba: &Vec<u8>| rgba.len() == bytes;
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || !fits(&image.rgba) {
+        return None;
+    }
+    image.player = image.player.filter(fits);
+    if shadow {
+        // the original mixes colours as they are on the screen, the
+        // graphics card mixes light
+        for pixel in image.rgba.chunks_exact_mut(4) {
+            let rest = to_linear(1.0 - pixel[3] as f32 / 255.0);
+            pixel.copy_from_slice(&[0, 0, 0, ((1.0 - rest) * 255.0).round() as u8]);
+        }
+    }
+    let size = (1u32 << level) as f32;
+    for _ in 0..level {
+        let (before, player) = ((w, h), image.player.take());
+        (image.rgba, w, h) = half(&image.rgba, before.0, before.1);
+        image.player = player.map(|p| half(&p, before.0, before.1).0);
+    }
+    let offset = image.origin.map(|o| -o as f32 / size);
+    let mask = Mask::new(w, &image.rgba, image.player.as_deref());
+    spread_colors(&mut image.rgba, w as usize, 2);
+    let player = image.player.filter(|p| p.chunks_exact(4).any(|p| p[3] > 0)).map(|mut p| {
+        spread_colors(&mut p, w as usize, 2);
+        p
+    });
+    Some(Ready { width: w, height: h, rgba: image.rgba, player, offset, mask })
 }
 
 /// Rows count from here in the sort key, so that none is below 0.

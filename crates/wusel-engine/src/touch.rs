@@ -175,6 +175,12 @@ impl TouchInput {
         self.fingers.is_empty()
     }
 
+    /// The fingers belong to somebody else now.
+    pub fn let_go(&mut self) {
+        self.fingers.clear();
+        (self.mode, self.ignored) = (Mode::Idle, None);
+    }
+
     /// Ignore finger `id` until it lifts (it pressed a touch button).
     pub fn ignore(&mut self, id: u64) {
         self.ignored = Some(id);

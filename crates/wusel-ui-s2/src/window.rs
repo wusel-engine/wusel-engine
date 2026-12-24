@@ -179,6 +179,8 @@ pub struct Ctx<'a> {
     pub look: &'a Look,
     pub game: &'a dyn Game,
     pub opt: &'a Options,
+    /// A finger is used here.
+    pub touch: bool,
     /// Size of the view when it is a small one.
     pub small: Option<(i32, i32)>,
     pub road: Option<&'a Road>,
@@ -199,6 +201,11 @@ impl<'a> Ctx<'a> {
 
     pub fn own(&self, w: Word) -> &'static str {
         w.get(self.look.language)
+    }
+
+    /// Whether there is a way to the settings of the program.
+    pub fn has_settings(&self) -> bool {
+        self.opt.settings || self.touch && self.opt.touch_settings
     }
 
     /// The font for details: the small one, but not in small views, where it
