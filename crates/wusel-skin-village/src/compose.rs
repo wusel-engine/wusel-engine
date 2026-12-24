@@ -264,7 +264,12 @@ impl<'a> Maker<'a> {
     /// Whether something this wide has room on the beam, right of the name.
     fn above_all(&self, w: f32) -> bool {
         let names = 36.0 + 350.0 + (wide(&self.page.title, 40.0) + 80.0).min(620.0) + 28.0;
-        self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 90.0 < self.room.w
+        self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 6.0 + self.bolts() < self.room.w
+    }
+
+    /// From the bolts of the beam to the right edge. (In a very wide window the landscape goes on beyond them.)
+    fn bolts(&self) -> f32 {
+        (self.room.w - cover(self.room).point((1836.0, 0.0)).0).max(84.0)
     }
 
     /// Words at the right end of the beam, light on the dark wood.
@@ -277,7 +282,7 @@ impl<'a> Maker<'a> {
         let k = self.room.h / 1080.0;
         let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units((BEAM.1 - BEAM.0) * k));
         // (left of the bolts)
-        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: 84.0, top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
+        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: self.bolts(), top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
     }
 
     /// On a phone: under each other at the left edge.
