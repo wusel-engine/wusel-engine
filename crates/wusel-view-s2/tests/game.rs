@@ -440,7 +440,7 @@ fn render(gpu: &Gpu, view: &mut View, size: (u32, u32), scene: &Scene, camera: &
     buffer.slice(..).get_mapped_range().unwrap().to_vec()
 }
 
-/// A building of our own among the Romans', the Vikings' or the Nubians' has pictures for every stage and season;
+/// A building of our own among those of the four peoples has pictures for every stage and season;
 /// where nobody has drawn it, what stands in for it is shown.
 #[test]
 fn our_own_buildings_are_drawn() {
@@ -457,10 +457,12 @@ fn our_own_buildings_are_drawn() {
                 Manner::S2Romans => Some(Nation::Romans),
                 Manner::S2Vikings => Some(Nation::Vikings),
                 Manner::S2Nubians => Some(Nation::Africans),
+                Manner::S2Japanese => Some(Nation::Japanese),
                 _ => None,
             };
             let ours = wusel_drawings::all().iter().filter_map(|a| Some((a.kind, nation(a)?)));
-            assert_eq!(ours.clone().count(), 4 + 19 + 19 + 18);
+            assert_eq!(ours.clone().count(), 4 + 19 + 19 + 18 + 14);
+            let (drawn, mut stood_in) = (ours.clone(), 0);
             for (own, nation) in ours {
                 let plain = BuildingInfo::new(Building::Woodcutter, nation);
                 let info = BuildingInfo { own: Some(own), ..plain };
@@ -473,9 +475,14 @@ fn our_own_buildings_are_drawn() {
                 assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 5 + 4, "{own:?}");
                 let Door::OnWay { y } = look.door_of(&info) else { panic!("{own:?}") };
                 assert!((10.0..20.0).contains(&y), "{own:?}");
-                let others = BuildingInfo { nation: Nation::Japanese, ..info };
-                assert_eq!(shown(&others), shown(&BuildingInfo { own: None, ..others }));
+                let without = |&n: &Nation| !drawn.clone().any(|d| d == (own, n));
+                if let Some(nation) = Nation::ALL.into_iter().find(without) {
+                    let others = BuildingInfo { nation, ..info };
+                    assert_eq!(shown(&others), shown(&BuildingInfo { own: None, ..others }), "{own:?} {nation:?}");
+                    stood_in += 1;
+                }
             }
+            assert!(stood_in > 20);
             // Nobody has drawn it for this game.
             let plain = BuildingInfo::new(Building::Woodcutter, Nation::Romans);
             let hunter = BuildingInfo { own: Some(Own::Hunter), ..plain };

@@ -15,6 +15,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `viking2.py` | What the Barbarians of Widelands need, among the Vikings of The Settlers II: reed yard, lime kiln, tavern, two inns, charcoal burner, barracks, scout's hut, deep mine, arena, training camp, helm smithy, war mill, micro brewery, weaving mill, gamekeeper, ferry yard, market, citadel |
 | `empire2.py` | What the Empire of Widelands needs, among the Romans of The Settlers II: tavern, inn, weaving mill, stonemason, winery, vineyard, sheep farm, market, ferry yard, barracks, arena, colosseum, training camp, deep mine, armour smithy, scout's house, outpost, barrier, castle |
 | `amazon2.py` | What the Amazons of Widelands need, among the Nubians of The Settlers II: charcoal kilns, gardening centre, training camp, gathering hall, tailor, rope weaver, fortress, market, initiation site, cocoa farm, scout's tower, cassava farm, smokery, liana cutter, garden of rare trees, their cutter, ferry yard, gamekeeper |
+| `atlantean2.py` | What the Atlanteans of Widelands need, among the Japanese of The Settlers II: market, barracks, blackroot farm, charcoal kiln, ferry yard, fish breeder, gold spinning mill, scout's house, smokery, spider farm, weaving mill, armour smithy, labyrinth and dungeon, the two training sites. Roofs that hang through come from `roof`, walls with posts and a roof from `house` |
 | `stage.py`, `hunter3.py`, `finish.py` | The hunter's hut for the Romans of The Settlers III: modelled and rendered with Blender, then made small |
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
@@ -37,6 +38,7 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     python3 viking2.py OUT                                        # or with names: reedyard tavern ...
     python3 empire2.py OUT
     python3 amazon2.py OUT
+    python3 atlantean2.py OUT
     blender -b --python hunter3.py -- OUT house 4 40
     blender -b --python hunter3.py -- OUT frame 4 40
     python3 finish.py OUT/hunter3-house-x4.png OUT/hunter3-house-shadow.npy OUT/hunter3-house 4 1.1
@@ -110,6 +112,10 @@ Those of `amazon2.py` among the Nubians' houses: market, training camp and gamek
 of rare trees 1.3, gardening centre, fortress, initiation site, scout's tower and cutter of rare trees 1.7, ferry yard 2.0, liana cutter 2.3,
 charcoal kilns 2.7, cocoa farm 3.0, smokery and rope weaver 3.3. Shown all 18 pictures and all 18 names, a judge put every name to the right
 picture.
+
+Those of `atlantean2.py` among the Japanese houses: market, barracks, gold spinning mill, smokery, weaving mill, armour smithy, labyrinth
+and dungeon 1.0, blackroot farm, ferry yard, fish breeder, scout's house and spider farm 1.3, charcoal kiln 2.0. Shown all 14 pictures and
+all 14 names, a judge put every name to the right picture.
 
 `iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 

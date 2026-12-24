@@ -6,7 +6,7 @@
 
 use crate::look::*;
 use crate::scene::*;
-use wusel_drawings::{Art, Manner, all};
+use wusel_drawings::{Manner, all};
 use wusel_formats_s2::content::{Building, Job, MapPicture, Nation};
 use wusel_formats_s2::map::{self, Map, Object, Resource};
 use wusel_formats_s2::terrain::{Kind, Property, Terrain};
@@ -148,39 +148,27 @@ pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     owners(&mut b);
 }
 
-/// Two towns of the Romans, one of the Vikings and one of the Nubians in which our own buildings stand among the
-/// original ones, the last of them half built.
+/// A town of each nation in which our own buildings stand among the original ones, the last of them half built.
 pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let y = y & !1;
     meadow(scene, players, x, y);
     let mut b = Builder { scene, x, y };
-    use Building as B;
-    let ours = [Own::Charburner, Own::Residence, Own::Healer, Own::Laboratory];
-    let theirs = [
-        [B::Sawmill, B::Woodcutter, B::Mill, B::Brewery],
-        [B::Bakery, B::Metalworks, B::Quarry, B::Armory],
-        [B::Hunter, B::Barracks, B::Mint, B::Guardhouse],
-    ];
-    let row = |r: usize| {
-        let turn = move |i: usize| ours[(i + 2 * r) % 4];
-        (0..4).flat_map(move |i| [(theirs[r][i], None), (B::Woodcutter, Some(turn(i)))])
-    };
-    town(&mut b, 0, Nation::Romans, &(0..3).flat_map(row).collect::<Vec<_>>());
-    town(&mut b, 1, Nation::Vikings, &drawn(Manner::S2Vikings, &[]));
-    town(&mut b, 2, Nation::Romans, &drawn(Manner::S2Romans, &ours));
-    town(&mut b, 3, Nation::Africans, &drawn(Manner::S2Nubians, &[]));
+    town(&mut b, 0, Nation::Japanese, &drawn(Manner::S2Japanese));
+    town(&mut b, 1, Nation::Vikings, &drawn(Manner::S2Vikings));
+    town(&mut b, 2, Nation::Romans, &drawn(Manner::S2Romans));
+    town(&mut b, 3, Nation::Africans, &drawn(Manner::S2Nubians));
     owners(&mut b);
 }
 
-/// Ours one after the other, every fifth place for an original; then some of them again, half built.
-fn drawn(manner: Manner, without: &[Own]) -> Vec<(Building, Option<Own>)> {
+/// Ours one after the other, every fifth place for an original if there is room; then some of them again, half built.
+fn drawn(manner: Manner) -> Vec<(Building, Option<Own>)> {
     use Building as B;
-    let wanted = |a: &&Art| a.manner == manner && !without.contains(&a.kind);
-    let drawn: Vec<Own> = all().iter().filter(wanted).map(|a| a.kind).collect();
+    let drawn: Vec<Own> = all().iter().filter(|a| a.manner == manner).map(|a| a.kind).collect();
+    let gap = if drawn.len() > 20 { 24 } else { 5 };
     let others = [B::Sawmill, B::Mill, B::Armory, B::Hunter];
     (0..32)
         .map(|i| match i {
-            0..24 if i % 5 < 4 => drawn.get(i - i / 5).copied(),
+            0..24 if i % gap < gap - 1 => drawn.get(i - i / gap).copied(),
             24.. => drawn.get((i - 24) * 2).copied(),
             _ => None,
         })

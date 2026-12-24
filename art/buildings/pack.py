@@ -41,8 +41,13 @@ AMAZON2 = dict(acharcoal="Charburner", agarden="GardeningCentre", atraining="Tra
                afortress="Citadel", amarket="Market", ainitiation="Barracks", acocoa="DrinkFarm", ascout="ScoutHouse", acassava="SecondCrop",
                asmoke="Smokery", aliana="LianaCutter", araretrees="RareTrees", ararecut="RareTreeCutter", aferry="FerryYard", akeeper="Gamekeeper")
 BUILDINGS += [(name, kind, "S2Nubians") for name, kind in AMAZON2.items()]
+# What its Atlanteans need, for the Japanese (atlantean2.py).
+ATLANTEAN2 = dict(jcharcoal="Charburner", jmarket="Market", jbarracks="Barracks", jblackroot="SecondCrop", jferry="FerryYard", jfish="FishBreeder",
+                  jgold="GoldSpinner", jscout="ScoutHouse", jsmoke="Smokery", jspider="SpiderFarm", jweaving="WeavingMill", jarmor="ArmorSmithy",
+                  jlabyrinth="Arena", jdungeon="TrainingCamp")
+BUILDINGS += [(name, kind, "S2Japanese") for name, kind in ATLANTEAN2.items()]
 KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine", "GemsMine", "AmmoMaker", "DrinkFarm", "Storehouse", "SulfurMine"]
-FOLDER = dict(S2Romans="s2-romans", S2Vikings="s2-vikings", S2Nubians="s2-nubians", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
+FOLDER = dict(S2Romans="s2-romans", S2Vikings="s2-vikings", S2Nubians="s2-nubians", S2Japanese="s2-japanese", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
               S4Romans="s4-romans", S4Vikings="s4-vikings", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
 PEOPLES = dict(roman="S3Romans", egyptian="S3Egyptians", asian="S3Asians", amazon="S3Amazons")
 BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker", "S3Egyptians"), ("ammo_amazon", "AmmoMaker", "S3Amazons"),
@@ -54,6 +59,7 @@ BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in 
 KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"] + [k for k in VIKING2.values() if k != "Charburner"]
 KINDS += ["Vineyard", "Winery", "SheepFarm", "Stonemason", "Colosseum", "Outpost", "Barrier"]
 KINDS += ["GardeningCentre", "Tailor", "SecondCrop", "Smokery", "LianaCutter", "RareTrees", "RareTreeCutter"]
+KINDS += ["FishBreeder", "SpiderFarm", "GoldSpinner"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]

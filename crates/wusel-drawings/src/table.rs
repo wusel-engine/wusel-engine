@@ -665,6 +665,160 @@ static S2_NUBIANS_RARETREECUTTER: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S2_JAPANESE_CHARBURNER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-house.png"), [36, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-shadow.png"), [-3, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-frame.png"), [19, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-frameshadow.png"), [16, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-winter.png"), [36, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/charburner-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_BARRACKS: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-house.png"), [45, 55], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-shadow.png"), [1, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-frame.png"), [40, 52], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-frameshadow.png"), [37, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-door.png"), [-5, 11], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-winter.png"), [45, 55], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/barracks-winterdoor.png"), [-5, 11], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_SCOUTHOUSE: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-house.png"), [24, 87], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-shadow.png"), [-13, 24], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-frame.png"), [19, 84], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-frameshadow.png"), [17, 25], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-winter.png"), [24, 87], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/scouthouse-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_ARENA: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-house.png"), [76, 65], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-shadow.png"), [-11, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-frame.png"), [77, 62], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-frameshadow.png"), [74, 32], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-door.png"), [-6, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-winter.png"), [76, 65], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-winterdoor.png"), [-6, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_TRAININGCAMP: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-house.png"), [49, 85], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-shadow.png"), [-34, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-frame.png"), [50, 82], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-frameshadow.png"), [48, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-door.png"), [-6, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-winter.png"), [49, 85], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-winterdoor.png"), [-6, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_ARMORSMITHY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-house.png"), [26, 56], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-shadow.png"), [-17, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-frame.png"), [21, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-frameshadow.png"), [19, 22], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-door.png"), [-7, 8], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-winter.png"), [26, 56], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/armorsmithy-winterdoor.png"), [-7, 8], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_WEAVINGMILL: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-house.png"), [47, 61], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-shadow.png"), [40, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-frame.png"), [19, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-frameshadow.png"), [16, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-winter.png"), [47, 61], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/weavingmill-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_FERRYYARD: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-house.png"), [60, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-shadow.png"), [3, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-frame.png"), [55, 36], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-frameshadow.png"), [52, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-winter.png"), [60, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/ferryyard-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_MARKET: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-house.png"), [42, 66], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-shadow.png"), [-13, 29], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-frame.png"), [37, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-frameshadow.png"), [32, 31], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-winter.png"), [42, 66], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/market-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_SECONDCROP: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-house.png"), [27, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-shadow.png"), [-16, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-frame.png"), [21, 48], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-frameshadow.png"), [18, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-door.png"), [-7, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-winter.png"), [27, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/secondcrop-winterdoor.png"), [-7, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_SMOKERY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-house.png"), [27, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-shadow.png"), [-16, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-frame.png"), [22, 43], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-frameshadow.png"), [19, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-door.png"), [-7, 4], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-winter.png"), [27, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/smokery-winterdoor.png"), [-7, 4], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_FISHBREEDER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-house.png"), [44, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-shadow.png"), [-16, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-frame.png"), [45, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-frameshadow.png"), [42, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-winter.png"), [44, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/fishbreeder-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_SPIDERFARM: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-house.png"), [47, 65], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-shadow.png"), [41, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-frame.png"), [20, 62], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-frameshadow.png"), [18, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-door.png"), [-7, 9], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-winter.png"), [47, 65], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/spiderfarm-winterdoor.png"), [-7, 9], false),
+];
+
+#[rustfmt::skip]
+static S2_JAPANESE_GOLDSPINNER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-house.png"), [25, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-shadow.png"), [-16, 24], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-frame.png"), [19, 60], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-frameshadow.png"), [16, 25], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-door.png"), [-7, 8], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-winter.png"), [25, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/goldspinner-winterdoor.png"), [-7, 8], false),
+];
+
+#[rustfmt::skip]
 static S3_ROMANS_LABORATORY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-romans/laboratory-house.png"), [55, 82], false),
     Picture::new(include_bytes!("../pictures/s3-romans/laboratory-shadow.png"), [46, 42], true),
@@ -1464,7 +1618,7 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
 ];
 
-pub static ALL: [Art; 160] = [
+pub static ALL: [Art; 174] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -2118,6 +2272,160 @@ pub static ALL: [Art; 160] = [
         kind: Kind::RareTreeCutter,
         manner: Manner::S2Nubians,
         pictures: &S2_NUBIANS_RARETREECUTTER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_CHARBURNER,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-18, -22])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Barracks,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_BARRACKS,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_SCOUTHOUSE,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_ARENA,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_TRAININGCAMP,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ArmorSmithy,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_ARMORSMITHY,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_WEAVINGMILL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_FERRYYARD,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_MARKET,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::SecondCrop,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_SECONDCROP,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Smokery,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_SMOKERY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [9, -43])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::FishBreeder,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_FISHBREEDER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::SpiderFarm,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_SPIDERFARM,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::GoldSpinner,
+        manner: Manner::S2Japanese,
+        pictures: &S2_JAPANESE_GOLDSPINNER,
         snow: true,
         door_y: 13,
         smoke: None,

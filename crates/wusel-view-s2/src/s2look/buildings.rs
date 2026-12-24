@@ -72,8 +72,7 @@ pub(super) fn own(what: &BuildingInfo) -> Option<&'static Art> {
         Nation::Romans => Manner::S2Romans,
         Nation::Vikings => Manner::S2Vikings,
         Nation::Africans => Manner::S2Nubians,
-        // Nobody has drawn any yet.
-        Nation::Japanese => return None,
+        Nation::Japanese => Manner::S2Japanese,
     };
     drawings::art(what.own?, manner)
 }
