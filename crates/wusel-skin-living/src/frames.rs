@@ -313,6 +313,25 @@ pub const STOP: (f32, f32) = (150.0, 132.0);
 pub const STOP_FOOT: (f32, f32) = (54.0, 118.0);
 
 /// `Chosen`: this mission is won. `Still`: it can be played. `Down`: not yet.
+/// The banner of somebody who plays, in two layers.
+pub fn banner_picture(own: bool) -> Pen {
+    let mut p = fine(BANNER.0, BANNER.1);
+    banner(&mut p, own);
+    p
+}
+
+pub fn bare_picture() -> Pen {
+    let mut p = fine(BANNER.0, BANNER.1);
+    bare(&mut p);
+    p
+}
+
+pub fn tent_picture() -> Pen {
+    let mut p = fine(TENT.0, TENT.1);
+    tent(&mut p);
+    p
+}
+
 pub fn stop_flag(s: State) -> Pen {
     let mut p = fine(STOP.0, STOP.1);
     let color = match s {

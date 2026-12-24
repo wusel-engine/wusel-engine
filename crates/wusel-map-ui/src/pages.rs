@@ -857,7 +857,7 @@ impl Desk {
             cells.push(press(self, "team", team, Do::Team(n)));
             let who = self.words.say(["map-who-open", "map-who-human", "map-who-computer"][usize::from(who).min(2)]);
             cells.push(press(self, "who", who, Do::Who(n)));
-            rows.push(Person { id: id(&name), seat: None, cells });
+            rows.push(Person { id: id(&name), seat: None, who: Default::default(), cells });
         }
         let mut more = vec![Item { rank: Rank::Small, ..self.item("add-player", Some(Sign::Plus), Do::AddPlayer) }];
         if players.len() > 1 {
@@ -944,7 +944,7 @@ impl Desk {
             let [r, g, b] = owner_color(s.player as u8 + 1);
             let mut cells = vec![Cell::Place { number: s.player + 1, color: [r, g, b, 255] }, Cell::Number(format!("{} %", s.score).into())];
             cells.extend(s.goods.iter().map(|n| Cell::Number(n.to_string().into())));
-            Person { id: id("fair").at(s.player), seat: None, cells }
+            Person { id: id("fair").at(s.player), seat: None, who: Default::default(), cells }
         });
         let rows = rows.collect();
         let score = f.score;

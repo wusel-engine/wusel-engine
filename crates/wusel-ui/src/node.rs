@@ -141,10 +141,16 @@ pub enum Sign {
     Move,
     Mirror,
     Turn,
+    /// Not ready yet.
+    Wait,
+    /// Nobody is there now.
+    Moon,
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 42] = [
+pub const SIGNS: [(Sign, &str); 44] = [
+    (Sign::Wait, "wait"),
+    (Sign::Moon, "moon"),
     (Sign::Left, "left"),
     (Sign::Right, "right"),
     (Sign::Up, "up"),
@@ -344,8 +350,9 @@ pub enum Kind {
     Chart(Rc<Chart>),
     /// The event is `What::Point`.
     Plot(Rc<Plot>),
-    /// A coloured disc with a few letters.
-    Disc { color: Color, text: Rc<str> },
+    /// A coloured disc with a few letters. Without a colour it has that of
+    /// the person whose number they are.
+    Disc { color: Option<Color>, text: Rc<str> },
     Switch(bool),
     Slider { v: f32, from: f32, to: f32, step: f32, unit: Rc<str> },
     /// One of several. `open`: all lie side by side if there is room. `tabs`:
@@ -455,6 +462,14 @@ pub struct Node {
     pub seat: Option<usize>,
     /// In a row that has not enough room this is left out.
     pub spare: bool,
+    /// A text that is left out, and its place left empty, unless all of it can
+    /// be read.
+    pub whole: bool,
+    /// A line that may be too long: it moves past when somebody is at it, and
+    /// all of it can be read elsewhere.
+    pub brief: bool,
+    /// `pad` is all the room around what is inside, whatever the plate says.
+    pub tight: bool,
     /// Moving stays inside while there is something in that direction, and
     /// who comes back finds what they left.
     pub group: bool,
@@ -498,6 +513,9 @@ impl Node {
             first: false,
             seat: None,
             spare: false,
+            whole: false,
+            brief: false,
+            tight: false,
             group: false,
             wraps: false,
             ways: [Id::NONE; 4],
@@ -545,6 +563,12 @@ impl Node {
     /// Largest size in units, 0: any.
     pub fn most(mut self, w: f32, h: f32) -> Node {
         (self.most_w, self.most_h) = (w, h);
+        self
+    }
+
+    /// All the room there is around what is inside, whatever the plate says.
+    pub fn rim(mut self, r: Sides) -> Node {
+        (self.pad, self.tight) = (r, true);
         self
     }
 
@@ -621,6 +645,19 @@ impl Node {
 
     pub fn spare(mut self) -> Node {
         self.spare = true;
+        self
+    }
+
+    /// One line that may be too long: it moves past when somebody is at it. Only
+    /// for what can be read elsewhere as a whole.
+    pub fn brief(mut self) -> Node {
+        self.brief = true;
+        self
+    }
+
+    /// A text that is left out unless all of it can be read.
+    pub fn whole(mut self) -> Node {
+        self.whole = true;
         self
     }
 
@@ -762,8 +799,17 @@ pub fn picture(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
 
 /// A person's number on their colour, `node::disc(color, number)`.
 pub fn disc(color: Color, number: usize) -> Node {
-    let n = Node::new(Kind::Disc { color, text: number.to_string().into() });
+    let n = Node::new(Kind::Disc { color: Some(color), text: number.to_string().into() });
     n.width(Len::Units(44.0)).height(Len::Units(44.0))
+}
+
+/// The number of somebody at this screen, from 0, in their colour.
+pub fn seat(n: usize) -> Node {
+    let mut d = disc([0; 4], n + 1);
+    if let Kind::Disc { color, .. } = &mut d.kind {
+        *color = None;
+    }
+    d
 }
 
 pub fn sign(s: Sign, size: f32) -> Node {
