@@ -142,6 +142,12 @@ impl Live {
         self.next.as_ref().is_some_and(|next| next.made.is_ready())
     }
 
+    /// Another thread is still at something that whoever goes on now ([`Live::orders`] and
+    /// [`Live::step`]) has to wait for.
+    pub fn is_busy(&self) -> bool {
+        self.next.as_ref().is_some_and(|next| next.made.is_running()) || self.thinkers().away.as_ref().is_some_and(Later::is_running)
+    }
+
     /// The next tick with these orders, on a copy in the background. It counts only if
     /// [`Live::step`] is asked for the same orders.
     pub fn begin(&mut self, orders: &[(u8, Order)]) {

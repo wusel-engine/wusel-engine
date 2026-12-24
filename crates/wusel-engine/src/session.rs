@@ -8,6 +8,46 @@ use wusel_match::live::Live;
 use wusel_match::{Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{DynLink, LinkEvent};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// See [`set_watched`].
+static WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// Somebody looks at the matches of this program, in a window. Then a match rather runs late than
+/// hold up the picture: while another thread is still at the next tick, pictures go on, and what a
+/// machine is too slow for is played slower. Else (tests, scripts) every tick runs when it is asked
+/// for.
+pub fn set_watched(on: bool) {
+    WATCHED.store(on, Ordering::Relaxed);
+}
+
+/// So long may ticks take before the next picture, if there are several.
+const LIMIT: Duration = Duration::from_millis(40);
+
+/// How many ticks fit between two pictures.
+pub(crate) struct Pace {
+    begun: Instant,
+    watched: bool,
+    /// A picture for every tick at least. (Whoever is in a hurry would rather have the ticks.)
+    calm: bool,
+}
+
+impl Pace {
+    /// `ms`: so much of the match's time goes by until the picture.
+    pub(crate) fn new(ms: f32, tick_ms: f32) -> Pace {
+        Pace { begun: Instant::now(), watched: WATCHED.load(Ordering::Relaxed), calm: ms < tick_ms }
+    }
+
+    /// Whether another tick is run, after `ran` of them.
+    pub(crate) fn allows(&self, game: &Live, ran: u32) -> bool {
+        match ran {
+            _ if !self.watched => true,
+            0 => !(self.calm && game.is_busy()),
+            _ => self.begun.elapsed() < LIMIT,
+        }
+    }
+}
 
 pub enum Session {
     Local {
@@ -230,10 +270,16 @@ impl Session {
         let Some(running) = self.live_mut() else { return };
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;
+        let (pace, mut ran) = (Pace::new(ms, tick_ms), 0);
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
             Session::Local { game, pending, begun, .. } => {
                 while *acc >= tick_ms {
+                    if !pace.allows(game, ran) {
+                        *acc = tick_ms;
+                        break;
+                    }
+                    ran += 1;
                     *acc -= tick_ms;
                     let cmds = match begun.take() {
                         // (what people have ordered since then comes a tick later)
@@ -277,6 +323,11 @@ impl Session {
                         *acc = tick_ms - 1.0;
                         break;
                     }
+                    if !pace.allows(&h.game, ran) {
+                        *acc = tick_ms;
+                        break;
+                    }
+                    ran += 1;
                     *acc -= tick_ms;
                     h.tick();
                     on_tick(&h.game, &h.last_step);
@@ -307,14 +358,16 @@ impl Session {
                 if ready > 8 {
                     budget = budget.max(ready - 4);
                 }
-                let mut ran = 0;
-                while ran < budget && g.try_tick() {
+                while ran < budget && g.game.as_ref().is_none_or(|game| pace.allows(game, ran)) && g.try_tick() {
                     ran += 1;
                     if let Some(game) = g.game.as_ref() {
                         on_tick(game, &g.last_step);
                     }
                 }
                 *acc -= ran.min((*acc / tick_ms) as u32) as f32 * tick_ms;
+                if ran < budget {
+                    *acc = acc.min(tick_ms);
+                }
                 if g.ready_ticks() == 0 {
                     *acc = acc.min(tick_ms - 1.0);
                 }
@@ -546,4 +599,36 @@ fn with_thoughts(game: &mut Live, pending: &mut Vec<(u8, Order)>) -> Vec<(u8, Or
     let mut orders = game.orders();
     orders.append(pending);
     orders
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    use wusel_match::setup::{MapData, Setup};
+    use wusel_match::{GameId, Rulebook, files};
+
+    #[test]
+    fn pictures_go_on_while_a_tick_takes_long() {
+        // (Settlers I makes its land without any files)
+        let land = MapData::open(GameId::S1, Path::new("8667715887436237-4.s1world")).unwrap();
+        let setup = Setup::for_map(&land, "Small", "Host", files::installed()).unwrap();
+        let mut game = Live::from(setup.begin(&land, None, &Rulebook::default(), 1).unwrap());
+        let pace = |watched, calm, since| Pace { begun: Instant::now() - Duration::from_millis(since), watched, calm };
+        // nobody is at anything: one tick at least, however long the picture has taken
+        assert!(pace(true, true, 500).allows(&game, 0));
+        assert!(pace(true, true, 0).allows(&game, 1));
+        assert!(!pace(true, true, 500).allows(&game, 1));
+        // without a window every tick runs
+        assert!(pace(false, true, 500).allows(&game, 1));
+        wusel_threads::pool::with(2, || game.begin(&[]));
+        while !game.is_ready() {
+            if game.is_busy() && !pace(true, true, 0).allows(&game, 0) {
+                // whoever is in a hurry waits for it
+                assert!(pace(true, false, 0).allows(&game, 0) && pace(false, true, 0).allows(&game, 0));
+            }
+            std::thread::yield_now();
+        }
+        assert!(pace(true, true, 0).allows(&game, 0));
+    }
 }

@@ -27,6 +27,7 @@ use wusel_net::release::Rules;
 
 pub mod behind;
 
+use crate::session::Pace;
 use behind::{Behind, Pack, Tick};
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
@@ -846,6 +847,10 @@ impl Viewer {
             return;
         }
         *acc += ms.min(250.0) * SPEEDS[self.speed];
+        if *acc >= tick_ms && !Pace::new(ms * SPEEDS[self.speed], tick_ms).allows(&self.sim.game, 0) {
+            *acc = tick_ms;
+            return;
+        }
         // keep a frame short even at high speed
         let budget = std::time::Instant::now();
         while *acc >= tick_ms {

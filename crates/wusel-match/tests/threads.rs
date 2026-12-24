@@ -92,3 +92,32 @@ fn settlers_4() {
 fn widelands() {
     compare(GameId::Wl, 40, 512, 2000);
 }
+
+/// Whoever draws can tell when going on would mean to wait for another thread.
+#[test]
+fn it_is_known_what_would_take_long() {
+    let crowd = crowd(GameId::S1, 4, 128).unwrap();
+    let mut m = Live::from(crowd.begin(11));
+    // alone, nobody else is ever at it
+    pool::with(1, || {
+        m.think();
+        m.begin(&[]);
+        assert!(!m.is_busy() && !m.is_ready());
+        let _ = m.orders();
+        m.step(&[]);
+    });
+    pool::with(4, || {
+        for _ in 0..50 {
+            m.think();
+            m.begin(&[]);
+            // sooner or later somebody comes to it, and is done with it
+            while !m.is_ready() || !m.has_thought() {
+                std::thread::yield_now();
+            }
+            assert!(!m.is_busy());
+            let _ = m.orders();
+            m.step(&[]);
+        }
+    });
+    assert_eq!(m.tick(), 51);
+}

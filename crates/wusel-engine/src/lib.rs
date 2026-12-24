@@ -2998,6 +2998,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
         run: None,
         error: None,
     };
+    session::set_watched(true);
     el.run_app(&mut app)?;
     platform::get().shutdown();
     app.error.or(app.run.and_then(|r| r.failed)).map_or(Ok(()), Err)

@@ -180,6 +180,11 @@ impl<T> Later<T> {
     pub fn is_ready(&self) -> bool {
         lock(&self.answer.0).is_some()
     }
+
+    /// Another thread is at it. (`false` also if nobody has begun: whoever asks does it then.)
+    pub fn is_running(&self) -> bool {
+        lock(&self.job).is_none() && !self.is_ready()
+    }
 }
 
 type Work = dyn Fn(usize) + Sync;
