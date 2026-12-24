@@ -758,6 +758,8 @@ own-spell-burn-wood = Incendie : des arbres brûlent
 own-spell-forest = Forêt : des arbres poussent
 own-spell-no-arrows = Détruire les flèches : les archers ennemis ne tirent plus pendant un moment
 own-spell-call-help = Appel à l’aide : vos soldats à cet endroit rejoignent le prêtre
+players-back = Les huit joueurs précédents
+players-next = Les huit joueurs suivants
 
 # Settlers II: pictures and interface
 opt-look-buildings = Images des bâtiments

@@ -2072,6 +2072,12 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
+                // (some pages of the interface have a use for the wheel)
+                let at = (r.cursor.0 as f32, r.cursor.1 as f32);
+                if d != 0.0 && r.drag.is_none() && r.scene.as_mut().unwrap().ui.wheel(at, d > 0.0) {
+                    r.window.request_redraw();
+                    return;
+                }
                 // zooming while dragging the map (a two-finger pinch on a
                 // touch screen): the point under the cursor stays put, so the
                 // fingers keep holding the same spots of the map

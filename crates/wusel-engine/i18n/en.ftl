@@ -757,6 +757,8 @@ own-spell-burn-wood = Forest fire: trees burn down
 own-spell-forest = Forest: trees grow
 own-spell-no-arrows = Destroy arrows: enemy bowmen cannot shoot for a while
 own-spell-call-help = Call for help: own soldiers from the target come to the priest
+players-back = The eight players before
+players-next = The next eight players
 
 # Settlers II: pictures and interface
 opt-look-buildings = Pictures of buildings

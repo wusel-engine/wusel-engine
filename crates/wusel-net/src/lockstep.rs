@@ -215,9 +215,6 @@ impl<T: Transport> Host<T> {
         let mut game = game.into();
         // (a match that somebody has played alone may go on here)
         game.play_alone(false);
-        if transport.rated() {
-            game.agree_on_cheats(false);
-        }
         let next = game.tick() + 1;
         Host {
             transport,

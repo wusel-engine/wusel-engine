@@ -649,7 +649,8 @@ pub fn ranked(
         }
         wz_of(&mut lobby.transport).client.set_metadata(about(&map.title, map.game()));
         wz_of(&mut lobby.transport).client.set_closed(true);
-        let game = map.begin(&lobby.setup)?;
+        let mut game = map.begin(&lobby.setup)?;
+        game.agree_on_cheats(false);
         let texture_set = map.texture_set();
         let mut host = lobby.start(game, texture_set);
         host.set_options(wusel_engine::options::session_rules(&host.game));

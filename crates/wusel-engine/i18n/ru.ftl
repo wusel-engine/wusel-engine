@@ -759,6 +759,8 @@ own-spell-burn-wood = Лесной пожар: деревья сгорают
 own-spell-forest = Лес: вырастают деревья
 own-spell-no-arrows = Уничтожить стрелы: вражеские лучники некоторое время не стреляют
 own-spell-call-help = Призыв: свои солдаты из указанного места оказываются у жреца
+players-back = Предыдущие восемь игроков
+players-next = Следующие восемь игроков
 
 # Settlers II: pictures and interface
 opt-look-buildings = Вид зданий

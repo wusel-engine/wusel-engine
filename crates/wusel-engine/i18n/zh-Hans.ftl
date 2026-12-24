@@ -757,6 +757,8 @@ own-spell-burn-wood = 森林大火：烧毁树木
 own-spell-forest = 森林：长出树木
 own-spell-no-arrows = 摧毁箭矢：敌方弓箭手暂时无法射击
 own-spell-call-help = 召唤援军：目标处的己方士兵来到祭司身边
+players-back = 前八名玩家
+players-next = 后八名玩家
 
 # Settlers II: pictures and interface
 opt-look-buildings = 建筑图像

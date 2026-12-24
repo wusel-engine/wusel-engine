@@ -757,6 +757,8 @@ own-spell-burn-wood = Waldbrand: Bäume verbrennen
 own-spell-forest = Wald: Bäume wachsen
 own-spell-no-arrows = Pfeile zerstören: Feindliche Bogenschützen können eine Weile nicht schießen
 own-spell-call-help = Hilferuf: Eigene Soldaten am Zielort kommen zum Priester
+players-back = Die acht Spieler davor
+players-next = Die nächsten acht Spieler
 
 # Settlers II: pictures and interface
 opt-look-buildings = Bilder der Gebäude
