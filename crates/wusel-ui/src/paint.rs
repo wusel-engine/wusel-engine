@@ -626,6 +626,11 @@ impl<'a> Painter<'a> {
 
     /// `of`: only this part of it.
     fn picture(&mut self, pic: Pic, of: Option<Rect>, at: Rect, fit: Fit, radius: f32, tint: Color) {
+        if pic == LIVE && !self.art.known.contains_key(&pic) {
+            // (what is there instead lies below it)
+            return;
+        }
+        let tint = if pic == LIVE { faded(tint, self.art.light) } else { tint };
         let Some(seen) = self.art.look(pic, self.now, 2.0 * self.th.quick) else {
             if self.art.files.has(pic) {
                 // the look's own is there in a moment, and may be a figure without any ground

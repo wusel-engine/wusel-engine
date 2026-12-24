@@ -531,6 +531,7 @@ impl<'a> Maker<'a> {
         let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
+        let act_less = self.act().is_none();
         // what is told is told on the right, unless something large is there
         let story_right = !(table || settings || own);
         // a page of its own kind gets both leaves
@@ -634,7 +635,14 @@ impl<'a> Maker<'a> {
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
                 // a list takes all there is: what is to be said about something
                 // on this board stands beside it when somebody waits there
-                Body::Explain(_) if lists && told && story_right && !one_board => {}
+                Body::Explain(n) if lists && told && story_right && !one_board => {
+                    // (or below what is told, if that is only a few words)
+                    let w = s.inner(wr);
+                    let few = |p: &Part| matches!(&p.body, Body::Story { title, text, pic: None } if title_h(title, w) + text_h(text, w) < s.h * 0.45);
+                    if act_less && parts.iter().any(|p| p.slot == "story" && few(p)) {
+                        right.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
+                    }
+                }
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_board { &mut right } else { &mut left };
