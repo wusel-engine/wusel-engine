@@ -135,6 +135,10 @@ impl Desk {
         if kind == "campaign" && !self.menu.world.campaigns.is_empty() {
             self.menu.open_campaign(&mut self.ui, "s4:dark");
         } else if kind != "start" {
+            if kind == "welcome" {
+                // as on a first start: nobody has a preset of their own yet
+                self.menu.world.preset = 2;
+            }
             self.menu.open(&mut self.ui, kind);
         }
         self.wait(1.0);

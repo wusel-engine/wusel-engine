@@ -5,7 +5,7 @@
 use super::start::device;
 use crate::{
     menu::{Menu, Over, color},
-    out::Out,
+    out::{Errand, Out},
     words::plain,
     world::*,
 };
@@ -447,6 +447,10 @@ impl Menu {
         if !missing.is_empty() {
             return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
         }
+        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } if s.at(n).any(|p| p.machine == machine));
+        if s.problems().into_iter().any(other) {
+            return Cell::Note(self.t("other-release").into());
+        }
         if s.machines.len() < 2 {
             return Cell::Sign(device(p.device));
         }
@@ -492,6 +496,12 @@ impl Menu {
             Problem::Files { machine, game: g } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-files", &[("name", name), ("game", &game(*g))])
+            }
+            Problem::Release { machine, game: g } => {
+                let m = s.machines.iter().find(|m| m.number == *machine);
+                let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
+                let what = g.map_or_else(|| self.t("several-games"), game);
+                self.tw("problem-release", &[("name", name), ("version", version), ("game", &what)])
             }
             Problem::Screens { machine } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
@@ -623,6 +633,8 @@ impl Menu {
             // not by accident where several people wait
             let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
             Item { hold, note: hint.into(), ..item }
+        } else if let Some(n) = self.release_here() {
+            self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
             let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
@@ -699,6 +711,11 @@ impl Menu {
             (What::Press, "maps") if host => {
                 self.at.maps.for_editor = false;
                 self.open(ui, "maps");
+            }
+            (What::Press, "other-release") => {
+                if let Some(n) = self.release_here().cloned() {
+                    self.to_release(ui, &n, Errand::Lobby);
+                }
             }
             (What::Press, "code" | "address") => {
                 let l = &self.world.lobby;

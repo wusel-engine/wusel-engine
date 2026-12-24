@@ -18,6 +18,7 @@ use wusel_match::{GameId, Match};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
 use wusel_net::msg::Stand;
+use wusel_net::release::Other;
 use wusel_net::transport::{DynLink, LinkEvent, Transport};
 
 /// A match that people are arranging.
@@ -104,6 +105,14 @@ impl Room {
         })
     }
 
+    /// The release of somebody else's room.
+    pub fn host_release(&self) -> Option<&str> {
+        match self {
+            Room::Host { .. } => None,
+            Room::Guest(g) => g.host_release.as_ref().map(|r| r.version.as_str()),
+        }
+    }
+
     pub fn code(&self) -> Option<&str> {
         match self {
             Room::Host { code, .. } => code.as_deref(),
@@ -147,6 +156,8 @@ pub enum News {
     Failed(String),
     /// The host does not want this machine.
     Kicked(String),
+    /// The match needs another release than this one.
+    Other(Box<Other>),
 }
 
 #[derive(Default)]
@@ -335,6 +346,7 @@ impl Rooms {
         if let Some(Room::Host { lobby, .. }) = &self.room {
             let missing = missing_files(&lobby.setup);
             anyhow::ensure!(missing.is_empty(), "{}", missing.join(", "));
+            anyhow::ensure!(lobby.fits(), "{}", tr!("lobby-wants-rules"));
         }
         let Some(Room::Host { .. }) = &self.room else { anyhow::bail!("not hosting") };
         let Some(Room::Host { lobby, map, code }) = self.room.take() else { unreachable!() };
@@ -373,7 +385,10 @@ impl Rooms {
             Err(e) => {
                 log::warn!("{e:#}");
                 self.again = None;
-                News::Failed(format!("{e:#}"))
+                match e.downcast::<Other>() {
+                    Ok(other) => News::Other(Box::new(other)),
+                    Err(e) => News::Failed(format!("{e:#}")),
+                }
             }
         })
     }
@@ -415,8 +430,9 @@ impl Rooms {
                     }
                 }
                 if let Some(why) = g.kicked.clone() {
+                    let other = g.other.take();
                     self.room = None;
-                    return Some(News::Kicked(why));
+                    return Some(other.map_or(News::Kicked(why), |o| News::Other(Box::new(o))));
                 }
                 g.game.as_ref()?;
                 let ts = g.texture_set as u32;
@@ -433,6 +449,10 @@ pub fn missing_files(s: &Setup) -> Vec<String> {
         Problem::Files { machine, game } => {
             let m = s.machines.iter().find(|m| m.number == machine)?;
             Some(tr!("lobby-missing-files", name = m.name.as_str(), game = game.title()))
+        }
+        Problem::Release { machine, .. } => {
+            let m = s.machines.iter().find(|m| m.number == machine)?;
+            Some(tr!("lobby-other-release", name = m.name.as_str(), version = m.release.as_str()))
         }
         _ => None,
     };
