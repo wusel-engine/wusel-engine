@@ -9,7 +9,7 @@
 //! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
 //! | `wait <seconds>` | |
-//! | `until <page>` | at most a minute |
+//! | `until <page>` | at most three minutes |
 //! | `door` | wait until others can come in, and print the code |
 //! | `guests <n>` | wait until so many machines are there |
 //! | `join <n>` | person `n` (from 1) sits down at this screen with a controller |
@@ -54,7 +54,7 @@ use wusel_ui::node::{Id, id};
 use wusel_ui::ui::{Event, What};
 
 const FRAME: f32 = 1.0 / 60.0;
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(180);
 
 /// The match that `play` has shown.
 enum On {
