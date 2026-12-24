@@ -759,7 +759,7 @@ fn help_in_its_place() {
     d.wait(0.5);
     let help = |d: &Desk, text: &str| d.ui.texts().iter().find(|t| t.text.contains(text)).map(|t| t.at);
     let idle = help(&d, "counts at once").expect("something stands there from the beginning");
-    let below = |d: &Desk| d.ui.rect("opt:hd").unwrap().bottom();
+    let below = |d: &Desk| d.ui.rect("opt:hd".into()).unwrap().bottom();
     assert!(idle.y > below(&d) && idle.y > 900.0);
     let (x, y) = d.at("opt:hd").unwrap();
     d.cursor(x, y);

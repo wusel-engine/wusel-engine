@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 use wusel_options::store::KEPT_DAYS;
-use wusel_options::{Mark, Preset, SHORT, Store, clean_group, find, former, text, working, working_id};
+use wusel_options::{Mark, OPTIONS, Preset, SHORT, Store, clean_group, find, former, text, working, working_id};
 
 struct Folder(Store);
 
