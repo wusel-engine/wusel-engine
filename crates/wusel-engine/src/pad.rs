@@ -32,6 +32,8 @@ pub enum Action {
     Hand(MouseButton, bool, Mods),
     /// In a match: something that is done once.
     Do(action::Action),
+    /// In one of the contexts of [`Pad::before`].
+    Before(Act),
     /// Scroll the view by screen pixels.
     Pan(f32, f32),
     Escape,
@@ -91,6 +93,7 @@ fn pushed(b: Button) -> Option<Pushed> {
 struct Player {
     mapper: Mapper,
     acts: Vec<Act>,
+    before: &'static [Context],
     /// Left x and y, right x and y; down is positive.
     sticks: [f32; 4],
 }
@@ -102,7 +105,8 @@ const STICK_ZOOM: f32 = 6.0;
 
 impl Player {
     fn event(&mut self, kind: EventKind, keys: &Keys, now: f64) {
-        self.mapper.set_contexts(&[Context::Match, Context::Global], &mut self.acts);
+        let contexts: Vec<Context> = self.before.iter().copied().chain([Context::Match, Context::Global]).collect();
+        self.mapper.set_contexts(&contexts, &mut self.acts);
         let device = wusel_input::device::KEYBOARD;
         self.mapper.event(&Event { device, kind }, &keys.bindings, now, &mut self.acts);
     }
@@ -154,6 +158,10 @@ impl Player {
         use action::Action as A;
         for act in std::mem::take(&mut self.acts) {
             let down = act.phase == Phase::Down;
+            if self.before.contains(&act.context) {
+                out.push(Action::Before(act));
+                continue;
+            }
             if let Some((hand, mods)) = keys.hand(act.action) {
                 let b = if hand == Hand::Select { MouseButton::Left } else { MouseButton::Right };
                 if matches!(act.phase, Phase::Down | Phase::Up) {
@@ -212,6 +220,8 @@ pub struct Pad {
     dpad: (i8, i8),
     /// In a match that somebody has alone.
     player: Player,
+    /// For each view: what counts before the keys of the match, such as the bar of a replay.
+    pub before: Vec<&'static [Context]>,
     began: Instant,
     /// Split screen: the controller of each view (index = view), with its
     /// pointer. A view is taken by the controller the launcher's
@@ -354,6 +364,7 @@ impl Pad {
             seen: (0.0, 0.0),
             dpad: (0, 0),
             player: Player::default(),
+            before: Vec::new(),
             began: Instant::now(),
             slots: Vec::new(),
             wanted: crate::platform::get().party().into_iter().map(|d| Some(d).filter(|d| !d.is_empty())).collect(),
@@ -385,6 +396,9 @@ impl Pad {
         let clock = (now - self.began).as_secs_f64();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        for (slot, before) in self.slots.iter_mut().zip(self.before.iter().copied().chain(std::iter::repeat(&[][..]))) {
+            slot.iter_mut().for_each(|s| s.player.before = before);
+        }
         let mut out = Vec::new();
         let Some(g) = self.gilrs.as_mut() else {
             return out;
@@ -493,6 +507,7 @@ impl Pad {
         let clock = (now - self.began).as_secs_f64();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        self.player.before = self.before.first().copied().unwrap_or_default();
         let mut out = Vec::new();
         let Some(g) = self.gilrs.as_mut() else {
             return out;

@@ -455,7 +455,7 @@ impl Game {
             return;
         };
         if u_owner != b_owner {
-            if !self.enemies(u_owner, b_owner) || t.occupied || t.guard != 0 {
+            if !self.at_war(u_owner, b_owner) || t.occupied || t.guard != 0 {
                 self.free_unit(unit);
                 return;
             }
@@ -704,7 +704,7 @@ impl Game {
                     && self
                         .entities
                         .get(o)
-                        .is_some_and(|e| self.enemies(owner, e.owner))
+                        .is_some_and(|e| self.at_war(owner, e.owner))
                     && self
                         .entities
                         .settler(o)
@@ -849,7 +849,7 @@ impl Game {
             }
             let e = self.entities.get(o)?;
             // (a guest's game has this tower as well and shoots from there)
-            if !self.enemies(owner, e.owner) || self.is_guest_soldier(o) {
+            if !self.at_war(owner, e.owner) || self.is_guest_soldier(o) {
                 return None;
             }
             let (w, f) = self.target_props(o)?;
@@ -1007,7 +1007,7 @@ impl Game {
             }
             let e = self.entities.get(o)?;
             // (a guest's game has this tower as well and shoots from there)
-            if !self.enemies(owner, e.owner) || self.is_guest_soldier(o) {
+            if !self.at_war(owner, e.owner) || self.is_guest_soldier(o) {
                 return None;
             }
             let (w, f) = self.target_props(o)?;

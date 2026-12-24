@@ -704,7 +704,7 @@ impl Game {
                     Kind::Vehicle(_) => true,
                     _ => false,
                 };
-                if hostile && self.enemies(player, t.owner) && self.on_map(o) {
+                if hostile && self.at_war(player, t.owner) && self.on_map(o) {
                     targets.push((o, t.uid, c));
                 }
             }
@@ -843,7 +843,7 @@ impl Game {
     /// Somebody of another tribe stands on land that has become the Dark
     /// Tribe's: one in three does not get away.
     pub(crate) fn dark_catch(&mut self, id: Id, land: u8, owner: u8) -> bool {
-        if !self.dark_playable(land) || !self.enemies(land, owner) || self.tribe_of(owner) == DARK_TRIBE {
+        if !self.dark_playable(land) || !self.at_war(land, owner) || self.tribe_of(owner) == DARK_TRIBE {
             return false;
         }
         if !self.rng.percent(CAUGHT) {

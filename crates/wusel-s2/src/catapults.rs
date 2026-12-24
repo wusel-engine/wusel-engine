@@ -117,6 +117,7 @@ impl State {
 
     fn catapult_aims(&mut self, id: ObjId, catapult: ObjId) {
         let targets = match self.pace(self.node(catapult).player) {
+            _ if self.is_peace() => Vec::new(),
             Pace::Roots => self.catapult_targets(catapult),
             Pace::Original => self.catapult_draws(catapult),
         };
