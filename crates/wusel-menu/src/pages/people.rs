@@ -20,14 +20,14 @@ use wusel_ui::{
 
 impl Menu {
     /// What somebody at this screen has chosen for the match.
-    fn chosen(&self, seat: usize) -> Option<(u8, Color)> {
+    fn chosen_color(&self, seat: usize) -> Option<(u8, Color)> {
         let place = self.world.setup.as_ref()?.place(self.local(seat).0?)?;
         Some((place.color, color(place.color)))
     }
 
     /// The colours of those at this screen, by seat.
     pub(crate) fn colors(&self) -> [Option<Color>; 12] {
-        std::array::from_fn(|n| self.world.people.iter().find(|p| p.seat == n).and_then(|p| self.chosen(p.seat)).map(|c| c.1))
+        std::array::from_fn(|n| self.world.people.iter().find(|p| p.seat == n).and_then(|p| self.chosen_color(p.seat)).map(|c| c.1))
     }
 
     /// Everybody who plays together, for the start page.
@@ -39,7 +39,7 @@ impl Menu {
                 seat: p.seat,
                 name: p.name.as_str().into(),
                 sign: device(p.device),
-                chosen: self.chosen(p.seat),
+                chosen: self.chosen_color(p.seat),
             }
         };
         let afar = self.houses();
