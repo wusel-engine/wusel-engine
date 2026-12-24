@@ -343,10 +343,10 @@ fn pegs(some: &[(&str, &Item)], most: usize) -> Vec<Node> {
     out
 }
 
-/// A field to search in, with what is said in it.
-fn search_w(hint: &str, room: &Room) -> f32 {
+/// How wide a field in the head of a page is: the one to search in as wide as what is said in it.
+fn field_w(of: Id, hint: &str, room: &Room) -> f32 {
     let (least, most) = if room.w < 1100.0 { (260.0, 380.0) } else { (340.0, 480.0) };
-    (about(hint, 28.0) + 150.0).clamp(least, most)
+    if of == id("search") { (about(hint, 28.0) + 150.0).clamp(least, most) } else { least }
 }
 
 /// About how wide it is in the head of a page.
@@ -354,7 +354,8 @@ pub(super) fn length(b: &Body) -> f32 {
     match b {
         // tabs have the pictures of two buttons beside them
         Body::Pick(k) => k.names.iter().map(|n| about(n, 28.0) + 44.0).sum::<f32>() + about(&k.name, 28.0) + if k.tabs { 150.0 } else { 60.0 },
-        Body::Search { hint, .. } => (about(hint, 28.0) + 140.0).clamp(330.0, 470.0),
+        Body::Search { id: of, hint, .. } if *of == id("search") => (about(hint, 28.0) + 140.0).clamp(330.0, 470.0),
+        Body::Search { .. } => 330.0,
         Body::Items(l) => {
             let words = |i: &Item| about(&i.name, 28.0).max(Some(about(&i.note, 25.0)).filter(|w| *w <= 400.0).unwrap_or(0.0));
             l.items.iter().map(|i| words(i) + 90.0).sum()
@@ -403,7 +404,7 @@ fn fills(p: &Part) -> bool {
 fn small(p: &Part, room: &Room) -> Node {
     match &p.body {
         Body::Search { id, text, hint } => {
-            let n = field(text, hint, 40).id(*id).width(Len::Units(search_w(hint, room)));
+            let n = field(text, hint, 40).id(*id).width(Len::Units(field_w(*id, hint, room)));
             if p.slot == "search" { n.key(Action::Search) } else { n }
         }
         Body::Pick(k) => wusel_ui::skin::pick(k),

@@ -766,8 +766,9 @@ fn options_of_one_game() {
 fn help_in_its_place() {
     let mut d = desk(sample::full());
     d.show("options");
-    // (the pointer is at nothing)
-    d.cursor(1.0, 1.0);
+    // (the pointer has come from afar, and is at nothing)
+    d.cursor(4.0, 300.0);
+    d.cursor(4.0, 700.0);
     d.wait(1.0);
     let help = |d: &Desk, text: &str| d.ui.texts().iter().find(|t| t.text.contains(text)).map(|t| t.at);
     let idle = help(&d, "counts at once").expect("something stands there from the beginning");
