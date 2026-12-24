@@ -317,7 +317,7 @@ def hall_room():
             box("velvet_", (x, -31.6 - math.sin(i * 1.3) * .8, 30), (150 / 24 + .2, 0, 0), (0, 1.2, 0), (0, 0, 13), .3, 0, vary=.05)
         tube("rope", [V((-75 + 150 * i / 40, -33, 30.5 - abs(math.sin(i / 40 * math.pi * 6)) * 1.6)) for i in range(41)], .9, 5, tint=(1.3, 1.0, .4))
     placed("land_table", little_land, V((c.x, c.y, Z0 + 43.4)))
-    person_("s3-roman-leader", "point2", POINT, V((c.x + 34, c.y + 44, Z0)), 180, RED, 1.95)
+    person_("s3-roman-leader", "point2", POINT, V((c.x - 4, c.y + 44, Z0)), 180, RED, 1.95)
     person("s4-roman-pikeman2", "walk", 0, floor(1800, 1040), 180, RED, 2.0)
     # what the start is about: goods for the first houses
     for px, py, kind in ((800, 1036, "boards"), (1010, 1040, "stones"), (1232, 1036, "sacks"), (1460, 1040, "crates")):
@@ -749,7 +749,7 @@ def stall_room():
     flush(bpy.context.scene.collection)
     person_("s3-asian-servant", "offer", HOLD, floor(590, 1050), 150, GREEN, 2.0)
     g = floor(590, 1050)
-    scroll(V((g.x - 14, g.y - 15, Z0 + 31)), (1, .2, 0), 34, 3)
+    scroll(V((g.x - 13, g.y - 14, Z0 + 50)), (1, .2, 0), 34, 3)
     from scene import cart_at
     cart_at(floor(1660, 1034) + UP * 0, 180 - 45, BLUE, "asian", 1.6)
     q = floor(1000, 1044)

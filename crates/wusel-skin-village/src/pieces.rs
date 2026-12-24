@@ -161,7 +161,7 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
         Some(s) => over.push(mark(s, CREAM, 48.0).anchor(0.98, 0.03)),
         None => {}
     }
-    if let Some(p) = i.progress {
+    if let Some(p) = i.progress.filter(|p| *p > 0.0) {
         over.push(column(vec![progress(p)]).pad(10.0, 8.0).wide().anchor(0.0, 1.0));
     }
     let name = short(&i.name, 28.0, w - 20.0, 2);
@@ -368,6 +368,10 @@ fn table(p: &People, w: f32) -> (Vec<f32>, f32) {
     let longest = kept.iter().map(|c| c.1).fold(0.0, f32::max);
     let others: f32 = kept.iter().map(|c| if c.1 == longest { 0.0 } else { c.0.max(c.1) }).sum();
     let most = (w - 70.0 - others).max(w * 0.35);
+    // rather a shorter name than nothing about the teams
+    let next = p.columns.iter().enumerate().filter(|(_, c)| c.drop > 0).max_by_key(|(_, c)| std::cmp::Reverse(c.drop));
+    let less = most - next.map_or(0.0, |n| { let (a, b) = one(n); a.max(b) });
+    let most = if less > 290.0 { less } else { most };
     (kept.iter().map(|c| c.0.max(c.1.min(most))).collect(), most - 50.0)
 }
 
