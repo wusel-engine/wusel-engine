@@ -34,15 +34,15 @@ pub mod pieces;
 mod start;
 pub mod wares;
 
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell};
 use wusel_input::draw::Image;
 use wusel_ui::{
     draw::{List, Pic},
-    node::{Id, Node, id},
+    node::{Id, Node, id, stack},
     page::Page,
     screen::Room,
-    skin::Skin,
-    theme::Theme,
+    skin::{Backdrop, Skin},
+    theme::{Plate, Theme},
 };
 
 /// The games on the page about them, and the sign each has.
@@ -50,6 +50,11 @@ const GAMES: [(&str, &str); 5] = [("folder:s1", "free"), ("folder:s2", "campaign
 
 pub struct Oak {
     theme: Theme,
+    /// How much of a match was to be seen behind the pages, as last told.
+    seen: Cell<f32>,
+    /// That for the picture that is made now. Over a map that is worked on, or
+    /// in a match, nobody tells it: our own land must not cover that.
+    told: Cell<Option<f32>>,
 }
 
 impl Default for Oak {
@@ -83,7 +88,7 @@ impl Oak {
             theme.ring_scale = 1.0 / p.scale;
             theme.ring_gap += p.room;
         }
-        Oak { theme }
+        Oak { theme, seen: Cell::new(0.0), told: Cell::new(None) }
     }
 }
 
@@ -105,7 +110,27 @@ impl Skin for Oak {
             "loading" => make.loading(),
             _ => None,
         };
-        Some(own.unwrap_or_else(|| make.compose()))
+        let made = own.unwrap_or_else(|| make.compose());
+        // (once there is a match the next page does without it)
+        let bare = self.seen.get() < 1.0 && self.backdrop(page) == Backdrop::Live;
+        let all = if bare { stack(vec![wares::full(life::LAND).bleed(), made]).fill() } else { made };
+        // (no paper around it if it is shown as a sheet over a map: it has its boards)
+        Some(all.plate(Plate::Page))
+    }
+
+    /// Whoever comes for the first time has no match yet: our own land.
+    fn backdrop(&self, page: &Page) -> Backdrop {
+        if matches!(&*page.kind, "files" | "welcome") { Backdrop::Picture(life::LAND.into()) } else { Backdrop::Live }
+    }
+
+    fn behind(&self, seen: f32) {
+        self.seen.set(seen);
+        self.told.set(Some(seen));
+    }
+
+    /// Between the board and the toys of the start page.
+    fn window(&self) -> Option<(f32, f32)> {
+        Some((0.38, 0.47))
     }
 
     fn emblem(&self, of: Id, _there: bool) -> Option<Pic> {
@@ -115,7 +140,7 @@ impl Skin for Oak {
 
     /// The settlers at their work.
     fn alive(&self, list: &mut List, now: f64, calm: bool) -> f64 {
-        life::go_on(list, now, calm)
+        life::go_on(list, now, calm, self.told.take().unwrap_or(1.0))
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
@@ -143,6 +168,23 @@ impl Skin for Oak {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_that_is_worked_on_is_not_covered() {
+        let page = || {
+            let mut l = List { hour: 12.0, ..List::default() };
+            l.picture(id(life::LAND), wusel_ui::geom::Rect::new(0.0, 0.0, 1920.0, 1080.0), 0.0, [255; 4]);
+            l
+        };
+        let look = Oak::new();
+        let lands = |l: &mut List| {
+            look.alive(l, 0.0, true);
+            l.cmds.len()
+        };
+        look.behind(0.0);
+        assert_eq!(lands(&mut page()), 1, "no match in the menu");
+        assert_eq!(lands(&mut page()), 0, "nobody said so: a map or a match is there");
+    }
 
     #[test]
     fn the_theme_has_no_mistakes() {

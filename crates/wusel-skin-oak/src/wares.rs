@@ -308,8 +308,9 @@ pub fn line(i: &Item, chosen: bool, w: f32) -> Node {
 }
 
 /// A card of the shelf: a picture with its name below. `told`: what there is
-/// to know stands elsewhere.
-pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
+/// to know stands elsewhere. `sign`: the emblem of the page, for those without
+/// a picture.
+pub fn card(i: &Item, chosen: bool, told: bool, w: f32, sign: &str) -> Node {
     let mut over = Vec::new();
     // (it ends below the timber of its frame)
     let inside = |n: Node| column(vec![n]).pad(5.0, 5.0).fill();
@@ -319,6 +320,9 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
         // what is not open yet is still dark
         let shut = i.sign == Some(Sign::Lock) || i.locked;
         over.push(inside(if shut { full(p).tone(Tone::Is([255, 255, 255, 90])) } else { full(p) }));
+    } else if sign_of(i) != Some(Sign::Lock) {
+        let size = (w * 0.44).min(120.0);
+        over.push(whole(&*format!("oak.emblem-{sign}"), size, size).anchor(0.5, 0.5));
     }
     // (no frame of its own: the board has one, and so has the large picture)
     if !i.badge.is_empty() {
@@ -332,8 +336,9 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
     if let Some(p) = i.progress {
         over.push(column(vec![progress(p)]).pad(16.0, 14.0).wide().anchor(0.0, 1.0));
     }
-    let name = short(&i.name, 28.0, w - 20.0, 2);
-    let mut n = press(i.id, column(vec![stack(over).fill(), label(&name).lines(2).centered().height(Len::Units(66.0))]).gap(2.0)).plate(Plate::Card).chosen(chosen).fill();
+    // (nor do letters lie on the nails)
+    let name = short(&i.name, 28.0, w - 36.0, 2);
+    let mut n = press(i.id, column(vec![stack(over).fill(), label(&name).lines(2).centered().pad(8.0, 0.0).height(Len::Units(66.0))]).gap(2.0)).plate(Plate::Card).chosen(chosen).fill();
     (n.hold, n.first, n.off) = (i.hold, i.first, i.locked);
     n.help(match () {
         _ if !i.help.is_empty() => &i.help,
@@ -378,14 +383,14 @@ fn whole_rows(h: f32, want: f32, gap: f32, all: usize, less: f32) -> f32 {
 }
 
 /// Cards beside each other on a board `w` wide, in a place `h` high.
-pub fn shelf(l: &Items, (w, h): (f32, f32), told: bool, finger: f32) -> Node {
+pub fn shelf(l: &Items, (w, h): (f32, f32), told: bool, finger: f32, sign: &'static str) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
     // beside the bar and the letters
     let w = w + 12.0 - 20.0 - if l.sorted { finger.max(48.0) } else { 0.0 };
     let across = (w / 212.0).floor().max(1.0);
     let one = w / across - 12.0;
     let high = whole_rows(h, one * 0.92, 12.0, items.len().div_ceil(across as usize), 0.2);
-    let n = cards(l.id, items.len(), one - 1.0, high, move |i| card(&items[i], chosen == Some(i), told, one));
+    let n = cards(l.id, items.len(), one - 1.0, high, move |i| card(&items[i], chosen == Some(i), told, one, sign));
     with_letters(named(n.gap(12.0), l), l, finger)
 }
 
@@ -434,6 +439,12 @@ pub fn pick_w(k: &Pick, room: &Room) -> (f32, f32) {
     let around = hints + 64.0;
     let (least, control) = (beside.min(longest * 0.95 + 2.0 * finger), beside.min(longest + 2.0 * finger + 26.0));
     (least + around, control + around + if k.name.is_empty() { 0.0 } else { wide(&k.name, 28.0) * 1.03 + 10.0 })
+}
+
+/// What a pick between short names needs to show all of them side by side.
+pub fn beside_w(k: &Pick, room: &Room) -> f32 {
+    let finger = room.finger.max(44.0);
+    k.names.iter().map(|n| (wide(n, 28.0) * 1.05 + 44.0).max(finger)).sum::<f32>() + if k.tabs { 180.0 } else { 70.0 }
 }
 
 /// Whether the name of a pick goes above it in this width, and how high it is.

@@ -219,6 +219,8 @@ pub struct Maker<'a> {
 
 /// The search on the beam of a page.
 const SEARCH: f32 = 500.0;
+/// How soon a story with a picture below a ladder goes behind a door: late.
+const PICTURED: i32 = 2;
 
 /// Something that wants a place on a board.
 struct Piece<'a> {
@@ -643,7 +645,9 @@ impl<'a> Maker<'a> {
             b @ Body::Search { .. } if p.slot == "search" => Some((p.slot, search(b)?.width(Len::Units(SEARCH.min(self.room.w * 0.28))))),
             // (a choice between games, say)
             Body::Pick(k) if k.tabs && self.tabs().is_some_and(|t| t.0 != p.slot) && pick_w(k, self.room).1 < self.room.w * 0.4 => {
-                Some((p.slot, pick(k, false).width(Len::Units(pick_w(k, self.room).1))))
+                let all = beside_w(k, self.room);
+                let w = if all < self.room.w * 0.4 { all } else { pick_w(k, self.room).1 };
+                Some((p.slot, pick(k, false).width(Len::Units(w))))
             }
             _ => None,
         });
@@ -671,8 +675,9 @@ impl<'a> Maker<'a> {
             if titled {
                 names.push(head(&self.page.title).wide());
             }
-            // beside a title there is only room for a short one
-            let mut high = 46.0;
+            // beside a title there is only room for a short one; it does not
+            // touch the timber above it
+            let (mut high, down) = if titled { (54.0, 9.0) } else { (46.0, 0.0) };
             if titled {
                 if wide(&self.page.title, 40.0) * 1.05 + 20.0 + Hand::Told.wide(&self.page.note, 27.0) * 1.04 < w && !self.page.note.is_empty() {
                     names.push(note(&self.page.note));
@@ -683,7 +688,11 @@ impl<'a> Maker<'a> {
                 names.push(note(&Hand::Told.short(&self.page.note, 27.0, w, 2)).lines(2).wide());
             }
             if !names.is_empty() {
-                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0).pad(INSET, 0.0)), least: high, grows: 0.0, rank: if tiny { 7 } else { 0 }, most: f32::MAX });
+                left.push(Piece { slot: "", body: None, make: Box::new(move |_| {
+                    let mut n = row(names).gap(20.0).pad(INSET, 0.0);
+                    n.pad.top = down;
+                    n
+                }), least: high, grows: 0.0, rank: if tiny { 7 } else { 0 }, most: f32::MAX });
             }
         }
         for p in parts {
@@ -775,10 +784,11 @@ impl<'a> Maker<'a> {
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     // below a ladder there is hardly room: the picture beside the
-                    // words, and buttons go first
+                    // words, and buttons go first. It may still be in the making:
+                    // nothing moves when it comes
                     let (least, rank) = match () {
                         _ if right_here => (least, 0),
-                        _ if ladder && pic.is_some() => (least.min(beside_h(title, text, w - 2.0 * INSET)), 2),
+                        _ if ladder => (beside_h(title, text, w - 2.0 * INSET).max(title_h(title, w - 2.0 * INSET) + 4.0 * 37.0), PICTURED),
                         _ => (least, 5),
                     };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
@@ -803,9 +813,9 @@ impl<'a> Maker<'a> {
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
                     // (boards on a map must not hide the whole land)
                     let boards: f32 = l.items.iter().map(|i| (wide(&i.name, 28.0) + 110.0) * (s.t + 8.0)).sum();
-                    let finger = self.room.finger;
+                    let (finger, sign) = (self.room.finger, self.trade.emblem);
                     let most = if shelved || l.sorted || placed.is_some() { f32::MAX } else { lines_h(l, w, finger) };
-                    let n = move |h: f32| if shelved { shelf(l, (w, h), told, finger) } else { lines(l, (w, h), finger) };
+                    let n = move |h: f32| if shelved { shelf(l, (w, h), told, finger, sign) } else { lines(l, (w, h), finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
                     let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or_else(|| n(h)) } else { n(h) });
@@ -904,12 +914,15 @@ impl<'a> Maker<'a> {
             // what has no room below the whole ladder goes behind a door, the
             // least important first (as `fill` does it)
             let mut out = vec![false; rest.len()];
+            // (a picture is worth more than a long ladder: that can be moved)
+            let told = rest.iter().any(|p| p.slot == "story" && p.rank == PICTURED);
+            let fair = if told { whole.min(4.0 * (s.t + 14.0) + over) } else { whole };
             let across = (((s.inner(wl) + 12.0) / 242.0) as usize).max(1);
             let doors = loop {
                 let rows = out.iter().filter(|o| **o).count().div_ceil(across) as f32;
                 let need = rest.iter().zip(&out).filter(|p| !p.1).map(|p| p.0.least + 14.0).sum::<f32>() + rows * (s.t + 12.0) + 11.0 + rims;
                 match (0..rest.len()).filter(|i| !out[*i] && rest[*i].body.is_some() && rest[*i].rank > 0).max_by_key(|i| rest[*i].rank) {
-                    Some(i) if whole + 14.0 + need > s.h => out[i] = true,
+                    Some(i) if fair + 14.0 + need > s.h => out[i] = true,
                     _ => break need,
                 }
             };

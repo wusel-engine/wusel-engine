@@ -66,6 +66,10 @@ impl Skin for Blind {
     fn arrange(&self, page: &wusel_ui::page::Page, room: &wusel_ui::screen::Room) -> Option<wusel_ui::node::Node> {
         self.0.arrange(page, room)
     }
+    fn backdrop(&self, page: &wusel_ui::page::Page) -> wusel_ui::skin::Backdrop {
+        self.0.backdrop(page)
+    }
+
     fn go(&self, from: &str, to: &str) -> wusel_ui::skin::Go {
         self.0.go(from, to)
     }

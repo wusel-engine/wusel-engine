@@ -86,9 +86,9 @@ pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
 
 /// What only some pages show: it needs memory only as long as it is seen.
 /// Frames, planks and buttons stay.
-const NOW_AND_THEN: [&str; 27] = [
+const NOW_AND_THEN: [&str; 28] = [
     "brace", "cap", "carry", "emblem", "fetch", "gild", "ground", "hammer", "logs", "name", "painted-blue", "painted-green", "pile", "post", "pot", "raising", "saw", "sheet", "shelf",
-    "sign", "sit", "stones", "strap", "tip", "toy", "trunk", "dove",
+    "sign", "sit", "stones", "strap", "tip", "toy", "trunk", "dove", "land",
 ];
 
 fn now_and_then(name: &str) -> bool {

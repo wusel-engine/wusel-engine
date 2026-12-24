@@ -11,7 +11,7 @@ The letters of the name on the beam are Vollkorn (SIL Open Font License 1.1, `cr
 | File | What |
 |---|---|
 | `kit.py` | Camera, light, materials (wood, paint that comes off, iron, gold), and shapes: beams, planks, turned things, ropes, chains, the lantern, settlers |
-| `things.py` | Boards, frames, the three toys (ship, house, shield with laurel), ground, stones, pigeon, the house that is being built |
+| `things.py` | Boards, frames, the three toys (ship, house, shield with laurel), ground, stones, pigeon, the house that is being built, the valley |
 | `icons.py` | The signs of the pages as drawings; `python3 icons.py render/emblems.json` writes their outlines |
 | `pieces.py` | Every piece with its size, its edges and the room for its shadow |
 | `letters.py` | The name of the engine: gilded letters cut into a beam, the last one half done |
@@ -28,6 +28,9 @@ Only some of it: remove what should be made anew from `render/all`, name the pie
 (`blender -b --python pieces.py -- render/all 10 sign-1 'emblem-*'`), then run `cut.py` again.
 
 Which one of several boards comes where (`old-1`, `old-2`, …) is decided by the toolkit, by what stands on it.
+
+`land` is the only whole picture: a quiet valley of the same pieces. It lies behind the pages as long as there is no match
+to be seen there.
 
 One unit is one pixel of a screen with 1080 lines; most pieces have 1.5 pixels per unit. The light always comes from the
 upper left. In the evening nothing is exchanged: the lantern shines, and everything else gets darker.

@@ -12,10 +12,10 @@ import icons
 import letters
 
 SEAM = 90  # units over which the end of a beam becomes its beginning
-QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
+QUALITY = {"land": 68, "wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
 ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "ranked", "news", "generator")
 # large, and nobody looks at them closely: so many of their pixels are kept
-COARSE = {"dark": .75, "wall": .7, "frame": .9, "saw": .8, "lantern": .85}
+COARSE = {"dark": .75, "wall": .7, "frame": .9, "saw": .8, "lantern": .85, "land": .9}
 FIGURES = ("sit", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
 TURNED = ("sign", "brace")
 BACK = "sign-1"  # the only sign that also points to the left

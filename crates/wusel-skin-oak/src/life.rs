@@ -234,11 +234,44 @@ fn shade(list: &List, late: f32) -> Option<Shape> {
 }
 
 /// How dark it is there, above and below.
-const SHADE: (f32, f32) = (70.0, 130.0);
+const SHADE: (f32, f32) = (80.0, 145.0);
 
-/// The answer: seconds until something changes.
-pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
+/// Our own land, for as long as there is no match behind the pages: every page
+/// has it as its lowest picture (what is not on a page is not on the graphics
+/// card), and it stands still when pages move.
+pub const LAND: &str = "oak.land";
+/// The colour of its evening.
+const DUSK: Color = [112, 112, 168, 255];
+/// So much of the dark in front of a match it needs: it is calm by itself.
+const LESS: f32 = 0.35;
+
+/// Takes it out of the pages: where it was.
+fn land(list: &mut List) -> Option<Rect> {
+    let mut found = None;
+    list.cmds.retain(|c| match c {
+        Cmd::Picture { pic, at, .. } if *pic == id(LAND) => {
+            found.get_or_insert(*at);
+            false
+        }
+        _ => true,
+    });
+    found
+}
+
+/// It covers `at`, whatever the shape of that is.
+fn covering(at: Rect) -> Rect {
+    let Some(p) = piece("land") else { return Rect::new(0.0, 0.0, 1.0, 1.0) };
+    let k = (at.w / p.w).max(at.h / p.h).max(f32::MIN_POSITIVE);
+    let (w, h) = (at.w / (p.w * k), at.h / (p.h * k));
+    Rect::new((1.0 - w) / 2.0, (1.0 - h) / 2.0, w, h)
+}
+
+/// The answer: seconds until something changes. `seen`: how much of a match is
+/// to be seen behind the pages, 0 to 1.
+pub fn go_on(list: &mut List, now: f64, calm: bool, seen: f32) -> f64 {
     let late = scene::dusk(list.hour);
+    let land = land(list).filter(|_| seen < 1.0);
+    let clear = if land.is_some() { LESS + (1.0 - LESS) * seen } else { 1.0 };
     grown(list);
     hang(list, late);
     if late > 0.0 {
@@ -249,7 +282,10 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
             }
         }
     }
-    if let Some(s) = shade(list, late) {
+    if let Some(mut s) = shade(list, late) {
+        for c in [&mut s.fill, &mut s.fill2] {
+            c[3] = (f32::from(c[3]) * clear) as u8;
+        }
         list.cmds.insert(0, Cmd::Shape(s));
     }
     // nobody works on the land where there are beams or boards
@@ -259,7 +295,13 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
         if list.cmds.iter().any(|c| matches!(c, Cmd::Picture { pic, .. } if *pic == id("oak.frame"))) {
             dark[3] += CALM;
         }
+        dark[3] = (f32::from(dark[3]) * clear) as u8;
         list.cmds.insert(0, Cmd::Shape(Shape { at: Rect::new(-64.0, -64.0, 16000.0, 16000.0), fill: dark, fill2: dark, ..Shape::default() }));
+    }
+    if let Some(at) = land {
+        let mut tint = mixed(WHITE, DUSK, late);
+        tint[3] = ((1.0 - seen) * 255.0) as u8;
+        list.cmds.insert(0, Cmd::Picture { pic: id(LAND).into(), at, part: covering(at), radius: 0.0, tint });
     }
     let (mut next, works) = (f64::INFINITY, works());
     let mut n = 0;
@@ -373,7 +415,10 @@ fn cut(p: &Piece, at: Rect) -> Vec<(Rect, Rect, f32)> {
         (Rect { x: b, w: r, ..at }, Rect::new(to, 0.0, 1.0 - to, 1.0), 1.0),
     ];
     let over = overlay((a, b), (to - from) * k * w, k * w, (from, to), true);
-    out.extend(over.into_iter().map(|(x, u, strong)| (Rect { x: x.0, w: x.1 - x.0, ..at }, Rect::new(u.0, 0.0, u.1 - u.0, 1.0), strong)));
+    // (only the wood: its shadow would be there twice)
+    let (top, bottom) = (((p.room + p.high + 1.5) * k).round(), ((p.room + p.high + p.h - 1.5) * k).round());
+    let wood = |x: (f32, f32)| Rect::new(x.0, at.y + top, x.1 - x.0, bottom - top);
+    out.extend(over.into_iter().map(|(x, u, strong)| (wood(x), Rect::new(u.0, top / at.h, u.1 - u.0, (bottom - top) / at.h), strong)));
     out
 }
 
@@ -396,6 +441,10 @@ mod tests {
                 // and it goes over into the right end without a joint
                 if let Some(last) = all.get(3..).and_then(|o| o.last()) {
                     assert!((last.0.right() - all[2].0.x).abs() < 0.01 && (last.1.right() - all[2].1.x).abs() < 1e-5 && last.2 > 0.9, "{name} {w}");
+                }
+                // where it goes over the shadow is there only once
+                for o in all.iter().skip(3) {
+                    assert!(o.0.y > at.y + p.room * 0.9 * 97.0 / p.outer().1 && (o.1.y * 97.0 - (o.0.y - at.y)).abs() < 0.01, "{name} {w}");
                 }
                 // the wood of a short one keeps its size
                 let k = (all[1].0.w / (all[1].1.w * p.outer().0)) / (97.0 / p.outer().1);
@@ -436,7 +485,7 @@ mod tests {
         let mut l = List { hour: 12.0, ..List::default() };
         l.picture(id(LOW), at, 0.0, WHITE);
         l.picture(id("oak.frame"), at, 2.0 * UNITS, WHITE);
-        go_on(&mut l, 0.0, true);
+        go_on(&mut l, 0.0, true, 1.0);
         let room = 2.0 * piece("frame").unwrap().room;
         let top = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, .. } = c { Some(at.y) } else { None }).fold(f32::MAX, f32::min);
         assert_eq!(top, 40.0 - room);
@@ -458,17 +507,44 @@ mod tests {
         let mut l = List::default();
         l.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
         l.hour = 12.0;
-        go_on(&mut l, 0.0, true);
+        go_on(&mut l, 0.0, true, 1.0);
         assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: DAY, .. }), Cmd::Picture { tint: WHITE, .. }]));
         let mut b = List { hour: 12.0, ..List::default() };
         b.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
         b.picture(id("oak.frame"), Rect::new(0.0, 100.0, 800.0, 600.0), 0.0, WHITE);
-        go_on(&mut b, 0.0, true);
+        go_on(&mut b, 0.0, true, 1.0);
         assert!(matches!(b.cmds[0], Cmd::Shape(Shape { fill, .. }) if fill[3] == DAY[3] + CALM));
         l.cmds.remove(0);
         l.hour = 22.0;
-        go_on(&mut l, 0.0, true);
+        go_on(&mut l, 0.0, true, 1.0);
         assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: NIGHT, .. }), Cmd::Picture { tint: [150, 122, 124, 255], .. }]), "{:?}", l.cmds);
+    }
+
+    #[test]
+    fn our_own_land_is_there_until_a_match_is() {
+        let page = || {
+            let mut l = List { hour: 12.0, ..List::default() };
+            // (two pages, one of which leaves)
+            for w in [2400.0, 2400.0] {
+                l.picture(id("oak.beam"), Rect::new(0.0, 0.0, w, 100.0), 0.0, WHITE);
+                l.picture(id(LAND), Rect::new(0.0, 0.0, w, 1080.0), 0.0, WHITE);
+            }
+            l
+        };
+        let own = |l: &List| l.cmds.iter().filter(|c| matches!(c, Cmd::Picture { pic, .. } if *pic == id(LAND))).count();
+        let dark = |l: &List| l.cmds.iter().find_map(|c| if let Cmd::Shape(s) = c { Some(s.fill[3]) } else { None }).unwrap();
+        let (mut none, mut half, mut all) = (page(), page(), page());
+        go_on(&mut none, 0.0, true, 0.0);
+        go_on(&mut half, 0.0, true, 0.5);
+        go_on(&mut all, 0.0, true, 1.0);
+        assert_eq!((own(&none), own(&half), own(&all)), (1, 1, 0));
+        assert!(dark(&none) < dark(&half) && dark(&half) < dark(&all) && dark(&all) == DAY[3]);
+        // the lowest of all, and not pressed together on a wide screen
+        let Cmd::Picture { at, part, tint, .. } = none.cmds[0] else { panic!("{:?}", none.cmds[0]) };
+        let p = piece("land").unwrap();
+        assert!((part.w * p.w / at.w - part.h * p.h / at.h).abs() < 1e-4 && part.w == 1.0 && part.y > 0.0, "{part:?}");
+        assert_eq!(tint, WHITE);
+        assert!(matches!(half.cmds[0], Cmd::Picture { tint: [255, 255, 255, 127], .. }));
     }
 
     #[test]
@@ -479,8 +555,8 @@ mod tests {
             l
         };
         let (mut a, mut b, mut c) = (list(), list(), list());
-        assert_eq!((go_on(&mut a, 3.0, true), go_on(&mut b, 9.0, true)), (f64::INFINITY, f64::INFINITY));
-        assert!(go_on(&mut c, 3.0, false) < 0.1);
+        assert_eq!((go_on(&mut a, 3.0, true, 1.0), go_on(&mut b, 9.0, true, 1.0)), (f64::INFINITY, f64::INFINITY));
+        assert!(go_on(&mut c, 3.0, false, 1.0) < 0.1);
         let at = |l: &List| l.cmds.iter().find_map(|c| if let Cmd::Picture { at, .. } = c { Some(*at) } else { None });
         assert!(at(&a) == at(&b) && at(&a) != at(&c));
     }

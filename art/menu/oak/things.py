@@ -474,3 +474,79 @@ def raise_house(where, stage, yaw=27):
             o = slab(rect(17, 11, 0, 5.5), 30, grey[(i + u) % 3], (-70 + (u * 18 - 9), 30, foot + 26 + i * 12), parent=g, jit=.2, bevel=1.6)
     flag((X - 20, -6, top + 4), 40, parent=g, w=30)
     return g
+
+
+def valley():
+    """A calm land for whoever has no match behind the pages yet: hills, woods of turned firs, a lake with the ship, a few houses."""
+    far = 5200
+    lake = lambda x, y: math.exp(-(((x + 330) / 760) ** 2 + ((y - 2350) / 620) ** 2) ** 2)
+    def hill(x, y):
+        h = 150 * noise.noise((x * .0009, y * .0011, 5)) + 46 * noise.noise((x * .003, y * .0034, 9)) + 7 * noise.noise((x * .02, y * .02, 2))
+        rise = max(0, (y - 3000) / (far - 3000))
+        return h + 620 * rise ** 1.5 * (1 + .55 * noise.noise((x * .0012, 7, 1))) - 210 * lake(x, y) + 90 * min(1, abs(x) / 2200) ** 2
+    nx, ny = 220, 170
+    v = [(x0, y0, hill(x0, y0)) for x0 in (-3600 + 7200 * i / nx for i in range(nx + 1)) for y0 in (-500 + (far + 500) * j / ny for j in range(ny + 1))]
+    f = [(i * (ny + 1) + j, (i + 1) * (ny + 1) + j, (i + 1) * (ny + 1) + j + 1, i * (ny + 1) + j + 1) for i in range(nx) for j in range(ny)]
+    q = Nodes("meadow")
+    co, a, b = q.add("TexCoord"), q.add("TexNoise"), q.add("TexNoise")
+    a.inputs["Scale"].default_value, a.inputs["Detail"].default_value = .0022, 4
+    b.inputs["Scale"].default_value, b.inputs["Detail"].default_value = .035, 6
+    q.link(co.outputs["Object"], a.inputs["Vector"])
+    q.link(co.outputs["Object"], b.inputs["Vector"])
+    fresh = q.mix(b.outputs["Fac"], lin((88, 122, 36)), lin((138, 160, 56)))
+    ripe = q.mix(b.outputs["Fac"], lin((150, 150, 60)), lin((186, 176, 88)))
+    q.link(q.mix(q.range(a.outputs["Fac"], .44, .66, 0, 1), fresh, ripe), q.b.inputs["Base Color"])
+    q.b.inputs["Roughness"].default_value = 1
+    link(mesh("meadow", v, f, q.m, None, True))
+    level = -118
+    w = [(-2600, 1000, level), (1900, 1000, level), (1900, 3900, level), (-2600, 3900, level)]
+    link(mesh("lake", w, [(0, 1, 2, 3)], plain("lake", (52, 118, 160), .22, 0, .1, .05, .2, dirt=0)))
+    # one of each kind, the others share its shape
+    kinds = []
+    for i, (h, r, c) in enumerate(((150, 42, (44, 86, 50)), (120, 38, (58, 104, 54)), (174, 46, (38, 76, 48)))):
+        before = set(bpy.data.objects)
+        fir((0, 0, -9000), h, r, plain(f"fir{i}", c, .7, 0, .2, .2, .6, edge=(110, 146, 88)))
+        kinds.append([o.data for o in bpy.data.objects if o not in before])
+    n = 0
+    while n < 1500:
+        y = far * rnd.random() ** .7
+        x = rnd.uniform(-1, 1) * (700 + y * .62)
+        z = hill(x, y)
+        wood = noise.noise((x * .0016, y * .0019, 14)) + .25 * noise.noise((x * .008, y * .008, 3)) + .22 * max(0, (y - 3200) / 2000)
+        if z < level + 14 or wood < .10 or y < 700 or abs(x + 330) < 330 and y < 1900:
+            n += .05
+            continue
+        n += 1
+        k = rnd.uniform(.75, 1.3)
+        for d in rnd.choice(kinds):
+            o = bpy.data.objects.new("tree", d)
+            o.location, o.scale, o.rotation_euler = (x, y, z - 4), (k, k, k), (0, 0, rnd.uniform(0, 6.28))
+            link(o)
+    for x, y, k, yaw in ((560, 1750, .85, 32), (860, 2050, .8, -20), (-1330, 2000, .8, 24)):
+        house(Vector((x, y, hill(x, y) - 6)), k, yaw)
+    ship(Vector((-420, 2150, level + 6)), .8, -16)
+    for _ in range(60):
+        x, y = rnd.uniform(-1600, 1600), rnd.uniform(500, 3200)
+        s = rnd.uniform(8, 26)
+        if hill(x, y) > level:
+            stone((x, y, hill(x, y) + s * .3), (s, s * .8, s * .6))
+    # an eye on a hill, and the air of a morning between it and what is far
+    s = bpy.context.scene
+    cam = s.camera
+    cam.data.type, cam.data.lens, cam.data.clip_end = "PERSP", 34, 30000
+    at, to = Vector((0, -900, 640)), Vector((0, 2300, -60))
+    cam.matrix_world = Matrix.Translation(at) @ (to - at).to_track_quat("-Z", "Y").to_matrix().to_4x4()
+    s.render.film_transparent = False
+    s.view_layers[0].use_pass_mist = True
+    s.world.mist_settings.start, s.world.mist_settings.depth, s.world.mist_settings.falloff = 1800, 6200, "LINEAR"
+    s.use_nodes = True
+    t = s.node_tree
+    t.nodes.clear()
+    r, m, out = t.nodes.new("CompositorNodeRLayers"), t.nodes.new("CompositorNodeMixRGB"), t.nodes.new("CompositorNodeComposite")
+    k = t.nodes.new("CompositorNodeMath")
+    k.operation, k.inputs[1].default_value = "MULTIPLY", .72
+    t.links.new(r.outputs["Mist"], k.inputs[0])
+    t.links.new(k.outputs[0], m.inputs[0])
+    t.links.new(r.outputs["Image"], m.inputs[1])
+    m.inputs[2].default_value = (.62, .70, .74, 1)
+    t.links.new(m.outputs[0], out.inputs[0])

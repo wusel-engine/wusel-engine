@@ -6,7 +6,7 @@
 //! `menu-…` those of the menu with its made-up world, `empty-…` with nearly
 //! nothing in it, `room-…` a match with
 //! guests, `party-…` so many people here and so many machines elsewhere.
-//! `LIVE=<file.png>` is shown behind the boards instead of a plain colour;
+//! `LIVE=<file.png>` is shown behind the boards as if it were a match, instead of our own land;
 //! `HOUR=21` is the time of day; `PIECES=<folder>` takes newer pictures of the
 //! pieces from there and `THEME=<file>` another theme, without building
 //! anything; `TWELVE=1` puts twelve people on the toolkit's pages.
@@ -92,7 +92,9 @@ impl Studio {
         ui.join(0);
         let start = Instant::now();
         let mut page = ui.paint(now).list.clone();
-        oak().alive(&mut page, now, false);
+        let look = oak();
+        look.behind(if std::env::var_os("LIVE").is_some() { 1.0 } else { 0.0 });
+        look.alive(&mut page, now, false);
         list.append(&page);
         let painted = start.elapsed();
         let size = (screen.w as u32, screen.h as u32);

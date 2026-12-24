@@ -45,6 +45,10 @@ impl Skin for Blind {
         self.0.arrange(page, room)
     }
 
+    fn backdrop(&self, page: &Page) -> wusel_ui::skin::Backdrop {
+        self.0.backdrop(page)
+    }
+
     fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
         self.0.emblem(of, there)
     }
