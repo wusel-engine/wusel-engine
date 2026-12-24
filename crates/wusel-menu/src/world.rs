@@ -424,8 +424,9 @@ pub struct Chains {
     pub tribes: Vec<Tribe>,
     /// Each tribe once, see `Out::Economy`.
     pub known: Vec<Known>,
-    /// What is played with the pictures of Settlers IV.
-    pub dressed: Vec<(GameId, Subject)>,
+    /// What is played with the pictures of other games, each with a number for the choice: with
+    /// another one the pictures are others.
+    pub dressed: Vec<(GameId, Subject, u32)>,
 }
 
 /// What a tribe makes of what.
@@ -793,9 +794,9 @@ pub enum Picture {
     /// Game (`s2`), its number for the tribe if one is chosen, what kind of thing, name in the
     /// rules ([`Stat::of`]).
     Subject(String, Option<u8>, Subject, String),
-    /// The same in the pictures of Settlers IV, for whoever plays the game with them; the number of
-    /// the tribe is known.
-    Dressed(String, u8, Subject, String),
+    /// The same in the pictures of other games, for whoever plays with them; the number of the
+    /// tribe is known. Last the number of the choice, see [`Chains::dressed`].
+    Dressed(String, u8, Subject, String, u32),
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
@@ -814,7 +815,7 @@ impl Picture {
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) => true,
-            Subject(_, _, kind, _) | Dressed(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
+            Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) | Game(_) => false,
         }
     }

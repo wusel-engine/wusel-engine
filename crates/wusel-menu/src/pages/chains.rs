@@ -105,9 +105,10 @@ impl Shop<'_> {
 
     fn picture(&self, kind: Subject, name: &str) -> Option<wusel_ui::draw::Pic> {
         let Tribe { game, number } = self.tribe;
-        self.menu.pic(match self.menu.world.chains.dressed.contains(&(game, kind)) {
-            true => Picture::Dressed(tag(game).into(), number, kind, name.into()),
-            false => Picture::Subject(tag(game).into(), Some(number), kind, name.into()),
+        let dressed = self.menu.world.chains.dressed.iter().find(|d| d.0 == game && d.1 == kind);
+        self.menu.pic(match dressed {
+            Some((_, _, look)) => Picture::Dressed(tag(game).into(), number, kind, name.into(), *look),
+            None => Picture::Subject(tag(game).into(), Some(number), kind, name.into()),
         })
     }
 

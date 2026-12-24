@@ -14,7 +14,7 @@ use wusel_match::repeat::Repeat;
 use wusel_match::setup::Tribe;
 use wusel_match::stats::Subject;
 use wusel_menu::world::{Picture, tag};
-use wusel_portraits::{Portrait, Portraits, Thing};
+use wusel_portraits::{Portrait, Portraits, Thing, Worn};
 use wusel_ui::draw::Pic;
 
 /// Pixels of a map's preview, at most.
@@ -45,8 +45,8 @@ enum What {
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
-    /// In the pictures of Settlers IV, if that has some for it.
-    Dressed(Tribe, Thing),
+    /// In the pictures of others, if they have some for it.
+    Dressed(Tribe, Thing, Worn),
 }
 
 pub struct Pictures {
@@ -100,8 +100,8 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(|p| framed(&p, false)),
             What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(|p| framed(&p, matches!(thing, Thing::Good(_)))),
-            What::Dressed(tribe, thing) => {
-                let found = portraits.dressed(tribe, &thing).or_else(|| portraits.find(tribe.game, Some(tribe.number), &thing));
+            What::Dressed(tribe, thing, worn) => {
+                let found = portraits.dressed(tribe, &thing, &worn).or_else(|| portraits.find(tribe.game, Some(tribe.number), &thing));
                 found.map(|p| framed(&p, matches!(thing, Thing::Good(_))))
             }
         };
@@ -178,8 +178,8 @@ impl Pictures {
             Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
             Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),
             Picture::Subject(game, tribe, kind, name) => of(game, kind, name).map(|(game, thing)| What::Thing(game, *tribe, thing)),
-            Picture::Dressed(game, number, kind, name) => {
-                of(game, kind, name).map(|(game, thing)| What::Dressed(Tribe { game, number: *number }, thing))
+            Picture::Dressed(game, number, kind, name, _) => {
+                of(game, kind, name).map(|(game, thing)| What::Dressed(Tribe { game, number: *number }, thing, super::chains::worn(game)))
             }
             _ => None,
         };

@@ -6,6 +6,7 @@
 pub(crate) mod s2;
 pub(crate) mod s3;
 mod wl;
+pub(crate) use s2::{guise, styles};
 pub(crate) use wl::kept;
 
 use crate::among::Backdrop;

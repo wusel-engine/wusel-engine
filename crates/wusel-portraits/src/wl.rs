@@ -21,7 +21,7 @@ const WARES: &str = "tribes/wares";
 const SHIPS: &str = "tribes/ships";
 
 /// `barbarians_well`: the tribe and its own name for it.
-fn parts(name: &str) -> Option<(&str, &str)> {
+pub fn parts(name: &str) -> Option<(&str, &str)> {
     WL_TRIBES.iter().find_map(|t| Some((*t, name.strip_prefix(*t)?.strip_prefix('_')?)))
 }
 

@@ -4,7 +4,7 @@
 //! match, or under those of the match that runs.
 
 use super::{Home, Read, gather};
-use crate::options;
+use crate::{options, table};
 use std::collections::{HashMap, hash_map::Entry};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
@@ -14,6 +14,7 @@ use wusel_match::setup::Tribe;
 use wusel_match::stats::Subject;
 use wusel_match::{AllChanges, Changes, GameId, Match, Rulebook, files};
 use wusel_menu::world::{Chains, Known};
+use wusel_portraits::{Style, Worn};
 
 /// A game and what counts in it now: the options and changed numbers of the preset.
 type MadeFrom = (GameId, Vec<(String, i32)>, Changes);
@@ -47,14 +48,39 @@ impl Home {
     }
 }
 
-/// What the options show with the pictures of Settlers IV (`table::s2` and `table::s3` do so).
-fn dressed() -> Vec<(GameId, Subject)> {
-    if files::folder(GameId::S4).is_none() {
-        return Vec::new();
+/// The options that say who shows each tribe of a game, by its number.
+fn peoples(game: GameId) -> &'static [&'static str] {
+    match game {
+        GameId::S1 => &["look_first"],
+        GameId::S2 => &["look_romans", "look_vikings", "look_japanese", "look_nubians"],
+        GameId::Wl => &["look_barbarians", "look_empire", "look_atlanteans", "look_frisians", "look_amazons"],
+        GameId::S3 | GameId::S4 => &[],
     }
-    let all = [("look_buildings", Subject::Building), ("look_settlers", Subject::Unit), ("look_goods", Subject::Good)];
-    let chosen = all.into_iter().filter(|(key, _)| options::value(key) == 1);
-    chosen.flat_map(|(_, s)| [(GameId::S2, s), (GameId::S3, s)]).collect()
+}
+
+/// Whose pictures a match of this game has now.
+pub(super) fn worn(game: GameId) -> Worn {
+    if game == GameId::S4 {
+        return Worn::default();
+    }
+    let [buildings, units, goods, ..] = table::styles();
+    let guises = (0u8..).zip(peoples(game)).filter_map(|(n, key)| Some((n, table::guise(key)?)));
+    Worn { styles: [buildings, units, goods], guises: guises.collect() }
+}
+
+/// What the options show with the pictures of other games.
+fn dressed() -> Vec<(GameId, Subject, u32)> {
+    static STYLES: [(&str, Subject); 3] =
+        [("look_buildings", Subject::Building), ("look_settlers", Subject::Unit), ("look_goods", Subject::Good)];
+    let of = |game: GameId| {
+        let keys = STYLES.iter().map(|s| s.0).chain(peoples(game).iter().copied());
+        // (none of them has more than 16 values, and there are at most 8)
+        let look = keys.fold(0u32, |n, key| (n << 4) | (options::value(key) as u32 & 15));
+        let worn = worn(game);
+        let all = STYLES.iter().zip(worn.styles).filter(move |(_, style)| *style != Style::Original || !worn.guises.is_empty());
+        all.map(move |((_, subject), _)| (game, *subject, look))
+    };
+    GameId::ALL.into_iter().flat_map(of).collect()
 }
 
 /// Every tribe of a game.

@@ -5182,6 +5182,7 @@ dependencies = [
  "wusel-s3",
  "wusel-view-s2",
  "wusel-view-s3",
+ "wusel-view-wl",
 ]
 
 [[package]]
