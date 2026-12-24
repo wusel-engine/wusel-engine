@@ -82,11 +82,21 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
+        "leader_for_all",
         "signs_stay",
+        "cheats",
+        "blow_counts",
+        "trade_both_ways",
         "first_fog",
         "more_tribes",
         "open_map",
         "peaceful",
+        // what people agree on before a match
+        "peace_time",
+        "peace_axis",
+        "same_tribes",
+        "allied_ferries",
+        "giving_up",
         "economy_match",
         "goal",
         "goal_time",
@@ -126,16 +136,20 @@ fn shared_or_personal() {
         "hd_memory",
         "soft_fog",
         "match_settings",
+        "chains_button",
         "touch_buttons",
         "replays",
         "repeat_build",
         "map_search",
         "destination_list",
         "save_name",
+        "keys",
         "wasd_scroll",
         "game_speed",
         "split_screen",
         "frame_log",
+        "debug_view",
+        "no_world",
         "look_buildings",
         "look_settlers",
         "look_goods",
@@ -155,17 +169,28 @@ fn shared_or_personal() {
         "look_switch",
         "national_catapults",
         "smooth_pixels",
+        "sharpen",
         "free_zoom",
         "window_comfort",
         "quick_orders",
         "road_preview",
         "building_places",
+        "place_colours",
         // the colours say the same
         "player_numbers",
         // F7 shows it to anybody
         "clock",
+        "counters",
+        // one could look into every house
+        "house_signs",
+        // the circles are in the lists of numbers
+        "ranges",
+        // the message about it leads there
+        "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "own_pointer",
+        "pointer_size",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",
@@ -176,6 +201,8 @@ fn shared_or_personal() {
         "placement_preview",
         "more_keys",
         "workshop_reasons",
+        // everybody could count and multiply
+        "army_ranks",
         "explain_refusals",
         "edge_scroll",
         "drag_land",
@@ -195,13 +222,14 @@ fn shared_or_personal() {
     }
 }
 
-/// Keys, words and values of the released versions. Never change a line here;
-/// what is new comes at the end.
+/// Keys, words and values of the released versions. Never change or remove a key or a word here;
+/// what is new comes at the end. (What a built-in preset holds may change on purpose: files and
+/// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
     let released = "resizable_window 0 1 1|fullscreen_key 0 1 1|hd_graphics 0 0 2 off small full|hd_ground 0 0 1 off map lava snow\
         |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
-        |settler_limit 0 0 0 original double quadruple|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
+        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
         let mut words = line.split_whitespace();
@@ -272,6 +300,21 @@ fn texts_in_every_language() {
     }
 }
 
+/// The help of an option is read in passing: one or two sentences. The rest stands behind "Details".
+#[test]
+fn help_is_short() {
+    let english = catalog("en");
+    for lang in LANGUAGES {
+        let texts = catalog(lang);
+        for o in OPTIONS {
+            let (help, more) = (&texts[&o.desc_key()], o.desc_key().replace("-desc", "-more"));
+            let long = help.chars().count();
+            assert!(long <= 220, "{lang}: the help of {} has {long} letters; what goes beyond two short sentences is for {more}", o.key);
+            assert_eq!(texts.contains_key(&more), english.contains_key(&more), "{lang}: {more}");
+        }
+    }
+}
+
 #[test]
 fn search_and_filter() {
     let (en, de) = (catalog("en"), catalog("de"));
@@ -286,7 +329,7 @@ fn search_and_filter() {
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
     let of = |games: &[Game], cat| list(games, cat).map(|o| o.key).collect::<Vec<_>>();
-    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine"]);
+    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine", "endless_fish", "all_mines", "ground_stays"]);
     assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_graphics"));
     assert_eq!(of(&[], None).len(), OPTIONS.len());
 }
@@ -298,7 +341,7 @@ fn rules_of_a_match() {
     assert_eq!((value_in(&s4, "transport_plus"), value_in(&s4, "tool_ordering")), (1, 0));
     assert!(s4.iter().all(|(k, _)| find(k).is_some_and(|o| o.scope == Scope::Rule && o.games.contains(&Game::S4))));
     let odd = [("settler_limit".to_owned(), 99), ("from_the_future".to_owned(), 3)];
-    assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (2, 0));
+    assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (3, 0));
 }
 
 /// A choice of a people names it, and nothing else does.

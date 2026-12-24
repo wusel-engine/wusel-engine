@@ -95,7 +95,10 @@ impl Game {
             }
             self.world.flags[i] |= flag::MILITARY;
             let old = self.world.owner[i];
-            if old != b && (old == 0 || inf[a * n + (old as usize).min(n - 1)] == 0) {
+            if old != b
+                && (old == 0 || inf[a * n + (old as usize).min(n - 1)] == 0)
+                && !(self.peace() && (self.enemies(old, b) || self.beyond_axis(b, c)))
+            {
                 if self.world.flags[i] & flag::BUILDING != 0 && old != 0 {
                     burn.push(c);
                 }
@@ -170,10 +173,10 @@ impl Game {
             else {
                 continue;
             };
-            let hit = info
-                .footprint
-                .cells(info.hotspot)
-                .any(|(dx, dy)| burn.contains(&e.pos.offset(dx, dy)));
+            // (land in front of a port is its ground, too)
+            let hit = (info.footprint.cells(info.hotspot).chain(info.water.cells(info.hotspot)))
+                .map(|(dx, dy)| e.pos.offset(dx, dy))
+                .any(|c| burn.contains(&c) && !ground::is_water(self.world.ground[self.world.idx(c)]));
             // an occupied military building keeps its land (hotspot = 255); a guest's one stands
             // as long as it does in the other game, where the conqueror may still be at the door
             let occupied = self.mil.towers.get(&e.id).is_some_and(|t| t.occupied);

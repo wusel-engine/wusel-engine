@@ -3,9 +3,11 @@
 //! What a client lets people choose, apart from the rules, and the values of
 //! the three presets.
 
+pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
+use wusel_players::{ranges::Show as Rings, signs::Which, sites::Palette};
 use wusel_view_s3::look::Group;
 
 /// Whose pictures are drawn.
@@ -42,6 +44,8 @@ pub struct Options {
     pub zoom: (f32, f32),
     /// Mouse wheel, stick and fingers zoom.
     pub free_zoom: bool,
+    /// How much sharper the land is drawn, in percent.
+    pub sharpen: i32,
     pub drag: Drag,
     /// The view moves while the pointer is at the edge of the view. Players can
     /// switch it in the game's own settings, too.
@@ -59,6 +63,14 @@ pub struct Options {
     pub placement_preview: bool,
     /// Everybody's number on the small map and above military buildings.
     pub numbers: Numbers,
+    /// Signs over the own houses that stand still or are served first.
+    pub house_signs: Which,
+    /// Rings around a chosen spell, towers and those who are selected.
+    pub ranges: Rings,
+    /// Dots of our own where a building can stand; nothing: those of the pictures.
+    pub site_colors: Option<Palette>,
+    /// Red rings on the small map where the player is attacked.
+    pub attack_marks: bool,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only beeps, or does nothing.
@@ -67,6 +79,8 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// Which keys everybody begins with.
+    pub keys: Layout,
     /// The whole view for the map and pages in a large window, for people far
     /// from the screen. Nothing: with several views, small ones, and for
     /// whoever uses a controller or a finger.
@@ -83,6 +97,7 @@ impl Options {
             ui_scale: None,
             zoom: (1.0, 1.0),
             free_zoom: false,
+            sharpen: 0,
             drag: Drag::View,
             edge_scroll: true,
             scroll_speed: 50,
@@ -90,10 +105,15 @@ impl Options {
             site_houses: true,
             placement_preview: false,
             numbers: Numbers::Never,
+            house_signs: Which::None,
+            ranges: Rings::None,
+            site_colors: None,
+            attack_marks: false,
             button_hints: false,
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            keys: Layout::default(),
             couch: None,
         }
     }
@@ -104,18 +124,21 @@ impl Options {
             ui: wusel_ui_s3::Options::plus(),
             zoom: (0.125, 3.0),
             free_zoom: true,
+            sharpen: 0,
             more_keys: true,
             numbers: Numbers::Alike,
             button_hints: true,
             explain_refusals: true,
+            attack_marks: true,
             rumble: true,
             pad: PadStyle::Strategy,
+            keys: Layout { same: true, wasd: false },
             ..Self::vanilla()
         }
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, house_signs: Which::Important, ranges: Rings::Towers, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

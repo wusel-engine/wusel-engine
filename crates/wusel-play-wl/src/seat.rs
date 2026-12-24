@@ -590,6 +590,12 @@ impl Place {
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
             Act::Settings => self.out.push(Out::Settings),
+            Act::Chains(house) => {
+                let player = self.seat.player.unwrap_or(0);
+                let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
+                let area = [self.area.x, self.area.y, self.area.w, self.area.h];
+                self.out.push(Out::Chains { player, house, area });
+            }
             Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
         }
@@ -1235,9 +1241,9 @@ impl Place {
             Do::NormalSpeed if !a.mode.network => return self.out.push(Out::Speed(1.0)),
             Do::ZoomReset => return self.act(a, None, Act::ZoomReset),
             Do::Ping | Do::PingAttack | Do::PingDefend => {
-                if let Some(player) = self.seat.player.filter(|_| self.hit(self.local()).is_none()) {
+                if self.hit(self.local()).is_none() {
                     let at = self.node(a.land);
-                    self.out.push(Out::Signal { player, what: action, at: (at.x, at.y) });
+                    self.out.push(Out::Signal { seat: self.number, what: action, at: (at.x, at.y) });
                 }
                 return;
             }
@@ -1260,6 +1266,10 @@ impl Place {
             Do::Statistics => Topic::Statistics,
             Do::QuickSave => return self.out.push(Out::Save),
             Do::SwitchLook if !a.options.look_switch.is_empty() => return self.out.push(Out::SwitchLook),
+            Do::Chains if a.options.chains.is_some() => {
+                let open = self.alike(a.state).and_then(|(id, _)| a.state.as_building(id));
+                return self.act(a, None, Act::Chains(open.map(|b| b.meant())));
+            }
             Do::QuickLoad if !a.mode.network => return self.out.push(Out::Load),
             other => match a.keys.own(other) {
                 Some(Own::LastPlace) => return self.eye.back(),
@@ -1273,6 +1283,8 @@ impl Place {
                 Some(Own::Objectives) => Topic::Objectives,
                 Some(Own::Players) => Topic::Players,
                 Some(Own::Help) => Topic::Encyclopedia,
+                Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
+                Some(Own::SkipMinute) => return,
                 Some(Own::Quit) => Topic::Sure(crate::act::Sure::Leave),
                 Some(Own::NewsPlace) => {
                     let all = self.seat.player.map(|p| &a.state.players[usize::from(p)].messages);

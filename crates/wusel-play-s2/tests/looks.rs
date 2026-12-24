@@ -14,7 +14,7 @@ use wusel_input::key::Key;
 use wusel_looks::equals::Tribe;
 use wusel_looks::guise::Guise;
 use wusel_play_s2::options::Options;
-use wusel_play_s2::{Files, Out, Style};
+use wusel_play_s2::{Files, Mode, Out, Style};
 use wusel_s2::State;
 use wusel_s2::commands::Command;
 use wusel_s2::data::BuildingType;
@@ -307,6 +307,48 @@ fn a_key_and_a_button() {
     assert!(desk.find_control(0, button).is_none());
     desk.key(Key::F7);
     assert_eq!(asked(&mut desk), 0);
+}
+
+/// The key for the production chains leads to the house whose window is open.
+#[test]
+fn the_production_chains() {
+    let with = |chains| {
+        let mut options = options();
+        options.ui.chains = chains;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], with(true)) else { return };
+    let asked = |desk: &mut Desk| -> Vec<Option<String>> {
+        std::mem::take(&mut desk.outs).into_iter().filter_map(|o| match o {
+            Out::Chains { house, .. } => Some(house),
+            Out::Load(_) => panic!("F1 alone was meant"),
+            _ => None,
+        }).collect()
+    };
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [None]);
+    let state = desk.state.clone();
+    desk.table.open(&state, 0, Window::House(Point { x: HOMES[0].x, y: HOMES[0].y }));
+    desk.wait(0.5);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [Some("Headquarters".to_string())]);
+
+    desk.table.set_options(&desk.gpu, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), []);
+}
+
+/// Whoever plays alone can skip a minute, with the key that does it in every game.
+#[test]
+fn a_minute_ahead() {
+    let Some(mut desk) = desk_of(&[Some(0)], options()) else { return };
+    for network in [true, false] {
+        desk.table.mode(Mode { network, ..Mode::default() });
+        desk.outs.clear();
+        desk.key(Key::F9);
+        assert_eq!(desk.outs.contains(&Out::SkipMinute), !network, "{:?}", desk.outs);
+    }
 }
 
 /// The way to the settings: a key and a button as the option says, for fingers the button.

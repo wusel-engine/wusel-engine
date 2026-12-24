@@ -16,14 +16,15 @@ use wusel_ui::{
     ui::What,
 };
 
-const WORLDS: [(&str, fn() -> World); 4] =
-    [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
+const WORLDS: [(&str, fn() -> World); 5] =
+    [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world), ("many", sample::many)];
 
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
         "room" => &["free", "people", "starts", "repeat"],
         "crowd" => &["free", "starts", "repeat", "result"],
+        "many" => &["options", "advanced", "preset", "presets", "numbers"],
         _ => &KINDS,
     };
     KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
@@ -106,8 +107,36 @@ fn nothing_is_cut_with_a_hundred_players() {
 }
 
 #[test]
+fn nothing_is_cut_with_thousands_of_presets() {
+    nothing_is_cut("many");
+}
+
+/// Over a running match the way out of it can be read on every screen, not only behind a button
+/// with another name; for one player and for four who share the screen.
+#[test]
+fn giving_up_is_seen_at_once() {
+    let words = [("en", "Give up"), ("de", "Aufgeben"), ("fr", "Abandonner"), ("es", "Rendirse")];
+    let mut wrong = Vec::new();
+    for ((size, screen), (language, word)) in sizes().into_iter().flat_map(|s| words.map(|w| (s, w))) {
+        for (skin, players) in SKINS.iter().flat_map(|s| [(*s, 1), (*s, 4)]) {
+            let mut world = sample::full();
+            world.may_give_up = (1..=players).map(|n| (n, format!("Player {n}"))).collect();
+            let mut d = Desk::new(skin, language, screen, world);
+            d.show("options");
+            d.wait(0.5);
+            let mut out = d.ui.problems();
+            if d.at("give-up:1").is_none() || !d.reads(word) {
+                out.push("no way to give up".into());
+            }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}, {players} players: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
 fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "empty", "room", "crowd"], |d, _| {
+    everywhere(&["full", "empty", "room", "crowd", "many"], |d, _| {
         d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} ({}) to {b:?} ({})", d.menu.name_of(a), d.menu.name_of(b))).collect()
     });
 }
@@ -115,7 +144,7 @@ fn everything_can_be_reached_with_a_stick() {
 /// Every part of every page is there or behind a button, on every screen.
 #[test]
 fn nothing_is_forgotten() {
-    everywhere(&["full", "room", "crowd"], |d, kind| {
+    everywhere(&["full", "room", "crowd", "many"], |d, kind| {
         let mut out = Vec::new();
         let all = d.menu.shown();
         match d.skin.arrange(&all, &d.ui.room()) {
@@ -193,6 +222,11 @@ fn a_monkey_where_there_is_nothing_in_another_skin() {
 }
 
 #[test]
+fn a_monkey_among_thousands_of_presets() {
+    monkey(&["many"], 0);
+}
+
+#[test]
 fn a_monkey_in_a_room() {
     monkey(&["room"], 0);
     monkey(&["room"], 1);
@@ -216,7 +250,8 @@ fn names(d: &Desk, body: &Body) -> Vec<String> {
 #[test]
 fn the_table_says_all_slots_and_ids() {
     let docs = include_str!("../src/lib.rs");
-    let row = |kind: &str| docs.lines().find(|l| l.starts_with(&format!("//! | `{kind}` | "))).unwrap_or_else(|| panic!("no row for {kind}"));
+    // (a slot may have the same name; the pages come after them)
+    let row = |kind: &str| docs.lines().rfind(|l| l.starts_with(&format!("//! | `{kind}` | "))).unwrap_or_else(|| panic!("no row for {kind}"));
     let mut wrong = std::collections::BTreeSet::new();
     let mut seen = std::collections::BTreeSet::new();
     for (world, make) in WORLDS {
@@ -241,7 +276,7 @@ fn the_table_says_all_slots_and_ids() {
         }
     }
     // slots that no page has, except those that need a button or a search first
-    let asked = [("generator", "locks"), ("options", "story")];
+    let asked = [("generator", "locks")];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {
@@ -350,11 +385,14 @@ fn curves() {
 /// What lies over a page is whole as well, and can be left.
 #[test]
 fn sheets() {
-    everywhere(&["full", "empty", "room"], |d, kind| {
+    everywhere(&["full", "empty", "room", "many"], |d, kind| {
         let mut out = Vec::new();
         let more: &[&str] = match kind {
             "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
-            "saves" | "presets" | "minds" => &["delete", "copy", "rename"],
+            "saves" | "minds" => &["delete", "copy", "rename"],
+            "presets" => &["other", "filters"],
+            "preset" => &["filter:group"],
+            "advanced" => &["category", "game"],
             _ => &[],
         };
         for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {

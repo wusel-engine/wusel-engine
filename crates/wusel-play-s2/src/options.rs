@@ -4,6 +4,7 @@
 //! the three presets.
 
 pub use crate::aid::Military;
+pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s2::words::Language;
@@ -12,6 +13,7 @@ use wusel_looks::guise::Guise;
 pub use wusel_looks::wardrobe::Style;
 use wusel_looks::wardrobe::Choice;
 use wusel_view_s2::look::Group;
+use std::sync::Arc;
 
 /// When the places are marked where something can be built. The key and the button for it always
 /// work; this is what holds until they are used.
@@ -55,6 +57,8 @@ pub struct Options {
     pub national_catapults: bool,
     /// Enlarged pictures without visible pixels.
     pub smooth: bool,
+    /// How much sharper the land is drawn, in percent.
+    pub sharpen: i32,
     /// The land fades out where nobody has been, instead of ending there.
     pub soft_fog: bool,
 
@@ -93,6 +97,10 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// Which keys everybody begins with.
+    pub keys: Layout,
+    /// What the help for the keyboard says if they are not those of the original.
+    pub key_help: Option<Arc<str>>,
     /// Windows one at a time and as large as the view allows, for people far
     /// from the screen. Nothing: with several views, small ones, and for
     /// whoever uses a controller or a finger.
@@ -112,6 +120,7 @@ impl Options {
             first: None,
             national_catapults: false,
             smooth: false,
+            sharpen: 0,
             soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,
@@ -128,6 +137,8 @@ impl Options {
             pause_to_read: true,
             rumble: false,
             pad: PadStyle::Mouse,
+            keys: Layout::default(),
+            key_help: None,
             couch: None,
         }
     }
@@ -145,6 +156,7 @@ impl Options {
             explain_refusals: true,
             rumble: true,
             pad: PadStyle::Strategy,
+            keys: Layout { same: true, wasd: false },
             ..Self::vanilla()
         }
     }

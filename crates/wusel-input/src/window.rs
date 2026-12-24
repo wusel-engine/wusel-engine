@@ -52,6 +52,13 @@ pub fn key_inputs(e: &KeyEvent) -> Vec<Input> {
     place.map_or_else(Vec::new, |k| crate::mapper::key_inputs(k, char_of(e)))
 }
 
+/// A key that goes down (not again while it is held), and what it types: for whoever reads keys
+/// before the [`Devices`] do.
+pub fn pressed(e: &KeyEvent) -> Option<(Key, Option<char>)> {
+    let down = e.state == ElementState::Pressed && !e.repeat;
+    key(e.physical_key, &e.logical_key).filter(|_| down).map(|k| (k, char_of(e)))
+}
+
 /// Up and right are positive.
 fn wheel(d: MouseScrollDelta) -> EventKind {
     let (x, y) = match d {

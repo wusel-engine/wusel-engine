@@ -1,7 +1,9 @@
 //! Host and guest lockstep sessions.
 
-use crate::lobby::{BEAT, Countdown};
-use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, Stand, compress, decompress, encode, frames, unpack};
+use crate::lobby::{BEAT, Countdown, HOST};
+use crate::msg::{Joiner, Msg, PART, Roster, Stand, compress, decompress, encode, frames, unpack};
+use crate::release::{Other, Release, Why};
+use crate::show;
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
@@ -115,6 +117,8 @@ fn distinct(players: &[u8]) -> Vec<u8> {
 
 pub struct Host<T: Transport> {
     pub transport: T,
+    /// What this program is.
+    pub release: Release,
     pub game: Match,
     /// The computer players.
     pub crew: Crew,
@@ -192,7 +196,7 @@ fn seats_of(r: &Roster) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// A random game token (not part of the simulation).
-fn new_token() -> u64 {
+pub(crate) fn new_token() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(
@@ -212,10 +216,13 @@ impl<T: Transport> Host<T> {
     /// Like [`Host::new`] with several people at this machine: the player
     /// number of each (0: watches).
     pub fn with_players(transport: T, game: impl Into<Match>, players: Vec<u8>, slots: Vec<u8>) -> Self {
-        let game = game.into();
+        let mut game = game.into();
+        // (a match that somebody has played alone may go on here)
+        game.play_alone(false);
         let next = game.tick() + 1;
         Host {
             transport,
+            release: Release::own(),
             game,
             player: first(&players),
             players,
@@ -481,7 +488,7 @@ impl<T: Transport> Host<T> {
 
     /// Turn a peer away.
     pub fn refuse(&mut self, peer: PeerId, reason: &str) {
-        self.send(peer, &Msg::Kicked { reason: reason.into() });
+        self.send(peer, &Msg::Kicked { reason: reason.into(), other: None });
     }
 
     fn send(&mut self, peer: PeerId, m: &Msg) {
@@ -549,6 +556,7 @@ impl<T: Transport> Host<T> {
         self.guests
             .insert(peer, Guest::new(players.clone(), member, identity, self.game.tick()));
         let texture_set = self.texture_set;
+        self.send(peer, &Msg::Release(self.release.clone()));
         self.send(
             peer,
             &Msg::Welcome {
@@ -693,8 +701,16 @@ impl<T: Transport> Host<T> {
                     };
                     let player = first(&players);
                     match m {
-                        Msg::Hello { protocol, .. } if protocol != PROTOCOL => {
-                            self.refuse(peer, &format!("protocol {protocol} != {PROTOCOL}"));
+                        Msg::Hello { protocol, game_version, oldest, rules } => {
+                            let guest = Release { version: game_version, protocol, oldest, rules };
+                            let games = self.game.games();
+                            if let Some(why) = self.release.apart(&guest, &games) {
+                                log::info!("a guest with release {} cannot play here: {why:?}", guest.version);
+                                let other = Other { release: self.release.clone(), why, games };
+                                self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
+                                // (their seat stays theirs: they come back with the right release)
+                                self.guest_left(peer);
+                            }
                         }
                         // everybody speaks for their own players only
                         Msg::Commands { cmds } => {
@@ -880,6 +896,11 @@ pub struct GuestSession<T: Transport> {
     /// Number, tick, parts that are missing, parts.
     snapshot: Option<(u32, u32, u32, Vec<Option<Vec<u8>>>)>,
     pub kicked: Option<String>,
+    /// … because another release is needed.
+    pub other: Option<Other>,
+    /// What this program is, and what the host is as far as it told us.
+    pub release: Release,
+    pub host_release: Option<Release>,
     pub resyncs: u32,
     pub texture_set: u8,
     /// The match as arranged before it started, and our machine's number
@@ -906,7 +927,6 @@ pub struct GuestSession<T: Transport> {
     /// host again (after the client rejoined the room), and the link counts
     /// as restored when that peer sends something.
     pub host_lost: bool,
-    game_version: String,
     /// Seats as last told by the host (for a host migration).
     pub roster: Option<Roster>,
     /// Paused by this player (0 = running).
@@ -918,10 +938,17 @@ pub struct GuestSession<T: Transport> {
     pub options: Option<Vec<(String, i32)>>,
     /// Messages from the host that came in parts.
     joiner: Joiner,
+    /// The replay that everybody in the room watches (`Setup::show`).
+    pub show: Option<Box<show::Guest>>,
 }
 
 impl<T: Transport> GuestSession<T> {
     pub fn new(transport: T, host: PeerId, game_version: &str, rules: impl Into<Rulebook>) -> Self {
+        GuestSession::with_release(transport, host, Release { version: game_version.into(), ..Release::own() }, rules)
+    }
+
+    /// Like [`GuestSession::new`] as if this program were another release.
+    pub fn with_release(transport: T, host: PeerId, release: Release, rules: impl Into<Rulebook>) -> Self {
         let mut g = GuestSession {
             transport,
             rules: rules.into(),
@@ -934,6 +961,9 @@ impl<T: Transport> GuestSession<T> {
             bundles: BTreeMap::new(),
             snapshot: None,
             kicked: None,
+            other: None,
+            release,
+            host_release: None,
             resyncs: 0,
             texture_set: 2,
             lobby: None,
@@ -947,12 +977,12 @@ impl<T: Transport> GuestSession<T> {
             countdown: None,
             chat: Vec::new(),
             host_lost: false,
-            game_version: game_version.into(),
             roster: None,
             paused: 0,
             last_step: Vec::new(),
             options: None,
             joiner: Joiner::default(),
+            show: None,
         };
         g.hello();
         g
@@ -1004,9 +1034,38 @@ impl<T: Transport> GuestSession<T> {
 
     /// Greet the host and tell it which games' files are here.
     fn hello(&mut self) {
-        self.send(&Msg::Hello { protocol: PROTOCOL, game_version: self.game_version.clone() });
+        let Release { version, protocol, oldest, rules } = self.release.clone();
+        self.send(&Msg::Hello { protocol, game_version: version, oldest, rules });
         self.wish(Wish::Files { games: wusel_match::files::installed() });
         self.wish(Wish::Memory { mb: wusel_match::repeat::memory_here() });
+        // (a new host of a room has to hear of everybody here)
+        let own = self.machine;
+        let more = self.lobby.iter().flat_map(|s| &s.people).filter(|p| p.machine == own && p.local > 0);
+        for p in more.cloned().collect::<Vec<_>>() {
+            self.wish(Wish::Join { local: p.local, name: p.name, device: p.device });
+        }
+        if let Some(show) = &mut self.show {
+            show.reconnected();
+        }
+    }
+
+    /// Our place in the line of those who go on as the host of the room, if the host goes away
+    /// while a replay is watched.
+    pub fn show_turn(&self) -> usize {
+        let guests = self.lobby.iter().flat_map(|s| &s.machines).map(|m| m.number).filter(|n| *n != HOST);
+        guests.filter(|n| *n < self.machine).count()
+    }
+
+    /// So many milliseconds later, and the replay on this screen is at tick `mine` (`None`: it is
+    /// being fetched or calculated). Every frame, while one is watched.
+    pub fn run_show(&mut self, ms: f32, mine: Option<u32>) {
+        let Some(show) = &mut self.show else { return };
+        // (without the host nobody knows how it goes on)
+        show.run(if self.host_lost { 0.0 } else { ms }, mine);
+        let words = show.take();
+        if !self.host_lost {
+            words.into_iter().for_each(|w| self.send(&Msg::Show(w)));
+        }
     }
 
     /// Before the match, every frame: how the people at this machine are
@@ -1114,16 +1173,21 @@ impl<T: Transport> GuestSession<T> {
                                         self.game = Some(g);
                                         self.resyncs += 1;
                                     }
-                                    Err(e) => log::warn!("the host's game state: {e}"),
+                                    Err(e) => {
+                                        log::warn!("the host's game state: {e}");
+                                        self.not_understood();
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                Msg::Kicked { reason } => self.kicked = Some(reason),
+                Msg::Kicked { reason, other } => (self.kicked, self.other) = (Some(reason), other),
+                Msg::Release(r) => self.host_release = Some(r),
                 Msg::Lobby { machine, setup } => {
                     let Some(setup) = unpack(&setup) else {
-                        log::warn!("the setup from the host: damaged data");
+                        log::warn!("the setup from the host cannot be read");
+                        self.not_understood();
                         continue;
                     };
                     self.machine = machine;
@@ -1133,6 +1197,11 @@ impl<T: Transport> GuestSession<T> {
                     if setup.starts.now.is_none() {
                         (self.land, self.spots) = (None, None);
                         self.refused.clear();
+                    }
+                    match &setup.show {
+                        None => self.show = None,
+                        Some(s) if self.show.as_ref().is_some_and(|g| g.is_of(s)) => {}
+                        Some(s) => self.show = Some(Box::new(show::Guest::new(s))),
                     }
                     self.lobby = Some(setup);
                 }
@@ -1145,6 +1214,11 @@ impl<T: Transport> GuestSession<T> {
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => self.paused = by,
                 Msg::Options { values } => self.options = Some(values),
+                Msg::Show(word) => {
+                    if let Some(show) = &mut self.show {
+                        show.hear(word);
+                    }
+                }
                 Msg::Chat { from, text } if self.transport.chat_allowed() => {
                     self.chat.push((from, text))
                 }
@@ -1154,6 +1228,15 @@ impl<T: Transport> GuestSession<T> {
         if let (Some(c), Some(setup)) = (&self.countdown, &mut self.lobby) {
             setup.starts.now = Some(c.left());
         }
+    }
+
+    /// The host has sent something this release cannot read. If it is another one, that is why, and
+    /// waiting would not help.
+    fn not_understood(&mut self) {
+        let Some(host) = self.host_release.clone().filter(|h| h.version != self.release.version) else { return };
+        let games = self.lobby.as_ref().map(Setup::games).unwrap_or_default();
+        let other = Other { release: host, why: Why::Messages, games };
+        (self.kicked, self.other) = (Some(other.to_string()), Some(other));
     }
 
     /// Ticks that could run right now (bundles available).

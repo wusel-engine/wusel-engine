@@ -15,9 +15,11 @@ use crate::options::{Options, Style};
 use crate::orders;
 use crate::out::Out;
 use crate::overlay;
+use crate::rings;
 use crate::seat::{Around, Place, SENT, Seat, speed};
 use crate::shared::{Costume, Mode, Setup, Shared, Tribes, Who};
 use crate::terrain::{Among, Terrain};
+use crate::signs;
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
@@ -35,6 +37,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
 use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
+use wusel_players::ranges::Show as Rings;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
@@ -45,7 +48,7 @@ use wusel_s3::state::State;
 use wusel_sound::ear;
 use wusel_sound::s3::Event as SoundEvent;
 use wusel_ui_s3::art::Art;
-use wusel_ui_s3::game::{Action, Click, Go as How, Hearers, Setting, Spot, Words};
+use wusel_ui_s3::game::{Action, Click, Counted, Go as How, Hearers, Setting, Spot, Words};
 use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
@@ -147,14 +150,19 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     /// To draw the picture of a seat again when something under its pointer is
     /// looked for.
     device: wgpu::Device,
     queue: wgpu::Queue,
     banner: Option<String>,
+    /// How long the peace lasts, for example. `true`: a warning.
+    sign: Option<(String, bool)>,
     size: (u32, u32),
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
+    /// [`Table::set_before`].
+    before: Vec<&'static [Context]>,
     /// Of the running game frame.
     part: f32,
     /// Milliseconds of the game at the last picture.
@@ -192,7 +200,8 @@ impl Table {
         let art = Art::open(folder).context("interface of Settlers III")?;
         let fonts = Fonts::built_in();
         let look = Arc::new(art.look(options.language, fonts.clone())?);
-        let shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
+        let mut shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
+        shared.keys.layout = shared.options.keys;
         let options = &shared.options;
         let bindings = shared.keys.bindings(options.pad, options.more_keys, false);
         let mut input = Input::new(Devices::simulated(), bindings, false);
@@ -204,11 +213,14 @@ impl Table {
             places: Vec::new(),
             input,
             renderer,
+            sharpen: Default::default(),
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
+            sign: None,
             size: (640, 480),
             area: None,
+            before: Vec::new(),
             part: 0.0,
             seen: state.now,
             muted: false,
@@ -247,8 +259,9 @@ impl Table {
         if old == *new {
             return;
         }
+        self.shared.keys.layout = new.keys;
         for (i, place) in self.places.iter_mut().enumerate() {
-            if (old.pad, old.more_keys) != (new.pad, new.more_keys) {
+            if (old.pad, old.more_keys, old.keys) != (new.pad, new.more_keys, new.keys) {
                 let bindings = self.shared.keys.bindings(new.pad, new.more_keys, place.alone);
                 self.input.player_mut(i).bindings = bindings;
             }
@@ -372,18 +385,25 @@ impl Table {
         std::mem::take(&mut self.input.devices)
     }
 
+    /// Everybody here sees the whole land without fog, whoever's pages they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.shared.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their pages and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) -> anyhow::Result<()> {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.shared.viewer((&self.device, &self.queue), state, seat.player)?;
+            let sees = seat.player.filter(|_| !self.shared.open);
+            let viewer = self.shared.viewer((&self.device, &self.queue), state, sees)?;
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.me.seat.player == seat.player);
             let mut place = match same {
                 Some(place) => place,
                 None => Place::new(&self.shared, state, seat.clone(), viewer, i),
             };
-            place.me.seat = seat;
+            (place.me.seat, place.me.viewer) = (seat, viewer);
             self.places.push(place);
         }
         let seats = &mut self.input.seats;
@@ -440,6 +460,13 @@ impl Table {
     pub fn show_place(&mut self, x: u16, y: u16) {
         if let Some(place) = self.places.first_mut() {
             place.me.eye.look_at((x, y));
+        }
+    }
+
+    /// Somebody else moves a seat's view: as in [`Self::views`].
+    pub fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        if let Some(place) = self.places.get_mut(seat) {
+            place.me.eye.put(camera);
         }
     }
 
@@ -588,6 +615,16 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// A small sign at the top that stays until it is taken away; `true`: a warning.
+    pub fn sign(&mut self, text: Option<(String, bool)>) {
+        self.sign = text;
+    }
+
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.shared.blind = on;
     }
 
     /// No sounds while the window is in the background.
@@ -751,12 +788,26 @@ impl Table {
         out
     }
 
+    /// Something of the client goes before what the devices of each seat do here, such as the bar
+    /// of a replay: [`Out::Before`]. (Not while somebody writes.)
+    pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
+        self.before = all;
+    }
+
+    fn contexts(&self, place: &Place) -> Vec<Context> {
+        let own = place.contexts(&self.shared);
+        match self.before.get(place.number).filter(|_| !own.contains(&Context::Text)) {
+            Some(before) => before.iter().copied().chain(own).collect(),
+            None => own,
+        }
+    }
+
     fn take_input(&mut self, state: &State, dt: f32) {
         let view = |place: &Place| {
             let area = place.area;
             input::View {
                 rect: Rect::new(area.x as f32, area.y as f32, area.w as f32, area.h as f32),
-                contexts: place.contexts(&self.shared),
+                contexts: self.contexts(place),
                 targets: Vec::new(),
             }
         };
@@ -767,6 +818,12 @@ impl Table {
                 if let input::Out::Seat(event) = out {
                     self.out.push(Out::Seat { seat: i, event });
                 }
+                continue;
+            }
+            if let input::Out::Act(act) = &out
+                && self.before.get(i).is_some_and(|b| b.contains(&act.context))
+            {
+                self.out.push(Out::Before { seat: i, act: *act });
                 continue;
             }
             self.input_of(state, i, out);
@@ -887,6 +944,7 @@ impl Table {
                 }
             }
             Action::GoBack => place.me.eye.back(),
+            Action::Find(what) => place.find(a, what),
             Action::Say { text, to } => {
                 let text = text.trim().to_string();
                 if !text.is_empty() && self.shared.mode.chat {
@@ -908,11 +966,24 @@ impl Table {
                 }
             }
             Action::SetEdgeScroll(on) => place.me.own.edge_scroll = on,
+            Action::Count { what, shown } => {
+                if let Some(chosen) = &mut self.shared.client.counters {
+                    chosen.retain(|c| *c != what);
+                    chosen.extend(shown.then_some(what));
+                    let all = Counted::all().filter(|c| chosen.contains(c)).collect();
+                    self.out.push(Out::Counters(all));
+                }
+            }
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::Chains(house) => {
+                let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area });
+            }
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {
@@ -1176,6 +1247,8 @@ impl Table {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.shared.options.sharpen);
         while !waiting.is_empty() {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1185,8 +1258,8 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
-                for &i in &round {
+                let mut pass = pass(&mut encoder, &land, load);
+                for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
                 }
@@ -1195,6 +1268,8 @@ impl Table {
             load = wgpu::LoadOp::Load;
             waiting = later;
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.
@@ -1220,13 +1295,18 @@ impl Table {
         // The signs of building sites are the scene's own.
         let own = (std::mem::take(&mut scene.marks.site_posts), std::mem::take(&mut scene.marks.site_signs));
         scene.marks = Marks { site_posts: own.0, site_signs: own.1, ..marks };
-        viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        if !self.shared.blind {
+            viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        }
         viewer.shows = Some(i);
     }
 
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
         let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
+        let ranges = self.shared.options.ranges != Rings::None;
+        self.places[i].planned = None;
+        self.places[i].dots.clear();
         let place = &self.places[i];
         let age = |since: f64| ((clock - since) / SENT).clamp(0.0, 1.0) as f32;
         let mut marks = Marks {
@@ -1234,10 +1314,7 @@ impl Table {
             ..Marks::default()
         };
         let Some(player) = place.me.player(state) else { return marks };
-        // Nothing hovers over the map while a finger is used.
-        let [x, y] = place.local().map(|v| v as i32);
-        let over = !place.touch && x >= place.ui.panel_width() as i32;
-        let pointed = place.point(&self.shared, Spot::View { x, y }).filter(|_| over);
+        let pointed = place.pointed(&self.shared);
         let radius = |people, kind| state.numbers().house_of(people, kind).radius as f32;
         if place.areas {
             // (of the kind that is selected, if there is one)
@@ -1251,6 +1328,7 @@ impl Table {
                 let people = state.players[player as usize].people;
                 let Some(kind) = names::own_house(house, people) else { return marks };
                 let radius = radius(people, kind);
+                let mut dots = Vec::new();
                 let sites = &mut self.places[i].sites;
                 marks.construction = sites.update(state, player, kind, visible);
                 let people = names::whose(kind, people);
@@ -1258,17 +1336,22 @@ impl Table {
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
                 }
-                if let Some(at) = pointed.filter(|_| preview || houses) {
+                if self.shared.options.site_colors.is_some() {
+                    dots = std::mem::take(&mut marks.construction);
+                }
+                if let Some(at) = pointed.filter(|_| preview || houses || ranges) {
                     let site = sites.nearest(state, player, kind, at);
                     let (x, y) = site.map(names::point).map_or(at, |p| (p.x, p.y));
-                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || p.fits);
+                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || houses && p.fits);
                     // those around it would hide it
                     let around = |p: &Placement| crate::marks::distance((p.x, p.y), (x, y)) < crate::marks::APART;
                     marks.suggested.retain(|p| site.is_none() || !around(p));
                     if preview && site.is_some() && radius > 0.0 && !kind.is_military() {
                         marks.work_area = Some((x, y, radius));
                     }
+                    self.places[i].planned = site.filter(|_| ranges && kind.is_military()).map(|p| (p, kind));
                 }
+                self.places[i].dots = dots;
             }
             Some(Aim::WorkArea(id)) => {
                 let building = state.buildings.get(orders::building_id(id));
@@ -1286,14 +1369,19 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let known = std::mem::take(&mut self.places[i].signs);
+        self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look, Size::Small);
+        rings::dots(place, a, &mut below);
+        rings::draw(place, a, &mut below);
+        signs::draw(place, a, &mut below);
         overlay::numbers(place, a, &mut below);
         let mut draws = below.out;
         draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
-        overlay::texts(place, a, self.banner.as_deref(), &mut above);
+        overlay::texts(place, a, self.banner.as_deref(), self.sign.as_ref(), &mut above);
         if self.places.len() > 1 {
             overlay::frame(place, &mut above);
         }

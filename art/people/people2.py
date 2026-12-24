@@ -35,7 +35,7 @@ HAND = [[(-4.5, -6.5), (-3.5, -6.5), (-1.5, -6.5), (3.5, -6.5), (4.3, -9), (3.5,
 SKIN, HAIR = R["tan"][3:], [(55, 7, 0), (91, 47, 19), (115, 71, 35)]
 WHITE, CLOTH, STRAW, WOOD, LEATHER, STEEL, IRON = R["linen"][1:], R["plaster"][2:], R["straw"], R["wood"][:5], R["tan"][:5], R["steel"][1:], R["steel"][:5]
 RED, GREEN, GREY, GOLD, ORANGE, BRICK = R["red"][1:7], R["leaf"], R["grey"][2:], R["gold"], R["orange"], R["copper"][:7]
-BARK = R["bark"][:5]
+BARK, OAKEN = R["bark"][:5], R["wood"]
 SCARLET = [(91, 15, 7), (147, 27, 27), (195, 35, 35), (223, 99, 99)]
 OLIVE, YELLOW, NIGHT = R["grass"], [(183, 139, 55), (219, 195, 87), (255, 219, 23), (255, 255, 127)], [(0, 0, 0), (35, 39, 35), (51, 51, 59), (71, 75, 83), (95, 99, 111)]
 PURPLE = [(35, 39, 35), (71, 75, 83), (95, 67, 119), (123, 91, 155), (155, 119, 191)]
@@ -149,7 +149,7 @@ class Figure:
         self.ball("head", (-.3, 0, 2.5), (brim, brim, .55), ramp, light)
         self.ball("head", (-.3, 0, 2.6), (wide, wide, high), ramp, light + .1, keep=lambda f, r, u: u > 0)
         if band:
-            self.ball("head", (-.3, 0, 2.6), (wide + .5, wide + .5, high), band, .05, keep=lambda f, r, u: (u > .3) & (u < 1.35))
+            self.ball("head", (-.3, 0, 2.6), (wide + .5, wide + .5, high), band, .05, keep=lambda f, r, u: (u > .3) & (u < 1.35), hollow=False)
 
     def cap(self, ramp, high=2.6, wide=3.5, light=.05):
         """Over the hair, lower at the back."""
@@ -197,6 +197,22 @@ class Figure:
                 if fy >= 0 and math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)) < 1.35:
                     continue
                 self.put(0, x, y, pick(ramp, len(ramp) * (.62 - (x - OX - self.at["trunk"][0]) * .07 + u * .03)), d + 2)
+
+    def skirt(self, ramp):
+        """From the belt to the shoes, wider below; his arm swings before it."""
+        tx, ty = self.at["trunk"]
+        hx, hy = self.at["hand"]
+        for y in range(9):
+            wide = 2.6 + y * .22
+            for x in range(-5, 6):
+                if abs(x - .2) > wide:
+                    continue
+                px, py = tx + x, ty + 1.5 + y
+                t = max(0, min(1, ((px - tx) * (hx - tx) + (py - ty + 2.5) * (hy - ty + 2.5)) / ((hx - tx) ** 2 + (hy - ty + 2.5) ** 2 + 1e-9)))
+                if FORWARD[self.way][1] >= 0 and math.hypot(px - tx - t * (hx - tx), py - ty + 2.5 - t * (hy - ty + 2.5)) < 1.3:
+                    continue
+                fold = ((x + y // 4 + self.step // 2) % 3 == 0) * .22
+                self.put(0, OX + px + .01, OY + py + .01, pick(ramp, len(ramp) * (.72 - (x + 4) * .07 - fold)), 1.5)
 
     def pouch(self, ramp=LEATHER):
         self.ball("trunk", (.2, 3.3, -2.4), (1.7, 1.0, 1.8), ramp, .1)
@@ -407,30 +423,35 @@ def weaver(f, tool):
     f.mark("hand", 0, 0, SKIN[2])
 
 
+def reel(f, thread):
+    """A big reel of thread with a needle in it."""
+    f.drawing("hand", f.out() * 2, -1, ("TTTTTTT", ".rRSRr.", ".SRrRd.", ".rRSRr.", ".SRrRd.", ".rRSRr.", "tTTTTTt", "..S....", "..S....", "...S..."),
+              dict(T=OAKEN[5], t=OAKEN[3], r=thread[1], R=thread[2], S=thread[3], d=thread[0]))
+    f.mark("hand", f.out() * 2, -9, STEEL[6]), f.mark("hand", f.out() * 2, -8, STEEL[6]), f.mark("hand", f.out() * 2, -7, STEEL[4])
+    f.mark("hand", 0, 0, SKIN[2])
+
+
 def seamstress(f, tool):
     if not tool:
         f.bun()
         return f.apron(WHITE)
-    f.ball("hand", (0, .6, -2.2), (2.8, 2.8, 2.6), STRAW, .05, keep=lambda a, r, u: u < .6)
-    for n, rgb in enumerate((SCARLET[3], WHITE[3], SCARLET[2], R["water"][5], WHITE[4], R["water"][4])):
-        f.dot("hand", (math.cos(n * 2.2) * 1.5, .6 + math.sin(n * 2.2) * 1.5, -1), rgb, near=2)
+    reel(f, SCARLET)
 
 
 def seamstress_master(f, tool):
     if not tool:
         f.kerchief(SCARLET)
         return f.apron(WHITE)
-    f.drawing("hand", f.out() * 2, -2, ("...k...", "ww.k.ww", "yyWwWyo", "yYywyoo", "y.Yyo.o", "..Yyo..", "..YyO..", ".YYyoo.", ".wWwWw."),     # a coat with a collar of fur
-              dict(k=WOOD[2], w=WHITE[2], W=WHITE[4], y=GOLD[2], Y=GOLD[3], o=GOLD[1], O=GOLD[0]))
+    reel(f, GOLD)
 
 
 def dressmaker(f, tool):
     if not tool:
         f.kerchief(PURPLE)
         return f.apron(CLOTH[1:])
-    f.drawing("hand", f.out(), -5, ("...W...", "..WWs..", "..WWs..", "..WSs..", "..WSs..", "..wSs..", "...k...", ".RR.rr.", "R..R..d", "R.rrd.d", ".rr.dd."),        # big shears
-              dict(W=STEEL[6], w=STEEL[5], S=STEEL[4], s=STEEL[2], k=IRON[1], r=IRON[2], R=IRON[4], d=IRON[0]))
-    f.mark("hand", 0, 0, SKIN[2])
+    f.drawing("hand", f.out() * 3, -2, ("..kkk..", ".p.k.p.", "pPpPpPd", "p.pPp.d", "..pPd..", "..yYy..", "..pPp..", ".pPpPd.", ".pPpPd.", "pPpPpPd", "pPpPpPd", "wWwWwWw"),
+              dict(k=WOOD[2], p=PURPLE[3], P=PURPLE[4], d=PURPLE[2], y=GOLD[1], Y=GOLD[3], w=WHITE[2], W=WHITE[4]))        # a gown on its hanger
+    f.mark("hand", 0, 0, SKIN[2]), f.mark("hand", f.out(), 0, SKIN[1])
 
 
 def innkeeper(f, tool):
@@ -446,7 +467,8 @@ def landlady(f, tool):
     if not tool:
         f.cap(WHITE, 3, 3.9)
         f.bun()
-        return f.apron(ORANGE, -5.4)
+        f.skirt(ORANGE[:4])
+        return f.apron(WHITE, -6.4, 0)
     f.drawing("hand", f.out() * 2, -3, ("..rRr..w", ".rRSRr.W", "rRRRrdwW", "TTTTTTTT", ".tttttt."),       # a tray with a roast and a jug
               dict(r=RED[2], R=RED[4], S=RED[5], d=RED[1], w=WHITE[1], W=WHITE[3], T=R["wood"][5], t=R["wood"][2]))
     f.mark("hand", 0, 0, SKIN[2]), f.mark("hand", f.out(), 0, SKIN[2])
@@ -485,15 +507,9 @@ def brickmaker(f, tool):
     if not tool:
         f.cap(GREY, 2.0)
         return f.apron(BRICK[1:])
-    for u in range(4):                               # bricks on a rack on his back
-        for r in (-2, 0, 2):
-            shift = (u % 2) * 1.0 - .5
-            for a in (-4, -5):
-                for d in (0, 1):
-                    f.dot("trunk", (a, r + d + shift, u * 2), RED[4 - (r > 0) - d], near=1 + (a < -4) * .2)
-                    f.dot("trunk", (a, r + d + shift, u * 2 + 1), RED[3 - (r > 0) - d], near=1 + (a < -4) * .2)
-    for r in (-3.4, 3.4):
-        f.line("trunk", (-4, r, 9), (-4, r, -3), WOOD)
+    side = f.back()                                  # a board full of bricks on his shoulder
+    f.drawing("trunk", side * 5, -7, (".RRSjRRr", ".rrrjrrr", "RRjRRSjR", "rrjrrrjr", "RRSjRRRj", "rrrjrrrj", "TTTTTTTT", "..t..t.."),
+              dict(R=RED[4], S=RED[5], r=RED[2], j=R["red"][0], T=OAKEN[5], t=OAKEN[2]), 3 if FORWARD[f.way][1] < .5 else 1)
 
 
 def gold_smelter(f, tool):

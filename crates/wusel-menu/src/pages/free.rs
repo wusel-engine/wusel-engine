@@ -5,7 +5,7 @@
 use super::start::device;
 use crate::{
     menu::{Menu, Over, color},
-    out::Out,
+    out::{Errand, Out},
     words::plain,
     world::*,
 };
@@ -153,6 +153,7 @@ impl Menu {
         let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
         let before = s.clone();
         f(s);
+        s.share_tribes(None);
         self.mend_repeat(&before);
         self.mend_starts(&before);
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
@@ -234,9 +235,11 @@ impl Menu {
                     Some(mut old) if !old.campaign && !new.campaign => {
                         let fixed = new.places.iter().map(|p| p.tribe.filter(|_| p.fixed)).collect();
                         let before = old.repeat.clone();
+                        let wishes = old.wl.or(self.at.free.wl);
                         old.set_map(new.map.clone(), fixed);
                         old.goods = new.goods;
-                        old.wl = new.wl.map(|map| old.wl.or(self.at.free.wl).map_or(map, |wishes| wishes.on(map)));
+                        // (a map of another game that is played like that has nothing special)
+                        old.wl = old.wl.map(|_| new.wl.unwrap_or_default()).map(|map| wishes.map_or(map, |w| w.on(map)));
                         for (n, p) in new.places.iter().enumerate() {
                             old.places[n].team = p.team;
                             if p.closed {
@@ -313,7 +316,7 @@ impl Menu {
 
     // ---- the page ----
 
-    fn door_names(&self) -> Vec<(Door, String)> {
+    pub(crate) fn door_names(&self) -> Vec<(Door, String)> {
         let can = &self.world.can;
         let there = |d: Door| match d {
             Door::Here => true,
@@ -435,6 +438,10 @@ impl Menu {
         if !missing.is_empty() {
             return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
         }
+        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } if s.at(n).any(|p| p.machine == machine));
+        if s.problems().into_iter().any(other) {
+            return Cell::Note(self.t("other-release").into());
+        }
         if s.machines.len() < 2 {
             return Cell::Sign(device(p.device));
         }
@@ -481,6 +488,12 @@ impl Menu {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-files", &[("name", name), ("game", &game(*g))])
             }
+            Problem::Release { machine, game: g } => {
+                let m = s.machines.iter().find(|m| m.number == *machine);
+                let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
+                let what = g.map_or_else(|| self.t("several-games"), game);
+                self.tw("problem-release", &[("name", name), ("version", version), ("game", &what)])
+            }
             Problem::Screens { machine } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-screens", &[("name", name)])
@@ -524,8 +537,10 @@ impl Menu {
             let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
             Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
         };
+        // (one of Widelands' only counts on maps of Settlers II)
+        let counts = |o: &Opt| o.key != "mountain_stone" || s.map.game != s.rules();
         let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
-            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game)) && wanted(o));
+            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
                 Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
@@ -533,6 +548,11 @@ impl Menu {
             all.map(one).collect()
         };
         let mut out = Vec::new();
+        // whose tribes: it decides about nearly everything that follows
+        if let all @ [_, _, ..] = s.all_rules() {
+            let names = all.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
+            out.push(entry("tribes-of", "tribes-of", Value::Choice { names, at: all.iter().position(|g| *g == s.rules()).unwrap_or(0) }));
+        }
         if s.campaign {
             let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
             out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
@@ -543,8 +563,8 @@ impl Menu {
                 out.push(Entry { off: false, ..entry("repeat", "repeat", Value::Press(times.into())) });
             }
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
-                let names = self.world.presets.iter().map(|p| self.preset_name(p).into()).collect();
-                out.push(entry("rules-preset", "rules-word", Value::Choice { names, at: self.world.preset }));
+                let few = self.preset_pick();
+                out.push(entry("rules-preset", "rules-word", Value::Choice { names: few.names, at: few.at }));
             }
             if let Some(wl) = &s.wl {
                 let choice = |all: Vec<u8>, names: &[&str], what: &str, at: u8| Value::Choice {
@@ -611,6 +631,8 @@ impl Menu {
             // not by accident where several people wait
             let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
             Item { hold, note: hint.into(), ..item }
+        } else if let Some(n) = self.release_here() {
+            self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
             let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
@@ -619,7 +641,7 @@ impl Menu {
         };
         p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
         if let Some(s) = &w.setup {
-            p = p.with("rules", Body::Options(self.free_rules(s).into()));
+            p = p.with("rules", Body::Options(self.free_rules(s).into())).opening("rules-preset");
         }
         let doors = self.door_names();
         if w.host() && doors.len() > 1 {
@@ -688,6 +710,11 @@ impl Menu {
                 self.at.maps.for_editor = false;
                 self.open(ui, "maps");
             }
+            (What::Press, "other-release") => {
+                if let Some(n) = self.release_here().cloned() {
+                    self.to_release(ui, &n, Errand::Lobby);
+                }
+            }
             (What::Press, "code" | "address") => {
                 let l = &self.world.lobby;
                 if let Some(text) = if name == "code" { l.code.clone() } else { l.address.clone() } {
@@ -717,7 +744,9 @@ impl Menu {
             (What::Press, _) if name.starts_with("tribe:") || name.starts_with("team:") => {
                 self.over(ui, Some(seat), Place::At(e.id), Over::Choose(name.into(), seat));
             }
-            (What::Choose(n), "rules-preset") => self.use_preset(*n),
+            (What::Choose(n), "rules-preset") => self.step_preset(*n),
+            (What::Press, "rules-preset") => self.choose_preset(ui, false),
+            (What::Choose(n), "tribes-of") => self.play_with(ui, *n),
             (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
             (What::Choose(n), "wl-goal") => self.change_wl(|w| w.goal = w.goals().get(*n).copied().unwrap_or(w.goal)),
             (What::Choose(n), "wl-start") => self.change_wl(|w| w.start = w.starts().get(*n).copied().unwrap_or(w.start)),
@@ -728,6 +757,23 @@ impl Menu {
             (w, _) if name.starts_with("opt:") => self.option_of_match(&name[4..], w),
             _ => _ = self.follow(ui, e, name),
         }
+    }
+
+    /// The tribes of another game on this map, with their own rules: all of them.
+    fn play_with(&mut self, ui: &mut Ui, choice: usize) {
+        let Some(game) = self.world.setup.as_ref().and_then(|s| s.all_rules().get(choice).copied()) else { return };
+        if !self.world.installed(tag(game)) {
+            let name = self.t(&format!("game-{}", tag(game)));
+            let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &name)]), self.t("files-how"));
+            return self.no_files(ui, &name, text);
+        }
+        let wishes = self.at.free.wl;
+        self.change(|s| {
+            s.set_rules(game);
+            if let (Some(map), Some(wishes)) = (s.wl, wishes) {
+                s.wl = Some(wishes.on(map));
+            }
+        });
     }
 
     fn change_wl(&mut self, f: impl Fn(&mut WlGame)) {

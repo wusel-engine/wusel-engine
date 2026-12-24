@@ -267,8 +267,11 @@ pub enum VehEvent {
 #[derive(Clone, Default)]
 pub struct WaterMap {
     pub nav: Vec<u8>,
-    /// `is_water_cell` of every cell when `nav` was computed.
-    wet: Vec<bool>,
+    /// Which water a navigable cell belongs to, from 1 on; 0 = not navigable. Ships get from
+    /// one cell to another only within the same.
+    sea: Vec<u32>,
+    /// What `nav` was computed from: [`water_kind`] of every cell.
+    wet: Vec<u8>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -302,8 +305,14 @@ pub fn shoots_with_mana(tribe: u8) -> bool {
     tribe == 1 || crate::folk::get(tribe).is_some_and(|f| f.ammo.is_none())
 }
 
-fn is_water_cell(g: &Game, i: usize) -> bool {
-    ground::is_water(g.world.ground[i]) && g.world.deco[i] == 0
+/// Water without rocks in it. Weed, reed and wrecks are only to look at.
+pub(crate) fn is_water_cell(g: &Game, i: usize) -> bool {
+    ground::is_water(g.world.ground[i]) && !crate::shore::is_rock(&g.world, i)
+}
+
+/// Bit 0 = water for ships, bit 1 = closed by a reef, a port or a shipyard.
+fn water_kind(g: &Game, i: usize) -> u8 {
+    u8::from(is_water_cell(g, i)) | u8::from(crate::shore::is_shut(&g.world, i)) << 1
 }
 
 impl Game {
@@ -415,7 +424,7 @@ impl Game {
             if w.wet.len() == self.world.cells()
                 && dirty
                     .iter()
-                    .all(|&i| w.wet[i as usize] == is_water_cell(self, i as usize))
+                    .all(|&i| w.wet[i as usize] == water_kind(self, i as usize))
             {
                 self.world.ground_dirty.as_mut().unwrap().clear();
                 return;
@@ -448,16 +457,38 @@ impl Game {
                 }
             }
         }
-        let nav = dist
+        let nav: Vec<u8> = dist
             .iter()
-            .map(|&d| match d {
+            .enumerate()
+            .map(|(i, &d)| match d {
+                _ if crate::shore::is_shut(&self.world, i) => 0,
                 0..=2 => 0,
                 3 | 4 => 2,
                 _ => 1,
             })
             .collect();
-        let wet = (0..cells).map(|i| is_water_cell(self, i)).collect();
-        self.veh.water = Some(WaterMap { nav, wet });
+        let mut sea = vec![0u32; cells];
+        let mut seas = 0;
+        for i in 0..cells {
+            if nav[i] == 0 || sea[i] != 0 {
+                continue;
+            }
+            seas += 1;
+            sea[i] = seas;
+            queue.push_back(i);
+            while let Some(i) = queue.pop_front() {
+                let p = self.world.pos(i);
+                for q in DIRS.iter().map(|&(dx, dy)| p.offset(dx, dy)).filter(|&q| self.world.inside(q)) {
+                    let j = self.world.idx(q);
+                    if nav[j] != 0 && sea[j] == 0 {
+                        sea[j] = seas;
+                        queue.push_back(j);
+                    }
+                }
+            }
+        }
+        let wet = (0..cells).map(|i| water_kind(self, i)).collect();
+        self.veh.water = Some(WaterMap { nav, sea, wet });
         self.world.ground_dirty = Some(Vec::new());
     }
 
@@ -470,6 +501,20 @@ impl Game {
             .water
             .as_ref()
             .and_then(|w| w.nav.get(self.world.idx(c)).copied())
+            .unwrap_or(0)
+    }
+
+    /// The water a ship on `c` sails: the number of the navigable one there or right beside
+    /// it. 0 = none (or not known yet, see [`Game::ensure_water`]).
+    pub fn sea(&self, c: Pos) -> u32 {
+        let Some(w) = &self.veh.water else {
+            return 0;
+        };
+        (Spiral::get().up_to(3).iter())
+            .map(|e| c.offset(e.dx as i32, e.dy as i32))
+            .filter(|&c| self.world.inside(c))
+            .map(|c| w.sea[self.world.idx(c)])
+            .find(|&s| s != 0)
             .unwrap_or(0)
     }
 
@@ -772,6 +817,9 @@ impl Game {
     pub(crate) fn route(&self, ship: bool, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let w = &self.world;
         let n = w.w;
+        // (a port was built around it: it may get out of the closed water, but no ship into it)
+        let shut = |c: Pos| crate::shore::is_shut(w, w.idx(c));
+        let trapped = ship && w.inside(start) && shut(start);
         let cost = |c: Pos| -> Option<u32> {
             if !w.inside(c) {
                 return None;
@@ -786,6 +834,7 @@ impl Game {
                 match nav {
                     1 => Some(16),
                     2 => Some(40),
+                    _ if shut(c) => trapped.then_some(64),
                     _ if near_start && self.is_water(c) => Some(64),
                     _ => None,
                 }
@@ -882,6 +931,9 @@ impl Game {
 
     /// One step toward `goal` (for vehicles).
     pub(crate) fn vehicle_walk(&mut self, id: Id, goal: Pos) -> VWalk {
+        if let Some(left) = self.step_left(id) {
+            return VWalk::Stepped(left);
+        }
         let Some(pos) = self.entities.get(id).map(|e| e.pos) else {
             return VWalk::Failed;
         };
@@ -1091,8 +1143,13 @@ impl Game {
 
     /// An idle ship keeps its distance: with another ship nearer than
     /// [`SHIP_ROOM`] it goes one cell to where the others are farthest away.
-    /// `None` = it stays.
+    /// Where it is in somebody's way (a shipyard's berth) it makes room. `None` = it stays.
     fn ship_drift(&mut self, id: Id, pos: Pos) -> Option<Pos> {
+        self.ensure_water();
+        self.ship_makes_room(id, pos).or_else(|| if self.ship_in_the_way(pos) { self.out_of_the_way(id, pos) } else { None })
+    }
+
+    fn ship_makes_room(&mut self, id: Id, pos: Pos) -> Option<Pos> {
         let others: Vec<Pos> = (self.veh.ids.keys())
             .filter(|&&o| o != id)
             .filter(|&&o| self.entities.vehicle(o).is_some_and(|v| is_ship(v.vtype)))
@@ -1103,7 +1160,6 @@ impl Game {
         if others.is_empty() {
             return None;
         }
-        self.ensure_water();
         // how close the nearest ship is (0 = far away); `None` = no way
         let near: Vec<Option<i32>> = (0..6u8)
             .map(|d| {
@@ -1186,7 +1242,7 @@ impl Game {
                     && b.pos.dist(pos) <= range
                     && matches!(&b.kind, Kind::Building(x) if x.site.is_none() && {
                         let t = crate::ids::building::canonical(x.btype);
-                        if ship { t == crate::ids::building::SHIPYARDA || x.btype == 76 || x.btype == 77 }
+                        if ship { t == crate::ids::building::SHIPYARDA }
                         else { t == crate::ids::building::VEHICLEHALL }
                     })
             });
@@ -1217,9 +1273,7 @@ impl Game {
                         && b.owner == owner
                         && b.tribe == tribe
                         && b.pos.dist(pos) <= 20
-                        && matches!(&b.kind, Kind::Building(x) if x.site.is_none()
-                            && (crate::ids::building::canonical(x.btype) == crate::ids::building::SHIPYARDA
-                                || x.btype == 76 || x.btype == 77))
+                        && matches!(&b.kind, Kind::Building(x) if x.site.is_none() && crate::workshop::is_shipyard(x.btype))
                 })
                 .flat_map(|b| self.entities.building(b.id).unwrap().piles.clone())
                 .collect()
@@ -1262,7 +1316,7 @@ impl Game {
     /// Priority of `t` as a target of vehicle `id` (class V), if valid.
     fn vehicle_target_prio(&self, owner: u8, warship: bool, t: Id) -> Option<u8> {
         let e = self.entities.get(t)?;
-        if !self.on_map(t) || !self.enemies(owner, e.owner) {
+        if !self.on_map(t) || !self.at_war(owner, e.owner) {
             return None;
         }
         let (w, f) = self.target_props(t)?;
@@ -1632,7 +1686,7 @@ impl Game {
                     v.target = 0;
                     v.path.clear();
                     v.path_goal = None;
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::VehicleAttack { player, ids, at } => {
@@ -1661,7 +1715,7 @@ impl Game {
                     let v = self.entities.vehicle_mut(id).unwrap();
                     v.order = Order::Attack { target: t, uid };
                     v.path.clear();
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::StopVehicles { player, ids } => {
@@ -1742,27 +1796,6 @@ impl Game {
 }
 
 impl Game {
-    /// A building at the shore may stand here: every `waterFreePosLines`
-    /// cell (the berth) is water without a ship, and
-    /// at least half of the `waterPosLines` cells are water.
-    pub fn water_check(&self, info: &wusel_formats::gamedata::BuildingInfo, at: Pos) -> bool {
-        let w = &self.world;
-        let wet = |c: Pos| w.inside(c) && ground::is_water(w.ground[w.idx(c)]);
-        let berth = info.water_free.cells(info.hotspot).all(|(dx, dy)| {
-            let c = at.offset(dx, dy);
-            wet(c) && w.map_obj[w.idx(c)] == 0
-        });
-        if !berth {
-            return false;
-        }
-        let (mut n, mut k) = (0, 0);
-        for (dx, dy) in info.water.cells(info.hotspot) {
-            n += 1;
-            k += wet(at.offset(dx, dy)) as u32;
-        }
-        2 * k >= n
-    }
-
     /// Every 64 ticks: drop records of vanished settlers/buildings, remove
     /// half-built vehicles whose workshop is gone.
     pub(crate) fn vehicle_cleanup(&mut self) {

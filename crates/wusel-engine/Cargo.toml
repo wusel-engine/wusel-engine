@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+wusel-files = { path = "../wusel-files" }
 anyhow.workspace = true
 bincode = "1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
@@ -14,6 +15,7 @@ log.workspace = true
 png.workspace = true
 pollster = "1.0.1"
 wusel-catalog = { path = "../wusel-catalog" }
+wusel-chains = { path = "../wusel-chains" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-hd = { path = "../wusel-formats-hd" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
@@ -21,6 +23,7 @@ wusel-game = { path = "../wusel-game" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-players = { path = "../wusel-players" }
 wusel-match = { path = "../wusel-match" }
+wusel-rules = { path = "../wusel-rules" }
 wusel-net = { path = "../wusel-net" }
 wusel-options = { path = "../wusel-options" }
 wusel-input = { path = "../wusel-input" }
@@ -35,6 +38,7 @@ wusel-mind = { path = "../wusel-mind" }
 wusel-mind-ui = { path = "../wusel-mind-ui" }
 wusel-play-s2 = { path = "../wusel-play-s2" }
 wusel-play-s3 = { path = "../wusel-play-s3" }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-play-wl = { path = "../wusel-play-wl" }
 wusel-portraits = { path = "../wusel-portraits" }
 wusel-s2 = { path = "../wusel-s2" }
@@ -42,6 +46,7 @@ wusel-s3 = { path = "../wusel-s3" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-oak = { path = "../wusel-skin-oak" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
+wusel-skin-stone = { path = "../wusel-skin-stone" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-sound = { path = "../wusel-sound" }

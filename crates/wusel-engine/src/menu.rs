@@ -1134,6 +1134,10 @@ impl Menu {
                 self.status = tr!("mp-kicked", reason = why.as_str());
                 self.screen = Screen::Main;
             }
+            News::Other(o) => {
+                self.status = tr!("mp-other-version", version = o.release.version.as_str(), mine = env!("CARGO_PKG_VERSION"));
+                self.screen = Screen::Join;
+            }
         }
         None
     }
@@ -2045,7 +2049,7 @@ impl Menu {
                     let font = if self.selected == Some(i) { 12 } else { 9 };
                     let mut line = format!(
                         "{}  {}  {}",
-                        crate::replay::date(e.started),
+                        crate::dates::moment(e.started),
                         e.map.replace('_', " "),
                         crate::replay::clock(e.seconds)
                     );

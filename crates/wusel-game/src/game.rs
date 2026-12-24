@@ -149,6 +149,8 @@ pub enum Command {
     AiAttack { player: u8, target: u8, squads: u8 },
     /// So much of a good shall lie in stock (`targets.rs`), 0 = no matter.
     SetTarget { player: u8, good: u8, amount: u8 },
+    /// A player has had enough (`agreed.rs`).
+    GiveUp { player: u8 },
 }
 
 /// Transport priority edits.
@@ -212,7 +214,8 @@ impl Command {
             | Command::BoardFerry { player, .. }
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
-            | Command::DarkBoard { player, .. } => Some(player),
+            | Command::DarkBoard { player, .. }
+            | Command::GiveUp { player } => Some(player),
             Command::WorkshopOrder { id, .. }
             | Command::SetVehicleAutoAmmo { id, .. }
             | Command::RequestAmmo { id }
@@ -376,7 +379,7 @@ pub struct Tweaks {
     /// The transport pass starts every transport it can, not just one per
     /// good and eco-sector (the original's goods jam, coal above all).
     pub transport_plus: bool,
-    /// Settler limit: 0 the original's, 1 twice, 2 four times as high.
+    /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
     pub settler_limit: u8,
     /// Orders reach up to 2500 selected units instead of 100.
     pub big_selection: bool,
@@ -401,6 +404,16 @@ pub struct Tweaks {
     /// Guests with the economy of Settlers III may have mines for stones, and with them in
     /// the match the mountains of a map with few stones got some when it began (`granite.rs`).
     pub stone_mine: bool,
+    /// A blow a soldier has begun hurts even if he gets a new order before it is over. (In
+    /// the original it is played to its end and does nothing.)
+    pub blow_counts: bool,
+    /// Market places and ports call bearers for their own goods while others bring goods to
+    /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
+    pub trade_both_ways: bool,
+    /// No option: players who have lost still give orders, as in matches from before format 9.
+    pub beaten_command: bool,
+    /// What the players have agreed on (`agreed.rs`).
+    pub agreed: crate::agreed::Agreed,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -710,6 +723,7 @@ impl Game {
         if std::mem::take(&mut self.old_ground) {
             self.repair_objects();
         }
+        self.take_all_shores();
         self.rebuild_tiling();
         self.rebuild_animal_index();
     }
@@ -795,6 +809,12 @@ impl Game {
         let id = self.entities.create(player, tribe, pos, Kind::Settler(s))?;
         let i = self.world.idx(pos);
         self.world.map_obj[i] = id;
+        // enemy soldiers see specialists and donkeys at once
+        if matches!(crate::military::warrior_type(stype), crate::military::wt::MISC | crate::military::wt::DONKEY) {
+            if let Some(uid) = self.entities.get(id).map(|e| e.uid) {
+                self.mil.others.insert(id, uid);
+            }
+        }
         // soldiers are awake at once
         let d = if crate::military::class_of(stype).is_some_and(|c| c != crate::military::Class::S && c != crate::military::Class::Sab) { 1 } else { 1 + self.rng.modulo(4) };
         self.sched.register(id, d);
@@ -857,12 +877,20 @@ impl Game {
         if issuer != 0 && cmd.player(self) != Some(issuer) {
             return;
         }
+        // whoever has lost gives no more orders
+        if issuer != 0 && self.defeated(issuer) && !self.tweaks.beaten_command {
+            return;
+        }
         // orders come from other machines: a place may be anywhere
         let sane = -(1 << 14)..1 << 14;
         if cmd.place().is_some_and(|p| !self.world.inside(p) || !sane.contains(&p.x) || !sane.contains(&p.y)) {
             return;
         }
+        if issuer != 0 && (self.gave_up(issuer) || cmd.place().is_some_and(|p| self.beyond_axis(issuer, p))) {
+            return;
+        }
         match *cmd {
+            Command::GiveUp { player } => self.give_up(player),
             Command::Wander { player, on } => {
                 for id in self.entities.ids() {
                     let Some(e) = self.entities.get_mut(id) else {
@@ -902,10 +930,12 @@ impl Game {
                         ids: vec![id],
                         to,
                     });
-                } else if let Some(s) = self.entities.settler_mut(id) {
+                } else if self.entities.settler(id).is_some() {
+                    self.sent_on(id);
+                    let s = self.entities.settler_mut(id).unwrap();
                     s.activity = Activity::GoTo { to, enter: false };
                     s.walker.go(to, crate::walk::wflag::CLOSE_ENOUGH);
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::Build { player, btype, at } => {
@@ -1111,6 +1141,7 @@ impl Game {
         }
         mark(self, 0);
         self.military_tick();
+        self.peace_tick();
         mark(self, 1);
         self.squads_tick();
         self.spells_tick();

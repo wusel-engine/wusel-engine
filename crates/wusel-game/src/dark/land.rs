@@ -26,7 +26,7 @@ pub fn swap_tree(obj: u16, dark: bool) -> u16 {
 /// Spiral radius around a Dark Tribe building checked by the collapse rule.
 const COLLAPSE_RADIUS: usize = 5;
 /// Hotspot distance within which a conversion re-checks buildings.
-const COLLAPSE_REACH: i32 = 12;
+pub(crate) const COLLAPSE_REACH: i32 = 12;
 
 impl Game {
     /// The cell is land (dark land never covers water).
@@ -96,7 +96,7 @@ impl Game {
 
     /// Land dark gardeners turn dark: not mountains, not what nobody can walk on.
     pub(crate) fn may_darken(&self, p: Pos) -> bool {
-        self.is_land_cell(p) && {
+        self.is_land_cell(p) && !self.stays_green(p) && {
             let g = self.world.ground[self.world.idx(p)];
             ground::props(g) & ground::BLOCKED == 0 && g & 0xF0 != 0x20
         }
@@ -117,7 +117,7 @@ impl Game {
             for (dx, dy) in DIRS {
                 let hole = c.offset(dx, dy);
                 let closed = |q: Pos| !self.world.inside(q) || self.is_dark(q);
-                if self.is_land_cell(hole) && DIRS.iter().all(|&(x, y)| closed(hole.offset(x, y))) {
+                if self.is_land_cell(hole) && !self.stays_green(hole) && DIRS.iter().all(|&(x, y)| closed(hole.offset(x, y))) {
                     self.set_land_dark(hole, true);
                 }
             }
@@ -159,6 +159,7 @@ impl Game {
             }
         }
         Some(BuildCheck {
+            btype,
             level: 1,
             cost: 1,
             dig: Vec::new(),

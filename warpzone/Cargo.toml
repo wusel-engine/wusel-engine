@@ -15,6 +15,7 @@ name = "wusel-engine-wz"
 path = "src/main.rs"
 
 [dependencies]
+wusel-files = { path = "../crates/wusel-files" }
 anyhow.workspace = true
 bincode = "1"
 log.workspace = true
@@ -32,9 +33,9 @@ wusel-game = { path = "../crates/wusel-game" }
 wusel-match = { path = "../crates/wusel-match" }
 wusel-net = { path = "../crates/wusel-net" }
 # The Warpzone SDK, pinned to a release of the platform
-warpzone-core = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.84" }
-warpzone-protocol = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.84" }
-warpzone-kit = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.84" }
+warpzone-core = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.87" }
+warpzone-protocol = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.87" }
+warpzone-kit = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.87" }
 
 [dev-dependencies]
 toml = "0.9"

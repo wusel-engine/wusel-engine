@@ -144,6 +144,7 @@ impl Place {
         let start = first.map_or((size.w / 2, size.h / 2), |p| (p.x, p.y));
         let mut ui = Ui::new(shared.look.clone(), shared.options.ui, 640, 480, Screen::Desk);
         ui.border = shared.options.border;
+        ui.key_help = shared.options.key_help.clone();
         Self {
             seat,
             viewer,
@@ -459,9 +460,9 @@ impl Place {
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
-                if let Some(player) = self.seat.player.filter(|_| !self.over_window(a)) {
+                if !self.over_window(a) {
                     let Point { x, y } = self.node(a.shared);
-                    self.out.push(Out::Signal { player, what: input.action, at: (x, y) });
+                    self.out.push(Out::Signal { seat: self.number, what: input.action, at: (x, y) });
                 }
             }
             Do::NextOfKind | Do::PreviousOfKind if down => self.next_house(a, input.action == Do::PreviousOfKind),
@@ -477,6 +478,13 @@ impl Place {
                     self.eye.jump(&a.shared.viewers[self.viewer].eyes.scene.land, at);
                 }
             }
+            Do::Chains if down => {
+                if a.shared.options.ui.chains {
+                    let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+                    let house = self.open_house().and_then(|at| game.house(at)).map(|h| h.kind);
+                    self.todo.push(Action::Chains(house));
+                }
+            }
             Do::SwitchLook if down => {
                 if a.shared.options.ui.look_switch {
                     self.out.push(Out::SwitchLook);
@@ -486,9 +494,14 @@ impl Place {
                 self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
             }
             action if down => {
-                if a.shared.keys.own(action) == Some(crate::keys::Own::Settings) {
+                let own = a.shared.keys.own(action);
+                if own == Some(crate::keys::Own::Settings) {
                     if a.shared.options.ui.settings {
                         self.out.push(Out::Settings);
+                    }
+                } else if own == Some(crate::keys::Own::SkipMinute) {
+                    if !a.shared.mode.network {
+                        self.out.push(Out::SkipMinute);
                     }
                 } else if let Some(key) = a.shared.keys.ui_key(action) {
                     let taken = self.feed(a, Event::Key(key));

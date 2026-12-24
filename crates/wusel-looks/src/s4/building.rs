@@ -480,7 +480,7 @@ const RESTING: i32 = 1;
 const THROW: f32 = 0.3;
 
 /// Where the machine of an emplacement looks, and how far it is with its throw.
-fn catapult(does: Catapult) -> (u32, Option<f32>) {
+pub(crate) fn catapult(does: Catapult) -> (u32, Option<f32>) {
     let turned = |steps: i8, part: f32| (steps as f32 * part).round() as i32;
     let (steps, throw) = match does {
         Catapult::Resting => (0, None),

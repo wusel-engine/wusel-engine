@@ -200,11 +200,14 @@ impl Game {
                     told: 0,
                 },
             );
+            let walks = self.step_left(id).is_some();
+            self.sent_on(id);
             let s = self.entities.settler_mut(id).unwrap();
             s.activity = Activity::Specialist;
-            s.walker.stop();
-            s.anim = 0;
-            self.sched.register(id, 1);
+            if !walks {
+                s.anim = 0;
+            }
+            self.heed(id);
         }
     }
 
@@ -737,7 +740,8 @@ impl Game {
     fn pioneer_land(&self, owner: u8, c: Pos) -> bool {
         let o = self.world.owner_at(c);
         self.world.flags[self.world.idx(c)] & (flag::BLOCKED | flag::BUILDING | flag::DIG | flag::MILITARY) == 0
-            && (o == 0 || (self.enemies(owner, o) && self.border_stone(c)))
+            && (o == 0 || (self.at_war(owner, o) && self.border_stone(c)))
+            && !self.beyond_axis(owner, c)
     }
 
     fn pioneer_cell_ok(&self, id: Id, c: Pos) -> bool {
@@ -759,14 +763,22 @@ impl Game {
     }
 
     fn gardener_cell_ok(&self, id: Id, c: Pos) -> bool {
-        self.unused_by(id, c) && self.world.flags[self.world.idx(c)] & flag::DARK != 0
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        self.unused_by(id, c) && self.world.flags[self.world.idx(c)] & flag::DARK != 0 && self.may_heal(owner, c)
+    }
+
+    /// In peace the Dark Tribe keeps its land and what it has built on it.
+    fn may_heal(&self, owner: u8, c: Pos) -> bool {
+        let hostile = |&b: &Id| self.entities.get(b).is_some_and(|e| self.enemies(owner, e.owner));
+        let near = || self.dark_buildings_near(c, crate::dark::land::COLLAPSE_REACH);
+        !self.peace() || !self.spared(owner, c) && !near().iter().any(hostile)
     }
 
     /// A gardener of `owner` finished a cell of dark land: the Dark Tribe
     /// land module turns it and its neighbours green (dark/land.rs) and
     /// Dark Tribe buildings that lost their land collapse.
     pub fn gardener_heals(&mut self, c: Pos, owner: u8) {
-        if self.convert_patch(c, false) > 0 {
+        if self.may_heal(owner, c) && self.convert_patch(c, false) > 0 {
             self.check_collapse(c, owner);
         }
     }
@@ -947,7 +959,7 @@ impl Game {
                     return None;
                 }
                 let land = self.world.owner_at(c);
-                let foreign = land == 0 || self.alliance(land) != self.alliance(owner);
+                let foreign = land == 0 || self.at_war(land, owner);
                 let own_ground = land == owner && p.role == crate::entity::PileRole::Anywhere;
                 (foreign || own_ground).then_some(pid)
             })
@@ -1077,7 +1089,7 @@ impl Game {
             let Kind::Building(building) = &be.kind else {
                 continue;
             };
-            if self.dark_untouchable(be) || building.site.is_some() || !self.enemies(owner, be.owner) {
+            if self.dark_untouchable(be) || building.site.is_some() || !self.at_war(owner, be.owner) {
                 continue;
             }
             let Some(info) = self.building_info(be.tribe, building.btype) else {

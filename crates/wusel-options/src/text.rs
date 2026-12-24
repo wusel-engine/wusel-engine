@@ -24,6 +24,8 @@ use std::collections::BTreeMap;
 
 /// The word for the value 0.
 const ORIGINAL: &str = "original";
+/// No preset is as long as this; whatever lies in the folder is not read then.
+pub(crate) const LONGEST: u64 = 4 << 20;
 
 /// What could not be read, as it was.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -90,7 +92,70 @@ pub(crate) enum Missing {
     AsBefore,
 }
 
+/// The values of a preset as data, for a reader with a table of its own (the pages of the menu):
+/// the keys and words of today where others were written, and none of what `understand` forgives.
+/// What nobody here knows stays as it is.
+pub fn renew(values: &mut Map<String, Value>) {
+    for (key, v) in std::mem::take(values) {
+        let Some(o) = find_in(OPTIONS, &key).filter(|o| o.in_presets()) else {
+            values.insert(key, v);
+            continue;
+        };
+        let new = match understand(o, &v) {
+            // an amount beyond the limits is worth a word to people
+            Some((_, false)) if matches!(o.kind, Kind::Amount(_)) => v,
+            Some((value, _)) => match o.kind {
+                Kind::Amount(a) if value == 0 => a.original.into(),
+                _ => write(o, value),
+            },
+            None => v,
+        };
+        if o.key == key {
+            values.insert(key, new);
+        } else {
+            values.entry(o.key).or_insert(new);
+        }
+    }
+}
+
 impl Preset {
+    /// What this version could not read, laid out like the whole.
+    pub fn unknown(&self) -> Map<String, Value> {
+        let mut all = self.kept.other.clone();
+        for (key, part) in [("values", &self.kept.values), ("numbers", &self.kept.numbers)] {
+            if !part.is_empty() {
+                all.insert(key.into(), part.clone().into());
+            }
+        }
+        all
+    }
+
+    /// Give it back what [`unknown`](Preset::unknown) told, after its values and numbers. A value that
+    /// can be read after all becomes one of its values.
+    pub fn set_unknown(&mut self, mut all: Map<String, Value>) {
+        let mut part = |key| match all.remove(key) {
+            Some(Value::Object(part)) => part,
+            _ => Map::new(),
+        };
+        let mut values = part("values");
+        // (not everything that the others do not know is unknown here)
+        values.retain(|key, v| {
+            let Some(o) = find_in(OPTIONS, key).filter(|o| o.in_presets()) else { return true };
+            let known = understand(o, v).filter(|(_, exact)| *exact);
+            if let Some((value, _)) = known {
+                self.values.insert(o.key.into(), value);
+            }
+            known.is_none()
+        });
+        (self.kept.values, self.kept.numbers) = (values, part("numbers"));
+        self.kept.other = all;
+    }
+
+    /// The value of an option as texts and files have it.
+    pub fn written(&self, o: &Opt) -> Value {
+        write(o, self.value(o))
+    }
+
     /// A line of text with everything in it. `engine`: the version of the
     /// engine, for the reader's report.
     pub fn to_text(&self, engine: &str) -> String {
@@ -215,10 +280,13 @@ pub(crate) fn read(table: &'static [Opt], data: &Value, missing: Missing) -> Opt
         if p.values.contains_key(o.key) {
             continue;
         }
-        if !kept.values.contains_key(o.key) {
+        let unread = kept.values.contains_key(o.key);
+        if !unread {
             report.missing.push(o.key);
         }
-        let before = missing == Missing::AsBefore && o.scope == Scope::Rule;
+        // (a rule with a word nobody here knows is the original's in a file too:
+        // what came with a code is the same after it was saved)
+        let before = o.scope == Scope::Rule && (unread || missing == Missing::AsBefore);
         p.values.insert(o.key.into(), if before { 0 } else { o.presets[p.base] });
     }
 

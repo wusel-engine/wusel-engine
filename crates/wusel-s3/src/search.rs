@@ -118,12 +118,14 @@ impl<'a> Reader<'a> {
                 let same_team = |owner: u8| self.same_team(owner, who.player);
                 self.building_at(p).is_none()
                     && !self.g.owner(p).is_some_and(same_team)
+                    && !self.spared(who.player, p)
+                    && !self.beyond_axis(who.player, p)
                     && self.tile(p).is_some_and(|t| !self.s.economy.is_guarded(t))
             }
             Goal::Soldier(class) => self
                 .movable_at(p)
                 .is_some_and(|m| m.player == who.player && m.kind.soldier_class() == Some(class)),
-            Goal::Enemy => self.movable_at(p).is_some_and(|m| !self.same_team(m.player, who.player)),
+            Goal::Enemy => self.movable_at(p).is_some_and(|m| self.at_war(m.player, who.player)),
             Goal::ForeignGood => self.can_steal(p, who.player),
         }
     }

@@ -284,19 +284,23 @@ fn adopted_tribes_take_the_tower_of_the_mayans() {
     }
 }
 
+/// The open field nearest to the middle between the two.
+fn open_field(s4: &Game) -> Pos {
+    let (a, b) = (s4.players[0].start, s4.players[1].start);
+    let middle = Pos::new((a.x + b.x) / 2, (a.y + b.y) / 2);
+    let is_open = |c: Pos| s4.world.inside(c) && !s4.world.blocked(c) && s4.world.map_obj[s4.world.idx(c)] == 0;
+    let is_field = |c: &Pos| (-14..=14).all(|dy| (-14..=14).all(|dx| is_open(c.offset(dx, dy))));
+    let all = (0..s4.world.h).flat_map(|y| (0..s4.world.w).map(move |x| Pos::new(x, y)));
+    all.filter(is_field).min_by_key(|c| (c.dist(middle), c.y, c.x)).expect("no open field")
+}
+
 /// Two troops meet in the open: each fights by its own rules, and every wound counts.
 #[test]
 fn soldiers_fight_in_the_open() {
     let Some((mut m, book)) = begin(&[EGYPTIANS, MAYANS]) else { return };
     run(&mut m, 20);
     let (s3, s4) = parts(&mut m);
-    // The open field nearest to the middle between the two.
-    let (a, b) = (s4.players[0].start, s4.players[1].start);
-    let middle = Pos::new((a.x + b.x) / 2, (a.y + b.y) / 2);
-    let is_open = |c: Pos| s4.world.inside(c) && !s4.world.blocked(c) && s4.world.map_obj[s4.world.idx(c)] == 0;
-    let is_field = |c: &Pos| (-14..=14).all(|dy| (-14..=14).all(|dx| is_open(c.offset(dx, dy))));
-    let all = (0..s4.world.h).flat_map(|y| (0..s4.world.w).map(move |x| Pos::new(x, y)));
-    let middle = all.filter(is_field).min_by_key(|c| (c.dist(middle), c.y, c.x)).expect("no open field");
+    let middle = open_field(s4);
     let egyptians = s3.spawn_for_test(0, MovableKind::Swordsman2, 8, s3_ground::to_s3(middle));
     assert_eq!(egyptians.len(), 8);
     let mut mayans = Vec::new();
@@ -335,6 +339,53 @@ fn soldiers_fight_in_the_open() {
     assert!(m.mixed().unwrap().s3.as_ref().unwrap().1.soldiers.is_empty());
     let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
     assert_eq!(again.state_hash(), m.state_hash());
+}
+
+/// In the peace at the beginning troops of both games stand beside each other, and one of them
+/// at a tower of the other game. Nobody is hurt and nothing is taken before it is over.
+#[test]
+fn peace_holds_between_the_games() {
+    let Some((mut m, book)) = begin(&[EGYPTIANS, MAYANS]) else { return };
+    let (s3, s4) = parts(&mut m);
+    (s3.options.agreed.peace, s4.tweaks.agreed.peace) = (1, 1);
+    run(&mut m, 20);
+    let tower = *m.mixed().unwrap().s3_pairs().iter().find(|p| p.real_in_s3).unwrap();
+    let (s3, s4) = parts(&mut m);
+    let middle = open_field(s4);
+    let egyptians = s3.spawn_for_test(0, MovableKind::Swordsman2, 8, s3_ground::to_s3(middle));
+    let door = s3_ground::to_s4(s3.buildings.get(tower.s3).unwrap().door());
+    let mut mayans = Vec::new();
+    for n in 0..20 {
+        let at = s4.free_cell_near(if n < 8 { middle.offset(5, 9) } else { door.offset(6, 10) }).unwrap();
+        let id = s4.spawn_settler(2, 31, at).unwrap();
+        s4.make_unit(id);
+        mayans.push(id);
+    }
+    m.step(&[(2, S4Command::MoveUnits { player: 2, ids: mayans[8..].to_vec(), to: door.offset(1, 3), flags: 0 }.into())]);
+    let health = |m: &mut Match| -> Vec<i32> {
+        let (s3, s4) = parts(m);
+        let there = egyptians.iter().map(|e| s3.movables.get(*e).map_or(0, |e| e.health));
+        let here = mayans.iter().map(|id| s4.entities.get(*id).filter(|e| e.alive).map_or(0, |e| e.health));
+        there.chain(here).collect()
+    };
+    let whole = health(&mut m);
+    assert!(whole.iter().all(|h| *h > 0));
+    while parts(&mut m).1.peace_left() > 1 {
+        run(&mut m, 1);
+        assert_eq!(health(&mut m), whole, "somebody is hurt in tick {}", m.tick());
+        assert!(m.mixed().unwrap().s3_pairs().iter().any(|p| (p.s3, p.owner) == (tower.s3, 1)), "the tower is taken in tick {}", m.tick());
+        if m.tick() == 400 {
+            let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+            assert_eq!(again.state_hash(), m.state_hash());
+        }
+    }
+    for _ in 0..2000 {
+        run(&mut m, 1);
+        if health(&mut m) != whole {
+            return;
+        }
+    }
+    panic!("they still do not fight");
 }
 
 #[test]

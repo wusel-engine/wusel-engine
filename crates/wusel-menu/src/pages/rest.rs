@@ -11,6 +11,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
+use wusel_match::GameId;
 use std::rc::Rc;
 use wusel_ui::{
     node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, press, row, scroll},
@@ -69,11 +70,24 @@ impl Menu {
         p
     }
 
+    /// This release and its rules.
+    fn this_release(&self) -> Option<Credit> {
+        let w = &self.world;
+        if w.version.is_empty() {
+            return None;
+        }
+        let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
+        let numbers = w.rules.iter().map(|(g, n)| self.tw("rules-of", &[("game", &game(*g)), ("number", n)]));
+        let text = [self.tw("version", &[("version", &w.version)])].into_iter().chain(numbers).collect::<Vec<_>>().join("\n");
+        let text = if w.rules.is_empty() { text } else { format!("{text}\n\n{}", self.t("rules-same")) };
+        Some(Credit { name: "Wusel Engine".into(), text, page: Some("https://github.com/wusel-engine/wusel-engine".into()) })
+    }
+
     /// The projects this engine stands on, what the client adds, and the
     /// authors of everything that was loaded from the community.
     fn thanks(&self) -> Vec<(String, Credit)> {
         let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
-        let ours = ours.chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
+        let ours = self.this_release().into_iter().chain(ours).chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
         let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
             let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
             let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
@@ -121,17 +135,25 @@ impl Menu {
         };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
+        let new_ones = new.to_string();
         let l = &self.at.news;
         let items = self.kept("news-list", l, || {
-            let since = Item { sign: Some(Sign::Star), ..Item::new(self.id("news:new"), &self.t("news-since")) };
-            let one = |n: &News| Item {
-                sign: n.new.then_some(Sign::Star),
-                note: n.date.as_str().into(),
-                ..Item::new(self.id(&format!("news:{}", n.version)), &n.version)
+            let several = Item::new(self.id("news:new"), &self.tw("news-several", &[("n", &new_ones)]));
+            // (a word, not a sign: nobody has to guess what a star means, and the days stay below each other)
+            let mark = |n: &News| match &w.update {
+                _ if n.version == w.version => Some("news-here"),
+                Update::Ready(v) if n.version == *v => Some("news-ready"),
+                _ => n.new.then_some("news-fresh"),
             };
-            (new > 1).then_some(since).into_iter().chain(w.news.iter().map(one)).collect()
+            let one = |n: &News| {
+                let name = mark(n).map_or(n.version.clone(), |m| format!("{} · {}", n.version, self.t(m)));
+                Item { note: n.date.as_str().into(), ..Item::new(self.id(&format!("news:{}", n.version)), &name) }
+            };
+            (new > 1).then_some(several).into_iter().chain(w.news.iter().map(one)).collect()
         });
-        let mut p = Page::new("news", "news", &self.t("news")).note(&state);
+        // (once is enough: the list says which one this is)
+        let listed = items.items.len() > 1 && matches!(w.update, Update::None) && w.news.iter().any(|n| n.version == w.version);
+        let mut p = Page::new("news", "news", &self.t("news")).note(if listed { "" } else { &state });
         let seen = self.seen_row(&items, l);
         let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
         let lines = |n: &News| n.lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n");
@@ -139,7 +161,7 @@ impl Menu {
             (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
             (Some(_), None) => {
                 let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
-                (self.t("news-since"), all.collect::<Vec<_>>().join("\n\n"))
+                (self.tw("news-since", &[("n", &new_ones)]), all.collect::<Vec<_>>().join("\n\n"))
             }
             (None, None) => (state, String::new()),
         };
@@ -192,7 +214,11 @@ impl Menu {
             n
         } else {
             let n = self.copy_preset(n, &self.t(MANNERS[at].0));
-            self.world.presets[n].values.extend(kept);
+            for (key, v) in kept {
+                if let Some(o) = self.world.options.iter().find(|o| o.key == key) {
+                    self.world.presets[n].set(o, v);
+                }
+            }
             // (nobody can use what is not saved yet)
             self.save_preset(n);
             n

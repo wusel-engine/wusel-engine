@@ -11,6 +11,7 @@ use crate::{
     race::{Goal, MINUTES, Race},
     starts::{self, Starts},
 };
+use wusel_game::agreed::Agreed;
 use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
@@ -80,6 +81,9 @@ pub fn of(m: &Match) -> Values {
             all.iter_mut().filter(|(key, _)| key == "no_defeat").for_each(|(_, v)| *v = 0);
         }
         all.extend(of_race(m.race()));
+    }
+    if m.games().iter().any(|g| matches!(g, GameId::S2 | GameId::S4)) {
+        all.push(("cheats".into(), m.cheats().is_rule().into()));
     }
     all
 }
@@ -214,6 +218,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
         military_control: of(&CONTROL, v("military_control")),
         border_must_be_reachable: on("reachable_borders"),
         peaceful: on("peaceful"),
+        peace: peace_of(values),
         train_single_soldier: on("single_promotion"),
         stranded_search_halves: of(&STRANDED, v("stranded_soldiers")),
         foresters_avoid_granite: on("foresters_avoid_granite"),
@@ -298,6 +303,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
         ("military_control", at(&CONTROL, &o.military_control)),
         ("reachable_borders", o.border_must_be_reachable.into()),
         ("peaceful", o.peaceful.into()),
+        ("peace_time", choice_of(&PEACE, o.peace)),
         ("single_promotion", o.train_single_soldier.into()),
         ("stranded_soldiers", nearest(&STRANDED, o.stranded_search_halves)),
         ("foresters_avoid_granite", o.foresters_avoid_granite.into()),
@@ -319,6 +325,16 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
     options.stock_targets = value_in(values, "stock_targets") != 0;
+    options.signs_stay = value_in(values, "signs_stay") != 0;
+    options.agreed = wusel_s3::agreed::Agreed {
+        peace: peace_of(values),
+        axis: value_in(values, "peace_axis") != 0,
+        mines: value_in(values, "all_mines") as u8,
+        endless_fish: value_in(values, "endless_fish") != 0,
+        allied_ferries: value_in(values, "allied_ferries") != 0,
+        statistics: value_in(values, "statistics_of_others") as u8,
+        given_up: value_in(values, "giving_up") as u8,
+    };
 }
 
 /// The options a match of Settlers III was begun with.
@@ -332,6 +348,15 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
         ("stock_targets", o.stock_targets.into()),
+        ("signs_stay", o.signs_stay.into()),
+        ("peaceful", (o.agreed.peace == u16::MAX).into()),
+        ("peace_time", choice_of(&PEACE, o.agreed.peace)),
+        ("peace_axis", o.agreed.axis.into()),
+        ("all_mines", o.agreed.mines.into()),
+        ("endless_fish", o.agreed.endless_fish.into()),
+        ("allied_ferries", o.agreed.allied_ferries.into()),
+        ("statistics_of_others", o.agreed.statistics.into()),
+        ("giving_up", o.agreed.given_up.into()),
     ])
 }
 
@@ -350,7 +375,37 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         // (the goal of the match, `race`)
         towers_decide_later: false,
         stone_mine: v("stone_mine") != 0,
+        blow_counts: v("blow_counts") != 0,
+        trade_both_ways: v("trade_both_ways") != 0,
+        // (matches from before format 9 only)
+        beaten_command: false,
+        agreed: Agreed {
+            peace: peace_of(values),
+            axis: v("peace_axis") != 0,
+            mines: v("all_mines") as u8,
+            endless_fish: v("endless_fish") != 0,
+            ground: v("ground_stays") as u8,
+            allied_ferries: v("allied_ferries") != 0,
+            leader_for_all: v("leader_for_all") != 0,
+            statistics: v("statistics_of_others") as u8,
+            given_up: v("giving_up") as u8,
+        },
     }
+}
+
+/// Minutes of peace, by the choice in the table.
+const PEACE: [u16; 10] = [0, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+
+/// How long nobody can attack, in minutes; [`u16::MAX`]: never.
+fn peace_of(values: &[(String, i32)]) -> u16 {
+    if value_in(values, "peaceful") != 0 {
+        return u16::MAX;
+    }
+    PEACE.get(value_in(values, "peace_time").max(0) as usize).copied().unwrap_or(0)
+}
+
+fn choice_of(list: &[u16], minutes: u16) -> i32 {
+    list.iter().position(|m| *m == minutes).unwrap_or(0) as i32
 }
 
 /// The options a match of Settlers IV was begun with.
@@ -365,6 +420,18 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("signs_stay", t.signs_stay.into()),
         ("stock_targets", t.stock_targets.into()),
         ("stone_mine", t.stone_mine.into()),
+        ("blow_counts", t.blow_counts.into()),
+        ("trade_both_ways", t.trade_both_ways.into()),
+        ("peaceful", (t.agreed.peace == u16::MAX).into()),
+        ("peace_time", choice_of(&PEACE, t.agreed.peace)),
+        ("peace_axis", t.agreed.axis.into()),
+        ("all_mines", t.agreed.mines.into()),
+        ("endless_fish", t.agreed.endless_fish.into()),
+        ("ground_stays", t.agreed.ground.into()),
+        ("allied_ferries", t.agreed.allied_ferries.into()),
+        ("leader_for_all", t.agreed.leader_for_all.into()),
+        ("statistics_of_others", t.agreed.statistics.into()),
+        ("giving_up", t.agreed.given_up.into()),
     ])
 }
 
@@ -395,7 +462,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "goal", "goal_time"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace"].contains(&key);

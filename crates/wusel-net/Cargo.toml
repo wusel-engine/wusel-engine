@@ -12,9 +12,13 @@ miniz_oxide = "0.9.1"
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
 wusel-match = { path = "../wusel-match" }
+wusel-rules = { path = "../wusel-rules" }
+serde_json = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]
 env_logger.workspace = true
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
+wusel-wl = { path = "../wusel-wl" }

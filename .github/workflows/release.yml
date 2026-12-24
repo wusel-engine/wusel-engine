@@ -34,15 +34,26 @@ jobs:
           echo "version=$(.github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
           echo "code=$(.github/scripts/version.sh code)" >> "$GITHUB_OUTPUT"
       - run: .github/scripts/release-notes.sh > notes.md && cat notes.md
+      - run: .github/scripts/release-notes.sh --missing
       - env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
+      - name: Savegames and messages of the last release stay readable
+        run: .github/scripts/rules.sh kept
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The rules
+        run: |
+          .github/scripts/rules.sh check
+          .github/scripts/rules.sh stamps > stamps.txt && cat stamps.txt
+          .github/scripts/rules.sh data > rules.txt && cat rules.txt
       - uses: actions/upload-artifact@v7
         with:
           name: notes
           path: |
             notes.md
             history.json
+            rules.txt
+            stamps.txt
 
   linux:
     needs: prepare
@@ -251,12 +262,16 @@ jobs:
           cd dist
           # (to be removed once somebody has played it on a Mac)
           printf '\n_The macOS version is built on Linux and has not been started on a real Mac yet. If it does not start, please open an issue._\n' >> notes.md
+          # (for programs: which rules it has)
+          { cat notes.md; echo; cat rules.txt; } > release.md
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
           sha256sum wusel-engine-* > SHA256SUMS
           cat SHA256SUMS
+          # (what the updater of an older version shows in the player's language)
+          cp history.json whats-new.json
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Wusel Engine $V" --notes-file notes.md \
-            wusel-engine-* SHA256SUMS
+            --title "Wusel Engine $V" --notes-file release.md \
+            wusel-engine-* SHA256SUMS whats-new.json
       - name: Publish on warpzone.gg
         env:
           WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
@@ -266,4 +281,4 @@ jobs:
             echo "no WARPZONE_PUBLISH_TOKEN (a fork): not published on warpzone.gg"
             exit 0
           fi
-          .github/scripts/publish-warpzone.sh "$V" dist/notes.md wz-dist
+          .github/scripts/publish-warpzone.sh "$V" dist/notes.md dist/stamps.txt wz-dist

@@ -91,12 +91,26 @@ impl Walker {
             target,
             flags,
             state: State::GoalCheck,
+            // (kept by `again`, else nothing)
+            retry: if self.state == State::Idle { self.retry } else { 0 },
             ..Default::default()
         };
     }
 
     pub fn stop(&mut self) {
         *self = Walker::default();
+    }
+
+    /// He is sent somewhere else, standing at `pos`. Whoever could not get on there does not
+    /// begin to wait anew: sent on again and again he would never look for a way round the others.
+    pub fn again(&mut self, pos: Pos) {
+        let retry = if self.next == Some(pos) { 0 } else { self.retry };
+        *self = Walker { retry, ..Walker::default() };
+    }
+
+    /// Whoever is in the way is about to go: this attempt does not count.
+    pub fn not_in_vain(&mut self) {
+        self.retry = self.retry.saturating_sub(1);
     }
 
     fn arrived_at(&self, pos: Pos) -> bool {

@@ -10,6 +10,7 @@
 //! play that one: they have its table in a part of the window ([`Beside`]).
 //! The scene runs the match, and the table borrows it like the views do.
 
+use crate::home::playback::Playback;
 use crate::savegame::Desk;
 use crate::scene::Scene;
 use crate::session::Session;
@@ -157,8 +158,6 @@ pub struct Beside {
     pub pointed: bool,
     /// Mouse buttons held: the pointer stays where it is.
     held: u32,
-    /// Milliseconds of the match that are to pass as fast as possible.
-    pub skip: f32,
 }
 
 impl Beside {
@@ -166,7 +165,7 @@ impl Beside {
     fn of(gpu: &crate::gpu::Gpu, format: wgpu::TextureFormat, scene: &mut Scene, seats: Vec<Seat>, first: bool, owned: Option<bool>) -> Result<Self> {
         let memory = scene.session.take_desk().memory;
         let play = Play::beside(gpu, format, &scene.session, scene.texture_set, &scene.flow.info.title, seats)?;
-        let mut beside = Self { play, first, primary: scene.uid, owned, pointed: owned == Some(true), held: 0, skip: 0.0 };
+        let mut beside = Self { play, first, primary: scene.uid, owned, pointed: owned == Some(true), held: 0 };
         beside.with(scene, |play, _| play.recall(&memory));
         Ok(beside)
     }
@@ -265,6 +264,8 @@ pub struct Screen {
     pub scene: Scene,
     pub views: Vec<View>,
     pub beside: Option<Beside>,
+    /// Of somebody who watches a replay.
+    pub bar: Option<Playback>,
 }
 
 impl Screen {
@@ -307,8 +308,13 @@ impl Screen {
         let network = session.is_multiplayer();
         let mut scene = Scene::of_player(gpu, format, session, first, texture_set, None, zoom, None)?;
         scene.init_flow(map.filter(|_| !network));
-        let more = if alone { &[] } else { players.get(1..).unwrap_or_default() };
+        // (those who watch a replay have no player: each begins with the whole map)
+        let watchers = if scene.session.is_replay() { vec![first; seats.len().saturating_sub(1)] } else { Vec::new() };
+        let more = if alone { &[] } else { players.get(1..).unwrap_or(&watchers) };
         let mut views = make_views(gpu, format, &scene, more, zoom);
+        if scene.session.is_replay() {
+            views.iter_mut().for_each(|v| v.scene.set_view(0));
+        }
         for s in std::iter::once(&mut scene).chain(views.iter_mut().map(|v| &mut v.scene)) {
             s.name = seats.iter().find(|p| p.player == Some(s.player)).map(|p| p.name.clone());
         }
@@ -323,16 +329,21 @@ impl Screen {
         };
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
-        Ok(Screen { scene, views, beside })
+        let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        Ok(Screen { scene, views, beside, bar })
     }
 
     pub fn advance(&mut self, ms: f32) {
-        advance(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
+        pass(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
     }
 
-    /// The table's part of a frame, see [`Beside::frame`].
+    /// The table's part of a frame, see [`Beside::frame`], and the bar's.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
-        let area = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1).table;
+        let Layout { views, table: area } = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1);
+        if let (Some(bar), Session::Replay(v)) = (&mut self.bar, &mut self.scene.session) {
+            bar.frame(v, dt, size);
+            look_along(&mut self.scene, &mut self.views, &views, bar.bottom(), dt);
+        }
         match (&mut self.beside, area) {
             (Some(b), Some(area)) => b.frame(&mut self.scene, dt, size, area),
             _ => Vec::new(),
@@ -348,6 +359,9 @@ impl Screen {
 
     pub fn render(&mut self, gpu: &crate::gpu::Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
         render(gpu, target, w, h, &mut self.scene, &mut self.views, self.beside.as_mut());
+        if let Some(bar) = &mut self.bar {
+            bar.render(gpu, target, (w, h));
+        }
     }
 }
 
@@ -365,6 +379,20 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
     desk
 }
 
+/// The time of a frame passes, and of what somebody skips (alone) as much as fits into the frame.
+pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
+    advance(primary, views, beside.as_deref_mut(), ms);
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
+    let tick = primary.session.running().tick_ms() as f32;
+    if primary.paused() || primary.frozen {
+        primary.skip = 0.0;
+    }
+    while primary.skip > 0.0 && !primary.hold && std::time::Instant::now() < until {
+        primary.skip -= tick * f32::from(primary.game_speed());
+        advance(primary, views, beside.as_deref_mut(), tick);
+    }
+}
+
 /// Advance the game, following it tick by tick in every view.
 pub fn advance(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
     let mut mils: Vec<(u8, &mut crate::mil_view::MilView)> =
@@ -373,6 +401,22 @@ pub fn advance(primary: &mut Scene, views: &mut [View], beside: Option<&mut Besi
         mils.extend(b.play.followers());
     }
     primary.advance_views(ms, &mut mils);
+}
+
+/// Somebody watches a replay: every view shows what they or those want whom they look along with.
+/// `below`: so far down the window the bar reaches.
+pub fn look_along(primary: &mut Scene, views: &mut [View], rects: &[[u32; 4]], below: f32, dt: f32) {
+    let into = |r: &[u32; 4]| (below - r[1] as f32).max(0.0);
+    for (i, rect) in rects.iter().enumerate() {
+        match i.checked_sub(1) {
+            None => primary.look_along(i, into(rect), dt),
+            Some(n) => {
+                if let Some(v) = views.get_mut(n) {
+                    with_session(primary, &mut v.scene, |s| s.look_along(i, into(rect), dt));
+                }
+            }
+        }
+    }
 }
 
 /// Draw every view into its part of the target.

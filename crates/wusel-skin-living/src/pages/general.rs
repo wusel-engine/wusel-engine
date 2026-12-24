@@ -48,7 +48,7 @@ fn sort(page: &Page) -> Sorted<'_> {
             (Body::Search { .. }, "say") => s.side.push(p),
             (Body::Pick(_) | Body::Search { .. }, _) => s.head.push(p),
             (Body::Explain(n), _) => s.help = Some(*n),
-            (Body::Story { .. }, _) => s.side.push(p),
+            (Body::Story { .. }, _) | (Body::Own(_), "story") => s.side.push(p),
             (Body::Options(_), "filter" | "rules" | "tribe") => s.filter.push(p),
             (Body::Items(l), "list") if !l.items.iter().any(|i| i.rank == Rank::Main) => s.centre.push(p),
             (Body::Items(l), "account" | "map") if l.items.len() == 1 => s.head.push(p),
@@ -84,6 +84,7 @@ pub fn general(page: &Page, room: &Room) -> Node {
     // a list and what is chosen in it: one of them is enough on a small screen
     let mut away = None;
     if !beside {
+        s.side.retain(|p| !p.opens_itself());
         hidden.append(&mut s.side);
         if s.centre.len() > 1
             && let Some(n) = s.centre.iter().position(|p| p.slot == "list")
@@ -123,7 +124,9 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let names = heading(page, if wide { across } else { across - 260.0 });
     let (mut inside, mut below, mut right) = (Vec::new(), Vec::new(), Vec::new());
     let name = about(&page.title, 68.0).max(about(&page.note, 25.0).min(across * 0.6));
-    let mut free = across - name - if wide { 420.0 } else { 300.0 };
+    // (the button for the list says what is chosen in it)
+    let list = |p: &&Part| if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)).map_or(0.0, |i| about(&i.name, 28.0) + 80.0) } else { 0.0 };
+    let mut free = across - name - away.as_ref().map_or(0.0, list) - if wide { 420.0 } else { 300.0 };
     for p in &s.head {
         free -= length(&p.body);
         if free > 0.0 {
@@ -135,6 +138,7 @@ pub fn general(page: &Page, room: &Room) -> Node {
             hidden.push(p);
         }
     }
+    let spare = free;
     if let Some(p) = away {
         right.push(away_button(p));
     }
@@ -161,7 +165,12 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let (rows, tabbed) = (tabs.len(), !tabs.is_empty());
     let kept = s.act.len();
     let mut top = Vec::new();
-    right.extend(rest(&hidden));
+    // one thing that leads on says where to, instead of a button that hides it
+    let on = match &hidden[..] {
+        [p] if p.slot == "more" => items(p).first().filter(|i| items(p).len() == 1 && about(&i.name, 28.0) + 20.0 < spare),
+        _ => None,
+    };
+    right.extend(on.map(word).or_else(|| rest(&hidden)));
     if wide {
         // the name on the map, the rest on the bank
         top.push(patch(names.gap(10.0)));
@@ -335,11 +344,18 @@ fn pegs(some: &[(&str, &Item)], most: usize) -> Vec<Node> {
     out
 }
 
+/// How wide a field in the head of a page is: the one to search in as wide as what is said in it.
+fn field_w(of: Id, hint: &str, room: &Room) -> f32 {
+    let (least, most) = if room.w < 1100.0 { (260.0, 380.0) } else { (340.0, 480.0) };
+    if of == id("search") { (about(hint, 28.0) + 150.0).clamp(least, most) } else { least }
+}
+
 /// About how wide it is in the head of a page.
 pub(super) fn length(b: &Body) -> f32 {
     match b {
         // tabs have the pictures of two buttons beside them
         Body::Pick(k) => k.names.iter().map(|n| about(n, 28.0) + 44.0).sum::<f32>() + about(&k.name, 28.0) + if k.tabs { 150.0 } else { 60.0 },
+        Body::Search { id: of, hint, .. } if *of == id("search") => (about(hint, 28.0) + 140.0).clamp(330.0, 470.0),
         Body::Search { .. } => 330.0,
         Body::Items(l) => {
             let words = |i: &Item| about(&i.name, 28.0).max(Some(about(&i.note, 25.0)).filter(|w| *w <= 400.0).unwrap_or(0.0));
@@ -389,8 +405,7 @@ fn fills(p: &Part) -> bool {
 fn small(p: &Part, room: &Room) -> Node {
     match &p.body {
         Body::Search { id, text, hint } => {
-            let wide = if room.w < 1100.0 { 260.0 } else { 340.0 };
-            let n = field(text, hint, 40).id(*id).width(Len::Units(wide));
+            let n = field(text, hint, 40).id(*id).width(Len::Units(field_w(*id, hint, room)));
             if p.slot == "search" { n.key(Action::Search) } else { n }
         }
         Body::Pick(k) => wusel_ui::skin::pick(k),
@@ -459,6 +474,7 @@ fn story(key: Id, name: &str, text: &str, pic: Option<wusel_ui::draw::Pic>, page
 fn beside_it(page: &Page, p: &Part, room: (&Room, f32)) -> Node {
     match &p.body {
         Body::Search { id, text, hint } => field(text, hint, 120).id(*id).wide(),
+        Body::Own(f) => f(&Room { w: room.1, ..*room.0 }).fill(),
         _ => body(page, p, room, false),
     }
 }

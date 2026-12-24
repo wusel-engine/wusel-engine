@@ -57,6 +57,9 @@ impl Home {
 
     /// An answer from the pages.
     pub(super) fn answered(&mut self, id: &str, answer: usize) {
+        if id == super::release::BY_HAND {
+            return self.release_starts();
+        }
         if let Some(q) = self.question.take_if(|q| q.id == id) {
             self.answer = in_order(&q).nth(answer).map(|c| (q.id, c.answer));
         }
@@ -85,7 +88,7 @@ impl Home {
         // everything that is the player's is another one's now
         let w = &mut self.menu.world;
         (w.options, w.numbers, w.progress) = (gather::options(), gather::numbers(w.language), super::progress());
-        (w.presets, w.preset) = gather::presets();
+        gather::presets(w);
         w.campaign_preset = settings::get().campaign_preset.min(2).into();
         w.online.account = gather::account();
         if let Some(p) = w.people.iter_mut().find(|p| p.seat == 0) {

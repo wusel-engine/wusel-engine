@@ -4,7 +4,8 @@
 use wusel_game::game::Game;
 use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
-use wusel_match::{Match, Order};
+use wusel_match::cheats::Said;
+use wusel_match::{GameId, Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{DynLink, LinkEvent};
 
@@ -18,6 +19,8 @@ pub enum Session {
         crew: Crew,
         /// What the savegame had for the screen, until that takes it.
         desk: Desk,
+        /// What they have written to themselves.
+        chat: Vec<(String, String)>,
     },
     Host(Box<Host<DynLink>>),
     Guest(Box<GuestSession<DynLink>>),
@@ -29,19 +32,25 @@ pub enum Session {
 impl Session {
     /// A match on this machine alone.
     pub fn local(game: Match, me: u8) -> Session {
-        Session::Local { game: Box::new(game), pending: Vec::new(), me, crew: Crew::default(), desk: Desk::default() }
+        Session::alone(game, me, Crew::default(), Desk::default())
     }
 
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
         let desk = Desk { people: saved.people(), ..saved.desk };
-        Session::Local { game: Box::new(saved.game), pending: Vec::new(), me, crew: saved.crew, desk }
+        Session::alone(saved.game, me, saved.crew, desk)
+    }
+
+    fn alone(mut game: Match, me: u8, crew: Crew, desk: Desk) -> Session {
+        game.play_alone(true);
+        Session::Local { game: Box::new(game), pending: Vec::new(), me, crew, desk, chat: Vec::new() }
     }
 
     /// Another match in place of the running one. False in a network game.
     pub fn replace(&mut self, saved: Loaded) -> bool {
         let Session::Local { game, pending, crew, desk, .. } = self else { return false };
         **game = saved.game;
+        game.play_alone(true);
         (*crew, *desk) = (saved.crew, saved.desk);
         pending.clear();
         true
@@ -77,9 +86,19 @@ impl Session {
         }
     }
 
+    /// What a computer player tells about its plans; `None`: it does not think at this machine.
+    pub fn plans(&self, player: u8) -> Option<Vec<String>> {
+        match self {
+            Session::Local { game, crew, .. } => crew.plans(player, game),
+            Session::Host(h) => h.crew.plans(player, &h.game),
+            Session::Guest(_) | Session::Replay(_) => None,
+        }
+    }
+
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
-            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Local { .. } => None,
+            Session::Replay(v) => v.room.as_mut().map(|r| r.link()),
             Session::Host(h) => Some(&mut h.transport),
             Session::Guest(g) => Some(&mut g.transport),
         }
@@ -118,7 +137,7 @@ impl Session {
     pub fn running(&self) -> &Match {
         match self {
             Session::Local { game, .. } => game,
-            Session::Replay(v) => &v.sim.game,
+            Session::Replay(v) => v.game(),
             Session::Host(h) => &h.game,
             Session::Guest(g) => g.game.as_ref().expect("guest has a game"),
         }
@@ -128,7 +147,7 @@ impl Session {
     pub fn running_mut(&mut self) -> Option<&mut Match> {
         match self {
             Session::Local { game, .. } => Some(game),
-            Session::Replay(v) => Some(&mut v.sim.game),
+            Session::Replay(v) => Some(v.game_mut()),
             Session::Host(h) => Some(&mut h.game),
             Session::Guest(g) => g.game.as_mut(),
         }
@@ -150,7 +169,7 @@ impl Session {
     pub fn player(&self) -> u8 {
         match self {
             Session::Local { me, .. } => *me,
-            Session::Replay(v) => v.view.max(1),
+            Session::Replay(v) => v.view().max(1),
             Session::Host(h) => h.player,
             Session::Guest(g) => g.player,
         }
@@ -164,11 +183,18 @@ impl Session {
         self.local_players().into_iter().find(own).unwrap_or_else(|| self.player())
     }
 
+    /// Whoever plays alone goes on as another player, as a cheat of the original has it.
+    pub fn play_as(&mut self, player: u8) {
+        if let Session::Local { me, .. } = self {
+            *me = player;
+        }
+    }
+
     /// The players of this machine's people, 0 for who watches.
     pub fn local_players(&self) -> Vec<u8> {
         match self {
             Session::Local { me, .. } => vec![*me],
-            Session::Replay(v) => vec![v.view],
+            Session::Replay(v) => v.views.clone(),
             Session::Host(h) => h.players.clone(),
             Session::Guest(g) => g.players.clone(),
         }
@@ -209,7 +235,16 @@ impl Session {
     /// commands it ran (client state that follows the game tick by tick:
     /// fog, cosmetic events, the replay recording).
     pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
-        *acc += ms.min(1000.0);
+        let (began, mut ticks) = (std::time::Instant::now(), 0);
+        self.go_on(ms, acc, |m, orders| {
+            ticks += 1;
+            crate::debug_view::ticked(m);
+            on_tick(m, orders);
+        });
+        crate::debug_view::ran(began, ticks);
+    }
+
+    fn go_on(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
@@ -217,6 +252,10 @@ impl Session {
         let Some(running) = self.running_mut() else { return };
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;
+        // (whoever watches has a speed of their own)
+        if !matches!(self, Session::Replay(_)) {
+            *acc += ms.min(1000.0);
+        }
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
             Session::Local { game, pending, crew, .. } => {
@@ -330,7 +369,7 @@ impl Session {
     /// One-line network status for the window title.
     pub fn status(&mut self) -> String {
         match self {
-            Session::Replay(v) if v.is_live() => format!(" — spectating, desyncs {}{}", v.desyncs(), if v.ended { ", ended" } else { "" }),
+            Session::Replay(v) if v.is_live() => format!(" — spectating, desyncs {}{}", v.desyncs(), if v.ended() { ", ended" } else { "" }),
             Session::Local { .. } | Session::Replay(_) => String::new(),
             Session::Host(h) => {
                 let lagging = h.lagging();
@@ -401,8 +440,22 @@ impl Session {
         }
     }
 
+    /// The number of the network match.
+    pub fn token(&self) -> Option<u64> {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Host(h) => Some(h.token),
+            Session::Guest(g) => g.roster.as_ref().map(|r| r.token),
+        }
+    }
+
     pub fn is_multiplayer(&self) -> bool {
         !matches!(self, Session::Local { .. } | Session::Replay(_))
+    }
+
+    /// Others are there, and it goes on while this machine does something else.
+    pub fn is_shared(&self) -> bool {
+        self.is_multiplayer() || matches!(self, Session::Replay(v) if v.room.is_some())
     }
 
     pub fn is_replay(&self) -> bool {
@@ -430,20 +483,34 @@ impl Session {
         }
     }
 
-    /// Chat line from us to everybody.
+    /// Chat line from us to everybody, or a cheat of the original where the match allows them.
     pub fn say(&mut self, text: &str) {
+        if let Session::Replay(v) = self {
+            return v.room.iter_mut().for_each(|r| r.say(text));
+        }
+        let (me, m) = (self.player(), self.running());
+        match m.cheats().read(m.game_of(me), me, text) {
+            Said::Cheat(trick) => return self.command(me, Order::Cheat(trick)),
+            Said::Nothing => return,
+            Said::Chat => {}
+        }
         match self {
-            Session::Local { .. } | Session::Replay(_) => {}
+            Session::Local { chat, .. } => chat.push((crate::platform::get().player_name(), text.to_owned())),
+            Session::Replay(_) => {}
             Session::Host(h) => h.say(text),
             Session::Guest(g) => g.say(text),
         }
     }
 
-    /// Free-text chat runs only in private rooms.
+    /// Free-text chat runs only in private rooms. Settlers IV has the line for whoever plays
+    /// alone, too: its cheats are typed there.
     pub fn chat_allowed(&self) -> bool {
         use wusel_net::transport::Transport;
         match self {
-            Session::Local { .. } | Session::Replay(_) => false,
+            Session::Local { game, me, .. } => {
+                game.game_of(*me) == GameId::S4 && game.s4().is_some_and(|g| !g.script.setup.tutorial)
+            }
+            Session::Replay(v) => v.room.as_ref().is_some_and(|r| r.may_chat()),
             Session::Host(h) => h.transport.chat_allowed(),
             Session::Guest(g) => g.transport.chat_allowed(),
         }
@@ -452,7 +519,8 @@ impl Session {
     /// Chat so far: (sender, text).
     pub fn chat(&self) -> &[(String, String)] {
         match self {
-            Session::Local { .. } | Session::Replay(_) => &[],
+            Session::Local { chat, .. } => chat,
+            Session::Replay(v) => v.room.as_ref().map_or(&[], |r| r.chat()),
             Session::Host(h) => &h.chat,
             Session::Guest(g) => &g.chat,
         }
@@ -493,7 +561,7 @@ impl Session {
         }
         match self {
             Session::Local { .. } => crate::savegame::trouble(),
-            Session::Replay(_) => None,
+            Session::Replay(v) => v.banner(),
             Session::Host(h) => {
                 let w = h.waiting_for();
                 // short hiccups are normal; only say something after a second

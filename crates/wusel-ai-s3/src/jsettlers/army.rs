@@ -150,6 +150,9 @@ impl Mind {
 
     /// Everybody against whoever has come.
     fn defend(&self, s: &Scene, troops: &mut Troops, commands: &mut Vec<Command>) {
+        if s.v.reader().peace() {
+            return;
+        }
         let enemy = s.v.reader().invaders(s.v.me()).find(|m| s.v.sees(m.pos));
         if let Some(enemy) = enemy {
             troops.send_all(enemy.pos, commands);
@@ -162,7 +165,7 @@ impl Mind {
         let wounded = self.patients.len() as u32;
         let ready = troops.free.len() as u32;
         self.attacks = false;
-        if !has_all || ready == 0 || 2 * wounded > ready {
+        if !has_all || ready == 0 || 2 * wounded > ready || s.v.reader().waits_for_war() {
             return;
         }
         let mut enemies: Vec<(u32, u8)> = s.v.enemies().map(|p| (s.v.soldiers_of(p), p)).collect();

@@ -5,7 +5,7 @@
 
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
-use crate::options::{may_switch_pictures, on, value};
+use crate::options::{may_open_chains, may_switch_pictures, on, value};
 use crate::savegame;
 use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
@@ -17,7 +17,7 @@ use wusel_looks::guise::Guise;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, Folders, PadStyle, Places};
 use wusel_play_wl::table as play;
-use wusel_play_wl::{self as wl, Beside, Who};
+use wusel_play_wl::{self as wl, Beside, MapLook, Who};
 use wusel_players::marks::Mark;
 use wusel_sound::speaker::Settings as Levels;
 use wusel_sound::wl::{Speaker, Wanted, pieces};
@@ -27,6 +27,8 @@ pub struct Screen {
     people: Vec<Seat>,
     /// The tick whose news were shown last.
     seen: u32,
+    /// Somebody looks at another player ([`Table::watch`]).
+    open: bool,
     /// Only when there is a window.
     speaker: Option<Speaker>,
     /// Seconds until the volumes of the settings are looked at again.
@@ -47,11 +49,18 @@ pub(crate) fn open(
     let own = files::widelands_with(m.scenario()).map_err(|e| anyhow!(e))?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let others = Folders { two: files::folder(GameId::S2), three: files::folder(GameId::S3), four: files::folder(GameId::S4) };
-    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others };
+    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others, map: map_look(m, state.ground.size.count()) };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
     let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
     table.input.set_phone(crate::touch::is_phone());
     Ok(table)
+}
+
+/// On a map of Settlers II: what it looks like with that game's pictures.
+fn map_look(m: &Match, nodes: usize) -> Option<MapLook> {
+    let scenery = m.scenery();
+    let triangles = scenery.triangles(nodes)?.to_vec();
+    Some(MapLook { landscape: scenery.landscape(), triangles, objects: scenery.objects().collect() })
 }
 
 impl Land for play::Table {
@@ -82,7 +91,7 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), speaker: None, levels_in: 0.0, left: false })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), open: false, speaker: None, levels_in: 0.0, left: false })
     }
 
     /// The volumes of the settings, for the speaker.
@@ -100,7 +109,8 @@ impl Screen {
     fn translate(&mut self, out: wl::Out) -> Option<Out> {
         Some(match out {
             wl::Out::Order { player, order } => Out::Order(player, Order::Wl(order)),
-            wl::Out::Signal { player, what, at } => Out::Order(player, Order::Signal { signal: of_action(what)?, at: at.into() }),
+            wl::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            wl::Out::Before { seat, act } => Out::Bar(seat, act),
             wl::Out::Say { seat, text, team } => {
                 if team {
                     // everybody would read it
@@ -115,6 +125,7 @@ impl Screen {
             }
             wl::Out::Pause(on) => Out::Pause(on),
             wl::Out::Speed(speed) => Out::Speed(speed),
+            wl::Out::SkipMinute => Out::Skip(60_000.0),
             wl::Out::Save => Out::Save(String::new()),
             wl::Out::Load => {
                 let newest = savegame::list_matches().into_iter().find(|(_, head, _)| head.has(GameId::Wl));
@@ -125,6 +136,7 @@ impl Screen {
                 Out::Load(path)
             }
             wl::Out::Settings => Out::Settings,
+            wl::Out::Chains { player, house, area } => Out::Chains { player, house, area },
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
@@ -239,10 +251,23 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>) {
-        let (Some(state), Some(one)) = (m.wl(), self.people.first_mut()) else { return };
-        one.player = player;
-        self.table.set_seats(state, vec![wl::Seat { player, name: one.name.clone() }]);
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
+        self.open = open;
+        self.table.open_land(open);
+        let Some(state) = m.wl() else { return };
+        for (one, player) in self.people.iter_mut().zip(players) {
+            one.player = *player;
+        }
+        let seat = |s: &Seat| wl::Seat { player: s.player, name: s.name.clone() };
+        self.table.set_seats(state, self.people.iter().map(seat).collect());
+    }
+
+    fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.table.set_before(all);
+    }
+
+    fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        self.table.look_at(seat, camera);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {
@@ -255,7 +280,8 @@ impl Table for Screen {
 
     fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out> {
         let Some(state) = m.wl() else { return Vec::new() };
-        for r in m.refused(self.seen) {
+        // (whoever looks at another player gave none of these orders)
+        for r in m.refused(self.seen).filter(|_| !self.open) {
             self.table.refused(r.player, &tr!("order-refused"));
         }
         self.table.client().diary = m.diary().clone();
@@ -320,6 +346,10 @@ impl Table for Screen {
         self.table.banner(text);
     }
 
+    fn blind(&mut self, on: bool) {
+        self.table.blind(on);
+    }
+
     fn mute(&mut self, on: bool) {
         if let Some(speaker) = &mut self.speaker {
             speaker.mute(on);
@@ -378,11 +408,8 @@ pub(crate) fn kept() -> BTreeMap<String, String> {
 fn keep(name: String, text: String) -> Result<()> {
     let mut all = kept();
     all.insert(name, text);
-    let folder = crate::platform::get().save_dir();
-    std::fs::create_dir_all(&folder)?;
-    let (new, path) = (folder.join(format!("{KEPT}.new")), folder.join(KEPT));
-    std::fs::write(&new, serde_json::to_string_pretty(&all)?)?;
-    Ok(std::fs::rename(new, path)?)
+    let path = crate::platform::get().save_dir().join(KEPT);
+    Ok(wusel_files::replace(&path, serde_json::to_string_pretty(&all)?.as_bytes())?)
 }
 
 /// Whose pictures a tribe has, by its name in the data.
@@ -411,10 +438,14 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        chains: may_open_chains().then(|| tr!("ui-chains")),
+        keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
+        sharpen: crate::options::sharpen(),
+        pointer_size: crate::cursor::percent() as f32 / 100.0,
         ..wl::Options::vanilla()
     }
 }

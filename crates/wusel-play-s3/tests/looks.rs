@@ -177,6 +177,35 @@ fn a_key_and_a_button() {
     assert_eq!(asked(&mut desk), 0);
 }
 
+/// The key for the production chains leads to the building that is selected.
+#[test]
+fn the_production_chains() {
+    let with = |chains| {
+        let mut options = options();
+        options.ui.chains = chains;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, with(true), &[]) else { return };
+    let asked = |desk: &mut Desk| -> Vec<Option<String>> {
+        let chains = |o| if let Out::Chains { house, .. } = o { Some(house) } else { None };
+        std::mem::take(&mut desk.outs).into_iter().filter_map(chains).collect()
+    };
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [None]);
+    let own = desk.state.buildings.iter().find(|b| b.player == 0 && b.is_finished()).map(|b| (b.id, b.kind.name().to_string()));
+    let (id, name) = own.expect("a building");
+    desk.table.place_mut(0).me.selection.choose_building(id);
+    desk.wait(0.1);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [Some(name)]);
+
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), []);
+}
+
 /// The way to the settings: a key and a button as the option says, for fingers the button.
 #[test]
 fn the_settings() {
@@ -189,9 +218,17 @@ fn the_settings() {
         options
     };
     let state = desk.state.clone();
-    desk.table.set_options(&state, with(true, false));
+    // (with the keys of the original F11 is still free in this game)
+    let mut original = with(true, false);
+    original.keys = Default::default();
+    desk.table.set_options(&state, original);
     asked(&mut desk);
     desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.set_options(&state, with(true, false));
+    desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 0);
+    desk.key_with(Key::ShiftLeft, Key::F12);
     assert_eq!(asked(&mut desk), 1);
     desk.table.place_mut(0).show(Page::System);
     desk.wait(0.5);
@@ -218,7 +255,7 @@ fn the_settings() {
     desk.table.set_options(&state, with(false, true));
     desk.wait(0.1);
     assert!(!desk.has_control(0, button), "the mouse has no button of its own");
-    desk.key(Key::F11);
+    desk.key_with(Key::ShiftLeft, Key::F12);
     assert_eq!(asked(&mut desk), 0);
     desk.tap((800.0, 650.0));
     desk.table.place_mut(0).show(Page::System);

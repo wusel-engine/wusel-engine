@@ -65,7 +65,7 @@ impl Game {
             .iter()
             .filter_map(|(&id, k)| {
                 let e = self.entities.get(id)?;
-                (e.alive && e.uid == k.uid && self.enemies(owner, e.owner))
+                (e.alive && e.uid == k.uid && self.at_war(owner, e.owner))
                     .then(|| (e.pos.dist(pos), id))
             })
             .filter(|&(d, _)| d <= max)
@@ -79,7 +79,7 @@ impl Game {
         }
         let k = self.dark.kopters.get_mut(&id).unwrap();
         k.dest = Some(to);
-        self.sched.register(id, 1);
+        self.heed(id);
     }
 
     /// Order units (and slaves) into a manakopter: those close enough board

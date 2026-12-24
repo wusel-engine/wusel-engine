@@ -12,7 +12,7 @@ use wusel_match::{
     ai::Cheat,
     setup::{Tribe, Wish},
 };
-use wusel_menu::{KINDS, Menu, Out, Question, sample, words, world::*};
+use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
 use wusel_ui::{
     page::{Body, Cell, Value},
     screen::Screen,
@@ -79,7 +79,12 @@ fn the_news_of_all_versions() {
     d.show("news");
     d.wait(0.5);
     // two versions since the last time: both at once
-    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    assert!(d.reads("2 new versions") && d.reads("2 versions since the last time") && d.reads("One menu for all games."));
+    // which are new is said in a word, not by a sign that pushes the day away
+    assert!(d.reads("0.2.41 · new") && !d.reads("0.2.9 · new"));
+    let shown = d.menu.shown();
+    let list = shown.parts.iter().find_map(|p| if let ("list", wusel_ui::page::Body::Items(l)) = (p.slot, &p.body) { Some(l.clone()) } else { None }).unwrap();
+    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..].iter().all(|i| &*i.note == "24.12.2026"));
     let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
     assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
     assert!(dots(&d).is_some());
@@ -94,11 +99,11 @@ fn the_news_of_all_versions() {
     d.show("start");
     d.wait(0.5);
     assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
-    d.show("options");
+    d.show("advanced");
     d.wait(0.5);
     d.click("news");
     assert_eq!(d.menu.page(), "news");
-    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+    assert!(d.reads("Version 0.3.0") && !d.reads("2 versions since the last time"));
 }
 
 /// With a controller the button beside a list takes what is shown there; a mouse on its way to
@@ -131,6 +136,15 @@ fn what_is_shown_is_taken() {
     d.wait(0.5);
     assert_eq!(d.menu.page(), "free");
     assert!(d.reads(&taken), "{taken}");
+    // the buttons beside the presets are about the one people are at, too
+    d.show("presets");
+    d.wait(0.5);
+    let first = named(&d).0;
+    d.push(1, B::Up);
+    d.wait(0.5);
+    let (shown, taken) = named(&d);
+    assert_eq!(shown, taken);
+    assert_ne!(first, taken, "another preset");
 
     let mut d = desk(sample::full());
     d.show("maps");
@@ -333,9 +347,9 @@ fn a_preset_as_text() {
     assert_eq!((p.name.as_str(), p.values["zoom"], p.base), ("Friday evening", 5, 1));
     assert_eq!(p.numbers["s4"].0.len(), 2);
     assert_eq!(p.unknown["values"]["hints"], serde_json::json!(false));
-    // and what was not known here goes on to the next
+    // and what was not known or not possible here goes on to the next
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselPreset3-") && d.client.clipboard != text);
+    assert_eq!(d.client.clipboard, text);
     let shared = wusel_share::find(&d.client.clipboard).unwrap();
     assert_eq!(shared.data["values"]["hints"], serde_json::json!(false));
 
@@ -358,7 +372,7 @@ fn an_option_belongs_to_a_preset() {
     d.show("options");
     d.click("opt:hd");
     assert_eq!((d.menu.world.presets.len(), d.menu.world.preset), (4, 3));
-    assert_eq!(d.menu.world.presets[3].values["hd"], 0);
+    assert_eq!((d.menu.world.presets[3].values["hd"], d.menu.world.presets[3].id.as_str()), (0, "changed-vanilla-plus"));
     assert!(d.reads("Vanilla+, changed"));
     // it is saved with the change before it is used: what is not there yet cannot be used
     let done = &d.client.done;
@@ -372,6 +386,468 @@ fn an_option_belongs_to_a_preset() {
     d.say("opt:music", What::Slide(20.0));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 20 } if key == "music")), 1);
     assert_eq!(d.menu.world.presets.len(), 4);
+    d.say("search", What::Text(String::new()));
+    // another change of the same built-in one takes the place of the first, which can be brought back
+    d.menu.world.preset = 1;
+    d.say("opt:repeat", What::Switch(false));
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.preset, w.deleted.len()), (4, 3, 1));
+    assert!(w.presets[3].values.contains_key("repeat") && !w.presets[3].values.contains_key("hd"));
+    assert!(w.deleted[0].values.contains_key("hd") && w.deleted[0].id.starts_with("changed-vanilla-plus-"));
+    // brought back it is the changed version again: there is never a second one
+    d.show("presets");
+    let tabs = match d.menu.shown().part("tabs") {
+        Some(Body::Pick(k)) => k.names.len(),
+        _ => 0,
+    };
+    // (the last one: what was deleted)
+    d.say("which", What::Choose(tabs - 1));
+    assert_eq!(rows(&d), ["Vanilla+, changed"]);
+    d.say("restore", What::Press);
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.deleted.len(), w.presets[3].id.as_str()), (4, 1, "changed-vanilla-plus"));
+    assert!(w.presets[3].values.contains_key("hd") && w.deleted[0].values.contains_key("repeat"));
+    d.show("options");
+    // with a name it is a preset like any other, and the next change makes a new copy
+    d.show("presets");
+    other(&mut d, RENAME);
+    type_name(&mut d, "Quick ones");
+    d.menu.world.preset = 1;
+    d.show("options");
+    d.say("opt:hd", What::Switch(false));
+    let w = &d.menu.world;
+    let ids: Vec<(&str, &str)> = w.presets[3..].iter().map(|p| (p.name.as_str(), if p.id.starts_with("own-") { "own" } else { p.id.as_str() })).collect();
+    assert_eq!(ids, [("Quick ones", "own"), ("Vanilla+, changed", "changed-vanilla-plus")]);
+    // whoever takes the change back has the built-in one again
+    let gone = w.deleted.len();
+    d.say("opt:hd", What::Switch(true));
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.preset, w.deleted.len()), (4, 1, gone));
+    // and there is one way back for all changes at once, which can be undone
+    d.say("opt:hd", What::Switch(false));
+    d.say("opt:repeat", What::Switch(false));
+    assert_eq!(d.menu.world.presets[d.menu.world.preset].values.len(), 2);
+    d.say("reset", What::Press);
+    let w = &d.menu.world;
+    assert!(!d.ui.is_open("message"));
+    assert_eq!((w.presets.len(), w.preset, w.deleted.len()), (4, 1, gone + 1));
+    d.show("presets");
+    d.say("undo", What::Press);
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.presets[w.preset].values.len(), w.deleted.len()), (5, 2, gone));
+}
+
+/// A name into the question that is open.
+fn type_name(d: &mut Desk, name: &str) {
+    assert!(d.ui.is_open("message"), "it asks for a name");
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "message".into(), id: "text".into(), index: 0, what: What::Text(name.into()) });
+    d.click("answer:1");
+}
+
+/// In the sheet over the page.
+fn over(d: &mut Desk, name: &str, what: What) {
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "behind".into(), id: name.into(), index: 0, what });
+    d.wait(0.2);
+}
+
+/// Something from the list behind "More…".
+fn other(d: &mut Desk, n: usize) {
+    d.click("other");
+    d.click(&format!("choice:{n}"));
+}
+const RENAME: usize = 1;
+const COMPARE: usize = 3;
+const DELETE: usize = 4;
+const SEVERAL: usize = 5;
+/// With several of them marked.
+const GROUP_ALL: usize = 1;
+
+fn rows(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    let Some(Body::Items(l)) = page.part("list") else { return Vec::new() };
+    l.items.iter().map(|i| i.name.to_string()).collect()
+}
+
+/// The arrows know a few presets, the name next to them opens all.
+#[test]
+fn a_preset_of_thousands() {
+    let mut w = sample::many();
+    w.preset = 1;
+    let mut d = desk(w);
+    d.show("numbers");
+    let page = d.menu.shown();
+    let Some(Body::Pick(few)) = page.part("preset") else { panic!("no preset") };
+    assert!((8..=24).contains(&few.names.len()), "{:?}", few.names);
+    assert_eq!(few.names[..3].iter().map(|n| n.to_string()).collect::<Vec<_>>(), ["Vanilla", "Vanilla+", "Recommended"]);
+    let at = |d: &Desk| d.menu.world.presets[d.menu.world.preset].name.clone();
+    d.say("preset", What::Choose(5));
+    let starred = at(&d);
+    assert_eq!(starred, few.names[5].to_string());
+    // all of them, with what they are
+    d.say("preset", What::Press);
+    assert_eq!(d.menu.page(), "preset");
+    assert_eq!(rows(&d).len(), 2004);
+    // by the letters of the name, of the author, and of what it changes
+    d.say("search", What::Text("zebra 101".into()));
+    assert_eq!(rows(&d), ["Zebra 101"]);
+    d.say("search", What::Text("somebody wide".into()));
+    let found = rows(&d);
+    assert!(found.len() > 20 && found.iter().all(|n| n.starts_with("Wide land")), "{found:?}");
+    d.say("search", What::Text("wide land zoom".into()));
+    let found = rows(&d);
+    assert!((20..180).contains(&found.len()) && found.iter().all(|n| n.starts_with("Wide land")), "{found:?}");
+    d.say("search", What::Text("wide land 28".into()));
+    assert!(rows(&d).len() < 4 && rows(&d)[0] == "Wide land 28", "{:?}", rows(&d));
+    let id = d.menu.shown().parts.iter().find_map(|p| if let Body::Items(l) = &p.body { Some(d.menu.name_of(l.items[0].id).to_string()) } else { None }).unwrap();
+    d.click(&id);
+    assert_eq!((d.menu.page(), at(&d).as_str()), ("numbers", "Wide land 28"));
+    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(p) if *p == id["preset:".len()..])), 1);
+    // what was used last is at hand now
+    let page = d.menu.shown();
+    let Some(Body::Pick(few)) = page.part("preset") else { panic!("no preset") };
+    assert!(few.names.iter().any(|n| **n == *starred) && *few.names[few.at] == *"Wide land 28");
+    // the same behind the line among the options
+    d.show("options");
+    assert!(d.reads("Wide land 28"));
+    d.say("preset", What::Press);
+    assert_eq!(d.menu.page(), "preset");
+    d.say("which", What::Choose(1));
+    assert_eq!(rows(&d), ["Vanilla", "Vanilla+", "Recommended"]);
+    d.click("preset:recommended");
+    assert_eq!((d.menu.page(), d.menu.world.preset), ("options", 2));
+    // a group
+    d.say("preset", What::Press);
+    d.say("which", What::Choose(0));
+    d.say("filter:group", What::Press);
+    d.click("choice:2");
+    assert!((60..=100).contains(&rows(&d).len()), "{}", rows(&d).len());
+    // order and filters lie over the page, and stay until somebody has seen enough
+    d.show("presets");
+    d.click("filters");
+    over(&mut d, "filter:base", What::Choose(1));
+    over(&mut d, "filter:order", What::Choose(2));
+    assert!(d.ui.is_open("behind"));
+    let (page, w) = (d.menu.shown(), &d.menu.world);
+    let Some(Body::Items(l)) = page.part("list") else { panic!("no list") };
+    let of = |i: &wusel_ui::page::Item| w.presets.iter().find(|p| format!("preset:{}", p.id) == *d.menu.name_of(i.id)).unwrap();
+    assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
+    assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
+    d.click("unfilter");
+    assert_eq!(rows(&d).len(), 2004);
+    // a group is found there as well, and what can be done with it
+    over(&mut d, "filter:group", What::Press);
+    d.click("choice:2");
+    assert!((60..=100).contains(&rows(&d).len()) && d.ui.is_open("behind"));
+    assert!(d.at("group-share").is_some());
+    over(&mut d, "", What::Back);
+    assert!(!d.ui.is_open("behind") && d.menu.page() == "presets");
+    assert!(d.reads("Testing"), "the page says which one it is");
+}
+
+/// With a controller alone: to the letter one looks for, a star, and take it.
+#[test]
+fn a_preset_with_a_controller() {
+    let mut d = desk(sample::many());
+    d.plug_pad(1);
+    d.show("preset");
+    d.menu.world.preset = 0;
+    d.menu.refresh(&mut d.ui);
+    d.ui.focus(0, "preset-choice", 0);
+    d.wait(0.3);
+    // the triggers go from letter to letter, and held down the list goes faster and faster
+    for _ in 0..8 {
+        d.push(1, B::RightTrigger);
+        d.wait(0.2);
+    }
+    d.hold(1, B::Down, 3.0);
+    let at = d.ui.focused(0).map_or(0, |f| f.index);
+    let name = rows(&d)[at].clone();
+    assert!(at > 1000, "only at row {at}, {name}");
+    d.push(1, B::South);
+    d.wait(0.3);
+    let w = &d.menu.world;
+    assert_eq!((d.menu.page(), w.presets[w.preset].name.as_str()), ("start", name.as_str()));
+}
+
+#[test]
+fn many_presets_at_once() {
+    let mut d = desk(sample::many());
+    d.show("presets");
+    let count = |d: &Desk| d.menu.world.presets.len();
+    let before = count(&d);
+    d.say("search", What::Text("long winter".into()));
+    let found = rows(&d).len();
+    assert!(found > 100);
+    other(&mut d, SEVERAL);
+    d.click("all");
+    assert!(d.reads(&found.to_string()));
+    other(&mut d, GROUP_ALL);
+    // (below the four groups there are)
+    d.click("choice:4");
+    type_name(&mut d, "Snow");
+    let snow = |d: &Desk| d.menu.world.presets.iter().filter(|p| p.mark.groups.iter().any(|g| g == "Snow")).count();
+    assert_eq!(snow(&d), found);
+    // away with them, without a question, and back
+    d.click("delete");
+    assert_eq!((count(&d), d.menu.world.deleted.len()), (before - found, found));
+    assert_eq!(d.asked(|o| matches!(o, Out::DeletePreset { kept: Some(_), .. })), found);
+    d.click("undo");
+    assert_eq!((count(&d), snow(&d), d.menu.world.deleted.len()), (before, found, 0));
+    assert_eq!(d.asked(|o| matches!(o, Out::RestorePreset { .. })), found);
+    // a whole group as one text
+    d.show("presets");
+    d.say("search", What::Text(String::new()));
+    d.click("filters");
+    over(&mut d, "filter:group", What::Press);
+    // (all, friends, snow, …)
+    d.click("choice:2");
+    assert_eq!(rows(&d).len(), found);
+    d.click("group-share");
+    let text = d.client.clipboard.clone();
+    assert_eq!(text.matches("WuselPreset3-").count(), found);
+    // whoever has them all is told so
+    d.say("paste", What::Press);
+    d.wait(0.3);
+    assert!(d.ui.is_open("message"));
+    d.click("answer:0");
+    assert_eq!(count(&d), before);
+    // somebody else gets them as a group; what is there twice comes once
+    let mut e = desk(sample::full());
+    e.client.clipboard = format!("Hello!\n{text}\nHave fun with them\n{text}");
+    e.show("presets");
+    e.say("paste", What::Press);
+    e.wait(0.3);
+    assert!(e.ui.is_open("message") && count(&e) == 4, "it asks first");
+    e.click("answer:1");
+    let new = count(&e) - 4;
+    assert!(new > found / 2 && new <= found, "{new} of {found}");
+    assert_eq!(snow(&e), new);
+    assert!(e.menu.world.presets[4..].iter().all(|p| p.mark.received && !p.name.is_empty()));
+    assert_eq!(rows(&e).len(), new);
+    // another name for the group, and no group
+    d.say("group-rename", What::Press);
+    type_name(&mut d, "Ice");
+    assert_eq!((snow(&d), rows(&d).len()), (0, found));
+    d.say("group-end", What::Press);
+    assert!(d.menu.world.presets.iter().all(|p| !p.mark.groups.iter().any(|g| g == "Ice")) && count(&d) == before);
+}
+
+#[test]
+fn a_star_and_what_is_different() {
+    let mut d = desk(sample::full());
+    d.show("presets");
+    d.click("preset:own-1");
+    d.click("star");
+    assert!(d.menu.world.presets[3].mark.star);
+    let story = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no story") };
+        text.to_string()
+    };
+    // from what it was made from, in words
+    let text = story(&d);
+    assert!(text.contains("4x") && text.contains("*6x*") && text.contains("Vanilla+"), "{text}");
+    // from another one
+    other(&mut d, COMPARE);
+    assert_eq!(d.menu.page(), "preset");
+    d.click("preset:vanilla");
+    assert_eq!(d.menu.page(), "presets");
+    let text = story(&d);
+    assert!(text.contains("1x") && text.contains("*6x*"), "{text}");
+    assert_eq!(d.menu.world.preset, 3, "comparing uses nothing");
+    d.click("compare-end");
+    assert!(!story(&d).contains("1x"));
+    // deleting the one in use goes back to what it was made from
+    other(&mut d, DELETE);
+    assert_eq!((d.menu.world.preset, d.menu.world.presets.len()), (1, 3));
+    // it is still in the group of the deleted ones
+    let page = d.menu.shown();
+    let Some(Body::Pick(tabs)) = page.part("tabs") else { panic!("no tabs") };
+    d.say("which", What::Choose(tabs.names.len() - 1));
+    assert_eq!(rows(&d), ["Friday evening"]);
+    d.click("restore");
+    assert!(d.menu.world.presets[3].id == "own-1" && d.menu.world.presets[3].mark.star);
+}
+
+fn entries(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    let Some(Body::Options(all)) = page.part("main") else { return Vec::new() };
+    all.iter().map(|e| d.menu.name_of(e.id).to_string()).collect()
+}
+
+/// First picture, sound, controls and language with the preset in one line; all the rest is behind one
+/// button, one part after the other.
+#[test]
+fn a_few_options_and_all_of_them() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
+    assert_eq!(slots(&d), ["main", "search", "more"], "no bar at all");
+    let few = ["opt:hints", "preset", "head:picture", "opt:hd", "opt:zoom", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls"];
+    assert_eq!(entries(&d), few);
+    // a search goes through everything
+    d.say("search", What::Text("shadows".into()));
+    assert_eq!(entries(&d), ["head:optcat-picture", "opt:shadows"]);
+    d.click("advanced");
+    assert_eq!(d.menu.page(), "advanced");
+    assert_eq!(slots(&d), ["main", "search", "tabs", "more"], "one level of tabs");
+    assert!(entries(&d).contains(&"opt:shadows".to_string()));
+    d.say("category", What::Choose(1));
+    assert_eq!(entries(&d), ["game", "opt:music", "opt:effects", "opt:voices"]);
+    // what is changed comes last, and each with its way back
+    let Some(Body::Pick(tabs)) = d.menu.shown().part("tabs").cloned() else { panic!("no tabs") };
+    d.say("category", What::Choose(tabs.names.len() - 1));
+    let own = |d: &Desk| entries(d).into_iter().filter(|n| !n.starts_with("head:")).collect::<Vec<_>>();
+    assert_eq!(own(&d), ["opt:zoom", "undo:zoom", "numbers:s4"]);
+    d.click("undo:zoom");
+    assert_eq!(own(&d), ["numbers:s4"]);
+    assert!(d.menu.world.presets[3].values.is_empty());
+    d.click("numbers:s4");
+    assert_eq!((d.menu.page(), rows(&d).len()), ("numbers", 2));
+    d.menu.world.preset = 1;
+    d.show("advanced");
+    assert!(entries(&d) == ["head:none"] && d.reads("Nothing is changed"));
+    // nothing on the page moves while somebody types, whatever is found
+    let before = slots(&d);
+    let chosen = |d: &Desk| if let Some(Body::Pick(k)) = d.menu.shown().part("tabs") { k.names[k.at].to_string() } else { panic!("no tabs") };
+    d.say("search", What::Text("zzzz".into()));
+    assert_eq!((entries(&d), slots(&d), chosen(&d)), (vec!["head:none".to_string()], before.clone(), "Found".into()));
+    d.say("search", What::Text("voices".into()));
+    assert_eq!((slots(&d), chosen(&d)), (before, "Found".into()));
+    assert!(entries(&d).contains(&"opt:voices".to_string()));
+    d.say("category", What::Choose(1));
+    assert_eq!((entries(&d).len(), &*chosen(&d)), (4, "Sound"));
+    // whoever comes back begins with the few
+    d.say("search", What::Text("voices".into()));
+    d.show("options");
+    assert_eq!(entries(&d), few);
+}
+
+/// Only the options of the game somebody is in; those of the others if they are asked for.
+#[test]
+fn options_of_one_game() {
+    let mut w = sample::full();
+    (w.preset, w.over) = (1, Some(GameId::S4));
+    let like = w.options.iter().find(|o| o.key == "hd").cloned().unwrap();
+    let of = |key: &str, games: &[GameId]| Opt { key: key.into(), games: games.to_vec(), ..like.clone() };
+    w.options.extend([of("two", &[GameId::S2]), of("three", &[GameId::S2, GameId::S3]), of("four", &[GameId::S4])]);
+    w.short[1].1.extend(["two".to_string(), "four".to_string()]);
+    let mut d = desk(w);
+    d.show("options");
+    assert!(d.reads("The Settlers IV"));
+    let has = |d: &Desk, key: &str| entries(d).contains(&format!("opt:{key}"));
+    assert!(has(&d, "four") && !has(&d, "two"));
+    d.click("advanced");
+    assert!(has(&d, "hd") && has(&d, "four") && !has(&d, "two") && !has(&d, "three"));
+    // a search finds them all the same and says whose they are
+    d.say("search", What::Text("opt-three".into()));
+    assert!(has(&d, "three") && d.reads("Picture (II III)"), "{:?}", entries(&d));
+    d.say("search", What::Text(String::new()));
+    let choose = |d: &mut Desk, name: &str| {
+        d.click("game");
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), "advanced", "the list lies over the page");
+        let at = d.ui.texts().iter().find(|t| &*t.text == name).map(|t| t.at.center()).unwrap_or_else(|| panic!("no {name}"));
+        d.click_at(at, 0.0);
+        d.wait(0.3);
+    };
+    choose(&mut d, "The Settlers II");
+    assert!(has(&d, "shadows") && !has(&d, "four") && has(&d, "two") && has(&d, "three"), "{:?}", entries(&d));
+    choose(&mut d, "All games");
+    assert!(["shadows", "hd", "two", "three", "four"].iter().all(|k| has(&d, k)));
+    let all = entries(&d);
+    let at = |n: &str| all.iter().position(|x| x == n).unwrap_or(usize::MAX);
+    assert!(at("opt:shadows") < at("head:II") && at("head:II") < at("opt:two") && at("opt:two") < at("head:II III"), "{all:?}");
+    // in the main menu it is the game somebody played last
+    let mut w = sample::full();
+    w.last_tribe = "s2-1".into();
+    let mut d = desk(w);
+    d.show("advanced");
+    assert!(d.reads("The Settlers II") && !d.reads("The Settlers IV"));
+}
+
+/// Help stands at the lower edge, always in the same place, and never over anything.
+#[test]
+fn help_in_its_place() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    // (the pointer has come from afar, and is at nothing)
+    d.cursor(4.0, 300.0);
+    d.cursor(4.0, 700.0);
+    d.wait(1.0);
+    let help = |d: &Desk, text: &str| d.ui.texts().iter().find(|t| t.text.contains(text)).map(|t| t.at);
+    let idle = help(&d, "counts at once").expect("something stands there from the beginning");
+    let below = |d: &Desk| d.ui.rect("opt:hd".into()).unwrap().bottom();
+    assert!(idle.y > below(&d) && idle.y > 900.0);
+    let (x, y) = d.at("opt:hd").unwrap();
+    d.cursor(x, y);
+    d.wait(1.5);
+    let hd = help(&d, "HD graphics if they are").expect("its help");
+    assert!((hd.y - idle.y).abs() < 30.0 && d.ui.floating().is_empty());
+    assert!(d.reads("Right click: details") && !d.reads("counts at once"));
+    d.push(1, B::Down);
+    assert!(!d.reads("Right click: details") && d.reads("Details"));
+    // everything about it, also what the presets say
+    d.push(1, B::Up);
+    d.ui.focus(0, "opt:hd", 0);
+    d.push(1, B::North);
+    assert!(d.ui.is_open("message") && d.ui.texts().iter().any(|t| t.text.contains("Vanilla+: ")), "{:?}", d.ui.texts());
+}
+
+/// The parts of the page with the keys: with the first key at hand, and all of them in a list.
+#[test]
+fn parts_of_the_keys() {
+    let mut d = desk(sample::full());
+    d.show("controls");
+    d.push(1, B::Down);
+    d.push(1, B::Up);
+    assert!(d.ui.texts().iter().any(|t| t.text.contains("Press it, then the new key")));
+    let has = |d: &Desk, id: &str| d.ui.rect(id.into()).is_some();
+    assert!(has(&d, "key:control-0") && !has(&d, "key:control-14"));
+    d.say("group", What::Press);
+    d.wait(0.3);
+    assert!(d.at("choice:2").is_some() && d.ui.texts().iter().any(|t| &*t.text == "In menus"));
+    d.click("choice:1");
+    d.wait(0.3);
+    assert!(!has(&d, "key:control-0") && has(&d, "key:control-14"));
+}
+
+/// Nobody waits, neither for a page nor for a letter.
+#[test]
+fn thousands_of_presets_are_quick() {
+    let mut d = desk(sample::many());
+    let mut slow = Vec::new();
+    let mut time = |what: &str, d: &mut Desk, f: &dyn Fn(&mut Desk)| {
+        // (the quickest of some: others work on this machine as well)
+        let mut one = |_| {
+            let begin = std::time::Instant::now();
+            f(d);
+            begin.elapsed().as_secs_f64() * 1000.0
+        };
+        let first = one(0);
+        let best = (1..5).map(&mut one).fold(first, f64::min);
+        println!("{what}: first {first:.1} ms, best {best:.1} ms");
+        if best > 100.0 {
+            slow.push(format!("{what}: {best} ms"));
+        }
+    };
+    time("open the presets", &mut d, &|d| d.menu.open(&mut d.ui, "presets"));
+    for text in ["z", "ze", "zeb", "zoom", "somebody"] {
+        time(&format!("search {text}"), &mut d, &|d| {
+            for t in ["", text] {
+                d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "presets".into(), id: "search".into(), index: 0, what: What::Text(t.into()) });
+            }
+        });
+    }
+    time("a star", &mut d, &|d| {
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "presets".into(), id: "star".into(), index: 0, what: What::Press });
+        d.menu.take();
+    });
+    time("open the options", &mut d, &|d| d.menu.open(&mut d.ui, "options"));
+    time("open all options", &mut d, &|d| d.menu.open(&mut d.ui, "advanced"));
+    time("choose a preset", &mut d, &|d| d.menu.open(&mut d.ui, "preset"));
+    time("a frame", &mut d, &|d| _ = d.frame());
+    assert!(slow.is_empty(), "{slow:?}");
 }
 
 /// Peoples are chosen from a list with their pictures.
@@ -391,17 +867,17 @@ fn an_option_about_a_people() {
     };
     w.options.insert(0, look);
     let mut d = desk(w);
-    d.show("options");
+    d.show("advanced");
     assert!(d.reads("Whoever fits"));
     let value = |d: &Desk| d.menu.world.presets[d.menu.world.preset].values.get("look").copied();
     for n in [2, 1, 0] {
         d.click("opt:look");
         d.wait(0.3);
         let page = d.menu.shown();
-        assert_eq!(page.kind.as_ref(), "options", "the list lies over the page");
+        assert_eq!(page.kind.as_ref(), "advanced", "the list lies over the page");
         d.click(&format!("choice:{n}"));
         d.wait(0.3);
-        assert_eq!(value(&d), Some(n));
+        assert_eq!(value(&d), (n != 0).then_some(n), "only what is not as usual is kept");
     }
     assert!(d.reads("Whoever fits") && !d.reads("Dark Tribe (IV)"));
 }
@@ -1296,6 +1772,92 @@ fn guests_look_on() {
     assert!(d.at("suggest").is_none() && d.at("clear").is_none());
 }
 
+// ---- chains of goods ----
+
+/// The tribes of Settlers IV have the houses of III in the sample.
+#[test]
+fn from_house_to_house() {
+    let mut d = desk(sample::full());
+    d.click("chains");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "chains");
+    d.click("house:MILL");
+    assert!(d.reads("Miller") && d.reads("Costs to build"));
+    // from the flour to those who make and need it, and to one of them
+    d.click("go:thing:good:FLOUR");
+    assert!(d.reads("Made by") && d.reads("Needed by") && !d.reads("Miller"));
+    d.click("go:house:BAKER");
+    assert!(d.reads("Costs to build"));
+    assert_eq!(d.ui.focused(0).unwrap().id, "house:BAKER".into(), "its place in the chains is seen");
+}
+
+#[test]
+fn houses_by_name() {
+    let mut d = desk(sample::full());
+    d.show("chains");
+    d.say("search", What::Text("saw".into()));
+    // its own name, and that of what somebody makes
+    assert!(d.at("house:SAWMILL").is_some() && d.at("house:TOOLSMITH").is_some() && d.at("house:MILL").is_none());
+    d.say("search", What::Text("nothing is called that".into()));
+    assert!(d.reads("Nothing found"));
+    d.say("search", What::Text(String::new()));
+    assert!(d.at("house:FORESTER").is_some());
+}
+
+/// What somebody with a controller is at is what the details are about.
+#[test]
+fn chains_with_a_controller() {
+    let mut d = desk(sample::full());
+    d.show("chains");
+    d.push(1, B::Up);
+    d.ui.focus(0, "house:FORESTER", 0);
+    d.wait(0.3);
+    // (Settlers III: the forester has no tool, the lumberjack an axe)
+    let tool = |d: &Desk| d.ui.texts().iter().any(|t| &*t.text == "Tool");
+    assert!(d.reads("Who works here") && !tool(&d), "{:?}", d.texts());
+    // over the tree between them
+    d.push(1, B::Right);
+    d.push(1, B::Right);
+    d.wait(0.3);
+    assert_eq!(d.ui.focused(0).unwrap().id, "house:LUMBERJACK".into());
+    assert!(tool(&d), "{:?}", d.texts());
+}
+
+/// Where there is no room for the details, a house opens them.
+#[test]
+fn chains_on_a_small_screen() {
+    let mut d = Desk::new("paper", "en", Screen::new(640.0, 360.0).touched(5.0), sample::full());
+    d.show("chains");
+    d.click("house:FORESTER");
+    let beside = !d.ui.is_open("behind");
+    assert!(beside || d.reads("Forester"), "{:?}", d.texts());
+    d.click("go:thing:good:PLANK");
+    assert!(d.reads("Made by"));
+    if !beside {
+        assert!(d.ui.is_open("behind"), "a good leads on inside of the sheet");
+        d.click_at(d.ui.rect(wusel_ui::page::BACK).unwrap().center(), 0.0);
+        d.wait(0.3);
+        assert!(!d.ui.is_open("behind"));
+    }
+    assert_eq!(d.menu.page(), "chains");
+}
+
+/// "Where does this belong?" in a building's window.
+#[test]
+fn from_a_house_in_a_match() {
+    let mut d = desk(sample::full());
+    let tribe = wusel_match::setup::Tribe { game: wusel_match::GameId::S3, number: 0 };
+    // the client tells the menu what the match knows before it opens the page
+    let economy = wusel_chains::usual(&wusel_match::Rulebook::default(), tribe);
+    let known = wusel_menu::world::Known { tribe, economy: economy.map(Into::into), names: Default::default() };
+    d.menu.world.chains.learn(known);
+    d.menu.open_chains(&mut d.ui, Some(tribe), Some("GOLDMELT"));
+    d.wait(1.0);
+    let at = d.at("house:GOLDMELT").expect("it is there");
+    assert!((0.0..1080.0).contains(&at.1), "and in sight: {at:?}");
+    assert!(d.reads("Melter"));
+}
+
 // ---- the map several times ----
 
 #[test]
@@ -1342,4 +1904,85 @@ fn guests_see_how_often() {
     assert_eq!(*setup(&d), before);
     assert!(d.at("one-more").is_none() && d.at("once").is_none());
     assert!(d.reads("2 × 2"));
+}
+
+/// A match and a replay of another release: which one is needed, and the way there.
+#[test]
+fn another_release() {
+    let needs = |way| Some(Needs { version: "0.2.900".into(), way });
+    let mut w = sample::full();
+    let fits = Room { games: vec![GameId::S4], players: 1, most: 4, needs: None, ..w.online.rooms[0].clone() };
+    w.online.rooms = vec![
+        Room { id: "fetch".into(), name: "A".into(), needs: needs(Way::Fetch), ..fits.clone() },
+        Room { id: "words".into(), name: "B".into(), needs: needs(Way::Instead("Ask Emil.".into())), ..fits },
+    ];
+    w.replays = vec![Replay { id: "r".into(), needs: needs(Way::Here), ..w.replays[0].clone() }];
+    let mut d = desk(w);
+    d.show("online");
+    // (the first line is chosen from the beginning)
+    assert!(d.reads("0.2.900"));
+    d.click("join");
+    let to = |errand| Out::OtherRelease { version: "0.2.900".into(), errand };
+    assert_eq!(d.asked(|o| *o == to(Errand::Room("fetch".into()))), 1);
+    // where there is no way it is said in words
+    d.say("room:words", What::Press);
+    d.say("room:words", What::Press);
+    assert!(d.ui.is_open("message") && d.reads("Ask Emil."));
+    assert_eq!(d.asked(|o| matches!(o, Out::OtherRelease { .. } | Out::Join(_))), 1);
+    d.click("answer:0");
+
+    d.show("replays");
+    d.click("watch");
+    assert_eq!(d.asked(|o| *o == to(Errand::Replay("r".into()))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::WatchReplay(_))), 0);
+
+    // the host has refused us: the same way, after a question
+    let n = needs(Way::Fetch).unwrap();
+    d.menu.other_release(&mut d.ui, &n, Errand::Code("192.0.2.7".into()));
+    d.wait(0.5);
+    assert!(d.reads("0.2.900"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == to(Errand::Code("192.0.2.7".into()))), 1);
+}
+
+/// The host has chosen a game whose rules are others here.
+#[test]
+fn another_release_in_a_room() {
+    let mut w = sample::room_world();
+    let game = w.setup.as_ref().unwrap().games()[0];
+    w.machine = 1;
+    let m = &mut w.setup.as_mut().unwrap().machines[1];
+    (m.games, m.apart, m.release) = (Vec::new(), vec![game], "0.3.0".into());
+    w.lobby.needs = Some(Needs { version: "0.2.900".into(), way: Way::Fetch });
+    let mut d = desk(w);
+    d.show("free");
+    d.click("other-release");
+    assert_eq!(d.asked(|o| *o == Out::OtherRelease { version: "0.2.900".into(), errand: Errand::Lobby }), 1);
+    // nobody else needs anything
+    d.menu.world.machine = 2;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(d.at("other-release"), None);
+}
+
+/// Whoever gives up is asked first; only over a match, and not among what a search finds.
+#[test]
+fn giving_up_asks_first() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert_eq!(d.at("give-up:1"), None);
+    d.menu.world.may_give_up = vec![(1, "Anna".into())];
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let gave_up = |d: &Desk| d.asked(|o| *o == Out::GiveUp(1));
+    d.click("give-up:1");
+    assert!(d.reads("Give up this match?"));
+    d.click("answer:0");
+    assert_eq!(gave_up(&d), 0);
+    d.click("give-up:1");
+    d.click("answer:1");
+    assert_eq!(gave_up(&d), 1);
+    d.say("search", What::Text("hints".into()));
+    d.wait(0.3);
+    assert_eq!(d.at("give-up:1"), None);
 }

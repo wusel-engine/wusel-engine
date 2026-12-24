@@ -9,13 +9,17 @@ use wusel_input::device::PadButton;
 use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
 use wusel_play_s3::{Files, Guise, Mode, Out, Seat, trial};
+use wusel_players::{ranges::Show as Rings, signs, sites::Palette};
+use wusel_s3::battle;
 use wusel_s3::command::Command;
-use wusel_s3::geo::Pos;
+use wusel_s3::geo::{Pos, rings};
 use wusel_s3::ground::Ground;
-use wusel_s3::kinds::{BuildingKind, MovableKind, People};
+use wusel_s3::kinds::{BuildingKind, MovableKind, People, Priority};
 use wusel_s3::state::{Options as Rules, State};
-use wusel_ui_s3::game::{Game as _, Selection};
-use wusel_ui_s3::pages::Page;
+use wusel_ui_s3::game::{Action, Counted, Game as _, Selection};
+use wusel_ui_s3::item::Act;
+use wusel_ui_s3::kinds::House;
+use wusel_ui_s3::pages::{Mode as Aim, Page};
 use wusel_view_s3::scene::{EXPLORED, UNEXPLORED};
 
 const SIZE: (i32, i32) = (230, 180);
@@ -432,4 +436,156 @@ fn only_the_land() {
     // the panel at the left is gone
     let panel = [10, 200, 60, 60];
     assert_ne!(cut(&with, size.0, panel), cut(&without, size.0, panel));
+}
+
+/// How many pixels of two pictures are different.
+fn different(a: &[u8], b: &[u8]) -> usize {
+    a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count()
+}
+
+/// What is told over the land: signs over houses, what a tower can hit, where a building can
+/// stand in clear colours, and the bar that counts.
+#[test]
+fn told_over_the_land() {
+    let mut state = settlement(8, 0);
+    let houses: Vec<_> = state.buildings.iter().filter(|b| b.player == 0 && b.is_finished()).map(|b| (b.id, b.kind)).collect();
+    let work: Vec<_> = houses.iter().filter(|h| !h.1.is_military()).map(|h| h.0).collect();
+    // (not every house takes orders of this kind)
+    let mut wanted = vec![Priority::High, Priority::Stopped];
+    for &building in &work {
+        let Some(&priority) = wanted.last() else { break };
+        if state.apply(0, &Command::SetPriority { building, priority }).is_ok() {
+            wanted.pop();
+        }
+    }
+    assert!(wanted.is_empty());
+    let plain = Options { house_signs: signs::Which::None, ranges: Rings::None, ..Options::recommended() };
+    let all = Options { house_signs: signs::Which::All, ranges: Rings::Soldiers, ..Options::recommended() };
+    let Some(mut desk) = desk(state.clone(), &[Some(0)], plain.clone(), (1280, 800)) else { return };
+    // Everything stands still, so that only what is told makes the pictures different.
+    desk.wait(0.5);
+    let begin = desk.state.clone();
+    let without = desk.draw("land-plain");
+    desk.table.set_options(&begin, all.clone());
+    desk.wait(0.5);
+    // (every picture asks a few houses)
+    desk.draw("land-signs");
+    let signs = desk.draw("land-signs");
+    let seen: Vec<_> = desk.table.place(0).signs.iter().collect();
+    println!("{seen:?}");
+    assert!(seen.iter().any(|s| s.1 == signs::Sign::Stopped) && seen.len() >= 2);
+    assert!(different(&without, &signs) > 500);
+
+    // All towers in view, with the key for it.
+    desk.table.place_mut(0).all_signs = true;
+    desk.wait(0.2);
+    assert!(different(&signs, &desk.draw("land-all-towers")) > 300);
+    desk.table.place_mut(0).all_signs = false;
+
+    let tower = houses.iter().find(|h| h.1.is_military()).unwrap().0;
+    let own = desk.table.place_mut(0);
+    own.me.selection.choose_building(tower);
+    own.show(Page::Selected);
+    desk.wait(0.2);
+    let with = desk.draw("land-tower");
+    desk.table.set_options(&begin, plain);
+    desk.wait(0.2);
+    assert!(different(&with, &desk.draw("land-tower-plain")) > 300);
+
+    for (i, palette) in [None, Some(Palette::Clear), Some(Palette::Blind)].into_iter().enumerate() {
+        desk.table.set_options(&begin, Options { site_colors: palette, ..all.clone() });
+        for (what, house) in [("lumberjack", wusel_formats_s3::contents::Building::Lumberjack), ("tower", wusel_formats_s3::contents::Building::Tower)] {
+            let aim = Act::Mode(Aim::Build(House(house)));
+            let page = (0..4).map(Page::Build).find(|&page| {
+                desk.table.place_mut(0).show(page);
+                desk.wait(0.1);
+                desk.has_control(0, |a| *a == aim)
+            });
+            assert!(page.is_some(), "{what} is on no page");
+            desk.click(desk.at_control(0, |a| *a == aim));
+            desk.mouse((760.0, 420.0));
+            desk.wait(0.2);
+            // (the sites are found for the picture)
+            desk.draw(&format!("land-{what}-{i}"));
+            assert_eq!(desk.table.place(0).dots.is_empty(), palette.is_none());
+        }
+    }
+
+    let goods = Counted::all().filter(|c| matches!(c, Counted::Good(_))).take(3);
+    desk.table.client().counters = Some([Counted::Carriers, Counted::Diggers, Counted::Builders].into_iter().chain(goods).collect());
+    desk.wait(0.3);
+    desk.draw("land-bar");
+    // The right button on a number: from one of those it counts to the next.
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        desk.table.place_mut(0).todo.push(Action::Find(Counted::Carriers));
+        desk.wait(0.1);
+        seen.push(desk.table.place(0).me.eye.middle());
+    }
+    seen.dedup();
+    assert!(seen.len() > 1, "always the same place: {seen:?}");
+    desk.click(desk.at_control(0, |a| *a == Act::Counting));
+    desk.draw("land-bar-list");
+}
+
+/// Soldiers by rank, and what a spell will reach.
+#[test]
+fn told_of_an_army() {
+    let mut state = settlement(2, 60);
+    let near = rings(state.players[0].start, 9, 14).filter(|&p| !state.land().unwrap().is_blocked(p)).step_by(7).take(2);
+    for at in near.collect::<Vec<_>>() {
+        battle::enlist(&mut state, 0, MovableKind::Mage, at).unwrap();
+    }
+    state.players[0].mana.amount = 5000;
+    for size in [(1280, 800), (720, 540)] {
+        let Some(mut desk) = desk(state.clone(), &[Some(0)], Options::recommended(), size) else { return };
+        desk.table.place_mut(0).show(Page::Army);
+        desk.wait(0.5);
+        let recruits = desk.draw(&format!("army-{}-recruits", size.0));
+        desk.click(desk.at_control(0, |a| *a == Act::Ranks));
+        assert!(different(&recruits, &desk.draw(&format!("army-{}-ranks", size.0))) > 500);
+        let mages: Vec<_> = desk.state.movables.iter().filter(|m| m.player == 0 && m.kind == MovableKind::Mage).map(|m| m.id).collect();
+        assert!(!mages.is_empty());
+        let now = desk.state.clone();
+        let own = desk.table.place_mut(0);
+        own.me.selection.choose(&now, mages, false);
+        own.show(Page::Selected);
+        desk.wait(0.3);
+        desk.draw(&format!("army-{}-mage", size.0));
+        desk.click(desk.at_control(0, |a| matches!(a, Act::Mode(Aim::Miracle(_)))));
+        desk.mouse((size.0 as f32 * 0.6, size.1 as f32 * 0.45));
+        desk.wait(0.2);
+        desk.draw(&format!("army-{}-spell", size.0));
+        // Who hits from a distance has a ring, too.
+        let free = rings(desk.state.players[0].start, 6, 12).filter(|&p| !desk.state.land().unwrap().is_blocked(p)).step_by(5).take(5);
+        let bowmen = free.collect::<Vec<_>>().into_iter().filter_map(|at| battle::enlist(&mut desk.state, 0, MovableKind::Bowman1, at));
+        let bowmen: Vec<_> = bowmen.collect();
+        assert!(!bowmen.is_empty());
+        let now = desk.state.clone();
+        desk.table.set_options(&now, Options { ranges: Rings::Soldiers, ..Options::recommended() });
+        let own = desk.table.place_mut(0);
+        own.show(Page::Stock);
+        own.me.selection.choose(&now, bowmen, false);
+        desk.wait(0.2);
+        desk.draw(&format!("army-{}-bowmen", size.0));
+        // Somebody attacks: red rings on the small map.
+        let attacks = |desk: &Desk| desk.table.shared().letters(Some(0)).attacks(desk.state.now).count();
+        assert_eq!(attacks(&desk), 0);
+        let home = desk.state.players[0].start;
+        let near = rings(home, 12, 20).filter(|&p| !desk.state.land().unwrap().is_blocked(p)).step_by(9).take(8);
+        for at in near.collect::<Vec<_>>() {
+            battle::enlist(&mut desk.state, 1, MovableKind::Swordsman1, at);
+        }
+        for _ in 0..30 {
+            if attacks(&desk) > 0 {
+                break;
+            }
+            desk.play(1);
+        }
+        assert!(attacks(&desk) > 0, "nobody was attacked");
+        let own = desk.table.place_mut(0);
+        own.show(if own.ui.is_small() { Page::Map } else { Page::Stock });
+        desk.wait(0.4);
+        desk.draw(&format!("army-{}-attacked", size.0));
+    }
 }

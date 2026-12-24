@@ -17,6 +17,7 @@ use wusel_match::setup::{Device, MapData, Problem, Setup, Tribe, Wish, is_campai
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
+use wusel_net::release::{Other, Release, Why};
 use wusel_net::transport::DynLink;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -61,6 +62,9 @@ impl HostVis {
     }
 }
 
+/// So many can watch a replay together, as far as the list of games says it.
+pub const WATCHERS: usize = 32;
+
 /// A game in the list of games to join.
 #[derive(Clone, Debug)]
 pub struct RoomEntry {
@@ -72,18 +76,40 @@ pub struct RoomEntry {
     pub players: u32,
     pub max_players: u32,
     pub version: String,
+    /// What else is known about the host's release; `None`: only its version.
+    pub release: Option<Release>,
     pub modded: bool,
     pub language: Option<String>,
     /// Listed for the host's friends only.
     pub friends: bool,
     /// Spectators may watch.
     pub watchable: bool,
+    /// They do not play: they watch a replay together.
+    pub replay: bool,
 }
 
 impl RoomEntry {
     pub fn playable(&self) -> bool {
-        self.version == VERSION
+        self.other().is_none()
     }
+
+    /// What it is played with, if this release cannot take part.
+    pub fn other(&self) -> Option<Other> {
+        let oldest = if self.replay { wusel_net::show::PROTOCOL } else { 0 };
+        let too_old = |r: &Release| r.protocol < oldest;
+        let other = other_release(&self.version, self.release.as_ref(), &[self.game]);
+        other.or_else(|| {
+            let release = self.release.clone().filter(too_old)?;
+            Some(Other { release, why: Why::Messages, games: vec![self.game] })
+        })
+    }
+}
+
+/// The release of a match of these games, if this one cannot take part in it.
+pub fn other_release(version: &str, release: Option<&Release>, games: &[GameId]) -> Option<Other> {
+    let release = release.cloned().unwrap_or_else(|| Release::named(version));
+    let why = Release::own().apart(&release, games)?;
+    Some(Other { release, why, games: games.to_vec() })
 }
 
 /// What a service offers besides hosting and joining (the menus show the
@@ -112,6 +138,12 @@ pub trait Online: Send + Sync {
     fn caps(&self) -> Caps;
     /// Open a lobby for `map`.
     fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)>;
+    /// Open a room for a replay that people watch together; `setup` has the settlements of its
+    /// match and this player as the only person. The host gives the replay to everybody through
+    /// the link, as in a match.
+    fn host_show(&self, _setup: Setup, _vis: HostVis) -> Result<HostLobby<DynLink>> {
+        bail!("{}", tr!("show-not-here"))
+    }
     /// Join a game's lobby (returns once connected to its host).
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>>;
     /// Host `map` straight away, without a lobby (`--host`).
@@ -237,11 +269,18 @@ pub mod friends {
         pub players: u32,
         pub max_players: u32,
         pub version: String,
+        /// As in [`super::RoomEntry`].
+        pub release: Option<wusel_net::release::Release>,
+        pub game: wusel_match::GameId,
     }
 
     impl FriendRoom {
         pub fn playable(&self) -> bool {
-            self.version == super::VERSION
+            self.other().is_none()
+        }
+
+        pub fn other(&self) -> Option<wusel_net::release::Other> {
+            super::other_release(&self.version, self.release.as_ref(), &[self.game])
         }
     }
 
@@ -367,11 +406,11 @@ impl HostMap {
             }
         }
         if !setup.campaign {
-            for &game in self.game().guests() {
+            for game in played_on(self.game()) {
                 setup.set_changes(game, crate::options::numbers(game));
             }
             // (they also say which tribes there are to choose from)
-            setup.set_options(crate::options::rules(&[self.game()]));
+            setup.set_options(crate::options::rules(self.game().rules()));
             setup.repeat_as_optioned();
         }
         Ok(setup)
@@ -387,7 +426,7 @@ impl HostMap {
         // those of this match, else the preset's as they are now; campaigns
         // have one preset for all their missions
         if setup.options.is_empty() || setup.campaign {
-            setup.options = crate::options::rules(&[self.game()]);
+            setup.options = crate::options::rules(&[setup.rules()]);
         }
         let land = self.land(&setup.repeat)?;
         let begun = setup.begin(&*land, Some(&self.path), &rulebook(!setup.campaign)?, seed());
@@ -409,6 +448,9 @@ impl HostMap {
                 };
                 let mut g = wusel_game::game::Game::from_map(map, rules)?;
                 g.tweaks = crate::options::tweaks();
+                if is_campaign_map(&self.path) {
+                    g.tweaks.agreed = Default::default();
+                }
                 g.into()
             }
             _ => {
@@ -428,6 +470,14 @@ impl HostMap {
         crate::seat_computers(&mut m);
         Ok(m)
     }
+}
+
+/// All games whose tribes can play on a map of this one, in one way or another.
+pub fn played_on(map: GameId) -> Vec<GameId> {
+    let mut all: Vec<GameId> = map.rules().iter().flat_map(|g| g.guests()).copied().collect();
+    all.sort();
+    all.dedup();
+    all
 }
 
 /// What the rules need from the installed games. `multiplayer`: a co-op campaign

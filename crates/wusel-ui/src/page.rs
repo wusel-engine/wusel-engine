@@ -31,7 +31,33 @@ pub struct Page {
     /// The game and tribe somebody played last, such as `s4-1` for the Vikings;
     /// empty: nothing yet. For skins that show it.
     pub folk: Rc<str>,
+    /// Choices with so much behind them that their arrows only go through a few: pressing the name
+    /// between them is a `What::Press`, and the page opens a list of all. Tabs do so only where there
+    /// is no room for them side by side. No skin has to care.
+    pub opens: Vec<Id>,
+    /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
+    pub folks: Vec<(Id, Rc<str>)>,
+    /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
+    /// lies over anything. No skin has to care: it gets a page that is a little lower.
+    pub told: Option<Told>,
 }
+
+/// See [`Page::told`].
+#[derive(Clone, Debug, Default)]
+pub struct Told {
+    /// While nobody is at anything.
+    pub idle: Rc<str>,
+    /// What has more to say (`What::More`) …
+    pub more: Rc<[Id]>,
+    /// … and how people hear that: a word beside the picture of the button, for a controller and keys; for
+    /// a mouse; for a finger.
+    pub word: Rc<str>,
+    pub mouse: Rc<str>,
+    pub touch: Rc<str>,
+}
+
+/// About as wide as a small sign: spaces that stay with their word.
+pub(crate) const SIGN_ROOM: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
 
 /// The id of the button that leads back.
 pub const BACK: Id = crate::node::id("back");
@@ -41,6 +67,14 @@ pub struct Part {
     /// What a skin knows it by: `main`, `more`, `rules`, `story` …
     pub slot: &'static str,
     pub body: Body,
+}
+
+impl Part {
+    /// All about what is chosen, ready made: where there is no room for it the page opens it
+    /// when somebody chooses something, so a skin leaves it out without a button for it.
+    pub fn opens_itself(&self) -> bool {
+        self.slot == "story" && matches!(self.body, Body::Own(_))
+    }
 }
 
 #[derive(Clone)]
@@ -55,7 +89,8 @@ pub enum Body {
     Story { title: Rc<str>, text: Rc<str>, pic: Option<Pic> },
     /// Room for the help of what somebody is at, in lines.
     Explain(u16),
-    /// Anything else, ready made.
+    /// Anything else, ready made. In the slot `story` it tells all about what is chosen and
+    /// belongs where a story stands; it moves by itself if it is higher than its room.
     Own(Rc<dyn Fn(&Room) -> Node>),
 }
 
@@ -206,6 +241,34 @@ impl Page {
 
     pub fn hint(mut self, a: Action, word: &str) -> Page {
         self.hints.push((a, word.into()));
+        self
+    }
+
+    /// The same page with room for a sign behind the names of the choices that open something: whoever
+    /// asks how wide a name is, a skin too, hears it with that.
+    pub(crate) fn with_room_for_signs(mut self) -> Page {
+        let wider = |names: &mut Vec<Rc<str>>| names.iter_mut().for_each(|n| *n = format!("{n}{SIGN_ROOM}").into());
+        for p in &mut self.parts {
+            match &mut p.body {
+                Body::Pick(k) if self.opens.contains(&k.id) && !k.tabs => wider(&mut k.names),
+                Body::Options(all) if all.iter().any(|e| self.opens.contains(&e.id)) => {
+                    let mut new = all.to_vec();
+                    for e in new.iter_mut().filter(|e| self.opens.contains(&e.id)) {
+                        if let Value::Choice { names, .. } = &mut e.value {
+                            wider(names);
+                        }
+                    }
+                    *all = new.into();
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// This choice opens something, see [`Page::opens`].
+    pub fn opening(mut self, id: impl Into<Id>) -> Page {
+        self.opens.push(id.into());
         self
     }
 

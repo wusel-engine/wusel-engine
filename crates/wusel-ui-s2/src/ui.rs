@@ -117,6 +117,8 @@ pub struct Ui {
     away: bool,
     /// The match is paused.
     pub paused: bool,
+    /// What the help for the keyboard says, if the keys are not those of the original.
+    pub key_help: Option<Arc<str>>,
     /// The land was clicked last: no window's title is coloured.
     on_land: bool,
     /// Where the pointer should go now.
@@ -164,6 +166,7 @@ impl Ui {
             sought: None,
             away: false,
             paused: false,
+            key_help: None,
             on_land: false,
             jump: None,
             jumped: None,
@@ -262,6 +265,7 @@ impl Ui {
             pending_order: self.pending_order.as_ref().map(|o| o.0.as_slice()),
             pending_sites: self.pending_sites.as_ref().map(|o| &o.0),
             sought: self.sought,
+            key_help: self.key_help.as_deref().unwrap_or(&self.look.texts.keys),
         }
     }
 
@@ -1652,12 +1656,13 @@ impl Ui {
         if let Some((text, near)) = hint {
             frame::hint(&mut p, &text, near, view.inset(2));
         }
-        if let (true, false, Some((x, y))) = (self.show_pointer, self.keys, self.pointer) {
-            match self.is_first() {
+        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
+            let (pic, tip) = match self.is_first() {
                 // Its middle points.
-                true => p.pic(first::entry(wusel_formats_s1::content::CURSOR), x - 8, y - 8),
-                false => p.pic(Pic::Part(self.cursor()), x, y),
-            }
+                true => (first::entry(wusel_formats_s1::content::CURSOR), (8, 8)),
+                false => (Pic::Part(self.cursor()), (0, 0)),
+            };
+            p.pointer(pic, tip, at, self.options.pointer_size);
         }
         p.out
     }

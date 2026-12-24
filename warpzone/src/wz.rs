@@ -52,7 +52,9 @@ pub struct WzTransport {
     /// The room we host: id, join code, invite link (`RoomHosted`).
     pub hosted: Option<(String, Option<String>, String)>,
     /// What the list of rooms says about ours: the map and whose it is.
-    announced: Option<(String, wusel_match::GameId)>,
+    announced: Option<(String, wusel_match::GameId, bool)>,
+    /// People watch a replay in the room we host.
+    pub replay: bool,
     /// Host: spectators who came or went (`SpectatorJoined`/`SpectatorLeft`)
     /// since the game's stream last looked.
     pub spectator_events: Vec<Event>,
@@ -106,6 +108,7 @@ impl WzTransport {
             warp_left: Vec::new(),
             hosted: None,
             announced: None,
+            replay: false,
             spectator_events: Vec::new(),
             spectator_delay_s: 0,
         })
@@ -191,6 +194,7 @@ impl WzTransport {
         log::warn!("the host left: continuing the game as its new host");
         let mut metadata = std::collections::BTreeMap::new();
         metadata.insert(MIGRATE_KEY.to_string(), format!("{token:016x}"));
+        crate::release::tell(&mut metadata, None);
         self.client.host(HostOptions {
             max_players: max_players.clamp(2, 64),
             visibility: Visibility::Public,
@@ -305,6 +309,9 @@ impl Transport for WzTransport {
                     if let Event::RoomUpdated(r) = &other {
                         self.spectator_delay_s = r.spectator_delay_s;
                     }
+                    if let Event::RoomJoined { room: r, .. } | Event::RoomUpdated(r) = &other {
+                        crate::release::follow(&mut self.client, r);
+                    }
                     if let Event::RoomHosted { room, code, invite } = &other {
                         self.spectator_delay_s = room.spectator_delay_s;
                         self.hosted = Some((room.id.clone(), code.clone(), invite.clone()));
@@ -383,10 +390,22 @@ impl Link for WzTransport {
     fn answer_knock(&mut self, knock: &str, admit: bool) {
         self.client.answer_knock(knock, admit);
     }
+    fn shows_replay(&mut self, on: bool) {
+        self.replay = on;
+    }
     fn announce(&mut self, map: &str, game: wusel_match::GameId, _places: usize) {
-        if self.hosted.is_some() && self.announced.as_ref().is_none_or(|a| (a.0.as_str(), a.1) != (map, game)) {
-            self.client.set_metadata(crate::net::about(map, game));
-            self.announced = Some((map.into(), game));
+        if self.hosted.is_some() && self.announced.as_ref().is_none_or(|a| (a.0.as_str(), a.1, a.2) != (map, game, self.replay)) {
+            let mut about = crate::net::about(map, game);
+            if self.replay {
+                about.insert(crate::net::REPLAY.into(), "1".into());
+            }
+            self.client.set_metadata(about);
+            self.announced = Some((map.into(), game, self.replay));
+        }
+    }
+    fn plays(&mut self, games: &[wusel_match::GameId]) {
+        if self.hosted.is_some() && self.ranked.is_none() {
+            crate::release::play(&mut self.client, games);
         }
     }
     fn set_code(&mut self, code: Option<String>) {

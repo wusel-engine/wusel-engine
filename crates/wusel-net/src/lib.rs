@@ -13,5 +13,7 @@
 pub mod lobby;
 pub mod lockstep;
 pub mod msg;
+pub mod release;
+pub mod show;
 pub mod transport;
 pub mod udp;

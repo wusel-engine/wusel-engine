@@ -6,8 +6,10 @@ use crate::game::Game;
 use crate::grid::{Pos, direction_of};
 use crate::ids::{settler, task};
 use crate::path::WalkerKind;
+use crate::rules::Rules;
 use crate::walk::{Ctx, WalkResult, wflag};
-use crate::world::{cost, flag, ground};
+use crate::world::{cost, flag};
+use wusel_formats::gamedata::JobNode;
 
 /// Outcome of a walk tick.
 pub(crate) enum Walked {
@@ -15,6 +17,44 @@ pub(crate) enum Walked {
     Waiting,
     Arrived,
     Failed,
+}
+
+/// Ticks of a way inside the house, which nobody sees.
+fn way_ticks(dx: i32, dy: i32) -> u32 {
+    (9 * dy.abs().max((dx - dy).abs())).max(1) as u32
+}
+
+/// Ticks of a node in which somebody stays where he is; its animation has `frames`.
+fn standing_ticks(node: &JobNode, frames: u32) -> u32 {
+    let wanted = if node.duration == 0 { frames as i32 } else { node.duration }.max(1) as u32;
+    match node.task {
+        task::WAIT_VIRTUAL | task::WAIT => wanted,
+        // both halves of the movement, one tick less except for taking something in the house
+        task::GET_GOOD_VIRTUAL => 2 * (frames / 2).max(1),
+        task::PUT_GOOD_VIRTUAL | task::GET_GOOD | task::PUT_GOOD => (2 * (frames / 2)).saturating_sub(1).max(1),
+        task::CHECKIN => 0,
+        // the whole animation, as often as it takes
+        _ => (wanted.div_ceil(frames).max(1) * frames).saturating_sub(1).max(1),
+    }
+}
+
+/// Ticks of a job list for somebody who begins at `from` (counted from his house) and never
+/// leaves it. None: there are real ways in it, or no such list.
+pub fn list_ticks(rules: &Rules, tribe: u8, list: i32, from: (i32, i32)) -> Option<u32> {
+    let mut at = from;
+    let mut ticks = 0;
+    for node in rules.data.job(tribe.into(), list)? {
+        ticks += match node.task {
+            task::GO_TO_SOURCE_PILE | task::GO_TO_DESTINATION_PILE | task::GO_TO_TARGET | task::GO_TO_POS | task::GO_HOME => return None,
+            task::GO_VIRTUAL => {
+                let way = way_ticks(node.x - at.0, node.y - at.1);
+                at = (node.x, node.y);
+                way
+            }
+            _ => standing_ticks(node, rules.frames(tribe, node.job_part, node.dir)),
+        };
+    }
+    Some(ticks)
 }
 
 impl Game {
@@ -76,13 +116,45 @@ impl Game {
     /// by a passer-by this tick) finishes it before he starts working: true
     /// if he has to wait (he is rescheduled for the rest of the step).
     fn finish_step(&mut self, id: Id) -> bool {
-        let Some(s) = self.entities.settler(id) else { return false };
-        let end = s.step_start + s.step_ticks as u32;
-        if end > self.tick {
-            self.sched.register(id, end - self.tick);
-            return true;
+        let left = self.step_left(id);
+        if let Some(left) = left {
+            self.sched.register(id, left);
         }
-        false
+        left.is_some()
+    }
+
+    /// Ticks until a settler or a vehicle in the middle of a step has made it.
+    pub(crate) fn step_left(&self, id: Id) -> Option<u32> {
+        let e = self.entities.get(id)?;
+        let (from, end) = match &e.kind {
+            Kind::Settler(s) if s.vpos.is_none() => (s.from, s.step_start + s.step_ticks as u32),
+            Kind::Vehicle(v) => (v.from, v.step_start + v.step_ticks as u32),
+            _ => return None,
+        };
+        (from.dist(e.pos) == 1).then(|| end.saturating_sub(self.tick)).filter(|&left| left > 0)
+    }
+
+    /// `id` got an order. As in the original it looks at it with its next update: the step it is
+    /// in the middle of is made to its end, however many orders come meanwhile, and whoever only
+    /// stands about does not wait longer than a tick.
+    pub(crate) fn heed(&mut self, id: Id) {
+        let due = self.sched.due(id);
+        match self.step_left(id) {
+            // (after the updates of a tick the next one is counted from there)
+            Some(left) if due.is_some_and(|d| d == left || d + 1 == left) => {}
+            Some(left) => self.sched.register(id, left),
+            None if due.is_some_and(|d| d <= 1) => {}
+            None => self.sched.register(id, 1),
+        }
+    }
+
+    /// A settler's way ends here: he is sent somewhere else ([`crate::walk::Walker::again`]).
+    pub(crate) fn sent_on(&mut self, id: Id) {
+        let Some(e) = self.entities.get_mut(id) else { return };
+        let pos = e.pos;
+        if let Kind::Settler(s) = &mut e.kind {
+            s.walker.again(pos);
+        }
     }
 
     /// Where somebody may walk: workers on their own land only.
@@ -102,6 +174,9 @@ impl Game {
 
     /// One walking step toward the walker's target.
     pub(crate) fn walk_step(&mut self, id: Id) -> Walked {
+        if let Some(left) = self.step_left(id) {
+            return Walked::Stepped(left);
+        }
         let (pos, owner, carrier) = {
             let e = self.entities.get(id).unwrap();
             let Kind::Settler(s) = &e.kind else {
@@ -165,6 +240,10 @@ impl Game {
                         if !self.world.blocked(to) && self.ai_in_a_jam(id, other) {
                             return self.swap_step(id, other, pos, to, d);
                         }
+                        if self.step_left(other).is_some() && self.may_be_pushed(other) {
+                            // (he goes as soon as he is there: that is no reason for a detour)
+                            self.entities.settler_mut(id).unwrap().walker.not_in_vain();
+                        }
                         return Walked::Waiting;
                     }
                 }
@@ -182,7 +261,7 @@ impl Game {
                     .entities
                     .settler(id)
                     .is_some_and(|s| s.carrying != 0 || !s.is_idle());
-                if carrier && loaded {
+                if carrier && loaded && self.tweaks.agreed.ground < 2 {
                     self.world.increase_walk_count(to);
                 }
                 let tick = self.tick;
@@ -238,6 +317,9 @@ impl Game {
     /// (class 7) cells. Returns the step's ticks, or None if the settler
     /// stays.
     pub(crate) fn idle_walk(&mut self, id: Id, pos: Pos) -> Option<u32> {
+        if let Some(left) = self.step_left(id) {
+            return Some(left);
+        }
         let w = &self.world;
         let kind = self.walker_kind(id);
         let foreign = |c: Pos| matches!(kind, WalkerKind::Worker { owner } if w.owner_at(c) != owner);
@@ -378,18 +460,23 @@ impl Game {
         }
     }
 
-    /// Move an idle settler one cell out of the way (not onto `avoid`).
+    /// Somebody who only stands about.
+    fn may_be_pushed(&self, id: Id) -> bool {
+        self.entities.settler(id).is_some_and(|s| (s.is_idle() || self.unit_pushable(id)) && !s.wander)
+    }
+
+    /// Move an idle settler one cell out of the way (not onto `avoid`). Whoever is still on
+    /// his way to his cell gets there first, or he would jump: ask again in the next tick.
     pub fn push_aside(&mut self, id: Id, avoid: Pos) -> bool {
-        let Some(e) = self.entities.get(id) else {
-            return false;
-        };
-        let Kind::Settler(s) = &e.kind else {
-            return false;
-        };
-        if !(s.is_idle() || self.unit_pushable(id)) || s.wander {
+        self.step_left(id).is_none() && self.push_at_once(id, avoid)
+    }
+
+    /// The same for a place that is needed now, also in the middle of a step.
+    pub(crate) fn push_at_once(&mut self, id: Id, avoid: Pos) -> bool {
+        if !self.may_be_pushed(id) {
             return false;
         }
-        let pos = e.pos;
+        let pos = self.entity_pos(id);
         let start = self.rng.modulo(6) as u8;
         // prefer normal cells; in a crowd also step onto repelled ones
         for k in 0..12u8 {
@@ -921,11 +1008,6 @@ impl Game {
         }
         // timed tasks
         let f = frames(node.job_part, node.dir);
-        let d = if node.duration == 0 {
-            f as i32
-        } else {
-            node.duration
-        };
         if run.until == 0 {
             let dur = match node.task {
                 task::GO_VIRTUAL => {
@@ -936,18 +1018,13 @@ impl Game {
                     s.from = from;
                     s.vpos = Some(to);
                     s.step_start = tick;
-                    let n = (9 * dy.abs().max((dx - dy).abs())).max(1) as u32;
+                    let n = way_ticks(dx, dy);
                     s.step_ticks = n.min(255) as u8;
                     if dx != 0 || dy != 0 {
                         s.dir = direction_of(dx, dy);
                     }
                     n
                 }
-                task::WAIT_VIRTUAL | task::WAIT => d.max(1) as u32,
-                task::GET_GOOD_VIRTUAL
-                | task::PUT_GOOD_VIRTUAL
-                | task::GET_GOOD
-                | task::PUT_GOOD => f.saturating_sub(1).max(1),
                 task::CHECKIN => {
                     let b = run.building;
                     if let (Some(t), true) = (run.target, run.reserved) {
@@ -966,16 +1043,18 @@ impl Game {
                     }
                     return;
                 }
-                _ => {
-                    let k = ((d.max(1) as u32).div_ceil(f)).max(1);
-                    (k * f).saturating_sub(1).max(1)
-                }
+                _ => standing_ticks(&node, f),
             };
             run.started = tick;
             run.until = tick + dur;
         }
         // half-way actions
-        let half = run.started + (run.until - run.started) / 2;
+        let half = run.started
+            + match node.task {
+                task::GET_GOOD_VIRTUAL | task::PUT_GOOD_VIRTUAL | task::PUT_GOOD => (f / 2).min(run.until - run.started),
+                task::GET_GOOD => (f / 2).saturating_sub(1).min(run.until - run.started),
+                _ => (run.until - run.started) / 2,
+            };
         if !run.half_done && tick >= half {
             run.half_done = true;
             match node.task {
@@ -1244,9 +1323,7 @@ impl Game {
         };
         let h = self.world.height[i];
         self.world.height[i] = if h < target { h + 1 } else { h - 1 };
-        if ground::grass_family(self.world.ground[i]) || self.world.ground[i] >> 4 == 3 {
-            self.world.ground[i] = ground::DUSTY_PATH;
-        }
+        self.world.bare_earth(c);
         // recompute the brightness of this cell and the one above it
         self.world.relight(c);
         self.world.ground_changed(i);

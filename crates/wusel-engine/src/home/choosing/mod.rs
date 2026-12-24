@@ -214,6 +214,7 @@ impl Seat {
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         (ui.pointers, ui.pad_pointers) = (true, true);
+        ui.pointer_size = crate::cursor::percent() as f32 / 100.0;
         let local = person.local;
         if local != 0 {
             ui.leave(0);
@@ -933,7 +934,7 @@ impl Home {
     pub(super) fn prepare_land(&mut self, mut setup: Setup) -> Result<()> {
         let map = self.map.as_ref().context("no map")?;
         if setup.options.is_empty() {
-            setup.options = crate::options::rules(&[map.game()]);
+            setup.options = crate::options::rules(&[setup.rules()]);
         }
         let (map, ground, arranged) = (map.clone(), map.texture_set().into(), setup.clone());
         let land = move || -> Result<(Match, Spots)> {
@@ -995,13 +996,13 @@ impl Home {
         let mut alone = match &self.rooms.room {
             Some(_) => None,
             None => {
-                let map = self.map.clone().context("no map")?;
+                let map = Some(self.map.clone().context("no map")?);
                 let link: DynLink = Box::new(Nobody);
                 Some(Room::Host { lobby: Box::new(HostLobby::new(link, (*setup).clone())), map, code: None })
             }
         };
         let Some(Room::Host { lobby, map, .. }) = alone.as_mut().or(self.rooms.room.as_mut()) else { anyhow::bail!("not hosting") };
-        lobby.texture_set = map.texture_set();
+        lobby.texture_set = map.as_ref().map_or(0, online::HostMap::texture_set);
         lobby.change(|s| *s = *setup);
         lobby.spots = Some(spots.clone());
         let choosing = Choosing::new(&gpu, format, made, spots, None, before)?;

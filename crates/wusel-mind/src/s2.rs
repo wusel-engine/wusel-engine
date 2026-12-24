@@ -104,6 +104,10 @@ impl Body {
         }
     }
 
+    pub fn plans(&self, m: &Match) -> Vec<String> {
+        self.worker.plans(m)
+    }
+
     /// Every tick: the work, with the orders it leads to.
     pub fn work(&mut self, m: &Match) -> Vec<Order> {
         self.worker.think(m)

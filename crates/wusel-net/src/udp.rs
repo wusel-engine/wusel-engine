@@ -4,10 +4,11 @@
 //! host's address with a handshake and only ever talk to the host.
 //!
 //! * Packets start with a 4-byte magic and a wire version; anything else on
-//!   the port is ignored. A handshake (`CONNECT`) carries the lockstep
-//!   protocol number, the engine version, the guest's identity and name,
-//!   and a random session number that tags every later packet of the
-//!   connection. The host answers `ACCEPT` or `REFUSE` (with a reason).
+//!   the port is ignored. A handshake (`CONNECT`) carries what the guest's
+//!   program is ([`Release`]), its identity and name, and a random session
+//!   number that tags every later packet of the connection. The host answers
+//!   `ACCEPT` or `REFUSE` (with a reason). Like messages, these packets grow
+//!   only at the end ([`crate::msg`]).
 //! * Reliable messages are numbered per connection and delivered in order;
 //!   every packet carries a cumulative ack plus a 128-bit selective ack, at
 //!   most [`WINDOW`] messages are in flight, unacked ones are resent after a
@@ -36,7 +37,8 @@
 //!   which the first host on a machine also binds (so a host on a custom
 //!   port is still found if it is the only one).
 
-use crate::msg::PROTOCOL;
+use crate::msg::tolerant;
+use crate::release::{Other, Release, Rules, Why};
 use crate::transport::{Link, LinkEvent, MAX_DATAGRAM, NetEvent, PeerId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -51,7 +53,7 @@ pub const DISCOVERY_PORT: u16 = 47624;
 pub const DEFAULT_PORT: u16 = 47625;
 /// Number of game ports LAN browsers query.
 pub const PORT_RANGE: u16 = 8;
-/// Engine version both sides must run.
+/// This program's version. It need not be the other side's: see [`Release::apart`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Reliable messages in flight per connection.
 pub const WINDOW: u32 = 128;
@@ -144,6 +146,9 @@ struct Connect {
     name: String,
     /// Knocking at the continuation of this game (host migration).
     token: Option<u64>,
+    /// (these two since protocol 19)
+    oldest: u32,
+    rules: Rules,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -160,6 +165,11 @@ struct Info {
     protocol: u32,
     version: String,
     advert: Advert,
+    /// (these two since protocol 19)
+    oldest: u32,
+    rules: Rules,
+    /// They watch a replay. (Since protocol 20.)
+    replay: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -414,9 +424,11 @@ pub struct Advert {
 /// Why connecting to a host failed.
 #[derive(Debug)]
 pub enum ConnectError {
-    /// The host answered no (version mismatch, game full, …); the reason is
-    /// meant for the player.
+    /// The host answered no (game full, …); the reason is meant for the
+    /// player.
     Refused(String),
+    /// The host's release and ours cannot play together.
+    Other(Other),
     /// No answer within the timeout.
     TimedOut,
     Io(io::Error),
@@ -426,6 +438,7 @@ impl std::fmt::Display for ConnectError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             ConnectError::Refused(r) => write!(f, "the host refused: {r}"),
+            ConnectError::Other(o) => o.fmt(f),
             ConnectError::TimedOut => write!(f, "the host did not answer"),
             ConnectError::Io(e) => write!(f, "network error: {e}"),
         }
@@ -438,6 +451,14 @@ impl From<io::Error> for ConnectError {
     fn from(e: io::Error) -> Self {
         ConnectError::Io(e)
     }
+}
+
+/// What a host before protocol 19 answers to every other release: only a text.
+fn other_of(reason: &str) -> Option<Other> {
+    let (version, rest) = reason.strip_prefix("the host runs version ")?.split_once(" (protocol ")?;
+    let protocol = rest.split_once(')')?.0.parse().ok()?;
+    let release = Release { protocol, ..Release::named(version) };
+    Some(Other { release, why: Why::Messages, games: Vec::new() })
 }
 
 struct Peer {
@@ -453,6 +474,7 @@ struct HostSide {
     instance: u64,
     discovery: Option<UdpSocket>,
     advert: Option<Advert>,
+    replay: bool,
     /// Continuation of this game (host migration): admits its knocks.
     token: Option<u64>,
     max_peers: usize,
@@ -475,6 +497,8 @@ struct GuestSide {
     bye: bool,
     last_try: Option<Instant>,
     refused: Option<String>,
+    /// … if that is because of our release.
+    other: Option<Other>,
     /// Game token we knock with after a migration.
     token: Option<u64>,
     /// Guests of the host as it last told us: (identity, address).
@@ -492,6 +516,7 @@ enum Role {
 /// `poll` every frame.
 pub struct UdpTransport {
     socket: UdpSocket,
+    release: Release,
     identity: String,
     name: String,
     peers: BTreeMap<PeerId, Peer>,
@@ -528,6 +553,7 @@ impl UdpHost {
             instance: random_u64(),
             discovery,
             advert: None,
+            replay: false,
             token: None,
             max_peers: MAX_PEERS,
             last_members: None,
@@ -552,6 +578,11 @@ impl UdpGuest {
         identity: &str,
         timeout: Duration,
     ) -> Result<UdpTransport, ConnectError> {
+        UdpGuest::connect_as(Release::own(), addr, name, identity, timeout)
+    }
+
+    /// The same as if this program were another release.
+    pub fn connect_as(release: Release, addr: SocketAddr, name: &str, identity: &str, timeout: Duration) -> Result<UdpTransport, ConnectError> {
         let socket = match addr {
             SocketAddr::V4(_) => UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?,
             SocketAddr::V6(_) => UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0))?,
@@ -565,10 +596,12 @@ impl UdpGuest {
             bye: false,
             last_try: None,
             refused: None,
+            other: None,
             token: None,
             members: Vec::new(),
             migration: None,
         }));
+        t.release = release;
         let deadline = Instant::now() + timeout;
         loop {
             t.try_connect(None);
@@ -576,6 +609,9 @@ impl UdpGuest {
             let Role::Guest(g) = &t.role else { unreachable!() };
             if g.host_peer.is_some() {
                 return Ok(t);
+            }
+            if let Some(o) = &g.other {
+                return Err(ConnectError::Other(o.clone()));
             }
             if let Some(r) = &g.refused {
                 return Err(ConnectError::Refused(r.clone()));
@@ -592,6 +628,7 @@ impl UdpTransport {
     fn new(socket: UdpSocket, name: &str, identity: &str, role: Role) -> Self {
         UdpTransport {
             socket,
+            release: Release::own(),
             identity: clip(identity),
             name: clip(name),
             peers: BTreeMap::new(),
@@ -635,6 +672,11 @@ impl UdpTransport {
             Role::Guest(g) => g.refused.as_deref(),
             Role::Host(_) => None,
         }
+    }
+
+    /// Speak as if this program were another release.
+    pub fn set_release(&mut self, release: Release) {
+        self.release = release;
     }
 
     /// Host: what LAN browsers see (`None`: not listed).
@@ -681,11 +723,13 @@ impl UdpTransport {
         g.last_try = Some(Instant::now());
         let c = Connect {
             session: g.session,
-            protocol: PROTOCOL,
-            version: VERSION.into(),
+            protocol: self.release.protocol,
+            version: self.release.version.clone(),
             identity: self.identity.clone(),
             name: self.name.clone(),
             token: token.or(g.token),
+            oldest: self.release.oldest,
+            rules: self.release.rules.clone(),
         };
         let p = packet(K_CONNECT, &bincode::serialize(&c).unwrap_or_default());
         let targets: Vec<SocketAddr> = match &g.migration {
@@ -820,7 +864,7 @@ impl UdpTransport {
                 && self.is_host()
                 && let Some(session) = read_u64(body, 0)
             {
-                self.refuse(from, session, "incompatible network protocol (different game version)");
+                self.refuse(from, session, "incompatible network protocol (different game version)", None);
             }
             return;
         }
@@ -830,18 +874,21 @@ impl UdpTransport {
         match kind {
             K_QUERY => self.answer_query(from, discovery),
             K_CONNECT => {
-                if let Ok(c) = bincode::deserialize::<Connect>(body) {
+                if let Some(c) = tolerant::<Connect>(body) {
                     self.on_connect(c, from);
                 }
             }
             K_ACCEPT => {
-                if let Ok(a) = bincode::deserialize::<Accept>(body) {
+                if let Some(a) = tolerant::<Accept>(body) {
                     self.on_accept(a, from);
                 }
             }
             K_REFUSE => {
                 let Some(session) = read_u64(body, 0) else { return };
-                let reason = String::from_utf8_lossy(&body[8..]).into_owned();
+                // the text, and behind a zero what a program can use
+                let mut both = body[8..].splitn(2, |b| *b == 0);
+                let reason = String::from_utf8_lossy(both.next().unwrap_or_default()).into_owned();
+                let other = both.next().and_then(tolerant::<Other>).or_else(|| other_of(&reason));
                 if let Role::Guest(g) = &mut self.role
                     && g.session == session
                     && g.host_peer.is_none()
@@ -849,7 +896,7 @@ impl UdpTransport {
                     && from == g.host
                 {
                     log::warn!("udp: host refused: {reason}");
-                    g.refused = Some(reason);
+                    (g.refused, g.other) = (Some(reason), other);
                 }
             }
             K_FRAME => {
@@ -899,9 +946,13 @@ impl UdpTransport {
         }
     }
 
-    fn refuse(&self, to: SocketAddr, session: u64, reason: &str) {
+    fn refuse(&self, to: SocketAddr, session: u64, reason: &str, other: Option<&Other>) {
         let mut body = session.to_le_bytes().to_vec();
         body.extend_from_slice(reason.as_bytes());
+        if let Some(o) = other {
+            body.push(0);
+            body.extend(bincode::serialize(o).unwrap_or_default());
+        }
         self.send_to(to, &packet(K_REFUSE, &body));
     }
 
@@ -914,9 +965,12 @@ impl UdpTransport {
         let info = Info {
             instance: h.instance,
             port: self.local_port(),
-            protocol: PROTOCOL,
-            version: VERSION.into(),
+            protocol: self.release.protocol,
+            version: self.release.version.clone(),
             advert,
+            oldest: self.release.oldest,
+            rules: self.release.rules.clone(),
+            replay: h.replay,
         };
         let p = packet(K_INFO, &bincode::serialize(&info).unwrap_or_default());
         let socket = match (&h.discovery, discovery) {
@@ -928,16 +982,19 @@ impl UdpTransport {
 
     fn on_connect(&mut self, c: Connect, from: SocketAddr) {
         let Role::Host(h) = &self.role else { return };
-        if c.protocol != PROTOCOL || c.version != VERSION {
-            let reason = format!(
-                "the host runs version {VERSION} (protocol {PROTOCOL}), you have {} (protocol {})",
-                c.version, c.protocol
-            );
-            self.refuse(from, c.session, &reason);
+        // (whether the rules are the same depends on what is played: the lockstep host asks that)
+        let guest = Release { version: c.version.clone(), protocol: c.protocol, oldest: c.oldest, rules: c.rules.clone() };
+        if !self.release.speaks_with(&guest) {
+            // Releases before protocol 19 show this text as it is, and newer ones read the version
+            // in it (`other_of`): keep its form.
+            let Release { version, protocol, .. } = &self.release;
+            let reason = format!("the host runs version {version} (protocol {protocol}), you have {} (protocol {})", guest.version, guest.protocol);
+            let other = Other { release: self.release.clone(), why: Why::Messages, games: Vec::new() };
+            self.refuse(from, c.session, &reason, Some(&other).filter(|_| guest.oldest > 0));
             return;
         }
         if c.token.is_some() && c.token != h.token {
-            self.refuse(from, c.session, "no such game here");
+            self.refuse(from, c.session, "no such game here", None);
             return;
         }
         let max = h.max_peers;
@@ -958,7 +1015,7 @@ impl UdpTransport {
             self.remove_peer(id, false);
         }
         if self.peers.len() >= max {
-            self.refuse(from, c.session, "the game is full");
+            self.refuse(from, c.session, "the game is full", None);
             return;
         }
         let id = self.next_id;
@@ -1004,7 +1061,7 @@ impl UdpTransport {
         g.host_peer = Some(id);
         g.lost = None;
         g.bye = false;
-        g.refused = None;
+        (g.refused, g.other) = (None, None);
         g.migration = None;
         g.members.clear();
         self.peers.insert(id, Peer {
@@ -1082,6 +1139,12 @@ impl Link for UdpTransport {
         std::mem::take(&mut self.link_events)
     }
 
+    fn shows_replay(&mut self, on: bool) {
+        if let Role::Host(h) = &mut self.role {
+            h.replay = on;
+        }
+    }
+
     fn announce(&mut self, map: &str, game: wusel_match::GameId, places: usize) {
         if let Role::Host(h) = &mut self.role
             && let Some(a) = &mut h.advert
@@ -1157,6 +1220,7 @@ impl Link for UdpTransport {
             instance: random_u64(),
             discovery: None,
             advert: None,
+            replay: false,
             token: Some(token),
             max_peers: (max_players as usize).clamp(1, MAX_PEERS),
             last_members: None,
@@ -1197,17 +1261,18 @@ pub mod discovery {
         /// Address to connect to (game port).
         pub addr: SocketAddr,
         pub advert: Advert,
-        pub version: String,
-        pub protocol: u32,
+        /// People watch a replay there.
+        pub replay: bool,
+        pub release: Release,
         /// When the host last answered.
         pub seen: Instant,
         instance: u64,
     }
 
     impl LanGame {
-        /// Whether we can join it (same version and protocol).
-        pub fn compatible(&self) -> bool {
-            self.version == VERSION && self.protocol == PROTOCOL
+        /// Why we cannot join it.
+        pub fn apart(&self) -> Option<Why> {
+            Release::own().apart(&self.release, &[self.advert.game])
         }
     }
 
@@ -1267,13 +1332,14 @@ pub mod discovery {
                         if n < 6 || b[..4] != MAGIC || b[4] != WIRE || b[5] != K_INFO {
                             continue;
                         }
-                        let Ok(info) = bincode::deserialize::<Info>(&b[6..]) else { continue };
+                        let Some(info) = tolerant::<Info>(&b[6..]) else { continue };
+                        let release = Release { version: info.version, protocol: info.protocol, oldest: info.oldest, rules: info.rules };
                         let addr = SocketAddr::new(from.ip(), info.port);
                         let g = self.games.entry(info.instance).or_insert_with(|| LanGame {
                             addr,
                             advert: info.advert.clone(),
-                            version: info.version.clone(),
-                            protocol: info.protocol,
+                            replay: info.replay,
+                            release: release.clone(),
                             seen: Instant::now(),
                             instance: info.instance,
                         });
@@ -1281,9 +1347,8 @@ pub mod discovery {
                         if !addr.ip().is_loopback() || g.addr.ip().is_loopback() {
                             g.addr = addr;
                         }
-                        g.advert = info.advert;
-                        g.version = info.version;
-                        g.protocol = info.protocol;
+                        (g.advert, g.replay) = (info.advert, info.replay);
+                        g.release = release;
                         g.seen = Instant::now();
                     }
                     Err(e) if e.kind() == io::ErrorKind::ConnectionReset => continue,

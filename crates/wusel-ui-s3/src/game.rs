@@ -57,6 +57,12 @@ pub trait Game {
         Vec::new()
     }
 
+    /// Everything that the bar over the land can count, settlers first, on all of the player's
+    /// land; `None`: there is no bar.
+    fn counters(&self) -> Option<Vec<Counter>> {
+        None
+    }
+
     // --- The map ---
 
     /// Width and height in points.
@@ -120,6 +126,53 @@ pub trait Game {
     fn settings(&self) -> Settings;
     /// When the match is over for the player.
     fn end(&self) -> Option<End>;
+}
+
+/// Something the bar over the land counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Counted {
+    /// Those without work.
+    Carriers,
+    Diggers,
+    Builders,
+    /// Of all other trades: they have no building.
+    Workers,
+    Good(Good),
+}
+
+impl Counted {
+    /// Everything there is.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let people = [Self::Carriers, Self::Diggers, Self::Builders, Self::Workers];
+        people.into_iter().chain(crate::kinds::GOODS.map(Self::Good))
+    }
+
+    pub fn is_person(self) -> bool {
+        !matches!(self, Self::Good(_))
+    }
+
+    /// For a file: never change these.
+    pub fn id(self) -> String {
+        match self {
+            Self::Carriers => "carriers".into(),
+            Self::Diggers => "diggers".into(),
+            Self::Builders => "builders".into(),
+            Self::Workers => "workers".into(),
+            Self::Good(good) => format!("{good:?}").to_lowercase(),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::all().find(|c| c.id() == id)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counter {
+    pub what: Counted,
+    pub n: u32,
+    /// The player has chosen it.
+    pub shown: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +284,17 @@ pub struct Army {
     pub automatic: bool,
     /// Settlers who could become soldiers.
     pub free: u32,
+    /// Those there are, by arm and level.
+    pub troops: [[Troop; 3]; 3],
+}
+
+/// The soldiers of an arm and a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Troop {
+    pub count: u32,
+    /// What one of them takes with a hit in foreign land, and what he can bear.
+    pub hit: u16,
+    pub health: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -617,11 +681,15 @@ pub enum Action {
     GoTo(Spot),
     /// Back to where the view was before the last message was shown.
     GoBack,
+    /// To the next one of what a number of the bar over the land counts.
+    Find(Counted),
     Say { text: String, to: Hearers },
     SetHearers(Hearers),
     SetHears { player: u8, on: bool },
     ReadMessage(u32),
     SetEdgeScroll(bool),
+    /// The bar over the land counts this, or does not any more.
+    Count { what: Counted, shown: bool },
     /// `None`: the engine finds a name.
     Save(Option<String>),
     Load(String),
@@ -633,6 +701,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
+    /// What is made of what, from this building.
+    Chains(Option<Id>),
     SkipMinute,
     Play(Click),
 }

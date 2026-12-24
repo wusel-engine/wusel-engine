@@ -185,7 +185,8 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             }
             Ok(())
         }
-        Act::Platform(_) => Ok(()),
+        // (asked only on the pages over a running match, which see to it: `over`)
+        Act::Platform(_) | Act::GiveUp(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -203,6 +204,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
+    (r.bar, r.play_on) = (None, false);
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -211,7 +213,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         (r.table, r.scene, r.beside) = (Some(t), None, None);
         r.over = None;
     } else {
-        let split::Screen { mut scene, views, mut beside } =
+        let split::Screen { mut scene, views, mut beside, bar } =
             split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
@@ -228,9 +230,14 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             let mut devices = vec![device(Some(scene.player))];
             devices.extend(views.iter().map(|v| device(Some(v.scene.player))));
             devices.extend(beside.iter().flat_map(|b| &b.play.seats).map(|s| s.device.clone()));
+            // (whoever watches has no player)
+            if scene.session.is_replay() {
+                devices = seats.iter().map(|s| s.device.clone()).collect();
+            }
             r.pad.seat(devices);
         }
         (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
+        r.bar = bar;
         r.over = None;
     }
     // a map somebody works on waits until the match is over
@@ -239,6 +246,8 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     }
     (r.mission, r.home, r.menu) = (mission.map(|m| (m, false)), None, None);
     r.last_frame = std::time::Instant::now();
+    // (each picture of a match asks for the next one, and the pages may have been resting)
+    r.window.request_redraw();
     Ok(())
 }
 
@@ -246,7 +255,8 @@ fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
     let v = replay::Viewer::open(path)?;
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None, trial: false })
+    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
+    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
@@ -385,7 +395,7 @@ pub fn follow(r: &mut Running) {
         let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
         if ended(m, player) == Some(true) {
             *written = true;
-            won(mission, m.seconds() as u32);
+            won(mission, (!m.cheats().used()).then_some(m.seconds() as u32));
         }
     }
 }
@@ -431,7 +441,7 @@ pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
     if let (Some((m, false)), Some(o)) = (&mission, &outcome)
         && o.won == Some(true)
     {
-        won(m, o.seconds as u32);
+        won(m, Some(o.seconds as u32));
     }
     open(r)?;
     let (bench, Some(home)) = (r.bench.take(), r.home.as_mut()) else { return Ok(()) };

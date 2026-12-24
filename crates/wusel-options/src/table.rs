@@ -124,6 +124,7 @@ pub const OPTIONS: &[Opt] = &[
             ("toybox", "opt-menu-toybox"),
             ("village", "opt-menu-village"),
             ("oak", "opt-menu-oak"),
+            ("stone", "opt-menu-stone"),
         ]),
         [0, 4, 4],
     ),
@@ -176,9 +177,17 @@ pub const OPTIONS: &[Opt] = &[
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, Widelands], Kind::Switch, [0, 0, 0]),
+    local(
+        "sharpen",
+        C::Display,
+        ALL,
+        Kind::Choice(&[("off", "opt-sharpen-off"), ("light", "opt-sharpen-light"), ("strong", "opt-sharpen-strong")]),
+        [0, 0, 0],
+    ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -191,7 +200,8 @@ pub const OPTIONS: &[Opt] = &[
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
-    local("wasd_scroll", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
+    local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
@@ -206,6 +216,13 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    local(
+        "place_colours",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[ORIGINAL, ("clear", "opt-place-colours-clear"), ("blind", "opt-place-colours-blind")]),
+        [0, 0, 0],
+    ),
     // (with the usual colours it begins at nine players)
     local(
         "player_numbers",
@@ -219,7 +236,34 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    local(
+        "house_signs",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("important", "opt-house-signs-important"),
+            ("all", "opt-house-signs-all"),
+        ]),
+        [0, 0, 1],
+    ),
+    local(
+        "ranges",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("towers", "opt-ranges-towers"),
+            ("soldiers", "opt-ranges-soldiers"),
+        ]),
+        [0, 0, 1],
+    ),
+    local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (the matches of the other games always do it themselves)
+    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -235,13 +279,14 @@ pub const OPTIONS: &[Opt] = &[
     local("soldier_health", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
-    local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
+    local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
-    local("pad_strategy", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
+    local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("button_hints", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
@@ -254,8 +299,9 @@ pub const OPTIONS: &[Opt] = &[
             ("original", "opt-settler-limit-original"),
             ("double", "opt-settler-limit-double"),
             ("quadruple", "opt-settler-limit-quadruple"),
+            ("none", "opt-settler-limit-none"),
         ]),
-        [0, 0, 0],
+        [0, 3, 3],
     ),
     rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
@@ -263,7 +309,12 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("leader_for_all", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("signs_stay", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    // (network games: whoever plays alone can always use them, as in the originals)
+    rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
+    rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
@@ -271,7 +322,27 @@ pub const OPTIONS: &[Opt] = &[
     // (tribes to choose besides the game's own: nothing changes for whoever does not)
     rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
-    rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    // (what people agree on before a match: the original's rules in every preset)
+    rule("peaceful", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "peace_time",
+        C::Gameplay,
+        &[S1, S2, S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("10", "opt-peace-time-10"),
+            ("15", "opt-economy-match-15"),
+            ("20", "opt-peace-time-20"),
+            ("30", "opt-economy-match-30"),
+            ("45", "opt-peace-time-45"),
+            ("60", "opt-economy-match-60"),
+            ("90", "opt-economy-match-90"),
+            ("120", "opt-economy-match-120"),
+            ("180", "opt-economy-match-180"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -332,7 +403,7 @@ pub const OPTIONS: &[Opt] = &[
     rule(
         "statistics_of_others",
         C::Gameplay,
-        &[S2],
+        &[S2, S3, S4],
         Kind::Choice(&[
             ORIGINAL,
             ("allies", "opt-statistics-of-others-allies"),
@@ -352,10 +423,31 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // (nothing changes until somebody sets a number)
-    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only where somebody lives by the rules of Settlers III)
     rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
-    rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    // (only on maps of Settlers II)
+    rule("mountain_stone", C::Economy, &[Widelands], Kind::Switch, [0, 1, 1]),
+    rule("endless_fish", C::Economy, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "all_mines",
+        C::Economy,
+        &[S3, S4],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("sure", "opt-all-mines-sure"),
+            ("endless", "opt-all-mines-endless"),
+            ("both", "opt-all-mines-both"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "ground_stays",
+        C::Economy,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("build", "opt-ground-stays-build"), ("all", "opt-ground-stays-all")]),
+        [0, 0, 0],
+    ),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("iron_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
@@ -564,6 +656,29 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    rule(
+        "same_tribes",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[
+            ("free", "opt-same-tribes-free"),
+            ("team", "opt-same-tribes-team"),
+            ("all", "opt-same-tribes-all"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("allied_ferries", C::Multiplayer, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "giving_up",
+        C::Multiplayer,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("stays", "opt-giving-up-stays"),
+            ("free", "opt-giving-up-free"),
+            ("ally", "opt-giving-up-ally"),
+        ]),
+        [0, 0, 0],
+    ),
     rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         "frame_log",
@@ -585,7 +700,21 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    local("debug_view", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
+    local("no_world", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
+];
+
+/// What most people come for: picture, sound, controls and language. The settings begin with these,
+/// everything else is behind "Advanced". Whatever is new has to be worth the place of another: about a
+/// dozen for anybody.
+///
+/// The names of the parts belong to texts, `page-options-<part>`; the first needs none.
+pub const SHORT: &[(&str, &[&str])] = &[
+    ("", &["language"]),
+    ("picture", &["fullscreen", "menu", "hd_graphics"]),
+    ("sound", &["music_volume", "fx_volume"]),
+    ("controls", &["touch_buttons", "wasd_scroll", "edge_scroll"]),
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

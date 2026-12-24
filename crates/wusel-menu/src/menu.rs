@@ -57,6 +57,9 @@ pub struct Menu {
     pictures: RefCell<HashMap<Pic, Picture>>,
     /// Long lists, until something other than the focus changes.
     pub(crate) lists: RefCell<HashMap<&'static str, Items>>,
+    /// Grows with every new language: what was written in another one is out of date.
+    pub(crate) said: u32,
+    pub(crate) shelf: RefCell<crate::pages::shelf::Known>,
     insert: Option<Box<dyn Insert>>,
     colors: bool,
     /// Beginning of all chance here.
@@ -64,9 +67,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 30] = [
+pub const KINDS: [&str; 33] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
 
@@ -146,8 +149,12 @@ pub(crate) enum Then {
     Apart(Vec<Out>),
     /// Kind of thing and its id.
     Rename(&'static str, String),
-    DeletePreset(String),
-    TakePreset(Box<Preset>),
+    /// Go to the page of all presets, to this one.
+    ShowPreset(String),
+    /// And the name of the group they come as.
+    TakePresets(Vec<Preset>, String),
+    /// What is typed is the new name of this group, or of a new one.
+    Group(String),
     TakeRecipe(Recipe),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
@@ -177,6 +184,8 @@ impl Menu {
             names: RefCell::default(),
             pictures: RefCell::default(),
             lists: RefCell::default(),
+            said: 1,
+            shelf: RefCell::default(),
             insert: None,
             colors: false,
             chance,
@@ -192,6 +201,7 @@ impl Menu {
     /// Another language.
     pub fn speak(&mut self, ui: &mut Ui, say: Say) {
         self.say = say;
+        self.said += 1;
         self.refresh(ui);
     }
 
@@ -296,7 +306,9 @@ impl Menu {
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
+            "chains" => self.ask_economy(),
             "online" => self.out(Out::Look(true)),
+            "presets" => self.first_preset(),
             "people" => {
                 self.first_map();
                 self.out(Out::Joining(true));
@@ -313,6 +325,8 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            // whoever comes back begins with the few again, not with what was looked for
+            "options" | "advanced" => self.at.options.text.clear(),
             _ => {}
         }
     }
@@ -407,8 +421,11 @@ impl Menu {
             "saves" => self.saves(),
             "replays" => self.replays(),
             "options" => self.options(),
+            "advanced" => self.advanced(),
+            "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
+            "chains" => self.chains(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -428,7 +445,7 @@ impl Menu {
             self.id(&format!("behind:{slot}"));
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), ..p };
+        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
@@ -437,6 +454,15 @@ impl Menu {
         let setup = self.world.setup.as_ref();
         let own = setup.and_then(|s| s.place(s.person(self.world.machine, 0)?.place?)?.tribe);
         own.map_or_else(|| self.world.last_tribe.clone(), crate::world::tribe_tag)
+    }
+
+    /// The tribes of the places and of the people at this screen, if they are not left to chance.
+    fn folks(&self) -> Vec<(Id, Rc<str>)> {
+        let Some(s) = &self.world.setup else { return Vec::new() };
+        let of = |place: u8, row: String| Some((self.id(&row), crate::world::tribe_tag(s.place(place)?.tribe?).into()));
+        let places = s.players().into_iter().filter_map(|n| of(n, format!("place:{n}")));
+        let people = s.people.iter().filter(|p| p.machine == self.world.machine);
+        places.chain(people.filter_map(|p| of(p.place?, format!("seat:{}", p.local)))).collect()
     }
 
     // ---- sheets ----
@@ -467,19 +493,20 @@ impl Menu {
             Over::Seat(place) => self.place_sheet(*place)?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
+            Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
                 let centre = ["list", "main", "people", "tabs", "help"];
                 let mut parts = all.parts;
                 if slot == "*" {
-                    parts.retain(|p| !centre.contains(&p.slot));
+                    parts.retain(|p| !centre.contains(&p.slot) && !p.opens_itself());
                 } else {
                     parts.retain(|p| p.slot == slot);
                 }
                 if parts.is_empty() {
                     return None;
                 }
-                Page { parts, ..Page::new("behind", "behind", &all.title) }
+                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &all.title) }
             }
         };
         p.id = s.id;
@@ -583,7 +610,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = slot == "search" || slot == "people" || slot == "list";
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);
@@ -638,8 +665,9 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor") && self.pick_row(kind, name);
-            if self.look(kind, name) || chosen {
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
+            let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
+            if changed || chosen {
                 if kind == "maps" {
                     self.describe();
                 }
@@ -669,9 +697,11 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" => self.on_options(ui, e, name),
+            "options" | "advanced" => self.on_options(ui, e, name),
+            "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
+            "chains" => self.on_chains(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
@@ -680,6 +710,9 @@ impl Menu {
             _ => self.on_rest(ui, e, name),
         }
         self.refresh(ui);
+        if name == "search" && matches!(e.what, What::Text(_)) {
+            ui.to_top();
+        }
     }
 
     /// Open the page of this name if it is one: many buttons are just that.

@@ -454,7 +454,7 @@ fn heights(p: &Person) -> u64 {
 
 #[test]
 fn fingers_on_a_phone() {
-    for look in ["living", "storybook", "toybox", "village", "oak"] {
+    for look in ["living", "storybook", "toybox", "village", "oak", "stone"] {
         let mut p = Person::new(look, "en", screens()[2].1, island(Game::S4, 96), &folder(&format!("fingers-{look}")));
         let grass = terrain(Game::S4, "grass");
         let of_grass = |p: &Person| count(p, Layer::Ground, |v| v == grass);
@@ -545,7 +545,7 @@ fn a_long_press_takes_from_the_map() {
 
 #[test]
 fn a_controller_alone() {
-    for look in ["living", "toybox"] {
+    for look in ["living", "toybox", "stone"] {
         let mut p = Person::new(look, "en", screens()[1].1, island(Game::S4, 96), &folder(&format!("pad-{look}")));
         assert!(!p.reads("Tools"), "{look}: hints without a controller");
         p.plug_pad();

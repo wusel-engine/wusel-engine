@@ -19,14 +19,14 @@ use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
 use wusel_s3::data;
 use wusel_s3::geo::{Pos, rings};
-use wusel_s3::kinds::{BuildingKind, Good as Ware, MovableKind, Passage, SoldierClass};
+use wusel_s3::kinds::{BuildingKind, Good as Ware, HEALTH_UNIT, MovableKind, Passage, SoldierClass};
 use wusel_s3::magic::Spell;
 use wusel_s3::movable::Movable;
 use wusel_s3::read::Reader;
 use wusel_s3::state::State;
 use wusel_ui_s3::game as ui;
 use wusel_ui_s3::guest::Guest;
-use wusel_ui_s3::kinds::{Arm, House, Miracle};
+use wusel_ui_s3::kinds::{Arm, House, Miracle, is_made_by};
 use wusel_ui_s3::look::Thing;
 use wusel_view_s3::look::Lent;
 use wusel_view_s3::minimap::{self, Territory};
@@ -88,7 +88,9 @@ impl Minis {
             viewer: eyes.player.unwrap_or(wusel_view_s3::scene::NOBODY),
             numbers,
         };
+        let begun = std::time::Instant::now();
         let drawn = minimap::draw(&eyes.whole_map(state, crowd), options, size.0, size.1);
+        log::debug!("the small map took {:?}", begun.elapsed());
         let image = Arc::new(Picture {
             width: drawn.width,
             height: drawn.height,
@@ -103,14 +105,14 @@ impl Minis {
         image
     }
 
-    /// The same with what allies show now.
-    fn marked(&self, image: Arc<Picture>, land: &wusel_view_s3::scene::Land) -> Arc<Picture> {
-        if self.marks.is_empty() {
+    /// The same with what allies show now, and with attacks.
+    fn marked(&self, image: Arc<Picture>, land: &wusel_view_s3::scene::Land, attacks: &[Mark]) -> Arc<Picture> {
+        if self.marks.is_empty() && attacks.is_empty() {
             return image;
         }
         let mut image = Picture::clone(&image);
         let size = (image.width, image.height);
-        for m in &self.marks {
+        for m in attacks.iter().chain(&self.marks) {
             let at = minimap::place(land, m.at.0.into(), m.at.1.into(), size.0, size.1);
             m.draw(&mut image.rgba, size, at, false, (size.1 as f32 / 160.0).clamp(1.0, 3.0));
         }
@@ -132,11 +134,13 @@ pub struct ClientInfo {
     /// The lines about the goal of the match, by player; first those for
     /// somebody who only watches.
     pub goal: Vec<Vec<String>>,
+    /// What a bar over the land counts for the people here; `None`: there is none.
+    pub counters: Option<Vec<ui::Counted>>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new() }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None }
     }
 }
 
@@ -166,6 +170,8 @@ pub struct Answers<'a> {
     pub counts: Option<&'a Counts>,
     pub tally: Option<&'a Tally>,
     pub letters: &'a Letters,
+    /// Attacks are on the small map.
+    pub attacks: bool,
     pub chat: &'a [ui::ChatLine],
     pub eyes: &'a Eyes,
     pub crowd: &'a Crowd,
@@ -232,16 +238,20 @@ impl<'a> Answers<'a> {
         }
     }
 
+    /// Whether somebody can still learn the work of a building.
+    pub(crate) fn has_carrier(&self, b: &Building) -> bool {
+        let home = self.reader().and_then(|r| r.partition(r.partition_at(b.door())));
+        home.is_some_and(|p| p.idle_bearers() > 0)
+    }
+
     fn why_idle(&self, b: &Building) -> Option<ui::Why> {
         let reader = self.reader()?;
         let goods = |goods: Vec<Ware>| goods.into_iter().map(names::good).collect();
         Some(match reader.why_idle(b.id)? {
             Idle::Stopped => ui::Why::Stopped,
             Idle::NoWorker { tool: Some(tool), .. } => ui::Why::NoTool(names::good(tool)),
-            Idle::NoWorker { .. } => {
-                let home = reader.partition(reader.partition_at(b.door()));
-                if home.is_some_and(|p| p.idle_bearers() > 0) { ui::Why::NoWorker } else { ui::Why::NoCarrier }
-            }
+            Idle::NoWorker { .. } if self.has_carrier(b) => ui::Why::NoWorker,
+            Idle::NoWorker { .. } => ui::Why::NoCarrier,
             Idle::NoGoods(missing) => ui::Why::NoGoods(goods(missing)),
             Idle::Hungry(_) => ui::Why::Hungry,
             Idle::NoRoom(_) => ui::Why::NoRoom,
@@ -400,6 +410,19 @@ impl<'a> Answers<'a> {
         let sum = [settlers, buildings * 5, food, mines, gold * 5, manna, soldiers * 2, battles * 2];
         [sum.iter().sum(), settlers, buildings, food, mines, gold, manna, soldiers, battles]
     }
+
+    /// Soldiers of an arm and a rank, and what they are worth.
+    fn troop(&self, arm: Arm, level: u8) -> ui::Troop {
+        let (people, numbers) = (self.own_people(), self.state.numbers());
+        let kind = people.soldier(names::arm(arm), level);
+        // (their gold counts, or the lack of it)
+        let abroad = self.reader().zip(self.player).map_or(0, |(r, p)| r.combat_strength(p, false));
+        ui::Troop {
+            count: ui::Game::settlers(self, arm.soldier(level.into())),
+            hit: ((numbers.person(kind).damage * abroad + 500) / 1000).clamp(0, 9999) as u16,
+            health: (numbers.health(people, kind) / HEALTH_UNIT).clamp(0, 9999) as u16,
+        }
+    }
 }
 
 /// Whether a ship can set people ashore here. The rules ask for a free place;
@@ -477,7 +500,8 @@ impl ui::Game for Answers<'_> {
             return None;
         }
         let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
-        let image = self.minis.marked(image, &self.eyes.scene.land);
+        let attacks: Vec<Mark> = if self.attacks { self.letters.attacks(self.state.now).collect() } else { Vec::new() };
+        let image = self.minis.marked(image, &self.eyes.scene.land, &attacks);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);
         let part = |v: f32, all: u32| (v / all as f32).clamp(0.0, 1.0);
         let view = [part(x, width), part(y, height), part(x + w, width), part(y + h, height)];
@@ -498,6 +522,24 @@ impl ui::Game for Answers<'_> {
     fn count(&self, house: House) -> (u32, u32) {
         let kind = names::own_house(house, self.own_people());
         self.counts.zip(kind).map_or((0, 0), |(c, kind)| c.buildings(kind))
+    }
+
+    fn counters(&self) -> Option<Vec<ui::Counter>> {
+        use ui::Counted as C;
+        let (chosen, _) = self.client.counters.as_ref().zip(self.player)?;
+        let counts = self.counts?;
+        let count = |what: ui::Counted| {
+            let n = match what {
+                C::Good(good) if !is_made_by(good, ui::Game::people(self), ui::Game::guest(self)) => return None,
+                C::Good(good) => counts.goods(self.ware(good)?),
+                C::Carriers => counts.idle[0],
+                C::Diggers => counts.idle[1],
+                C::Builders => counts.idle[2],
+                C::Workers => counts.idle[3],
+            };
+            Some(ui::Counter { what, n, shown: chosen.contains(&what) })
+        };
+        Some(C::all().filter_map(count).collect())
     }
 
     fn stock(&self, good: Good) -> u32 {
@@ -571,6 +613,7 @@ impl ui::Game for Answers<'_> {
             ordered: names::ARMS.map(|a| player.recruits.ordered[a as usize]),
             automatic: player.recruits.automatic,
             free: free as u32,
+            troops: Arm::ALL.map(|arm| [0, 1, 2].map(|level| self.troop(arm, level))),
         }
     }
 
@@ -645,9 +688,11 @@ impl ui::Game for Answers<'_> {
             _ => return None,
         };
         let mut census = crate::census::Census::default();
-        census.take(self.state);
+        census.take(self.state, true);
         let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
-        let rows = rows.filter_map(|(i, _)| {
+        // (as the players agreed: those who are still playing keep theirs to themselves)
+        let shows = |i: usize| self.reader().zip(self.player).is_none_or(|(r, me)| r.shows_statistics(me, i as u8));
+        let rows = rows.filter(|(i, _)| shows(*i)).filter_map(|(i, _)| {
             let who = self.who.get(i)?;
             let values = self.score(i as u8, census.of(i as u8)?);
             Some(ui::Score { name: who.name.clone(), color: who.color, values })

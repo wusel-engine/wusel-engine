@@ -17,7 +17,7 @@ fn ammo(s: &State, id: MovableId) -> u8 {
     s.movables.get(id).unwrap().ammo().unwrap()
 }
 
-fn machine_at(s: &mut State, player: u8, kind: MovableKind, p: Pos) -> MovableId {
+pub(super) fn machine_at(s: &mut State, player: u8, kind: MovableKind, p: Pos) -> MovableId {
     s.with(|w| {
         let id = w.add_movable(kind, player, p);
         machine::fill(w, id);
@@ -26,7 +26,7 @@ fn machine_at(s: &mut State, player: u8, kind: MovableKind, p: Pos) -> MovableId
     .unwrap()
 }
 
-fn go(s: &mut State, id: MovableId, to: Pos) {
+pub(super) fn go(s: &mut State, id: MovableId, to: Pos) {
     s.apply(0, &Command::Move { movables: vec![id], to }).unwrap();
 }
 
@@ -280,4 +280,27 @@ fn magic_and_healers_leave_machines_alone() {
     // it stays where it was put
     run(&mut s, 60);
     assert_eq!(s.movables.get(id).unwrap().pos, at(60, 60));
+}
+
+/// Bowmen in a tower do not make it safe from machines: those aim at the house, whoever is in it.
+#[test]
+fn bowmen_do_not_save_a_tower() {
+    for (kind, shots) in [(Cannon, 2), (Gong, 1)] {
+        for bowmen in [0, 2] {
+            let mut s = meadow(|_| Tile::default());
+            let id = machine_at(&mut s, 0, kind, at(40, 60));
+            let tower = tower_at(&mut s, 1, at(100, 60));
+            s.with(|w| {
+                for _ in 0..bowmen {
+                    tower::station(w, tower, MovableKind::Bowman1).expect("a place for a bowman");
+                }
+            });
+            let load = ammo(&s, id);
+            go(&mut s, id, at(100, 60));
+            let gone = |s: &State| s.buildings.get(tower).is_none();
+            assert!(run_until(&mut s, 200, gone), "{kind:?}, {bowmen} bowmen: {:?}", s.movables.get(id));
+            assert_eq!(load - ammo(&s, id), shots, "{kind:?}, {bowmen} bowmen");
+            check(&mut s);
+        }
+    }
 }

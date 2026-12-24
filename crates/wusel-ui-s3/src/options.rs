@@ -21,6 +21,8 @@ pub struct Options {
     /// The page of a workshop says why it stands still, and how the last pieces
     /// of work went.
     pub reasons: bool,
+    /// The soldiers of each arm and rank and how strong they are, on the page about soldiers.
+    pub ranks: bool,
     /// After placing a building the next one of its kind can be placed.
     pub keep_placing: bool,
     /// Older messages can be read again.
@@ -38,6 +40,10 @@ pub struct Options {
     pub all_settings: bool,
     /// The same for whoever plays with fingers.
     pub touch_settings: bool,
+    /// Buttons for what is made of what, in the game menu and on the pages of buildings.
+    pub chains: bool,
+    /// How large the pointer is, in percent.
+    pub pointer_size: i32,
 }
 
 impl Options {
@@ -51,6 +57,7 @@ impl Options {
             building_counts: false,
             next_building: false,
             reasons: false,
+            ranks: false,
             keep_placing: false,
             old_messages: false,
             double_click: false,
@@ -59,6 +66,8 @@ impl Options {
             look_switch: false,
             all_settings: false,
             touch_settings: false,
+            chains: false,
+            pointer_size: 100,
         }
     }
 
@@ -73,6 +82,7 @@ impl Options {
             building_counts: true,
             next_building: true,
             reasons: true,
+            ranks: true,
             keep_placing: true,
             old_messages: true,
             double_click: true,
@@ -83,6 +93,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, ..Self::plus() }
     }
 }

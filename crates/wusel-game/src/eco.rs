@@ -694,7 +694,10 @@ impl Game {
         // For more than four players the sum of four; for more than the eight of the original
         // everybody has as many as with eight.
         let limit = self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8);
-        limit << self.tweaks.settler_limit.min(2)
+        match self.tweaks.settler_limit {
+            more @ 0..=2 => limit << more,
+            _ => usize::MAX,
+        }
     }
 
     /// Building roles of finished buildings.
@@ -789,11 +792,7 @@ impl Game {
                 self.start_activity(worker, Activity::Job(run));
             }
             RoleState::Rest { counter } => {
-                let pd = if info.house_kind == house::MINE {
-                    info.production_delay.max(4)
-                } else {
-                    info.production_delay
-                } as u16;
+                let pd = crate::production::rest_rounds(&info);
                 let b = self.entities.building_mut(id).unwrap();
                 if counter > pd {
                     b.role = RoleState::WorkCheck;

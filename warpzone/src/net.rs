@@ -5,12 +5,15 @@
 
 use wusel_engine::session::Session;
 use anyhow::{Context, Result, bail};
+use wusel_match::setup::Setup;
 use wusel_match::{GameId, Rulebook};
+use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{NetEvent, Transport};
 use crate::wz::WzTransport;
 use wusel_engine::online::{Browser, BrowserMsg, Caps, HostMap, HostVis, Online, RankedStatus, RoomEntry, Target};
 use wusel_net::transport::DynLink;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use warpzone_core::client::{Event, HostOptions};
@@ -30,11 +33,13 @@ fn login(t: &mut WzTransport) -> Result<()> {
                     account: Some(a), ..
                 } => {
                     log::info!("warpzone: logged in as {}", a.username);
+                    crate::release::introduce(&mut t.client);
                     return Ok(());
                 }
                 Event::LoggedIn { account: None, .. } => t.client.register(&base),
                 Event::Registered(a) => {
                     log::info!("warpzone: registered as {}", a.username);
+                    crate::release::introduce(&mut t.client);
                     return Ok(());
                 }
                 Event::Error { op, message, .. } => {
@@ -106,17 +111,47 @@ fn room_for(people: usize) -> u32 {
 /// Open a lobby for `map`: a public room anybody can join from the room
 /// list, a friends-only room, or an unlisted room with a join code. A map from a mod carries the
 /// active mod set's lockfile.
-pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net::lobby::HostLobby<DynLink>, HostMap)> {
+pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)> {
     let map = HostMap::open(map_path)?;
     let mut t = transport()?;
     login(&mut t)?;
-    let metadata = about(&map.title, map.game());
     let lockfile = mod_lockfile_for(map_path);
     if let Some(h) = &lockfile {
         log::info!("hosting a mod map: room runs mod set {h}");
     }
-    let (spectators, spectator_delay_s) = spectators_for(vis);
+    let about = about(&map.title, map.game());
+    let me = open_room(&mut t, vis, about, &[map.game()], lockfile, spectators_for(vis));
+    let lobby = map.lobby(Box::new(t), &me)?;
+    Ok((lobby, map))
+}
+
+/// Open a room where people watch a replay together.
+pub fn host_show(mut setup: Setup, vis: HostVis) -> Result<HostLobby<DynLink>> {
+    let mut t = transport()?;
+    login(&mut t)?;
+    t.replay = true;
+    let mut about = about(&setup.title(), setup.map.game);
+    about.insert(REPLAY.into(), "1".into());
+    // (whoever wants to watch just comes in)
+    let me = open_room(&mut t, vis, about, &setup.games(), None, (Spectators::Nobody, 0));
+    setup.machines.iter_mut().for_each(|m| m.name.clone_from(&me));
+    Ok(HostLobby::new(Box::new(t), setup))
+}
+
+/// In a room's metadata: people watch a replay there.
+pub const REPLAY: &str = "replay";
+
+/// This player's name there.
+fn open_room(
+    t: &mut WzTransport,
+    vis: HostVis,
+    metadata: BTreeMap<String, String>,
+    games: &[GameId],
+    lockfile: Option<String>,
+    (spectators, spectator_delay_s): (Spectators, u32),
+) -> String {
     t.spectator_delay_s = spectator_delay_s;
+    crate::release::play(&mut t.client, games);
     // more people than places can come (they share, or the map is repeated)
     t.client.host(HostOptions {
         max_players: room_for(ROOM),
@@ -132,18 +167,17 @@ pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net
         spectator_delay_s,
         ..Default::default()
     });
-    let me = t
-        .client
-        .account()
-        .map(|a| a.username)
-        .unwrap_or_else(|| "host".into());
-    let lobby = map.lobby(Box::new(t), &me)?;
-    Ok((lobby, map))
+    t.client.account().map(|a| a.username).unwrap_or_else(|| "host".into())
 }
 
-/// What the room list shows of a match.
-pub fn about(title: &str, game: GameId) -> std::collections::BTreeMap<String, String> {
-    [("map".to_string(), title.to_string()), ("game".to_string(), (game as u8).to_string())].into()
+/// What the room list shows of a match. (Of one that goes on, the title of the map is not known.)
+pub fn about(title: &str, game: GameId) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::from([("game".to_string(), (game as u8).to_string())]);
+    if !title.is_empty() {
+        m.insert("map".to_string(), title.to_string());
+    }
+    crate::release::tell(&mut m, None);
+    m
 }
 
 /// Whose map a room plays. (Rooms of older versions do not say it.)
@@ -191,14 +225,11 @@ pub fn join_lobby(target: &Target, book: Rulebook) -> Result<GuestSession<DynLin
                     log::warn!("mod sync failed: {message}");
                     syncing = false;
                 }
+                Event::OtherRules { rules, game_version } => return Err(crate::release::refused(&t.client, &rules, &game_version)),
                 Event::Error { message, .. } => bail!("warpzone: {message}"),
                 Event::RoomJoined { room, .. } => {
-                    if room.game_version != VERSION {
-                        bail!(
-                            "this game runs Wusel Engine {} (you have {VERSION})",
-                            room.game_version
-                        );
-                    }
+                    // (as it is: the engine says what to do)
+                    crate::release::check(&room)?;
                     if let Some(h) = &room.lockfile {
                         log::info!("room runs mods {h}: syncing them");
                         t.client.sync_mods(h);
@@ -233,6 +264,7 @@ pub fn host(map_path: &std::path::Path) -> Result<(Session, u32)> {
     login(&mut t)?;
     let metadata = about(&map.title, map.game());
     t.spectator_delay_s = std::env::var("WUSEL_SPECTATOR_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(10);
+    crate::release::play(&mut t.client, &[map.game()]);
     t.client.host(HostOptions {
         max_players: room_for(players.into()),
         visibility: Visibility::Unlisted,
@@ -264,6 +296,20 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
             bail!("timed out joining room {code}");
         }
         let evs = t.poll();
+        for e in t.lobby_events.drain(..) {
+            match e {
+                Event::OtherRules { rules, game_version } => return Err(crate::release::refused(&t.client, &rules, &game_version)),
+                Event::Error { message, .. } => bail!("warpzone: {message}"),
+                Event::RoomJoined { room, .. } => {
+                    crate::release::check(&room)?;
+                    log::info!("joined room {code}, connecting to the host…")
+                }
+                Event::KnockDenied { .. } | Event::Kicked { .. } | Event::RoomClosed { .. } => {
+                    bail!("could not join: {e:?}")
+                }
+                _ => {}
+            }
+        }
         if let Some(p) = evs.iter().find_map(|e| {
             if let NetEvent::PeerJoined(p) = e {
                 Some(*p)
@@ -273,18 +319,6 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
         }) {
             break p;
         }
-        for e in t.lobby_events.drain(..) {
-            match e {
-                Event::Error { message, .. } => bail!("warpzone: {message}"),
-                Event::RoomJoined { .. } => {
-                    log::info!("joined room {code}, connecting to the host…")
-                }
-                Event::KnockDenied { .. } | Event::Kicked { .. } | Event::RoomClosed { .. } => {
-                    bail!("could not join: {e:?}")
-                }
-                _ => {}
-            }
-        }
         std::thread::sleep(Duration::from_millis(10));
     };
     let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
@@ -293,6 +327,9 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
             bail!("timed out waiting for the game state");
         }
         g.poll();
+        if let Some(other) = &g.other {
+            return Err(anyhow::Error::new(other.clone()));
+        }
         if let Some(r) = &g.kicked {
             bail!("kicked: {r}");
         }
@@ -313,10 +350,12 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
     let seats = roster.seats.len() + roster.free.len() + 1;
     let (spectators, spectator_delay_s) = spectators_for(HostVis::Private);
     t.spectator_delay_s = spectator_delay_s;
+    crate::release::play(&mut t.client, &saved.game.games());
     t.client.host(HostOptions {
         max_players: room_for(seats),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
+        metadata: about("", saved.game.games()[0]),
         spectators,
         spectator_delay_s,
         ..Default::default()
@@ -344,10 +383,12 @@ pub fn host_replay(r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
     login(&mut t)?;
     let (spectators, spectator_delay_s) = spectators_for(HostVis::Private);
     t.spectator_delay_s = spectator_delay_s;
+    crate::release::play(&mut t.client, &r.game.games());
     t.client.host(HostOptions {
         max_players: room_for(r.open.len() + 1),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
+        metadata: about("", r.game.games()[0]),
         spectators,
         spectator_delay_s,
         ..Default::default()
@@ -379,11 +420,10 @@ pub fn spectate(target: &Target) -> Result<(Session, u32)> {
         while let Some(e) = t.client.next_event() {
             match e {
                 Event::RoomJoined { room, .. } => {
-                    if room.game_version != VERSION {
-                        bail!("this game runs Wusel Engine {} (you have {VERSION})", room.game_version);
-                    }
+                    crate::release::check(&room)?;
                     joined = Some(room.metadata.get("map").cloned().unwrap_or_default());
                 }
+                Event::OtherRules { rules, game_version } => return Err(crate::release::refused(&t.client, &rules, &game_version)),
                 Event::Error { message, .. } => bail!("warpzone: {message}"),
                 Event::Kicked { .. } | Event::RoomClosed { .. } => bail!("could not watch: the game is over"),
                 _ => {}
@@ -496,6 +536,7 @@ pub fn browser() -> Browser {
                     for e in t.lobby_events.drain(..) {
                         match e {
                             Event::RoomList(rooms) => {
+                                crate::release::look_at(&api, &rooms);
                                 let list = rooms
                                     .iter()
                                     .filter(|r| {
@@ -511,10 +552,12 @@ pub fn browser() -> Browser {
                                         players: r.players,
                                         max_players: r.max_players,
                                         version: r.game_version.clone(),
+                                        release: Some(crate::release::of_room(r)),
                                         modded: r.lockfile.is_some(),
                                         language: r.audience.languages.first().cloned(),
                                         friends: r.visibility == Visibility::Friends,
                                         watchable: r.spectators != Spectators::Nobody,
+                                        replay: r.metadata.contains_key(REPLAY),
                                     })
                                     .collect();
                                 raw = rooms;
@@ -584,6 +627,7 @@ pub fn ranked(
     let mut t = transport()?;
     login(&mut t)?;
     let me = t.client.account().context("no Warpzone account")?;
+    crate::release::play(&mut t.client, &[GameId::S4]);
     t.client.queue(RANKED_QUEUE, "stock");
     let cancelled = || cancel.load(std::sync::atomic::Ordering::Relaxed);
     // 1. the match
@@ -637,6 +681,8 @@ pub fn ranked(
         let mut lobby = map.lobby(Box::new(t), &me.username)?;
         // chance has made this player the host: rated matches have the original numbers
         lobby.setup.changes.clear();
+        // (as long as a ladder does not name its rules: our own)
+        lobby.wants = crate::release::word(&[map.game()]);
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");
@@ -649,7 +695,8 @@ pub fn ranked(
         }
         wz_of(&mut lobby.transport).client.set_metadata(about(&map.title, map.game()));
         wz_of(&mut lobby.transport).client.set_closed(true);
-        let game = map.begin(&lobby.setup)?;
+        let mut game = map.begin(&lobby.setup)?;
+        game.agree_on_cheats(false);
         let texture_set = map.texture_set();
         let mut host = lobby.start(game, texture_set);
         host.set_options(wusel_engine::options::session_rules(&host.game));
@@ -671,6 +718,7 @@ pub fn ranked(
             }
             for e in t.lobby_events.drain(..) {
                 match e {
+                    Event::OtherRules { rules, game_version } => return Err(crate::release::refused(&t.client, &rules, &game_version)),
                     Event::Error { op, message, .. } if op == "join" => {
                         bail!("joining the ranked match: {message}")
                     }
@@ -714,8 +762,11 @@ impl Online for WarpzoneOnline {
         let full = !wusel_engine::vanilla();
         Caps { visibility: full, friends: full, ranked: full, spectate: true, address: false }
     }
-    fn host_lobby(&self, map: &std::path::Path, vis: HostVis) -> Result<(wusel_net::lobby::HostLobby<DynLink>, HostMap)> {
+    fn host_lobby(&self, map: &std::path::Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)> {
         host_lobby(map, vis)
+    }
+    fn host_show(&self, setup: Setup, vis: HostVis) -> Result<HostLobby<DynLink>> {
+        host_show(setup, vis)
     }
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
         join_lobby(target, book)

@@ -175,7 +175,8 @@ impl Game {
             } else {
                 Mode::AttackMove
             };
-            if flags & mv::APPEND != 0 && un.dest.is_some() {
+            let more = flags & mv::APPEND != 0 && un.dest.is_some();
+            if more {
                 un.queue.push_back(slot);
             } else {
                 un.queue.clear();
@@ -184,12 +185,25 @@ impl Game {
             un.patrol = (flags & mv::PATROL != 0 && pos.dist(slot) >= 3).then_some(pos);
             un.next_full = tick;
             let attacking = un.attack_until != 0;
-            if let Some(s) = self.entities.settler_mut(u) {
-                s.walker.stop();
+            if !more {
+                self.break_blow(u);
             }
+            self.sent_on(u);
             if !attacking {
-                self.sched.register(u, 1);
+                self.heed(u);
             }
+        }
+    }
+
+    /// Unit `u` got something else to do in the middle of a blow (or of healing somebody):
+    /// it is played to its end, but nothing comes of it (`Tweaks::blow_counts`). An order for
+    /// afterwards, added to those he has, changes nothing.
+    pub(crate) fn break_blow(&mut self, u: Id) {
+        if self.tweaks.blow_counts {
+            return;
+        }
+        if let Some(un) = self.unit_mut(u) {
+            un.attack_target = 0;
         }
     }
 
@@ -204,8 +218,9 @@ impl Game {
             return;
         };
         let old = p.groups.get(g).cloned().unwrap_or_default();
-        // empty the group first (the leader leaving clears the bonus)
-        for id in old {
+        // empty the group first, from its last member on: the leader leaving clears the bonus of
+        // all who came before him
+        for id in old.into_iter().rev() {
             self.remove_from_group(player, g, id);
         }
         let mut added = 0;
@@ -259,9 +274,23 @@ impl Game {
             added += 1;
             if is_leader {
                 // members already in the group get the bonus (later ones don't)
-                let members = p.groups[g].clone();
+                let members = self.mil.players[player as usize - 1].groups[g].clone();
                 for m in members {
                     if m != id {
+                        if let Some(u) = self.unit_mut(m) {
+                            u.squad = true;
+                        }
+                    }
+                }
+            }
+        }
+        if self.tweaks.agreed.leader_for_all {
+            // whoever joined after him too
+            let members = self.mil.players[player as usize - 1].groups.get(g).cloned().unwrap_or_default();
+            let leads = |&&m: &&Id| self.entities.settler(m).is_some_and(|s| s.stype == SQUAD_LEADER);
+            if let Some(&leader) = members.iter().find(leads) {
+                for m in members {
+                    if m != leader {
                         if let Some(u) = self.unit_mut(m) {
                             u.squad = true;
                         }
@@ -290,7 +319,20 @@ impl Game {
                     u.squad = false;
                 }
             }
+        } else if self.tweaks.agreed.leader_for_all {
+            // (in the original somebody who leaves alone goes on with it)
+            let led = self.is_led(player, id);
+            if let Some(u) = self.unit_mut(id) {
+                u.squad = led;
+            }
         }
+    }
+
+    /// Whether `id` is in a group that has a squad leader.
+    fn is_led(&self, player: u8, id: Id) -> bool {
+        let leads = |&m: &Id| self.entities.settler(m).is_some_and(|s| s.stype == SQUAD_LEADER);
+        let groups = self.mil.players.get(usize::from(player).wrapping_sub(1)).map_or(&[][..], |p| &p.groups);
+        groups.iter().any(|g| g.contains(&id) && g.iter().any(leads))
     }
 
     /// A unit ordered into a building leaves all control groups.
@@ -305,6 +347,9 @@ impl Game {
             .map_or(0, |p| p.groups.len());
         for g in 0..n {
             self.remove_from_group(owner, g, id);
+        }
+        if let Some(u) = self.unit_mut(id) {
+            u.squad = false;
         }
     }
 }

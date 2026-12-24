@@ -4,6 +4,7 @@
 
 use super::trades::{supply, workshop_with};
 use super::*;
+use crate::agreed::Agreed;
 use crate::building::mine;
 use crate::kinds::HEALTH_UNIT;
 use crate::mono;
@@ -26,6 +27,8 @@ const OFF: Options = Options {
     quick_steps: false,
     stock_targets: false,
     stone_mine: false,
+    signs_stay: false,
+    agreed: Agreed { peace: 0, axis: false, mines: 0, endless_fish: false, allied_ferries: false, statistics: 0, given_up: 0 },
 };
 
 fn with(list: &[(&str, i32)]) -> Changes {

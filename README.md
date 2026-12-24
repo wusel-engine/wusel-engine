@@ -34,7 +34,7 @@ resolution.
 | **The Settlers II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
 | **The Settlers III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
 | **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
-| **Widelands** | **Playable**, still young: free games with all five tribes and every win condition, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | free: [widelands.org](https://www.widelands.org/) |
+| **Widelands** | **Playable**, still young: free games with all five tribes and every win condition, also on the maps of The Settlers II, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | free: [widelands.org](https://www.widelands.org/) |
 
 Ubisoft also sells all of them together as
 [The Settlers History Collection](https://www.ubisoft.com/en-gb/games/the-settlers-history-collection),
@@ -66,7 +66,7 @@ These are plain links: nobody pays us for them.
   team an area of its own, or pick your place in the landscape together when
   the match starts.
 - **One menu for all games**, for mouse, touch and controller: a village in
-  which every house is a part of the game. Four more looks are there to
+  which every house is a part of the game. Six more looks are there to
   choose from.
 - **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
   people and computer players as your computer and your line can take. Repeat any
@@ -83,13 +83,17 @@ These are plain links: nobody pays us for them.
   One that cheats always says so.
 - **Rules of other remakes**: the pace of Return to the Roots for Settlers II,
   the balancing of monoSettlers for Settlers III, if you prefer them.
+- **Production chains**: a page for every tribe that shows who makes what of
+  what, with pictures: recipes, times, workers and costs, always as the rules
+  of your match have them. It opens from the menu, or in a match with
+  Shift+F1 or from a building, to see where it belongs.
 - **Your own rules**: change the numbers of every building and unit. Rules,
   generated maps and computer players can be shared as a short text.
 - **HD graphics.** If you have the HD patch of
   [Settlers United](https://settlers-united.com/en/) in your Settlers IV
   folder, the engine draws its sharp settlers and buildings.
 - **Gameplay helpers for Settlers IV, if you want them**: Transport+
-  (carriers no longer jam on coal and other goods), a higher settler limit,
+  (carriers no longer jam on coal and other goods), no settler limit,
   selections of up to 2500 units, placing a building type several times in a
   row, and a faster game speed in single player.
 - **An economy that explains itself** in Settlers III and IV, if you want it: the
@@ -97,6 +101,9 @@ These are plain links: nobody pays us for them.
   shall lie in stock before the workshops pause.
 - **More ways to win** a free match of Settlers III and IV: hold most of the land,
   collect goods, have most settlers or be the last one standing, alone or as a team.
+- **What you agree on before a match is a rule of it**: peace until a minute with a
+  clock, mines that never fail, the same tribe for a team, hidden statistics, allies
+  who share ferries, and giving up while the others play on.
 - **Signals to your allies** in every game: look here, attack here, help here. They
   see it on the land, on the small map and at the edge of the screen.
 - **Network games without a server**: on your local network, or directly
@@ -108,14 +115,19 @@ These are plain links: nobody pays us for them.
   game together with the same group.
 - **Play anywhere**: mouse and keyboard, game controllers (also on the
   Steam Deck), touch screens, and several players on one screen.
-- **Your own keys** for every game, on the keyboard, the mouse and the controller,
-  with new ones: from one building to the next of its kind, stop a whole trade, or
-  place any building at once.
+- **The same keys in every game**, or those of each original, and all of them can be
+  changed: on the keyboard, the mouse and the controller. There are new ones, too: from
+  one building to the next of its kind, stop a whole trade, or place any building at once.
 - **Replays** of every game, with fast forward and the option to play on
-  from any moment.
+  from any moment. Watch them alone or together, on one screen or many:
+  everybody looks where they like, and points at what the others should see.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
+- **No fuss about versions**: whoever has the same rules can play together
+  and watch each other's replays, even with different versions. If a match or
+  a replay needs another version, one press fetches it and starts it beside
+  yours.
 
 ### What comes next
 
@@ -196,6 +208,9 @@ This engine stands on years of work by people who love these games.
   the first Settlers works.
 - **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
   and IV alive with fixes, a lobby and the HD graphics our engine can draw.
+- **[The players' wiki of Settlers IV](https://docs.settlers-united.com/siedler-iv-wiki-de)**
+  — years of counting and timing, by people who wanted to know exactly; we
+  hold our rules against their numbers.
 - **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
 
 **We build with** [Rust](https://www.rust-lang.org/),

@@ -213,7 +213,7 @@ fn even_lines(line: &str, room: usize) -> Vec<String> {
 }
 
 pub fn keyboard(cx: &Ctx) -> Layout {
-    long_text(cx, cx.t(182), &cx.texts().keys)
+    long_text(cx, cx.t(182), cx.key_help)
 }
 
 pub fn read_me(cx: &Ctx) -> Layout {
@@ -226,7 +226,21 @@ pub fn help_page(cx: &Ctx, topic: Topic) -> Layout {
         Topic::Number(n) => (cx.t(183), cx.texts().help(n)),
         Topic::Economy => (cx.own(Word::Economy), Some(cx.own(Word::EconomyHelp))),
     };
-    page(cx, title, body.unwrap_or(cx.t(200)), Pic::Io(1))
+    let mut l = page(cx, title, body.unwrap_or(cx.t(200)), Pic::Io(1));
+    if let (Topic::Building(b), true) = (topic, cx.opt.chains) {
+        let y = l.size.1 - 11;
+        l.size.1 += 30;
+        if let (Some(s), Some(g)) = (cx.small, l.groups.first_mut()) {
+            // Room for the button.
+            g.at.h = g.at.h.min(s.1 - 31 - 34);
+            g.items[0].at.h = g.at.h;
+        }
+        let words_of = cx.own(Word::Chains);
+        let w = (cx.look.width(Font::Medium, words_of) + 16).max(120);
+        let act = game(Action::Chains(Some(b)));
+        l.foot((l.size.0 - w) / 2, y, w, 26).add(words(rect(0, 0, w, 26), Grey, words_of, Font::Medium, act));
+    }
+    l
 }
 
 pub fn mission(cx: &Ctx) -> Layout {

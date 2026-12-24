@@ -9,6 +9,7 @@ use crate::{
     key::{Key, Labels, Mods},
     kind::PadKind,
 };
+use std::cmp::Ordering;
 
 /// The controls of one game.
 #[derive(Clone, Debug)]
@@ -152,10 +153,12 @@ impl Bindings {
     }
 
     /// What one of these inputs does in a context. If several chords fit, the
-    /// one that asks for the most of what is held wins; more than one action
-    /// can have it.
+    /// one that asks for the most of what is held wins, and then the one for
+    /// what is written on the key, not for its place; more than one action can
+    /// have it.
     pub fn find(&self, c: Context, inputs: &[Input], mods: Mods, hold: &[PadButton]) -> Vec<(Action, Use, Chord)> {
         let mut best: Vec<(Action, Use, Chord)> = Vec::new();
+        let weight = |c: Chord| (c.weight(), matches!(c.input, Input::Char(_)));
         for (action, usage, chord) in self.in_context(c) {
             let fits = inputs.contains(&chord.input)
                 && mods.has(chord.mods)
@@ -165,12 +168,12 @@ impl Bindings {
             if !fits {
                 continue;
             }
-            let weight = best.first().map_or(0, |b| b.2.weight());
-            if !best.is_empty() && chord.weight() < weight {
-                continue;
-            }
-            if chord.weight() > weight {
-                best.clear();
+            if let Some(b) = best.first() {
+                match weight(chord).cmp(&weight(b.2)) {
+                    Ordering::Less => continue,
+                    Ordering::Equal => {}
+                    Ordering::Greater => best.clear(),
+                }
             }
             if !best.iter().any(|x| x.0 == action) {
                 best.push((action, usage, chord));
@@ -320,7 +323,8 @@ impl Bindings {
     }
 }
 
-fn overlaps(a: &Chord, b: &Chord, labels: &Labels) -> bool {
+/// Whoever presses the one also presses the other on such a keyboard.
+pub fn overlaps(a: &Chord, b: &Chord, labels: &Labels) -> bool {
     a.mods == b.mods && a.hold == b.hold && same_input(a.input, b.input, labels)
 }
 

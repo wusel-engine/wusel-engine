@@ -19,17 +19,19 @@ game from the player's own installation.
 | `crates/wusel-ai` | Tools for computer players: resource maps, site search, road planning, jobs, a budget per tick, and for Settlers II and III (`s3`) a `View` of the match that knows what the player may see |
 | `crates/wusel-ai-s2` | Computer players for Settlers II. `aijh` is the one of Return to the Roots. `cargo run --release -p wusel-ai-s2 --example arena` plays matches and tournaments without a window |
 | `crates/wusel-ai-s3` | Computer players for Settlers III. `jsettlers` is the one of JSettlers, with its known faults repaired by the switches in `Fixes`. `src/mono` has those of monoSettlers: `monosettlers` plays another of its characters with every tribe, and each of them can be chosen, too. `cargo run --release -p wusel-ai-s3 --example arena` plays matches without a window |
-| `crates/wusel-ai-wl` | Computer players for Widelands. `wl-steward` reads from the data files what each building makes and needs, so it plays every tribe. `cargo run --release -p wusel-ai-wl --example arena` plays matches without a window and tells what is missing (`--list`, `--houses`, `--wishes`) |
+| `crates/wusel-ai-wl` | Computer players for Widelands. `wl-steward` reads from the data files what each building makes and needs, so it plays every tribe. `cargo run --release -p wusel-ai-wl --example arena` plays matches without a window and tells what is missing (`--list`, `--houses`, `--wishes`, `--never`), also on maps of Settlers II |
 | `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window. The tribes of Settlers IV are further peoples here: their buildings are the tables `data/buildings-{viking,mayan,trojan,roman-iv}.txt`, their numbers are in `numbers.rs` (with monoSettlers' balancing: `mono.rs`), what else is their own in `kinds.rs` and `magic.rs`. `examples/duel.rs` compares the armies of all peoples, `wusel-ai-s3`'s example `arena` lets computer players do it. (*Guests* are something else: players of another game on the same map, `guests.rs`) |
-| `crates/wusel-wl` | The rules of Widelands, ported from the original in the same way: one `State` with everything in it, stepped every 50 ms, players counted from 1. It knows no tribe by name: everything comes from the data files. `src/sweep.rs` tries every building of every tribe, `src/fights.rs` the soldiers (both with `WUSEL_DATA_WL`) |
+| `crates/wusel-wl` | The rules of Widelands, ported from the original in the same way: one `State` with everything in it, stepped every 50 ms, players counted from 1. It knows no tribe by name: everything comes from the data files. `src/sweep.rs` tries every building of every tribe, `src/fights.rs` the soldiers (both with `WUSEL_DATA_WL`). `src/from_s2.rs` makes a map of Settlers II one of Widelands, `src/stone.rs` puts stone into mountains that have none (an option); `tests/s2_maps.rs` compares all maps |
 | `crates/wusel-script` | The Lua dialect of the map scripts of Settlers IV |
 | `crates/wusel-lua` | Lua 5.3 for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
-| `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `adopted.rs` lists the tribes of one game that are full tribes of another |
+| `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `adopted.rs` lists the tribes of one game that are full tribes of another. On maps of Settlers II the host chooses whose tribes and rules a match has (`GameId::rules`, `Setup::set_rules`): those of the map or those of Widelands, for which `Setup::converted` makes the map one of its own; `Scenery` keeps what the map looked like |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds everywhere (`src/worlds.rs`; `cargo run --release -p wusel-match --example worlds` looks for good ones) |
 | `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release; at the moment it has only the data of Widelands (`Can::community` shows the page of maps). Nothing of another site is in this repository except small sketches of maps whose authors allow it |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Every rules crate and `wusel-match` has its own `save_layout.rs` |
 | `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |
+| `crates/wusel-chains` | What a tribe makes of what: every building with its recipes, crew, costs and place, computed from the rules in force (never typed in), and the chains of goods they form, for every tribe of every game. The page `chains` of the menus shows it, also over a match (`wusel-engine/src/home/chains.rs`). `cargo run -p wusel-chains --example chains s3 0` prints a tribe |
 | `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
+| `crates/wusel-files` | Writes files so that everybody finds either the old or the new one, also with several threads and programs at once. Use it for all that is written more than once (settings, progress, savegames, caches) |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
@@ -37,6 +39,7 @@ game from the player's own installation.
 | `crates/wusel-menu` | All pages outside a match for all games (campaigns, free play, network, library, map generator, options), without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back (`wusel-engine/src/home/`). The table in `src/lib.rs` names every page and its parts |
 | `crates/wusel-skin-living` | Another look: places on a living map, campaigns as islands, missions as flags along a road. All pictures are drawn in code |
 | `crates/wusel-skin-storybook` | A look of these pages: a picture book of cut paper that stands in the running match. `land.rs` makes paper maps of any land |
+| `crates/wusel-skin-stone` | Another look: the masons' work, a gate and a hall in the style of the people somebody played last. Its pictures are rendered with Blender (`art/menu/stone/`), its files read in the background; `chisel.rs` lays the last hand on a painted page |
 | `crates/wusel-skin-toybox` | A look of these pages: big toy blocks with little settlers on them, over a running match. All pictures are drawn in code. The option `menu` chooses the look (`Look` in `wusel-engine/src/home/mod.rs`) |
 | `crates/wusel-skin-village` | The look they have unless one chooses another: a settlement seen from above, every page is a room of one of its houses. Pictures are made with Blender (`art/menu/village`), where everything stands is in `src/village.scene` |
 | `crates/wusel-skin-oak` | Another look: the carpenter's work. Boards hang on chains from beams over the running match, settlers sit on them, a lantern shows what has the focus. The pieces of wood are rendered one by one (`art/menu/oak`); `hall.rs` hangs the pages, `start.rs` the first one, `life.rs` cuts long boards, moves the settlers and brings the evening |
@@ -44,13 +47,14 @@ game from the player's own installation.
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-players` | Any number of players: a set of them that grows, a colour and a number for everybody |
-| `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
+| `crates/wusel-net` | Lockstep multiplayer and its UDP transport; `release.rs` says which releases can play together |
+| `crates/wusel-rules` | The number of each game's rules, made from the sources ("Who can play with whom") |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
-| `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs. `src/second` shows a match to the view of Settlers II instead, which draws it with the pictures of II, III or IV: `equals.rs` says which house, worker, ware, tree and ground stands for which (`cargo run -p wusel-view-wl --example stand-ins <data>` lists the stand-ins), `stage.rs` makes the scene, `own.rs` has Widelands' own pictures for whatever has no equal |
+| `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs. `src/second` shows a match to the view of Settlers II instead, which draws it with the pictures of II, III or IV: `equals.rs` says which house, worker, ware, tree and ground stands for which (`cargo run -p wusel-view-wl --example stand-ins <data>` lists the stand-ins), `stage.rs` makes the scene, `own.rs` has Widelands' own pictures for whatever has no equal, `map.rs` the looks of a map of Settlers II that the match is on |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (Settlers IV and III for Settlers II and I, II for I, Settlers IV for Settlers III, tribes of Settlers III for Settlers IV; II, III and IV for Widelands), with the table of what corresponds to what. `guise.rs`: all peoples in one list; each people of II and I can look like any of them (options `look_romans` …, only drawing), put together in `wardrobe.rs` for the tables of II, I and Widelands. `look-view OUT.png X,Y III` draws a demo settlement in any look. `s3_for_s4.rs`: a player with a *guise* (`Place::guise`: Settlers IV's economy, the houses and people of a tribe of Settlers III), drawn by the client's `guise.rs` on the sites of Settlers IV. What Settlers III lacks shows a drawing of our own, or something similar until there is one: `cargo test -p wusel-looks stand_ins -- --nocapture` lists those. `s3-look` in `wusel-play-s3` draws everything of a kind as a tribe of Settlers IV shows it |
 | `crates/wusel-portraits` | Single pictures (RGBA, no graphics card) of a tribe and its buildings from the installed games, for menus and help pages: `Portraits::get(tribe, thing)`. Opens a game's files when they are first needed; call it on a thread and `close` it afterwards. `cargo run -p wusel-portraits --example portraits OUT.png` draws all tribes |
-| `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. `people` has figures that move (people, carts, ships) with the player's colour as a part of its own. `folk` has what the trades of Widelands wear over the plain helper of II, and its pack animals; `wares` its wares; `land` its fields, bushes and ponds. `small` has goods, buttons of spells and miracles, and what is seen when they work. The programs that paint them are in `art/buildings` and `art/people` |
+| `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. `people` has figures that move (people, carts, ships) with the player's colour as a part of its own. `folk` has what the trades of Widelands wear over the plain helper of II, what they hold and handle at their work outside, and its pack animals; `wares` its wares; `land` its fields, bushes and ponds. `small` has goods, buttons of spells and miracles, and what is seen when they work. The programs that paint them are in `art/buildings` and `art/people` |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
 | `crates/wusel-play-s3` | The same for Settlers III (`wusel-engine/src/table/s3.rs`, `s3-play`) |
@@ -70,6 +74,11 @@ with an installation they run too (`WUSEL_DATA=<game folder>`).
 without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
+`--no-world` leaves out the land and everybody on it, on the screen too: for
+computers with a weak graphics card and to try the interface. The option
+`debug_view` puts a page over a match (ticks, times, pictures, memory, seed and
+checksum, what is under the pointer; Ctrl+F3 hides it; its first line or Shift+F3
+shows the other players without fog, with what a computer player plans: `Brain::plans`).
 `--repeat 2x3` plays the map that often side by side with somebody on every
 place (`2x3m`: every other copy mirrored); `wusel_match::repeat` makes such
 land for all games, and `wusel_map::memory` says how much memory it takes: a
@@ -129,7 +138,11 @@ preset still match its description?
    **The value 0 is the original.** If another game has the same idea already,
    add your game to that option instead of making a second one.
 2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
-   each choice. Say what it does and how the original behaves, for players.
+   each choice. Say what it does and how the original behaves, for players, in
+   one or two short sentences: they stand in a strip at the lower edge. What is
+   really needed beyond that goes into `opt-<key>-more`, which people read behind
+   "Details". A choice whose values need words of their own has
+   `<text of the value>-help`, also short.
 3. If it is a rule: a line in both directions in
    `crates/wusel-match/src/options.rs`, which turns options into the types of the
    rules. The rules themselves know nothing of presets, and the option must be
@@ -141,12 +154,34 @@ preset still match its description?
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
+6. The page with the options begins with picture, sound, controls and language
+   (`SHORT` in the same table, about a dozen). A new one belongs there only if
+   somebody who has never opened the settings before would look for it;
+   everything else is found by the search and behind "Advanced", which shows the
+   options of one game at a time.
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
 `OLD_WORDS`, new choices come last. If the meaning changes, it is a new option.
 A number of a building or unit (costs, health, times) is not an option:
 those are `wusel-stats`, and a preset holds the changed ones too.
+
+## Keys and buttons
+
+What more than one game can do has one key, one mouse button and one controller
+button for all of them. `crates/wusel-input/src/alike.rs` has the table; the option
+`keys` decides whether it counts (Vanilla: every game has the keys of its original).
+
+- A new action that several games have, or that needs a key which the table uses
+  already: a line there. A key only one game has stays in that game's own table
+  (`keys.rs` of `wusel-play-s2`, `-s3`, `-wl` and of the client for Settlers IV).
+- Its name in every language: `crates/wusel-input/i18n/*.ftl`.
+- Texts never name a fixed key. The menu fills in the one that is set
+  (`home/controls.rs`, `labels`).
+- What somebody has set themselves always wins, and a key for a single game wins
+  over the one for all games.
+
+The tests of these crates find two things on one key and actions that lost theirs.
 
 ## Numbers people can change
 
@@ -182,6 +217,71 @@ generator only, a fixed order of everything (no iteration over hash maps),
 no clocks, no threads. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
+
+## Who can play with whom
+
+Every push is a release, so two people seldom have the same one. They can play
+together, and watch each other's replays, if
+
+- the **rules** of the games in the match are the same. `crates/wusel-rules`
+  makes a number for each game when it is built, out of the sources a match runs
+  through: comments, layout and tests do not count, everything else does. Menus,
+  pictures, sound and texts have no part in it. A new file counts by itself;
+  what does not count is in one list with its reason (`ASIDE` in `src/read.rs`),
+  and a file of that list counts all the same as soon as one that counts uses
+  more of it than the list says. So a mistake makes the number new too often and
+  never too seldom.
+- each understands the **messages** of the other (`crates/wusel-net/src/msg.rs`).
+
+You need not do anything when you change a rule: the number changes, and players
+are told which release they need. But know that you do it. `rules.sh check` in
+`.github/scripts` says for which games the rules are new since the last release
+and which files did it, and every branch and release shows it as a warning. Keep
+what is not a rule out of the crates with the rules.
+
+Messages may grow without a new protocol:
+
+- a new kind of message or wish goes to the **end** of its `enum`; whoever does
+  not know it skips it. So nobody may have to answer it, and it may not change
+  the match (that is a `Command` and a rule);
+- a new field goes to the end of its message and must mean "as before" when it is
+  zero, empty or `None`: that is what whoever has it reads when it did not come;
+- everything in a `Setup` goes by name: `#[serde(default)]` above the new field.
+
+`cargo test -p wusel-net forms` compares the messages with those of the releases
+(`tests/messages.txt`) and says what is allowed; `WUSEL_WRITE_LAYOUT=1` adds the
+new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
+are still understood. Keep that as old as you can.
+
+What the newest release has written stays readable: `rules.sh kept` fails, in
+every branch and before every release, if a file in a `layouts/` folder is not
+what it is in that release, or if a line of `tests/messages.txt` is gone. So as
+soon as a release is out, a change to a stored state needs the next format
+number, also in branches that began before it.
+
+A service that brings strangers together compares one word for what a match is
+played by, a *stamp* (`wusel_net::release::stamp`: rules and `OLDEST`), and knows
+all those of a release (`stamps`, or `rules.sh stamps` when it is published).
+`Link::plays` tells it which games are in the match a host arranges.
+
+## Replays that several people watch
+
+A replay can be watched, and played on, by a room full of people. The room is that of a match being
+arranged, with `Setup::show` (`wusel_match::setup::Show`): the same code, list, people and chat, over
+every `Link`.
+
+- `wusel_net::show` is all of it without a window: everybody gets the replay from the host as a
+  `Film` (first state, orders, checksums) and calculates the match for themselves; the large states in
+  between are fetched one by one when a jump needs them. Shared are only the place, the speed and the
+  pause: the host has the `Clock`, the others ask it (`Ask`). It keeps to the faster half of the
+  machines, and after a jump it waits a moment for the others, never long. `tests/show.rs` has two
+  and three machines, late ones, slow ones and a host who leaves.
+- `replay::Viewer` is somebody who watches, alone or in a `rooms::Room`; `along.rs` is what they
+  see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
+- `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
+  (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
+  machine, and whoever has watched the one of a match they left cannot go back into it.
 
 ## Any number of players
 
@@ -308,6 +408,15 @@ does not mention behaves as before that setting existed. The rules are in the
 documentation of the crate; the tests keep codes of old versions in lists that
 only grow (`crates/wusel-options/tests/codes.txt`).
 
+A text may hold several codes (a group of presets, with its name in a first line `# …` and
+the name of each above its code); whatever else stands around them is ignored. Older
+versions take the first one.
+
+People may have thousands of presets. Each is one file in `presets/` of the player's folder
+(`wusel_options::Store` says what else is there), and nothing on a page may take longer because
+there are many: `cargo test -p wusel-menu --test walks thousands` measures it, and
+`wusel_menu::sample::many` is a world like that for tests and pictures.
+
 ## Clean room
 
 The engine is written from the game's own data files, from observed
@@ -332,6 +441,20 @@ patch or a distribution package:
   elsewhere. Accounts are `Platform::accounts` and `use_account`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
+- a match or a replay may need another release (above, "Who can play with
+  whom"). The engine fetches it from the project's releases, puts it beside
+  itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
+  installs the game it only says in words which release is needed, unless the
+  platform can do it: `Platform::release_way` and `start_release`, or knows
+  better words (`release_advice`). The other
+  release is started with `--invite <address or code>` or `--replay <file>`, and
+  `WUSEL_HOME` is the folder it may write to;
+- a service that lists rooms fills `RoomEntry::release`
+  (`wusel_net::release::Release::own()` of the host; as texts: `version`,
+  `protocol`, `oldest` and `rules.to_string()`). With `None` only the same
+  version can join. `Online::join_lobby` may return a `release::Other` as its
+  error: the menu then shows the way. `Rules::word` is one word for the rules of a
+  match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
@@ -344,7 +467,8 @@ spectators, and crash reports to Warpzone's feedback API. The Warpzone SDK
 crates come from github.com/warpzone-gg/warpzone at the tag pinned in
 `warpzone/Cargo.toml`; libwarpzone and `wz` of the same release are fetched
 by the release workflow. Its game id is `wusel-engine`, the descriptor
-`packaging/warpzone/wusel-engine.toml`; its texts are in `warpzone/i18n/`.
+`packaging/warpzone/wusel-engine.toml`; Warpzone's *rules numbers* are the
+stamps ("Who can play with whom"), all in `warpzone/src/release.rs`; its texts are in `warpzone/i18n/`.
 Keep engine features out of it: the layer only connects the engine to
 Warpzone, through the same seams any other launcher would use.
 
@@ -388,5 +512,14 @@ trailer, in plain words for players:
     Changelog: Ships now unload at the nearest landing place.
 
 Releases without such lines say "Small fixes and improvements".
+The last line of the notes on GitHub is a comment for programs, with the protocol
+and the numbers of the rules.
 A later commit takes back a line that is not released yet with
 `Changelog-drop:` and the text it begins with.
+
+The game shows these lines ("What's new") in the player's language if there is a
+translation in `.github/release-notes/words/<language>.json`: the English line,
+without its dash, and beside it the same in that language, with the words the menus use.
+`release-notes.sh --missing [language]` lists what the next release has in English
+only; every branch and release says it as a hint. A line whose text changes needs its
+translation anew, because it is found by that text.

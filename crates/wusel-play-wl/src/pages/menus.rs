@@ -28,6 +28,10 @@ pub fn main(ask: &Ask) -> Page {
     if !ask.mode.network {
         all.push(ask.entry(&menu("load_game"), ask.t("Load Game"), Act::Then(Box::new(Act::Load))));
     }
+    if let Some(words) = &ask.options.chains {
+        let picture = "images/wui/stats/menu_tab_wares_production.png";
+        all.push(ask.entry(picture, words.clone(), Act::Then(Box::new(Act::Chains(None)))));
+    }
     all.push(ask.entry(&menu("exit"), ask.t("Exit Game"), ask.open(Topic::Sure(crate::act::Sure::Leave))));
     list(ask.t("Main Menu"), all)
 }

@@ -11,9 +11,9 @@ use wusel_ui_s3::game::Hearers;
 pub enum Out {
     /// `player` counts from 0, as in the state.
     Order { player: u8, command: Command },
-    /// The player shows the allies a point; `what`: [`wusel_input::action::Action::Ping`] and
+    /// Somebody shows the others a point; `what`: [`wusel_input::action::Action::Ping`] and
     /// the like. Nothing for the rules.
-    Signal { player: u8, what: wusel_input::action::Action, at: (u16, u16) },
+    Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, to: Hearers },
     Pause(bool),
@@ -25,8 +25,15 @@ pub enum Out {
     Save(Option<String>),
     /// One of the names in [`crate::ClientInfo::saves`].
     Load(String),
+    /// What the bar over the land counts from now on; [`crate::ClientInfo::counters`] has it
+    /// already.
+    Counters(Vec<wusel_ui_s3::game::Counted>),
     /// Open the client's own settings.
     Settings,
+    /// Show what is made of what: for this player (counted from 0), and from this kind of
+    /// building, by its name in the rules.
+    /// `area`: of the window (x, y, width and height), theirs who asked.
+    Chains { player: u8, house: Option<String>, area: [u32; 4] },
     /// Other pictures instead of the original's, or those again: with
     /// [`crate::Table::set_options`].
     SwitchLook,
@@ -43,6 +50,8 @@ pub enum Out {
     Volumes { effects: u8, music: u8 },
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
+    /// What somebody did in one of the contexts of [`crate::Table::set_before`].
+    Before { seat: usize, act: wusel_input::mapper::Act },
     /// Somebody joined or left, or a controller is gone or back.
     Seat { seat: usize, event: SeatEvent },
 }

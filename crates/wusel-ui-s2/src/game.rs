@@ -400,6 +400,8 @@ pub struct Node {
     pub water: bool,
     /// An enemy's military building.
     pub attack: Option<Attack>,
+    /// With the cheats of the original: a headquarters can be put here.
+    pub headquarters: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -895,6 +897,8 @@ pub enum Action {
     /// All soldiers but one of the lowest rank go home.
     SoldiersHome(Point),
     Temple { at: Point, wish: Wish },
+    /// The cheat of the original: it stands there at once.
+    Headquarters(Point),
     /// The road at this point becomes a donkey road.
     DonkeyRoad(Point),
     SetBuildOrder { custom: bool, order: Vec<Building> },
@@ -939,6 +943,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     Settings,
+    /// What is made of what, from this kind of building.
+    Chains(Option<Building>),
     TogglePause,
     ToggleSpeed,
     ToggleEffects,

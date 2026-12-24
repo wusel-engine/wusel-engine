@@ -94,6 +94,17 @@ fn finds_coal_without_the_cheat() {
     assert!(done + sites > 0, "it never found the coal");
 }
 
+/// For the debug view.
+#[test]
+fn it_tells_its_plans() {
+    let mut t = a_match(1, [computer(4, false), computer(4, true)]);
+    t.play(3 * MINUTE);
+    let (plans, sites) = (t.crew.plans(1, &t.m).unwrap(), t.m.sites(1));
+    assert!(plans.iter().any(|l| l.starts_with("wants: ")), "{plans:?}");
+    assert!(plans.last().unwrap().ends_with(" soldiers outside"), "{plans:?}");
+    assert!(sites.iter().any(|s| s.contains(" 1 (") || s.contains(" 2 (")), "{sites:?}");
+}
+
 #[test]
 fn same_seed_same_match() {
     let hash = |seed| {
@@ -141,6 +152,21 @@ fn grows_and_attacks() {
     assert!(t.land(1) > 2 * start, "{} after {start}", t.land(1));
     assert!(t.times(1, "Attack") > 0, "the highest level never attacked");
     assert!(t.m.defeated(2) || t.land(1) > t.land(2), "the beginner is stronger");
+    assert!(t.refusals() * 20 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
+}
+
+/// The match above with peace for longer than it takes until the first attack.
+#[test]
+fn keeps_the_peace() {
+    let mut t = a_match(6, [computer(4, false), computer(1, false)]);
+    let mut state = t.m.s2().unwrap().clone();
+    state.settings.options.peace = 45;
+    t.m = Match::from(state);
+    for (i, computer) in [computer(4, false), computer(1, false)].into_iter().enumerate() {
+        t.m.set_computer(i as u8 + 1, Some(computer));
+    }
+    t.play(45 * MINUTE);
+    assert_eq!((t.times(1, "Attack"), t.times(2, "Attack")), (0, 0));
     assert!(t.refusals() * 20 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
 }
 

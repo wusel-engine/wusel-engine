@@ -3,6 +3,7 @@
 //! What a client lets people choose, apart from the rules, and the values of
 //! the three presets.
 
+pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_looks::guise::Guise;
 pub use wusel_looks::wardrobe::{Folders, Style};
@@ -64,6 +65,11 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// The words on buttons that lead to what is made of what ([`crate::Out::Chains`]). `None`:
+    /// there are none.
+    pub chains: Option<String>,
+    /// Which keys everybody begins with.
+    pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
     pub styles: [Style; Group::ALL.len()],
     /// Who shows a tribe (by its name, such as `barbarians`), whatever the styles say about its
@@ -73,8 +79,12 @@ pub struct Options {
     pub look_switch: String,
     /// Pictures of other games without visible pixels.
     pub smooth: bool,
+    /// How much sharper the land is drawn, in percent.
+    pub sharpen: i32,
     /// With the ground of another game the land fades out where nobody has been.
     pub soft_fog: bool,
+    /// How large the pointer is, times the original's.
+    pub pointer_size: f32,
 }
 
 impl Options {
@@ -97,17 +107,21 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            chains: None,
+            keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),
             look_switch: String::new(),
             smooth: false,
+            sharpen: 0,
             soft_fog: true,
+            pointer_size: 1.0,
         }
     }
 
     /// The original with what is only easier to use.
     pub fn vanilla_plus() -> Self {
-        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, numbers: Numbers::Alike, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
+        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, numbers: Numbers::Alike, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, keys: Layout { same: true, wasd: false }, ..Self::vanilla() }
     }
 
     pub fn recommended() -> Self {

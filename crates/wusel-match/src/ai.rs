@@ -370,6 +370,13 @@ pub trait Brain: Send {
     fn thoughts(&self) -> Vec<Thought> {
         Vec::new()
     }
+
+    /// For the debug view, one line each: what it wants to build and where, how it stands with
+    /// its army, what it waits for. In the words of its own code: that is for whoever looks for
+    /// a fault in it.
+    fn plans(&self, _m: &Match) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// All tribes of these games that people can play, for [`About::tribes`]: also those of other
@@ -530,6 +537,12 @@ impl Crew {
     /// What the brains have on their minds, by player.
     pub fn thoughts(&self) -> Vec<(u8, Vec<Thought>)> {
         self.seats.iter().map(|(&player, (_, brain))| (player, brain.thoughts())).collect()
+    }
+
+    /// What the brain of one player tells about its plans ([`Brain::plans`]); `None`: it does not
+    /// think here.
+    pub fn plans(&self, player: u8, m: &Match) -> Option<Vec<String>> {
+        self.seats.get(&player).map(|(_, brain)| brain.plans(m))
     }
 
     /// What the brains want to keep, for a savegame.

@@ -36,7 +36,7 @@ pub fn area(kind: &str) -> Area {
         "honours" => (2, "temple"),
         "result" => (2, "gate"),
         "editor" | "new-map" => (3, "mushroom"),
-        "options" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
+        "options" | "advanced" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
         "saves" | "replays" => (5, "chest"),
         _ => (5, "longship"),
     };
@@ -526,9 +526,15 @@ impl<'a> Maker<'a> {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
                 Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
                     // many parts: a register down the leaf
-                    let marks: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(s.t.min(58.0).max(self.room.finger)))).collect();
-                    let n = marks.len() as f32;
-                    left.push(piece(scroll(p.slot, column(marks).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1));
+                    let (n, most, least) = (k.names.len() as f32, s.t.min(58.0).max(self.room.finger), self.room.finger.max(44.0));
+                    let make = move |h: f32| {
+                        // (closer together, if all of them are in view then)
+                        let close = ((h - 14.0) / n - 4.0).floor();
+                        let (high, gap) = if n * (most + 7.0) + 9.0 > h && close >= least && close < most { (close, 4.0) } else { (most, 7.0) };
+                        let marks: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(high))).collect();
+                        scroll(p.slot, column(marks).gap(gap).pad(9.0, 8.0))
+                    };
+                    left.push(Piece { make: Box::new(make), ..piece(space(), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1) });
                 }
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
@@ -554,6 +560,12 @@ impl<'a> Maker<'a> {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
                     right.push(piece(people(x, iw), least, 5.0, 0));
+                }
+                // all about what is chosen on the other leaf
+                Body::Own(f) if p.slot == "story" => {
+                    let room = Room { w: s.inner(if one_leaf { s.w } else { wl }), ..*self.room };
+                    let body = if p.opens_itself() { None } else { Some(&p.body) };
+                    left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, rank: 5 });
                 }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_leaf { s.w } else { wr }), ..*self.room };
@@ -604,7 +616,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
                     if one_leaf && s.h < 440.0 {
-                        continue; // it stands in the index row
+                        // it stands in the index row, and several are behind a door
+                        if !self.on_top(l) {
+                            left.push(piece(door(p.slot, &p.body, s.inner(s.w)), s.t, 0.0, 4));
+                        }
+                        continue;
                     }
                     let w = s.inner(if one_leaf { s.w } else { wr });
                     act = Some(if one_leaf { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
@@ -734,12 +750,17 @@ impl<'a> Maker<'a> {
         row(kids).gap(14.0)
     }
 
+    /// There is one button that the page is about; else none of them is more than the others.
+    fn on_top(&self, l: &Items) -> bool {
+        l.items.len() < 2 || l.items.iter().any(|i| i.rank == Rank::Main)
+    }
+
     /// On the smallest rooms the main button stands beside the title.
     fn corner(&self) -> Vec<Node> {
         if self.stand.h >= 440.0 {
             return Vec::new();
         }
-        let act = self.act().and_then(|a| a.1.items.first());
+        let act = self.act().filter(|a| self.on_top(a.1)).and_then(|a| a.1.items.first());
         act.map(|i| slip(i, 320.0).width(Len::Units((wide(&i.name, 40.0) + 100.0).min(320.0)))).into_iter().collect()
     }
 

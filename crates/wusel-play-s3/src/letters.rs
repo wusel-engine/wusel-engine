@@ -12,6 +12,7 @@
 use crate::names;
 use crate::words::Word;
 use serde::{Deserialize, Serialize};
+use wusel_players::marks::{self, ATTACK_LASTS, Mark};
 use wusel_s3::building::status::Idle;
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::{Arm, BuildingKind, Good, MovableKind, Resource};
@@ -71,6 +72,9 @@ pub enum News {
     AllianceMade { name: String },
     AllianceEnded { name: String },
     MachineReady,
+    GaveUp { name: String },
+    PeaceEnds,
+    PeaceOver,
 }
 
 impl News {
@@ -79,11 +83,11 @@ impl News {
     fn about(&self) -> (Topic, u8) {
         use News::*;
         match self {
-            Lost | Won => (Topic::General, 9),
+            Lost | Won | PeaceEnds | PeaceOver => (Topic::General, 9),
             AllianceOffered { .. } | AllianceMade { .. } | AllianceEnded { .. } => (Topic::General, 9),
             MachineReady => (Topic::Battle, 5),
             Attacked | BuildingAttacked | BuildingCaptured | BuildingDestroyed => (Topic::Battle, 9),
-            LandLost { .. } | Captured | PlayerLost { .. } => (Topic::Battle, 8),
+            LandLost { .. } | Captured | PlayerLost { .. } | GaveUp { .. } => (Topic::Battle, 8),
             ShipAttacked | DonkeyAttacked | ShipLost => (Topic::Trade, 8),
             Promoted => (Topic::Battle, 6),
             NewPriest | CastFailed => (Topic::General, 6),
@@ -141,6 +145,9 @@ impl News {
             News::NewPriest => return plain(Word::NewPriest),
             News::CastFailed => return plain(Word::CastFailed),
             News::MachineReady => return plain(Word::MachineReady),
+            News::PeaceEnds => return plain(Word::PeaceEnds),
+            News::PeaceOver => return plain(Word::PeaceOver),
+            News::GaveUp { name } => return about(Word::GaveUp, name),
             News::AllianceOffered { name } => return about(Word::AllianceOffered, name),
             News::AllianceMade { name } => return about(Word::AllianceMade, name),
             News::AllianceEnded { name } => return about(Word::AllianceEnded, name),
@@ -185,6 +192,17 @@ pub struct Letters {
 impl Letters {
     pub fn list(&self) -> &[Letter] {
         &self.list
+    }
+
+    /// Where the player has been attacked just now, for the small map.
+    pub fn attacks(&self, now: u32) -> impl Iterator<Item = Mark> + '_ {
+        use News::{Attacked, BuildingAttacked, DonkeyAttacked, ShipAttacked};
+        self.list.iter().rev().filter_map(move |l| {
+            let is_attack = matches!(l.news, Attacked | BuildingAttacked | DonkeyAttacked | ShipAttacked);
+            let age = now.checked_sub(l.time)? as f32 / 1000.0;
+            let at = l.at.filter(|_| is_attack && age < ATTACK_LASTS)?;
+            Some(Mark { at, color: marks::ATTACK, age })
+        })
     }
 
     /// Those that are at least as important as `least`.
@@ -311,7 +329,10 @@ impl Letters {
             Notice::NewPriest { player, at, .. } if player == me => (News::NewPriest, Some(at)),
             Notice::CastFailed { player, at, .. } if player == me => (News::CastFailed, Some(at)),
             Notice::PlayerWon { player } if player == me => (News::Won, None),
-            Notice::PlayerLost { player } if player == me => (News::Lost, None),
+            Notice::PlayerLost { player } | Notice::GaveUp { player } if player == me => (News::Lost, None),
+            Notice::GaveUp { player } => (News::GaveUp { name: name(player) }, None),
+            Notice::PeaceEnds => (News::PeaceEnds, None),
+            Notice::PeaceOver => (News::PeaceOver, None),
             Notice::PlayerLost { player } => {
                 (News::PlayerLost { name: name(player) }, None)
             }
@@ -403,6 +424,19 @@ mod tests {
         assert_eq!(letters.messages(0).len(), 2);
         assert_eq!(letters.messages(9).len(), 1);
         assert_eq!(letters.messages(0)[0].text, Words::Game(212, vec![]));
+    }
+
+    #[test]
+    fn attacks_are_marked_for_a_while() {
+        let mut letters = Letters::default();
+        letters.write(1_000, News::Attacked, Some(Pos::new(3, 9)));
+        letters.write(2_000, News::NewPriest, Some(Pos::new(4, 9)));
+        letters.write(20_000, News::ShipAttacked, Some(Pos::new(5, 9)));
+        let at = |now: u32| letters.attacks(now).map(|m| (m.at, m.age)).collect::<Vec<_>>();
+        assert_eq!(at(21_000), [((5, 9), 1.0), ((3, 9), 20.0)]);
+        assert_eq!(at(31_000), [((5, 9), 11.0)]);
+        // a savegame from before it
+        assert_eq!(at(500), []);
     }
 
     #[test]

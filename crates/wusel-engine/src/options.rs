@@ -16,7 +16,7 @@
 //! - the key that shows other pictures for now ([`switch_pictures`]).
 
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
 use wusel_options::{Amount, Difference, Unit};
 pub use wusel_options::{
@@ -28,9 +28,28 @@ pub fn store() -> Store {
     Store { dir: crate::paths::user_dir().join("presets") }
 }
 
-/// The name of a preset, in the current language for built-in ones.
+/// The name of a preset, in the current language for built-in ones and for those that are only
+/// changed for now.
 pub fn title(p: &Preset) -> String {
-    if p.custom { p.name.clone() } else { tr!(&format!("preset-{}", p.id)) }
+    match wusel_options::working(&p.id) {
+        Some(base) => changed_title(base),
+        None if p.custom => p.name.clone(),
+        None => tr!(&format!("preset-{}", p.id)),
+    }
+}
+
+fn changed_title(base: usize) -> String {
+    tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
+}
+
+/// The few presets that arrows go through: the built-in ones, those with a star, and those used last.
+pub fn at_hand() -> Vec<Preset> {
+    let store = store();
+    let (all, mut marks, active) = (store.list(), store.marks(), active().id);
+    let marks: Vec<_> = all.iter().map(|p| marks.remove(&p.id).unwrap_or_default()).collect();
+    let marked: Vec<_> = all.iter().zip(&marks).map(|(p, m)| (p.name.as_str(), !p.custom, m)).collect();
+    let few = wusel_options::short_list(&marked, all.iter().position(|p| p.id == active).unwrap_or(RECOMMENDED));
+    few.into_iter().map(|n| all[n].clone()).collect()
 }
 
 pub fn description(p: &Preset) -> String {
@@ -200,6 +219,27 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+/// How much sharper the land is drawn, in percent.
+pub fn sharpen() -> i32 {
+    match value("sharpen") {
+        0 => 0,
+        1 => 40,
+        _ => 90,
+    }
+}
+
+static NO_WORLD: AtomicBool = AtomicBool::new(false);
+
+/// The program was started with `--no-world`.
+pub fn start_without_world() {
+    NO_WORLD.store(true, Ordering::Relaxed);
+}
+
+/// In a match only the interface is drawn, not the land and what is on it.
+pub fn hides_world() -> bool {
+    NO_WORLD.load(Ordering::Relaxed) || on("no_world")
+}
+
 /// Choose the active preset (kept in settings.cfg).
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
@@ -366,6 +406,44 @@ pub fn may_open_settings() -> bool {
     players_own("match_settings")
 }
 
+/// Pages of the games themselves can change how the player's own preset draws
+/// (not that of a campaign, nor the original game a launcher asks for).
+pub fn may_change_pictures() -> bool {
+    !forced_vanilla() && !campaign()
+}
+
+/// The recommended value of an option.
+pub fn best(key: &str) -> i32 {
+    find(key).map_or(0, |o| o.presets[RECOMMENDED])
+}
+
+/// Change options with a button in the match. Pictures that a key shows for
+/// now give way to the choice.
+pub fn choose<const N: usize>(values: [(&str, i32); N]) {
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        for kind in PICTURES.into_iter().filter(|kind| kind.keys().any(|key| values.iter().any(|(k, _)| *k == key))) {
+            a.shown[kind as usize] = None;
+        }
+    }
+    changed();
+    for (key, v) in values {
+        if let Err(e) = set(key, v) {
+            log::warn!("option {key} not kept: {e}");
+        }
+    }
+}
+
+/// The windows of the games lead to the chains of goods.
+pub fn may_open_chains() -> bool {
+    players_own("chains_button")
+}
+
+/// Which keys a match begins with: those of each original, or the same in every game.
+/// (They stay in a campaign, whose missions may have a preset of their own.)
+pub fn keys() -> wusel_input::alike::Layout {
+    wusel_input::alike::Layout { same: players_own("keys"), wasd: players_own("wasd_scroll") }
+}
+
 /// Whoever plays with fingers has buttons for what is a key elsewhere.
 pub fn has_touch_buttons() -> bool {
     players_own("touch_buttons")
@@ -404,9 +482,15 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     if !p.custom {
-        p = store().copy(&p, &tr!("preset-copy-name", name = title(&p).as_str()))?;
+        p = store().working_copy(&p, &changed_title(p.base))?;
     }
     p.set(o, v);
+    if wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        // all that was changed is as it was: nobody needs another preset for that
+        _ = store().forget(&p.id);
+        set_active(Preset::builtin(p.base));
+        return Ok(());
+    }
     store().save(&p)?;
     set_active(p);
     Ok(())

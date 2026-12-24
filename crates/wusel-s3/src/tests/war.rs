@@ -113,6 +113,56 @@ fn enemies_see_each_other_at_a_distance() {
 }
 
 #[test]
+fn orders_again_and_again_make_nobody_faster_or_slower() {
+    use crate::movable::Movable;
+    // where somebody is drawn, in thousandths of a field
+    let drawn = |m: &Movable, now: u32| {
+        let (from, part) = (m.comes_from(), m.progress(now) as i32);
+        let between = |a: i16, b: i16| i32::from(a) * 1000 + i32::from(b - a) * part;
+        [between(from.x, m.pos.x), between(from.y, m.pos.y)]
+    };
+    let left = |every: u32| {
+        let mut s = meadow(|_| Tile::default());
+        let ids = s.with(|w| {
+            let mut ids = people(w, 0, Swordsman1, 8, at(30, 60));
+            ids.extend([Bowman1, MovableKind::Geologist, MovableKind::Pioneer].iter().zip(0..).map(|(&k, i)| w.add_movable(k, 0, at(30, 64 + 2 * i))));
+            ids
+        });
+        let ids = ids.unwrap();
+        run(&mut s, 2);
+        let place = |s: &State, id| drawn(s.movables.get(id).unwrap(), s.now);
+        let mut was: Vec<[i32; 2]> = ids.iter().map(|&id| place(&s, id)).collect();
+        let mut left = 0.0;
+        for t in 0..2600u32 {
+            if t == 0 || every > 0 && t.is_multiple_of(every) {
+                let to = at(120 + (t / every.max(1) % 2) as i32, 60);
+                s.apply(0, &Command::Move { movables: ids.clone(), to }).unwrap();
+            }
+            s.step();
+            for (was, &id) in was.iter_mut().zip(&ids) {
+                let now = place(&s, id);
+                let way = (now[0] - was[0]).abs().max((now[1] - was[1]).abs());
+                let step = s.numbers.person(s.movables.get(id).unwrap().kind).step as i32;
+                assert!(way <= 1000 * crate::timer::SLICE as i32 / step + 2, "jumps {way} at {t} (order every {every})");
+                *was = now;
+            }
+            if t == 400 {
+                left = ids.iter().map(|&id| s.movables.get(id).unwrap().pos.distance(at(120, 60))).sum::<i32>() as f64 / ids.len() as f64;
+            }
+        }
+        // (until all of them are there and make room for each other; the last two go to work)
+        assert!(ids[..9].iter().all(|&id| s.movables.get(id).unwrap().pos.distance(at(120, 60)) < 12), "somebody is not there (order every {every})");
+        left
+    };
+    let once = left(0);
+    assert!(once < 80.0, "{once}");
+    for every in [1, 2, 3, 7, 19] {
+        let again = left(every);
+        assert!((again - once).abs() <= 1.5, "every {every}: {again} instead of {once}");
+    }
+}
+
+#[test]
 fn orders_say_how_to_go() {
     let mut s = meadow(|_| Tile::default());
     let ids = s
@@ -780,4 +830,38 @@ fn an_alliance_is_between_two() {
     s.players[1].lost = true;
     run(&mut s, 3);
     assert_eq!(s.players.iter().map(|p| p.won).collect::<Vec<_>>(), [true, false, true, false]);
+}
+
+/// A tower that was emptied and torn down protects its land no longer: pioneers take it.
+#[test]
+fn a_demolished_tower_protects_nothing() {
+    for demolish in [false, true] {
+        let (mut s, [_, tower]) = two_towers();
+        s.with(|w| {
+            tower::station(w, tower, Bowman1).unwrap();
+        });
+        let there = at(104, 60);
+        assert_eq!(s.with(|w| w.owner(there)), Some(Some(1)));
+        s.apply(1, &Command::EmptyTower { building: tower }).unwrap();
+        run(&mut s, 10);
+        if demolish {
+            s.apply(1, &Command::DestroyBuilding { building: tower }).unwrap();
+            run(&mut s, 5);
+            check_garrisons(&s);
+        }
+        // (whoever came out of it would fight)
+        let out: Vec<_> = s.movables.iter().filter(|m| m.player == 1 && m.visible).map(|m| m.id).collect();
+        assert_eq!(out.len(), if demolish { 2 } else { 1 });
+        let ids = s
+            .with(|w| {
+                out.into_iter().for_each(|id| w.vanish(id));
+                people(w, 0, MovableKind::Pioneer, 2, at(90, 60))
+            })
+            .unwrap();
+        s.apply(0, &Command::Work { movables: ids, at: Some(there) }).unwrap();
+        run(&mut s, 60);
+        let taken = s.with(|w| crate::geo::rings(there, 0, 2).filter(|&p| w.owner(p) == Some(0)).count()).unwrap();
+        assert_eq!(taken > 0, demolish, "{taken}");
+        check(&mut s);
+    }
 }

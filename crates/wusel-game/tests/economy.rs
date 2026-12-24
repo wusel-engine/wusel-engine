@@ -3,7 +3,7 @@
 //! handed out as map storage piles, so each chain runs quickly.
 
 use wusel_formats::{install, map::MapFile};
-use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, JobRun, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::grid::{Pos, Spiral};
 use std::sync::{Arc, OnceLock};
@@ -526,7 +526,7 @@ fn workup_buildings() {
         &["COAL", "SULFUR"],
         "GUNPOWDER",
     );
-    // the Trojan job list has two empty task nodes (open question 9: no-ops)
+    // two steps of the Trojan's work have no name in the game's files: walks in the house
     workup(
         "Map/Campaign/AO_trojan01.map",
         "AMMOMAKERHUT",
@@ -1264,6 +1264,87 @@ fn a_stopped_site_lets_its_people_go() {
     run_until(&mut g, 9000, |g| site(g).is_some_and(|s| !s.builders.is_empty() && s.work_done > 0)).expect("builders");
     stops(&mut g, "while it is built");
     run_until(&mut g, 9000, |g| site(g).is_none()).expect("it is finished after all");
+}
+
+/// A house is stopped while a carrier is on his way to it: he brings what he has, and no pile
+/// stays locked for him.
+#[test]
+fn stopping_a_house_locks_no_pile() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    let mill = place(&mut g, 1, "SAWMILL");
+    give(&mut g, 1, gd("LOG"), 24);
+    let piles = g.entities.building(mill).unwrap().piles.clone();
+    // who is on the way to it: with a log already, or still to fetch one
+    let on_the_way = |g: &Game| -> Vec<bool> {
+        (g.entities.iter())
+            .filter(|e| e.alive)
+            .filter_map(|e| match &e.kind {
+                Kind::Settler(s) => match &s.activity {
+                    Activity::Job(run) if piles.contains(&run.dest) => Some(s.carrying != 0),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    };
+    run_until(&mut g, 2000, |g| [true, false].iter().all(|x| on_the_way(g).contains(x))).expect("carriers");
+    cmd(&mut g, Command::SetWorking { id: mill, on: false });
+    run(&mut g, 1500);
+    let left: Vec<_> = piles.iter().filter_map(|&p| g.entities.pile(p)).map(|p| (p.leaving, p.coming)).collect();
+    assert!(left.iter().all(|&p| p == (0, 0)), "{left:?}, {}", describe(&g, mill));
+    // the piles of the others wait for no more than what somebody brings or fetches
+    for e in g.entities.iter().filter(|e| e.alive) {
+        let Kind::Pile(p) = &e.kind else { continue };
+        if p.good != gd("LOG") {
+            continue;
+        }
+        let runs = |of: fn(&JobRun) -> Id| {
+            let on_the_way = g.entities.iter().filter(|c| c.alive).filter(|c| match &c.kind {
+                Kind::Settler(s) => matches!(&s.activity, Activity::Job(run) if of(run) == e.id),
+                _ => false,
+            });
+            on_the_way.count()
+        };
+        assert!(usize::from(p.coming) <= runs(|r| r.dest), "{p:?} at {:?}", e.pos);
+        assert!(usize::from(p.leaving) <= runs(|r| r.source), "{p:?} at {:?}", e.pos);
+    }
+    assert!(g.requests[gd("LOG") as usize].iter().all(|&b| b != mill));
+    // somebody else gets the logs, also those that lie in the stopped house
+    let lying = |g: &Game| piles.iter().filter_map(|&p| g.entities.pile(p)).filter(|p| p.good == gd("LOG")).map(|p| p.amount).sum::<u8>();
+    let before = produced(&g, 1, gd("BOARD"));
+    give(&mut g, 1, gd("SAW"), 1);
+    let other = place_where(&mut g, 1, "SAWMILL", 60, |_, _| true).expect("another sawmill");
+    // (until its pile of boards is full: nobody needs them)
+    run_until(&mut g, 30_000, |g| lying(g) == 0 && produced(g, 1, gd("BOARD")) - before >= 8)
+        .unwrap_or_else(|| panic!("{} logs in the stopped one; {}", lying(&g), describe(&g, other)));
+}
+
+/// Sites that are torn down while their ground is levelled count no longer: the next one always
+/// has a place, however many there were.
+#[test]
+fn torn_down_sites_leave_their_place() {
+    let Some(mut g) = game("Map/Multiplayer/Arena.map") else { return };
+    let most = rules().numbers.levelling_sites as usize;
+    let (t, start) = (bt("SAWMILL"), g.players[0].start);
+    let mut levelled = 0;
+    for n in 0..=most {
+        let at = (Spiral::get().up_to(40).iter())
+            .map(|e| start.offset(e.dx as i32, e.dy as i32))
+            .find(|&p| g.check_build(1, t, p).is_some_and(|c| c.cost > 1))
+            .expect("ground to level");
+        cmd(&mut g, Command::Build { player: 1, btype: t, at });
+        let id = g.world.map_obj[g.world.idx(at)];
+        assert!(g.entities.building(id).is_some_and(|b| b.site.is_some()), "site {n} of {most}");
+        assert_eq!(g.players[0].levelling_sites, 1);
+        // some of them with people at work
+        if n % 8 == 0 {
+            run_until(&mut g, 2000, |g| g.entities.building(id).unwrap().site.as_ref().is_none_or(|s| !s.diggers.is_empty()));
+            levelled += 1;
+        }
+        cmd(&mut g, Command::Demolish { id });
+        assert_eq!(g.players[0].levelling_sites, 0, "site {n}");
+    }
+    assert!(levelled > 1);
 }
 
 /// Something near the players' goods that takes `n` pieces of a good away.

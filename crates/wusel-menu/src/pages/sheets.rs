@@ -119,6 +119,10 @@ impl Menu {
             let first = items.chosen.and_then(|c| items.items.get(c)).map(|i| i.id).unwrap_or_default();
             return Some(Page::new("choose", "choose", &self.option_name(o)).with("main", Body::Items(items)).first(first));
         }
+        if let Some((title, items)) = self.names_behind(cell) {
+            let first = items.chosen.and_then(|c| items.items.get(c)).map_or(items.items[0].id, |i| i.id);
+            return Some(Page::new("choose", "choose", &title).with("main", Body::Items(items)).first(first));
+        }
         let s = self.world.setup.as_ref()?;
         let (what, n) = parts(cell)?;
         s.place(n)?;
@@ -138,7 +142,49 @@ impl Menu {
         Some(Page::new("choose", "choose", &self.t(title)).with("main", Body::Items(items)).first(first))
     }
 
-    pub(crate) fn chosen(&mut self, ui: &mut Ui, cell: &str, _seat: usize, choice: usize) {
+    /// What opens behind the name of a control with arrows, and the groups for presets.
+    fn names_behind(&self, cell: &str) -> Option<(String, Items)> {
+        if cell == "preset-group" {
+            return Some((self.t("presets-group"), self.group_items()));
+        }
+        if cell == "preset-other" {
+            return Some((self.t("presets-other"), self.other_items()));
+        }
+        if cell == "game" {
+            return Some((self.t("options-game"), self.option_game_items()));
+        }
+        if cell == "show-door" {
+            return Some((self.t("watch-together"), self.show_doors()));
+        }
+        if !["filter:group", "category", "group"].contains(&cell) {
+            return None;
+        }
+        let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
+        let (title, names, at) = page.parts.iter().find_map(|p| match &p.body {
+            Body::Pick(k) if k.id == id(cell) => Some((k.name.clone(), k.names.clone(), k.at)),
+            Body::Options(all) => all.iter().find(|e| e.id == id(cell)).and_then(|e| match &e.value {
+                Value::Choice { names, at } => Some((e.name.clone(), names.clone(), *at)),
+                _ => None,
+            }),
+            _ => None,
+        })?;
+        let item = |(n, name): (usize, &std::rc::Rc<str>)| Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{n}")), name) };
+        let items = names.iter().enumerate().map(item).collect();
+        Some((title.to_string(), Items { chosen: Some(at), ..Items::new("choice", items) }))
+    }
+
+    pub(crate) fn chosen(&mut self, ui: &mut Ui, cell: &str, seat: usize, choice: usize) {
+        match cell {
+            "preset-group" => return self.group_chosen(ui, choice),
+            "preset-other" => return self.other_chosen(ui, seat, choice),
+            "show-door" => return self.show_door_chosen(ui, choice),
+            // as if somebody had gone there with the arrows
+            "filter:group" | "category" | "group" | "game" => {
+                let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
+                return self.event(ui, &e);
+            }
+            _ => {}
+        }
         if let Some(key) = cell.strip_prefix("opt:") {
             let people = self.world.options.iter().find(|o| o.key == key).and_then(|o| o.peoples.get(choice).copied().flatten());
             return match people.filter(|t| !self.world.installed(tag(t.game))) {
@@ -421,9 +467,11 @@ impl Menu {
             Then::Rename(..) if typed.is_empty() => {}
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
             Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
-            Then::Rename(_, id) => self.rename_preset(&id, typed),
-            Then::DeletePreset(id) => self.delete_preset(&id),
-            Then::TakePreset(p) => self.take_preset(ui, *p),
+            Then::Rename(_, id) => self.rename_preset(&id, &typed),
+            Then::ShowPreset(id) => self.show_presets(ui, &id),
+            Then::TakePresets(all, group) => self.take_presets(ui, all, &group),
+            Then::Group(_) if typed.is_empty() => {}
+            Then::Group(old) => self.group_named(&old, &typed),
             Then::TakeRecipe(r) => self.recipe(r),
             Then::TakeMind(m, row) => {
                 self.out(Out::TakeMind(m));

@@ -113,6 +113,22 @@ fn collect_drive_c(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 /// (install root, extracted archive contents) pairs; see [`resolve`].
 static OVERLAYS: std::sync::Mutex<Vec<(PathBuf, PathBuf)>> = std::sync::Mutex::new(Vec::new());
 
+fn overlays() -> std::sync::MutexGuard<'static, Vec<(PathBuf, PathBuf)>> {
+    OVERLAYS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A lock for every install root: one thread unpacks, the others wait for it.
+fn turn(root: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    type Locks = Vec<(PathBuf, std::sync::Arc<std::sync::Mutex<()>>)>;
+    static LOCKS: std::sync::Mutex<Locks> = std::sync::Mutex::new(Vec::new());
+    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, lock)) = locks.iter().find(|(r, _)| r == root) {
+        return lock.clone();
+    }
+    locks.push((root.to_path_buf(), Default::default()));
+    locks[locks.len() - 1].1.clone()
+}
+
 /// Per-user cache base: `WUSEL_HOME`, else the platform's data dir (as the game
 /// client's own `paths::user_dir`), plus `lib-cache`.
 fn cache_base() -> PathBuf {
@@ -134,8 +150,12 @@ fn cache_base() -> PathBuf {
 /// in `game.lib`/`gfx.lib`. Extract them once (lower-case paths) into a cache
 /// keyed by the archives' sizes and dates, and register it as an overlay of
 /// `root`. Loose files in the install win over archive contents.
+///
+/// The first start asks for the files from many threads at once, and a second
+/// program may do the same: whoever comes later waits or takes what is there.
 pub fn prepare_archives(root: &Path) {
-    if OVERLAYS.lock().unwrap().iter().any(|(r, _)| r == root) {
+    let ready = || overlays().iter().any(|(r, _)| r == root);
+    if ready() {
         return;
     }
     let libs: Vec<PathBuf> = ["game.lib", "gfx.lib"]
@@ -143,6 +163,11 @@ pub fn prepare_archives(root: &Path) {
         .filter_map(|n| crate::text::find_ci(root, n))
         .collect();
     if libs.is_empty() {
+        return;
+    }
+    let turn = turn(root);
+    let _turn = turn.lock().unwrap_or_else(|e| e.into_inner());
+    if ready() {
         return;
     }
     let mut key = String::from("v1");
@@ -157,30 +182,103 @@ pub fn prepare_archives(root: &Path) {
         key.push_str(&format!("-{len:x}.{t:x}"));
     }
     let dir = cache_base().join(key);
-    if !dir.join(".complete").exists() {
-        if let Err(e) = extract(&libs, &dir) {
-            log::error!("extracting {}: {e}", libs[0].display());
-            return;
-        }
+    match unpacked(&libs, &dir) {
+        Ok(dir) => overlays().push((root.to_path_buf(), dir)),
+        Err(e) => log::error!("extracting {}: {e}", libs[0].display()),
     }
-    OVERLAYS.lock().unwrap().push((root.to_path_buf(), dir));
 }
 
-fn extract(libs: &[PathBuf], dir: &Path) -> std::io::Result<()> {
-    let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+/// Written last: a folder with it has everything.
+const COMPLETE: &str = ".complete";
+
+/// The folder with what is in `libs`: `dir`, unpacked now if it is not there yet.
+fn unpacked(libs: &[PathBuf], dir: &Path) -> std::io::Result<PathBuf> {
+    let there = || dir.join(COMPLETE).exists();
+    if there() {
+        return Ok(dir.to_path_buf());
+    }
+    tidy(dir);
+    let new = new_folder(dir)?;
+    if let Err(e) = extract(libs, &new) {
+        let _ = std::fs::remove_dir_all(&new);
+        return if there() { Ok(dir.to_path_buf()) } else { Err(e) };
+    }
+    // Windows refuses to move a folder while a virus scanner still reads the new files in it
+    for wait in [0, 50, 100, 200, 400, 800, 1600] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        if there() {
+            // another program was faster
+            let _ = std::fs::remove_dir_all(&new);
+            return Ok(dir.to_path_buf());
+        }
+        match std::fs::rename(&new, dir) {
+            Ok(()) => return Ok(dir.to_path_buf()),
+            Err(e) => log::debug!("moving {}: {e}", new.display()),
+        }
+        // something incomplete in its place goes, but never what others may read from
+        if dir.exists() && !there() {
+            let old = new.with_extension(format!("{}-old", new.extension().unwrap_or_default().to_string_lossy()));
+            if std::fs::rename(dir, &old).is_ok() {
+                if old.join(COMPLETE).exists() {
+                    // it has become complete at this very moment
+                    let _ = std::fs::rename(&old, dir);
+                } else {
+                    let _ = std::fs::remove_dir_all(&old);
+                }
+            }
+        }
+    }
+    // everything is unpacked, only the name is not the right one: good enough for this time
+    log::warn!("{} could not be moved to its place", new.display());
+    Ok(new)
+}
+
+/// An empty folder beside `dir` that nobody else has.
+fn new_folder(dir: &Path) -> std::io::Result<PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    std::fs::create_dir_all(dir.parent().unwrap_or(Path::new(".")))?;
+    loop {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut name = dir.file_name().unwrap_or_default().to_owned();
+        name.push(format!(".tmp{}-{n}", std::process::id()));
+        let new = dir.with_file_name(name);
+        match std::fs::create_dir(&new) {
+            Ok(()) => return Ok(new),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Half unpacked folders of programs that ended in the middle, a day old at least.
+fn tidy(dir: &Path) {
+    let old = |e: &std::fs::DirEntry| {
+        let date = e.metadata().and_then(|m| m.modified()).ok();
+        date.and_then(|d| d.elapsed().ok()).is_some_and(|age| age.as_secs() > 24 * 3600)
+    };
+    for e in dir.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().contains(".tmp") && old(&e) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+fn extract(libs: &[PathBuf], to: &Path) -> std::io::Result<()> {
     for l in libs {
         let a = crate::libarchive::LibArchive::open(l).map_err(std::io::Error::other)?;
         log::info!("unpacking {} ({} files)", l.display(), a.entries.len());
         for e in &a.entries {
-            let out = tmp.join(e.name.to_ascii_lowercase());
-            std::fs::create_dir_all(out.parent().unwrap())?;
+            let name = PathBuf::from(e.name.to_ascii_lowercase());
+            if !name.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+                log::warn!("{}: {} is left out", l.display(), e.name);
+                continue;
+            }
+            let out = to.join(name);
+            std::fs::create_dir_all(out.parent().unwrap_or(to))?;
             std::fs::write(&out, a.read(e).map_err(std::io::Error::other)?)?;
         }
     }
-    std::fs::write(tmp.join(".complete"), b"")?;
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::rename(&tmp, dir)
+    std::fs::write(to.join(COMPLETE), b"")
 }
 
 /// A data file path below an install root: the path itself when it exists,
@@ -189,7 +287,7 @@ pub fn resolve(path: &Path) -> PathBuf {
     if path.exists() {
         return path.to_path_buf();
     }
-    for (root, ov) in OVERLAYS.lock().unwrap().iter() {
+    for (root, ov) in overlays().iter() {
         if let Ok(rel) = path.strip_prefix(root) {
             let p = ov.join(rel.to_string_lossy().to_ascii_lowercase());
             if p.exists() {

@@ -3,7 +3,7 @@
 //! game on the local network or type the host's address (`host[:port]`).
 //! Free-text chat is on: these games are among people who know each other.
 
-use crate::online::{Browser, BrowserMsg, Caps, HostMap, HostVis, Online, RoomEntry, Target, VERSION};
+use crate::online::{self, Browser, BrowserMsg, Caps, HostMap, HostVis, Online, RoomEntry, Target, VERSION};
 use crate::session::Session;
 use anyhow::{Context, Result, bail};
 use std::net::{SocketAddr, ToSocketAddrs};
@@ -12,10 +12,11 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 use wusel_match::Rulebook;
+use wusel_match::setup::Setup;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
-use wusel_net::transport::DynLink;
-use wusel_net::udp::{Advert, DEFAULT_PORT, UdpGuest, UdpHost, UdpTransport};
+use wusel_net::transport::{DynLink, Link};
+use wusel_net::udp::{Advert, ConnectError, DEFAULT_PORT, UdpGuest, UdpHost, UdpTransport};
 
 /// How long joining waits for the host's answer.
 const CONNECT: Duration = Duration::from_secs(10);
@@ -84,7 +85,11 @@ fn connect(target: &Target) -> Result<UdpTransport> {
         Target::Room { id, .. } => resolve(id)?,
     };
     log::info!("joining {addr}");
-    UdpGuest::connect(addr, &name(), &identity(), CONNECT).map_err(|e| anyhow::anyhow!("{e}"))
+    UdpGuest::connect(addr, &name(), &identity(), CONNECT).map_err(|e| match e {
+        // (as it is: there is a way out)
+        ConnectError::Other(other) => anyhow::Error::new(other),
+        e => anyhow::anyhow!("{e}"),
+    })
 }
 
 impl Online for Lan {
@@ -96,9 +101,16 @@ impl Online for Lan {
         let map = HostMap::open(map)?;
         let setup = map.setup(&name())?;
         let most = setup.places.len().min(255) as u8;
-        let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: map.game(), max_players: most }))?;
+        let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: setup.rules(), max_players: most }))?;
         let lobby = HostLobby::new(Box::new(t) as DynLink, setup);
         Ok((lobby, map))
+    }
+
+    fn host_show(&self, setup: Setup, _vis: HostVis) -> Result<HostLobby<DynLink>> {
+        let max_players = online::WATCHERS as u8;
+        let mut t = bind(Some(Advert { name: name(), map: setup.title(), players: 1, game: setup.map.game, max_players }))?;
+        t.shows_replay(true);
+        Ok(HostLobby::new(Box::new(t) as DynLink, setup))
     }
 
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
@@ -127,6 +139,9 @@ impl Online for Lan {
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
             g.poll();
+            if let Some(other) = &g.other {
+                return Err(anyhow::Error::new(other.clone()));
+            }
             if let Some(r) = &g.kicked {
                 bail!("kicked: {r}");
             }
@@ -185,11 +200,13 @@ impl Online for Lan {
                             game: g.advert.game,
                             players: g.advert.players as u32,
                             max_players: g.advert.max_players as u32,
-                            version: if g.compatible() { VERSION.to_string() } else { g.version.clone() },
+                            version: g.release.version.clone(),
+                            release: Some(g.release.clone()),
                             modded: false,
                             language: None,
                             friends: false,
                             watchable: false,
+                            replay: g.replay,
                         })
                         .collect();
                     if tx.send(BrowserMsg::Rooms(Ok(rooms))).is_err() {

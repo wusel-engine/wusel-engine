@@ -164,7 +164,8 @@ fn options_reach_the_rules() {
 }
 
 /// Tribes of Settlers II and III can play on maps of Settlers IV, and all three on maps of
-/// Settlers III, but nobody else on those of Settlers II yet.
+/// Settlers III, but nobody else beside those of Settlers II on its maps yet. (Widelands' tribes
+/// have them to themselves: `wl_on_s2.rs`.)
 #[test]
 fn what_can_be_mixed() {
     let Some(path) = map_of(GameId::S2) else { return };
@@ -395,4 +396,64 @@ fn map_or_world(campaign: &str, mission: usize) -> PathBuf {
     use wusel_formats_s1::mission::{MISSIONS, TRAINING};
     let number = if campaign == "s1:training" { TRAINING[mission - 1] } else { MISSIONS[mission - 1].map };
     World { number, size: Size::MISSION }.path()
+}
+
+/// Broken copies of small maps of the third game, on the way every match begins: it begins on
+/// what can be read, or says why not. Nothing panics. (Its own tests break more of a map.)
+#[test]
+fn matches_on_damaged_maps_of_the_third_game() {
+    use wusel_formats_s3::map::MapFile;
+    let Some(folder) = files::folder(GameId::S3) else { return };
+    let mut maps: Vec<PathBuf> = Vec::new();
+    let mut folders = vec![folder.join("Map")];
+    while let Some(f) = folders.pop() {
+        for p in std::fs::read_dir(&f).into_iter().flatten().flatten().map(|e| e.path()) {
+            if p.is_dir() {
+                folders.push(p);
+            } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")) {
+                maps.push(p);
+            }
+        }
+    }
+    maps.sort_by_key(|p| (std::fs::metadata(p).map_or(0, |m| m.len()), p.clone()));
+    let try_it = |data: Vec<u8>| -> Result<(), String> {
+        let map = MapData::S3(Box::new(MapFile::parse(data).map_err(|e| e.to_string())?));
+        let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S3])?;
+        for local in 0..2 {
+            s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
+        }
+        let mut m = s.begin(&map, None, &Rulebook::default(), 7)?;
+        for _ in 0..60 {
+            m.step(&[]);
+        }
+        Ok(())
+    };
+    let (mut began, mut reasons) = (0, std::collections::BTreeSet::new());
+    for path in maps.iter().take(12) {
+        let good = std::fs::read(path).unwrap();
+        let mut dice = good.len() as u64;
+        let mut next = |below: usize| {
+            dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (dice >> 33) as usize % below.max(1)
+        };
+        for n in 0..8 {
+            let mut data = good.clone();
+            if n == 0 {
+                data.truncate(next(good.len()));
+            }
+            // the first bytes hold the sizes, offsets and players
+            let end = if n < 4 { data.len().min(3000) } else { data.len() };
+            for _ in 0..n {
+                let at = next(end);
+                data[at] = next(256) as u8;
+            }
+            match std::panic::catch_unwind(|| try_it(data)) {
+                Ok(Ok(())) => began += 1,
+                Ok(Err(why)) => drop(reasons.insert(why)),
+                Err(_) => panic!("{} {n}", path.display()),
+            }
+        }
+    }
+    eprintln!("{began} began, the others: {reasons:#?}");
+    assert!(began > 0 && reasons.iter().all(|r| r.len() > 12), "{began} {reasons:?}");
 }

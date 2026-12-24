@@ -64,6 +64,7 @@ impl Home {
             Out::Join(id) => self.join(Target::Room { id, secret: None }),
             Out::JoinCode(code) => self.join(Target::Code(code)),
             Out::Watch(id) => self.watch_room(Target::Room { id, secret: None }),
+            Out::OtherRelease { version, errand } => self.to_release(version, errand),
             Out::Seek(Some(game)) => {
                 self.menu.world.online.seeking = Some((game, 0));
                 if let Err(e) = self.rooms.seek() {
@@ -111,6 +112,11 @@ impl Home {
                 self.files_changed(r);
             }
             Out::WatchReplay(id) => self.acts.push(Act::Watch(id.into())),
+            Out::ShowReplay { id, door } => {
+                self.close_room();
+                let r = self.rooms.host_show(Path::new(&id), gather::vis(door), self.joining());
+                self.connecting(r);
+            }
             Out::KeepReplay { id, keep } => {
                 let r = replay::keep(Path::new(&id), keep);
                 self.files_changed(r);
@@ -118,6 +124,7 @@ impl Home {
 
             // ---- maps ----
             Out::Describe(path) => self.describe(path),
+            Out::Economy(tribe) => self.cook(tribe),
             Out::Generate(r) => self.generate(&r),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
             Out::OtherGame(r, game) => self.other_game(&r, game),
@@ -133,6 +140,7 @@ impl Home {
             Out::Unbind { id, pad } => self.unbind(&id, pad),
             Out::ResetKey(id) => self.reset_key(&id),
             Out::ResetKeys(group) => self.reset_keys(group.as_deref()),
+            Out::TakeKeys => self.take_keys(),
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),
@@ -156,11 +164,23 @@ impl Home {
                 }
                 self.preset_changed();
             }
-            Out::DeletePreset(id) => {
-                if let Err(e) = options::store().delete(&id) {
+            Out::DeletePreset { id, kept } => {
+                let store = options::store();
+                if let Err(e) = kept.map_or_else(|| store.forget(&id), |new| store.delete_as(&id, &new)) {
                     self.error(&e.to_string());
                 }
             }
+            Out::RestorePreset { id, new } => {
+                if let Err(e) = options::store().restore_as(&id, &new) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::KeepMarks(all) => {
+                if let Err(e) = options::store().save_marks(all.iter().map(|(id, m)| (id.as_str(), m))) {
+                    log::warn!("stars and groups of the presets are not saved: {e}");
+                }
+            }
+            Out::SaveText { name, text } => self.save_text(&name, &text),
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
@@ -210,10 +230,12 @@ impl Home {
             Out::StopLoading => {
                 self.close_room();
                 (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
+                self.release = Default::default();
                 self.loaded();
             }
             Out::Next => self.next_mission(),
             Out::Again => self.again(),
+            Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -297,7 +319,7 @@ impl Home {
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
                 if let Some(Room::Host { map: hosted, .. }) = &mut self.rooms.room {
-                    *hosted = map.clone();
+                    *hosted = Some(map.clone());
                 }
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));
@@ -327,10 +349,12 @@ impl Home {
     /// Where on the open map there is room to begin.
     fn survey(&mut self) {
         let Some(map) = self.map.clone() else { return };
-        let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
+        let setup = self.menu.world.setup.as_ref();
+        let repeat = setup.map(|s| s.repeat.clone()).unwrap_or_default();
+        let rules = setup.map_or(map.game(), |s| s.rules());
         let (tx, rx) = channel();
         let text = |e: anyhow::Error| format!("{e:#}");
-        let look = move || Spots::of(&*map.land(&repeat).map_err(text)?, &online::rulebook(true).map_err(text)?);
+        let look = move || Spots::with_rules(&*map.land(&repeat).map_err(text)?, rules, &online::rulebook(true).map_err(text)?);
         match std::thread::Builder::new().name("survey".into()).spawn(move || _ = tx.send(look())) {
             Ok(_) => self.surveying = Some(rx),
             Err(e) => log::warn!("no thread for the land: {e}"),
@@ -457,14 +481,29 @@ impl Home {
     }
 
     pub(super) fn watch_room(&mut self, target: Target) {
+        self.release.going(&target);
         let r = self.rooms.watch(target);
         self.connecting(r);
     }
 
     pub(crate) fn join(&mut self, target: Target) {
         self.close_room();
+        self.release.going(&target);
         let r = self.rooms.join(target);
         self.connecting(r);
+    }
+
+    /// The people at this screen as others get to know them.
+    pub(super) fn joining(&self) -> Vec<Wish> {
+        let one = |p: &wusel_menu::world::Local| Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device };
+        // (the first one has the name of the account, and that is there already)
+        self.menu.world.people.iter().filter(|p| p.seat > 0).map(one).collect()
+    }
+
+    /// The people at this screen as those who watch something.
+    pub(super) fn watchers(&self) -> Vec<crate::table::Seat> {
+        let device = |seat| self.input.seats.device_name(seat, &self.input.devices);
+        self.menu.world.people.iter().map(|p| crate::table::Seat { player: None, name: p.name.clone(), device: device(p.seat) }).collect()
     }
 
     fn friend(&mut self, op: friends::Op) {
@@ -559,11 +598,30 @@ impl Home {
         }
     }
 
+    /// Something to share, as a file of the player's.
+    fn save_text(&mut self, name: &str, text: &str) {
+        let folder = crate::paths::user_dir().join("shared");
+        let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
+        let clean = clean.trim_matches(['.', ' ']);
+        let path = folder.join(format!("{}.txt", if clean.is_empty() { "presets" } else { clean }));
+        match wusel_files::replace(&path, text.as_bytes()) {
+            Ok(()) => {
+                self.ui.notify(&tr!("text-saved", file = path.display().to_string().as_str()), 6.0);
+                outside::folder(&folder);
+            }
+            Err(e) => self.error(&e.to_string()),
+        }
+    }
+
     /// In the language that is set now.
     pub(super) fn speak(&mut self) {
         crate::tr::sync_language();
         self.ui.language = crate::tr::language();
         self.ui.done_word = tr!("page-ok");
+        // (dates and what is new are words, too)
+        let w = &mut self.menu.world;
+        (w.replays, w.recent, w.news) = (gather::replays(), super::bench::recent(), gather::news(&w.update));
+        self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
     }
@@ -575,7 +633,7 @@ impl Home {
         if self.menu.world.machine == 0
             && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
         {
-            for &game in game.guests() {
+            for game in online::played_on(game) {
                 s.set_changes(game, options::numbers(game));
             }
             if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {

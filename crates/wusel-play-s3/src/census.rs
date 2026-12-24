@@ -5,7 +5,9 @@
 
 use std::collections::VecDeque;
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
+use wusel_s3::movable::{Job, Movable, bearer::Errand};
 use wusel_s3::state::State;
+use wusel_ui_s3::game::Counted;
 
 /// Milliseconds of the game in one of the sixty columns of the page about
 /// production.
@@ -23,6 +25,10 @@ pub struct Counts {
     pub civilians: u32,
     /// Fighting strength on foreign land in percent.
     pub strength: u32,
+    /// Carriers, diggers, builders and everybody else without work.
+    pub idle: [u32; 4],
+    /// On all of the land, by [`Good::index`]; only if somebody wants to see it.
+    goods: Vec<u32>,
 }
 
 impl Counts {
@@ -32,6 +38,11 @@ impl Counts {
 
     pub fn buildings(&self, kind: BuildingKind) -> (u32, u32) {
         self.buildings.get(kind.index()).copied().unwrap_or((0, 0))
+    }
+
+    /// What nobody fetches yet, on all of the player's land.
+    pub fn goods(&self, good: Good) -> u32 {
+        self.goods.get(good.index()).copied().unwrap_or(0)
     }
 
     pub fn all_buildings(&self) -> u32 {
@@ -44,6 +55,28 @@ fn is_person(kind: MovableKind) -> bool {
     !kind.is_ship() && kind != MovableKind::Donkey
 }
 
+/// Which of [`Counts::idle`] somebody belongs to who has nothing to do.
+pub(crate) fn idle(m: &Movable) -> Option<usize> {
+    match &m.job {
+        Job::Bearer(b) if b.errand == Errand::Nothing && m.carries.is_none() => Some(0),
+        Job::Digger(d) if d.site.is_none() => Some(1),
+        Job::Bricklayer(b) if b.site.is_none() => Some(2),
+        Job::Worker(w) if w.building.is_none() => Some(3),
+        _ => None,
+    }
+}
+
+/// Which of [`Counts::idle`] a number of the bar is.
+pub(crate) fn counted(what: Counted) -> Option<usize> {
+    match what {
+        Counted::Carriers => Some(0),
+        Counted::Diggers => Some(1),
+        Counted::Builders => Some(2),
+        Counted::Workers => Some(3),
+        Counted::Good(_) => None,
+    }
+}
+
 /// The numbers of all players.
 #[derive(Clone, Debug, Default)]
 pub struct Census {
@@ -51,20 +84,30 @@ pub struct Census {
 }
 
 impl Census {
-    pub fn take(&mut self, state: &State) {
+    /// `goods`: count them, too.
+    pub fn take(&mut self, state: &State, goods: bool) {
         self.players.resize_with(state.players.len(), Counts::default);
         for (n, c) in self.players.iter_mut().enumerate() {
             c.settlers.clear();
             c.settlers.resize(MovableKind::COUNT, 0);
             c.buildings.clear();
             c.buildings.resize(BuildingKind::COUNT, (0, 0));
-            (c.soldiers, c.civilians) = (0, 0);
+            (c.soldiers, c.civilians, c.idle) = (0, 0, [0; 4]);
+            c.goods.clear();
             let strength = state.read().map_or(0, |r| r.combat_strength(n as u8, false));
             c.strength = strength.max(0) as u32 / 10;
+            if let Some(reader) = state.read().filter(|_| goods) {
+                let parts: Vec<_> = reader.partitions_of(n as u8).map(|(id, _)| id).collect();
+                let there = |good: &Good| parts.iter().map(|&id| reader.goods_offered(id, *good)).sum();
+                c.goods = Good::ALL.iter().map(there).collect();
+            }
         }
         for m in state.movables.iter() {
             let Some(c) = self.players.get_mut(m.player as usize) else { continue };
             c.settlers[m.kind.index()] += 1;
+            if let Some(who) = idle(m) {
+                c.idle[who] += 1;
+            }
             if m.kind.is_soldier() {
                 c.soldiers += 1;
             } else if is_person(m.kind) {
@@ -140,6 +183,29 @@ impl Tally {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Those who carry, dig, build or work are not idle; goods lie on the land of somebody.
+    #[test]
+    fn who_waits_and_what_lies_there() {
+        use crate::trial;
+        use wusel_s3::{kinds::People, state::Options};
+        let mut state = trial::meadow((96, 96), &[People::Roman, People::Asian], Options::default());
+        let mut census = Census::default();
+        census.take(&state, false);
+        let counts = census.of(0).expect("a player");
+        assert_eq!(counts.idle[0], counts.settlers(MovableKind::Bearer), "nobody has begun");
+        assert_eq!(counts.goods(Good::Plank), 0, "not asked for");
+        for _ in 0..200 {
+            state.step();
+        }
+        census.take(&state, true);
+        let counts = census.of(0).expect("a player");
+        assert!(counts.idle[0] <= counts.settlers(MovableKind::Bearer));
+        assert!(counts.idle[2] <= counts.settlers(MovableKind::Bricklayer));
+        let reader = state.read().expect("a map");
+        let parts = reader.partitions_of(0).map(|(id, _)| reader.goods_offered(id, Good::Stone));
+        assert_eq!(counts.goods(Good::Stone), parts.sum::<u32>());
+    }
 
     #[test]
     fn minutes_go_by() {

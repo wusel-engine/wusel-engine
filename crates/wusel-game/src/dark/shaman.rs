@@ -77,14 +77,15 @@ impl Game {
 
     /// Player/AI order: cast `spell` at `at` (walks into range first).
     pub fn shaman_order(&mut self, id: Id, spell: ShamanSpell, at: Pos) {
-        if self.unit(id).is_none_or(|u| u.inside) || !self.world.inside(at) {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if self.unit(id).is_none_or(|u| u.inside) || !self.world.inside(at) || self.spared(owner, at) {
             return;
         }
         if let Some(s) = self.shaman_rec(id) {
             s.order = Some((spell, at));
             s.chase = None;
         }
-        self.sched.register(id, 1);
+        self.heed(id);
     }
 
     /// Shaman hook of the unit state machine (combat.rs). Returns false to
@@ -253,7 +254,7 @@ impl Game {
     fn enemy_land_near(&self, pos: Pos, owner: u8) -> bool {
         Spiral::get().up_to(GATE_RADIUS).iter().any(|e| {
             let o = self.world.owner_at(pos.offset(e.dx as i32, e.dy as i32));
-            o != 0 && self.enemies(owner, o)
+            o != 0 && self.at_war(owner, o)
         })
     }
 
@@ -271,7 +272,7 @@ impl Game {
             && s.stype != super::MANAKOPTER
             && warrior_type(s.stype) == 0
             && e.tribe != crate::military::DARK_TRIBE
-            && self.enemies(owner, e.owner)
+            && self.at_war(owner, e.owner)
             && self.on_map(t)
             && self.valid_target(owner, Class::S, t).is_some()
     }
@@ -298,7 +299,7 @@ impl Game {
         let goods = self.entities.pile(pile).is_some_and(|p| {
             p.available() > 0 && p.role != PileRole::Site && matches!(p.good, good::BOARD | good::IRONBAR)
         });
-        if goods && owner != 0 && self.enemies(player, owner) {
+        if goods && owner != 0 && self.at_war(player, owner) {
             return Some((7, at));
         }
         self.field_near(at, 2).map(|p| (2, p))
@@ -336,7 +337,7 @@ impl Game {
                     && p.role != PileRole::Site
                     && ((boards && p.good == good::BOARD) || (iron && p.good == good::IRONBAR))
                     && o != 0
-                    && self.enemies(owner, o)
+                    && self.at_war(owner, o)
             })
     }
 
@@ -355,7 +356,7 @@ impl Game {
                 crate::crops::is_crop(self.world.deco[i])
                     && self.world.deco_stage[i] <= crate::crops::STAGE_RIPE
                     && o != 0
-                    && self.enemies(owner, o)
+                    && self.at_war(owner, o)
             })
     }
 
@@ -433,7 +434,7 @@ impl Game {
                     let o = self.world.owner[i];
                     if crate::crops::is_crop(self.world.deco[i])
                         && self.world.deco_stage[i] <= crate::crops::STAGE_RIPE
-                        && (o == 0 || self.enemies(owner, o))
+                        && (o == 0 || self.at_war(owner, o))
                     {
                         self.crop_to_stage(c, crate::crops::STAGE_ROT);
                     }

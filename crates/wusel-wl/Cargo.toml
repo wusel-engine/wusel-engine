@@ -9,6 +9,7 @@ description = "The rules of Widelands as a deterministic simulation"
 bincode = "1"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 wusel-layout = { path = "../wusel-layout" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-lua = { path = "../wusel-lua" }
 wusel-s2 = { path = "../wusel-s2" }

@@ -93,6 +93,23 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// How this machine gets to another release of the game, for matches and replays with other
+    /// rules than ours: `Fetch` or `Here` if the platform can start it (`start_release`),
+    /// `Instead` with words for the player if not. `None`: the engine's own way (`releases.rs`),
+    /// which says in words what to do where `manages_updates`.
+    fn release_way(&self, _version: &str) -> Option<wusel_menu::world::Way> {
+        None
+    }
+    /// Where `manages_updates`: what to do to join a match that a host with that release plays,
+    /// in words for the player. `None`: the engine's (update, or ask the host to).
+    fn release_advice(&self, _version: &str) -> Option<String> {
+        None
+    }
+    /// Start that release for `errand`, and install it before if need be. `true`: it is coming,
+    /// and this program closes; `false`: the engine does it itself.
+    fn start_release(&self, _version: &str, _errand: &crate::releases::Errand) -> anyhow::Result<bool> {
+        Ok(false)
+    }
     /// Send a crash report; `false` = not handled (the engine's own then).
     fn report_crash(&self, _report: &CrashReport) -> bool {
         false

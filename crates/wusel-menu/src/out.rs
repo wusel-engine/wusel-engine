@@ -2,14 +2,27 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mind, Preset, Recipe};
+use crate::world::{Door, Mark, Mind, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
-    setup::{Setup, Wish},
+    setup::{Setup, Tribe, Wish},
 };
+
+/// What another release is needed for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Errand {
+    /// Id of a room.
+    Room(String),
+    /// A code or an address.
+    Code(String),
+    /// The room this machine is in.
+    Lobby,
+    /// Id of a replay.
+    Replay(String),
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
@@ -44,6 +57,9 @@ pub enum Out {
     /// A code or an address.
     JoinCode(String),
     Watch(String),
+    /// Bring this release here if it is not yet, beside ours, and do it there (`Needs`). Show the
+    /// page `loading` meanwhile.
+    OtherRelease { version: String, errand: Errand },
     /// A rated match; `None`: stop looking.
     Seek(Option<GameId>),
     /// A name or friend code.
@@ -63,12 +79,17 @@ pub enum Out {
     RenameSave { id: String, name: String },
     DeleteSave(String),
     WatchReplay(String),
+    /// Open a room in which everybody watches it together: show the page `loading` until it begins.
+    ShowReplay { id: String, door: Door },
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),
     // ---- maps ----
     /// Read the description of a map and answer with `Menu::described`.
     Describe(PathBuf),
+    /// What this tribe makes of what under the rules in force: put it into `World::chains` and
+    /// call `Menu::refresh`.
+    Economy(Tribe),
     ShowFolder(PathBuf),
     Download(String),
     StopDownload(String),
@@ -113,7 +134,15 @@ pub enum Out {
     Set { key: String, value: i32 },
     /// Write it. `World` has it already.
     SavePreset(Box<Preset>),
-    DeletePreset(String),
+    /// Take it away, but keep it for some weeks with this id (nearly always its own). `None`: for ever,
+    /// it goes on under another one.
+    DeletePreset { id: String, kept: Option<String> },
+    /// Bring back what was deleted, as `new`.
+    RestorePreset { id: String, new: String },
+    /// Stars, groups and when they were used, of all presets that have any: this is all there is.
+    KeepMarks(Vec<(String, Mark)>),
+    /// Write a text to share into a file of this name, where the player finds it.
+    SaveText { name: String, text: String },
     /// It counts from now on.
     UsePreset(String),
     CampaignPreset(usize),
@@ -125,6 +154,8 @@ pub enum Out {
     ResetKey(String),
     /// Of one group, or all.
     ResetKeys(Option<String>),
+    /// Those of the other program's file (`World::other_keys`).
+    TakeKeys,
     /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
     /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),
@@ -155,5 +186,7 @@ pub enum Out {
     /// After a match.
     Next,
     Again,
+    /// Of the match under the pages this player has had enough.
+    GiveUp(u8),
     Quit,
 }

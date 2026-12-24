@@ -3,7 +3,7 @@
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
-use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, session, toggle_fullscreen, ui_event};
+use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -81,7 +81,8 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
         if a == Action::LastMessage && !space && let Some(sc) = r.scene.as_mut() {
             sc.tutorial_event(7, &[]);
         }
-        act(r, el, a);
+        // (the key goes on to the menu when there is nothing to step back from)
+        act(r, el, if a == Action::Cancel { Action::GameMenu } else { a });
     }
     r.window.request_redraw();
 }
@@ -160,15 +161,15 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start) {
 fn press(r: &mut Running) -> bool {
     let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
     let Some(sc) = r.scene.as_mut() else { return true };
-    if sc.replay_click(cx, cy) {
-        r.window.request_redraw();
-    } else if sc.signal_chosen(cx, cy) {
+    if sc.signal_chosen(cx, cy) {
         // (with the button for fingers)
     } else if sc.minimap_click(cx, cy) {
         // the view moved
     } else if sc.ui.covers(cx, cy) {
         let ev = sc.ui.click(cx, cy);
         return ui_event(r, ev);
+    } else if sc.ui.close_counters() {
+        // (nothing else: it was in front of the land)
     } else {
         // on the map: act on release (click or selection box)
         r.press = Some(r.cursor);
@@ -234,6 +235,14 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
     if fixed {
         return zoom(r, dy);
     }
+    // some pages of the interface have a use for the wheel
+    let (sum, at) = (turned(r, dy), (r.cursor.0 as f32, r.cursor.1 as f32));
+    let over = r.drag.is_none() && dy != 0.0;
+    if over && r.scene.as_mut().is_some_and(|sc| sc.ui.wheel(at, dy > 0.0, sum.abs() as u32)) {
+        r.turned = sum.fract();
+        r.window.request_redraw();
+        return;
+    }
     let held = mods(r);
     for (d, up, down) in [(dy, Dir::Up, Dir::Down), (dx, Dir::Right, Dir::Left)] {
         if d == 0.0 {
@@ -245,7 +254,7 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
                 Action::ZoomOut => zoom(r, -d.abs()),
                 _ => {
                     // whole steps only
-                    let sum = if r.turned * d < 0.0 { d } else { r.turned + d };
+                    let sum = turned(r, d);
                     r.turned = sum.fract();
                     for _ in 0..(sum.abs() as u32).min(10) {
                         act(r, el, a);
@@ -254,6 +263,11 @@ pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDel
             }
         }
     }
+}
+
+/// With what the wheel has turned before, so far without a whole step.
+fn turned(r: &Running, d: f32) -> f32 {
+    if r.turned * d < 0.0 { d } else { r.turned + d }
 }
 
 /// So many steps of the wheel nearer.
@@ -281,7 +295,19 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
     let step = STEP / sc.camera.zoom;
     match action {
         Action::Fullscreen => toggle_fullscreen(r),
+        Action::Screenshot => {
+            let text = screenshot(r);
+            if let Some(sc) = r.scene.as_mut() {
+                sc.ui.push_state(text);
+            }
+        }
         Action::GameMenu => drop(game_escape(r, el)),
+        // a button does not end a match by accident
+        Action::Cancel => {
+            if r.building.take().is_none() {
+                sc.step_back();
+            }
+        }
         Action::Chat => sc.net.open_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),

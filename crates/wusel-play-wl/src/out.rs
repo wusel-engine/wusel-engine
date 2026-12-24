@@ -9,20 +9,26 @@ use wusel_wl::Order;
 pub enum Out {
     /// `player` counts from 1, as in the state.
     Order { player: u8, order: Order },
-    /// The player shows the allies a node; `what`: [`wusel_input::action::Action::Ping`] and the
+    /// Somebody shows the others a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
-    Signal { player: u8, what: wusel_input::action::Action, at: (u16, u16) },
+    Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, team: bool },
     Pause(bool),
     /// Times the normal speed.
     Speed(f32),
+    /// The next minute passes at once.
+    SkipMinute,
     /// Under a name that fits; the client makes one up.
     Save,
     /// The game saved last.
     Load,
     /// Open the client's own settings.
     Settings,
+    /// Show what is made of what: for this player (counted from 1), and from this kind of
+    /// building, by its name in the data.
+    /// `area`: of the window (x, y, width and height), theirs who asked.
+    Chains { player: u8, house: Option<String>, area: [u32; 4] },
     /// Other pictures, or back to its own ones; the client changes the options.
     SwitchLook,
     Fullscreen,
@@ -34,6 +40,8 @@ pub enum Out {
     Sound(Heard),
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
+    /// What somebody did in one of the contexts of [`crate::Table::set_before`].
+    Before { seat: usize, act: wusel_input::mapper::Act },
     /// Somebody joined or left, or a controller is gone or back.
     Seat { seat: usize, event: SeatEvent },
 }

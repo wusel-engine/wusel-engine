@@ -27,15 +27,15 @@ pub fn trade(kind: &str) -> Trade {
         "free" | "starts" | "choosing" => ("free", HOUSE),
         "people" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
-        "library" => ("library", HOUSE),
+        "library" | "chains" => ("library", HOUSE),
         "generator" => ("generator", HOUSE),
         "ranked" => ("ranked", ARMS),
         "online" => ("online", SHIP),
         "honours" => ("honours", ARMS),
         "result" => ("result", ARMS),
         "editor" | "new-map" => ("editor", HOUSE),
-        "options" => ("options", HOUSE),
-        "presets" => ("presets", HOUSE),
+        "options" | "advanced" => ("options", HOUSE),
+        "preset" | "presets" => ("presets", HOUSE),
         "numbers" => ("numbers", HOUSE),
         "controls" => ("controls", HOUSE),
         "minds" | "mind" => ("minds", ARMS),
@@ -74,6 +74,8 @@ pub struct Stand {
     rim: f32,
     /// The whole window.
     all: (f32, f32),
+    /// The posts go on below the page, and the grass is there.
+    goes_on: bool,
 }
 
 /// What a board hangs from the beam on.
@@ -88,6 +90,10 @@ struct Hang {
 
 /// Between two boards.
 const GAP: f32 = 22.0;
+/// How thick the posts are at the edges, of the piece.
+const POST: f32 = 0.86;
+/// How high the grass is.
+const GRASS: f32 = 96.0;
 /// A board has two ends.
 const LEAST: f32 = 104.0;
 /// The size of a title on the beam, as in the theme.
@@ -118,7 +124,7 @@ impl Stand {
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
         let rim = if room.h < 830.0 { LOW_RIM } else { RIM.1 };
-        Stand { rim, left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t, all: (room.w, room.h) }
+        Stand { rim, left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t, all: (room.w, room.h), goes_on: false }
     }
 
     /// What there is inside a board of this width.
@@ -166,9 +172,8 @@ impl Stand {
         let mut on = Canvas::new(self.all.0, self.all.1);
         let (y, high) = self.beam;
         if !self.side && self.left >= 84.0 {
-            let z = 0.86;
-            for x in [0.0, self.all.0 - 84.0 * z] {
-                on.long("post", x, (y + 10.0).max(0.0), self.all.1 - y - 10.0, z);
+            for x in [0.0, self.all.0 - 84.0 * POST] {
+                on.long("post", x, (y + 10.0).max(0.0), self.all.1 - y - 10.0, POST);
             }
         }
         for h in hangs {
@@ -193,7 +198,20 @@ impl Stand {
     /// How high the grass is in which the posts stand: to be seen where there is
     /// something below the boards.
     fn grass(&self) -> f32 {
-        if !self.side && self.left >= 84.0 && self.bottom >= 30.0 { 96.0 } else { 0.0 }
+        if !self.side && self.left >= 84.0 && self.bottom >= 30.0 && !self.goes_on { GRASS } else { 0.0 }
+    }
+
+    /// The same posts below the page, behind the help there, and the grass they stand in.
+    pub fn below(&self, high: f32) -> Option<Node> {
+        if self.side || self.left < 84.0 {
+            return None;
+        }
+        let mut on = Canvas::new(self.all.0, high);
+        for x in [0.0, self.all.0 - 84.0 * POST] {
+            on.long("post", x, 0.0, high, POST);
+        }
+        on.grass(GRASS.max(high));
+        Some(on.done())
     }
 
     /// The beam itself, and who sits on it today, if there is room beside the title.
@@ -271,7 +289,8 @@ impl Piece<'_> {
 
 impl<'a> Maker<'a> {
     pub fn new(page: &'a Page, room: &'a Room, theme: &'a Theme) -> Maker<'a> {
-        Maker { page, room, theme, stand: Stand::of(room), trade: trade(&page.kind) }
+        let stand = Stand { goes_on: page.told.is_some(), ..Stand::of(room) };
+        Maker { page, room, theme, stand, trade: trade(&page.kind) }
     }
 
     /// Another settler for every page, and whether there are tabs on the beam.
@@ -730,12 +749,18 @@ impl<'a> Maker<'a> {
                 Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
                     // many parts: a ladder of boards
                     let (n, t) = (k.names.len() as f32, s.t);
+                    let least = self.room.finger.max(44.0);
                     let make = move |h: f32| {
+                        let steps = |high: f32| skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(high))).collect::<Vec<_>>();
+                        // all of them are in view, if they can hang closer together
+                        let close = ((h - 12.0) / n - 6.0).floor();
+                        if n * (t + 14.0) + 2.0 > h && close >= least && close < t {
+                            return scroll(p.slot, column(steps(close)).gap(6.0).pad(9.0, 8.0));
+                        }
                         // none of them is cut in two at the lower end
                         let seen = ((h - 2.0) / (t + 14.0)).floor().max(1.0);
                         let high = if seen < n { ((h - 2.0) / seen - 14.0).floor().clamp(t, t * 1.25) } else { t };
-                        let steps = skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(high))).collect();
-                        let all = scroll(p.slot, column(steps).gap(14.0).pad(9.0, 8.0));
+                        let all = scroll(p.slot, column(steps(high)).gap(14.0).pad(9.0, 8.0));
                         if seen < n { column(vec![all.height(Len::Units(seen * (high + 14.0) + 2.0)), space()]).gap(0.0) } else { all }
                     };
                     left.push(Piece { make: Box::new(make), ..piece(space(), (n * (t + 14.0) + 16.0).min(4.5 * t), 3.0, 1) });
@@ -773,12 +798,18 @@ impl<'a> Maker<'a> {
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
                     right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, 5.0, 0) });
                 }
+                // all about what is chosen on the other board
+                Body::Own(f) if p.slot == "story" => {
+                    let room = Room { w: s.inner(if single { s.w } else { wl }), ..*self.room };
+                    let body = if p.opens_itself() { None } else { Some(&p.body) };
+                    left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, rank: 5, most: f32::MAX });
+                }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
+                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0 && self.page.told.is_none(), self.room.finger);
                     most_told = told;
                     let high = all.iter().map(|p| p.1 + 2.0).sum();
                     right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), low(4.0), 5.0, 0) });
@@ -846,7 +877,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
                     if single && s.h < 440.0 {
-                        continue; // it is on the beam
+                        // it is on the beam, and several are behind a door
+                        if !self.on_top(l) {
+                            left.push(piece(door(p.slot, &p.body, (s.inner(s.w), s.t)), s.t, 0.0, 4));
+                        }
+                        continue;
                     }
                     let w = s.inner(if single { s.w } else { wr });
                     act = Some(if single { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
@@ -1123,12 +1158,17 @@ impl<'a> Maker<'a> {
         row(kids).gap(14.0)
     }
 
+    /// There is one button that the page is about; else none of them is more than the others.
+    fn on_top(&self, l: &Items) -> bool {
+        l.items.len() < 2 || l.items.iter().any(|i| i.rank == Rank::Main)
+    }
+
     /// On the smallest rooms the main button stands beside the title.
     fn corner(&self) -> Vec<Node> {
         if self.stand.h >= 440.0 {
             return Vec::new();
         }
-        let act = self.act().and_then(|a| a.1.items.first());
+        let act = self.act().filter(|a| self.on_top(a.1)).and_then(|a| a.1.items.first());
         act.map(|i| board(i, 320.0).width(Len::Units((wide(&i.name, 40.0) + 100.0).min(320.0)))).into_iter().collect()
     }
 

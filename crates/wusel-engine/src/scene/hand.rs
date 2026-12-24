@@ -60,6 +60,10 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// Every sign over houses, and what all towers in view can hit.
+    pub(super) signs: bool,
+    /// What a finger has put somewhere to look at it, and where.
+    pub(super) tried: Option<(u16, Pos)>,
 }
 
 /// What a number does with its group.
@@ -176,6 +180,9 @@ impl Scene {
         let inside = |p: [f32; 2], dx: f32, dy: f32| p[0] >= x0 - dx && p[0] <= x1 + dx && p[1] >= y0 - dy && p[1] <= y1 + dy;
         let mut found = self.own_units();
         found.retain(|&(id, _)| self.unit_screen(id, w, h).is_some_and(|p| inside(p, 6.0, 15.0)));
+        // row by row as they are drawn: it says who is in a group before its leader, and who is
+        // left out if there are too many
+        found.sort_by_key(|&(id, _)| self.session.game().entities.get(id).map(|e| (e.pos.y, e.pos.x)));
         let present = self.selected_sort().filter(|_| more);
         let best = found.iter().map(|x| x.1).rev().max_by_key(|s| s.class);
         if let Some(sort) = present.or(best) {
@@ -227,6 +234,20 @@ impl Scene {
         }
     }
 
+    /// The next control group that has somebody in it, or the one before.
+    fn next_group(&mut self, back: bool) -> bool {
+        let mut groups: Vec<(u8, Vec<Id>)> = (1..=9).chain([0]).map(|n| (n, self.group(n))).filter(|g| !g.1.is_empty()).collect();
+        if back {
+            groups.reverse();
+        }
+        let selected = &self.mil.selected;
+        let all = |ids: &[Id]| ids.len() == selected.len() && ids.iter().all(|id| selected.contains(id));
+        let next = groups.iter().position(|g| all(&g.1)).map_or(0, |at| (at + 1) % groups.len());
+        let Some((_, ids)) = groups.into_iter().nth(next) else { return false };
+        self.set_selection(ids);
+        true
+    }
+
     /// The members of control group `n` join the selected if they are like them.
     fn add_group(&mut self, n: u8) {
         let Some(sort) = self.selected_sort() else { return self.select_group(n) };
@@ -265,7 +286,14 @@ impl Scene {
         if placing {
             self.ui.cancel_selection();
         }
-        self.ui.leave_modes() | placing
+        self.ui.leave_modes() | self.ui.close_counters() | placing
+    }
+
+    /// One step back: from what the next click would do, or from what is selected.
+    pub fn step_back(&mut self) {
+        if !self.leave_modes() {
+            self.set_selection(Vec::new());
+        }
     }
 
     /// A click with the left button at a point of the map view; `building`: the type to
@@ -275,15 +303,16 @@ impl Scene {
         if self.ui.window.choosing {
             self.choose_for_window(at);
         } else if let Some(id) = self.ui.work_area {
-            // (elsewhere the pointer stays as it is)
+            // (as in the original one click after the other moves it, until the right button)
             if let Some(at) = self.session.game().work_center(id, at) {
-                self.ui.work_area = None;
                 self.player_command(Command::SetWorkArea { id, at });
             }
         } else if let Some(id) = self.ui.trade_pick {
             if let Some(target) = self.trade_target_at(id, at) {
-                self.ui.trade_pick = None;
+                self.ui.leave_modes();
                 self.player_command(Command::SetTradeTarget { id, target });
+            } else {
+                self.ui.trade_refused = self.building_at(at).and_then(|b| self.session.game().no_trade(id, b));
             }
         } else if self.ui.patrol_pending() {
             self.order_units(at, Mods { ctrl: true, ..Mods::default() });
@@ -293,7 +322,9 @@ impl Scene {
             self.cast(at);
             self.ui.leave_modes();
         } else if let Some(btype) = self.ui.selected_building.or(building) {
-            self.place(btype, at, held.shift);
+            if let Some(at) = self.tapped(btype, at) {
+                self.place(btype, at, held.shift);
+            }
         } else {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {
@@ -422,7 +453,7 @@ impl Scene {
         let is_ship = |id: &Id| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
         if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
             let ferry = self.entity_near(to, 2, |e| {
-                e.owner == player && matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
+                matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready()) && g.takes_aboard(e.id, player)
             });
             if let Some(ferry) = ferry {
                 return vec![Command::BoardFerry { player, ferry, ids }];
@@ -508,6 +539,10 @@ impl Scene {
             }
             Action::Halt => self.stop_vehicles(),
             Action::SwitchLook if crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
+            Action::Chains if crate::options::may_open_chains() => {
+                let shown = self.ui.building_shown().and_then(|id| self.session.game().entities.building(id));
+                return Pressed::Event(UiEvent::Chains(shown.map(|b| wusel_game::ids::building::canonical(b.btype))));
+            }
             Action::Ping | Action::PingAttack | Action::PingDefend => {
                 let at = self.cursor;
                 return done(crate::signals::of_action(action).is_some_and(|s| self.give_signal(s, at)));
@@ -521,7 +556,11 @@ impl Scene {
             Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
+            Action::AllSigns => self.hand.signs = !self.hand.signs,
             Action::RepeatBuilding => return event(self.place_again()),
+            Action::NextGroup => return done(self.next_group(false)),
+            Action::PreviousGroup => return done(self.next_group(true)),
+            Action::BuildMenu if !self.ui.script.tutorial_game => return event(self.ui.open_tab(0, 0)),
             other => match keys.own(other) {
                 Some(Own::Wounded) => self.ui.keep_wounded(true),
                 Some(Own::Healthy) => self.ui.keep_wounded(false),
@@ -534,7 +573,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::options::on("clock") {
+                    if clock.is_none_or(|c| c == 0) && (crate::options::on("clock") || crate::glance::on()) {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         return Pressed::Done;
                     }
@@ -544,7 +583,13 @@ impl Scene {
                         more => more,
                     };
                 }
+                Some(Own::SkipMinute) => return done(self.skip_minute()),
                 Some(Own::Players) => return event(self.ui.show_players()),
+                Some(own @ (Own::PlayersBack | Own::PlayersNext)) => {
+                    if !self.ui.turn_leaf(own == Own::PlayersNext) {
+                        return Pressed::Nothing;
+                    }
+                }
                 Some(Own::Settings) if crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
                 // (a tutorial says itself what may be pressed)
                 Some(Own::Page(main, tab)) if !self.ui.script.tutorial_game => {

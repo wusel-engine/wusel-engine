@@ -6,7 +6,7 @@ use crate::game::Game;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{good, house, settler};
 use crate::notices::Notice;
-use crate::world::{Edge, cost, flag, ground};
+use crate::world::{Edge, cost, flag};
 use wusel_formats::gamedata::BuildingInfo;
 
 /// Levelling slots per player.
@@ -15,6 +15,8 @@ const SITE_TICKS: u32 = 15;
 
 /// Result of a placement check.
 pub struct BuildCheck {
+    /// What will stand there: a port or shipyard turns to the water ([`crate::shore`]).
+    pub btype: u16,
     /// 1 (flat) .. 8 (much levelling).
     pub level: u8,
     pub cost: u32,
@@ -76,7 +78,16 @@ impl Game {
             .cloned()
     }
 
-    /// Whether `btype` can be built at `at` for `player`.
+    /// Where the middle of a new building's working area is, seen from the building.
+    pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
+        let (x, y) = self.building_info(self.tribe_of(player), btype)?.working_pos;
+        // (the farms people play with have their mushrooms all around them)
+        let around = btype == crate::dark::set::FARM && self.dark_playable(player);
+        Some(if around { (0, 0) } else { (x as i32, y as i32) })
+    }
+
+    /// Whether `btype` can be built at `at` for `player`. "A port" (32) and "a shipyard" (31)
+    /// get the direction the shore asks for; one of the eight kinds of each is taken as it is.
     pub fn check_build(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
         let tribe = self.tribe_of(player);
         let dark = self.dark_playable(player);
@@ -88,22 +99,22 @@ impl Game {
         }
         // (dark land is no obstacle to those who live on it)
         let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
-        let info = self.building_info(tribe, btype)?;
         let w = &self.world;
         // (nor are trees, which their buildings swallow)
         let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
         if w.near_edge(at, 16) {
             return None;
         }
-        // ports and shipyards: water masks first (step 2; vehicle.rs)
-        if !info.water.is_empty() && !self.water_check(&info, at) {
-            return None;
+        if matches!(btype, 31 | 32) {
+            let btype = self.shore_direction(player, btype, at)?;
+            let info = self.building_info(tribe, btype)?;
+            return self.levelling(player, &info, at);
         }
+        let info = self.building_info(tribe, btype)?;
         let hot = w.idx(at);
-        if !free(hot) || w.owner[hot] != player {
+        if !free(hot) || w.owner[hot] != player || self.beyond_axis(player, at) {
             return None;
         }
-        let water_building = !info.water.is_empty();
         for c in info.footprint.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)) {
             if !w.inside(c) {
                 return None;
@@ -124,17 +135,7 @@ impl Game {
                 if g == 0x15 {
                     return None;
                 }
-                // (ports/shipyards stand on the shore: water neighbours are fine)
-                if g >> 4 == 3
-                    && DIRS.iter().any(|&(dx, dy)| {
-                        let q = c.offset(dx, dy);
-                        w.inside(q)
-                            && !free(w.idx(q))
-                            && !(water_building
-                                && w.inside(q)
-                                && ground::is_water(w.ground[w.idx(q)]))
-                    })
-                {
+                if g >> 4 == 3 && DIRS.iter().map(|&(dx, dy)| c.offset(dx, dy)).any(|q| w.inside(q) && !free(w.idx(q))) {
                     return None;
                 }
                 if !(if dark { self.dark_ground(btype, i) } else { builds_on(tribe, g) }) {
@@ -144,12 +145,16 @@ impl Game {
         }
         if is_mine(&info) {
             return Some(BuildCheck {
+                btype,
                 level: 1,
                 cost: 1,
                 dig: Vec::new(),
             });
         }
-        self.levelling(player, &info, at)
+        let check = self.levelling(player, &info, at)?;
+        // (where it could be levelled it can be built without as well)
+        let as_it_is = self.tweaks.agreed.ground > 0;
+        Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new(), ..check } } else { check })
     }
 
     /// The levelling simulation in a 31×31 window.
@@ -158,8 +163,10 @@ impl Game {
         let dark = self.dark_playable(player);
         const N: i32 = 31;
         let dig = cells(info, &info.dig, at);
+        let btype = info.id as u16;
         if dig.is_empty() {
             return Some(BuildCheck {
+                btype,
                 level: 1,
                 cost: 1,
                 dig: Vec::new(),
@@ -269,6 +276,7 @@ impl Game {
         }
         let cost = cost.max(1);
         Some(BuildCheck {
+            btype,
             level: level_of(cost),
             cost,
             dig: dig_map,
@@ -278,9 +286,7 @@ impl Game {
     pub(crate) fn new_building(&mut self, player: u8, btype: u16, at: Pos, site: Option<Site>) -> Option<Id> {
         let tribe = self.tribe_of(player);
         let info = self.building_info(tribe, btype)?;
-        // (the farms people play with have their mushrooms all around them)
-        let around = btype == crate::dark::set::FARM && self.dark_playable(player);
-        let work_center = if around { (0, 0) } else { info.working_pos };
+        let work_center = self.first_work_center(player, btype).unwrap_or_default();
         let b = Building {
             btype,
             site,
@@ -290,7 +296,7 @@ impl Game {
             worker_inside: false,
             role: RoleState::NeedWorker,
             piles: Vec::new(),
-            work_center: (work_center.0 as i32, work_center.1 as i32),
+            work_center,
             search: [(0, 0); 2],
             warned: false,
             to_release: 0,
@@ -353,6 +359,7 @@ impl Game {
         }
         let id = self.new_building(player, btype, at, None)?;
         self.mark_footprint(&info, at, id);
+        self.take_shore(&info, at, true);
         let mut changed = self.set_blocking(&info, at);
         changed.extend(cells(&info, &info.footprint, at));
         if let Some(t) = self.tiling.as_mut() {
@@ -372,8 +379,10 @@ impl Game {
             // Dark Tribe buildings are placed finished
             return self.place_dark_building(player, btype, at);
         }
+        // (a player asks for a port, never for its direction)
+        let check = self.check_build(player, crate::ids::building::plain(btype), at)?;
+        let btype = check.btype;
         let info = self.building_info(tribe, btype)?;
-        let check = self.check_build(player, btype, at)?;
         let levels = check.cost > 1 && !is_mine(&info);
         if levels {
             let max_sites = self.numbers().levelling_sites as u16;
@@ -420,16 +429,13 @@ impl Game {
         };
         let id = self.new_building(player, btype, at, Some(site))?;
         self.mark_footprint(&info, at, id);
+        self.take_shore(&info, at, false);
         for &(c, _) in &check.dig {
             let i = self.world.idx(c);
             self.world.flags[i] |= flag::DIG;
         }
         for c in cells(&info, &info.footprint, at) {
-            let i = self.world.idx(c);
-            if ground::grass_family(self.world.ground[i]) {
-                self.world.ground[i] = ground::DUSTY_PATH;
-                self.world.ground_changed(i);
-            }
+            self.world.bare_earth(c);
         }
         self.plant_stakes(&info, at);
         // material piles next to the flag: boards F+(1,0), stone F+(−1,0), gold F
@@ -513,8 +519,9 @@ impl Game {
                     (self.world.map_obj[i] == 0 || self.world.map_obj[i] == id)
                         && self.world.deco[i] == 0
                 });
-                if free {
+                if free && !self.ship_in_basin(&info, at) {
                     let changed = self.set_blocking(&info, at);
+                    self.take_shore(&info, at, true);
                     if let Some(t) = self.tiling.as_mut() {
                         t.update(&self.world, &changed);
                     }
@@ -1087,6 +1094,7 @@ impl Game {
         if let Some(e) = self.entities.get_mut(id) {
             e.alive = false;
         }
+        self.leave_shore(&info, at);
         self.sched.bury(id);
         for (k, g) in [good::BOARD, good::STONE, good::GOLDBAR]
             .into_iter()
