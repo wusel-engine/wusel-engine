@@ -197,13 +197,6 @@ impl Circle {
         Circle { center, radius, more: 0 }
     }
 
-    /// The land of a tower. The original counts it: the 3500 places nearest to
-    /// a small tower, 4000 for a big one, 5000 for a castle. With the radii 31,
-    /// 33 and 37 this is the same but for less than ten places on the edge.
-    pub fn land(center: Pos, radius: i32) -> Self {
-        Circle { center, radius, more: radius / 3 }
-    }
-
     fn limit(&self) -> i32 {
         self.radius * self.radius + self.more
     }
@@ -241,6 +234,67 @@ impl Circle {
     /// The outermost places, for drawing the circle.
     pub fn border(self) -> impl Iterator<Item = Pos> {
         self.places().filter(move |p| p.neighbours().any(|n| !self.contains(n)))
+    }
+}
+
+/// The land of a tower. The original counts it: the 3500 places nearest to a
+/// small tower, 4000 for a big one, 5000 for a castle, which have the radii 31,
+/// 33 and 37 here. The owners in all of its maps with towers show in which
+/// order it takes them: six at a time, a sixth of a turn apart, by a distance
+/// for which a row is 0.87 tiles high, a little more than it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Land {
+    pub center: Pos,
+    radius: i32,
+    /// The last place that belongs to it: its distance and its turn.
+    last: (i64, u8),
+}
+
+impl Land {
+    pub fn new(center: Pos, radius: i32) -> Self {
+        let last = match radius {
+            31 => Self::rank(34, 27),
+            33 => Self::rank(-4, 31),
+            37 => Self::rank(42, 13),
+            _ => (10_000 * (radius as i64 * radius as i64 + radius as i64 / 3), 5),
+        };
+        Land { center, radius, last }
+    }
+
+    /// The square of the distance in 1/10000 and the number of the turn.
+    fn rank(mut dx: i32, mut dy: i32) -> (i64, u8) {
+        let mut turn = 0;
+        while (dx, dy) != (0, 0) && !(0..dx).contains(&dy) {
+            (dx, dy) = (dy, dy - dx);
+            turn += 1;
+        }
+        let (twice, dy) = ((2 * dx - dy) as i64, dy as i64);
+        (2500 * twice * twice + 7569 * dy * dy, turn)
+    }
+
+    pub fn contains(&self, p: Pos) -> bool {
+        let square = 10_000 * Circle::square(self.center, p) as i64;
+        if square > self.last.0 {
+            return false;
+        }
+        // the height of the rows adds less than one percent
+        if square + square / 100 < self.last.0 {
+            return true;
+        }
+        Self::rank(p.x as i32 - self.center.x as i32, p.y as i32 - self.center.y as i32) <= self.last
+    }
+
+    /// All its places, row by row. They may lie outside the map.
+    pub fn places(self) -> impl Iterator<Item = Pos> {
+        self.around().filter(move |&p| self.contains(p))
+    }
+
+    /// The same and some more at the edge, for land that games of older
+    /// versions gave to the tower.
+    pub fn around(self) -> impl Iterator<Item = Pos> {
+        let (center, radius) = (self.center, self.radius);
+        let more = (self.last.0 / 10_000) as i32 - radius * radius;
+        Circle { center, radius, more: more.max(radius / 3) }.places()
     }
 }
 
@@ -305,7 +359,31 @@ mod tests {
         }
         assert_eq!(places, expected);
         assert!(c.border().count() > 20);
-        let fields = |radius| Circle::land(at(100, 100), radius).places().count();
-        assert_eq!([31, 33, 37].map(fields), [3505, 4009, 5005]);
+    }
+
+    #[test]
+    fn land_of_towers() {
+        let c = at(100, 100);
+        let fields = |radius| Land::new(c, radius).places().count();
+        assert_eq!([31, 33, 37].map(fields), [3500, 4000, 5000]);
+        assert!((3200..3500).contains(&fields(30)) && (3500..4000).contains(&fields(32)));
+        // the outermost places in the original's maps: one and a half shells of a castle, and of a big tower
+        let there = |radius: i32, places: &[(i32, i32)]| -> Vec<bool> {
+            places.iter().map(|&p| Land::new(c, radius).contains(c.plus(p))).collect()
+        };
+        assert_eq!(there(37, &[(39, 4), (35, 39), (-39, -4), (42, 13), (29, 42), (39, 35), (4, 39)]), {
+            [true, true, true, true, false, false, false]
+        });
+        assert_eq!(there(33, &[(38, 15), (27, 37), (35, 4), (31, 35), (-4, 31), (-35, -4), (38, 23), (37, 27)]), {
+            [true, true, true, true, true, false, false, false]
+        });
+        assert_eq!(there(31, &[(34, 7), (7, -27), (34, 27), (7, 34), (27, -7)]), [true, true, true, false, false]);
+        // the short cut in `contains` changes nothing
+        for radius in [5, 31, 33, 37, 80] {
+            let land = Land::new(c, radius);
+            for (x, y) in (-20..220).flat_map(|x| (-20..220).map(move |y| (x, y))) {
+                assert_eq!(land.contains(at(x, y)), Land::rank(x - 100, y - 100) <= land.last, "{radius} {x} {y}");
+            }
+        }
     }
 }

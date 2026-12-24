@@ -64,7 +64,7 @@
 //! # For a renderer
 //!
 //! * [`movable::Movable`]: `pos`, `comes_from()`, `target()`, `dir`, `action`,
-//!   `progress()`, `carries`, `health` of `numbers().person(kind).health`, `influences`
+//!   `progress()`, `carries`, `health` of `state.full_health(player, kind)`, `influences`
 //!   (spells that act on somebody). Draw it only if it is `visible` and not
 //!   `aboard`. `transport()`: cargo and passengers of donkeys, cargo ships and
 //!   ferries, and where they go.
@@ -269,14 +269,29 @@
 //! # Differences from the original game
 //!
 //! Those that JSettlers states itself, in its code or comments, and those that
-//! follow from the manual of the game. More are not known here; nobody compared
-//! this port with the original game.
+//! follow from the manual of the game. Only a part of the rules was compared
+//! with the running game:
+//!
+//! | what | here, as in the original | JSettlers |
+//! |---|---|---|
+//! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//! | steps | 450 (swords) to 700 ms (priests), see [`kinds::MovableKind::step_time`] | a quarter less |
+//! | blows and shots | every 775 and 1550 ms | 1000 and 1200 |
+//! | bowmen | shoot at somebody 6 places away, not at 5 | 7 |
+//! | hits | whole points; pikemen feel half of them | parts of points |
+//! | health | see [`kinds::MovableKind::health`]; soldiers of the Amazons have less | 100 to 300 |
+//! | strength abroad | the more players the less, and steps for gold ([`war`]) | a logarithm of the gold |
+//! | orders | end a fight at once | after it |
+//! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
+//! | promotions | cost no mana but need some that was ever made | paid |
+//! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
+//! | goods | shares at the beginning, also for building sites; workshops before stores ([`economy::settings`]) | everybody the same |
+//! | hives | at the foot of a tree, six places from the next one; the more trees around the sooner they are full; the beekeeper goes 20 places far | after five minutes, one next to every tree, 10 |
+//!
+//! What is known to differ:
 //!
 //! | what | here, as in JSettlers | original |
 //! |---|---|---|
-//! | bees | hives fill at the same speed everywhere | the more trees are around, the better |
-//! | bees | the beekeeper starts at once and comes as often as there is honey | 8 minutes until the first honey, and a pause between harvests |
-//! | bees | a hive only needs a free place | not too close to another hive |
 //! | soldiers in towers on maps | those of the map for whom there is a place; about a sixth of all find none | not known; perhaps more places for one class |
 //! | missions | goals that only the text of a mission names (a strength of the soldiers, mana, some buildings of the own) are not in the map; all enemies have to be defeated instead | goals of their own |
 //! | goods that a mission wants stored | goods that lie on the own land for everybody to fetch | not known exactly |
@@ -296,15 +311,14 @@
 //! | ordered tools and weapons | from the top of the list to its end | drawn at random |
 //! | priests | one every 5 minutes | every 10 minutes |
 //! | soldiers | can be told to stand, and have waypoints | neither |
-//! | fear (the spell Defeatism) | weakens soldiers who are away from the land of friends | those who are on it |
+//! | fear (the spell Defeatism) | weakens soldiers on the land of their enemies | those who are on that of friends |
 //! | summoned forest | also on foreign land | only on the own |
 //! | ships | cost and carry what the manual says for each people ([`numbers::Numbers`]) | the numbers of the Romans for everybody |
 //!
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
 //! the end); a smith who asks for a missing tool clears the wish of everyone
-//! who waits for one, until they look for it again; the gifts a priest conjures
-//! up can be any good, useful or not.
+//! who waits for one, until they look for it again.
 //!
 //! # Differences from JSettlers
 //!
@@ -358,13 +372,14 @@
 //!
 //! * What foresters and farmers with a green thumb plant grows twice as fast;
 //!   there, by mistake, half as fast. Rice farmers can have one, too.
-//! * Fish: half of what a place can hold is added.
+//! * Fish: one to four are added at each place.
 //! * People called or sent away by magic stand on free places; there on taken
 //!   ones, by a mistake in the search. The call for help does not curse
 //!   bowmen, too.
-//! * 40 goods are changed or moved, not 41, and only those that lie there for
-//!   everybody. Carriers on the way to them look for others.
-//! * Gifts are one to five stacks of one to eight goods.
+//! * 40 goods are changed and 48 moved, not 41, and only those that lie there
+//!   for everybody. Carriers on the way to them look for others.
+//! * Gifts are four heaps out of the eight a people has; the original's lists
+//!   and amounts are known from thirty casts only.
 //! * Fire is more likely in the middle than at the edge; there it is the other
 //!   way round.
 //! * Trees and stones do not grow under people.
@@ -430,7 +445,7 @@
 //! | health and strength ([`kinds::HEALTH_UNIT`]) | parts of a point | thousandths |
 //! | productivity of a mine | share | percent |
 //! | progress of an action | 0 to 1 | thousandths, only for drawing |
-//! | combat strength ([`war`]) | logarithm | the same with 12 bits behind the point, then thousandths |
+//! | combat strength ([`war`]) | logarithm | 2048ths, a bar of gold adds 16 to 1 of them |
 //! | spells that make strong or weak | factors | percent |
 //! | door of a tower | 0 to 1 | thousandths |
 //! | flight of an arrow | time · distance | the same with a whole root |

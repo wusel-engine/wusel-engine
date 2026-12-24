@@ -17,6 +17,7 @@ use crate::kinds::{Action, Good, Landscape, MovableKind};
 use crate::path::{NEAR, Path};
 use crate::search::Goal;
 use crate::state::World;
+use crate::timer::SLICE;
 use serde::{Deserialize, Serialize};
 
 type W<'a, 'b> = &'a mut World<'b>;
@@ -316,7 +317,8 @@ fn single_step(to: impl Fn(&World, MovableId) -> Option<Pos> + Send + Sync + 'st
 /// How long somebody needs for the step to where they are now.
 fn step_time(w: W, id: MovableId) -> u32 {
     let (m, numbers) = (me(w, id), &w.s.numbers);
-    let mut time = numbers.person(m.kind).step;
+    let usual = numbers.person(m.kind).step;
+    let mut time = usual;
     if (numbers.mountain_step, numbers.trail_step) != (100, 100) {
         let percent = match w.g.landscape(m.pos) {
             Landscape::Mountain | Landscape::MountainBorder => numbers.mountain_step,
@@ -328,7 +330,8 @@ fn step_time(w: W, id: MovableId) -> u32 {
     if m.kind == MovableKind::Thief && m.carries.is_some() {
         time = time * numbers.thief_loaded / 100;
     }
-    time
+    // a part of a slice would last a whole one or two
+    if time == usual { time } else { ((time + SLICE / 2) / SLICE).max(1) * SLICE }
 }
 
 /// Follows the planned path as long as `go_on` holds.

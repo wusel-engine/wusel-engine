@@ -901,6 +901,8 @@ pub struct Running {
     pub exiting: Option<std::time::Instant>,
     /// The platform's own state for this window (`Platform::open`).
     pub ext: Option<Box<dyn std::any::Any>>,
+    /// Why the program ends without having begun.
+    failed: Option<anyhow::Error>,
 }
 
 struct App {
@@ -1080,6 +1082,7 @@ impl App {
             focused: true,
             exiting: None,
             ext: None,
+            failed: None,
         });
         let r = self.run.as_mut().unwrap();
         if let Some((session, texture_set)) = other {
@@ -1087,36 +1090,55 @@ impl App {
             let begin = home::Begin { session, texture_set, title, map: None, seats, mission: None, trial: false };
             home::window::begin(r, self.args.zoom, begin)?;
         }
+        if pages && !platform::get().start_hidden() {
+            home::leave::start(r, self.args.intent.clone());
+            return Ok(());
+        }
         if pages {
-            match home::window::open(r) {
-                Ok(()) => {}
-                // (whoever has a game sees what went wrong, all others what to do)
-                Err(e) if data_ready() => return Err(e),
-                Err(e) => {
-                    log::error!("menu: {e:#}");
-                    r.notice = Some(notice::Notice::new(&r.gpu, r.format, no_data_text())?);
-                }
-            }
-            if let (Some(h), Some(i)) = (r.home.as_mut(), &self.args.intent) {
-                h.launch(i);
-            }
+            return first_pages(r, self.args.intent.as_ref());
         }
-        platform::get().open(r);
-        #[cfg(not(target_os = "android"))]
-        for _ in 0..r.pad.connected() {
-            r.mode.pad_connected(r.pad.family());
-        }
-        // the start-up videos, on every start as in the original (the
-        // "videos" option turns them off)
-        if menu_audio(r).is_some() && self.args.intent.is_none() && !platform::get().hidden(r) {
-            if let Some(dir) = wusel_formats::install::find() {
-                r.video = video::Player::of(&dir, &video::STARTUP);
-                if r.video.is_some() {
-                    menu_audio(r).unwrap().stop_music();
-                }
-            }
-        }
+        opened(r, self.args.intent.is_some());
         Ok(())
+    }
+}
+
+/// The pages for the first time, and what a launcher asked for.
+fn first_pages(r: &mut Running, intent: Option<&menu::LaunchIntent>) -> Result<()> {
+    match home::window::open(r) {
+        Ok(()) => {}
+        // (whoever has a game sees what went wrong, all others what to do)
+        Err(e) if data_ready() => return Err(e),
+        Err(e) => {
+            log::error!("menu: {e:#}");
+            r.notice = Some(notice::Notice::new(&r.gpu, r.format, no_data_text())?);
+        }
+    }
+    if let (Some(h), Some(i)) = (r.home.as_mut(), intent) {
+        h.launch(i);
+    }
+    opened(r, intent.is_some());
+    r.window.request_redraw();
+    Ok(())
+}
+
+/// There is something to see: the platform, the controllers and the start-up videos come in.
+fn opened(r: &mut Running, asked: bool) {
+    platform::get().open(r);
+    #[cfg(not(target_os = "android"))]
+    for _ in 0..r.pad.connected() {
+        r.mode.pad_connected(r.pad.family());
+    }
+    // the start-up videos, on every start as in the original (the
+    // "videos" option turns them off)
+    if menu_audio(r).is_some()
+        && !asked
+        && !platform::get().hidden(r)
+        && let Some(dir) = wusel_formats::install::find()
+    {
+        r.video = video::Player::of(&dir, &video::STARTUP);
+        if r.video.is_some() {
+            menu_audio(r).unwrap().stop_music();
+        }
     }
 }
 
@@ -1519,6 +1541,7 @@ impl ApplicationHandler for App {
         }
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
+            t.autosave_now(true);
             if !t.session.is_multiplayer() && !t.paused() {
                 t.pause(true);
                 r.paused_by_suspend = true;
@@ -2987,7 +3010,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
     };
     el.run_app(&mut app)?;
     platform::get().shutdown();
-    app.error.map_or(Ok(()), Err)
+    app.error.or(app.run.and_then(|r| r.failed)).map_or(Ok(()), Err)
 }
 
 /// Escape in the game: leave the end screen, drop a pick or a selection,

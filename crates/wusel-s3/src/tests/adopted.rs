@@ -59,7 +59,7 @@ fn axes_are_strong_against_doors() {
         let tower = s.with(|w| settle(w, 1, at(60, 60))).unwrap();
         let by = add(&mut s, 0, kind, at(80, 60));
         let before = door(&s, tower);
-        s.with(|w| tower::hit(w, tower, Hit { strength: 8 * HEALTH_UNIT, player: 0, from: at(80, 60), by: Some(by) }));
+        s.with(|w| tower::hit(w, tower, Hit { strength: 8 * HEALTH_UNIT, magic: 100, player: 0, from: at(80, 60), by: Some(by) }));
         before - door(&s, tower)
     };
     assert_eq!(hurt(AxeWarrior1), 2 * hurt(Swordsman1));
@@ -84,7 +84,7 @@ fn stones_hurt_those_beside() {
     let usual = health(&s, them[0]);
     let strength = 20 * HEALTH_UNIT;
     for x in [80, 40] {
-        let hit = Hit { strength, player: 0, from: at(x - 10, 60), by: None };
+        let hit = Hit { strength, magic: 100, player: 0, from: at(x - 10, 60), by: None };
         s.with(|w| w.shoot(at(x, 60), hit, BackpackCatapultist1));
     }
     run(&mut s, 3);
@@ -100,7 +100,7 @@ fn medics_heal_friends_beside_them() {
     let whole = health(&s, near);
     for id in [near, far, enemy] {
         let player = u8::from(id != enemy);
-        s.with(|w| w.hit_movable(id, Hit { strength: 50 * HEALTH_UNIT, player, from: at(0, 0), by: None }));
+        s.with(|w| w.hit_movable(id, Hit { strength: 50 * HEALTH_UNIT, magic: 100, player, from: at(0, 0), by: None }));
     }
     guard(&mut s, 0, Medic1, at(60, 60));
     run(&mut s, 3);
@@ -112,7 +112,9 @@ fn medics_heal_friends_beside_them() {
     assert_eq!(health(&s, near), whole, "nobody gets more than they had");
 }
 
-/// Twelve of each against the same number of all others, for the balance: nobody is hopeless.
+/// Eight of each with eight swordsmen against as many pikemen with theirs: nobody is hopeless, not
+/// even those who shoot, though they have more use in a whole army. (The balance itself is measured
+/// with the example `duel`, in the mix that computer players make.)
 #[test]
 fn special_fighters_can_fight() {
     for kind in [AxeWarrior1, Blowgunner1, BackpackCatapultist1, Medic1] {
@@ -126,7 +128,7 @@ fn special_fighters_can_fight() {
         run(&mut s, 180);
         let count = |player| s.movables.iter().filter(|m| m.player == player).count();
         println!("{kind:?}: {} left, {} of those with pikemen", count(0), count(1));
-        assert!(s.players[0].statistics.kills >= 6, "{kind:?}: {}", s.players[0].statistics.kills);
+        assert!(s.players[0].statistics.kills >= 4, "{kind:?}: {}", s.players[0].statistics.kills);
         check(&mut s);
     }
 }

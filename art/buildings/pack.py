@@ -17,7 +17,7 @@ CRATE = os.path.join(HOME, "..", "..", "crates", "wusel-drawings")
 # picture's name in the folder, kind, manner
 BUILDINGS = [("burner", "Charburner", "S2Romans"), ("residence", "Residence", "S2Romans"), ("healer", "Healer", "S2Romans"),
              ("laboratory", "Laboratory", "S2Romans"), ("hunter3", "Hunter", "S3Romans")]
-BUILDINGS += [(f"hunter3-{who}", "Hunter", f"S3{who.title()}s") for who in ("egyptian", "asian", "amazon")]
+BUILDINGS += [(f"hunter3-{who}", "Hunter", f"S3{who.title()}s") for who in ("egyptian", "amazon")]
 BUILDINGS += [(f"mine3-{who}", "Stonemine", f"S3{who.title()}s") for who in ("roman", "egyptian", "asian", "amazon")]
 BUILDINGS += [(name, "Charburner", manner) for name, manner in (("roman4", "S4Romans"), ("mayan4", "S4Mayans"), ("trojan4", "S4Trojans"),
                                                              ("egypt3", "S3Egyptians"), ("asian3", "S3Asians"), ("amazon3", "S3Amazons"))]
@@ -31,6 +31,8 @@ PEOPLES = dict(roman="S3Romans", egyptian="S3Egyptians", asian="S3Asians", amazo
 BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker", "S3Egyptians"), ("ammo_amazon", "AmmoMaker", "S3Amazons"),
               ("vine_roman", "DrinkFarm", "S3Romans"), ("barley_egypt", "DrinkFarm", "S3Egyptians"),
               ("sulfur_roman", "SulfurMine", "S3Romans"), ("sulfur_egypt", "SulfurMine", "S3Egyptians")]
+BUILDINGS += [("gems_roman", "GemsMine", "S3Romans"), ("gems_asian", "GemsMine", "S3Asians"), ("lab_roman", "Laboratory", "S3Romans"),
+              ("lab_egypt", "Laboratory", "S3Egyptians"), ("lab_asian", "Laboratory", "S3Asians"), ("hunter_asian", "Hunter", "S3Asians")]
 BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
 KINDS += [f"Ornament{n}" for n in range(1, 13)]
 CROPS = ["vine", "barley"]
@@ -49,7 +51,6 @@ MODELS = {
     "mine3-asian": (1.02, (20, 20, 0), (20, 20, 83), (-3, 17, 0), (-12, -8, 0)),
     "mine3-amazon": (1.1, (27, 27, 0), (27, 27, 83), (-24, 22, 0), (-6, -4, 0)),
     "hunter3-egyptian": (1.1, (23, 30, 0), (18, 43, 66), (-1, 43, 0), (-14, 12, 0)),
-    "hunter3-asian": (1.12, (20, 28, 0), (20, 28, 68), (-2, 6, 0), (-14, 28, 0)),
     "hunter3-amazon": (1.02, (28, 28, 0), (28, 28, 81), (4, 21, 0), (0, -6, 0)),
 }
 # The charcoal burners of charcoal.py, whose models have one pixel a length: the corner in the canvas, the same points, and
@@ -66,7 +67,7 @@ BURNERS = {
     "trojan4": ((100, 162), [(21, 26, 0), (27, 6, 86), (-3, 22, 0), (-40, 28, 0)], (36, -33, 40),
                 ([(0, 0, 54, 66), (-9, -60, 55, -6), (-24, 48, -8, 72)], [(-26, -4, 12)], (-32, 44), (-44, -12), (-20, -33))),
 }
-# The same for `works3.py`, whose canvas is larger; the last point is the top of the chimney.
+# The same for `works3.py` and `last3.py`, whose canvas is larger; the last point is the top of the chimney.
 WORKS = {
     "ammo_roman": (1.0, (21, 27, 0), (21, 44, 60), (21, -2, 0), (-6, -20, 0), (30, 37, 73)),
     "ammo_egypt": (1.04, (22, 24, 0), (30, 30, 62), (23, -4, 0), (14, -44, 0), None),
@@ -75,6 +76,12 @@ WORKS = {
     "barley_egypt": (1.0, (26, 30, 0), (58, 34, 78), (19, -4, 0), (12, -30, 0), None),
     "sulfur_roman": (1.04, (20, 22, 0), (20, 30, 59), (-22, 23, 0), (4, -32, 0), (8, 59, 88)),
     "sulfur_egypt": (1.0, (28, 26, 0), (29, 50, 56), (28, -4, 0), (54, -28, 0), None),
+    "gems_roman": (1.0, (27, 22, 0), (46, 22, 61), (-19, 7, 0), (-2, -26, 0), None),
+    "lab_roman": (1.0, (28, 28, 0), (20, 14, 56), (19, -3, 0), (6, -30, 0), (58, 37, 82)),
+    "lab_egypt": (1.06, (27, 27, 0), (31, 32, 64), (29, -14, 0), (56, -30, 0), None),
+    "gems_asian": (1.0, (23, 23, 0), (23, 23, 90), (-18, 9, 0), (2, -26, 0), None),
+    "lab_asian": (1.0, (24, 24, 0), (21, 26, 76), (16, -3, 0), (4, -30, 0), None),
+    "hunter_asian": (1.0, (24, 26, 0), (22, 31, 74), (-5, 30, 0), (-8, -14, 0), None),
 }
 
 

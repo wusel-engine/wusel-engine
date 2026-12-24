@@ -60,7 +60,7 @@ impl Census {
             c.buildings.resize(BuildingKind::COUNT, (0, 0));
             (c.soldiers, c.civilians) = (0, 0);
             let strength = state.read().map_or(0, |r| r.combat_strength(n as u8, false));
-            c.strength = (strength.max(0) as u32 + 5) / 10;
+            c.strength = strength.max(0) as u32 / 10;
         }
         for m in state.movables.iter() {
             let Some(c) = self.players.get_mut(m.player as usize) else { continue };

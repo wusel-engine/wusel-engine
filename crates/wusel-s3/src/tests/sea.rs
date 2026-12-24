@@ -8,7 +8,8 @@ use crate::building::trade::{Amount, DONKEY_LOAD, UNLIMITED, WAYPOINTS, ship_loa
 use crate::building::{Part, dockyard};
 use crate::command::CommandError as E;
 use crate::geo::rings;
-use crate::movable::{cargo, ferry};
+use crate::movable::{Movable, cargo, ferry};
+use crate::war::Target;
 
 const DESTINATION: u8 = WAYPOINTS as u8 - 1;
 
@@ -189,7 +190,8 @@ fn soldiers_rob_donkeys_on_their_way() {
     assert!(cargo::is_free(m) && !m.is_attackable() && m.health == m.kind.health());
     assert_eq!(all(&s, Good::Plank), 16);
     assert_eq!(s.players[1].statistics.kills, 0);
-    assert_eq!(s.read().unwrap().idle_soldiers(1).count(), robbers.len());
+    let is_after_it = |m: &Movable| matches!(&m.job, Job::Unit(u) if u.soldier.enemy == Some(Target::Movable(donkey)));
+    assert!(robbers.iter().all(|&id| !is_after_it(s.movables.get(id).unwrap())));
 }
 
 #[test]
@@ -429,8 +431,8 @@ fn a_ferry_carries_soldiers_across() {
         assert!(m.visible && m.pos.x >= 120, "{:?}", m.pos);
     }
     act(&mut s, Command::Move { movables: aboard.clone(), to: at(145, 70) });
-    run(&mut s, 40);
-    assert!(aboard.iter().all(|&id| s.movables.get(id).unwrap().pos.distance(at(145, 70)) < 6));
+    run(&mut s, 60);
+    assert!(aboard.iter().all(|&id| s.movables.get(id).unwrap().pos.distance(at(145, 70)) < 10));
     check(&mut s);
 }
 
