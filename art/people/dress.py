@@ -110,6 +110,15 @@ def brim(s, b, mat, wide=4.4, high=5.0, tip=.4, band=None, tilt=-6, droop=1.0, a
     return p, R
 
 
+def straw_hat(s, b, mat, band):
+    """A flat cone whose rim hangs lower than the brow."""
+    r = b.b["head"]
+    R = b.HEAD @ turn(0, -8)
+    p = b.head + R @ V(-.2, 0, r * .42)
+    s.lathe(p, R, [(r * 1.0, -.7), (r * 1.95, -.9), (r * 2.02, -.4), (r * 1.2, 2.2), (r * .55, 4.2), (.1, 5.2)], mat, 24)
+    s.lathe(p, R, [(r * 1.42, 1.3), (r * 1.52, 1.5), (r * 1.22, 2.6), (r * 1.12, 2.4)], band, 24)
+
+
 def limbs(s, b, skin="skin", sleeve=None, leggings=None, shoes=None, gloves=None, cuffs=None, sole="sole", fingers=True, trim=None):
     """sleeve = (material, part of the upper arm 0..1 or up to 2 for the whole arm, width); leggings = (material, 0..2, width);
     shoes = "bare", "sandals", "boots", "shoes"."""
