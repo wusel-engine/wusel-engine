@@ -351,8 +351,9 @@ pub struct Game {
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
-    #[serde(skip)]
-    pub(crate) waits: std::collections::BTreeMap<(Id, u8), (u32, u32)>,
+    /// Since when a building waits for a good and when it asked last, in ticks; only in the
+    /// balanced order of transports (haul.rs).
+    pub(crate) waits: BTreeMap<(Id, u8), (u32, u32)>,
     /// Vehicles, ships, workshops and trade (vehicle.rs).
     #[serde(default)]
     pub veh: crate::vehicle::VehicleState,

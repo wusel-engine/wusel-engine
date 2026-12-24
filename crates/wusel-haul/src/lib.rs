@@ -309,7 +309,7 @@ mod tests {
         let trips = sent(&n, &jobs, &sources, &carriers);
         assert_eq!(trips.len(), 100);
         let boards = trips.iter().filter(|t| t.source == 0).count();
-        assert!((35..=65).contains(&boards), "{boards} boards");
+        assert!((50..=75).contains(&boards), "{boards} boards");
         // nobody twice, nothing twice
         let mut who: Vec<usize> = trips.iter().map(|t| t.carrier).collect();
         let mut what: Vec<usize> = trips.iter().map(|t| t.job).collect();

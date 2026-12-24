@@ -66,7 +66,6 @@ pub struct Request {
     /// The partition in whose queue it waits.
     pub(super) home: Option<PartitionId>,
     /// Since when it waits for a good, 0: it does not (only in the balanced order of transports).
-    #[serde(skip)]
     pub(super) since: u32,
 }
 

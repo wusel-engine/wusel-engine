@@ -71,7 +71,6 @@ pub struct Options {
     /// granite in its mountains. Has to be set before the game begins.
     pub stone_mine: bool,
     /// Who carries what first: 0 as in the original, 1 balanced, see `wusel_haul`.
-    #[serde(skip)]
     pub transport_order: u8,
 }
 
@@ -153,7 +152,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 4;
+pub const SAVE_VERSION: u16 = 5;
 
 impl State {
     /// A game with a land of its own.
