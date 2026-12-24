@@ -221,7 +221,7 @@ impl Scene {
                 let at = landscape::point_pos(at.x as u32, at.y as u32, world.height[world.idx(at)]);
                 let [x, y] = to_screen(&self.camera, w, h, at);
                 if x > -size && y > -size && x < w as f32 && y < h as f32 {
-                    batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 170]);
+                    batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 225]);
                     batch.push_rect(&white, [x - size / 2.0, y - size / 2.0, size, size], [*r, *g, *b, 255]);
                 }
             }

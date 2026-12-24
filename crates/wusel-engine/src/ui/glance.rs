@@ -245,7 +245,8 @@ impl Ui {
         let rect = |a: Area| a.map(|v| v as f32);
         let hover = self.pointer;
         let over = |a: Area| places::contains(a, hover.0 as i32, hover.1 as i32);
-        batch.push_rect(white, rect(bar.area), [0, 0, 0, 140]);
+        // (about half as bright as the land)
+        batch.push_rect(white, rect(bar.area), [0, 0, 0, 200]);
         for line in places::sign(bar.sign) {
             batch.push_rect(white, rect(line), [230, 210, 160, 255]);
         }

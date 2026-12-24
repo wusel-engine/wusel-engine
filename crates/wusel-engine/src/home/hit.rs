@@ -70,7 +70,7 @@ fn click(sc: &mut Scene, at: (f32, f32), size: (u32, u32)) {
         for e in [sc.ui.click(at.0, at.1), sc.ui.mouse_up(at.0, at.1)] {
             crate::debug_ui_event(sc, e);
         }
-    } else {
+    } else if !sc.ui.close_counters() {
         sc.click(at.0, at.1, size, Default::default(), None);
     }
 }

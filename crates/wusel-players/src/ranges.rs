@@ -24,7 +24,7 @@ pub fn edge(farthest: i32, inside: impl Fn(i32, i32) -> bool) -> Vec<(i32, i32)>
 
 /// Width of a dot of a ring, for a land that is drawn in `zoom` of its size.
 pub fn dot(zoom: f32) -> f32 {
-    (5.0 * zoom).clamp(3.0, 10.0)
+    (6.5 * zoom).clamp(4.0, 12.0)
 }
 
 #[cfg(test)]
