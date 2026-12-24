@@ -268,7 +268,7 @@ pub const OPTIONS: &[Opt] = &[
             ("quadruple", "opt-settler-limit-quadruple"),
             ("none", "opt-settler-limit-none"),
         ]),
-        [0, 0, 3],
+        [0, 3, 3],
     ),
     rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
