@@ -150,10 +150,10 @@ impl Pencil<'_> {
                 let lines = |color| Some(Tint { color, weave: Weave::Falling, of: 0 });
                 self.tint(|i| {
                     if let Some(r) = &rules {
-                        return lines([220, 40, 40, 170]).filter(|_| r.site(i) == site::NOTHING);
+                        return lines([220, 40, 40, 150]).filter(|_| r.site(i) == site::NOTHING);
                     }
                     match layer.get(i).copied().unwrap_or(0) {
-                        v if v & blocked::WALK != 0 => lines([220, 40, 40, 170]),
+                        v if v & blocked::WALK != 0 => lines([220, 40, 40, 150]),
                         v if v & (blocked::BUILDING | blocked::NEAR_OBJECT) != 0 => lines([240, 160, 40, 150]),
                         v if v & blocked::SLOW != 0 => lines([240, 230, 90, 130]),
                         _ => None,
@@ -212,7 +212,7 @@ impl Pencil<'_> {
                 let of = *study.areas.nearest.get(i).filter(|n| **n > 0)?;
                 // lines where nobody can walk to: water, and islands without a start
                 let on_foot = study.areas.on_foot.get(i).is_some_and(|w| *w);
-                let ([r, g, b], (strong, weave)) = (owner_color(of), if on_foot { (60, Weave::Full) } else { (110, Weave::Rising) });
+                let ([r, g, b], (strong, weave)) = (owner_color(of), if on_foot { (44, Weave::Full) } else { (110, Weave::Rising) });
                 Some(Tint { color: [r, g, b, strong], weave, of })
             }),
             Show::Owners => {
@@ -221,7 +221,7 @@ impl Pencil<'_> {
                     (Some(d), _) if *d != 0 => Some(Tint { color: [90, 20, 110, 110], weave: Weave::Full, of: u8::MAX }),
                     (_, Some(o)) if *o != 0 => {
                         let [r, g, b] = owner_color(*o as u8);
-                        Some(Tint { color: [r, g, b, 60], weave: Weave::Full, of: *o as u8 })
+                        Some(Tint { color: [r, g, b, 44], weave: Weave::Full, of: *o as u8 })
                     }
                     _ => None,
                 });
