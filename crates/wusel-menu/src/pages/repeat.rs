@@ -38,10 +38,15 @@ impl Menu {
         self.at.free.shown.clone().filter(|_| self.world.host()).or_else(|| path().map(Picture::Map))
     }
 
+    /// `16 players`: how many have room.
+    pub(crate) fn room_line(&self, s: &Setup) -> String {
+        let open = s.places.iter().filter(|p| !p.closed).count();
+        self.tw("map-players", &[("n", &open.to_string())])
+    }
+
     /// `2 × 2: 16 players`
-    pub(crate) fn repeat_line(&self, s: &Setup) -> String {
-        let (r, open) = (&s.repeat, s.places.iter().filter(|p| !p.closed).count());
-        let players = self.tw("map-players", &[("n", &open.to_string())]);
+    fn repeat_line(&self, s: &Setup) -> String {
+        let (r, players) = (&s.repeat, self.room_line(s));
         if r.is_once() { players } else { format!("{} × {}: {players}", r.across, r.down) }
     }
 
