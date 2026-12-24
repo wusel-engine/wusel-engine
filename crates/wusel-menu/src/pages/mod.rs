@@ -126,6 +126,17 @@ impl Menu {
         true
     }
 
+    /// Choose a row by going there. True if another one was chosen before.
+    pub(crate) fn pick_row(&mut self, kind: &str, name: &str) -> bool {
+        if !self.at.is_row(name) {
+            return false;
+        }
+        let Some(l) = self.at.list(kind) else { return false };
+        let new = l.chosen != name;
+        l.chosen = name.into();
+        new
+    }
+
     /// Choose a row. True if it was chosen already: do what the page is for.
     pub(crate) fn choose_row(&mut self, kind: &str, items: &Items, name: &str) -> bool {
         let Some(l) = self.at.list(kind).cloned() else { return false };
