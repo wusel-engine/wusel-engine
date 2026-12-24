@@ -208,6 +208,8 @@ impl Album<'_> {
             What::Nature(info, _) => self.ask(|| format!("{info:?}"), |l, o| l.nature(&info, at, o)),
             What::Ship(info, _) => self.ask(|| format!("{info:?}"), |l, o| l.ship(&info, at, o)),
             What::ShipSite(percent) => self.ask(|| "ship".into(), |l, o| l.ship_site(percent, o)),
+            // (only in matches of other games)
+            What::Other { .. } => {}
         }
     }
 }

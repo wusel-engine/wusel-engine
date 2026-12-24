@@ -423,6 +423,8 @@ pub struct Control {
     pub name: String,
     pub keys: Vec<Vec<Icon>>,
     pub buttons: Vec<Vec<Icon>>,
+    /// Only a controller can do this.
+    pub only_pad: bool,
     pub changed: bool,
     /// What else has the same key, ready to read.
     pub clash: Option<String>,

@@ -1,0 +1,329 @@
+//! Keys, mouse buttons and controllers in a match of Settlers IV: what is pressed becomes
+//! what the player has chosen for it (`keys`), and that is done here.
+
+use crate::keys::{Hand, Keys, Rules, Start, held};
+use crate::scene::hand::{Mods, Pressed};
+use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, session, toggle_fullscreen, ui_event};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
+use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{KeyCode, PhysicalKey};
+use wusel_input::action::Action;
+use wusel_input::chord::{Dir, Input};
+use wusel_input::key;
+use wusel_input::window::{key_inputs, mouse_button};
+
+/// A click may move so many pixels.
+const SLOP: f64 = 6.0;
+/// The map moves so far with each press of a key (screen pixels).
+const STEP: f32 = 200.0;
+/// One step of the wheel.
+const ZOOM: f32 = 1.15;
+
+/// What a button, or a key in its place, began and goes on until it is let go.
+#[derive(Clone, Debug)]
+pub struct Begun {
+    input: Input,
+    start: Start,
+    from: (f64, f64),
+}
+
+/// The player's keys, made again when options or keys changed.
+#[derive(Default)]
+pub struct Known {
+    keys: Option<(u32, bool, Keys)>,
+}
+
+fn mods(r: &Running) -> key::Mods {
+    held(r.shift, r.ctrl, r.alt)
+}
+
+impl Known {
+    pub fn keys(&self) -> Option<&Keys> {
+        self.keys.as_ref().map(|k| &k.2)
+    }
+}
+
+/// What is bound in this match.
+pub(crate) fn keys(r: &mut Running) -> &Keys {
+    let local = r.scene.as_ref().is_some_and(|s| matches!(s.session, session::Session::Local { .. }));
+    let version = options::version();
+    let old = r.known.keys.take().filter(|k| (k.0, k.1) == (version, local));
+    let new = || (version, local, Keys::new(Rules::now(local), &home::controls::read()));
+    &r.known.keys.insert(old.unwrap_or_else(new)).2
+}
+
+/// A key goes down, or the system repeats it. (Text fields had it already.)
+pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
+    let inputs = key_inputs(e);
+    let (space, held) = (e.physical_key == PhysicalKey::Code(KeyCode::Space), mods(r));
+    if space && !e.repeat && let Some(sc) = r.scene.as_mut() {
+        // (the tutorials' texts name this key)
+        sc.tutorial_event(7, &[]);
+    }
+    if e.repeat && r.begun.iter().any(|b| inputs.contains(&b.input)) {
+        return;
+    }
+    let actions = keys(r).pressed(&inputs, held, e.repeat);
+    let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || a == Action::DragMap;
+    let (hands, once): (Vec<Action>, Vec<Action>) = actions.into_iter().partition(|a| hand(r, *a));
+    if !hands.is_empty() && let Some(input) = inputs.first() {
+        let mut start = Start::default();
+        for a in hands {
+            match keys(r).hand(a) {
+                Some((Hand::Select, _)) => start.select = true,
+                Some((Hand::Order, _)) => start.order = true,
+                None => start.drag = true,
+            }
+        }
+        begin(r, el, *input, start);
+    }
+    for a in once {
+        if a == Action::LastMessage && !space && let Some(sc) = r.scene.as_mut() {
+            sc.tutorial_event(7, &[]);
+        }
+        act(r, el, a);
+    }
+    r.window.request_redraw();
+}
+
+pub(crate) fn key_up(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
+    let inputs = key_inputs(e);
+    let begun = r.begun.extract_if(.., |b| inputs.contains(&b.input)).next();
+    if let Some(b) = begun {
+        end(r, el, b, None);
+    }
+}
+
+/// The window lost the keyboard: what keys began ends without doing anything.
+pub(crate) fn let_go(r: &mut Running) {
+    for b in std::mem::take(&mut r.begun) {
+        if b.start.drag {
+            r.drag = None;
+        }
+        if b.start.select {
+            r.press = None;
+        }
+        if b.start.order {
+            r.right = None;
+        }
+    }
+    if let Some(sc) = r.scene.as_mut() {
+        sc.mil.drag_box = None;
+    }
+}
+
+/// A mouse button. `fixed`: it stands for a finger or a controller, which have their own way
+/// to say what they mean, here with what they hold besides; the player's keys do not count.
+pub(crate) fn mouse(r: &mut Running, el: &ActiveEventLoop, state: ElementState, button: MouseButton, fixed: Option<Mods>) {
+    let input = Input::Mouse(mouse_button(button));
+    if state == ElementState::Released {
+        let begun = r.begun.extract_if(.., |b| b.input == input).next();
+        if let Some(b) = begun {
+            end(r, el, b, fixed);
+        }
+        return;
+    }
+    let start = match (fixed, button) {
+        (Some(_), MouseButton::Left) => Start { select: true, ..Start::default() },
+        (Some(_), MouseButton::Right) => Start { order: true, drag: true, ..Start::default() },
+        (Some(_), MouseButton::Middle) => Start { drag: true, ..Start::default() },
+        (Some(_), _) => return,
+        (None, _) => {
+            let m = mods(r);
+            keys(r).start(input, m)
+        }
+    };
+    begin(r, el, input, start);
+}
+
+/// The button for orders of a finger or a controller goes down or up. True: the ring of orders
+/// opened (`opens`: it may) or gave its order, and the button does nothing else.
+pub(crate) fn ring(r: &mut Running, down: bool, opens: bool) -> bool {
+    let (size, (x, y)) = (r.view_size(), (r.cursor.0 as f32, r.cursor.1 as f32));
+    let Some(sc) = r.scene.as_mut() else { return false };
+    if down {
+        let rings = opens && sc.may_ring(x, y);
+        if rings {
+            sc.hold_ring(x, y, size);
+        }
+        return rings;
+    }
+    if !sc.close_ring(size) {
+        return false;
+    }
+    // (a finger's button began as every other one does)
+    r.begun.retain(|b| b.input != Input::Mouse(mouse_button(MouseButton::Right)));
+    (r.right, r.drag) = (None, None);
+    true
+}
+
+fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start) {
+    let from = r.cursor;
+    let at_once = if start.drag { Vec::new() } else { start.other.clone() };
+    if start.drag {
+        r.drag = Some(from);
+    }
+    if start.order {
+        r.right = Some(from);
+    }
+    let select = start.select;
+    r.begun.retain(|b| b.input != input);
+    r.begun.push(Begun { input, start, from });
+    if select && press(r) {
+        return;
+    }
+    for a in at_once {
+        act(r, el, a);
+    }
+}
+
+/// The left button goes down: on the interface it counts at once. True: the match was left.
+fn press(r: &mut Running) -> bool {
+    let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
+    let Some(sc) = r.scene.as_mut() else { return true };
+    if sc.replay_click(cx, cy) {
+        r.window.request_redraw();
+    } else if sc.signal_chosen(cx, cy) {
+        // (with the button for fingers)
+    } else if sc.minimap_click(cx, cy) {
+        // the view moved
+    } else if sc.ui.covers(cx, cy) {
+        let ev = sc.ui.click(cx, cy);
+        return ui_event(r, ev);
+    } else {
+        // on the map: act on release (click or selection box)
+        r.press = Some(r.cursor);
+    }
+    false
+}
+
+fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
+    if r.scene.is_none() {
+        return;
+    }
+    let held = mods(r);
+    let mut meant = |hand| match fixed {
+        // (what the keyboard holds counts for a finger, too)
+        Some(m) if m == Mods::default() => keys(r).would_mean(hand, held),
+        Some(m) => m,
+        None => keys(r).meant(hand, b.input, held),
+    };
+    let (select, order) = (meant(Hand::Select), meant(Hand::Order));
+    let near = (r.cursor.0 - b.from.0).abs() + (r.cursor.1 - b.from.1).abs() < SLOP;
+    if b.start.drag {
+        r.drag = None;
+    }
+    if b.start.select {
+        release(r, select);
+    }
+    if b.start.order && r.right.take().is_some() && near && r.building.take().is_none() {
+        let size = r.view_size();
+        let (x, y) = (r.cursor.0 as f32, r.cursor.1 as f32);
+        if let Some(sc) = r.scene.as_mut() {
+            sc.right_click(x, y, size, order);
+        }
+        r.window.request_redraw();
+    }
+    if b.start.drag && near {
+        for a in b.start.other {
+            act(r, el, a);
+        }
+    }
+}
+
+/// The left button is let go.
+fn release(r: &mut Running, held: Mods) {
+    let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
+    let size = r.view_size();
+    let Some(sc) = r.scene.as_mut() else { return };
+    if r.press.take().is_none() {
+        let ev = sc.ui.mouse_up(cx, cy);
+        ui_event(r, ev);
+        return;
+    }
+    match sc.mil.drag_box.take() {
+        Some(b) => drop(sc.select_units_in(b, size, held.ctrl)),
+        None => sc.click(cx, cy, size, held, r.building.map(|i| debug_building(sc, i))),
+    }
+}
+
+pub(crate) fn wheel(r: &mut Running, el: &ActiveEventLoop, delta: MouseScrollDelta, fixed: bool) {
+    let (dx, dy) = match delta {
+        MouseScrollDelta::LineDelta(x, y) => (-x, y),
+        MouseScrollDelta::PixelDelta(p) => (-p.x as f32 / 50.0, p.y as f32 / 50.0),
+    };
+    if fixed {
+        return zoom(r, dy);
+    }
+    let held = mods(r);
+    for (d, up, down) in [(dy, Dir::Up, Dir::Down), (dx, Dir::Right, Dir::Left)] {
+        if d == 0.0 {
+            continue;
+        }
+        for a in keys(r).wheel(if d > 0.0 { up } else { down }, held) {
+            match a {
+                Action::ZoomIn => zoom(r, d.abs()),
+                Action::ZoomOut => zoom(r, -d.abs()),
+                _ => {
+                    // whole steps only
+                    let sum = if r.turned * d < 0.0 { d } else { r.turned + d };
+                    r.turned = sum.fract();
+                    for _ in 0..(sum.abs() as u32).min(10) {
+                        act(r, el, a);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// So many steps of the wheel nearer.
+pub(crate) fn zoom(r: &mut Running, steps: f32) {
+    // zooming while dragging the map (a two-finger pinch on a touch screen): the point
+    // under the cursor stays put, so the fingers keep holding the same spots of the map
+    let (w, h) = r.view_size();
+    let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
+    let anchored = r.drag.is_some();
+    let Some(sc) = r.scene.as_mut() else { return };
+    let cam = &mut sc.camera;
+    let z0 = cam.zoom;
+    cam.zoom = (z0 * ZOOM.powf(steps)).clamp(0.05, 8.0);
+    if anchored {
+        cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
+        cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
+    }
+    r.window.request_redraw();
+}
+
+/// Do something that is done once.
+pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
+    let known = keys(r).clone();
+    let Some(sc) = r.scene.as_mut() else { return };
+    let step = STEP / sc.camera.zoom;
+    match action {
+        Action::Fullscreen => toggle_fullscreen(r),
+        Action::GameMenu => drop(game_escape(r, el)),
+        Action::Chat => sc.net.open_chat(&sc.session),
+        Action::Pause => sc.net.toggle_pause(&mut sc.session),
+        Action::QuickSave => quick_save(r),
+        Action::QuickLoad => load_into(r, &savegame::latest("quicksave")),
+        Action::ScrollLeft => sc.camera.center[0] -= step,
+        Action::ScrollRight => sc.camera.center[0] += step,
+        Action::ScrollUp => sc.camera.center[1] -= step,
+        Action::ScrollDown => sc.camera.center[1] += step,
+        _ if known.own(action) == Some(crate::keys::Own::Manual) => {
+            _ = install::find().is_some_and(|dir| outside::manual(&dir));
+        }
+        _ if known.own(action) == Some(crate::keys::Own::DebugBuild) => {
+            let next = r.building.map_or(0, |i| (i + 1) % DEBUG_BUILDINGS.len());
+            r.building = Some(next);
+            r.window.set_title(&format!("Wusel Engine — build: {} (click to place, Esc to cancel)", DEBUG_BUILDINGS[next]));
+        }
+        _ => {
+            if let Pressed::Event(ev) = sc.act(&known, action) {
+                ui_event(r, Some(ev));
+            }
+        }
+    }
+    r.window.request_redraw();
+}

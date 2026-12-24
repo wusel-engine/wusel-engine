@@ -135,4 +135,4 @@ pub mod seat;
 mod sys;
 pub mod touch;
 #[cfg(feature = "winit")]
-mod window;
+pub mod window;

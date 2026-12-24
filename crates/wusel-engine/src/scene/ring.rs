@@ -39,18 +39,6 @@ impl Open {
 /// The pictures of the ring's buttons.
 pub type Buttons = std::collections::HashMap<(Order, u32, bool), crate::sprite::SpriteRef>;
 
-/// The place of "as in Settlers III" among the choices of the option.
-const KEYS_OF_THREE: i32 = 1;
-
-/// What Ctrl and Alt mean for an order, as the option says: in Settlers III Alt is the patrol and
-/// Ctrl the march.
-pub fn meaning(held: Mods) -> Mods {
-    match options::value("order_keys") == KEYS_OF_THREE {
-        true => Mods { ctrl: held.alt, alt: held.ctrl, ..held },
-        false => held,
-    }
-}
-
 impl Scene {
     /// The orders the selected ones can get besides the plain one.
     fn ring_orders(&self) -> Vec<Order> {

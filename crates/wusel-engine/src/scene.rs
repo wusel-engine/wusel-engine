@@ -18,8 +18,10 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
+mod extra;
 pub mod hand;
 pub mod ring;
+mod signals;
 pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
@@ -804,6 +806,7 @@ pub struct Scene {
     /// The ring of orders of a finger or a controller.
     ring: Option<ring::Open>,
     ring_buttons: ring::Buttons,
+    signs: signals::Signs,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -986,7 +989,7 @@ impl Scene {
         if !self.touch_ui {
             return false;
         }
-        if self.replay_click(x, y) {
+        if self.replay_click(x, y) || self.signal_tap(x, y) {
             return true;
         }
         if !crate::options::on("touch_buttons") {
@@ -1110,6 +1113,7 @@ impl Scene {
             hand: Default::default(),
             ring: None,
             ring_buttons: Default::default(),
+            signs: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -1381,6 +1385,8 @@ impl Scene {
             self.session.serve_spectators(r);
         }
         self.after_advance();
+        // (heard also while the window is not drawn)
+        self.look_for_signals();
         self.net.autosave(&self.session, self.texture_set);
     }
 
@@ -1422,6 +1428,14 @@ impl Scene {
         }
         self.speed = if faster { (self.speed + 1).min(MAX_SPEED) } else { self.speed.saturating_sub(1).max(1) };
         true
+    }
+
+    pub fn normal_speed(&mut self) -> bool {
+        let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
+        if may {
+            self.speed = 1;
+        }
+        may
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
@@ -2993,9 +3007,13 @@ impl Scene {
         }
         self.tower_numbers(gpu, w, h);
         self.draw_routes(gpu, w, h);
+        self.look_for_signals();
+        self.draw_work_areas(gpu, (w, h));
+        self.draw_signals(gpu, (w, h));
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
+        self.mark_signals();
         crate::fps::lap(4);
         self.ui.draw(
             &gpu.device,
@@ -3039,6 +3057,7 @@ impl Scene {
             }
         }
         self.draw_ring(gpu, w);
+        self.draw_signal_button((w, h));
         if self.touch_ui && crate::options::on("touch_buttons") {
             // touch buttons: 1:1 zoom, pan / select mode
             let white = self.white(gpu);

@@ -9,6 +9,7 @@
 
 pub mod color;
 mod handicap;
+pub mod marks;
 mod numbers;
 mod set;
 

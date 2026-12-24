@@ -26,8 +26,8 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
-/// How somebody wants to play, and the built-in preset for it.
-const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), ("manner-handy", "vanilla-plus"), ("manner-modern", "recommended")];
+/// Whose interface somebody wants, and the built-in preset for it.
+const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
 
 /// What stays for those who want the old games back: it belongs to the machine and to this menu. (The original menu
 /// starts Settlers IV only, and without the buttons nobody can play on a phone.)
@@ -222,13 +222,14 @@ impl Menu {
     fn manner(&self) -> Option<usize> {
         let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
         let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
-        all.then(|| self.at.manner.unwrap_or(now.base).min(2))
+        all.then(|| self.at.manner.unwrap_or((now.base > 0).into()).min(1))
     }
 
     /// The first start is over: play like that, campaigns too.
     fn use_manner(&mut self) {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
+        let base = self.world.presets[n].base;
         let kept: Vec<(String, i32)> =
             self.world.options.iter().filter(|o| at == 0 && KEPT.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
         let n = if kept.is_empty() {
@@ -241,8 +242,8 @@ impl Menu {
             n
         };
         self.use_preset(n);
-        self.world.campaign_preset = at;
-        self.out(Out::CampaignPreset(at));
+        self.world.campaign_preset = base;
+        self.out(Out::CampaignPreset(base));
     }
 
     pub(crate) fn loading(&self) -> Page {

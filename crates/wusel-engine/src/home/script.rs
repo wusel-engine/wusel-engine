@@ -29,10 +29,13 @@
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `statistics <file>` | the same with how the match stands, at a table |
+//! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+N`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
+//! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
+//! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
-use super::{Act, Home, monkey};
+use super::{Act, Home, hit, monkey};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::split::Screen;
@@ -62,6 +65,30 @@ impl On {
         match self {
             On::Scene(s) => &s.scene.session,
             On::Table(t) => &t.session,
+        }
+    }
+
+    /// As in a window, at its speed.
+    fn go(&mut self, seconds: f32, size: (u32, u32)) {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        while Instant::now() < end {
+            self.run(FRAME, size);
+            std::thread::sleep(Duration::from_secs_f32(FRAME));
+        }
+    }
+
+    fn run(&mut self, seconds: f32, size: (u32, u32)) {
+        for _ in 0..(seconds / FRAME).ceil() as u32 {
+            match self {
+                On::Table(t) => {
+                    t.frame(FRAME, size);
+                }
+                On::Scene(s) => {
+                    s.advance(FRAME * 1000.0);
+                    s.frame(FRAME, size);
+                    s.scene.ui_frame();
+                }
+            }
         }
     }
 }
@@ -219,6 +246,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let on = if table::wanted(&b.session, &b.seats) {
                     let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
                     t.mission = b.mission.map(|m| (m.campaign, m.id));
+                    t.read_keys();
                     let end = Instant::now() + Duration::from_secs_f32(seconds);
                     let mut hashes = Hashes::default();
                     while Instant::now() < end {
@@ -250,6 +278,38 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let computers = (1..=m.players()).filter(|p| m.computer(*p).is_some()).count();
                 println!("tick {}, players {}, computers {computers}, player {}", m.tick(), m.players(), on.session().player());
                 played = Some(on);
+            }
+            "hit" | "tap" | "signal" => {
+                let parts: Vec<&str> = rest.split(' ').collect();
+                let on = played.as_mut().context("no match was played")?;
+                let part = |n: usize| parts.get(n).and_then(|p| p.parse::<f32>().ok()).context("what and where?");
+                let at = |n: usize, (w, h): (u32, u32)| anyhow::Ok((part(n)? * w as f32, part(n + 1)? * h as f32));
+                let by = || anyhow::Ok((part(2)? as i32, part(3)? as i32));
+                match on {
+                    On::Table(t) => match what {
+                        "hit" => hit::at_table(t, first, at(1, size)?)?,
+                        "tap" => hit::finger_at_table(t, at(0, size)?),
+                        _ => hit::signal_at_table(t, first.parse()?, parts.get(1).copied().unwrap_or_default(), by()?)?,
+                    },
+                    On::Scene(s) => {
+                        let size = monkey::view_of(s, size);
+                        match what {
+                            "hit" => hit::at_scene(&mut s.scene, first, at(1, size)?, size)?,
+                            "tap" => hit::finger_at_scene(&mut s.scene, at(0, size)?, size),
+                            _ => hit::signal_at_scene(&mut s.scene, first.parse()?, parts.get(1).copied().unwrap_or_default(), by()?, size)?,
+                        }
+                    }
+                }
+                on.go(0.1, size);
+            }
+            "go" | "run" => {
+                let on = played.as_mut().context("no match was played")?;
+                let seconds = first.parse()?;
+                if what == "go" { on.go(seconds, size) } else { on.run(seconds, size) }
+                shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| match on {
+                    On::Table(t) => t.render(&gpu, view, (w, x)),
+                    On::Scene(s) => s.render(&gpu, view, w, x),
+                })?;
             }
             "monkey" => {
                 let (steps, file) = second.split_once(' ').context("monkey <seed> <steps> <file>")?;
@@ -285,6 +345,11 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "settings" | "statistics" => {
                 let on = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
+                    crate::signals::set_people(match on {
+                        On::Table(t) => t.mates(),
+                        On::Scene(s) => s.scene.mates(),
+                    });
+                    h.menu.world.options = super::gather::options();
                     h.over_match(match on {
                         On::Table(t) if what == "statistics" => Some(super::window::standing(&t.session, &t.seats, t.title())),
                         _ => None,

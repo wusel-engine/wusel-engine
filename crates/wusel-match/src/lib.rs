@@ -23,6 +23,7 @@ pub mod race;
 pub mod repeat;
 pub mod save_layout;
 pub mod setup;
+pub mod signals;
 pub mod starts;
 pub mod stats;
 
@@ -32,6 +33,7 @@ use mixed::Mixed;
 use race::Race;
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe, WL_TRIBES};
+use signals::{Shown, Signal};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::ai::steer::dial;
@@ -91,6 +93,9 @@ pub enum Order {
     /// people.
     Computer { player: u8, computer: Option<Computer> },
     Wl(WlOrder),
+    /// Nothing for the rules: see [`signals`]. The place counts as in the only
+    /// game of the match, with several games as in Settlers IV.
+    Signal { signal: Signal, at: [u16; 2] },
 }
 
 impl From<S4Command> for Order {
@@ -188,6 +193,7 @@ pub struct Match {
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
     refused: News<Refusal>,
+    signals: News<Shown>,
 }
 
 /// An order that the rules of Settlers II or III did not allow.
@@ -333,6 +339,7 @@ impl From<Part> for Match {
             s3_news: News::new(),
             wl_news: News::new(),
             refused: News::new(),
+            signals: News::new(),
         }
     }
 }
@@ -662,6 +669,7 @@ impl Match {
         }
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
+        self.take_signals(orders);
         self.give_gifts(tick);
         self.run_race();
         let minute = (self.seconds() / 60) as u32;

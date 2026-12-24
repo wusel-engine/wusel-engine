@@ -2,6 +2,8 @@
 
 //! The table: everybody at this screen, playing one match.
 
+mod signals;
+
 use crate::aid::{self, Military};
 use crate::answers::ClientInfo;
 use crate::doing::{Act, Now};
@@ -19,7 +21,6 @@ use crate::seat::{Around, Place, Seat, World, speed};
 use crate::shared::{Mode, Setup, Shared, Who};
 use crate::sounds;
 use crate::terrain::Terrain;
-use crate::wardrobe::{Fetched, Folders, Wardrobe};
 use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
@@ -36,6 +37,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
+use wusel_looks::wardrobe::{Fetched, Folders, Own, Wardrobe};
 use wusel_s2::State;
 use wusel_s2::campaign::HUMAN;
 use wusel_s2::commands::{Command, Refused};
@@ -52,7 +54,7 @@ use wusel_ui_s2::look::FirstTexts;
 use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
-use wusel_view_s2::look::{MarkInfo, Site};
+use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
 use wusel_view_s2::view;
@@ -197,10 +199,17 @@ impl Table {
             Err(error) if first.is_some() => log::info!("without Settlers II: {error:#}"),
             Err(error) => return Err(error),
         }
-        let folders = Folders { three: files.s3.clone(), four: files.s4.clone() };
-        let (one, two) = (first.as_ref().map(|f| f.look.clone() as _), own_look.clone().map(|l| l as _));
-        let mut wardrobe = Wardrobe::new(folders, landscape, nations.clone(), one, two);
-        wardrobe.open(&options);
+        // (Settlers II is open already)
+        let folders = Folders { two: None, three: files.s3.clone(), four: files.s4.clone() };
+        let second = own_look.clone().map(|l| l as Arc<dyn Look>);
+        let own = match (&first, second) {
+            (Some(first), second) => Own::First(first.look.clone(), second),
+            (None, Some(second)) => Own::Second(second),
+            (None, None) => anyhow::bail!("no graphics of Settlers II"),
+        };
+        let peoples = nations.iter().map(|&n| (n.into(), n)).collect();
+        let mut wardrobe = Wardrobe::new(folders, landscape, peoples, own);
+        wardrobe.open(&options.looks(first.is_some()));
         let (art, look): (Box<dyn Pictures>, _) = match first {
             Some(first) => {
                 let names = wusel_ui_s2::art::texts(&files.s2, options.language);
@@ -330,7 +339,7 @@ impl Table {
     /// Looks that nobody has seen in this match, in a thread.
     fn fetch_looks(&mut self) {
         // (one after the other: what is missing then is asked for again)
-        let fetch = self.shared.wardrobe.fetch(&self.shared.options).filter(|_| self.coming.is_none());
+        let fetch = self.shared.wardrobe.fetch(&self.shared.choice()).filter(|_| self.coming.is_none());
         let Some(fetch) = fetch else { return };
         let (send, coming) = channel();
         // (nobody waits any more if the match is over)
@@ -939,6 +948,9 @@ impl Table {
                 continue;
             }
             self.out.push(Out::Order { player, command });
+        }
+        if let Action::Build(_, kind) = action {
+            self.places[i].placed = Some(kind);
         }
         if let Action::BuildRoad(road) = action {
             let clock = self.shared.clock;

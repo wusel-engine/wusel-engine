@@ -8,6 +8,7 @@ use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -19,6 +20,7 @@ use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s3::options::{Drag, Language, PadStyle, Style};
 use wusel_play_s3::{self as s3, Guise, Who};
+use wusel_players::marks::Mark;
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
@@ -159,6 +161,7 @@ impl Screen {
     fn translate(&mut self, out: s3::Out) -> Option<Out> {
         Some(match out {
             s3::Out::Order { player, command } => Out::Order(player + 1, Order::S3(command)),
+            s3::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
             s3::Out::Say { seat, text, to } => {
                 if to != Hearers::All {
                     // everybody would read it
@@ -226,6 +229,36 @@ impl Table for Screen {
         Some(&mut self.table.input.devices)
     }
 
+    fn spot(&self, seat: usize, at: (u16, u16)) -> Option<[f32; 2]> {
+        self.table.spot(seat, at)
+    }
+
+    fn node_at(&self, m: &Match, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        self.table.node_at(m.s3()?, seat, x, y)
+    }
+
+    fn covered(&self, seat: usize) -> u32 {
+        self.table.covered(seat)
+    }
+
+    fn touched(&self, seat: usize) -> bool {
+        self.table.touched(seat)
+    }
+
+    fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
+        self.table.mark(seat, marks);
+    }
+
+    fn signal(&mut self, seat: usize, text: &str, at: (u16, u16)) {
+        self.table.signal(seat, text, at);
+    }
+
+    fn signal_sound(&mut self, kind: wusel_sound::signal::Kind) {
+        if let Some(speaker) = self.speaker.as_mut().filter(|_| may_sound()) {
+            speaker.signal(kind);
+        }
+    }
+
     fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
     }
@@ -236,6 +269,10 @@ impl Table for Screen {
 
     fn keep_to(&mut self, area: [u32; 4]) {
         self.table.keep_to(area);
+    }
+
+    fn read_keys(&mut self) {
+        self.table.set_controls(crate::home::controls::read());
     }
 
     fn attach(&mut self, music: bool, others: bool) {
@@ -340,7 +377,7 @@ impl Table for Screen {
         }
     }
 
-    fn finish(&mut self, _gpu: &Gpu) {
+    fn finish(&mut self, _gpu: &Gpu, _: &Match) {
         self.table.finish_looks();
     }
 
@@ -422,10 +459,13 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
+    Who { name, color: color(m, player), human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
+}
+
+pub(super) fn color(m: &Match, player: u8) -> [u8; 3] {
     let n = usize::from(m.color(player));
     let own = OWN_COLORS.get(n).copied().flatten().filter(|_| m.mixed().is_none());
-    let color = own.map_or_else(|| player_color(n), wusel_formats_s3::contents::ui::player_color);
-    Who { name, color, human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
+    own.map_or_else(|| player_color(n), wusel_formats_s3::contents::ui::player_color)
 }
 
 /// The tribe of Settlers IV whose pictures a player has.
@@ -442,6 +482,13 @@ fn language() -> Language {
         "es" => Language::Spanish,
         _ => Language::English,
     }
+}
+
+/// What the game calls its buildings, for the page with the keys.
+pub fn titles(folder: &std::path::Path) -> std::collections::HashMap<String, String> {
+    let names = wusel_ui_s3::art::Art::names_of_houses(folder, language());
+    let names = names.inspect_err(|e| log::warn!("the names of the buildings of Settlers III: {e}")).unwrap_or_default();
+    names.into_iter().map(|(house, name)| (format!("S3_{}", s3::keys::name_of(house)), name)).collect()
 }
 
 /// What the active preset says about the picture and the interface. `treaties`:

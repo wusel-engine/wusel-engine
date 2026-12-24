@@ -165,6 +165,12 @@ pub struct Place {
     start: (u16, u16),
     /// To be done by the table, in this order.
     pub todo: Vec<Action>,
+    /// The place somebody has shown last, until they went there.
+    pub signal: Option<(u16, u16)>,
+    /// The building that was placed last.
+    pub placed: Option<wusel_ui_s3::kinds::House>,
+    /// The work areas of all buildings are shown.
+    pub areas: bool,
     pub out: Vec<Out>,
     /// Where the system's pointer should be.
     pub warp: Option<(f32, f32)>,
@@ -245,6 +251,9 @@ impl Place {
             group: 0,
             start,
             todo: Vec::new(),
+            signal: None,
+            placed: None,
+            areas: false,
             out: Vec::new(),
             warp: None,
             sent: Vec::new(),
@@ -652,7 +661,8 @@ impl Place {
             Do::ZoomReset if a.shared.options.free_zoom => self.me.eye.zoom_to(1.0, self.local()),
             Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
             Do::SelectSoldiers => self.choose_soldiers(a),
-            Do::NextOfKind => self.choose_next(a),
+            Do::NextOfKind => self.choose_next(a, false),
+            Do::PreviousOfKind => self.choose_next(a, true),
             Do::NextGroup => self.next_group(a, 1),
             Do::PreviousGroup => self.next_group(a, GROUPS as u8 - 1),
             Do::MakeGroup(n) => self.todo.push(Action::SetGroup(n)),
@@ -660,13 +670,25 @@ impl Place {
             Do::GameMenu => self.show(Page::System),
             Do::MinimapView if self.ui.is_small() => self.show(Page::Map),
             Do::LastMessage => {
-                if let Some((id, at)) = a.shared.letters(self.me.player(a.state)).last_place() {
+                if let Some(at) = self.signal.take() {
+                    self.me.eye.jump(at);
+                } else if let Some((id, at)) = a.shared.letters(self.me.player(a.state)).last_place() {
                     self.todo.extend([Action::GoTo(Spot::Map(at)), Action::ReadMessage(id)]);
+                }
+            }
+            Do::Ping | Do::PingAttack | Do::PingDefend => {
+                let [x, y] = self.local();
+                let at = self.point(a.shared, Spot::View { x: x as i32, y: y as i32 }).filter(|_| !self.item(a).0);
+                if let Some((player, at)) = self.me.seat.player.zip(at) {
+                    self.out.push(Out::Signal { player, what: input.action, at });
                 }
             }
             Do::GoHome => self.me.eye.jump(self.start),
             Do::WorkArea => self.choose_area(a),
-            Do::StopWork => self.stop_work(a),
+            Do::AllWorkAreas => self.areas = !self.areas,
+            Do::StopWork => self.stop_work(a, false),
+            Do::StopWorkOfKind => self.stop_work(a, true),
+            Do::RepeatBuilding => _ = self.placed.is_some_and(|house| self.choose_house(a, house)),
             Do::Demolish if !self.me.selection.is_empty() => self.show(Page::Crush),
             Do::Faster | Do::Slower if !a.shared.mode.network => {
                 self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
@@ -676,9 +698,13 @@ impl Place {
             Do::QuickSave if a.shared.client.can_save => self.out.push(Out::Save(None)),
             Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}
             Do::Cancel if self.touch || matches!(self.hints, Hints::Pad(_)) => self.leave_one(a),
+            action if let Some(house) = a.shared.keys.house(action) => {
+                self.choose_house(a, house);
+            }
             action => match a.shared.keys.own(action) {
                 Some(Mine::Settings) if a.shared.options.ui.all_settings => self.out.push(Out::Settings),
-                Some(Mine::LastPlace) => self.me.eye.back(),
+                Some(Mine::LastPlace) => self.me.eye.step(true),
+                Some(Mine::NextPlace) => self.me.eye.step(false),
                 Some(Mine::KeepGroup) => self.keep_group(),
                 Some(Mine::Page(main, tab)) => {
                     if let Some(&page) = Page::TABS.get(main as usize).and_then(|t| t.get(tab as usize)) {
@@ -777,7 +803,7 @@ impl Place {
     }
 
     /// The same for another place of the view.
-    fn item_at(&self, a: Around, at: [f32; 2]) -> (bool, Option<Item>) {
+    pub fn item_at(&self, a: Around, at: [f32; 2]) -> (bool, Option<Item>) {
         let shown = self.ui.shown(&self.me.answers(a.shared, a.state));
         let scale = self.ui.scale() as f32;
         let [x, y] = at.map(|v| (v / scale) as i32);
@@ -941,16 +967,25 @@ impl Place {
         self.me.selection.choose(a.state, ids, false);
     }
 
-    /// The next one like the one that is selected, wherever it is.
-    fn choose_next(&mut self, a: Around) {
+    /// The next one like the one that is selected, wherever it is, or the one before.
+    fn choose_next(&mut self, a: Around, back: bool) {
         if let Some(id) = self.me.selection.building() {
-            self.todo.push(Action::NextBuilding(id.0 as u64));
-            return;
+            return self.next_building(a.state, id, back);
         }
         let Some(first) = self.me.selection.movables().first().and_then(|&id| a.state.movables.get(id)) else { return };
         let ids: Vec<MovableId> = self.own(a.state).filter(|m| m.kind == first.kind).map(|m| m.id).collect();
-        let next = ids.iter().copied().filter(|&id| id > first.id).min().or_else(|| ids.iter().copied().min());
-        self.choose_and_go(a, next);
+        self.choose_and_go(a, neighbour(&ids, first.id, back));
+    }
+
+    /// From a building to another one of its kind.
+    pub fn next_building(&mut self, state: &State, id: BuildingId, back: bool) {
+        let Some(b) = state.buildings.get(id) else { return };
+        let same: Vec<BuildingId> = state.buildings.iter().filter(|o| o.player == b.player && o.kind == b.kind).map(|o| o.id).collect();
+        if let Some(next) = neighbour(&same, id, back).and_then(|id| state.buildings.get(id)) {
+            self.me.selection.choose_building(next.id);
+            let at = names::point(next.pos);
+            self.me.eye.jump((at.x, at.y));
+        }
     }
 
     pub fn choose_and_go(&mut self, a: Around, id: Option<MovableId>) {
@@ -1006,12 +1041,19 @@ impl Place {
         }
     }
 
-    fn stop_work(&mut self, a: Around) {
+    /// The selected building stops or goes on, or all of its kind do the same.
+    fn stop_work(&mut self, a: Around, all: bool) {
+        use wusel_s3::kinds::Priority::Stopped;
         let building = self.me.selection.building().and_then(|id| a.state.buildings.get(id));
-        let Some(b) = building.filter(|b| b.priorities().contains(&wusel_s3::kinds::Priority::Stopped)) else { return };
-        let stopped = b.priority == wusel_s3::kinds::Priority::Stopped;
+        let Some(b) = building.filter(|b| b.priorities().contains(&Stopped)) else { return };
+        let stopped = b.priority == Stopped;
         let work = if stopped { Work::Normal } else { Work::Stopped };
-        self.todo.push(Action::SetWork { building: b.id.0 as u64, work });
+        let alike = |o: &&wusel_s3::building::Building| {
+            all && o.player == b.player && o.kind == b.kind && o.priorities().contains(&Stopped) && (o.priority == Stopped) == stopped
+        };
+        let others = a.state.buildings.iter().filter(alike).map(|o| o.id).filter(|id| *id != b.id);
+        let ids: Vec<BuildingId> = std::iter::once(b.id).chain(others).collect();
+        self.todo.extend(ids.into_iter().map(|id| Action::SetWork { building: id.0 as u64, work }));
     }
 
     /// Units of a kind for the pages about specialists.
@@ -1052,4 +1094,12 @@ pub fn speed(now: f32, faster: bool) -> f32 {
         false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
     };
     next.unwrap_or(now)
+}
+
+/// The one after another in a list, or before it; it goes round.
+fn neighbour<T: Copy + Ord>(all: &[T], of: T, back: bool) -> Option<T> {
+    let mut all = all.to_vec();
+    all.sort_unstable();
+    let next = if back { all.iter().rev().find(|i| **i < of).or(all.last()) } else { all.iter().find(|i| **i > of).or(all.first()) };
+    next.copied()
 }
