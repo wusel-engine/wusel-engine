@@ -167,6 +167,11 @@ fn own(what: &BuildingInfo) -> Option<&'static Art> {
     drawings::art(kind?, manner(what.people))
 }
 
+/// Whether there is a picture of the people's own: from the game's files, or drawn by us.
+pub fn has_picture(kind: Building, people: People) -> bool {
+    contents::building(people, kind).is_some() || own(&BuildingInfo::new(kind, people)).is_some()
+}
+
 /// What we have drawn of a building that only some of the four peoples have.
 fn for_others(kind: Building) -> Option<Own> {
     Some(match kind {

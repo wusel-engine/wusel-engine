@@ -67,6 +67,38 @@ pub fn fitted(look: &dyn Look, parts: &Parts, color: [u8; 3], width: u32, height
     Some(Picture { width, height, rgba, ..Picture::default() })
 }
 
+/// Width of the dark rim around the buildings on the buttons of the menus.
+const RIM: u32 = 2;
+
+/// The same as the game makes its buttons for buildings: small and crisp, without half
+/// transparent pixels, in a black rim.
+pub fn on_button(look: &dyn Look, parts: &Parts, color: [u8; 3], width: u32, height: u32) -> Option<Picture> {
+    let small = fitted(look, parts, color, width.checked_sub(2 * RIM)?, height.checked_sub(2 * RIM)?)?;
+    let (w, h) = (small.width as i32, small.height as i32);
+    let solid = |x: i32, y: i32| -> Option<&[u8]> {
+        let inside = (0..w).contains(&x) && (0..h).contains(&y);
+        inside.then(|| &small.rgba[((y * w + x) * 4) as usize..][..4]).filter(|p| p[3] >= 128)
+    };
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    let rim = RIM as i32;
+    for (y, x) in (-rim..h + rim).flat_map(|y| (-rim..w + rim).map(move |x| (y, x))) {
+        if let Some(p) = solid(x, y) {
+            let around: Vec<_> = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().filter_map(|(a, b)| solid(x + a, y + b)).collect();
+            let sharp = |c: usize| {
+                let own = p[c] as i32;
+                let mean = around.iter().map(|q| q[c] as i32).sum::<i32>() / around.len().max(1) as i32;
+                (own + if around.is_empty() { 0 } else { (own - mean) / 2 }).clamp(0, 255) as u8
+            };
+            rgba.extend([sharp(0), sharp(1), sharp(2), 255]);
+        } else {
+            let near = |(a, b): (i32, i32)| a * a + b * b <= rim * rim && solid(x + a, y + b).is_some();
+            let dark = (-rim..=rim).flat_map(|b| (-rim..=rim).map(move |a| (a, b))).any(near);
+            rgba.extend([0, 0, 0, if dark { 255 } else { 0 }]);
+        }
+    }
+    Some(Picture { width, height, rgba, ..Picture::default() })
+}
+
 fn in_color(mut image: Image, color: [u8; 3], tint: [u8; 3]) -> Image {
     if let Some(player) = image.player.take() {
         for (p, over) in image.rgba.chunks_exact_mut(4).zip(player.chunks_exact(4)) {
@@ -171,6 +203,21 @@ mod tests {
         assert_eq!(at(28, 10), [0; 4]);
         assert_eq!(at(7, 0)[3], 255);
         assert_eq!(at(7, 19)[3], 255);
+    }
+
+    #[test]
+    fn a_button_has_a_dark_rim() {
+        let mut parts = Parts::default();
+        parts.push(PictureId(40));
+        let p = on_button(&Squares, &parts, [0, 0, 255], 34, 24).expect("a picture");
+        assert_eq!((p.width, p.height, p.rgba.len()), (34, 24, 34 * 24 * 4));
+        let at = |x: usize, y: usize| <[u8; 4]>::try_from(&p.rgba[(y * 34 + x) * 4..][..4]).expect("four");
+        // The square is 20 wide in the middle.
+        assert_eq!([at(4, 12), at(5, 12), at(6, 12), at(7, 12)], [[0; 4], [0, 0, 0, 255], [0, 0, 0, 255], [200, 100, 50, 255]]);
+        assert_eq!([at(26, 12), at(27, 12), at(28, 12), at(29, 12)], [[0, 0, 255, 255], [0, 0, 0, 255], [0, 0, 0, 255], [0; 4]]);
+        assert_eq!([at(12, 0), at(12, 1), at(12, 23)], [[0, 0, 0, 255]; 3]);
+        assert!(p.rgba.chunks(4).all(|p| p[3] == 0 || p[3] == 255));
+        assert!(on_button(&Squares, &parts, [0; 3], 3, 40).is_none());
     }
 
     #[test]

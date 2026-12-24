@@ -20,7 +20,15 @@ fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
     let color = cx.color();
     let usual: Vec<_> = h.house.pictures(h.people).into_iter().map(|p| Pic::Colored(p, color)).collect();
     let thing = Thing::House(h.house.0, h.people, color);
-    let Some(look) = cx.game.lent(thing) else { return Kind::House { pics: usual } };
+    let look = match cx.game.lent(thing) {
+        Some(look) => look,
+        // The people of the game itself never had it, but it stands on the map.
+        None if usual.is_empty() => 0,
+        None => return Kind::House { pics: usual },
+    };
+    if usual.is_empty() {
+        return Kind::House { pics: vec![Pic::Lent { look, thing, w: 130, h: 112 }] };
+    }
     // As large as the usual picture.
     let all = usual.iter().fold(Rect::default(), |all, pic| {
         let s = cx.look.size(*pic);

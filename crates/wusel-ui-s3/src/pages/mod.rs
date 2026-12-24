@@ -169,9 +169,17 @@ impl Ctx<'_> {
         own.unwrap_or_else(|| self.t(usual))
     }
 
-    /// The button in the building menus.
+    /// The button in the building menus. For a building that the people of the game itself never
+    /// had, it is made from what stands on the map, so that a new drawing has its button at once.
     pub fn house_pic(&self, house: House, people: People) -> Pic {
-        self.of_player(self.pic(house.icon(people)), Thing::House(house.0, people, self.color()))
+        let thing = Thing::HouseButton(house.0, people, self.color());
+        match house.icon(people) {
+            Some(icon) => self.of_player(self.pic(icon), thing),
+            None => {
+                let (w, h) = [(36, 34), (48, 44), (60, 54)][self.size as usize];
+                Pic::Lent { look: self.game.lent(thing).unwrap_or(0), thing, w, h }
+            }
+        }
     }
 
     pub fn settler_pic(&self, kind: Settler, people: People) -> Pic {

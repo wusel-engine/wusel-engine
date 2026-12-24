@@ -32,13 +32,13 @@ impl House {
         }
     }
 
-    /// The button in the building menus.
-    pub fn icon(self, people: People) -> PictureRef {
+    /// The button in the building menus. `None`: the game has none, as the people never built it.
+    pub fn icon(self, people: People) -> Option<PictureRef> {
         match (self.0, people) {
             // These two are mixed up in JSettlers' table.
-            (Building::Hospital, People::Egyptian) => pic(24, 87),
-            (Building::Dockyard, People::Egyptian) => pic(24, 84),
-            (b, _) => contents::building(people, b).map_or(ui::PLACE_DOCK, |b| b.icon),
+            (Building::Hospital, People::Egyptian) => Some(pic(24, 87)),
+            (Building::Dockyard, People::Egyptian) => Some(pic(24, 84)),
+            (b, _) => contents::building(people, b).map(|b| b.icon),
         }
     }
 
@@ -407,6 +407,7 @@ mod tests {
             known.for_each(|h| assert!(seen.contains(&h), "{people:?} {h:?}"));
             let icons: HashSet<_> = seen.iter().map(|h| h.icon(people)).collect();
             assert_eq!(icons.len(), seen.len(), "{people:?}: two buildings with one picture");
+            assert!(!icons.contains(&None), "{people:?}: a building without a picture");
             let names: HashSet<_> = seen.iter().map(|h| h.name(people)).collect();
             assert_eq!(names.len(), seen.len());
         }

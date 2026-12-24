@@ -77,6 +77,8 @@ pub enum Pic {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Thing {
     House(Building, People, Color),
+    /// The same as the buttons of the building menus show it: small, with a dark rim.
+    HouseButton(Building, People, Color),
     Settler(Settler, People, Color),
     Good(Good),
 }

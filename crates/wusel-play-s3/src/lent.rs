@@ -8,13 +8,13 @@ use wusel_formats_s3::contents::{Action, Direction, Good, Settler};
 use wusel_formats_s3::picture::Picture;
 use wusel_ui_s3::art::Lender;
 use wusel_ui_s3::look::Thing;
-use wusel_view_s3::compose::fitted;
+use wusel_view_s3::compose::{fitted, on_button};
 use wusel_view_s3::look::{BuildingInfo, Group, Look, Parts, SettlerInfo};
 
 /// Which of the looks that a player has shows the thing.
 pub fn group(thing: Thing) -> Group {
     match thing {
-        Thing::House(..) => Group::Buildings,
+        Thing::House(..) | Thing::HouseButton(..) => Group::Buildings,
         Thing::Settler(..) => Group::Settlers,
         Thing::Good(_) => Group::Goods,
     }
@@ -31,7 +31,7 @@ pub fn lender(looks: Vec<Arc<dyn Look>>) -> Lender {
 fn picture(look: &dyn Look, thing: Thing, width: u32, height: u32) -> Option<Picture> {
     let mut parts = Parts::default();
     let (shown, color) = match thing {
-        Thing::House(kind, people, color) => {
+        Thing::House(kind, people, color) | Thing::HouseButton(kind, people, color) => {
             (look.building(&BuildingInfo::new(kind, people), Default::default(), &mut parts), color)
         }
         Thing::Settler(kind, people, color) => {
@@ -42,5 +42,6 @@ fn picture(look: &dyn Look, thing: Thing, width: u32, height: u32) -> Option<Pic
         }
         Thing::Good(good) => (look.stack(good, 1, &mut parts), [255; 3]),
     };
-    shown.then(|| fitted(look, &parts, color, width, height)).flatten()
+    let make = if matches!(thing, Thing::HouseButton(..)) { on_button } else { fitted };
+    shown.then(|| make(look, &parts, color, width, height)).flatten()
 }
