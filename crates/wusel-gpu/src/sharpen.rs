@@ -88,7 +88,7 @@ mod tests {
             };
             // columns of one colour each
             for (x, &shade) in shades.iter().enumerate() {
-                let light = (f64::from(shade) / 255.0).powf(2.2);
+                let light = ((f64::from(shade) / 255.0 + 0.055) / 1.055).powf(2.4);
                 let mut paint = Upscale::new(&gpu, format);
                 let dot = paint.target(&gpu, (1, 1));
                 let mut enc = gpu.device.create_command_encoder(&Default::default());

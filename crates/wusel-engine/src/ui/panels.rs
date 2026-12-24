@@ -2190,7 +2190,7 @@ impl Ui {
                             _ => crate::options::label(o, v),
                         };
                         let text = format!("{}: {shown}", tr!(&o.name_key()));
-                        self.extras.push(Extra::local([x, top, 186.0, 26.0], text, act));
+                        self.extras.push(Extra::local([x, top, 176.0, 26.0], text, act));
                         top += 30.0;
                     }
                 } else {
