@@ -74,6 +74,10 @@ impl Desk {
             let id = self.menu.world.campaigns.first().map_or(String::new(), |_| "s4:dark".into());
             self.menu.open_campaign(&mut self.ui, &id);
         } else if kind != "start" {
+            if kind == "welcome" {
+                // as on a first start: nobody has a preset of their own yet
+                self.menu.world.preset = 2;
+            }
             self.menu.open(&mut self.ui, kind);
         }
         self.wait(1.0);
