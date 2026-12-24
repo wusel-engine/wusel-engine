@@ -19,7 +19,7 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, in_order, short_list, working};
+use wusel_options::{BUILTIN, former, in_order, short_list, working};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -156,7 +156,7 @@ impl Menu {
 
     /// What people call it.
     pub(crate) fn preset_name(&self, p: &Preset) -> String {
-        match working(&p.id) {
+        match working(&p.id).or_else(|| former(&p.id)) {
             _ if p.built_in => self.t(&format!("preset-{}", p.id)),
             Some(base) => self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]),
             None => p.name.clone(),

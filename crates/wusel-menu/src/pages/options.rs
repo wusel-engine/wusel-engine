@@ -144,6 +144,10 @@ impl Menu {
         let Some(p) = self.own_preset(ui) else { return };
         self.world.presets[p].set(&self.world.options[n], value);
         self.save_preset(p);
+        // (whoever pulls a slider comes past the usual value)
+        if !matches!(self.world.options[n].kind, OptKind::Amount { .. }) {
+            self.tidy_preset();
+        }
     }
 
     /// Back to what the preset is based on; `*`: everything.
@@ -156,6 +160,7 @@ impl Menu {
             }
         }
         self.save_preset(n);
+        self.tidy_preset();
     }
 
     // ---- the page ----
@@ -297,8 +302,19 @@ impl Menu {
         if !self.world.news.is_empty() {
             more.push(self.small("news", "news-all", None));
         }
-        if self.world.presets.get(self.world.preset).is_some_and(|p| !p.built_in) && self.world.preset_fixed.is_none() {
-            more.push(self.small("reset", "reset-options", None));
+        if let Some(own) = self.world.presets.get(self.world.preset).filter(|p| !p.built_in && self.world.preset_fixed.is_none()) {
+            let reset = self.small("reset", "reset-options", None);
+            more.push(match wusel_options::working(&own.id) {
+                // the one thing to do about something that was only changed: it stands first
+                Some(base) => {
+                    let name = self.tw("reset-to", &[("name", &self.t(&format!("preset-{}", wusel_options::BUILTIN[base])))]);
+                    Item { name: name.into(), sign: Some(Sign::Undo), help: self.t("reset-to-help").into(), ..reset }
+                }
+                None => reset,
+            });
+            if wusel_options::working(&own.id).is_some() {
+                more.rotate_right(1);
+            }
         }
         p.with("more", self.small_items("options-more", more))
             .with("help", Body::Explain(3))
@@ -322,6 +338,7 @@ impl Menu {
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
+            (What::Press, "reset") if self.changes_built_in() => self.reset_to_built_in(ui),
             (What::Press, "reset") => {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));

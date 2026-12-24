@@ -69,6 +69,13 @@ pub fn working(id: &str) -> Option<usize> {
 
 static NO_CHANGES: Changes = Changes(BTreeMap::new());
 
+/// Of which built-in one a deleted preset was the changed version: its id is the one it had, a dash
+/// and a number.
+pub fn former(id: &str) -> Option<usize> {
+    let (was, _) = id.rsplit_once('-').filter(|_| working(id).is_none())?;
+    working(was)
+}
+
 impl Preset {
     pub fn builtin(i: usize) -> Preset {
         let i = i.min(RECOMMENDED);
@@ -157,6 +164,11 @@ impl Preset {
             }
         }
         all
+    }
+
+    /// The same as the built-in one it was made from.
+    pub fn is_unchanged(&self) -> bool {
+        self.kept == Kept::default() && self.differences(&Preset::builtin(self.base)).is_empty()
     }
 
     /// Is a match of these games the same with the rules of `other`? With a

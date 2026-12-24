@@ -415,6 +415,12 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         p = store().working_copy(&p, &changed_title(p.base))?;
     }
     p.set(o, v);
+    if wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        // all that was changed is as it was: nobody needs another preset for that
+        _ = store().forget(&p.id);
+        set_active(Preset::builtin(p.base));
+        return Ok(());
+    }
     store().save(&p)?;
     set_active(p);
     Ok(())

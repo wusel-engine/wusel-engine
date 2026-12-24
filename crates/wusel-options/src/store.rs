@@ -111,7 +111,7 @@ impl Store {
         p.custom = true;
         p.id = crate::working_id(from.base);
         if self.path(&p.id).exists() {
-            self.delete_as(&p.id, &self.new_id(name))?;
+            self.delete_as(&p.id, &self.former_id(&p.id))?;
         }
         self.save(&p)?;
         Ok(p)
@@ -136,7 +136,11 @@ impl Store {
 
     /// It stays among the deleted ones for a while.
     pub fn delete(&self, id: &str) -> Result<()> {
-        self.delete_as(id, id)
+        match crate::working(id) {
+            // (there will be another one with this id)
+            Some(_) => self.delete_as(id, &self.former_id(id)),
+            None => self.delete_as(id, id),
+        }
     }
 
     /// The same, under another id: the old one is used again.
@@ -159,12 +163,13 @@ impl Store {
         fs::remove_file(self.path(id))
     }
 
-    /// Bring a deleted one back.
-    pub fn restore(&self, id: &str) -> Result<()> {
-        if !valid_id(id) || self.path(id).exists() {
+    /// Bring a deleted one back, under another id if that is another one: what was a changed version of
+    /// a built-in preset is that again ([`crate::former`]).
+    pub fn restore_as(&self, id: &str, new: &str) -> Result<()> {
+        if ![id, new].into_iter().all(valid_id) || self.path(new).exists() {
             return Err(Error::other("there is one with this id"));
         }
-        fs::rename(self.deleted_dir().join(format!("{id}.json")), self.path(id))
+        fs::rename(self.deleted_dir().join(format!("{id}.json")), self.path(new))
     }
 
     /// Whatever cannot be read is as if nobody had done anything.
@@ -204,14 +209,21 @@ impl Store {
         if slug.is_empty() {
             slug = "preset".into();
         }
-        let taken = |id: &str| self.path(id).exists() || self.deleted_dir().join(format!("{id}.json")).exists();
-        let mut id = format!("my-{slug}");
-        let mut n = 2;
-        while taken(&id) {
-            id = format!("my-{slug}-{n}");
-            n += 1;
-        }
-        id
+        let first = format!("my-{slug}");
+        if self.is_taken(&first) { self.numbered(&first) } else { first }
+    }
+
+    fn is_taken(&self, id: &str) -> bool {
+        self.path(id).exists() || self.deleted_dir().join(format!("{id}.json")).exists()
+    }
+
+    fn numbered(&self, id: &str) -> String {
+        (2..).map(|n| format!("{id}-{n}")).find(|id| !self.is_taken(id)).unwrap_or_default()
+    }
+
+    /// For the changed version of a built-in preset that is deleted.
+    fn former_id(&self, id: &str) -> String {
+        self.numbered(id)
     }
 }
 

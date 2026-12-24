@@ -129,6 +129,15 @@ fn what_is_shown_is_taken() {
     d.wait(0.5);
     assert_eq!(d.menu.page(), "free");
     assert!(d.reads(&taken), "{taken}");
+    // the buttons beside the presets are about the one people are at, too
+    d.show("presets");
+    d.wait(0.5);
+    let first = named(&d).0;
+    d.push(1, B::Up);
+    d.wait(0.5);
+    let (shown, taken) = named(&d);
+    assert_eq!(shown, taken);
+    assert_ne!(first, taken, "another preset");
 
     let mut d = desk(sample::full());
     d.show("maps");
@@ -348,7 +357,21 @@ fn an_option_belongs_to_a_preset() {
     let w = &d.menu.world;
     assert_eq!((w.presets.len(), w.preset, w.deleted.len()), (4, 3, 1));
     assert!(w.presets[3].values.contains_key("repeat") && !w.presets[3].values.contains_key("hd"));
-    assert!(w.deleted[0].values.contains_key("hd") && w.deleted[0].id.starts_with("own-"));
+    assert!(w.deleted[0].values.contains_key("hd") && w.deleted[0].id.starts_with("changed-vanilla-plus-"));
+    // brought back it is the changed version again: there is never a second one
+    d.show("presets");
+    let tabs = match d.menu.shown().part("tabs") {
+        Some(Body::Pick(k)) => k.names.len(),
+        _ => 0,
+    };
+    // (the last one: what was deleted)
+    d.say("which", What::Choose(tabs - 1));
+    assert_eq!(rows(&d), ["Vanilla+, changed"]);
+    d.say("restore", What::Press);
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.deleted.len(), w.presets[3].id.as_str()), (4, 1, "changed-vanilla-plus"));
+    assert!(w.presets[3].values.contains_key("hd") && w.deleted[0].values.contains_key("repeat"));
+    d.show("options");
     // with a name it is a preset like any other, and the next change makes a new copy
     d.show("presets");
     other(&mut d, RENAME);
@@ -359,6 +382,23 @@ fn an_option_belongs_to_a_preset() {
     let w = &d.menu.world;
     let ids: Vec<(&str, &str)> = w.presets[3..].iter().map(|p| (p.name.as_str(), if p.id.starts_with("own-") { "own" } else { p.id.as_str() })).collect();
     assert_eq!(ids, [("Quick ones", "own"), ("Vanilla+, changed", "changed-vanilla-plus")]);
+    // whoever takes the change back has the built-in one again
+    let gone = w.deleted.len();
+    d.say("opt:hd", What::Switch(true));
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.preset, w.deleted.len()), (4, 1, gone));
+    // and there is one way back for all changes at once, which can be undone
+    d.say("opt:hd", What::Switch(false));
+    d.say("opt:repeat", What::Switch(false));
+    assert_eq!(d.menu.world.presets[d.menu.world.preset].values.len(), 2);
+    d.say("reset", What::Press);
+    let w = &d.menu.world;
+    assert!(!d.ui.is_open("message"));
+    assert_eq!((w.presets.len(), w.preset, w.deleted.len()), (4, 1, gone + 1));
+    d.show("presets");
+    d.say("undo", What::Press);
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.presets[w.preset].values.len(), w.deleted.len()), (5, 2, gone));
 }
 
 /// A name into the question that is open.
@@ -516,7 +556,7 @@ fn many_presets_at_once() {
     assert_eq!(d.asked(|o| matches!(o, Out::DeletePreset { kept: Some(_), .. })), found);
     d.click("undo");
     assert_eq!((count(&d), snow(&d), d.menu.world.deleted.len()), (before, found, 0));
-    assert_eq!(d.asked(|o| matches!(o, Out::RestorePreset(_))), found);
+    assert_eq!(d.asked(|o| matches!(o, Out::RestorePreset { .. })), found);
     // a whole group as one text
     d.show("presets");
     d.say("search", What::Text(String::new()));

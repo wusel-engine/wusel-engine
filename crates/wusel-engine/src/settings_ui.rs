@@ -294,7 +294,8 @@ impl SettingsScreen {
             self.status = tr!("settings-builtin-fixed");
             return Effect::None;
         }
-        if !self.confirm_delete {
+        // (what was only changed goes back to the built-in one, and can be brought back in the menu)
+        if !self.confirm_delete && wusel_options::working(&cur.id).is_none() {
             self.confirm_delete = true;
             self.status = tr!("settings-delete-confirm", name = cur.name.as_str());
             return Effect::None;
@@ -306,7 +307,7 @@ impl SettingsScreen {
         }
         // back to the built-in preset it came from
         let base = Preset::builtin(cur.base);
-        self.status = tr!("settings-deleted", name = cur.name.as_str(), base = title(&base).as_str());
+        self.status = tr!("settings-deleted", name = title(&cur).as_str(), base = title(&base).as_str());
         options::set_active(base);
         self.presets = options::at_hand();
         Effect::Display
@@ -520,7 +521,11 @@ impl SettingsScreen {
         } else {
             Self::button(p, COPY, &tr!("settings-copy"), inside(COPY, px, py), !forced);
             Self::button(p, RENAME, &tr!("settings-rename"), inside(RENAME, px, py), custom);
-            let del = if self.confirm_delete { tr!("settings-delete-really") } else { tr!("settings-delete") };
+            let del = match () {
+                _ if self.confirm_delete => tr!("settings-delete-really"),
+                _ if wusel_options::working(&active.id).is_some() => tr!("page-reset"),
+                _ => tr!("settings-delete"),
+            };
             Self::button(p, DELETE, &del, inside(DELETE, px, py), custom);
         }
 

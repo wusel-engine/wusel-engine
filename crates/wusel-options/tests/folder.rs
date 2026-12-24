@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 use wusel_options::store::KEPT_DAYS;
-use wusel_options::{EVERYDAY, Mark, OPTIONS, Preset, Store, clean_group, find, text, working, working_id};
+use wusel_options::{EVERYDAY, Mark, OPTIONS, Preset, Store, clean_group, find, former, text, working, working_id};
 
 struct Folder(Store);
 
@@ -79,9 +79,9 @@ fn deleted_and_back() {
     // its place is not taken by another of that name
     let q = f.0.add(Preset::own("Friday", 0)).unwrap();
     assert_ne!(p.id, q.id);
-    f.0.restore(&p.id).unwrap();
+    f.0.restore_as(&p.id, &p.id).unwrap();
     assert_eq!((f.0.load(&p.id), f.deleted().len(), f.ids().len()), (Some(p.clone()), 0, 2));
-    assert!(f.0.restore(&p.id).is_err() && f.0.restore("../x").is_err() && f.0.delete("vanilla").is_err());
+    assert!(f.0.restore_as(&p.id, &p.id).is_err() && f.0.restore_as("../x", "x").is_err() && f.0.delete("vanilla").is_err());
     // nobody wants the old ones back
     f.0.delete(&p.id).unwrap();
     f.0.delete(&q.id).unwrap();
@@ -111,6 +111,22 @@ fn one_working_copy_for_each() {
     let p = f.0.rename(&working_id(1), "Wide woods").unwrap();
     assert_eq!((p.id.as_str(), p.value(find("woodcutter_range").unwrap())), ("my-wide-woods", 12));
     assert_eq!(f.ids(), ["changed-vanilla", "my-wide-woods"]);
+    // whoever takes everything back has the built-in one again
+    let mut p = f.0.load(&working_id(0)).unwrap();
+    assert!(p.is_unchanged());
+    let o = find("woodcutter_range").unwrap();
+    p.set(o, 13);
+    assert!(!p.is_unchanged());
+    f.0.save(&p).unwrap();
+    let before = f.deleted().len();
+    f.0.delete(&p.id).unwrap();
+    assert_eq!((f.ids().len(), f.deleted().len()), (1, before + 1));
+    assert!(f.deleted().iter().all(|id| former(id).is_some() && working(id).is_none()), "{:?}", f.deleted());
+    assert_eq!(["changed-vanilla-plus", "changed-vanilla-plus-2", "changed-vanilla-3", "my-2"].map(former), [None, Some(1), Some(0), None]);
+    // and it is what it was when it comes back
+    let id = f.deleted().into_iter().find(|id| former(id) == Some(0)).unwrap();
+    f.0.restore_as(&id, &working_id(0)).unwrap();
+    assert!(!f.0.load(&working_id(0)).unwrap().is_unchanged());
 }
 
 #[test]

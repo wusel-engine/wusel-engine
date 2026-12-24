@@ -116,8 +116,8 @@ pub enum Out {
     /// Take it away, but keep it for some weeks with this id (nearly always its own). `None`: for ever,
     /// it goes on under another one.
     DeletePreset { id: String, kept: Option<String> },
-    /// Bring back what was deleted.
-    RestorePreset(String),
+    /// Bring back what was deleted, as `new`.
+    RestorePreset { id: String, new: String },
     /// Stars, groups and when they were used, of all presets that have any: this is all there is.
     KeepMarks(Vec<(String, Mark)>),
     /// The page `options` begins like this from now on ([`VIEWS`](crate::world::VIEWS)).

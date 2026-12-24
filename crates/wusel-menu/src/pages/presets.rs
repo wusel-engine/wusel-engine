@@ -19,7 +19,7 @@ use std::{
     hash::{Hash, Hasher},
 };
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, clean_group, clean_name, working, working_id};
+use wusel_options::{BUILTIN, clean_group, clean_name, former, working, working_id};
 use wusel_stats::Changes;
 use wusel_ui::{
     node::{Sign, id},
@@ -41,6 +41,8 @@ pub struct Shelf {
     /// The story says what is different from this one; empty: from what it was made from.
     pub compare: String,
     undo: Undo,
+    /// Who changes the built-in preset with this number was told where that is kept.
+    told: [bool; 3],
 }
 
 /// What was deleted last.
@@ -126,8 +128,12 @@ impl Menu {
     }
 
     fn free_id(&mut self) -> String {
+        self.new_id(|n| format!("own-{n:08x}"))
+    }
+
+    fn new_id(&mut self, of: impl Fn(u32) -> String) -> String {
         loop {
-            let id = format!("own-{:08x}", self.chance() as u32);
+            let id = of(self.chance() as u32);
             if !self.world.presets.iter().chain(&self.world.deleted).any(|p| p.id == id) {
                 return id;
             }
@@ -167,8 +173,36 @@ impl Menu {
         // nobody can use what is not saved yet
         self.save_preset(n);
         self.use_preset(n);
-        ui.notify(&self.tw("preset-now-own", &[("name", &name)]), 4.0);
+        // (once is enough)
+        if !std::mem::replace(&mut self.at.presets.told[base], true) {
+            ui.notify(&self.tw("preset-now-own", &[("name", &name)]), 4.0);
+        }
         Some(n)
+    }
+
+    /// What counts now is a changed version of a built-in preset, without a name of its own.
+    pub(crate) fn changes_built_in(&self) -> bool {
+        self.world.preset_fixed.is_none() && self.world.presets.get(self.world.preset).is_some_and(|p| working(&p.id).is_some())
+    }
+
+    /// It goes, and the built-in one counts again. What was changed can be brought back.
+    pub(crate) fn reset_to_built_in(&mut self, ui: &mut Ui) {
+        let Some(p) = self.world.presets.get(self.world.preset).filter(|_| self.changes_built_in()) else { return };
+        let id = p.id.clone();
+        let gone = self.remove_presets(&[id], true);
+        self.at.presets.undo = Undo { used: gone.first().cloned(), ids: gone };
+        if let Some(p) = self.world.presets.get(self.world.preset) {
+            ui.notify(&self.tw("preset-was-reset", &[("name", &self.preset_name(p))]), 4.0);
+        }
+    }
+
+    /// Everything in it is as in the built-in one again: nobody needs another preset for that.
+    pub(crate) fn tidy_preset(&mut self) {
+        let same = |p: &Preset| p.values.is_empty() && p.numbers.is_empty() && p.unknown.is_empty();
+        if self.changes_built_in() && same(&self.world.presets[self.world.preset]) {
+            let id = self.world.presets[self.world.preset].id.clone();
+            self.remove_presets(&[id], false);
+        }
     }
 
     pub(crate) fn save_preset(&mut self, n: usize) {
@@ -240,7 +274,8 @@ impl Menu {
             let id = p.id.clone();
             // (another one gets its id, and may be deleted as well)
             if working(&id).is_some() {
-                (p.name, p.id) = (self.preset_name(&p), self.free_id());
+                p.name = self.preset_name(&p);
+                p.id = self.new_id(|n| format!("{id}-{n:08x}"));
             }
             // what is not written yet is not worth writing now, except for coming back
             self.out(Out::DeletePreset { id, kept: keep.then(|| p.id.clone()) });
@@ -282,13 +317,25 @@ impl Menu {
         let ids: HashSet<&String> = undo.ids.iter().collect();
         let (back, stay): (Vec<Preset>, Vec<Preset>) = std::mem::take(&mut self.world.deleted).into_iter().partition(|p| ids.contains(&p.id));
         self.world.deleted = stay;
-        let Some(first) = back.last().map(|p| p.id.clone()) else { return };
-        for p in back {
-            self.out(Out::RestorePreset(p.id.clone()));
+        let (mut first, mut used) = (None, None);
+        for mut p in back {
+            let old = p.id.clone();
+            // a changed version of a built-in one is that again: there is only one of each
+            if let Some(base) = former(&old) {
+                p.id = working_id(base);
+                p.facts.forget();
+                self.remove_presets(&[p.id.clone()], true);
+            }
+            if undo.used.as_ref() == Some(&old) {
+                used = Some(p.id.clone());
+            }
+            first = Some(p.id.clone());
+            self.out(Out::RestorePreset { id: old, new: p.id.clone() });
             self.world.presets.push(p);
         }
+        let Some(first) = first else { return };
         self.keep_marks();
-        if let Some(n) = undo.used.and_then(|id| self.preset_at(&id)) {
+        if let Some(n) = used.and_then(|id| self.preset_at(&id)) {
             self.use_preset(n);
         }
         self.show_presets(ui, &first);

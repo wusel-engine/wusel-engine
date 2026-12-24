@@ -162,8 +162,8 @@ impl Home {
                     self.error(&e.to_string());
                 }
             }
-            Out::RestorePreset(id) => {
-                if let Err(e) = options::store().restore(&id) {
+            Out::RestorePreset { id, new } => {
+                if let Err(e) = options::store().restore_as(&id, &new) {
                     self.error(&e.to_string());
                 }
             }

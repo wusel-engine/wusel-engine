@@ -359,8 +359,12 @@ impl Menu {
         }
         let Some(p) = self.own_preset(ui) else { return };
         let all = &mut self.world.presets[p].numbers;
-        if new.is_empty() { _ = all.remove(&game) } else { _ = all.insert(game, new) }
+        let back = new.is_empty();
+        if back { _ = all.remove(&game) } else { _ = all.insert(game, new) }
         self.save_preset(p);
+        if back {
+            self.tidy_preset();
+        }
     }
 
     /// `None`: the original.
