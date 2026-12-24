@@ -79,6 +79,8 @@ pub struct App {
     pub game: usize,
     pub tab: usize,
     pub preset: usize,
+    /// The name of the preset opens something.
+    pub opens: bool,
     pub search: String,
     pub values: HashMap<Id, f32>,
     pub waiting: Option<Id>,
@@ -102,6 +104,7 @@ impl App {
             game: 0,
             tab: 0,
             preset: 2,
+            opens: false,
             search: String::new(),
             values: HashMap::new(),
             waiting: None,
@@ -332,7 +335,8 @@ impl App {
         };
         let tabs = Pick { id: TABS, name: "".into(), names, at: self.tab, help: "".into(), tabs: true, key: None };
         let first = entries.iter().find(|e| !matches!(e.value, Value::Head)).map_or(SEARCH, |e| e.id);
-        Page::new("options", "options", w.get("options"))
+        let opens = if self.opens { vec![PRESET] } else { Vec::new() };
+        Page { opens, ..Page::new("options", "options", w.get("options")) }
             .back(w.get("menu-back"))
             .with("preset", Body::Pick(preset))
             .with("search", Body::Search { id: SEARCH, text: self.search.as_str().into(), hint: w.get("settings-search").into() })
