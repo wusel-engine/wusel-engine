@@ -913,7 +913,9 @@ impl Game {
                         ids: vec![id],
                         to,
                     });
-                } else if let Some(s) = self.entities.settler_mut(id) {
+                } else if self.entities.settler(id).is_some() {
+                    self.sent_on(id);
+                    let s = self.entities.settler_mut(id).unwrap();
                     s.activity = Activity::GoTo { to, enter: false };
                     s.walker.go(to, crate::walk::wflag::CLOSE_ENOUGH);
                     self.heed(id);

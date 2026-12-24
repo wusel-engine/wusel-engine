@@ -526,6 +526,10 @@ fn sent_again(g: &Game, ids: &[Id], to: Pos, every: u32, ticks: u32, order: &dyn
             assert!(way <= 1.0 / fastest(&g, id) + 1e-6, "{id} jumps {way} fields at tick {t} (order every {every})");
             *at = now;
         }
+        if t % 10 == 0 && ids.len() == 1 {
+            let e = g.entities.get(ids[0]).unwrap();
+            print!("{},{}{} ", e.pos.x, e.pos.y, g.unit(ids[0]).map_or("", |u| if u.target != 0 || u.attack_until != 0 { "!" } else { "" }));
+        }
     }
     ids.iter().map(|&id| g.entities.get(id).unwrap().pos.dist(to)).collect()
 }
@@ -549,6 +553,8 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
     run(&mut g, 60);
     let groups = one_of_each.into_iter().chain([soldiers]);
     let groups = groups.map(|ids| (ids, 0)).chain(specialists.into_iter().map(|ids| (ids, 1))).chain([(vec![machine], 2)]);
+    // (everybody first, then what went wrong: which of them says why)
+    let mut wrong = Vec::new();
     for (ids, kind) in groups {
         let order = |to: Pos| match (ids.clone(), kind) {
             (ids, 0) => Command::MoveUnits { player: 1, ids, to, flags: 0 },
@@ -562,10 +568,14 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
         assert!(way > 8.0, "they went {way} fields");
         for every in [1, 2, 3, 5, 11] {
             let again = sent_again(&g, &ids, to, every, ticks, &order);
-            println!("{ids:?} every {every}: {once:?} {again:?}");
-            assert!((mean(&again) - mean(&once)).abs() <= 1.5, "{ids:?} every {every}: {once:?} {again:?}");
+            let line = format!("{ids:?} every {every}: {once:?} {again:?}");
+            println!("{line}");
+            if (mean(&again) - mean(&once)).abs() > 1.5 {
+                wrong.push(line);
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

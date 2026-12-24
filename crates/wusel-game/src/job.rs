@@ -108,6 +108,15 @@ impl Game {
         }
     }
 
+    /// A settler's way ends here: he is sent somewhere else ([`crate::walk::Walker::again`]).
+    pub(crate) fn sent_on(&mut self, id: Id) {
+        let Some(e) = self.entities.get_mut(id) else { return };
+        let pos = e.pos;
+        if let Kind::Settler(s) = &mut e.kind {
+            s.walker.again(pos);
+        }
+    }
+
     /// Where somebody may walk: workers on their own land only.
     fn walker_kind(&self, id: Id) -> WalkerKind {
         let owner = self.entities.get(id).map_or(0, |e| e.owner);

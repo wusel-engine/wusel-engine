@@ -342,9 +342,7 @@ impl Game {
             u.chasing = false;
         }
         self.break_blow(unit);
-        if let Some(s) = self.entities.settler_mut(unit) {
-            s.walker.stop();
-        }
+        self.sent_on(unit);
         if self.unit(unit).is_some_and(|u| u.attack_until == 0) {
             self.heed(unit);
         }

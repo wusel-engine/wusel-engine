@@ -176,9 +176,7 @@ impl Game {
             u.chasing = false;
             u.next_full = tick;
             self.break_blow(m);
-            if let Some(s) = self.entities.settler_mut(m) {
-                s.walker.stop();
-            }
+            self.sent_on(m);
             if !attacking {
                 self.heed(m);
             }

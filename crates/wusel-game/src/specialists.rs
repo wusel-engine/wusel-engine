@@ -201,9 +201,9 @@ impl Game {
                 },
             );
             let walks = self.step_left(id).is_some();
+            self.sent_on(id);
             let s = self.entities.settler_mut(id).unwrap();
             s.activity = Activity::Specialist;
-            s.walker.stop();
             if !walks {
                 s.anim = 0;
             }
