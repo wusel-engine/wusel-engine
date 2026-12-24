@@ -200,6 +200,9 @@ impl Chisel {
         let sheet = id(&file_name(folk, "sheet"));
         let mut plates: HashMap<_, _> = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), ((s.at.w, s.at.h), s.out))).collect();
         if let Some(t) = spot("tab.hot") {
+            if let Some(s) = plates.get_mut(&id("stone:field")) {
+                s.0.1 = crate::sheet::STRIP as f32;
+            }
             plates.insert(id("stone:switch"), ((t.at.w.min(crate::sheet::SWITCH as f32), t.at.h), t.out));
         }
         Chisel {

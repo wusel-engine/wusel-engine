@@ -145,6 +145,52 @@ fn narrower(i: &Image, w: u32) -> Image {
     Image { w, h: i.h, rgba }
 }
 
+/// How high the plate behind signs and short lists is made: over a land there
+/// are lists of many lines on it.
+pub const STRIP: u32 = 440;
+
+/// A low plate made higher: its rim goes on, and inside is stone from a large
+/// one, as light as its own. `edge`: how wide the rim is.
+fn higher(i: &Image, wall: &Image, edge: u32, h: u32) -> Image {
+    /// Pixels in which one stone goes over into the other.
+    const OVER: f32 = 14.0;
+    let from = 80;
+    if i.h >= h || i.h <= 2 * edge || i.w <= 2 * edge || wall.w < i.w + from || wall.h < h + from {
+        return Image { w: i.w, h: i.h, rgba: i.rgba.clone() };
+    }
+    let own = |x: u32, y: u32| &i.rgba[((y * i.w + x) * 4) as usize..][..4];
+    let other = |x: u32, y: u32| &wall.rgba[(((y + from) * wall.w + x + from) * 4) as usize..][..4];
+    let mean = |of: &dyn Fn(u32, u32) -> [f32; 3], (w, h): (u32, u32)| {
+        let sum = (edge..h - edge).flat_map(|y| (edge..w - edge).map(move |x| (x, y))).map(|(x, y)| of(x, y)).fold([0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+        sum.map(|v| v / ((w - 2 * edge) * (h - 2 * edge)) as f32)
+    };
+    let three = |p: &[u8]| [p[0] as f32, p[1] as f32, p[2] as f32];
+    let (a, b) = (mean(&|x, y| three(own(x, y)), (i.w, i.h)), mean(&|x, y| three(other(x, y)), (i.w, h)));
+    let by: [f32; 3] = std::array::from_fn(|n| (a[n] / b[n].max(1.0)).clamp(0.7, 1.3));
+    let (half, inner) = (i.h / 2, i.h - 2 * edge);
+    let mut rgba = Vec::with_capacity((i.w * h * 4) as usize);
+    for y in 0..h {
+        let line = match y {
+            y if y < half => y,
+            y if y >= h - half => y + i.h - h,
+            // there and back again, so that no joint shows
+            y => {
+                let n = (y - half) % (2 * inner);
+                edge + if n < inner { n } else { 2 * inner - 1 - n }
+            }
+        };
+        for x in 0..i.w {
+            let p = own(x, line);
+            let deep = x.min(i.w - 1 - x).min(y).min(h - 1 - y);
+            let t = (deep.saturating_sub(edge) as f32 / OVER).min(1.0);
+            let q = three(other(x, y));
+            rgba.extend((0..3).map(|n| (p[n] as f32 * (1.0 - t) + q[n] * by[n] * t).min(255.0) as u8));
+            rgba.push(p[3]);
+        }
+    }
+    Image { w: i.w, h, rgba }
+}
+
 /// What the theme calls the picture of a plate; there are three rough stones.
 pub fn plate_name(piece: &str) -> String {
     let n = ["stone.a", "stone.b", "stone.c"].iter().position(|s| *s == piece);
@@ -160,6 +206,11 @@ pub fn pictures(folk: &Folk, table: &Table) -> Vec<(String, Image)> {
             out.extend(table.spots.iter().filter(|s| s.1.file == of).map(|(name, s)| (plate_name(name), cut(&all, s.at))));
             if let Some(field) = out.iter().find(|p| p.0 == "stone:tab.hot").map(|p| narrower(&p.1, SWITCH)) {
                 out.push(("stone:switch".into(), field));
+            }
+            let find = |name: &str| out.iter().position(|p| p.0 == name);
+            if let (Some(strip), Some(wall), Some(s)) = (find("stone:field"), find("stone:panel"), table.spots.get("field")) {
+                let edge = (18.0 * table.scale + s.out).ceil() as u32;
+                out[strip].1 = higher(&out[strip].1, &out[wall].1, edge, STRIP);
             }
         }
         Err(e) => eprintln!("the stones of the menu cannot be read: {e}"),
@@ -191,6 +242,18 @@ pub fn files(folk: &Folk) -> Vec<(String, Bytes)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is put together from others when the program starts.
+    #[test]
+    fn some_plates_are_made_here() {
+        for f in &FOLKS {
+            let all = pictures(f, &Table::read(f));
+            let size = |name: &str| all.iter().find(|p| p.0 == name).map(|p| (p.1.w, p.1.h, p.1.rgba.len() as u32 / 4)).unwrap();
+            let (strip, switch) = (size("stone:field"), size("stone:switch"));
+            assert_eq!((strip.1, strip.2), (STRIP, strip.0 * STRIP), "{}", f.name);
+            assert!(switch.0 == SWITCH && switch.1 <= 160 && switch.2 == switch.0 * switch.1, "{}: {switch:?}", f.name);
+        }
+    }
 
     /// Whatever the pages name is there for every people.
     #[test]

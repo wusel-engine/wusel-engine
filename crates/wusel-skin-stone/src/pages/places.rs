@@ -135,6 +135,10 @@ impl Build<'_> {
         let mut cols = ((room / (strips_w + 34.0)) as usize).max(1);
         // a word of a name is never cut
         let word = names.iter().flat_map(|n| n.split([' ', '\u{ad}'])).map(|t| self.skin.wide(t) * 27.5).fold(0.0, f32::max);
+        // no last row of one or two if fewer beside each other are not more rows
+        while cols > 3 && here.len() > cols && here.len().div_ceil(cols - 1) == here.len().div_ceil(cols) {
+            cols -= 1;
+        }
         while cols > 2 && most(cols) > 2 || cols > 1 && word > (room / cols as f32 - 34.0) * SEAT_NAME - 98.0 {
             cols -= 1;
         }
@@ -152,11 +156,18 @@ impl Build<'_> {
         let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 30.0).fold(0.0, f32::max);
         // rows in which nobody sits yet, or only somebody who watches, are lower: all twelve places on one screen
         let lines = most(cols).clamp(1, 3);
-        let sizes: Vec<(SeatSize, f32)> = here.chunks(cols).map(|r| match strips(r) {
-            Some(strips) => (SeatSize { lines, strips }, self.seat_h(SeatSize { lines, strips }).max(least)),
-            None => (SeatSize { lines, strips: 0 }, least),
-        }).collect();
-        let taken = sizes.iter().map(|s| s.1 + 4.0).sum::<f32>() + 14.0;
+        let sizes = |less: (f32, f32)| -> Vec<(SeatSize, f32)> {
+            let size = |strips: usize| SeatSize { lines, strips, less };
+            here.chunks(cols).map(|r| strips(r).map_or((size(0), least), |n| (size(n), self.seat_h(size(n)).max(least)))).collect()
+        };
+        let all = |s: &[(SeatSize, f32)]| s.iter().map(|s| s.1 + 4.0).sum::<f32>() + 14.0;
+        // a little less air if all of them can be seen at once then
+        let keys = here.iter().filter_map(|p| Seated::of(p, &table.columns)).any(|s| matches!(s.who, Some(Cell::Press { .. })));
+        let (mut sizes, close) = (sizes((0.0, 0.0)), sizes((if keys || lines > 1 { 0.0 } else { 22.0 }, 12.0)));
+        if all(&sizes) > body_h && all(&close) <= body_h {
+            sizes = close;
+        }
+        let taken = all(&sizes);
         let below = rules.filter(|_| afar.is_empty() && body_h - taken > 330.0).map(|n| left.remove(n));
         // (all rows of one grid are equally high)
         let mut inside = Vec::new();
@@ -266,11 +277,11 @@ impl Build<'_> {
 
     fn seat_h(&self, size: SeatSize) -> f32 {
         let line_h = 64.0f32.max(self.finger);
-        self.cloth_h(size) + size.strips as f32 * (line_h + 2.0) + 40.0
+        self.cloth_h(size) + size.strips as f32 * (line_h + 2.0) + 40.0 - size.less.1
     }
 
     fn cloth_h(&self, size: SeatSize) -> f32 {
-        (size.lines as f32 * 36.0 + 26.0).max(64.0f32.max(self.finger)) + 62.0
+        (size.lines as f32 * 36.0 + 26.0).max(64.0f32.max(self.finger)) + 62.0 - size.less.0
     }
 
     /// One place of a match as a plate with a cloth in the colour of whoever
@@ -295,7 +306,7 @@ impl Build<'_> {
             let words = column(words).gap(8.0).align(Align::Center, Align::Center).fill();
             return column(vec![words]).plate(Plate::Card).height(high);
         };
-        let ink = if ink_on(s.color) == WHITE { WHITE } else { DARK };
+        let ink = ink_of(s.color);
         let tone = if s.taken { Tone::Is(ink) } else { Tone::Ink };
         let mut mine = p.seat;
         let mut begins = |n: Node| if n.press { n.begins(mine.take()) } else { n };
@@ -368,6 +379,8 @@ struct SeatSize {
     lines: usize,
     /// Lines of tribe, team and so on.
     strips: usize,
+    /// How much lower the cloth and what is around it are than usual.
+    less: (f32, f32),
 }
 
 /// What the cells of a place say.

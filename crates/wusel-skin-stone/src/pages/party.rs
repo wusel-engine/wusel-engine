@@ -174,7 +174,7 @@ impl Build<'_> {
     /// The colour of a person, and letters on it.
     fn paint(&self, g: &Guest) -> (Color, Color) {
         let c = g.color(&self.skin.theme);
-        (c, if ink_on(c) == WHITE { WHITE } else { DARK })
+        (c, ink_of(c))
     }
 
     /// One cloth for everybody: who came first and how many there are, and

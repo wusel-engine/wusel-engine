@@ -18,7 +18,7 @@ use wusel_ui::{
     page::*,
     screen::Room,
     skin,
-    theme::{Plate, Role, ink_on},
+    theme::{Plate, Role, contrast},
 };
 
 /// Least height of a stone of its own.
@@ -27,6 +27,13 @@ const BLOCK: f32 = 76.0;
 const LINE_H: f32 = 34.0;
 /// Dark letters, and those on dark ground.
 const DARK: Color = [0x2a, 0x0c, 0x08, 255];
+
+/// What is written on a cloth or a disc of this colour, which is a little
+/// darker than the colour itself because of its folds and shadows.
+fn ink_of(c: Color) -> Color {
+    let seen = [0, 1, 2, 3].map(|n| if n < 3 { (c[n] as f32 * 0.84) as u8 } else { 255 });
+    if contrast(WHITE, seen) >= contrast(DARK, seen) { WHITE } else { DARK }
+}
 
 pub fn arrange(skin: &Stone, page: &Page, room: &Room) -> Option<Node> {
     let b = Build { skin, page, w: room.w, h: room.h, finger: room.finger, room };
@@ -110,7 +117,7 @@ fn painted(i: &Item, inside: Node) -> Node {
 
 /// A glazed coin with a few letters, such as the number of a game.
 fn coin(text: &str, color: Color, size: f32) -> Node {
-    let ink = if ink_on(color) == WHITE { WHITE } else { DARK };
+    let ink = ink_of(color);
     let word = note(text).centered().tone(Tone::Is(ink)).width(Len::Units(size)).anchor(0.5, 0.5);
     stack(vec![tinted(piece("coin"), color), word]).width(Len::Units(size)).height(Len::Units(size))
 }
