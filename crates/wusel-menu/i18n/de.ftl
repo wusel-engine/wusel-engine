@@ -308,6 +308,7 @@ page-color-16 = Sand
 page-color-17 = Oliv
 page-color-18 = Dunkellila
 page-color-19 = Schwarz
+page-color-number = Farbe { $n }
 page-color-taken = Mit dieser Farbe spielt schon jemand.
 page-place = Platz { $n }
 page-place-sit = Hier spielen

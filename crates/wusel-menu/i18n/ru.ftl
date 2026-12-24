@@ -310,6 +310,7 @@ page-color-16 = Песочный
 page-color-17 = Оливковый
 page-color-18 = Сливовый
 page-color-19 = Чёрный
+page-color-number = Цвет { $n }
 page-color-taken = Этим цветом уже кто-то играет.
 page-place = Место { $n }
 page-place-sit = Сесть сюда

@@ -10,6 +10,8 @@ use crate::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use wusel_catalog::Description;
+use wusel_formats::gfx::player_color;
+use wusel_match::setup::COLORS;
 use wusel_input::{action::Action, draw::Image};
 use wusel_ui::{
     draw::Pic,
@@ -214,8 +216,8 @@ impl Menu {
         if std::mem::replace(&mut self.colors, true) {
             return Vec::new();
         }
-        let plain = |c: &[u8; 3]| Image { w: 8, h: 8, rgba: [c[0], c[1], c[2], 255].repeat(64) };
-        PLAYER_COLORS.iter().enumerate().map(|(n, c)| (id(&format!("color:{n}")), plain(c))).collect()
+        let plain = |c: [u8; 3]| Image { w: 8, h: 8, rgba: [c[0], c[1], c[2], 255].repeat(64) };
+        (0..usize::from(COLORS)).map(|n| (id(&format!("color:{n}")), plain(player_color(n)))).collect()
     }
 
     // ---- pages ----
@@ -761,8 +763,7 @@ impl Menu {
 
 /// One of the players' colours.
 pub(crate) fn color(n: u8) -> [u8; 4] {
-    let c = PLAYER_COLORS[n as usize % PLAYER_COLORS.len()];
-    [c[0], c[1], c[2], 255]
+    let [r, g, b] = player_color(n.into());
+    [r, g, b, 255]
 }
 
-pub(crate) use wusel_formats::gfx::PLAYER_COLORS;

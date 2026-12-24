@@ -60,7 +60,7 @@ fn settlers_4() {
     let g = m.s4().unwrap();
     for n in 1..=m.players() {
         let at = first_house(&m, n).unwrap();
-        assert_eq!(g.world.owner_at(at.0.into(), at.1.into()), n, "player {n} at {at:?}");
+        assert_eq!(g.world.owner_at(wusel_game::grid::Pos::new(at.0.into(), at.1.into())), n, "player {n} at {at:?}");
     }
 }
 

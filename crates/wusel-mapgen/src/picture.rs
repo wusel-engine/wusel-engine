@@ -144,7 +144,7 @@ impl Preview {
                     if d > (r + 1) * (r + 1) || x < 0 || y < 0 || x >= p.width as i32 || y >= p.height as i32 {
                         continue;
                     }
-                    let c = if d > r * r { [0; 3] } else { split(PLAYERS[n % 8]) };
+                    let c = if d > r * r { [0; 3] } else { PLAYERS.get(n).map_or_else(|| wusel_players::color::color(n).map(i32::from), |c| split(*c)) };
                     let at = (y as usize * p.width + x as usize) * 3;
                     for k in 0..3 {
                         p.rgb[at + k] = c[k] as u8;

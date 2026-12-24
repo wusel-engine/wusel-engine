@@ -113,7 +113,7 @@ impl Table {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
         let Beside { files, texts, folder, mut who } = beside;
         for n in who.len()..state.players.len().saturating_sub(1) {
-            let color = wusel_view_wl::scene::COLORS[n % 16];
+            let color = wusel_view_wl::scene::color(n);
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
         }
         let view = View::new(gpu, format, files.clone(), state, &who.iter().map(|w| w.color).collect::<Vec<_>>())?;

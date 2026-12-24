@@ -7,6 +7,7 @@
 //! large, and the menus say so before. One thing is left that has an end: the number of a player
 //! is a byte in all stored states, orders and cells of the maps ([`MOST`]).
 
+pub mod color;
 mod set;
 
 pub use set::Players;

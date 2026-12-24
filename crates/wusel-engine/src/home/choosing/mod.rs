@@ -24,7 +24,7 @@ use stage::{Made, Stage};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wgpu::TextureView;
 use wusel_catalog::Layout;
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_gpu::layout::{Area, views};
 use wusel_input::action::{Action, Context};
 use wusel_input::hints::Hints;
@@ -167,7 +167,7 @@ fn people(setup: &Setup, machine: u32) -> Vec<&Person> {
 }
 
 fn color(setup: &Setup, player: u8) -> Color {
-    let [r, g, b] = PLAYER_COLORS[usize::from(setup.place(player).map_or(0, |p| p.color)) % PLAYER_COLORS.len()];
+    let [r, g, b] = player_color(setup.place(player).map_or(0, |p| p.color).into());
     [r, g, b, 255]
 }
 

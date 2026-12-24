@@ -9,9 +9,10 @@ use crate::{
     words::plain,
     world::*,
 };
+use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
     ai::{self, Cheat, Computer},
-    setup::{COLORS, Setup, Tribe, Wish},
+    setup::{Setup, Tribe, Wish},
 };
 use wusel_ui::{
     node::{Sign, id},
@@ -87,14 +88,22 @@ impl Menu {
         Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
     }
 
+    /// "Red"; from the twenty-first on they only have a number.
+    pub(crate) fn color_name(&self, color: u8) -> String {
+        if usize::from(color) < PLAYER_COLORS.len() {
+            return self.t(&format!("color-{color}"));
+        }
+        self.tw("color-number", &[("n", &(u32::from(color) + 1).to_string())])
+    }
+
     fn color_items(&self, s: &Setup, n: u8, name: &str) -> Items {
         let make = |c: u8| {
             // a colour somebody plays with stays theirs
             let theirs = (1..=s.places.len() as u8).any(|o| o != n && s.places[o as usize - 1].color == c && s.at(o).next().is_some());
-            let item = Item { rank: Rank::Small, pic: Some(id(&format!("color:{c}"))), ..Item::new(self.id(&format!("{name}:{c}")), &self.t(&format!("color-{c}"))) };
+            let item = Item { rank: Rank::Small, pic: Some(id(&format!("color:{c}"))), ..Item::new(self.id(&format!("{name}:{c}")), &self.color_name(c)) };
             if theirs { Item { locked: true, help: self.t("color-taken").into(), ..item } } else { item }
         };
-        Items { chosen: s.place(n).map(|p| p.color as usize), ..Items::new(name, (0..COLORS).map(make).collect()) }
+        Items { chosen: s.place(n).map(|p| p.color as usize), ..Items::new(name, (0..s.colors()).map(make).collect()) }
     }
 
     /// A short list next to a cell.

@@ -308,6 +308,7 @@ page-color-16 = 沙色
 page-color-17 = 橄榄色
 page-color-18 = 深紫
 page-color-19 = 黑色
+page-color-number = 颜色 { $n }
 page-color-taken = 已有人使用这个颜色。
 page-place = 位置 { $n }
 page-place-sit = 坐到这里

@@ -28,8 +28,9 @@ use wusel_s3::kinds::People as S3People;
 
 /// Most people of one machine: one screen shows no more views.
 pub const MAX_LOCAL: usize = 12;
-/// Colours to choose from (`wusel_formats::gfx::PLAYER_COLORS`).
-pub const COLORS: u8 = wusel_formats::gfx::PLAYER_COLORS.len() as u8;
+/// Numbers of colours (`wusel_formats::gfx::player_color`): one for everybody. How many of them
+/// people choose from tells [`Setup::colors`].
+pub const COLORS: u8 = crate::MOST_PLAYERS as u8;
 /// Names are cut to this many characters.
 const NAME: usize = 32;
 
@@ -780,6 +781,14 @@ impl Setup {
     fn own_place(&mut self, machine: u32, local: u8) -> Option<&mut Place> {
         let at = self.person(machine, local)?.place?;
         self.place_mut(at)
+    }
+
+    /// How many colours there are to choose from: all that have a name, and more if there are
+    /// more players.
+    pub fn colors(&self) -> u8 {
+        let named = wusel_formats::gfx::PLAYER_COLORS.len();
+        let worn = self.places.iter().map(|p| usize::from(p.color) + 1).max().unwrap_or(0);
+        named.max(self.places.len()).max(worn).min(COLORS.into()) as u8
     }
 
     /// Give `player` a colour. A colour has one owner: whoever had it takes

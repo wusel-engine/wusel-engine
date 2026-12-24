@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
@@ -448,9 +448,9 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let n = m.color(player) as usize % PLAYER_COLORS.len();
+    let n = usize::from(m.color(player));
     let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
-    let color = own.map_or(PLAYER_COLORS[n], |c| c.1);
+    let color = own.map_or_else(|| player_color(n), |c| c.1);
     Who { name, color, ping: None }
 }
 

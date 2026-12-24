@@ -3,7 +3,7 @@
 //! What there is to choose from: terrains, trees, buildings … of each game, with colours and
 //! small pictures for the lists.
 
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_s3::map::types::map_object;
 use wusel_input::draw::Image;
@@ -20,7 +20,7 @@ use crate::words::word_and_number;
 pub fn owner_color(owner: u8) -> [u8; 3] {
     match owner {
         0 => [170; 3],
-        n => PLAYER_COLORS[(n as usize - 1) % PLAYER_COLORS.len()],
+        n => player_color(usize::from(n) - 1),
     }
 }
 

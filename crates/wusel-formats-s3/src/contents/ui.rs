@@ -18,10 +18,10 @@ pub const PLAYER_COLORS: [u32; 32] = [
     0xA3C503, 0x64B3B9, 0xB3F6FB, 0x8E592B, 0x8E882B, 0xD9E0FF, 0xD4D4D4, 0xFF578F,
 ];
 
-/// Red, green, blue of a player (numbers from 32 on start again).
-pub const fn player_color(player: u8) -> [u8; 3] {
-    let [_, r, g, b] = PLAYER_COLORS[player as usize % 32].to_be_bytes();
-    [r, g, b]
+/// Red, green, blue of a player; from number 32 on those that all games share.
+pub fn player_color(player: u8) -> [u8; 3] {
+    let player = usize::from(player);
+    PLAYER_COLORS.get(player).map_or_else(|| wusel_players::color::color(player), |c| [16, 8, 0].map(|bits| (c >> bits) as u8))
 }
 
 /// A button with its normal and its pressed or selected picture.
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn tables() {
         assert_eq!(player_color(0), [0xf7, 0x10, 0]);
-        assert_eq!(player_color(32), player_color(0));
+        assert_ne!(player_color(32), player_color(0));
         assert_eq!(
             settler_icon(People::Asian, Settler::Bearer),
             Some(PictureRef::gui(34, 138))

@@ -1474,7 +1474,7 @@ impl Scene {
         let target = if id == 0 { 0 } else { g.trade_target(id) };
         let key = match target {
             0 => (0, 0, 0),
-            t => (id as u32, t as u32, g.tick / 256),
+            t => (id, t, g.tick / 256),
         };
         if key != self.trade_route.0 {
             let way = if target == 0 { Vec::new() } else { g.trade_route(id) };

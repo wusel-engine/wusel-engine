@@ -4709,6 +4709,7 @@ dependencies = [
  "thiserror 2.0.21",
  "winreg",
  "wusel-lzhl",
+ "wusel-players",
 ]
 
 [[package]]
@@ -4746,6 +4747,7 @@ version = "0.4.0"
 dependencies = [
  "png",
  "thiserror 2.0.21",
+ "wusel-players",
 ]
 
 [[package]]
@@ -4915,6 +4917,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-map",
+ "wusel-players",
  "wusel-share",
 ]
 
@@ -5289,6 +5292,7 @@ dependencies = [
  "wgpu",
  "wusel-formats-wl",
  "wusel-gpu",
+ "wusel-players",
  "wusel-s2",
  "wusel-wl",
 ]

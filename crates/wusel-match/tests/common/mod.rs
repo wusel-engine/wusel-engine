@@ -34,7 +34,7 @@ fn largest(folder: &Path) -> Option<MapData> {
             if p.extension().is_some_and(|e| e == "wmf") {
                 let Ok(map) = MapData::open(GameId::Wl, &p) else { continue };
                 let MapData::Wl(m) = &map else { continue };
-                let size = u64::from(m.width) * u64::from(m.height);
+                let size = u64::from(m.info.width) * u64::from(m.info.height);
                 if best.as_ref().is_none_or(|b| b.0 < size) {
                     best = Some((size, map));
                 }

@@ -525,5 +525,5 @@ impl Menu {
 
 /// The plain picture of a player's colour (`Menu::take_pictures`).
 fn plate(n: u8) -> wusel_ui::draw::Pic {
-    wusel_ui::node::id(&format!("color:{}", usize::from(n) % crate::menu::PLAYER_COLORS.len()))
+    wusel_ui::node::id(&format!("color:{}", n % wusel_match::setup::COLORS))
 }

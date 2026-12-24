@@ -82,7 +82,7 @@ pub(super) enum Local {
     /// Switch the vehicle panel view (0 list, 1 cargo).
     VehView(u8),
     /// Pick the trade destination of this building on the map.
-    TradePick(u16),
+    TradePick(Id),
 }
 
 impl Extra {
@@ -160,7 +160,7 @@ pub enum Context {
     None,
     /// A building (entity id) — site or finished.
     Building {
-        id: u16,
+        id: Id,
     },
     /// Selected units (container 45).
     Units,
@@ -225,7 +225,7 @@ pub struct Ui {
     /// Whose pages are those of the Dark Tribe (`dark.rs`).
     dark: bool,
     pub text: TextRenderer,
-    pub selected_building: Option<Id>,
+    pub selected_building: Option<u16>,
     pub context: Context,
     /// Set-working-area mode: the next map click moves this building's area.
     pub work_area: Option<Id>,
@@ -714,7 +714,7 @@ impl Ui {
     }
 
     /// Show the context panel of a building (filled by `update`).
-    pub fn show_building(&mut self, id: u16) {
+    pub fn show_building(&mut self, id: Id) {
         self.context = Context::Building { id };
         self.work_area = None;
         self.close_slot(3);

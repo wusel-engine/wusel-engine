@@ -211,7 +211,7 @@ impl Ui {
         let tower = g.mil.towers.get(&id);
         let wish = tower.map_or([0u8; 2], |t| t.wish);
         // per kind (0 ground/swordsmen, 1 top/bowmen): occupants in spot order
-        let mut inside: [Vec<(Id, i32)>; 2] = [Vec::new(), Vec::new()];
+        let mut inside: [Vec<(u16, i32)>; 2] = [Vec::new(), Vec::new()];
         let mut coming = [0usize; 2];
         if let Some(t) = tower {
             for (i, &sid) in t.slots.iter().enumerate() {

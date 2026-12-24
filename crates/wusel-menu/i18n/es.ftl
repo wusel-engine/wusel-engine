@@ -309,6 +309,7 @@ page-color-16 = Arena
 page-color-17 = Oliva
 page-color-18 = Morado
 page-color-19 = Negro
+page-color-number = Color { $n }
 page-color-taken = Alguien ya juega con este color.
 page-place = Plaza { $n }
 page-place-sit = Sentarse aquí

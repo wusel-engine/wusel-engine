@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
 use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order, Why, files};
@@ -371,7 +371,7 @@ impl Table for Screen {
     }
 }
 
-/// The original's own colours for the engine's twenty, by their number there. Lilac (17) has no like here.
+/// The original's own colours for the first twenty of the engine, by their number there. Lilac (17) has no like here.
 #[rustfmt::skip]
 const OWN_COLORS: [Option<u8>; 20] = [
     Some(0), Some(1), Some(3), Some(2), Some(6), Some(4), Some(5), Some(8), Some(14), Some(10),
@@ -385,9 +385,9 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let n = m.color(player) as usize % PLAYER_COLORS.len();
-    let own = OWN_COLORS[n].filter(|_| m.mixed().is_none());
-    let color = own.map_or(PLAYER_COLORS[n], wusel_formats_s3::contents::ui::player_color);
+    let n = usize::from(m.color(player));
+    let own = OWN_COLORS.get(n).copied().flatten().filter(|_| m.mixed().is_none());
+    let color = own.map_or_else(|| player_color(n), wusel_formats_s3::contents::ui::player_color);
     Who { name, color, human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
 }
 
