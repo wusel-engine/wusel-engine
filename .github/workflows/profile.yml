@@ -29,30 +29,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p wusel-match --example crowd --test threads
-      # (do matches go as they did with the program from before all of this?)
+      - run: cargo test --release -p wusel-net --no-run
+      # (what it takes to pack a match with 250 players)
       - run: |
-          mkdir -p out; git worktree add -q ../before 9d824737
-          (cd ../before && cargo build --release -p wusel-match --example crowd --target-dir ../built)
-          cp ../built/release/examples/crowd crowd-before; cp target/release/examples/crowd crowd-now
-          one() { # <game> <players> <ticks> <size>
-            for h in before now; do timeout 900 ./crowd-$h table $1 $2 $3 1 $4 $h-$1-$2.state > /dev/null 2>&1 & done; wait
-            if [ -s before-$1-$2.state ] && cmp before-$1-$2.state now-$1-$2.state; then echo "$1, $2 players, $3 ticks: the same ($(stat -c %s now-$1-$2.state) bytes)"; else echo "$1, $2 players, $3 ticks: DIFFERENT"; fi
-            rm -f *-$1-$2.state
-          }
-          (one s1 40 15000 512; one s2 40 15000 512; one s3 40 12000 768; one s3 100 4000 1024; one s3 250 1500 1536) | tee out/same.txt
+          mkdir -p out
+          for a in "s1 1024" "s2 1024" "s3 1536"; do set -- $a; timeout 900 target/release/examples/crowd $1 250 1500 $2 > out/pack-$1.txt 2>&1 & done; wait; tail -n 3 out/pack-*.txt
       - run: |
-          mkdir -p out; sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          cp target/release/examples/crowd out/; zstd -q -9 --rm out/crowd
-          one() { # <name> <game> <players> <ticks before> <ticks measured> <size>
-            n=$1; shift
-            timeout 600 perf record -q -e cpu-clock -F 499 --call-graph fp -o $n.data target/release/examples/crowd table "$@" $n.state > out/$n.txt 2>&1
-            perf report --comm crowd --no-inline -i $n.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.self
-            perf report --comm crowd --no-inline -i $n.data --children -g none --percent-limit 0.7 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.all
-          }
-          one s3 s3 250 600 200 1536 &
-          one s2 s2 250 1500 500 1024 &
-          one s1 s1 250 1500 500 1024 &
-          wait; ls -la out
+          mkdir -p out
+          for i in 1 2 3 4 5 6 7 8 9 10; do timeout 300 cargo test --release -p wusel-net --test state --test other_games 2>&1 | grep '^test \|panicked'; done | sort | uniq -c | tee out/net.txt
       - run: |
           for g in settlers_1 settlers_2 settlers_3; do
             (WUSEL_LONG=3 timeout 900 cargo test --release -p wusel-match --test threads -- $g --nocapture > out/threads-$g.txt 2>&1; echo "$g: $?" >> out/threads.txt) &

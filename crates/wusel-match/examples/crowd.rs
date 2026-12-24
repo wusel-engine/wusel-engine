@@ -86,5 +86,11 @@ fn main() {
         let t = Instant::now();
         let _ = m.quick_hash();
         println!("  match {:.1} MB, saved in {} ms, sum in {} ms, memory {} MB", bytes.len() as f64 / 1e6, saved.as_millis(), t.elapsed().as_millis(), memory());
+        let t = worked();
+        let small = wusel_net::msg::compress(&bytes);
+        let packed = worked() - t;
+        let notes = crew.to_bytes();
+        let noted = worked() - t - packed;
+        println!("  packed {:.1} MB in {} ms; what the computer players remember {:.1} MB in {} ms", small.len() as f64 / 1e6, packed.as_millis(), notes.len() as f64 / 1e6, noted.as_millis());
     }
 }
