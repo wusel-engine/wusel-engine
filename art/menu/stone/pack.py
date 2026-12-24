@@ -11,7 +11,7 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image, ImageChops, ImageFilter, ImageMath
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METHOD = int(os.environ.get("METHOD", "6"))      # 2: fast, for a try
@@ -52,6 +52,26 @@ def moved(im, dx, dy):
     out = Image.new("L", im.size)
     out.paste(im, (dx, dy))
     return out
+
+
+def alone(im, out):
+    """Without the shadows of its neighbours on the sheet: the light comes from above and left, so whatever is dark at these two
+    edges belongs to somebody else. Looks no further than `out` pixels into the picture."""
+    a = im.getchannel("A")
+    dark = a.point(lambda v: 255 if 0 < v < 246 else 0)
+    dark.paste(0, (round(out), round(out), im.width, im.height))
+    at = dark.load()
+    for x, y in [(x, y) for x in range(im.width) for y in (0, 1)] + [(x, y) for y in range(im.height) for x in (0, 1)]:
+        if at[x, y] == 255:
+            ImageDraw.floodfill(dark, (x, y), 128)
+            at = dark.load()
+    # a little more: its soft edge
+    gone = dark.point(lambda v: 255 if v == 128 else 0).filter(ImageFilter.MaxFilter(5))
+    gone = ImageChops.darker(gone, a.point(lambda v: 0 if v >= 200 else 255))
+    a.paste(0, (0, 0), gone)
+    im = im.copy()
+    im.putalpha(a)
+    return im
 
 
 def cast(im, out):
@@ -97,7 +117,7 @@ THINGS = ("linen", "tuft", "board", "back", "coin", "cloth", "hang", "pole", "ra
 
 def sheet(folder, tribe, kinds, lines, quality=80):
     """Pieces beside each other; the plates and the other things of a people in two files."""
-    files, spare = {}, {}
+    files, spare, kind_of = {}, {}, {}
     for kind in kinds:
         im, d = load(f"{folder}/{tribe}-{kind}")
         k = d["scale"]
@@ -106,7 +126,7 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             r = round((x0 - out) * k), round((y0 - out) * k), round((x1 + out) * k), round((y1 + out) * k)
             to = "things" if kind in ("sheet", "cloths") and name.split(".")[0] in THINGS else kind
             files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out, im))
-            spare[name] = out * k
+            spare[name], kind_of[name] = out * k, kind
     for to, all_ in files.items():
         wide, x, y, row, spots = 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
         for h, w, name, r, out, im in sorted(all_, key=lambda p: p[:3], reverse=True):
@@ -118,6 +138,12 @@ def sheet(folder, tribe, kinds, lines, quality=80):
         out_ = Image.new("RGBA", (wide, y + row))
         for x, y, r, im, name in spots:
             piece = im.crop(r)
+            if kind_of[name] in ("sheet", "cloths"):
+                # (grass has hardly any border, and is only in the lower half)
+                piece = alone(piece, piece.height * .4 if name.startswith("tuft") else spare[name])
+            if name.startswith("cloth"):
+                edge = round(spare[name]) - 1
+                piece.paste((0, 0, 0, 0), (0, 0, edge, piece.height))
             if name.split(".")[0] in PLATES and name != "row":
                 piece = cast(piece, spare[name])
             out_.paste(piece, (x, y))
