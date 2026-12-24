@@ -261,12 +261,13 @@ impl Menu {
             let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
             return self.no_files(ui, &title, text);
         }
-        if together {
+        // whoever waits in our room comes along
+        if together || self.world.host() && self.others() {
             let name = self.cat(&m.title);
             self.wait_for_map(&name);
             self.out(Out::OpenMission { campaign, mission, difficulty });
             return self.open(ui, "free");
         }
-        self.out(Out::Mission { campaign, mission, difficulty });
+        self.out_alone(ui, Out::Mission { campaign, mission, difficulty });
     }
 }

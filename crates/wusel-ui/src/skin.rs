@@ -355,8 +355,8 @@ pub fn part(b: &Body, room: &Room) -> Node {
         Body::Search { id, text, hint } => field(text, hint, 40).id(*id).key(Action::Search).least(300.0, 0.0),
         Body::People(p) => people(p),
         Body::Party(p) => {
-            let w = room.w.min(820.0);
-            crate::party::arrange(p, w, if room.h < 820.0 || w < 480.0 { 76.0 } else { 168.0 }, &Default::default())
+            let w = room.w.min(560.0);
+            crate::party::arrange(p, w, if room.h < 820.0 || w < 480.0 { 84.0 } else { 190.0 }, &Default::default())
         }
         Body::Story { title: t, text: x, pic } => {
             let mut kids = Vec::new();
@@ -552,9 +552,19 @@ pub fn options_list(all: &Rc<[Entry]>, _room: &Room) -> Node {
 }
 
 pub fn people(p: &People) -> Node {
+    people_with(p, &|_| None)
+}
+
+/// The same with a picture of the skin's own in the first column of some rows: of another machine
+/// ([`Who::House`](crate::page::Who)), or of whoever sits there. At most 44 units high.
+pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node {
     let rows = p.rows.iter().map(|r| {
         let mut mine = r.seat;
+        let mut own = first(r);
         let cells = r.cells.iter().zip(&p.columns).map(|(c, column)| {
+            if let Some(n) = own.take() {
+                return n;
+            }
             let mut n = cell(c);
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;

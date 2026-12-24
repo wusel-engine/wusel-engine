@@ -86,7 +86,7 @@ impl Menu {
             return;
         }
         match name {
-            "continue" => self.out(Out::Continue),
+            "continue" => self.out_alone(ui, Out::Continue),
             "extra" => self.out(Out::Extra),
             "quit" => self.back(ui),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),

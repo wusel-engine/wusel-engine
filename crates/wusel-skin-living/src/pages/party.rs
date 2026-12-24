@@ -30,7 +30,11 @@ pub fn area(p: &Party, w: f32, h: f32, theme: &Theme) -> Node {
         let h = h.min(84.0);
         own_picture("banner.free", BANNER.0 * h / BANNER.1, h)
     };
-    let house = |_: &House, h: f32| own_picture("tent", TENT.0 * h / TENT.1, h);
+    let house = |_: &House, h: f32| tent(h);
     let kit = Kit { figure: &banner, free: &free, house: &house, rim: 4.0, under: 0.0, ..Kit::default() };
     party::arrange(p, w, h, &kit).plate(Plate::Quiet)
+}
+
+pub fn tent(h: f32) -> Node {
+    own_picture("tent", TENT.0 * h / TENT.1, h)
 }

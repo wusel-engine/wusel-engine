@@ -2457,6 +2457,10 @@ impl Ui {
         self.ticked = tick;
         let dimmed = scene::dusk(self.hour);
         let stirs = stirs || (dimmed - self.dimmed).abs() > 0.004;
+        if (dimmed - self.dimmed).abs() > 0.004 {
+            // (the next picture has their colours of the evening)
+            self.layers.iter_mut().for_each(|l| l.painted = false);
+        }
         self.dimmed = if stirs { dimmed } else { self.dimmed };
         let moving = self.leaving.is_some() || self.layers.iter().any(|l| l.enter.is_some());
         if changed || moving || stirs || self.moves || !self.notes.is_empty() || tip != self.tipped {
@@ -2565,6 +2569,7 @@ impl Ui {
         (p.here, p.held, p.typed, p.help, p.crosses) = (here, held, typed, help, crosses);
         (p.several, p.hint_seat, p.dt, p.calm) = (several, self.hint_seat, dt, self.calm);
         p.typing = (0..MAX_SEATS).any(|s| layer.id == BOARD.at(s));
+        p.dusk = scene::dusk(self.hour);
         p.out.clear();
         p.run(&mut tree);
         let (list, again, texts, unexplained) = (p.out, p.again, p.texts, p.unexplained);
@@ -3097,6 +3102,7 @@ impl Ui {
             }
             if let Some(p) = t.items.get(it.parent)
                 && !p.is_window()
+                && it.node.float.is_none()
                 && it.rect.w > 0.0
                 && !p.rect.holds(&it.rect, 1.5)
             {

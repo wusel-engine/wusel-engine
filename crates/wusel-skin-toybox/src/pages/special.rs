@@ -520,10 +520,13 @@ impl Build<'_> {
     // ---- the places of a match ----
 
     pub(super) fn places(&self) -> Option<Node> {
-        let (slot, table) = self.page.parts.iter().find_map(|p| if let Body::People(x) = &p.body { Some((p.slot, x)) } else { None })?;
+        let (slot, all) = self.page.parts.iter().find_map(|p| if let Body::People(x) = &p.body { Some((p.slot, x)) } else { None })?;
         if self.small() {
             return None;
         }
+        // those at other machines come below, in their wagons
+        let (afar, own): (Vec<Person>, Vec<Person>) = all.rows.iter().cloned().partition(|p| matches!(p.who, Who::House(_) | Who::Afar));
+        let table = &People { id: all.id, columns: all.columns.clone(), rows: own };
         let low = self.low();
         let (mx, my) = self.margin();
         let mut rest = Rest::of(self.page);
@@ -649,6 +652,10 @@ impl Build<'_> {
         let size = SeatSize { lines: most(cols).clamp(1, 3), strips, least };
         let cards = table.rows.iter().map(|p| self.seat(p, &table.columns, size, table_there)).collect();
         let mut inside = grid(270.0, cols, cards).gap(4.0);
+        if !afar.is_empty() {
+            let cols = ((room / 380.0) as usize).clamp(1, 4);
+            inside = column(vec![inside, grid(370.0, cols, self.train(&afar)).gap(8.0)]).gap(14.0);
+        }
         inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
         let mut body = vec![scroll(table.id, inside).width(Len::Fill(1.0)).tall()];
         if !left.is_empty() {
