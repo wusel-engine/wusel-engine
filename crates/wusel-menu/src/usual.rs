@@ -57,6 +57,10 @@ impl Skin for Usual {
         self.0.backdrop(page)
     }
 
+    fn ground(&self, room: &Room, high: f32) -> Option<Node> {
+        self.0.ground(room, high)
+    }
+
     fn go(&self, from: &str, to: &str) -> Go {
         self.0.go(from, to)
     }

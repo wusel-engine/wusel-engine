@@ -388,6 +388,8 @@ pub struct Ui {
 const BOARD: Id = id("keyboard");
 /// Seconds until help appears next to what somebody is at.
 const HELP: f64 = 0.7;
+/// So little height, in units, that every line counts: very large letters.
+const LOW: f32 = 640.0;
 /// More messages at once hide what they are about.
 const NOTES: usize = 4;
 /// How far a press moves the cross on a plot, and how far it goes in a second, in heights of the
@@ -1020,10 +1022,13 @@ impl Ui {
         area
     }
 
-    fn strip(told: &Told, lines: u16) -> Node {
+    /// Always equally wide, whatever stands in it.
+    fn strip(told: &Told, lines: u16, room: &Room) -> Node {
+        let low = room.h < LOW;
         let more = Node::new(Kind::More { word: told.word.clone(), mouse: told.mouse.clone(), touch: told.touch.clone() });
-        let all = row(vec![explain(lines).wide(), more.own(Align::Center)]).gap(30.0).plate(Plate::Bubble);
-        column(vec![all.wide().most(1720.0, 0.0).own(Align::Center)]).pad(16.0, 8.0)
+        let all = row(vec![explain(lines).wide(), more.own(Align::Center)]).gap(30.0).pad(10.0, 0.0).plate(Plate::Bubble);
+        let edge = if low { 2.0 } else { 8.0 };
+        column(vec![all.width(Len::Units((room.w - 32.0).min(1720.0))).own(Align::Center)]).pad(16.0, edge)
     }
 
     /// As many lines as the longest help of the page needs, so that the strip is always as high and
@@ -1042,10 +1047,11 @@ impl Ui {
             }
         }
         all.retain(|t| !t.is_empty());
-        let area = self.m.area;
-        let mut n = 2;
+        let (area, room) = (self.m.area, self.room());
+        // (not one line here and two on the next part of the page, unless every line counts)
+        let mut n = if room.h < LOW { 1 } else { 2 };
         loop {
-            let mut tree = Tree::new(Self::strip(&told, n));
+            let mut tree = Tree::new(Self::strip(&told, n, &room));
             let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
             let high = lay.wanted((area.w, area.h)).1;
             lay.run(Rect::new(0.0, 0.0, area.w, high));
@@ -1065,7 +1071,14 @@ impl Ui {
     fn with_strip(&self, l: usize, mut node: Node) -> Node {
         let Some(told) = self.told(l) else { return node };
         (node.w, node.h) = (Len::Fill(1.0), Len::Fill(1.0));
-        column(vec![node, Self::strip(told, self.layers[l].foot.0)]).gap(0.0).fill()
+        let (lines, high) = self.layers[l].foot;
+        let room = self.room();
+        let mut strip = Self::strip(told, lines, &room);
+        let high = high / self.m.k;
+        if let Some(n) = self.skin.ground(&Room { h: room.h - high, ..room }, high) {
+            strip = stack(vec![n, strip]);
+        }
+        column(vec![node, strip]).gap(0.0).fill()
     }
 
     fn arrange_page(&self, l: usize) -> Node {
@@ -2920,6 +2933,10 @@ impl Ui {
         let mut asks = Asks::Nothing;
         if let Some(told) = self.told(l) {
             help = on.map_or_else(|| help.clone(), |on| self.help_of(on));
+            // (a sign says its name where there is no strip; that is no help)
+            if matches!(&self.layers[l].source, Source::Page(p) if p.back.as_ref() == Some(&help)) {
+                help = "".into();
+            }
             asks = self.asks(l, told, &help);
             if help.is_empty() {
                 help = told.idle.clone();
