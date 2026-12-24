@@ -85,13 +85,11 @@ page-welcome = 欢迎
 page-welcome-title = 很高兴你来了
 page-welcome-text = 以后都可以在选项中更改。
 page-welcome-ok = 出发
-page-manner = 你想怎么玩？
-page-manner-old = 和当年一样
-page-manner-old-desc = 尽可能接近老游戏，使用它们自己的界面。只有这个菜单是新的。
-page-manner-handy = 一样，但更方便
-page-manner-handy-desc = 老游戏加上明显的便利，并修正了错误。
-page-manner-modern = 现代
-page-manner-modern-desc = 再多一点：更精美的画面、更多按键和辅助。游戏规则保持不变。
+page-manner = 你想用哪种界面？
+page-manner-old = 原版界面
+page-manner-old-desc = 每个游戏的外观和操作都和当年一样：自己的面板、按键和规则，不加任何东西。只有这个菜单是新的。
+page-manner-new = 我们的界面
+page-manner-new-desc = 更适合触摸屏和手柄，也更适合混合各代游戏：所有游戏的种族、地图和画面。包含修正和便利功能；规则不变。
 
 # Campaigns
 

@@ -82,6 +82,13 @@ impl Minimap {
         (OX + i - j.div_euclid(2), OY + j)
     }
 
+    /// Where a cell is, in container pixels.
+    pub fn spot(world: &World, p: Pos) -> [f32; 2] {
+        let part = |v: i32, size: i32| v * N / size.max(1);
+        let (x, y) = Self::screen(part(p.x, world.w), part(p.y, world.h));
+        [x as f32 + 0.5, y as f32 + 0.5]
+    }
+
     /// Map cell under a container pixel (`IsInMinimap`).
     pub fn cell_at(world: &World, px: f32, py: f32) -> Option<Pos> {
         let (x, y) = (px.floor() as i32, py.floor() as i32);

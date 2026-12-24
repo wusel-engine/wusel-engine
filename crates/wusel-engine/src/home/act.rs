@@ -553,6 +553,9 @@ impl Home {
 
     /// A setting of this machine.
     fn set(&mut self, key: &str, value: i32) {
+        if let Some(who) = crate::signals::person(key) {
+            return crate::signals::mute(&who, value == 0);
+        }
         let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global) else { return };
         if let Err(e) = options::set(key, gather::meant(o, value)) {
             return self.error(&e.to_string());

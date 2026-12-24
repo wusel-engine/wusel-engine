@@ -5,7 +5,7 @@
 //! meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
-use crate::{Args, Running, options};
+use crate::{Args, Running, options, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 use winit::event::{ElementState, WindowEvent};
@@ -51,6 +51,7 @@ pub(crate) fn ask(r: &mut Running) -> bool {
     if r.over.is_some() {
         return false;
     }
+    signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let size = (r.config.width, r.config.height);
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
@@ -114,12 +115,14 @@ fn let_go(r: &mut Running) {
         b.play.window_event(&away);
     }
     (r.drag, r.press, r.right) = (None, None, None);
+    r.begun.clear();
     r.touch.let_go();
     if let Some(sc) = r.scene.as_mut() {
         sc.mil.drag_box = None;
     }
     for v in &mut r.views {
         (v.input.drag, v.input.press, v.input.right) = (None, None, None);
+        v.input.begun.clear();
         v.scene.mil.drag_box = None;
     }
 }

@@ -593,7 +593,8 @@ impl<'a> Maker<'a> {
                     let own = pic.is_none();
                     let pic = pic.or(emblem).map(|x| mounted(x, cut && !own));
                     let need = text_h(text, w);
-                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
+                    // (a little more than the lines need, or a bar appears beside a text that is seen whole)
+                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 }) + 4.0;
                     // on the left the picture of the leaf stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };

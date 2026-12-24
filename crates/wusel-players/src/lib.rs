@@ -8,6 +8,7 @@
 //! is a byte in all stored states, orders and cells of the maps ([`MOST`]).
 
 pub mod color;
+pub mod marks;
 mod numbers;
 mod set;
 
