@@ -33,8 +33,9 @@ impl Rules {
         !self.0.is_empty()
     }
 
-    /// What a match of these games is played by.
-    fn parts(games: &[GameId]) -> Vec<&'static str> {
+    /// What a match of these games is played by. `scripted`: its map or a mode has a script
+    /// ([`wusel_match::script`]).
+    fn parts(games: &[GameId], scripted: bool) -> Vec<&'static str> {
         let part = |g: &GameId| match g {
             GameId::S1 | GameId::S2 => "s2",
             GameId::S3 => "s3",
@@ -46,14 +47,17 @@ impl Rules {
             // (such a match is always played on the ground of Settlers IV)
             all.extend(["s4", "mixed"]);
         }
+        if scripted {
+            all.push("script");
+        }
         all.sort_unstable();
         all.dedup();
         all
     }
 
     /// Whether a match of these games goes the same way with both.
-    pub fn same(&self, other: &Rules, games: &[GameId]) -> bool {
-        Rules::parts(games).into_iter().all(|p| self.0.get(p).is_some_and(|n| other.0.get(p) == Some(n)))
+    pub fn same(&self, other: &Rules, games: &[GameId], scripted: bool) -> bool {
+        Rules::parts(games, scripted).into_iter().all(|p| self.0.get(p).is_some_and(|n| other.0.get(p) == Some(n)))
     }
 
     /// Whether what holds several games in one match together is the same.
@@ -61,16 +65,21 @@ impl Rules {
         self.0.get("mixed") == other.0.get("mixed")
     }
 
-    /// Those that matter for these games: what a replay or a room keeps.
+    /// Those that matter for these games: what a room keeps.
     pub fn of(&self, games: &[GameId]) -> Rules {
-        let parts = Rules::parts(games);
+        let parts = Rules::parts(games, false);
         Rules(self.0.iter().filter(|(p, _)| parts.contains(&p.as_str())).map(|(p, n)| (p.clone(), *n)).collect())
     }
 
     /// One word for the rules of a match of these games, to compare as it is: `s4-0123456789abcdef`,
     /// `mixed.s2.s4-…`. At most 40 letters, digits, dots and dashes; `None` if one is not known.
     pub fn word(&self, games: &[GameId]) -> Option<String> {
-        self.word_of(&Rules::parts(games))
+        self.word_of(&Rules::parts(games, false))
+    }
+
+    /// The same for a match as it is, with its scripts: what a replay keeps.
+    pub fn word_for(&self, m: &wusel_match::Match) -> Option<String> {
+        self.word_of(&Rules::parts(&m.games(), m.scripts().is_some()))
     }
 
     /// Whether such a word of another release is ours, too.
@@ -166,12 +175,12 @@ impl Release {
     }
 
     /// What keeps the two from a match of these games together.
-    pub fn apart(&self, other: &Release, games: &[GameId]) -> Option<Why> {
+    pub fn apart(&self, other: &Release, games: &[GameId], scripted: bool) -> Option<Why> {
         if !self.speaks_with(other) {
             return Some(Why::Messages);
         }
         let same = match self.rules.is_known() && other.rules.is_known() {
-            true => self.rules.same(&other.rules, games),
+            true => self.rules.same(&other.rules, games, scripted),
             false => self.version == other.version,
         };
         (!same).then_some(Why::Rules)
@@ -213,19 +222,23 @@ mod tests {
     fn the_rules_decide_and_not_the_release() {
         let a = release("0.5.2000", 19, 19, "s2=1,s3=2,s4=3,wl=4,mixed=5");
         let b = release("0.5.2100", 20, 19, "s2=1,s3=9,s4=3,wl=4,mixed=5");
-        assert_eq!(a.apart(&b, &[GameId::S4]), None);
-        assert_eq!(a.apart(&b, &[GameId::S1]), None);
-        assert_eq!(a.apart(&b, &[GameId::S2, GameId::S4]), None);
-        assert_eq!(a.apart(&b, &[GameId::S3]), Some(Why::Rules));
-        assert_eq!(b.apart(&a, &[GameId::S3, GameId::S4]), Some(Why::Rules));
+        assert_eq!(a.apart(&b, &[GameId::S4], false), None);
+        assert_eq!(a.apart(&b, &[GameId::S1], false), None);
+        assert_eq!(a.apart(&b, &[GameId::S2, GameId::S4], false), None);
+        assert_eq!(a.apart(&b, &[GameId::S3], false), Some(Why::Rules));
+        assert_eq!(b.apart(&a, &[GameId::S3, GameId::S4], false), Some(Why::Rules));
         // the same release with other rules (somebody builds their own)
-        assert_eq!(a.apart(&Release { version: a.version.clone(), ..b.clone() }, &[GameId::S3]), Some(Why::Rules));
+        assert_eq!(a.apart(&Release { version: a.version.clone(), ..b.clone() }, &[GameId::S3], false), Some(Why::Rules));
         // what holds two games together matters only when there are two
         let c = release("0.5.2200", 20, 19, "s2=1,s3=2,s4=3,wl=4,mixed=6");
-        assert_eq!((a.apart(&c, &[GameId::S4]), a.apart(&c, &[GameId::S1, GameId::S2])), (None, None));
-        assert_eq!(a.apart(&c, &[GameId::S2, GameId::S4]), Some(Why::Rules));
+        assert_eq!((a.apart(&c, &[GameId::S4], false), a.apart(&c, &[GameId::S1, GameId::S2], false)), (None, None));
+        assert_eq!(a.apart(&c, &[GameId::S2, GameId::S4], false), Some(Why::Rules));
+        // and the scripts only when there are some
+        let (d, e) = (release("0.6.0", 20, 19, "s4=3,script=1"), release("0.6.1", 20, 19, "s4=3,script=2"));
+        assert_eq!((d.apart(&e, &[GameId::S4], false), d.apart(&e, &[GameId::S4], true)), (None, Some(Why::Rules)));
+        assert_eq!(a.apart(&d, &[GameId::S4], true), Some(Why::Rules));
         // a part that one of them does not know is not the same
-        assert_eq!(a.apart(&release("0.6.0", 19, 19, "s3=2"), &[GameId::S4]), Some(Why::Rules));
+        assert_eq!(a.apart(&release("0.6.0", 19, 19, "s3=2"), &[GameId::S4], false), Some(Why::Rules));
     }
 
     #[test]
@@ -241,15 +254,15 @@ mod tests {
         assert!(!speaks((18, 0), (19, 19)) && speaks((18, 0), (18, 0)));
         // of a room we may know no more than the version
         assert!(Release::named("0.5.1083").speaks_with(&Release::named("0.5.1083")));
-        assert_eq!(Release::own().apart(&Release::named("0.5.1083"), &[GameId::S4]), Some(Why::Messages));
-        assert_eq!(Release::own().apart(&Release::named(crate::udp::VERSION), &[GameId::S4]), None);
-        assert_eq!(Release::own().apart(&Release::own(), &GameId::ALL), None);
+        assert_eq!(Release::own().apart(&Release::named("0.5.1083"), &[GameId::S4], false), Some(Why::Messages));
+        assert_eq!(Release::own().apart(&Release::named(crate::udp::VERSION), &[GameId::S4], false), None);
+        assert_eq!(Release::own().apart(&Release::own(), &GameId::ALL, false), None);
     }
 
     #[test]
     fn as_texts() {
         let own = Rules::own();
-        assert_eq!(own.0.len(), 5);
+        assert_eq!(own.0.len(), 6);
         assert_eq!(Rules::from(own.to_string().as_str()), own);
         assert_eq!(Rules::from("s4=2a,nonsense,x=zz"), Rules([("s4".to_string(), 42)].into()));
         assert!(!Rules::from("").is_known());

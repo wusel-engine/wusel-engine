@@ -30,7 +30,7 @@ impl Scripts {
     /// After a tick of the games. Answers what the screens shall show.
     pub(super) fn step(&mut self, m: &mut Match, now: u64) -> Vec<Note> {
         let Scripts { all, shared } = self;
-        let mut common = Common::default();
+        let mut common = Common { notes: std::mem::take(&mut shared.greeting), ..Common::default() };
         let mut news = std::mem::take(&mut shared.pending);
         shared.match_towers(m);
         let notices: Vec<_> = m.s3_news(m.tick().saturating_sub(1)).copied().collect();
@@ -73,7 +73,7 @@ impl Scripts {
 
     /// The scripts run for the first time, before the first tick. The first reason not to run here
     /// ends it.
-    pub(super) fn first_run(&mut self, m: &mut Match) -> Result<Vec<Note>, String> {
+    pub(super) fn first_run(&mut self, m: &mut Match) -> Result<(), String> {
         let mut common = Common::default();
         for one in &mut self.all {
             one.run(m, &mut self.shared, &mut common, 0, WITHOUT_WAITING + 1);
@@ -84,7 +84,8 @@ impl Scripts {
         // (nobody could listen yet)
         let _ = m.script_notices();
         m.s4_mut().into_iter().for_each(|g| _ = g.take_happened());
-        Ok(common.notes)
+        self.shared.greeting = common.notes;
+        Ok(())
     }
 }
 

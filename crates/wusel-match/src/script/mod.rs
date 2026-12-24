@@ -58,6 +58,16 @@ pub struct Start {
     pub seed: u64,
 }
 
+/// Bytes of a script with all its languages.
+pub const LONGEST: usize = 1 << 20;
+
+/// The script that belongs to a map: `<map>.lua` in the same folder. (Beside maps of the other
+/// games those of other programs lie there.)
+pub fn beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf> {
+    let file = map.with_extension("lua");
+    (matches!(game, GameId::S4 | GameId::S3) && file.is_file()).then_some(file)
+}
+
 /// Most scripts of a match: that of the map and eight modes.
 pub const MOST: usize = 9;
 
@@ -91,9 +101,7 @@ impl Match {
         }
         let shared = Shared { teams, people, areas, seats, difficulty, ..Shared::default() };
         let mut scripts = Scripts { all, shared };
-        let notes = scripts.first_run(self)?;
-        let tick = self.tick();
-        add_news(&mut self.script_news, tick, notes);
+        scripts.first_run(self)?;
         self.scripts = Some(Arc::new(scripts));
         Ok(())
     }
@@ -220,6 +228,33 @@ impl One {
         self.lua.renumber(|name| Some(number(name).unwrap_or(u32::MAX)));
         self.natives = (0u32..).zip(api::natives()).map(|(i, n)| self.lua.add(&n.name, i)).collect();
     }
+}
+
+/// For the test that writes down how all of this is stored: the kinds of everything in it.
+#[cfg(test)]
+pub(crate) fn trace(t: &mut serde_reflection::Tracer) {
+    use state::{GoalState, Target};
+    macro_rules! enums {
+        ($($t:ty),* $(,)?) => { $( t.trace_simple_type::<$t>().unwrap(); )* };
+    }
+    enums!(
+        wusel_lua::Status,
+        wusel_lua::saved::Cell,
+        wusel_lua::saved::One,
+        wusel_lua::saved::Op,
+        wusel_lua::saved::Two,
+        wusel_lua::saved::Up,
+        wusel_lua::Value,
+        texts::Gap,
+        events::EventKind,
+        GoalState,
+        Kind,
+        Setting,
+        Purpose,
+        Wait,
+        Target,
+        Note,
+    );
 }
 
 /// The scripts as they lie in savegames. Matches are copied often, so they are shared.

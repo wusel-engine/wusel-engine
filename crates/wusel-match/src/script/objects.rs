@@ -15,7 +15,7 @@ use wusel_game::grid::Pos as Pos4;
 use wusel_game::military::bt;
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::Pos as Pos3;
-use wusel_s3::kinds::{BuildingKind, Good, HEALTH_UNIT, MovableKind};
+use wusel_s3::kinds::{Good, HEALTH_UNIT, MovableKind};
 use wusel_s3::state::State as S3;
 
 /// The classes of objects in Lua. They are in savegames: never change a number.
@@ -471,7 +471,7 @@ impl Match {
     }
 
     /// About how many steps it is to go through everything a player has.
-    pub(super) fn crowd(&self, player: u8) -> u64 {
+    pub(super) fn steps_through(&self, player: u8) -> u64 {
         let all = match (self.plays4(player), self.plays3(player)) {
             (Some(g), _) => g.entities.of(player).count(),
             (_, Some(g)) => g.movables.len() + g.buildings.len(),
@@ -813,6 +813,7 @@ fn has3(people: wusel_s3::kinds::People, kind: MovableKind) -> bool {
 mod tests {
     use super::*;
     use crate::script::words::find;
+    use wusel_s3::kinds::BuildingKind;
 
     #[test]
     fn distances_and_circles_agree() {

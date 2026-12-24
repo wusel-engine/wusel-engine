@@ -802,6 +802,7 @@ pub struct Scene {
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
     signs: signals::Signs,
+    ear: crate::told::Ear,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -1118,6 +1119,7 @@ impl Scene {
             mil,
             hand: Default::default(),
             signs: Default::default(),
+            ear: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -1260,7 +1262,7 @@ impl Scene {
         self.ui.watches = self.session.is_replay();
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
-        if m.race().is_some() {
+        if m.race().is_some() || m.scripts().is_some() {
             let names = crate::table::names(&self.session, &crate::table::people(&self.session));
             self.ui.script.goal = crate::goal::lines(m, (player > 0).then_some(player), &names);
         }
@@ -1407,6 +1409,7 @@ impl Scene {
         self.after_advance();
         // (heard also while the window is not drawn)
         self.look_for_signals();
+        self.listen_to_scripts();
         self.net.autosave(&self.session, self.texture_set);
     }
 

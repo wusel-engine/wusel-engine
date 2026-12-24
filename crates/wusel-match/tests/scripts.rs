@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Scripts of maps and modes in real matches, with computer players: saved in the middle and on
+//! two machines they go the same way. A game without files is skipped.
+
+mod common;
+
+use common::{Crowd, crowd};
+use wusel_match::script::state::{Area, Kind, Note, Setting};
+use wusel_match::script::{Source, Start};
+use wusel_match::setup::Tribe;
+use wusel_match::{GameId, Match, ai, files};
+
+/// Whose rules the two players play by.
+const MATCHES: [(GameId, GameId); 3] = [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3)];
+
+const EVERYTHING: &str = include_str!("scripts/everything.lua");
+const ONLY_BOWS: &str = include_str!("scripts/only_bows.lua");
+const KING: &str = include_str!("scripts/king_of_the_hill.lua");
+const WAVES: &str = include_str!("scripts/waves.lua");
+const CUP: &str = include_str!("scripts/cup.lua");
+
+/// Two computer players on land that is large enough for both.
+fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
+    if files::folder(second).is_none() {
+        eprintln!("skipped: no {}", second.title());
+        return None;
+    }
+    let mut c = crowd(first, 2, 256)?;
+    if first != second {
+        let p = &mut c.setup.places[1];
+        p.tribe = Some(Tribe { game: second, number: 0 });
+        p.computer = p.tribe.and_then(ai::stand_in);
+    }
+    Some(c)
+}
+
+fn mode(name: &str, text: &str) -> Source {
+    Source { kind: Kind::Mode, name: name.into(), text: text.into(), settings: Default::default() }
+}
+
+/// With a minute of so many seconds, so nobody has to wait that long. (The lines stay the same.)
+fn quick(text: &str, seconds: u32) -> String {
+    text.replacen("-- SPDX-License-Identifier: GPL-3.0-or-later", &format!("local minute = {seconds}"), 1)
+}
+
+fn start(scripts: Vec<Source>) -> Start {
+    Start { scripts, people: vec![1], seed: 5, ..Start::default() }
+}
+
+fn run(m: &mut Match, seconds: u32) {
+    for _ in 0..(seconds * 1000).div_ceil(m.tick_ms()) {
+        m.step(&[]);
+    }
+}
+
+fn log(m: &Match) -> Vec<String> {
+    let all = m.scripts().unwrap().all().flat_map(|s| s.log.iter());
+    all.map(|e| format!("{}{}: {}", if e.is_error { "ERROR " } else { "" }, e.second, e.text)).collect()
+}
+
+/// Runs until the script says how it ended, or for so many seconds.
+fn until(m: &mut Match, seconds: u32, mut done: impl FnMut(&Match) -> bool) -> bool {
+    for _ in 0..(seconds * 1000).div_ceil(m.tick_ms()) {
+        m.step(&[]);
+        if done(m) {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_won(m: &Match, player: u8) -> bool {
+    match m.s4() {
+        Some(g) => g.winner().is_some_and(|w| w == g.alliance(player)),
+        None => m.won(player),
+    }
+}
+
+/// Lets a match run for so many seconds on two machines; on the second one it is saved and loaded
+/// on the way.
+fn twice(c: &Crowd, begin: impl Fn(&mut Match), seconds: u32) -> Match {
+    let (mut a, mut b) = (c.begin(3), c.begin(3));
+    begin(&mut a);
+    begin(&mut b);
+    assert_eq!(a.state_hash(), b.state_hash(), "at the beginning");
+    for part in 0..6 {
+        run(&mut a, seconds.div_ceil(6));
+        run(&mut b, seconds.div_ceil(6));
+        assert_eq!(a.quick_hash(), b.quick_hash(), "after part {part}: {:?}", log(&a));
+        assert!(a.state_hash() == b.state_hash(), "after part {part}: {:?}\n{:?}", log(&a), log(&b));
+        if part % 2 == 0 {
+            b = Match::from_bytes(&b.to_bytes(), &c.book).unwrap();
+            assert_eq!(a.state_hash(), b.state_hash(), "loaded after part {part}");
+        }
+    }
+    a
+}
+
+#[test]
+fn everything_works_in_every_game() {
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let mut m = c.begin(3);
+        m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("everything", EVERYTHING) }])).unwrap();
+        let mut notes = Vec::new();
+        until(&mut m, 240, |m| {
+            notes.extend(m.script_news(m.tick() - 1).cloned());
+            log(m).iter().any(|l| l.ends_with("done") || l.starts_with("ERROR") && !l.contains("several things"))
+        });
+        let log = log(&m);
+        println!("{games:?}: {log:#?}");
+        assert!(log.last().is_some_and(|l| l.ends_with("done")), "{games:?}: {log:#?}");
+        // one mistake was made on purpose
+        assert_eq!(log.iter().filter(|l| l.starts_with("ERROR")).count(), 1, "{games:?}: {log:#?}");
+        let said: Vec<String> = notes.iter().filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|p| format!("P{p}"))) } else { None }).collect();
+        assert_eq!(said, ["P1 hat 5 Bretter", "Hello!"], "{games:?}");
+        assert!(notes.iter().any(|n| matches!(n, Note::Look { player: 1, .. })) && notes.iter().any(|n| matches!(n, Note::Error { .. })));
+        assert!(has_won(&m, 1) && m.defeated(2) && !m.defeated(1));
+    }
+}
+
+#[test]
+fn everything_goes_the_same_way_after_loading() {
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let m = twice(&c, |m| m.begin_scripts(start(vec![mode("everything", EVERYTHING)])).unwrap(), 90);
+        assert!(log(&m).last().is_some_and(|l| l.ends_with("done")), "{games:?}: {:#?}", log(&m));
+    }
+}
+
+#[test]
+fn only_bows() {
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let m = twice(&c, |m| m.begin_scripts(start(vec![mode("only bows", ONLY_BOWS)])).unwrap(), 120);
+        assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{:?}", log(&m));
+        let script = m.scripts().unwrap().all().next().unwrap();
+        assert_eq!(script.settings["guards"], Setting::Switch(true));
+    }
+}
+
+#[test]
+fn king_of_the_hill() {
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let begin = |m: &mut Match| {
+            // (the hill is where the second player lives)
+            let at = common::first_house(m, 2).unwrap();
+            let areas = [("hill".to_owned(), Area { at: at.into(), radius: 4 })].into();
+            let text = quick(KING, 6);
+            let settings = [("minutes".to_owned(), Setting::Number(10))].into();
+            m.begin_scripts(Start { areas, ..start(vec![Source { settings, ..mode("king of the hill", &text) }]) }).unwrap();
+        };
+        let mut m = twice(&c, begin, 54);
+        let clocks: Vec<u64> = m.scripts().unwrap().all().flat_map(|s| s.clocks()).map(|(_, c)| c.left_at(m.script_time())).collect();
+        assert!(clocks.len() == 2 && clocks[0] == 60_000 && clocks[1] < 10_000, "{games:?}: {clocks:?} {:?}", log(&m));
+        run(&mut m, 12);
+        assert!(has_won(&m, 2) && !has_won(&m, 1), "{games:?}: {:?}", log(&m));
+    }
+}
+
+#[test]
+fn waves() {
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let begin = |m: &mut Match| {
+            let settings = [("waves".to_owned(), Setting::Number(3))].into();
+            let seats = [("raiders".to_owned(), 2)].into();
+            m.begin_scripts(Start { seats, ..start(vec![Source { settings, ..mode("waves", &quick(WAVES, 6)) }]) }).unwrap();
+        };
+        let mut m = twice(&c, begin, 240);
+        assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
+        assert!(until(&mut m, 2400, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: nobody won, {} raiders", m.players());
+        println!("{games:?}: after {} s, defenders {}", m.seconds(), has_won(&m, 1));
+    }
+}
+
+#[test]
+fn cup() {
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let begin = |m: &mut Match| m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("cup", &quick(CUP, 1)) }])).unwrap();
+        let mut m = twice(&c, begin, 90);
+        assert!(!has_won(&m, 1) && !has_won(&m, 2), "{games:?}: {:?}", log(&m));
+        assert!(until(&mut m, 300, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: {:?}", log(&m));
+        assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
+    }
+}
+
+#[test]
+fn several_scripts_do_not_disturb_each_other() {
+    let Some(c) = two(MATCHES[0]).or_else(|| two(MATCHES[1])) else { return };
+    let mut m = c.begin(3);
+    let greedy = "x = 0\nwhile true do x = x + 1 end";
+    let shy = "x = 5\nevery(1, function() x = x + 1 end)\nwait(10)\nprint(\"x\", x)";
+    m.begin_scripts(start(vec![mode("greedy", greedy), mode("shy", shy)])).unwrap();
+    run(&mut m, 12);
+    let log = log(&m);
+    assert!(log.iter().any(|l| l.contains("line 2: this runs for too long")), "{log:?}");
+    assert!(log.iter().any(|l| l.starts_with("10: x") && (l.ends_with("14") || l.ends_with("15"))), "{log:?}");
+}
+
+#[test]
+fn what_cannot_run_is_refused() {
+    let Some(c) = two(MATCHES[0]).or_else(|| two(MATCHES[1])) else { return };
+    let refused = |text: &str| c.begin(3).begin_scripts(start(vec![mode("test", text)])).unwrap_err();
+    assert!(refused("local x = ").starts_with("test, line 1: "));
+    assert!(refused("wait(1)\nplayer(1):give(\"borad\", 3)").contains("line 2: there is no \"borad\". Did you mean \"board\"?"));
+    assert!(refused("mode{ name = \"x\", games = { \"wl\" } }").contains("not made for"));
+    assert!(refused("mode{ name = \"x\", areas = { \"hill\" } }").contains("\"hill\""));
+    // a mistake that shows only when it runs does not
+    let mut m = c.begin(3);
+    m.begin_scripts(start(vec![mode("test", "local t = {}\nprint(t.x.y)")])).unwrap();
+    assert!(log(&m)[0].starts_with("ERROR 0: line 2: "), "{:?}", log(&m));
+}

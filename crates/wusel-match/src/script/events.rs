@@ -18,6 +18,7 @@ use wusel_s3::notify::Notice;
 macro_rules! kinds {
     ($($kind:ident $name:literal [$($field:literal)*] $says:literal,)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename = "ScriptEventKind")]
         pub enum EventKind { $(#[doc = $says] $kind,)* }
 
         impl EventKind {
@@ -74,6 +75,7 @@ impl EventKind {
 /// Something that has happened. What a kind has is in [`EventKind::fields`]; players are 0 if
 /// there is none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "ScriptEvent")]
 pub struct Event {
     pub kind: EventKind,
     pub player: u8,
@@ -97,6 +99,7 @@ impl Event {
 
 /// The middle part of `on`: what is `None` does not matter.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "ScriptFilter")]
 pub struct Filter {
     pub player: Option<Vec<u8>>,
     /// Of `by` and `from`.

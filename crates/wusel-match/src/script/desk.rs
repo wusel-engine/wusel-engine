@@ -402,18 +402,18 @@ impl Desk<'_> {
         if let Some(a) = area.filter(|_| what.land) {
             lua.charge(u64::from(a.radius).pow(2) / 2);
         }
-        lua.charge(self.m.crowd(p));
+        lua.charge(self.m.steps_through(p));
         self.m.count(p, what, area)
     }
 
     pub fn houses(&mut self, lua: &mut Lua, p: u8, what: &What, area: Option<Area>) -> Vec<Value> {
-        lua.charge(self.m.crowd(p));
+        lua.charge(self.m.steps_through(p));
         let all = self.m.houses(p, what, area, true);
         all.into_iter().map(|h| object(self.shared.house(self.m, h))).collect()
     }
 
     pub fn units(&mut self, lua: &mut Lua, p: u8, what: &What, area: Option<Area>) -> Vec<Value> {
-        lua.charge(self.m.crowd(p));
+        lua.charge(self.m.steps_through(p));
         self.m.units(p, what, area).into_iter().map(|u| object(u.handle())).collect()
     }
 
@@ -695,7 +695,7 @@ impl Desk<'_> {
     }
 
     fn each<'r>(&mut self, lua: &mut Lua, native: &api::Native, all: &[Value], args: &Args, row_of: impl Fn(&Value) -> Option<&'r &'static api::Row>) -> Answer {
-        let row = all.first().and_then(row_of).map_or(native.rows[0], |r| r);
+        let row = all.first().and_then(&row_of).map_or(native.rows[0], |r| r);
         let f = match row.run {
             Run::Together(f) => return if all.is_empty() { Ok(vec![]) } else { f(self, lua, all, args) },
             Run::Do(f) => f,

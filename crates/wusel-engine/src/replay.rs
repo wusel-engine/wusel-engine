@@ -303,7 +303,7 @@ impl Recorder {
                 .collect(),
             parent: NEXT_PARENT.lock().unwrap().take(),
             games: game.games(),
-            rules: Rules::own().word(&game.games()).unwrap_or_default(),
+            rules: Rules::own().word_for(game).unwrap_or_default(),
         };
         let writer = store.create(header, game, stream)?;
         let path = writer.path().to_path_buf();

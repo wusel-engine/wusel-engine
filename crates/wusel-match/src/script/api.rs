@@ -5,11 +5,9 @@
 //! functions by them.
 
 use super::desk::{Answer, Desk, object, player};
-use super::events::EventKind;
-use super::objects::{House, Unit, Why, class};
+use super::objects::{Unit, class};
 use super::state::{Area, Clock, Goal, GoalState, Handle, Handler, Purpose, Raid, Score, Setting, Target, Timer, Wait};
-use super::words::{self, What};
-use crate::Match;
+use super::words;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use wusel_lua::{Args, Error, Lua, Result, Value};
@@ -128,7 +126,7 @@ macro_rules! rows {
 
 rows! {
     Global {
-        "match" ("") Other "The match itself." "match.time" There;
+        "match" ("") Other "The match itself." "print(match.time)" There;
         "players" ("") Other "All players of the match. `players.people` and `players.computers` are a part of them." "players:say(\"Hello!\")" There;
         "teams" ("") Other "The teams as they are at the beginning. Somebody without a team is one." "for _, t in ipairs(teams) do print(t:count(\"land\")) end" There;
         "minute" ("") Other "60: the seconds of a minute." "wait(5 * minute)" There;
@@ -942,10 +940,9 @@ mod tests {
 
     #[test]
     fn a_name_means_the_same_everywhere() {
-        // (a list can hold anything)
+        // (a list can hold anything, so its answers must be of one kind)
         for n in natives().iter().filter(|n| n.name.starts_with('.')) {
-            let kinds = |r: &Row| (r.gives, matches!(r.run, Run::Together(_)));
-            assert!(n.rows.iter().all(|r| kinds(r) == kinds(n.rows[0])), "{}", n.name);
+            assert!(n.rows.iter().all(|r| r.gives == n.rows[0].gives), "{}", n.name);
         }
     }
 }

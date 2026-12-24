@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// What stands in a gap `{name}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "ScriptGap")]
 pub enum Gap {
     Number(i64),
     /// (as it is written)
@@ -24,6 +25,7 @@ pub enum Gap {
 
 /// A text of a script.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "ScriptSay")]
 pub struct Say {
     /// By language, as the script has them; a plain text has no language. Several forms: the
     /// kind of number they belong to (`one`, `other`).

@@ -395,6 +395,7 @@ impl HostMap {
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(&[self.game()]));
             setup.repeat_as_optioned();
+            setup.scripted = setup.repeat.is_once() && wusel_match::script::beside(self.game(), &self.path).is_some();
         }
         Ok(setup)
     }

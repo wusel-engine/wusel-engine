@@ -348,7 +348,7 @@ impl Table for Screen {
             }
         }
         self.goal_in -= dt;
-        if m.race().is_some() && self.goal_in <= 0.0 {
+        if (m.race().is_some() || m.scripts().is_some()) && self.goal_in <= 0.0 {
             self.goal_in = 0.5;
             let who = self.table.who().iter().map(|w| w.name.clone());
             let names = (1..).zip(who).collect();

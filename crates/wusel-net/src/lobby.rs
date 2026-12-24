@@ -380,7 +380,7 @@ impl<T: Transport> HostLobby<T> {
                         Some(Msg::Hello { protocol, game_version, oldest, rules }) => {
                             let guest = Release { version: game_version, protocol, oldest, rules };
                             let games = self.setup.games();
-                            if let Some(why) = self.release.apart(&guest, &games) {
+                            if let Some(why) = self.release.apart(&guest, &games, self.setup.scripted) {
                                 log::info!("a guest with release {} cannot play this: {why:?}", guest.version);
                                 let other = Other { release: self.release.clone(), why, games };
                                 self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
@@ -429,7 +429,7 @@ impl<T: Transport> HostLobby<T> {
     /// here, and everybody is told so.
     fn files(&mut self, machine: u32, games: Vec<GameId>) {
         let guest = self.releases.get(&machine).cloned().unwrap_or_else(|| self.release.clone());
-        let same = |games: &[GameId]| self.release.apart(&guest, games).is_none();
+        let same = |games: &[GameId]| self.release.apart(&guest, games, self.setup.scripted).is_none();
         let (games, apart): (Vec<GameId>, Vec<GameId>) = games.into_iter().partition(|g| same(&[*g]));
         let unmixed = !guest.rules.same_mix(&self.release.rules);
         if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == machine) {

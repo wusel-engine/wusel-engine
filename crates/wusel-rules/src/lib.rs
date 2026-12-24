@@ -15,9 +15,9 @@
 
 pub mod read;
 
-/// By tag: `s2` (Settlers I too), `s3`, `s4`, `wl`, and `mixed` for what holds several games in one
-/// match together.
-pub const NUMBERS: [(&str, u64); 5] = include!(concat!(env!("OUT_DIR"), "/numbers.rs"));
+/// By tag: `s2` (Settlers I too), `s3`, `s4`, `wl`, `mixed` for what holds several games in one
+/// match together, and `script` for the scripts of maps and modes.
+pub const NUMBERS: [(&str, u64); 6] = include!(concat!(env!("OUT_DIR"), "/numbers.rs"));
 
 /// Of one tag.
 pub fn number(tag: &str) -> Option<u64> {
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(now, super::NUMBERS);
         let mut all: Vec<u64> = now.iter().map(|n| n.1).collect();
         all.dedup();
-        assert_eq!(all.len(), 5);
+        assert_eq!(all.len(), 6);
     }
 
     #[test]
@@ -158,12 +158,12 @@ mod tests {
     fn the_rules_are_in_and_nothing_else() {
         let all = read(&root()).unwrap();
         let has = |tag: &str, end: &str| part(&all, tag).files.keys().any(|f| f.ends_with(end));
-        for (tag, _) in super::NUMBERS.iter().filter(|n| n.0 != "mixed") {
+        for (tag, _) in super::NUMBERS.iter().filter(|n| !["mixed", "script"].contains(&n.0)) {
             assert!(has(tag, "wusel-match/src/lib.rs") && has(tag, "wusel-match/src/ai.rs"), "{tag}");
             assert!(has(tag, "wusel-layout/Cargo.toml") && has(tag, "bincode 1.3.3"), "{tag}");
             for f in part(&all, tag).files.keys() {
                 assert!(!f.contains("/tests") && !f.contains("/examples/") && !f.contains("/bin/") && !f.contains("/layouts/"), "{tag}: {f}");
-                for not in ["wusel-engine", "wusel-menu", "wusel-ui", "wusel-net", "wusel-options", "wusel-map", "wusel-ai", "wusel-rules", "src/mixed/"] {
+                for not in ["wusel-engine", "wusel-menu", "wusel-ui", "wusel-net", "wusel-options", "wusel-map", "wusel-ai", "wusel-rules", "src/mixed/", "src/script/"] {
                     assert!(!f.contains(not), "{tag}: {f}");
                 }
             }
@@ -176,6 +176,9 @@ mod tests {
             ("wl", "wusel-wl/src/script/prelude.lua"),
             ("wl", "wusel-lua/src/prelude.lua"),
             ("mixed", "wusel-match/src/mixed/mod.rs"),
+            ("script", "wusel-match/src/script/api.rs"),
+            ("script", "wusel-match/src/words.rs"),
+            ("script", "wusel-lua/src/vm.rs"),
         ] {
             assert!(has(tag, file), "{tag}: {file}");
         }
