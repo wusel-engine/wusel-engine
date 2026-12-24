@@ -564,7 +564,7 @@ impl Build<'_> {
             kids.push(self.foot(foot, plinth));
         }
         let page = column(kids).gap(0.0).fill();
-        let mut all = self.reads(&["room", "foot", "things"]);
+        let mut all = self.reads(&["land", "room", "foot", "things"]);
         if !self.low() {
             // (whoever walks there)
             all.extend(self.reads(&["crew"]));
@@ -586,7 +586,7 @@ impl Build<'_> {
     /// So that the toolkit reads these pictures.
     fn reads(&self, files: &[&str]) -> Vec<Node> {
         let one = |f: &&str| {
-            let name = if *f == "medals" { "stone.medals".to_string() } else { format!("{}.{f}", self.skin.folk.name) };
+            let name = if matches!(*f, "medals" | "land") { format!("stone.{f}") } else { format!("{}.{f}", self.skin.folk.name) };
             picture(&*name, 2.0, 2.0)
         };
         files.iter().map(one).collect()

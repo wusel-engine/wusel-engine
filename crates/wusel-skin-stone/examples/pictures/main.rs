@@ -5,8 +5,8 @@
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
 //! `menu-…` those of the menu with its made-up world, `room-…` a match with
 //! guests, `land-choosing-…` the choice of starts over a land, `first-…` the
-//! page of the files as somebody new sees it. `LIVE=<file.png>` is shown behind the pages instead of a plain
-//! colour, `FOLK=viking` is who played last, `TWELVE=1` puts twelve people on
+//! page of the files as somebody new sees it. `LIVE=<file.png>` is shown behind the pages instead of
+//! the painted land, `FOLK=viking` is who played last, `TWELVE=1` puts twelve people on
 //! the toolkit's pages, `PARTY=5,3` so many people and other machines on those
 //! of the menu, `HOUR=21` is how late it is.
 
@@ -73,7 +73,7 @@ impl Studio {
         self.r.take_from(&self.gpu.device, &self.gpu.queue, ui);
         let now = now + 3.0;
         let mut list = List::default();
-        if ui.live() || name.starts_with("land") {
+        if ui.live() && std::env::var("LIVE").is_ok() || name.starts_with("land") {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
         }
         ui.join(0);
@@ -82,6 +82,7 @@ impl Studio {
         list.append(ui.paint(now).list);
         list.hour = ui.hour;
         // as in the engine: the paint is there at once, whoever walks is on the way
+        self.worn.behind(if std::env::var("LIVE").is_ok() { 1.0 } else { 0.0 });
         self.worn.alive(&mut list.clone(), now - 0.5, false);
         self.worn.alive(&mut list, now, false);
         let painted = start.elapsed();

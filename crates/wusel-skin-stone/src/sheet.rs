@@ -45,6 +45,8 @@ pub const FOLKS: [Folk; 7] = [folk!("roman"), folk!("viking"), folk!("mayan"), f
 
 /// Heads of settlers of all peoples, shared.
 const MEDALS: (&str, &[u8]) = (include_str!("../assets/medals.txt"), include_bytes!("../assets/roman-medals.webp"));
+/// A valley with a village, for as long as no match runs behind the pages.
+pub const LAND: &[u8] = include_bytes!("../assets/land.webp");
 const MARKS: (&str, &[u8]) = (include_str!("../assets/marks.txt"), include_bytes!("../assets/marks.webp"));
 
 /// Where a piece lies. All in pixels of its file.
@@ -236,7 +238,7 @@ pub fn marks() -> impl Iterator<Item = (&'static str, Rect)> {
 /// What the toolkit reads when a page shows it.
 pub fn files(folk: &Folk) -> Vec<(String, Bytes)> {
     let own = folk.files.iter().map(|(n, b)| (file_name(folk, n), Bytes::Borrowed(*b)));
-    own.chain([("stone.medals".to_string(), Bytes::Borrowed(MEDALS.1))]).collect()
+    own.chain([("stone.medals".to_string(), Bytes::Borrowed(MEDALS.1)), ("stone.land".to_string(), Bytes::Borrowed(LAND))]).collect()
 }
 
 #[cfg(test)]
@@ -280,7 +282,7 @@ mod tests {
         for f in &FOLKS {
             println!("{}: {} KB", f.name, of(f) / 1024);
         }
-        let all = FOLKS.iter().map(of).sum::<usize>() + MEDALS.1.len() + MARKS.1.len();
+        let all = FOLKS.iter().map(of).sum::<usize>() + MEDALS.1.len() + MARKS.1.len() + LAND.len();
         assert!(all < 8_500_000, "{} KB", all / 1024);
     }
 }

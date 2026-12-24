@@ -67,6 +67,8 @@ enum What {
     Medal(Spot, Spot),
     /// (`main`: of yellow marble while nobody is at it)
     Thing { cool: Spot, hot: Option<Spot>, kept: Option<Spot>, edge: [f32; 4], main: bool },
+    /// Nothing itself: how far the shine around a button reaches.
+    Around,
     /// Some room in which they carry goods from left to right.
     Walk,
     /// Somebody at work: his pictures.
@@ -121,6 +123,8 @@ pub struct Chisel {
     leaf: Pic,
     bubble: Pic,
     walkers: Vec<Vec<Spot>>,
+    /// How large the picture of the land is.
+    land: (f32, f32),
 }
 
 /// The name of such a picture.
@@ -130,7 +134,7 @@ pub fn mark(what: &str) -> Pic {
 
 /// The names of all of them: the toolkit has to know that they are there.
 pub fn marks() -> Vec<String> {
-    let mut all: Vec<String> = ["lintel", "foot", "hall", "walk", "work", "chief", "rest", "flag"].map(|n| format!("v:{n}")).to_vec();
+    let mut all: Vec<String> = ["lintel", "foot", "hall", "walk", "work", "chief", "rest", "flag", "around"].map(|n| format!("v:{n}")).to_vec();
     all.extend(BAYS.map(|n| format!("v:bay.{n}")));
     all.extend(BAYS.map(|n| format!("v:hung.{n}")));
     for n in HEADS {
@@ -152,7 +156,7 @@ impl Chisel {
         let spot = |name: &str| table.spots.get(name).copied();
         let placed = |name: &str| Some((spot(name)?, *table.places.get(&format!("{name}.at"))?));
         let mut what = HashMap::new();
-        for (name, w) in [("lintel", What::Lintel), ("foot", What::Foot), ("hall", What::Hall), ("walk", What::Walk)] {
+        for (name, w) in [("lintel", What::Lintel), ("foot", What::Foot), ("hall", What::Hall), ("walk", What::Walk), ("around", What::Around)] {
             what.insert(mark(name), w);
         }
         for n in BAYS {
@@ -186,7 +190,10 @@ impl Chisel {
             files.insert(id(&name), id(&name));
             files.insert(id(&format!("{name}.tiny")), id(&name));
         }
-        files.insert(id("stone.medals"), id("stone.medals"));
+        for name in ["stone.medals", "stone.land"] {
+            files.insert(id(name), id(name));
+            files.insert(id(&format!("{name}.tiny")), id(name));
+        }
         let mut states = HashMap::from([("cool", Mood::Bare), ("hot", Mood::Painted), ("kept", Mood::Chosen), ("down", Mood::Painted)].map(|(n, s)| (id(&format!("stone:{n}")), s)));
         for name in table.spots.keys() {
             if let Some(base) = name.strip_suffix(".hot") {
@@ -233,11 +240,14 @@ impl Chisel {
             leaf: id("stone:leaf"),
             bubble: id("stone:bubble"),
             walkers: walkers.into_iter().take(2).collect(),
+            land: wusel_ui::files::size(crate::sheet::LAND).map_or((16.0, 9.0), |(w, h)| (w as f32, h as f32)),
         }
     }
 
     /// Seconds until the list has to be made again; 0: something moves now.
-    pub fn pass(&self, list: &mut List, now: f64, calm: bool) -> f64 {
+    /// `empty`: how far nothing is behind the page, so that the land is painted there; `gate`: where
+    /// it is seen best, as parts of the window.
+    pub fn pass(&self, list: &mut List, now: f64, calm: bool, empty: f32, gate: Option<(f32, f32)>) -> f64 {
         // what the files are like now, and how large a unit is
         let mut loads: Loads = HashMap::new();
         let mut unit = None;
@@ -265,6 +275,11 @@ impl Chisel {
         };
         let cmds = std::mem::take(&mut list.cmds);
         let mut out = std::mem::take(list);
+        if empty > 0.0
+            && let Some(all) = cmds.iter().find_map(|c| if let Cmd::Nine { pic, at, .. } = c && self.frames.contains(pic) { Some(*at) } else { None })
+        {
+            self.view(&mut out, all, empty, gate, &loads);
+        }
         let mut held = Held::default();
         let mut next = f64::INFINITY;
         let mut first = true;
@@ -311,6 +326,11 @@ impl Chisel {
                     }
                 }
                 Cmd::Picture { pic, at, tint, .. } if self.what.contains_key(pic) => {
+                    if *pic == mark("around")
+                        && let Some(l) = lit.last_mut().filter(|l| inside(l.1, *at))
+                    {
+                        l.1 = *at;
+                    }
                     let here = if inside(held.at, *at) { held } else { Held::default() };
                     self.piece(&mut out, &self.what[pic], *at, *tint, here, k, &loads, if calm { None } else { Some(now) }, &mut next);
                 }
@@ -349,6 +369,20 @@ impl Chisel {
         next
     }
 
+    /// The land outside, as large as the window, with its village in the gate.
+    fn view(&self, out: &mut List, all: Rect, empty: f32, gate: Option<(f32, f32)>, loads: &Loads) {
+        /// Where the village lies on the picture.
+        const VILLAGE: (f32, f32) = (0.175, 0.44);
+        let k = (all.w / self.land.0).max(all.h / self.land.1);
+        let (w, h) = (self.land.0 * k, self.land.1 * k);
+        let place = |gate: f32, on: f32, room: f32, size: f32| (gate * room - on * size).clamp(room - size, 0.0);
+        let (x, y) = gate.map_or(((all.w - w) / 2.0, 0.0), |g| (place(g.0, VILLAGE.0, all.w, w), place(g.1, VILLAGE.1, all.h, h)));
+        let part = Rect::new(-x / w, -y / h, all.w / w, all.h / h);
+        for (pic, there) in loads.get(&id("stone.land")).into_iter().flatten() {
+            out.cmds.push(Cmd::Picture { pic: *pic, at: all, part, radius: 0.0, tint: faded(WHITE, there * empty) });
+        }
+    }
+
     fn plain(&self, out: &mut List, c: Cmd) {
         match c {
             Cmd::Text { glyphs, color, outline } if outline == 0.0 => letters(out, glyphs, color),
@@ -371,7 +405,7 @@ impl Chisel {
     fn piece(&self, out: &mut List, what: &What, at: Rect, tint: Color, held: Held, k: f32, loads: &Loads, now: Option<f64>, next: &mut f64) {
         let px = k / self.scale;
         match what {
-            What::Lintel | What::Foot => {}
+            What::Lintel | What::Foot | What::Around => {}
             What::Hall => {
                 let Some(s) = self.hall else { return };
                 // as wide as its place, and what is below that is left out

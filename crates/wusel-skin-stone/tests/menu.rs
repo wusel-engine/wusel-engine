@@ -137,11 +137,11 @@ fn everybody_has_a_place() {
                         d.wait(0.4);
                         let at = format!("{size} {language}, {here} here, {houses} machines{}", if long { ", long names" } else { "" });
                         out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
-                        // the stones stay where they are, and the cloths hang at the same corner
+                        // the stones stay where they are, and the place of the cloths, too
                         // (a list has the names behind a button)
                         let place = |n: &str| d.ui.rect(id(n)).unwrap_or_default();
                         let (p, o) = (place("people"), place("options"));
-                        let now = [p.right(), p.bottom(), o.x, o.y, o.w, o.h].map(f32::round);
+                        let now = [p.x, p.y, p.w, p.h, o.x, o.y, o.w, o.h].map(f32::round);
                         if *stones.get_or_insert(now) != now {
                             out.push(format!("{at}: the page has moved"));
                         }

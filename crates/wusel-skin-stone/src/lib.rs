@@ -85,6 +85,8 @@ pub struct Stone {
     letters: Vec<f32>,
     /// The way through the gate, as parts of the screen.
     gate: Cell<Option<(f32, f32)>>,
+    /// How much of a match there is behind the pages.
+    seen: Cell<f32>,
 }
 
 /// The people whose masons build for whoever last played this tribe: its game
@@ -131,7 +133,7 @@ impl Stone {
             l.evening = Some(chisel::EVENING);
         }
         let chisel = Chisel::new(folk, &table);
-        Stone { folk, theme, looks: looks::Medals::new(), chisel, letters: advances(SMALL_CAPS), gate: Cell::new(None), table }
+        Stone { folk, theme, looks: looks::Medals::new(), chisel, letters: advances(SMALL_CAPS), gate: Cell::new(None), seen: Cell::new(0.0), table }
     }
 
     /// Which people's stones these are.
@@ -179,7 +181,11 @@ impl Skin for Stone {
     }
 
     fn alive(&self, list: &mut List, now: f64, calm: bool) -> f64 {
-        self.chisel.pass(list, now, calm)
+        self.chisel.pass(list, now, calm, 1.0 - self.seen.get(), self.gate.get())
+    }
+
+    fn behind(&self, seen: f32) {
+        self.seen.set(seen.clamp(0.0, 1.0));
     }
 
     /// Medals with the head of a settler, for games and campaigns.
@@ -208,7 +214,7 @@ impl Skin for Stone {
         let start = ["gate", "hall", "painted", "foot", "things", "crew"];
         let other = ["room", "foot", "things", "crew"];
         let all = if &*page.kind == "start" { &start[..] } else { &other[..] };
-        all.iter().map(|f| sheet::file_name(self.folk, f)).collect()
+        all.iter().map(|f| sheet::file_name(self.folk, f)).chain(["stone.land".into()]).collect()
     }
 }
 

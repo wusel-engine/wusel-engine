@@ -10,6 +10,7 @@ no pictures from elsewhere, no textures from files. Own work, GPL-3.0-or-later o
 | `pieces.py` | puts together what is rendered: `blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]`. Kinds: `gate`, `hall`, `painted`, `room`, `sheet`, `cloths`, `crew`, `medals` |
 | `pack.py` | trims the finished pictures, writes the WebP files of the crate and a table of places: `python3 pack.py FOLDER TRIBE… medals` (Python with Pillow). `room` becomes two files, the wall and the plinth below it, because the start page shows only the plinth; `CALM` evens out plates that are too restless to read on. `METHOD=2` before it is quick, for trying; without it the files are a tenth smaller |
 | `kin.py` | plates, cloths and the room of a people who cut their stones like the Romans: the Roman pictures in its own colours, without Blender: `python3 kin.py FOLDER egyptian mayan trojan asian amazon`. (`room` in the module of a people makes a room of its own.) |
+| `land.py` | the valley with a village in the gate and in the sky while no match runs behind the pages: `blender -b --python land.py -- FOLDER/land.png 16 100`, then `python3 pack.py FOLDER land` |
 | `marks.py` | the signs on the stones (`marks.webp`), drawn without Blender |
 
 Settlers, ships and houses come from `art/people/` and `art/buildings/`.

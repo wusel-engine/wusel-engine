@@ -33,16 +33,16 @@ impl Build<'_> {
                 kids.push((self.one_cloth(p, (one, h)), (w - one, 0.0, one, h)));
             }
         }
-        // the button is no larger than what stands there
+        // the button stays as large as its place, whoever comes; what shines is no larger than what
+        // stands there
         let least = |of: fn(&Box4) -> f32| kids.iter().map(|k| of(&k.1)).fold(f32::MAX, f32::min).max(0.0);
         let (x, y) = (least(|b| b.0), least(|b| b.1));
-        let all = (w - x, h - y);
-        let kids = moved(kids, -x, -y).into_iter().map(|(n, b)| at(n, b, all)).collect();
+        kids.insert(0, (piece("around"), (x, y, w - x, h - y)));
+        let kids = kids.into_iter().map(|(n, b)| at(n, b, (w, h))).collect();
         // for whoever hears the page or cannot read a long name
         let names: Vec<String> = p.here.iter().map(|g| g.name.to_string()).chain(p.afar.iter().map(House::label)).collect();
         let help = if names.len() > 1 || p.places == 1 { format!("{}. {}", names.join(", "), p.help) } else { p.help.to_string() };
-        let button = press(p.id, stack(kids).fill()).plate(Plate::Page).help(&help);
-        stack(vec![at(button, (x, y, all.0, all.1), (w, h))]).fill()
+        press(p.id, stack(kids).fill()).plate(Plate::Page).help(&help)
     }
 
     /// The same in a row of a page that is only a list.
@@ -231,13 +231,15 @@ impl Build<'_> {
         let high = (head + (houses.len() + usize::from(more.is_some())) as f32 * line + 14.0).min(h - 4.0).max(120.0f32.min(h));
         let y = y + h - high;
         let says = if p.says.is_empty() { &p.count } else { &p.says };
-        let mut says_ = label(says).role(Role::Note).lines(1).brief();
+        // (the board of the Vikings is of dark wood)
+        let on = if self.skin.folk.name == "viking" { Tone::Is([0xf6, 0xea, 0xd2, 255]) } else { Tone::Ink };
+        let mut says_ = label(says).role(Role::Note).lines(1).brief().tone(on);
         if self.skin.wide(says) * SMALL > w - 74.0 {
             says_ = says_.wide();
         }
         let mut kids = vec![
             (piece("rack"), (x, y, w, high)),
-            (row(vec![Mark::Own("ship").node(24.0), says_]).gap(8.0).align(Align::Center, Align::Center).pad(18.0, 0.0), (x, y, w, head - 4.0)),
+            (row(vec![Mark::Own("ship").node(24.0).tone(on), says_]).gap(8.0).align(Align::Center, Align::Center).pad(18.0, 0.0), (x, y, w, head - 4.0)),
         ];
         let mut at = y + head + 2.0;
         for q in houses {

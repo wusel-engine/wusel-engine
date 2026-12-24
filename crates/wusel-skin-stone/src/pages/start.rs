@@ -143,7 +143,7 @@ impl Build<'_> {
         let sky = h - foot - high - 6.0 - BASE * s;
         let g = Plan { x: (w - 1936.0 * s) / 2.0, y: sky, s };
         let all = (w, h);
-        let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "foot"]);
+        let mut kids = self.reads(&["land", "gate", "hall", "painted", "things", "crew", "foot"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
         // what holds the stones together: the land does not shine through their joints
         let top = g.y + BASE * s;
@@ -185,9 +185,11 @@ impl Build<'_> {
         kids.push(at(piece("hall"), hall.of(x0, y0, x1, if plates.is_some() { 652.0 } else { y1 }), all));
         // the gate of the Asians is a whole ring, and stands a little above the plate
         let ring = self.skin.folk.name == "asian";
-        // the saved match, seen through the arch
+        // the map of the saved match on a plate that leans in the gate, and the land beside it
         if let Some(pic) = p.gate.pic {
-            kids.push(at(picture(pic, 1.0, 1.0).fill(), g.of(156.0, 252.0, 516.0, if ring { 640.0 } else { 662.0 }), all));
+            let (x, y) = if ring { (252.0, 634.0) } else { (338.0, 662.0) };
+            let map = column(vec![plan(pic, 1.0, 1.0).fill()]).fill().pad(13.0 * g.s, 12.0 * g.s);
+            kids.push(at(stack(vec![piece("board"), map]), g.of(x, y - 142.0, x + 170.0, y), all));
         }
         if ring {
             kids.push(at(mortar(), g.of(112.0, 642.0, 562.0, 664.0), all));
@@ -461,7 +463,7 @@ impl Build<'_> {
         let stones_y = h - foot - high;
         let hall = Plan { x: hall_x - 620.0 * s, y: stones_y - JOINT - plate + 2.0 - 652.0 * s, s };
         let g = Plan { x: x - 52.0 * gate, y: h - foot + 8.0 - 784.0 * gate, s: gate };
-        let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "foot"]);
+        let mut kids = self.reads(&["land", "gate", "hall", "painted", "things", "crew", "foot"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
         kids.push(at(mortar(), (hall_x + 8.0, stones_y - 10.0, row_w - 16.0, h - foot - stones_y + 16.0), all));
         kids.extend(self.building(p, g, hall, all, Some(plate)));
