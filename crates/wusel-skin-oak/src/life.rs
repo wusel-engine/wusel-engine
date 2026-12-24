@@ -10,7 +10,8 @@ use std::{collections::HashMap, sync::OnceLock};
 use wusel_ui::{
     draw::{Cmd, Color, List, Pic, Shape, WHITE, mixed},
     geom::Rect,
-    node::{Len, Node, id, space},
+    node::id,
+    scene,
 };
 
 /// A movement: its picture, steps a second, how far he goes in a second (as
@@ -39,7 +40,7 @@ fn evenings() -> &'static HashMap<Pic, Color> {
     static ALL: OnceLock<HashMap<Pic, Color>> = OnceLock::new();
     ALL.get_or_init(|| {
         // it shines by itself
-        let light = |n: &str| ["lantern", "glow", "name", "none"].contains(&n);
+        let light = |n: &str| ["lantern", "glow", "name"].contains(&n);
         pieces::all().iter().filter(|p| !light(p.name)).map(|p| (id(&pieces::picture(p.name)), evening(p.name))).collect()
     })
 }
@@ -49,8 +50,8 @@ fn evenings() -> &'static HashMap<Pic, Color> {
 pub fn evening(name: &str) -> Color {
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '-').trim_end_matches("-left").trim_end_matches(|c: char| c.is_ascii_digit() || c == '-');
     match base {
-        "sign" | "old" | "new" | "plank" | "card" | "sheet" | "wall" | "tip" | "tag" | "coin" | "block" | "field" | "groove" | "picture" => [238, 190, 164, 255],
-        "painted" | "chosen" | "plank-chosen" | "card-chosen" | "shield-paint" | "shield-iron" | "trunk" | "gold" | "gilt" | "brass" | "knob-brass" | "switch-on" => [232, 200, 180, 255],
+        "sign" | "old" | "new" | "plank" | "card" | "sheet" | "wall" | "tip" | "tag" | "block" | "field" | "groove" | "picture" => [238, 190, 164, 255],
+        "painted" | "chosen" | "plank-chosen" | "card-chosen" | "shield-paint" | "shield-iron" | "token-paint" | "token-rim" | "coin" | "trunk" | "gold" | "gilt" | "brass" | "knob-brass" | "switch-on" => [232, 200, 180, 255],
         "ground" => [112, 104, 116, 255],
         _ => [150, 122, 124, 255],
     }
@@ -70,26 +71,6 @@ fn stretch(list: &mut List) {
 fn long() -> &'static HashMap<Pic, f32> {
     static ALL: OnceLock<HashMap<Pic, f32>> = OnceLock::new();
     ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), p.outer().0 * p.scale)).collect())
-}
-
-/// How late it is: every page has something invisible that the toolkit makes
-/// darker in the evening. It is taken away here.
-fn dusk(list: &mut List) -> f32 {
-    let none = id("oak.none");
-    let mut late = 0.0f32;
-    list.cmds.retain(|c| {
-        let Cmd::Nine { pic, tint, .. } = c else { return true };
-        if *pic == none {
-            late = late.max(1.0 - f32::from(tint[0]) / 255.0);
-        }
-        *pic != none
-    });
-    late
-}
-
-/// Something invisible that belongs on every page.
-pub fn hour() -> Node {
-    space().look("dusk").width(Len::Units(4.0)).height(Len::Units(4.0)).anchor(0.0, 0.0)
 }
 
 /// Over the running match in the evening.
@@ -121,7 +102,10 @@ fn hang(list: &mut List, late: f32) {
     } else {
         pictures(beam).find(|b| holds(&b.0) && !frames.is_empty()).map(|(b, _)| (c.0 - l.w * 0.4, b.bottom() + l.h * 0.36))
     };
-    let (at_, k) = to.map_or((c, 1.0), |t| (t, SMALLER));
+    // where there is no room at the right end: at the left one
+    let covers = |f: &Rect| (f.x..f.right() - l.w * 0.2).contains(&c.0) && f.x > l.w * 0.5;
+    let first = list.focus.map(|f| f.1).filter(|f| frames.is_empty() && covers(f)).map(|f| (f.x - l.w * 0.12, c.1));
+    let (at_, k) = to.map_or((first.unwrap_or(c), 1.0), |t| (t, SMALLER));
     for c in &mut list.cmds {
         if let Cmd::Sprite { pic, at, tint, .. } = c && (*pic == lantern || *pic == glow) {
             let mut k = k;
@@ -144,7 +128,7 @@ const SMALLER: f32 = 0.84;
 /// The answer: seconds until something changes.
 pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
     stretch(list);
-    let late = dusk(list);
+    let late = scene::dusk(list.hour);
     hang(list, late);
     if late > 0.0 {
         for c in &mut list.cmds {
@@ -284,11 +268,10 @@ mod tests {
     fn it_gets_dark() {
         let mut l = List::default();
         l.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
-        let nine = |tint| Cmd::Nine { pic: id("oak.none"), at: Rect::default(), edge: Default::default(), scale: 1.0, tint, tile: Default::default() };
-        l.cmds.push(nine(WHITE));
+        l.hour = 12.0;
         go_on(&mut l, 0.0, true);
         assert!(matches!(l.cmds[..], [Cmd::Picture { tint: WHITE, .. }]));
-        l.cmds.push(nine([0, 0, 0, 255]));
+        l.hour = 22.0;
         go_on(&mut l, 0.0, true);
         assert!(matches!(l.cmds[..], [Cmd::Shape(_), Cmd::Picture { tint: [150, 122, 124, 255], .. }]), "{:?}", l.cmds);
     }
@@ -296,7 +279,7 @@ mod tests {
     #[test]
     fn settlers_rest_if_nothing_may_move() {
         let list = || {
-            let mut l = List::default();
+            let mut l = List { hour: 12.0, ..List::default() };
             l.picture(id("oak.carry"), Rect::new(500.0, 0.0, 100.0, 100.0), 0.0, [255; 4]);
             l
         };

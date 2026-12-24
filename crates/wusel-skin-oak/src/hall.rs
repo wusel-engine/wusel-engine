@@ -5,7 +5,7 @@
 //! about it on light planks. A page nobody has thought of yet is laid out by
 //! the same rules.
 
-use crate::{life::hour, party::Crowd, start::Canvas, wares::*};
+use crate::{party::Crowd, start::Canvas, wares::*};
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role, Theme}};
 
@@ -92,7 +92,7 @@ const TITLE: f32 = 76.0;
 /// A sign that points to the left.
 pub const BACKWARDS: Plate = Plate::Quiet;
 /// From the edge of a board to what is on it.
-const RIM: (f32, f32) = (46.0, 46.0);
+const RIM: (f32, f32) = (46.0, 50.0);
 
 impl Stand {
     pub fn of(room: &Room) -> Stand {
@@ -189,7 +189,7 @@ impl Stand {
 fn standing(s: &Stand, who: usize, hangs: &[Hang], boards: Node, beam: Node) -> Node {
     let all = column(vec![boards.fill()]).fill();
     let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
-    let mut layers = vec![hour(), s.behind(hangs), all];
+    let mut layers = vec![s.behind(hangs), all];
     if !s.side {
         layers.push(s.wood(who));
     }
@@ -846,7 +846,7 @@ impl<'a> Maker<'a> {
         let mut front = Canvas::new(w, h);
         front.put(hung(Ground::Light, column(kids).gap(14.0)), bx, top, bw, bh);
         let hangs = [bx + 110.0, bx + bw - 110.0].map(|x| Hang { x, rope: false, to: top + 16.0 });
-        let mut layers = vec![hour(), on.done()];
+        let mut layers = vec![on.done()];
         if !s.side {
             layers.extend([s.behind(&hangs), s.wood(self.who())]);
         }

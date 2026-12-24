@@ -22,7 +22,7 @@ def piece(w, h, room=16, edges=None, wall=24, scale=1.5, tile="", names=None, sa
     def keep(f):
         name = f.__name__.rstrip("_").replace("_", "-")
         for i, n in enumerate(names or [None]):
-            PIECES[f"{name}-{n}" if n is not None else name] = dict(make=(lambda f=f, i=i: f(i)) if names else f, w=w, h=h, room=room, high=high, edges=edges, wall=wall, scale=scale, tile=tile, samples=samples, strip=len(names) if strip else 0, seed=1 + len(PIECES))
+            PIECES[f"{name}-{n}" if n is not None else name] = dict(make=(lambda f=f, i=i: f(i)) if names else f, w=w, h=h, room=room, high=high, edges=edges, wall=wall, scale=scale, tile=tile, samples=samples, strip=len(names) if strip else 0, seed=1 + len(PIECES) - (i if strip else 0))
         return f
     return keep
 
@@ -576,14 +576,14 @@ def saw(i):
     for y in (-52, 52):
         o = c + Vector((0, y, 0))
         for s in (-1, 1):
-            beam(o + Vector((s * 24, s * 4, -4)), o + Vector((-s * 21, s * 4, 62)), 10, 9, M.honey(), wob=.6, cham=2)
-    log(c + Vector((0, -84, 58)), c + Vector((0, 78, 58)), 17)
+            beam(o + Vector((s * 23, s * 4, -4)), o + Vector((-s * 21, s * 4, 40)), 10, 9, M.honey(), wob=.6, cham=2)
+    log(c + Vector((0, -84, 33)), c + Vector((0, 78, 33)), 17)
     shavings((c.x + 4, c.y - 24, c.z + 2), 40, 26, 80)
     u = math.sin(t * 6.2832)
     lean = lambda k: dict(lean=15 + 6 * k, bend=12 + 4 * k, footL=(4, 3, 0, 0, 8), footR=(-4, -3, 0, 0, -8))
-    settler("s4-roman-burner", "walk", 0, c + Vector((-64, -68, 0)), 6, 2.85, pose=dict(lean(u), handL=(8 + 1.4 * u, 2.0, -3.4), handR=(8 + 1.4 * u, -2.0, -3.4)))
-    settler("s3-asian-vehiclemaker", "walk", 0, c + Vector((76, -64, 0)), 176, 2.85, pose=dict(lean(-u), handL=(7 - 1.4 * u, 2.0, -2.4), handR=(7 - 1.4 * u, -2.0, -2.4)))
-    s = c + Vector((4 + 11 * u, -62, 77))
+    settler("s4-roman-burner", "walk", 0, c + Vector((-64, -68, 0)), 6, 2.85, pose=dict(lean(u), handL=(8 + 1.4 * u, 1.6, -1.8), handR=(8 + 1.4 * u, -1.6, -1.8)))
+    settler("s3-asian-vehiclemaker", "walk", 0, c + Vector((76, -64, 0)), 176, 2.85, pose=dict(lean(-u), handL=(7 - 1.4 * u, 1.6, -1.6), handR=(7 - 1.4 * u, -1.6, -1.6)))
+    s = c + Vector((4 + 11 * u, -62, 50))
     o = link(mesh("saw", [(-46, 0, -4), (46, 0, -4), (46, 0, 10), (0, 0, 15), (-46, 0, 10)], [(0, 1, 2, 3, 4)], plain("steel2", (206, 212, 220), .35, .6)))
     o.location = s
     o.modifiers.new("s", "SOLIDIFY").thickness = 1.8
@@ -599,7 +599,7 @@ def pile():
     for j in range(4):
         for i in range(3):
             slab(rect(rnd.uniform(214, 246), 10, rnd.uniform(-8, 8), 6 + j * 12), 30, M.fresh() if (i + j) % 3 else M.honey(), q + Vector((0, -46 + i * 32, 0)), rnd.uniform(-.4, .4), jit=.5, bevel=1.6)
-    settler("s3-roman-gardener", "walk", 0, q + Vector((66, -22, 62)), 0, 2.6, lie=180, pose=dict(footL=(.5, 3.4, 0, 30, 16), footR=(1.5, -3.6, 0, 34, -20), handL=(5.2, 1.5, -5.6), handR=(5.4, -1.2, -4.8), nod=14, lean=0, bend=0, look=0))
+    settler("s3-roman-gardener", "walk", 0, q + Vector((14, -22, 62)), 0, 2.6, lie=180, pose=dict(footL=(.5, 3.4, 0, 30, 16), footR=(1.5, -3.6, 0, 34, -20), handL=(5.2, 1.5, -5.6), handR=(5.4, -1.2, -4.8), nod=14, lean=0, bend=0, look=0))
 
 
 @piece(200, 110, room=14, wall=0, samples=1.3)

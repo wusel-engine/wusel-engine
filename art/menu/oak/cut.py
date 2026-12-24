@@ -14,7 +14,7 @@ import letters
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
 ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "files", "star", "campaigns", "free", "ranked", "news", "generator")
-FIGURES = ("sit", "sleeper", "dove", "pot", "toy-ship", "toy-house", "toy-arms")
+FIGURES = ("sit", "sleeper", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
 TURNED = ("sign", "tip", "brace")
 
 
@@ -149,9 +149,6 @@ def soft(out):
     a[..., :3] = np.array((.05, .025, .01)) * f[..., None]
     save(a, os.path.join(out, "shade.webp"), 90)
     yield f"shade {n} {n} 0 0 1 0 0 0 0 - 1"
-    # nothing: with it the skin finds out how late it is
-    save(np.zeros((4, 4, 4), np.float32), os.path.join(out, "none.webp"), 90)
-    yield "none 4 4 0 0 1 0 0 0 0 - 1"
     save(letters.name(700, 112, 2), os.path.join(out, "name.webp"), 88)
     yield "name 700 112 0 0 2 0 0 0 0 - 1"
     # the signs of the signpost, white: they take the colour of what is burnt into wood

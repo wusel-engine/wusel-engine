@@ -111,7 +111,7 @@ impl Crowd<'_> {
                 }
                 let mut b = board_of(words, one, row_h * 0.72, size);
                 b.off = true;
-                return stack(vec![b, whole("oak.peg", 26.0, 26.0).anchor(0.12, 0.5)]).width(Len::Units(one)).height(Len::Units(row_h));
+                return stack(vec![b, whole("oak.peg", 26.0, 26.0).anchor(0.12, 0.5)]).wide().height(Len::Units(row_h));
             };
             let need = wide(&p.name, 26.0) * 1.05;
             let named = need <= words_w;
@@ -124,7 +124,7 @@ impl Crowd<'_> {
             if words.is_empty() {
                 words.push(space());
             }
-            stack(vec![board_of(words, one, row_h * 0.72, size), shield(seat, p.color(self.theme), size).anchor(0.0, 0.5)]).width(Len::Units(one)).height(Len::Units(row_h))
+            stack(vec![board_of(words, one, row_h * 0.72, size), shield(seat, p.color(self.theme), size).anchor(0.0, 0.5)]).wide().height(Len::Units(row_h))
         };
         let rows = (0..2).map(|r| row((0..across).map(|c| place(r * across + c)).collect()).gap(gap).height(Len::Units(row_h))).collect();
         column(rows).gap(gap).fill()

@@ -4701,6 +4701,7 @@ dependencies = [
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
+ "wusel-skin-oak",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-sound",
@@ -5169,7 +5170,7 @@ dependencies = [
 
 [[package]]
 name = "wusel-skin-oak"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "png",
  "wgpu",

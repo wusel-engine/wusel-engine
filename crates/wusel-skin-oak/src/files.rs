@@ -78,7 +78,6 @@ pub const FILES: [(&str, &[u8]); 141] = [
     ("name", include_bytes!("../assets/name.webp")),
     ("new-1", include_bytes!("../assets/new-1.webp")),
     ("new-2", include_bytes!("../assets/new-2.webp")),
-    ("none", include_bytes!("../assets/none.webp")),
     ("old-1", include_bytes!("../assets/old-1.webp")),
     ("old-2", include_bytes!("../assets/old-2.webp")),
     ("old-3", include_bytes!("../assets/old-3.webp")),

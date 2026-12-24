@@ -339,7 +339,7 @@ def beam(a, b, w, d, mat=None, wob=2.2, cham=5, end=None, parent=None, twist=0.0
     a, b = Vector(a), Vector(b)
     L = (b - a).length
     t = (b - a).normalized()
-    side = t.cross(Vector((0, 1, 0))).normalized()
+    side = t.cross(Vector((0, 0, 1) if abs(t.y) > .95 else (0, 1, 0))).normalized()
     deep = side.cross(t).normalized()
     if deep.y < 0:
         side, deep = -side, -deep

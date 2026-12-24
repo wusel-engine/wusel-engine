@@ -4,7 +4,7 @@
 //! way into a game, and everything else is on a signpost beside it. Phones
 //! and small windows have a layout of their own.
 
-use crate::{hall::Maker, life::hour, party::Crowd, pieces::{picture, piece}, wares::*};
+use crate::{hall::Maker, party::Crowd, pieces::{picture, piece}, wares::*};
 use wusel_ui::{
     node::*,
     page::*,
@@ -278,7 +278,6 @@ impl<'a> Maker<'a> {
     fn yard(&self, mut t: Things<'a>) -> Node {
         let (w, h) = (self.room.w, self.room.h);
         let mut on = Canvas::new(w, h);
-        on.kids.push(hour());
         // art is a little smaller in a low window
         let z = ((h - 400.0) / 680.0).clamp(0.72, 1.0);
         // on a very wide screen everything stays together
@@ -435,7 +434,6 @@ impl<'a> Maker<'a> {
     fn porch(&self, mut t: Things<'a>) -> Node {
         let (w, h) = (self.room.w, self.room.h);
         let mut on = Canvas::new(w, h);
-        on.kids.push(hour());
         let f = self.room.finger.max(72.0);
         let col = (w * 0.31).clamp(360.0, 560.0);
         let right = w - col - 26.0;
