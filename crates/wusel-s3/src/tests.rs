@@ -196,6 +196,25 @@ fn a_carrier_brings_a_good() {
     check(&mut s);
 }
 
+/// A good that lay where something is in the way does not open the place when it is fetched.
+#[test]
+fn nothing_can_be_built_where_something_is_in_the_way() {
+    let mut s = village();
+    let (site, kind) = (at(60, 60), BuildingKind::Lumberjack);
+    s.with(|w| {
+        assert!(w.read().can_build(0, kind, site));
+        goods(w, site, Good::Trunk, 1);
+        w.g.set_blocked(site, true, true);
+        assert!(w.take_good(site, Good::Trunk));
+        assert!(w.g.is_protected(site) && !w.read().can_build(0, kind, site));
+        // as in matches saved before that was so
+        w.g.set_protected(site, false);
+        assert!(!w.read().can_build(0, kind, site), "a site is shown where none can be");
+        w.g.set_blocked(site, false, false);
+        assert!(w.read().can_build(0, kind, site));
+    });
+}
+
 /// A village with everything a house needs.
 fn building_site(kind: BuildingKind) -> (State, BuildingId) {
     let mut s = meadow(|p| Tile { height: 10 + (p.x as i32 / 7 % 3) as u8, ..Default::default() });

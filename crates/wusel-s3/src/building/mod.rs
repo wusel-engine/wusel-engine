@@ -271,6 +271,7 @@ impl<'a> Reader<'a> {
             let p = pos.plus(o);
             self.g.inside(p)
                 && !self.g.is_protected(p)
+                && !self.g.is_blocked(p)
                 && self.partition_at(p) == home
                 // goods lie in the way until somebody needs them
                 && self.stacks_at(p).next().is_none()
