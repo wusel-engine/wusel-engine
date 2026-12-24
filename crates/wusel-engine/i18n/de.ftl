@@ -364,6 +364,8 @@ game-lacks-exe = Die Datei S4_Main.exe fehlt: Darin stehen die Namen von Texten 
 # in the name of a new savegame, after that of the map
 save-date = { $day }. { $month } { $time }
 save-months = Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $day }.{ $month }.{ $year }
 opt-menu = Hauptmenü
 opt-menu-desc = Das Menü für alle Spiele in einem von mehreren Stilen oder das Original-Menü von Siedler IV. Mit dem Original-Menü lässt sich nur Siedler IV starten.
 opt-menu-living = Lebendige Karte
@@ -451,8 +453,9 @@ opt-dark-tribe-desc = Das Dunkle Volk steht im freien Spiel und online zur Wahl,
 opt-dark-tribe-more = Es kennt keine Waren: Pilzfarmen auf dunklem Land bringen Mana, und mit Mana bezahlt es Gebäude und Soldaten. Der Zufall wählt es nie. Im Original ist es nur der Gegner der Kampagnen.
 opt-archers-retreat = Schützen halten Abstand
 opt-archers-retreat-desc = Bogenschützen und andere Fernkämpfer laufen vor einem Gegner weg, der zum Schießen zu nah ist. Im Original laufen sie immer nach links, auch direkt auf ihn zu.
-opt-leader-for-all = Hauptmann für die ganze Gruppe
-opt-leader-for-all-desc = Alle in einer Gruppe mit einem Hauptmann kämpfen besser. Im Original nur die, die vor ihm in der Gruppe waren.
+opt-leader-for-all = Ein Hauptmann hilft seiner ganzen Gruppe
+opt-leader-for-all-desc = Alle Soldaten einer Gruppe mit einem Hauptmann kämpfen 10 % besser.
+opt-leader-for-all-more = Im Original nur die, die vor ihm in die Gruppe kamen: aus einem Auswahlrahmen jene, die über ihm oder links von ihm in derselben Reihe stehen.
 opt-cheats = Cheats
 opt-cheats-desc = In Netzwerkspielen funktionieren die Cheats der Originale für alle. Eine Partie, in der jemand sie benutzt, zählt für keinen Erfolg und keine Rangliste.
 opt-cheats-more = Das sind die Zeilen mit ! in Die Siedler IV und das getippte Wort in Die Siedler II. Die Diagnoseansicht zeigt dann auch, was die anderen Spieler haben. Allein funktionieren sie immer.

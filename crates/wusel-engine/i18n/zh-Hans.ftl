@@ -364,6 +364,8 @@ game-lacks-exe = 缺少文件 S4_Main.exe：其中有文字和按钮的名称。
 # in the name of a new savegame, after that of the map
 save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $year }/{ $month }/{ $day }
 opt-menu = 主菜单
 opt-menu-desc = 所有游戏共用的菜单，有多种风格，也可以使用《工人物语4》的原版菜单。使用原版菜单时只能启动《工人物语4》。
 opt-menu-living = 活地图
@@ -451,8 +453,9 @@ opt-dark-tribe-desc = 在自由对局和联机对局中，玩家和电脑都可�
 opt-dark-tribe-more = 它没有货物：黑暗土地上的蘑菇农场产出魔力，建筑和士兵都用魔力支付。随机选择永远不会选到它。在原版中，它只是战役里的敌人。
 opt-archers-retreat = 射手保持距离
 opt-archers-retreat-desc = 敌人靠得太近无法射击时，弓箭手和其他远程士兵会跑开。在原版中，他们总是向左跑，哪怕正好撞向敌人。
-opt-leader-for-all = 队长带动全队
-opt-leader-for-all-desc = 有队长的编队里，所有人都打得更好。在原版中，只有比他先入队的人才会。
+opt-leader-for-all = 队长帮助全队
+opt-leader-for-all-desc = 有队长的编组中，所有士兵的战斗力提高 10%。
+opt-leader-for-all-more = 在原版中，只有比队长先入组的士兵才行：用选框选择时，就是站在他上方或同一行左侧的士兵。
 opt-cheats = 作弊码
 opt-cheats-desc = 在联网对战中，原版的作弊码对所有人有效。只要有人用过，该局就不计入成就和排名。
 opt-cheats-more = 也就是《工人物语4》中以 ! 开头的输入，以及《工人物语2》中直接键入的单词。调试视图也会显示其他玩家拥有的一切。单人游戏中始终可用。

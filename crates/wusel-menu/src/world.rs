@@ -970,7 +970,7 @@ impl World {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
     pub version: String,
-    /// `2026-12-24`; empty: not known.
+    /// As people here write it; empty: not known.
     pub date: String,
     /// As they are to be read, with the dots before the points of a list.
     pub lines: Vec<String>,

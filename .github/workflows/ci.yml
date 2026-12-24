@@ -37,6 +37,8 @@ jobs:
       - run: .github/scripts/test-files.sh
       # savegames and messages of the last release must stay readable
       - run: .github/scripts/rules.sh kept
+      # what the next release says in English only, a hint
+      - run: .github/scripts/release-notes.sh --missing
 
   known:
     # Has this very commit been through "Programs" already, on a working branch? If it is just

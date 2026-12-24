@@ -365,6 +365,8 @@ game-lacks-exe = Il manque le fichier S4_Main.exe : il contient les noms des tex
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = janv févr mars avr mai juin juil août sept oct nov déc
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $day }/{ $month }/{ $year }
 opt-menu = Menu principal
 opt-menu-desc = Le menu de tous les jeux, dans l'un de plusieurs styles, ou le menu original de The Settlers IV. Avec le menu original, seul The Settlers IV peut être lancé.
 opt-menu-living = Carte vivante
@@ -452,8 +454,9 @@ opt-dark-tribe-desc = Le Peuple des Ténèbres peut être choisi en partie libre
 opt-dark-tribe-more = Il ne connaît pas les marchandises : ses champignonnières en terre sombre donnent du mana, qui paie ses bâtiments et ses soldats. Le hasard ne le tire jamais. Dans l'original, il n'est que l'ennemi des campagnes.
 opt-archers-retreat = Les tireurs gardent leurs distances
 opt-archers-retreat-desc = Les archers et autres tireurs s'éloignent d'un ennemi trop proche pour être visé. Dans l'original, ils courent toujours vers la gauche, même droit sur lui.
-opt-leader-for-all = Le chef d'escouade pour tout le groupe
-opt-leader-for-all-desc = Tous ceux d'un groupe avec un chef d'escouade combattent mieux. Dans l'original, seulement ceux qui étaient dans le groupe avant lui.
+opt-leader-for-all = Un chef d'escouade aide tout son groupe
+opt-leader-for-all-desc = Tous les soldats d'un groupe avec un chef d'escouade se battent 10 % mieux.
+opt-leader-for-all-more = Dans l'original, seulement ceux entrés dans le groupe avant lui : d'un cadre de sélection, ceux qui sont au-dessus de lui ou à sa gauche sur la même ligne.
 opt-cheats = Codes de triche
 opt-cheats-desc = Dans les parties en réseau, les codes de triche des originaux marchent pour tout le monde. Une partie où quelqu'un s'en sert ne compte ni pour les succès ni pour le classement.
 opt-cheats-more = Ce sont les lignes avec ! dans The Settlers IV et le mot à taper dans The Settlers II. La vue de diagnostic montre alors aussi ce que possèdent les autres joueurs. En solo, ils marchent toujours.

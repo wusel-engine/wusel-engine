@@ -364,6 +364,8 @@ game-lacks-exe = The file S4_Main.exe is missing: the names of texts and buttons
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $bare } { $name } { $year }
 opt-menu = Main menu
 opt-menu-desc = The menu for all games, in one of several looks, or the original one of Settlers IV. With the original one only Settlers IV can be started.
 opt-menu-living = Living map
@@ -451,8 +453,9 @@ opt-dark-tribe-desc = The Dark Tribe can be chosen in free play and online, by p
 opt-dark-tribe-more = It has no goods: mushroom farms on dark land bring mana, and mana pays for its buildings and soldiers. Chance never draws it. In the original it is only the enemy of the campaigns.
 opt-archers-retreat = Archers keep their distance
 opt-archers-retreat-desc = Archers and other shooters run away from an enemy who came too close to shoot at. In the original they always run to the left, even straight into him.
-opt-leader-for-all = Squad leader for the whole group
-opt-leader-for-all-desc = Everybody in a group with a squad leader fights better. In the original only those who were in the group before him do.
+opt-leader-for-all = A squad leader helps his whole group
+opt-leader-for-all-desc = All soldiers in a group with a squad leader fight 10 % better.
+opt-leader-for-all-more = In the original only those do who came into the group before him: of a selection box, whoever stands above him or left of him in the same row.
 opt-cheats = Cheats
 opt-cheats-desc = In network games, the cheats of the originals work for everybody. A match in which somebody uses them counts for no achievement and no ranking.
 opt-cheats-more = These are the lines with ! in Settlers IV and the word that is typed in Settlers II. The debug view then also shows what the other players have. Alone they always work.

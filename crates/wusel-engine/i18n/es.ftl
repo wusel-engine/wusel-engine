@@ -365,6 +365,8 @@ game-lacks-exe = Falta el archivo S4_Main.exe: contiene los nombres de textos y 
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = ene feb mar abr may jun jul ago sep oct nov dic
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $day }/{ $month }/{ $year }
 opt-menu = Menú principal
 opt-menu-desc = El menú de todos los juegos en uno de varios estilos, o el original de The Settlers IV. Con el original solo se puede iniciar The Settlers IV.
 opt-menu-living = Mapa vivo
@@ -452,8 +454,9 @@ opt-dark-tribe-desc = El Pueblo Oscuro se puede elegir en el juego libre y en l�
 opt-dark-tribe-more = No conoce las mercancías: sus granjas de setas en tierra oscura dan maná, y con maná paga sus edificios y soldados. El azar nunca lo elige. En el original solo es el enemigo de las campañas.
 opt-archers-retreat = Los tiradores guardan distancia
 opt-archers-retreat-desc = Los arqueros y demás tiradores se alejan de un enemigo demasiado cercano para dispararle. En el original corren siempre hacia la izquierda, incluso directos hacia él.
-opt-leader-for-all = El jefe de escuadrón para todo el grupo
-opt-leader-for-all-desc = Todos los de un grupo con un jefe de escuadrón luchan mejor. En el original, solo los que estaban en el grupo antes que él.
+opt-leader-for-all = Un jefe de escuadrón ayuda a todo su grupo
+opt-leader-for-all-desc = Todos los soldados de un grupo con un jefe de escuadrón luchan un 10 % mejor.
+opt-leader-for-all-more = En el original, solo los que entraron en el grupo antes que él: de un recuadro de selección, los que están encima de él o a su izquierda en la misma fila.
 opt-cheats = Trucos
 opt-cheats-desc = En las partidas en red, los trucos de los originales funcionan para todos. Una partida en la que alguien los usa no cuenta para logros ni clasificaciones.
 opt-cheats-more = Son las líneas con ! en The Settlers IV y la palabra que se teclea en The Settlers II. La vista de diagnóstico muestra entonces también lo que tienen los demás jugadores. En solitario funcionan siempre.
