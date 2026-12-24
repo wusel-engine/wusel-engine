@@ -110,6 +110,20 @@ impl War {
         self.campaign.is_some()
     }
 
+    /// For the debug view.
+    pub(super) fn plans(&self, state: &wusel_s3::state::State) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(c) = &self.campaign {
+            let at = state.buildings.get(c.target).map(|b| format!(" {:?} at ({}, {})", b.kind, b.pos.x, b.pos.y)).unwrap_or_default();
+            lines.push(format!("attack on player {}{at}: {:?}, {} from the front, {} from the side", c.owner + 1, c.step, c.front.len(), c.side.len()));
+        }
+        if !self.beaten_by.is_empty() {
+            let who: Vec<String> = self.beaten_by.keys().map(|p| (p + 1).to_string()).collect();
+            lines.push(format!("leaves alone for now: {}", who.join(", ")));
+        }
+        lines
+    }
+
     /// Where the soldiers go, and where they are.
     pub(super) fn force(&self, f: &Field) -> Option<(Pos, Pos)> {
         let campaign = self.campaign.as_ref()?;

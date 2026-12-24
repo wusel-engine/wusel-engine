@@ -64,17 +64,12 @@ fn buildings() {
         for kind in Building::ALL {
             let what = format!("{people:?} {kind:?}");
             let mut info = BuildingInfo::new(kind, nation);
-            let Some(three) = building_s3(kind).thing() else {
-                // One of our own drawings, something put together, or the picture of Settlers II.
-                let mut out = Parts::default();
-                let drawn = c.look.building(&info, Moment::default(), &mut out);
-                assert!(drawn || building_s3(kind).own().is_none(), "{what} has a drawing");
-                assert_eq!(drawn, !out.list.is_empty(), "{what}");
-                continue;
-            };
+            // Theirs or one of our own drawings.
+            let equal = building_s3(kind);
+            let name = equal.thing().map(|b| format!("{b:?}")).or(equal.own().map(|b| format!("our {b:?}")));
+            let name = name.unwrap_or_else(|| panic!("nothing shows {what}"));
             let house = c.ask(&what, |l, o| l.building(&info, Moment::default(), o));
             let part = house.list.iter().find(|p| !p.shadow).unwrap();
-            let name = format!("{three:?}");
             assert_eq!(*first.entry(part.picture).or_insert(name.clone()), name, "{what} looks like another building");
             let image = c.look.image(part.picture).unwrap();
             let b = picture::body(&image).unwrap().map(|v| v as f32 * part.scale);
@@ -96,6 +91,18 @@ fn buildings() {
             }
             info.stage = Stage::Levelling;
             c.ask(&what, |l, o| l.building(&info, Moment::default(), o));
+            if kind == Building::Catapult {
+                info.stage = Stage::Finished;
+                let still = c.ask(&what, |l, o| l.building(&info, Moment::default(), o)).list.len();
+                for (steps, done) in [(-2, 0), (3, 100), (1, 250), (0, 900)] {
+                    let progress = Progress::new(done, 1000);
+                    for does in [Catapult::Aiming { steps, progress }, Catapult::Returning { steps, progress }] {
+                        info.catapult = does;
+                        let turns = c.ask(&what, |l, o| l.building(&info, Moment::default(), o));
+                        assert_eq!(turns.list.len(), still, "{what} and its machine");
+                    }
+                }
+            }
         }
     }
 }

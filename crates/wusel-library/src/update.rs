@@ -13,7 +13,6 @@ use crate::sketch;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -203,14 +202,5 @@ fn log_left_out(left_out: &[String]) {
 
 /// The old file stays until the new one is complete.
 pub(crate) fn replace(path: &Path, data: &[u8]) -> Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let new = path.with_extension("new");
-    let mut file = std::fs::File::create(&new)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&new, path)?;
-    Ok(())
+    Ok(wusel_files::replace(path, data)?)
 }
