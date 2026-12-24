@@ -79,6 +79,8 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("opt-start-apart-desc", "Nobody may begin nearer than this.", "Niemand darf näher beginnen."),
     ("opt-start-secret", "Hidden places", "Verdeckte Plätze"),
     ("opt-start-secret-desc", "You see only the places of your own team.", "Du siehst nur die Plätze deines eigenen Teams."),
+    ("opt-handicap", "Handicap", "Handicap"),
+    ("opt-handicap-desc", "An advantage or a burden for each player.", "Ein Vorteil oder eine Last für jeden Spieler."),
     ("quality-low", "Low", "Niedrig"),
     ("quality-medium", "Medium", "Mittel"),
     ("quality-high", "High", "Hoch"),
