@@ -25,7 +25,7 @@ Everything one sees in the look "village" of the menus (`crates/wusel-skin-villa
     python3 pack.py day.png ../../../crates/wusel-skin-village/assets start 'start-*' 150
     blender -b --python scene.py -- desktop lamps.png 50 16 more=320,0,320,120 lamps       # the evening: only what the lamps light up,
     python3 pack.py lamps.png ../../../crates/wusel-skin-village/assets lamps 'start-lamps-*' 50 day.png 133 1977 912    # added to the darkened day; there is the fire
-    python3 pack.py day.png ../../../crates/wusel-skin-village/assets painting 133 975 92 1605 466    # what stands on the easel when there is no map to show
+    python3 pack.py day.png ../../../crates/wusel-skin-village/assets painting 133 1016 92 1646 466    # what stands on the easel when there is no map to show
     blender -b --python rooms.py -- inn inn.png 100 14        # `check` instead of a name builds all without a picture
     blender -b --python guests.py -- guests.png 133 8          # then: pack.py guests ASSETS guests
     blender -b --python walker.py -- walker.png 14             # then: pack.py walker.png ASSETS walker

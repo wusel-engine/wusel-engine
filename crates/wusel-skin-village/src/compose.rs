@@ -258,6 +258,25 @@ impl<'a> Maker<'a> {
         s.rack && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.h * 0.52
     }
 
+    /// Whether something this wide has room on the beam, right of the name.
+    fn above_all(&self, w: f32) -> bool {
+        let names = 36.0 + 350.0 + (wide(&self.page.title, 40.0) + 80.0).min(620.0) + 28.0;
+        self.stand.rack && !self.stand.side && self.tabs().is_none_or(|(_, k)| self.racked(k)) && names + w + 90.0 < self.room.w
+    }
+
+    /// Words at the right end of the beam, light on the dark wood.
+    fn on_beam(&self, mut l: Vec<Node>) -> Node {
+        for n in &mut l {
+            if let Kind::Hint { text, .. } = &mut n.kind {
+                text.tone = Tone::Is([0xff, 0xf3, 0xd6, 0xff]);
+            }
+        }
+        let k = self.room.h / 1080.0;
+        let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units((BEAM.1 - BEAM.0) * k));
+        // (left of the bolts)
+        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: 84.0, top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
+    }
+
     /// On a phone: under each other at the left edge.
     fn beam_beside(&self) -> (Node, bool) {
         let s = &self.stand;
@@ -665,8 +684,16 @@ impl<'a> Maker<'a> {
         // as many beside each other as there is room for
         let mut hints: Vec<Vec<Node>> = Vec::new();
         let mut free = 0.0;
-        for (a, word) in self.page.hints.iter().filter(|h| !known(h.0)) {
-            let w = wide(word, 27.0) * 1.05 + 124.0;
+        let hint_w = |word: &str| wide(word, 27.0) * 1.05 + 124.0;
+        let wanted: Vec<_> = self.page.hints.iter().filter(|h| !known(h.0)).collect();
+        // on the timber over the page: with a mouse there are none, and there
+        // no place stays empty for them
+        let above = !crowd && self.above_all(wanted.iter().map(|h| hint_w(&h.1) + 10.0).sum());
+        if above && !wanted.is_empty() {
+            beam.push(self.on_beam(wanted.iter().map(|h| hint(h.0, &h.1).width(Len::Units(hint_w(&h.1)))).collect()));
+        }
+        for (a, word) in wanted.into_iter().filter(|_| !above) {
+            let w = hint_w(word);
             if hints.is_empty() || w > free {
                 hints.push(Vec::new());
                 free = s.inner(if one_board { s.w } else if crowd { wr } else { wl });
