@@ -34,6 +34,7 @@ use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
+use wusel_input::lookup::Asked;
 use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
@@ -54,6 +55,7 @@ use wusel_ui_s2::look::FirstTexts;
 use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
+use wusel_ui_s2::told;
 use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
@@ -841,6 +843,22 @@ impl Table {
         self.places[i].update_worlds(&self.shared);
     }
 
+    /// What the screen of a seat shows, in words.
+    fn asked(&self, state: &State, i: usize) -> Asked {
+        let place = &self.places[i];
+        let game = self.shared.answers(state, place.viewpoint(&self.shared));
+        let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+        let (open, seen) = told::told(&place.ui, &game);
+        let mut asked = Asked { player: place.seat.player.map(|p| p + 1), area, open, ..Asked::default() };
+        for t in seen {
+            asked.see([t.at.x, t.at.y, t.at.w, t.at.h].map(|v| v as f32), place.ui.scale() as f32, &t.name, &t.note);
+        }
+        asked.house = place.open_house().and_then(|at| game.house(at)).map(|h| format!("{:?}", h.kind));
+        asked.goal = game.mission().map(|m| (String::new(), m.whole())).into_iter().collect();
+        asked.log = told::letters(&place.ui, &game).into_iter().map(|(time, text)| (Some(time), text)).collect();
+        asked
+    }
+
     fn act(&mut self, state: &State, i: usize, action: Action) {
         if action.is_command() {
             return self.order(state, i, action);
@@ -868,6 +886,10 @@ impl Table {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];
                 self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area });
+            }
+            Action::Help => {
+                let asked = self.asked(state, i);
+                self.out.push(Out::Help(asked.into()));
             }
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {

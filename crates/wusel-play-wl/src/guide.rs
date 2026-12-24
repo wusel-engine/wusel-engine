@@ -78,7 +78,8 @@ pub fn name_of(topic: &Topic) -> String {
         Topic::SoldierStatistics => "soldier_statistics",
         Topic::Statistics => "general_statistics",
         Topic::Ships => "seafaring_statistics",
-        Topic::Encyclopedia => "encyclopedia",
+        // (the list hangs on the button that scripts know as the way to the encyclopedia)
+        Topic::Encyclopedia | Topic::HelpMenu => "encyclopedia",
         Topic::Ship(id) => return format!("shipwindow_{}", serial(*id)),
         Topic::Attack(_) => "attack_window",
         Topic::Luggage(_) | Topic::Sure(_) | Topic::World(_) | Topic::Story(_) | Topic::Extend(_) => "",
@@ -295,6 +296,7 @@ fn grant(place: &mut Place, a: Around, wish: &Wish) -> bool {
         Wish::Press { window, name } => {
             let found = find(place, window, name).and_then(|(s, i)| Some((s.id, i.act.clone()?)));
             let Some((id, act)) = found else { return false };
+            let act = if act == Act::Open(Topic::HelpMenu) { Act::Open(Topic::Encyclopedia) } else { act };
             place.act(a, Some(id).filter(|id| *id != 0), act);
         }
         Wish::Menu { name, item } => {

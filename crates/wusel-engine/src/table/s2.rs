@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{self as choices, has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
@@ -242,6 +242,7 @@ impl Screen {
             }
             s2::Out::Settings => Out::Settings,
             s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s2::Out::Help(asked) => Out::Help(asked),
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
@@ -627,6 +628,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            help: may_ask_for_help(),
             pointer_size: crate::cursor::percent() as i32,
             ..ui
         },

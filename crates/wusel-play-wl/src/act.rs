@@ -24,6 +24,8 @@ pub enum Topic {
     Luggage(Id),
     Sure(Sure),
     MainMenu,
+    /// Ours, where the original has a button for its encyclopedia.
+    HelpMenu,
     MapMenu,
     ShowMenu,
     SpeedMenu,
@@ -48,7 +50,7 @@ pub enum Topic {
 impl Topic {
     /// Lists that hang on a button of the toolbar.
     pub fn is_menu(&self) -> bool {
-        matches!(self, Topic::MainMenu | Topic::MapMenu | Topic::ShowMenu | Topic::SpeedMenu | Topic::StatisticsMenu)
+        matches!(self, Topic::MainMenu | Topic::HelpMenu | Topic::MapMenu | Topic::ShowMenu | Topic::SpeedMenu | Topic::StatisticsMenu)
     }
 
     /// Belongs to a place that was just pressed.
@@ -174,6 +176,8 @@ pub enum Act {
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<BuildingId>),
+    /// Everything one can look up.
+    Help,
     SwitchLook,
     Leave,
 }

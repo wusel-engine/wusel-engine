@@ -596,6 +596,10 @@ impl Place {
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
                 self.out.push(Out::Chains { player, house, area });
             }
+            Act::Help => {
+                let asked = crate::told::asked(self, a);
+                self.out.push(Out::Help(asked.into()));
+            }
             Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
         }
@@ -1199,6 +1203,12 @@ impl Place {
         Some((open, state.things().map(|(id, _)| id).filter(same).collect()))
     }
 
+    /// The kind of the building whose window is open, by its name in the data.
+    pub fn open_kind(&self, state: &State) -> Option<String> {
+        let (id, _) = self.alike(state)?;
+        Some(state.data.buildings[state.as_building(id)?.meant().index()].object.name.clone())
+    }
+
     /// From the open window of a building to that of another one of its kind.
     fn next_building(&mut self, a: Around, back: bool) {
         let Some((open, all)) = self.alike(a.state) else { return };
@@ -1282,6 +1292,7 @@ impl Place {
                 Some(Own::SoldierNumbers) => Topic::SoldierStatistics,
                 Some(Own::Objectives) => Topic::Objectives,
                 Some(Own::Players) => Topic::Players,
+                Some(Own::Help) if a.options.help.is_some() => return self.act(a, None, Act::Help),
                 Some(Own::Help) => Topic::Encyclopedia,
                 Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
                 Some(Own::SkipMinute) => return,

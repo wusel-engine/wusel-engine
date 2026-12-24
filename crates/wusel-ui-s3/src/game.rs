@@ -701,6 +701,8 @@ pub enum Action {
     AllSettings,
     /// What is made of what, from this building.
     Chains(Option<Id>),
+    /// Everything one can look up.
+    Help,
     SkipMinute,
     Play(Click),
 }

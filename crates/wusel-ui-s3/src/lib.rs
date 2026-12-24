@@ -136,6 +136,7 @@ pub mod look;
 pub mod options;
 pub mod pages;
 pub mod paint;
+pub mod told;
 pub mod ui;
 pub mod words;
 

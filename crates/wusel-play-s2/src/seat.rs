@@ -503,6 +503,8 @@ impl Place {
                     if !a.shared.mode.network {
                         self.out.push(Out::SkipMinute);
                     }
+                } else if own == Some(crate::keys::Own::Keyboard) && a.shared.options.ui.help {
+                    self.todo.push(Action::Help);
                 } else if let Some(key) = a.shared.keys.ui_key(action) {
                     let taken = self.feed(a, Event::Key(key));
                     // Escape with nothing to close.
@@ -518,7 +520,7 @@ impl Place {
     }
 
     /// The building whose window is open.
-    fn open_house(&self) -> Option<Point> {
+    pub fn open_house(&self) -> Option<Point> {
         self.ui.windows().iter().rev().find_map(|w| if let Window::House(p) = w { Some(*p) } else { None })
     }
 

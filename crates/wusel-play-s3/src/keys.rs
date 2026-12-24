@@ -38,13 +38,15 @@ pub enum Own {
     /// The next minute at once.
     SkipMinute,
     Settings,
+    /// Everything one can look up.
+    Help,
     /// The panel as at the original's three sizes of the screen.
     Panel(u8),
     /// A page: main tab and tab.
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 28] = [
+const OWN: [(Own, &str, &str, Use); 29] = [
     (Own::SelectKind, "s3_select_kind", "Select all of a kind", Use::Hold),
     (Own::SelectNear, "s3_select_near", "Select everybody nearby", Use::Hold),
     (Own::Straight, "s3_straight", "Go there without fighting", Use::Press),
@@ -58,6 +60,7 @@ const OWN: [(Own, &str, &str, Use); 28] = [
     (Own::Quieter, "s3_quieter", "Quieter", Use::Press),
     (Own::SkipMinute, "s3_skip_minute", "One minute ahead", Use::Press),
     (Own::Settings, "s3_settings", "Settings", Use::Press),
+    (Own::Help, "s3_help", "Help", Use::Press),
     (Own::Panel(0), "s3_panel_small", "Small panel", Use::Press),
     (Own::Panel(1), "s3_panel_medium", "Medium panel", Use::Press),
     (Own::Panel(2), "s3_panel_large", "Large panel", Use::Press),
@@ -154,6 +157,7 @@ const TABLE: &[Line] = {
         (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
         (O(Own::SkipMinute), "F9", "", None, "PadRightTrigger+PadMenu", ""),
         (O(Own::Settings), "", "F11", None, "", ""),
+        (O(Own::Help), "", "Ctrl+F1", None, "PadRightTrigger+PadLeftStick", ""),
         (O(Own::Panel(0)), "F1", "", None, "", ""),
         (O(Own::Panel(1)), "F2", "", None, "", ""),
         (O(Own::Panel(2)), "F3", "", None, "", ""),

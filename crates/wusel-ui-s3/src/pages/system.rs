@@ -244,8 +244,8 @@ pub fn map(cx: &Ctx) -> Sheet {
     s
 }
 
-/// The buttons beside the small map: picture, hint, act.
-pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, Act); 3] {
+/// The buttons beside the small map: picture, what it is for, act.
+pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, Word, Act); 3] {
     use crate::game::{Dots, Land};
     let land = ui::MINIMAP_LAND[match show.land {
         Land::Players => 2,
@@ -259,5 +259,9 @@ pub fn map_buttons(show: MapShow) -> [(wusel_formats_s3::contents::PictureRef, A
     }];
     let b = ui::MINIMAP_BUILDINGS;
     let buildings = if show.buildings { b.active } else { b.normal };
-    [(land, Act::MapLand), (settlers, Act::MapSettlers), (buildings, Act::MapBuildings)]
+    [
+        (land, Word::MapLand, Act::MapLand),
+        (settlers, Word::MapSettlers, Act::MapSettlers),
+        (buildings, Word::MapBuildings, Act::MapBuildings),
+    ]
 }

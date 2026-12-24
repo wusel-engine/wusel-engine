@@ -385,6 +385,8 @@ pub struct PanelPlaces {
     pub land: (i32, i32),
     pub settlers: (i32, i32),
     pub buildings: (i32, i32),
+    /// Ours, below them on the same slope.
+    pub help: (i32, i32),
     pub map_button: (i32, i32),
     /// The small map: its left lower corner and its whole size.
     pub map: Rect,
@@ -413,6 +415,7 @@ pub fn panel(size: Size) -> PanelPlaces {
             land: (35, 13),
             settlers: (26, 31),
             buildings: (16, 50),
+            help: (7, 69),
             map_button: (18, 15),
             map: rect(4, 10, 192, 128),
             main_height: 338,
@@ -432,6 +435,7 @@ pub fn panel(size: Size) -> PanelPlaces {
             land: (44, 9),
             settlers: (32, 32),
             buildings: (22, 55),
+            help: (12, 78),
             map_button: (24, 20),
             map: rect(8, 5, 240, 160),
             main_height: 430,
@@ -451,6 +455,7 @@ pub fn panel(size: Size) -> PanelPlaces {
             land: (57, 13),
             settlers: (41, 43),
             buildings: (25, 72),
+            help: (9, 101),
             map_button: (30, 25),
             map: rect(4, 8, 314, 208),
             main_height: 544,

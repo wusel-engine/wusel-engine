@@ -80,6 +80,16 @@ pub enum Word {
     Chains,
     /// The same in at most eleven letters: the first game's are wide.
     ChainsShort,
+    Help,
+    // The first game's buttons, which have no names there.
+    PlaceButton,
+    PullDownButton,
+    MapButton,
+    StatisticsButton,
+    SettingsButton,
+    MessageButton,
+    BackButton,
+    PlacesButton,
 }
 
 impl Word {
@@ -146,6 +156,27 @@ impl Word {
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
+            Help => ["Help", "Hilfe", "Aide"],
+            PlaceButton => [
+                "What can be done at the chosen place: build a house, set a flag, begin a road",
+                "Was am gewählten Ort geht: ein Haus bauen, eine Fahne setzen, einen Weg beginnen",
+                "Ce qui est possible à l'endroit choisi : bâtir, poser un drapeau, commencer un chemin",
+            ],
+            PullDownButton => [
+                "Pull down what stands at the chosen place: a house, a flag, a road",
+                "Abreißen, was am gewählten Ort steht: ein Haus, eine Fahne, einen Weg",
+                "Démolir ce qui se trouve à l'endroit choisi : bâtiment, drapeau, chemin",
+            ],
+            MapButton => ["Map", "Karte", "Carte"],
+            StatisticsButton => ["Statistics", "Statistik", "Statistiques"],
+            SettingsButton => [
+                "Who gets which goods, knights, and the menu of the game",
+                "Wer welche Waren bekommt, Ritter, und das Menü des Spiels",
+                "Qui reçoit quelles marchandises, chevaliers, et menu du jeu",
+            ],
+            MessageButton => ["Read the message", "Die Nachricht lesen", "Lire le message"],
+            BackButton => ["Back to where the view was", "Zurück an den Ort von vorher", "Revenir à l'endroit précédent"],
+            PlacesButton => ["Show where houses can stand", "Bauplätze zeigen", "Montrer où l'on peut bâtir"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

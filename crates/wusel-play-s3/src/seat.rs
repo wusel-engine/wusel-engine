@@ -588,6 +588,7 @@ impl Place {
             }
             action => match a.shared.keys.own(action) {
                 Some(Mine::Settings) if a.shared.options.ui.all_settings => self.out.push(Out::Settings),
+                Some(Mine::Help) if a.shared.options.ui.help => self.todo.push(Action::Help),
                 Some(Mine::LastPlace) => self.me.eye.step(true),
                 Some(Mine::NextPlace) => self.me.eye.step(false),
                 Some(Mine::KeepGroup) => self.keep_group(),

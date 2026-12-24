@@ -6,7 +6,7 @@ use crate::{
     game::{Action, Click, Dots, Game, Go, Good, Hearers, Inside, Land, MapShow, Pick, Point, Selection, Setting, Spot, Topic},
     geom::{Rect, rect},
     input::{Button, Event, Key, Mods, Way, tab_for_letter},
-    item::{self, Act, Item, Kind, Touch, button},
+    item::{self, Act, Item, Kind, Touch, button, words},
     layout::{self, Placed, SMALL},
     look::{Font, Look, Pic, Size, panel},
     options::Options,
@@ -308,8 +308,14 @@ impl Ui {
         let chat = cx.pic(pics::CHAT.normal);
         out.push(button(sized(p.chat, chat), chat, cx.t(144), Act::Show(Page::Players)));
         let places = [p.land, p.settlers, p.buildings];
-        for ((link, act), at) in system::map_buttons(self.show).into_iter().zip(places) {
-            out.push(button(rect(at.0, at.1, p.map_button.0, p.map_button.1), cx.pic(link), "", act));
+        for ((link, word, act), at) in system::map_buttons(self.show).into_iter().zip(places) {
+            // (the original does not name them)
+            let tip = if self.options.help { cx.word(word) } else { "" };
+            out.push(button(rect(at.0, at.1, p.map_button.0, p.map_button.1), cx.pic(link), tip, act));
+        }
+        if self.options.help {
+            let at = rect(p.help.0, p.help.1, p.map_button.0, p.map_button.1);
+            out.push(words(at, "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help)));
         }
         let top = p.map_height;
         let tab = self.page.and_then(Page::tab);
@@ -411,20 +417,31 @@ impl Ui {
     /// buttons.
     fn add_map_buttons(&self, cx: &Ctx, placed: &mut Placed) {
         let Some(map) = placed.items.iter().find(|i| matches!(i.kind, Kind::Map)).map(|i| i.at) else { return };
-        for (i, (link, act)) in system::map_buttons(self.show).into_iter().enumerate() {
+        for (i, (link, word, act)) in system::map_buttons(self.show).into_iter().enumerate() {
             let at = rect(map.x, map.y + 34 * i as i32, 32, 30);
-            placed.items.push(button(at, cx.pic(link), "", act));
+            let tip = if self.options.help { cx.word(word) } else { "" };
+            placed.items.push(button(at, cx.pic(link), tip, act));
         }
+    }
+
+    /// The panel or the strip, without the page that is open.
+    fn edge_items(&self, game: &dyn Game) -> Vec<Item> {
+        match () {
+            _ if self.page == Some(Page::End) => Vec::new(),
+            _ if self.strip_shown() => self.strip_items(game),
+            _ if self.small => Vec::new(),
+            _ => self.panel_items(game),
+        }
+    }
+
+    /// How many of [`Self::shown`] belong to no page: they come first.
+    pub(crate) fn lasting(&self, game: &dyn Game) -> usize {
+        self.edge_items(game).len() + self.glance(game).into_iter().map(|g| g.items.len()).sum::<usize>()
     }
 
     pub fn shown(&self, game: &dyn Game) -> Shown {
         let modal = self.page == Some(Page::End);
-        let mut items = match () {
-            _ if modal => Vec::new(),
-            _ if self.strip_shown() => self.strip_items(game),
-            _ if self.small => Vec::new(),
-            _ => self.panel_items(game),
-        };
+        let mut items = self.edge_items(game);
         let (placed, size) = self.placed_with_size(game).map_or((None, self.picture_size()), |(p, s)| (Some(p), s));
         let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area);
         let (fold, folds) = placed.as_ref().map_or((0, 1), |p| (p.fold, p.folds));

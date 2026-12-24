@@ -68,6 +68,9 @@ pub struct Options {
     /// The words on buttons that lead to what is made of what ([`crate::Out::Chains`]). `None`:
     /// there are none.
     pub chains: Option<String>,
+    /// The names of the page with everything one can look up ([`crate::Out::Help`]) and of the
+    /// encyclopedia: both hang on the button for help then. `None`: it leads to the encyclopedia.
+    pub help: Option<[String; 2]>,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
@@ -108,6 +111,7 @@ impl Options {
             rumble: false,
             pad: PadStyle::Mouse,
             chains: None,
+            help: None,
             keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),

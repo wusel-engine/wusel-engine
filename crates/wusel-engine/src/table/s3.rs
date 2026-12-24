@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result};
@@ -200,6 +200,7 @@ impl Screen {
             }
             s3::Out::Settings => Out::Settings,
             s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
@@ -527,6 +528,7 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            help: may_ask_for_help(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
             pointer_size: crate::cursor::percent() as i32,

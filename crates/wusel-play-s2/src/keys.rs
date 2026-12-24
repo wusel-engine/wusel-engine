@@ -109,7 +109,7 @@ const TABLE: &[Line] = {
         (O(Own::Names), "'c'", "", None, "PadLeftBumper", ""),
         (O(Own::Productivity), "'s'", "", Some("'o'"), "PadRightBumper", ""),
         (O(Own::Speed), "'v'", "", None, "", ""),
-        (O(Own::Keyboard), "F8", "", None, "", ""),
+        (O(Own::Keyboard), "F8", "", None, "PadRightTrigger+PadLeftStick", ""),
         (O(Own::ReadMe), "F9", "", None, "", ""),
         (O(Own::Music), "F10", "", None, "", ""),
         (O(Own::Quit), "Alt+'q'", "", None, "", ""),

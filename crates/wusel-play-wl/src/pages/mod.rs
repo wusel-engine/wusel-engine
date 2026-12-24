@@ -48,6 +48,7 @@ pub fn page(ask: &Ask) -> Option<Page> {
         Topic::Luggage(port) => sea::luggage(ask, *port),
         Topic::Sure(sure) => question(ask, sure),
         Topic::MainMenu => Some(menus::main(ask)),
+        Topic::HelpMenu => Some(menus::help(ask)),
         Topic::MapMenu => Some(menus::map(ask)),
         Topic::ShowMenu => Some(menus::show(ask)),
         Topic::SpeedMenu => Some(menus::speed(ask)),
@@ -70,6 +71,7 @@ pub fn page(ask: &Ask) -> Option<Page> {
 
 pub use land::first_tab;
 pub use menus::toolbar;
+pub use news::{goals, paper};
 pub use rich::rich;
 
 /// What an entry of the encyclopedia says, for a player's tribe.

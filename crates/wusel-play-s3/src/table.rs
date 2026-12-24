@@ -34,6 +34,7 @@ use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
+use wusel_input::lookup::Asked;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
 use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
@@ -53,6 +54,7 @@ use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
 use wusel_ui_s3::paint::Painter;
+use wusel_ui_s3::told;
 use wusel_view_s3::grid::Visible;
 use wusel_view_s3::look::Look;
 use wusel_view_s3::s3look::S3Look;
@@ -864,6 +866,25 @@ impl Table {
         }
     }
 
+    /// What the screen of a seat shows, in words.
+    fn asked(&self, state: &State, i: usize) -> Asked {
+        let place = &self.places[i];
+        let game = place.me.answers(&self.shared, state);
+        let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+        let (open, seen) = told::told(&place.ui, &game);
+        let player = place.me.player(state);
+        let mut asked = Asked { player: player.map(|p| p + 1), area, open, ..Asked::default() };
+        for t in seen {
+            asked.see([t.at.x, t.at.y, t.at.w, t.at.h].map(|v| v as f32), place.ui.scale() as f32, &t.name, "");
+        }
+        let house = place.me.selection.building().and_then(|id| state.buildings.get(id));
+        asked.house = house.map(|b| b.kind.name().to_owned());
+        let goal = game.goal();
+        asked.goal = (!goal.is_empty()).then(|| (String::new(), goal.join("\n"))).into_iter().collect();
+        asked.log = self.shared.letters(player).log().map(|(time, words)| (Some(time), told::text(&place.ui, &words))).collect();
+        asked
+    }
+
     fn act(&mut self, state: &State, i: usize, action: Action) {
         if action.is_command() {
             return self.order(state, i, action);
@@ -945,6 +966,10 @@ impl Table {
                 let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
                 self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area });
+            }
+            Action::Help => {
+                let asked = self.asked(state, i);
+                self.out.push(Out::Help(asked.into()));
             }
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),

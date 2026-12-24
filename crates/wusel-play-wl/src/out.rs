@@ -29,6 +29,8 @@ pub enum Out {
     /// building, by its name in the data.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// Everything one can look up, with what is on the screen now.
+    Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures, or back to its own ones; the client changes the options.
     SwitchLook,
     Fullscreen,

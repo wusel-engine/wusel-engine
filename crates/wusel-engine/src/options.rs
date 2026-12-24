@@ -438,6 +438,11 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// The "?" at the panel leads to everything one can look up.
+pub fn may_ask_for_help() -> bool {
+    players_own("help_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {

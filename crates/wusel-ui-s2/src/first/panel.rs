@@ -12,7 +12,7 @@ use crate::{
     paint::Painter,
     window::{Leaf, Window},
 };
-use wusel_formats_s1::content::{pointer, screen};
+use wusel_formats_s1::content::{icon, pointer, screen};
 use wusel_formats_s2::content::io::ButtonColor;
 
 pub const SIZE: (i32, i32) = (352, 40);
@@ -29,6 +29,8 @@ pub struct Panel<'a> {
     pub lit: bool,
     /// See [`crate::ui::Ui::aid`].
     pub aid: Option<bool>,
+    /// A button for everything one can look up.
+    pub help: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +157,14 @@ impl Panel<'_> {
             let show = Show::Pic(entry(pointer::LARGE_HOUSE));
             let face = Face::Raised(ButtonColor::Grey);
             out.push(Item::new(at, Kind::Button { face, show, on }).act(Act::Game(Action::ToggleAid)));
+        }
+        if self.help {
+            // at the other end
+            let right = at.x + at.w;
+            let at = if at.x >= 40 { rect(right + 6, at.y + 4, 32, 32) } else { rect(right - 34, at.y - 36, 32, 32) };
+            let face = Face::Raised(ButtonColor::Grey);
+            let show = Show::Pic(entry(icon(super::windows::sign::UNKNOWN)));
+            out.push(Item::new(at, Kind::Button { face, show, on: false }).act(Act::Game(Action::Help)));
         }
         out
     }
