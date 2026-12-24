@@ -133,6 +133,15 @@ fn what_is_shown_is_taken() {
     let mut d = desk(sample::full());
     d.show("maps");
     d.wait(0.5);
+    let before = d.asked(|o| matches!(o, Out::Describe(_)));
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    assert!(d.asked(|o| matches!(o, Out::Describe(_))) > before, "the text about the map one is at");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
     let ids = d.menu.shown().parts.iter().find_map(|p| if let (Body::Items(l), "list") = (&p.body, p.slot) { Some(l.items[1].id) } else { None });
     let first = named(&d).1;
     let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
@@ -140,6 +149,26 @@ fn what_is_shown_is_taken() {
     d.wait(0.3);
     assert_eq!(named(&d).1, first);
     assert_ne!(named(&d).0, first, "it is only looked at");
+}
+
+/// How a match is won stands on its page, unless it is won the usual way.
+#[test]
+fn another_goal_can_be_seen() {
+    let mut world = sample::full();
+    let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
+    let goals = [Named::is("usual", "As usual"), Named::is("collectors", "Most goods")].to_vec();
+    world.options.push(Opt { key: "goal".into(), games: vec![GameId::S4], kind: OptKind::Choice(goals), presets: Some([0; 3]), value: 0, ..rule });
+    world.setup = Some(sample::setup(world.maps.iter().find(|m| m.game == GameId::S4 && !m.single_player).unwrap()));
+    let mut d = desk(world);
+    d.show("free");
+    d.wait(0.5);
+    let note = |d: &Desk| d.menu.shown().note.to_string();
+    assert_eq!(note(&d), "");
+    d.menu.world.setup.as_mut().unwrap().options.push(("goal".into(), 1));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.5);
+    assert!(note(&d).ends_with(": Most goods"), "{}", note(&d));
+    assert!(d.reads("Most goods"));
 }
 
 /// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
