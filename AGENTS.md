@@ -176,6 +176,15 @@ button for all of them. `crates/wusel-input/src/alike.rs` has the table; the opt
 - What somebody has set themselves always wins, and a key for a single game wins
   over the one for all games.
 
+### Help in a match
+
+The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,
+`pages/help.rs`). What is on the screen is told by each interface itself: a new
+button needs a name (its tip) and is on the page then (`told.rs` of
+`wusel-ui-s2`, `-s3`, `wusel-play-wl` and of the client's `ui`, which fill in
+`wusel_input::lookup::Asked`). Goal, rules, numbers and tables of the match come
+from `home/lookup.rs`: computed from the rules in force, never typed in.
+
 The tests of these crates find two things on one key and actions that lost theirs.
 
 ## Numbers people can change

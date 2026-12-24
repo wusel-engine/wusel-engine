@@ -87,6 +87,10 @@ These are plain links: nobody pays us for them.
   what, with pictures: recipes, times, workers and costs, always as the rules
   of your match have them. It opens from the menu, or in a match with
   Shift+F1 or from a building, to see where it belongs.
+- **Help in every match**: a "?" at the panel, or F1, opens one page with
+  everything you can look up: what the buttons on the screen do, keys and
+  controller as you have set them, goal, rules, numbers and messages of the
+  match, with one search for all of it.
 - **Your own rules**: change the numbers of every building and unit. Rules,
   generated maps and computer players can be shared as a short text.
 - **HD graphics.** If you have the HD patch of
