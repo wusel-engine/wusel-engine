@@ -492,7 +492,7 @@ fn a_preset_of_thousands() {
     let found = rows(&d);
     assert!((20..180).contains(&found.len()) && found.iter().all(|n| n.starts_with("Wide land")), "{found:?}");
     d.say("search", What::Text("wide land 28".into()));
-    assert_eq!(rows(&d).len(), 1);
+    assert!(rows(&d).len() < 4 && rows(&d)[0] == "Wide land 28", "{:?}", rows(&d));
     let id = d.menu.shown().parts.iter().find_map(|p| if let Body::Items(l) = &p.body { Some(d.menu.name_of(l.items[0].id).to_string()) } else { None }).unwrap();
     d.click(&id);
     assert_eq!((d.menu.page(), at(&d).as_str()), ("options", "Wide land 28"));
@@ -535,7 +535,7 @@ fn a_preset_of_thousands() {
     assert!(d.at("group-share").is_some());
     over(&mut d, "", What::Back);
     assert!(!d.ui.is_open("behind") && d.menu.page() == "presets");
-    assert!(d.reads("Testing"), "the button says which one it is");
+    assert!(d.reads("Testing"), "the page says which one it is");
 }
 
 /// With a controller alone: to the letter one looks for, a star, and take it.

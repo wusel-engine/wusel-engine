@@ -772,7 +772,8 @@ impl Menu {
         let note = match (&l.many, &self.world.preset_fixed) {
             (Some(many), _) => self.tw("presets-marked", &[("n", &many.len().to_string())]),
             (None, Some(why)) => why.clone(),
-            (None, None) => self.tw("presets-count", &[("n", &items.items.len().to_string())]),
+            // (and which ones, if not all)
+            (None, None) => Menu::line(&[&self.tw("presets-count", &[("n", &items.items.len().to_string())]), &self.filtered()]),
         };
         page = page.note(&note);
         let seen = self.seen_row(&items, &l.list).and_then(|n| self.preset_named(&n));
@@ -803,11 +804,8 @@ impl Menu {
         if !l.compare.is_empty() {
             more.push(self.small("compare-end", "preset-compare-end", None));
         }
-        let filters = self.small("filters", "presets-filters", Some(Sign::Gear));
-        more.push(match self.filtered() {
-            chosen if chosen.is_empty() => filters,
-            chosen => Item { name: chosen.into(), ..filters },
-        });
+        let sign = if self.filtered().is_empty() { Sign::Gear } else { Sign::Check };
+        more.push(self.small("filters", "presets-filter", Some(sign)));
         if l.many.is_none() {
             more.push(self.small("paste", "preset-paste", None));
         }

@@ -503,10 +503,10 @@ impl Lay<'_> {
         if !matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) {
             return false;
         }
-        // controls may be narrower than they like
+        // controls may be narrower than they like (and a finger may need more than something likes)
         let kids = self.kids(i);
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
-        let of = |s: &mut Self, k: usize| if is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k) };
+        let of = |s: &mut Self, k: usize| if is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
         kids.into_iter().map(|k| of(self, k)).sum::<f32>() + gaps > w + 0.5
     }
 
