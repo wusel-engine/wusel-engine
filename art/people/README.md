@@ -59,13 +59,24 @@ The name says the game, the tribe and the trade; the names of the moves are thos
 The sheets have a row for each direction (east, south-east, south-west, west, north-west, north-east) and a column for each
 frame; frame 0 of a walk stands.
 
-The trades of `people2.py`, six among six of the game's own people on a sheet, three judges each: on average 5.9 where chance gives 6.5 and
-the game's own came to 7.1; the surest signs were large things in one hand. Shown all 36 pictures and names, a judge put 32 names right: the
-brick maker, the seamstress, the landlady and the dressmaker were taken for each other. The pack animals of `animals2.py` among six animals of
-the game: tapir 1.0, ox 2.3, reindeer 3.7, horse 4.0 of ten places (the game's polar bear came to 4.0, its donkey to 7.7); without a list of
-names six judges out of six said for each of them what it is.
+How the trades, animals and wares were judged: ours and the game's own, mixed on a sheet without names, put in order by three judges, by one of
+two questions. "Best to worst by craft" (place 1 is the best, the question used for the houses too), and "most surely added later" (place 1
+gives itself away first, so a high place is good).
 
-The wares of `wares2.py`: shown all 88 window pictures in four groups with their names, a judge put every name right. Ten of ours among ten
-of the game's on a sheet, three judges: on average place 8.0 of 20 in windows and 8.2 at a flag, where chance gives 10.5 and the game's own came
-to 13.0 and 12.8 (before the painter had II's number of shades and its grain it was 6.6 and 6.2). No two wares of one tribe of Widelands
-look nearly the same at a flag, except II's own axe and hammer.
+| | Places | By craft: ours | The game's own | Added later: ours | The game's own |
+|---|---|---|---|---|---|
+| Trades (`people2.py`), all 36, twelve of them drawn anew after it | 12 | 5.9 | 7.1 | | |
+| Those twelve; "added later" only for the last six of them | 12 | 4.6 | 8.4 | 6.4 | 6.6 |
+| Pack animals (`animals2.py`) | 10 | 6.7 | 4.7 | 2.8 | 7.3 |
+| Wares (`wares2.py`), in windows | 20 | 9.5 | 11.5 | 8.0 | 13.0 |
+| Wares, at a flag | 20 | 11.2 | 9.8 | 8.2 | 12.8 |
+
+So they are drawn well enough beside the game's own, but a careful eye still finds them. Weakest is the tapir: last by craft and first to be
+found out by every judge. Three other ways to draw it (dark brown, grey with a neck, grey with a heavy snout) came to 9.7, 9.0 and 7.3 by craft,
+but were taken for a bear, a goat, a boar or a donkey, so the one that is recognised stays. The surest signs in the trades were large things
+in one hand.
+
+Do they say what they are: shown all 36 trades and their names, a judge put 32 names right (the brick maker, the seamstress, the landlady and
+the dressmaker were taken for each other). Six judges of six named each pack animal without a list. Shown all 88 window pictures of the
+wares in four groups with their names, a judge put every name right. No two wares of one tribe of Widelands look nearly the same at a flag,
+except II's own axe and hammer.
