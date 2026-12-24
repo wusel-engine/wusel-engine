@@ -25,8 +25,8 @@ struct Needs {
 /// hour of a match with a computer player on every place.
 fn needs(game: Game) -> Needs {
     match game {
-        Game::S1 | Game::S2 => Needs { alone: 350, point: 550, known: 4, town: 4000 },
-        Game::S3 => Needs { alone: 400, point: 150, known: 0, town: 500 },
+        Game::S1 | Game::S2 => Needs { alone: 350, point: 550, known: 6, town: 4000 },
+        Game::S3 => Needs { alone: 400, point: 150, known: 0, town: 2000 },
         Game::S4 => Needs { alone: 800, point: 80, known: 0, town: 200 },
         Game::Widelands => Needs { alone: 350, point: 250, known: 4, town: 1000 },
     }
