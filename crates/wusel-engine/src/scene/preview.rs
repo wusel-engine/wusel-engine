@@ -21,8 +21,6 @@ const WRONG: [u8; 4] = [255, 70, 60, 150];
 pub(super) struct Preview {
     pub btype: u16,
     pub at: Pos,
-    /// It can stand there; how much has to be levelled.
-    pub level: Option<u8>,
     tint: [u8; 4],
 }
 
@@ -40,14 +38,14 @@ impl Scene {
             }
             self.pick(x, y, self.view.0, self.view.1)?
         };
-        let level = self.session.game().check_build(self.player, btype, at).map(|c| c.level);
-        let tint = match (level, more) {
-            (Some(_), true) => [255, 255, 255, CLEAR],
-            (Some(_), false) => [255; 4],
-            (None, true) => WRONG,
-            (None, false) => return None,
+        let fits = self.session.game().check_build(self.player, btype, at).is_some();
+        let tint = match (fits, more) {
+            (true, true) => [255, 255, 255, CLEAR],
+            (true, false) => [255; 4],
+            (false, true) => WRONG,
+            (false, false) => return None,
         };
-        Some(Preview { btype, at, level, tint })
+        Some(Preview { btype, at, tint })
     }
 
     /// A finger does not hover over the land: its first tap shows the building, the second one

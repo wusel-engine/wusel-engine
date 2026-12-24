@@ -148,7 +148,8 @@ impl Cursors {
 /// Gold Edition in `GfxEngine.dll` beside it (same resource ids).
 fn pictures(folder: &Path) -> HashMap<u16, Picture> {
     let places = [Some(folder.to_owned()), wusel_formats::text::find_ci(folder, "Exe")];
-    let files = ["S4_Main.exe", "GfxEngine.dll"].iter().flat_map(|name| places.iter().flatten().filter_map(|p| wusel_formats::text::find_ci(p, name)));
+    let within = |name: &'static str| places.iter().flatten().filter_map(move |p| wusel_formats::text::find_ci(p, name));
+    let files = ["S4_Main.exe", "GfxEngine.dll"].into_iter().flat_map(within);
     for file in files {
         let Ok(bytes) = std::fs::read(&file) else { continue };
         let Ok(pe) = wusel_formats::exe::Pe::parse(&bytes) else { continue };
