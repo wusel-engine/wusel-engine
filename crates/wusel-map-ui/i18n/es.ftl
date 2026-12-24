@@ -244,9 +244,9 @@ map-show-owners-help = De quién es la tierra al empezar.
 # Mirror images
 
 map-symmetry-none = Sin espejo
-map-symmetry-diagonal = Sobre una diagonal
-map-symmetry-anti-diagonal = Sobre la otra diagonal
-map-symmetry-both-diagonals = Sobre ambas diagonales
+map-symmetry-diagonal = Una diagonal
+map-symmetry-anti-diagonal = La otra diagonal
+map-symmetry-both-diagonals = Ambas diagonales
 map-symmetry-half-turn = Media vuelta
 map-symmetry-left-right = Izquierda y derecha
 map-symmetry-up-down = Arriba y abajo
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Girado en tercios
 map-symmetry-sixth-turns = Girado en sextos
 map-symmetry-quarter-turns = Girado en cuartos
 map-symmetry-parts = { $n } partes iguales
-map-symmetry-not = No es posible en este mapa
 map-why-slanted = Los mapas de este juego están inclinados y este espejo no encaja.
 map-why-not-slanted = Solo para mapas inclinados, como los de Settlers III y IV.
 map-why-six = Cada punto tiene seis vecinos, así que no hay cuartos de vuelta.

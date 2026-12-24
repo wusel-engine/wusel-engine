@@ -244,9 +244,9 @@ map-show-owners-help = Whose land it is when the game begins.
 # Mirror images
 
 map-symmetry-none = No mirror
-map-symmetry-diagonal = Across one corner line
-map-symmetry-anti-diagonal = Across the other corner line
-map-symmetry-both-diagonals = Across both corner lines
+map-symmetry-diagonal = One diagonal
+map-symmetry-anti-diagonal = The other diagonal
+map-symmetry-both-diagonals = Both diagonals
 map-symmetry-half-turn = Half turn
 map-symmetry-left-right = Left and right
 map-symmetry-up-down = Top and bottom
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Turned by thirds
 map-symmetry-sixth-turns = Turned by sixths
 map-symmetry-quarter-turns = Turned by quarters
 map-symmetry-parts = { $n } equal parts
-map-symmetry-not = Not possible on this map
 map-why-slanted = Maps of this game lean, so this mirror does not fit them.
 map-why-not-slanted = Only for maps that lean, as those of Settlers III and IV.
 map-why-six = Every place has six neighbours, so a quarter turn is not possible.

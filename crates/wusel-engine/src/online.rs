@@ -284,6 +284,11 @@ pub fn set_repeat(how: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn is_repeated() -> bool {
+    let (across, down, _) = *REPEAT.lock().unwrap_or_else(|e| e.into_inner());
+    across.max(1) * down.max(1) > 1
+}
+
 impl HostMap {
     pub fn open(path: &Path) -> Result<HostMap> {
         let game = wusel_catalog::format_of(path, &wusel_catalog::FORMATS).map_or(GameId::S4, |f| f.game);
@@ -361,6 +366,7 @@ impl HostMap {
             }
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(&[self.game()]));
+            setup.repeat_as_optioned();
         }
         Ok(setup)
     }
@@ -383,7 +389,7 @@ impl HostMap {
     /// Begin without a lobby: every start position waits for somebody.
     pub fn begin_open(&self) -> Result<Match> {
         let (across, down, mirrored) = *REPEAT.lock().unwrap_or_else(|e| e.into_inner());
-        let once = across.max(1) * down.max(1) == 1;
+        let once = !is_repeated();
         let mut m = match &*self.data {
             MapData::S4(map) if once => {
                 let rules = rulebook(true)?.s4.context("the files of Settlers IV are missing")?;

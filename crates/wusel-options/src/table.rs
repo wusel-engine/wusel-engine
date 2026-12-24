@@ -446,6 +446,14 @@ pub const OPTIONS: &[Opt] = &[
     ),
     rule("start_apart", C::Multiplayer, ALL, amount(Unit::Fields, 0, (0, 200), 5), [0, 0, 20]),
     rule("start_secret", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
+    // (how often exactly is chosen on the page of a match)
+    rule(
+        "repeat_map",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[("map", "opt-repeat-map-once"), ("needed", "opt-repeat-map-needed")]),
+        [0, 0, 0],
+    ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),

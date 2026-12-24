@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =

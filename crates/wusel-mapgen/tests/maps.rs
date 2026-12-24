@@ -201,7 +201,9 @@ fn end(kind: &Kind, high: bool) -> Value {
 }
 
 fn limits(game: Game) {
-    let table = about(game);
+    // (land several times: `limits_of_several_times`)
+    let mut table = about(game);
+    table.retain(|s| !s.id.starts_with("tiles_"));
     let mut list = Vec::new();
     for s in table.iter().filter(|s| s.id != "size" && s.id != "height") {
         for high in [false, true] {
@@ -250,6 +252,29 @@ fn limits_of_settlers_3() {
 #[test]
 fn limits_of_settlers_4() {
     limits(Game::S4);
+}
+
+/// The land as often as the settings allow: only sums, because nobody has the memory for it. A
+/// real one of moderate size is made in `land_several_times`.
+#[test]
+fn limits_of_several_times() {
+    for game in GAMES {
+        let mut r = small(game, "many times", 2);
+        let times = about(game).into_iter().filter(|s| ["tiles_across", "tiles_down"].contains(&s.id));
+        for s in times {
+            r.set(s.id, end(&s.kind, true)).unwrap();
+        }
+        let (repeat, side) = (r.repeat(), if game == Game::S2 { 64 } else { 128 });
+        assert_eq!(repeat.copies(), wusel_map::doc::MAX_PLAYERS * wusel_map::doc::MAX_PLAYERS);
+        // more than there are coordinates, or a land in which every copy has a place
+        match wusel_map::repeat::Layout::new(game, side, side, repeat, [0; 4]) {
+            Ok(l) => assert_eq!(l.grid().len(), repeat.copies() * usize::from(side) * usize::from(side)),
+            Err(e) => assert!(e.to_string().contains("have no number"), "{e}"),
+        }
+        let repeat = wusel_map::repeat::Repeat { across: 40, down: 1, ..repeat };
+        assert!(wusel_map::repeat::Layout::new(game, 1024, 1024, repeat, [0; 4]).is_ok() == (40 * 1024 <= u32::from(u16::MAX)));
+        assert!(wusel_map::repeat::Layout::new(game, 2048, 1024, repeat, [0; 4]).is_err());
+    }
 }
 
 #[test]

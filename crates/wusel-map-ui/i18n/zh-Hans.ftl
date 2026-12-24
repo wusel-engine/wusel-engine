@@ -244,9 +244,9 @@ map-show-owners-help = 游戏开始时土地属于谁。
 # Mirror images
 
 map-symmetry-none = 无对称
-map-symmetry-diagonal = 沿一条对角线
-map-symmetry-anti-diagonal = 沿另一条对角线
-map-symmetry-both-diagonals = 沿两条对角线
+map-symmetry-diagonal = 一条对角线
+map-symmetry-anti-diagonal = 另一条对角线
+map-symmetry-both-diagonals = 两条对角线
 map-symmetry-half-turn = 旋转半圈
 map-symmetry-left-right = 左右
 map-symmetry-up-down = 上下
@@ -259,7 +259,6 @@ map-symmetry-third-turns = 旋转三分之一圈
 map-symmetry-sixth-turns = 旋转六分之一圈
 map-symmetry-quarter-turns = 旋转四分之一圈
 map-symmetry-parts = { $n } 个相同部分
-map-symmetry-not = 此地图无法使用
 map-why-slanted = 此游戏的地图是倾斜的，不适用这种对称。
 map-why-not-slanted = 仅适用于倾斜的地图，如《工人物语》3代和4代。
 map-why-six = 每个位置有六个相邻点，无法旋转四分之一圈。

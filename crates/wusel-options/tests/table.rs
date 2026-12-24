@@ -105,6 +105,8 @@ fn shared_or_personal() {
         "start_apart",
         "start_secret",
         "pace",
+        // the same land for all
+        "repeat_map",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only

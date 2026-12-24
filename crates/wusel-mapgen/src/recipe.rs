@@ -436,7 +436,9 @@ mod tests {
     #[test]
     fn all_settings_are_written() {
         let json = Recipe::new(Game::S4, "x").to_json();
-        assert_eq!(json["settings"].as_object().unwrap().len(), about(Game::S4).len());
+        // (but not that the land is there once)
+        let count = about(Game::S4).iter().filter(|s| !s.id.starts_with("tiles_")).count();
+        assert_eq!(json["settings"].as_object().unwrap().len(), count);
     }
 
     #[test]

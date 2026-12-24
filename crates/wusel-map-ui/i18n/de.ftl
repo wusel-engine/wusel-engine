@@ -244,9 +244,9 @@ map-show-owners-help = Wem das Land zu Beginn gehört.
 # Mirror images
 
 map-symmetry-none = Kein Spiegel
-map-symmetry-diagonal = Über die eine Ecklinie
-map-symmetry-anti-diagonal = Über die andere Ecklinie
-map-symmetry-both-diagonals = Über beide Ecklinien
+map-symmetry-diagonal = Eine Diagonale
+map-symmetry-anti-diagonal = Die andere Diagonale
+map-symmetry-both-diagonals = Beide Diagonalen
 map-symmetry-half-turn = Halbe Drehung
 map-symmetry-left-right = Links und rechts
 map-symmetry-up-down = Oben und unten
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Gedreht in Dritteln
 map-symmetry-sixth-turns = Gedreht in Sechsteln
 map-symmetry-quarter-turns = Gedreht in Vierteln
 map-symmetry-parts = { $n } gleiche Teile
-map-symmetry-not = Auf dieser Karte nicht möglich
 map-why-slanted = Karten dieses Spiels sind schräg, dazu passt dieser Spiegel nicht.
 map-why-not-slanted = Nur für schräge Karten wie die von Siedler III und IV.
 map-why-six = Jede Stelle hat sechs Nachbarn, darum geht keine Vierteldrehung.

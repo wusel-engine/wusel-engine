@@ -118,7 +118,7 @@ fn symmetry_key(s: Symmetry) -> &'static str {
     }
 }
 
-fn why_key(w: WhyNot) -> &'static str {
+pub(crate) fn why_key(w: WhyNot) -> &'static str {
     match w {
         WhyNot::Slanted => "slanted",
         WhyNot::NotSlanted => "not-slanted",
@@ -728,8 +728,8 @@ impl Desk {
         let p = Page::new("symmetry", "symmetry", &self.words.say("map-symmetry"));
         let (grid, game, t) = (*self.ed.grid(), self.ed.doc().ground(), self.tiles);
         let mut list = Vec::new();
-        // the others, with the reason: several may have the same
-        let mut without: Vec<(WhyNot, Vec<String>)> = Vec::new();
+        // the others behind them, with the reason
+        let mut without = Vec::new();
         for (s, can) in grid.symmetries() {
             // (chosen below, for any number of parts)
             if matches!(s, Symmetry::RepeatAcross | Symmetry::RepeatDown | Symmetry::RepeatBoth) || t.once && s == Symmetry::None {
@@ -748,10 +748,14 @@ impl Desk {
                     i.first = !t.once && s == self.symmetry;
                     list.push(i);
                 }
-                Err(why) => match without.iter_mut().find(|w| w.0 == why) {
-                    Some(w) => w.1.push(name),
-                    None => without.push((why, vec![name])),
-                },
+                // no map of this game can have these
+                Err(WhyNot::Slanted | WhyNot::NotSlanted | WhyNot::SixNeighbours | WhyNot::HasEdge) => {}
+                Err(why) => {
+                    let id = self.does(&format!("symmetry:{key}"), Do::NotHere(why));
+                    let why = self.words.say(&format!("map-why-{}", why_key(why)));
+                    let pic = Some(self.small_picture(&format!("symmetry {game:?} {key}"), Small::Pattern(game, s)));
+                    without.push(Item { sign: Some(Sign::Lock), pic, help: why.into(), ..Item::new(id, &name) });
+                }
             }
         }
         // so many parts as are chosen beside it
@@ -768,7 +772,8 @@ impl Desk {
             list.push(i);
         }
         let chosen = list.iter().position(|i| i.first);
-        let mut p = p.with("main", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
+        list.append(&mut without);
+        let p = p.with("main", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
 
         let mut lines = vec![self.entry("symmetry-how", Do::SymmetryHow, self.choice("symmetry-how", &["keep", "once"], usize::from(t.once)))];
         lines.push(self.head("tiles"));
@@ -799,13 +804,7 @@ impl Desk {
             None => self.words.say("map-enlarge-not"),
         };
         lines.push(Entry { off: large.is_none() || !several, ..named(e, name) });
-        p = p.with("rules", Body::Options(lines.into()));
-        if without.is_empty() {
-            return p;
-        }
-        let lines = without.iter().map(|(why, names)| format!("{}\n{}", names.join(" · "), self.words.say(&format!("map-why-{}", why_key(*why)))));
-        let text = lines.collect::<Vec<_>>().join("\n\n");
-        p.with("story", Body::Story { title: self.words.say("map-symmetry-not").into(), text: text.into(), pic: None })
+        p.with("rules", Body::Options(lines.into()))
     }
 
     fn tribe_page(&mut self, player: usize) -> Page {

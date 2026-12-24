@@ -119,6 +119,17 @@ impl Ground {
         crate::format::ground_of(map)
     }
 
+    /// Land without an edge with another first column and row, in points of the map.
+    pub fn moved(&self, (right, down): (u16, u16)) -> Ground {
+        let each = if self.grid == Grid::Triangles { 2 } else { 1 };
+        let mut out = Ground { starts: Vec::new(), cells: self.cells.clone(), ..*self };
+        if self.width > 0 {
+            out.cells.rotate_right(usize::from(down) % self.height().max(1) * self.width);
+            out.cells.chunks_exact_mut(self.width).for_each(|row| row.rotate_right(usize::from(right) * each % self.width));
+        }
+        out
+    }
+
     /// The land several times side by side, as a picture shows it: seams stay
     /// as they are, and of land with more cells than `most` some are left out.
     pub fn repeated(&self, across: u16, down: u16, mirrored: bool, most: usize) -> Ground {

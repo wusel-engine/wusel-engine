@@ -16,7 +16,7 @@ use wusel_map::{
     check::Fix,
     doc::{Document, Layer, Player, Resource, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot},
     edit::Editor,
-    grid::{Symmetry, hex},
+    grid::{Symmetry, WhyNot, hex},
     repeat::{self, Repeat},
     names,
     select,
@@ -134,6 +134,8 @@ pub(crate) enum Do {
     SketchSet(&'static str),
     /// A word of the setting `symmetry`.
     SketchMirror(&'static str),
+    /// A symmetry this map cannot have.
+    NotHere(WhyNot),
     SketchPlayer(usize),
     SketchClear,
     SketchClose,
@@ -391,6 +393,7 @@ impl Desk {
                 let done = repeat::document(self.ed.doc(), how).map(|r| r.doc);
                 self.replaced("repeat", done);
             }
+            Do::NotHere(why) => self.tell(&format!("map-why-{}", pages::why_key(why))),
             Do::SketchMirror(word) => {
                 if let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) {
                     p.set_mirror(word);

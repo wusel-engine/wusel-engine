@@ -244,9 +244,9 @@ map-show-owners-help = À qui est la terre au début.
 # Mirror images
 
 map-symmetry-none = Pas de miroir
-map-symmetry-diagonal = Selon une diagonale
-map-symmetry-anti-diagonal = Selon l’autre diagonale
-map-symmetry-both-diagonals = Selon les deux diagonales
+map-symmetry-diagonal = Une diagonale
+map-symmetry-anti-diagonal = L’autre diagonale
+map-symmetry-both-diagonals = Les deux diagonales
 map-symmetry-half-turn = Demi-tour
 map-symmetry-left-right = Gauche et droite
 map-symmetry-up-down = Haut et bas
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Tourné par tiers
 map-symmetry-sixth-turns = Tourné par sixièmes
 map-symmetry-quarter-turns = Tourné par quarts
 map-symmetry-parts = { $n } parties égales
-map-symmetry-not = Impossible sur cette carte
 map-why-slanted = Les cartes de ce jeu sont penchées : ce miroir ne leur va pas.
 map-why-not-slanted = Seulement pour les cartes penchées, comme celles de Settlers III et IV.
 map-why-six = Chaque endroit a six voisins : un quart de tour est impossible.

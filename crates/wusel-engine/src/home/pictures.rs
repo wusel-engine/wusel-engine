@@ -90,7 +90,7 @@ fn land(map: &HostMap, repeat: &Repeat) -> Option<Image> {
     let text = |e: anyhow::Error| format!("{e:#}");
     let points = repeat.sides().map_or(usize::MAX, |(w, h)| usize::from(w) * usize::from(h));
     let ground = match points > MADE && !repeat.is_once() {
-        true => Ground::of(&map.data).map(|g| g.repeated(repeat.across, repeat.down, repeat.mirrored, MADE)),
+        true => Ground::of(&map.data).map(|g| g.moved(map.data.moved_for_mirrors(repeat)).repeated(repeat.across, repeat.down, repeat.mirrored, MADE)),
         false => map.land(repeat).map_err(text).and_then(|land| Ground::of(&land)),
     };
     match ground {
