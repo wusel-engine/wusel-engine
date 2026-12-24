@@ -54,12 +54,12 @@ impl Ui {
         let below = if is_mine { rect } else { [x, y + half, w, half] };
         if !is_mine {
             let line = tr!("ui-efficiency", percent = percent);
-            self.extras.push(Extra { font: letters(percent), tip: tip.clone(), ..Extra::label([x, y, w, half], line) });
+            self.extras.push(Extra { center: true, font: letters(percent), tip: tip.clone(), ..Extra::label([x, y, w, half], line) });
         }
         // (without a reason the hint is there all the same)
         let text = reason.unwrap_or_default();
         let text = if is_mine { text } else { self.shortened(&text, 9, w - 6.0) };
-        self.extras.push(Extra { wrap: is_mine, tip, ..Extra::label(below, text) });
+        self.extras.push(Extra { wrap: is_mine, center: true, tip, ..Extra::label(below, text) });
     }
 
     fn reason(&self, why: &Idle) -> String {
