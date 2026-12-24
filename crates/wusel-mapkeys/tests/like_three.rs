@@ -16,7 +16,7 @@ fn sum(map: &Map) -> u64 {
 /// made by a second program that was written before this one.)
 #[test]
 fn the_same_for_ever() {
-    let all = [
+    let all: [(u16, Mirror, u8, u32, u64); 7] = [
         (384, Mirror::None, 8, 1, 0x19ae_ca84_0429_33b4),
         (384, Mirror::None, 4, 520_375, 0x9141_9e73_dab8_7692),
         (384, Mirror::Short, 6, 3, 0xe9e3_9479_30f8_ed06),
