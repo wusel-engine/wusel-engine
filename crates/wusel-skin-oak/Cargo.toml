@@ -1,0 +1,18 @@
+[package]
+name = "wusel-skin-oak"
+description = "A look for the menus: the carpenter's work, boards and beams of oak before the running match"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wusel-input = { path = "../wusel-input", default-features = false }
+wusel-ui = { path = "../wusel-ui", default-features = false }
+
+[dev-dependencies]
+png.workspace = true
+wgpu = "30.0.1"
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-menu = { path = "../wusel-menu" }
+wusel-skin-storybook = { path = "../wusel-skin-storybook" }
+wusel-ui = { path = "../wusel-ui" }

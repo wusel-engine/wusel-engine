@@ -247,7 +247,7 @@ fn what_cannot_work_is_said() {
 
 #[test]
 fn fingers() {
-    for look in ["living", "storybook", "toybox", "village"] {
+    for look in ["living", "storybook", "toybox", "village", "oak"] {
         let mut p = at_the_sheet(&format!("fingers-{look}"), look, 2, Game::S4, false);
         p.tap_on(id("tools"));
         assert!(p.has("pen-line") && p.has("paint-forest"), "{look}: {:?}", p.texts());

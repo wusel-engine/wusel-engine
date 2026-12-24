@@ -34,10 +34,15 @@ jobs:
           echo "version=$(.github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
           echo "code=$(.github/scripts/version.sh code)" >> "$GITHUB_OUTPUT"
       - run: .github/scripts/release-notes.sh > notes.md && cat notes.md
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
       - uses: actions/upload-artifact@v7
         with:
           name: notes
-          path: notes.md
+          path: |
+            notes.md
+            history.json
 
   linux:
     needs: prepare
@@ -61,7 +66,7 @@ jobs:
         run: |
           . "$HOME/.cargo/env"
           .github/scripts/set-version.sh "$V"
-          export WUSEL_NOTES="$(cat notes.md)"
+          export WUSEL_HISTORY=history.json
           cargo build --release -p wusel-engine -p wusel-tool -p wusel-warpzone
       - name: Package
         run: |
@@ -103,7 +108,7 @@ jobs:
         shell: bash
         run: |
           .github/scripts/set-version.sh "$V"
-          export WUSEL_NOTES="$(cat notes.md)"
+          export WUSEL_HISTORY=history.json
           cargo build --release -p wusel-engine -p wusel-tool -p wusel-warpzone
       - name: Package
         shell: pwsh
@@ -150,7 +155,7 @@ jobs:
       - name: Build, package and check
         run: |
           .github/scripts/set-version.sh "$V"
-          export WUSEL_NOTES="$(cat notes.md)"
+          export WUSEL_HISTORY=history.json
           .github/scripts/build-macos.sh "$V"
       - uses: actions/upload-artifact@v7
         with:
@@ -186,7 +191,7 @@ jobs:
             export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
           fi
           .github/scripts/set-version.sh "$V"
-          export WUSEL_NOTES="$(cat notes.md)"
+          export WUSEL_HISTORY=history.json
           .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-$V-android.apk"
           .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-wz-$V-android.apk" warpzone
       - uses: actions/upload-artifact@v7
@@ -209,7 +214,7 @@ jobs:
       - name: Build
         run: |
           .github/scripts/set-version.sh "$V"
-          export WUSEL_NOTES="$(cat notes.md)"
+          export WUSEL_HISTORY=history.json
           cargo build --release -p wusel-engine
       - name: Package (PortMaster layout)
         run: |
