@@ -147,11 +147,17 @@ launcher keeps it up to date and finds your game files.
 
 | System | File |
 |---|---|
-| Windows (64-bit) | `wusel-engine-…-windows-x86_64.zip` — unpack, start `wusel-engine.exe` |
-| Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz` — unpack, start `wusel-engine` |
+| **Windows** (64-bit) | **`wusel-engine-…-setup.exe`** — start it, press *Install* |
+| Windows, without installing | `wusel-engine-…-windows-x86_64.zip` — unpack, start `wusel-engine.exe` |
+| Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz` — unpack, start `wusel-engine`, or `wusel-engine-setup` for an entry in the menu |
 | macOS (Apple Silicon and Intel) | `wusel-engine-…-macos-universal.zip` — unpack, open *Wusel Engine* |
 | Android (64-bit ARM) | `wusel-engine-…-android.apk` |
 | Handhelds (PortMaster, experimental) | `wusel-engine-…-portmaster.zip` |
+
+The setup needs no administrator and finds your games by itself. It can also put
+everything into one folder, or just start the game without installing anything. To
+remove it: *Settings → Apps*, as with any other program; your savegames stay if you
+want.
 
 Settings, savegames and downloads are kept in the usual place of your system. To
 have them beside the program instead, for example on a stick, make a folder named

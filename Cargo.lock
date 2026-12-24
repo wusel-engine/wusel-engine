@@ -4748,6 +4748,7 @@ dependencies = [
  "wusel-rules",
  "wusel-s2",
  "wusel-s3",
+ "wusel-setup",
  "wusel-skin-living",
  "wusel-skin-oak",
  "wusel-skin-stone",

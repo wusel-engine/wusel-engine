@@ -85,6 +85,8 @@ jobs:
           cp target/release/wusel-engine target/release/wusel-tool "$d/"
           cp LICENSE NOTICE.md packaging/README.txt "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
+          # (the same program: by this name it installs itself)
+          ln -s wusel-engine "$d/wusel-engine-setup"
           tar -czf "$d.tar.gz" "$d"
       - name: Package (Warpzone)
         run: |
@@ -131,6 +133,11 @@ jobs:
           Set-Content -NoNewline -Encoding utf8BOM -Path "$d/README.txt" -Value $text
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
+          # (the same program: by its name it knows that it is to install itself)
+          Copy-Item target/release/wusel-engine.exe "wusel-engine-$env:V-setup.exe"
+      - name: The setup installs, updates and removes
+        shell: pwsh
+        run: .github/scripts/test-setup.ps1 "wusel-engine-$env:V-setup.exe" "$env:RUNNER_TEMP/pictures"
       - name: Fetch libwarpzone
         shell: bash
         run: .github/scripts/fetch-libwarpzone.sh x86_64-windows-gnu
@@ -147,7 +154,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: wusel-engine-*-windows-x86_64.zip
+          path: |
+            wusel-engine-*-windows-x86_64.zip
+            wusel-engine-*-setup.exe
 
   macos:
     needs: prepare

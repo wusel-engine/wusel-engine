@@ -16,6 +16,9 @@ START
 
 Your games are only read, never changed.
 
+To have it in the menu of your computer: Windows: use the file that ends with
+"-setup.exe" instead. Linux: start "wusel-engine-setup" once.
+
 
 EVERYTHING IN ONE FOLDER (for a stick)
 
@@ -62,6 +65,9 @@ STARTEN
    laden.
 
 Deine Spiele werden nur gelesen, nie verändert.
+
+Wenn es im Menü deines Computers stehen soll: Windows: Nimm stattdessen die
+Datei, die mit "-setup.exe" endet. Linux: Starte einmal "wusel-engine-setup".
 
 
 ALLES IN EINEM ORDNER (für einen Stick)

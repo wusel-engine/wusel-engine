@@ -448,8 +448,14 @@ patch or a distribution package:
   has its own rule calls `home::set_rule` in `Platform::init`. Folders in the
   settings go through `home::written` and `home::read`, so that they move with a
   portable program. Two running programs may share the folder: write files with
-  `home::replace`, and what has a fixed name with a name of `home::instance`.
-  Nothing is ever written into the folder of a game;
+  `wusel_files::replace`, and what has a fixed name with a name of
+  `home::instance`. Nothing is ever written into the folder of a game;
+- the program is its own setup (`setup.rs`, crate `wusel-setup`, the page
+  `setup` of the menu): the same file with `-setup` in its name. With `--silent`
+  it installs without a window, see the top of `setup.rs`. A new file in the
+  packages of a release goes into the list in `wusel_setup`, or it stays behind
+  when somebody removes the program. `.github/scripts/test-setup.ps1` tries all
+  of it on Windows before each release;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a match or a replay may need another release (above, "Who can play with
