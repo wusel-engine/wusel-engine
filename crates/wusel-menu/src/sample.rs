@@ -396,7 +396,7 @@ pub fn full() -> World {
         network: n % 7 == 3,
         elsewhere: n % 11 == 5,
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
-        picture: n % 4 > 0,
+        picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -408,7 +408,7 @@ pub fn full() -> World {
         network: n % 2 == 0,
         players: vec!["Anna".into(), "Bruno".into(), "Bertha".into()],
         kept: n % 9 == 0,
-        picture: n % 3 > 0,
+        picture: (n % 3 > 0).then(|| Picture::Replay(format!("replay-{n}"))),
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };

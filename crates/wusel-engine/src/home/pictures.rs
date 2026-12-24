@@ -5,11 +5,16 @@
 
 use crate::online::HostMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
 use wusel_catalog::{Campaign, Ground};
 use wusel_input::draw::Image;
+use wusel_match::GameId;
 use wusel_match::repeat::Repeat;
-use wusel_menu::world::Picture;
+use wusel_match::setup::Tribe;
+use wusel_match::stats::Subject;
+use wusel_menu::world::{Picture, tag};
+use wusel_portraits::{Portrait, Portraits, Thing};
 use wusel_ui::draw::Pic;
 
 /// Pixels of a map's preview, at most.
@@ -22,12 +27,24 @@ const LAND: u32 = 1024;
 /// picture shows of the map, again and again.
 const MADE: usize = 1 << 24;
 
+/// Pixels of a building or a good, with the air around it: enough for a line of a list on a
+/// phone, and in the shape lists have for pictures.
+const THING: (u32, u32) = (240, 160);
+
+/// How long the games' files stay open when nobody asks for more.
+const KEEP: Duration = Duration::from_secs(2);
+
 enum What {
+    /// Of a map.
     Preview(PathBuf),
     /// All of the land that is open and no more, to point at.
     Land(Box<HostMap>, Repeat),
     /// The same for a map that is not open here.
     Repeated(PathBuf, Repeat),
+    /// The building of a tribe.
+    Tribe(Tribe),
+    /// Something of a game: of the tribe with this number, or of whoever has it.
+    Thing(GameId, Option<u8>, Thing),
 }
 
 pub struct Pictures {
@@ -37,34 +54,9 @@ pub struct Pictures {
 
 impl Default for Pictures {
     fn default() -> Self {
-        let (ask, asked) = channel::<(Pic, What)>();
+        let (ask, asked) = channel();
         let (send, made) = channel();
-        let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || {
-            let mut waiting: Vec<(Pic, What)> = Vec::new();
-            // the map that was repeated last: often it is wanted again
-            let mut open: Option<HostMap> = None;
-            while let Some(next) = waiting.pop().or_else(|| asked.recv().ok()) {
-                waiting.push(next);
-                // what somebody looks at now was asked for last
-                waiting.extend(asked.try_iter());
-                let Some((pic, what)) = waiting.pop() else { continue };
-                let image = match what {
-                    What::Preview(path) => map(&path),
-                    What::Land(map, repeat) => land(&map, &repeat),
-                    What::Repeated(path, repeat) => {
-                        if open.as_ref().is_none_or(|m| m.path != path) {
-                            open = HostMap::open(&path).inspect_err(|e| log::info!("no picture of {}: {e:#}", path.display())).ok();
-                        }
-                        open.as_ref().and_then(|m| land(m, &repeat))
-                    }
-                };
-                if let Some(image) = image
-                    && send.send((pic, image)).is_err()
-                {
-                    return;
-                }
-            }
-        });
+        let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || make(&asked, &send));
         if let Err(e) = thread {
             log::error!("no thread for pictures: {e}");
         }
@@ -72,7 +64,55 @@ impl Default for Pictures {
     }
 }
 
-fn map(path: &Path) -> Option<Image> {
+fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
+    let mut portraits = Portraits::default();
+    let mut waiting: Vec<(Pic, What)> = Vec::new();
+    // the map that was repeated last: often it is wanted again
+    let mut open: Option<HostMap> = None;
+    loop {
+        if waiting.is_empty() {
+            let next = match portraits.is_open() {
+                true => asked.recv_timeout(KEEP),
+                false => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match next {
+                Ok(next) => waiting.push(next),
+                Err(RecvTimeoutError::Timeout) => {
+                    portraits.close();
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        // what somebody looks at now was asked for last
+        waiting.extend(asked.try_iter());
+        let Some((pic, what)) = waiting.pop() else { continue };
+        let image = match what {
+            What::Preview(path) => preview(&path),
+            What::Land(map, repeat) => land(&map, &repeat),
+            What::Repeated(path, repeat) => {
+                if open.as_ref().is_none_or(|m| m.path != path) {
+                    open = HostMap::open(&path).inspect_err(|e| log::info!("no picture of {}: {e:#}", path.display())).ok();
+                }
+                open.as_ref().and_then(|m| land(m, &repeat))
+            }
+            What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
+            What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
+        };
+        if let Some(image) = image
+            && send.send((pic, image)).is_err()
+        {
+            return;
+        }
+    }
+}
+
+fn framed(p: Portrait) -> Image {
+    let p = p.framed(THING.0, THING.1);
+    Image { w: p.width, h: p.height, rgba: p.rgba }
+}
+
+fn preview(path: &Path) -> Option<Image> {
     if path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) {
         return super::bench::picture(path);
     }
@@ -115,14 +155,25 @@ impl Pictures {
                 None => c.missions.iter().find_map(|m| m.path()),
             }
         };
-        let path = match what {
-            Picture::Map(path) => Some(path.as_path()),
-            Picture::Campaign(c) => mission(c, None),
-            Picture::Mission(c, m) => mission(c, Some(m)),
+        let what = match what {
+            Picture::Map(path) => Some(What::Preview(path.clone())),
+            Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
+            Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
+            Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),
+            Picture::Subject(game, tribe, kind, name) => {
+                let game = GameId::ALL.into_iter().find(|g| tag(*g) == game);
+                let thing = match kind {
+                    Subject::Building => Some(Thing::Building(name.clone())),
+                    Subject::Unit => Some(Thing::Unit(name.clone())),
+                    Subject::Good => Some(Thing::Good(name.clone())),
+                    Subject::Spell | Subject::General => None,
+                };
+                game.zip(thing).map(|(game, thing)| What::Thing(game, *tribe, thing))
+            }
             _ => None,
         };
-        if let Some(path) = path {
-            let _ = self.ask.send((pic, What::Preview(path.to_owned())));
+        if let Some(what) = what {
+            let _ = self.ask.send((pic, what));
         }
     }
 

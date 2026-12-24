@@ -217,8 +217,8 @@ pub struct Save {
     pub elsewhere: bool,
     /// Why it cannot be loaded.
     pub broken: Option<String>,
-    /// There is a picture of it.
-    pub picture: bool,
+    /// Of the map it is from, if that is here.
+    pub picture: Option<Picture>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -233,7 +233,8 @@ pub struct Replay {
     pub players: Vec<String>,
     /// Never deleted to make room.
     pub kept: bool,
-    pub picture: bool,
+    /// As in [`Save`].
+    pub picture: Option<Picture>,
 }
 
 /// Who may join a match.
@@ -743,8 +744,9 @@ pub enum Picture {
     Offer(String),
     Save(String),
     Replay(String),
-    /// Game (`s2`), what kind of thing, name in the rules ([`Stat::of`]).
-    Subject(String, Subject, String),
+    /// Game (`s2`), its number for the tribe if one is chosen, what kind of thing, name in the
+    /// rules ([`Stat::of`]).
+    Subject(String, Option<u8>, Subject, String),
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
@@ -762,7 +764,18 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Subject(..) | Tribe(_) | Honour(_) | Game(_) => false,
+            Save(_) | Replay(_) | Tribe(_) => true,
+            Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
+            Honour(_) | Game(_) => false,
+        }
+    }
+
+    /// The game whose files it is made from, if it needs a certain one.
+    pub fn game(&self) -> Option<&str> {
+        match self {
+            Picture::Tribe(t) => Some(tag(t.home().game)),
+            Picture::Subject(game, ..) => Some(game),
+            _ => None,
         }
     }
 }

@@ -272,6 +272,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("saved: {}", path.display());
                 // (in a window the pages are made anew after a match)
                 h.menu.world.saves = super::gather::saves(&[]);
+                super::gather::previews(&mut h.menu.world);
             }
             "result" => {
                 let saved = savegame::load(Path::new(rest), online::rulebook(false)?)?;

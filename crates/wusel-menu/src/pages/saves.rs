@@ -32,7 +32,7 @@ impl Menu {
                 let item = Item {
                     badge: Menu::badges(&s.games).into(),
                     note: Menu::line(&[map, &s.when]).into(),
-                    pic: s.picture.then(|| self.pic(Picture::Save(s.id.clone()))).flatten(),
+                    pic: s.picture.clone().and_then(|p| self.pic(p)),
                     sign,
                     ..Item::new(self.id(&format!("save:{}", s.id)), &s.name)
                 };
@@ -58,7 +58,7 @@ impl Menu {
                 Item {
                     badge: Menu::badges(&r.games).into(),
                     note: Menu::line(&[map, &r.when]).into(),
-                    pic: r.picture.then(|| self.pic(Picture::Replay(r.id.clone()))).flatten(),
+                    pic: r.picture.clone().and_then(|p| self.pic(p)),
                     sign: r.kept.then_some(Sign::Star),
                     ..Item::new(self.id(&format!("replay:{}", r.id)), &r.name)
                 }
@@ -113,7 +113,7 @@ impl Menu {
             }
             lines.retain(|l| !l.is_empty());
             let broken = s.broken.as_ref().map_or(String::new(), |b| format!("*{}*\n\n", plain(b)));
-            let pic = s.picture.then(|| self.pic(Picture::Save(s.id.clone()))).flatten();
+            let pic = s.picture.clone().and_then(|p| self.pic(p));
             let text = format!("{broken}{}", plain(&lines.join("\n")));
             p = p.with("story", Body::Story { title: s.name.as_str().into(), text: text.into(), pic });
         }
@@ -153,7 +153,7 @@ impl Menu {
                     lines.push(self.t(key));
                 }
             }
-            let pic = r.picture.then(|| self.pic(Picture::Replay(r.id.clone()))).flatten();
+            let pic = r.picture.clone().and_then(|p| self.pic(p));
             p = p.with("story", Body::Story { title: r.name.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
         }
         if let Some(r) = self.chosen_row(&items, l).and_then(|n| self.replay_named(&n)) {
