@@ -918,6 +918,8 @@ pub enum Action {
     ToggleNames,
     ToggleProductivity,
     ToggleZoom,
+    /// The pictures of another game, or the original's again.
+    SwitchLook,
     TogglePause,
     ToggleSpeed,
     ToggleEffects,

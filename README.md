@@ -53,12 +53,16 @@ These are plain links: nobody pays us for them.
 - **Tribe against tribe across the games.** Settlers II, III and IV on one map,
   each with their own economy, rules and screen: on maps of Settlers IV and of
   Settlers III. Or play one game with the graphics of another: Settlers II or III
-  with the buildings, people and land of Settlers IV.
+  with the buildings, people and land of Settlers IV, and switch back and forth
+  in the middle of a match.
 - **More tribes for Settlers III**: the Vikings, Mayans, Trojans and Romans of
   Settlers IV as tribes of their own, by the rules of III but with their own
   buildings, drinks, special fighters, war machines and spells.
 - **Play the Dark Tribe of Settlers IV** in free play and online: it lives on
   mana from mushroom farms, spreads dark land and makes slaves of its enemies.
+- **Choose where you begin**: set the start positions on the map, give every
+  team an area of its own, or pick your place in the landscape together when
+  the match starts.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
@@ -70,6 +74,8 @@ These are plain links: nobody pays us for them.
   game, straight from the project's own page.
 - **Many computer players** to choose from, and an editor to build your own.
   One that cheats always says so.
+- **Rules of other remakes**: the pace of Return to the Roots for Settlers II,
+  the balancing of monoSettlers for Settlers III, if you prefer them.
 - **Your own rules**: change the numbers of every building and unit. Rules,
   generated maps and computer players can be shared as a short text.
 - **HD graphics.** If you have the HD patch of

@@ -7,11 +7,12 @@
 //! Main selection.
 
 use crate::{
+    game::Action,
     geom::rect,
     item::{Act, icon},
     layout::Layout,
     look::Pic,
-    window::{Ctx, Window},
+    window::{Ctx, Window, game},
     words::Word,
 };
 use wusel_formats_s2::content::io::{self, ButtonColor::Grey};
@@ -19,27 +20,32 @@ use wusel_formats_s2::content::io::{self, ButtonColor::Grey};
 pub fn main(cx: &Ctx) -> Layout {
     let rules = cx.game.rules();
     // What the original does not have, in rows of three.
-    let extra: Vec<(usize, &str, Window)> = [
-        (rules.build_order, 24, Word::BuildingSequence, Window::BuildOrder),
-        (cx.opt.diplomacy, 61, Word::Diplomacy, Window::Diplomacy),
-        (rules.economy, 196, Word::Economy, Window::Economy),
-        (cx.opt.thoughts, io::OBSERVE, Word::Thoughts, Window::Thoughts),
+    let extra: Vec<(usize, &str, Act)> = [
+        (rules.build_order, 24, Word::BuildingSequence, Act::Open(Window::BuildOrder)),
+        (cx.opt.diplomacy, 61, Word::Diplomacy, Act::Open(Window::Diplomacy)),
+        (rules.economy, 196, Word::Economy, Act::Open(Window::Economy)),
+        (cx.opt.thoughts, io::OBSERVE, Word::Thoughts, Act::Open(Window::Thoughts)),
+        (cx.opt.look_switch, io::MAP, Word::OtherPictures, game(Action::SwitchLook)),
     ]
     .into_iter()
     .filter(|e| e.0)
-    .map(|(_, pic, word, window)| (pic, cx.own(word), window))
+    .map(|(_, pic, word, act)| (pic, cx.own(word), act))
     .collect();
     let more = 48 * extra.len().div_ceil(3) as i32;
     let mut l = Layout::new(cx.t(175), (190, 238 + more), Pic::Io(5));
     l.names_at = Some(172 + more);
-    let row = |l: &mut Layout, y: i32, w: i32, step: i32, buttons: &[(usize, &str, Window)]| {
+    let row = |l: &mut Layout, y: i32, w: i32, step: i32, buttons: &[(usize, &str, Act)]| {
         let g = l.group(12, y, 166, 44);
-        for (i, (pic, tip, window)) in buttons.iter().enumerate() {
+        for (i, (pic, tip, act)) in buttons.iter().enumerate() {
             let at = rect(i as i32 * step, 0, w, 44);
-            g.add(icon(at, Grey, *pic, tip, Act::Open(*window)));
+            g.add(icon(at, Grey, *pic, tip, act.clone()));
         }
     };
-    row(
+    let row_of = |l: &mut Layout, y, w, step, buttons: &[(usize, &str, Window)]| {
+        let buttons: Vec<_> = buttons.iter().map(|&(pic, tip, window)| (pic, tip, Act::Open(window))).collect();
+        row(l, y, w, step, &buttons);
+    };
+    row_of(
         &mut l,
         22,
         53,
@@ -50,7 +56,7 @@ pub fn main(cx: &Ctx) -> Layout {
             (io::TOOLS, cx.t(184), Window::Tools),
         ],
     );
-    row(
+    row_of(
         &mut l,
         70,
         39,
@@ -62,7 +68,7 @@ pub fn main(cx: &Ctx) -> Layout {
             (io::STOCK, cx.t(148), Window::Stock),
         ],
     );
-    row(
+    row_of(
         &mut l,
         118,
         53,

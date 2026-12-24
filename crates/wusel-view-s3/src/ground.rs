@@ -285,6 +285,11 @@ impl GroundRenderer {
         }
     }
 
+    /// The land may have changed in any way since the last picture.
+    pub fn forget(&mut self) {
+        self.size = (0, 0);
+    }
+
     /// Chunks in the picture and all that exist, for statistics.
     pub fn chunk_count(&self) -> (usize, usize) {
         (self.visible.len(), self.chunks.iter().flatten().count())

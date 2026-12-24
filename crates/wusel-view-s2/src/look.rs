@@ -837,6 +837,14 @@ impl Looks {
         Self { looks, order: std::array::from_fn(|_| all.clone()) }
     }
 
+    /// One more look, asked last. Its number is returned; those of the others stay.
+    pub fn add(&mut self, look: Box<dyn Look>) -> usize {
+        self.looks.push(look);
+        let number = self.looks.len() - 1;
+        self.order.iter_mut().for_each(|order| order.push(number));
+        number
+    }
+
     pub fn len(&self) -> usize {
         self.looks.len()
     }
@@ -878,7 +886,12 @@ impl Looks {
 
     /// The ground of the first look that has one.
     pub fn ground(&self) -> Option<Ground> {
-        self.order[Group::Ground as usize].iter().find_map(|&i| self.looks[i].ground())
+        self.grounds().find_map(|i| self.looks[i].ground())
+    }
+
+    /// The looks in the order in which they are asked for a ground.
+    pub(crate) fn grounds(&self) -> impl Iterator<Item = usize> {
+        self.order[Group::Ground as usize].iter().copied()
     }
 }
 
@@ -923,6 +936,13 @@ mod tests {
         assert_eq!(ask(&looks, Good::Beer), (Some(1), 2));
         looks.prefer(Group::Goods, 1);
         assert_eq!(ask(&looks, Good::Iron), (Some(1), 2));
+        // one that comes later is asked last until it is preferred
+        assert_eq!(looks.add(test(3, false)), 2);
+        assert_eq!(ask(&looks, Good::Beer), (Some(1), 2));
+        looks.prefer(Group::Goods, 2);
+        assert_eq!(ask(&looks, Good::Beer), (Some(2), 3));
+        looks.prefer(Group::Goods, 0);
+        assert_eq!(ask(&looks, Good::Iron), (Some(0), 1));
         let mut out = Parts::default();
         assert_eq!(looks.ask(Group::Marks, &mut out, |l, o| l.mark(MarkInfo::Selected, o)), None);
         assert!(looks.ground().is_none());

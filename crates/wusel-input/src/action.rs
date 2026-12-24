@@ -113,6 +113,8 @@ pub enum Action {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    /// Other graphics instead of the original ones, or back.
+    SwitchLook,
     // match
     Select,
     SelectMore,
@@ -294,6 +296,7 @@ const PANELS: &[Row] = &[
     (Action::PreviousTab, "previous_tab", "Previous page of the panel", Use::Press),
     (Action::NextTab, "next_tab", "Next page of the panel", Use::Press),
     (Action::Details, "details", "Details", Use::Press),
+    (Action::SwitchLook, "switch_look", "Other graphics, and back", Use::Press),
     (Action::Messages, "messages", "Messages", Use::Press),
     (Action::LastMessage, "last_message", "Go to the last message", Use::Press),
     (Action::GoHome, "go_home", "Go to the first building", Use::Press),
