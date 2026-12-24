@@ -1565,6 +1565,7 @@ impl Game {
             start: tick,
             kind: warrior_type(v.vtype),
             missile,
+            lift: (0, 0),
         });
     }
 

@@ -416,6 +416,57 @@ fn barracks_produce_soldiers() {
     assert_eq!(left(&g, 14), 8 - 4);
 }
 
+/// Bowmen on a tower are seen shooting: at the enemy at the door the one above it throws stones and
+/// keeps looking where his place looks, the others turn to their target; what flies begins where
+/// they stand.
+#[test]
+fn bowmen_on_a_tower_move_while_they_shoot() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let tower = *towers_of(&g, 4).iter().min_by_key(|&&t| g.entities.get(t).unwrap().pos.dist(Pos::new(134, 159))).unwrap();
+    for _ in 0..2 {
+        g.add_soldier_to_start_tower(tower, 32);
+    }
+    let e = g.entities.get(tower).unwrap();
+    let Kind::Building(b) = &e.kind else { panic!() };
+    let spots = g.building_info(e.tribe, b.btype).unwrap().soldiers.clone();
+    let names = g.rules().names().clone();
+    let (throw, shoot) = (names.g("BML01_THROW_STONE") as u16, names.g("BML01_SHOOT") as u16);
+    let door = g.entities.get(g.mil.towers[&tower].door).unwrap().pos;
+    clear_units_near(&mut g, door, 25);
+    let foe = spawn(&mut g, 1, 31, door.offset(1, 1));
+    let (mut stones, mut arrows, mut flying) = (0, 0, 0);
+    for _ in 0..400 {
+        g.entities.get_mut(foe).unwrap().health = 10_000;
+        g.step(&[]);
+        let t = &g.mil.towers[&tower];
+        for (i, &id) in t.slots.iter().enumerate().filter(|(_, id)| **id != 0) {
+            let Some(Kind::Settler(s)) = g.entities.get(id).map(|e| &e.kind) else { panic!() };
+            let shot = &t.shots[i];
+            assert_eq!(s.anim > 0, shot.until != 0, "slot {i} at tick {}", g.tick);
+            if shot.until == 0 {
+                continue;
+            }
+            assert!(spots[i].top && s.anim_start < shot.until);
+            if shot.stone {
+                assert_eq!((s.anim, i32::from(s.dir)), (throw, spots[i].direction));
+                stones += 1;
+            } else {
+                assert_eq!(s.anim, shoot);
+                arrows += 1;
+            }
+        }
+        for ev in &g.mil.events {
+            if let wusel_game::military::MilEvent::Missile { from, lift, .. } = ev
+                && *from == g.entities.get(tower).unwrap().pos
+            {
+                assert!(spots.iter().any(|s| s.top && s.offset == *lift), "{lift:?}");
+                flying += 1;
+            }
+        }
+    }
+    assert!(stones > 20 && arrows > 20 && flying > 4, "{stones} {arrows} {flying}");
+}
+
 #[test]
 fn soldiers_garrison_and_tower_wishes() {
     let Some(mut g) = game(ISSOS) else { return };

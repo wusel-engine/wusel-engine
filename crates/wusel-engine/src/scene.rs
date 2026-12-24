@@ -412,7 +412,8 @@ fn building_overlays(
     });
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
-    // slot direction; the door guard stands on the map instead
+    // slot direction; bowmen move while they shoot or throw stones; the door
+    // guard stands on the map instead
     if let (true, None, Some(t)) = (military, people, tower) {
         if let Some(gfx) = sets.get(20 + u32::from(wusel_game::folk::kin(e.tribe))) {
             for (i, &sid) in t.slots.iter().enumerate() {
@@ -423,11 +424,18 @@ fn building_overlays(
                     continue;
                 };
                 let Kind::Settler(st) = &se.kind else { continue };
-                let dir = spot.direction.rem_euclid(6) as usize;
-                let Some(job) = objects::group_job(gfx, wusel_game::folk::moves_like(st.stype) as usize, dir) else {
-                    continue;
+                let shooting = (st.anim > 0).then_some((usize::from(st.anim), usize::from(st.dir)));
+                let (job, dir, frame) = match shooting.filter(|&(job, dir)| gfx.first_frame(job, dir).is_some()) {
+                    Some((job, dir)) => (job, dir, g.tick.saturating_sub(st.anim_start) as usize % gfx.frame_count(job, dir).max(1)),
+                    None => {
+                        let dir = spot.direction.rem_euclid(6) as usize;
+                        let Some(job) = objects::group_job(gfx, wusel_game::folk::moves_like(st.stype) as usize, dir) else {
+                            continue;
+                        };
+                        (job, dir, 0)
+                    }
                 };
-                let Some(image) = gfx.frame(job, dir, 0) else { continue };
+                let Some(image) = gfx.frame(job, dir, frame) else { continue };
                 if let Some(sp) =
                     sprites.get(&gpu.device, &gpu.queue, gfx, image, e.owner.saturating_sub(1))
                 {
@@ -2238,7 +2246,7 @@ impl Scene {
             let Some(look) = crate::mil_view::missile_look(m.missile) else {
                 continue; // Thor's hammer: only the effect at the target
             };
-            let fl = crate::mil_view::Flight::new(&look, hpos(m.from), hpos(m.to));
+            let fl = m.flight(&look, hpos);
             // war machines and warships keep the simulation's flight time
             // (their hit lands then): the path is stretched over it
             let t = if matches!(m.kind, 8 | 10) && m.ticks > 1 {
