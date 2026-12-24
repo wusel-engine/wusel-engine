@@ -17,6 +17,7 @@ pub mod chronicle;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod houses;
 pub mod load;
 pub mod mixed;
 pub mod options;

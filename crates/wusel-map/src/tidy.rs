@@ -239,7 +239,7 @@ impl Editor {
     }
 
     /// Works out again who can walk and build around the given points.
-    fn block(&mut self, points: Vec<usize>) {
+    pub(crate) fn block(&mut self, points: Vec<usize>) {
         if points.is_empty() || !self.doc().ground().has_rings() {
             return;
         }

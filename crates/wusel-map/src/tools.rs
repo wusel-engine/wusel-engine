@@ -260,7 +260,7 @@ impl Editor {
         }
     }
 
-    fn average(&self, cells: &[usize]) -> i32 {
+    pub(crate) fn average(&self, cells: &[usize]) -> i32 {
         let sum: i64 = cells.iter().map(|&i| self.doc().get(Layer::Height, i) as i64).sum();
         let n = cells.len().max(1) as i64;
         ((sum + n / 2) / n) as i32
@@ -464,11 +464,7 @@ impl Editor {
             let name = e.name(name)?;
             for (i, n) in all {
                 let (x, y) = grid.xy(i);
-                let owner = match (thing.owner as usize).checked_sub(1) {
-                    // (there may be more images than numbers for players)
-                    Some(p) => Some(p / parts * parts + (p % parts + n) % parts + 1).filter(|n| *n <= crate::doc::MAX_PLAYERS).map_or(0, |n| n as u8),
-                    None => 0,
-                };
+                let owner = crate::houses::image_owner(thing.owner, n, parts);
                 e.add_thing(Thing { name, x, y, owner, ..thing.clone() })?;
             }
             Ok(())

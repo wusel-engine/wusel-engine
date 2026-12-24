@@ -10,6 +10,7 @@
 
 use crate::doc::{Document, Game, Info, Layer, Mode, Resource, ThingKind, slot};
 use crate::edit::Editor;
+use crate::houses::{self, Houses};
 use crate::land::Lands;
 use crate::names::ObjectKind;
 use crate::terrain::{Kind, Table, kinds};
@@ -75,6 +76,14 @@ pub enum Fault {
     ThingsOfNobody,
     /// Settlers or goods in the water.
     ThingsInWater,
+    /// Buildings in the water, or two in one place.
+    HousesMisplaced,
+    /// Buildings outside of their player's land.
+    HousesHomeless,
+    /// Guard houses without soldiers.
+    HousesEmpty,
+    /// Buildings the player's tribe does not have.
+    HousesStrange,
 
     // players
     NoPlayers,
@@ -123,6 +132,9 @@ pub enum Fix {
     Start(u8),
     /// Makes the first place one for a person.
     FirstHuman,
+    /// Land for the buildings, and soldiers for the guard houses: only [`Editor::repair_with`].
+    Land,
+    Soldiers,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,9 +194,17 @@ struct Check<'a> {
 
 /// All problems, errors first.
 pub fn check(doc: &Document) -> Vec<Problem> {
+    check_with(doc, None)
+}
+
+/// The same with a look at the buildings, for which the rules of a match are needed.
+pub fn check_with(doc: &Document, houses: Option<&dyn Houses>) -> Vec<Problem> {
     let mut c = Check { doc, out: Vec::new() };
     c.ground();
     c.things();
+    if let Some(h) = houses {
+        c.houses(h);
+    }
     c.players();
     c.contents();
     c.out.sort_by_key(|p| p.severity);
@@ -298,6 +318,21 @@ impl Check<'_> {
         let (nobody, water) = bad_things(doc);
         self.at(Severity::Error, Fault::ThingsOfNobody, &place(nobody), Some(Fix::Things));
         self.at(Severity::Warning, Fault::ThingsInWater, &place(water), Some(Fix::Things));
+    }
+
+    fn houses(&mut self, houses: &dyn Houses) {
+        let doc = self.doc;
+        let grid = doc.grid();
+        let t = houses::troubles(doc, houses);
+        for (fault, list, fix) in [
+            (Fault::HousesMisplaced, t.misplaced, None),
+            (Fault::HousesHomeless, t.homeless, Some(Fix::Land)),
+            (Fault::HousesEmpty, t.empty, Some(Fix::Soldiers)),
+            (Fault::HousesStrange, t.strange, None),
+        ] {
+            let places: Vec<usize> = list.into_iter().map(|n| &doc.things()[n]).filter_map(|t| grid.index(t.x, t.y)).collect();
+            self.at(Severity::Warning, fault, &places, fix);
+        }
     }
 
     fn players(&mut self) {
@@ -486,7 +521,14 @@ fn bad_things(doc: &Document) -> (Vec<usize>, Vec<usize>) {
 impl Editor {
     /// Repairs one kind of problem over the whole map, as one step.
     pub fn repair(&mut self, fix: Fix) {
+        self.repair_with(fix, None);
+    }
+
+    /// The same with the rules of a match, which some repairs need.
+    pub fn repair_with(&mut self, fix: Fix, houses: Option<&dyn Houses>) {
         self.step("repair", |e| match fix {
+            Fix::Land => houses.into_iter().for_each(|h| e.settle_all(h)),
+            Fix::Soldiers => houses.into_iter().for_each(|h| e.man_all(h)),
             Fix::Ground => e.repair_ground(),
             Fix::Heights => e.level_everything(),
             Fix::Objects => {

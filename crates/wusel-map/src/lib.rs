@@ -106,6 +106,7 @@ pub mod file;
 pub mod formats;
 pub mod grid;
 pub mod heights;
+pub mod houses;
 pub mod land;
 pub mod light;
 pub mod memory;
