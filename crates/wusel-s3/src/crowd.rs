@@ -61,14 +61,50 @@ impl Crowd {
         }
     }
 
-    /// `false`: nobody whose player `counts` stands up to `radius` tiles away.
-    pub fn may_have(&self, center: Pos, radius: i32, counts: impl Fn(u8) -> bool) -> bool {
-        let squares = |at: i32, all: i32| ((at - radius).div_euclid(SIDE)).max(0)..=((at + radius).div_euclid(SIDE)).min(all - 1);
-        let (columns, rows) = (squares(center.x.into(), self.across), squares(center.y.into(), self.down));
-        rows.flat_map(|y| columns.clone().map(move |x| (y * self.across + x) as usize)).any(|i| {
-            let square = &self.squares[i];
-            square.others > 0 || square.of.iter().any(|&(player, many)| many > 0 && counts(player))
-        })
+    /// Where up to `radius` tiles away people stand whose player `counts`; `None`: nowhere.
+    pub fn around(&self, center: Pos, radius: i32, counts: impl Fn(u8) -> bool) -> Option<Near> {
+        let (at_x, at_y) = (i32::from(center.x), i32::from(center.y));
+        let squares = |at: i32, all: i32| ((at - radius).div_euclid(SIDE)).max(0)..((at + radius).div_euclid(SIDE) + 1).min(all);
+        let (columns, rows) = (squares(at_x, self.across), squares(at_y, self.down));
+        let mut near = Near { left: columns.start, top: rows.start, across: columns.end - columns.start, which: 0, from: i32::MAX };
+        // tiles from there to the square, along one side
+        let gap = |at: i32, square: i32| (square * SIDE - at).max(at - square * SIDE - SIDE + 1).max(0);
+        for y in rows {
+            for x in columns.clone() {
+                let square = &self.squares[(y * self.across + x) as usize];
+                if square.others > 0 || square.of.iter().any(|&(player, many)| many > 0 && counts(player)) {
+                    near.which |= near.bit(x, y);
+                    // (one step goes one tile along each side at most)
+                    near.from = near.from.min(gap(at_x, x).max(gap(at_y, y)));
+                }
+            }
+        }
+        (near.from <= radius).then_some(near)
+    }
+}
+
+/// The squares around a place where somebody may stand.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Near {
+    left: i32,
+    top: i32,
+    across: i32,
+    /// One bit for each square, line by line.
+    which: u128,
+    /// Nobody is nearer than this.
+    pub from: i32,
+}
+
+impl Near {
+    /// (Those far beyond what anybody sees share the bits of others: then this says "maybe" more
+    /// often than it has to.)
+    fn bit(&self, x: i32, y: i32) -> u128 {
+        1 << ((y - self.top) * self.across + x - self.left).rem_euclid(128)
+    }
+
+    /// `false`: nobody of them stands at `p`.
+    pub fn may_be_at(&self, p: Pos) -> bool {
+        self.which & self.bit(i32::from(p.x).div_euclid(SIDE), i32::from(p.y).div_euclid(SIDE)) != 0
     }
 }
 
@@ -81,25 +117,28 @@ mod tests {
     #[test]
     fn nobody_is_overlooked() {
         let mut rng = crate::rng::Rng::new(5);
-        let mut crowd = Crowd::new((70, 40));
+        let mut crowd = Crowd::new((300, 290));
         let mut there: Vec<(Pos, u8)> = Vec::new();
         for round in 0..6000 {
             // (at first more and more, then fewer and fewer)
             if there.is_empty() || rng.below(100) < if round < 3000 { 55 } else { 40 } {
-                let new = (at(rng.below(70) as i32, rng.below(40) as i32), rng.below(12) as u8);
+                let new = (at(rng.below(300) as i32, rng.below(290) as i32), rng.below(12) as u8);
                 crowd.enter(new.0, new.1);
                 there.push(new);
             } else {
                 let (p, player) = there.swap_remove(rng.below(there.len() as u32) as usize);
                 crowd.leave(p, player);
             }
-            let (center, radius) = (at(rng.below(70) as i32, rng.below(40) as i32), rng.below(12) as i32);
+            // (more squares than there are bits, too)
+            let (center, radius) = (at(rng.below(300) as i32, rng.below(290) as i32), rng.below([12, 40, 200][round % 3]) as i32);
             let player = rng.below(12) as u8;
-            if there.iter().any(|t| t.1 != player && t.0.distance(center) <= radius) {
-                assert!(crowd.may_have(center, radius, |p| p != player), "round {round}");
+            let near = crowd.around(center, radius, |p| p != player);
+            for t in there.iter().filter(|t| t.1 != player && t.0.distance(center) <= radius) {
+                let near = near.expect("somebody is there");
+                assert!(near.may_be_at(t.0) && near.from <= t.0.distance(center), "round {round}");
             }
         }
         there.drain(..).for_each(|(p, player)| crowd.leave(p, player));
-        assert!(!crowd.may_have(at(35, 20), 100, |_| true), "all have gone");
+        assert!(crowd.around(at(35, 20), 200, |_| true).is_none(), "all have gone");
     }
 }
