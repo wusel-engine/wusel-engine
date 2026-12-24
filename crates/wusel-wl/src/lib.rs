@@ -27,6 +27,7 @@
 //! | [`market`] | `Market`, `TradeAgreement`, the carriers of a caravan |
 //! | [`script`] | the Lua interface, win conditions |
 //! | [`player`], [`order`], [`start`] | `Player`, the player commands, the starting conditions |
+//! | [`from_s2`] | `S2MapLoader` |
 //!
 //! What is different on purpose:
 //!
@@ -49,6 +50,7 @@ pub mod diary;
 pub mod economy;
 pub mod ferry;
 pub mod fleet;
+pub mod from_s2;
 pub mod ground;
 pub mod immovable;
 pub mod market;
