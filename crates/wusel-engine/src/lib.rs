@@ -2470,6 +2470,9 @@ pub fn run() -> Result<()> {
         if table::wanted(&session, &seats) {
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
             t.run_ticks(args.ticks);
+            if let Some([x, y]) = args.center {
+                t.show_place(x as u16, y as u16);
+            }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
         }
@@ -2485,9 +2488,14 @@ pub fn run() -> Result<()> {
         }
         demo_builds(&mut scene, &args.build);
         if let Ok(p) = std::env::var("WUSEL_PLAYER") {
-            // view the game as another player (offscreen tests)
-            scene.player = p.parse().unwrap_or(1);
-            scene.mil = view_for(&scene);
+            // view the game as another player (offscreen tests); 0: without fog
+            match p.parse().unwrap_or(1) {
+                0 => scene.set_view(0),
+                n => {
+                    scene.player = n;
+                    scene.mil = view_for(&scene);
+                }
+            }
         }
         if let Some(mode) = std::env::var("WUSEL_DEBUG_MODE").ok().and_then(|m| m.parse().ok()) {
             // the mode of the match, as the menu would set it
