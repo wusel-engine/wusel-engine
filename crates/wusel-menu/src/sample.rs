@@ -477,7 +477,7 @@ pub fn full() -> World {
         use wusel_input::{icon::Icon, key::Key};
         let (key, label) = [(Key::KeyA, "A"), (Key::KeyB, "B"), (Key::Space, "Space"), (Key::F5, "F5"), (Key::Tab, "Tab"), (Key::KeyM, "M")][n % 6];
         Control {
-            id: format!("control-{n}"),
+            id: format!("s4:control-{n}"),
             group: ["keys-map", "keys-game", "keys-menu"][n / 14 % 3].into(),
             name: format!("{}{}", names[n % 12], if n < 12 { String::new() } else { format!(" {}", n / 12 + 1) }),
             keys: vec![vec![Icon::Key(key, label.into())]],

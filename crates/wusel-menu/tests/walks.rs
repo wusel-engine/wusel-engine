@@ -1745,6 +1745,100 @@ fn from_a_house_in_a_match() {
     assert!(d.reads("Melter"));
 }
 
+// ---- all help over a match ----
+
+/// As the client opens it: with what the match knows of its tribes.
+fn asked_for_help(screen: Screen) -> Desk {
+    let mut d = Desk::new("paper", "en", screen, sample::full());
+    let tribe = Tribe { game: GameId::S3, number: 0 };
+    let economy = wusel_chains::usual(&wusel_match::Rulebook::default(), tribe);
+    d.menu.world.chains.learn(wusel_menu::world::Known { tribe, economy: economy.map(Into::into), names: Default::default() });
+    d.menu.world.chains.tribes = vec![tribe];
+    d.menu.world.lookup.as_mut().unwrap().house = Some("SAWMILL".into());
+    d.plug_pad(1);
+    d.wait(0.5);
+    d.menu.open_help(&mut d.ui);
+    d.wait(0.5);
+    d
+}
+
+#[test]
+fn everything_one_can_look_up() {
+    let mut d = asked_for_help(HD);
+    // the building that was open comes first, then the buttons of the screen
+    assert!(d.at("look:house:SAWMILL").is_some() && d.reads("Costs to build"), "{:?}", d.texts());
+    d.click("look:seen:2");
+    assert!(d.reads("Tears the building down."), "{:?}", d.texts());
+    d.say("part", What::Choose(1));
+    assert!(d.at("key:s4:control-0").is_some(), "{:?}", d.texts());
+    d.say("device", What::Choose(2));
+    d.click("look:finger:two");
+    assert!(d.reads("The map moves along with them."));
+    d.say("part", What::Choose(2));
+    d.click("look:goal:0");
+    assert!(d.reads("Your own people must not starve on the way."));
+    d.click("look:rule:carriers");
+    assert!(d.reads("In this match"), "{:?}", d.texts());
+    d.say("part", What::Choose(3));
+    d.wait(0.3);
+    assert!(d.at("look:table:0").is_some());
+    d.say("part", What::Choose(4));
+    d.click("look:log:29");
+    assert!(d.reads("Message 30: the enemy attacks a tower. Hurry up."));
+    d.click("manual");
+    assert_eq!(d.asked(|o| matches!(o, Out::Manual)), 1);
+}
+
+#[test]
+fn one_search_for_all_help() {
+    let mut d = asked_for_help(HD);
+    d.say("search", What::Text("saw".into()));
+    assert!(d.at("look:house:SAWMILL").is_some());
+    d.say("search", What::Text("scroll".into()));
+    assert!(d.at("look:key:s4:control-0").is_some() && d.at("look:house:SAWMILL").is_none(), "{:?}", d.texts());
+    d.say("search", What::Text("tears down".into()));
+    assert!(d.at("look:seen:2").is_some(), "{:?}", d.texts());
+    d.say("search", What::Text("nothing is called that".into()));
+    assert!(d.reads("Nothing found"));
+}
+
+/// The rows lead to the pages where more is said, and back comes here.
+#[test]
+fn from_the_help_to_other_pages() {
+    let mut d = asked_for_help(HD);
+    d.click("to-chains");
+    assert_eq!(d.menu.page(), "chains");
+    d.say("", What::Back);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "help");
+    d.say("part", What::Choose(1));
+    d.click("key:s4:control-3");
+    assert_eq!(d.menu.page(), "controls");
+    d.wait(0.5);
+    assert_eq!(d.ui.focused(0).unwrap().id, "key:s4:control-3".into());
+    d.say("", What::Back);
+    d.wait(0.3);
+    d.say("part", What::Choose(2));
+    d.click("look:rule:settlers");
+    d.click("to-options");
+    assert_eq!(d.menu.page(), "options");
+}
+
+/// With a controller what somebody is at is what the text is about; on a small screen a row opens it.
+#[test]
+fn help_with_a_controller_and_on_a_phone() {
+    let mut d = asked_for_help(HD);
+    d.push(1, B::Up);
+    d.ui.focus(0, "look:seen:0", 0);
+    d.wait(0.3);
+    d.push(1, B::Down);
+    d.wait(0.3);
+    assert!(d.reads("How many there are of each profession"), "{:?}", d.texts());
+    let mut d = asked_for_help(Screen::new(640.0, 360.0).touched(5.0));
+    d.click("look:seen:2");
+    assert!(d.reads("Tears the building down."), "{:?}", d.texts());
+}
+
 // ---- the map several times ----
 
 #[test]

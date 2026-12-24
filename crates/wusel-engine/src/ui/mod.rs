@@ -1832,6 +1832,30 @@ mod tests {
         }
     }
 
+    /// The "?" covers nothing of the original in anything that stands at the panel (with the
+    /// installed game only).
+    #[test]
+    fn the_way_to_the_help_has_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let [x, y, w, h] = told::PLACE.map(|v| v as i32);
+            for main in 0..3 {
+                for nth in 0..5 {
+                    ui.open_tab(main, nth);
+                    for c in ui.open.iter().filter_map(|d| ui.container(d.container)) {
+                        for k in c.controls.iter().filter(|k| can_be_pointed_at(k.kind)) {
+                            let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
+                            let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
+                            assert!(apart, "tribe {tribe}, tab {main}, {nth}: {} at {kx},{ky} ({}x{}) lies under {x},{y}", ui.tname(k.tooltip), k.width, k.height);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Every button of every tribe's build menu, of its soldiers and spells stands for something
     /// that the tribe has (with the installed game only).
     #[test]

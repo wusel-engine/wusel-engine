@@ -9,7 +9,7 @@ use wusel_game::ids::building;
 use wusel_input::lookup::Asked;
 
 /// Where the "?" stands: at the panel, below the two buttons left of the small map.
-const PLACE: [f32; 4] = [9.0, 84.0, 24.0, 24.0];
+pub(super) const PLACE: [f32; 4] = [9.0, 84.0, 24.0, 24.0];
 
 impl Ui {
     /// The button, if the options have one.
