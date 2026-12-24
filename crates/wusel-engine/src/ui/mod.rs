@@ -1731,6 +1731,7 @@ mod tests {
     /// that the tribe has (with the installed game only).
     #[test]
     fn buttons_of_all_tribes_do_something() {
+        use wusel_game::ids::building;
         let Some(dir) = wusel_formats::install::find() else { return };
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         for tribe in [0, 1, 2, 4] {
@@ -1745,7 +1746,13 @@ mod tests {
                         continue;
                     }
                     let b = ui.build_buttons.get(&id).copied();
-                    let known = b.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(wusel_game::ids::building::canonical(b))));
+                    // (a port and a shipyard are there once for every direction, not as themselves)
+                    let kind = b.map(|b| match b {
+                        31 => building::SHIPYARDA,
+                        32 => building::PORTA,
+                        b => b,
+                    });
+                    let known = kind.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(b)));
                     assert!(known, "tribe {tribe}, page {page}: {name} builds {b:?}");
                 }
             }
