@@ -172,7 +172,7 @@ pub fn ground_of_first(root: &Path) -> Option<Image> {
     let game = Game::open(root).ok()?;
     let archive = [Tongue::English, Tongue::German, Tongue::French].into_iter().find_map(|t| game.archive(t).ok())?;
     let art = FirstArt::new(Arc::new(archive)).ok()?;
-    art.image(wusel_ui_s2::first::windows::ground(), false)
+    art.image(wusel_ui_s2::first::windows::filling(), false)
 }
 
 impl Table {
