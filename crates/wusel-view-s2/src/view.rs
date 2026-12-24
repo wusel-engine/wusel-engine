@@ -398,6 +398,11 @@ impl View {
         self.ground.ground()
     }
 
+    /// The number of the look that the ground is from.
+    pub fn ground_of(&self) -> usize {
+        self.ground_of
+    }
+
     /// Pictures in the last frame, and bytes for them on the graphics card.
     pub fn statistics(&self) -> (usize, u64) {
         (self.sprites.len(), self.sprites.memory())
@@ -451,6 +456,14 @@ impl View {
         self.everything(&canvas);
         self.sprites.prepare(device, queue, size, self.smooth);
         self.prepare_next(&canvas);
+    }
+
+    /// Instead of [`Self::prepare`] while another view shows this scene: only what
+    /// [`Self::rehearse`] asks for is made ready.
+    pub fn prepare_behind(&mut self, gpu: &Gpu, size: (u32, u32), scene: &Scene, camera: &Camera) {
+        self.sprites.clear();
+        self.by_node.fill(scene);
+        self.prepare_next(&Canvas { gpu, scene, lens: Lens::new(camera, size) });
     }
 
     /// The same for the looks that are to come, as far as there is time.
@@ -537,6 +550,11 @@ impl View {
         }
         other.things(pass, last, None);
         self.paint_top(pass);
+    }
+
+    /// Everything but the land: another view has painted that.
+    pub fn paint_things(&self, pass: &mut wgpu::RenderPass) {
+        self.sprites.draw(pass, 0..self.sprites.len() as u32);
     }
 
     // The same in parts, for a picture of more than two games.

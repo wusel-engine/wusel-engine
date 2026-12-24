@@ -130,6 +130,16 @@ impl View {
         self.pipeline.draw(pass, &self.atlas, &self.batch);
     }
 
+    /// Only the land: another view draws what stands on it.
+    pub fn paint_ground(&self, pass: &mut wgpu::RenderPass) {
+        self.ground.draw(pass, self.window);
+    }
+
+    /// Whether pictures for the last [`Self::prepare`] are still to come.
+    pub fn is_waiting(&self) -> bool {
+        self.pictures.waiting()
+    }
+
     /// The whole picture at once.
     pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), eyes: &Eyes, state: &State, camera: &Camera) {
         let scene = eyes.scene(state, window(camera, size), 0);
