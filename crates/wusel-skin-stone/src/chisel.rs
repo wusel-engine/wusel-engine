@@ -93,8 +93,9 @@ pub struct Chisel {
     what: HashMap<Pic, What>,
     /// The files and their tiny versions.
     files: HashMap<Pic, Pic>,
-    /// Frames of plates and how large their pictures are.
-    plates: HashMap<Pic, (f32, f32)>,
+    /// Frames of plates, how large their pictures are, and how much of that
+    /// is shadow around them.
+    plates: HashMap<Pic, ((f32, f32), f32)>,
     /// The full part of a slider, and what a switch gets instead: painted
     /// stone with its edges.
     level: (Pic, (Pic, Sides)),
@@ -197,7 +198,7 @@ impl Chisel {
         };
         let solid = ["panel", "field"].map(|n| id(&format!("stone:{n}"))).into_iter().chain(states.keys().copied()).collect();
         let sheet = id(&file_name(folk, "sheet"));
-        let plates = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), (s.at.w, s.at.h))).collect();
+        let plates = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), ((s.at.w, s.at.h), s.out))).collect();
         Chisel {
             what,
             files,
@@ -309,8 +310,8 @@ impl Chisel {
             Cmd::Nine { pic, at, edge, scale, tint, .. } if self.plates.contains_key(&pic) => {
                 // a switch that is on is as high as a stone, the bar of a slider is not
                 let (pic, edge) = if pic == self.level.0 && at.h > 40.0 * scale { self.level.1 } else { (pic, edge) };
-                let (across, down) = cuts(at, edge, self.plates[&pic], scale);
-                each(&across, &down, |r, part, t| out.cmds.push(Cmd::Picture { pic, at: r, part, radius: 0.0, tint: faded(tint, t) }));
+                let (size, shade) = self.plates[&pic];
+                each(at, edge, size, scale, shade, |r, part, t| out.cmds.push(Cmd::Picture { pic, at: r, part, radius: 0.0, tint: faded(tint, t) }));
             }
             c => out.cmds.push(c),
         }
@@ -622,8 +623,7 @@ fn nine(out: &mut List, loads: &Loads, s: &Spot, at: Rect, edge: [f32; 4], px: f
         return show(out, loads, s, grown, s.part((0.0, 1.0), (0.0, 1.0)), tint);
     }
     let e = Sides { left: edge[0] + s.out, top: edge[1] + s.out, right: edge[2] + s.out, bottom: edge[3] + s.out };
-    let (across, down) = cuts(grown, e, (w, h), px);
-    each(&across, &down, |r, part, t| show(out, loads, s, r, s.part((part.x, part.right()), (part.y, part.bottom())), faded(tint, t)));
+    each(grown, e, (w, h), px, s.out, |r, part, t| show(out, loads, s, r, s.part((part.x, part.right()), (part.y, part.bottom())), faded(tint, t)));
 }
 
 /// A piece of a frame in one direction: from where to where on the screen,
@@ -660,25 +660,31 @@ fn cut((from, to): (f32, f32), (first, last): (f32, f32), size: f32, k: f32) -> 
     out
 }
 
-/// Both directions. `edge` in pixels of the picture, which is so large; `px`:
-/// how large one of them is drawn.
-fn cuts(at: Rect, edge: Sides, (w, h): (f32, f32), px: f32) -> (Vec<Cut>, Vec<Cut>) {
+/// All pieces of a frame, those that go over into others last. `edge` in
+/// pixels of the picture, which is so large; `px`: how large one of them is
+/// drawn; `shade`: how many of them at each side are only shadow, which is the
+/// same all along and would be twice as dark where one piece lies on another.
+fn each(at: Rect, edge: Sides, (w, h): (f32, f32), px: f32, shade: f32, mut put: impl FnMut(Rect, Rect, f32)) {
     // never wider than what it frames
     let k = px.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
-    (cut((at.x, at.right()), (edge.left, edge.right), w, k), cut((at.y, at.bottom()), (edge.top, edge.bottom), h, k))
-}
-
-/// All pieces of such a frame, those that go over into others last.
-fn each(across: &[Cut], down: &[Cut], mut put: impl FnMut(Rect, Rect, f32)) {
+    let across = cut((at.x, at.right()), (edge.left, edge.right), w, k);
+    let down = cut((at.y, at.bottom()), (edge.top, edge.bottom), h, k);
+    let shade = (shade * k).ceil();
+    let within = |c: &Cut, from: f32, to: f32| {
+        let of = |x: f32| c.of.0 + (x - c.at.0) / (c.at.1 - c.at.0).max(0.001) * (c.of.1 - c.of.0);
+        let at = (c.at.0.max(from), c.at.1.min(to).max(from));
+        Cut { at, of: (of(at.0), of(at.1)), t: c.t }
+    };
     for whole in [true, false] {
-        for y in down {
-            for x in across {
+        for y in &down {
+            for x in &across {
                 let one = |c: &Cut| c.t >= 1.0;
                 if (one(x) && one(y)) != whole || !(one(x) || one(y)) {
                     continue;
                 }
+                let (x, y) = if whole { (*x, *y) } else { (within(x, at.x + shade, at.right() - shade), within(y, at.y + shade, at.bottom() - shade)) };
                 let r = Rect::new(x.at.0, y.at.0, x.at.1 - x.at.0, y.at.1 - y.at.0);
-                if !r.is_empty() {
+                if r.w > 0.0 && r.h > 0.0 {
                     put(r, Rect::new(x.of.0, y.of.0, x.of.1 - x.of.0, y.of.1 - y.of.0), x.t.min(y.t));
                 }
             }
@@ -727,7 +733,7 @@ mod tests {
     fn pressed(c: &Chisel, name: &str, at: Rect) -> (f32, usize) {
         let mut l = List { cmds: vec![plate(name, at)], ..Default::default() };
         c.pass(&mut l, 0.0, false);
-        let w = c.plates[&id(name)].0;
+        let w = c.plates[&id(name)].0.0;
         let of = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, part, .. } = c { Some(part.w * w * 0.75 / at.w) } else { None });
         (of.fold(0.0, f32::max), l.cmds.len())
     }
