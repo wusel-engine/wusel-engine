@@ -446,6 +446,8 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
         // upright there are fewer beside each other, and one can move them
         let turns = each < 170.0;
         let least = if turns { 230.0 } else { 150.0 };
+        let slim = !low && each < 250.0;
+        let words = words + if slim { 28.0 } else { 0.0 };
         let w = if turns { 260.0 } else { each.min((room.h - others - words) * 0.75 + 2.0 * look.pad_x).max(least) };
         let of = |(n, i): (usize, &Item)| {
             let (pw, ph) = (w - 2.0 * look.pad_x, (w - 2.0 * look.pad_x) / 0.75);
@@ -459,7 +461,7 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
             }
             let mut kids = vec![stack(over).width(Len::Units(pw)).height(Len::Units(ph)), label(&i.name).lines(lines).centered().wide()];
             if !low && !i.note.is_empty() {
-                kids.push(note(&i.note).lines(1).centered().wide());
+                kids.push(note(&i.note).lines(if slim { 2 } else { 1 }).centered().wide());
             }
             let help = if i.help.is_empty() { &i.note } else { &i.help };
             held(i, press(i.id, column(kids).gap(6.0))).plate(Plate::Card).chosen(l.chosen == Some(n)).help(help).width(Len::Units(w))
@@ -668,12 +670,25 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         act = act.filter(|p| matches!(p.body, Body::Own(_)));
         controls.clear();
     }
+    // a table with few buttons and not much room: they stand above it
+    let few = wide_table && tale.is_none() && room.w < 1560.0;
+    let mut above: Vec<Node> = Vec::new();
     for p in controls {
+        if few {
+            match &p.body {
+                Body::Items(l) => above.extend(l.items.iter().map(|i| button(i, true))),
+                _ => above.push(aside(p, room, low)),
+            }
+            continue;
+        }
         // a long filter would push the story away
         side.push(match &p.body {
             Body::Options(o) if p.slot == "filter" && o.len() > 2 => opens("filter", &p.body),
             _ => aside(p, room, low),
         });
+    }
+    if !above.is_empty() {
+        out.push(turning(above).gap(12.0));
     }
     let more = more.map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| button(i, true)).collect() } else { vec![aside(p, room, low)] });
     let button = act.is_some_and(|p| !matches!(p.body, Body::Own(_)));
@@ -683,6 +698,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     } else if let Some(all) = more {
         foot.push(turning(all).gap(10.0));
     }
+    // (the column beside is as wide as a corner that is taken)
+    let corner = act.and_then(|p| if let Body::Own(f) = &p.body { Some(f(room).w) } else { None });
     let explains = help.map(|h| if let Body::Explain(n) = h.body { n } else { 2 });
     let mut beside = Vec::new();
     // each moves for itself: controls below a long story could not be reached
@@ -694,17 +711,20 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         beside.push(if both { side.height(Len::Fit).most(0.0, room.h * 0.34) } else { side });
     }
     if let (Some(n), false, true) = (explains, low, has_side) {
-        beside.push(explain(n.max(3)).wide());
+        // (beside a story and a corner that is taken every line counts)
+        beside.push(explain(if both && corner.is_some() { 2 } else { n.max(3) }).wide());
     } else if let (Some(n), false) = (explains, low) {
         foot.push(explain(n).wide());
     }
     beside.extend(only);
-    // (that column is as wide as a corner that is taken)
-    let corner = act.and_then(|p| if let Body::Own(f) = &p.body { Some(f(room).w) } else { None });
     let beside_taken = beside.is_empty() && act.is_some_and(|p| matches!(p.body, Body::Own(_)));
     if let Some(a) = act {
-        let all = aside(a, room, low);
+        let mut all = aside(a, room, low);
         let below = beside.is_empty() && (wide_table || matches!(a.body, Body::Own(_)));
+        // the line about the buttons lies beside the corner, not under it
+        if let (Some(_), Len::Units(h), false) = (corner, all.h, below || low || page.hints.is_empty()) {
+            all.h = Len::Units((h - 54.0).max(0.0));
+        }
         if below { foot.push(all) } else { beside.push(all) }
     }
     if beside.is_empty() {
