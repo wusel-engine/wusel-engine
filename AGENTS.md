@@ -198,6 +198,15 @@ compares whole matches of all games. Everything random in such a part needs a ge
 its own that follows from the state of the match (`crates/wusel-game/src/ai/desk.rs`: how the
 computer players of Settlers IV think at the same time).
 
+The picture does not wait for the match: where ticks take long, `wusel_match::live::Live` computes
+the next one from a copy of the match on another thread, while this one is still drawn. Replays
+and autosaves are packed from such copies, too. A copy costs next to nothing as long as the long
+lists of a match (one entry for each cell of the land, for each settler or thing) are
+`wusel_threads::pieces::Pieces`: copies share every piece of the list nobody has written to since.
+They are saved just like a `Vec`. So take them for new lists of that kind, and write only what
+changes (`Pieces::set`). `cargo run --release -p wusel-match --example crowd table s3 100 2000 200
+1024` says what a tick, the computer players and a copy cost in a big match.
+
 ## Who can play with whom
 
 Every push is a release, so two people seldom have the same one. They can play
