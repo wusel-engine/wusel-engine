@@ -516,7 +516,7 @@ impl FilePack {
 
     /// Something about a tick.
     fn at(&mut self, kind: u8, tick: u64, what: &[u8]) -> Result<()> {
-        self.record(kind, &[&tick.to_le_bytes(), what].concat())
+        self.record(kind, &[&tick.to_le_bytes()[..], what].concat())
     }
 
     fn keyframe(&mut self, tick: u64, game: &Match) -> Result<()> {
