@@ -126,7 +126,10 @@ impl Maker<'_> {
             let mut half = Vec::new();
             // what those who play along get of the row
             let free = inside - 44.0 * going.len() as f32;
-            let part = free * [1.0, 0.5, 0.4][going.len().min(2)];
+            // (where a game stopped is said on one line)
+            let says = |i: &Item| wide(&i.note, 25.0).max(wide(&i.name, 40.0)) + 70.0 + if i.pic.is_some() { middle_h * 1.35 } else { 0.0 };
+            let need: f32 = going.iter().map(says).sum();
+            let part = (free * [1.0, 0.5, 0.4][going.len().min(2)]).min((free - need).max(400.0));
             for i in &going {
                 half.push(self.going_on(i, middle_h).width(Len::Fill(1.0)));
             }
@@ -175,7 +178,7 @@ impl Maker<'_> {
         }
         let mut names = vec![label(&i.name).role(Role::Head)];
         if !i.note.is_empty() {
-            names.push(note(&i.note));
+            names.push(note(&i.note).lines(1).brief());
         }
         kids.push(column(names).gap(0.0).wide());
         let mut n = press(i.id, row(kids).gap(20.0)).plate(Plate::Button).height(Len::Units(h)).pad(-6.0, 0.0);

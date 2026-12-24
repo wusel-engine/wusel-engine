@@ -367,6 +367,7 @@ impl Menu {
             return;
         }
         self.choose_bases();
+        ui.set_colors(self.colors());
         ui.set(kind, self.build(kind));
         // a sheet about something that is gone
         let gone: Vec<Id> = self.sheets.iter().filter(|s| self.sheet(s).is_none()).map(|s| s.id).collect();
