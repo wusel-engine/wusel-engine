@@ -13,13 +13,14 @@ use crate::Match;
 use std::collections::BTreeSet;
 use wusel_lua::{Error, Lua, Table, Value, Went};
 
-/// Steps of all scripts of a match in a tick. What is left goes on in the next one.
-pub const STEPS: u64 = 200_000;
+/// Steps of all scripts of a match in a tick. What is left goes on in the next one. (A slow phone
+/// needs up to 50 ms for that many.)
+pub const STEPS: u64 = 50_000;
 /// Steps more than those for what cannot be interrupted, such as sorting with a function of the
 /// script. They are missing in the next ticks.
-pub const IN_ONE_GO: u64 = 2_000_000;
+pub const IN_ONE_GO: u64 = 500_000;
 /// Steps of a line that never waits: longer than that is a mistake.
-pub const WITHOUT_WAITING: u64 = 5_000_000;
+pub const WITHOUT_WAITING: u64 = 2_000_000;
 /// Bytes of the map's script, and of a mode. All of it is in every savegame and in the sums that
 /// machines compare.
 pub const MEMORY: u64 = 8 << 20;

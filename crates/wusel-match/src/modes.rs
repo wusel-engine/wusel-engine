@@ -111,9 +111,8 @@ impl Setup {
 
     /// Host: one more mode; another one with the same name goes. `false`: there are enough.
     pub fn add_mode(&mut self, mode: Mode) -> bool {
-        let there = self.modes.iter_mut().find(|m| m.id == mode.id);
-        match there {
-            Some(old) => *old = mode,
+        match self.modes.iter().position(|m| m.id == mode.id) {
+            Some(n) => self.modes[n] = mode,
             None if self.modes.len() + 1 >= MOST => return false,
             None => self.modes.push(mode),
         }

@@ -8,9 +8,10 @@
 //! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
 //! ```
 //!
-//! The map is one of Settlers III or IV. A seat is `s2:0`, `s3:0` or `s4:1` (game and tribe);
-//! computer players sit there. `s3:1=s4:4` has the economy of the first and the pictures of the
-//! second. The picture is the screen of that player, around cell x,y of the map.
+//! The map is one of Settlers III or IV; a script beside it (`<map>.lua`) runs, too. A seat is
+//! `s2:0`, `s3:0` or `s4:1` (game and tribe); computer players sit there, only at the first one it
+//! can be a person who does nothing: `s3:0*`. `s3:1=s4:4` has the economy of the first and the
+//! pictures of the second. The picture is the screen of that player, around cell x,y of the map.
 
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
@@ -34,13 +35,15 @@ fn tribe(text: &str) -> Result<Tribe> {
     Ok(Tribe { game, number: number.parse()? })
 }
 
-type Chosen = (Tribe, Option<Tribe>, Computer);
+type Chosen = (Tribe, Option<Tribe>, Option<Computer>);
 
 fn seat(text: &str) -> Result<Chosen> {
+    let (text, is_person) = text.strip_suffix('*').map_or((text, false), |text| (text, true));
     let (own, guise) = text.split_once('=').map_or((text, None), |(own, guise)| (own, Some(guise)));
     let (own, guise) = (tribe(own)?, guise.map(tribe).transpose()?);
     let computer = if own.game == GameId::S2 { Some(Computer::new("aijh", 2)) } else { stand_in(own) };
-    Ok((own, guise, computer.context("no computer player")?))
+    ensure!(is_person || computer.is_some(), "no computer player");
+    Ok((own, guise, computer.filter(|_| !is_person)))
 }
 
 fn book() -> Result<Rulebook> {
@@ -67,7 +70,7 @@ fn make(map: &str, seats: &str, minutes: u32, to: &Path, options: &[&str]) -> Re
         match seats.next() {
             Some((tribe, guise, computer)) => {
                 (place.tribe, place.guise) = (Some(tribe), guise);
-                (place.computer, place.closed) = (Some(computer), false);
+                (place.computer, place.closed) = (computer, false);
             }
             None => (place.computer, place.closed) = (None, true),
         }

@@ -754,7 +754,7 @@ pub(super) fn end(lua: &mut Lua, own: &mut Own, n: u32) {
     if let Some(line) = own.lines.remove(&n) {
         lua.let_go(line.kept);
         match line.wait {
-            Wait::Ready(Some(value)) => lua.let_go(value),
+            Wait::Ready(Some(value)) => _ = lua.let_go(value),
             Wait::Question(q) => _ = own.questions.remove(&q),
             _ => {}
         }
