@@ -112,7 +112,7 @@ impl S4Look {
             EffectInfo::Smoke { fire: true } => ("EFFECT_DARKSMOKE02", 0.6),
             EffectInfo::Collapse => ("EFFECT_CRUSHBIG", 0.7),
             // Settlers III has better ones.
-            EffectInfo::Ghost | EffectInfo::Spell(_) | EffectInfo::Miracle(_) => return None,
+            EffectInfo::Ghost | EffectInfo::Spell(_) | EffectInfo::Miracle(_) | EffectInfo::Blow => return None,
         };
         let (set, f) = self.effect_frames(name, 0)?;
         // The cloud of a collapse has blown away before its last pictures, which are empty.

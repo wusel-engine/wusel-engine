@@ -259,7 +259,7 @@ def main(src):
                 one = button(rgb, solid, 70 + n, False)
                 full = np.concatenate([one, np.full((*one.shape[:-1], 1), 255, np.uint8)], -1)[None, None]
             put(f"spell-{key}{px}", f"Spell(Spell::{spell}, {px})", full, dark, 4 if px == 34 else 3, (0, 0), cut=False)
-    effects = [(f"fx-{k}", f"Effect(Spell::{v})") for k, v in SPELLS.items()] + [(f"fx-sign-{k}", f"Mark(Spell::{SPELLS[k]})") for k in ("bloodlust", "fear", "unseen")] + [("fx-net", "Net"), ("fx-caught", "Caught")]
+    effects = [(f"fx-{k}", f"Effect(Spell::{v})") for k, v in SPELLS.items()] + [(f"fx-sign-{k}", f"Mark(Spell::{SPELLS[k]})") for k in ("bloodlust", "fear", "unseen")] + [("fx-blow", "Blow"), ("fx-net", "Net"), ("fx-caught", "Caught")]
     for name, what in effects:
         z = load(name)
         if z:

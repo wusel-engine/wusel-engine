@@ -315,6 +315,10 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
             scene.effects.push(EffectView { x, y, what, progress: (i as f32 + 0.5) / 10.0, player: 1 });
         }
     }
+    for i in 0..8 {
+        let (x, y) = point(4 + i * 7, 88 + 11 * 9);
+        scene.effects.push(EffectView { x, y, what: EffectInfo::Blow, progress: (i as f32 + 0.5) / 8.0, player: 1 });
+    }
     let posts = [(0, 10), (6, 10), (0, 6), (6, 6)];
     scene.marks.site_posts = posts.map(|(a, b)| point(a, b)).to_vec();
     scene.marks.site_signs.push(point(3, 8));

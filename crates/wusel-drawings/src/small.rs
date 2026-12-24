@@ -155,12 +155,18 @@ pub enum Small {
     Effect(Spell),
     /// Ten pixels wide, over the head of somebody under a spell; its point is its middle.
     Mark(Spell),
+    /// The blow of the Vikings' war machine, Thor's hammer: a flash comes out of the sky, hits the
+    /// ground with frame [`LANDS`] and leaves sparks. Its point lies on the ground.
+    Blow,
     /// A net on its way: it opens. Its point is its middle.
     Net,
     /// The net over somebody: the first [`FALLS`] frames it falls over him, the others go round
     /// while he tugs at it. Its point is that of the man.
     Caught,
 }
+
+/// The frame in which the blow of Thor's hammer hits.
+pub const LANDS: usize = 2;
 
 /// Frames in which a net falls over somebody.
 pub const FALLS: usize = 4;
@@ -252,6 +258,9 @@ mod tests {
             let most = (0..sheet.frames()).map(|n| seen(sheet, n)).max();
             assert!(most > Some(100), "{s:?}: {most:?} pixels");
         }
+        let blow = find(Small::Blow).expect("a blow").1;
+        assert!(blow.frames() == 8 && (0..blow.frames()).all(|n| seen(blow, n) > 0));
+        assert!((0..blow.frames()).all(|n| seen(blow, n) <= seen(blow, LANDS)), "it hits earlier or later");
         for s in [Spell::Bloodlust, Spell::Fear, Spell::Invisibility] {
             let sign = find(Small::Mark(s)).unwrap_or_else(|| panic!("{s:?}: no sign")).1.frame(0, 0).body;
             assert_eq!((sign.pixels.width, sign.pixels.height, sign.origin), (10, 10, [5, 5]), "{s:?}");

@@ -319,6 +319,48 @@ def struck(seed, colors, sparks, high=74, n=9):
     return frame
 
 
+def blow(seed=4, n=8):
+    """The war machine hits from afar: a broad flash falls aslant, tears the ground open and throws up glowing stones."""
+    r = np.random.RandomState(seed)
+    ways = [zigzag(r, (34, -96), (0, -2), 7, 6.5), zigzag(r, (30, -96), (0, -2), 7, 6.5)]
+    arms = [[zigzag(r, w[k], (w[k][0] + m * r.uniform(12, 20), w[k][1] + r.uniform(14, 24)), 3, 3) for k, m in ((2, 1), (3, -1), (4, 1))] for w in ways]
+    cracks = [zigzag(r, (0, 0), (math.cos(a) * q, math.sin(a) * q * .6), 3, 2.6) for a, q in ((.2, 26), (1.1, 20), (2.2, 22), (3.0, 27), (3.9, 18), (5.3, 19))]
+    stones = r.rand(26, 4)
+    p = r.rand(150, 3)
+
+    def frame(t):
+        c = Canvas(84, 116, 40, 100)
+        i = int(t * n + .001)
+        if i == 0:
+            flash(c, ways[0][:5], 3.4, BLUE)
+        if i in (1, 2, 3):
+            way = ways[i % 2]
+            for arm in arms[i % 2][:4 - i]:
+                flash(c, arm, 2.4, BLUE)
+            flash(c, way, [0, 5.6, 6.4, 3.0][i], BLUE if i < 3 else GOLD)
+        if i >= 2:
+            k = (0, 0, 1, 1, .85, .6, .4, .25)[i]
+            for w in cracks:  # they cool down
+                flash(c, w[:max(2, round(len(w) * min(1, k + .2)))], 2.6 * k + .8, GOLD if i < 4 else ((190, 60, 12), (255, 150, 30)))
+        if i in (2, 3):
+            q = (13, 8)[i - 2]
+            c.blob(0, -5, q, (255, 196, 64, 255))
+            c.blob(0, -5, q * .66, (255, 253, 224, 255))
+        u = (i - 1.5) / (n - 2)
+        if u > 0:
+            for a, q, w, z in stones:
+                b, f = a * TAU, (6 + 24 * q) * u ** .7
+                h = 78 * (.4 + .6 * w) * u * (1 - u * .95)
+                c.blob(math.cos(b) * f, math.sin(b) * f * .55 - h, 1.7 - .8 * u + z * .7, (*ramp([(255, 214, 90), (226, 96, 24), (92, 70, 62)], min(1, u * 1.1)), 255))
+            for a, q, w in p:
+                if w < u * 1.05 - .1:
+                    continue
+                b, f = a * TAU, (4 + 27 * q) * smooth(0, .7, u)
+                c.spark(math.cos(b) * f, math.sin(b) * f * .55 - 4 - 16 * u * w, ramp([(255, 255, 255), (150, 214, 255), (52, 104, 226)], q * .4 + u * .6), 3 if w > .6 else 1)
+        return c.done()
+    return frame
+
+
 def thor(seed=2, n=12):
     """Thor's hammer: it falls out of a flash, hits the house, and the ground bursts."""
     r = np.random.RandomState(seed)
@@ -606,7 +648,7 @@ LILAC = [(250, 240, 255), (206, 150, 255), (142, 66, 236), (66, 14, 132)]
 WAYS = dict(  # name: (frames, picture)
     bloodlust=(24, rising(RED, 11)), fear=(24, rising(LILAC, 12, down=True)), peace=(24, doves()), ranks=(18, promoted()), unseen=(24, vanish()), gates=(20, fortify()),
     mines=(20, supplies()), riches=(20, riches()), lightning=(12, struck(21, BLUE, [(255, 255, 255), (130, 206, 255), (40, 90, 220)])), punish=(12, struck(22, ((226, 20, 20), (255, 226, 190)), [(255, 240, 190), (255, 120, 20), (160, 10, 10)], 58)),
-    wrath=(12, thor()), net=(8, thrown()), caught=(10, caught()))
+    wrath=(12, thor()), blow=(8, blow()), net=(8, thrown()), caught=(10, caught()))
 
 
 def main(out, which):
@@ -614,8 +656,8 @@ def main(out, which):
     for name, (n, frame) in WAYS.items():
         if which and name not in which:
             continue
-        body = np.array([[frame(i / n if name in ("net", "caught", "wrath", "lightning", "punish") else i / (n - 1)) for i in range(n)]])
-        point = {"wrath": (52, 124), "lightning": (28, 80), "punish": (28, 80), "net": (26, 22), "caught": (24, 44), "bloodlust": (46, 84), "fear": (46, 84), "peace": (38, 66), "ranks": (22, 50), "unseen": (38, 58), "gates": (34, 50),
+        body = np.array([[frame(i / n if name in ("net", "caught", "wrath", "lightning", "punish", "blow") else i / (n - 1)) for i in range(n)]])
+        point = {"wrath": (52, 124), "blow": (40, 100), "lightning": (28, 80), "punish": (28, 80), "net": (26, 22), "caught": (24, 44), "bloodlust": (46, 84), "fear": (46, 84), "peace": (38, 66), "ranks": (22, 50), "unseen": (38, 58), "gates": (34, 50),
                  "mines": (22, 36), "riches": (42, 58)}[name]
         np.savez_compressed(f"{out}/fx-{name}.npz", body=body, shadow=np.zeros(body.shape[:-1], bool), point=point)
         print(name, body.shape[1:4], int((body[..., 3] > 0).sum() / n), flush=True)

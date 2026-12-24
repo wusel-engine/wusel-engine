@@ -24,8 +24,9 @@ use wusel_s3::magic::Influence;
 use wusel_s3::movable::Movable;
 use wusel_s3::objects::{Effect, Object};
 use wusel_s3::read::Reader;
+use wusel_s3::siege::Shot;
 use wusel_view_s3::grid::{Rows, Visible};
-use wusel_view_s3::look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase};
+use wusel_view_s3::look::{BLOW_LANDS, Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase};
 use wusel_view_s3::View;
 use wusel_view_s3::scene::*;
 
@@ -175,6 +176,38 @@ struct Fallen {
     what: EffectInfo,
 }
 
+/// The blow of a machine that lives on mana: nothing flies, it is seen where it lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Blow {
+    at: Pos,
+    player: u8,
+    lands: u32,
+}
+
+/// How long a blow is seen (100 milliseconds for each of its eight pictures), and how much of that
+/// before it hits.
+const BLOW: u32 = 800;
+const COMES: u32 = BLOW * BLOW_LANDS as u32 / 8;
+
+impl Blow {
+    /// Takes in what is on its way now, and leaves out what is over (or was in a game before this one).
+    fn look<'a>(blows: &mut Vec<Self>, shots: impl Iterator<Item = &'a Shot>, now: u32) {
+        blows.retain(|b| now < b.lands + BLOW - COMES && b.lands < now + 60_000);
+        for s in shots.filter(|s| s.machine.takes_mana()) {
+            let blow = Blow { at: s.to, player: s.player, lands: s.lands };
+            if !blows.contains(&blow) {
+                blows.push(blow);
+            }
+        }
+    }
+
+    /// `None`: it is still to come.
+    fn progress(&self, now: Now) -> Option<f32> {
+        let since = self.lands.saturating_sub(COMES);
+        (now.0 >= since as f64).then(|| now.share(since, BLOW)).filter(|&p| p < 1.0)
+    }
+}
+
 pub struct Eyes {
     /// Nothing: sees everything.
     pub player: Option<u8>,
@@ -201,6 +234,7 @@ pub struct Eyes {
     passing: Vec<Passing>,
     /// Those whose souls rise now, as they were last seen.
     fallen: Vec<Fallen>,
+    blows: Vec<Blow>,
     /// Time and place of what is in the lists that change only with the state.
     listed: Option<(u32, Visible)>,
     /// On the land of another game. Then trees, stones and what belongs to its
@@ -248,6 +282,7 @@ impl Eyes {
             known: BTreeMap::new(),
             passing: Vec::new(),
             fallen: Vec::new(),
+            blows: Vec::new(),
             listed: None,
             among: false,
             seen: None,
@@ -475,6 +510,14 @@ impl Eyes {
                     direction: names::direction(Dir::towards(start, goal)),
                     progress: now.share(since, lands.saturating_sub(since)),
                 });
+            }
+        }
+        Blow::look(&mut self.blows, state.war.shots.iter().map(|(_, s)| s), state.now);
+        for b in &self.blows {
+            let at = names::point(b.at);
+            let (x, y) = (at.x as i32, at.y as i32);
+            if let Some(progress) = b.progress(now).filter(|_| frame.far.contains(x, y) && scene.land.fog(x, y) >= VISIBLE) {
+                scene.effects.push(EffectView { x: at.x, y: at.y, what: EffectInfo::Blow, progress, player: b.player });
             }
         }
         for e in &self.passing {
@@ -865,6 +908,25 @@ mod tests {
     use wusel_s3::command::Command;
     use wusel_s3::kinds::People;
     use wusel_s3::state::Options;
+
+    /// The flash of Thor's hammer comes down when the blow lands, and once only.
+    #[test]
+    fn a_blow_is_seen_where_it_lands() {
+        let shot = |machine| Shot { machine, player: 1, from: Pos::new(9, 9), to: Pos::new(30, 9), since: 1000, lands: 3000 };
+        let shots = [shot(MovableKind::ThorsHammer), shot(MovableKind::Catapult), shot(MovableKind::Gong)];
+        let mut blows = Vec::new();
+        for now in (1000..5000).step_by(25) {
+            // (it is out of the state as soon as it has landed)
+            Blow::look(&mut blows, shots.iter().filter(|s| now < s.lands), now);
+            let seen: Vec<f32> = blows.iter().filter_map(|b| b.progress(Now(now as f64))).collect();
+            let is_there = (3000 - COMES..3000 - COMES + BLOW).contains(&now);
+            assert_eq!(seen.len(), usize::from(is_there), "{now}");
+            if now == 3000 {
+                assert_eq!((seen[0] * 8.0) as usize, BLOW_LANDS);
+            }
+        }
+        assert!(blows.is_empty());
+    }
 
     /// Even if a fast match goes many game frames on from one picture to the
     /// next, each row in a view has its turn, and the view hears about it.

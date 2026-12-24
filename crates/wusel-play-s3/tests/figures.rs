@@ -299,7 +299,7 @@ fn everything_has_a_picture() {
 
 /// What Settlers IV has no picture for, so that Settlers III's stays.
 fn is_left_to_three(what: &str) -> bool {
-    ["dock", "Ghost", "Spell", "Miracle", "Dying", "Tree { kind: "].iter().any(|start| what.starts_with(start) && !what.contains("Grown"))
+    ["dock", "Ghost", "Spell", "Miracle", "Blow", "Dying", "Tree { kind: "].iter().any(|start| what.starts_with(start) && !what.contains("Grown"))
         || what.contains("Burning")
         || what.contains("Fish")
 }

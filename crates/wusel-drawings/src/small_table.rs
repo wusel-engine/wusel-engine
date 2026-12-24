@@ -6,7 +6,7 @@ use crate::sheet::Sheet;
 use crate::small::{Small, Spell, Ware};
 
 #[rustfmt::skip]
-pub static ALL: [(Small, Sheet); 103] = [
+pub static ALL: [(Small, Sheet); 104] = [
     (Small::Pile(Ware::Sling), Sheet::new(include_bytes!("../small/sling-pile.png"), [1, 8], [13, 12])),
     (Small::Carried(Ware::Sling), Sheet::new(include_bytes!("../small/sling-back.png"), [6, 1], [12, 28])),
     (Small::Icon(Ware::Sling, 32), Sheet::new(include_bytes!("../small/sling-icon.png"), [1, 1], [0, 0])),
@@ -108,6 +108,7 @@ pub static ALL: [(Small, Sheet); 103] = [
     (Small::Mark(Spell::Bloodlust), Sheet::new(include_bytes!("../small/fx-sign-bloodlust.png"), [1, 1], [5, 5])),
     (Small::Mark(Spell::Fear), Sheet::new(include_bytes!("../small/fx-sign-fear.png"), [1, 1], [5, 5])),
     (Small::Mark(Spell::Invisibility), Sheet::new(include_bytes!("../small/fx-sign-unseen.png"), [1, 1], [5, 5])),
+    (Small::Blow, Sheet::new(include_bytes!("../small/fx-blow.png"), [1, 8], [30, 99])),
     (Small::Net, Sheet::new(include_bytes!("../small/fx-net.png"), [1, 8], [17, 10])),
     (Small::Caught, Sheet::new(include_bytes!("../small/fx-caught.png"), [1, 10], [14, 38])),
 ];

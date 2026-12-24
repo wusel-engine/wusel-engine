@@ -248,6 +248,13 @@ fn small_id(sheet: usize, row: usize, frame: usize) -> PictureId {
     PictureId(SMALL | (sheet as u64) << 16 | (row as u64) << 8 | frame as u64)
 }
 
+/// From the first frame of one of our own effects to the last.
+fn own_effect(what: Small, progress: f32, out: &mut Parts) -> bool {
+    let Some((sheet, all)) = small::find(what) else { return false };
+    out.push(small_id(sheet, 0, (progress.clamp(0.0, 0.9999) * all.frames() as f32) as usize));
+    true
+}
+
 fn small_image(number: u64) -> Option<Image> {
     let part = |shift: u32| (number >> shift) as usize & 0xFF;
     let frame = small::get(part(16))?.frame(part(8), part(0));
@@ -778,12 +785,8 @@ impl Look for S3Look {
             EffectInfo::Ghost => objects::DYING_SETTLER,
             EffectInfo::Spell(sequence) => (objects::FILE, sequence),
             EffectInfo::Dying { .. } => return true,
-            EffectInfo::Miracle(miracle) => {
-                let Some((sheet, all)) = small::find(Small::Effect(miracle)) else { return false };
-                let frame = (progress.clamp(0.0, 0.9999) * all.frames() as f32) as usize;
-                out.push(small_id(sheet, 0, frame));
-                return true;
-            }
+            EffectInfo::Miracle(miracle) => return own_effect(Small::Effect(miracle), progress, out),
+            EffectInfo::Blow => return own_effect(Small::Blow, progress, out),
         };
         both(out, self.by_progress(file, sequence, progress));
         true

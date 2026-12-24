@@ -44,7 +44,7 @@
 //!   frames over it as it has. An action never ends early or late.
 
 pub use wusel_drawings::Kind as Own;
-pub use wusel_drawings::small::Spell as Miracle;
+pub use wusel_drawings::small::{LANDS as BLOW_LANDS, Spell as Miracle};
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, Landscape, People, Settler};
 use wusel_formats_s3::map::types::Resource;
 
@@ -458,6 +458,8 @@ pub enum EffectInfo {
     Spell(u16),
     /// A miracle that The Settlers III does not have, drawn by us.
     Miracle(Miracle),
+    /// The blow of a Viking's war machine, drawn by us too.
+    Blow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
