@@ -32,6 +32,10 @@ pub enum Out {
     KeepCounters(Vec<wusel_ui_s3::game::Counted>),
     /// Open the client's own settings.
     Settings,
+    /// Show what is made of what: for this player (counted from 0), and from this kind of
+    /// building, by its name in the rules.
+    /// `area`: of the window (x, y, width and height), theirs who asked.
+    Chains { player: u8, house: Option<String>, area: [u32; 4] },
     /// Other pictures instead of the original's, or those again: with
     /// [`crate::Table::set_options`].
     SwitchLook,

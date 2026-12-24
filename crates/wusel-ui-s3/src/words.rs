@@ -40,6 +40,7 @@ words! {
     Letters = "Buchstaben|Letters|Lettere|Lettres|Litery|Letras|글자|文字",
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
+    Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
     SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
     Soldiers = "Soldaten|Soldiers|Soldati|Soldats|Żołnierze|Soldados|병사|兵士",
     StrengthAbroad = "Kampfkraft auf fremdem Land in Prozent|Fighting strength on foreign land in percent|Forza in terra straniera in percentuale|Force en terre étrangère en pour cent|Siła bojowa na obcej ziemi w procentach|Fuerza en tierra ajena en porcentaje|적지에서의 전투력 (%)|敵地での戦闘力（%）",

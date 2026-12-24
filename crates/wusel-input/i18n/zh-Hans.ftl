@@ -58,6 +58,7 @@ action-match-zoom-in = 放大
 action-match-zoom-out = 缩小
 action-match-zoom-reset = 标准缩放
 action-match-switch-look = 切换到其他画面并返回
+action-match-chains = 生产链
 
 # Match: orders
 action-match-select = 选择，拖动框选

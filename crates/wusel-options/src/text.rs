@@ -299,10 +299,13 @@ pub(crate) fn read(table: &'static [Opt], data: &Value, missing: Missing) -> Opt
         if p.values.contains_key(o.key) {
             continue;
         }
-        if !kept.values.contains_key(o.key) {
+        let unread = kept.values.contains_key(o.key);
+        if !unread {
             report.missing.push(o.key);
         }
-        let before = missing == Missing::AsBefore && o.scope == Scope::Rule;
+        // (a rule with a word nobody here knows is the original's in a file too:
+        // what came with a code is the same after it was saved)
+        let before = o.scope == Scope::Rule && (unread || missing == Missing::AsBefore);
         p.values.insert(o.key.into(), if before { 0 } else { o.presets[p.base] });
     }
 

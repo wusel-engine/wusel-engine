@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result};
@@ -211,6 +211,7 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
+            s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
@@ -537,6 +538,7 @@ fn options(treaties: bool) -> s3::Options {
             look_switch: may_switch_pictures(),
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
             pointer_size: crate::cursor::percent() as i32,
@@ -554,6 +556,7 @@ fn options(treaties: bool) -> s3::Options {
         ],
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
+        sharpen: crate::options::sharpen(),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,

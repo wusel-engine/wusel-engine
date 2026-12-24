@@ -115,6 +115,8 @@ pub enum Action {
     ZoomReset,
     /// Other graphics instead of the original ones, or back.
     SwitchLook,
+    /// The page that shows what is made of what.
+    Chains,
     // match
     Select,
     SelectMore,
@@ -298,6 +300,7 @@ const PANELS: &[Row] = &[
     (Action::NextTab, "next_tab", "Next page of the panel", Use::Press),
     (Action::Details, "details", "Details", Use::Press),
     (Action::SwitchLook, "switch_look", "Other graphics, and back", Use::Press),
+    (Action::Chains, "chains", "Production chains", Use::Press),
     (Action::Messages, "messages", "Messages", Use::Press),
     (Action::LastMessage, "last_message", "Go to the last message", Use::Press),
     (Action::GoHome, "go_home", "Go to the first building", Use::Press),

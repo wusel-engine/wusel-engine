@@ -89,6 +89,7 @@ impl Ui {
     /// Begin to place this building, with the page of the panel that has it. Nothing if
     /// the player's people do not build it.
     pub fn choose_house(&mut self, btype: u16) -> Option<UiEvent> {
+        let btype = wusel_game::ids::building::plain(btype);
         let own = |k: &super::Control| self.build_buttons.get(&k.id) == Some(&btype);
         let pages = self.dat.containers.iter().flatten().filter(|c| (9..=13).contains(&c.index) || c.index == tables::ORNAMENTS);
         let (page, button) = pages.filter_map(|c| Some((c.index, c.controls.iter().find(|k| own(k))?.clone()))).next()?;

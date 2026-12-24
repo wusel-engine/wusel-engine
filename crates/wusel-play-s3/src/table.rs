@@ -150,6 +150,7 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     /// To draw the picture of a seat again when something under its pointer is
     /// looked for.
     device: wgpu::Device,
@@ -208,6 +209,7 @@ impl Table {
             places: Vec::new(),
             input,
             renderer,
+            sharpen: Default::default(),
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
@@ -947,6 +949,11 @@ impl Table {
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::Chains(house) => {
+                let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area });
+            }
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {
@@ -1210,6 +1217,8 @@ impl Table {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.shared.options.sharpen);
         while !waiting.is_empty() {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1219,7 +1228,7 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
+                let mut pass = pass(&mut encoder, &land, load);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
@@ -1229,6 +1238,8 @@ impl Table {
             load = wgpu::LoadOp::Load;
             waiting = later;
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.

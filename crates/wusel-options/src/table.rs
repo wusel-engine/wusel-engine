@@ -177,9 +177,17 @@ pub const OPTIONS: &[Opt] = &[
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, Widelands], Kind::Switch, [0, 0, 0]),
+    local(
+        "sharpen",
+        C::Display,
+        ALL,
+        Kind::Choice(&[("off", "opt-sharpen-off"), ("light", "opt-sharpen-light"), ("strong", "opt-sharpen-strong")]),
+        [0, 0, 0],
+    ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -228,6 +236,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+<<<<<<< HEAD
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
@@ -239,6 +248,9 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("chat_see_through", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("ware_pages", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+=======
+    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
+>>>>>>> next
     local(
         "house_signs",
         C::Interface,
@@ -301,8 +313,9 @@ pub const OPTIONS: &[Opt] = &[
             ("original", "opt-settler-limit-original"),
             ("double", "opt-settler-limit-double"),
             ("quadruple", "opt-settler-limit-quadruple"),
+            ("none", "opt-settler-limit-none"),
         ]),
-        [0, 0, 0],
+        [0, 3, 3],
     ),
     rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
@@ -403,9 +416,11 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // (nothing changes until somebody sets a number)
-    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only where somebody lives by the rules of Settlers III)
     rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
+    // (only on maps of Settlers II)
+    rule("mountain_stone", C::Economy, &[Widelands], Kind::Switch, [0, 1, 1]),
     rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),

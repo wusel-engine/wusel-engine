@@ -6,6 +6,7 @@
 pub(crate) mod s2;
 pub(crate) mod s3;
 mod wl;
+pub(crate) use s2::{guise, styles};
 pub(crate) use wl::kept;
 
 use crate::among::Backdrop;
@@ -95,6 +96,9 @@ pub enum Out {
     Load(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// The chains of goods, for this player (counted from 1) and from this kind of building.
+    /// `area`: of the window (x, y, width and height), theirs who asked.
+    Chains { player: u8, house: Option<String>, area: [u32; 4] },
     /// Other pictures instead of the original's, or those again
     /// ([`crate::pictures`]).
     SwitchLook,
@@ -676,7 +680,7 @@ impl Play {
     }
 
     /// The match is somewhere else in time.
-    fn jumped(&mut self) {
+    pub(crate) fn jumped(&mut self) {
         self.acc = 0.0;
         self.table.reset(self.session.running());
     }
