@@ -46,6 +46,11 @@ const WORDS: f32 = 12.0;
 /// Where the picture of a room has its beam, of 1080 lines.
 const BEAM: (f32, f32) = (30.0, 136.0);
 
+/// So many of them in this window. (The picture fills the whole screen, also below a page that ends higher.)
+fn lines(room: &Room, n: f32) -> f32 {
+    n * room.screen.h / 1080.0
+}
+
 impl Stand {
     pub fn of(room: &Room) -> Stand {
         let t = room.finger.max(64.0);
@@ -60,13 +65,13 @@ impl Stand {
             let left = (room.w * 0.27).clamp(470.0, 560.0);
             // on very wide windows the land outside is seen: the boards end in the room
             let end = cover(room).point((1925.0, 0.0)).0;
-            (left, (room.w - end).max(36.0), room.h * BEAM.1 / 1080.0 + 18.0, 40.0)
+            (left, (room.w - end).max(36.0), lines(room, BEAM.1) + 18.0, 40.0)
         } else {
             let x = 36.0 + (room.w - 1600.0).max(0.0) * 0.31;
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
-        let low = if rack { room.h * 0.7 - top } else { h };
+        let low = if rack { (room.screen.h * 0.7 - top).min(h) } else { h };
         Stand { left, right, top, bottom, w, h, side, rack, spread: w >= 1080.0 && h >= 440.0, t, low }
     }
 
@@ -229,7 +234,7 @@ impl<'a> Maker<'a> {
         }
         let x = s.left.min(36.0);
         // over the timber itself, where the room shows it
-        let (above, line) = if s.rack { (self.room.h * BEAM.0 / 1080.0, self.room.h * (BEAM.1 - BEAM.0) / 1080.0) } else { (0.0, s.top - 4.0) };
+        let (above, line) = if s.rack { (lines(self.room, BEAM.0), lines(self.room, BEAM.1 - BEAM.0)) } else { (0.0, s.top - 4.0) };
         // a group: a stick goes along the signs, not to what lies under them
         let all = row(kids).align(Align::Center, Align::Start).gap(14.0).height(Len::Units(line)).wide().group();
         let all = column(vec![all]).height(Len::Units(above + line)).wide();
@@ -258,7 +263,7 @@ impl<'a> Maker<'a> {
     /// Whether the parts of the page hang at the left, over the people there.
     fn racked(&self, k: &Pick) -> bool {
         let s = &self.stand;
-        s.rack && !self.drawer() && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.h * 0.52
+        s.rack && !self.drawer() && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.screen.h * 0.52
     }
 
     /// Whether something this wide has room on the beam, right of the name.
@@ -279,10 +284,9 @@ impl<'a> Maker<'a> {
                 text.tone = Tone::Is([0xff, 0xf3, 0xd6, 0xff]);
             }
         }
-        let k = self.room.h / 1080.0;
-        let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units((BEAM.1 - BEAM.0) * k));
+        let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units(lines(self.room, BEAM.1 - BEAM.0)));
         // (left of the bolts)
-        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: self.bolts(), top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
+        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: self.bolts(), top: lines(self.room, BEAM.0), bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
     }
 
     /// On a phone: under each other at the left edge.
