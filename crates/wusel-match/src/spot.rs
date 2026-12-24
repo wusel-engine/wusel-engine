@@ -56,7 +56,7 @@ impl Match {
     /// How many people, animals, ships and carts there are, of all players and all games.
     pub fn crowd(&self) -> usize {
         let s4 = |g: &Game| g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Settler(_) | Kind::Vehicle(_))).count();
-        let s2 = |g: &S2| g.objects().iter().filter(|(_, o)| matches!(o.kind, wusel_s2::object::Kind::Figure(_) | wusel_s2::object::Kind::Ship(_))).count();
+        let s2 = |g: &S2| g.objects().filter(|(_, o)| matches!(o.kind, wusel_s2::object::Kind::Figure(_) | wusel_s2::object::Kind::Ship(_))).count();
         let s3 = |g: &S3| g.movables.iter().count();
         match &self.part {
             Part::S4(g) => s4(g),
