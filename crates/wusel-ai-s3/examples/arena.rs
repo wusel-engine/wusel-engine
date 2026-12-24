@@ -210,7 +210,6 @@ fn play() -> Result<(), String> {
     let numbers = numbers.filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?))).collect();
     let mut m = begin(map, seats, number("goods", 2) as u8, list("options"), number("seed", 1), Changes(numbers))?;
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
-    wusel_ai_s3::mono::TRY.store(number("try", 0), std::sync::atomic::Ordering::Relaxed);
     let mut crew = Crew::default();
     let mut orders: Vec<(u8, Order)> = Vec::new();
     let (mut ordered, mut refused) = (BTreeMap::<String, u32>::new(), BTreeMap::<String, u32>::new());
