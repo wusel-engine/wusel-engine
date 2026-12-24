@@ -165,8 +165,9 @@ impl Desk {
         }
         self.client.serve(&mut self.menu, &mut self.ui);
         for pic in self.ui.take_wanted() {
-            if self.menu.picture(pic).is_some() {
-                self.ui.picture(pic, 480.0, 300.0);
+            if let Some(p) = self.menu.picture(pic) {
+                let (w, h) = if let Picture::Game(_) = p { (540.0, 720.0) } else { (480.0, 300.0) };
+                self.ui.picture(pic, w, h);
                 self.wanted.push(pic);
             }
         }

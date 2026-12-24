@@ -211,7 +211,10 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
         art::put(&mut rock, &get(1160 + n)?, (0, 8 * n as i32));
     }
     p.add("i.rock", art::tiled(&rock, ROCK.0, ROCK.1));
-    p.add("i.name", get(1153)?);
+    // (the button in its corner closed a window; below it is the same rock)
+    let mut name = get(1153)?;
+    art::lay(&mut name, &rock, Cut(0, 0, 9, 9), (0, 0), Fade::NONE);
+    p.add("i.name", name);
     for (n, face) in FACES.into_iter().enumerate() {
         p.add(&format!("i.party-{n}"), party_frame(&get, face)?);
     }
