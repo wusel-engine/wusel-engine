@@ -133,6 +133,8 @@ pub enum Error {
     NoRecipe,
     #[error("there are no random maps for the game \"{0}\" yet")]
     Game(String),
+    #[error("Settlers I makes this world itself")]
+    World,
     #[error("there is no setting \"{0}\" for this game")]
     Setting(String),
     #[error("\"{1}\" is not possible for \"{0}\"")]

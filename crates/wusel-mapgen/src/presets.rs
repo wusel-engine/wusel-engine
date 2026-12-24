@@ -77,6 +77,18 @@ pub const PRESETS: &[Preset] = &[
     ]),
 ];
 
+/// Of the two values for large maps and for small ones. Themes have other names in Widelands,
+/// and Settlers I has none.
+fn game_value(game: Game, big: &'static str, small: &'static str) -> &'static str {
+    match (game, small) {
+        (Game::S1, "greenland" | "wasteland" | "winter") => "",
+        (Game::Widelands, "greenland") => "summer",
+        (Game::Widelands, "wasteland") if big == "south" => "desert",
+        _ if game.has_triangles() => small,
+        _ => big,
+    }
+}
+
 pub fn presets() -> &'static [Preset] {
     PRESETS
 }
@@ -85,7 +97,7 @@ impl Preset {
     pub fn recipe(&self, game: Game, seed: &str) -> Recipe {
         let mut out = Recipe::new(game, seed);
         for &(id, big, small) in self.changes {
-            let value = if game == Game::S2 { small } else { big };
+            let value = game_value(game, big, small);
             if !value.is_empty() {
                 // a test makes sure that all of them exist
                 let _ = out.set_text(id, value);
@@ -111,7 +123,7 @@ mod tests {
         for game in crate::settings::GAMES {
             for p in PRESETS {
                 for &(id, big, small) in p.changes {
-                    let value = if game == Game::S2 { small } else { big };
+                    let value = game_value(game, big, small);
                     if !value.is_empty() {
                         let s = setting(game, id).unwrap_or_else(|| panic!("{}: {id}", p.id));
                         let v = s.parse(value).unwrap_or_else(|| panic!("{}: {id} = {value}", p.id));

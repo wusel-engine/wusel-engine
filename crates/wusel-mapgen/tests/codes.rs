@@ -60,7 +60,7 @@ fn more_codes() {
             r.surprise(n as u64);
             r
         };
-        r.set("size", if game == Game::S2 { 80 } else { 224 }).unwrap();
+        r.set("size", if game.has_triangles() { 80 } else { 224 }).unwrap();
         println!("{:016x} {}", sum(&generate(&r).unwrap().doc), r.code("0.3.0"));
     }
     println!("# with a sketch");
@@ -68,7 +68,7 @@ fn more_codes() {
         let game = GAMES[n % GAMES.len()];
         let mut r = Recipe::new(game, &format!("old {name}"));
         r.set("players", players).unwrap();
-        r.set("size", if game == Game::S2 { 80 } else { 224 }).unwrap();
+        r.set("size", if game.has_triangles() { 80 } else { 224 }).unwrap();
         let mut sketch = Sketch::for_recipe(&r);
         sketch.close = Close::ALL[n / GAMES.len() % 3];
         draw(&mut sheets::Pen { sketch: &mut sketch, game });

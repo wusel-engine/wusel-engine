@@ -12,7 +12,7 @@
 //! are exact, and ores shared out for each home on its own.
 
 use crate::Note;
-use crate::game::{ANIMALS, DUCK, Mix, Wood, ores as ores_of, pick, small_things, stones as stones_of, treasures as goods_of, trees};
+use crate::game::{self, Mix, Wood, ores as ores_of, pick, small_things, stones as stones_of, treasures as goods_of, trees};
 use crate::num::{Random, at, hash, ranks};
 use crate::plan::{Class, Plan, Spot};
 use crate::recipe::Values;
@@ -103,11 +103,13 @@ fn wood(set: &Values, game: Game, zone: i32, high: bool, dry: bool) -> Wood {
         (_, "wasteland") => (4500, 4500),
         _ => (6500, 3500),
     };
-    if set.word("trees") == "auto" && dry && !matches!(theme, "north" | "winter") {
+    // (palms of Settlers I stand in the desert only; the trees of Widelands ask the soil)
+    let green = matches!(theme, "north" | "winter") || matches!(game, Game::S1 | Game::Widelands);
+    if set.word("trees") == "auto" && dry && !green {
         return Wood::Palms;
     }
     // firs climb the hills
-    let zone = if high && game != Game::S2 { zone + 2500 } else { zone };
+    let zone = if high && game.has_rings() { zone + 2500 } else { zone };
     if zone < broad {
         Wood::Broad
     } else if firs > 0 && (zone < broad + firs || broad + firs >= 10_000) {
@@ -253,7 +255,7 @@ pub fn stones(plan: &mut Plan, set: &Values, seed: u64) {
                 break;
             }
             if matches!(plan.class[j], Class::Grass | Class::Dry) && plan.may(j) && shore[j] >= 2 {
-                let put = places.put(plan, j, stones_of(plan.game()), chance(plan, each, j), rules.stone_gap - 1);
+                let put = places.put(plan, j, stones_of(plan.game(), plan.landscape), chance(plan, each, j), rules.stone_gap - 1);
                 n += (put > 0) as i32;
                 left -= put as i64;
             }
@@ -376,12 +378,15 @@ pub fn fish(plan: &mut Plan, set: &Values, seed: u64) {
         })
         .collect();
     let rank = ranks(&field);
-    let share = match plan.game() {
-        Game::S2 => 6000,
-        Game::S3 => 9000,
-        _ => 6000,
-    } * amount / 100;
-    let one = (if plan.has_triangles() { 7 } else { 8 } * (60 + amount * 4 / 5) / 100).max(1);
+    let share = if plan.game() == Game::S3 { 9000 } else { 6000 } * amount / 100;
+    let usual = match plan.game() {
+        // as many as the game gives its own waters
+        Game::S1 => 5,
+        Game::S2 => 7,
+        Game::S3 | Game::S4 => 8,
+        Game::Widelands => 12,
+    };
+    let one = (usual * (60 + amount * 4 / 5) / 100).max(1);
     for i in 0..plan.len() {
         if !plan.may(i) || plan.class[i] != Class::Sea {
             continue;
@@ -393,12 +398,13 @@ pub fn fish(plan: &mut Plan, set: &Values, seed: u64) {
 }
 
 pub fn animals(plan: &mut Plan, set: &Values, seed: u64) {
-    if plan.game() != Game::S2 {
+    let (all_kinds, duck) = (game::animals(plan.game(), plan.landscape), game::duck(plan.game()));
+    if all_kinds.is_empty() {
         return;
     }
     let often = set.n("animals") as u32 * 24;
     let far = plan.from_land(4);
-    let all: u32 = ANIMALS.iter().map(|a| a.1).sum();
+    let all: u32 = all_kinds.iter().map(|a| a.1).sum();
     let near = plan.rules.clear * STEP;
     for i in 0..plan.len() {
         if !plan.may(i) {
@@ -409,7 +415,7 @@ pub fn animals(plan: &mut Plan, set: &Values, seed: u64) {
         let wild = c % 100_000 < often;
         if matches!(plan.class[i], Class::Grass) && !plan.object_blocks(i) && plan.first_distance[i] > near && wild {
             let mut n = c.rotate_left(13) % all;
-            for (id, share) in ANIMALS {
+            for &(id, share) in all_kinds {
                 if n < share {
                     plan.animal[i] = id;
                     break;
@@ -417,7 +423,7 @@ pub fn animals(plan: &mut Plan, set: &Values, seed: u64) {
                 n -= share;
             }
         } else if plan.class[i] == Class::Sea && far[i] < 4 && c % 100_000 < often / 2 {
-            plan.animal[i] = DUCK;
+            plan.animal[i] = duck;
         }
     }
 }
@@ -626,7 +632,7 @@ pub fn decoration(plan: &mut Plan, set: &Values, seed: u64) {
             Class::Desert => (Class::Desert, 60),
             c => (c, 100),
         };
-        let mix = small_things(game, class);
+        let mix = small_things(game, plan.landscape, class);
         // more here, less there
         let here = (100 + patches[i] / 6).clamp(10, 250);
         if mix.is_empty() || (chance(plan, there, i) % 1_000_000) as i32 >= often * times / 100 * here {

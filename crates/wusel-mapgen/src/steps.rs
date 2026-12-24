@@ -128,8 +128,8 @@ pub struct Generator {
 impl Generator {
     pub fn new(recipe: &Recipe) -> Result<Self> {
         let game = recipe.game();
-        if !crate::settings::GAMES.contains(&game) {
-            return Err(Error::Game(game.prefix().into()));
+        if recipe.is_world() {
+            return Err(Error::World);
         }
         let seed = recipe.number();
         let mut set = recipe.values();
@@ -144,6 +144,8 @@ impl Generator {
         let landscape = match set.word("theme") {
             "wasteland" => 1,
             "winter" => 2,
+            // only Widelands has it
+            "desert" => 3,
             _ => 0,
         };
         let mut plan = Plan::new(Space::new(game, grid, images), landscape);
@@ -193,8 +195,9 @@ impl Generator {
         if repeat.copies() == 1 {
             return draw(&self.plan, &self.set, side, slanted, ores);
         }
+        let game = self.plan.game();
         let one = (side / usize::from(repeat.across.max(repeat.down))).max(2);
-        draw(&self.plan, &self.set, one, false, ores).several(repeat, slanted && !self.plan.has_triangles())
+        draw(&self.plan, &self.set, one, false, ores).several(repeat, slanted && game.is_slanted(), game == Game::S1)
     }
 
     /// Runs what is left and writes the map.

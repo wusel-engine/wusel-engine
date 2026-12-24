@@ -7,7 +7,7 @@
 //! are written, not only those that differ from today's defaults; and reading
 //! goes on when it meets a name it does not know, keeps it and says so.
 
-use crate::settings::{Kind, Setting, Value, about};
+use crate::settings::{Kind, Setting, Value, WORLD, about};
 use crate::sketch::Sketch;
 use crate::{Error, GENERATOR, Note, Result, num};
 use serde_json::{Map, Value as Json, json};
@@ -281,6 +281,12 @@ impl Recipe {
         Self::from_json(&shared.data)
     }
 
+    /// Whether it means a world that Settlers I makes itself, see [`Recipe::world`], and nothing
+    /// for this crate to make.
+    pub fn is_world(&self) -> bool {
+        self.game == Game::S1 && self.get("style") == Some(&Value::from(WORLD))
+    }
+
     /// The number, 16 digits from 1 to 8, and the size of the world of Settlers I that is
     /// meant. A seed that is such a number is taken as it is, anything else gives one.
     pub fn world(&self) -> (String, u8) {
@@ -322,7 +328,6 @@ impl Recipe {
         }
         let style = match self.get("style") {
             Some(Value::Word(w)) => w.replace('_', " "),
-            _ if self.game == Game::S1 => "world".into(),
             _ => "map".into(),
         };
         let mut letters = style.chars();
@@ -399,8 +404,7 @@ mod tests {
     /// release with a new version of the packing.
     #[test]
     fn usual_words() {
-        let games = [Game::S1, Game::S2, Game::S3, Game::S4];
-        let recipes: String = games.map(|g| json!({ "data": Recipe::new(g, "").to_json() }).to_string()).concat();
+        let recipes: String = crate::settings::GAMES.map(|g| json!({ "data": Recipe::new(g, "").to_json() }).to_string()).concat();
         if std::env::var_os("WUSEL_WRITE_WORDS").is_some() {
             std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../wusel-share/words/map-2.json"), &recipes).unwrap();
         }
@@ -409,7 +413,11 @@ mod tests {
 
     #[test]
     fn numbers_of_worlds() {
-        let mut r = Recipe::new(Game::S1, "8667 7158 8743 6237");
+        assert!(!Recipe::new(Game::S1, "a").is_world());
+        // a code from before Settlers I had other maps
+        let old = r#"{"game": "s1", "generator": 1, "seed": "8667 7158 8743 6237", "settings": {"world_size": 3}}"#;
+        let (mut r, notes) = Recipe::from_text(old).unwrap();
+        assert!(notes.is_empty() && r.is_world() && r.name() == "World 8667 7158 8743 6237", "{notes:?}");
         assert_eq!(r.world(), ("8667715887436237".into(), 3));
         r.set("world_size", 5).unwrap();
         r.seed = "wusel".into();

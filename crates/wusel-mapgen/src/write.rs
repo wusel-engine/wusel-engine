@@ -10,17 +10,23 @@
 //! three corners the one counts that spreads the most (rttr-map-generator),
 //! and meadows change with the distance to the water and to mountains
 //! (s25client). Settlers III and IV need rings of terrain between two grounds.
+//! Widelands has meadows of its own for every climate, and its trees only
+//! stand where they like the soil. Settlers I has one meadow, whose shades
+//! `wusel-map` finds.
 
-use crate::num::{hash, ranks};
+use crate::num::{at, hash, ranks};
 use crate::plan::{Class, Plan};
 use crate::recipe::{Recipe, Values};
 use crate::space::Space;
 use crate::{Error, Note, Result};
-use wusel_map::doc::{Document, Game, Info, Layer, Player, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot};
+use std::collections::BTreeMap;
+use wusel_map::brush::Brush;
+use wusel_map::doc::{Document, Game, Info, Layer, Player, Resource, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot};
 use wusel_map::edit::Editor;
-use wusel_map::names::object_kind;
+use wusel_map::names::{ObjectKind, object_kind};
 use wusel_map::terrain::{BEACH, DEEP, GRASS, MOUNTAIN, RIVER, Table, kinds};
-use wusel_map::{rings, whole};
+use wusel_map::tools::Tool;
+use wusel_map::{check, rings, s1, whole, wl};
 
 /// The two terrains of every point, or one and nothing.
 pub struct Ground {
@@ -29,10 +35,11 @@ pub struct Ground {
 }
 
 pub fn ground(plan: &Plan, set: &Values, seed: u64) -> Ground {
-    if plan.has_triangles() {
-        triangles(plan, set, seed)
-    } else {
-        Ground { first: points(plan), second: Vec::new() }
+    match plan.game() {
+        Game::S1 => first_game(plan),
+        Game::S2 => triangles(plan, set, seed),
+        Game::S3 | Game::S4 => Ground { first: points(plan), second: Vec::new() },
+        Game::Widelands => widelands(plan, set, seed),
     }
 }
 
@@ -85,8 +92,189 @@ fn weight(c: Class) -> u8 {
     }
 }
 
+/// Both triangles of every point, each from its three corners.
+fn from_corners(plan: &Plan, ground: impl Fn([usize; 3]) -> u16) -> Ground {
+    let corner = |i: usize, d: usize| plan.space.near[i][d] as usize;
+    Ground {
+        first: (0..plan.len()).map(|i| ground([i, corner(i, 2), corner(i, 1)])).collect(),
+        second: (0..plan.len()).map(|i| ground([i, corner(i, 0), corner(i, 1)])).collect(),
+    }
+}
+
+/// The strongest of three corners. (Of equal ones the first image decides, so that images are
+/// equal.)
+fn strongest(plan: &Plan, corners: [usize; 3]) -> Class {
+    corners.into_iter().map(|i| plan.class[i]).max_by_key(|&k| weight(k)).unwrap_or(Class::Grass)
+}
+
+fn first_game(plan: &Plan) -> Ground {
+    from_corners(plan, |corners| match strongest(plan, corners) {
+        Class::Sea | Class::River => s1::WATER,
+        Class::Snow | Class::Lava => s1::SNOW,
+        Class::Mountain => s1::MOUNTAIN,
+        Class::Desert => s1::DESERT,
+        _ => s1::MEADOW,
+    })
+}
+
+/// The grounds of a climate of Widelands.
+struct Climate {
+    water: &'static str,
+    /// From wet to dry.
+    meadows: [&'static str; 4],
+    /// At coasts and deserts, and where it is drier still.
+    steppe: &'static str,
+    barren: &'static str,
+    beach: &'static str,
+    /// At the foot of the mountains.
+    foot: &'static str,
+    mountains: [&'static str; 4],
+    forested: [&'static str; 2],
+    deserts: [&'static str; 3],
+    swamp: &'static str,
+    snow: &'static str,
+    lava: &'static str,
+}
+
+#[rustfmt::skip]
+const CLIMATES: [Climate; 4] = [
+    Climate {
+        water: "summer_water", meadows: ["summer_meadow4", "summer_meadow3", "summer_meadow1", "summer_meadow2"],
+        steppe: "summer_steppe", barren: "summer_steppe_barren", beach: "summer_beach", foot: "summer_mountain_meadow",
+        mountains: ["summer_mountain1", "summer_mountain2", "summer_mountain3", "summer_mountain4"],
+        forested: ["summer_forested_mountain1", "summer_forested_mountain2"],
+        deserts: ["summer_beach"; 3], swamp: "summer_swamp", snow: "summer_snow", lava: "lava",
+    },
+    Climate {
+        water: "wasteland_water", meadows: ["hardground3", "hardground1", "hardground2", "hardground4"],
+        steppe: "ashes1", barren: "ashes2", beach: "wasteland_beach", foot: "hardlava",
+        mountains: ["wasteland_mountain1", "wasteland_mountain2", "wasteland_mountain3", "wasteland_mountain4"],
+        forested: ["wasteland_forested_mountain1", "wasteland_forested_mountain2"],
+        deserts: ["wasteland_beach"; 3], swamp: "summer_swamp", snow: "summer_snow", lava: "lava-stone1",
+    },
+    Climate {
+        water: "winter_water", meadows: ["winter_taiga1", "winter_taiga2", "winter_taiga3", "tundra_taiga"],
+        steppe: "winter_tundra", barren: "snow", beach: "winter_beach", foot: "tundra_taiga",
+        mountains: ["winter_mountain1", "winter_mountain2", "winter_mountain3", "winter_mountain4"],
+        forested: ["winter_forested_mountain1", "winter_forested_mountain2"],
+        deserts: ["ice"; 3], swamp: "summer_swamp", snow: "summer_snow", lava: "lava",
+    },
+    Climate {
+        water: "desert_water", meadows: ["meadow", "meadow", "desert_steppe", "desert_steppe"],
+        steppe: "drysoil", barren: "desert4", beach: "desert_beach", foot: "mountainmeadow",
+        mountains: ["mountain1", "mountain2", "mountain3", "mountain4"],
+        forested: ["desert_forested_mountain1", "desert_forested_mountain2"],
+        deserts: ["desert1", "desert2", "desert3"], swamp: "summer_swamp", snow: "summer_snow", lava: "lava",
+    },
+];
+
+fn widelands(plan: &Plan, set: &Values, seed: u64) -> Ground {
+    let climate = &CLIMATES[usize::from(plan.landscape).min(3)];
+    let id = |name: &str| wl::number(name).unwrap_or(0);
+    let ids = |names: &[&str]| names.iter().map(|n| id(n)).collect::<Vec<u16>>();
+    let (meadows, mountains) = (ids(&climate.meadows), ids(&climate.mountains));
+    let (forested, deserts) = (ids(&climate.forested), ids(&climate.deserts));
+    let [water, steppe, barren, beach, foot, swamp, snow, lava] =
+        [climate.water, climate.steppe, climate.barren, climate.beach, climate.foot, climate.swamp, climate.snow, climate.lava].map(id);
+    let seed = hash(seed, "meadows");
+    let moist = ranks(&plan.noise(seed, "meadows", 26, 3));
+    let detail = plan.noise(seed, "detail", 6, 1);
+    let rocks = ranks(&plan.noise(seed, "rocks", 14, 1));
+    let shore = plan.from_water(6);
+    let below = plan.space.far(4, |i| plan.class[i].is_high());
+    let inside = plan.space.depth(4, |i| plan.class[i].is_high());
+    let sand = plan.space.far(3, |i| plan.class[i] == Class::Desert);
+    let harbour = plan.space.far(6, |i| plan.harbour[i]);
+    let variety = set.n("variety");
+    let home = set.n("start_area") * crate::space::STEP;
+    from_corners(plan, |corners| {
+        let near = |v: &[u16]| corners.iter().map(|&i| v[i]).min().unwrap_or(0);
+        let mean = |v: &[i32]| corners.iter().map(|&i| v[i]).sum::<i32>() / 3;
+        let (wild, rock) = (mean(&detail), mean(&rocks));
+        match strongest(plan, corners) {
+            Class::Sea | Class::River => water,
+            Class::Lava => lava,
+            Class::Snow => snow,
+            Class::Swamp => swamp,
+            // woods climb a little way up
+            Class::Mountain if near(&inside) <= 1 && wild > 0 => forested[usize::from(rock > 5000)],
+            Class::Mountain => mountains[(rock / 2501).clamp(0, 3) as usize],
+            Class::Desert => deserts[(rock / 3334).clamp(0, 2) as usize],
+            _ => {
+                let far = corners.iter().all(|&i| plan.first_distance[i] > home && harbour[i] > 5);
+                if near(&shore) <= 1 && wild > 170 && far {
+                    return beach; // people walk here, but nobody builds
+                }
+                if near(&below) == 1 && wild > -300 {
+                    return foot;
+                }
+                if near(&sand) == 1 || near(&shore) <= 1 && wild > 40 {
+                    return steppe;
+                }
+                let m = (mean(&moist) - 5000) * (30 + variety) / 80 + 5000 + wild * variety / 50;
+                match m {
+                    ..2300 => meadows[0],
+                    2300..4900 => meadows[1],
+                    4900..7000 => meadows[2],
+                    7000..8600 => meadows[3],
+                    8600..9700 => steppe,
+                    _ => barren,
+                }
+            }
+        }
+    })
+}
+
+/// Widelands: every tree becomes one that likes the soil below it. `only`: these points.
+/// Gives the names of the plan's objects, longer than before, and a number for every point.
+fn species(plan: &Plan, doc: &Document, set: &Values, seed: u64, only: impl Fn(usize) -> bool) -> (Vec<String>, Vec<u16>) {
+    let (mut names, mut object) = (plan.names.clone(), plan.object.clone());
+    let grid = doc.grid();
+    let rules = wl::Rules::new(doc, &grid);
+    let seed = hash(seed, "species");
+    let groves = ranks(&plan.noise(seed, "groves", 16, 2));
+    let family = |name: &str| match set.word("trees") {
+        "broad" => !name.starts_with("palm") && !name.starts_with("spruce") && !name.starts_with("larch"),
+        "firs" => name.starts_with("spruce") || name.starts_with("larch"),
+        "palms" => name.starts_with("palm"),
+        _ => true,
+    };
+    // by kind and age, once they are needed
+    let mut ids = vec![[0u16; wl::AGES.len()]; wl::TREES.len()];
+    let mut known: BTreeMap<[u32; 3], Vec<u32>> = BTreeMap::new();
+    for i in 0..plan.len() {
+        if plan.kind(i) != Some(ObjectKind::Tree) || !only(i) || !plan.names[plan.object[i] as usize].starts_with("wl:") {
+            continue;
+        }
+        let like = known.entry(rules.soil(i)).or_insert_with_key(|soil| {
+            let grows = |k: usize| if family(wl::TREES[k].0) { wl::growth(k, *soil) } else { 0 };
+            let all: Vec<u32> = (0..wl::TREES.len()).map(grows).collect();
+            let best = all.iter().copied().max().unwrap_or(0);
+            // those that hardly ever survive here are left out
+            all.into_iter().map(|g| if g * 5 >= best * 2 { g * g / 100 + 1 } else { 0 }).collect()
+        });
+        let first = plan.space.first(i);
+        let chance = at(seed, first);
+        // one kind here, another one there, and some strangers between them
+        let place = (groves[first] + (chance % 3000) as i32 - 1500).rem_euclid(10_000) as u64;
+        let mut n = place * like.iter().map(|&l| u64::from(l)).sum::<u64>() / 10_000;
+        let kind = like.iter().position(|&l| n < u64::from(l) || { n -= u64::from(l); false }).unwrap_or(0);
+        let age = match chance / 3000 % 100 {
+            0..4 => 0,
+            4..10 => 1,
+            10..22 => 2,
+            _ => 3,
+        };
+        if ids[kind][age] == 0 {
+            ids[kind][age] = names.len() as u16;
+            names.push(wl::full(&format!("{}_{}", wl::TREES[kind].0, wl::AGES[age])));
+        }
+        object[i] = ids[kind][age];
+    }
+    (names, object)
+}
+
 fn triangles(plan: &Plan, set: &Values, seed: u64) -> Ground {
-    let n = plan.len();
     let seed = hash(seed, "meadows");
     let meadow = ranks(&plan.noise(seed, "meadows", 26, 3));
     let detail = plan.noise(seed, "detail", 6, 1);
@@ -117,9 +305,7 @@ fn triangles(plan: &Plan, set: &Values, seed: u64) -> Ground {
         }
     };
     let ground = |[a, b, c]: [usize; 3]| -> u16 {
-        // of equal corners the first image decides, so that images are equal
-        let top = [a, b, c].into_iter().map(|i| plan.class[i]).max_by_key(|&k| weight(k)).unwrap_or(Class::Grass);
-        match top {
+        match strongest(plan, [a, b, c]) {
             Class::Sea | Class::River => 5,
             Class::Lava => 16,
             Class::Snow => 2,
@@ -129,11 +315,7 @@ fn triangles(plan: &Plan, set: &Values, seed: u64) -> Ground {
             _ => green(a, b, c),
         }
     };
-    let corner = |i: usize, d: usize| plan.space.near[i][d] as usize;
-    Ground {
-        first: (0..n).map(|i| ground([i, corner(i, 2), corner(i, 1)])).collect(),
-        second: (0..n).map(|i| ground([i, corner(i, 0), corner(i, 1)])).collect(),
-    }
+    from_corners(plan, ground)
 }
 
 /// The names in the lobby and the texts.
@@ -192,9 +374,19 @@ pub fn document(plan: &Plan, set: &Values, recipe: &Recipe, seed: u64) -> Result
         fill(&mut e, Layer::Harbour, &|i| plan.harbour[i].into());
     }
     fill(&mut e, Layer::Height, &|i| plan.height[i] as u16);
-    let names: Vec<u16> =
-        plan.names.iter().map(|n| if n.is_empty() { Ok(0) } else { e.name(n) }).collect::<std::result::Result<_, _>>()?;
-    fill(&mut e, Layer::Object, &|i| names[plan.object[i] as usize]);
+    let (words, object) = match plan.game() {
+        Game::Widelands => species(plan, e.doc(), set, seed, |_| true),
+        _ => (plan.names.clone(), plan.object.clone()),
+    };
+    // (only what is there: the kinds of Widelands have replaced others)
+    let mut names: Vec<Option<u16>> = vec![None; words.len()];
+    names[0] = Some(0);
+    for (n, word) in words.iter().enumerate().skip(1) {
+        if plan.game() != Game::Widelands || object.contains(&(n as u16)) {
+            names[n] = Some(e.name(word)?);
+        }
+    }
+    fill(&mut e, Layer::Object, &|i| names[object[i] as usize].unwrap_or(0));
     fill(&mut e, Layer::Resource, &|i| resource(plan, i));
     if plan.game() == Game::S4 && plan.dark.contains(&true) {
         fill(&mut e, Layer::Dark, &|i| plan.dark[i].into());
@@ -208,21 +400,57 @@ pub fn document(plan: &Plan, set: &Values, recipe: &Recipe, seed: u64) -> Result
         i.flags = flags;
     });
     let mut doc = e.into_doc();
+    if plan.game() == Game::S1 {
+        // points at the water lie flat, whatever was planned
+        whole::level_out(&mut doc);
+    }
     whole::refresh(&mut doc);
+    if matches!(plan.game(), Game::S1 | Game::Widelands) {
+        doc = improved(doc);
+    }
     Ok(doc)
+}
+
+/// Room for everybody's first house by the rules of the game itself, and only ports that ships
+/// can reach.
+fn improved(doc: Document) -> Document {
+    let starts: Vec<usize> = doc.info().players.iter().filter_map(|p| p.start).filter_map(|(x, y)| doc.grid().index(x, y)).collect();
+    let ports = check::check(&doc).iter().any(|p| p.fault == check::Fault::Ports);
+    if !ports && starts.iter().all(|&s| check::start_fits(&doc, s) != Some(false)) {
+        return doc;
+    }
+    let mut e = Editor::new(doc);
+    e.set_undo_limit(0);
+    if ports {
+        e.repair(check::Fix::Ports);
+    }
+    // levelling one can pull down another one next to it
+    for _ in 0..3 {
+        for &s in &starts {
+            if check::start_fits(e.doc(), s) == Some(false) {
+                _ = e.stroke(&Tool::Site(0), &Brush::round(0), s, s, 1);
+            }
+        }
+    }
+    e.into_doc()
 }
 
 /// What the ground holds. In Settlers II there is drinking water under
 /// meadows, and rock without ore is marked as such.
+///
+/// Widelands has water and fish of its own wherever the map says nothing: the first is as it
+/// should be, the second is not.
 fn resource(plan: &Plan, i: usize) -> u16 {
-    if !plan.has_triangles() || plan.resource[i] != 0 {
+    if !matches!(plan.game(), Game::S2 | Game::Widelands) || plan.resource[i] != 0 {
         return plan.resource[i];
     }
     let all = |f: fn(Class) -> bool| f(plan.class[i]) && plan.space.neighbours(i).all(|j| f(plan.class[j]));
     if all(|c| c == Class::Mountain) {
-        wusel_map::doc::Resource::Coal.value(0)
+        Resource::Coal.value(0)
+    } else if plan.game() == Game::Widelands {
+        if plan.class[i].is_water() { Resource::Fish.value(0) } else { 0 }
     } else if all(|c| matches!(c, Class::Grass | Class::Dry | Class::Beach)) {
-        wusel_map::doc::Resource::Water.value(1)
+        Resource::Water.value(1)
     } else {
         0
     }
@@ -346,14 +574,19 @@ pub fn change(e: &mut Editor, old: &Plan, new: &Plan, set: &Values, seed: u64) -
     if any_ground || old.height != new.height {
         level(e);
     }
-    let mut names: Vec<Option<u16>> = vec![None; new.names.len()];
+    let is_other = |i: usize| old.names.get(old.object[i] as usize) != new.names.get(new.object[i] as usize);
+    let (words, object) = match new.game() {
+        Game::Widelands => species(new, e.doc(), set, seed, is_other),
+        _ => (new.names.clone(), new.object.clone()),
+    };
+    let mut names: Vec<Option<u16>> = vec![None; words.len()];
     names[0] = Some(0);
     for i in 0..n {
-        let k = new.object[i] as usize;
-        if old.names.get(old.object[i] as usize) != new.names.get(k) {
+        let k = object[i] as usize;
+        if is_other(i) {
             let id = match names[k] {
                 Some(id) => id,
-                None => *names[k].insert(e.name(&new.names[k])?),
+                None => *names[k].insert(e.name(&words[k])?),
             };
             e.set(Layer::Object, i, id);
         }

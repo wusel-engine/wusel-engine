@@ -24,7 +24,7 @@ fn recipe(game: Game, name: &str, seed: &str, close: Close) -> Recipe {
     let (_, players, draw) = SHEETS.iter().find(|s| s.0 == name).unwrap();
     let mut r = Recipe::new(game, seed);
     r.set("players", *players).unwrap();
-    r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+    r.set("size", if game.has_triangles() { 96 } else { 256 }).unwrap();
     let mut sketch = Sketch::for_recipe(&r);
     sketch.close = close;
     draw(&mut Pen { sketch: &mut sketch, game });
@@ -81,6 +81,8 @@ fn all_sheets(game: Game) {
 #[test]
 fn sketches_for_settlers_2() {
     all_sheets(Game::S2);
+    all_sheets(Game::S1);
+    all_sheets(Game::Widelands);
 }
 
 #[test]
@@ -185,7 +187,7 @@ fn a_mirrored_sheet_gives_equal_sides() {
     for game in GAMES {
         let mut r = Recipe::new(game, "mirror");
         r.set("players", 2).unwrap();
-        r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+        r.set("size", if game.has_triangles() { 96 } else { 256 }).unwrap();
         r.set("symmetry", "half_turn").unwrap();
         let mut sketch = Sketch::for_recipe(&r);
         // on one side only: the generator completes the other
@@ -223,7 +225,7 @@ fn what_cannot_work() {
     for game in GAMES {
         let mut r = Recipe::new(game, "trouble");
         r.set("players", 4).unwrap();
-        r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+        r.set("size", if game.has_triangles() { 96 } else { 256 }).unwrap();
         let wrong = |r: &Recipe, draw: &dyn Fn(&mut Pen)| {
             let mut sketch = Sketch::for_recipe(r);
             draw(&mut Pen { sketch: &mut sketch, game });
@@ -263,7 +265,7 @@ fn scribbles_by_chance() {
                     let game = GAMES[n as usize % GAMES.len()];
                     let mut r = Recipe::new(game, &format!("chance {n}"));
                     r.surprise(u64::from(n));
-                    r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+                    r.set("size", if game.has_triangles() { 64 } else { 192 }).unwrap();
                     if n % 3 == 0 {
                         r.set("symmetry", "none").unwrap();
                     }
