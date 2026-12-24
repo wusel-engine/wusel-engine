@@ -417,11 +417,16 @@ pub fn document(plan: &Plan, set: &Values, recipe: &Recipe, seed: u64) -> Result
 fn improved(doc: Document, space: &Space) -> Document {
     let starts: Vec<usize> = doc.info().players.iter().filter_map(|p| p.start).filter_map(|(x, y)| doc.grid().index(x, y)).collect();
     let ports = better_ports(&doc, space);
-    if ports.is_empty() && starts.iter().all(|&s| check::start_fits(&doc, s) != Some(false)) {
+    // (trees on ice, say)
+    let objects = check::check(&doc).iter().any(|p| p.fault == check::Fault::Objects);
+    if ports.is_empty() && !objects && starts.iter().all(|&s| check::start_fits(&doc, s) != Some(false)) {
         return doc;
     }
     let mut e = Editor::new(doc);
     e.set_undo_limit(0);
+    if objects {
+        e.repair(check::Fix::Objects);
+    }
     for (i, on) in ports {
         _ = e.stroke(&Tool::Harbour(on), &Brush::round(0), i, i, 1);
     }
