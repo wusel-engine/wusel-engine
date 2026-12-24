@@ -73,6 +73,18 @@ impl S4Look {
         out: &mut Parts,
     ) -> Option<()> {
         let p = progress.clamp(0.0, 1.0);
+        // The Mayans throw one of the charges that lie on the pile beside their machine.
+        let cannon = what == ShotKind::Of(Settler::Cannon);
+        if let Some(charge) = self.own_pile(Good::CannonAmmo, 1).filter(|_| cannon) {
+            put(out, &Place { scale: STACK, origin: [0.0; 2] }, charge, [0.0; 2]);
+            for part in &mut out.list {
+                if !part.shadow {
+                    part.at[1] -= SHOT_HEIGHT * (1.0 + p * (1.0 - p));
+                }
+                part.flat = p >= 1.0;
+            }
+            return Some(());
+        }
         let (name, height) = match what {
             ShotKind::Arrow => ("EFFECT_FLYINGARROWS", SHOT_HEIGHT * (1.0 + p * (1.0 - p))),
             ShotKind::Of(Settler::Catapult) => {

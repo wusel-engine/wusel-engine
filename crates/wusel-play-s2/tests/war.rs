@@ -265,7 +265,8 @@ fn soldiers_and_ships_have_pictures() {
                 }
             }
             for shot in &eyes.scene.shots {
-                let info = shot.bursting.map_or(ShotInfo::Flying { shadow: false }, ShotInfo::Bursting);
+                let flying = ShotInfo::Flying { shadow: false, flight: shot.flight };
+                let info = shot.bursting.map_or(flying, ShotInfo::Bursting);
                 if !look.shot(&info, &mut Parts::default()) {
                     missing.insert(format!("{info:?}"));
                 }

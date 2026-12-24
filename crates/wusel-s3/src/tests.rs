@@ -333,7 +333,7 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
         .unwrap();
     assert!(run_until(&mut s, 60, |s| ids.iter().all(|&b| s.buildings.get(b).unwrap().worker.is_some())));
     // nothing to cut yet
-    assert!(run_until(&mut s, 60, |s| s.notices.iter().any(|n| matches!(n, Notice::NoWork { .. }))));
+    assert!(run_until(&mut s, 120, |s| s.notices.iter().any(|n| matches!(n, Notice::NoWork { .. }))));
     assert!(s.buildings.get(ids[0]).unwrap().cannot_work);
     let made = Good::Trunk.index();
     assert!(run_until(&mut s, 1200, |s| s.players[0].statistics.produced[made] >= 2), "no trees were cut");
@@ -342,7 +342,7 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
 }
 
 #[test]
-fn a_worker_sent_elsewhere_reports_again_that_there_is_no_work() {
+fn a_worker_sent_elsewhere_finds_out_again_that_there_is_no_work() {
     let mut s = village();
     let cutter = s
         .with(|w| {
@@ -355,17 +355,21 @@ fn a_worker_sent_elsewhere_reports_again_that_there_is_no_work() {
     };
     let is_out_of_work = |s: &State| s.buildings.get(cutter).unwrap().cannot_work;
     assert!(run_until(&mut s, 60, is_out_of_work), "there are no trees at all");
-    assert_eq!(reports(&s), 1);
-    // told once, not again and again
-    run(&mut s, 60);
-    assert_eq!(reports(&s), 1);
+    assert_eq!(reports(&s), 0, "it goes on searching before it tells");
+    run(&mut s, 30);
+    assert_eq!(reports(&s), 0);
+    assert!(run_until(&mut s, 30, |s| reports(s) == 1));
 
-    for (moved, center) in [at(50, 70), at(40, 60)].into_iter().enumerate() {
+    for center in [at(50, 70), at(40, 60)] {
         s.apply(0, &Command::SetWorkCenter { building: cutter, center }).unwrap();
         assert!(!is_out_of_work(&s), "it has not looked there yet");
-        assert!(run_until(&mut s, 60, is_out_of_work), "there are no trees there either");
-        assert_eq!(reports(&s), 2 + moved);
+        assert!(run_until(&mut s, 20, is_out_of_work), "there are no trees there either");
+        let before = reports(&s);
+        assert!(run_until(&mut s, 60, |s| reports(s) > before));
     }
+    // as long as that is so
+    let before = reports(&s);
+    assert!(run_until(&mut s, 60, |s| reports(s) > before) && is_out_of_work(&s));
     check(&mut s);
 }
 
