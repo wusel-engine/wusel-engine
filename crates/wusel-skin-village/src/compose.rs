@@ -365,8 +365,11 @@ impl<'a> Maker<'a> {
             }
         }
         // too little for a space of its own
-        let rest = free > gap + 1.0;
-        if !rest && let Some(i) = (0..pieces.len()).rfind(|i| !out[*i] && pieces[*i].grows > 0.0) {
+        let grown = |i: &usize| !out[*i] && pieces[*i].grows > 0.0;
+        // (a text with nothing below it has all of it: its height is only estimated)
+        let told = (0..pieces.len()).rfind(|i| !matches!(pieces[*i].slot, "help" | "hints")).filter(|i| pieces[*i].slot == "story" && grown(i) && !out.contains(&true));
+        let rest = free > gap + 1.0 && told.is_none();
+        if !rest && let Some(i) = told.or_else(|| (0..pieces.len()).rfind(grown)) {
             highs[i] += free;
         }
         let mut gone: Vec<usize> = (0..pieces.len()).filter(|i| out[*i] && pieces[*i].body.is_some() && pieces[*i].slot != "help").collect();
@@ -669,7 +672,7 @@ impl<'a> Maker<'a> {
                     let gap = below.map_or(6.0, |b| b.0);
                     let to_right = table || (p.slot == "rules" && !one_board && below.is_none());
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
-                    let h = o.iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>() - gap;
+                    let h = o.iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>() - gap + if below.is_some() { uneven(o.len()) } else { 0.0 };
                     let n = column(o.iter().map(skin::entry).collect()).gap(gap);
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
@@ -691,7 +694,7 @@ impl<'a> Maker<'a> {
                     let need = text_h(text, w);
                     let few = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
                     // on the left something may stand below it
-                    let all = title_h(title, w) + need + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
+                    let all = title_h(title, w) + text_h(text, w * 0.94) + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
                     let least = few + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)).pad(by, 0.0));
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else if shown { 3 } else { 5 } };
@@ -846,7 +849,7 @@ impl<'a> Maker<'a> {
         let o = parts.iter().find_map(|p| if let (Body::Options(o), "rules") = (&p.body, p.slot) { Some(o) } else { None })?;
         let titled = parts.iter().any(|p| p.slot == "story" && matches!(&p.body, Body::Story { title, .. } if !title.is_empty()));
         // (`fill` keeps 14 between two pieces, and 4 for sizes that are rounded)
-        let all = answers_h(l, w, self.room.finger, 0.0) + 14.0 + o.iter().map(|e| entry_h(e, w, self.room)).sum::<f32>() + 4.0;
+        let all = answers_h(l, w, self.room.finger, 0.0) + 14.0 + o.iter().map(|e| entry_h(e, w, self.room)).sum::<f32>() + uneven(o.len()) + 4.0;
         let hints = if self.page.hints.is_empty() { 0.0 } else { 58.0 };
         let name = if self.stand.side && !self.page.title.is_empty() || !self.page.note.is_empty() { 60.0 } else { 0.0 };
         let free = self.stand.h - EDGE - all - hints;
