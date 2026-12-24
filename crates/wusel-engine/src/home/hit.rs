@@ -12,7 +12,7 @@ use wusel_match::Order;
 use wusel_match::signals::Signal;
 
 use crate::keys::{Keys, Rules};
-use crate::scene::Scene;
+use crate::scene::{self, Scene};
 use crate::scene::hand::Pressed;
 use crate::table::Play;
 
@@ -49,6 +49,10 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     sc.ui.mouse_move(at.0, at.1);
     if let Input::Mouse(_) = input {
         click(sc, at, size);
+        return Ok(());
+    }
+    let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
+    if input == Input::Key(Key::F8) && sc.cheat_key(winit::keyboard::KeyCode::F8, held, false) {
         return Ok(());
     }
     let keys = Keys::new(Rules::now(true), &super::controls::read());
