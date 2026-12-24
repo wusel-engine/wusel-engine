@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "wusel-engine-wz"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 wusel-files = { path = "../crates/wusel-files" }

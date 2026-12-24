@@ -477,6 +477,28 @@ new paragraph there.
 `macos-check.yml` starts the newest release on a Mac if GitHub has one after all. Nothing
 waits for it.
 
+## Tests
+
+Every test has to say what would go wrong without it. Before adding one, look whether another
+finds the same mistake: a page that is already built can answer one more question for nothing,
+while building it again costs as much as all its other questions together.
+
+- **What takes time.** Read a file, paint a picture or make a map once for all tests that need it
+  (`static … : LazyLock`), and never decode or pack pictures where only words and places are
+  looked at (`Picture::kept` knows only a size). Waiting for a page to come to rest goes in steps
+  of 0.1 s; small steps are for tests about movement.
+- **The deep set.** What tries the same again with more maps, seeds, sizes or languages runs only
+  with `WUSEL_DEEP=1`; without it a test takes a part that finds the usual mistakes in seconds.
+  It runs every night on GitHub (`ci.yml`, for what needs no game) and before a large release with
+  the games. Never put these into it: savegames of released versions load, the same match on all
+  machines, the network, stored layouts and numbers, nothing of the originals in our drawings.
+- **On GitHub** a commit is built once (`programs.yml`), optimized but with checks for overflows
+  and `debug_assert`, and all tests run from that, on two machines. `ci.yml` takes the answer over
+  if the same commit has been through it on a working branch (`wip/…`). A test that is slow
+  without optimization asks `cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none()`.
+- **No tests in programs.** `src/main.rs` and `src/bin/*.rs` are marked `test = false`: put what is
+  worth a test into the library. `.github/scripts/test-files.sh` finds tests that would never run.
+
 ## Commits and releases
 
 Every push to `main` is released for every platform, on GitHub and on

@@ -33,6 +33,8 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - run: .github/scripts/rules.sh check
+      # no test file is forgotten
+      - run: .github/scripts/test-files.sh
       # savegames and messages of the last release must stay readable
       - run: .github/scripts/rules.sh kept
 

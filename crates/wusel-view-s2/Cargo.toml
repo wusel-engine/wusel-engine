@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Draws a match of The Settlers II, with its own or another game's graphics"
 
+[[bin]]
+name = "s2-view"
+path = "src/bin/s2-view.rs"
+test = false
+
 [dependencies]
 anyhow.workspace = true
 bytemuck = { version = "1.25.2", features = ["derive"] }

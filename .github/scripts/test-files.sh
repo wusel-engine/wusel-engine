@@ -1,30 +1,40 @@
 #!/bin/bash
 # The test files of a crate are modules of one program, tests/all.rs: one that is not named there
-# would never run. Says so for each such file, in the words of the compiler.
-cd "$(dirname "$0")/../.." || exit 1
-bad=0
-for all in crates/*/tests/all.rs; do
-  [ -f "$all" ] || continue
-  crate=${all%/tests/all.rs}
-  for f in "$crate"/tests/*.rs; do
-    n=$(basename "$f" .rs)
-    [ "$n" = all ] || grep -qx "mod $n;" "$all" || grep -q "^path = \"tests/$n.rs\"" "$crate/Cargo.toml" || {
-      echo "error: $f is in no test program: add \`mod $n;\` to $all"; bad=1; }
-  done
-done
-# and a crate that says it has no tests in its sources has none
-for t in $(grep -l '^test = false' crates/*/Cargo.toml warpzone/Cargo.toml); do
-  python3 -I - "$t" <<'P' || bad=1
+# would never run. The same with tests in what its Cargo.toml calls `test = false`. Says so for
+# each such file, in the words of the compiler.
+cd "$(dirname "$0")/../.." && exec python3 -I - <<'P'
 import glob, os, re, sys, tomllib
-t = tomllib.load(open(sys.argv[1], "rb")); d = os.path.dirname(sys.argv[1]); bad = 0
-def has(files): return [f for f in files if re.search(r"#\[(\w+::)?test\]", open(f).read())]
-bins = [b["path"] for b in t.get("bin", []) if b.get("test") is False]
-for b in bins:
-    for f in has([os.path.join(d, b)]): print(f"error: {f} has tests, but its program is marked `test = false` in {sys.argv[1]}"); bad = 1
-if t.get("lib", {}).get("test") is False:
-    every = [f for f in glob.glob(d + "/src/**/*.rs", recursive=True) if "/src/bin/" not in f and os.path.relpath(f, d) not in bins and not f.endswith("/src/main.rs")]
-    for f in has(every): print(f"error: {f} has tests, but the crate is marked `test = false` in {sys.argv[1]}"); bad = 1
+
+bad = 0
+def wrong(text):
+    global bad
+    print("error:", text)
+    bad = 1
+
+def has_tests(f):
+    return re.search(r"#\[(\w+::)?test\]", open(f, encoding="utf-8").read())
+
+for toml in sorted(glob.glob("crates/*/Cargo.toml")) + ["warpzone/Cargo.toml"]:
+    d = os.path.dirname(toml)
+    with open(toml, "rb") as f:
+        t = tomllib.load(f)
+    every = f"{d}/tests/all.rs"
+    if os.path.exists(every):
+        named = set(re.findall(r"(?m)^mod (\w+);", open(every, encoding="utf-8").read()))
+        alone = {os.path.basename(x.get("path", "")) for x in t.get("test", [])}
+        for f in sorted(glob.glob(f"{d}/tests/*.rs")):
+            n = os.path.basename(f)
+            if n not in alone and n[:-3] not in named:
+                wrong(f"{f} is in no test program: add `mod {n[:-3]};` to {every}")
+    programs = {b["name"]: b for b in t.get("bin", [])}
+    paths = {os.path.normpath(f"{d}/{b.get('path', 'src/bin/' + n + '.rs')}") for n, b in programs.items()} | {f"{d}/src/main.rs"}
+    for n, b in programs.items():
+        f = os.path.normpath(f"{d}/{b.get('path', 'src/bin/' + n + '.rs')}")
+        if b.get("test") is False and has_tests(f):
+            wrong(f"{f} has tests, but {toml} calls it `test = false`")
+    if t.get("lib", {}).get("test") is False:
+        for f in sorted(glob.glob(f"{d}/src/**/*.rs", recursive=True)):
+            if f not in paths and "/src/bin/" not in f and has_tests(f):
+                wrong(f"{f} has tests, but {toml} calls its library `test = false`")
 sys.exit(bad)
 P
-done
-exit $bad

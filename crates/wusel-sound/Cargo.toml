@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Sound of all games: mixer, music, synthesizers for MIDI, what is heard when"
 
+[[bin]]
+name = "wusel-sound"
+path = "src/bin/wusel-sound.rs"
+test = false
+
 [dependencies]
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s1 = { path = "../wusel-formats-s1" }

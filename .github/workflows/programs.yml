@@ -59,7 +59,7 @@ jobs:
         with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: |
           set -o pipefail
-          cargo check $OURS --all-targets --keep-going 2>&1 | tee check.txt
+          { [ ! -x .github/scripts/test-files.sh ] || .github/scripts/test-files.sh || true; cargo check $OURS --all-targets --keep-going; } 2>&1 | tee check.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: check, path: check.txt, retention-days: 2 }

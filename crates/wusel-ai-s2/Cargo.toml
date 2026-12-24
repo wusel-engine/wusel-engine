@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Computer players for The Settlers II"
 
+[lib]
+test = false
+
 [dependencies]
 bincode = "1"
 serde = { version = "1", features = ["derive"] }

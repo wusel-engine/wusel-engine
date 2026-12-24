@@ -5,6 +5,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "s3-look"
+path = "src/bin/s3-look.rs"
+test = false
+
+[[bin]]
+name = "s3-play"
+path = "src/bin/s3-play.rs"
+test = false
+
 [dependencies]
 anyhow.workspace = true
 log.workspace = true

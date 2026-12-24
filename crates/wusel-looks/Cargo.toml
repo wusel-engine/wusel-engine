@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Looks: the graphics of one game for the economy of another"
 
+[[bin]]
+name = "look-view"
+path = "src/bin/look-view.rs"
+test = false
+
 [dependencies]
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s1 = { path = "../wusel-formats-s1" }

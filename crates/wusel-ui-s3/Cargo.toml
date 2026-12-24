@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "The in-game interface of The Settlers III: side panel, pages, controls, input"
 
+[[bin]]
+name = "s3-ui"
+path = "src/bin/s3-ui.rs"
+test = false
+
 [dependencies]
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
 wusel-gpu = { path = "../wusel-gpu" }
