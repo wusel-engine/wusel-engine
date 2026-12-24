@@ -668,6 +668,12 @@ impl Renderer {
         }
     }
 
+    /// Pages with letters and small pictures, 16 MB each, and how many pictures
+    /// have a texture of their own.
+    pub fn pages(&self) -> (usize, usize) {
+        (self.pages.len(), self.large.len())
+    }
+
     /// Rectangles and batches of the last list.
     pub fn count(&self) -> (usize, usize) {
         (self.quads.len(), self.batches.len())

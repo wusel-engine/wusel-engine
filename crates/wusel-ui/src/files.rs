@@ -153,15 +153,22 @@ pub enum Change {
 }
 
 /// Pictures nobody sees stay while all together are not larger than this: the
-/// way back to the page before is a short one.
+/// way back to the page before is a short one. The same for those of the
+/// application.
 const KEPT: usize = 48 << 20;
+/// On a phone, where everything shares one memory.
+const KEPT_PHONE: usize = 16 << 20;
+
+pub fn kept(screen: &Screen) -> usize {
+    if screen.touch { KEPT_PHONE } else { KEPT }
+}
 
 /// All large pictures of a skin.
 #[derive(Default)]
 pub struct Files {
     all: HashMap<Pic, File>,
     reader: Reader,
-    changes: Vec<Change>,
+    pub(crate) changes: Vec<Change>,
     /// So many are being read, some of them for another size.
     awaited: usize,
     screen: (u32, u32),
@@ -272,8 +279,9 @@ impl Files {
     }
 
     /// Take what has been read, and give back what nobody has looked at for the
-    /// longest time. Whether something new is there.
-    pub fn pass(&mut self, now: f64) -> bool {
+    /// longest time while all is more than `most` bytes. Whether anything is
+    /// new or gone.
+    pub fn pass(&mut self, now: f64, most: usize) -> bool {
         let mut new = false;
         while let Some((pic, large)) = self.reader.lines.as_ref().and_then(|l| l.1.try_recv().ok()) {
             self.awaited = self.awaited.saturating_sub(1);
@@ -299,7 +307,7 @@ impl Files {
         }
         let there = |f: &File| if let At::There { seen, bytes, .. } = f.at { Some((seen, bytes)) } else { None };
         let mut all: usize = self.all.values().filter_map(there).map(|t| t.1).sum();
-        while all > KEPT {
+        while all > most {
             let old = self.all.iter().filter_map(|(p, f)| Some((there(f)?, *p))).filter(|((seen, _), _)| now - seen > 1.0);
             let Some(((_, bytes), pic)) = old.min_by(|a, b| a.0.0.total_cmp(&b.0.0)) else { break };
             if let Some(f) = self.all.get_mut(&pic) {
@@ -307,6 +315,7 @@ impl Files {
             }
             self.changes.push(Change::Remove(pic));
             all -= bytes;
+            new = true;
         }
         new
     }
@@ -335,7 +344,7 @@ mod tests {
 
     fn wait(f: &mut Files, now: f64) {
         while f.busy() {
-            f.pass(now);
+            f.pass(now, KEPT);
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
@@ -357,7 +366,7 @@ mod tests {
             wait(&mut f, now);
             assert_eq!(f.see(pic(name), now), Some(now));
         }
-        f.pass(60.0);
+        f.pass(60.0, KEPT);
         let changes = f.take();
         let set = changes.iter().filter(|c| matches!(c, Change::Set(..))).count();
         // more than there is room for: the oldest went

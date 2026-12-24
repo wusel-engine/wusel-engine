@@ -3,7 +3,7 @@
 
 use crate::{
     draw::Pic,
-    files::Files,
+    files::{Change, Files},
     node::{Sign, id},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -103,6 +103,13 @@ pub struct Art {
     /// Seen on a page but not there yet: once each.
     pub wanted: Vec<Pic>,
     pub asked: HashSet<Pic>,
+    /// Those the application can make again (`Ui::lend`): bytes on the card, and
+    /// when they were last seen.
+    pub lent: HashMap<Pic, (usize, f64)>,
+    /// What the last picture of the interface shows.
+    pub shown: HashSet<Pic>,
+    /// Bytes of the pictures the skin draws itself.
+    pub drawn: usize,
     /// Large ones of the skin.
     pub files: Files,
     pub hints: Option<HintSet>,
@@ -166,12 +173,46 @@ impl Art {
         (!of.is_empty()).then_some(Seen { size, of })
     }
 
+    /// What the application lent and nobody has looked at for the longest time
+    /// goes, as long as all of it is more than `most` bytes. Whether something
+    /// went.
+    pub fn tidy(&mut self, now: f64, most: usize) -> bool {
+        let mut all: usize = self.lent.values().map(|l| l.0).sum();
+        for p in &self.shown {
+            if let Some(l) = self.lent.get_mut(p) {
+                l.1 = now;
+            }
+        }
+        if all <= most {
+            return false;
+        }
+        let mut old: Vec<_> = self.lent.iter().filter(|l| now - l.1.1 > 1.0).map(|(p, l)| (l.1, *p, l.0)).collect();
+        old.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let before = all;
+        for (_, pic, bytes) in old {
+            if all <= most {
+                break;
+            }
+            all -= bytes;
+            self.lent.remove(&pic);
+            self.known.remove(&pic);
+            self.asked.remove(&pic);
+            self.files.changes.push(Change::Remove(pic));
+        }
+        all < before
+    }
+
     /// Ask for a picture that is not there.
     pub fn want(&mut self, pic: Pic) {
         if self.asked.insert(pic) {
             self.wanted.push(pic);
         }
     }
+}
+
+/// Bytes of a picture and all smaller versions of it.
+pub fn on_the_card(w: f32, h: f32) -> usize {
+    (w * h * 4.0 * 4.0 / 3.0) as usize
 }
 
 /// Lines on a grid of 16 by 16.
