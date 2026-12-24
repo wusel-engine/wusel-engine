@@ -5058,10 +5058,12 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "serde",
  "wusel-formats",
+ "wusel-formats-s2",
  "wusel-game",
  "wusel-match",
  "wusel-s2",
  "wusel-s3",
+ "wusel-wl",
 ]
 
 [[package]]
