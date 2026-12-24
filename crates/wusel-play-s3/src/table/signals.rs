@@ -5,10 +5,10 @@
 
 use super::Table;
 use crate::seat::Around;
-use crate::words::Words;
 use wusel_players::marks::Mark;
 use wusel_s3::geo::Pos;
 use wusel_s3::state::State;
+use wusel_ui_s3::game::Words;
 
 impl Table {
     /// On the small maps of a seat from the next picture on.
@@ -49,6 +49,7 @@ impl Table {
     pub fn covered(&self, seat: usize) -> u32 {
         self.places.get(seat).map_or(0, |p| p.ui.panel_width())
     }
+
     /// Somebody plays here with their fingers.
     pub fn touched(&self, seat: usize) -> bool {
         self.places.get(seat).is_some_and(|p| p.touch)
