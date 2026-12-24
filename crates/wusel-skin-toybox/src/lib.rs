@@ -14,7 +14,7 @@
 //!   Other strong colours are a game or a player.
 //! * `Skin::alive` lets the settlers wave, blink and arrive; without it they
 //!   stand still.
-//! * All pictures are drawn by the program ([`pieces`]), for the size
+//! * All pictures are drawn when somebody asks for them ([`pieces`]), for the size
 //!   of this screen; the settlers are in [`folk`].
 //! * Sounds are names in `toybox.theme`; the client plays them. Everything is
 //!   wood: `toybox.tick` a light touch (somebody goes on), `toybox.clack` a
@@ -91,7 +91,7 @@ impl Toybox {
             theme,
             detail,
             name: name.into(),
-            logo: pieces::logo_wide(BLACK, name, detail).map_or(0.0, |w| w as f32 / detail),
+            logo: pieces::logo_size(BLACK, name, detail).map_or(0.0, |s| s.0 as f32 / detail),
             tellers: looks::Tellers::new(),
             alive: RefCell::new(alive::Alive::new()),
             letters: pieces::advances(BOLD),

@@ -235,8 +235,13 @@ fn restart(exe: &Path) {
     }
 }
 
-/// "Restart now" in the menu: install the waiting update and restart.
+/// "Restart now" in the menu: install the waiting update and restart. On a
+/// phone the system's installer comes up in front of this version, which stays
+/// if the player says no there.
 pub fn restart_now() {
+    #[cfg(target_os = "android")]
+    android_install();
+    #[cfg(not(target_os = "android"))]
     install_pending();
 }
 
@@ -395,28 +400,29 @@ fn unpack(package: &Path, to: &Path) -> Result<()> {
 
 /// Android: hand a waiting update to the system installer (the player
 /// confirms there). The package goes to the app's cache, where the app's
-/// provider serves it.
+/// provider serves it. It waits until the new version runs: who says no is
+/// asked again at the next start, without another download.
 #[cfg(target_os = "android")]
 pub fn android_install() {
     if BUILT_WITHOUT || crate::platform::get().manages_updates() {
         return;
     }
-    let Some(p) = read_pending() else { return };
-    let file = dir().join(&p.file);
-    if !newer(&p.version, VERSION) || !file.is_file() {
-        let _ = std::fs::remove_file(pending_file());
-        let _ = std::fs::remove_file(&file);
-        return;
-    }
     let Some(cache) = crate::android::cache_dir() else { return };
-    let updates = cache.join("updates");
+    let (updates, name) = (cache.join("updates"), "update.apk");
+    let served = updates.join(name);
+    let waiting = read_pending().map(|p| (dir().join(&p.file), p.version)).filter(|(file, v)| newer(v, VERSION) && file.is_file());
+    let Some((file, _)) = waiting else {
+        // nothing to do, or this is the new version
+        let _ = std::fs::remove_dir_all(&updates);
+        let _ = std::fs::remove_dir_all(dir());
+        return;
+    };
     let _ = std::fs::create_dir_all(&updates);
-    let name = "update.apk";
-    if std::fs::copy(&file, updates.join(name)).is_err() {
+    // (the same file under a second name; a copy if that cannot be)
+    let _ = std::fs::remove_file(&served);
+    if std::fs::hard_link(&file, &served).is_err() && std::fs::copy(&file, &served).is_err() {
         return;
     }
-    let _ = std::fs::remove_file(pending_file());
-    let _ = std::fs::remove_file(&file);
     crate::android::install_update(name);
 }
 

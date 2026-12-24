@@ -79,7 +79,18 @@ fn s4_tribe(number: u8) -> Wish {
 
 /// Tribe names (our own text; the lobby shows them).
 pub(crate) fn tribe(t: usize) -> String {
-    tr!(["tribe-romans", "tribe-vikings", "tribe-mayans", "tribe-dark", "tribe-trojans"][t % 5])
+    const NAMES: [&str; 9] = [
+        "tribe-romans",
+        "tribe-vikings",
+        "tribe-mayans",
+        "tribe-dark",
+        "tribe-trojans",
+        "tribe-egyptians",
+        "tribe-asians",
+        "tribe-amazons",
+        "tribe-romans-iii",
+    ];
+    tr!(NAMES[t % NAMES.len()])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1129,6 +1140,7 @@ impl Menu {
 
     /// Network housekeeping every frame; returns `Started` when a game begins.
     pub fn update(&mut self) -> Option<MenuAction> {
+        self.audio.keep_up();
         if let Some(news) = self.rooms.poll()
             && let Some(started) = self.news(news)
         {

@@ -872,7 +872,7 @@ impl Choosing {
             // (what one does not need another may still show)
             for c in s.ui.take_large() {
                 if let Change::Set(pic, large) = c {
-                    self.paint.set_large(d, q, pic, &large);
+                    self.paint.set_ready(d, q, pic, large);
                 }
             }
             s.ui.take_wanted();

@@ -1,11 +1,9 @@
 //! Real-time mixer: effect voices (resampled from their source rate) and
 //! music streams (already at the device rate), with linear gain fades,
-//! running inside the cpal output callback. The game thread talks to it
+//! running inside the callback of the output device. The game thread talks to it
 //! only through a command channel; the callback reports finished voices and
 //! streams back through an event channel.
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SizedSample};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 
@@ -335,72 +333,10 @@ fn mix_stream(s: &mut Stream, out: &mut [f32]) -> bool {
     true
 }
 
-/// The open output device; dropping it stops the callback.
-pub struct Output {
-    _stream: cpal::Stream,
-    pub rate: u32,
-}
-
-/// Open the default output device and run a mixer in its callback.
-pub fn open(cmds: Receiver<Cmd>, events: Sender<Event>) -> anyhow::Result<Output> {
-    let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .ok_or_else(|| anyhow::anyhow!("no audio output device"))?;
-    let supported = device.default_output_config()?;
-    let format = supported.sample_format();
-    let config: cpal::StreamConfig = supported.into();
-    let rate = config.sample_rate;
-    let channels = config.channels as usize;
-    let mixer = Mixer::new(rate, cmds, events);
-    let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::I16 => build::<i16>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::U16 => build::<u16>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::I32 => build::<i32>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::F64 => build::<f64>(&device, config, channels, mixer)?,
-        f => anyhow::bail!("unsupported sample format {f}"),
-    };
-    stream.play()?;
-    log::info!("audio output: {rate} Hz, {channels} channels, {format}");
-    Ok(Output {
-        _stream: stream,
-        rate,
-    })
-}
-
-fn build<T>(
-    device: &cpal::Device,
-    config: cpal::StreamConfig,
-    channels: usize,
-    mut mixer: Mixer,
-) -> anyhow::Result<cpal::Stream>
-where
-    T: SizedSample + FromSample<f32>,
-{
-    let stream = device.build_output_stream(
-        config,
-        move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            let ch = channels.max(1);
-            let frames = data.len() / ch;
-            let mixed = mixer.mix(frames);
-            for (f, out) in data.chunks_exact_mut(ch).enumerate() {
-                let (l, r) = (mixed[2 * f], mixed[2 * f + 1]);
-                if ch == 1 {
-                    out[0] = T::from_sample(0.5 * (l + r));
-                } else {
-                    out[0] = T::from_sample(l);
-                    out[1] = T::from_sample(r);
-                    for o in &mut out[2..] {
-                        *o = T::from_sample(0.0);
-                    }
-                }
-            }
-        },
-        |e| log::warn!("audio stream error: {e}"),
-        None,
-    )?;
-    Ok(stream)
+impl wusel_sound::device::Source for Mixer {
+    fn mix(&mut self, frames: usize) -> &[f32] {
+        Mixer::mix(self, frames)
+    }
 }
 
 #[cfg(test)]

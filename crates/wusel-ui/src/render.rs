@@ -17,6 +17,8 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 const PAGE: u32 = 2048;
+/// A page begins with so many rows (4 MB) and gets twice as many when they are full.
+const ROWS: u32 = 512;
 /// Letters and small pictures are thrown away when so many pages are full.
 const PAGES: usize = 4;
 
@@ -239,29 +241,42 @@ impl Renderer {
     }
 
     fn new_page(&mut self, device: &wgpu::Device) {
-        let texture = texture(device, PAGE, PAGE, 1);
+        let texture = page(device, ROWS);
         let bind = self.bind(device, &texture.create_view(&Default::default()));
         self.pages.push(Page { texture, bind, x: 0, y: 0, row: 0 });
+    }
+
+    /// Twice as many rows for the last page.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let Some(old) = self.pages.last() else { return };
+        let size = old.texture.size();
+        let texture = page(device, (size.height * 2).min(PAGE));
+        let mut copy = device.create_command_encoder(&Default::default());
+        copy.copy_texture_to_texture(old.texture.as_image_copy(), texture.as_image_copy(), size);
+        queue.submit([copy.finish()]);
+        let bind = self.bind(device, &texture.create_view(&Default::default()));
+        if let Some(p) = self.pages.last_mut() {
+            (p.texture, p.bind) = (texture, bind);
+        }
     }
 
     /// The pixels of a picture, straight sRGB with alpha.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, w: u32, h: u32, rgba: &[u8]) {
         self.remove(pic);
-        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
-            return;
+        let Some(rgba) = rgba.get(..w as usize * h as usize * 4).filter(|p| !p.is_empty()) else { return };
+        match w.max(h) <= SMALL {
+            true => self.set_ready(device, queue, pic, Levels { w, h, levels: vec![pixels::premultiplied(rgba)] }),
+            false => self.set_ready(device, queue, pic, pixels::levels(w, h, rgba, |_, _| false)),
         }
-        let rgba = &rgba[..(w * h * 4) as usize];
-        if w <= SMALL && h <= SMALL {
-            self.small.insert(pic, Small { w, h, rgba: pixels::premultiplied(rgba), spot: None });
-            return;
-        }
-        let limit = device.limits().max_texture_dimension_2d;
-        self.set_large(device, queue, pic, &pixels::levels(w, h, rgba, |w, h| w > limit || h > limit));
     }
 
-    /// The same for a picture that was made ready in another thread.
-    pub fn set_large(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, l: &Levels) {
+    /// The same for a picture that was made ready before, as in another thread.
+    pub fn set_ready(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, mut l: Levels) {
         self.remove(pic);
+        if l.w.max(l.h) <= SMALL && !l.levels.is_empty() {
+            self.small.insert(pic, Small { w: l.w, h: l.h, rgba: l.levels.swap_remove(0), spot: None });
+            return;
+        }
         // begin with the first one the card can take
         let limit = device.limits().max_texture_dimension_2d;
         let size = |n: usize| ((l.w >> n).max(1), (l.h >> n).max(1));
@@ -286,7 +301,7 @@ impl Renderer {
         }
         for c in ui.take_large() {
             match c {
-                Change::Set(pic, l) => self.set_large(device, queue, pic, &l),
+                Change::Set(pic, l) => self.set_ready(device, queue, pic, l),
                 Change::Remove(pic) => self.remove(pic),
             }
             new = true;
@@ -322,7 +337,12 @@ impl Renderer {
             if p.x + w + 2 > PAGE {
                 (p.x, p.y, p.row) = (0, p.y + p.row, 0);
             }
-            if p.y + h + 2 <= PAGE {
+            let end = p.y + h + 2;
+            if end <= PAGE && end > p.texture.height() {
+                self.grow(device, queue);
+                continue;
+            }
+            if end <= PAGE {
                 // one empty pixel around everything
                 let (x, y) = (p.x + 1, p.y + 1);
                 p.x += w + 2;
@@ -363,6 +383,14 @@ impl Renderer {
             // full of what is not needed any more
             self.forget();
             self.fill(device, queue, size, list, fonts);
+        }
+        // the pages have their height only now
+        for (with, _, from, to) in &self.batches {
+            let With::Page(n) = with else { continue };
+            let k = PAGE as f32 / self.pages[*n].texture.height() as f32;
+            for q in &mut self.quads[*from as usize..*to as usize] {
+                (q.uv[1], q.uv[3]) = (q.uv[1] * k, q.uv[3] * k);
+            }
         }
         let bytes: &[u8] = bytemuck::cast_slice(&self.quads);
         match &self.buffer {
@@ -672,10 +700,10 @@ impl Renderer {
         }
     }
 
-    /// Pages with letters and small pictures, 16 MB each, and how many pictures
+    /// Bytes of the pages with letters and small pictures, and how many pictures
     /// have a texture of their own.
     pub fn pages(&self) -> (usize, usize) {
-        (self.pages.len(), self.large.len())
+        (self.pages.iter().map(|p| (PAGE * p.texture.height() * 4) as usize).sum(), self.large.len())
     }
 
     /// Rectangles and batches of the last list.
@@ -714,6 +742,20 @@ fn texture(device: &wgpu::Device, w: u32, h: u32, levels: u32) -> wgpu::Texture 
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// A page of the atlas, which can be copied into a larger one.
+fn page(device: &wgpu::Device, rows: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ui letters"),
+        size: wgpu::Extent3d { width: PAGE, height: rows, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
 }

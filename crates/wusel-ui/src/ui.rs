@@ -9,7 +9,7 @@ use crate::{
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
-    packed,
+    packed::Picture,
     page::Page,
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Held, Here, Painted, Painter, Typed, token_reach},
@@ -387,12 +387,13 @@ const CROSS_SPEED: f32 = 0.55;
 
 impl Ui {
     pub fn new(skin: Rc<dyn Skin>, fonts: Fonts, screen: Screen) -> Ui {
-        let pictures = skin.pictures();
+        let pictures = skin.packed();
         Self::with_pictures(skin, pictures, fonts, screen)
     }
 
-    /// `pictures`: those of the skin, made before, as in another thread.
-    pub fn with_pictures(skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>, mut fonts: Fonts, screen: Screen) -> Ui {
+    /// `pictures`: those of the skin, made before, as in another thread. More
+    /// can follow (`bring`).
+    pub fn with_pictures(skin: Rc<dyn Skin>, pictures: Vec<(Pic, Picture)>, mut fonts: Fonts, screen: Screen) -> Ui {
         let th = skin.theme().clone();
         let m = Measures::new(&screen, &th, &mut fonts);
         let mut ui = Ui {
@@ -447,34 +448,29 @@ impl Ui {
 
     /// Put on another skin, at any time.
     pub fn wear(&mut self, skin: Rc<dyn Skin>) {
-        let pictures = skin.pictures();
+        let pictures = skin.packed();
         self.put_on(skin, pictures);
     }
 
-    fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
+    /// The same with its pictures, drawn before: that can take seconds. More can
+    /// follow (`bring`).
+    pub fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(Pic, Picture)>) {
         for (name, bytes) in skin.fonts() {
             if !self.fonts.has(&name) {
                 self.fonts.add(&name, bytes);
             }
         }
-        let tiny = self.art.files.put(skin.files());
-        let pictures: Vec<_> = pictures.into_iter().map(|(name, i)| (id(&name), i)).chain(tiny).collect();
         // those of the skin before
-        let mut gone: Vec<_> = self.art.small.drain().map(|s| s.0).collect();
-        for (pic, i) in &pictures {
-            self.art.known.insert(*pic, (i.w as f32, i.h as f32, f64::NEG_INFINITY));
-        }
-        let (small, large): (Vec<_>, Vec<_>) = pictures.into_iter().partition(|p| p.1.w.max(p.1.h) <= packed::SMALL);
-        self.art.small.extend(small.iter().map(|(pic, i)| (*pic, (i.w * i.h * 4) as usize)));
-        gone.extend(self.art.packed.put(large));
-        for pic in gone.into_iter().filter(|p| !self.art.small.contains_key(p)) {
+        let small: Vec<_> = self.art.small.drain().map(|s| s.0).collect();
+        for pic in small.into_iter().chain(self.art.packed.clear()) {
+            self.art.known.remove(&pic);
             self.art.files.change(files::Change::Remove(pic));
-            if !self.art.packed.has(pic) {
-                self.art.known.remove(&pic);
-            }
         }
-        // (one without pixels is known to the renderer already)
-        self.art.fresh.extend(small.into_iter().filter(|s| !s.1.rgba.is_empty()));
+        for (pic, i) in self.art.files.put(skin.files()) {
+            self.art.known.insert(pic, (i.w as f32, i.h as f32, f64::NEG_INFINITY));
+            self.art.fresh.push((pic, i));
+        }
+        self.bring(pictures, true);
         self.th = skin.theme().clone();
         self.skin = skin;
         self.before = None;
@@ -535,8 +531,7 @@ impl Ui {
     /// A picture of the application is there now, `w` by `h` pixels.
     pub fn picture(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
         let pic = pic.into();
-        self.art.packed.forget(pic);
-        self.art.small.remove(&pic);
+        self.art.packed.forget(pic, (w, h));
         self.art.known.insert(pic, (w, h, self.now));
         self.stir();
     }
@@ -549,6 +544,26 @@ impl Ui {
         let pic = pic.into();
         self.art.lent.insert(pic, (art::on_the_card(w, h), self.now));
         self.picture(pic, w, h);
+    }
+
+    /// Pictures of the skin that were not ready when it was put on. They fade
+    /// in, but not `at_once`.
+    pub fn bring(&mut self, pictures: Vec<(Pic, Picture)>, at_once: bool) {
+        let since = if at_once { f64::NEG_INFINITY } else { self.now };
+        for (pic, p) in pictures {
+            let (w, h) = p.size();
+            self.art.known.insert(pic, (w as f32, h as f32, since));
+            if !p.is_small() {
+                self.art.packed.add(pic, p);
+                continue;
+            }
+            self.art.small.insert(pic, (w * h * 4) as usize);
+            // (one without pixels is known to the renderer already)
+            if let Some(l) = p.unpacked() {
+                self.art.files.change(files::Change::Set(pic, l));
+            }
+        }
+        self.stir();
     }
 
     /// Pictures that are visible and missing, each named once. Until they
@@ -2827,6 +2842,14 @@ impl Ui {
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
                 self.out.cmds.push(Cmd::Picture { pic, at: screen, part: of(screen), radius: 0.0, tint: faded(tint, t * over) });
+            }
+        }
+        // (nobody waits for them)
+        let lamps = Some(id(&l.lamps)).filter(|_| evening > 0.0 && !l.lamps.is_empty());
+        if let Some(seen) = lamps.and_then(|n| self.art.look(n, self.now, fade)) {
+            self.moves |= seen.moves();
+            for (pic, t) in seen.of {
+                self.out.cmds.push(Cmd::Sprite { pic, at: screen, part: of(screen), tint: faded(WHITE, t * evening), light: true, behind: None });
             }
         }
         if chosen.is_none() {

@@ -144,3 +144,38 @@ fn pictures_that_were_lent_go_and_come_back() {
     ui.paint(1000.0);
     assert!(!ui.take_large().contains(&Change::Remove(map(0))));
 }
+
+/// A box marks the place of a map that is being made. What the look brings along is there in a
+/// moment, and a figure has no box.
+#[test]
+fn only_what_the_application_makes_has_a_box_before() {
+    use wusel_ui::node::picture;
+    let boxes = |name: &'static str| {
+        let skin = Rooms(Theme::default(), vec![("guest".into(), webp(64, 48))]);
+        let mut ui = Ui::new(Rc::new(skin), Fonts::default(), Screen::new(640.0, 360.0));
+        ui.open_as(id("page"), "hall", Source::Made(Rc::new(move |_, _| picture(id(name), 64.0, 48.0))));
+        ui.paint(1.0).list.cmds.iter().filter(|c| matches!(c, Cmd::Shape(_))).count()
+    };
+    assert_eq!(boxes("map"), boxes("guest") + 1);
+}
+
+/// A list between other things in a column that may only be so high takes what they leave.
+#[test]
+fn a_window_takes_the_height_that_is_left() {
+    use wusel_ui::node::{column, scroll, space};
+    let of = |rows: f32| {
+        let mut ui = Ui::new(Rc::new(Rooms(Theme::default(), Vec::new())), Fonts::default(), Screen::new(1920.0, 1080.0));
+        let make = move |_: &Room, _: &Theme| {
+            let part = |name: &str, h: f32| space().id(id(name)).width(wusel_ui::node::Len::Units(200.0)).height(wusel_ui::node::Len::Units(h));
+            let list = scroll("list", part("rows", rows)).height(wusel_ui::node::Len::Fit);
+            column(vec![column(vec![part("name", 90.0), list, part("foot", 60.0)]).gap(0.0).most(0.0, 400.0)]).fill()
+        };
+        ui.open_as(id("page"), "hall", Source::Made(Rc::new(make)));
+        ui.paint(1.0);
+        let k = ui.measures().k;
+        let high = |name: &str| (ui.rect(id(name)).unwrap().h / k).round();
+        (high("name"), high("list"), high("foot"))
+    };
+    assert_eq!(of(2000.0), (90.0, 250.0, 60.0));
+    assert_eq!(of(100.0), (90.0, 100.0, 60.0));
+}

@@ -119,6 +119,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 frames(&mut h, size, &mut begun, |h| h.menu.world.setup.as_ref().is_some_and(|s| s.machines.len() > n))?;
             }
             "shot" => {
+                if h.is_drawing() {
+                    frames(&mut h, size, &mut begun, |h| !h.is_drawing())?;
+                }
                 h.take_fresh(&gpu, PATIENCE);
                 // (the desk's small pictures come when they are asked for, and fade in)
                 for _ in 0..if h.at_bench() || h.is_choosing() { 4 } else { 0 } {
@@ -164,10 +167,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             }
             "check" => check(&mut h, size, &mut begun, rest)?,
             "memory" => {
-                let (m, (pages, large)) = (h.ui.memory(), h.paint.pages());
+                let (m, (letters, large)) = (h.ui.memory(), h.paint.pages());
                 let mb = |b: usize| b >> 20;
                 println!("{}", crate::memory::report(&gpu));
-                println!("the pages: {} MB drawn, {} packed, {} large ones, {} maps; {large} pictures and {pages} pages of letters; {} letters read", mb(m.drawn), mb(m.packed), mb(m.large), mb(m.lent), m.letters);
+                println!("the pages: {} MB drawn, {} packed, {} large ones, {} maps, {} letters and small ones; {large} pictures; {} letters read", mb(m.drawn), mb(m.packed), mb(m.large), mb(m.lent), mb(letters), m.letters);
             }
             "times" => times(&mut h, &gpu, format, size, rest.parse()?)?,
             "play" => {

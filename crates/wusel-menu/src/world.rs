@@ -735,6 +735,17 @@ pub enum Picture {
     Game(String),
 }
 
+impl Picture {
+    /// Nothing makes the others yet: pages leave their place out.
+    pub fn is_made(&self) -> bool {
+        use Picture::*;
+        match self {
+            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Generated(_) => true,
+            Save(_) | Replay(_) | Subject(..) | Tribe(_) | Honour(_) | Game(_) => false,
+        }
+    }
+}
+
 pub fn tag(g: GameId) -> &'static str {
     match g {
         GameId::S1 => "s1",

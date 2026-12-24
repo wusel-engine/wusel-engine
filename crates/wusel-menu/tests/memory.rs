@@ -9,16 +9,14 @@ mod looks;
 use desk::{Desk, screens};
 use looks::{LOOKS, wear};
 use std::time::Instant;
-use wusel_input::{device::PadButton as B, draw::Image};
+use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample};
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_ui::{
-    draw::Pic,
-    node::id,
-    packed::{Packed, SMALL},
+    packed::{self, Picture},
     screen::Screen,
     skin::Skin,
 };
@@ -76,21 +74,23 @@ fn what_a_look_draws_itself() {
         ];
         for (look, skin) in looks {
             let begin = Instant::now();
-            let (small, large): (Vec<_>, Vec<_>) = skin.pictures().into_iter().map(|(name, i)| (id(&name), i)).partition(|p| p.1.w.max(p.1.h) <= SMALL);
+            let pictures = skin.pictures();
             let drawn = begin.elapsed();
-            let bytes = |all: &[(Pic, Image)]| all.iter().map(|p| p.1.rgba.len()).sum::<usize>();
-            let (few, many, n) = (bytes(&small), bytes(&large), large.len());
-            let mut packed = Packed::default();
             let begin = Instant::now();
-            packed.put(large);
-            let all = few + packed.bytes().1;
+            let packed = packed::all(&pictures, 4);
+            let packing = begin.elapsed();
+            let (small, large): (Vec<_>, Vec<_>) = packed.iter().map(|p| &p.1).partition(|p| p.is_small());
+            let raw = |all: &[&Picture]| all.iter().map(|p| (p.size().0 * p.size().1 * 4) as usize).sum::<usize>();
+            let waiting: usize = large.iter().flat_map(|p| p.levels()).map(Vec::len).sum();
+            let all = raw(&small) + waiting;
+            let mb = |b: usize| b as f32 / MB as f32;
             println!(
-                "{size} {look}: {} small ones {:.1} MB; {n} others {:.1} MB, packed {:.1} MB; drawn in {drawn:.0?}, packed in {:.0?}",
+                "{size} {look}: {} small ones {:.1} MB; {} others {:.1} MB, packed {:.1} MB; drawn in {drawn:.0?}, packed in {packing:.0?}",
                 small.len(),
-                few as f32 / MB as f32,
-                many as f32 / MB as f32,
-                packed.bytes().1 as f32 / MB as f32,
-                begin.elapsed(),
+                mb(raw(&small)),
+                large.len(),
+                mb(raw(&large)),
+                mb(waiting),
             );
             if all > PACKED {
                 wrong.push(format!("{size} {look}: {} MB", all / MB));

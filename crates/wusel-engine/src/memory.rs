@@ -50,6 +50,9 @@ fn own() -> String {
 /// What is on the card, by what it is for.
 pub fn report(gpu: &Gpu) -> String {
     let mut out = format!("the program: {}\n", own());
+    // what was let go is only gone once the card has done what it was asked to
+    gpu.queue.submit([]);
+    _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     let Some(r) = gpu.device.generate_allocator_report() else { return out + "the card: unknown\n" };
     out += &format!("the card: {} MB in use, {} reserved\n", r.total_allocated_bytes >> 20, r.total_reserved_bytes >> 20);
     let mut kinds: BTreeMap<&str, (u64, u32)> = BTreeMap::new();

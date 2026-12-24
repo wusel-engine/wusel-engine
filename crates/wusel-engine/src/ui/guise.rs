@@ -74,7 +74,7 @@ impl Ui {
             1 => 38,
             2 => 41,
             4 => 61,
-            _ => 35,
+            t => wusel_game::folk::get(t).map_or(35, |f| f.fighter),
         }
     }
 
