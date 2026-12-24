@@ -136,6 +136,13 @@ pub fn standing(name: &str, people: People) -> Option<Shot> {
     Some(Shot { tribe: who.tribe, act: who.act(Move::Walk)?, row: 2, frame: 0 })
 }
 
+/// Somebody who falls and stays there; `done` from 0 to 1. `None`: he is not one of ours, or has no such pictures.
+pub fn dying(stype: u16, dir: u8, people: People, done: f32) -> Option<Shot> {
+    let who = drawn(defines::name(SETTLER_TYPES, i32::from(stype))?, people)?;
+    let act = who.act(Move::Die)?;
+    Some(Shot { tribe: who.tribe, act, row: dir as usize % 6, frame: through(act, done) })
+}
+
 /// The first picture stands, the others are two steps.
 fn walking(act: &'static Act, at: Moment) -> (&'static Act, usize) {
     let steps = act.frames().saturating_sub(1);

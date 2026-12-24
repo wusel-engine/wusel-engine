@@ -248,8 +248,8 @@ impl Album<'_> {
 
 /// What the original has no picture for either.
 fn is_known_gap(what: &str) -> bool {
-    // Fish jump only now and then; waves are not everywhere.
-    what == "Fish" || what == "Waves"
+    // Fish jump only now and then; waves are not everywhere. Of the dead one sees nothing but the soul.
+    what == "Fish" || what == "Waves" || what.starts_with("Dying")
 }
 
 fn show_all(folder: &Path, name: &str, state: State, war: usize, minutes: u32) -> BTreeSet<String> {
@@ -299,7 +299,7 @@ fn everything_has_a_picture() {
 
 /// What Settlers IV has no picture for, so that Settlers III's stays.
 fn is_left_to_three(what: &str) -> bool {
-    ["dock", "Ghost", "Spell", "Tree { kind: "].iter().any(|start| what.starts_with(start) && !what.contains("Grown"))
+    ["dock", "Ghost", "Spell", "Miracle", "Dying", "Tree { kind: "].iter().any(|start| what.starts_with(start) && !what.contains("Grown"))
         || what.contains("Burning")
         || what.contains("Fish")
 }

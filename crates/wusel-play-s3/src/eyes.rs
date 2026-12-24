@@ -166,6 +166,15 @@ struct Passing {
     until: u32,
 }
 
+/// Somebody who died, for as long as his soul rises.
+#[derive(Clone, Copy)]
+struct Fallen {
+    at: Pos,
+    since: u32,
+    until: u32,
+    what: EffectInfo,
+}
+
 pub struct Eyes {
     /// Nothing: sees everything.
     pub player: Option<u8>,
@@ -190,6 +199,8 @@ pub struct Eyes {
     /// Buildings as they were when they were last seen.
     known: BTreeMap<u32, BuildingView>,
     passing: Vec<Passing>,
+    /// Those whose souls rise now, as they were last seen.
+    fallen: Vec<Fallen>,
     /// Time and place of what is in the lists that change only with the state.
     listed: Option<(u32, Visible)>,
     /// On the land of another game. Then trees, stones and what belongs to its
@@ -236,6 +247,7 @@ impl Eyes {
             views: Vec::new(),
             known: BTreeMap::new(),
             passing: Vec::new(),
+            fallen: Vec::new(),
             listed: None,
             among: false,
             seen: None,
@@ -470,7 +482,13 @@ impl Eyes {
             let what = match e.what {
                 Effect::Dust => EffectInfo::Collapse,
                 Effect::Puff => EffectInfo::Smoke { fire: false },
-                Effect::Ghost => EffectInfo::Ghost,
+                Effect::Ghost => {
+                    if let Some(f) = self.fallen.iter().find(|f| (f.at, f.since) == (e.at, e.since)) {
+                        let progress = now.share(e.since, e.until.saturating_sub(e.since));
+                        scene.effects.push(EffectView { x: at.x, y: at.y, what: f.what, progress, player: e.player });
+                    }
+                    EffectInfo::Ghost
+                }
                 // It belongs to the pictures of the building.
                 Effect::Smoke | Effect::SmokeWithFire => continue,
                 Effect::Arrow(dir) => {
@@ -483,9 +501,10 @@ impl Eyes {
                     });
                     continue;
                 }
-                Effect::Spell(spell) => match spell.animation() {
-                    Some(sequence) => EffectInfo::Spell(sequence),
-                    None => continue,
+                Effect::Spell(spell) => match (names::own_miracle(spell), spell.animation()) {
+                    (Some(miracle), _) => EffectInfo::Miracle(miracle),
+                    (None, Some(sequence)) => EffectInfo::Spell(sequence),
+                    (None, None) => continue,
                 },
             };
             let progress = now.share(e.since, e.until.saturating_sub(e.since));
@@ -500,6 +519,7 @@ impl Eyes {
         scene.nature.clear();
         scene.stacks.clear();
         self.passing.clear();
+        self.fallen.retain(|f| state.now < f.until);
         let (width, height) = state.size();
         for y in (*visible.rows().start()).max(0)..=(*visible.rows().end()).min(height - 1) {
             let columns = visible.columns(y);
@@ -540,6 +560,13 @@ impl Eyes {
                             scene.nature.push(NatureView { x: at.x, y: at.y, what });
                         }
                         Object::Effect { effect, player, since, until } => {
+                            let is_new = effect == Effect::Ghost && !self.fallen.iter().any(|f| (f.at, f.since) == (p, since));
+                            // (these are the settlers of the last picture)
+                            let mut there = scene.settlers.iter().filter(|s| (s.x, s.y, s.player) == (at.x, at.y, player));
+                            if let Some(s) = there.next().filter(|_| is_new) {
+                                let what = EffectInfo::Dying { kind: s.kind, people: s.people, direction: s.direction };
+                                self.fallen.push(Fallen { at: p, since, until, what });
+                            }
                             self.passing.push(Passing { at: p, what: effect, player, since, until });
                         }
                     }
