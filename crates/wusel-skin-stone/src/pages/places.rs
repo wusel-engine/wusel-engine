@@ -228,13 +228,13 @@ impl Build<'_> {
             for c in &p.cells {
                 match c {
                     Cell::Number(n) if free => words.push(coin(n, [0x8a, 0x7a, 0x66, 255], 46.0)),
-                    Cell::Name(t) => words.push(label(t).lines(2)),
-                    Cell::Note(t) | Cell::Number(t) => words.push(note(t).lines(5)),
+                    Cell::Name(t) => words.push(label(t).lines(2).centered()),
+                    Cell::Note(t) | Cell::Number(t) => words.push(note(t).lines(5).centered()),
                     Cell::Sign(x) => words.push(sign_of(*x).node(38.0)),
                     _ => {}
                 }
             }
-            let words = column(words).gap(8.0).align(Align::Start, Align::Center).fill();
+            let words = column(words).gap(8.0).align(Align::Center, Align::Center).fill();
             return column(vec![words]).plate(Plate::Card).height(high);
         };
         let ink = if ink_on(s.color) == WHITE { WHITE } else { DARK };

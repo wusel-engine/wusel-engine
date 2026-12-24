@@ -11,7 +11,7 @@
 use crate::sheet::{Folk, Spot, Table, file_name, plate_name};
 use std::collections::HashMap;
 use wusel_ui::{
-    draw::{Cmd, Color, List, Pic, State, WHITE, faded},
+    draw::{Cmd, Color, List, Pic, Shape, State, WHITE, faded},
     geom::{Rect, Sides},
     node::id,
 };
@@ -104,6 +104,11 @@ pub struct Chisel {
     scale: f32,
     room: Option<Spot>,
     hall: Option<Spot>,
+    /// The three reliefs with their frames, bare: parts of the hall.
+    reliefs: Vec<Spot>,
+    /// Plates that take room on a wall, and the one of the help.
+    solid: Vec<Pic>,
+    bubble: Pic,
     walkers: Vec<Vec<Spot>>,
 }
 
@@ -116,6 +121,7 @@ pub fn mark(what: &str) -> Pic {
 pub fn marks() -> Vec<String> {
     let mut all: Vec<String> = ["lintel", "foot", "hall", "walk", "work", "chief", "rest", "flag"].map(|n| format!("v:{n}")).to_vec();
     all.extend(BAYS.map(|n| format!("v:bay.{n}")));
+    all.extend(BAYS.map(|n| format!("v:hung.{n}")));
     for n in HEADS {
         all.extend([format!("v:medal.{n}"), format!("v:medal.{n}.lit")]);
     }
@@ -175,6 +181,14 @@ impl Chisel {
         for n in 1..=3 {
             states.insert(id(&format!("stone:stone.{n}")), Mood::Bare);
         }
+        // where they lie on the hall is written in units of the start page
+        let relief = |n: &&str| {
+            let (h, of) = (spot("hall")?, table.places.get("hall.at")?);
+            let r = table.places.get(&format!("hall.{n}-relief"))?;
+            let t = table.scale;
+            Some(Spot { at: Rect::new(h.at.x + (r.x - of.x) * t, h.at.y + (r.y - of.y) * t, r.w * t, r.h * t), out: 0.0, ..h })
+        };
+        let solid = ["panel", "field"].map(|n| id(&format!("stone:{n}"))).into_iter().chain(states.keys().copied()).collect();
         let sheet = id(&file_name(folk, "sheet"));
         let plates = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), (s.at.w, s.at.h))).collect();
         Chisel {
@@ -188,6 +202,9 @@ impl Chisel {
             scale: table.scale,
             room: spot("room"),
             hall: spot("hall"),
+            reliefs: BAYS.iter().filter_map(relief).collect(),
+            solid,
+            bubble: id("stone:bubble"),
             walkers: walkers.into_iter().take(2).collect(),
         }
     }
@@ -243,6 +260,13 @@ impl Chisel {
                 Cmd::Picture { pic, at, tint, .. } if self.what.contains_key(pic) => {
                     let here = if inside(held.at, *at) { held } else { Held::default() };
                     self.piece(&mut out, &self.what[pic], *at, *tint, here, k, &loads, if calm { None } else { Some(now) }, &mut next);
+                }
+                // the help has a plate as wide as what it says, and none if it says nothing
+                Cmd::Nine { pic, at, edge, scale, tint, tile } if *pic == self.bubble => {
+                    if let Some((from, to)) = written(&cmds[n + 1..], &out, *at) {
+                        let (x, right) = ((from - 26.0 * k).max(at.x), (to + 26.0 * k).min(at.right()));
+                        self.plain(&mut out, Cmd::Nine { pic: *pic, at: Rect { x, w: right - x, ..*at }, edge: *edge, scale: *scale, tint: *tint, tile: *tile });
+                    }
                 }
                 // it is only there so that it is read
                 Cmd::Picture { pic, at, .. } if self.files.contains_key(pic) && at.w <= 4.0 * k => {}
@@ -385,14 +409,21 @@ impl Chisel {
             let base = foot.map_or(all.bottom() + 40.0 * k, |f| f.y + 14.0 * k);
             // plaster, with the shadow of the lintel on it
             let edge = lintel.bottom();
-            band(out, (edge - 20.0 * k, edge + 40.0 * k), (204.0, 264.0), PLASTER);
-            band(out, (edge + 40.0 * k, base), (264.0, 950.0), PLASTER);
             let c = 84.0 * k * column;
-            let (cap, foot_h) = (76.0 * k * column, 56.0 * k * column);
+            let (cap, foot_h) = (76.0 * k * column, 64.0 * k * column);
+            band(out, (edge - 20.0 * k, edge + 40.0 * k), (204.0, 264.0), PLASTER);
+            band(out, (edge + 40.0 * k, base - foot_h), (264.0, 900.0), PLASTER);
+            band(out, (base - foot_h, base), (900.0, 964.0), PLASTER);
+            for (n, bay) in BAYS.iter().enumerate() {
+                if find(&format!("hung.{bay}")).is_some() {
+                    let wall = Rect::new(left + c, edge, wide - 2.0 * c, base - 14.0 * k - edge);
+                    self.hang(out, covered(rest, &self.solid), wall, n, k, loads);
+                }
+            }
             for (x, from) in [((left, left + c), (0.0, 84.0)), ((right - c, right), (1836.0, 1920.0))] {
                 put(out, x, (edge - 10.0 * k * column, edge + cap), from, (212.0, 298.0), WHITE);
-                put(out, x, (edge + cap, base - foot_h), from, (298.0, 908.0), WHITE);
-                put(out, x, (base - foot_h, base), from, (908.0, 964.0), WHITE);
+                put(out, x, (edge + cap, base - foot_h), from, (298.0, 900.0), WHITE);
+                put(out, x, (base - foot_h, base), from, (900.0, 964.0), WHITE);
             }
             // rather without its upper edge than pressed
             let above = ((lintel.y - all.y) / k).min(62.0);
@@ -410,6 +441,118 @@ impl Chisel {
             }
         }
     }
+
+    /// A relief on the largest free part of a wall, or all three side by side.
+    fn hang(&self, out: &mut List, covered: Vec<Rect>, wall: Rect, first: usize, k: f32, loads: &Loads) {
+        let Some(one) = self.reliefs.get(first) else { return };
+        let (w, h) = (one.at.w / self.scale * k, one.at.h / self.scale * k);
+        let air = 34.0 * k;
+        let covered: Vec<Rect> = covered.into_iter().map(|r| r.grow(air)).collect();
+        // (a wide one is worth more if it takes all three)
+        let Some(free) = largest(wall.inset(Sides::all(air)), &covered, (w, h)) else { return };
+        let gap = 0.24;
+        let size = |n: f32| (free.w / (w * (n + gap * (n - 1.0)))).min(free.h / h).min(1.25);
+        let (all, t) = if self.reliefs.len() == 3 && size(3.0) > 0.72 * size(1.0) { (3, size(3.0)) } else { (1, size(1.0)) };
+        if t < 0.62 {
+            return;
+        }
+        let (w, h) = ((w * t).round(), (h * t).round());
+        let long = w * (all as f32 + gap * (all as f32 - 1.0));
+        let (x, y) = ((free.x + (free.w - long) / 2.0).round(), (free.y + (free.h - h) / 2.0).round());
+        for n in 0..all {
+            let s = if all == 1 { one } else { &self.reliefs[n] };
+            let at = Rect::new((x + n as f32 * w * (1.0 + gap)).round(), y, w, h);
+            // (its shadow comes with it: if it is not read yet, there is none)
+            for (_, there) in loads.get(&s.file).into_iter().flatten() {
+                for (by, dark) in [(22.0, 0.34), (9.0, 0.4)] {
+                    let color = faded([20, 2, 0, 255], dark * there);
+                    out.shape(Shape { at: at.shift(by * 0.8 * k, by * k), fill: color, fill2: color, soft: by * 0.7 * k, ..Shape::default() });
+                }
+            }
+            show(out, loads, s, at, s.part((0.0, 1.0), (0.0, 1.0)), WHITE);
+        }
+    }
+}
+
+/// What lies on the wall, without what is only open over it for a while.
+fn covered(page: &[Cmd], solid: &[Pic]) -> Vec<Rect> {
+    let leaf = id("stone:leaf");
+    let mut out = Vec::new();
+    // clipped to this, moved by so much
+    let mut state = vec![(None::<Rect>, 0.0, 0.0)];
+    for c in page.iter().skip(1) {
+        let (clip, dx, dy) = state[state.len() - 1];
+        match c {
+            Cmd::Push(s) => {
+                let own = s.clip.map(|r| r.shift(dx, dy));
+                let both = match (clip, own) {
+                    (Some(a), Some(b)) => Some(a.cut(&b)),
+                    (a, b) => a.or(b),
+                };
+                state.push((both, dx + s.dx, dy + s.dy));
+            }
+            Cmd::Pop if state.len() > 1 => _ = state.pop(),
+            // the end of this page, or something is open
+            Cmd::Pop => break,
+            Cmd::Nine { pic, .. } if *pic == leaf => break,
+            Cmd::Nine { pic, at, .. } if solid.contains(pic) => {
+                let r = at.shift(dx, dy);
+                let r = clip.map_or(r, |c| c.cut(&r));
+                if !r.is_empty() {
+                    out.push(r);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The free part of a wall where a picture of these proportions gets largest.
+fn largest(wall: Rect, covered: &[Rect], (w, h): (f32, f32)) -> Option<Rect> {
+    let mut best: Option<(f32, f32, Rect)> = None;
+    let from = [wall.x].into_iter().chain(covered.iter().map(|r| r.right())).filter(|x| *x >= wall.x);
+    for x0 in from {
+        let to = [wall.right()].into_iter().chain(covered.iter().map(|r| r.x)).filter(|x| *x <= wall.right() && *x > x0 + w * 0.4);
+        for x1 in to {
+            let mut there: Vec<(f32, f32)> = covered.iter().filter(|r| r.right() > x0 + 0.5 && r.x < x1 - 0.5).map(|r| (r.y, r.bottom())).collect();
+            there.push((wall.bottom(), wall.bottom()));
+            there.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut y = wall.y;
+            for (top, bottom) in there {
+                let r = Rect::new(x0, y, x1 - x0, top.min(wall.bottom()) - y);
+                let (t, area) = ((r.w / w).min(r.h / h).min(1.25), r.w * r.h);
+                if t > 0.0 && best.is_none_or(|b| (t, area) > (b.0, b.1)) {
+                    best = Some((t, area, r));
+                }
+                y = y.max(bottom);
+            }
+        }
+    }
+    best.map(|b| b.2)
+}
+
+/// From where to where there is something on this plate.
+fn written(rest: &[Cmd], list: &List, at: Rect) -> Option<(f32, f32)> {
+    let mut all: Option<(f32, f32)> = None;
+    let mut add = |r: Rect| {
+        if inside(at, r) && r.w < at.w {
+            let (a, b) = all.unwrap_or((f32::MAX, f32::MIN));
+            all = Some((a.min(r.x), b.max(r.right())));
+        }
+    };
+    for c in rest {
+        match c {
+            Cmd::Text { glyphs, .. } | Cmd::Letters { glyphs, .. } => {
+                let of = list.glyphs.get(glyphs.start as usize..glyphs.end as usize).unwrap_or_default();
+                of.iter().for_each(|g| add(Rect::new(g.x, g.y, g.size as f32 * 0.6, 1.0)));
+            }
+            Cmd::Nine { at, .. } | Cmd::Picture { at, .. } => add(*at),
+            Cmd::Shape(s) => add(s.at),
+            _ => {}
+        }
+    }
+    all
 }
 
 /// The painted wall is a little darker than the marble in front of it.
