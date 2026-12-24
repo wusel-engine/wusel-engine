@@ -123,7 +123,9 @@ fn the_land_is_free() {
             assert!(p.y < 0.1 * s.h && p.bottom() <= s.h, "{what}, {name}: {p:?}");
             assert!(((p.x + p.w / 2.0) - s.w / 2.0).abs() < 0.06 * s.w, "{what}, {name}: {p:?}");
             let small = s.h < 600.0 || s.zoom > 1.0 || s.touch;
-            assert!(!looks || p.bottom() < s.h * if small { 0.49 } else { 0.25 }, "{what}, {name}: {p:?}");
+            // (twenty of them need a second line)
+            let most = if small { 0.49 } else if what == "many players" { 0.36 } else { 0.25 };
+            assert!(!looks || p.bottom() < s.h * most, "{what}, {name}: {p:?}");
         }
     }
 }
