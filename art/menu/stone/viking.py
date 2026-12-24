@@ -340,7 +340,7 @@ def gate(x0, x1):
     shingles(x0 - 26, x1 + 26, 60, 194, y + 70, yb - 14, 5, 34)
     block(x0 - 12, x1 + 12, Z(64, y + 62), Z(46, y + 62), y + 48, y + 80, "timber", 6, 1, 2)
     for m, x in ((-1, x0 - 2), (1, x1 + 2)):
-        dragon((x, y + 52, Z(56, y + 52)), m, 20)
+        dragon((x, y + 52, Z(57, y + 52)), m, 18.5)
     a, b = x0 + 40, x1 - 40
     yt = yb - 10
     block(a - 9, b + 9, Z(168, yt), Z(78, yt), yt, yt + 16, "tar", 5, .8, 2)

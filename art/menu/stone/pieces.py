@@ -337,7 +337,7 @@ if __name__ == "__main__":
         T.room(*SIZE)
     else:
         T.gate(58, 614)
-        border = (18, 18, 636, 792)
+        border = (0, 0, 690, 792)
         g = T.green()
         next(g)
         if KIND != "gate":

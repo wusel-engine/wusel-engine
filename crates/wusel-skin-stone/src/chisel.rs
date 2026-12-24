@@ -460,13 +460,15 @@ fn nine(out: &mut List, loads: &Loads, s: &Spot, at: Rect, edge: [f32; 4], px: f
     let k = px.min(grown.w / (e.left + e.right)).min(grown.h / (e.top + e.bottom));
     let xs = [grown.x, (grown.x + e.left * k).round(), (grown.right() - e.right * k).round(), grown.right()];
     let ys = [grown.y, (grown.y + e.top * k).round(), (grown.bottom() - e.bottom * k).round(), grown.bottom()];
-    let us = [0.0, e.left / w, 1.0 - e.right / w, 1.0];
-    let vs = [0.0, e.top / h, 1.0 - e.bottom / h, 1.0];
+    // a small plate is cut out of the stone, not pressed together
+    let middle = |from: f32, to: f32, room: f32, size: f32| (from / size, to.min(from + room / k.max(0.01)) / size);
+    let us = [(0.0, e.left / w), middle(e.left, w - e.right, xs[2] - xs[1], w), (1.0 - e.right / w, 1.0)];
+    let vs = [(0.0, e.top / h), middle(e.top, h - e.bottom, ys[2] - ys[1], h), (1.0 - e.bottom / h, 1.0)];
     for j in 0..3 {
         for i in 0..3 {
             let r = Rect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
             if !r.is_empty() {
-                show(out, loads, s, r, s.part((us[i], us[i + 1]), (vs[j], vs[j + 1])), tint);
+                show(out, loads, s, r, s.part(us[i], vs[j]), tint);
             }
         }
     }

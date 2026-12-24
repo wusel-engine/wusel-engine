@@ -177,4 +177,15 @@ mod tests {
             }
         }
     }
+
+    /// Everybody has to load them, whatever look they like.
+    #[test]
+    fn all_of_it_stays_small() {
+        let of = |f: &Folk| f.plates.len() + f.files.iter().map(|x| x.1.len()).sum::<usize>();
+        for f in &FOLKS {
+            println!("{}: {} KB", f.name, of(f) / 1024);
+        }
+        let all = FOLKS.iter().map(of).sum::<usize>() + MEDALS.1.len() + MARKS.1.len();
+        assert!(all < 8_500_000, "{} KB", all / 1024);
+    }
 }

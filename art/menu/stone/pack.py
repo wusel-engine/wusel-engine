@@ -69,12 +69,14 @@ def sheet(folder, tribe, kinds, lines, quality=80):
         for h, w, name, r, out, im in sorted(all_, key=lambda p: p[:3], reverse=True):
             if x + w > wide:
                 x, y, row = 0, y + row, 0
-            spots.append((x, y, r, im))
+            spots.append((x, y, r, im, name))
             lines.append(f"{to} {name} {x} {y} {w} {h} {out * k:.2f}")
             x, row = x + w + 2, max(row, h + 2)
         out_ = Image.new("RGBA", (wide, y + row))
-        for x, y, r, im in spots:
+        for x, y, r, im, name in spots:
             out_.paste(im.crop(r), (x, y))
+            if name == "row":  # only its line, not the shadow of the piece above it
+                out_.paste((0, 0, 0, 0), (x, y, x + r[2] - r[0], y + (r[3] - r[1]) * 3 // 4))
         save(soft(out_), f"{tribe}-{to}", quality)
     return k
 

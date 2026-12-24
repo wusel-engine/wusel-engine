@@ -200,17 +200,16 @@ def gate(x0, x1):
         q[:, 2] += 15 * (1 - ((p[:, 0] - c) / (R + 40)) ** 2) * (p[:, 2] > Z(top - 20, y))
         return q
     block(c - R - 40, c + R + 40, Z(top, y - 14), Z(top - 46, y - 14), y - 20, y + 60, "travertine", 6, 1.2, 3, warp=arched)
-    # the triangle over it
-    zt, zb = Z(182, y - 4), Z(top - 50, y - 4)
-    mesh("panel", [(c - 150, y - 4, zb), (c + 150, y - 4, zb), (c + 60, y - 4, zt), (c - 60, y - 4, zt)], [(0, 1, 2, 3)], "rust", False)
     for x in (x0 + 34, x1 - 34):
         block(x - 40, x + 40, Z(low + 24, y - 26), Z(low - 4, y - 26), y - 60, y + 20, "marble", 4, .8, 2)
         column(x, 230, low - 4, 23, y - 26, "marble", 56)
     ya = y - 48
-    s0 = 244
+    s0 = 236
+    block(c - 108, c + 108, Z(246, ya + 16), Z(186, ya + 16), ya + 16, y + 60, "rust", 1, .2, .3, 12)
+    block(c - 108, c + 108, Z(242, ya + 2), Z(s0, ya + 2), ya + 2, y + 60, "marble", 2, .4, .8)
     for m in (-1, 1):
-        horse(c - m * 62, s0, ya + 24, 27, m, "clay_", "glaze")
-    column(c, 190, s0, 9, ya + 22, "marble", 18)
+        horse(c - m * 52, s0, ya + 9, 17.5, m, "clay_", "glaze")
+    column(c, 188, s0, 7, ya + 8, "marble", 14)
     # architrave with waves, beam ends, attic
     block(x0 - 4, c - 104, Z(230, ya), Z(192, ya), ya, y + 60, "night", 2, .5, .8, 12)
     block(c + 104, x1 + 4, Z(230, ya), Z(192, ya), ya, y + 60, "night", 2, .5, .8, 12)
