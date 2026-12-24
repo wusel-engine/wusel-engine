@@ -10,37 +10,40 @@ use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order};
 use wusel_net::show::{Live, Past};
 use wusel_s2::commands::Command;
-use wusel_s2::data::Nation;
-use wusel_s2::geometry::{Pt, Size};
+use wusel_s2::data::{MILITARY_SCALE, Nation};
+use wusel_s2::geometry::Size;
 use wusel_s2::ground::{Land, S2Ground, Surface};
 use wusel_s2::settings::{PlayerSetup, Settings};
 
-/// Puts flags all over the place. Where the next one goes depends on all it did before.
-struct Flags(About);
-struct FlagsBrain(u32);
+/// Changes what its soldiers shall do again and again. What comes next depends on all it did
+/// before.
+struct Restless(About);
+struct RestlessBrain(u32);
 
-impl Ai for Flags {
+impl Ai for Restless {
     fn about(&self) -> &About {
         &self.0
     }
     fn begin(&self, _: Seat, _: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
         let known = memory.and_then(|m| m.try_into().ok()).map(u32::from_le_bytes);
-        Box::new(FlagsBrain(known.unwrap_or(1)))
+        Box::new(RestlessBrain(known.unwrap_or(1)))
     }
 }
 
-impl Brain for FlagsBrain {
+impl Brain for RestlessBrain {
     fn think(&mut self, m: &Match) -> Vec<Order> {
         self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345 + m.tick());
-        if self.0 >> 16 & 7 == 0 { vec![flag(self.0 >> 20, self.0 >> 8)] } else { Vec::new() }
+        if self.0 >> 16 & 7 == 0 { vec![order(self.0 >> 20, self.0 >> 8)] } else { Vec::new() }
     }
     fn memory(&self) -> Vec<u8> {
         self.0.to_le_bytes().to_vec()
     }
 }
 
-fn flag(x: u32, y: u32) -> Order {
-    Order::S2(Command::SetFlag { at: Pt::new((x % 64) as u16, (y % 64) as u16) })
+/// (one that nobody ever refuses)
+fn order(x: u32, y: u32) -> Order {
+    let value = |i: usize| ((x.rotate_left(3 * i as u32) ^ y) % (u32::from(MILITARY_SCALE[i]) + 1)) as u8;
+    Order::S2(Command::Military { values: std::array::from_fn(value) })
 }
 
 /// Somebody plays against that.
@@ -55,9 +58,9 @@ impl Table {
     fn new() -> Table {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
-            ai::register(Flags(About {
-                id: "flags".into(),
-                name: "Flags".into(),
+            ai::register(Restless(About {
+                id: "restless".into(),
+                name: "Restless".into(),
                 author: "Test".into(),
                 text: String::new(),
                 tribes: (0..3).map(|number| Tribe { game: GameId::S2, number }).collect(),
@@ -70,7 +73,7 @@ impl Table {
         let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
         let players = [Nation::Romans, Nation::Vikings].map(PlayerSetup::human);
         let mut game: Match = wusel_s2::State::new(Land::S2(land), &players, Settings::default()).unwrap().into();
-        game.set_computer(2, Some(Computer::new("flags", 1)));
+        game.set_computer(2, Some(Computer::new("restless", 1)));
         let crew = Crew::default();
         let past = Past::new(&game, &crew, 4 << 20);
         Table { game, crew, pending: Vec::new(), past }
@@ -127,7 +130,7 @@ fn hash(m: &Match) -> u64 {
 }
 
 fn mine(tick: u32) -> Option<Order> {
-    (tick % 90 == 5).then(|| flag(tick / 3, tick / 7))
+    (tick % 90 == 5).then(|| order(tick / 3, tick / 7))
 }
 
 /// What the match is like after every tick, if it is never turned back.
@@ -173,7 +176,7 @@ fn another_way() {
     for turn in [1500, 8 * stride, 8 * stride + 1] {
         let (then, after) = (turn + 1000, turn + 600);
         let first = played(then + 50, mine);
-        let other = |t: u32| if t <= turn { mine(t) } else { (t % 50 == 0).then(|| flag(t, t / 5)) };
+        let other = |t: u32| if t <= turn { mine(t) } else { (t % 50 == 0).then(|| order(t, t / 5)) };
         let second = played(after + 50, other);
         assert_ne!(first[after as usize], second[after as usize]);
         let mut t = Table::new();
@@ -226,7 +229,7 @@ fn an_order_goes_where_one_looks() {
     // (what is ordered at once waits until the picture is there)
     let (past, live) = t.live();
     past.go(live, 260);
-    t.pending.push((1, flag(9, 9)));
+    t.pending.push((1, order(9, 9)));
     let begin = Instant::now();
     while t.past.is_back() {
         assert!(begin.elapsed().as_secs() < 60, "it never gets there");
@@ -234,7 +237,7 @@ fn an_order_goes_where_one_looks() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!((t.game.tick(), t.past.span(), t.past.take_turned()), (260, (0, 260), Some(260)));
-    assert!(t.pending.contains(&(1, flag(9, 9))));
+    assert!(t.pending.contains(&(1, order(9, 9))));
     t.play(1, |_| None);
     // from now on it counts for nothing, and the other line knows nothing of it
     assert!(t.game.cheats().used());
