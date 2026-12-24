@@ -135,6 +135,7 @@ impl Home {
             Out::Unbind { id, pad } => self.unbind(&id, pad),
             Out::ResetKey(id) => self.reset_key(&id),
             Out::ResetKeys(group) => self.reset_keys(group.as_deref()),
+            Out::TakeKeys => self.take_keys(),
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),

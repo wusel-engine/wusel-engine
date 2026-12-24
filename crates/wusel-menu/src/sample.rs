@@ -454,6 +454,8 @@ pub fn full() -> World {
             changed: n % 8 == 1,
             only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
+            common: n % 14 > 9,
+            others: (n == 5).then(|| "IV".into()),
         }
     };
     let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), state };
@@ -511,6 +513,7 @@ pub fn full() -> World {
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
         controls: (0..42).map(control).collect(),
+        other_keys: true,
         online: Online {
             rooms: (0..14).map(room).collect(),
             friends: vec![

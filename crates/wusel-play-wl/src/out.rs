@@ -17,6 +17,8 @@ pub enum Out {
     Pause(bool),
     /// Times the normal speed.
     Speed(f32),
+    /// The next minute passes at once.
+    SkipMinute,
     /// Under a name that fits; the client makes one up.
     Save,
     /// The game saved last.
