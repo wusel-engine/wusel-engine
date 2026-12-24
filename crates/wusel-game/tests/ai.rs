@@ -585,10 +585,9 @@ fn sturdy_computers_go_on() {
     for map in maps {
         let after = &after;
         let (a, b) = std::thread::scope(|s| {
-            let a = s.spawn(move || after(map, false));
-            (after(map, true), a.join().unwrap())
+            let b = s.spawn(move || after(map, true));
+            (after(map, false), b.join().unwrap())
         });
-        let (a, b) = (b, a);
         eprintln!("{map}: (land, buildings) original {a:?}, sturdy {b:?}");
         original += a.iter().map(|x| x.0).sum::<usize>();
         sturdy += b.iter().map(|x| x.0).sum::<usize>();

@@ -95,6 +95,10 @@ fn maya02_raiders_attack() {
                     }
                 }
             }
+            // they are there
+            if ship_seen && best <= 20 {
+                break;
+            }
         }
     }
     eprintln!("first squad {first:?}, closest approach {best}, ship order {ship_seen}");

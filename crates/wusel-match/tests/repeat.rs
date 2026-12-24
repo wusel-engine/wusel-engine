@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Real maps of every game, several times side by side: everybody begins, and as well as on the
-//! map itself. A game without files is skipped. `WUSEL_ALL_MAPS=1`: every map there is.
+//! map itself. A game without files is skipped. `WUSEL_DEEP=1`: every map there is.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Once};
@@ -83,7 +83,7 @@ fn first_house(m: &Match, player: u8) -> Option<Node> {
 }
 
 fn all() -> bool {
-    std::env::var_os("WUSEL_ALL_MAPS").is_some()
+    std::env::var_os("WUSEL_DEEP").is_some()
 }
 
 /// Begins the map and the repeated map. What is wrong with it.
@@ -140,7 +140,7 @@ fn try_out(game: GameId, path: &PathBuf, (across, down, mirrored): (u16, u16, bo
 fn everywhere(game: GameId, how: &[(u16, u16, bool)]) {
     let (book, maps) = (book(), maps(game));
     // (a few of all sizes, else)
-    let step = if all() { 1 } else { (maps.len() / 5).max(1) };
+    let step = if all() { 1 } else { maps.len().div_ceil(5).max(1) };
     let maps: Vec<&PathBuf> = maps.iter().step_by(step).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
