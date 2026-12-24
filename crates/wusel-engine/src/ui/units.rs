@@ -150,12 +150,7 @@ impl Ui {
                 continue;
             };
             let Kind::Settler(s) = &e.kind else { continue };
-            let max = g.full_hp(e.owner, e.tribe, s.stype).max(1) as i64;
-            let hp = if e.health <= 0 {
-                max
-            } else {
-                (e.health as i64).min(max)
-            };
+            let (hp, max) = g.settler_hp(id).map_or((1, 1), |(hp, max)| (i64::from(hp), i64::from(max)));
             let x = per.entry(s.stype).or_default();
             x.0 += 1;
             x.1 += hp;

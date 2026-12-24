@@ -472,6 +472,33 @@ impl Ui {
         }
     }
 
+    /// The graphics page as the History Edition has it: no choice of a
+    /// resolution, both engines fixed to the only (hardware) mode, texture
+    /// quality and filtering.
+    fn fill_original_graphics(&mut self) {
+        for (id, text) in [
+            (1161, 898),
+            (1162, 1724),
+            (1177, 903),
+            (1157, 899),
+            (1156, 897),
+            (1158, 900),
+            (1159, 1724),
+            (1164, 896),
+        ] {
+            let t = self.text_id(text);
+            self.set_text(36, id, t);
+        }
+        for id in [1152, 1153, 1154, 1155, 1165, 1166, 1167, 1163, 1172, 1160, 1170] {
+            self.set_hidden(36, id, true);
+        }
+        self.set_pressed(36, 1173, true);
+        self.set_pressed(36, 1171, true);
+        if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
+            self.set_pressed(36, 1169, true);
+        }
+    }
+
     /// The overview below the side panel.
     fn fill_overview(&mut self, g: &Game, s: &Stats, player: u8) {
         use wusel_game::ids::good;
@@ -2139,33 +2166,31 @@ impl Ui {
         }
         match c {
             36 => {
-                // History Edition graphics page: no resolution choice, both
-                // engines fixed to the only (hardware) mode, texture quality
-                // and filtering
-                for (id, text) in [
-                    (1161, 898),
-                    (1162, 1724),
-                    (1177, 903),
-                    (1157, 899),
-                    (1156, 897),
-                    (1158, 900),
-                    (1159, 1724),
-                    (1164, 896),
-                ] {
-                    let t = self.text_id(text);
-                    self.set_text(36, id, t);
-                }
-                for id in [1152, 1153, 1154, 1155, 1165, 1166, 1167, 1163, 1172, 1160, 1170] {
-                    self.set_hidden(36, id, true);
-                }
-                self.set_pressed(36, 1173, true);
-                self.set_pressed(36, 1171, true);
-                if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
-                    self.set_pressed(36, 1169, true);
+                let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y));
+                if crate::options::may_change_pictures() {
+                    // What the page was made for (size of the screen, two
+                    // engines, filtering) there is nothing to choose of: what
+                    // there is instead.
+                    for k in &cont.controls {
+                        self.set_hidden(36, k.id, true);
+                    }
+                    let mut top = y + 100.0;
+                    for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
+                        let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
+                        let v = crate::options::value(key);
+                        let shown = match act {
+                            Local::Fine => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
+                            _ => crate::options::label(o, v),
+                        };
+                        let text = format!("{}: {shown}", tr!(&o.name_key()));
+                        self.extras.push(Extra::local([x, top, 176.0, 26.0], text, act));
+                        top += 30.0;
+                    }
+                } else {
+                    self.fill_original_graphics();
                 }
                 if crate::options::may_switch_pictures() {
-                    let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 32.0);
-                    self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
+                    self.extras.push(Extra::local([x, y + 32.0, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
                 self.settings_button(36, 62.0);
             }

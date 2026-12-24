@@ -17,7 +17,7 @@ use wusel_looks::guise::Guise;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, Folders, PadStyle, Places};
 use wusel_play_wl::table as play;
-use wusel_play_wl::{self as wl, Beside, Who};
+use wusel_play_wl::{self as wl, Beside, MapLook, Who};
 use wusel_players::marks::Mark;
 use wusel_sound::speaker::Settings as Levels;
 use wusel_sound::wl::{Speaker, Wanted, pieces};
@@ -49,11 +49,18 @@ pub(crate) fn open(
     let own = files::widelands_with(m.scenario()).map_err(|e| anyhow!(e))?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let others = Folders { two: files::folder(GameId::S2), three: files::folder(GameId::S3), four: files::folder(GameId::S4) };
-    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others };
+    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others, map: map_look(m, state.ground.size.count()) };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
     let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
     table.input.set_phone(crate::touch::is_phone());
     Ok(table)
+}
+
+/// On a map of Settlers II: what it looks like with that game's pictures.
+fn map_look(m: &Match, nodes: usize) -> Option<MapLook> {
+    let scenery = m.scenery();
+    let triangles = scenery.triangles(nodes)?.to_vec();
+    Some(MapLook { landscape: scenery.landscape(), triangles, objects: scenery.objects().collect() })
 }
 
 impl Land for play::Table {
@@ -423,6 +430,7 @@ fn options() -> wl::Options {
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
+        sharpen: crate::options::sharpen(),
         pointer_size: crate::cursor::percent() as f32 / 100.0,
         ..wl::Options::vanilla()
     }

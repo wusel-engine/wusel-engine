@@ -510,6 +510,7 @@ mod forms {
         s.changes.insert(GameId::S4, wusel_match::Changes([("b".to_string(), 2)].into()));
         s.mission = Some(("c".into(), "1".into()));
         s.wl = Some(WlGame::default());
+        s.rules = Some(GameId::Wl);
         s
     }
 

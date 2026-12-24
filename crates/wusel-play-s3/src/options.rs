@@ -43,6 +43,8 @@ pub struct Options {
     pub zoom: (f32, f32),
     /// Mouse wheel, stick and fingers zoom.
     pub free_zoom: bool,
+    /// How much sharper the land is drawn, in percent.
+    pub sharpen: i32,
     pub drag: Drag,
     /// The view moves while the pointer is at the edge of the view. Players can
     /// switch it in the game's own settings, too.
@@ -91,6 +93,7 @@ impl Options {
             ui_scale: None,
             zoom: (1.0, 1.0),
             free_zoom: false,
+            sharpen: 0,
             drag: Drag::View,
             edge_scroll: true,
             scroll_speed: 50,
@@ -115,6 +118,7 @@ impl Options {
             ui: wusel_ui_s3::Options::plus(),
             zoom: (0.125, 3.0),
             free_zoom: true,
+            sharpen: 0,
             more_keys: true,
             numbers: Numbers::Alike,
             button_hints: true,

@@ -688,6 +688,15 @@ impl Game {
         self.recompute_strength();
     }
 
+    /// Hit points of a settler and how many he can have, `None` for everything else. Specialists
+    /// and workers have none of their own before somebody hurts them: they are well.
+    pub fn settler_hp(&self, id: Id) -> Option<(i32, i32)> {
+        let e = self.entities.get(id)?;
+        let Kind::Settler(s) = &e.kind else { return None };
+        let max = self.full_hp(e.owner, e.tribe, s.stype).max(1);
+        Some((if e.health <= 0 { max } else { e.health.min(max) }, max))
+    }
+
     pub fn door_max_hp(&self) -> i32 {
         self.rules()
             .config

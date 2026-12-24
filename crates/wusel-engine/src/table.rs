@@ -648,7 +648,7 @@ impl Play {
     }
 
     /// The match is somewhere else in time.
-    fn jumped(&mut self) {
+    pub(crate) fn jumped(&mut self) {
         self.acc = 0.0;
         self.table.reset(self.session.running());
     }

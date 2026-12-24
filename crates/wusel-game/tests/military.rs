@@ -489,6 +489,150 @@ fn group_move_spreads_on_every_other_cell() {
     assert!(arrived >= 6, "units at their slots: {at:?} vs {slots:?}");
 }
 
+/// Where somebody is drawn at the end of a tick, in fields.
+fn drawn(g: &Game, id: Id) -> [f64; 2] {
+    let e = g.entities.get(id).unwrap();
+    let (from, start, ticks) = match &e.kind {
+        Kind::Settler(s) => (s.from, s.step_start, s.step_ticks),
+        Kind::Vehicle(v) => (v.from, v.step_start, v.step_ticks),
+        _ => panic!("neither a settler nor a vehicle"),
+    };
+    let t = ((g.tick as f64 - start as f64) / ticks.max(1) as f64).clamp(0.0, 1.0);
+    let part = |a: i32, b: i32| a as f64 + (b - a) as f64 * t;
+    [part(from.x, e.pos.x), part(from.y, e.pos.y)]
+}
+
+/// Sends `ids` once (`every` 0) or again every `every` ticks. For each of them: the fields
+/// walked in the first 150 ticks, and the tick in which `to` is `near`. Nobody may be drawn
+/// further along than a step allows.
+fn sent_again(g: &Game, ids: &[Id], to: Pos, near: i32, every: u32, order: &dyn Fn(Pos) -> Command) -> Vec<(i32, u32)> {
+    const LONGEST: u32 = 1200;
+    let mut g = g.clone();
+    let fastest = |g: &Game, id: Id| match &g.entities.get(id).unwrap().kind {
+        Kind::Settler(s) => g.numbers().step_ticks(s.stype, true) as f64,
+        Kind::Vehicle(v) => g.numbers().vehicle_step[v.vtype as usize] as f64,
+        _ => unreachable!(),
+    };
+    let mut at: Vec<([f64; 2], Pos)> = ids.iter().map(|&id| (drawn(&g, id), g.entities.get(id).unwrap().pos)).collect();
+    let mut made = vec![(0, LONGEST); ids.len()];
+    for t in 0..LONGEST {
+        // (now to the field itself, now to the one beside it)
+        let orders: Vec<(u8, Command)> = match t {
+            0 => vec![(1, order(to))],
+            t if every > 0 && t % every == 0 => vec![(1, order(to.offset((t / every % 2) as i32, 0)))],
+            _ => Vec::new(),
+        };
+        g.step(&orders);
+        for ((at, made), &id) in at.iter_mut().zip(&mut made).zip(ids) {
+            let now = drawn(&g, id);
+            let way = (now[0] - at.0[0]).abs().max((now[1] - at.0[1]).abs());
+            assert!(way <= 1.0 / fastest(&g, id) + 1e-6, "{id} jumps {way} fields at tick {t} (order every {every})");
+            let pos = g.entities.get(id).unwrap().pos;
+            if t < 150 {
+                made.0 += pos.dist(at.1);
+            }
+            if made.1 == LONGEST && pos.dist(to) <= near {
+                made.1 = t;
+            }
+            *at = (now, pos);
+        }
+        if t >= 150 && made.iter().all(|m| m.1 < LONGEST) {
+            break;
+        }
+    }
+    made
+}
+
+/// The means of what [`sent_again`] tells.
+fn means(made: &[(i32, u32)]) -> (f64, f64) {
+    let n = made.len() as f64;
+    (made.iter().map(|m| m.0 as f64).sum::<f64>() / n, made.iter().map(|m| m.1 as f64).sum::<f64>() / n)
+}
+
+/// An open field 32 fields away that can be walked to.
+fn far_from(g: &Game, a: Pos) -> Pos {
+    let sector = g.tiling().sector(&g.world, a);
+    let far = [(32, 0), (-32, 0), (0, 32), (0, -32), (32, 32), (-32, -32)].map(|(x, y)| a.offset(x, y));
+    let to = far.into_iter().find(|&p| g.world.inside(p) && g.tiling().sector(&g.world, p) == sector);
+    open_cell(g, to.expect("a way of 32 fields"))
+}
+
+#[test]
+fn orders_again_and_again_make_nobody_faster_or_slower() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let a = open_cell(&g, g.players[0].start);
+    let to = far_from(&g, a);
+    clear_units_near(&mut g, a, 40);
+    // everybody alone, so that nobody has to look for a way round the others
+    let alone = |put: &dyn Fn(&mut Game) -> Vec<Id>, kind| {
+        let mut g = g.clone();
+        let ids = put(&mut g);
+        run(&mut g, 60);
+        (g, ids, kind)
+    };
+    let mut groups = vec![alone(&|g| [29, 29, 31, 29, 30, 29, 31, 29].map(|t| spawn(g, 1, t, a)).to_vec(), 0)];
+    groups.extend([29, 32, 35, 44, 45].map(|t| alone(&|g| vec![spawn(g, 1, t, a)], 0)));
+    groups.extend([47, 48, 49].map(|t| {
+        alone(
+            &|g| {
+                let p = g.free_cell_near(a).unwrap();
+                vec![g.spawn_settler(1, t, p).unwrap()]
+            },
+            1,
+        )
+    }));
+    let machine = wusel_game::vehicle::vt::WARMACHINE;
+    groups.push(alone(&|g| vec![g.add_vehicle(1, machine, a.offset(6, 6), 0).expect("room")], 2));
+    // (everybody first, then what went wrong: which of them says why)
+    let mut wrong = Vec::new();
+    for (g, ids, kind) in groups {
+        let order = |to: Pos| match (ids.clone(), kind) {
+            (ids, 0) => Command::MoveUnits { player: 1, ids, to, flags: 0 },
+            (ids, 1) => Command::MoveSpecialists { player: 1, ids, to },
+            (ids, _) => Command::MoveVehicles { player: 1, ids, to },
+        };
+        let near = if ids.len() > 1 { 6 } else { 4 };
+        let once = means(&sent_again(&g, &ids, to, near, 0, &order));
+        assert!(once.0 > 8.0, "they went {} fields", once.0);
+        for every in [1, 2, 3, 5, 11] {
+            let again = means(&sent_again(&g, &ids, to, near, every, &order));
+            // (there is more than one shortest way: which of them it is may depend on the order)
+            let line = format!("{ids:?} every {every}: fields in 150 ticks {} {}, there at {} {}", once.0, again.0, once.1, again.1);
+            println!("{line}");
+            if (again.0 - once.0).abs() > 1.5 || (again.1 - once.1).abs() > once.1 * 0.1 {
+                wrong.push(line);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Somebody in the middle of a crowd that stands, and a crowd that is sent away as a whole.
+#[test]
+fn orders_again_and_again_in_a_crowd() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let a = open_cell(&g, g.players[0].start);
+    let to = far_from(&g, a);
+    clear_units_near(&mut g, a, 40);
+    let crowd: Vec<Id> = (0..60).map(|i| spawn(&mut g, 1, if i % 3 == 0 { 32 } else { 29 }, a)).collect();
+    run(&mut g, 60);
+    let mut wrong = Vec::new();
+    for (name, ids) in [("the first", &crowd[..1]), ("the fourth", &crowd[3..4]), ("twelve", &crowd[..12]), ("everybody", &crowd[..])] {
+        let order = |to: Pos| Command::MoveUnits { player: 1, ids: ids.to_vec(), to, flags: 0 };
+        let near = if ids.len() > 1 { 12 } else { 4 };
+        let once = means(&sent_again(&g, ids, to, near, 0, &order));
+        for every in [1, 3, 11] {
+            let again = means(&sent_again(&g, ids, to, near, every, &order));
+            let line = format!("{name} every {every}: fields in 150 ticks {:.1} {:.1}, there at {:.0} {:.0}", once.0, again.0, once.1, again.1);
+            println!("{line}");
+            if again.1 > once.1 * 1.25 || again.1 < once.1 * 0.85 {
+                wrong.push(line);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn defeat_and_victory() {
     let Some(mut g) = game(ISSOS) else { return };

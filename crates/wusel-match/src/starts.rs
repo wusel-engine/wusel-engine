@@ -128,13 +128,21 @@ fn home(game: GameId) -> Home {
 impl Spots {
     /// Looks at the whole land once.
     pub fn of(map: &MapData, book: &Rulebook) -> Result<Spots, String> {
-        let setup = Setup::for_map(map, "", "", Vec::new())?;
+        Spots::with_rules(map, map.game(), book)
+    }
+
+    /// The same for a match with the rules of another game ([`Setup::rules`]).
+    pub fn with_rules(map: &MapData, rules: GameId, book: &Rulebook) -> Result<Spots, String> {
+        let mut setup = Setup::for_map(map, "", "", Vec::new())?;
+        setup.set_rules(rules);
         Spots::of_land(map, &setup.empty_land(map, book)?)
     }
 
     /// The same if [`Setup::empty_land`] has been made already.
     pub fn of_land(map: &MapData, land: &crate::Match) -> Result<Spots, String> {
-        let (game, land) = (map.game(), look::all(land));
+        let own = look::starts(map, land)?;
+        let game = if matches!(land.part, crate::Part::Wl(_)) { GameId::Wl } else { map.game() };
+        let land = look::all(land);
         let wraps = matches!(game, GameId::S1 | GameId::S2 | GameId::Wl);
         let home = home(game);
         let sites = look::Sums::new(&land, wraps, has::SITE);
@@ -151,7 +159,7 @@ impl Spots {
             wraps,
             room: room.collect(),
             worth: look::worth(&land, wraps, home.reach),
-            own: look::starts(map)?,
+            own,
         })
     }
 

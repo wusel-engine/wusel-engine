@@ -160,39 +160,40 @@ fn big_selection_orders_all_units() {
 
 #[test]
 fn settler_limit_rises() {
+    let count = |g: &Game| g.entities.iter().filter(|e| e.owner == 1 && e.alive && matches!(e.kind, Kind::Settler(_))).count();
     // a residence stops releasing carriers at the limit
-    let released = |tweaks: Tweaks| -> Option<usize> {
-        let mut g = game("Map/Campaign/roman01.map", tweaks)?;
-        let count = |g: &Game| {
-            g.entities.iter().filter(|e| e.owner == 1 && e.alive && matches!(e.kind, Kind::Settler(_))).count()
-        };
+    let released = |settler_limit: u8, there: usize| -> Option<usize> {
+        let mut g = game("Map/Campaign/roman01.map", Tweaks { settler_limit, ..Tweaks::default() })?;
         let home = place(&mut g, "RESIDENCESMALL");
-        // fill up to just below the original limit with carriers
+        // that many settlers are there already
+        let cells = (0..g.world.h).flat_map(|y| (0..g.world.w).map(move |x| Pos::new(x, y)));
+        let mut free: Vec<Pos> = cells.filter(|&p| g.world.free(p)).collect();
         let start = g.players[0].start;
-        let mut at = 0;
-        while count(&g) < 2495 {
-            let e = Spiral::get().entries[at];
-            at += 1;
-            let p = start.offset(e.dx as i32, e.dy as i32);
-            if g.world.inside(p) && g.world.free(p) {
-                g.spawn_settler(1, 1, p);
+        free.sort_by_key(|p| p.dist(start));
+        // (not at the door of the residence)
+        for p in free.into_iter().skip(200) {
+            if count(&g) >= there {
+                break;
             }
+            g.spawn_settler(1, 1, p);
         }
-        assert!(g.entities.building(home).is_some());
+        assert!(count(&g) >= there && g.entities.building(home).is_some());
         for _ in 0..57 * 12 {
             g.step(&[]);
         }
         Some(count(&g))
     };
-    let Some(vanilla) = released(Tweaks::default()) else {
+    let Some(vanilla) = released(0, 2495) else {
         return;
     };
-    let more = released(Tweaks { settler_limit: 1, ..Tweaks::default() }).unwrap();
-    eprintln!("settlers: original {vanilla}, twice the limit {more}");
+    let more = released(1, 2495).unwrap();
+    // beyond four times the original's
+    let none = released(3, 10_000).unwrap();
+    eprintln!("settlers: original {vanilla}, twice the limit {more}, no limit {none}");
     assert!(vanilla <= 2500, "{vanilla}");
     assert!(more > vanilla && more <= 2505, "{more}");
+    assert!(none > 10_000 && none <= 10_010, "{none}");
 }
-
 
 /// Carriers fill a path that goes round in a ring, each on their way to a place
 /// further on: how many steps they make in a minute.

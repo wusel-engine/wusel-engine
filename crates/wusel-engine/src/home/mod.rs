@@ -955,8 +955,8 @@ impl Home {
             return false;
         }
         self.shown = Some((setup.clone(), room.chat().len()));
-        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat) {
-            // (more people have come, and the land has grown)
+        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat || s.rules() != setup.rules()) {
+            // (more people have come, and the land has grown; or other tribes are to play)
             self.menu.forget_land();
         }
         let w = &mut self.menu.world;

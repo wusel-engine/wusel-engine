@@ -227,7 +227,7 @@ impl Game {
                 0 => {}
                 // Whoever stands there goes a step aside, or he is run over.
                 somebody => {
-                    self.push_aside(somebody, at);
+                    self.push_at_once(somebody, at);
                     if self.world.map_obj[i] == somebody && self.entities.settler(somebody).is_some() {
                         self.remove_from_map(somebody);
                     }
@@ -378,9 +378,9 @@ impl Game {
 
     /// Health of a soldier in thousandths, `None` if he is gone. Whoever lives has at least one.
     pub fn health_share(&self, id: Id) -> Option<u32> {
-        let e = self.entities.get(id).filter(|e| e.alive)?;
-        let full = self.full_hp(e.owner, e.tribe, self.entities.settler(id)?.stype).max(1);
-        Some((e.health.max(1) * 1000 / full).clamp(1, 1000) as u32)
+        self.entities.get(id).filter(|e| e.alive)?;
+        let (hp, full) = self.settler_hp(id)?;
+        Some((hp * 1000 / full).clamp(1, 1000) as u32)
     }
 
     /// Somebody has so much health now; 0: he falls. `by`: who did it, if a guest did.
