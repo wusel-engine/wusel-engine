@@ -196,7 +196,8 @@ impl Menu {
             }
             lines.push(e);
         }
-        p = p.with(if p.parts.is_empty() { "main" } else { "rules" }, Body::Options(lines.into()));
+        let place = if p.parts.is_empty() { "main" } else { "rules" };
+        p = p.with(place, Body::Options(lines.into()));
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let (across, down) = (self.times("tiles_across"), self.times("tiles_down"));
         let mut facts: Vec<String> = self.state(&w.state, "generating").into_iter().collect();

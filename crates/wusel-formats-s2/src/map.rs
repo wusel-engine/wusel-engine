@@ -18,8 +18,9 @@ const MAX_PLAYERS: usize = 7;
 const MOST_ON_LAND: u8 = 249;
 const AREAS: usize = 250;
 const LAYERS: usize = 14;
-/// Larger maps than this are refused as damaged.
-const MAX_SIZE: u16 = 2048;
+/// Larger maps than this are refused as damaged: beyond it there are no numbers
+/// for places.
+const MAX_SIZE: u16 = i16::MAX as u16;
 /// Set in the first terrain layer where a harbour can be built.
 const HARBOR: u8 = 0x40;
 

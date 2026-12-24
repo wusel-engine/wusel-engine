@@ -76,8 +76,8 @@ fn steps(dx: i32, dy: i32) -> i32 {
     dy + (dx - dy).max(0) / 2
 }
 
-/// Largest map side in nodes.
-pub const MAX_SIZE: u16 = 1024;
+/// Largest map side in nodes: as far as numbers for places go, with room for the sums of two.
+pub const MAX_SIZE: u16 = i16::MAX as u16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Size {
