@@ -456,6 +456,7 @@ pub mod arena;
 pub mod battle;
 pub mod building;
 pub mod command;
+mod crowd;
 pub mod data;
 pub mod economy;
 pub mod fog;

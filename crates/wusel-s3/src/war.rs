@@ -199,6 +199,11 @@ impl World<'_> {
         self.movable_at(p).filter(|m| self.is_target(m) && !self.same_team(m.player, player))
     }
 
+    /// `false`: there is no enemy of `player` up to `radius` tiles away, no need to look.
+    fn may_see_enemies(&self, from: Pos, radius: i32, player: u8) -> bool {
+        self.s.crowd.may_have(from, radius, |p| !self.same_team(p, player))
+    }
+
     /// Somebody made a step or `appears`: enemies who can see each other
     /// become alert.
     pub(crate) fn seen(&mut self, id: MovableId, appears: bool) {
@@ -210,6 +215,7 @@ impl World<'_> {
         let ring = |sight: i32| if appears { (1, sight) } else { (sight - 1, sight - 1) };
         let (min, max) = ring(self.s.numbers.soldier_sight);
         let mut found = false;
+        let max = if self.may_see_enemies(at, max, player) { max } else { 0 };
         for p in rings(at, min, max) {
             let Some(enemy) = self.enemy_at(p, player).map(|m| m.id) else { continue };
             if is_seen {
@@ -254,6 +260,7 @@ impl World<'_> {
         let hidden = |m: &Movable| {
             bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team) || !guests && self.s.is_guest(m.player)
         };
+        let max = if self.may_see_enemies(from, max, player) { max } else { 0 };
         rings(from, min.max(1), max)
             .find_map(|p| self.enemy_at(p, player).filter(|m| !hidden(m)))
             .map(|m| Target::Movable(m.id))

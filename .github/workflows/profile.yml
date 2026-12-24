@@ -34,16 +34,17 @@ jobs:
           one() { # <name> <game> <players> <ticks before> <ticks measured> <size>
             n=$1; shift
             timeout 600 perf record -q -e cpu-clock -F 499 --call-graph fp -o $n.data target/release/examples/crowd table "$@" $n.state > out/$n.txt 2>&1
-            perf report -i $n.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.self
-            perf report -i $n.data --children -g none --percent-limit 0.7 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.all
+            perf report --comm crowd --no-inline -i $n.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.self
+            perf report --comm crowd --no-inline -i $n.data --children -g none --percent-limit 0.7 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.all
           }
-          one s3 s3 100 1500 500 1024 &
+          one s3 s3 250 1000 300 1024 &
           one s2 s2 250 1500 500 1024 &
+          one s1 s1 250 1500 500 1024 &
           wait; ls -la out
       - run: |
           for g in settlers_1 settlers_2 settlers_3; do
-            (WUSEL_LONG=3 timeout 900 target/release/deps/threads-* $g --nocapture > out/threads-$g.txt 2>&1; echo "$g: $?" >> out/threads.txt) &
-          done; wait; cat out/threads.txt
+            (WUSEL_LONG=3 timeout 900 cargo test --release -p wusel-match --test threads -- $g --nocapture > out/threads-$g.txt 2>&1; echo "$g: $?" >> out/threads.txt) &
+          done; wait; cat out/threads.txt; tail -n 4 out/threads-*.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: profile, path: out, retention-days: 2 }

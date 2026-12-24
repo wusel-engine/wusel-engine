@@ -98,8 +98,8 @@ pub struct Partition {
     sum: (i64, i64),
     pub settings: Settings,
     /// By good and [`goods::OfferPriority`].
-    offers: Vec<[Vec<Key>; 2]>,
-    requests: Vec<Queues>,
+    offers: Pieces<[Vec<Key>; 2], 1>,
+    requests: Pieces<Queues, 1>,
     /// People without work, in the order they came.
     pub(crate) bearers: Vec<MovableId>,
     pub(crate) workers: Vec<MovableId>,
@@ -116,7 +116,9 @@ impl Partition {
     /// Saved by a version without the goods of the peoples from The Settlers IV.
     pub(crate) fn add_goods(&mut self) {
         self.settings.add_goods();
-        self.offers.resize(Good::DROPPABLE, [Vec::new(), Vec::new()]);
+        while self.offers.len() < Good::DROPPABLE {
+            self.offers.push([Vec::new(), Vec::new()]);
+        }
         for good in Good::droppable().iter().skip(self.requests.len()) {
             let users = self.settings.distribution(*good).map(|s| s.iter().map(|(k, _)| k));
             self.requests.push(Queues::new(users));
@@ -129,7 +131,7 @@ impl Partition {
             player,
             tiles: 0,
             sum: (0, 0),
-            offers: vec![[Vec::new(), Vec::new()]; Good::DROPPABLE],
+            offers: Pieces::of([Vec::new(), Vec::new()], Good::DROPPABLE),
             requests: Good::droppable().iter().map(queues).collect(),
             settings,
             bearers: Vec::new(),

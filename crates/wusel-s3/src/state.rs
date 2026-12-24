@@ -14,13 +14,14 @@ use crate::save_layout;
 use crate::arena::{Arena, BuildingId, MovableId, PartitionId};
 use crate::building::{Building, Part};
 use crate::command::{Command, CommandError};
+use crate::crowd::Crowd;
 use crate::data;
 use crate::economy::Economy;
 use crate::economy::settings::Settings;
 use crate::fog::Fog;
 use crate::geo::Pos;
 use crate::goals::{self, Goals};
-use crate::ground::Ground;
+use crate::ground::{Ground, Standing};
 use crate::history::History;
 use crate::kinds::{MovableKind, People};
 use crate::land::S3Ground;
@@ -29,7 +30,6 @@ use crate::movable::{self, Movable};
 use crate::notify::{Fight, Notice};
 use crate::numbers::Numbers;
 use crate::objects::Objects;
-use crate::path::PathFinder;
 use crate::player::{MAX_PLAYERS, Player};
 use crate::rng::Rng;
 use crate::read::Reader;
@@ -128,8 +128,9 @@ pub struct State {
     /// Changes when towers begin or cease to hold land, for the match.
     #[serde(skip)]
     pub(crate) guard_changes: u32,
+    /// Who stands where, roughly.
     #[serde(skip)]
-    pub(crate) finder: PathFinder,
+    pub(crate) crowd: Crowd,
     /// The building on every tile, its number + 1.
     #[serde(skip)]
     sites: Pieces<u32>,
@@ -199,7 +200,7 @@ impl State {
             history: History::default(),
             notices: Vec::new(),
             guard_changes: 0,
-            finder: PathFinder::default(),
+            crowd: Crowd::new(size),
             sites: Pieces::of(0, tiles),
         }
     }
@@ -532,6 +533,13 @@ impl World<'_> {
             let area: Vec<Pos> = b.data().area_at(b.pos).collect();
             for p in area {
                 self.set_building_at(p, Some(id));
+            }
+        }
+        self.s.crowd = Crowd::new(self.s.size);
+        for id in self.s.movables.ids::<MovableId>() {
+            let Some((p, player)) = self.s.movables.get(id).map(|m| (m.pos, m.player)) else { continue };
+            if self.g.standing(p) == Standing::Own(id) {
+                self.s.crowd.enter(p, player);
             }
         }
         let saved = std::mem::replace(&mut self.s.trees, movable::tree_shapes());

@@ -377,7 +377,7 @@ impl World<'_> {
         new.tiles += old.tiles;
         new.sum = (new.sum.0 + old.sum.0, new.sum.1 + old.sum.1);
         new.settings.professions.join(&old.settings.professions);
-        for (new, old) in new.offers.iter_mut().zip(&mut old.offers) {
+        for (new, old) in new.offers.iter_mut().zip(old.offers.iter_mut()) {
             for (new, old) in new.iter_mut().zip(old) {
                 for &k in old.iter() {
                     if let Some(o) = e.offers.get_mut(k) {
@@ -387,7 +387,7 @@ impl World<'_> {
                 new.append(old);
             }
         }
-        for queues in &mut old.requests {
+        for queues in old.requests.iter_mut() {
             for key in queues.take(|_| true) {
                 if let Some(r) = e.requests.get_mut(key) {
                     r.home = Some(into);

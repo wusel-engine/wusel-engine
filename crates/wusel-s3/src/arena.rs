@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::ops::{Index, IndexMut};
+use std::sync::Arc;
 use wusel_threads::pieces::Pieces;
 
 /// A number that names a thing in an [`Arena`].
@@ -43,28 +44,29 @@ impl Id for BuildingId {
     }
 }
 
-/// Things in the order they were made. Numbers are never used twice.
+/// Things in the order they were made. Numbers are never used twice. Copies share the things
+/// until one of them changes there.
 #[derive(Clone, Debug)]
 pub struct Arena<T> {
-    items: Vec<Option<Box<T>>>,
+    items: Pieces<Option<Arc<T>>, 64>,
     count: u32,
 }
-wusel_layout::nameless!(Arena { items, count });
+wusel_layout::nameless!(Arena: Clone { items, count });
 
 impl<T> Default for Arena<T> {
     fn default() -> Self {
-        Arena { items: Vec::new(), count: 0 }
+        Arena { items: Pieces::default(), count: 0 }
     }
 }
 
-impl<T> Arena<T> {
+impl<T: Clone> Arena<T> {
     /// The number the next thing will get.
     pub fn next(&self) -> u32 {
         self.items.len() as u32
     }
 
     pub fn add(&mut self, item: T) -> u32 {
-        self.items.push(Some(Box::new(item)));
+        self.items.push(Some(Arc::new(item)));
         self.count += 1;
         self.next() - 1
     }
@@ -74,19 +76,19 @@ impl<T> Arena<T> {
     }
 
     pub fn get_mut<I: Id>(&mut self, id: I) -> Option<&mut T> {
-        self.items.get_mut(id.number() as usize)?.as_deref_mut()
+        self.items.get_mut(id.number() as usize)?.as_mut().map(Arc::make_mut)
     }
 
     pub fn remove<I: Id>(&mut self, id: I) -> Option<T> {
         let item = self.items.get_mut(id.number() as usize)?.take()?;
         self.count -= 1;
-        Some(*item)
+        Some(Arc::unwrap_or_clone(item))
     }
 
     /// Undoes [`Arena::remove`].
     pub fn put_back<I: Id>(&mut self, id: I, item: T) {
         if let Some(place @ None) = self.items.get_mut(id.number() as usize) {
-            *place = Some(Box::new(item));
+            *place = Some(Arc::new(item));
             self.count += 1;
         }
     }

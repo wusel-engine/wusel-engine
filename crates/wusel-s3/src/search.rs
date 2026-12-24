@@ -12,7 +12,7 @@ use crate::ground::{Crop, Standing};
 use crate::kinds::{BuildingKind, Landscape, SoldierClass};
 use crate::magic::{Influence, Spell};
 use crate::movable::Movable;
-use crate::path::{Path, Walker, sine};
+use crate::path::{self, Path, Walker, sine};
 use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -152,12 +152,12 @@ impl World<'_> {
     }
 
     pub(crate) fn find_path(&mut self, who: Walker, from: Pos, to: Pos) -> Option<Path> {
-        self.s.finder.find(&*self.g, who, from, to)
+        path::with_finder(|f| f.find(&*self.g, who, from, to))
     }
 
     /// The same, but gives up after `most` tiles.
     pub(crate) fn find_path_within(&mut self, who: Walker, from: Pos, to: Pos, most: u32) -> Option<Path> {
-        self.s.finder.find_within(&*self.g, who, from, to, most)
+        path::with_finder(|f| f.find_within(&*self.g, who, from, to, most))
     }
 
     /// The way to the nearest place that fits, closer than `radius` to
