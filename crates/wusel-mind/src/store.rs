@@ -8,7 +8,7 @@
 use crate::recipe::{Bad, Problem, Recipe};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use wusel_match::ai::MOST_RECIPE;
 
@@ -82,13 +82,7 @@ impl Store {
         let path = self.path(recipe)?;
         let mind = serde_json::to_value(recipe).map_err(io::Error::other)?;
         let text = serde_json::to_string_pretty(&File { own, mind }).map_err(io::Error::other)?;
-        std::fs::create_dir_all(&self.folder)?;
-        let new = self.folder.join(format!("{}.new", recipe.id));
-        let mut file = std::fs::File::create(&new)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&new, &path)?;
+        wusel_files::replace(&path, text.as_bytes())?;
         Ok(path)
     }
 

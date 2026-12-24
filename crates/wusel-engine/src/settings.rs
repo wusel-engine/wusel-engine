@@ -495,7 +495,7 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Err(e) = crate::paths::replace(&p, &new) {
+        if let Err(e) = wusel_files::replace(&p, new.as_bytes()) {
             log::warn!("writing {}: {e}", p.display());
         }
     }

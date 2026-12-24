@@ -329,11 +329,8 @@ pub(crate) fn kept() -> BTreeMap<String, String> {
 fn keep(name: String, text: String) -> Result<()> {
     let mut all = kept();
     all.insert(name, text);
-    let folder = crate::platform::get().save_dir();
-    std::fs::create_dir_all(&folder)?;
-    let (new, path) = (folder.join(format!("{KEPT}.new")), folder.join(KEPT));
-    std::fs::write(&new, serde_json::to_string_pretty(&all)?)?;
-    Ok(std::fs::rename(new, path)?)
+    let path = crate::platform::get().save_dir().join(KEPT);
+    Ok(wusel_files::replace(&path, serde_json::to_string_pretty(&all)?.as_bytes())?)
 }
 
 /// What the active preset says about the interface.

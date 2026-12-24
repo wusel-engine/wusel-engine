@@ -46,11 +46,7 @@ impl Store {
         if !p.custom || !valid_id(&p.id) || Preset::by_id(&p.id).is_some() {
             return Err(Error::other("not a custom preset"));
         }
-        std::fs::create_dir_all(&self.dir)?;
-        // a crash in the middle must not cost a preset
-        let new = self.dir.join(format!("{}.new", p.id));
-        std::fs::write(&new, p.to_json())?;
-        std::fs::rename(&new, self.path(&p.id))
+        wusel_files::replace(&self.path(&p.id), p.to_json().as_bytes())
     }
 
     /// Give a preset without a file (from a text, or [`Preset::own`]) one of its

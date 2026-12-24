@@ -147,12 +147,9 @@ fn read(file: &Path) -> Option<Ready> {
 fn keep(file: &Path, all: &[(Pic, Picture)]) {
     let write = || -> std::io::Result<()> {
         let dir = file.parent().unwrap_or(Path::new("."));
-        std::fs::create_dir_all(dir)?;
-        let new = file.with_extension(format!("{}.new", std::process::id()));
-        std::fs::write(&new, pack(all))?;
-        std::fs::rename(&new, file)?;
+        wusel_files::replace(file, &pack(all))?;
         // those of older versions go, and the oldest sizes
-        let mut others: Vec<_> = std::fs::read_dir(dir)?.flatten().filter(|e| e.path() != file).collect();
+        let mut others: Vec<_> = std::fs::read_dir(dir)?.flatten().filter(|e| e.path() != file && !wusel_files::unfinished(&e.path())).collect();
         others.sort_by_key(|e| std::cmp::Reverse(e.metadata().and_then(|m| m.modified()).ok()));
         let of_this = |e: &std::fs::DirEntry| {
             let name = e.file_name();
