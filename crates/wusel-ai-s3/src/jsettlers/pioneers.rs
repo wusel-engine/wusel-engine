@@ -49,7 +49,7 @@ pub struct Pioneers {
 }
 
 /// Where a specialist was sent to work, as long as it does.
-pub(super) fn works_at(m: &Movable) -> Option<Pos> {
+pub fn works_at(m: &Movable) -> Option<Pos> {
     match &m.job {
         Job::Unit(unit) => unit.work.now.map(|task| task.around),
         _ => None,
@@ -57,7 +57,7 @@ pub(super) fn works_at(m: &Movable) -> Option<Pos> {
 }
 
 /// It has nothing to do and goes nowhere.
-pub(super) fn is_idle(m: &Movable) -> bool {
+pub fn is_idle(m: &Movable) -> bool {
     matches!(&m.job, Job::Unit(u) if u.order.is_none() && u.goes_to.is_none() && u.work.now.is_none())
 }
 

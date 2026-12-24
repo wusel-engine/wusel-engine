@@ -169,6 +169,9 @@ This engine stands on years of work by people who love these games.
 - **JSettlers** ([settlers-remake](https://github.com/jsettlers/settlers-remake)
   and [Paul Wedeck's fork](https://github.com/paulwedeck/settlers-remake),
   which we worked with) — the same for Settlers III.
+- **[monoSettlers](https://github.com/meue/monogameSettlers)** — computer
+  players with characters of their own for Settlers III, and ideas for the map
+  generator.
 - **[Widelands](https://www.widelands.org/)**
   ([source](https://github.com/widelands/widelands)) — the reader for its
   tribes, worlds and maps; a wonderful free game of its own.

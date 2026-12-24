@@ -65,7 +65,7 @@ use pioneers::Pioneers;
 use plan::PerKind;
 use regroup::Guards;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use wusel_ai::s3::{Known, View};
 use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
@@ -73,7 +73,7 @@ use wusel_match::{GameId, Match, Order};
 use wusel_s3::arena::BuildingId;
 use wusel_s3::building::mine;
 use wusel_s3::command::Command;
-use wusel_s3::kinds::BuildingKind::Fisher;
+use wusel_s3::kinds::BuildingKind::{Farm, Fisher};
 use wusel_s3::state::State;
 use world::World;
 
@@ -362,10 +362,10 @@ impl Mind {
     fn act(&mut self, state: &State) -> Vec<Command> {
         let mut commands = Vec::new();
         if self.phase == Phase::Rest && state.now >= self.next_heavy {
-            self.learn(state);
+            learn(&mut self.known, state, self.me);
         }
         if state.now >= self.next_light {
-            self.watch_fishers(state);
+            shortage::watch_fishers(state, self.me, &mut self.catches, &mut self.known);
         }
         let known = mem::take(&mut self.known);
         if let Some(v) = View::new(state, self.me, self.sees_all, &known).filter(|v| !v.own().lost) {
@@ -373,18 +373,6 @@ impl Mind {
         }
         self.known = known;
         commands
-    }
-
-    /// Remembers what it sees now.
-    fn learn(&mut self, state: &State) {
-        self.known.look(state, self.me);
-        for b in state.buildings.iter().filter(|b| b.player == self.me && b.is_finished() && b.cannot_work) {
-            if b.kind == Fisher && !self.known.is_fished_out(b.work_center) {
-                self.known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
-            } else if let Some((resource, _)) = b.kind.mined() {
-                self.known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
-            }
-        }
     }
 
     fn go_on(&mut self, v: View, commands: &mut Vec<Command>) {
@@ -430,10 +418,14 @@ impl Mind {
             Phase::Clear => {
                 self.plan(s);
                 commands.extend(self.clear(s));
-                self.limit_builders(s, commands);
-                self.hurry(s, commands);
+                if self.fixes.measured_building {
+                    build::limit_builders(s, commands);
+                    build::hurry(s, commands);
+                }
+                if self.fixes.quick_start {
+                    shortage::order_tools(s, self.counts[Farm], commands);
+                }
                 self.share_alike(s, commands);
-                self.order_tools(s, commands);
                 Phase::Pioneers
             }
             Phase::Pioneers => {
@@ -445,7 +437,7 @@ impl Mind {
                 Phase::Explore
             }
             Phase::Explore => {
-                self.explore(s, commands);
+                self.explorers.explore(s, &BTreeSet::new(), commands);
                 self.wish(s);
                 Phase::Build
             }
@@ -454,6 +446,18 @@ impl Mind {
                 if self.wishes.is_empty() { Phase::Rest } else { Phase::Build }
             }
         };
+    }
+}
+
+/// Remembers what the player sees now.
+pub fn learn(known: &mut Known, state: &State, me: u8) {
+    known.look(state, me);
+    for b in state.buildings.iter().filter(|b| b.player == me && b.is_finished() && b.cannot_work) {
+        if b.kind == Fisher && !known.is_fished_out(b.work_center) {
+            known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
+        } else if let Some((resource, _)) = b.kind.mined() {
+            known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
+        }
     }
 }
 
