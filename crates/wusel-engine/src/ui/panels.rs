@@ -2380,6 +2380,7 @@ impl Ui {
                 self.audio_cur = a;
                 self.audio = Some(a);
             }
+            0 if id == super::ZOOM_TRACK => self.zoom_wish = Some(v),
             38 => crate::settings::update(|s| s.scroll_speed = v.clamp(0, 100) as u8),
             _ => {}
         }

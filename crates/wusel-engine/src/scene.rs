@@ -1241,6 +1241,9 @@ impl Scene {
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
+        if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
+            self.camera.zoom = zoom;
+        }
         for snd in std::mem::take(&mut self.ui.script.sounds) {
             self.audio.gui_sound(snd as usize);
         }
