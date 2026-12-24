@@ -95,18 +95,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<()> {
 
 /// See [`save`]; for exports.
 pub fn save_bytes(data: &[u8], path: &Path) -> Result<()> {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
-    let part = path.with_file_name(name);
-    let written = std::fs::File::create(&part).and_then(|mut f| {
-        f.write_all(data)?;
-        f.sync_all()
-    });
-    if let Err(e) = written.and_then(|()| std::fs::rename(&part, path)) {
-        let _ = std::fs::remove_file(&part);
-        return Err(e.into());
-    }
-    Ok(())
+    Ok(wusel_files::replace(path, data)?)
 }
 
 pub fn load(path: &Path) -> Result<Document> {

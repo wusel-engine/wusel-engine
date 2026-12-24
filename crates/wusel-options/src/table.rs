@@ -272,6 +272,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    // (network games: whoever plays alone can always use them, as in the originals)
+    rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
     rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
@@ -597,6 +599,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    local("debug_view", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
+    local("no_world", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 

@@ -583,7 +583,7 @@ impl Home {
         let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
         let clean = clean.trim_matches(['.', ' ']);
         let path = folder.join(format!("{}.txt", if clean.is_empty() { "presets" } else { clean }));
-        match std::fs::create_dir_all(&folder).and_then(|_| crate::paths::replace(&path, text)) {
+        match wusel_files::replace(&path, text.as_bytes()) {
             Ok(()) => {
                 self.ui.notify(&tr!("text-saved", file = path.display().to_string().as_str()), 6.0);
                 outside::folder(&folder);

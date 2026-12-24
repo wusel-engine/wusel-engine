@@ -195,7 +195,11 @@ impl Folders {
             let old = self.work(entry.kind)?;
             fs::rename(&target, old.0.join("old"))?;
         }
-        fs::rename(&work.0, &target)?;
+        match fs::rename(&work.0, &target) {
+            // another program has just put the same there
+            Err(_) if target.join(ENTRY_FILE).is_file() => {}
+            done => done?,
+        }
         Ok(target)
     }
 

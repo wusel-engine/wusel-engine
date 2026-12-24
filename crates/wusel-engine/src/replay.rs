@@ -718,6 +718,8 @@ pub struct Viewer {
     pub ended: bool,
     /// Whose fog to show (0: the whole map).
     pub view: u8,
+    /// Without fog, with the panels of `view` ([`crate::look`]).
+    pub open: bool,
     pub texture_set: u32,
     pub map: String,
     /// Seats being chosen to play on from here (`resumed`).
@@ -748,6 +750,7 @@ impl Viewer {
             paused: false,
             ended: false,
             view: 0,
+            open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
             seats: None,
@@ -900,6 +903,13 @@ impl Viewer {
     /// screen is that of Settlers IV, with what the player sees by the rules of his own.)
     pub fn next_view(&mut self) {
         self.view = if self.view < self.players() { self.view + 1 } else { 0 };
+        self.open = false;
+    }
+
+    /// All of what a player has, without fog; `None`: with fog again.
+    pub fn look_at(&mut self, player: Option<u8>) {
+        self.view = player.unwrap_or(self.view);
+        self.open = player.is_some();
     }
 
     /// What can be pressed now.
@@ -1193,6 +1203,14 @@ mod tests {
         assert_eq!(got.len(), hashes.len());
         assert!(got == hashes, "playback differs");
         assert_eq!(v.desyncs(), 0);
+        // in a window, a second at normal speed is a second of the match
+        let (header, src) = store.open(&path).unwrap();
+        let mut session = crate::session::Session::Replay(Box::new(Viewer::with_source(src, &header).unwrap()));
+        let (mut part, mut ran) = (0.0, 0u32);
+        for _ in 0..60 {
+            session.advance_with(1000.0 / 60.0, &mut part, |_, _| ran += 1);
+        }
+        assert!(ran.abs_diff(1000 / session.running().tick_ms()) <= 1, "{ran} ticks in a second");
         // jumps land on the same states as the first run
         for back in [-10, -100, 30] {
             v.jump(back);

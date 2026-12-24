@@ -447,7 +447,7 @@ pub fn follow(r: &mut Running) {
         let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
         if ended(m, player) == Some(true) {
             *written = true;
-            won(mission, m.seconds() as u32);
+            won(mission, (!m.cheats().used()).then_some(m.seconds() as u32));
         }
     }
 }
@@ -493,7 +493,7 @@ pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
     if let (Some((m, false)), Some(o)) = (&mission, &outcome)
         && o.won == Some(true)
     {
-        won(m, o.seconds as u32);
+        won(m, Some(o.seconds as u32));
     }
     open(r)?;
     let (bench, Some(home)) = (r.bench.take(), r.home.as_mut()) else { return Ok(()) };

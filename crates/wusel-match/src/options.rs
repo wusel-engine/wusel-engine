@@ -81,6 +81,9 @@ pub fn of(m: &Match) -> Values {
         }
         all.extend(of_race(m.race()));
     }
+    if m.games().iter().any(|g| matches!(g, GameId::S2 | GameId::S4)) {
+        all.push(("cheats".into(), m.cheats().is_rule().into()));
+    }
     all
 }
 
@@ -402,7 +405,7 @@ mod tests {
     fn there_and_back() {
         // of the lobby or the client, not of the rules
         let elsewhere = [
-            "shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "goal", "goal_time", "handicap",
+            "shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "goal", "goal_time", "cheats", "handicap",
         ];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)

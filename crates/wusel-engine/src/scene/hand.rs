@@ -585,7 +585,13 @@ impl Scene {
                         more => more,
                     };
                 }
+                Some(Own::SkipMinute) => return done(self.skip_minute()),
                 Some(Own::Players) => return event(self.ui.show_players()),
+                Some(own @ (Own::PlayersBack | Own::PlayersNext)) => {
+                    if !self.ui.turn_leaf(own == Own::PlayersNext) {
+                        return Pressed::Nothing;
+                    }
+                }
                 Some(Own::Settings) if crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
                 // (a tutorial says itself what may be pressed)
                 Some(Own::Page(main, tab)) if !self.ui.script.tutorial_game => {
