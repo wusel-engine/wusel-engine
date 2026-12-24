@@ -75,7 +75,7 @@ fn of_the_original(g: GameId) -> Entries {
 
 /// Few entries, the same for all games: who plays now and then finds what they look for at once.
 /// Everything else is behind "More".
-const TIDY: Entries = &[("single", "original-alone"), ("online", "original-multi"), ("options", "options")];
+const TIDY: Entries = &[("single", "original-alone"), ("online", "original-multi"), ("editor", "editor"), ("options", "options")];
 
 /// What is behind "Single player".
 fn alone(g: GameId, tidy: bool) -> Entries {
@@ -299,7 +299,7 @@ impl Menu {
             }
             "tutorial" if self.lessons(g).is_none() => Vec::new(),
             "online" if !(can.lan || can.public || can.code) => Vec::new(),
-            "editor" if !can.editor => Vec::new(),
+            "editor" if !can.editor || g == GameId::S1 => Vec::new(),
             "generator" if !can.generator || self.games_with_maps().is_empty() => Vec::new(),
             "manual" if !w.games.iter().any(|x| x.tag == tag(g) && x.manual) => Vec::new(),
             _ => vec![entry(what)],
