@@ -671,10 +671,10 @@ mod tests {
             let mut a = Active { preset: preset.clone(), session: None, campaign: None, shown: Default::default() };
             (0..5).map(|_| *a.shown[0].insert(stage.next(&a))).collect()
         };
-        use Shown::*;
-        assert_eq!(walk(&preset), [Game(3), Game(2), Game(1), Originals, Game(3)]);
+        let [two, three, four] = [3, 2, 1].map(Shown::Game);
+        assert_eq!(walk(&preset), [two, three, four, Shown::Originals, two]);
         preset.set(find("look_frisians").unwrap(), 11);
-        assert_eq!(walk(&preset), [Originals, Game(3), Game(2), Game(1), Others]);
+        assert_eq!(walk(&preset), [Shown::Originals, two, three, four, Shown::Others]);
     }
 
     #[test]
