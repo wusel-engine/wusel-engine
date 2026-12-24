@@ -748,6 +748,9 @@ pub enum Picture {
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
+    /// How the parts of a map repeat: game (`s2`), and one of the choices of the generator's setting
+    /// `symmetry` (`wusel_map::pattern`).
+    Symmetry(String, String),
     Honour(String),
     /// `s2`
     Game(String),

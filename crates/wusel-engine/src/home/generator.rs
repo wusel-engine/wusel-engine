@@ -25,6 +25,8 @@ const GAMES: [(GameId, Game); 4] =
 const SIDE: usize = 480;
 /// Whoever waits longer sees the land grow.
 const PATIENCE: Duration = Duration::from_millis(700);
+/// A small picture of a symmetry.
+const PATTERN: (u32, u32) = (168, 120);
 /// Pictures that are kept on the graphics card.
 const PICTURES: usize = 8;
 
@@ -82,7 +84,8 @@ fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
         let newer = || asked.try_iter().last();
         if recipe.game() == Game::S1 {
             let (number, size) = recipe.world();
-            answer(match wusel_catalog::worlds::path(&number, size) {
+            let repeat = recipe.repeat();
+            answer(match wusel_catalog::worlds::repeated(&number, size, repeat.across, repeat.down) {
                 Some(path) => {
                     if let Ok(p) = wusel_catalog::preview(&path, SIDE as u32, SIDE as u32) {
                         answer(Made::Drawn(Image { w: p.width, h: p.height, rgba: p.rgba }));
@@ -113,11 +116,35 @@ fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
         }
         if next.is_none() {
             answer(match g.finish() {
-                Ok(m) => Made::Ready(Box::new(m)),
+                Ok(m) => {
+                    if recipe.repeat().copies() > 1 {
+                        // now also with the ways between the copies
+                        answer(Made::Drawn(whole(&m, slanted)));
+                    }
+                    Made::Ready(Box::new(m))
+                }
                 Err(e) => Made::Failed(e.to_string()),
             });
         }
     }
+}
+
+/// The finished map as it is, with a spot for every player.
+fn whole(m: &Map, slanted: bool) -> Image {
+    use wusel_map::picture::{Layout, render};
+    let picture = render(&m.doc, SIDE, if slanted { Layout::Slanted } else { Layout::Square });
+    let (w, h) = m.doc.size();
+    let (w, h) = (usize::from(w), usize::from(h));
+    let full = if slanted { w + h / 2 } else { w };
+    let place = |(x, y): (u16, u16)| {
+        let (x, y) = (usize::from(x), usize::from(y));
+        let x = if slanted { x + (h - 1 - y) / 2 } else { x };
+        (x * picture.width / full, y * picture.height / h)
+    };
+    let starts = m.doc.info().players.iter().filter_map(|p| p.start).map(place).map(|(x, y)| (x, y, 0)).collect();
+    let p = wusel_mapgen::Preview { picture: picture.clone(), starts }.with_starts();
+    let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+    Image { w: p.width as u32, h: p.height as u32, rgba }
 }
 
 fn game(g: GameId) -> Game {
@@ -441,6 +468,13 @@ impl Home {
             }
         }
         changed
+    }
+
+    /// A small picture of a choice on the page "symmetry".
+    pub(super) fn symmetry_picture(&mut self, pic: Pic, game: &str, choice: &str) {
+        let Some(p) = Game::from_prefix(game).and_then(|g| wusel_mapgen::pattern(g, choice, PATTERN.0, PATTERN.1)) else { return };
+        self.ui.picture(pic, p.width as f32, p.height as f32);
+        self.fresh.push_back((pic, Image { w: p.width, h: p.height, rgba: p.rgba }));
     }
 
     /// The newest picture, asked for by the page.

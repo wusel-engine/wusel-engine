@@ -545,6 +545,7 @@ impl Home {
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
                 Some(Picture::Generated(_)) => self.generated_picture(pic),
+                Some(Picture::Symmetry(game, choice)) => self.symmetry_picture(pic, &game, &choice),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
                 Some(Picture::Land(_)) => {
                     if let Some(map) = &self.map {

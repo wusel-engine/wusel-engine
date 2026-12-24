@@ -282,6 +282,10 @@ fn dials() -> Vec<Dial> {
     let name = |n: &str| Setting::Name(n.into());
     vec![
         dial("size", "gen-land", "Size", "Length of each side.", amount(128, 1024, 64, " "), Setting::Number(384)),
+        dial("symmetry", "gen-land", "Symmetry", "Makes parts of the map exactly equal.", choice(&["None", "Auto", "Half_turn", "Left_right", "Eight"]), name("none")),
+        dial("tiles_across", "gen-land", "Copies side by side", "How often the land is there.", amount(1, 250, 1, " "), Setting::Number(1)),
+        dial("tiles_down", "gen-land", "Copies below", "How often the land is there.", amount(1, 250, 1, " "), Setting::Number(1)),
+        dial("tiles_mirrored", "gen-land", "Mirrored", "Every other copy is a mirror image.", DialKind::Switch, Setting::On(false)),
         dial("water", "gen-land", "Water", "How much of the map is sea.", amount(0, 90, 5, " %"), Setting::Number(35)),
         dial("shape", "gen-land", "Shape", "What the land looks like from above.", choice(&["Mainland", "Islands", "Ring", "River", "By chance"]), name("mainland")),
         dial("mountains", "gen-land", "Mountains", "How much of the land is mountain.", amount(0, 60, 5, " %"), Setting::Number(20)),

@@ -8,6 +8,7 @@ use crate::recipe::Values;
 use wusel_map::doc::{Game, Resource};
 use wusel_map::names::ObjectKind;
 use wusel_map::picture::Picture;
+use wusel_map::repeat::Repeat;
 
 pub struct Preview {
     pub picture: Picture,
@@ -132,6 +133,37 @@ pub(crate) fn draw(plan: &Plan, _set: &Values, side: usize, slanted: bool, ores:
 const PLAYERS: [i32; 8] = [0xE03020, 0x2060F0, 0x20C040, 0xF0E020, 0xA030D0, 0xF08020, 0x20D0D0, 0xF070B0];
 
 impl Preview {
+    /// The picture of a map that lies there several times. (Without the
+    /// ways between the copies: they are made when everything else is done.)
+    pub(crate) fn several(&self, repeat: Repeat, slanted: bool) -> Preview {
+        let (w, h) = (self.picture.width, self.picture.height);
+        let (across, down) = (usize::from(repeat.across), usize::from(repeat.down));
+        let height = h * down;
+        let width = w * across + if slanted { height / 2 } else { 0 };
+        let turned = |n: usize| repeat.mirrored && n % 2 != 0;
+        let side = |at: usize, side: usize| {
+            let (n, at) = (at / side, at % side);
+            if turned(n) { side - 1 - at } else { at }
+        };
+        let lean = |y: usize| if slanted { (height - 1 - y) / 2 } else { 0 };
+        let mut rgb = vec![0; width * height * 3];
+        for (y, row) in rgb.chunks_exact_mut(width * 3).enumerate() {
+            let from = &self.picture.rgb[side(y, h) * w * 3..][..w * 3];
+            for x in 0..w * across {
+                row[(x + lean(y)) * 3..][..3].copy_from_slice(&from[side(x, w) * 3..][..3]);
+            }
+        }
+        let place = |n: usize, at: usize, side: usize| n * side + if turned(n) { side - 1 - at } else { at };
+        let of = |(x, y): (usize, usize)| {
+            self.starts.iter().map(move |s| {
+                let (x, y) = (place(x, s.0, w), place(y, s.1, h));
+                (x + lean(y), y, s.2)
+            })
+        };
+        let starts = (0..down).flat_map(|y| (0..across).map(move |x| (x, y))).flat_map(of).collect();
+        Preview { picture: Picture { width, height, rgb }, starts }
+    }
+
     /// Draws a spot for every start into the picture.
     pub fn with_starts(mut self) -> Picture {
         let p = &mut self.picture;

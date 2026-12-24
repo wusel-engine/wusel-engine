@@ -561,6 +561,27 @@ fn a_random_map() {
     assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
 }
 
+/// The page with the small pictures: one press changes the map, and the list of numbers grows.
+#[test]
+fn symmetry_and_copies() {
+    let mut d = desk(sample::full());
+    d.show("generator");
+    d.click("symmetry");
+    assert_eq!(d.menu.page(), "symmetry");
+    let last = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::Generate(r) = o { Some(r.clone()) } else { None }).unwrap();
+    d.click("kind:half_turn");
+    assert_eq!(last(&d).values["symmetry"], Setting::Name("half_turn".into()));
+    d.say("dial:tiles_across", What::Choose(7));
+    d.say("dial:tiles_across", What::Choose(11));
+    d.say("dial:tiles_down", What::Choose(1));
+    d.say("dial:tiles_mirrored", What::Switch(true));
+    let r = last(&d);
+    assert_eq!((&r.values["tiles_across"], &r.values["tiles_down"]), (&Setting::Number(12), &Setting::Number(2)));
+    assert_eq!(r.values["tiles_mirrored"], Setting::On(true));
+    d.click("done");
+    assert_eq!(d.menu.page(), "generator");
+}
+
 #[test]
 fn saves() {
     let mut d = desk(sample::full());

@@ -13,6 +13,7 @@ use crate::{Error, GENERATOR, Note, Result, num};
 use serde_json::{Map, Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_map::doc::Game;
+use wusel_map::repeat::Repeat;
 
 /// Settings that got another id: (old, new).
 pub const RENAMES: &[(&str, &str)] = &[];
@@ -144,9 +145,12 @@ impl Recipe {
     }
 
     pub fn to_json(&self) -> Json {
+        // (whoever reads it knows that land is there once)
+        let once = |id: &str, v: &Value| id.starts_with("tiles_") && matches!(v, Value::Number(1) | Value::Switch(false));
         let mut settings: Map<String, Json> = self
             .values
             .iter()
+            .filter(|(id, v)| !once(id, v))
             .map(|(id, v)| {
                 let v = match v {
                     Value::Word(w) => json!(w),
@@ -293,6 +297,16 @@ impl Recipe {
             _ => 3,
         };
         (number, size)
+    }
+
+    /// How often the land that is made lies on the map.
+    pub fn repeat(&self) -> Repeat {
+        let times = |id| match self.get(id) {
+            Some(Value::Number(n)) => u16::try_from(*n).unwrap_or(1).max(1),
+            _ => 1,
+        };
+        let mirrored = Repeat::can_mirror(self.game) && self.get("tiles_mirrored") == Some(&Value::Switch(true));
+        Repeat { across: times("tiles_across"), down: times("tiles_down"), mirrored }
     }
 
     /// The code to paste into a chat: `WuselMap2-…`. `engine` is the version
