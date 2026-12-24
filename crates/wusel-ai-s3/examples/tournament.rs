@@ -35,7 +35,7 @@ use wusel_s3::state::State;
 
 const PEOPLES: [&str; 8] = ["roman", "egypt", "asian", "amazon", "viking", "mayan", "trojan", "roman4"];
 /// What there was not before the first iron was looked after.
-const NEW: [&str; 5] = ["right_food", "saves_iron", "ore_first", "holds_mines", "gets_stones"];
+const NEW: [&str; 6] = ["right_food", "saves_iron", "ore_first", "holds_mines", "gets_stones", "gets_carriers"];
 /// Whoever leads by less has not won, in percent.
 const LEAD: f64 = 10.0;
 
@@ -137,6 +137,8 @@ impl Look {
                 ("pioneers", state.movables.iter().filter(|m| m.player == me && m.kind == MovableKind::Pioneer).count() as u32),
                 ("cut_off", own.iter().filter(|b| b.is_finished() && r.partition_at(b.door()) != base).count() as u32),
                 ("stones", stored(Good::Stone)),
+                ("idle", r.partition(base).map_or(0, |p| p.idle_bearers()) as u32),
+                ("houses", done(SmallResidence) + done(MediumResidence) + done(BigResidence)),
                 ("coal_land", ore[0]),
                 ("iron_land", ore[1]),
                 ("coal_mines", done(CoalMine)),

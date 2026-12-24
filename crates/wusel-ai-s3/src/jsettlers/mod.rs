@@ -180,10 +180,13 @@ pub struct Fixes {
     /// Without any stonecutter nor stones in its land it sends pioneers for some, however few
     /// carriers are left. The original always keeps ten of them, and may stand still for ever.
     pub gets_stones: bool,
+    /// Builds houses as soon as all carriers are busy. The original waits for its eighth
+    /// lumberjack or its first weapon smith, and until then its goods may lie where they are made.
+    pub gets_carriers: bool,
 }
 
 /// Every switch by its name, for programs that compare them.
-pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 14] = [
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 15] = [
     ("mixed_army", |f| &mut f.mixed_army),
     ("dry_marches", |f| &mut f.dry_marches),
     ("keep_work_areas", |f| &mut f.keep_work_areas),
@@ -198,6 +201,7 @@ pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 14] = [
     ("ore_first", |f| &mut f.ore_first),
     ("holds_mines", |f| &mut f.holds_mines),
     ("gets_stones", |f| &mut f.gets_stones),
+    ("gets_carriers", |f| &mut f.gets_carriers),
 ];
 
 impl Fixes {
@@ -227,6 +231,7 @@ impl Fixes {
             ore_first: on,
             holds_mines: on,
             gets_stones: on,
+            gets_carriers: on,
         }
     }
 }

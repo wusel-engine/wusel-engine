@@ -25,6 +25,8 @@ use wusel_s3::kinds::{Arm, Good, MovableKind, People, Priority};
 
 /// With fewer carriers a house is urgent.
 const FEWEST_BEARERS: u32 = 10;
+/// With fewer of them without work goods lie around.
+const FEW_IDLE: u32 = 5;
 /// Goods of all kinds that fit into a store.
 const ROOM_OF_STOCK: u32 = 48;
 /// How long nobody looks again for a place that was not there.
@@ -90,6 +92,7 @@ impl Mind {
             || lumberjacks >= 8
             || lumberjacks >= self.level().industry.of(self.counts[Lumberjack])
             || c.finished[Weaponsmith] >= 1
+            || (self.fixes.gets_carriers && c.idle_bearers() < FEW_IDLE && c.finished[Sawmill] > 0)
     }
 
     /// What is of no use any more is torn down: one building at a time.
@@ -243,7 +246,7 @@ impl Mind {
         if self.fixes.quick_start {
             self.wishes.extend(self.producer(s).map(Wish::Build));
         }
-        self.wishes.extend(self.first_food(s).into_iter().map(Wish::Build));
+        self.wishes.extend(self.first_needs(s).into_iter().map(Wish::Build));
         let shortage = if self.fixes.quick_start { self.shortage(s) } else { Vec::new() };
         self.wishes.extend(shortage.iter().copied().map(Wish::Build));
         if self.fixes.early_towers && self.wants_land(s) {

@@ -22,6 +22,8 @@ const FOODS: [Good; 3] = [Good::Bread, Good::Meat, Good::Fish];
 /// Farms for the first bread and the first meat.
 pub const FIRST_FARMS: u32 = 2;
 const FIRST_FISHERS: u32 = 2;
+/// More iron than the first tools need at once.
+const SPARE_IRON: u32 = 2;
 /// Tiles with fish that are worth a fisher.
 const FISH: usize = 40;
 /// So much coal or ore is more than the smiths need soon.
@@ -36,6 +38,11 @@ const LITTLE: u32 = 20;
 pub fn best_food(people: People, mine: BuildingKind) -> Good {
     let work = data::building(people, mine).and_then(|d| d.mine_work.as_ref());
     work.and_then(|work| work.foods.first().copied()).unwrap_or(Good::Bread)
+}
+
+/// Neither bakers nor pigs can do without.
+pub fn has_water(s: &Scene) -> bool {
+    s.census.all[Waterworks] > 0 || !s.home.rivers.is_empty()
 }
 
 fn maker(food: Good) -> BuildingKind {
@@ -53,19 +60,24 @@ impl Mind {
     }
 
     /// Bread for the first coal mine, then meat for the first iron mine, all of it at the same time:
-    /// one after the other they would take half an hour.
-    pub(super) fn first_food(&self, s: &Scene) -> Vec<BuildingKind> {
+    /// one after the other they would take half an hour. And a smith for the first iron.
+    pub(super) fn first_needs(&self, s: &Scene) -> Vec<BuildingKind> {
         let c = s.census;
         if !self.fixes.right_food || self.level().like_enemies || c.all[CoalMine] == 0 {
             return Vec::new();
         }
         let mut kinds = Vec::new();
-        if s.home.fish.len() >= FISH && has_tool(s, Fisher) {
+        if s.home.fish.len() >= FISH {
             kinds.push(Fisher);
         }
-        kinds.extend([Farm, Waterworks, Mill, Baker]);
-        if c.all[IronMine] > 0 && c.finished[Mill] > 0 {
-            kinds.extend([PigFarm, Slaughterhouse]);
+        if c.offered(Good::Iron) >= SPARE_IRON {
+            kinds.extend([Weaponsmith, Barrack]);
+        }
+        if has_water(s) {
+            kinds.extend([Farm, Waterworks, Mill, Baker]);
+            if c.all[IronMine] > 0 && c.finished[Mill] > 0 {
+                kinds.extend([PigFarm, Slaughterhouse]);
+            }
         }
         kinds.retain(|&kind| c.all[kind] == 0 && has_tool(s, kind));
         // pigs eat as much as the mill grinds
@@ -78,6 +90,9 @@ impl Mind {
     /// likes best is worth five fish.
     pub(super) fn missing_food(&self, s: &Scene, mine: BuildingKind) -> [Good; 2] {
         let best = best_food(s.v.people(), mine);
+        if !has_water(s) {
+            return [Good::Fish; 2];
+        }
         if s.census.all[Fisher] >= FIRST_FISHERS { [best, Good::Fish] } else { [Good::Fish, best] }
     }
 
