@@ -2005,7 +2005,7 @@ impl Ui {
     }
 
     /// Statistics pages 28/75/76: the history chart.
-    fn fill_statistics(&mut self, c: usize, g: &Game, _s: &Stats) {
+    fn fill_statistics(&mut self, c: usize, g: &Game, s: &Stats) {
         let Some((ids, rows)) = Self::stat_ids(c) else {
             return;
         };
@@ -2081,7 +2081,8 @@ impl Ui {
         self.set_text(c, ids.times[0], "0".into());
         // chart
         let cursor = self.sel.stat_cursor.min(15) as usize;
-        let own = c == wares::HISTORY && self.fill_ware(g);
+        let mine = s.goods.get(usize::from(self.player.saturating_sub(1))).map_or(&[][..], |all| all);
+        let own = c == wares::HISTORY && self.fill_ware(g, mine);
         if own {
             // (it says all numbers itself)
             self.set_text(c, ids.value, String::new());

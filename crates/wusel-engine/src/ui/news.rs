@@ -449,13 +449,12 @@ impl Ui {
         }
         let time = self.text.line_width("0:00:00", TIME).ceil() + 8.0;
         let shown = &all[window(all.len(), self.news.back[0], room)];
-        // (the newest at the bottom, as in the original's window)
-        let first = y + (room - shown.len()) as f32 * line;
+        // (the newest last, as in the original's window)
         for (row, &n) in shown.iter().enumerate() {
             let Msg { text, icon, tick, spots, .. } = &self.script.messages[n];
             let (icon, tick, places) = (*icon, *tick, spots.len());
             let text = if places > 1 { format!("{text} (×{places})") } else { text.clone() };
-            let at = [x, first + row as f32 * line, w, line];
+            let at = [x, y + row as f32 * line, w, line];
             let away = [x + w - line, at[1], line, line];
             let over = inside(at, self.pointer) && !inside(away, self.pointer);
             self.text.draw(device, queue, &mut cache.atlas, batch, &hms(game_seconds(tick)), TIME, [x, at[1], time, line], Align::Left, true, false);

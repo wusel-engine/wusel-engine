@@ -166,14 +166,16 @@ impl Ui {
     }
 
     /// The page with the statistics of the goods. False: as the original has it.
-    pub(super) fn fill_ware(&mut self, g: &Game) -> bool {
+    pub(super) fn fill_ware(&mut self, g: &Game, goods: &[u32]) -> bool {
         if !Self::ware_pages(g) {
             return false;
         }
         let good = self.sel.stat_good;
         let known = crate::options::on("ware_pages");
         if known {
-            self.ware_curves(good);
+            let of = |all: &[u32]| all.get(usize::from(good)).copied().unwrap_or(0);
+            let made = g.players.get(usize::from(self.player.saturating_sub(1))).map_or(0, |p| of(&p.produced));
+            self.ware_curves(good, [of(goods), self.wares.known(good).unwrap_or(0), made]);
         }
         let Some(page) = self.container(HISTORY) else { return true };
         let (x, y) = (f32::from(page.x), f32::from(page.y));
@@ -213,14 +215,16 @@ impl Ui {
         known
     }
 
-    /// Four curves over each other, and beside their names the numbers at the cursor.
-    fn ware_curves(&mut self, good: u8) {
+    /// Four curves over each other, and beside their names the numbers at the cursor. They end with
+    /// what there is `now`: in stock, free, and made since the beginning.
+    fn ware_curves(&mut self, good: u8, now: [u32; 3]) {
         let me = usize::from(self.player.saturating_sub(1));
         let ring = &self.history.rings[usize::from(self.sel.stat_range) % 3];
         let of = |all: &Vec<u32>| all.get(usize::from(good)).copied().unwrap_or(0);
-        let samples: Vec<Option<[u32; 3]>> = (0..SLOTS)
+        let mut samples: Vec<Option<[u32; 3]>> = (0..SLOTS)
             .map(|k| ring.at(k).and_then(|s| s.get(me)).map(|s| [of(&s.goods), of(&s.free), of(&s.made)]))
             .collect();
+        samples[SLOTS - 1] = Some(now);
         let points: Vec<[u32; 4]> = (0..SLOTS)
             .map(|k| {
                 let Some([stock, free, made]) = samples[k] else { return [0; 4] };
