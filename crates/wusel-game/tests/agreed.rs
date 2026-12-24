@@ -283,14 +283,20 @@ fn thieves_and_saboteurs_have_no_work() {
     let work = |agreed: Agreed| -> Option<(bool, bool)> {
         let mut g = game(ISSOS, agreed)?;
         let sector = |g: &Game, c: Pos| g.tiling().sector(&g.world, c);
-        // a pile of theirs, and the nearest place of ours a thief can come from
-        let pile = near(g.players[1].start, 30).find(|&c| {
-            let there = g.world.inside(c).then(|| g.entities.pile(g.world.pile[g.world.idx(c)])).flatten();
-            there.is_some_and(|p| p.available() > 0 && p.role != PileRole::Site) && g.world.owner_at(c) == 2
-        });
-        let pile = pile.expect("a pile of theirs");
-        let home = near(pile, 70).find(|&c| g.world.inside(c) && g.world.owner_at(c) == 1 && g.world.free(c) && sector(&g, c) == sector(&g, pile));
-        let home = home.expect("a way from home");
+        // goods on their land, out of sight of all towers, and a thief beside them
+        let towers: Vec<Pos> = [1, 2].iter().flat_map(|&p| towers_of(&g, p)).map(|id| pos(&g, id)).collect();
+        let is_free = |g: &Game, c: Pos| g.world.inside(c) && g.world.free(c);
+        let field = near(g.players[1].start, 70).find(|&c| towers.iter().all(|t| t.dist(c) >= 40) && near(c, 3).all(|n| is_free(&g, n)));
+        let field = field.expect("a quiet place");
+        for c in near(field, 12) {
+            if g.world.inside(c) {
+                let i = g.world.idx(c);
+                g.world.owner[i] = 2;
+            }
+        }
+        clear_units_near(&mut g, field, 40);
+        g.create_pile(field, 1, 8, PileRole::Anywhere, 0);
+        let home = near(field, 8).find(|&c| c.dist(field) >= 5 && is_free(&g, c) && sector(&g, c) == sector(&g, field)).expect("a cell beside it");
         let hut = near(g.players[1].start, 40).find(|&c| g.world.inside(c) && g.check_build(2, 1, c).is_some()).expect("a site");
         let hut = g.place_finished_building(2, 1, hut).unwrap();
         let at = pos(&g, hut);
@@ -301,7 +307,7 @@ fn thieves_and_saboteurs_have_no_work() {
         let (thief, saboteur) = (send(48, home), send(46, at.offset(0, 4)));
         let before = health(&g);
         let order = |id: Id, to: Pos| (1, Command::MoveSpecialists { player: 1, ids: vec![id], to });
-        g.step(&[order(thief, pile), order(saboteur, at)]);
+        g.step(&[order(thief, field), order(saboteur, at)]);
         let (mut stolen, mut broken) = (false, false);
         for _ in 0..6000 {
             g.step(&[]);

@@ -195,7 +195,9 @@ impl Scene {
             return;
         }
         let h = w.height[w.idx(p)];
-        self.camera.center = landscape::point_pos(p.x as u32, p.y as u32, h);
+        let to = landscape::point_pos(p.x as u32, p.y as u32, h);
+        self.leave_place();
+        self.camera.center = to;
     }
 
     fn script_output(&mut self, out: ScriptOutput) {

@@ -117,7 +117,7 @@ fn the_first_question_is_seen_whole() {
             let world = World { preset: 2, welcome: ["updates", "crashes", "hints"].map(String::from).into(), ..sample::full() };
             let mut d = Desk::new(false, language, screen, world);
             d.show("welcome");
-            for name in ["manner-old", "manner-handy", "manner-modern", "opt:updates", "opt:crashes", "opt:hints", "ok"] {
+            for name in ["manner-old", "manner-new", "opt:updates", "opt:crashes", "opt:hints", "ok"] {
                 if !d.ui.rect(id(name)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
                     wrong.push(format!("{size} {language}: no {name}"));
                 }

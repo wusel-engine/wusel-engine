@@ -91,6 +91,11 @@ impl Letters {
         self.list.iter().map(|l| l.message.clone()).collect()
     }
 
+    /// The place of the newest message that has one.
+    pub fn last_place(&self) -> Option<(u16, u16)> {
+        self.list.iter().rev().find_map(|l| l.message.at.map(|p| (p.x, p.y)))
+    }
+
     pub fn remove(&mut self, id: u32) {
         self.list.retain(|l| l.message.id != id);
     }

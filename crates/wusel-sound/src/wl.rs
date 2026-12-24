@@ -168,6 +168,11 @@ impl Speaker {
         }
     }
 
+    /// Allies show something: a sound of our own.
+    pub fn signal(&mut self, kind: crate::signal::Kind) {
+        self.desk.play(INTERFACE, crate::signal::sample(kind), crate::speaker::SIGNAL, 0.5, false);
+    }
+
     /// Plays a sound if its turn has come.
     pub fn play(&mut self, w: Wanted) {
         self.load(w.name);
