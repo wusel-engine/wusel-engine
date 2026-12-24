@@ -13,7 +13,7 @@
 # begins with and what leads to its first soldiers (woodcutter, forester,
 # sawmill, stonecutter, small tower, small and medium residence, grain farm,
 # coal and iron mine, iron smelter, tool and weapon smith, barracks) costs one
-# to four stones less than that. With only one less for the first few of them
+# to three stones less than that. With only one less for the first few of them
 # computer players trained four soldiers in a match and won a third of 42; with
 # these prices they win about half (example cup of wusel-mind).
 
@@ -47,7 +47,7 @@ building HUNTERHUT           2 4
 building SLAUGHTERHOUSE      2 6
 building MILL                2 5
 building BAKERY              3 7
-building GRAINFARM           3 7
+building GRAINFARM           3 8
 building ANIMALRANCH         3 10
 building DONKEYRANCH         3 10
 building STONEMINE           2 3
@@ -57,19 +57,19 @@ building COALMINE            3 2
 building SMELTGOLD           2 6
 building SMELTIRON           3 5
 building TOOLSMITH           2 5
-building WEAPONSMITH         3 7
+building WEAPONSMITH         3 8
 building VEHICLEHALL         2 7
-building BARRACKS            3 4
+building BARRACKS            3 5
 building HEALERHUT           2 4
 building MARKETPLACE         0 4
 building STORAGEAREA         2 2
 building RESIDENCESMALL      2 2
-building RESIDENCEMEDIUM     3 5
+building RESIDENCEMEDIUM     3 6
 building RESIDENCEBIG        9 19
 building SMALLTEMPLE         2 7
 building BIGTEMPLE           4 10 2
 building LOOKOUTTOWER        2 4
-building GUARDTOWERSMALL     2 2
+building GUARDTOWERSMALL     2 3
 building GUARDTOWERBIG       6 8
 building CASTLE              6 16
 building SHIPYARDA           1 6
