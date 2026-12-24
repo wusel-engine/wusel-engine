@@ -993,6 +993,7 @@ impl Home {
             self.untidy = self.clock + 2.0;
         }
         let calm = self.ui.calm;
+        self.look.skin.behind(if own { self.shell.light() } else { behind as u8 as f32 });
         self.lively = self.clock + self.look.skin.alive(&mut page, self.clock, calm);
         if !calm && page.is_windy() {
             self.lively = self.clock;
