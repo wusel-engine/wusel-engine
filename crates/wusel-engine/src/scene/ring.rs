@@ -227,12 +227,14 @@ impl Scene {
         self.ui.text.draw(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &mut self.ui_batch, text, 6, rect, align, true, false);
     }
 
-    /// The ring with the name of the chosen order above it, all as the game's own pages have it.
+    /// The ring, and the name of the order above its button or the place, all as the game's own pages have it.
     pub(super) fn draw_ring(&mut self, gpu: &Gpu, w: u32) {
         let Some(open) = self.ring.as_ref().filter(|o| o.is_shown()) else { return };
         let r = &open.ring;
-        let (at, middle, far) = (r.at, r.middle, r.reach + orders::SIZE[1] / 2.0 + 6.0);
+        let at = r.at;
         let buttons: Vec<_> = r.buttons().collect();
+        // (above the finger, as long as it rests on the place itself)
+        let named = buttons.iter().find(|b| b.2).map_or((at, 30.0), |b| (b.1, orders::SIZE[1] / 2.0 + 4.0));
         let name = match r.chosen() {
             None => tr!("ring-go"),
             Some(Order::Then) => tr!("ring-then"),
@@ -256,10 +258,11 @@ impl Scene {
         }
         let (atlas, batch) = (&mut self.sprites.atlas, &mut self.ui_batch);
         let wide = self.ui.text.width(on.0, on.1, atlas, &name, label::FONT) + 4.0;
+        let ((x, y), far) = named;
         // (below it where the view ends)
-        let top = if middle.1 - far - label::HIGH >= 0.0 { middle.1 - far - label::HIGH } else { middle.1 + far };
+        let top = if y - far - label::HIGH >= 0.0 { y - far - label::HIGH } else { y + far };
         // (the label hangs so far below the pointer)
-        let hangs = (middle.0 - wide / 2.0, top - 18.0);
+        let hangs = (x - wide / 2.0, top - 18.0);
         label::draw(on.0, on.1, atlas, &mut self.ui.text, batch, &white, &name, hangs, w as f32, 1.0);
     }
 }
