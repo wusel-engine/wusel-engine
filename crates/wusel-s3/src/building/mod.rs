@@ -622,7 +622,7 @@ impl World<'_> {
     pub(crate) fn set_work_center(&mut self, id: BuildingId, center: Pos) -> bool {
         let s = &mut *self.s;
         let Some(b) = s.buildings.get_mut(id) else { return false };
-        if b.pos.distance(center) >= FARTHEST_WORK * s.numbers.house(b.kind).radius {
+        if b.pos.distance(center) >= FARTHEST_WORK * s.numbers.house_of(b.people, b.kind).radius {
             return false;
         }
         b.work_center = center;

@@ -10,6 +10,7 @@
 //!
 //! Adding a computer player: see [`ai`].
 
+pub mod adopted;
 pub mod ai;
 pub mod chronicle;
 pub mod files;
@@ -525,6 +526,11 @@ impl Match {
     /// lacks the files of its game shows the player's own tribe.
     pub fn guise(&self, player: u8) -> Option<Tribe> {
         self.guises.get(usize::from(player).checked_sub(1)?).copied().flatten()
+    }
+
+    /// The tribe whose name and pictures a player has, if everything is there to show them.
+    pub fn looks_like(&self, player: u8) -> Tribe {
+        self.guise(player).unwrap_or_else(|| self.tribe(player).home())
     }
 
     /// In the order of the players.

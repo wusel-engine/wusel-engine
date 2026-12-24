@@ -48,7 +48,8 @@ pub struct Tribe {
 pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
 
 impl GameId {
-    /// The numbers of the tribes people can choose.
+    /// The numbers of the game's own tribes that people can choose. (Those of other games
+    /// follow in [`GameId::adopted`].)
     pub fn tribes(self) -> &'static [u8] {
         match self {
             GameId::S1 => &[0],
@@ -376,7 +377,7 @@ impl Setup {
                 let info = m.info().map_err(|e| e.to_string())?;
                 let mission = info.single_player;
                 let people = |p: &wusel_formats_s3::map::Player| {
-                    let number = p.people.and_then(|p| s3_people(p.name()))?;
+                    let number = s3_number(p)?;
                     mission.then_some(Tribe { game: GameId::S3, number })
                 };
                 let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
@@ -437,7 +438,7 @@ impl Setup {
             }
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
-                let number = |p: &wusel_formats_s3::map::Player| p.people.and_then(|p| s3_people(p.name())).unwrap_or(0);
+                let number = |p: &wusel_formats_s3::map::Player| s3_number(p).unwrap_or(0);
                 players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
             }
             MapData::S1(_) => {
@@ -553,9 +554,12 @@ impl Setup {
                 at: None,
                 guise: None,
             });
-            if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
-                // (here it can be the tribe whose pictures it had)
-                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game)));
+            // (whoever was adopted elsewhere is at home here)
+            let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.map.game;
+            if p.fixed || fixed.is_some() || p.tribe.is_some_and(moves) {
+                // (here it can be the tribe whose pictures it had, or the same one by this game's rules)
+                let was = p.tribe.filter(|_| !p.fixed);
+                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game))).or_else(|| self.moved(was?));
             }
             p.fixed = fixed.is_some();
             p.at = None;
@@ -647,7 +651,7 @@ impl Setup {
     /// player goes. The place keeps its tribe if people can play it.
     fn computer_makes_room(&mut self) -> Option<u8> {
         let can_go = |p: &Place| {
-            let playable = p.tribe.is_none_or(|t| t.game.tribes().contains(&t.number));
+            let playable = p.tribe.is_none_or(|t| t.game.all_tribes().any(|n| n == t.number));
             !p.closed && p.computer.is_some() && (playable || !p.fixed)
         };
         let at = self.places.iter().position(can_go)?;
@@ -733,12 +737,12 @@ impl Setup {
                 }
             }
             Wish::Guise { local, tribe, guise } => {
-                let all = self.offered();
-                let offered = |p: &Place| match p.fixed {
+                let offered = self.offered();
+                let can = |p: &Place| match p.fixed {
                     true => tribe == p.tribe,
-                    false => tribe.is_none_or(|t| all.contains(&t)),
+                    false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
-                if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
+                if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
                     (p.tribe, p.guise) = (tribe, guise);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
@@ -960,32 +964,6 @@ impl Setup {
     pub(crate) fn playable(&self) -> &'static [GameId] {
         let all = self.map.game.guests();
         if self.campaign { &all[..1] } else { all }
-    }
-
-    /// The tribes to choose from where the map leaves it open, those of its
-    /// game first.
-    pub fn offered(&self) -> Vec<Tribe> {
-        let mut all = ai::tribes_of(self.playable());
-        if self.map.game == GameId::S4 && !self.campaign && wusel_options::value_in(&self.options, "dark_tribe") != 0 {
-            let of_map = all.iter().filter(|t| t.game == GameId::S4).count();
-            all.insert(of_map, DARK_TRIBE);
-        }
-        all
-    }
-
-    /// Host: the options of the match. Whoever has a tribe that they do not
-    /// offer any more gets one by chance.
-    pub fn set_options(&mut self, options: Vec<(String, i32)>) {
-        self.options = options;
-        self.check_tribes();
-    }
-
-    fn check_tribes(&mut self) {
-        let offered = self.offered();
-        for p in self.places.iter_mut().filter(|p| !p.fixed) {
-            p.tribe = p.tribe.filter(|t| offered.contains(t));
-        }
-        self.check_guises();
     }
 
     /// Like [`Setup::tribes`], if another computer player may take the place over
@@ -1319,9 +1297,12 @@ impl Setup {
         let peoples = self.numbers(GameId::S3)?;
         let teams = self.teams();
         let seat = |i: usize| {
-            let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
+            let people = S3_PEOPLES[peoples[i] as usize];
             self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
         };
+        if let Some(n) = peoples.iter().find(|&&n| usize::from(n) >= S3_PEOPLES.len()) {
+            return Err(format!("this version does not know tribe {n} of {}", GameId::S3.title()));
+        }
         // (of a mission: also who plays, and with whom)
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
@@ -1497,7 +1478,10 @@ pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
     use wusel_s2::data::Nation::*;
     [Romans, Vikings, Japanese, Africans]
 };
-pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
+pub const S3_PEOPLES: [S3People; 8] = {
+    use S3People::*;
+    [Roman, Egyptian, Asian, Amazon, Viking, Mayan, Trojan, RomanFour]
+};
 
 /// The tribes of Widelands in the same way, by their names in its files.
 pub const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
@@ -1526,6 +1510,7 @@ fn people_of(tribe: Tribe) -> S3People {
 /// How the buildings of a tribe look in Settlers II: its own nation, or the one most like it.
 fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
     use wusel_s2::data::Nation::*;
+    let tribe = tribe.home();
     match (tribe.game, tribe.number) {
         (GameId::S2, n) => S2_NATIONS[usize::from(n) % S2_NATIONS.len()],
         // Egyptians, Asians, Amazons
@@ -1541,6 +1526,7 @@ fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
 
 /// The tribe of Settlers IV that is most like another game's.
 fn tribe_like(tribe: Tribe) -> u8 {
+    let tribe = tribe.home();
     match (tribe.game, tribe.number) {
         (GameId::S4, n) => n,
         // Vikings
@@ -1588,6 +1574,11 @@ fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission
 
 fn s3_people(name: &str) -> Option<u8> {
     S3_PEOPLES.iter().position(|p| p.name() == name).map(|i| i as u8)
+}
+
+/// The people a map gives a player.
+fn s3_number(p: &wusel_formats_s3::map::Player) -> Option<u8> {
+    p.people.and_then(|p| s3_people(p.name())).or(p.guest.filter(|g| usize::from(*g) < S3_PEOPLES.len()))
 }
 
 /// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).

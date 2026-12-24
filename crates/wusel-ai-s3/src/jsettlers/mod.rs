@@ -381,7 +381,7 @@ impl Mind {
         self.known.look(state, self.me);
         for b in state.buildings.iter().filter(|b| b.player == self.me && b.is_finished() && b.cannot_work) {
             if b.kind == Fisher && !self.known.is_fished_out(b.work_center) {
-                self.known.fished_out(b.work_center, state.numbers().house(b.kind).radius);
+                self.known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
             } else if let Some((resource, _)) = b.kind.mined() {
                 self.known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
             }

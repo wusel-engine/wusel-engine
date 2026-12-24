@@ -360,7 +360,8 @@ impl Menu {
 
     /// What somebody plays at place `n`, with the game where there is a choice
     /// between several: most of them have Romans. Whoever has the pictures of another game's tribe
-    /// is called after that one, with the tribe whose economy it has.
+    /// is called after that one, with the tribe whose economy it has. Who lives by the rules of
+    /// another game than at home is "III Vikings (IV)": those who play at home are "IV Vikings".
     pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
         let tribe = s.place(n).and_then(|p| p.tribe);
         if let Some(guise) = s.place(n).and_then(|p| p.guise) {
@@ -368,8 +369,12 @@ impl Menu {
         }
         let Some(t) = tribe else { return self.t("by-chance") };
         let name = self.tribe_name(t);
+        let badge = |t: Tribe| crate::world::badge(crate::world::tag(t.game));
+        if t.is_adopted() {
+            return format!("{} {name} ({})", badge(t), badge(t.home()));
+        }
         match s.all_tribes(n).iter().any(|o| o.game != t.game) {
-            true => format!("{} {name}", crate::world::badge(crate::world::tag(t.game))),
+            true => format!("{} {name}", badge(t)),
             false => name,
         }
     }

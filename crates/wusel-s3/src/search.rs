@@ -57,6 +57,8 @@ impl Goal {
             BuildingKind::Winegrower => Goal::Plant(Crop::Wine),
             BuildingKind::RiceFarm => Goal::Plant(Crop::Rice),
             BuildingKind::Beekeeping => Goal::Plant(Crop::Hive),
+            BuildingKind::AgaveFarm => Goal::Plant(Crop::Agave),
+            BuildingKind::SunflowerFarm => Goal::Plant(Crop::Sunflower),
             BuildingKind::Forester => Goal::Plant(Crop::Tree),
             _ => return None,
         })

@@ -305,7 +305,7 @@ fn settler_kind(number: u8, people: People) -> Option<MovableKind> {
     match number {
         types::MACHINE => Some(MovableKind::machine_of(people)),
         types::POWDER_WORKER => Some(MovableKind::PowderMaker),
-        _ => MovableKind::from_name(types::settler(number)?.name()),
+        _ => MovableKind::from_name(types::settler(number)?.name()).map(|kind| people.own(kind)),
     }
 }
 
@@ -334,8 +334,9 @@ fn garrisons(map: &MapFile) -> Result<BTreeMap<Pos, Vec<MovableKind>>, wusel_for
 /// Puts the soldiers of the map into a tower. If there are none, one swordsman
 /// holds it, as in JSettlers.
 fn man_tower(w: &mut World<'_>, id: BuildingId, soldiers: &[MovableKind], left_out: &mut LeftOut) {
+    let people = w.s.buildings.get(id).map_or(People::Roman, |b| b.people);
     for &kind in soldiers {
-        if tower::station(w, id, kind).is_none()
+        if tower::station(w, id, people.own(kind)).is_none()
             && let Some(at) = w.s.buildings.get(id).map(|b| b.pos)
         {
             left_out.push((kind.name(), at));
@@ -507,9 +508,9 @@ const CAMP_RADIUS: i32 = 30;
 pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> LeftOut {
     let mut left_out = Vec::new();
     let wanted = w.s.players[player as usize].start;
-    let people = w.s.players[player as usize].people;
+    let tribe = w.s.players[player as usize].people;
     // on a few maps something stands in the way
-    let start = data::building(people, BuildingKind::Tower).and_then(|tower| {
+    let start = data::building(tribe, BuildingKind::Tower).and_then(|tower| {
         let fits = |p: &Pos| tower.area_at(*p).all(|q| w.g.inside(q) && !w.g.is_protected(q) && !w.g.is_blocked(q));
         rings(wanted, 0, START_RADIUS).find(fits)
     });
@@ -537,7 +538,7 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
         }
     }
     let mut taken: Vec<Pos> = Vec::new();
-    let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(kind, count as usize));
+    let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(tribe.own(kind), count as usize));
     for kind in people {
         let camp = start.plus(camp(kind));
         let place = |apart: i32, from: Pos| {

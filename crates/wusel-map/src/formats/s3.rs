@@ -57,7 +57,7 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
         let on_map = (p.start_x, p.start_y) != (0, 0) && p.start_x < size && p.start_y < high;
         doc.info.players.push(Player {
             start: on_map.then_some((p.start_x as u16, p.start_y as u16)),
-            tribe: p.people.map_or_else(String::new, |t| names::tribe(Game::S3, t as u32)),
+            tribe: p.people.map(|t| t as u32).or(p.guest.map(u32::from)).map_or_else(String::new, |t| names::tribe(Game::S3, t)),
             name: p.name,
             face: 0,
         });
@@ -234,7 +234,9 @@ fn made(doc: &Document, kind: u16, number: u16, quick: bool) -> Option<Vec<u8>> 
         part::PLAYERS => {
             let one = |p: &Player| {
                 let (x, y) = p.start.unwrap_or_default();
-                s3::Player { people: people(&p.tribe), start_x: x.into(), start_y: y.into(), name: p.name.clone() }
+                // (the original does not know them)
+                let guest = names::tribe_number(Game::S3, &p.tribe).filter(|n| quick && !p.tribe.is_empty() && (4..=31).contains(n));
+                s3::Player { people: people(&p.tribe), guest: guest.map(|n| n as u8), start_x: x.into(), start_y: y.into(), name: p.name.clone() }
             };
             Some(to::players(&players.iter().map(one).collect::<Vec<_>>()))
         }

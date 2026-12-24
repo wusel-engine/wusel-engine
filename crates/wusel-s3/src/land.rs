@@ -54,6 +54,8 @@ pub(crate) const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
 pub(crate) const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
 pub(crate) const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
 pub(crate) const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
+pub(crate) const AGAVE: Growth = Growth { grow: 600, ripe: 240, dead: 120 };
+pub(crate) const SUNFLOWER: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
 const STONE_REST: u32 = 400;
 pub(crate) const HIVE_EMPTY: (i32, i32) = (90, 180);
 const HIVE_FILLING: (i32, i32) = (110, 180);
@@ -73,6 +75,8 @@ pub enum NatureKind {
     Decoration(u8),
     Waves,
     BurningTree,
+    Agave,
+    Sunflower,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -138,6 +142,7 @@ impl Nature {
     fn is_small(&self) -> bool {
         match self.kind {
             NatureKind::Corn | NatureKind::Wine | NatureKind::StoneRest => true,
+            NatureKind::Agave | NatureKind::Sunflower => true,
             NatureKind::Decoration(_) => self.blocks().is_empty(),
             NatureKind::Tree => self.stage == Stage::Dead,
             _ => false,
@@ -369,6 +374,8 @@ impl S3Ground {
             NatureKind::Corn => CORN.ripe,
             NatureKind::Wine => WINE.ripe,
             NatureKind::Rice => RICE.ripe,
+            NatureKind::Agave => AGAVE.ripe,
+            NatureKind::Sunflower => SUNFLOWER.ripe,
             _ => 0,
         };
         let (stage, duration) = match nature.stage {
@@ -487,6 +494,11 @@ impl S3Ground {
         slope.is_some_and(|d| !self.has(p.step(d), is_wine) && !self.has(p.step(d.opposite()), is_wine))
     }
 
+    /// Plants that stand alone on open ground.
+    fn field_fits(&self, p: Pos, kind: NatureKind, allowed: &[Landscape]) -> bool {
+        !rings(p, 0, 1).any(|n| self.has(n, |n| n.kind == kind)) && self.is_area_of(p, 1, allowed)
+    }
+
     fn hive_fits(&self, p: Pos) -> bool {
         let is_hive = |n: &Nature| n.kind == NatureKind::Hive;
         let is_tree = |n: &Nature| n.kind == NatureKind::Tree && n.stage == Stage::Ripe;
@@ -506,6 +518,8 @@ impl S3Ground {
             Crop::Wine => NatureKind::Wine,
             Crop::Rice => NatureKind::Rice,
             Crop::Hive => NatureKind::Hive,
+            Crop::Agave => NatureKind::Agave,
+            Crop::Sunflower => NatureKind::Sunflower,
         };
         self.nature.find(self.index(p)?, |n| n.kind == kind && n.stage == Stage::Ripe)
     }
@@ -852,6 +866,11 @@ impl Ground for S3Ground {
             Crop::Wine => self.wine_fits(p),
             Crop::Rice => self.landscape(p).is_moor() && !self.has(p, |n| n.kind == NatureKind::Rice),
             Crop::Hive => self.hive_fits(p),
+            // agaves grow in the desert, too
+            Crop::Agave => {
+                self.field_fits(p, NatureKind::Agave, &[Landscape::Grass, Landscape::Earth, Landscape::Desert])
+            }
+            Crop::Sunflower => self.field_fits(p, NatureKind::Sunflower, &[Landscape::Grass, Landscape::Earth]),
         }
     }
 
@@ -861,6 +880,8 @@ impl Ground for S3Ground {
             Crop::Corn => self.plant_growing(p, NatureKind::Corn, CORN, time),
             Crop::Wine => self.plant_growing(p, NatureKind::Wine, WINE, time),
             Crop::Rice => self.plant_growing(p, NatureKind::Rice, RICE, time),
+            Crop::Agave => self.plant_growing(p, NatureKind::Agave, AGAVE, time),
+            Crop::Sunflower => self.plant_growing(p, NatureKind::Sunflower, SUNFLOWER, time),
             Crop::Stone => {
                 let left = self.rng.range(1, MAX_STONES as i32) as u8;
                 self.put_stone(p, left)
@@ -885,6 +906,8 @@ impl Ground for S3Ground {
             Crop::Corn => CORN.dead,
             Crop::Wine => WINE.dead,
             Crop::Rice => RICE.dead,
+            Crop::Agave => AGAVE.dead,
+            Crop::Sunflower => SUNFLOWER.dead,
             Crop::Hive => {
                 self.start_hive(key, 100);
                 return true;
