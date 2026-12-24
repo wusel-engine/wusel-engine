@@ -33,6 +33,12 @@ impl<T: Copy + Default + PartialEq> Pieces<T> {
         &mut self.all[i / PIECE].get_or_insert_with(|| Box::new([T::default(); PIECE]))[i % PIECE]
     }
 
+    /// Where something else than a zero can be, in order.
+    pub fn places(&self) -> impl Iterator<Item = usize> + '_ {
+        let there = self.all.iter().enumerate().filter(|(_, piece)| piece.is_some());
+        there.flat_map(|(n, _)| n * PIECE..((n + 1) * PIECE).min(self.len))
+    }
+
     /// (a piece is not made for a zero)
     pub fn set(&mut self, i: usize, value: T) {
         if self.get(i) != value {

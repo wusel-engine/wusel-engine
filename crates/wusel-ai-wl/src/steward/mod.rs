@@ -194,14 +194,16 @@ impl Mind {
         let now = s.time / 1000;
         if !self.looked {
             self.looked = true;
-            self.town = Town::look(s, self.seat.player, &mut self.memory);
+            self.town = Town::look(s, self.seat.player, &mut self.memory, None);
             return Vec::new();
         }
         // each job has its own twentieth of a second, in every so many seconds
         let (slot, second) = (tick % (1000 / STEP_MS), tick / (1000 / STEP_MS));
         let every = |seconds: u32| second.is_multiple_of(seconds);
         if slot == 0 {
-            self.town = Town::look(s, self.seat.player, &mut self.memory);
+            // (with many players the whole map is a lot to look at)
+            let before = (!every(60)).then(|| std::mem::take(&mut self.town.land));
+            self.town = Town::look(s, self.seat.player, &mut self.memory, before);
             self.memory.bad.retain(|_, until| *until > now);
         }
         if slot == 0 || self.town.joined.is_empty() {

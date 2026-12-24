@@ -136,6 +136,8 @@ pub trait Table {
     }
     /// Shows the first person a place, in the coordinates of the game's own rules.
     fn show_place(&mut self, _x: u16, _y: u16) {}
+    /// For a picture without a window: it waits for everything that is read beside the match.
+    fn patient(&mut self) {}
     /// The first person watches this player from now on, or everybody.
     fn watch(&mut self, _gpu: &Gpu, _m: &Match, _player: Option<u8>) {}
     /// Somebody writes: a phone shows its keyboard.
@@ -426,6 +428,11 @@ impl Play {
 
     pub fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
+    }
+
+    /// See [`Table::patient`].
+    pub fn patient(&mut self) {
+        self.table.patient();
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {

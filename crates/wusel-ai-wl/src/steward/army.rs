@@ -74,7 +74,8 @@ fn strength(s: &State, soldier: Id) -> u32 {
 pub fn targets(look: Look) -> Vec<(Id, Pt, u8)> {
     let s = look.s;
     let seen = |p: Pt| look.sees_all || s.sees(look.player, p);
-    let all = s.things().filter(|(id, t)| t.owner != 0 && s.hostile(look.player, t.owner) && s.attackable(*id));
+    let enemies = (1..s.players.len() as u8).filter(|p| s.hostile(look.player, *p));
+    let all = enemies.flat_map(|p| s.flags_and_buildings(p)).filter(|(id, _)| s.attackable(*id));
     all.filter_map(|(id, t)| if let What::Building(b) = &t.what { Some((id, b.at, t.owner)) } else { None }).filter(|t| seen(t.1)).collect()
 }
 

@@ -2478,6 +2478,7 @@ pub fn run() -> Result<()> {
         let seats = table::people(&session);
         if table::wanted(&session, &seats) {
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
+            t.patient();
             t.run_ticks(args.ticks);
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
