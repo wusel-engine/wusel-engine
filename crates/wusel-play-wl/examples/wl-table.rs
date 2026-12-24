@@ -33,7 +33,8 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     zoom Z  run SECONDS  close  shot NAME
     center X,Y      looks at a place, from the first warehouse on
     find NAME       looks at a building of this kind, whoever it belongs to, or at somebody of this
-                    kind who is outside, a ferry or a ship
+                    kind who is outside, a ferry, a ship, or anything else on the land
+    around N        tells what stands so many steps around there
     look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
                     =s2 =s3 =s4 or without for Widelands' own; TRIBE=NUMBER for a tribe
     film NAME WHAT  the same without waiting; tells how long the pictures take that come meanwhile
@@ -133,7 +134,7 @@ fn main() -> Result<()> {
     };
     frame(&mut table, &mut state);
     let land = wusel_view_wl::Eyes::new(&state, table.index(), None).land;
-    let mut place = land.place(home.x.into(), home.y.into());
+    let (mut place, mut at) = (land.place(home.x.into(), home.y.into()), home);
     if bare {
         table.show_land(place, 1.0);
     }
@@ -215,14 +216,23 @@ fn main() -> Result<()> {
                                 Job::Critter(_) => false,
                                 Job::Ship(_) => value == "ship",
                             };
-                            state.things().filter_map(|(id, _)| state.as_bob(id)).find(is).context("nobody there")?.at
+                            state.things().filter_map(|(id, _)| state.as_bob(id)).find(is).map(|b| b.at).or_else(|| {
+                                state.things().filter_map(|(id, _)| state.as_immovable(id)).find(|i| state.data.immovables[i.kind.index()].object.name == value).map(|i| i.at)
+                            }).context("nobody there")?
                         }
                     },
                 };
+                at = p;
                 place = land.place(p.x.into(), p.y.into());
                 table.show_place(p.x, p.y);
                 if bare {
                     table.show_land(place, table.place(0).eye.zoom);
+                }
+            }
+            "around" => {
+                for (p, far) in state.ground.size.rings(at, value.parse()?) {
+                    let Some(i) = state.ground[p].standing.and_then(|s| state.as_immovable(s.id)) else { continue };
+                    println!("{},{} ({far}): {}", p.x, p.y, state.data.immovables[i.kind.index()].object.name);
                 }
             }
             "look" => {
