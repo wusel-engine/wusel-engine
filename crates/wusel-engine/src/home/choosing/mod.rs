@@ -862,7 +862,9 @@ impl Choosing {
             let view = Rect::new(0.0, 0.0, s.area.w as f32, s.area.h as f32);
             all.push(State { dx: s.area.x as f32, dy: s.area.y as f32, clip: Some(view), ..State::default() });
             all.append(&list);
-            all.append(s.ui.paint(clock).list);
+            let mut page = s.ui.paint(clock).list.clone();
+            self.look.skin.alive(&mut page, clock, s.ui.calm);
+            all.append(&page);
             all.pop();
             for (pic, i) in s.ui.take_pictures() {
                 self.paint.set(d, q, pic, i.w, i.h, &i.rgba);
