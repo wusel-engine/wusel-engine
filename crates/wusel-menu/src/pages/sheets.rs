@@ -150,6 +150,9 @@ impl Menu {
         if cell == "preset-other" {
             return Some((self.t("presets-other"), self.other_items()));
         }
+        if cell == "show-door" {
+            return Some((self.t("watch-together"), self.show_doors()));
+        }
         if !["filter:group", "category"].contains(&cell) {
             return None;
         }
@@ -171,6 +174,7 @@ impl Menu {
         match cell {
             "preset-group" => return self.group_chosen(ui, choice),
             "preset-other" => return self.other_chosen(ui, seat, choice),
+            "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
             "filter:group" | "category" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };

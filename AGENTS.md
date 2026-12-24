@@ -259,6 +259,25 @@ played by, a *stamp* (`wusel_net::release::stamp`: rules and `OLDEST`), and know
 all those of a release (`stamps`, or `rules.sh stamps` when it is published).
 `Link::plays` tells it which games are in the match a host arranges.
 
+## Replays that several people watch
+
+A replay can be watched, and played on, by a room full of people. The room is that of a match being
+arranged, with `Setup::show` (`wusel_match::setup::Show`): the same code, list, people and chat, over
+every `Link`.
+
+- `wusel_net::show` is all of it without a window: everybody gets the replay from the host as a
+  `Film` (first state, orders, checksums) and calculates the match for themselves; the large states in
+  between are fetched one by one when a jump needs them. Shared are only the place, the speed and the
+  pause: the host has the `Clock`, the others ask it (`Ask`). It keeps to the faster half of the
+  machines, and after a jump it waits a moment for the others, never long. `tests/show.rs` has two
+  and three machines, late ones, slow ones and a host who leaves.
+- `replay::Viewer` is somebody who watches, alone or in a `rooms::Room`; `along.rs` is what they
+  see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
+- `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
+  (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
+  machine, and whoever has watched the one of a match they left cannot go back into it.
+
 ## Any number of players
 
 No game has a limit of players of ours: what a computer and a line can take is

@@ -285,10 +285,10 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let dt = (now - r.last_frame).as_secs_f32();
     r.last_frame = now;
     let [.., w, h] = theirs(r);
-    if let Some(t) = r.table.as_mut().filter(|t| t.session.is_multiplayer()) {
+    if let Some(t) = r.table.as_mut().filter(|t| t.session.is_shared()) {
         t.advance(dt * 1000.0);
     }
-    if r.scene.as_ref().is_some_and(|sc| sc.session.is_multiplayer()) {
+    if r.scene.as_ref().is_some_and(|sc| sc.session.is_shared()) {
         crate::advance_scene(r, dt * 1000.0);
         if crate::game_housekeeping(r, el) {
             r.over = None;

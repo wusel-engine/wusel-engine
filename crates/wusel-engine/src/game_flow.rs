@@ -137,7 +137,6 @@ impl Scene {
             self.script_output(out);
         }
         self.check_end();
-        self.follow_view();
         self.follow_cheats();
         if self.counts() && !self.hold && !self.frozen {
             let new = crate::platform::get().progress(self);

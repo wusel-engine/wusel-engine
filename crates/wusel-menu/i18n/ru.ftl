@@ -581,6 +581,9 @@ page-room-friends = у друга
 page-room-running = уже идёт
 page-room-full = В этой игре нет мест.
 page-room-players = Игроки: { $n } из { $most }
+page-room-replay = повтор
+page-room-replay-text = Там вместе смотрят повтор. Присоединиться можно в любой момент.
+page-room-watchers = Зрителей: { $n } из { $most }
 page-room-modded = с изменёнными файлами
 page-rooms-none = Нет открытых игр
 page-rooms-none-text = Игры в твоей сети появятся здесь сами. Или создай свою.
@@ -660,10 +663,16 @@ page-replays-none = Повторов пока нет
 page-replays-none-text = Сыгранные игры появятся здесь, если в настройках включены «Повторы».
 page-replay-network = сетевая игра
 page-replay-kept = хранится
+page-replay-left = Партия, возможно, ещё идёт без тебя: после просмотра записи вернуться в неё будет нельзя
+page-replay-here = Эта партия здесь ещё идёт. Запись можно будет посмотреть, когда она закончится.
 page-replay-keep = Хранить
 page-replay-keep-help = Его не удалят ради свободного места.
 page-replay-let-go = Не хранить
 page-watch-replay = Смотреть
+page-watch-together = Смотреть вместе
+page-watch-together-help = Другие смотрят его с тобой, каждый на своём экране. Выбери, кто может прийти.
+page-replay-parent = продолжение с { $time } игры от { $when }
+page-replay-parent-lost = продолжение другой игры с { $time }
 
 # Options
 

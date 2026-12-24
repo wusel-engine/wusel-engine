@@ -315,7 +315,7 @@ impl Menu {
 
     // ---- the page ----
 
-    fn door_names(&self) -> Vec<(Door, String)> {
+    pub(crate) fn door_names(&self) -> Vec<(Door, String)> {
         let can = &self.world.can;
         let there = |d: Door| match d {
             Door::Here => true,

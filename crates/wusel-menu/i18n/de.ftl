@@ -576,6 +576,9 @@ page-room-friends = von einem Freund
 page-room-running = läuft
 page-room-full = Diese Partie ist voll.
 page-room-players = { $n } von { $most } Spielern
+page-room-replay = Wiederholung
+page-room-replay-text = Dort sehen alle zusammen eine Wiederholung an. Du kannst jederzeit dazukommen.
+page-room-watchers = { $n } von { $most } Leuten sehen zu
 page-room-modded = mit veränderten Dateien
 page-rooms-none = Keine offenen Partien
 page-rooms-none-text = Partien in deinem Netzwerk erscheinen hier von selbst. Oder mach selbst eine auf.
@@ -655,10 +658,16 @@ page-replays-none = Noch keine Wiederholungen
 page-replays-none-text = Gespielte Partien erscheinen hier, wenn „Wiederholungen“ in den Einstellungen an ist.
 page-replay-network = Netzwerkpartie
 page-replay-kept = wird aufgehoben
+page-replay-left = Du hast diese Partie vor ihrem Ende verlassen: Wer die Aufzeichnung ansieht, kann nicht mehr in die Partie zurück
+page-replay-here = Diese Partie läuft hier noch. Die Aufzeichnung kannst du ansehen, wenn sie vorbei ist.
 page-replay-keep = Aufheben
 page-replay-keep-help = Sie wird nicht gelöscht, um Platz zu machen.
 page-replay-let-go = Nicht aufheben
 page-watch-replay = Ansehen
+page-watch-together = Zusammen ansehen
+page-watch-together-help = Andere sehen sie mit dir an, jeder an seinem Bildschirm. Wähle, wer kommen darf.
+page-replay-parent = weitergespielt ab { $time } der Partie vom { $when }
+page-replay-parent-lost = weitergespielt ab { $time } einer anderen Partie
 
 # Options
 

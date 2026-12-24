@@ -573,6 +573,9 @@ page-room-friends = 好友的
 page-room-running = 进行中
 page-room-full = 这局已满。
 page-room-players = { $n }/{ $most } 名玩家
+page-room-replay = 录像
+page-room-replay-text = 大家正在那里一起观看录像。你可以随时加入。
+page-room-watchers = { $n }/{ $most } 人在观看
 page-room-modded = 文件有改动
 page-rooms-none = 没有开放的对局
 page-rooms-none-text = 局域网中的对局会自动出现在这里。你也可以自己创建一个。
@@ -652,10 +655,16 @@ page-replays-none = 还没有录像
 page-replays-none-text = 在选项中打开“录像”后，结束的对局会出现在这里。
 page-replay-network = 网络游戏
 page-replay-kept = 永久保留
+page-replay-left = 你在对局结束前离开了：看过回放后就不能再回到这场对局
+page-replay-here = 这场对局还在进行。结束后才能观看回放。
 page-replay-keep = 保留
 page-replay-keep-help = 不会为了腾出空间而删除。
 page-replay-let-go = 不再保留
 page-watch-replay = 观看
+page-watch-together = 一起观看
+page-watch-together-help = 其他人可以在自己的屏幕上和你一起观看。请选择谁可以加入。
+page-replay-parent = 从 { $when } 那局的 { $time } 继续
+page-replay-parent-lost = 从另一局的 { $time } 继续
 
 # Options
 

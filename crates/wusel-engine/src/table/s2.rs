@@ -214,7 +214,8 @@ impl Screen {
     fn translate(&mut self, out: s2::Out) -> Option<Out> {
         Some(match out {
             s2::Out::Order { player, command } => Out::Order(player + 1, Order::S2(command)),
-            s2::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
+            s2::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            s2::Out::Before { seat, act } => Out::Bar(seat, act),
             s2::Out::Cheat { player, cheat } => Out::Order(player + 1, Order::Cheat(match cheat {
                 Cheat::Switch(on) => Trick::Switch(on),
                 Cheat::Sight(on) => Trick::Sight(on),
@@ -357,15 +358,25 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
+    fn watch(&mut self, gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
         self.open = open;
         self.tell_cheats(gpu, m);
-        let (Some(state), Some(one)) = (m.s2(), self.people.first_mut()) else { return };
-        one.player = player;
-        let seat = s2::Seat { player: player.map(|p| p - 1), name: one.name.clone() };
-        if let Err(e) = self.table.set_seats(gpu, state, vec![seat]) {
+        let Some(state) = m.s2() else { return };
+        for (one, player) in self.people.iter_mut().zip(players) {
+            one.player = *player;
+        }
+        let seat = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+        if let Err(e) = self.table.set_seats(gpu, state, self.people.iter().map(seat).collect()) {
             log::warn!("another view: {e:#}");
         }
+    }
+
+    fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.table.set_before(all);
+    }
+
+    fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        self.table.look_at(seat, camera);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {
