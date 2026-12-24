@@ -2282,6 +2282,20 @@ impl EcoAi {
         best.is_some()
     }
 
+    /// A forester without room for new trees plants in the square nearby with the most of it.
+    fn wood_elsewhere(&self, g: &mut Game, player: u8, c: &Ctrl, now: Pos) {
+        const LITTLE: i64 = 10;
+        if Self::room_for_trees(g, player, now) >= LITTLE {
+            return;
+        }
+        let (x, y) = sq_of(c.pos);
+        let around = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| sq_center(x + dx, y + dy)));
+        let best = around.filter(|at| g.world.inside(*at)).map(|at| (Self::room_for_trees(g, player, at), at.y, at.x)).max();
+        if let Some((_, y, x)) = best.filter(|b| b.0 >= 3 * LITTLE) {
+            g.ai_cmd(player, Command::SetWorkArea { id: c.id, at: Pos::new(x, y) });
+        }
+    }
+
     /// Productivity controller; returns "dead".
     fn controller(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi, c: &mut Ctrl) -> bool {
         let Some(e) = g
@@ -2343,7 +2357,13 @@ impl EcoAi {
                 let trees = count_cells(g, work_center, radius, |g, i| {
                     crate::nature::is_tree(g.world.deco[i]) && g.world.deco_stage[i] <= 3
                 });
-                if trees > trial(pa, "saplings", 10) as usize && !c.paused {
+                // (several plant in the same wood: each of them may have as many)
+                let several = pa.census.buildings.iter().filter(|x| x.btype == b::FORESTER && x.built && x.pos.dist(c.pos) <= radius).count().clamp(1, 5);
+                let most = trial(pa, "saplings", 10) as usize * if pa.sturdy(g) { several } else { 1 };
+                if pa.sturdy(g) && !c.paused {
+                    self.wood_elsewhere(g, player, c, work_center);
+                }
+                if trees > most && !c.paused {
                     c.paused = true;
                     g.ai_cmd(
                         player,
@@ -2352,7 +2372,7 @@ impl EcoAi {
                             on: false,
                         },
                     );
-                } else if trees < trial(pa, "saplings", 10) as usize / 2 && c.paused {
+                } else if trees < most / 2 && c.paused {
                     c.paused = false;
                     g.ai_cmd(player, Command::SetWorking { id: c.id, on: true });
                 }
@@ -2863,7 +2883,7 @@ impl EcoAi {
     /// (and nothing at all for houses and barracks), for the weakest link only the ground.
     fn last_value(&self, g: &Game, player: u8, s: &Search, kind: u8, pos: Pos, level: u8) -> i64 {
         match (kind, s.btype) {
-            (JOB_NEAR, t) if is_processing(t) => 4000 - 220 * i64::from(pos.dist(s.reference)),
+            (JOB_NEAR, t) if is_processing(t) => 4000 - 220 * i64::from(pos.dist(s.reference)) - self.lacks_room(g, player, s, pos),
             (JOB_NEAR, b::BARRACKS | 40 | b::RES_MEDIUM | b::RES_BIG | b::BIGTEMPLE) => 1000,
             (JOB_WEAKEST, t) if is_processing(t) => 3000 - 10 * i64::from(level),
             _ => self.value(g, player, s, pos, level),
@@ -2890,7 +2910,7 @@ impl EcoAi {
                     v += 1000 - 10 * pos.dist(tg) as i64;
                 }
             }
-            return v;
+            return v - self.lacks_room(g, player, s, pos);
         }
         match t {
             b::WATERWORKS => {
@@ -2906,7 +2926,7 @@ impl EcoAi {
                 };
                 base - pos.dist(s.reference) as i64 - 25 * d_river
             }
-            b::BARRACKS | 40 | b::RES_MEDIUM | b::RES_BIG | b::BIGTEMPLE => 1000 - 80 * level,
+            b::BARRACKS | 40 | b::RES_MEDIUM | b::RES_BIG | b::BIGTEMPLE => (1000 - 80 * level - self.lacks_room(g, player, s, pos)).max(1),
             b::SMALLTOWER if s.anywhere => {
                 // whatever brings new land, also next to another tower
                 let part = Spiral::get().entries.iter().take(g.numbers().territory_entries(t)).step_by(NEW_LAND_STEP);
@@ -2944,6 +2964,40 @@ impl EcoAi {
             t if super::steer::is_extra(t) || t == b::AMMOMAKER => 1000 - 10 * level - 2 * pos.dist(s.reference) as i64,
             _ => 0,
         }
+    }
+
+    /// What speaks against a place that costs trees: for a forester that there is little room to
+    /// plant in, for anything else that it takes the room of a forester.
+    fn lacks_room(&self, g: &Game, player: u8, s: &Search, pos: Pos) -> i64 {
+        /// Enough places for trees around a forester, and what each one that is missing counts.
+        const ROOM: i64 = 60;
+        const EACH: i64 = 20;
+        /// So near to a forester others only build when there is hardly any other place.
+        const NEAR: usize = 9;
+        const IN_THE_WAY: i64 = 350;
+        if !s.sturdy {
+            return 0;
+        }
+        if s.btype == b::FORESTER {
+            return EACH * (ROOM - Self::room_for_trees(g, player, pos)).max(0);
+        }
+        // (every other cell is enough to find a house)
+        let cells = Spiral::get().up_to(NEAR).iter().step_by(2).map(|e| pos.offset(e.dx.into(), e.dy.into())).filter(|c| g.world.inside(*c));
+        let mut things = cells.map(|c| g.world.map_obj[g.world.idx(c)]).filter(|id| *id != 0);
+        let forester = |id: Id| g.entities.building(id).is_some_and(|x| x.btype == b::FORESTER);
+        if things.any(forester) { IN_THE_WAY } else { 0 }
+    }
+
+    /// About how many places a forester finds for trees around a place.
+    fn room_for_trees(g: &Game, player: u8, at: Pos) -> i64 {
+        /// (one cell of so many is looked at)
+        const PART: usize = 5;
+        let tribe = g.tribe_of(player);
+        let seed = if matches!(tribe, 2 | 4) { crate::nature::Search::TreeSeedPosDesert } else { crate::nature::Search::TreeSeedPos };
+        let radius = super::info(g, tribe, b::FORESTER).map_or(10, |i| i.working_area_radius.clamp(4, 30));
+        let eco = g.eco_of(at);
+        let cells = Spiral::get().up_to(radius as usize).iter().step_by(PART).map(|e| at.offset(e.dx.into(), e.dy.into()));
+        (cells.filter(|c| g.world.inside(*c) && g.search_target_ok(seed, *c, eco)).count() * PART) as i64
     }
 
     /// ResourceAmount.

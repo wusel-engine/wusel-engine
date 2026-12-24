@@ -563,7 +563,8 @@ impl MilAi {
         let mut cand = pool
             .iter()
             .filter(|u| warrior_type(u.1) == wt::SWORD)
-            .min_by_key(|u| (u.2.dist(tpos), u.0))
+            // (the better ones are of more use outside)
+            .min_by_key(|u| (if pa.sturdy(g) { u.1 } else { 0 }, u.2.dist(tpos), u.0))
             .map(|u| u.0);
         if cand.is_none() {
             // take one from a defence squad
