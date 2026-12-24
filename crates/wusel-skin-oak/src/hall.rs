@@ -129,14 +129,19 @@ pub enum Ground {
 
 /// A framed board on its chains.
 pub fn hung(ground: Ground, inside: Node) -> Node {
-    let (dark, under) = match ground {
-        Ground::Dark => (true, "oak.dark"),
-        Ground::Light => (false, "oak.wall"),
+    let (wood, plate) = match ground {
+        // (these two plates have no picture, only the colours of what is written)
+        Ground::Dark => ("oak.dark", Plate::Page),
+        Ground::Light => ("oak.wall", Plate::Strip),
         Ground::None => return column(vec![inside.fill()]).pad(0.0, 8.0).fill(),
     };
-    let under = column(vec![full(under)]).pad(18.0, 18.0).fill();
-    let front = Node { plate: Some(Plate::Bar), chosen: dark, ..column(vec![inside.fill()]).fill() };
-    stack(vec![under, front])
+    let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, RIM.1 - 28.0).fill();
+    let mut frame = full("oak.frame");
+    if let Kind::Picture { radius, .. } = &mut frame.kind {
+        *radius = crate::life::UNITS;
+    }
+    let front = column(vec![inside.fill()]).plate(plate).pad(RIM.0, RIM.1 - 2.0).fill();
+    stack(vec![under, frame, front])
 }
 
 impl Stand {
@@ -571,6 +576,7 @@ impl<'a> Maker<'a> {
         let tiny = s.h < 500.0;
         let (mut left, mut right, mut act): (Vec<Piece>, Vec<Piece>, Option<(Node, f32)>) = Default::default();
         let line = s.t + 12.0;
+        let mut all_told = false;
         // what a list needs at least, where there is not much
         let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
         // something is only told: then the other board has the picture
@@ -613,6 +619,7 @@ impl<'a> Maker<'a> {
                     to.push(piece(if here || single { pick(k, above) } else { on_board(pick(k, above)) }, h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
+                Body::Explain(_) if all_told => {}
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !single { &mut right } else { &mut left };
@@ -627,7 +634,11 @@ impl<'a> Maker<'a> {
                     let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0 });
                 }
-                Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0)),
+                Body::Options(o) if p.slot == "main" => {
+                    let (n, told) = settings(o, iw, s.h > 700.0);
+                    all_told = told;
+                    right.push(piece(n, low(4.0), 5.0, 0));
+                }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
                     let to_right = table || (p.slot == "rules" && !single);
@@ -761,6 +772,59 @@ impl<'a> Maker<'a> {
             hangs.extend(self.chains(0.0, wl));
         }
         standing(&s, self.who(), &hangs, row(vec![l, r]).gap(GAP), beam)
+    }
+
+    /// While a match is being loaded a house goes up on the grass, with the
+    /// workshop beside it. `None`: there is no room, or something is unknown.
+    pub fn loading(&self) -> Option<Node> {
+        let s = self.stand;
+        let (w, h) = s.all;
+        if w < 1100.0 || h < 600.0 {
+            return None;
+        }
+        let (mut told, mut bar, mut act) = (None, None, None);
+        for p in &self.page.parts {
+            match (p.slot, &p.body) {
+                ("story", Body::Story { title, text, pic }) => told = Some((title, text, pic)),
+                ("bar", Body::Items(l)) if l.items.len() == 1 => bar = l.items.first(),
+                ("act", Body::Items(l)) => act = Some(l),
+                (_, Body::Explain(_)) => {}
+                _ => return None,
+            }
+        }
+        let ((title, text, pic), bar) = (told?, bar?);
+        let part = bar.progress.unwrap_or(0.0);
+        let mut on = Canvas::new(w, h);
+        let grass = 180.0f32.min(h * 0.2);
+        on.put(full("oak.ground"), 0.0, h - grass, w, grass);
+        let (top, foot) = (if s.side { 14.0 } else { s.top }, h - grass * 0.42);
+        let z = ((foot - top) / 335.0).min(w * 0.47 / 460.0).min(1.75);
+        on.piece(&format!("raising-{}", 1 + (part * 7.0).clamp(0.0, 6.0) as usize), w * 0.25 - 230.0 * z, foot - 330.0 * z, z);
+        let (bx, bw) = (w * 0.51, w * 0.49 - s.right.max(20.0));
+        let bh = (h - top - if h > 900.0 { 250.0 } else { 20.0 }).min(700.0);
+        if h > 900.0 {
+            on.piece("pile", bx + bw - 330.0, h - 170.0, 1.0);
+            on.piece("logs", bx + 300.0, h - 150.0, 1.0);
+            on.piece("saw", bx + 20.0, h - 196.0, 1.0);
+        }
+        let iw = s.inner(bw);
+        let mut kids = Vec::new();
+        let (last, last_h) = act.map(|l| self.acts(l, iw)).map_or((None, 0.0), |(n, h)| (Some(n), h + 14.0));
+        let way = row(vec![progress(part).wide(), number(&format!("{:.0} %", part * 100.0)).right().width(Len::Units(110.0))]).gap(16.0).height(Len::Units(46.0)).id(bar.id);
+        let room = bh - 2.0 * RIM.1 + 8.0 - 60.0 - last_h;
+        kids.push(story("story", title, text, pic.map(|p| mounted(p, true)), (iw, room)).height(Len::Units(room)));
+        kids.push(way);
+        kids.extend(last);
+        let mut front = Canvas::new(w, h);
+        front.put(hung(Ground::Light, column(kids).gap(14.0)), bx, top, bw, bh);
+        let hangs = [bx + 110.0, bx + bw - 110.0].map(|x| Hang { x, rope: false, to: top + 16.0 });
+        let mut layers = vec![on.done()];
+        if !s.side {
+            layers.extend([s.behind(&hangs), s.wood(self.who())]);
+        }
+        layers.push(front.done());
+        layers.push(self.beam(Vec::new(), false).0);
+        Some(stack(layers).fill())
     }
 
     /// The first button of a page on a single board, and how wide and high it

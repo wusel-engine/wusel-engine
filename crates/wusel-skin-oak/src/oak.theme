@@ -65,18 +65,18 @@ text.table.fonts = alegreya, bold, chinese
 text.table.strong = alegreya-strong, bold, chinese!
 text.table.size = 28
 
-# a framed board of light planks; chosen: of dark wood
-panel.picture = oak.frame
+# a framed board of light planks
+panel.picture = oak.sheet
 panel.pad_x = 46
 panel.pad_y = 42
 panel.ink = 26120a
 panel.note = 4a2c16
-bar.picture = oak.frame
-bar.picture_chosen = oak.frame
-bar.pad_x = 46
-bar.pad_y = 42
-bar.ink = 26120a
-bar.note = 4a2c16
+# along an edge, over a land that is worked on
+bar.picture = oak.bar
+bar.pad_x = 26
+bar.pad_y = 14
+bar.ink = ffdf94
+bar.note = ead2a4
 # a board in front of the page
 sheet.picture = oak.sheet
 sheet.pad_x = 46

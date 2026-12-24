@@ -23,7 +23,13 @@ const OFTEN: f64 = 12.0;
 /// Pictures that are cut to a length, all of the same height.
 const BOARDS: [&str; 9] = ["sign-1", "sign-2", "sign-3", "sign-1-left", "sign-2-left", "sign-3-left", "painted-blue", "painted-green", "painted-red"];
 
+/// Pictures of which only the four corners keep their size. The arrangement
+/// gives them a radius of [`UNITS`], so that it is known how large a unit is.
+const FRAMES: [&str; 1] = ["frame"];
+pub const UNITS: f32 = 100.0;
+
 enum Work {
+    Frame(&'static Piece),
     Move(&'static Piece, &'static (&'static str, f32, f32, f32)),
     Cut(&'static Piece),
 }
@@ -33,7 +39,8 @@ fn works() -> &'static HashMap<Pic, Work> {
     ALL.get_or_init(|| {
         let name = |n: &str| id(&format!("oak.{n}"));
         let moves = MOVES.iter().filter_map(|m| Some((name(m.0), Work::Move(piece(m.0)?, m))));
-        moves.chain(BOARDS.iter().filter_map(|b| Some((name(b), Work::Cut(piece(b)?))))).collect()
+        let frames = FRAMES.iter().filter_map(|b| Some((name(b), Work::Frame(piece(b)?))));
+        moves.chain(frames).chain(BOARDS.iter().filter_map(|b| Some((name(b), Work::Cut(piece(b)?))))).collect()
     })
 }
 
@@ -63,6 +70,13 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
                     next = 1.0 / OFTEN;
                 }
             }
+            Some(Work::Frame(p)) => {
+                let (pic, at, k, tint) = (*pic, *at, *radius / UNITS, *tint);
+                let pieces = corners(p, at, k).into_iter().map(|(at, part)| Cmd::Picture { pic, at, part, radius: 0.0, tint });
+                let before = list.cmds.len();
+                list.cmds.splice(n - 1..n, pieces.collect::<Vec<_>>());
+                n += list.cmds.len() - before;
+            }
             Some(Work::Cut(p)) => {
                 let (pic, at, radius, tint) = (*pic, *at, *radius, *tint);
                 let pieces = cut(p, at).map(|(at, part)| Cmd::Picture { pic, at, part, radius, tint });
@@ -72,6 +86,24 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
         }
     }
     next
+}
+
+/// The four corners of a frame, and what is between them; not its middle.
+fn corners(p: &Piece, at: Rect, k: f32) -> Vec<(Rect, Rect)> {
+    let (w, h) = p.outer();
+    let along = |from: f32, long: f32, all: f32, a: f32, b: f32| {
+        let (a, b) = (a + p.room, b + p.room);
+        let (l, r) = ((a * k).round().min(long / 2.0), (b * k).round().min(long / 2.0));
+        [(from, l, 0.0, a / all), (from + l, long - l - r, a / all, 1.0 - (a + b) / all), (from + long - r, r, 1.0 - b / all, b / all)]
+    };
+    let (xs, ys) = (along(at.x, at.w, w, p.edges[0], p.edges[2]), along(at.y, at.h, h, p.edges[1], p.edges[3]));
+    let mut out = Vec::new();
+    for (j, y) in ys.iter().enumerate() {
+        for (_, x) in xs.iter().enumerate().filter(|(i, _)| (*i, j) != (1, 1)) {
+            out.push((Rect::new(x.0, y.0, x.1, y.1), Rect::new(x.2, y.2, x.3, y.3)));
+        }
+    }
+    out
 }
 
 /// Left end, middle and right end of a board: where, and which part of the
@@ -108,6 +140,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_frame_keeps_its_corners() {
+        let p = piece("frame").unwrap();
+        let all = corners(p, Rect::new(0.0, 0.0, 900.0, 700.0), 1.5);
+        assert_eq!(all.len(), 8);
+        let corner = ((p.edges[0] + p.room) * 1.5).round();
+        assert_eq!((all[0].0.w, all[0].0.h), (corner, corner));
+        assert_eq!((all[7].0.right(), all[7].0.bottom()), (900.0, 700.0));
+        assert!((all[7].1.right() - 1.0).abs() < 1e-5 && (all[0].1.w - (p.edges[0] + p.room) / p.outer().0).abs() < 1e-5);
     }
 
     #[test]

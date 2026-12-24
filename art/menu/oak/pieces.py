@@ -168,6 +168,16 @@ def sheet():
     around(960, 640)
 
 
+@piece(1200, 120, room=12, edges=(34, 34, 34, 34), wall=20, scale=1.25)
+def bar():
+    """Along an edge of a land that is worked on: dark wood with a light rim."""
+    x, y = C(NOW)
+    slab(rect(1196, 116 / CT), 12, M.dark(), mid(0), jit=.4, bevel=3)
+    for s in (-1, 1):
+        slab(rect(1200, 7), 16, M.oak(), P(x, y + s * 56.5, -2), jit=.4, bevel=2)
+        slab(rect(7, 108 / CT), 16, M.oak(), P(x + s * 596.5, y, -2), jit=.3, bevel=2, grain="z")
+
+
 def around(w, h):
     f, x, y = M.beam(), *C(NOW)
     for s in (-1, 1):

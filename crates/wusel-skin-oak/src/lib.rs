@@ -91,6 +91,7 @@ impl Skin for Oak {
         let own = match &*page.kind {
             "choose" | "seat" | "message" | "behind" => return Some(hall::sheet(page, room)),
             "start" => make.start(),
+            "loading" => make.loading(),
             _ => None,
         };
         Some(own.unwrap_or_else(|| make.compose()))

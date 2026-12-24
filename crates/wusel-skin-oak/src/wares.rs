@@ -365,6 +365,39 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }
 }
 
+/// Room for the control of a setting.
+const CONTROL: f32 = 400.0;
+
+/// The settings as planks, each with what it does below its name where there
+/// is room (`w`: of the board). `true`: everything is told there.
+pub fn settings(all: &[Entry], w: f32, roomy: bool) -> (Node, bool) {
+    let words = w - 52.0 - CONTROL - 24.0 - 46.0;
+    let roomy = roomy && words > 420.0;
+    let fits = |e: &Entry| e.help.is_empty() || lines_of(&e.help, 26.0, words) <= 2;
+    let told = roomy && all.iter().all(fits);
+    let plank = |e: &Entry| {
+        if !roomy || e.help.is_empty() || matches!(e.value, Value::Head) {
+            return skin::entry(e);
+        }
+        let name = label(&e.name).lines(2);
+        let help = note(&short(&e.help, 26.0, words, 2)).lines(2);
+        let mut kids = vec![column(vec![name, help]).gap(0.0).wide()];
+        if e.changed {
+            kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
+        }
+        let n = if let Value::Press(_) = e.value {
+            kids.push(skin::control(&e.value));
+            press(e.id, row(kids))
+        } else {
+            // all controls stand in line
+            kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(CONTROL)));
+            Node { holds: true, ..row(kids) }
+        };
+        n.plate(Plate::Row).gap(20.0).off(e.off).help(&e.help)
+    };
+    (scroll("options", column(all.iter().map(plank).collect()).gap(2.0)), told)
+}
+
 /// Something with dark letters, on dark wood.
 pub fn on_board(n: Node) -> Node {
     stack(vec![space().plate(Plate::Bubble), n.wide()]).wide()
