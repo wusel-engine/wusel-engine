@@ -77,6 +77,7 @@ pub const OPTIONS: &[Opt] = &[
             ("living", "opt-menu-living"),
             ("storybook", "opt-menu-storybook"),
             ("toybox", "opt-menu-toybox"),
+            ("oak", "opt-menu-oak"),
         ]),
         [0, 2, 2],
     ),

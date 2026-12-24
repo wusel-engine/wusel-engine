@@ -4,7 +4,7 @@
 //! way into a game, and everything else is on a signpost beside it. Phones
 //! and small windows have a layout of their own.
 
-use crate::{hall::Maker, party::Crowd, pieces::piece, wares::*};
+use crate::{hall::Maker, life::hour, party::Crowd, pieces::{picture, piece}, wares::*};
 use wusel_ui::{
     node::*,
     page::*,
@@ -35,7 +35,7 @@ impl Canvas {
     pub fn piece(&mut self, name: &str, x: f32, y: f32, z: f32) {
         let Some(p) = piece(name) else { return };
         let (w, h) = p.outer();
-        self.put(full(&*format!("oak.{name}")), x - p.room * z, y - (p.room + p.high) * z, w * z, h * z);
+        self.put(full(&*picture(name)), x - p.room * z, y - (p.room + p.high) * z, w * z, h * z);
     }
 
     /// The same, as large as it can be in this rectangle.
@@ -49,7 +49,7 @@ impl Canvas {
     pub fn long(&mut self, name: &str, x: f32, y: f32, long: f32, z: f32) {
         let Some(p) = piece(name) else { return };
         let (w, h) = p.outer();
-        let n = full(&*format!("oak.{name}"));
+        let n = full(&*picture(name));
         if p.endless == Some('y') {
             self.put(n, x - p.room * z, y, w * z, long);
         } else {
@@ -62,7 +62,7 @@ impl Canvas {
         let Some(p) = piece(name) else { return };
         let z = h / p.h;
         let room = p.room * z;
-        self.put(full(&*format!("oak.{name}")), x - room, y - room, w + 2.0 * room, h + 2.0 * room);
+        self.put(full(&*picture(name)), x - room, y - room, w + 2.0 * room, h + 2.0 * room);
     }
 
     pub fn done(self) -> Node {
@@ -83,6 +83,9 @@ struct Things<'a> {
 }
 
 /// Toy, and how large it is, for a way into a game.
+/// Toys stand this far above the lower end of their picture.
+const FOOT: f32 = 26.0;
+
 fn toy(i: &Item) -> &'static str {
     match i.id {
         n if n == id("campaigns") => "toy-ship",
@@ -208,7 +211,7 @@ impl<'a> Maker<'a> {
         let room = w - if own.is_some() { 114.0 } else { 78.0 };
         words.extend(own);
         words.push(label(&short(&i.name, 28.0, room, 2)).lines(2).tone(BURNT).wide());
-        let mut n = press(i.id, row(words).gap(12.0)).help(&i.help);
+        let mut n = press(i.id, row(words).gap(12.0)).look("burnt").help(&i.help);
         (n.pad.left, n.pad.right) = if left { (50.0 * z, 16.0) } else { (22.0, 44.0 * z) };
         (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
         n
@@ -231,7 +234,7 @@ impl<'a> Maker<'a> {
         }
         inside.push(column(names).gap(2.0).wide());
         kids.push(row(inside).gap(30.0).pad(76.0, 16.0).fill());
-        let mut n = press(i.id, stack(kids)).help(&i.help);
+        let mut n = press(i.id, stack(kids)).look("burnt").help(&i.help);
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n
     }
@@ -248,7 +251,7 @@ impl<'a> Maker<'a> {
             };
             on.board(&format!("painted-{paint}"), x, y, *w, h);
             let name = label(&i.name).role(Role::Head).tone(GILDED).centered().lines(2).wide();
-            let mut b = press(i.id, row(vec![name])).pad(18.0, 4.0).help(&i.help);
+            let mut b = press(i.id, row(vec![name])).look("gilded").pad(18.0, 4.0).help(&i.help);
             (b.key, b.first, b.off) = (i.key, i.first, i.locked);
             on.put(b, x, y, *w, h);
             x += w + gap;
@@ -275,6 +278,7 @@ impl<'a> Maker<'a> {
     fn yard(&self, mut t: Things<'a>) -> Node {
         let (w, h) = (self.room.w, self.room.h);
         let mut on = Canvas::new(w, h);
+        on.kids.push(hour());
         // art is a little smaller in a low window
         let z = ((h - 400.0) / 680.0).clamp(0.72, 1.0);
         // on a very wide screen everything stays together
@@ -325,14 +329,14 @@ impl<'a> Maker<'a> {
         // what hangs in the middle
         let top = beam_y + beam_h + 34.0 * z;
         let hang_h = if t.going.is_some() { (h * 0.182).clamp(140.0, 200.0) } else { 0.0 };
-        let sky = shelf_y + 20.0 * z - (top + hang_h + if hang_h > 0.0 { 18.0 } else { 0.0 });
-        let toy_z = (sky / 284.0).min((to - from - 30.0) / 1040.0).min(1.05);
+        let sky = shelf_y + 14.0 * z - (top + hang_h + if hang_h > 0.0 { 18.0 } else { 0.0 });
+        let toy_z = (sky / 272.0).min((to - from - 30.0) / 1040.0).min(1.05);
         for (n, i) in t.ways.iter().enumerate() {
             let mid = x + widths[n] / 2.0;
             let name = toy(i);
             if let Some(p) = piece(name).filter(|_| toy_z > 0.4) {
                 let tx = (mid - p.w * toy_z / 2.0).clamp(from - 10.0, to + 10.0 - p.w * toy_z);
-                on.piece(name, tx, shelf_y + 26.0 * z - p.h * toy_z, toy_z);
+                on.piece(name, tx, shelf_y + 14.0 * z - (p.h - FOOT) * toy_z, toy_z);
             }
             x += widths[n] + 26.0;
         }
@@ -431,6 +435,7 @@ impl<'a> Maker<'a> {
     fn porch(&self, mut t: Things<'a>) -> Node {
         let (w, h) = (self.room.w, self.room.h);
         let mut on = Canvas::new(w, h);
+        on.kids.push(hour());
         let f = self.room.finger.max(72.0);
         let col = (w * 0.31).clamp(360.0, 560.0);
         let right = w - col - 26.0;
@@ -453,13 +458,13 @@ impl<'a> Maker<'a> {
         let widths = Self::ways_w(&t.ways, right - 40.0, 16.0);
         let total = widths.iter().sum::<f32>() + 16.0 * (widths.len() as f32 - 1.0);
         let sky = shelf_y + 18.0 - (top + hang_h + 10.0);
-        let toy_z = (sky / 284.0).min((to - from - 20.0) / 1040.0).min(1.0);
+        let toy_z = (sky / 272.0).min((to - from - 20.0) / 1040.0).min(1.0);
         let mut x = (right - total) / 2.0;
         for (n, i) in t.ways.iter().enumerate() {
             let mid = x + widths[n] / 2.0;
             let name = toy(i);
             if let Some(p) = piece(name).filter(|_| toy_z > 0.32) {
-                on.piece(name, (mid - p.w * toy_z / 2.0).clamp(from, to - p.w * toy_z), shelf_y + 20.0 - p.h * toy_z, toy_z);
+                on.piece(name, (mid - p.w * toy_z / 2.0).clamp(from, to - p.w * toy_z), shelf_y + 14.0 * 0.72 - (p.h - FOOT) * toy_z, toy_z);
             }
             x += widths[n] + 16.0;
         }

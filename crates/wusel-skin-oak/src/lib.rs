@@ -72,10 +72,17 @@ impl Oak {
         }
         for (plate, _) in PLATES {
             let look = &mut theme.looks[plate as usize];
-            let Some(p) = look.picture.strip_prefix("oak.").and_then(pieces::piece) else { continue };
-            // both ends of a board keep their nails, its height is free
-            let edge = p.edges[0].max(p.edges[1]).max(p.edges[2]).min(p.h / 2.0 - 2.0);
-            (look.edge, look.edge_scale, look.shadow) = ((p.room + edge) * p.scale, 1.0 / p.scale, p.room);
+            let Some(p) = pieces::of(&look.picture) else { continue };
+            // both ends of a board keep their nails; of a long one comes only a part
+            (look.edges, look.edge_scale, look.shadow) = (Some(p.sides()), 1.0 / p.scale, p.room);
+            look.repeat = "x".into();
+            look.evening = Some(life::evening(p.name));
+        }
+        if let Some(p) = pieces::of(&theme.ring_picture) {
+            // its shadow lies outside
+            theme.ring_edges = Some(p.sides());
+            theme.ring_scale = 1.0 / p.scale;
+            theme.ring_gap += p.room;
         }
         Oak { theme }
     }
@@ -135,8 +142,8 @@ mod tests {
         let mut t = Theme::default();
         assert_eq!(t.read(include_str!("oak.theme")), Ok(()));
         let names = |l: &wusel_ui::theme::Look| [l.picture.clone(), l.picture_focus.clone(), l.picture_chosen.clone(), l.picture_down.clone()];
-        for n in t.looks.iter().flat_map(names).chain([t.marker.picture.clone(), t.marker.glow.clone()]).filter(|n| !n.is_empty()) {
-            assert!(n.strip_prefix("oak.").and_then(pieces::piece).is_some(), "{n}");
+        for n in t.looks.iter().flat_map(names).chain([t.marker.picture.clone(), t.marker.glow.clone(), t.ring_picture.clone(), t.token.picture.clone()]).filter(|n| !n.is_empty()) {
+            assert!(pieces::of(&n).is_some(), "{n}");
         }
     }
 }

@@ -5,7 +5,7 @@
 //! about it on light planks. A page nobody has thought of yet is laid out by
 //! the same rules.
 
-use crate::{party::Crowd, start::Canvas, wares::*};
+use crate::{life::hour, party::Crowd, start::Canvas, wares::*};
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role, Theme}};
 
@@ -189,7 +189,7 @@ impl Stand {
 fn standing(s: &Stand, who: usize, hangs: &[Hang], boards: Node, beam: Node) -> Node {
     let all = column(vec![boards.fill()]).fill();
     let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
-    let mut layers = vec![s.behind(hangs), all];
+    let mut layers = vec![hour(), s.behind(hangs), all];
     if !s.side {
         layers.push(s.wood(who));
     }
@@ -688,7 +688,7 @@ impl<'a> Maker<'a> {
                     let own = pic.is_none();
                     let pic = pic.or(emblem).map(|x| mounted(x, cut && !own));
                     let need = text_h(text, w - 2.0 * INSET);
-                    let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else { 130.0 });
+                    let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else { 130.0 }) + 12.0;
                     // on the left the toy of the board stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
@@ -846,7 +846,7 @@ impl<'a> Maker<'a> {
         let mut front = Canvas::new(w, h);
         front.put(hung(Ground::Light, column(kids).gap(14.0)), bx, top, bw, bh);
         let hangs = [bx + 110.0, bx + bw - 110.0].map(|x| Hang { x, rope: false, to: top + 16.0 });
-        let mut layers = vec![on.done()];
+        let mut layers = vec![hour(), on.done()];
         if !s.side {
             layers.extend([s.behind(&hangs), s.wood(self.who())]);
         }

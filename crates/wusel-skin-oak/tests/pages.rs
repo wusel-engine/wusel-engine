@@ -52,7 +52,7 @@ fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
             .collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 }).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 #[test]

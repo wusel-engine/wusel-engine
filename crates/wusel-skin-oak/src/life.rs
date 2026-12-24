@@ -5,12 +5,12 @@
 //! one is, with the picture that has all steps of his movement; here the step
 //! for this moment is chosen, and how far he has walked.
 
-use crate::pieces::{Piece, piece};
+use crate::pieces::{self, Piece, piece};
 use std::{collections::HashMap, sync::OnceLock};
 use wusel_ui::{
-    draw::{Cmd, List, Pic},
+    draw::{Cmd, Color, List, Pic, Shape, WHITE, mixed},
     geom::Rect,
-    node::id,
+    node::{Len, Node, id, space},
 };
 
 /// A movement: its picture, steps a second, how far he goes in a second (as
@@ -34,10 +34,71 @@ enum Work {
     Cut(&'static Piece),
 }
 
+/// Everything of ours, and what light there is on it in the evening.
+fn evenings() -> &'static HashMap<Pic, Color> {
+    static ALL: OnceLock<HashMap<Pic, Color>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        // it shines by itself
+        let light = |n: &str| ["lantern", "glow", "name", "none"].contains(&n);
+        pieces::all().iter().filter(|p| !light(p.name)).map(|p| (id(&pieces::picture(p.name)), evening(p.name))).collect()
+    })
+}
+
+/// Boards that are read stand in the light of the lantern, beams and grass do
+/// not.
+pub fn evening(name: &str) -> Color {
+    let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '-').trim_end_matches("-left").trim_end_matches(|c: char| c.is_ascii_digit() || c == '-');
+    match base {
+        "sign" | "old" | "new" | "plank" | "card" | "sheet" | "wall" | "tip" | "tag" | "coin" | "block" | "field" | "groove" | "picture" => [238, 190, 164, 255],
+        "painted" | "chosen" | "plank-chosen" | "card-chosen" | "shield-paint" | "shield-iron" | "trunk" | "gold" | "gilt" | "brass" | "knob-brass" | "switch-on" => [232, 200, 180, 255],
+        "ground" => [112, 104, 116, 255],
+        _ => [150, 122, 124, 255],
+    }
+}
+
+/// The toolkit cuts a part out of the wood of a board. One that is longer than
+/// its wood is stretched: there is no joint in it.
+fn stretch(list: &mut List) {
+    for c in &mut list.cmds {
+        if let Cmd::Nine { pic, at, edge, scale, tile, .. } = c && tile.x && let Some(w) = long().get(pic) {
+            tile.x = at.w - (edge.left + edge.right) * *scale <= (w - edge.left - edge.right) * *scale;
+        }
+    }
+}
+
+/// How wide the pictures are, in pixels.
+fn long() -> &'static HashMap<Pic, f32> {
+    static ALL: OnceLock<HashMap<Pic, f32>> = OnceLock::new();
+    ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), p.outer().0 * p.scale)).collect())
+}
+
+/// How late it is: every page has something invisible that the toolkit makes
+/// darker in the evening. It is taken away here.
+fn dusk(list: &mut List) -> f32 {
+    let none = id("oak.none");
+    let mut late = 0.0f32;
+    list.cmds.retain(|c| {
+        let Cmd::Nine { pic, tint, .. } = c else { return true };
+        if *pic == none {
+            late = late.max(1.0 - f32::from(tint[0]) / 255.0);
+        }
+        *pic != none
+    });
+    late
+}
+
+/// Something invisible that belongs on every page.
+pub fn hour() -> Node {
+    space().look("dusk").width(Len::Units(4.0)).height(Len::Units(4.0)).anchor(0.0, 0.0)
+}
+
+/// Over the running match in the evening.
+const NIGHT: Color = [10, 10, 34, 108];
+
 fn works() -> &'static HashMap<Pic, Work> {
     static ALL: OnceLock<HashMap<Pic, Work>> = OnceLock::new();
     ALL.get_or_init(|| {
-        let name = |n: &str| id(&format!("oak.{n}"));
+        let name = |n: &str| id(&pieces::picture(n));
         let moves = MOVES.iter().filter_map(|m| Some((name(m.0), Work::Move(piece(m.0)?, m))));
         let frames = FRAMES.iter().filter_map(|b| Some((name(b), Work::Frame(piece(b)?))));
         moves.chain(frames).chain(BOARDS.iter().filter_map(|b| Some((name(b), Work::Cut(piece(b)?))))).collect()
@@ -47,24 +108,30 @@ fn works() -> &'static HashMap<Pic, Work> {
 /// The toolkit hangs the lantern to the right of what has the focus. On a page
 /// it has a better place: at the frame of the board, as high as that is, or
 /// below the beam. There it covers no words.
-fn hang(list: &mut List) {
+fn hang(list: &mut List, late: f32) {
     let [frame, beam, lantern, glow] = ["oak.frame", "oak.beam", "oak.lantern", "oak.glow"].map(id);
     let pictures = |what: Pic| list.cmds.iter().filter_map(move |c| if let Cmd::Picture { pic, at, radius, .. } = c && *pic == what { Some((*at, *radius)) } else { None });
     let frames: Vec<(Rect, f32)> = pictures(frame).collect();
-    let Some(light) = pictures(lantern).next() else { return };
-    let (l, c) = (light.0, light.0.center());
+    let light = list.cmds.iter().find_map(|c| if let Cmd::Sprite { pic, at, .. } = c && *pic == lantern { Some(*at) } else { None });
+    let Some(l) = light else { return };
+    let c = l.center();
     let holds = |r: &Rect| (r.x..r.right()).contains(&c.0) && (r.y..r.bottom()).contains(&c.1);
     let to = if let Some((f, r)) = frames.iter().rev().find(|f| holds(&f.0)) {
-        (f.right() - TIMBER * r / UNITS, c.1)
-    } else if let Some((b, _)) = pictures(beam).find(|b| holds(&b.0) && !frames.is_empty()) {
-        (c.0 - l.w * 0.4, b.bottom() + l.h * 0.36)
+        Some((f.right() - TIMBER * r / UNITS, c.1))
     } else {
-        return;
+        pictures(beam).find(|b| holds(&b.0) && !frames.is_empty()).map(|(b, _)| (c.0 - l.w * 0.4, b.bottom() + l.h * 0.36))
     };
+    let (at_, k) = to.map_or((c, 1.0), |t| (t, SMALLER));
     for c in &mut list.cmds {
-        if let Cmd::Picture { pic, at, .. } = c && (*pic == lantern || *pic == glow) {
-            let (w, h) = (at.w * SMALLER, at.h * SMALLER);
-            *at = Rect::new(to.0 - w / 2.0, to.1 - h / 2.0, w, h);
+        if let Cmd::Sprite { pic, at, tint, .. } = c && (*pic == lantern || *pic == glow) {
+            let mut k = k;
+            if *pic == glow {
+                // by day it is hardly seen
+                k *= 0.8 + 0.5 * late;
+                tint[3] = (f32::from(tint[3]) * (0.62 + 0.38 * late)) as u8;
+            }
+            let (w, h) = (at.w * k, at.h * k);
+            *at = Rect::new(at_.0 - w / 2.0, at_.1 - h / 2.0, w, h);
         }
     }
 }
@@ -76,7 +143,19 @@ const SMALLER: f32 = 0.84;
 
 /// The answer: seconds until something changes.
 pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
-    hang(list);
+    stretch(list);
+    let late = dusk(list);
+    hang(list, late);
+    if late > 0.0 {
+        for c in &mut list.cmds {
+            if let Cmd::Picture { pic, tint, .. } = c && let Some(e) = evenings().get(pic) {
+                let e = mixed(WHITE, *e, late);
+                (0..3).for_each(|n| tint[n] = (u16::from(tint[n]) * u16::from(e[n]) / 255) as u8);
+            }
+        }
+        let night = [NIGHT[0], NIGHT[1], NIGHT[2], (f32::from(NIGHT[3]) * late) as u8];
+        list.cmds.insert(0, Cmd::Shape(Shape { at: Rect::new(-64.0, -64.0, 16000.0, 16000.0), fill: night, fill2: night, ..Shape::default() }));
+    }
     let (mut next, works) = (f64::INFINITY, works());
     let mut n = 0;
     while n < list.cmds.len() {
@@ -146,11 +225,15 @@ fn cut(p: &Piece, at: Rect) -> [(Rect, Rect); 3] {
     // whole pixels: no gap and no line between them
     let l = (ends[0] * k).round().min(at.w / 2.0);
     let r = (ends[1] * k).round().min(at.w / 2.0);
-    let (u, v) = (ends[0] / w, 1.0 - ends[1] / w);
+    // of a short board only a part of the wood is seen, it is not pressed together
+    let (from, to) = (ends[0] / w, 1.0 - ends[1] / w);
+    let seen = ((at.w - l - r) / (k * w)).min(to - from);
+    let u = from + (to - from - seen) * 0.35;
+    let v = u + seen;
     [
-        (Rect { w: l, ..at }, Rect::new(0.0, 0.0, u, 1.0)),
+        (Rect { w: l, ..at }, Rect::new(0.0, 0.0, from, 1.0)),
         (Rect { x: at.x + l, w: at.w - l - r, ..at }, Rect::new(u, 0.0, v - u, 1.0)),
-        (Rect { x: at.x + at.w - r, w: r, ..at }, Rect::new(v, 0.0, 1.0 - v, 1.0)),
+        (Rect { x: at.x + at.w - r, w: r, ..at }, Rect::new(to, 0.0, 1.0 - to, 1.0)),
     ]
 }
 
@@ -167,8 +250,11 @@ mod tests {
                 let all = cut(p, at);
                 assert_eq!((all[0].0.x, all[2].0.right()), (at.x, at.right()), "{name}");
                 for n in 0..2 {
-                    assert!((all[n].0.right() - all[n + 1].0.x).abs() < 0.01 && (all[n].1.right() - all[n + 1].1.x).abs() < 1e-5, "{name} {w}");
+                    assert!((all[n].0.right() - all[n + 1].0.x).abs() < 0.01 && all[n].1.right() < all[n + 1].1.x + 1e-5, "{name} {w}");
                 }
+                // the wood of a short one keeps its size
+                let k = (all[1].0.w / (all[1].1.w * p.outer().0)) / (97.0 / p.outer().1);
+                assert!(k > 0.99, "{name} {w}: {k}");
             }
         }
     }
@@ -177,9 +263,9 @@ mod tests {
     fn the_lantern_hangs_at_the_frame() {
         let mut l = List::default();
         l.picture(id("oak.frame"), Rect::new(100.0, 100.0, 800.0, 600.0), UNITS, [255; 4]);
-        l.picture(id("oak.lantern"), Rect::new(400.0, 300.0, 100.0, 120.0), 0.0, [255; 4]);
-        hang(&mut l);
-        let Cmd::Picture { at, .. } = &l.cmds[1] else { panic!() };
+        l.cmds.push(Cmd::Sprite { pic: id("oak.lantern"), at: Rect::new(400.0, 300.0, 100.0, 120.0), part: Rect::new(0.0, 0.0, 1.0, 1.0), tint: WHITE, light: false, behind: None });
+        hang(&mut l, 0.0);
+        let Cmd::Sprite { at, .. } = &l.cmds[1] else { panic!() };
         assert_eq!(at.center(), (900.0 - TIMBER, 360.0));
     }
 
@@ -192,6 +278,19 @@ mod tests {
         assert_eq!((all[0].0.w, all[0].0.h), (corner, corner));
         assert_eq!((all[7].0.right(), all[7].0.bottom()), (900.0, 700.0));
         assert!((all[7].1.right() - 1.0).abs() < 1e-5 && (all[0].1.w - (p.edges[0] + p.room) / p.outer().0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn it_gets_dark() {
+        let mut l = List::default();
+        l.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
+        let nine = |tint| Cmd::Nine { pic: id("oak.none"), at: Rect::default(), edge: Default::default(), scale: 1.0, tint, tile: Default::default() };
+        l.cmds.push(nine(WHITE));
+        go_on(&mut l, 0.0, true);
+        assert!(matches!(l.cmds[..], [Cmd::Picture { tint: WHITE, .. }]));
+        l.cmds.push(nine([0, 0, 0, 255]));
+        go_on(&mut l, 0.0, true);
+        assert!(matches!(l.cmds[..], [Cmd::Shape(_), Cmd::Picture { tint: [150, 122, 124, 255], .. }]), "{:?}", l.cmds);
     }
 
     #[test]

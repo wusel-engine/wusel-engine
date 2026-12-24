@@ -5,7 +5,7 @@
 use crate::files::FILES;
 use std::sync::{Mutex, OnceLock, atomic::{AtomicUsize, Ordering}};
 use wusel_input::draw::Image;
-use wusel_ui::files::decode;
+use wusel_ui::{files::decode, geom::Sides};
 
 /// One piece. Sizes are units.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +27,12 @@ pub struct Piece {
 }
 
 impl Piece {
+    /// Its edges with the room around it, in pixels of the picture.
+    pub fn sides(&self) -> Sides {
+        let [left, top, right, bottom] = self.edges.map(|e| (self.room + e) * self.scale);
+        Sides { left, top, right, bottom }
+    }
+
     /// With its shadow.
     pub fn outer(&self) -> (f32, f32) {
         (self.w + 2.0 * self.room, self.h + 2.0 * self.room + self.high)
@@ -37,7 +43,8 @@ impl Piece {
 /// screen, and no more than every graphics card can hold.
 const LONG: u32 = 4096;
 
-fn table() -> &'static [Piece] {
+/// All of them, by name.
+pub fn all() -> &'static [Piece] {
     static ALL: OnceLock<Vec<Piece>> = OnceLock::new();
     ALL.get_or_init(|| {
         let read = |line: &'static str| {
@@ -55,8 +62,24 @@ fn table() -> &'static [Piece] {
 
 /// The piece with this name (without `oak.`).
 pub fn piece(name: &str) -> Option<&'static Piece> {
-    let all = table();
+    let all = all();
     all.binary_search_by(|p| p.name.cmp(name)).ok().and_then(|n| all.get(n))
+}
+
+/// The name a piece has for the toolkit: which one of several stands behind a
+/// dot, so that it can choose.
+pub fn picture(name: &str) -> String {
+    match name.rsplit_once('-') {
+        Some((of, n)) if n.bytes().all(|c| c.is_ascii_digit()) => format!("oak.{of}.{n}"),
+        // (the rim of a token lies over its paint)
+        _ => format!("oak.{}", name.replace("token-rim", "token-paint.rim")),
+    }
+}
+
+/// The piece of a picture; of several the first.
+pub fn of(picture: &str) -> Option<&'static Piece> {
+    let name = picture.strip_prefix("oak.")?.replace('.', "-");
+    piece(&name).or_else(|| piece(&format!("{name}-1")))
 }
 
 /// Side by side, or under each other, until it is long enough.
@@ -77,8 +100,7 @@ pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
     let (w, h, rgba) = decode(file).ok()?;
     let i = Image { w, h, rgba };
     let i = if let Some(p) = piece(name) { repeated(i, p) } else { i };
-    // (it lays the rim of a token over its paint by this name)
-    Some((format!("oak.{}", name.replace("token-rim", "token-paint.rim")), i))
+    Some((picture(name), i))
 }
 
 /// Every picture, read on as many processors as there are.
@@ -118,7 +140,7 @@ mod tests {
                 assert!((w as f32 - ow * p.steps as f32 * p.scale).abs() < 2.0 * p.steps as f32 && (h as f32 - oh * p.scale).abs() < 2.0, "{name}: {w} x {h}, {p:?}");
             }
         }
-        assert_eq!(table().len(), FILES.len());
+        assert_eq!(all().len(), FILES.len());
     }
 
     #[test]

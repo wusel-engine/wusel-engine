@@ -14,6 +14,7 @@ import letters
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
 ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "files", "star", "campaigns", "free", "ranked", "news", "generator")
+FIGURES = ("sit", "sleeper", "dove", "pot", "toy-ship", "toy-house", "toy-arms")
 TURNED = ("sign", "tip", "brace")
 
 
@@ -63,6 +64,17 @@ def soft_edge(a, n, x=True, y=True):
     return a
 
 
+def fall(a, s, n=26):
+    """The shadows of figures on what they stand on: weaker, and they end softly before the edge of the picture."""
+    h, w = a.shape[:2]
+    al = np.maximum(a[..., 3], 1e-3)
+    dark = np.clip(1 - a[..., :3].max(-1) / al / .05, 0, 1)
+    r = lambda k: np.clip(np.minimum(np.arange(k) + .5, k - np.arange(k) - .5) / (n * s), 0, 1)
+    edge = r(w)[None, :] * r(h)[:, None]
+    edge = edge * edge * (3 - 2 * edge) * .72
+    return a * (1 - dark + dark * edge)[..., None]
+
+
 def seamless(a, over):
     """Along x: the last `over` pixels lie over the first."""
     p = a.shape[1] - over
@@ -77,7 +89,8 @@ def strip(name, folder, out, quality):
     """The steps of a movement side by side."""
     q = json.load(open(os.path.join(folder, name + "-0.json")))
     room = round(q["room"] * q["scale"])
-    all_ = [soft_edge(shadow(load(os.path.join(folder, f"{name}-{i}.png")), q.get("wall", 0), q["scale"]), max(2, room * .45)) for i in range(q["strip"])]
+    one = lambda i: fall(load(os.path.join(folder, f"{name}-{i}.png")), q["scale"])
+    all_ = [soft_edge(shadow(one(i), q.get("wall", 0), q["scale"]), max(2, room * .45)) for i in range(q["strip"])]
     save(np.concatenate(all_, 1), os.path.join(out, name + ".webp"), quality)
     yield f"{name} {q['w']:g} {q['h']:g} {q['room']} {q.get('high', 0)} {q['scale']:g} 0 0 0 0 - {q['strip']}"
 
@@ -106,6 +119,8 @@ def cut(name, folder, out, quality):
             else:
                 a, h = a.transpose(1, 0, 2), length
         else:
+            if base in FIGURES:
+                a = fall(a, s)
             # also of a turned piece the shadow falls to the right
             a = shadow(a, q.get("wall", 0), s)
             if room:
@@ -134,6 +149,9 @@ def soft(out):
     a[..., :3] = np.array((.05, .025, .01)) * f[..., None]
     save(a, os.path.join(out, "shade.webp"), 90)
     yield f"shade {n} {n} 0 0 1 0 0 0 0 - 1"
+    # nothing: with it the skin finds out how late it is
+    save(np.zeros((4, 4, 4), np.float32), os.path.join(out, "none.webp"), 90)
+    yield "none 4 4 0 0 1 0 0 0 0 - 1"
     save(letters.name(700, 112, 2), os.path.join(out, "name.webp"), 88)
     yield "name 700 112 0 0 2 0 0 0 0 - 1"
     # the signs of the signpost, white: they take the colour of what is burnt into wood

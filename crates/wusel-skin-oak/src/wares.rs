@@ -444,6 +444,10 @@ pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f3
         let high = (left - need - 8.0).clamp((w * 0.44).min(room), (w * 0.6).min(room));
         kids.push(n.wide().height(Len::Units(high)));
         left -= high + 8.0;
+    } else {
+        // not right below the beam
+        kids.push(space().height(Len::Units(4.0)));
+        left -= 12.0;
     }
     if !title.is_empty() {
         kids.push(column(vec![head(title).lines(2)]).pad(INSET, 0.0).height(Len::Units(title_h(title, w) - 8.0)));

@@ -14,7 +14,8 @@ The letters of the name on the beam are Vollkorn (SIL Open Font License 1.1, `cr
 | `things.py` | Boards, frames, the three toys (ship, house, shield with laurel), ground, stones, pigeon, the house that is being built |
 | `icons.py` | The signs of the pages as drawings; `python3 icons.py render/emblems.json` writes their outlines |
 | `pieces.py` | Every piece with its size, its edges and the room for its shadow |
-| `cut.py` | Makes the files of the skin: shadows, seamless beams, signs for the other side, steps of a movement side by side, WebP; writes `assets/pieces.txt` and `src/files.rs` of the crate |
+| `letters.py` | The name of the engine: gilded letters cut into a beam, the last one half done |
+| `cut.py` | Makes the files of the skin: shadows, seamless beams, signs for the other side, small white signs of the pages (`icon-…`), the name, steps of a movement side by side, WebP; writes `assets/pieces.txt` and `src/files.rs` of the crate |
 
 Needs Blender 4.5, and Python 3.11 with numpy, scipy and Pillow. All of it anew takes about an hour:
 
@@ -25,6 +26,8 @@ Needs Blender 4.5, and Python 3.11 with numpy, scipy and Pillow. All of it anew 
 
 Only some of it: remove what should be made anew from `render/all`, name the pieces behind the number of samples
 (`blender -b --python pieces.py -- render/all 10 sign-1 'emblem-*'`), then run `cut.py` again.
+
+Which one of several boards comes where (`old-1`, `old-2`, …) is decided by the toolkit, by what stands on it.
 
 One unit is one pixel of a screen with 1080 lines; most pieces have 1.5 pixels per unit. The light always comes from the
 upper left. In the evening nothing is exchanged: the lantern shines, and everything else gets darker.

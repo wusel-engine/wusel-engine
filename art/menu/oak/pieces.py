@@ -79,6 +79,24 @@ def chosen():
     plank(M.chosen(), 760, 76, thick=17, jit=.8, nails=((-364, 0), (364, 0)))
 
 
+def boards(mat, w, h, n, **more):
+    """Planks under each other as one board, with nails at both ends."""
+    x, y = C(NOW)
+    for i in range(n):
+        plank(mat(), w, h / n - 1, mid_=(x, y - h / 2 + h / n * (i + .5)), nails=((-w / 2 + 13, 0), (w / 2 - 13, 0)), **more)
+
+
+@piece(260, 250, edges=(28, 28, 28, 28), names=(1, 2))
+def card(i):
+    """A board under a picture and its name."""
+    boards((M.honey, M.planed)[i], 260, 250, 3, jit=.8)
+
+
+@piece(260, 250, edges=(28, 28, 28, 28))
+def card_chosen():
+    boards(M.chosen, 260, 250, 3, thick=17, jit=.7)
+
+
 @piece(1500, 104, edges=(30, 12, 30, 12), scale=1.25, wall=10, room=10)
 def plank_chosen():
     plank(M.chosen(), 1500, 104, jit=.5, nails=((-738, 0), (738, 0)))
@@ -120,11 +138,14 @@ def beam_():
     beam(P(x - 1100, y, 0), P(x + 1100, y, 0), 108, 78, wob=2.6)
 
 
+DEEP = 100  # of the shelf
+
+
 @piece(1200, 70, tile="x", room=14, wall=30)
 def shelf():
     """A narrower one that shows more of its upper side: things stand on it."""
     x, y = C(NOW)
-    beam(P(x - 900, y + 1, 0), P(x + 900, y + 1, 0), 60, 60, wob=2)
+    beam(P(x - 900, y, 0), P(x + 900, y, 0), 44, DEEP, wob=2)
 
 
 @piece(84, 1000, tile="y", room=14, wall=40)
@@ -260,7 +281,7 @@ def nail_():
     nail(mid(0), 4.6)
 
 
-@piece(110, 132, room=6, wall=30, samples=1.5, names=range(9), strip=True)
+@piece(110, 132, room=16, wall=30, samples=1.5, names=range(9), strip=True)
 def lantern_(i):
     """It hangs beside what is in focus and swings: all to the left, straight in the middle, all to the right."""
     g = lantern(at(55, 10, 0), 1.12, power=0, glow=5)
@@ -406,9 +427,9 @@ def emblem(i):
 
 # --- the name on the beam
 
-# --- toys
+# --- toys: they stand in the middle of the shelf, 26 units above the end of the piece
 
-@piece(380, 280, room=14, wall=0, samples=1.6)
+@piece(380, 296, room=14, wall=0, samples=1.6)
 def toy_ship():
     q = lambda x, d: at(x, 270, 0) + Vector((0, d, 0))
     floor(270)
@@ -420,8 +441,8 @@ def toy_ship():
 
 def floor(y, w=4000):
     """The upper side of the shelf: takes shadows."""
-    a = at(-w / 2, y, -60)
-    o = mesh("floor", [a, a + Vector((w, 0, 0)), a + Vector((w, 130, 0)), a + Vector((0, 130, 0))], [(0, 1, 2, 3)], plain("c", (128, 128, 128)))
+    a = at(-w / 2, y) - Vector((0, DEEP / 2, 0))
+    o = mesh("floor", [a, a + Vector((w, 0, 0)), a + Vector((w, DEEP, 0)), a + Vector((0, DEEP, 0))], [(0, 1, 2, 3)], plain("c", (128, 128, 128)))
     o.is_shadow_catcher = True
     return link(o)
 
@@ -435,7 +456,7 @@ def toy_house():
     flag(q(278, -40), 104, w=44)
 
 
-@piece(280, 260, room=14, wall=0, samples=1.6)
+@piece(280, 274, room=14, wall=0, samples=1.6)
 def toy_arms():
     q = lambda x, d: at(x, 248, 0) + Vector((0, d, 0))
     floor(248)
@@ -455,7 +476,7 @@ KNEES = dict(handL=(3.0, 5.4, -8.4), handR=(3.0, -5.4, -8.4))
 SITTERS = [
     ("s4-roman-burner", BLUE, -84, dict(KNEES, lean=10, bend=10, nod=10, look=16)),
     ("s3-roman-servant", RED, -70, dict()),
-    ("s3-amazon-vehiclemaker", GREEN, -100, dict(KNEES, lean=2, bend=6, nod=2, look=-18, handR=("world", 2.0, -9.0, 26.0), elbowR=(0, -1, .2))),
+    ("s3-amazon-vehiclemaker", GREEN, -100, dict(KNEES, scale=1.8, lean=2, bend=6, nod=2, look=-18, handR=("world", 2.0, -9.0, 26.0), elbowR=(0, -1, .2))),
     ("s4-viking-ammoman", RED, -78, dict(KNEES, lean=14, bend=14, nod=14, look=10)),
     ("s3-asian-gardener", YELLOW, -96, dict(lean=-4, bend=-4, nod=-16, look=6, handL=(-5.0, 6.4, -8.8), handR=(-5.0, -6.4, -8.8), footL=(8.6, 3.0, -11.0, 8, 10), footR=(10.4, -2.8, -9.8, 20, -6))),
     ("s3-egyptian-servant", BLUE, -80, dict(lean=12, bend=16, nod=2, look=0, handL=(6.2, 1.8, 2.4), handR=(5.4, -3.0, -6.0))),
@@ -464,7 +485,7 @@ SITTERS = [
 ]
 
 
-@piece(80, 96, room=8, wall=0, names=range(1, 1 + len(SITTERS)), samples=1.6)
+@piece(116, 110, room=8, wall=0, names=range(1, 1 + len(SITTERS)), samples=1.6)
 def sit(i):
     """The upper edge of the beam is 56 units below the upper edge of the piece."""
     ledge(56)
@@ -481,11 +502,11 @@ def ledge(y):
     return link(o)
 
 
-@piece(150, 60, room=10, wall=0, samples=1.6)
+@piece(170, 60, room=10, wall=0, samples=1.6)
 def sleeper():
     """On his back on a beam: it is late. Its upper edge is at 46."""
     ledge(46)
-    settler("s3-roman-gardener", "walk", 0, at(126, 46, -14) + Vector((0, 0, 14)), 0, 2.4, lie=180, team=BLUE, pose=dict(footL=(.5, 3.4, 0, 30, 16), footR=(1.5, -3.6, 0, 34, -20), handL=(5.2, 1.5, -5.6), handR=(5.4, -1.2, -4.8), nod=14, lean=0, bend=0, look=0))
+    settler("s3-roman-gardener", "walk", 0, at(34, 46, -14) + Vector((0, 0, 14)), 0, 2.4, lie=180, team=BLUE, pose=dict(footL=(.5, 3.4, 0, 30, 16), footR=(1.5, -3.6, 0, 34, -20), handL=(5.2, 1.5, -5.6), handR=(5.4, -1.2, -4.8), nod=14, lean=0, bend=0, look=0))
 
 
 @piece(44, 40, room=6, wall=0)
@@ -505,11 +526,11 @@ def carry(i):
 def fetch(i):
     """One who goes to the right with a good."""
     lawn(88)
-    settler("s3-amazon-vehiclemaker", "walk_iron", i + 1, at(38, 88), -4, 2.5, team=BLUE)
+    settler("s3-amazon-vehiclemaker", "walk_iron", i + 1, at(38, 88), -4, 2.08, team=BLUE)
 
 
 def lawn(y, z=0.0):
-    a = at(-300, y, -400)
+    a = at(-300, y, z) - Vector((0, 400, 0))
     o = mesh("lawn", [a, a + Vector((1200, 0, 0)), a + Vector((1200, 800, 0)), a + Vector((0, 800, 0))], [(0, 1, 2, 3)], plain("c", (128, 128, 128)))
     o.is_shadow_catcher = True
     return link(o)
@@ -519,7 +540,7 @@ def lawn(y, z=0.0):
 def hammer(i):
     """He stands on a beam, its upper edge is at 80, and hammers."""
     ledge(80)
-    settler("s3-roman-vehiclemaker", "work", i, at(34, 80, 12), 14, 2.15)
+    settler("s3-roman-vehiclemaker", "work", i, at(34, 80, 12) + Vector((0, 0, 22)), 14, 2.15)
 
 
 @piece(110, 124, room=8, wall=0, names=range(8), samples=1.4, strip=True)

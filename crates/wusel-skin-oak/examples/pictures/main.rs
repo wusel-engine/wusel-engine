@@ -3,10 +3,13 @@
 //! -- <folder> [filter …]`. Only pictures whose name contains all filters are
 //! written; without a filter that is every page, size and language, with a
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
-//! `menu-…` those of the menu with its made-up world, `room-…` a match with
-//! guests, `party-…` so many people here and so many machines elsewhere. `LIVE=<file.png>` is shown behind the boards instead of a plain
-//! colour; `PIECES=<folder>` takes newer pictures of the pieces from there and
-//! `THEME=<file>` another theme, without building anything; `TWELVE=1` puts twelve people on the toolkit's pages.
+//! `menu-…` those of the menu with its made-up world, `empty-…` with nearly
+//! nothing in it, `room-…` a match with
+//! guests, `party-…` so many people here and so many machines elsewhere.
+//! `LIVE=<file.png>` is shown behind the boards instead of a plain colour;
+//! `HOUR=21` is the time of day; `PIECES=<folder>` takes newer pictures of the
+//! pieces from there and `THEME=<file>` another theme, without building
+//! anything; `TWELVE=1` puts twelve people on the toolkit's pages.
 
 #[path = "../../../wusel-ui/examples/pages/app.rs"]
 #[allow(dead_code)]
@@ -28,10 +31,11 @@ use wusel_skin_oak::pieces;
 use wusel_ui::{
     draw::List,
     geom::Rect,
-    node::id,
+    node::{Node, id},
     render::Renderer,
-    screen::Screen,
+    screen::{Measures, Screen},
     skin::Skin,
+    tree::{Lay, Tree},
     ui::Ui,
 };
 
@@ -61,16 +65,18 @@ impl Studio {
 
     /// A page of the menu, once everything on it is there.
     fn shoot(&mut self, d: &mut real::Desk, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
+        d.ui.hour = hour().unwrap_or(d.ui.hour);
         d.wait(1.0);
         for pic in std::mem::take(&mut d.wanted) {
             if let Some(i) = real::picture(d, pic) {
                 self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
             }
         }
-        self.take(&mut d.ui, d.now, name, screen)
+        let node = d.skin.arrange(&d.menu.shown(), &d.ui.room());
+        self.take(&mut d.ui, d.now, name, screen, node)
     }
 
-    fn take(&mut self, ui: &mut Ui, now: f64, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
+    fn take(&mut self, ui: &mut Ui, now: f64, name: &str, screen: Screen, node: Option<Node>) -> Result<(), Box<dyn Error>> {
         for (pic, i) in ui.take_pictures() {
             self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
         }
@@ -97,6 +103,9 @@ impl Studio {
         println!("{name}: {quads} quads, {batches} batches, painted in {painted:.0?}");
         if ui.rect(id("all of it")).is_some() {
             println!("    {name}: higher than the screen");
+        }
+        if let (Some(node), true) = (node, std::env::var_os("WHY").is_some()) {
+            why(node, screen, ui);
         }
         ui.problems().iter().for_each(|p| println!("    {p}"));
         Ok(())
@@ -129,7 +138,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if wanted(&name) {
                         let mut d = Desk::new(s.skin(), language, screen);
                         scene(&mut d, page, pad);
-                        s.take(&mut d.ui, d.now, &name, screen)?;
+                        s.take(&mut d.ui, d.now, &name, screen, None)?;
                     }
                 }
                 for (many, here, houses) in PARTIES {
@@ -143,14 +152,18 @@ fn main() -> Result<(), Box<dyn Error>> {
                         }
                     }
                 }
-                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
+                let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]).chain(["free", "people"].map(|k| ("room", k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
                     // that one opens only from within another page
                     if page == "mind" || !wanted(&name) {
                         continue;
                     }
-                    let content = if world == "menu" { sample::full() } else { sample::room_world() };
+                    let content = match world {
+                        "menu" => sample::full(),
+                        "empty" => sample::empty(),
+                        _ => sample::room_world(),
+                    };
                     let skin = s.skin();
                     let mut d = real::Desk::new(Some(skin), language, screen, content);
                     d.plug_pad(1);
@@ -168,6 +181,31 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+/// What makes a page so high: from the page down, always the highest part.
+fn why(node: Node, screen: Screen, ui: &mut Ui) {
+    let skin = oak();
+    let mut fonts = ui.fonts().clone();
+    let m = Measures::new(&screen, skin.theme(), &mut fonts);
+    let mut t = Tree::new(node);
+    let mut lay = Lay { t: &mut t, fonts: &mut fonts, th: skin.theme(), m: &m };
+    let (mut i, w) = (0, m.area.w);
+    println!("    room for {}", m.area.h);
+    loop {
+        let h = lay.height(i, w);
+        let (kids, n) = (lay.t.items[i].kids.clone(), &lay.t.items[i].node);
+        println!("    {h} {:?} {:?} pad {:?} gap {:?}", n.h, std::mem::discriminant(&n.kind), n.pad, n.gap);
+        let all: Vec<f32> = kids.iter().map(|k| lay.height(*k, w)).collect();
+        println!("        {all:?}");
+        let Some(next) = (0..kids.len()).max_by(|a, b| all[*a].total_cmp(&all[*b])) else { break };
+        i = kids[next];
+    }
+}
+
+/// The time of day that was asked for.
+fn hour() -> Option<f32> {
+    std::env::var("HOUR").ok()?.parse().ok()
 }
 
 /// So many people, each with a controller and at something else.
