@@ -165,7 +165,12 @@ fn hang(list: &mut List, late: f32) {
     let Some(l) = light else { return };
     let c = l.center();
     let holds = |r: &Rect| (r.x..r.right()).contains(&c.0) && (r.y..r.bottom()).contains(&c.1);
-    let to = if let Some((f, r)) = frames.iter().rev().find(|f| holds(&f.0)) {
+    // what lies over the page has a frame of its own
+    let over = list.cmds.iter().rev().find_map(|c| if let Cmd::Nine { pic, at, scale, .. } = c && *pic == id("oak.sheet") && holds(at) { Some((*at, *scale)) } else { None });
+    let to = if let Some((s, scale)) = over {
+        let p = piece("sheet").map_or(0.0, |p| p.room * 2.0 * p.scale);
+        Some((s.right() - p * scale, c.1))
+    } else if let Some((f, r)) = frames.iter().rev().find(|f| holds(&f.0)) {
         Some((f.right() - TIMBER * r / UNITS, c.1))
     } else {
         pictures(beam).find(|b| holds(&b.0) && !frames.is_empty()).map(|(b, _)| (c.0 - l.w * 0.4, b.bottom() + l.h * 0.36))
@@ -345,6 +350,7 @@ fn cut(p: &Piece, at: Rect) -> Vec<(Rect, Rect, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_ui::{draw::Tile, geom::Sides};
 
     #[test]
     fn a_board_is_cut_without_gaps() {
@@ -386,6 +392,12 @@ mod tests {
         hang(&mut l, 0.0);
         let Cmd::Sprite { at, .. } = &l.cmds[1] else { panic!() };
         assert_eq!(at.center(), (900.0 - TIMBER, 360.0));
+        // and at that of a question over it
+        l.cmds[1] = Cmd::Sprite { pic: id("oak.lantern"), at: Rect::new(400.0, 300.0, 100.0, 120.0), part: Rect::new(0.0, 0.0, 1.0, 1.0), tint: WHITE, light: false, behind: None };
+        l.cmds.insert(1, Cmd::Nine { pic: id("oak.sheet"), at: Rect::new(300.0, 200.0, 300.0, 300.0), edge: Sides::default(), scale: 0.5, tint: WHITE, tile: Tile::default() });
+        hang(&mut l, 0.0);
+        let Cmd::Sprite { at, .. } = &l.cmds[2] else { panic!() };
+        assert!((550.0..600.0).contains(&at.center().0));
     }
 
     #[test]

@@ -269,11 +269,14 @@ impl<'a> Maker<'a> {
         parts().find(|p| p.0 == "act").or_else(|| parts().find(|(s, l)| !["main", "list", "more", "news", "people"].contains(s) && l.items.first().is_some_and(|i| i.rank == Rank::Main)))
     }
 
-    /// The way back: a sign that points there.
-    fn back(&self, small: bool) -> Option<Node> {
+    /// The way back, `w` wide: a sign that points there.
+    fn back(&self, w: f32) -> Option<Node> {
         let word = self.page.back.as_ref()?;
+        let small = w < self.stand.t + 40.0;
         let n = if small {
             row(vec![sign(Sign::Left, 30.0)]).align(Align::Center, Align::Center).least(self.stand.t, 0.0)
+        } else if w < wide(word, 28.0) + 154.0 {
+            row(vec![label(word).wide()])
         } else {
             row(vec![sign(Sign::Left, 24.0), label(word).wide()]).gap(12.0)
         };
@@ -306,8 +309,8 @@ impl<'a> Maker<'a> {
         let (y, high) = s.beam;
         let mut kids = Vec::new();
         let mut free = self.room.w - 2.0 * s.left - 40.0 - extra.len() as f32 * (s.t + 80.0);
-        if let Some(b) = self.back(tiny) {
-            let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 28.0) + 172.0).clamp(180.0, 360.0) };
+        let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 28.0) + 172.0).clamp(180.0, 360.0) };
+        if let Some(b) = self.back(w) {
             kids.push(b.width(Len::Units(w)).height(Len::Units(s.t)));
             free -= w + 18.0;
         }
@@ -354,7 +357,7 @@ impl<'a> Maker<'a> {
         let s = &self.stand;
         let w = s.left - 16.0;
         let mut kids = Vec::new();
-        if let Some(b) = self.back(false) {
+        if let Some(b) = self.back(w) {
             kids.push(b.height(Len::Units(s.t)).pad(-10.0, 0.0));
         }
         let mut shown = true;
@@ -428,7 +431,7 @@ impl<'a> Maker<'a> {
                 if let Some(b) = p.body
                     && gone.contains(&i)
                 {
-                    row_of.push(door(p.slot, b, w / many as f32 - 12.0).height(Len::Units(self.stand.t)));
+                    row_of.push(door(p.slot, b, (w / many as f32 - 12.0, self.stand.t)));
                 }
                 continue;
             }
@@ -781,6 +784,14 @@ impl<'a> Maker<'a> {
             let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).pad(INSET, 0.0).height(Len::Units(44.0))).collect()).gap(6.0);
             left.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9 });
         }
+        // what hangs on ropes has no board behind it: words get one of their own
+        if ladder {
+            for p in left.iter_mut().filter(|p| matches!(p.slot, "" | "hints") || matches!(p.body, Some(Body::Story { .. }))) {
+                let make = std::mem::replace(&mut p.make, Box::new(|_| space()));
+                p.make = Box::new(move |h| column(vec![make(h - 12.0)]).align(Align::Stretch, Align::Center).plate(Plate::Bubble).pad(-18.0, -4.0));
+                p.least += 12.0;
+            }
+        }
         // tools stand above the list they belong to, everything else below
         let place = |p: &Piece| match (p.slot, p.body) {
             ("", _) => 0,
@@ -919,7 +930,7 @@ impl<'a> Maker<'a> {
             kids.push(board(&Item { name: name.into(), help, ..one.clone() }, rest).wide().height(Len::Units(h)));
         } else if l.items.len() > 2 {
             let more = Items::new("act-rest", l.items[1..].to_vec());
-            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest).height(Len::Units(h)));
+            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), (rest, h)));
         }
         row(kids).gap(14.0)
     }
@@ -980,9 +991,9 @@ pub fn sheet(page: &Page, room: &Room, theme: &Theme) -> Node {
     if !page.title.is_empty() {
         top.push(head(&page.title).lines(2).wide());
     }
-    if let Some(b) = m.back(false) {
-        let word = wide(page.back.as_deref().unwrap_or(""), 28.0);
-        top.push(b.width(if top.is_empty() { Len::Fill(1.0) } else { Len::Units((word + 154.0).min(w * 0.62)) }).height(Len::Units(t)));
+    let back_w = if top.is_empty() { w } else { (wide(page.back.as_deref().unwrap_or(""), 28.0) + 155.0).min(w * 0.62) };
+    if let Some(b) = m.back(back_w) {
+        top.push(b.width(Len::Units(back_w)).height(Len::Units(t)));
     }
     let high = (room.h - 90.0 - taken - t.max(title_h(&page.title, w * 0.38))).max(120.0);
     let share = if others > 0 && !two { high * 0.5 } else { high };

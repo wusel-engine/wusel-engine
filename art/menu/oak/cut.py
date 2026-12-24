@@ -17,6 +17,7 @@ ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honou
 COARSE = {"dark": .75, "wall": .92}  # large, and nobody looks at them closely: so many of their pixels are kept
 FIGURES = ("sit", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
 TURNED = ("sign", "tip", "brace")
+SMALLER = {"sheet": .78}  # used so much smaller than it was made: its timber is thinner
 READ = {"wall": 0, "sheet": 54}  # texts stand on these; so many units around it are the frame
 
 
@@ -155,7 +156,8 @@ def cut(name, folder, out, quality):
         e = q["edges"] or (0, 0, 0, 0)
         if turned:
             e = (e[2], e[1], e[0], e[3])
-        yield f"{n} {w:g} {h:g} {q['room']} {q.get('high', 0)} {s:g} {' '.join('%g' % v for v in e)} {tile.lower() or '-'} 1"
+        k = SMALLER.get(base, 1)
+        yield f"{n} {w * k:g} {h * k:g} {q['room'] * k:g} {q.get('high', 0) * k:g} {s / k:g} {' '.join('%g' % (v * k) for v in e)} {tile.lower() or '-'} 1"
 
 
 def soft(out):

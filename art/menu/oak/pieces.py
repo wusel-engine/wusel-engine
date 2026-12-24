@@ -577,7 +577,7 @@ def ground_():
 def raising(i):
     """A house goes up while a match is being loaded; the little tree stands on the roof as long as it is not covered."""
     lawn(330)
-    raise_house(at(222, 330) + Vector((0, 120, 0)), i)
+    raise_house(at(222, 330) + Vector((0, 120, 0)), i + 1)
 
 
 

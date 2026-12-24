@@ -247,7 +247,9 @@ impl<'a> Maker<'a> {
         let plank = || space().plate(Plate::Card).wide().tall();
         let mut kids = vec![column(vec![plank(), plank()]).gap(0.0).fill()];
         let pic_h = h - 44.0;
-        let pic_w = (pic_h * 1.72).min(w * 0.36);
+        // (the picture is smaller if the name needs the room)
+        let need = (wide(&i.name, 44.0) * 1.06).max(Hand::Told.wide(&i.note, 28.0) * 0.55) + 8.0;
+        let pic_w = (pic_h * 1.72).min(w * 0.36).min((w - 182.0 - need).max(w * 0.24));
         let mut inside = Vec::new();
         if let Some(p) = i.pic {
             inside.push(framed(p, pic_w, pic_h));
@@ -374,7 +376,7 @@ impl<'a> Maker<'a> {
             on.piece(link, cx, shelf_y + 30.0 * z, z);
         }
         if let Some(i) = &t.going {
-            let hw = ((to - from) * 0.78).clamp(560.0, 900.0);
+            let hw = ((to - from) * 0.78).clamp((to - from - 70.0).clamp(560.0, 700.0), 900.0);
             let hx = (from + to - hw) / 2.0;
             for cx in [hx + 48.0, hx + hw - 48.0] {
                 on.long("chain", cx - 13.0, beam_y + beam_h - 40.0, top - (beam_y + beam_h - 40.0) + 8.0, 1.0);

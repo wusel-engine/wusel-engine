@@ -77,7 +77,7 @@ impl Crowd<'_> {
         for p in &self.party.here {
             let around = size + 34.0;
             let sign_w = if most > around + 120.0 { 38.0 } else { 0.0 };
-            let one = (around + wide(&p.name, 28.0) * 1.06 + sign_w).clamp(200.0f32.min(most), most);
+            let one = (around + wide(&p.name, 28.0) * 1.1 + sign_w).clamp(200.0f32.min(most), most);
             let name = short(&p.name, 28.0, one - around - sign_w, 1);
             let mut words = vec![label(&name).lines(1).wide()];
             words.extend((sign_w > 0.0).then(|| sign(p.sign, 30.0)));

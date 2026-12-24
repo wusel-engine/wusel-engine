@@ -117,14 +117,17 @@ impl Hand {
     /// A text that is too long for so many lines, up to where they end. Only
     /// for what can be read in full elsewhere.
     pub fn short(self, s: &str, size: f32, w: f32, lines: u16) -> String {
-        if self.lines_of(s, size, w) <= lines && self.word(s, size) - 0.4 * size <= w {
+        // (dots are as wide as two letters)
+        if s.chars().count() < 3 || self.lines_of(s, size, w) <= lines && (self.word(s, size) - 0.4 * size) * 1.06 <= w {
             return s.into();
         }
         let w = (w - size).max(size);
         let mut out = s[..self.wrap(s, size, w, lines).1].to_string();
-        // one very long word
-        let last = |s: &str| self.wide(s.rsplit([' ', '-', '–', '/']).next().unwrap_or(s), size);
+        // up to the end of the first very long word, and that shorter
+        let last = |s: &str| self.wide(s.rsplit([' ', '-', '–', '/']).next().unwrap_or(s), size) * 1.06;
         if !s.chars().any(|c| c as u32 > 0x2e80) {
+            let ends = out.match_indices([' ', '-', '–', '/']).map(|m| m.0).chain([out.len()]).find(|e| last(&out[..*e]) > w);
+            out.truncate(ends.unwrap_or(out.len()));
             while last(out.trim_end()) > w && out.pop().is_some() {}
         }
         format!("{}…", out.trim_end_matches([' ', ':', ',', '-', '.', '·']))
@@ -243,8 +246,9 @@ pub fn board(i: &Item, w: f32) -> Node {
 /// A long note stands below the name, and one that would cost the name its end.
 fn below(i: &Item, w: f32) -> bool {
     let signs = if i.badge.is_empty() { 0.0 } else { 56.0 } + if sign_of(i).is_some() { 44.0 } else { 0.0 } + if i.pic.is_some() { 90.0 } else { 0.0 };
+    let signs = if bar(i, w) { signs + 124.0 } else { signs };
     let beside = w - 98.0 - signs - Hand::Told.wide(&i.note, 28.0);
-    i.note.chars().count() > 16 || !i.note.is_empty() && wide(&i.name, 28.0) > beside
+    i.note.chars().count() > 16 || !i.note.is_empty() && wide(&i.name, 28.0) * 1.08 > beside
 }
 
 /// What a line of a list has for its words, of a list `w` wide.
@@ -258,9 +262,9 @@ fn words_room(i: &Item, w: f32) -> f32 {
     if pictured(i, w) { room - 90.0 } else { room }.max(80.0)
 }
 
-/// Whether a line of a list has room for how far it is.
+/// Whether a line of a list has room for how far it is (its note says it, too).
 fn bar(i: &Item, w: f32) -> bool {
-    i.progress.is_some() && w > 520.0
+    i.progress.is_some() && w > if i.note.is_empty() { 520.0 } else { 640.0 }
 }
 
 fn pictured(i: &Item, w: f32) -> bool {
@@ -590,8 +594,8 @@ pub fn people(p: &People, w: f32) -> Node {
 }
 
 /// The button that opens a part that has no room: `behind:<slot>`. Its name
-/// is taken from what is behind it, as much as `w` has room for.
-pub fn door(slot: &str, b: &Body, w: f32) -> Node {
+/// is taken from what is behind it, as much as it has room for.
+pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
     let (s, name): (Sign, String) = match b {
         Body::Options(o) => {
             let first = o.iter().find_map(|e| match &e.value {
@@ -611,10 +615,13 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
         Body::Party(p) => (Sign::Person, p.first()),
         Body::Explain(_) | Body::Own(_) => (Sign::Star, String::new()),
     };
-    let mut kids = vec![sign(s, 28.0)];
+    // (rather no sign than half a word)
+    let bare = (word(&name, 28.0) - 0.4 * 28.0) * 1.06 > w - 116.0;
+    let mut kids = if bare { Vec::new() } else { vec![sign(s, 28.0)] };
     if !name.is_empty() {
-        kids.push(label(&short(&name, 28.0, w - 116.0, 1)).wide());
+        let lines = if h < 76.0 { 1 } else { 2 };
+        kids.push(label(&short(&name, 28.0, w - if bare { 78.0 } else { 116.0 }, lines)).lines(lines).wide());
     }
     kids.push(sign(Sign::Down, 22.0));
-    press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide()
+    press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide().height(Len::Units(h))
 }
