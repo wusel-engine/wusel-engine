@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use wusel_formats::{install, map::MapFile};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_net::lockstep::{GuestSession, Host};
+use wusel_net::release::{Release, Why};
 use wusel_net::transport::{Link, NetEvent, Transport};
 use wusel_net::udp::discovery::LanBrowser;
 use wusel_net::udp::{Advert, ConnectError, UdpGuest, UdpHost, UdpTransport};
@@ -118,7 +119,7 @@ fn handshake_data_and_discovery() {
     };
     eprintln!("found {:?}", found);
     assert_eq!(found.addr.port(), port);
-    assert!(found.compatible());
+    assert_eq!((found.apart(), found.release.clone()), (None, Release::own()));
     assert_eq!(found.advert.max_players, 4);
 
     // a foreign wire version is refused with a reason
@@ -461,4 +462,73 @@ fn host_migration() {
     let mut guests = vec![b];
     settle_and_compare(&mut h2, &mut guests, &mut || {});
     assert_eq!(h2.desyncs, 0);
+}
+
+/// One host for every guest that knocks: how did it go?
+fn knock(host: Release, guest: Release) -> Result<(), ConnectError> {
+    let mut h = UdpHost::bind(0, "Host", "id-host").unwrap();
+    h.set_release(host);
+    let addr = local(h.local_port());
+    let t = std::thread::spawn(move || UdpGuest::connect_as(guest, addr, "Guest", "id-guest", Duration::from_secs(10)));
+    while !t.is_finished() {
+        h.poll();
+        sleep_ms(2);
+    }
+    t.join().unwrap().map(|_| ())
+}
+
+#[test]
+fn releases_that_understand_each_other_or_not() {
+    let own = Release::own();
+    let next = Release { version: "9.9.1".into(), protocol: own.protocol + 3, ..own.clone() };
+    assert!(knock(own.clone(), next.clone()).is_ok() && knock(next.clone(), own.clone()).is_ok(), "both understand each other");
+
+    // one that does not understand ours any more
+    let far = Release { version: "9.9.2".into(), protocol: own.protocol + 9, oldest: own.protocol + 5, ..own.clone() };
+    for (host, guest) in [(far.clone(), own.clone()), (own.clone(), far.clone())] {
+        let Err(ConnectError::Other(o)) = knock(host.clone(), guest) else { panic!("it should say which release is needed") };
+        assert_eq!((o.release, o.why), (host, Why::Messages));
+    }
+
+    // those before protocol 19 send and read less
+    let old = Release { protocol: 16, ..Release::named("0.5.1083") };
+    match knock(own.clone(), old.clone()) {
+        // (this is what they show)
+        Err(ConnectError::Other(o)) => assert_eq!(o.release.version, own.version),
+        other => panic!("{other:?}"),
+    }
+    let Err(ConnectError::Other(o)) = knock(old, own) else { panic!("it only answers with a text, but one that can be read") };
+    assert_eq!((o.release.version.as_str(), o.release.protocol, o.why), ("0.5.1083", 16, Why::Messages));
+}
+
+/// The packets of 0.5.1083 as they were on the wire.
+#[test]
+fn the_last_release_of_protocol_16() {
+    let mut host = UdpHost::bind(0, "Host", "id-host").unwrap();
+    let to = local(host.local_port());
+    let guest = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    guest.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+    let text = |s: &str, to: &mut Vec<u8>| {
+        to.extend((s.len() as u64).to_le_bytes());
+        to.extend(s.as_bytes());
+    };
+    let mut p = b"LSUD\x01\x01".to_vec();
+    p.extend(77u64.to_le_bytes());
+    p.extend(16u32.to_le_bytes());
+    for s in ["0.5.1083", "id", "name"] {
+        text(s, &mut p);
+    }
+    p.push(0);
+    guest.send_to(&p, to).unwrap();
+    let mut buf = [0; 2048];
+    let n = (0..200).find_map(|_| {
+        host.poll();
+        guest.recv(&mut buf).ok()
+    });
+    let answer = &buf[..n.expect("an answer")];
+    assert_eq!(answer[..14], [b"LSUD\x01\x03", &77u64.to_le_bytes()[..]].concat());
+    // it shows everything behind that as it is
+    let own = Release::own();
+    let shown = format!("the host runs version {} (protocol {}), you have 0.5.1083 (protocol 16)", own.version, own.protocol);
+    assert_eq!(std::str::from_utf8(&answer[14..]), Ok(shown.as_str()));
 }
