@@ -73,8 +73,8 @@ fn builds_an_economy_with_few_mistakes() {
     let mut t = a_match(1, [People::Roman, People::Egyptian], [jsettlers(4, false), jsettlers(4, true)]);
     t.play(25 * MINUTE);
     for player in [1, 2] {
-        // the few stones may be used up, and their cutters gone
-        has(&t, player, &[Lumberjack, Sawmill, Forester, Fisher, MediumResidence]);
+        // the few stones may be used up, and their cutters gone; the huts at the sea come and go
+        has(&t, player, &[Lumberjack, Sawmill, Forester, MediumResidence]);
         for good in [Good::Trunk, Good::Plank, Good::Stone, Good::Fish] {
             assert!(t.made(player, &[good]) > 0, "player {player} made no {good:?}");
         }

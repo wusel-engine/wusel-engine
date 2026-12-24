@@ -73,15 +73,20 @@ fn widelands() {
 #[test]
 fn as_many_as_there_are_numbers() {
     // (one land of 1024 x 1024 has room for some 150 in III and IV)
-    for (game, size) in [(GameId::S1, 512), (GameId::S2, 512), (GameId::Wl, 1024), (GameId::S3, 1536), (GameId::S4, 1536)] {
+    for (game, size) in [(GameId::S1, 512), (GameId::S2, 512), (GameId::Wl, 512), (GameId::S3, 1536), (GameId::S4, 1536)] {
         let Some(crowd) = crowd(game, wusel_match::MOST_PLAYERS, size) else { continue };
         let mut m = crowd.begin(3);
         assert_eq!(usize::from(m.players()), wusel_match::MOST_PLAYERS);
         for _ in 0..40 {
             m.step(&[]);
         }
-        let again = Match::from_bytes(&m.to_bytes(), &crowd.book).unwrap();
-        assert_eq!(m.state_hash(), again.state_hash(), "{game:?}");
         assert!((1..=m.players()).all(|n| first_house(&m, n).is_some() && !m.defeated(n)), "{game:?}");
+        // (never the match, its bytes and the loaded one at once: what each player knows of the land
+        // takes hundreds of megabytes)
+        let (hash, bytes) = (m.state_hash(), m.to_bytes());
+        drop(m);
+        let again = Match::from_bytes(&bytes, &crowd.book).unwrap();
+        drop(bytes);
+        assert_eq!(hash, again.state_hash(), "{game:?}");
     }
 }

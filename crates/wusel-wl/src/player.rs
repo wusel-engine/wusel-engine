@@ -122,11 +122,15 @@ pub struct Player {
     /// Which workers it may make, which buildings it may build.
     pub workers: Vec<bool>,
     pub buildings: Vec<bool>,
+    /// The three below as plain lists, in savegames of older versions. Else empty.
+    influence: Vec<u32>,
+    seers: Vec<u16>,
+    seen: Vec<u32>,
     /// By node: how strong its soldiers' houses are there.
-    influence: Pieces<u32>,
+    strength: Pieces<u32>,
     /// By node: how many see it, and when it was last seen (0: never).
-    seers: Pieces<u16>,
-    seen: Pieces<u32>,
+    eyes: Pieces<u16>,
+    known: Pieces<u32>,
     pub messages: Vec<Message>,
     /// Names for warehouses that are not in use yet, as positions.
     names: Vec<u16>,
@@ -149,6 +153,23 @@ pub struct Player {
     ships: u32,
 }
 
+impl Player {
+    /// After an old savegame was read.
+    pub(crate) fn into_pieces(&mut self) {
+        self.strength = Pieces::of(&std::mem::take(&mut self.influence));
+        self.eyes = Pieces::of(&std::mem::take(&mut self.seers));
+        self.known = Pieces::of(&std::mem::take(&mut self.seen));
+    }
+
+    /// As older versions had it.
+    #[cfg(test)]
+    pub(crate) fn as_lists(&mut self, nodes: usize) {
+        self.influence = (0..nodes).map(|i| self.strength.get(i)).collect();
+        self.seers = (0..nodes).map(|i| self.eyes.get(i)).collect();
+        self.seen = (0..nodes).map(|i| self.known.get(i)).collect();
+    }
+}
+
 impl State {
     pub(crate) fn new_player(&mut self, tribe: u16, start: u16, team: u8) -> Player {
         let nodes = self.ground.size.count();
@@ -159,9 +180,9 @@ impl State {
             team,
             workers: vec![true; self.data.workers.len()],
             buildings: vec![true; self.data.buildings.len()],
-            influence: Pieces::new(nodes),
-            seers: Pieces::new(nodes),
-            seen: Pieces::new(nodes),
+            strength: Pieces::new(nodes),
+            eyes: Pieces::new(nodes),
+            known: Pieces::new(nodes),
             produced: vec![0; self.data.wares.len()],
             consumed: vec![0; self.data.wares.len()],
             names: (0..self.data.tribes[usize::from(tribe)].warehouse_names.len() as u16).collect(),
@@ -294,7 +315,7 @@ impl State {
         }
         for q in self.ground.region(p, radius) {
             let i = self.ground.size.index(q);
-            *self.players[usize::from(owner)].seers.at(i) += 1;
+            *self.players[usize::from(owner)].eyes.at(i) += 1;
         }
     }
 
@@ -307,9 +328,9 @@ impl State {
         for q in self.ground.region(p, radius) {
             let i = self.ground.size.index(q);
             let player = &mut self.players[usize::from(owner)];
-            *player.seers.at(i) -= 1;
-            if player.seers.get(i) == 0 {
-                player.seen.set(i, now);
+            *player.eyes.at(i) -= 1;
+            if player.eyes.get(i) == 0 {
+                player.known.set(i, now);
             }
         }
     }
@@ -323,19 +344,19 @@ impl State {
         match (q.revealed.binary_search(&(i as u32)), on) {
             (Err(at), true) => {
                 q.revealed.insert(at, i as u32);
-                *q.seers.at(i) += 1;
+                *q.eyes.at(i) += 1;
             }
             (Ok(at), false) => {
                 q.revealed.remove(at);
-                *q.seers.at(i) -= 1;
-                if q.seers.get(i) == 0 {
-                    q.seen.set(i, now);
+                *q.eyes.at(i) -= 1;
+                if q.eyes.get(i) == 0 {
+                    q.known.set(i, now);
                 }
             }
             _ => {}
         }
-        if forget && !on && q.seers.get(i) == 0 {
-            q.seen.set(i, 0);
+        if forget && !on && q.eyes.get(i) == 0 {
+            q.known.set(i, 0);
         }
     }
 
@@ -351,29 +372,29 @@ impl State {
     /// Somebody looks there now.
     pub fn sees(&self, player: u8, p: Pt) -> bool {
         let i = self.ground.size.index(p);
-        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.seers.get(i) > 0)
+        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.eyes.get(i) > 0)
     }
 
     pub fn explored(&self, player: u8, p: Pt) -> bool {
         let i = self.ground.size.index(p);
-        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.seers.get(i) > 0 || q.seen.get(i) > 0)
+        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.eyes.get(i) > 0 || q.known.get(i) > 0)
     }
 
     pub fn last_seen(&self, player: u8, p: Pt) -> u32 {
         let i = self.ground.size.index(p);
-        self.friends(player).map(|q| q.seen.get(i)).max().unwrap_or(0)
+        self.friends(player).map(|q| q.known.get(i)).max().unwrap_or(0)
     }
 
     // ------------------------------------------------------------ land
 
     pub fn influence_of(&self, player: u8, p: Pt) -> u32 {
-        self.players[usize::from(player)].influence.get(self.ground.size.index(p))
+        self.players[usize::from(player)].strength.get(self.ground.size.index(p))
     }
 
     /// The player's own nodes where a house of soldiers is or was near, in order. Only land that
     /// somebody got without one (at the start, from a script) can be missing.
     pub fn land_of(&self, player: u8) -> impl Iterator<Item = Pt> + '_ {
-        let all = self.players[usize::from(player)].influence.places().map(|i| self.ground.size.point(i));
+        let all = self.players[usize::from(player)].strength.places().map(|i| self.ground.size.point(i));
         all.filter(move |p| self.ground[*p].owner == player)
     }
 
@@ -398,9 +419,9 @@ impl State {
     pub(crate) fn conquer(&mut self, owner: u8, at: Pt, radius: u32) {
         for p in self.ground.region(at, radius) {
             let i = self.ground.size.index(p);
-            *self.players[usize::from(owner)].influence.at(i) += self.ground.influence(p, at, radius);
+            *self.players[usize::from(owner)].strength.at(i) += self.ground.influence(p, at, radius);
             let old = self.ground[p].owner;
-            if old == 0 || self.players[usize::from(old)].influence.get(i) == 0 {
+            if old == 0 || self.players[usize::from(old)].strength.get(i) == 0 {
                 self.ground[p].owner = owner;
             }
         }
@@ -412,12 +433,12 @@ impl State {
         for p in self.ground.region(at, radius) {
             let i = self.ground.size.index(p);
             let by = self.ground.influence(p, at, radius);
-            let mine = self.players[usize::from(owner)].influence.at(i);
+            let mine = self.players[usize::from(owner)].strength.at(i);
             *mine = mine.saturating_sub(by);
             if *mine > 0 || self.ground[p].owner != owner {
                 continue;
             }
-            let there = |q: u8| self.players[usize::from(q)].influence.get(i);
+            let there = |q: u8| self.players[usize::from(q)].strength.get(i);
             let new = match winner.filter(|w| there(*w) > 0) {
                 Some(w) => w,
                 None => {
