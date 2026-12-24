@@ -2231,7 +2231,8 @@ impl Ui {
                     for k in &cont.controls {
                         self.set_hidden(36, k.id, true);
                     }
-                    let mut top = y + 100.0;
+                    // (below the ways to other pages, which end with that to the chains)
+                    let mut top = y + if crate::options::may_open_chains() { 130.0 } else { 100.0 };
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
                         let v = crate::options::value(key);
