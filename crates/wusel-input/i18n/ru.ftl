@@ -169,6 +169,9 @@ action-past-step-back = На шаг назад
 action-past-step-forward = На шаг вперёд
 action-past-present = К настоящему
 action-past-bar = Показать шкалу времени
+action-past-lab = Симуляция
+action-lab-put = Поставить здесь
+action-lab-away = Убрать
 
 # Map editor: pointer and view
 action-editor-pointer-up = Указатель вверх

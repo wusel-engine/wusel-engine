@@ -32,6 +32,7 @@ pub mod end_table;
 pub mod goal;
 pub mod front;
 pub mod home;
+pub mod lab;
 pub mod label;
 pub mod landscape;
 pub mod menu;
@@ -2145,11 +2146,13 @@ fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
+    let mut puts = Vec::new();
     let below = r.scene.as_mut().and_then(|sc| {
         sc.session.keep_past();
         let mut time = sc.session.timeline(&mut sc.net.local_paused)?;
         let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
         bar.frame(&mut *time, dt, size);
+        puts = bar.take_puts();
         #[cfg(not(target_os = "android"))]
         {
             r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
@@ -2163,6 +2166,10 @@ fn watch_scene(r: &mut Running, dt: f32) {
         return;
     };
     if let Some(sc) = r.scene.as_mut() {
+        // (over a panel: whoever has something in hand cannot do anything there)
+        if !puts.is_empty() && !sc.put_here(r.cursor.0 as f32, r.cursor.1 as f32) {
+            sc.put_away();
+        }
         split::look_along(sc, &mut r.views, &rects, below, dt);
     }
 }

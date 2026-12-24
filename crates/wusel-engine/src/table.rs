@@ -17,6 +17,7 @@ use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
 use crate::session::Session;
+use crate::lab::{Aim, Aimed};
 use crate::signals::{self, Button, Eye, Finger, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
@@ -205,6 +206,10 @@ pub trait Table {
     fn node_at(&self, _m: &Match, _seat: usize, _x: f32, _y: f32) -> Option<(u16, u16)> {
         None
     }
+    /// Where somebody points, in pixels of the window.
+    fn pointer(&self, _seat: usize) -> Option<(f32, f32)> {
+        None
+    }
     /// Somebody plays there with their fingers.
     fn touched(&self, _seat: usize) -> bool {
         false
@@ -355,6 +360,9 @@ pub struct Play {
     signs: Option<Paint>,
     /// For the fingers of every seat.
     buttons: Vec<Button>,
+    /// Mouse and fingers of whoever has something in hand for the land ([`crate::lab`]).
+    aim: Aim,
+    tap: Button,
     /// There are some on the small maps.
     marked: bool,
 }
@@ -434,6 +442,8 @@ impl Play {
             signals: Signals::default(),
             signs: None,
             buttons: Vec::new(),
+            aim: Aim::default(),
+            tap: Button::default(),
             marked: false,
         })
     }
@@ -617,6 +627,9 @@ impl Play {
         {
             return;
         }
+        if self.aims(event) {
+            return;
+        }
         if let WindowEvent::Touch(t) = event {
             for t in self.finger(t) {
                 self.table.window_event(&WindowEvent::Touch(t));
@@ -626,9 +639,61 @@ impl Play {
         self.table.window_event(event);
     }
 
+    /// The place at a point of the window as orders have it; none under a window of the game.
+    fn place_at(&self, x: f32, y: f32) -> Option<[u16; 2]> {
+        let here = |v: &WorldView| {
+            let [left, top, w, h] = v.area.map(|v| v as f32);
+            x >= left && x < left + w && y >= top && y < top + h
+        };
+        let seat = self.table.views().iter().position(here)?;
+        let at = self.node_at(seat, x, y)?.into();
+        let player = self.seats.get(seat).and_then(|s| s.player);
+        Some(player.map_or(at, |p| self.session.running().place_for_all(p, at)))
+    }
+
+    /// What somebody has in hand goes there. False: there is no land.
+    fn put(&mut self, x: f32, y: f32) -> bool {
+        let at = self.place_at(x, y);
+        if let (Some(at), Some(mut time)) = (at, self.session.timeline(&mut self.paused)) {
+            time.put(at);
+        }
+        at.is_some()
+    }
+
+    fn put_away(&mut self) {
+        if let Some(mut time) = self.session.timeline(&mut self.paused) {
+            time.put_away();
+        }
+    }
+
+    /// Whether the mouse was for something somebody has in hand.
+    fn aims(&mut self, event: &WindowEvent) -> bool {
+        let armed = self.session.is_armed();
+        let mut aim = std::mem::take(&mut self.aim);
+        let did = aim.event(event, armed, |x, y| self.place_at(x, y).is_some());
+        self.aim = aim;
+        match did {
+            Aimed::Pass => return false,
+            Aimed::Taken => {}
+            Aimed::Put(x, y) => _ = self.put(x, y),
+            Aimed::Away => self.put_away(),
+        }
+        true
+    }
+
     /// The signals' button takes some of what fingers do; the rest is for the table.
     fn finger(&mut self, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
         const SLOP: f32 = 14.0;
+        if self.session.is_armed() {
+            self.tap.arm(Signal::Look);
+            let high = self.table.views().first().map_or(0, |v| v.area[3]);
+            let slop = SLOP * signals::scale(high as f32);
+            return match self.tap.finger(t, [0.0; 4], slop) {
+                Finger::Taken => Vec::new(),
+                Finger::Pass(all) => all,
+                Finger::Show(_, [x, y], all) => if self.put(x, y) { Vec::new() } else { all },
+            };
+        }
         self.buttons.resize_with(self.seats.len(), Default::default);
         let views = self.table.views();
         let (x, y) = (t.location.x as f32, t.location.y as f32);
@@ -705,7 +770,14 @@ impl Play {
         };
         p.frame(&mut *time, dt, size);
         self.table.before((0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect());
+        let puts = p.take_puts();
         drop(time);
+        for seat in puts {
+            // (over a window of the game: whoever has something in hand cannot do anything there)
+            if !self.table.pointer(seat).is_some_and(|(x, y)| self.put(x, y)) {
+                self.put_away();
+            }
+        }
         self.tell_mode();
         self.look_along(dt);
     }

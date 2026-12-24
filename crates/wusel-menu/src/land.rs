@@ -6,9 +6,11 @@
 //!
 //! Slots: `tools` (signs, one below the other), beside them a panel with `drawer` (more tools),
 //! `kind` (small pictures to choose from), `set` (settings) and `act` (buttons), whichever there
-//! are; those of whoever watches, at the upper edge (`watch.rs`); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
-//! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
-//! middle of the screen, each with its place).
+//! are. With `beside` (its name and a few words) the panel stands at the right below the bar of a
+//! match, and has two more: `owner` (players to choose from) and `chart`. Those of whoever
+//! watches, at the upper edge (`watch.rs`); `quick` (signs at the upper right), `mini` (a picture
+//! at the lower right), `size` (one slider within reach of a thumb), `say` (a line at the lower
+//! edge), `wheel` (things around the middle of the screen, each with its place).
 //!
 //! While people choose where they begin (`choosing.rs`) also: `clock` (what is going on and how
 //! long it lasts, at the upper edge), `crowd` (who is there, at the upper left), `chat` with
@@ -72,7 +74,12 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         taken.0 += button_side(room).0 + 20.0;
         left.push(column(vec![bar(l, false, room, theme)]).align(Align::Start, Align::Start).own(Align::Start));
     }
-    if let Some(n) = panel(page, room, high) {
+    if let Some(Body::Story { title, text, .. }) = page.part("beside") {
+        // (the games have their own panels at the left, and the bar needs the upper edge)
+        let bar = if room.finger > 90.0 { 290.0 } else { 190.0 };
+        layers.extend(panel(page, (title, text), room, (high - bar).max(high * 0.45)).map(|n| n.anchor(1.0, 1.0)));
+        taken.1 = panel_width(room) + 20.0;
+    } else if let Some(n) = panel(page, (&page.title, &page.note), room, high) {
         taken.0 += panel_width(room) + 2.0 * gap;
         left.push(n.own(Align::Start));
     }
@@ -276,7 +283,7 @@ fn bar(l: &Items, across: bool, room: &Room, theme: &Theme) -> Node {
     if plate == Plate::Bubble { n.pad(-6.0, -4.0) } else { n }
 }
 
-fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
+fn panel(page: &Page, (title, words): (&str, &str), room: &Room, high: f32) -> Option<Node> {
     let mut kids = Vec::new();
     for p in &page.parts {
         match (&p.body, p.slot) {
@@ -285,6 +292,11 @@ fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
                 kids.push(grid(panel_width(room) / 2.3, 2, l.items.iter().enumerate().map(one).collect()).gap(6.0));
             }
             (Body::Items(l), "kind") => kids.push(tiles(l, room)),
+            (Body::People(p), "owner") => {
+                let all = p.rows.iter().map(|r| crate::watch::face(r, room)).collect();
+                kids.push(grid(button_side(room).0 + 10.0, 6, all).gap(4.0));
+            }
+            (Body::Own(make), "chart") => kids.push(make(room)),
             (Body::Options(o), "set") => kids.extend(o.iter().map(line)),
             (Body::Items(l), "act") => {
                 kids.push(grid(150.0, 2, l.items.iter().map(|i| named(i, false)).collect()).gap(6.0));
@@ -295,9 +307,9 @@ fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
     if kids.is_empty() {
         return None;
     }
-    let mut names = vec![label(&page.title).role(Role::Head)];
-    if !page.note.is_empty() {
-        names.push(note(&page.note).lines(2));
+    let mut names = vec![label(title).role(Role::Head)];
+    if !words.is_empty() {
+        names.push(note(words).lines(if page.part("beside").is_some() { 4 } else { 2 }));
     }
     let mut out = vec![column(names).gap(0.0)];
     // the list moves, its name stays

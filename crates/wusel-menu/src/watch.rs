@@ -37,7 +37,7 @@ fn settlement(r: &Person) -> Node {
 }
 
 /// Only the number in its colour, or a sign: the rest is its help.
-fn face(r: &Person, room: &Room) -> Node {
+pub(crate) fn face(r: &Person, room: &Room) -> Node {
     let (mut kids, mut words) = (Vec::new(), Vec::new());
     for c in &r.cells {
         match c {

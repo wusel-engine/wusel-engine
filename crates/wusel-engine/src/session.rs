@@ -293,23 +293,31 @@ impl Session {
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;
         // (whoever watches has a speed of their own, and so has what was)
+        let (pace, flat_out) = self.pace();
         if !matches!(self, Session::Replay(_)) && !self.is_back() {
-            *acc += ms.min(1000.0);
+            *acc += ms.min(1000.0) * pace;
         }
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
             Session::Local { game, pending, crew, past, .. } => {
                 if let Some(turn) = past.as_mut().filter(|t| t.past.is_back()) {
                     let live = Live { game, crew, pending };
-                    *acc = turn.past.advance(live, ms.min(1000.0), FRAME, |m| on_tick(m, &[]));
+                    *acc = turn.past.advance(live, ms.min(1000.0) * pace, FRAME, |m| on_tick(m, &[]));
                     return;
                 }
                 let until = Instant::now() + FRAME;
                 loop {
+                    let waits = past.as_ref().is_some_and(|t| t.lab.waits());
                     let ahead = past.as_mut().map(|t| &mut t.ahead).filter(|n| **n > 0);
+                    let late = Instant::now() >= until;
                     match ahead {
-                        _ if *acc >= tick_ms => *acc -= tick_ms,
-                        Some(ahead) if Instant::now() < until => *ahead -= 1,
+                        // (more than the machine can do is left out)
+                        ahead if *acc >= tick_ms && !(late && pace > 1.0) => {
+                            *acc -= tick_ms;
+                            ahead.into_iter().filter(|_| waits).for_each(|n| *n -= 1);
+                        }
+                        Some(ahead) if !late => *ahead -= 1,
+                        _ if flat_out && ms > 0.0 && !late => {}
                         _ => break,
                     }
                     let cmds = std::mem::take(pending);
@@ -318,8 +326,13 @@ impl Session {
                     pending.extend(crew.think(game));
                     if let Some(turn) = past {
                         turn.past.played(game, &cmds, crew);
+                        if turn.look(game) {
+                            *acc = 0.0;
+                            break;
+                        }
                     }
                 }
+                *acc = acc.min(tick_ms);
             }
             Session::Host(h) => {
                 h.poll();

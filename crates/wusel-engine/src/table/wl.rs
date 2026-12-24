@@ -190,6 +190,10 @@ impl Table for Screen {
         self.table.node_at(seat, x, y)
     }
 
+    fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.table.pointer(seat)
+    }
+
     fn touched(&self, seat: usize) -> bool {
         self.table.touched(seat)
     }

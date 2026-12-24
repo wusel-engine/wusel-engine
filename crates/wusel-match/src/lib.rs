@@ -30,6 +30,7 @@ pub mod signals;
 pub mod spot;
 pub mod starts;
 pub mod stats;
+pub mod until;
 
 use ai::{Cheat, Computer};
 use chronicle::Chronicle;

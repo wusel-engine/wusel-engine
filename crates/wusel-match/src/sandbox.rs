@@ -7,7 +7,9 @@
 
 use crate::{GameId, Match, Part};
 use serde::{Deserialize, Serialize};
+use wusel_formats::{defines, own};
 use wusel_s2::geometry::Pt;
+use wusel_stats::Subject;
 
 /// What is put where. The numbers are those that the game of the player has for its things.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,4 +131,74 @@ impl Match {
         let owner = m.s4.thing_at(at).map(|(_, owner, _)| owner);
         owner.is_none_or(|o| o == 0 || here(o, GameId::S4)).then_some(GameId::S4)
     }
+
+    /// What the rules call something that can be put on the map for a player: a house, a person or
+    /// a good with the number that [`Change`] has for it.
+    pub fn word_of(&self, player: u8, subject: Subject, kind: u16) -> Option<String> {
+        let at = usize::from(kind);
+        match self.game_of(player) {
+            GameId::S4 => {
+                let (table, more) = words_s4(subject)?;
+                own::name(table, more, kind.into()).map(str::to_owned)
+            }
+            GameId::S1 | GameId::S2 => {
+                use wusel_s2::data::{BuildingType, Good, Job};
+                match subject {
+                    Subject::Building => BuildingType::ALL.get(at).map(|b| format!("{b:?}")),
+                    Subject::Unit => Job::ALL.get(at).map(|j| format!("{j:?}")),
+                    Subject::Good => {
+                        let nation = self.s2()?.players.get(usize::from(player).checked_sub(1)?)?.nation;
+                        Good::ALL.get(at).map(|g| format!("{:?}", g.for_nation(nation)))
+                    }
+                    Subject::Spell | Subject::General => None,
+                }
+            }
+            GameId::S3 => {
+                use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
+                let word = match subject {
+                    Subject::Building => BuildingKind::from_index(at)?.name(),
+                    Subject::Unit => MovableKind::from_index(at)?.name(),
+                    Subject::Good => Good::from_index(at)?.name(),
+                    Subject::Spell | Subject::General => return None,
+                };
+                Some(word.to_owned())
+            }
+            GameId::Wl => {
+                let data = &self.wl()?.data;
+                let object = match subject {
+                    Subject::Building => &data.buildings.get(at)?.object,
+                    Subject::Unit => &data.workers.get(at)?.object,
+                    Subject::Good => &data.wares.get(at)?.object,
+                    Subject::Spell | Subject::General => return None,
+                };
+                Some(object.name.clone())
+            }
+        }
+    }
+
+    /// The number of the thing that the rules call so: [`Self::word_of`] the other way round.
+    pub fn number_of(&self, player: u8, subject: Subject, word: &str) -> Option<u16> {
+        if self.game_of(player) == GameId::S4 {
+            let (table, more) = words_s4(subject)?;
+            let known = table.iter().chain(more).find(|(_, name)| *name == word);
+            return known.and_then(|(n, _)| u16::try_from(*n).ok());
+        }
+        let is_it = |kind: &u16| self.word_of(player, subject, *kind).is_some_and(|w| w == word);
+        (0..KINDS).take_while(|kind| self.word_of(player, subject, *kind).is_some()).find(is_it)
+    }
+}
+
+/// More than any game has of anything.
+const KINDS: u16 = 4096;
+
+type Names = &'static [(i32, &'static str)];
+
+/// The names of Settlers IV, and those of the tribes the engine adds.
+fn words_s4(subject: Subject) -> Option<(Names, Names)> {
+    Some(match subject {
+        Subject::Building => (defines::BUILDING_TYPES, own::BUILDING_TYPES),
+        Subject::Unit => (defines::SETTLER_TYPES, own::SETTLER_TYPES),
+        Subject::Good => (defines::GOODS, own::GOODS),
+        Subject::Spell | Subject::General => return None,
+    })
 }

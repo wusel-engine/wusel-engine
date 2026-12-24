@@ -169,6 +169,9 @@ action-past-step-back = 1 paso atrás
 action-past-step-forward = 1 paso adelante
 action-past-present = Volver al presente
 action-past-bar = Mostrar la barra de tiempo
+action-past-lab = Simulación
+action-lab-put = Poner aquí
+action-lab-away = Guardar
 
 # Map editor: pointer and view
 action-editor-pointer-up = Puntero arriba

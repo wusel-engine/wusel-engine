@@ -9,7 +9,9 @@ use common::{crowd, first_house};
 use wusel_match::cheats::Trick;
 use wusel_match::chronicle::Number;
 use wusel_match::sandbox::Change;
+use wusel_match::until::{Event, Happened, Wait};
 use wusel_match::{GameId, Match, Order};
+use wusel_stats::Subject;
 
 /// What the numbers of a house, a tower, somebody and a good are in a game.
 struct Kinds {
@@ -89,17 +91,32 @@ fn all_of_it(game: GameId) {
     assert_eq!(m.state_hash(), quiet, "{game:?}");
     m.step(&[(1, Order::Cheat(Trick::Switch(true)))]);
 
+    // every kind has a word, and the word is that kind's
+    for (subject, kind) in [(Subject::Building, k.house), (Subject::Building, k.tower), (Subject::Unit, k.soldier), (Subject::Good, k.good)] {
+        let word = m.word_of(1, subject, kind).unwrap();
+        assert_eq!(m.number_of(1, subject, &word), Some(kind), "{game:?}: {word}");
+    }
+
     let houses = |m: &Match| number(m, 1, Number::Buildings);
+    let mut waits = Event::ALL.map(|event| Wait::new(&m, 1, event));
+    assert_eq!(waits.each_mut().map(|w| w.look(&m)), [None, None, None, None], "{game:?}");
     let house = near(&mut m, home, Change::House { kind: k.house, site: false }, houses);
     let tower = near(&mut m, home, Change::House { kind: k.tower, site: false }, houses);
     assert_ne!(house, tower);
+    let [fight, finished, empty, beaten] = waits.each_mut().map(|w| w.look(&m));
+    let new = [k.house, k.tower].map(|kind| Some(Happened::Finished(m.word_of(1, Subject::Building, kind).unwrap())));
+    assert!(new.contains(&finished), "{game:?}: {finished:?}");
+    assert_eq!((fight, empty, beaten), (None, None, None), "{game:?}");
     let soldiers = number(&m, 1, Number::Soldiers);
     m.step(&[(1, Order::Cheat(Trick::Change { player: 1, at: tower, change: Change::People { kind: k.soldier, count: 12 } }))]);
     assert_eq!(number(&m, 1, Number::Soldiers), soldiers + 12, "{game:?}");
+    let some = |m: &Match| m.goods(1).get(&k.good).copied().unwrap_or(0);
+    let had_some = some(&m);
     let boards = |m: &Match| m.s4().map_or(0, |g| g.stock(1)[usize::from(wusel_game::ids::good::BOARD)]);
     let had = boards(&m);
     m.step(&[(1, Order::Cheat(Trick::Change { player: 1, at: there, change: Change::Goods { kind: k.good, count: 20 } }))]);
     assert!(game != GameId::S4 || boards(&m) >= had + 15, "{had} boards, then {}", boards(&m));
+    assert!(some(&m) > had_some, "{game:?}: {had_some}, then {}", some(&m));
 
     let before = houses(&m);
     m.step(&[(1, Order::Cheat(Trick::Change { player: 1, at: house, change: Change::Clear }))]);

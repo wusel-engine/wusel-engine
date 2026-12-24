@@ -119,6 +119,11 @@ pub fn of_match(m: &Match, player: u8) -> Chains {
     Chains { known: known.collect(), tribes: tribes.clone(), dressed: dressed() }
 }
 
+/// One tribe of a match under its rules.
+pub fn of_tribe(m: &Match, tribe: Tribe) -> Option<Known> {
+    known(vec![(tribe, wusel_chains::in_match(m, tribe))]).pop()
+}
+
 /// With the names of everything in them; all of one game.
 fn known(all: Vec<(Tribe, Option<Economy>)>) -> Vec<Known> {
     let Some(game) = all.first().map(|a| a.0.game) else { return Vec::new() };
@@ -127,7 +132,7 @@ fn known(all: Vec<(Tribe, Option<Economy>)>) -> Vec<Known> {
 }
 
 /// Everything that has a name in an economy.
-pub(super) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
+pub(crate) fn things(e: &Economy) -> impl Iterator<Item = (Subject, &str)> {
     let made = |i: &'_ Item| match i {
         Item::Good(_) => Some(Subject::Good),
         Item::Unit(_) => Some(Subject::Unit),

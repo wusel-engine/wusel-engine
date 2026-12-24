@@ -258,6 +258,10 @@ impl Table for Screen {
         self.table.covered(seat)
     }
 
+    fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
+        self.table.pointer(seat)
+    }
+
     fn touched(&self, seat: usize) -> bool {
         self.table.touched(seat)
     }

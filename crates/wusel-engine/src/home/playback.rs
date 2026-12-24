@@ -7,10 +7,14 @@
 //! needs it, and is back when the pointer comes to its edge, a key of it is pressed or something
 //! has happened.
 
+use super::pictures::Pictures;
 use super::{Look, fonts, screen};
 use crate::gpu::Gpu;
+use crate::lab::{self, Sheet};
 use crate::moments::Moment;
 use crate::replay::{Control, Step, Viewer, clock};
+use std::collections::HashMap;
+use std::rc::Rc;
 use wgpu::TextureView;
 use winit::event::{ElementState, TouchPhase, WindowEvent};
 use wusel_input::action::{Action, Context, Use};
@@ -23,11 +27,14 @@ use wusel_input::key::Mods;
 use wusel_input::kind::PadKind;
 use wusel_input::mapper::{Act, Phase, key_inputs};
 use wusel_match::GameId;
-use wusel_match::setup::Keeper;
+use wusel_match::setup::{Keeper, Tribe};
+use wusel_portraits::Thing;
+use wusel_ui::draw::Pic;
 use wusel_ui::geom::Rect;
-use wusel_ui::node::{Id, Sign, id};
-use wusel_ui::page::{Body, Cell, Entry, Item, Items, Page, People, Person, Value};
+use wusel_ui::node::{self, Align, Id, Len, Sign, id};
+use wusel_ui::page::{Body, Cell, Entry, Item, Items, Page, Part, People, Person, Value};
 use wusel_ui::render::Renderer;
+use wusel_ui::screen::Room;
 use wusel_ui::ui::{Ui, What};
 
 /// What the bar is about.
@@ -101,6 +108,19 @@ pub trait Timeline {
     fn asks(&self) -> bool {
         false
     }
+    /// A panel beside the bar ([`crate::lab`]), and what somebody does with it.
+    fn sheet(&self) -> Option<Sheet> {
+        None
+    }
+    fn on_sheet(&mut self, _id: Id, _what: &What) {}
+    /// Before every frame.
+    fn tend(&mut self) {}
+    /// The next click on the land is for the panel; the place as orders have it. Or: not any more.
+    fn is_armed(&self) -> bool {
+        false
+    }
+    fn put(&mut self, _at: [u16; 2]) {}
+    fn put_away(&mut self) {}
 }
 
 /// A replay, or a match that others play.
@@ -261,6 +281,11 @@ pub struct Playback {
     goal: Option<(f32, f64)>,
     /// The page as it was made last.
     shown: Option<Shown>,
+    /// Of the things in the panel: what the pictures show, and who makes them.
+    things: HashMap<Pic, (Tribe, Thing)>,
+    pictures: Option<Pictures>,
+    /// Somebody wants to put something on the land with a key or a controller, where they point.
+    puts: Vec<usize>,
 }
 
 #[derive(PartialEq)]
@@ -285,6 +310,7 @@ struct Shown {
     list: Vec<Row>,
     /// What somebody else has just done.
     news: String,
+    sheet: Option<Sheet>,
 }
 
 #[derive(PartialEq)]
@@ -336,6 +362,7 @@ fn id_of(c: Control) -> Id {
         Control::Present => id("present"),
         Control::Ways => id("ways"),
         Control::Way(n) => id("way").at(n),
+        Control::Lab => id("lab"),
         Control::Close => id("close"),
     }
 }
@@ -356,6 +383,7 @@ fn sign_of(c: Control, stands: bool) -> Option<Sign> {
         Control::By(Step::Tick, false) => Sign::Left,
         Control::By(Step::Tick, true) => Sign::Right,
         Control::Ways => Sign::Layers,
+        Control::Lab => Sign::Gear,
         Control::Close => Sign::Up,
         _ => return None,
     })
@@ -382,6 +410,7 @@ fn action_of(c: Control) -> Option<Action> {
             (Step::Minute, true) => Action::MinuteForward,
         },
         Control::Present => Action::Present,
+        Control::Lab => Action::TryThings,
         _ => return None,
     })
 }
@@ -415,6 +444,9 @@ impl Playback {
             size: (1280, 720),
             goal: None,
             shown: None,
+            things: HashMap::new(),
+            pictures: None,
+            puts: Vec::new(),
         }
     }
 
@@ -443,7 +475,13 @@ impl Playback {
     /// What the buttons of a controller mean before anything else, for one of the people here.
     pub fn contexts(&self, v: &dyn Timeline, seat: usize) -> &'static [Context] {
         // (while everybody chooses, there is nothing else to do)
-        if self.focus == Some(seat) || v.asks() { &[Context::Menu] } else { v.contexts() }
+        if self.focus == Some(seat) || v.asks() {
+            &[Context::Menu]
+        } else if v.is_armed() {
+            &[Context::Lab, Context::Past]
+        } else {
+            v.contexts()
+        }
     }
 
     /// There is nothing of it on the screen.
@@ -516,7 +554,8 @@ impl Playback {
                 let mods = if c == Context::Past { mods } else { Mods::NONE };
                 self.input.player(0).bindings.find(c, &key_inputs(key, ch), mods, &[])
             };
-            let own = v.contexts().iter().find_map(|c| find(*c).first().map(|f| (*c, f.0, f.1)));
+            let armed: &[Context] = if v.is_armed() { &[Context::Lab] } else { &[] };
+            let own = armed.iter().chain(v.contexts()).find_map(|c| find(*c).first().map(|f| (*c, f.0, f.1)));
             // (a key held down goes on and on through the time, but does not switch things)
             let repeats = own.is_some_and(|(_, _, usage)| usage == Use::Repeat);
             // (with the bar in hand the arrows and the like are for it; everything else goes on)
@@ -561,6 +600,8 @@ impl Playback {
             return;
         }
         match act.action {
+            Action::PutHere => self.puts.push(seat),
+            Action::PutAway => v.put_away(),
             Action::ReplayBar if self.focus == Some(seat) => self.close(v),
             Action::ReplayBar => {
                 v.enter();
@@ -572,6 +613,11 @@ impl Playback {
                 }
             }
         }
+    }
+
+    /// Who has pressed a key to put something where they point, since this was asked last.
+    pub fn take_puts(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.puts)
     }
 
     /// One of the people here has the bar in hand now.
@@ -598,9 +644,12 @@ impl Playback {
             v.open();
             return true;
         }
-        let Some(c) = all_of(v).into_iter().find(|c| id_of(*c) == wanted) else { return false };
-        v.press(c);
-        true
+        if let Some(c) = all_of(v).into_iter().find(|c| id_of(*c) == wanted) {
+            v.press(c);
+            return true;
+        }
+        v.on_sheet(wanted, &What::Press);
+        name.starts_with("lab-")
     }
 
     /// One step back: at last to the land.
@@ -622,6 +671,7 @@ impl Playback {
         if screen(size) != self.ui.screen() {
             self.ui.set_screen(screen(size));
         }
+        v.tend();
         let game = v.game(self.game);
         let unit = self.ui.screen().unit();
         if self.game != Some(game) || self.look.is_old(unit) {
@@ -634,14 +684,13 @@ impl Playback {
                     v.open();
                     self.used = self.clock;
                 }
-                What::Press => {
-                    if let Some(c) = all_of(v).into_iter().find(|c| id_of(*c) == e.id) {
-                        v.press(c);
-                    }
-                }
                 What::Slide(to) if e.id == TIME => self.goal = Some((to, self.clock)),
                 What::Back => self.close(v),
-                _ => {}
+                what => match all_of(v).into_iter().find(|c| id_of(*c) == e.id) {
+                    Some(c) if what == What::Press => v.press(c),
+                    Some(_) => {}
+                    None => v.on_sheet(e.id, &what),
+                },
             }
         }
         // (going there takes a moment: the match is computed from its last known state)
@@ -651,6 +700,11 @@ impl Playback {
         }
         self.show(v);
         self.ui.take_sounds();
+        for pic in self.ui.take_wanted() {
+            if let Some((tribe, thing)) = self.things.get(&pic) {
+                self.pictures.get_or_insert_default().want_thing(pic, *tribe, thing.clone());
+            }
+        }
         self.panels = self.ui.panels();
     }
 
@@ -697,11 +751,17 @@ impl Playback {
             title: if list.is_empty() || !open { String::new() } else { v.title() },
             list: list.into_iter().filter(|_| open).map(row).collect(),
             news,
+            sheet: v.sheet().filter(|_| open),
         };
         if self.shown.as_ref() == Some(&now) {
             return;
         }
         let page = page_of(&now);
+        for row in now.sheet.iter().flat_map(|s| &s.rows) {
+            if let lab::Row::Things(tribe, all) = row {
+                self.things.extend(all.iter().map(|(_, _, look, _)| (pic_of(*tribe, look), (*tribe, look.clone()))));
+            }
+        }
         self.shown = Some(now);
         if self.ui.page().is_none() { self.ui.open(page) } else { self.ui.set(PAGE, page) }
     }
@@ -709,6 +769,10 @@ impl Playback {
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
         if self.shown.is_none() {
             return;
+        }
+        for (pic, i) in self.pictures.iter().flat_map(Pictures::take) {
+            self.ui.picture(pic, i.w as f32, i.h as f32);
+            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
         let mut list = self.ui.paint(self.clock).list.clone();
         self.look.skin.alive(&mut list, self.clock, self.ui.calm);
@@ -761,7 +825,7 @@ fn page_of(now: &Shown) -> Page {
     }
     let people = |id_: &str, rows: Vec<Person>| Body::People(People { id: id(id_), columns: Vec::new(), rows });
     let items = |name: &str, all: Vec<&Row>| Body::Items(Items::new(name, all.into_iter().map(|r| item(r, now.stands)).collect()));
-    let is_apart = |c: Control| matches!(c, Control::PlayOn | Control::People | Control::Ways | Control::Present | Control::Close);
+    let is_apart = |c: Control| matches!(c, Control::PlayOn | Control::People | Control::Ways | Control::Lab | Control::Present | Control::Close);
     let (whose, buttons): (Vec<&Row>, Vec<&Row>) = now.buttons.iter().partition(|r| matches!(r.control, Control::Look(_)));
     let (more, play): (Vec<&Row>, Vec<&Row>) = buttons.into_iter().partition(|r| is_apart(r.control));
     for (slot, all) in [("play", play), ("more", more)] {
@@ -797,5 +861,62 @@ fn page_of(now: &Shown) -> Page {
     if !now.news.is_empty() {
         page = page.with("news", Body::Story { title: "".into(), text: now.news.as_str().into(), pic: None });
     }
+    for row in now.sheet.iter().flat_map(|s| &s.rows) {
+        let (slot, body) = part_of(row);
+        page = page.with(slot, body);
+    }
+    if let Some(s) = &now.sheet {
+        page.parts.push(Part { slot: "beside", body: Body::Story { title: s.title.as_str().into(), text: s.note.as_str().into(), pic: None } });
+    }
     page
+}
+
+fn pic_of(tribe: Tribe, look: &Thing) -> Pic {
+    id(&format!("thing:{:?}:{}:{look:?}", tribe.game, tribe.number))
+}
+
+/// A line of the panel beside the bar.
+fn part_of(row: &lab::Row) -> (&'static str, Body) {
+    let item = |b: &lab::Button| Item { sign: b.sign, note: b.note.as_str().into(), ..Item::new(b.id, &b.name) };
+    let items = |name: &str, all: &[lab::Button]| {
+        let chosen = all.iter().position(|b| b.on);
+        Body::Items(Items { chosen, ..Items::new(name, all.iter().map(item).collect()) })
+    };
+    match row {
+        lab::Row::Choose(all) => ("drawer", items("lab-choose", all)),
+        lab::Row::Acts(all) => ("act", items("lab-acts", all)),
+        lab::Row::Players(all) => {
+            let one = |(id, number, color, name, on): &(Id, u8, [u8; 4], String, bool)| {
+                let cells = vec![Cell::Place { number: usize::from(*number), color: *color }, Cell::Name(name.as_str().into())];
+                Person { id: *id, seat: on.then_some(0), who: Default::default(), cells }
+            };
+            ("owner", Body::People(People { id: id("lab-owner"), columns: Vec::new(), rows: all.iter().map(one).collect() }))
+        }
+        lab::Row::Things(tribe, all) => {
+            let one = |(id, name, look, _): &(Id, String, Thing, bool)| Item { pic: Some(pic_of(*tribe, look)), help: name.as_str().into(), ..Item::new(*id, name) };
+            let chosen = all.iter().position(|t| t.3);
+            ("kind", Body::Items(Items { chosen, ..Items::new("lab-things", all.iter().map(one).collect()) }))
+        }
+        lab::Row::Set(id, name, value) => {
+            let value = match value {
+                lab::Value::Switch(on) => Value::Switch(*on),
+                lab::Value::Choice(names, at) => Value::Choice { names: names.iter().map(|n| n.as_str().into()).collect(), at: *at },
+                lab::Value::Slider { v, from, to, unit } => Value::Slider { v: *v, from: *from, to: *to, step: 1.0, unit: unit.as_str().into() },
+            };
+            let entry = Entry { id: *id, name: name.as_str().into(), help: "".into(), value, changed: false, off: false };
+            ("set", Body::Options([entry].into()))
+        }
+        lab::Row::Chart(chart, who) => {
+            let (chart, who) = (chart.clone(), who.clone());
+            let draw = move |_: &Room| {
+                let one = |(number, color, name): &(usize, [u8; 4], String)| {
+                    let disc = node::disc(*color, *number).width(Len::Units(30.0)).height(Len::Units(30.0));
+                    node::row(vec![disc, node::note(name).lines(2)]).gap(8.0).align(Align::Start, Align::Center)
+                };
+                let chart = node::chart(chart.clone()).height(Len::Units(230.0)).wide();
+                node::column(std::iter::once(chart).chain(who.iter().map(one)).collect()).gap(6.0).wide()
+            };
+            ("chart", Body::Own(Rc::new(draw)))
+        }
+    }
 }
