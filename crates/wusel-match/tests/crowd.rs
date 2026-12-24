@@ -72,7 +72,8 @@ fn widelands() {
 /// As many as the byte of a player's number holds.
 #[test]
 fn as_many_as_there_are_numbers() {
-    for (game, size) in [(GameId::S1, 512), (GameId::S2, 512), (GameId::S3, 1024), (GameId::S4, 1024)] {
+    // (one land of 1024 x 1024 has room for some 150 in III and IV)
+    for (game, size) in [(GameId::S1, 512), (GameId::S2, 512), (GameId::Wl, 1024), (GameId::S3, 1536), (GameId::S4, 1536)] {
         let Some(crowd) = crowd(game, wusel_match::MOST_PLAYERS, size) else { continue };
         let mut m = crowd.begin(3);
         assert_eq!(usize::from(m.players()), wusel_match::MOST_PLAYERS);

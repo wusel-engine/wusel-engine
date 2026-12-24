@@ -402,7 +402,11 @@ fn matches_of_older_layouts_load() {
     use crate::save_layout::HISTORY;
     let mut state = islands(2);
     run(&mut state, 500);
-    let saved = state.save().unwrap();
+    // what the players know was a list of all nodes
+    let mut then = state.clone();
+    let nodes = state.world.size().points().count();
+    then.world.fog = (0..2).map(|p| (0..nodes).map(|n| state.world.fog(n, p).clone()).collect()).collect();
+    let saved = then.save().unwrap();
     let body = &saved[4..saved.len() - crate::CHECKSUM];
     let current = HISTORY.current().registry();
     for old in HISTORY.layouts.iter().filter(|l| l.format < HISTORY.current) {
