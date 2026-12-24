@@ -4709,6 +4709,7 @@ dependencies = [
  "wusel-play-wl",
  "wusel-players",
  "wusel-portraits",
+ "wusel-rules",
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
@@ -5057,9 +5058,11 @@ dependencies = [
  "log",
  "miniz_oxide 0.9.1",
  "serde",
+ "serde_json",
  "wusel-formats",
  "wusel-game",
  "wusel-match",
+ "wusel-rules",
  "wusel-s2",
  "wusel-s3",
 ]
@@ -5166,6 +5169,10 @@ dependencies = [
  "wusel-view-s2",
  "wusel-view-s3",
 ]
+
+[[package]]
+name = "wusel-rules"
+version = "0.5.0"
 
 [[package]]
 name = "wusel-s2"
