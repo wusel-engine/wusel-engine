@@ -206,7 +206,7 @@ impl S4Look {
     fn decoration(&self, picture: MapPicture, at: Moment, out: &mut Parts) -> Option<()> {
         // What is left of a tree when its trunk has been carried away.
         let (name, size) = match picture {
-            MapPicture::Map(map::STUMP) => ("OBJECT_TREE01A_NO_MORE_LOG".to_owned(), 1.0),
+            MapPicture::Map(map::STUMP) => ("OBJECT_TREE01A_NO_MORE_LOG".to_owned(), 0.8),
             picture => decoration_s4(picture).map(|(name, size)| (format!("OBJECT_{name}_OBJECT"), size))?,
         };
         let f = self.object(&name)?;

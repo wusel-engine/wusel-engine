@@ -8,8 +8,8 @@
 //! looks shot <savegame> <player> <folder> [WxH] [x,y] <picture:option=value,option=value…>…
 //! ```
 //!
-//! The map is one of Settlers II, or `<number>-<size>.s1world` for one of Settlers I. Computer
-//! players sit on the first places, one for each of the peoples (a number; without them one for
+//! The map is one of Settlers II, or `<16 digits from 1 to 8>-<size>.s1world` for one of Settlers I.
+//! Computer players sit on the first places, one for each of the peoples (a number; without them one for
 //! each place). The options are those that begin with `look_`, their values `original`, `s4`, `s3`,
 //! `s2` or for a people `fits`, `s4-romans` …; `all=s3` is short for everything from one game, and
 //! without any option a picture shows the originals. Options stay in the folder `WUSEL_HOME`.
