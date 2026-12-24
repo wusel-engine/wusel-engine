@@ -944,10 +944,10 @@ impl Game {
                     n
                 }
                 task::WAIT_VIRTUAL | task::WAIT => d.max(1) as u32,
-                task::GET_GOOD_VIRTUAL
-                | task::PUT_GOOD_VIRTUAL
-                | task::GET_GOOD
-                | task::PUT_GOOD => f.saturating_sub(1).max(1),
+                // both halves of the movement, one tick less except for taking something
+                // in the house
+                task::GET_GOOD_VIRTUAL => 2 * (f / 2).max(1),
+                task::PUT_GOOD_VIRTUAL | task::GET_GOOD | task::PUT_GOOD => (2 * (f / 2)).saturating_sub(1).max(1),
                 task::CHECKIN => {
                     let b = run.building;
                     if let (Some(t), true) = (run.target, run.reserved) {
@@ -975,7 +975,12 @@ impl Game {
             run.until = tick + dur;
         }
         // half-way actions
-        let half = run.started + (run.until - run.started) / 2;
+        let half = run.started
+            + match node.task {
+                task::GET_GOOD_VIRTUAL | task::PUT_GOOD_VIRTUAL | task::PUT_GOOD => (f / 2).min(run.until - run.started),
+                task::GET_GOOD => (f / 2).saturating_sub(1).min(run.until - run.started),
+                _ => (run.until - run.started) / 2,
+            };
         if !run.half_done && tick >= half {
             run.half_done = true;
             match node.task {
