@@ -772,8 +772,10 @@ impl Build<'_> {
             taken += 48.0 * self.lines_of(&p.title, 44.0, inner).min(2) as f32 + 14.0;
         }
         if !p.note.is_empty() {
-            all.push(note(&p.note).lines(2));
-            taken += 32.0 * self.lines_of(&p.note, 27.0, inner).min(2) as f32 + 14.0;
+            // (how many can play, and that a large match may be slow: that takes three)
+            let lines = if self.low() { 2 } else { 3 };
+            all.push(note(&p.note).lines(lines));
+            taken += 32.0 * self.lines_of(&p.note, 27.0, inner).min(lines.into()) as f32 + 14.0;
         }
         // rather buttons that scroll with the rest than a sheet that is too high
         let mut foot_h: f32 = foot.iter().map(|f| f.1).sum();
