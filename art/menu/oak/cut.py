@@ -8,9 +8,12 @@ import sys
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
+import icons
+import letters
 
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
+ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "files", "star", "campaigns", "free", "ranked", "news", "generator")
 TURNED = ("sign", "tip", "brace")
 
 
@@ -82,31 +85,33 @@ def strip(name, folder, out, quality):
 def cut(name, folder, out, quality):
     q = json.load(open(os.path.join(folder, name + ".json")))
     s, room = q["scale"], round(q["room"] * q["scale"])
-    a = load(os.path.join(folder, name + ".png"))
-    if not q["tile"]:
-        a = shadow(a, q.get("wall", 0), s)
+    raw = load(os.path.join(folder, name + ".png"))
     w, h, tile = q["w"], q["h"], q["tile"]
-    if tile:
-        x = tile in "xX"
-        if not x:
-            a = a.transpose(1, 0, 2)
-        # the light comes from the left: of a turned one from above
-        a = shadow(a, q.get("wall", 0), s)[:, room:a.shape[1] - room]
-        if tile.islower():
-            a = seamless(a, round(SEAM * s))
-        if room:
-            a = soft_edge(a, max(2, room * .5), False, True)
-        length = a.shape[1] / s
-        if x:
-            w = length
-        else:
-            a, h = a.transpose(1, 0, 2), length
-    elif room:
-        a = soft_edge(a, max(2, room * .45))
     base = name.rstrip("-0123456789")
     for turned in (False, True) if base in TURNED else (False,):
+        a = raw[:, ::-1] if turned else raw
+        if tile:
+            x = tile in "xX"
+            if not x:
+                a = a.transpose(1, 0, 2)
+            # the light comes from the left: of a turned one from above
+            a = shadow(a, q.get("wall", 0), s)[:, room:a.shape[1] - room]
+            if tile.islower():
+                a = seamless(a, round(SEAM * s))
+            if room:
+                a = soft_edge(a, max(2, room * .5), False, True)
+            length = a.shape[1] / s
+            if x:
+                w = length
+            else:
+                a, h = a.transpose(1, 0, 2), length
+        else:
+            # also of a turned piece the shadow falls to the right
+            a = shadow(a, q.get("wall", 0), s)
+            if room:
+                a = soft_edge(a.copy(), max(2, room * .45))
         n = name + "-left" if turned else name
-        save(a[:, ::-1] if turned else a, os.path.join(out, n + ".webp"), QUALITY.get(name, QUALITY.get(base, quality)))
+        save(a, os.path.join(out, n + ".webp"), QUALITY.get(name, QUALITY.get(base, quality)))
         e = q["edges"] or (0, 0, 0, 0)
         if turned:
             e = (e[2], e[1], e[0], e[3])
@@ -129,6 +134,16 @@ def soft(out):
     a[..., :3] = np.array((.05, .025, .01)) * f[..., None]
     save(a, os.path.join(out, "shade.webp"), 90)
     yield f"shade {n} {n} 0 0 1 0 0 0 0 - 1"
+    save(letters.name(700, 112, 2), os.path.join(out, "name.webp"), 88)
+    yield "name 700 112 0 0 2 0 0 0 0 - 1"
+    # the signs of the signpost, white: they take the colour of what is burnt into wood
+    for name in ICONS:
+        im = icons.draw(name, 512).astype(np.float32) / 255
+        a = np.ones((64, 64, 4), np.float32)
+        a[..., 3] = im.reshape(64, 8, 64, 8).mean((1, 3))
+        a[..., :3] *= a[..., 3:]
+        save(a, os.path.join(out, f"icon-{name}.webp"), 90)
+        yield f"icon-{name} 32 32 0 0 2 0 0 0 0 - 1"
 
 
 def main():

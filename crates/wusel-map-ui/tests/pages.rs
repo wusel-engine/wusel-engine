@@ -76,3 +76,13 @@ fn toybox_west() {
 fn toybox_east() {
     look("toybox", 3..6);
 }
+
+#[test]
+fn oak_west() {
+    look("oak", 0..3);
+}
+
+#[test]
+fn oak_east() {
+    look("oak", 3..6);
+}

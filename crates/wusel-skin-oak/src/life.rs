@@ -44,8 +44,39 @@ fn works() -> &'static HashMap<Pic, Work> {
     })
 }
 
+/// The toolkit hangs the lantern to the right of what has the focus. On a page
+/// it has a better place: at the frame of the board, as high as that is, or
+/// below the beam. There it covers no words.
+fn hang(list: &mut List) {
+    let [frame, beam, lantern, glow] = ["oak.frame", "oak.beam", "oak.lantern", "oak.glow"].map(id);
+    let pictures = |what: Pic| list.cmds.iter().filter_map(move |c| if let Cmd::Picture { pic, at, radius, .. } = c && *pic == what { Some((*at, *radius)) } else { None });
+    let frames: Vec<(Rect, f32)> = pictures(frame).collect();
+    let Some(light) = pictures(lantern).next() else { return };
+    let (l, c) = (light.0, light.0.center());
+    let holds = |r: &Rect| (r.x..r.right()).contains(&c.0) && (r.y..r.bottom()).contains(&c.1);
+    let to = if let Some((f, r)) = frames.iter().rev().find(|f| holds(&f.0)) {
+        (f.right() - TIMBER * r / UNITS, c.1)
+    } else if let Some((b, _)) = pictures(beam).find(|b| holds(&b.0) && !frames.is_empty()) {
+        (c.0 - l.w * 0.4, b.bottom() + l.h * 0.36)
+    } else {
+        return;
+    };
+    for c in &mut list.cmds {
+        if let Cmd::Picture { pic, at, .. } = c && (*pic == lantern || *pic == glow) {
+            let (w, h) = (at.w * SMALLER, at.h * SMALLER);
+            *at = Rect::new(to.0 - w / 2.0, to.1 - h / 2.0, w, h);
+        }
+    }
+}
+
+/// From the outer edge of a frame to the middle of its timber.
+const TIMBER: f32 = 36.0;
+/// The lantern on a page, compared to the one on the start page.
+const SMALLER: f32 = 0.84;
+
 /// The answer: seconds until something changes.
 pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
+    hang(list);
     let (mut next, works) = (f64::INFINITY, works());
     let mut n = 0;
     while n < list.cmds.len() {
@@ -140,6 +171,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_lantern_hangs_at_the_frame() {
+        let mut l = List::default();
+        l.picture(id("oak.frame"), Rect::new(100.0, 100.0, 800.0, 600.0), UNITS, [255; 4]);
+        l.picture(id("oak.lantern"), Rect::new(400.0, 300.0, 100.0, 120.0), 0.0, [255; 4]);
+        hang(&mut l);
+        let Cmd::Picture { at, .. } = &l.cmds[1] else { panic!() };
+        assert_eq!(at.center(), (900.0 - TIMBER, 360.0));
     }
 
     #[test]

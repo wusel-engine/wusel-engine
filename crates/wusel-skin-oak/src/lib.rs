@@ -87,9 +87,9 @@ impl Skin for Oak {
         if matches!(&*page.kind, "land" | "choosing" | "files") {
             return None;
         }
-        let make = hall::Maker::new(page, room);
+        let make = hall::Maker::new(page, room, &self.theme);
         let own = match &*page.kind {
-            "choose" | "seat" | "message" | "behind" => return Some(hall::sheet(page, room)),
+            "choose" | "seat" | "message" | "behind" => return Some(hall::sheet(page, room, &self.theme)),
             "start" => make.start(),
             "loading" => make.loading(),
             _ => None,

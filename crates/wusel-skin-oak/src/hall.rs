@@ -5,9 +5,9 @@
 //! about it on light planks. A page nobody has thought of yet is laid out by
 //! the same rules.
 
-use crate::{start::Canvas, wares::*};
+use crate::{party::Crowd, start::Canvas, wares::*};
 use wusel_input::action::Action;
-use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role}};
+use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role, Theme}};
 
 /// What belongs to a page: its disc on the beam and the toy on a board that
 /// would be empty.
@@ -85,6 +85,8 @@ struct Hang {
 
 /// Between two boards.
 const GAP: f32 = 22.0;
+/// A board has two ends.
+const LEAST: f32 = 104.0;
 /// The size of a title on the beam, as in the theme.
 const TITLE: f32 = 76.0;
 /// A sign that points to the left.
@@ -198,6 +200,7 @@ fn standing(s: &Stand, who: usize, hangs: &[Hang], boards: Node, beam: Node) -> 
 pub struct Maker<'a> {
     pub page: &'a Page,
     pub room: &'a Room,
+    pub theme: &'a Theme,
     pub stand: Stand,
     pub trade: Trade,
 }
@@ -229,8 +232,8 @@ impl Piece<'_> {
 }
 
 impl<'a> Maker<'a> {
-    pub fn new(page: &'a Page, room: &'a Room) -> Maker<'a> {
-        Maker { page, room, stand: Stand::of(room), trade: trade(&page.kind) }
+    pub fn new(page: &'a Page, room: &'a Room, theme: &'a Theme) -> Maker<'a> {
+        Maker { page, room, theme, stand: Stand::of(room), trade: trade(&page.kind) }
     }
 
     /// Another settler for every page.
@@ -281,7 +284,7 @@ impl<'a> Maker<'a> {
     }
 
     fn boards_w(k: &Pick) -> f32 {
-        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(80.0) + 8.0).sum::<f32>() + 148.0
+        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(LEAST) + 8.0).sum::<f32>() + 148.0
     }
 
     /// What is on the beam. `false`: the parts of the page have no room there.
@@ -295,7 +298,7 @@ impl<'a> Maker<'a> {
         let mut kids = Vec::new();
         let mut free = self.room.w - 2.0 * s.left - 40.0 - extra.len() as f32 * (s.t + 80.0);
         if let Some(b) = self.back(tiny) {
-            let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 28.0) + 130.0).clamp(150.0, 330.0) };
+            let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 28.0) + 172.0).clamp(180.0, 360.0) };
             kids.push(b.width(Len::Units(w)).height(Len::Units(s.t)));
             free -= w + 18.0;
         }
@@ -321,7 +324,7 @@ impl<'a> Maker<'a> {
         if let (Some((_, k)), true) = (tabs, shown) {
             kids.push(hint(Action::PreviousTab, "").width(Len::Units(62.0)));
             for (n, tab) in self.boards_of(k, false).into_iter().enumerate() {
-                let w = (wide(&k.names[n], 28.0) + 60.0).max(80.0).max(self.room.finger);
+                let w = (wide(&k.names[n], 28.0) + 60.0).max(LEAST).max(self.room.finger);
                 kids.push(tab.width(Len::Units(w)).height(Len::Units(s.t)));
             }
             kids.push(hint(Action::NextTab, "").width(Len::Units(62.0)));
@@ -610,7 +613,7 @@ impl<'a> Maker<'a> {
                 names.push(note(&self.page.note).width(if s.side { Len::Fit } else { Len::Fill(1.0) }).spare());
             }
             if !names.is_empty() {
-                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
+                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0).pad(INSET, 0.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
             }
         }
         for p in parts {
@@ -639,7 +642,13 @@ impl<'a> Maker<'a> {
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if set && !single { &mut right } else { &mut left };
-                    to.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
+                    to.push(piece(explain(*n).pad(INSET, 0.0), *n as f32 * 37.0, 0.0, 8));
+                }
+                Body::Party(party) => {
+                    let w = s.inner(if single { s.w } else { wl });
+                    let who = Crowd { party, theme: self.theme };
+                    let h = s.t.clamp(76.0, 110.0);
+                    left.push(piece(who.board(w.min(620.0), h), h, 0.0, 3));
                 }
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
@@ -651,7 +660,7 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0 });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (n, told) = settings(o, iw, s.h > 700.0);
+                    let (n, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0);
                     all_told = told;
                     right.push(piece(n, low(4.0), 5.0, 0));
                 }
@@ -678,8 +687,8 @@ impl<'a> Maker<'a> {
                     let emblem = (right_here && !quiet && text.chars().count() < 260).then(|| id(self.trade.toy.0).into());
                     let own = pic.is_none();
                     let pic = pic.or(emblem).map(|x| mounted(x, cut && !own));
-                    let need = text_h(text, w);
-                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
+                    let need = text_h(text, w - 2.0 * INSET);
+                    let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else { 130.0 });
                     // on the left the toy of the board stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
@@ -733,14 +742,14 @@ impl<'a> Maker<'a> {
             let w = wide(word, 27.0) * 1.05 + 124.0;
             if hints.is_empty() || w > free {
                 hints.push(Vec::new());
-                free = s.inner(if single { s.w } else { wl });
+                free = s.inner(if single { s.w } else { wl }) - 2.0 * INSET;
             }
             free -= w;
             hints.last_mut().into_iter().for_each(|l| l.push(hint(*a, word)));
         }
         if !hints.is_empty() {
             let least = hints.len() as f32 * 50.0 - 6.0;
-            let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).height(Len::Units(44.0))).collect()).gap(6.0);
+            let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).pad(INSET, 0.0).height(Len::Units(44.0))).collect()).gap(6.0);
             left.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9 });
         }
         // tools stand above the list they belong to, everything else below
@@ -816,6 +825,9 @@ impl<'a> Maker<'a> {
         let (top, foot) = (if s.side { 14.0 } else { s.top }, h - grass * 0.42);
         let z = ((foot - top) / 335.0).min(w * 0.47 / 460.0).min(1.75);
         on.piece(&format!("raising-{}", 1 + (part * 7.0).clamp(0.0, 6.0) as usize), w * 0.25 - 230.0 * z, foot - 330.0 * z, z);
+        if part < 1.0 {
+            on.piece("hammer", w * 0.25 + 170.0 * z, foot - 80.0 * z.min(1.3), z.min(1.3));
+        }
         let (bx, bw) = (w * 0.51, w * 0.49 - s.right.max(20.0));
         let bh = (h - top - if h > 900.0 { 250.0 } else { 20.0 }).min(700.0);
         if h > 900.0 {
@@ -892,8 +904,8 @@ impl<'a> Maker<'a> {
 
 /// A question, a short list, one part of a page: a board in front of the page. Its title and
 /// what it asks stay where they are, everything between can be moved.
-pub fn sheet(page: &Page, room: &Room) -> Node {
-    let m = Maker::new(page, room);
+pub fn sheet(page: &Page, room: &Room, theme: &Theme) -> Node {
+    let m = Maker::new(page, room, theme);
     let t = m.stand.t;
     let chips = |l: &Items| l.items.iter().all(|i| i.pic.is_some() && i.name.chars().count() < 3);
     let long = |p: &Part| match &p.body {
@@ -946,6 +958,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
                 lists.push(lines(l, part, room.finger).height(Len::Units((l.items.len() as f32 * line).min(share).max(line))));
             }
             Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
+            Body::Party(party) => rest.push(Crowd { party, theme }.board(part - 20.0, t.max(76.0))),
             Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
             Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
             Body::Pick(k) => rest.push(pick(k, false)),

@@ -4,7 +4,7 @@
 //! written; without a filter that is every page, size and language, with a
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
 //! `menu-…` those of the menu with its made-up world, `room-…` a match with
-//! guests. `LIVE=<file.png>` is shown behind the book instead of a plain
+//! guests, `party-…` so many people here and so many machines elsewhere. `LIVE=<file.png>` is shown behind the boards instead of a plain
 //! colour; `TWELVE=1` puts twelve people on the toolkit's pages.
 
 #[path = "../../../wusel-ui/examples/pages/app.rs"]
@@ -37,6 +37,8 @@ use wusel_ui::{
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
 const TOOLKIT: [&str; 7] = ["start", "campaigns", "people", "options", "maps", "keyboard", "dialog"];
+/// People here, and other machines.
+const PARTIES: [(&str, usize, u32); 5] = [("2-0", 2, 0), ("4-3", 4, 3), ("12-3", 12, 3), ("12-30", 12, 30), ("5-1", 5, 1)];
 /// Of the menu: sheets that lie over a page.
 const SHEETS: [&str; 5] = ["seat", "tribe", "rename", "behind", "leave"];
 
@@ -52,6 +54,17 @@ impl Studio {
     /// The skin; its pictures only when they are not there yet.
     fn skin(&mut self) -> Rc<dyn Skin> {
         if std::mem::replace(&mut self.worn, true) { Rc::new(Blind(Oak::new())) } else { Rc::new(Oak::new()) }
+    }
+
+    /// A page of the menu, once everything on it is there.
+    fn shoot(&mut self, d: &mut real::Desk, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
+        d.wait(1.0);
+        for pic in std::mem::take(&mut d.wanted) {
+            if let Some(i) = real::picture(d, pic) {
+                self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
+            }
+        }
+        self.take(&mut d.ui, d.now, name, screen)
     }
 
     fn take(&mut self, ui: &mut Ui, now: f64, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
@@ -108,6 +121,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
                 }
+                for (many, here, houses) in PARTIES {
+                    for page in ["start", "people"] {
+                        let name = format!("party-{page}-{many}-{size}-{language}-{input}");
+                        if wanted(&name) {
+                            let skin = s.skin();
+                            let mut d = real::Desk::new(Some(skin), language, screen, sample::party(here, houses, false));
+                            crowd(&mut d, here, page);
+                            s.shoot(&mut d, &name, screen)?;
+                        }
+                    }
+                }
                 let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
@@ -127,18 +151,25 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if pad {
                         d.push(1, PadButton::Down);
                     }
-                    d.wait(1.0);
-                    for pic in std::mem::take(&mut d.wanted) {
-                        if let Some(i) = real::picture(&d, pic) {
-                            s.r.set(&s.gpu.device, &s.gpu.queue, pic, i.w, i.h, &i.rgba);
-                        }
-                    }
-                    s.take(&mut d.ui, d.now, &name, screen)?;
+                    s.shoot(&mut d, &name, screen)?;
                 }
             }
         }
     }
     Ok(())
+}
+
+/// So many people, each with a controller and at something else.
+fn crowd(d: &mut real::Desk, here: usize, page: &str) {
+    (d.input.seats.single, d.input.seats.open) = (false, true);
+    (0..here as u64).for_each(|n| d.plug_pad(n));
+    d.frame();
+    (0..here as u64).for_each(|n| _ = d.push(n, PadButton::South));
+    d.show(page);
+    for n in 0..here as u64 {
+        (0..n % 5).for_each(|_| _ = d.push(n, PadButton::Down));
+        (0..n % 3).for_each(|_| _ = d.push(n, PadButton::Right));
+    }
 }
 
 /// Something that lies over a page.

@@ -399,7 +399,7 @@ fn heights(p: &Person) -> u64 {
 
 #[test]
 fn fingers_on_a_phone() {
-    for look in ["living", "storybook", "toybox"] {
+    for look in ["living", "storybook", "toybox", "oak"] {
         let mut p = Person::new(look, "en", screens()[2].1, island(Game::S4, 96), &folder(&format!("fingers-{look}")));
         let grass = terrain(Game::S4, "grass");
         let of_grass = |p: &Person| count(p, Layer::Ground, |v| v == grass);

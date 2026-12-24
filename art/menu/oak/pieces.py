@@ -347,9 +347,9 @@ def token_paint():
     lathe([(17, 0), (17, 2), (14, 4), (.5, 4.4)], plain("enamel", (238, 238, 238), .3, 0, .03, .1, .2, dirt=.2), mid(0), 32, TOFRONT)
 
 
-@piece(40, 40, room=5, wall=0, names=("gold", "iron"))
+@piece(40, 40, room=5, wall=0, names=("rim",))
 def token(i):
-    lathe([(15, 0), (19, 0), (19, 4), (17, 6), (15, 4)], (M.gold, M.iron)[i](), mid(0), 32, TOFRONT, caps=False)
+    lathe([(15, 0), (19, 0), (19, 4), (17, 6), (15, 4)], M.iron(), mid(0), 32, TOFRONT, caps=False)
 
 
 @piece(330, 96, room=14, edges=(76, 20, 76, 20), wall=30, samples=1.3)
@@ -405,46 +405,6 @@ def emblem(i):
 
 
 # --- the name on the beam
-
-@piece(700, 112, room=10, wall=9, samples=1.6)
-def name():
-    """Turned gold; the last letter is only half done."""
-    font = bpy.data.fonts.load(os.path.join(kit.HERE, "..", "..", "..", "crates", "wusel-skin-storybook", "assets", "Vollkorn-Black.ttf"))
-
-    def word(text, x, mat):
-        c = bpy.data.curves.new("word", "FONT")
-        c.body, c.font, c.size, c.extrude, c.bevel_depth, c.bevel_resolution, c.offset = text, font, 116, 4, 2.6, 3, -1.6
-        c.space_character = 1.03
-        c.materials.append(mat)
-        o = link(bpy.data.objects.new("word", c))
-        o.location, o.rotation_euler = at(x, 84, -5), TOFRONT
-        bpy.context.view_layer.update()
-        return o
-    a, b = word("Wusel Engin", 0, M.gold()), word("e", 0, half_gilded())
-    gap = 3
-    x = (700 - a.dimensions.x - gap - b.dimensions.x) / 2
-    a.location = at(x, 84, -5)
-    b.location = at(x + a.dimensions.x + gap, 84, -5)
-
-
-def half_gilded():
-    """Gold that ends where the painter is now; below it is the ground for it."""
-    q = Nodes("half")
-    co, sep = q.add("TexCoord"), q.add("SeparateXYZ")
-    q.link(co.outputs["Object"], sep.inputs[0])
-    ns = q.add("TexNoise")
-    ns.inputs["Scale"].default_value = .12
-    q.link(co.outputs["Object"], ns.inputs["Vector"])
-    # from the lower left to the upper right
-    t = q.math("ADD", q.math("ADD", sep.outputs[0], q.math("MULTIPLY", sep.outputs[1], .8)), q.math("MULTIPLY", ns.outputs["Fac"], 26))
-    done = q.range(t, 62, 74, 1, 0)
-    q.link(q.mix(done, lin((176, 150, 122)), lin((255, 196, 84))), q.b.inputs["Base Color"])
-    q.link(q.math("MULTIPLY", done, .82), q.b.inputs["Metallic"])
-    q.b.inputs["Roughness"].default_value = .34
-    q.b.inputs["Emission Color"].default_value = lin((255, 196, 84))
-    q.link(q.math("MULTIPLY", done, .16), q.b.inputs["Emission Strength"])
-    return q.m
-
 
 # --- toys
 

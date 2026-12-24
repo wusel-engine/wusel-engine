@@ -86,7 +86,8 @@ pub fn pictures() -> Vec<(String, Image)> {
                 i = repeated(i, p);
             }
             if let Ok(mut d) = done.lock() {
-                d.push((format!("oak.{name}"), i));
+                // (the toolkit lays the rim of a token over its paint by this name)
+                d.push((format!("oak.{}", name.replace("token-rim", "token-paint.rim")), i));
             }
         }
     };

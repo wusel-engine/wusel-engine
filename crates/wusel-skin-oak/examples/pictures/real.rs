@@ -19,7 +19,6 @@ use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
     usual::Usual,
-    words::Say,
     world::World,
 };
 use wusel_ui::{
@@ -28,43 +27,6 @@ use wusel_ui::{
     skin::Skin,
     ui::{Event, Ui},
 };
-
-/// English and German are the menu's own. Of the others only letters and
-/// length are true: enough to see whether they fit and have a font.
-pub fn say(language: &str) -> Say {
-    let plain = sample::say(if language == "de" { "de" } else { "en" });
-    match language {
-        "ru" => Rc::new(move |key, with| Some(plain(key, with)?.chars().map(cyrillic).collect())),
-        "zh-Hans" => Rc::new(move |key, with| Some(chinese(&plain(key, with)?))),
-        _ => plain,
-    }
-}
-
-fn cyrillic(c: char) -> char {
-    const FROM: &str = "abcdefghijklmnopqrstuvwxyz";
-    const TO: [char; 26] = ['а', 'б', 'ц', 'д', 'е', 'ф', 'г', 'ж', 'и', 'й', 'к', 'л', 'м', 'н', 'о', 'п', 'щ', 'р', 'с', 'т', 'у', 'в', 'ш', 'х', 'ы', 'з'];
-    match FROM.find(c.to_ascii_lowercase()) {
-        Some(n) if c.is_uppercase() => TO[n].to_uppercase().next().unwrap_or(c),
-        Some(n) => TO[n],
-        None => c,
-    }
-}
-
-fn chinese(s: &str) -> String {
-    const SIGNS: [char; 16] = ['战', '役', '地', '图', '设', '置', '游', '戏', '自', '由', '继', '续', '玩', '关', '的', '在'];
-    let (mut out, mut n) = (String::new(), 0);
-    for c in s.chars() {
-        if c.is_alphabetic() {
-            if n % 3 == 0 {
-                out.push(SIGNS[(c as usize + n) % 16]);
-            }
-            n += 1;
-        } else if c != ' ' {
-            out.push(c);
-        }
-    }
-    out
-}
 
 pub struct Desk {
     pub menu: Menu,
@@ -86,7 +48,7 @@ impl Desk {
         sizes(&mut ui);
         ui.language = language.into();
         ui.done_word = "OK".into();
-        let menu = Menu::new(world, say(language)).seeded(7);
+        let menu = Menu::new(world, sample::say(language)).seeded(7);
         let mut d = Desk { menu, client: Client::default(), ui, skin, input: Input::new(Devices::simulated(), bindings, screen.touch), now: 10.0, wanted: Vec::new() };
         for (pic, i) in d.menu.take_pictures() {
             d.ui.picture(pic, i.w as f32, i.h as f32);

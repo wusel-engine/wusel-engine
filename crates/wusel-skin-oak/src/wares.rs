@@ -113,6 +113,11 @@ pub fn whole(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
     n
 }
 
+/// One of our own small signs, burnt into the wood.
+pub fn burnt(name: &str, size: f32) -> Node {
+    whole(&*format!("oak.icon-{name}"), size, size).tone(BURNT)
+}
+
 /// Something that is only there to be looked at, on a chosen frame.
 fn decor(p: Plate) -> Node {
     space().plate(p).chosen(true)
@@ -141,7 +146,7 @@ pub fn marked(s: Sign, size: f32) -> Node {
 }
 
 /// The sign of an item: locked, or its own.
-fn sign_of(i: &Item) -> Option<Sign> {
+pub fn sign_of(i: &Item) -> Option<Sign> {
     if i.locked { Some(Sign::Lock) } else { i.sign }
 }
 
@@ -422,9 +427,13 @@ pub fn title_h(title: &str, w: f32) -> f32 {
     if title.is_empty() { 0.0 } else { lines_of(title, 40.0, w).min(2) as f32 * 48.0 + 8.0 }
 }
 
+/// Words that stand on the board itself do not touch its frame.
+pub const INSET: f32 = 16.0;
+
 /// Title and text in this size; the text can be longer than its place. The
 /// picture takes what they leave, or goes if that is not enough for one.
 pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f32, f32)) -> Node {
+    let w = w - 2.0 * INSET;
     let text = text.trim();
     let mut kids = Vec::new();
     let mut left = h - title_h(title, w) - 3.0;
@@ -437,10 +446,10 @@ pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f3
         left -= high + 8.0;
     }
     if !title.is_empty() {
-        kids.push(head(title).lines(2).height(Len::Units(title_h(title, w) - 8.0)));
+        kids.push(column(vec![head(title).lines(2)]).pad(INSET, 0.0).height(Len::Units(title_h(title, w) - 8.0)));
     }
     if !text.is_empty() {
-        kids.push(scroll(id(slot).at(1), rich(text)).height(Len::Units(left.max(37.0))));
+        kids.push(scroll(id(slot).at(1), rich(text).pad(INSET, 0.0)).height(Len::Units(left.max(37.0))));
     }
     column(kids).gap(8.0).wide()
 }
@@ -530,6 +539,7 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
         Body::Pick(k) => (Sign::Gear, k.names.get(k.at).map(|n| n.to_string()).unwrap_or_default()),
         Body::Search { hint, .. } => (Sign::Search, hint.to_string()),
         Body::People(_) => (Sign::Person, String::new()),
+        Body::Party(p) => (Sign::Person, p.first()),
         Body::Explain(_) | Body::Own(_) => (Sign::Star, String::new()),
     };
     let mut kids = vec![sign(s, 28.0)];

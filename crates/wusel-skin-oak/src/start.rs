@@ -71,7 +71,7 @@ impl Canvas {
 }
 
 /// What the page has.
-struct Things {
+struct Things<'a> {
     /// The last game, or the way to the first.
     going: Option<Item>,
     /// The ways into a game: at most three on the large boards.
@@ -79,7 +79,7 @@ struct Things {
     news: Option<Item>,
     /// Everything else, for the signpost.
     more: Vec<Item>,
-    party: Option<Crowd>,
+    party: Option<Crowd<'a>>,
 }
 
 /// Toy, and how large it is, for a way into a game.
@@ -102,10 +102,19 @@ fn tip(i: &Item) -> Option<Tone> {
     }
 }
 
+/// The picture on a sign of the post.
+fn icon(i: &Item) -> Option<&'static str> {
+    const ALL: [(&str, &str); 14] = [
+        ("online", "join"), ("saves", "load"), ("replays", "replays"), ("editor", "editor"), ("library", "maps"), ("minds", "minds"), ("options", "options"),
+        ("honours", "honours"), ("files", "library"), ("credits", "thanks"), ("quit", "quit"), ("news", "news"), ("generator", "generator"), ("ranked", "ranked"),
+    ];
+    ALL.iter().find(|a| id(a.0) == i.id).map(|a| a.1)
+}
+
 /// Which of the signs may go behind a door first.
 const SELDOM: [&str; 10] = ["credits", "extra", "honours", "minds", "replays", "library", "quit", "editor", "saves", "online"];
 
-impl Maker<'_> {
+impl<'a> Maker<'a> {
     /// `None`: there is no room for it, or something on it is unknown.
     pub fn start(&self) -> Option<Node> {
         let t = self.things()?;
@@ -119,9 +128,9 @@ impl Maker<'_> {
         }
     }
 
-    fn things(&self) -> Option<Things> {
+    fn things(&self) -> Option<Things<'a>> {
         let page = self.page;
-        let known = |p: &Part| matches!((p.slot, &p.body), ("main" | "people" | "news" | "more", Body::Items(_)) | ("help", Body::Explain(_)));
+        let known = |p: &Part| matches!((p.slot, &p.body), ("main" | "news" | "more", Body::Items(_)) | ("people", Body::Party(_)) | ("help", Body::Explain(_)));
         if !page.parts.iter().all(known) {
             return None;
         }
@@ -143,7 +152,15 @@ impl Maker<'_> {
         }
         let mut news = items("news");
         more.splice(0..0, news.drain(1.min(news.len())..));
-        Some(Things { going: going.pop(), ways, news: news.pop(), more, party: Crowd::of(page) })
+        Some(Things { going: going.pop(), ways, news: news.pop(), more, party: self.crowd() })
+    }
+
+    /// Who is here, if that is on this page.
+    pub fn crowd(&self) -> Option<Crowd<'a>> {
+        match self.page.part("people")? {
+            Body::Party(party) => Some(Crowd { party, theme: self.theme }),
+            _ => None,
+        }
     }
 
     /// The door to signs that have no room.
@@ -167,7 +184,7 @@ impl Maker<'_> {
     fn signs(on: &mut Canvas, all: &[Item], pole: f32, y: f32, h: f32, step: f32, most: f32) {
         for (n, i) in all.iter().enumerate() {
             let left = [false, true, false, true, false, true][n % 6];
-            let icon = i.sign.is_some();
+            let icon = icon(i).is_some() || i.sign.is_some();
             let need = wide(&i.name, 30.0) * 1.05 + if icon { 118.0 } else { 80.0 };
             let w = need.clamp(most * 0.72, most);
             // the short end is always at the same side of the post
@@ -187,11 +204,12 @@ impl Maker<'_> {
     /// What is written on a sign.
     fn sign_words(i: &Item, w: f32, z: f32, left: bool) -> Node {
         let mut words = Vec::new();
-        let room = w - if i.sign.is_some() { 114.0 } else { 78.0 };
-        words.extend(i.sign.map(|s| sign(s, 30.0).tone(BURNT)));
+        let own = icon(i).map(|n| burnt(n, 32.0)).or_else(|| i.sign.map(|s| sign(s, 30.0).tone(BURNT)));
+        let room = w - if own.is_some() { 114.0 } else { 78.0 };
+        words.extend(own);
         words.push(label(&short(&i.name, 28.0, room, 2)).lines(2).tone(BURNT).wide());
         let mut n = press(i.id, row(words).gap(12.0)).help(&i.help);
-        (n.pad.left, n.pad.right) = if left { (40.0 * z, 16.0) } else { (22.0, 40.0 * z) };
+        (n.pad.left, n.pad.right) = if left { (50.0 * z, 16.0) } else { (22.0, 44.0 * z) };
         (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
         n
     }
@@ -254,7 +272,7 @@ impl Maker<'_> {
     }
 
     /// Room for everything.
-    fn yard(&self, mut t: Things) -> Node {
+    fn yard(&self, mut t: Things<'a>) -> Node {
         let (w, h) = (self.room.w, self.room.h);
         let mut on = Canvas::new(w, h);
         // art is a little smaller in a low window
@@ -269,7 +287,7 @@ impl Maker<'_> {
         let grass = 190.0 * z;
         on.put(full("oak.ground"), 0.0, h - grass, w, grass);
         // from the lower edge up
-        let rows = t.party.as_ref().map_or(0, Crowd::rows);
+        let rows = t.party.as_ref().map_or(0, |c| c.rows());
         let rack_h = match rows {
             0 => 0.0,
             1 => 88.0f32.max(self.room.finger),
@@ -283,6 +301,10 @@ impl Maker<'_> {
         let shelf_y = way_y - 14.0 * z - 70.0 * z;
         let beam_y = 72.0 * z;
         let beam_h = 118.0 * z;
+        // the sawyers have room as long as there are few people
+        if t.party.as_ref().is_none_or(|c| c.party.here.len() < 4) {
+            on.piece("saw", right - 330.0 * z - p, h - 190.0 * z, z);
+        }
         // people cross the yard behind everything
         on.piece("fetch", x0 + 60.0, h - 118.0 * z - 60.0, 1.0);
         on.piece("carry", right - 120.0, h - 104.0 * z - 62.0, 1.0);
@@ -339,6 +361,13 @@ impl Maker<'_> {
         let name_w = ((pr - pl - p) * 0.62).min(700.0 * z);
         let name_x = (pl + p + pr - name_w) / 2.0;
         self.name(&mut on, name_x, beam_y + 8.0 * z, name_w, beam_h - 14.0 * z);
+        // somebody still gilds the last letter
+        if t.going.is_some() {
+            let gz = z * 1.05;
+            let gx = name_x + name_w - 24.0 * z;
+            on.piece("gild", gx, top + 2.0 - 114.0 * gz, gz);
+            on.piece("pot", gx + 92.0 * z, top + 2.0 - 30.0 * z, z);
+        }
         on.piece("sit-1", pl + p + 60.0 * z, beam_y - 46.0 * z, z);
         on.piece("sit-2", pr - 160.0 * z, beam_y - 46.0 * z, z);
         // the ways into a game hang below the shelf
@@ -361,9 +390,10 @@ impl Maker<'_> {
     }
 
     /// Everything else, and at its foot the luggage of those from afar.
-    fn signpost(&self, on: &mut Canvas, t: &mut Things, x: f32, w: f32, h: f32, z: f32) {
+    fn signpost(&self, on: &mut Canvas, t: &mut Things<'a>, x: f32, w: f32, h: f32, z: f32) {
         let pole = x + w / 2.0;
-        let guests = t.party.take().filter(|p| !p.afar.is_empty());
+        // (their place is kept: no sign moves when somebody comes)
+        let guests = t.party.take();
         let afar = if guests.is_none() { 0.0 } else { 196.0f32.min(h * 0.2) };
         let foot = h - 40.0 * z;
         on.long("post", pole - 34.0 * z, 40.0, foot - 40.0, 0.8 * z);
@@ -385,13 +415,20 @@ impl Maker<'_> {
         let step = (sign_h + 5.0).max(((end - y) / t.more.len().max(1) as f32).min(sign_h + 14.0));
         Self::choose_signs(&mut t.more, ((end - y) / step) as usize);
         Self::signs(on, &t.more, pole, y, sign_h, step, w - 16.0);
-        if let Some(p) = guests {
-            p.trunks(on, x + 4.0, h - afar - 8.0, w - 8.0, afar);
+        match guests {
+            Some(p) if !p.party.afar.is_empty() => p.trunks(on, x + 4.0, h - afar - 8.0, w - 8.0, afar),
+            Some(_) => {
+                let z = afar / 196.0;
+                on.piece("pile", pole - 190.0 * z, h - 146.0 * z, z);
+                on.piece("logs", pole + 34.0 * z, h - 112.0 * z, 0.9 * z);
+                on.piece("sleeper", pole - 150.0 * z, h - 186.0 * z, z);
+            }
+            None => {}
         }
     }
 
     /// A phone, or a small window: less art, and boards for thumbs.
-    fn porch(&self, mut t: Things) -> Node {
+    fn porch(&self, mut t: Things<'a>) -> Node {
         let (w, h) = (self.room.w, self.room.h);
         let mut on = Canvas::new(w, h);
         let f = self.room.finger.max(72.0);

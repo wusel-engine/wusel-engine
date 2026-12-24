@@ -27,16 +27,24 @@ quick = 0.09
 # the lantern that hangs beside what is in focus
 marker.picture = oak.lantern
 marker.frames = 9
-marker.w = 122
-marker.h = 144
+marker.w = 96
+marker.h = 113
 marker.glow = oak.glow
-marker.glow_w = 440
+marker.glow_w = 400
 marker.side = right
-marker.gap = -36
+marker.gap = -24
 marker.seconds = 0.25
 marker.speed = 3200
 marker.people = 1
 marker.swings = true
+
+# with several people: a small shield of each on what they are at
+token.picture = oak.token-paint
+token.w = 46
+token.h = 46
+token.rise = 0.6
+token.along = 0.94
+token.rings = false
 
 # titles and names: Vollkorn; texts: Alegreya Sans
 text.title.fonts = vollkorn, bold, chinese!
@@ -147,10 +155,14 @@ rail.picture = oak.groove
 grip.picture = oak.grip
 
 focus.fill = none
+focus.ink = none
+focus.note = none
 chosen.fill = none
 chosen.ink = ffe6a6
 chosen.note = ffe9c8
 down.fill = none
+down.ink = none
+down.note = none
 
 sound.focus = paper-focus
 sound.press = paper-press
