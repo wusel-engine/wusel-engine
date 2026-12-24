@@ -22,8 +22,8 @@ pub static BESIDE: History = History {
     root: "Beside",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(3, "0.4.357 –", "beside/3.json"),
-        layout!(2, "0.4.350 – 0.4.356", "beside/2.json"),
+        layout!(3, "0.5.0 –", "beside/3.json"),
+        layout!(2, "0.4.350 – 0.4.357", "beside/2.json"),
         layout!(1, "0.4.0 – 0.4.205", "beside/1.json"),
     ],
     renames: &[],
@@ -34,8 +34,8 @@ pub static MIXED: History = History {
     root: "Rest",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(3, "0.4.357 –", "mixed/3.json"),
-        layout!(2, "0.4.350 – 0.4.356", "mixed/2.json"),
+        layout!(3, "0.5.0 –", "mixed/3.json"),
+        layout!(2, "0.4.350 – 0.4.357", "mixed/2.json"),
         layout!(1, "0.4.0 – 0.4.205", "mixed/1.json"),
     ],
     renames: &[],
@@ -43,7 +43,7 @@ pub static MIXED: History = History {
 
 /// What connects Settlers III with the match.
 pub static S3_LINK: History =
-    History { root: "S3Link", current: SAVE_FORMAT, layouts: &[layout!(3, "0.4.357 –", "s3-link/3.json")], renames: &[] };
+    History { root: "S3Link", current: SAVE_FORMAT, layouts: &[layout!(3, "0.5.0 –", "s3-link/3.json")], renames: &[] };
 
 #[cfg(test)]
 mod tests {
