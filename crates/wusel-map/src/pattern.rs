@@ -73,7 +73,8 @@ pub fn draw(ground: Game, symmetry: Symmetry, width: u32, height: u32) -> Option
     for (color, way, size) in spots {
         let far = r * 0.62;
         let middle = centre + hex((way.a as f32 * far).round() as i32, (way.b as f32 * far).round() as i32);
-        let size = (r * size).max(0.9);
+        // (a single point is not seen where there are many)
+        let size = (r * size).max(if r < 2.5 { 0.9 } else { 1.0 });
         let near = Hex::within(size.ceil() as i32).filter(|d| (d.straight2() as f32) <= size * size);
         for i in near.filter_map(|d| grid.at(middle + d)) {
             for (j, n) in of(i) {

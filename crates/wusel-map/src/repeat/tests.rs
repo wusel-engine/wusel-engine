@@ -128,7 +128,7 @@ fn heights_fit(doc: &Document) -> bool {
 #[test]
 fn mirrors_keep_away_from_starts() {
     let mut e = Editor::new(Document::new(Game::S2, 0, 64, 64).unwrap());
-    for (n, (x, y)) in [(2, 1), (60, 30)].into_iter().enumerate() {
+    for (n, (x, y)) in [(2, 1), (60, 32)].into_iter().enumerate() {
         e.place_start(n, y * 64 + x).unwrap();
     }
     let doc = e.into_doc();
