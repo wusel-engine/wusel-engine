@@ -407,6 +407,19 @@ impl<'a> Answers<'a> {
         let sum = [settlers, buildings * 5, food, mines, gold * 5, manna, soldiers * 2, battles * 2];
         [sum.iter().sum(), settlers, buildings, food, mines, gold, manna, soldiers, battles]
     }
+
+    /// Soldiers of an arm and a rank, and what they are worth.
+    fn troop(&self, arm: Arm, level: u8) -> ui::Troop {
+        let (people, numbers) = (self.own_people(), self.state.numbers());
+        let kind = people.soldier(names::arm(arm), level);
+        // (their gold counts, or the lack of it)
+        let abroad = self.reader().zip(self.player).map_or(0, |(r, p)| r.combat_strength(p, false));
+        ui::Troop {
+            count: ui::Game::settlers(self, arm.soldier(level.into())),
+            hit: ((numbers.person(kind).damage * abroad + 500) / 1000).clamp(0, 9999) as u16,
+            health: (numbers.health(people, kind) / HEALTH_UNIT).clamp(0, 9999) as u16,
+        }
+    }
 }
 
 /// Whether a ship can set people ashore here. The rules ask for a free place;
@@ -598,18 +611,6 @@ impl ui::Game for Answers<'_> {
             automatic: player.recruits.automatic,
             free: free as u32,
             troops: Arm::ALL.map(|arm| [0, 1, 2].map(|level| self.troop(arm, level))),
-        }
-    }
-
-    fn troop(&self, arm: Arm, level: u8) -> ui::Troop {
-        let (people, numbers) = (self.own_people(), self.state.numbers());
-        let kind = people.soldier(names::arm(arm), level);
-        // (their gold counts, or the lack of it)
-        let abroad = self.reader().zip(self.player).map_or(0, |(r, p)| r.combat_strength(p, false));
-        ui::Troop {
-            count: self.settlers(arm.soldier(level.into())),
-            hit: ((numbers.person(kind).damage * abroad + 500) / 1000).clamp(0, 9999) as u16,
-            health: (numbers.health(people, kind) / HEALTH_UNIT).clamp(0, 9999) as u16,
         }
     }
 
