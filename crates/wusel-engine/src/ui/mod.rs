@@ -22,6 +22,7 @@ pub(crate) mod tables;
 mod targets;
 mod units;
 mod vehicles;
+pub mod zoom;
 
 pub use own_names::own_titles;
 use crate::guise::SpellLook;
@@ -34,6 +35,9 @@ use wusel_game::folk;
 use wusel_game::game::Command;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+/// The slider for the zoom of the main view, above the small map (container 0).
+const ZOOM_TRACK: u16 = 612;
 
 /// Runtime state of one control (state bits and the values the dialog code
 /// sets).
@@ -272,6 +276,8 @@ pub struct Ui {
     /// Minimap filter mask: 1 buildings, 2 military, 4 civilians, 8
     /// territory fill; 7 at game start.
     pub minimap_mask: u8,
+    /// The slider for the zoom was let go here.
+    zoom_wish: Option<i32>,
     /// Map cell at the screen centre (set by the scene every frame).
     pub view_center: Option<wusel_game::grid::Pos>,
     /// The next click on the map sets a patrol point.
@@ -513,6 +519,7 @@ impl Ui {
             economy: false,
             view_center: None,
             minimap_mask: 7,
+            zoom_wish: None,
             snap: panels::Snap::default(),
             hover: None,
             held: None,
@@ -670,6 +677,19 @@ impl Ui {
         }
         if let Some(k) = self.ctl(c, id) {
             k.value = Some(v.clamp(0, 100));
+        }
+    }
+
+    /// The slider above the small map and the zoom of the main view follow each other. The
+    /// new zoom, if the player moves the slider.
+    pub fn share_zoom(&mut self, zoom: f32) -> Option<f32> {
+        let held = matches!(self.held, Some(Held::Slider(0, ZOOM_TRACK))).then(|| self.value(0, ZOOM_TRACK));
+        match self.zoom_wish.take().or(held).filter(|v| *v != zoom::to_slider(zoom)) {
+            Some(v) => Some(zoom::of_slider(v)),
+            None => {
+                self.set_value(0, ZOOM_TRACK, zoom::to_slider(zoom));
+                None
+            }
         }
     }
 

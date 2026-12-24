@@ -221,6 +221,9 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (the matches of the other games always do it themselves)
+    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -236,7 +239,7 @@ pub const OPTIONS: &[Opt] = &[
     local("soldier_health", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
-    local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
+    local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
@@ -593,6 +596,34 @@ pub const OPTIONS: &[Opt] = &[
     local("debug_view", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     local("no_world", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
+];
+
+/// What most people look for: the settings begin with these, in the order of [`OPTIONS`]. Everything
+/// else is one press away. Between 15 and 25; whatever is new has to be worth the place of another.
+pub const EVERYDAY: &[&str] = &[
+    "language",
+    "fullscreen",
+    "fx_volume",
+    "music_volume",
+    "controller",
+    "auto_updates",
+    "menu",
+    "hd_graphics",
+    "free_zoom",
+    "touch_buttons",
+    "replays",
+    "repeat_build",
+    "wasd_scroll",
+    "building_places",
+    "edge_scroll",
+    "settler_limit",
+    "game_speed",
+    "more_tribes",
+    "open_map",
+    "peaceful",
+    "treaties",
+    "start_choose",
+    "split_screen",
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

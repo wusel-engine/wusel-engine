@@ -79,11 +79,13 @@ impl Minis {
         list.retain(|m| m.layers != layers);
         let shown =
             minimap::Layers { territory: layers.territory, houses: layers.houses, roads: layers.roads, numbers };
+        let begun = std::time::Instant::now();
         let scene = eyes.whole_map(state);
         let (rgba, (width, height)) = match layers.square as u32 {
             0 => (minimap::draw(&scene, ground, shown), minimap::size(&eyes.scene.land)),
             side => (minimap::draw_square(&scene, ground, shown, side), (side, side)),
         };
+        log::debug!("the small map took {:?}", begun.elapsed());
         let image = Arc::new(Image { width, height, origin_x: 0, origin_y: 0, rgba });
         list.push(Mini { layers, changes: eyes.changes, drawn: now, image: image.clone() });
         image

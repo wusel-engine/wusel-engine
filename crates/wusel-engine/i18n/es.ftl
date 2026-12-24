@@ -913,6 +913,10 @@ opt-player-numbers-alike = si hay colores parecidos
 opt-player-numbers-always = siempre
 opt-signals = Señales a los aliados
 opt-signals-desc = Muestra un lugar a tus aliados: mirad aquí, atacad aquí o ayudadme aquí. Lo ven en tu color sobre el terreno, en el mapa pequeño y en el borde de la pantalla, oyen un sonido breve y reciben un mensaje que lleva hasta allí. Las teclas están en la página de los controles; para los dedos hay un botón en el borde derecho.
+opt-own-pointer = Puntero dibujado por el juego
+opt-own-pointer-desc = El puntero del ratón forma parte de la imagen en lugar de dejarlo al sistema. Actívalo si en The Settlers IV solo ves la flecha normal, por ejemplo a través de un escritorio remoto. Puede seguir al ratón con un pequeño retraso. En las partidas de los otros juegos siempre es así.
+opt-pointer-size = Tamaño del puntero
+opt-pointer-size-desc = El tamaño del puntero del ratón en comparación con el original. En el menú solo cuenta si el juego dibuja el puntero.
 signal-look = { $who }: ¡Mira aquí!
 signal-attack = { $who }: ¡Ataca aquí!
 signal-help = { $who }: ¡Ayúdame aquí!
@@ -935,7 +939,7 @@ opt-computer-thoughts-desc = Una ventana revela qué planean los jugadores del o
 opt-site-houses = Casas en buenos lugares
 opt-site-houses-desc = Al colocar un edificio, unas casas oscuras muestran los buenos lugares, como en el original.
 opt-placement-preview = Vista previa de edificios
-opt-placement-preview-desc = Muestra el edificio y su zona de trabajo bajo el puntero antes de colocarlo.
+opt-placement-preview-desc = Muestra el edificio y su zona de trabajo bajo el puntero antes de colocarlo. The Settlers IV siempre muestra el edificio donde puede construirse; con esta opción se ve el terreno a través de él, y es rojo donde no puede construirse. Con el dedo, el primer toque lo muestra allí y el segundo lo construye.
 opt-more-keys = Más teclas
 opt-more-keys-desc = Teclas que el original no tiene: elegir a todos los soldados, volver al último lugar, pasar de un edificio al siguiente de su tipo y otras. Puedes cambiarlas todas en «Controles».
 opt-workshop-reasons = Por qué un taller está parado
@@ -975,6 +979,7 @@ thought-land = Necesita más tierra
 order-refused = Eso no es posible aquí, o ya no lo es.
 screenshot-saved = Imagen guardada: { $file }
 screenshot-failed = No se pudo guardar la imagen: { $error }
+text-saved = Guardado como archivo: { $file }
 
 # Random maps
 gen-group-map = Mapa

@@ -155,7 +155,7 @@ impl Scene {
         if let Session::Replay(v) = &mut self.session {
             return v.look_at(player);
         }
-        let player = player.filter(|p| *p != self.own_player());
+        let player = player.filter(|p| *p != self.own_player() && self.session.running().plays(*p));
         if player.is_some() == self.looked.is_some() && player.is_none_or(|p| p == self.player) {
             return;
         }

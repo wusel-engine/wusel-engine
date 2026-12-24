@@ -847,7 +847,8 @@ impl Play {
         if let Session::Replay(v) = &mut self.session {
             return v.look_at(player);
         }
-        self.looked = player.filter(|p| self.seats.iter().all(|s| s.player != Some(*p)));
+        let plays = |p: &u8| self.session.running().plays(*p);
+        self.looked = player.filter(|p| plays(p) && self.seats.iter().all(|s| s.player != Some(*p)));
         if self.looked.is_some() {
             crate::look::note(&mut self.session);
         }

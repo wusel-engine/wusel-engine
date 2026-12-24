@@ -60,6 +60,8 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// What a finger has put somewhere to look at it, and where.
+    pub(super) tried: Option<(u16, Pos)>,
 }
 
 /// What a number does with its group.
@@ -295,7 +297,9 @@ impl Scene {
             self.cast(at);
             self.ui.leave_modes();
         } else if let Some(btype) = self.ui.selected_building.or(building) {
-            self.place(btype, at, held.shift);
+            if let Some(at) = self.tapped(btype, at) {
+                self.place(btype, at, held.shift);
+            }
         } else {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {
