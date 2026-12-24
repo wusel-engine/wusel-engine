@@ -51,7 +51,7 @@ pub mod table;
 pub mod text;
 
 pub use preset::{BUILTIN, DEFAULT, Difference, Preset, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, working, working_id};
-pub use mark::{Mark, clean_group, short_list};
+pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 pub use table::{EVERYDAY, OPTIONS};
 pub use text::Report;

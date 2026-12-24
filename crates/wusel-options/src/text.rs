@@ -130,14 +130,30 @@ impl Preset {
         all
     }
 
-    /// Give it back what [`unknown`](Preset::unknown) told, after its values and numbers.
+    /// Give it back what [`unknown`](Preset::unknown) told, after its values and numbers. A value that
+    /// can be read after all becomes one of its values.
     pub fn set_unknown(&mut self, mut all: Map<String, Value>) {
         let mut part = |key| match all.remove(key) {
             Some(Value::Object(part)) => part,
             _ => Map::new(),
         };
-        (self.kept.values, self.kept.numbers) = (part("values"), part("numbers"));
+        let mut values = part("values");
+        // (not everything that the others do not know is unknown here)
+        values.retain(|key, v| {
+            let Some(o) = find_in(OPTIONS, key).filter(|o| o.in_presets()) else { return true };
+            let known = understand(o, v).filter(|(_, exact)| *exact);
+            if let Some((value, _)) = known {
+                self.values.insert(o.key.into(), value);
+            }
+            known.is_none()
+        });
+        (self.kept.values, self.kept.numbers) = (values, part("numbers"));
         self.kept.other = all;
+    }
+
+    /// The value of an option as texts and files have it.
+    pub fn written(&self, o: &Opt) -> Value {
+        write(o, self.value(o))
     }
 
     /// A line of text with everything in it. `engine`: the version of the

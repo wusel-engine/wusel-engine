@@ -47,7 +47,7 @@ impl Store {
     /// The built-in presets, then the player's by name.
     pub fn list(&self) -> Vec<Preset> {
         let mut own: Vec<Preset> = self.own().presets.into_iter().map(|p| p.0).collect();
-        own.sort_by_cached_key(|p| (p.name.to_lowercase(), p.id.clone()));
+        own.sort_by_cached_key(|p| (crate::in_order(&p.name.to_lowercase()), p.id.clone()));
         (0..=RECOMMENDED).map(Preset::builtin).chain(own).collect()
     }
 
@@ -149,6 +149,14 @@ impl Store {
         // (its time says from now on when it was deleted)
         let _ = fs::File::options().append(true).open(&from).and_then(|f| f.set_modified(SystemTime::now()));
         fs::rename(from, dir.join(format!("{new}.json")))
+    }
+
+    /// For ever.
+    pub fn forget(&self, id: &str) -> Result<()> {
+        if Preset::by_id(id).is_some() || !valid_id(id) {
+            return Err(Error::other("a built-in preset"));
+        }
+        fs::remove_file(self.path(id))
     }
 
     /// Bring a deleted one back.

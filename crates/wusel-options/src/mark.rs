@@ -69,6 +69,21 @@ pub fn clean_group(name: &str) -> String {
     words.join(" ").chars().take(GROUP).collect::<String>().trim().into()
 }
 
+/// A name to sort by: "Friday 9" comes before "Friday 10".
+pub fn in_order(name: &str) -> String {
+    let mut key = String::with_capacity(name.len() + 8);
+    let mut rest = name;
+    while let Some(at) = rest.find(|c: char| c.is_ascii_digit()) {
+        let (before, from) = rest.split_at(at);
+        let (number, after) = from.split_at(from.find(|c: char| !c.is_ascii_digit()).unwrap_or(from.len()));
+        let number = number.trim_start_matches('0');
+        // (the longer number is the larger one)
+        key.push_str(&format!("{before}{:02}{number}", number.len()));
+        rest = after;
+    }
+    key + rest
+}
+
 /// What the arrows go through where a preset is chosen, by their places in `all` (the name, whether
 /// it is built in, and its mark): the built-in ones, those with a star and those used last. The one
 /// in use is always there. Going through them moves none of them.
@@ -78,7 +93,7 @@ pub fn short_list(all: &[(&str, bool, &Mark)], active: usize) -> Vec<usize> {
         let mut some: Vec<usize> = places.extract_if(.., |n| !all[*n].1 && (fits(all[*n].2))).collect();
         some.sort_by_key(|n| (*n != active, std::cmp::Reverse(all[*n].2.used), *n));
         some.truncate(most);
-        some.sort_by_cached_key(|n| (all[*n].0.to_lowercase(), *n));
+        some.sort_by_cached_key(|n| (in_order(&all[*n].0.to_lowercase()), *n));
         some
     };
     let starred = newest(STARRED, &|m| m.star);
@@ -93,6 +108,13 @@ pub fn short_list(all: &[(&str, bool, &Mark)], active: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_in_names() {
+        let mut all = ["b", "a 10", "a 9", "a", "a 010 b", "10", "2", "a 100000000000000000000", "a 9 b"];
+        all.sort_by_key(|n| in_order(n));
+        assert_eq!(all, ["2", "10", "a", "a 9", "a 9 b", "a 10", "a 010 b", "a 100000000000000000000", "b"]);
+    }
 
     #[test]
     fn a_few_of_thousands() {
