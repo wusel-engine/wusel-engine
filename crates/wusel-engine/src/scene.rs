@@ -20,6 +20,7 @@ use wusel_match::{GameId, Match};
 
 mod extra;
 pub mod hand;
+mod preview;
 mod signals;
 pub mod window;
 
@@ -827,6 +828,10 @@ pub struct Scene {
     pub speed: u8,
     /// Which button hints to draw (set by the window code each frame).
     pub hints: crate::input::Hints,
+    /// A finger was used last, not a mouse or a controller; the land is being dragged. (Set by
+    /// the window code, too.)
+    pub finger: bool,
+    pub scrolling: bool,
     /// The replay being recorded (replay.rs); started on the first tick,
     /// again after a resync replaced the game state.
     pub replay_rec: Option<crate::replay::Recorder>,
@@ -1117,6 +1122,8 @@ impl Scene {
             frozen: false,
             speed: 1,
             hints: crate::input::Hints::None,
+            finger: cfg!(target_os = "android"),
+            scrolling: false,
             replay_rec: None,
             rec_started: false,
             rec_resyncs: 0,
@@ -1627,6 +1634,11 @@ impl Scene {
 
     fn dynamic(&mut self, gpu: &Gpu) -> Vec<Draw> {
         let whose = Whose::of(self.session.running(), &mut self.sprites);
+        let planned = self.preview();
+        let mut planned_house = Vec::new();
+        if let Some(p) = planned {
+            self.draw_preview(gpu, &whose, p, &mut planned_house);
+        }
         let g = self.session.game();
         let tick_f = self.tick_f();
         let w = &g.world;
@@ -2021,7 +2033,14 @@ impl Scene {
                 .selected_building
                 .is_some_and(|b| (14..=18).contains(&b));
             for (&p, &level) in &self.markers {
-                let img = if mine { 74 } else { 10 } + level as usize - 1;
+                // (the one below the pointer is another one)
+                let pointed = planned.is_some_and(|b| b.at == p);
+                let img = match (mine, pointed) {
+                    (true, true) => 75,
+                    (true, false) => 74 + level as usize - 1,
+                    (false, true) => 18 + level as usize - 1,
+                    (false, false) => 10 + level as usize - 1,
+                };
                 if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
                     let at = hpos(p);
                     out.push(Draw {
@@ -2051,6 +2070,7 @@ impl Scene {
                 }
             }
         }
+        out.extend(planned_house);
         out
     }
 

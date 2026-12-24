@@ -2013,7 +2013,9 @@ impl ApplicationHandler for App {
                         r.scene.as_mut().unwrap().player
                     ));
                 }
-                r.scene.as_mut().unwrap().hints = r.mode.hints();
+                let sc = r.scene.as_mut().unwrap();
+                sc.hints = r.mode.hints();
+                sc.finger = r.mode.mode() == input::InputMode::Touch;
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;
@@ -3053,6 +3055,9 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
             },
         )
     });
+    if let Some(sc) = r.scene.as_mut() {
+        sc.scrolling = id == Some(cursor::res::SCROLL);
+    }
     r.cursors.show(el, &r.window, cursor::Look { id, percent: cursor::percent(), painted });
 }
 
