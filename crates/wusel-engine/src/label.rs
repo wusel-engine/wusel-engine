@@ -13,7 +13,9 @@ const NEXT: Duration = Duration::from_millis(300);
 /// How long the long explanation stays after the pointer has left.
 pub const STAYS: Duration = Duration::from_millis(1000);
 
-const FONT: u8 = 8;
+pub(crate) const FONT: u8 = 8;
+/// Height of the label.
+pub(crate) const HIGH: f32 = 19.0;
 const YELLOW: [u8; 4] = [255, 255, 173, 255];
 
 /// When and where the label of the button under the pointer shows.
@@ -87,7 +89,7 @@ pub fn draw(
 ) {
     let w = (text.width(device, queue, atlas, name, FONT) + 4.0).round() * k;
     let (x, y) = (at.0.min(right - w).max(0.0).round(), (at.1 + 18.0 * k).round());
-    batch.push_rect(white, [x, y, w, 19.0 * k], [0, 0, 0, 255]);
+    batch.push_rect(white, [x, y, w, HIGH * k], [0, 0, 0, 255]);
     batch.push_rect(white, [x + k, y + k, w - 2.0 * k, 17.0 * k], YELLOW);
     let r = [x + 2.0 * k, y + k, w, 15.0 * k];
     text.draw_scaled(device, queue, atlas, batch, name, FONT, r, Align::Left, false, k);

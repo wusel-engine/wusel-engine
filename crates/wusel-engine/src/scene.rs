@@ -813,7 +813,6 @@ pub struct Scene {
     hand: hand::Hand,
     /// The ring of orders of a finger or a controller.
     ring: Option<ring::Open>,
-    ring_buttons: ring::Buttons,
     signs: signals::Signs,
     house_signs: house_signs::Signs,
     /// Dots for places to build, with the colours they were made for.
@@ -1135,7 +1134,6 @@ impl Scene {
             mil,
             hand: Default::default(),
             ring: None,
-            ring_buttons: Default::default(),
             signs: Default::default(),
             house_signs: Default::default(),
             site_dots: None,

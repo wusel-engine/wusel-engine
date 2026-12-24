@@ -12,11 +12,13 @@ use wusel_input::ring::{self, Going, Order, Ring, Route};
 use super::hand::Mods;
 use super::{Scene, to_screen};
 use crate::gpu::Gpu;
+use crate::label;
 use crate::landscape;
 use crate::mil_view::{SelKind, sel_kind};
 use crate::minimap;
 use crate::options;
 use crate::text::{Align, TextRenderer};
+use crate::ui::orders;
 
 /// The ring, open or about to be.
 pub struct Open {
@@ -35,9 +37,6 @@ impl Open {
         self.since.elapsed().as_secs_f64()
     }
 }
-
-/// The pictures of the ring's buttons.
-pub type Buttons = std::collections::HashMap<(Order, u32, bool), crate::sprite::SpriteRef>;
 
 impl Scene {
     /// The orders the selected ones can get besides the plain one.
@@ -228,12 +227,11 @@ impl Scene {
         self.ui.text.draw(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &mut self.ui_batch, text, 6, rect, align, true, false);
     }
 
-    /// The ring with the name of the chosen order above it.
+    /// The ring with the name of the chosen order above it, all as the game's own pages have it.
     pub(super) fn draw_ring(&mut self, gpu: &Gpu, w: u32) {
         let Some(open) = self.ring.as_ref().filter(|o| o.is_shown()) else { return };
         let r = &open.ring;
-        let (at, middle, size) = (r.at, r.middle, r.button());
-        let far = r.reach + size as f32 / 2.0 + 6.0;
+        let (at, middle, far) = (r.at, r.middle, r.reach + orders::SIZE[1] / 2.0 + 6.0);
         let buttons: Vec<_> = r.buttons().collect();
         let name = match r.chosen() {
             None => tr!("ring-go"),
@@ -252,22 +250,16 @@ impl Scene {
                 self.ui_batch.push_rect(&white, rect, color);
             }
         }
-        for (order, (x, y), chosen) in buttons {
-            let atlas = &mut self.sprites.atlas;
-            let sprite = *self.ring_buttons.entry((order, size, chosen)).or_insert_with(|| {
-                let i = ring::button(order, size, chosen);
-                atlas.add(&gpu.device, &gpu.queue, i.w, i.h, &i.rgba, [0.0, 0.0])
-            });
-            let half = size as f32 / 2.0;
-            self.ui_batch.push(&sprite, [(x - half).round(), (y - half).round()], [255; 4]);
+        let on = (&gpu.device, &gpu.queue);
+        for (order, place, chosen) in buttons {
+            self.ui.draw_order(on, &mut self.sprites, &mut self.sets, &mut self.ui_batch, &white, order, place, chosen);
         }
-        let high = TextRenderer::line_height(6) + 4.0;
-        let wide = self.ui.text.width(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &name, 6) + 16.0;
+        let (atlas, batch) = (&mut self.sprites.atlas, &mut self.ui_batch);
+        let wide = self.ui.text.width(on.0, on.1, atlas, &name, label::FONT) + 4.0;
         // (below it where the view ends)
-        let top = if middle.1 - far - high >= 0.0 { middle.1 - far - high } else { middle.1 + far };
-        let left = (middle.0 - wide / 2.0).clamp(0.0, (w as f32 - wide).max(0.0));
-        let rect = [left.round(), top.round(), wide.round(), high];
-        self.ui_batch.push_rect(&white, rect, [0, 0, 0, 170]);
-        self.label(gpu, &name, rect, Align::Center);
+        let top = if middle.1 - far - label::HIGH >= 0.0 { middle.1 - far - label::HIGH } else { middle.1 + far };
+        // (the label hangs so far below the pointer)
+        let hangs = (middle.0 - wide / 2.0, top - 18.0);
+        label::draw(on.0, on.1, atlas, &mut self.ui.text, batch, &white, &name, hangs, w as f32, 1.0);
     }
 }

@@ -266,7 +266,8 @@ impl Ui {
         self.typing || self.page == Some(Page::Letters)
     }
 
-    fn picture_size(&self) -> Size {
+    /// Of the pictures and the letters of its controls.
+    pub fn picture_size(&self) -> Size {
         if self.small { SMALL } else { self.panel }
     }
 

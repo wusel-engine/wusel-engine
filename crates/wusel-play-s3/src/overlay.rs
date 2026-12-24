@@ -18,6 +18,7 @@ use wusel_input::kind::PadKind;
 use wusel_input::ring::{self, Going, Order, Route};
 use wusel_s3::geo::Pos;
 use wusel_ui_s3::geom::{Rect, rect};
+use wusel_ui_s3::item::{self, Act, Touch};
 use wusel_ui_s3::look::Font;
 use wusel_ui_s3::paint::{Align, Painter, WHITE};
 
@@ -115,12 +116,34 @@ pub fn routes(place: &Place, a: Around, p: &mut Painter) {
     }
 }
 
-/// The ring of orders, with the name of the one that is chosen above it.
+/// Width and height of a button of the ring, on the game's scale: words on stone.
+const ORDER: (i32, i32) = (112, 26);
+
+/// Where the buttons of the ring lie; `all`: where their middles would be on a circle, from its
+/// own middle. Words are wide and would cover each other on it: the one on top stays, the others
+/// go to the left and the right in rows. All of them are in `free`.
+fn around(middle: (i32, i32), (w, h): (i32, i32), free: Rect, all: &[(i32, i32)]) -> Vec<Rect> {
+    let (gap, row) = (h / 4, h + 3);
+    let upper = all.iter().filter(|b| b.0 != 0 && b.1 < 0).map(|b| b.1).next().unwrap_or(-row / 2);
+    let place = |&(x, y): &(i32, i32)| {
+        let (x, y) = match (x, y) {
+            (0, _) => (0, y.min(upper - row)),
+            (_, ..0) => (x.signum() * x.abs().max(w / 2 + gap), y),
+            _ => (x.signum() * x.abs().max(w / 2 + gap), y.max(upper + row)),
+        };
+        rect(middle.0 + x - w / 2, middle.1 + y - h / 2, w, h)
+    };
+    let places: Vec<Rect> = all.iter().map(place).collect();
+    let whole = places.iter().copied().fold(Rect::default(), Rect::around);
+    let moved = whole.kept_in(free);
+    places.into_iter().map(|r| r.moved(moved.x - whole.x, moved.y - whole.y)).collect()
+}
+
+/// The ring of orders: the game's stone buttons around the place.
 pub fn ring(place: &Place, a: Around, p: &mut Painter) {
     let Some(open) = place.ring.as_ref().filter(|r| r.is_shown(a.shared.clock)) else { return };
     let scale = place.ui.scale() as f32;
     let at = |(x, y): (f32, f32)| (((x - place.area.x as f32) / scale) as i32, ((y - place.area.y as f32) / scale) as i32);
-    let size = open.ring.button();
     let (x, y) = at(open.ring.at);
     for (w, h) in [(9, 1), (1, 9)] {
         p.fill(rect(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2), [0, 0, 0, 160]);
@@ -128,36 +151,29 @@ pub fn ring(place: &Place, a: Around, p: &mut Painter) {
     for (w, h) in [(9, 1), (1, 9)] {
         p.fill(rect(x - w / 2, y - h / 2, w, h), [255, 255, 255, 255]);
     }
-    let wide = (size as f32 / scale) as i32;
-    for (order, middle, chosen) in open.ring.buttons() {
-        let (x, y) = at(middle);
-        let mut known = a.shared.ring.borrow_mut();
-        let make = || {
-            let i = ring::button(order, size, chosen);
-            Arc::new(Picture { width: i.w, height: i.h, offset_x: 0, offset_y: 0, rgba: i.rgba })
+    let size = place.ui.picture_size();
+    let middle = open.ring.middle;
+    let buttons: Vec<_> = open.ring.buttons().collect();
+    let from = |v: f32| (v / scale).round() as i32;
+    let sides: Vec<_> = buttons.iter().map(|b| (from(b.1.0 - middle.0), from(b.1.1 - middle.1))).collect();
+    let (width, height) = place.ui.size();
+    let left = (place.ui.panel_width() as f32 / scale) as i32;
+    let free = rect(left, 0, width - left, height).inset(3);
+    let places = around(at(middle), (size.px(ORDER.0), size.px(ORDER.1)), free, &sides);
+    let mut words = Painter::new(p.look, size);
+    for ((order, _, chosen), to) in buttons.into_iter().zip(places) {
+        let word = match order {
+            Order::Then => Word::GoThen,
+            Order::March | Order::Walk => Word::March,
+            Order::Halt => Word::Halt,
+            Order::Wounded => Word::OnlyWounded,
+            Order::Patrol => Word::Patrol,
+            Order::Work => Word::WorkThere,
         };
-        let image = known.entry((order, size, chosen)).or_insert_with(make).clone();
-        p.picture(image, rect(x - wide / 2, y - wide / 2, wide, wide));
+        let button = item::words(to, word.get(a.shared.options.language), Act::Nothing).on_if(chosen);
+        item::draw(&mut words, &button, Touch::default());
     }
-    let name = match open.ring.chosen() {
-        None => Word::Send,
-        Some(Order::Then) => Word::GoThen,
-        Some(Order::March | Order::Walk) => Word::March,
-        Some(Order::Halt) => Word::Halt,
-        Some(Order::Wounded) => Word::OnlyWounded,
-        Some(Order::Patrol) => Word::Patrol,
-        Some(Order::Work) => Word::WorkThere,
-    };
-    let text = name.get(a.shared.options.language);
-    let (x, y) = at(open.ring.middle);
-    let high = p.look.height(Font::Text, p.size);
-    let w = p.look.width(Font::Text, p.size, text);
-    // above the ring, or below it where the view ends
-    let far = ((open.ring.reach + size as f32 / 2.0) / scale) as i32 + 4;
-    let top = if y - far - high - 4 >= 0 { y - far - high - 2 } else { y + far };
-    let left = (x - w / 2).clamp(4, (place.ui.size().0 - w - 4).max(4));
-    p.fill(rect(left - 4, top - 1, w + 8, high + 2), [0, 0, 0, 170]);
-    p.text(Font::Text, text, left, top, Align::Left, WHITE);
+    p.out.append(&mut words.out);
 }
 
 /// The client's banner and the state of the seat. Above everything.
@@ -255,4 +271,33 @@ fn button(a: Around, chord: Chord, kind: PadKind, height: u32, labels: &Labels) 
         Arc::new(Picture { width: row.w, height: row.h, offset_x: 0, offset_y: 0, rgba: row.rgba })
     };
     known.entry((chord, Some(kind), height)).or_insert_with(make).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a large ring and on one that is smaller than its buttons, in the middle and in a corner.
+    #[test]
+    fn the_buttons_of_the_ring_have_room() {
+        let free = rect(200, 0, 600, 400);
+        for reach in [20.0_f32, 45.0, 110.0] {
+            let sides: Vec<_> = (0..5)
+                .map(|n| (n as f32 / 5.0 * std::f32::consts::TAU).sin_cos())
+                .map(|(x, y)| ((x * reach).round() as i32, (-y * reach).round() as i32))
+                .collect();
+            for middle in [(500, 200), (205, 3), (799, 399)] {
+                let all = around(middle, (140, 33), free, &sides);
+                assert_eq!(all.len(), 5);
+                for (i, r) in all.iter().enumerate() {
+                    assert!(free.holds(*r), "{reach} {middle:?}: {r:?}");
+                    assert!(all[..i].iter().all(|o| !o.overlaps(*r)), "{reach} {middle:?}: {all:?}");
+                }
+                // each on its own side
+                let x = |n: usize| all[n].center().0;
+                assert!(x(1) > x(0) && x(2) > x(0) && x(3) < x(0) && x(4) < x(0));
+                assert!(all[0].y < all[1].y && all[1].y < all[2].y);
+            }
+        }
+    }
 }

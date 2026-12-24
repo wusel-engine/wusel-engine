@@ -1,11 +1,11 @@
 //! The ring of orders: what a finger or a controller has instead of Shift, Ctrl and Alt. It
 //! opens around the place where units are to go; to one side of it lies each other order. Letting
-//! go in the middle is the plain one.
+//! go in the middle is the plain one. Each game draws the buttons with its own pictures.
 //!
 //! And the ways the selected units are on, as lines of dots over the ground. Both are the same in
 //! all games that have such units; the names of the orders are the games' own.
 
-use crate::draw::{Canvas, Color, Image, Shape};
+use crate::draw::Color;
 use crate::feel::{Radial, Rect};
 
 /// An order that needs a key besides the button.
@@ -110,71 +110,10 @@ impl Ring {
             (o, at, chosen == Some(o))
         })
     }
-
-    /// Width and height of a button's picture.
-    pub fn button(&self) -> u32 {
-        (self.reach * BUTTON * 2.0) as u32
-    }
 }
 
-/// Radius of a button, of the ring's.
+/// Room for a button around its middle, of the ring's radius.
 const BUTTON: f32 = 0.42;
-
-const DARK: Color = [28, 24, 20];
-const LIGHT: Color = [240, 232, 214];
-const GOLD: Color = [236, 188, 72];
-
-/// A round button of the ring, `size` pixels wide and high.
-pub fn button(order: Order, size: u32, chosen: bool) -> Image {
-    let mut c = Canvas::new(size, size);
-    let s = size as f32;
-    let (ground, ink) = if chosen { (GOLD, DARK) } else { (DARK, LIGHT) };
-    let disc = Shape::Disc { at: (s / 2.0, s / 2.0), r: s / 2.0 - 1.0 };
-    c.fill(&disc, ground);
-    c.outline(&disc, (s / 22.0).max(1.0), if chosen { LIGHT } else { GOLD });
-    // on a grid of 24 by 24
-    let p = |x: f32, y: f32| (x * s / 24.0, y * s / 24.0);
-    let line = |a: (f32, f32), b: (f32, f32), wide: f32| Shape::Line { a: p(a.0, a.1), b: p(b.0, b.1), wide: wide * s / 24.0 };
-    let dot = |x: f32, y: f32, r: f32| Shape::Disc { at: p(x, y), r: r * s / 24.0 };
-    let arrow = |tip: (f32, f32), way: f32| Shape::Poly(match way > 0.0 {
-        true => vec![p(tip.0, tip.1), p(tip.0 - 4.0, tip.1 + 3.4), p(tip.0 - 4.0, tip.1 - 3.4)],
-        false => vec![p(tip.0, tip.1), p(tip.0 + 4.0, tip.1 - 3.4), p(tip.0 + 4.0, tip.1 + 3.4)],
-    });
-    let shapes = match order {
-        // a way with a stop on it, to a flag
-        Order::Then => vec![
-            dot(6.0, 17.5, 1.6),
-            dot(9.6, 15.6, 0.9),
-            dot(12.4, 14.6, 0.9),
-            line((16.0, 17.5), (16.0, 6.0), 1.4),
-            Shape::Poly(vec![p(15.6, 5.6), p(15.6, 11.4), p(9.4, 8.5)]),
-        ],
-        Order::March => vec![line((5.0, 12.0), (15.0, 12.0), 2.2), arrow((19.5, 12.0), 1.0), line((19.6, 7.6), (19.6, 16.4), 1.6)],
-        Order::Walk => vec![line((5.5, 12.0), (15.0, 12.0), 2.2), arrow((19.5, 12.0), 1.0)],
-        Order::Halt => vec![Shape::Box { x: p(7.5, 0.0).0, y: p(7.5, 0.0).0, w: p(9.0, 0.0).0, h: p(9.0, 0.0).0, r: s / 24.0 }],
-        // a heart
-        Order::Wounded => vec![
-            dot(9.3, 9.8, 3.2),
-            dot(14.7, 9.8, 3.2),
-            Shape::Poly(vec![p(6.6, 11.6), p(12.0, 9.0), p(17.4, 11.6), p(12.0, 18.0)]),
-        ],
-        Order::Patrol => vec![
-            line((6.0, 9.0), (14.0, 9.0), 2.0),
-            arrow((18.5, 9.0), 1.0),
-            line((10.0, 15.0), (18.0, 15.0), 2.0),
-            arrow((5.5, 15.0), -1.0),
-        ],
-        // a hammer
-        Order::Work => vec![
-            line((7.0, 18.0), (14.2, 9.2), 1.9),
-            Shape::Poly(vec![p(11.0, 6.6), p(13.4, 4.4), p(19.4, 9.6), p(17.0, 12.0)]),
-        ],
-    };
-    for s in &shapes {
-        c.fill(s, ink);
-    }
-    c.image()
-}
 
 /// How units are on their way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,7 +248,7 @@ mod tests {
     fn all_of_it_can_be_seen_at_the_edge() {
         for at in [(3.0, 2.0), (1919.0, 1079.0), (0.0, 600.0)] {
             let mut r = Ring::new(at, ALL.to_vec(), VIEW);
-            let half = r.button() as f32 / 2.0;
+            let half = r.reach * BUTTON;
             for (_, (x, y), _) in r.buttons() {
                 assert!(x >= half - 1.0 && y >= half - 1.0 && x <= VIEW.w - half + 1.0 && y <= VIEW.h - half + 1.0, "{at:?}: {x} {y}");
             }
@@ -340,14 +279,5 @@ mod tests {
         }
         assert_eq!(dots((5.0, 5.0), (5.0, 5.0), 10.0, 0.0).count(), 0);
         assert!(dots((0.0, 0.0), (1e9, 0.0), 10.0, 0.0).count() <= 400);
-    }
-
-    #[test]
-    fn buttons_differ() {
-        let all: Vec<Image> = ALL.into_iter().chain([Order::Work, Order::Walk]).map(|o| button(o, 48, false)).collect();
-        for (i, a) in all.iter().enumerate() {
-            assert!(all[..i].iter().all(|b| b.rgba != a.rgba));
-            assert_eq!(a.rgba[3], 0, "round");
-        }
     }
 }

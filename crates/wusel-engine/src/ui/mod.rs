@@ -13,6 +13,7 @@ mod history;
 pub mod keys;
 mod leaves;
 mod military;
+pub(crate) mod orders;
 mod own_names;
 mod panels;
 mod reasons;

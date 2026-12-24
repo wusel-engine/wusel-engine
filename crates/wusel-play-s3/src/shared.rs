@@ -139,8 +139,6 @@ pub struct Shared {
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
     pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
-    /// Those of the ring of orders, by width and whether they are chosen.
-    pub ring: RefCell<HashMap<(wusel_input::ring::Order, u32, bool), Arc<Picture>>>,
     /// Dots for places to build, by step and width.
     pub dots: RefCell<HashMap<(wusel_players::sites::Palette, usize, u32), Arc<Picture>>>,
     /// Signs over houses.
@@ -187,7 +185,6 @@ impl Shared {
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
-            ring: RefCell::default(),
             dots: RefCell::default(),
             signs: RefCell::default(),
         };

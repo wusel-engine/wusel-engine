@@ -419,6 +419,17 @@ impl Batch {
         self.items.push(d.instance([l, pos[1]], [r - l, d.size[1]], uv, tint));
     }
 
+    /// Queue a part of `s` (x, y, w, h in the picture's pixels) with its top-left at `at`.
+    pub fn push_part(&mut self, s: &SpriteRef, [x, y, w, h]: [f32; 4], at: [f32; 2], tint: [u8; 4]) {
+        let d = s.drawn();
+        if d.size[0] <= 0.0 || d.size[1] <= 0.0 {
+            return;
+        }
+        let (du, dv) = ((d.uv[2] - d.uv[0]) / d.size[0], (d.uv[3] - d.uv[1]) / d.size[1]);
+        let uv = [d.uv[0] + x * du, d.uv[1] + y * dv, d.uv[0] + (x + w) * du, d.uv[1] + (y + h) * dv];
+        self.items.push(d.instance(at, [w, h], uv, linear(tint)));
+    }
+
     /// Queue `s` with its top-left at `at`, scaled by `k`.
     pub fn push_scaled(&mut self, s: &SpriteRef, at: [f32; 2], k: f32, tint: [u8; 4]) {
         let d = s.drawn();
