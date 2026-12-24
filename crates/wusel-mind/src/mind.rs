@@ -58,18 +58,6 @@ impl Aims {
     }
 }
 
-impl PartialEq for Thing {
-    fn eq(&self, other: &Thing) -> bool {
-        std::ptr::eq(self, other)
-    }
-}
-
-impl std::fmt::Debug for Thing {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(self.name)
-    }
-}
-
 /// An action with everything found that it names.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Wish {

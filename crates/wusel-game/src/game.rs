@@ -378,6 +378,9 @@ pub struct Game {
     /// What a script does not let players build and train (forbidden.rs).
     #[serde(default)]
     pub forbidden: Vec<crate::forbidden::Forbidden>,
+    /// What a script lets players see (scripted.rs).
+    #[serde(default)]
+    pub revealed: Vec<crate::scripted::Revealed>,
 }
 
 /// Rule changes beyond the original game (the engine's gameplay options),
@@ -581,6 +584,7 @@ impl Game {
             explore: None,
             tweaks: Tweaks::default(),
             forbidden: Vec::new(),
+            revealed: Vec::new(),
         };
         g.dark.players = played;
         g.rules = g.rules.take().map(|r| g.dark_rules(r));

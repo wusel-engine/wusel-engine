@@ -236,11 +236,18 @@ impl Fog {
                     spots.push((p, 35));
                 }
             }
+            spots.extend(g.revealed.iter().filter(|r| r.until > g.tick && self.sees_for_us(g, r.player)).map(|r| (r.at, r.radius)));
         }
         let sp = Spiral::get();
         let w = &g.world;
         for (p, r) in spots {
-            let last = (r + 6).min(crate::grid::SPIRAL_MAX_RING) as usize;
+            if r + 6 > crate::grid::SPIRAL_MAX_RING {
+                for j in 0..w.cells() {
+                    self.dynamic[j] = self.dynamic[j].min((w.pos(j).dist(p) - r).clamp(0, 255) as u8);
+                }
+                continue;
+            }
+            let last = (r + 6) as usize;
             for e in sp.up_to(last) {
                 let q = p.offset(e.dx as i32, e.dy as i32);
                 if !w.inside(q) {

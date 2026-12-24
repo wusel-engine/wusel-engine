@@ -31,6 +31,7 @@ pub mod signals;
 pub mod spot;
 pub mod starts;
 pub mod stats;
+pub mod words;
 
 use ai::{Cheat, Computer};
 use chronicle::Chronicle;
