@@ -366,7 +366,10 @@ impl Menu {
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
         }
         let names = vec![self.t("keyboard"), self.t("controller")];
-        let act = vec![self.small("reset", "reset-keys", None)];
+        let mut act = vec![self.small("reset", "reset-keys", None)];
+        if w.other_keys && !finding {
+            act.push(self.small("take-keys", "take-keys", None));
+        }
         p.with("device", Body::Pick(self.pick("device", "", names, c.pad as usize)))
             .with("search", self.search("search", &c.text, "search"))
             .with("act", Body::Items(Items::new("controls-act", act)))
@@ -405,6 +408,10 @@ impl Menu {
                 let title = group.as_deref().map_or(String::new(), |g| self.theirs(g));
                 let q = Question { text: self.tw("ask-reset-keys", &[("name", &title)]), ..self.question("reset-keys", "", &["no", "reset"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ResetKeys(group)])));
+            }
+            (What::Press, "take-keys") => {
+                let q = self.question("take-keys", "ask-take-keys", &["no", "take-over"]);
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::TakeKeys])));
             }
             (What::Press, _) if name.starts_with("key:") => {
                 let id = name[4..].to_string();

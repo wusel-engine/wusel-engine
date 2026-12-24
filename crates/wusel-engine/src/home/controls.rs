@@ -4,14 +4,15 @@
 //! actions; what the player changed is a file of its own, once for all pages
 //! and for each game's matches.
 
-use super::Home;
+use super::{Home, hotkeys};
 use crate::{options, tr};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use wusel_input::action::{Action, ActionInfo, Actions, Context};
 use wusel_input::alike::{self, Layout};
-use wusel_input::bindings::{Bindings, Heard, Listener, Slot};
+use wusel_input::bindings::{Bindings, Clash, Heard, Listener, Slot, overlaps};
+use wusel_input::chord::Chord;
 use wusel_input::controls::{Controls, Whose};
 use wusel_input::defaults::{Game, PadStyle, Profile};
 use wusel_input::icon;
@@ -128,6 +129,34 @@ impl Set {
         // (in the order of the table)
         one.lines = shared.iter().filter_map(|f| one.actions.list().iter().find(|i| i.id == f.id).cloned()).collect();
         (!one.lines.is_empty()).then_some(one)
+    }
+
+    /// Keys from elsewhere in place of those that these lines have; what else had them does
+    /// without. So many lines have got theirs.
+    fn take_over(&mut self, found: &hotkeys::Found, labels: &Labels) -> usize {
+        let known = |id: &str| self.lines.iter().find(|i| i.id == id).map(|i| (i.context, i.action));
+        let new: Vec<_> = found.keys.iter().filter_map(|(id, chords)| Some((known(id)?, chords))).collect();
+        for ((context, action), _) in &new {
+            // (the mouse and controllers are not in such a file)
+            let others = |c: &Chord| c.input.is_mouse() || Slot::of(c) == Slot::Pad;
+            let rest: Vec<Chord> = self.bindings.chords(*context, *action).iter().copied().filter(others).collect();
+            self.bindings.set(*context, *action, &rest);
+        }
+        for ((context, action), chords) in &new {
+            for chord in *chords {
+                for hit in self.bindings.clashes(*context, *action, *chord, labels) {
+                    // (one key can stand for the houses of several tribes)
+                    if hit.clash == Clash::Same && !new.iter().any(|n| n.0 == hit.other) {
+                        let (context, action) = hit.other;
+                        let mut kept = self.bindings.chords(context, action).to_vec();
+                        kept.retain(|c| !overlaps(c, chord, labels));
+                        self.bindings.set(context, action, &kept);
+                    }
+                }
+                self.bindings.add(*context, *action, *chord);
+            }
+        }
+        new.len()
     }
 
     /// The game in short, the same in every language.
@@ -375,6 +404,7 @@ impl Home {
         let none = Titles::default();
         let titles = self.keys.titles.as_ref().unwrap_or(&none);
         self.menu.world.controls = controls(&self.keys.sets, titles, labels, pad);
+        self.menu.world.other_keys = files::folder(GameId::S4).is_some_and(|f| hotkeys::is_there(&f));
     }
 
     fn keys_changed(&mut self, set: usize) {
@@ -427,6 +457,22 @@ impl Home {
         }
     }
 
+    /// The keys that somebody has set for Settlers IV in Settlers United.
+    pub(super) fn take_keys(&mut self) {
+        let Some(found) = files::folder(GameId::S4).and_then(|f| hotkeys::read(&f)) else {
+            return self.error(&tr!("keys-unreadable"));
+        };
+        let Some(s) = self.keys.sets.iter().position(|s| s.tag == "s4") else { return };
+        let labels = self.input.devices.labels().clone();
+        let count = self.keys.sets[s].take_over(&found, &labels);
+        self.keys_changed(s);
+        let mut text = tr!("keys-taken", count = count);
+        if found.left > 0 {
+            text += &format!(" {}", tr!("keys-left", count = found.left));
+        }
+        self.ui.notify(&text, 8.0);
+    }
+
     pub(super) fn reset_key(&mut self, id: &str) {
         let Some((s, line)) = self.keys.find(id) else { return };
         let set = &mut self.keys.sets[s];
@@ -453,7 +499,6 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_input::chord::Chord;
 
     fn keys_with(changes: &str, layout: Layout) -> Keys {
         let changes = Controls::parse(changes);
@@ -512,10 +557,12 @@ mod tests {
         let s = k.sets.iter().position(|s| s.tag == "s4").unwrap();
         k.changes.store(&k.sets[s].bindings, &k.sets[s].actions, Whose::Game);
         let read = Controls::parse(&k.changes.text());
-        let keys = crate::keys::Keys::new(crate::keys::Rules::default(), &read);
+        let rules = crate::keys::Rules { strategy: options::on("pad_strategy"), ..Default::default() };
+        let (keys, before) = (crate::keys::Keys::new(rules, &read), crate::keys::Keys::new(rules, &Controls::default()));
         let now = |a| keys.bindings.chords(Context::Match, a).to_vec();
-        assert_eq!(now(Action::Pause), [chord("KeyV")]);
-        assert_eq!(now(Action::Order), [chord("MouseMiddle"), chord("PadEast"), chord("PadLeftTrigger")]);
+        let buttons = |a| before.bindings.chords(Context::Match, a).iter().copied().filter(|c| Slot::of(c) == Slot::Pad).collect::<Vec<_>>();
+        assert_eq!(now(Action::Pause), [vec![chord("KeyV")], buttons(Action::Pause)].concat());
+        assert_eq!(now(Action::Order), [vec![chord("MouseMiddle")], buttons(Action::Order)].concat());
         assert_eq!(now(Action::GameMenu), [chord("Escape"), chord("BrowserBack"), chord("PadLeftStick")]);
         assert_eq!(k.changes.text().lines().count(), 5, "{}", k.changes.text());
     }
@@ -592,6 +639,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Keys from another program's file, in a game that had others.
+    #[test]
+    fn keys_from_elsewhere() {
+        let mut k = keys_with("", SAME);
+        let s = k.sets.iter().position(|s| s.tag == "s4").unwrap();
+        let list = |s: &str| Chord::parse_list(s).unwrap();
+        let found = hotkeys::Found {
+            keys: vec![
+                ("match.pause".into(), list("'l', Pause")),
+                ("match.zoom_in".into(), list("PageDown")),
+                ("match.s4_place_vinyard".into(), list("','")),
+                ("match.s4_place_beekeeperhut".into(), list("','")),
+                ("match.nothing_here".into(), list("F2")),
+            ],
+            left: 0,
+        };
+        assert_eq!(k.sets[s].take_over(&found, &Labels::default()), 4);
+        k.changes.store(&k.sets[s].bindings, &k.sets[s].actions, Whose::Game);
+        let k = keys_with(&k.changes.text(), SAME);
+        let now = |id: &str| {
+            let i = k.sets[s].lines.iter().find(|i| i.id == id).unwrap();
+            let keys = |c: &&Chord| Slot::of(c) == Slot::KeysAndMouse;
+            Chord::list_text(&k.sets[s].bindings.chords(i.context, i.action).iter().filter(keys).copied().collect::<Vec<_>>())
+        };
+        assert_eq!(now("match.pause"), "'l', Pause");
+        // the wheel stays, and what had one of these keys keeps its others
+        assert_eq!(now("match.zoom_in"), "WheelUp, PageDown");
+        assert_eq!(now("match.zoom_out"), "WheelDown");
+        assert_eq!(now("match.last_message"), "Space");
+        assert_eq!((now("match.s4_place_vinyard"), now("match.s4_place_beekeeperhut")), ("','".into(), "','".into()));
+        // the other games have what they had
+        assert_eq!(k.sets[0].label("match.pause").as_deref(), Some("P"));
     }
 
     #[test]

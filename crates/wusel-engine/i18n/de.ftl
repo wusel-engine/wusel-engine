@@ -979,3 +979,6 @@ keys-s3-place = Gebäude von Siedler III
 keys-s4-place = Gebäude von Siedler IV
 keys-wl = Partien von Widelands
 keys-needed = Ohne das lassen sich die Menüs nicht bedienen. Wähle zuerst eine andere Taste.
+keys-taken = { $count } Tasten übernommen.
+keys-left = { $count } Funktionen aus dieser Datei gibt es hier nicht.
+keys-unreadable = Die Datei mit den Tasten ist nicht lesbar.

@@ -981,3 +981,6 @@ keys-s3-place = Здания Settlers III
 keys-s4-place = Здания Settlers IV
 keys-wl = Партии Widelands
 keys-needed = Без этого меню не будут работать. Сначала выберите другую клавишу.
+keys-taken = Взято клавиш: { $count }.
+keys-left = Функций из этого файла, которых здесь нет: { $count }.
+keys-unreadable = Файл с клавишами не читается.

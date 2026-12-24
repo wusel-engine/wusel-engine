@@ -675,6 +675,9 @@ page-hint-unbind = Details
 page-unbind = Take away
 page-reset-keys = Reset
 page-ask-reset-keys = All keys of “{ $name }” as they were at the beginning?
+page-take-keys = Keys from Settlers United
+page-ask-take-keys = Take over the keys that you have set for The Settlers IV in Settlers United? They then count in The Settlers IV in place of the ones here.
+page-take-over = Take over
 
 # Numbers
 

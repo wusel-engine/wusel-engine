@@ -671,6 +671,9 @@ page-hint-unbind = 详情
 page-unbind = 去掉
 page-reset-keys = 重置
 page-ask-reset-keys = 把“{ $name }”的所有按键恢复到最初的样子？
+page-take-keys = 来自 Settlers United 的按键
+page-ask-take-keys = 要采用你在 Settlers United 中为《The Settlers IV》设置的按键吗？它们将在《The Settlers IV》中取代这里的按键。
+page-take-over = 采用
 
 # Numbers
 

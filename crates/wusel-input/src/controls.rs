@@ -284,7 +284,7 @@ mod tests {
             "controls = 1\n\
              all.keys.menu.search =\n\
              all.pad.menu.search =\n\
-             s4.keys.match.halt = KeyH, Ctrl+'+'\n\
+             s4.keys.match.halt = 'g', Ctrl+'+'\n\
              s4.keys.match.pause = F8\n\
              s4.pad.match.pause = PadGuide\n\
              pad:045e:0b13@00ff.kind = switch-pro\n\

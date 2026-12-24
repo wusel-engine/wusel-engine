@@ -4,7 +4,10 @@
 //! ones, except where `table` says otherwise. What is done in a match is in
 //! [`crate::alike`], and each game has a table of its own original.
 
-use crate::{alike::TABLE, chord::Chord};
+use crate::{
+    alike::{Function, TABLE},
+    chord::Chord,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Game {
@@ -264,6 +267,11 @@ const PAD: Table = &[
     ("editor.menu", "PadMenu"),
 ];
 
+/// Settlers III and IV have armies to lead, the others have not: these share two buttons of
+/// a controller.
+const LEADS: [&str; 2] = ["match.next_group", "match.previous_group"];
+const LEADS_NOT: [&str; 2] = ["match.building_sites", "match.messages"];
+
 /// All defaults of a profile. An action may appear more than once.
 pub fn table(p: Profile) -> Vec<(&'static str, Vec<Chord>)> {
     let mut rows: Vec<(&str, &str)> = [KEYS, KEYS_EDITOR].concat();
@@ -277,7 +285,9 @@ pub fn table(p: Profile) -> Vec<(&'static str, Vec<Chord>)> {
         rows.retain(|r| *r != ("editor.layers", "PadView"));
     }
     let rows = rows.into_iter().map(|(id, chords)| (id, Chord::parse_list(chords).unwrap_or_default()));
-    rows.chain(TABLE.iter().flat_map(|f| f.names().iter().map(move |n| (*n, f.chords(p))))).collect()
+    let not_here = if matches!(p.game, Game::S3 | Game::S4) { LEADS_NOT } else { LEADS };
+    let chords = move |f: &Function| f.chords(p).into_iter().filter(|c| !(c.input.is_pad() && not_here.contains(&f.id))).collect();
+    rows.chain(TABLE.iter().flat_map(|f| f.names().iter().map(move |n| (*n, chords(f))))).collect()
 }
 
 #[cfg(test)]

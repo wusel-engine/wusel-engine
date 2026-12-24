@@ -674,6 +674,9 @@ page-hint-unbind = Details
 page-unbind = Wegnehmen
 page-reset-keys = Zurücksetzen
 page-ask-reset-keys = Alle Tasten von „{ $name }“ wie am Anfang?
+page-take-keys = Tasten aus Settlers United
+page-ask-take-keys = Die Tasten übernehmen, die du in Settlers United für Die Siedler IV eingestellt hast? Sie gelten dann in Die Siedler IV statt der Tasten hier.
+page-take-over = Übernehmen
 
 # Numbers
 

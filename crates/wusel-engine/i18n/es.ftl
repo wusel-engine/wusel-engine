@@ -980,3 +980,6 @@ keys-s3-place = Edificios de Settlers III
 keys-s4-place = Edificios de Settlers IV
 keys-wl = Partidas de Widelands
 keys-needed = Sin esto no se podrían usar los menús. Elige primero otra tecla.
+keys-taken = { $count } teclas adoptadas.
+keys-left = { $count } funciones de ese archivo no existen aquí.
+keys-unreadable = No se puede leer el archivo de las teclas.

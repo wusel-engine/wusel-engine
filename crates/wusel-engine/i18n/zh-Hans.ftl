@@ -979,3 +979,6 @@ keys-s3-place = 《工人物语3》建筑
 keys-s4-place = 《工人物语4》建筑
 keys-wl = Widelands 对局
 keys-needed = 没有它就无法使用菜单。请先选择其他按键。
+keys-taken = 已采用 { $count } 个按键。
+keys-left = 该文件中有 { $count } 项功能在这里不存在。
+keys-unreadable = 无法读取按键文件。

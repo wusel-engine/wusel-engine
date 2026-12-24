@@ -323,7 +323,8 @@ impl Bindings {
     }
 }
 
-fn overlaps(a: &Chord, b: &Chord, labels: &Labels) -> bool {
+/// Whoever presses the one also presses the other on such a keyboard.
+pub fn overlaps(a: &Chord, b: &Chord, labels: &Labels) -> bool {
     a.mods == b.mods && a.hold == b.hold && same_input(a.input, b.input, labels)
 }
 

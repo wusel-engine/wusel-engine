@@ -980,3 +980,6 @@ keys-s3-place = Bâtiments de Settlers III
 keys-s4-place = Bâtiments de Settlers IV
 keys-wl = Parties de Widelands
 keys-needed = Sans cela, les menus seraient inutilisables. Choisissez d'abord une autre touche.
+keys-taken = { $count } touches reprises.
+keys-left = { $count } fonctions de ce fichier n’existent pas ici.
+keys-unreadable = Le fichier des touches est illisible.

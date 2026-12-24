@@ -979,3 +979,6 @@ keys-s3-place = Buildings of Settlers III
 keys-s4-place = Buildings of Settlers IV
 keys-wl = Matches of Widelands
 keys-needed = Without this the menus could not be used. Choose another key first.
+keys-taken = { $count } keys taken over.
+keys-left = { $count } functions of that file do not exist here.
+keys-unreadable = The file with the keys cannot be read.

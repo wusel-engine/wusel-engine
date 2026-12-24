@@ -497,6 +497,7 @@ pub fn full() -> World {
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
         controls: (0..42).map(control).collect(),
+        other_keys: true,
         online: Online {
             rooms: (0..14).map(room).collect(),
             friends: vec![
