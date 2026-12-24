@@ -239,6 +239,11 @@ pub trait Writer: Send {
     fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()>;
     /// Close the file; the recording's length in ticks.
     fn finish(&mut self) -> Result<u64>;
+    /// The match has gone back to `tick` and from there on as in `film`, whose end it has reached:
+    /// what is written after that tick is taken back. False: this one cannot do that.
+    fn turn(&mut self, _tick: u32, _film: &Film) -> Result<bool> {
+        Ok(false)
+    }
     fn path(&self) -> &Path;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
@@ -421,6 +426,21 @@ impl Recorder {
         if self.secret.is_some() && game.tick() % TICK_RATE == 0 {
             self.over |= secret::is_over(game);
         }
+    }
+
+    /// The match has gone back to `tick` and from there on as in `film` ([`crate::rewind`]): the
+    /// recording has what was played in the end. False: there has to be another one from now on.
+    pub fn turn(&mut self, tick: u32, film: &Film) -> bool {
+        let Some(w) = self.writer.as_mut() else { return true };
+        match w.turn(tick, film) {
+            Ok(true) => return true,
+            Ok(false) => {}
+            Err(e) => log::warn!("replay {}: {e:#}; another one begins", self.path.display()),
+        }
+        self.finish();
+        let id = self.path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        *NEXT_PARENT.lock().unwrap() = id.map(|id| Parent { id, tick: tick.into() });
+        false
     }
 
     /// The store's writer (a platform serving spectators from it).
@@ -617,6 +637,36 @@ impl Writer for FileWriter {
         Ok(self.last - self.start)
     }
 
+    fn turn(&mut self, tick: u32, film: &Film) -> Result<bool> {
+        self.out.flush()?;
+        let mut file = std::io::BufReader::new(std::fs::File::open(&self.path)?);
+        let mut word = [0; 4];
+        file.seek(std::io::SeekFrom::Start(MAGIC.len() as u64))?;
+        file.read_exact(&mut word)?;
+        let mut at = (MAGIC.len() + 4) as u64 + u64::from(u32::from_le_bytes(word));
+        // (what is written is in the order of the ticks)
+        let end = file.get_ref().metadata()?.len();
+        while at < end {
+            file.seek(std::io::SeekFrom::Start(at))?;
+            let mut head = [0; 13];
+            file.read_exact(&mut head)?;
+            if u64::from_le_bytes(head[5..].try_into()?) > tick.into() {
+                break;
+            }
+            at += 5 + u64::from(u32::from_le_bytes(head[1..5].try_into()?));
+        }
+        let out = self.out.get_mut();
+        out.set_len(at)?;
+        out.seek(std::io::SeekFrom::Start(at))?;
+        for (t, orders) in film.orders.range(tick.saturating_add(1)..=film.end.max(tick.saturating_add(1))) {
+            let mut p = u64::from(*t).to_le_bytes().to_vec();
+            p.extend(orders);
+            self.record(COMMANDS, &p)?;
+        }
+        self.last = film.end.max(tick).into();
+        Ok(true)
+    }
+
     fn path(&self) -> &Path {
         &self.path
     }
@@ -763,6 +813,75 @@ pub enum Control {
     Steer,
     /// The room's code, into the clipboard.
     Code,
+    /// So much further, or back.
+    By(Step, bool),
+    /// To the end of what was played.
+    Present,
+    /// The ways a match has gone that was turned back ([`crate::rewind`]): opens the list, and
+    /// closes it.
+    Ways,
+    /// This one of them.
+    Way(usize),
+    /// The bar of a match that is played, and away with it.
+    Open,
+    Close,
+}
+
+/// A step in time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Tick,
+    Second,
+    Ten,
+    Minute,
+}
+
+impl Step {
+    /// In ticks of so many milliseconds.
+    pub fn ticks(self, tick_ms: u32) -> u32 {
+        let ms = match self {
+            Step::Tick => return 1,
+            Step::Second => 1000,
+            Step::Ten => 10_000,
+            Step::Minute => 60_000,
+        };
+        (ms + tick_ms / 2) / tick_ms.max(1)
+    }
+}
+
+impl Control {
+    /// What a key or button stands for ([`wusel_input::action::Context::Past`]), in a replay as
+    /// in a match that is played.
+    pub fn of_step(action: Action) -> Option<Control> {
+        Some(match action {
+            Action::StepBack => Control::By(Step::Tick, false),
+            Action::StepForward => Control::By(Step::Tick, true),
+            Action::SecondBack => Control::By(Step::Second, false),
+            Action::SecondForward => Control::By(Step::Second, true),
+            Action::TenBack => Control::By(Step::Ten, false),
+            Action::TenForward => Control::By(Step::Ten, true),
+            Action::MinuteBack => Control::By(Step::Minute, false),
+            Action::MinuteForward => Control::By(Step::Minute, true),
+            Action::Present => Control::Present,
+            _ => return None,
+        })
+    }
+
+    /// What is written on a step.
+    pub fn step_name(self) -> String {
+        match self {
+            Control::By(Step::Tick, false) => tr!("action-past-step-back"),
+            Control::By(Step::Tick, true) => tr!("action-past-step-forward"),
+            Control::By(Step::Second, false) => tr!("past-second-back"),
+            Control::By(Step::Second, true) => tr!("past-second-forth"),
+            Control::By(Step::Ten, false) => tr!("past-ten-back"),
+            Control::By(Step::Ten, true) => tr!("past-ten-forth"),
+            Control::By(Step::Minute, false) => tr!("past-minute-back"),
+            Control::By(Step::Minute, true) => tr!("past-minute-forth"),
+            Control::Present => tr!("past-present"),
+            _ => String::new(),
+        }
+    }
 }
 
 /// A game to play on from a replay.
@@ -1047,6 +1166,18 @@ impl Viewer {
         self.ask(Ask::Go(to as u32));
     }
 
+    /// A step back or forth; for a single tick the match has to stand still.
+    fn step(&mut self, step: Step, forth: bool) {
+        let Way::Film { clock, .. } = &self.way else { return };
+        let ticks = step.ticks(self.game().tick_ms());
+        let to = if forth { clock.tick().saturating_add(ticks) } else { clock.tick().saturating_sub(ticks) };
+        let to = to.clamp(clock.start(), clock.end());
+        if step == Step::Tick && !self.paused() {
+            self.set_paused(true);
+        }
+        self.ask(Ask::Go(to));
+    }
+
     /// To so many seconds after its beginning.
     pub fn go_to(&mut self, second: u64) {
         let Way::Film { clock, .. } = &self.way else { return };
@@ -1212,6 +1343,14 @@ impl Viewer {
                     crate::outside::copy(code);
                 }
             }
+            Control::By(step, forth) => self.step(step, forth),
+            Control::Present => {
+                if let Way::Film { clock, .. } = &self.way {
+                    let end = clock.end();
+                    self.ask(Ask::Go(end));
+                }
+            }
+            Control::Ways | Control::Way(_) | Control::Open | Control::Close => {}
         }
         false
     }
@@ -1226,7 +1365,7 @@ impl Viewer {
             Action::JumpBack => Control::Back,
             Action::JumpForward => Control::Forward,
             Action::OtherView => Control::View(i as u8),
-            _ => return None,
+            other => return Control::of_step(other),
         })
     }
 
@@ -1263,6 +1402,7 @@ impl Viewer {
             Control::Steer if self.host_steers() => tr!("show-host-steers"),
             Control::Steer => tr!("show-all-steer"),
             Control::Code => tr!("show-code", code = self.room.as_ref().and_then(Room::code).unwrap_or("")),
+            other => other.step_name(),
         }
     }
 

@@ -264,7 +264,7 @@ pub struct Screen {
     pub scene: Scene,
     pub views: Vec<View>,
     pub beside: Option<Beside>,
-    /// Of somebody who watches a replay.
+    /// Of somebody who watches a replay, or who goes back in the match.
     pub bar: Option<Playback>,
 }
 
@@ -329,7 +329,8 @@ impl Screen {
         };
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
-        let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        scene.session.keep_past();
+        let bar = scene.session.timeline(&mut scene.net.local_paused).is_some().then(|| Playback::new(gpu, format));
         Ok(Screen { scene, views, beside, bar })
     }
 
@@ -340,8 +341,11 @@ impl Screen {
     /// The table's part of a frame, see [`Beside::frame`], and the bar's.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         let Layout { views, table: area } = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1);
-        if let (Some(bar), Session::Replay(v)) = (&mut self.bar, &mut self.scene.session) {
-            bar.frame(v, dt, size);
+        self.scene.session.keep_past();
+        let time = self.scene.session.timeline(&mut self.scene.net.local_paused);
+        if let (Some(bar), Some(mut time)) = (&mut self.bar, time) {
+            bar.frame(&mut *time, dt, size);
+            drop(time);
             look_along(&mut self.scene, &mut self.views, &views, bar.bottom(), dt);
         }
         match (&mut self.beside, area) {
@@ -394,13 +398,21 @@ pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Bes
 }
 
 /// Advance the game, following it tick by tick in every view.
-pub fn advance(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
+pub fn advance(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
     let mut mils: Vec<(u8, &mut crate::mil_view::MilView)> =
         views.iter_mut().map(|v| (v.scene.player, &mut v.scene.mil)).collect();
-    if let Some(b) = beside {
+    if let Some(b) = beside.as_deref_mut() {
         mils.extend(b.play.followers());
     }
     primary.advance_views(ms, &mut mils);
+    if std::mem::take(&mut primary.jumped) {
+        for v in views {
+            with_session(primary, &mut v.scene, Scene::jump);
+        }
+        if let Some(b) = beside {
+            b.with(primary, |play, _| play.jump());
+        }
+    }
 }
 
 /// Somebody watches a replay: every view shows what they or those want whom they look along with.

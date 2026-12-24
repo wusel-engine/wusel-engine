@@ -368,6 +368,16 @@ impl Backdrop {
         }
     }
 
+    /// The match is at another time now.
+    pub fn jump(&mut self, m: &Match) {
+        let Some(game) = m.s4() else { return };
+        for view in &mut self.views {
+            view.scene.mil.jump(game, view.scene.player);
+            view.scene.forget();
+            view.sight = Sight::default();
+        }
+    }
+
     /// The same for who steps the match without this.
     pub fn followers(&mut self) -> impl Iterator<Item = (u8, &mut MilView)> {
         self.views.iter_mut().map(|v| (v.scene.player, &mut v.scene.mil))

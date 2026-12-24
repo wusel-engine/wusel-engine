@@ -9,6 +9,7 @@ pub mod tr;
 pub mod fps;
 pub mod releases;
 pub mod replay;
+pub mod rewind;
 mod among;
 mod along;
 mod worn;
@@ -2101,7 +2102,7 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     check_views(r);
     let (split, (vw, vh)) = (r.is_split(), r.view_size());
     let Some(sc) = r.scene.as_mut() else { return };
-    let bar = r.bar.as_mut().filter(|_| sc.session.is_replay());
+    let bar = r.bar.as_mut();
     if split {
         split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
     } else if r.scale > 1.0 {
@@ -2117,40 +2118,45 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     }
 }
 
-/// An event of the window for the bar of a replay. False: it is for the match.
+/// An event of the window for the bar of the time. False: it is for the match.
 fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
     let typing = sc.wants_text();
-    let session::Session::Replay(v) = &mut sc.session else { return false };
-    bar.window_event(v, event, typing, &mut r.play_on)
+    let Some(mut time) = sc.session.timeline(&mut sc.net.local_paused) else { return false };
+    bar.window_event(&mut *time, event, typing, &mut r.play_on)
 }
 
 /// Somebody uses it with a controller.
 #[cfg(not(target_os = "android"))]
 fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
-    if let session::Session::Replay(v) = &mut sc.session {
-        r.play_on |= bar.pad(v, seat, act);
+    if let Some(mut time) = sc.session.timeline(&mut sc.net.local_paused) {
+        r.play_on |= bar.pad(&mut *time, seat, act);
     }
 }
 
-/// Before a frame of the scene: if it is a replay, its bar, and where everybody looks.
+/// Before a frame of the scene: the bar of a replay, or of a match that somebody goes back in,
+/// and where everybody looks.
 fn watch_scene(r: &mut Running, dt: f32) {
     let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
     let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
-    let replay = r.scene.as_mut().and_then(|sc| if let session::Session::Replay(v) = &mut sc.session { Some(v) } else { None });
-    let Some(v) = replay else {
+    let time = r.scene.as_mut().and_then(|sc| {
+        sc.session.keep_past();
+        sc.session.timeline(&mut sc.net.local_paused)
+    });
+    let Some(mut time) = time else {
         r.bar = None;
         #[cfg(not(target_os = "android"))]
         r.pad.before.clear();
         return;
     };
     let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
-    r.play_on |= bar.frame(v, dt, size);
+    r.play_on |= bar.frame(&mut *time, dt, size);
     #[cfg(not(target_os = "android"))]
     {
-        r.pad.before = (0..rects.len()).map(|i| bar.contexts(i)).collect();
+        r.pad.before = (0..rects.len()).map(|i| bar.contexts(&*time, i)).collect();
     }
+    drop(time);
     let below = bar.bottom() / scale;
     if let Some(sc) = r.scene.as_mut() {
         split::look_along(sc, &mut r.views, &rects, below, dt);

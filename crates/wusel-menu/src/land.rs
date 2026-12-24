@@ -6,8 +6,8 @@
 //!
 //! Slots: `tools` (signs, one below the other), beside them a panel with `drawer` (more tools),
 //! `kind` (small pictures to choose from), `set` (settings) and `act` (buttons), whichever there
-//! are; `play`, `time`, `seats` and `news` (somebody watches, at the upper edge: a slider, a list
-//! to choose from, buttons and what others have just done, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
+//! are; `play`, `more`, `time`, `seats` and `news` (somebody watches, at the upper edge: a slider, a
+//! list to choose from, two rows of buttons and what others have just done, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
 //! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
 //! middle of the screen, each with its place).
 //!
@@ -127,8 +127,16 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         top.push(scroll(page.id.at(3), all).height(Len::Fit));
     }
     if let Some(Body::Items(l)) = page.part("play") {
+        // (many of them: in two rows where there is little room)
+        let half = if l.items.len() > 7 && room.w < 900.0 { l.items.len().div_ceil(2) } else { l.items.len().max(1) };
+        for (n, some) in l.items.chunks(half).enumerate() {
+            let all = some.iter().map(|i| sign_button(i, false, room)).collect();
+            top.push(Node { id: if n == 0 { l.id } else { l.id.at(n) }, ..row(all) }.gap(6.0));
+        }
+    }
+    if let Some(Body::Items(l)) = page.part("more") {
         let all = l.items.iter().map(|i| sign_button(i, false, room)).collect();
-        top.push(Node { id: l.id, ..row(all) }.gap(6.0));
+        top.push(Node { id: l.id, ..row(all) }.gap(6.0).own(Align::Center));
     }
     if let Some(Body::Story { text, .. }) = page.part("news") {
         top.push(note(text).own(Align::Center));

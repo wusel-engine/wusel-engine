@@ -867,6 +867,8 @@ pub struct Scene {
     /// that reaches into it.
     place: usize,
     below: f32,
+    /// The match is at another time than before, and the others at this screen do not know yet.
+    pub(crate) jumped: bool,
     /// Tells scenes apart (split screen: the views follow one game).
     pub uid: u64,
 }
@@ -1154,6 +1156,7 @@ impl Scene {
             company: Vec::new(),
             place: 0,
             below: 0.0,
+            jumped: false,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         if s.session.is_replay() {
@@ -1382,7 +1385,9 @@ impl Scene {
     /// `advance`, also following the game tick by tick for the other
     /// views of a split screen (their player and fog, `split.rs`).
     pub fn advance_views(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
-        if self.net.paused(&self.session) {
+        // (somebody may go back and forth meanwhile)
+        let paused = self.net.paused(&self.session);
+        if paused && !self.session.is_on_its_way() {
             return;
         }
         // a single-player game stands still under the platform's menu
@@ -1392,9 +1397,16 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let ms = if self.hold { 0.0 } else { ms * self.game_speed() as f32 };
+        let ms = if self.hold || paused { 0.0 } else { ms * self.game_speed() as f32 };
+        if let Some((tick, film)) = self.session.take_turned()
+            && self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film))
+        {
+            (self.replay_rec, self.rec_started) = (None, false);
+        }
         self.ensure_recording();
-        let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
+        // (what was is in the recording already)
+        let back = self.session.is_back();
+        let (mil, player, mut rec) = (&mut self.mil, self.player, self.replay_rec.as_mut().filter(|_| !back));
         let mut kept = self.looked.as_mut().map(|k| k.follower());
         self.session.advance_with(ms, &mut self.acc_ms, |m, cmds| {
             if let Some(g) = m.s4() {
@@ -1406,17 +1418,49 @@ impl Scene {
                     mil.on_tick(g, *p);
                 }
             }
-            if let Some(r) = rec.as_mut() {
+            if let Some(r) = &mut rec {
                 r.tick(cmds, m);
             }
         });
         if let Some(r) = self.replay_rec.as_mut() {
             self.session.serve_spectators(r);
         }
+        if self.session.take_jumped() {
+            self.jump();
+            self.jumped = true;
+        }
         self.after_advance();
         // (heard also while the window is not drawn)
         self.look_for_signals();
         self.net.autosave(&self.session, self.texture_set);
+    }
+
+    /// The match is at another time now: what follows it tick by tick begins anew.
+    pub(crate) fn jump(&mut self) {
+        let g = self.session.game();
+        self.mil.jump(g, self.player);
+        if let Some((own, mil)) = self.looked.as_mut().map(|k| k.follower()) {
+            mil.jump(g, own);
+        }
+        if self.ui.units != self.mil.selected {
+            self.ui.units = self.mil.selected.clone();
+        }
+        self.ui.history_at(g.tick);
+        self.sight = self.sight.take().map(|_| Default::default());
+        self.converting.clear();
+        self.forget();
+        // (it may be long before the end)
+        if self.flow.ended.is_some() {
+            self.ui.script.banner = None;
+        }
+        self.flow.jump();
+    }
+
+    /// The pictures of the land and what was seen of it.
+    pub(crate) fn forget(&mut self) {
+        self.world_version = u64::MAX;
+        self.tree_falls = Default::default();
+        self.marker_scan = (None, 0, 0);
     }
 
     /// Nobody plays this match, it is only looked at: the whole map, without

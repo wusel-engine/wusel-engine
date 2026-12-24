@@ -312,14 +312,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 on.go(0.1, size);
             }
             "bar" => {
-                let (session, bar) = match played.as_mut().context("no match was played")? {
+                let (session, bar, paused) = match played.as_mut().context("no match was played")? {
                     On::Table(t) => t.bar(),
-                    On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
+                    On::Scene(s) => (&mut s.scene.session, s.bar.as_mut(), &mut s.scene.net.local_paused),
                 };
-                let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
+                let (Some(mut time), Some(bar)) = (session.timeline(paused), bar) else { bail!("this match has no bar") };
                 match second {
-                    "" => ensure!(bar.press(v, first), "nothing on the bar is called {first}"),
-                    seconds => v.go_to(seconds.parse()?),
+                    "" => ensure!(bar.press(&mut *time, first), "nothing on the bar is called {first}"),
+                    seconds => time.go_to(seconds.parse()?),
                 }
             }
             "with" => {

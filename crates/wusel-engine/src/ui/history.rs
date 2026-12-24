@@ -4,6 +4,7 @@
 //! owner-drawn control. The history is client state (not saved).
 
 use super::Ui;
+use std::collections::BTreeMap;
 use super::panels::Stats;
 use crate::sprite::{Batch, SpriteRef};
 use wusel_game::game::Game;
@@ -60,6 +61,8 @@ impl Ring {
 pub struct History {
     pub rings: [Ring; 3],
     last_tick: Option<u32>,
+    /// All samples by their tick, for whoever goes back in the match.
+    all: BTreeMap<u32, Vec<PlayerSample>>,
 }
 
 impl Default for History {
@@ -67,7 +70,29 @@ impl Default for History {
         History {
             rings: [Ring::new(0), Ring::new(3), Ring::new(15)],
             last_tick: None,
+            all: BTreeMap::new(),
         }
+    }
+}
+
+impl History {
+    fn push(&mut self, sample: &[PlayerSample]) {
+        for r in self.rings.iter_mut() {
+            r.sub += 1;
+            if r.sub >= r.div || r.head == -1 {
+                r.sub = 0;
+                r.head = (r.head + 1) % SLOTS as i32;
+            }
+            r.slots[r.head as usize] = sample.to_vec();
+        }
+    }
+
+    /// The match is at this tick now.
+    fn go(&mut self, tick: u32) {
+        let mut then = History { last_tick: Some(tick), ..History::default() };
+        self.all.range(..=tick).for_each(|(_, s)| then.push(s));
+        then.all = std::mem::take(&mut self.all);
+        *self = then;
     }
 }
 
@@ -149,17 +174,13 @@ impl Ui {
         }
         let s = self.stats(g, true);
         let smp = self.sample(g, &s);
-        for r in self.history.rings.iter_mut() {
-            r.sub += 1;
-            if r.sub >= r.div || r.head == -1 {
-                r.sub = 0;
-                r.head = (r.head + 1) % SLOTS as i32;
-            }
-        }
-        for r in self.history.rings.iter_mut() {
-            let h = r.head as usize;
-            r.slots[h] = smp.clone();
-        }
+        self.history.push(&smp);
+        self.history.all.insert(g.tick, smp);
+    }
+
+    /// The match is at another time now.
+    pub fn history_at(&mut self, tick: u32) {
+        self.history.go(tick);
     }
 
     /// The chart of page `c`/`mode` for the shown players (index, colour):
