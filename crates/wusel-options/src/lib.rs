@@ -41,7 +41,7 @@
 //! assert_eq!(theirs.value(find("endless_fish").unwrap()), 1);
 //! assert!(report.unknown.is_empty() && report.missing.is_empty());
 //! assert!(!theirs.has_rules_of(&Preset::builtin(1), &[Game::S2]));
-//! assert!(theirs.has_rules_of(&Preset::builtin(1), &[Game::S4]));
+//! assert!(theirs.has_rules_of(&Preset::builtin(1), &[Game::Widelands]));
 //! ```
 
 pub mod mark;
