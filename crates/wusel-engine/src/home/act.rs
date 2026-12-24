@@ -9,7 +9,7 @@ use crate::options::{self, Scope};
 use crate::platform::ToAccount;
 use crate::rooms::Room;
 use crate::session::Session;
-use crate::{outside, platform, replay, savegame, settings, spmenu, updater};
+use crate::{launch, outside, platform, replay, savegame, settings, updater};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
@@ -614,7 +614,7 @@ impl Home {
 
 /// The match as the platform keeps it, to start it again on another machine.
 /// (Only Settlers IV has that yet.)
-fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
+fn launch(setup: &Setup, map: &HostMap) -> Option<launch::Launch> {
     let MapData::S4(_) = &*map.data else { return None };
     // (it could not be told about the copies; the savegame has all of them)
     if setup.games() != [GameId::S4] || !setup.repeat.is_once() {
@@ -622,7 +622,7 @@ fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
     }
     let free = !setup.campaign;
     let views = setup.players_of(0);
-    Some(spmenu::Launch {
+    Some(launch::Launch {
         map: map.path.clone(),
         difficulty: setup.difficulty,
         slots: free.then(|| setup.s4_slots()),

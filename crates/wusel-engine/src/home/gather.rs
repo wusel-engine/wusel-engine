@@ -7,7 +7,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{replay, savegame, settings, spmenu, updater, whatsnew};
+use crate::{replay, savegame, settings, updater, whatsnew};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -279,7 +279,7 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
-    for s in spmenu::list_saves() {
+    for s in savegame::list_s4() {
         let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
         let (games, seconds) = (vec![GameId::S4], head.seconds.into());

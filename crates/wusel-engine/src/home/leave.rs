@@ -8,7 +8,7 @@ use super::{Home, Prepared, window};
 use crate::menu::LaunchIntent;
 use crate::notice::Notice;
 use crate::split::{Beside, View};
-use crate::{Running, scene::Scene, spmenu, table};
+use crate::{Running, launch, scene::Scene, table};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use winit::event::WindowEvent;
@@ -30,7 +30,7 @@ enum To {
     /// The program has begun, maybe because a launcher asked for something.
     Begin(Option<LaunchIntent>),
     /// A match was left.
-    Back(Option<spmenu::GameResult>, Option<Outcome>),
+    Back(Option<launch::GameResult>, Option<Outcome>),
 }
 
 pub struct Leaving {
@@ -47,7 +47,7 @@ pub struct Leaving {
 }
 
 /// Leave `old`; the menu opens as soon as it is ready.
-pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameResult>, outcome: Option<Outcome>) {
+pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<launch::GameResult>, outcome: Option<Outcome>) {
     if let Some(t) = &mut old.table {
         t.mute(true);
     }
@@ -121,14 +121,14 @@ fn step(r: &mut Running, el: &ActiveEventLoop) {
     let Some(l) = r.leaving.as_mut() else { return };
     l.stepped = Instant::now();
     if !std::mem::replace(&mut l.shown, true) {
-        l.pages = window::wanted().then(|| prepare((r.config.width, r.config.height)));
+        l.pages = Some(prepare((r.config.width, r.config.height)));
         return r.window.request_redraw();
     }
     l.old = None;
     match l.pages.as_ref().map(Receiver::try_recv) {
         Some(Err(TryRecvError::Empty)) => {}
         Some(Ok(pages)) => finish(r, el, Some(pages)),
-        // (the old menu, or the thread has failed: then here, with an error that is seen)
+        // (the thread has failed: then here, with an error that is seen)
         Some(Err(TryRecvError::Disconnected)) | None => finish(r, el, None),
     }
 }

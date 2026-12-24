@@ -6,7 +6,7 @@
 use super::{Act, Begin, Home, Mission, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
-use crate::{Args, Running, computers, goal, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
+use crate::{Args, Running, computers, goal, launch, online, options, platform, replay, savegame, settings, split, table, upscale};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,11 +16,6 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_match::{GameId, Match, chronicle::Number, files, race::Team};
 use wusel_menu::world::{Course, Line, Outcome, Score};
-
-/// These pages, not the older menu of Settlers IV.
-pub fn wanted() -> bool {
-    platform::get().menu_for_all_games()
-}
 
 /// The folders of the games as the player has chosen them. Once, at start.
 pub fn use_folders() {
@@ -236,7 +231,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     if let Some(b) = r.home.as_mut().and_then(Home::take_bench) {
         r.bench = Some(b);
     }
-    (r.mission, r.home, r.menu) = (mission.map(|m| (m, false)), None, None);
+    (r.mission, r.home) = (mission.map(|m| (m, false)), None);
     r.last_frame = std::time::Instant::now();
     Ok(())
 }
@@ -275,7 +270,7 @@ pub(super) fn saved(saved: savegame::Loaded, path: &Path) -> Begin {
 }
 
 /// A match the platform wants, of Settlers IV.
-fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
+fn launch(r: &mut Running, args: &Args, l: &launch::Launch) -> Result<()> {
     let folder = files::folder(GameId::S4).context("the files of Settlers IV are missing")?;
     let rules = Arc::new(wusel_game::rules::Rules::load(&folder, false)?);
     let (session, texture_set) = crate::launch_game(l, rules)?;
@@ -406,7 +401,7 @@ pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won:
 }
 
 /// The same from Settlers IV.
-pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
+pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {

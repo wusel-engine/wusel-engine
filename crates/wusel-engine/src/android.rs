@@ -134,7 +134,7 @@ pub fn main(app: AndroidApp) {
     let launch_args = crate::platform::get().android_start();
     crate::platform::get().init();
     // (all pages can wait for the games; a launcher's game cannot)
-    if launch_args.is_empty() && crate::platform::get().menu_for_all_games() {
+    if launch_args.is_empty() {
         UNREAD.store(true, Ordering::Relaxed);
     } else {
         read_places();

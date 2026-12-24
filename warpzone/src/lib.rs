@@ -21,7 +21,6 @@ macro_rules! ktr {
 
 #[cfg(target_os = "android")]
 pub mod android;
-pub mod account_row;
 pub mod accounts;
 pub mod achievements;
 pub mod cloud;
