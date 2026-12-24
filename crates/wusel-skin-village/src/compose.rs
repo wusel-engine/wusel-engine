@@ -556,7 +556,7 @@ impl<'a> Maker<'a> {
             0.66
         } else if table {
             // (a long name of a computer player on one line)
-            if s.rack { 0.34 } else { 0.37 }
+            if s.rack { 0.315 } else { 0.36 }
         } else {
             0.5
         };
