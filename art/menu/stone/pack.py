@@ -44,6 +44,48 @@ def soft(im, r=2.0, step=6):
     return out
 
 
+# Stretched in the program: their shadows have to be the same all along an edge.
+PLATES = ("stone", "board", "main", "card", "panel", "frame", "leaf", "title", "field", "strip", "tab", "row", "bubble", "back", "key", "groove", "level", "rail", "laid", "token")
+
+
+def moved(im, dx, dy):
+    out = Image.new("L", im.size)
+    out.paste(im, (dx, dy))
+    return out
+
+
+def cast(im, out):
+    """The shadow of a plate made anew: as long as in the picture, but even, softer the farther it is from the stone, and
+    never cut off by the border. `out` is the width of that border in pixels."""
+    a = im.getchannel("A")
+    body = a.point(lambda v: 255 if v >= 246 else 0)
+    x0, y0, x1, y1 = body.getbbox()
+    middle = [a.getpixel((x, (y0 + y1) // 2)) for x in range(x1, im.width)]
+    long = min(sum(v > 90 for v in middle), out * .74)
+    if long < 1:
+        return im
+    parts = 4
+    shadow = Image.new("L", im.size)
+    for i in range(1, parts + 1):
+        reach = long * (.55 + .5 * i / parts)
+        swept, n = body, 1
+        # the stone moved along the light, doubled again and again
+        while n < reach:
+            step_ = min(n, reach - n)
+            swept = ImageChops.lighter(swept, moved(swept, round(step_), round(step_ * .92)))
+            n += step_
+        shadow = ImageChops.add(shadow, swept.filter(ImageFilter.GaussianBlur(1.0 + .5 * i)).point(lambda v: v * 182 // 255 // parts))
+    # edges of the stone as they are; where the light comes from there is none
+    near = body.filter(ImageFilter.MaxFilter(3))
+    new = im.copy()
+    new.putalpha(Image.composite(ImageChops.lighter(a, shadow), shadow, near))
+    # what is only shadow is black
+    black = Image.new("RGB", im.size, (8, 6, 4))
+    rgb = Image.composite(im.convert("RGB"), black, near)
+    rgb.putalpha(new.getchannel("A"))
+    return rgb
+
+
 def load(path):
     with open(path + ".json") as f:
         return Image.open(path + ".png").convert("RGBA"), json.load(f)
@@ -55,7 +97,7 @@ THINGS = ("linen", "tuft", "board", "back", "coin", "cloth", "hang", "pole", "ra
 
 def sheet(folder, tribe, kinds, lines, quality=80):
     """Pieces beside each other; the plates and the other things of a people in two files."""
-    files = {}
+    files, spare = {}, {}
     for kind in kinds:
         im, d = load(f"{folder}/{tribe}-{kind}")
         k = d["scale"]
@@ -64,6 +106,7 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             r = round((x0 - out) * k), round((y0 - out) * k), round((x1 + out) * k), round((y1 + out) * k)
             to = "things" if kind in ("sheet", "cloths") and name.split(".")[0] in THINGS else kind
             files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out, im))
+            spare[name] = out * k
     for to, all_ in files.items():
         wide, x, y, row, spots = 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
         for h, w, name, r, out, im in sorted(all_, key=lambda p: p[:3], reverse=True):
@@ -74,7 +117,10 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             x, row = x + w + 2, max(row, h + 2)
         out_ = Image.new("RGBA", (wide, y + row))
         for x, y, r, im, name in spots:
-            out_.paste(im.crop(r), (x, y))
+            piece = im.crop(r)
+            if name.split(".")[0] in PLATES and name != "row":
+                piece = cast(piece, spare[name])
+            out_.paste(piece, (x, y))
             if name == "row":  # only its line, not the shadow of the piece above it
                 out_.paste((0, 0, 0, 0), (x, y, x + r[2] - r[0], y + (r[3] - r[1]) * 3 // 4))
                 w, h = r[2] - r[0], r[3] - r[1]

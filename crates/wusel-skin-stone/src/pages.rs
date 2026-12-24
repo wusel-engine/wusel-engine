@@ -456,7 +456,7 @@ impl Build<'_> {
         let mut kids = Vec::new();
         if let Some(word) = &p.back {
             let arrow = stack(vec![piece("back"), sign(Sign::Left, 40.0).anchor(0.46, 0.5)]).fill();
-            kids.push(press(BACK, arrow).plate(Plate::Page).key(Action::Back).help(word).width(Len::Units(high.max(96.0))).height(Len::Units(high)));
+            kids.push(press(BACK, arrow).look("gold").key(Action::Back).help(word).width(Len::Units(high.max(96.0))).height(Len::Units(high)));
         }
         let names = match () {
             _ if self.tiny() => vec![head(&p.title)],
