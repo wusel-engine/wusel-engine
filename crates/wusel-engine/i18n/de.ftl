@@ -334,6 +334,7 @@ lab-choose = Wähle etwas und dann einen Ort auf der Karte.
 lab-sight = Die ganze Karte sehen
 lab-players-note = Eingeschaltet spielt der Computer für sie. Eine Partie, in der etwas geändert wurde, zählt für nichts.
 lab-number = Was verglichen wird
+lab-strength = Stärke
 lab-split = Ein anderer Verlauf ab hier
 lab-growing = Verlauf { $n } holt auf: { $percent } %
 lab-together = Alle Verläufe so weit wie diesen

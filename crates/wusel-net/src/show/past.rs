@@ -362,6 +362,13 @@ impl Past {
         Some(move || line.at(line.film.end, &book))
     }
 
+    /// The ticks of which a line has a state, and what reads one of them on whatever thread it is
+    /// called.
+    pub fn states(&self, number: usize) -> Option<(Vec<u32>, impl Fn(u32) -> Option<Match> + Send + 'static + use<>)> {
+        let (shelf, book) = (self.lines.iter().find(|l| l.number == number)?.shelf.clone(), self.book.clone());
+        Some((shelf.ticks(), move |tick| shelf.match_before(tick, &book).filter(|m| m.tick() == tick)))
+    }
+
     /// The line `number` is played on, from its end. False: there is no such line, or it is played
     /// already.
     pub fn choose(&mut self, live: Live, number: usize) -> bool {

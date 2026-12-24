@@ -152,6 +152,26 @@ impl Match {
     }
 }
 
+impl Match {
+    /// How strong everybody is now, for a curve of it: abroad and in percent where the games have
+    /// that ([`Match::strength`]), else what their own statistics count.
+    pub fn might(&self) -> Vec<u32> {
+        let counts = self.wl().map(|g| g.counts()).unwrap_or_default();
+        let of = |player: u8| match self.game_of(player) {
+            GameId::Wl => counts.get(usize::from(player)).map_or(0, |c| c[wusel_wl::diary::Count::Military as usize]),
+            GameId::S2 => {
+                let people = |g: &wusel_s2::State| {
+                    let stock = &g.players.get(usize::from(player - 1))?.stock;
+                    Some((1u32..).zip(&SOLDIERS).map(|(rank, job)| rank * stock.people[*job]).sum::<u32>())
+                };
+                self.s2().and_then(people).unwrap_or(0)
+            }
+            _ => self.strength(player).map_or(0, |s| s[0]),
+        };
+        (1..=self.players()).map(of).collect()
+    }
+}
+
 /// Everything that is the same in all fights of a [`Duel`].
 pub struct Field {
     duel: Duel,

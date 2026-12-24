@@ -335,6 +335,7 @@ lab-choose = Choisissez quelque chose, puis un endroit sur la carte.
 lab-sight = Voir toute la carte
 lab-players-note = Si c’est activé, l’ordinateur joue pour eux. Une partie où l’on a modifié quelque chose ne compte pour rien.
 lab-number = Ce qui est comparé
+lab-strength = Force
 lab-split = Un autre cours à partir d’ici
 lab-growing = Le cours { $n } rattrape : { $percent } %
 lab-together = Mener tous les cours aussi loin

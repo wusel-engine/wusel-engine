@@ -108,6 +108,8 @@ fn all_of_it(game: GameId) {
     assert!(new.contains(&finished), "{game:?}: {finished:?}");
     assert_eq!((fight, empty, beaten), (None, None, None), "{game:?}");
     let soldiers = number(&m, 1, Number::Soldiers);
+    let might = m.might();
+    assert_eq!(might.len(), usize::from(m.players()), "{game:?}");
     m.step(&[(1, Order::Cheat(Trick::Change { player: 1, at: tower, change: Change::People { kind: k.soldier, count: 12 } }))]);
     assert_eq!(number(&m, 1, Number::Soldiers), soldiers + 12, "{game:?}");
     let some = |m: &Match| m.goods(1).get(&k.good).copied().unwrap_or(0);

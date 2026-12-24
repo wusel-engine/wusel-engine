@@ -337,6 +337,7 @@ lab-choose = 先选一样东西，再选地图上的位置。
 lab-sight = 显示整张地图
 lab-players-note = 打开后由电脑代为进行。改动过的对局不计入任何成绩。
 lab-number = 比较什么
+lab-strength = 战力
 lab-split = 从这里另走一条路
 lab-growing = 第 { $n } 条正在赶上：{ $percent } %
 lab-together = 让所有走向都到这里

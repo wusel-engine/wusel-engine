@@ -334,6 +334,7 @@ lab-choose = Choose something, then a place on the map.
 lab-sight = See the whole map
 lab-players-note = Switched on, the computer plays for them. A match in which something was changed counts for nothing.
 lab-number = What is compared
+lab-strength = Strength
 lab-split = Another way from here
 lab-growing = Way { $n } catches up: { $percent } %
 lab-together = Take all ways as far as this one

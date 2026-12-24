@@ -188,6 +188,11 @@ impl Shelf {
         s.make_room(last);
     }
 
+    /// Of all states in memory.
+    pub fn ticks(&self) -> Vec<u32> {
+        self.lock().by_tick.keys().copied().collect()
+    }
+
     /// Bytes in memory.
     pub fn size(&self) -> usize {
         self.lock().used

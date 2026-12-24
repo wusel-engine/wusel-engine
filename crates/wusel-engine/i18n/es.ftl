@@ -335,6 +335,7 @@ lab-choose = Elige algo y luego un lugar del mapa.
 lab-sight = Ver todo el mapa
 lab-players-note = Si está activado, el ordenador juega por ellos. Una partida en la que se cambió algo no cuenta para nada.
 lab-number = Qué se compara
+lab-strength = Fuerza
 lab-split = Otro curso desde aquí
 lab-growing = El curso { $n } se pone al día: { $percent } %
 lab-together = Llevar todos los cursos hasta aquí

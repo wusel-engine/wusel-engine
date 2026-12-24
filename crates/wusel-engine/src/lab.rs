@@ -36,6 +36,8 @@ const FAR: u32 = 240;
 /// Steps of the slider for people and goods.
 const COUNTS: [u16; 8] = [1, 2, 5, 10, 20, 30, 50, 100];
 const RADIUS: (u16, u16) = (2, 30);
+/// After all of [`Number`]: how strong a player is.
+const STRENGTH: usize = Number::ALL.len();
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Part {
@@ -154,6 +156,93 @@ impl Courses {
             Ok(_) => self.coming = Some(((way.number, way.end), coming)),
             Err(e) => log::warn!("no thread for the numbers of a match: {e}"),
         }
+    }
+}
+
+/// How strong everybody was in the course of each line. The match does not keep that: it is read from
+/// the states that were kept, beside the match.
+#[derive(Default)]
+struct Mights {
+    /// By line and tick, then by player.
+    known: BTreeMap<usize, BTreeMap<u32, Vec<u32>>>,
+    coming: Option<(usize, Receiver<(u32, Vec<u32>)>)>,
+}
+
+/// So many points of such a curve are enough.
+const POINTS: u32 = 24;
+
+/// Which of these states are worth reading, if some are known already: those with a wide gap to all
+/// others.
+fn worth(states: &[u32], known: &BTreeMap<u32, Vec<u32>>) -> Vec<u32> {
+    let (Some(first), Some(last)) = (states.first(), states.last()) else { return Vec::new() };
+    let gap = (last - first) / POINTS;
+    let mut all: Vec<u32> = Vec::new();
+    for &tick in states {
+        let near = |t: u32| t.abs_diff(tick) <= gap;
+        let [before, after] = [known.range(..=tick).next_back(), known.range(tick..).next()];
+        if ![before, after].into_iter().flatten().any(|k| near(*k.0)) && !all.last().is_some_and(|t| near(*t)) {
+            all.push(tick);
+        }
+    }
+    all
+}
+
+impl Mights {
+    fn tend(&mut self, about: &About) {
+        if let Some((number, from)) = &self.coming {
+            let known = self.known.entry(*number).or_default();
+            loop {
+                match from.try_recv() {
+                    Ok((tick, all)) => _ = known.insert(tick, all),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        self.coming = None;
+                        break;
+                    }
+                }
+            }
+        }
+        // (the one that is played can be asked itself)
+        let (now, tick) = (about.past.lines().into_iter().find(|w| w.now), about.game.tick());
+        let ten = 10_000 / about.game.tick_ms().max(1);
+        if let Some(known) = now.map(|w| self.known.entry(w.number).or_default())
+            && known.range(tick.saturating_sub(ten)..).next().is_none()
+        {
+            known.insert(tick, about.game.might());
+        }
+        if self.coming.is_some() {
+            return;
+        }
+        for way in about.past.lines() {
+            let Some((states, read)) = about.past.states(way.number) else { continue };
+            let known = self.known.entry(way.number).or_default();
+            let new = worth(&states, known);
+            if new.is_empty() {
+                continue;
+            }
+            let (tell, coming) = channel();
+            let work = move || {
+                for tick in new {
+                    // (one that cannot be read is no reason to ask for it again)
+                    let might = read(tick).map_or_else(Vec::new, |m| m.might());
+                    if tell.send((tick, might)).is_err() {
+                        return;
+                    }
+                }
+            };
+            match std::thread::Builder::new().name("strength".into()).spawn(work) {
+                Ok(_) => self.coming = Some((way.number, coming)),
+                Err(e) => log::warn!("no thread for the strength of the players: {e}"),
+            }
+            return;
+        }
+    }
+
+    /// After so many seconds.
+    fn curve(&self, number: usize, player: u8, tick_ms: u32) -> Vec<(u32, u32)> {
+        let known = self.known.get(&number).into_iter().flatten();
+        let at = |tick: u32| (u64::from(tick) * u64::from(tick_ms) / 1000) as u32;
+        known.filter_map(|(tick, all)| Some((at(*tick), *all.get(usize::from(player) - 1)?))).collect()
     }
 }
 
@@ -290,6 +379,7 @@ pub struct Lab {
     number: usize,
     things: Vec<Things>,
     courses: Courses,
+    mights: Mights,
     /// The computer players that somebody has sent away.
     sent_away: BTreeMap<u8, Computer>,
 }
@@ -389,8 +479,10 @@ impl Lab {
         if matches!(self.part, Part::Put | Part::Go) && self.things.iter().all(|t| t.tribe != tribe) {
             self.things.push(Things::read(about.game, self.player));
         }
-        if self.part == Part::Compare {
-            self.courses.tend(about.past);
+        match self.part {
+            Part::Compare if self.number == STRENGTH => self.mights.tend(about),
+            Part::Compare => self.courses.tend(about.past),
+            _ => {}
         }
     }
 
@@ -494,7 +586,7 @@ impl Lab {
             (Press::Sight, Did::Switch(on)) => {
                 (wish.orders, wish.ahead) = (Self::trick(about, Trick::Sight(*on)), Some(1));
             }
-            (Press::Number, Did::Choose(n)) => self.number = (*n).min(Number::ALL.len() - 1),
+            (Press::Number, Did::Choose(n)) => self.number = (*n).min(STRENGTH),
             (Press::Way(n), Did::Press) => wish.way = Some(n),
             (Press::Split, Did::Press) => wish.part = true,
             (Press::Together, Did::Press) => wish.together = Some(about.game.tick()),
@@ -630,10 +722,13 @@ impl Lab {
     fn compare(&self, about: &About, rows: &mut Vec<Row>) -> String {
         let lines = about.past.lines();
         rows.push(self.faces(about, Press::Of));
-        rows.push(Row::Set(Press::Number.id(), tr!("lab-number"), Value::Choice(Number::ALL.map(number_name).into(), self.number)));
+        rows.push(Row::Set(Press::Number.id(), tr!("lab-number"), Value::Choice(Number::ALL.into_iter().map(number_name).chain([tr!("lab-strength")]).collect(), self.number)));
         let at = usize::from(self.player) - 1;
         let own = course(about.game, false);
         let curve = |number: usize, now: bool| {
+            if self.number == STRENGTH {
+                return self.mights.curve(number, self.player, about.game.tick_ms());
+            }
             let of = if now { Some(&own) } else { self.courses.known.get(&number).map(|k| &*k.1) };
             of.and_then(|c| c.get(at)).map(|c| c[self.number].clone()).unwrap_or_default()
         };
@@ -751,6 +846,24 @@ mod tests {
         assert_eq!(c.along.len(), 3);
         // (nothing is known yet)
         assert!(chart(Vec::new()).curves.is_empty());
+    }
+
+    #[test]
+    fn a_few_states_are_enough_for_a_curve() {
+        let mut known = BTreeMap::new();
+        assert!(worth(&[], &known).is_empty());
+        let all: Vec<u32> = (0..=2400).step_by(10).collect();
+        let first = worth(&all, &known);
+        assert_eq!((first.len(), first[0], first[1]), (22, 0, 110));
+        known.extend(first.into_iter().map(|t| (t, vec![100])));
+        // what is known is not read again, and a longer line needs only its end
+        assert!(worth(&all, &known).is_empty());
+        let longer: Vec<u32> = (0..=3600).step_by(10).collect();
+        let more = worth(&longer, &known);
+        assert!((5..=8).contains(&more.len()) && more[0] > 2310, "{more:?}");
+        let m = Mights { known: [(3, known)].into(), coming: None };
+        assert_eq!(m.curve(3, 1, 100)[1], (11, 100));
+        assert!(m.curve(3, 2, 100).is_empty() && m.curve(1, 1, 100).is_empty());
     }
 
     #[test]
