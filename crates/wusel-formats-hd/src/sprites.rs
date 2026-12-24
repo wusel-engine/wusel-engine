@@ -44,6 +44,15 @@ impl Sprite {
         self.levels.iter().map(|l| l.blocks().len()).chain(masks).sum()
     }
 
+    /// Give up the first `count` levels: the picture is smaller then. `inner` stays the place in
+    /// what was the first level.
+    pub fn leave_out(&mut self, count: usize) {
+        self.levels.drain(..count.min(self.levels.len().saturating_sub(1)));
+        if let Some(mask) = &mut self.mask {
+            mask.drain(..count.min(mask.len().saturating_sub(1)));
+        }
+    }
+
     /// The strength of the player's colour in one level, a byte per pixel.
     fn strength(&self, level: usize) -> Result<Option<Vec<u8>>> {
         let Some(mask) = self.mask.as_ref().and_then(|m| m.get(level)) else { return Ok(None) };
