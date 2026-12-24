@@ -788,6 +788,8 @@ impl View {
             What::Building(info) => {
                 let mut info = if clear { info } else { remembered(&info) };
                 info.flag = scene.land.way(thing.x as i32, thing.y as i32, Direction::SouthEast);
+                // (whoever conquers a house has one in the manner of those who built it)
+                let brush = Brush { nation: Some(info.nation), ..brush };
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.building(&info, at, o));
             }
             What::Fire(info) if clear => {

@@ -153,6 +153,32 @@ fn peoples() {
     }
 }
 
+/// Houses keep the manner of those who built them, whoever has them now; people and flags do not.
+#[test]
+fn conquered_houses() {
+    let Some((s2, s4)) = folders().into_iter().next().zip(folder4()) else { return };
+    let Some(gpu) = gpu() else { return };
+    let mut state = settlement();
+    let (builder, conqueror) = (state.players[0].nation, state.players[2].nation);
+    assert_ne!(builder, conqueror);
+    (state.players[0].nation, state.players[2].nation) = (conqueror, builder);
+    let mut desk = Desk::with(gpu, s2, Some(s4), state, &[Some(0)], options(), (1600, 700));
+    // the headquarters are in the middle
+    let middle = |picture: Vec<u8>| -> Vec<u8> {
+        picture.chunks(1600 * 4).skip(230).take(110).flat_map(|row| row[750 * 4..850 * 4].to_vec()).collect()
+    };
+    let before = middle(desk.draw("conquered-before"));
+    let mut changed_for = |who| {
+        let mut options = options();
+        options.guises[wusel_play_s2::names::nation(who) as usize] = Some(Guise::Four(Tribe::Dark));
+        desk.table.set_options(&desk.gpu, options);
+        desk.table.finish_looks(&desk.gpu);
+        change(&before, &middle(desk.draw(&format!("conquered-{who:?}"))))
+    };
+    let (houses, people) = (changed_for(builder), changed_for(conqueror));
+    assert!(houses > 60 && people < 20, "{houses} % for the builders, {people} % for the conquerors");
+}
+
 /// Only what belongs to it changes; a mixture is possible.
 #[test]
 fn a_mixture() {
