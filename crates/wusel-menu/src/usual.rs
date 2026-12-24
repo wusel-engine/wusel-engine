@@ -211,7 +211,7 @@ pub fn lines(l: &Items) -> Node {
 /// Things with pictures that are worth looking at.
 pub fn shelf(l: &Items, room: &Room) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    let long = items.iter().any(|i| i.name.chars().count() > 34);
+    let long = items.iter().any(|i| i.name.chars().count() > 24);
     let card = move |i: usize| {
         let mut n = skin::item_card(&items[i], chosen == Some(i));
         // names of campaigns can be long, and all pictures equally high

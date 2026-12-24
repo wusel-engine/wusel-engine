@@ -109,6 +109,9 @@ fn letter(p: &Picture, step: u32) -> Letter {
     }
 }
 
+/// Of a button and of all that is made like one.
+const EDGES: (u32, u32, u32, u32) = (2, 2, 2, 2);
+
 /// The face of a button with light from the upper left, or pressed.
 fn button(face: &Image, edge: &Image, down: bool) -> Image {
     let (w, h) = (face.w + 4, face.h + 4);
@@ -188,15 +191,15 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
     for (name, kind) in [("grey", ButtonColor::Grey), ("red", ButtonColor::Red), ("green", ButtonColor::LightGreen), ("wood", ButtonColor::LightRed)] {
         let edge = of_io(content::io::button_edge(kind))?;
         let (face, bright) = (of_io(content::io::button(kind, false))?, of_io(content::io::button(kind, true))?);
-        p.add(&format!("ii.{name}"), button(&face, &edge, false));
-        p.add(&format!("ii.{name}-lit"), button(&bright, &edge, false));
-        p.add(&format!("ii.{name}-down"), button(&face, &edge, true));
+        p.add_frame(&format!("ii.{name}"), button(&face, &edge, false), EDGES);
+        p.add_frame(&format!("ii.{name}-lit"), button(&bright, &edge, false), EDGES);
+        p.add_frame(&format!("ii.{name}-down"), button(&face, &edge, true), EDGES);
         if kind == ButtonColor::Grey {
             // lists lie in the shadow
-            p.add("ii.dark", art::thin(button(&art::lit(&face, 0.5), &art::lit(&edge, 0.7), true), 0.86));
-            p.add("ii.field", button(&art::lit(&face, 0.42), &edge, true));
+            p.add_frame("ii.dark", art::thin(button(&art::lit(&face, 0.5), &art::lit(&edge, 0.7), true), 0.86), EDGES);
+            p.add_frame("ii.field", button(&art::lit(&face, 0.42), &edge, true), EDGES);
             let mut box_ = art::empty(26, 26);
-            art::put(&mut box_, &art::crop(&button(&face, &edge, true), Cut(0, 0, 24, 24)), (1, 1));
+            art::put(&mut box_, &button(&art::lit(&art::crop(&face, Cut(0, 0, 20, 20)), 0.6), &edge, true), (1, 1));
             let mut on = box_.clone();
             art::lay(&mut on, &art::twice(&of_io(content::io::YES)?), Cut(0, 0, 24, 20), (2, 3), Fade::NONE);
             p.add("ii.boxes", art::beside(&[&box_, &on]));

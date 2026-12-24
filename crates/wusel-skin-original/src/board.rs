@@ -20,6 +20,11 @@ impl Pieces {
         self.small.push((name.into(), i));
     }
 
+    /// Something whose middle is repeated between its edges: left, top, right, below.
+    pub fn add_frame(&mut self, name: &str, i: Image, edges: (u32, u32, u32, u32)) {
+        self.large.push((name.into(), art::twice_framed(&i, edges)));
+    }
+
     /// Made for screens of today: it stays as it is.
     pub fn add_large(&mut self, name: &str, i: Image) {
         self.large.push((name.into(), i));

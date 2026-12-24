@@ -309,6 +309,36 @@ fn weights(t: f32) -> [f32; 4] {
     [(-t3 + 2.0 * t2 - t) / 2.0, (3.0 * t3 - 5.0 * t2 + 2.0) / 2.0, (-3.0 * t3 + 4.0 * t2 + t) / 2.0, (t3 - t2) / 2.0]
 }
 
+/// The same for a frame (`edges`: left, top, right, below) whose middle is repeated: it is made
+/// larger beside itself, so that no colour of the frame gets into it.
+pub fn twice_framed(i: &Image, (left, top, right, below): (u32, u32, u32, u32)) -> Image {
+    let (w, h) = (i.w.saturating_sub(left + right), i.h.saturating_sub(top + below));
+    if w == 0 || h == 0 {
+        return twice(i);
+    }
+    // for both directions: from where, how much, and where it is with three middles
+    let parts = |first: u32, mid: u32, last: u32| {
+        let of = |n: u32| (first, mid, first + n * mid);
+        [(0, first, 0), of(0), of(1), of(2), (first + mid, last, first + 3 * mid)]
+    };
+    let (across, down) = (parts(left, w, right), parts(top, h, below));
+    let mut all = empty(left + 3 * w + right, top + 3 * h + below);
+    for (y, ph, ty) in down {
+        for (x, pw, tx) in across {
+            lay(&mut all, i, Cut(x as i32, y as i32, pw, ph), (tx as i32, ty as i32), Fade::NONE);
+        }
+    }
+    let big = twice(&all);
+    let mut out = empty(2 * i.w, 2 * i.h);
+    // (the middle one of the three)
+    for (y, ph, ty) in [down[0], down[2], down[4]] {
+        for (x, pw, tx) in [across[0], across[2], across[4]] {
+            lay(&mut out, &big, Cut(2 * tx as i32, 2 * ty as i32, 2 * pw, 2 * ph), (2 * x as i32, 2 * y as i32), Fade::NONE);
+        }
+    }
+    out
+}
+
 /// Twice as wide and high, with smooth curves instead of steps. What is transparent has no
 /// colour that could be seen at the edges.
 pub fn twice(i: &Image) -> Image {
@@ -371,6 +401,18 @@ mod tests {
         assert_eq!((big.w, big.h), (10, 6));
         assert!(big.rgba.chunks_exact(4).all(|p| p == [10, 200, 30, 255]));
         assert_eq!(twice(&empty(0, 4)).rgba.len(), 0);
+    }
+
+    #[test]
+    fn a_frame_stays_out_of_what_it_is_around() {
+        let mut i = plain(8, 6, [250, 250, 250, 255]);
+        put(&mut i, &plain(4, 3, [40, 40, 40, 255]), (2, 2));
+        let mixed = |i: &Image| (4..12).flat_map(|x| (4..10).map(move |y| (x, y))).filter(|(x, y)| i.rgba[((y * i.w + x) * 4) as usize] != 40).count();
+        assert!(mixed(&twice(&i)) > 0);
+        let big = twice_framed(&i, (2, 2, 2, 1));
+        assert_eq!((big.w, big.h, mixed(&big)), (16, 12, 0));
+        assert!(big.rgba[..4 * 16].chunks_exact(4).all(|p| p[0] > 240 && p[3] == 255));
+        assert_eq!(twice_framed(&i, (4, 2, 4, 1)), twice(&i));
     }
 
     #[test]

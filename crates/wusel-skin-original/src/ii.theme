@@ -42,6 +42,7 @@ text.label.line = 1.15
 text.label.drop = 2
 text.label.drop_color = 000000ff
 text.body.fonts = ii-medium, regular, chinese
+text.body.strong = ii-medium!, bold, chinese!
 text.body.size = 26
 text.body.line = 1.3
 text.body.drop = 2

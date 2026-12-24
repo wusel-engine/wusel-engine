@@ -230,7 +230,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 
     // out of here on the left, on with it on the right
     let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| board::button_width(name, 1.0, theme).clamp(230.0, (right - left) * 0.45);
+    let wide = |name: &str| board::button_width(name, 1.15, theme).clamp(230.0, (right - left) * 0.45);
     let mut bottom = y + h - edge;
     if let Some(word) = &page.back {
         b.put(button(BACK, word).plate(Plate::Button).key(Action::Back), left, below, wide(word), bar);
@@ -260,7 +260,8 @@ fn start(mut b: Stage, page: &Page, room: &Room, theme: &Theme) -> Node {
     let rows = s.all.len().div_ceil(2) as f32;
     let most = room.h - after - if low { 2.0 * gap } else { 0.36 * room.h };
     let tall = (rows * (high.ceil() + gap.ceil() + 1.0)).min(most);
-    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (room.w - 4.0 * gap, tall), |_, n| n);
+    let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
+    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (room.w - 4.0 * gap, tall), dress);
     let (x, y) = ((room.w - wide) / 2.0, room.h - after - needed - if low { gap } else { 4.0 * gap });
     b.ornament(space().look("shade"), x - gap, y - gap, wide + 2.0 * gap, needed + 2.0 * gap);
     b.put(list, x, y, wide, needed);

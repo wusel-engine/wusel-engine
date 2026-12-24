@@ -155,10 +155,15 @@ pub fn poster(folder: &Path, german: bool) -> Result<Image, String> {
     Ok(art::sized(&art::crop(&first, Cut(296, 0, 450, 600)), 540, 720))
 }
 
-/// In the middle of a square, as signs are.
+/// In the middle of a square, as signs are; with light on it and a shade, for the game has them on
+/// buttons of their own and we have them on bare stone.
 fn arrow(i: &Image) -> Image {
-    let mut out = art::empty(14, 14);
-    art::put(&mut out, i, ((14 - i.w as i32) / 2, (14 - i.h as i32) / 2));
+    let mut shade = i.clone();
+    shade.rgba.chunks_exact_mut(4).for_each(|p| p[..3].fill(0));
+    let mut out = art::empty(13, 13);
+    let (x, y) = ((12 - i.w as i32) / 2, (12 - i.h as i32) / 2);
+    art::put(&mut out, &shade, (x + 1, y + 1));
+    art::put(&mut out, &art::lit(i, 1.9), (x, y));
     out
 }
 
@@ -278,7 +283,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     b.put(name, x + 8.0, y - 2.0, words - 16.0, high + 4.0);
 
     let line = b.low_line(bar);
-    let (left, right) = ((b.x + 24.0 * z).max(0.0), (b.x + (b.w - 24.0) * z).min(room.w));
+    // (a wide screen has room for more of the ivy)
+    let edge = 24.0 + ((b.w - 900.0) * 0.25).clamp(0.0, 34.0);
+    let (left, right) = ((b.x + edge * z).max(0.0), (b.x + (b.w - edge) * z).min(room.w));
     let (top, low) = ((b.y + (y + high + 8.0) * z).max(0.0), (b.y + (line - 5.0) * z).min(room.h));
 
     // back on the left, on with it on the right, where the game has them

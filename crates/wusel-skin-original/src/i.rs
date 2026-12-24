@@ -25,6 +25,10 @@ pub const THEME: &str = include_str!("i.theme");
 /// Those that are stretched, not cut.
 pub const STRETCHED: [&str; 1] = ["i.rock"];
 
+/// Of a board: left, top, right, below.
+const EDGES: (u32, u32, u32, u32) = (2, 2, 2, 2);
+/// Of the beams around a window.
+const BEAMS: (u32, u32, u32, u32) = (8, 9, 8, 7);
 /// Its start menu is so high, in its own pixels.
 const HIGH: f32 = 240.0;
 /// Of the rock that is repeated.
@@ -229,14 +233,14 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
     let planks = art::endless(&boards, Cut(0, 1, 80, 36), (16, 0));
     for (name, wood, by) in [("i.button", &plank, 0.86), ("i.row", &plank, 0.62), ("i.card", &planks, 0.7)] {
         let wood = art::lit(wood, by);
-        p.add(&format!("{name}-lit"), board_of(&art::lit(&wood, 1.3), false));
-        p.add(&format!("{name}-down"), board_of(&art::lit(&wood, 0.8), true));
-        p.add(name, board_of(&wood, false));
+        p.add_frame(&format!("{name}-lit"), board_of(&art::lit(&wood, 1.3), false), EDGES);
+        p.add_frame(&format!("{name}-down"), board_of(&art::lit(&wood, 0.8), true), EDGES);
+        p.add_frame(name, board_of(&wood, false), EDGES);
     }
     let green = get(999)?;
-    p.add("i.field", board_of(&art::tiled(&art::lit(&green, 0.6), 32, 16), true));
-    p.add("i.level", board_of(&art::tiled(&art::lit(&green, 1.9), 32, 16), false));
-    p.add("i.window", window(&get, &green)?);
+    p.add_frame("i.field", board_of(&art::tiled(&art::lit(&green, 0.6), 32, 16), true), EDGES);
+    p.add_frame("i.level", board_of(&art::tiled(&art::lit(&green, 1.9), 32, 16), false), EDGES);
+    p.add_frame("i.window", window(&get, &green)?, BEAMS);
     p.add("i.skull", art::crop(&get(660)?, Cut(46, 0, 52, 9)));
 
     // a hook in its box, and the box
@@ -301,7 +305,7 @@ fn party_frame(get: Get, face: usize) -> Result<Image, String> {
 /// One of its windows: green, with beams around it.
 fn window(get: Get, green: &Image) -> Result<Image, String> {
     const LONG: u32 = 64;
-    const EDGE: (u32, u32, u32, u32) = (8, 9, 8, 7);
+    const EDGE: (u32, u32, u32, u32) = BEAMS;
     let (w, h) = (EDGE.0 + LONG + EDGE.2, EDGE.1 + LONG + EDGE.3);
     let mut out = art::empty(w, h);
     // (darker than it was: there is more to read)
@@ -405,7 +409,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
 
     let edge = (8.0 * z).min(room.w * 0.04);
     let under = b.y + (top + nh) * z + if b.low { 6.0 } else { 20.0 };
-    let foot = if s.news.is_some() || s.party.is_some() { 24.0 } else { 0.0 } + if b.low { 8.0 } else { 16.0 };
+    let foot = if s.news.is_some() || s.party.is_some() { 34.0 } else { 0.0 } + if b.low { 8.0 } else { 16.0 };
     let whole = room.w - 2.0 * edge;
     let below = room.h - foot - under;
 
@@ -428,7 +432,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
             let word = label(&i.name).lines(1).centered().height(Len::Units(words - 6.0));
             board::acts(i, press(i.id, column(vec![what, word]).gap(2.0))).look("entry").width(Len::Units(cell))
         });
-        lines.push(row(kids.collect()).own(Align::Center));
+        lines.push(row(kids.collect()).gap(0.0).own(Align::Center));
     }
     let needed = rows as f32 * (sign + words + 14.0);
     let list = column(lines).gap(6.0).align(Align::Center, Align::Start);

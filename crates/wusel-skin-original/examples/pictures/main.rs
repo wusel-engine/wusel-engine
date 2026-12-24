@@ -71,6 +71,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("no files of {game:?}");
             continue;
         };
+        // (a renderer keeps the letters it has drawn, and each game has others under the same number)
+        s.r = Renderer::new(&s.gpu.device, FORMAT);
         let start = std::time::Instant::now();
         for (name, i) in desk::look(game, &folder, "en").pictures() {
             s.r.set(&s.gpu.device, &s.gpu.queue, id(&name), i.w, i.h, &i.rgba);
