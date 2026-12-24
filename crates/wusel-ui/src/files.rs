@@ -69,24 +69,30 @@ pub fn read(file: &[u8], screen: (u32, u32)) -> Result<Large, String> {
     Ok(crate::pixels::levels(w, h, &rgba, |w, h| is_too_large((w, h), screen)))
 }
 
-/// What is behind `page`, read here and now: for a thread that gets the first
-/// page ready before there is a window. Each goes to `Ui::give`.
+/// What is behind `page`, and what [`Skin::first`] names, read here and now: for
+/// a thread that gets the first page ready before there is a window. Each goes to
+/// `Ui::give`.
 pub fn behind(skin: &dyn Skin, page: &Page, screen: &Screen, hour: f32) -> Vec<(String, Large)> {
-    let names: Vec<String> = match skin.backdrop(page) {
+    let room = screen.room(skin.theme());
+    let mut names: Vec<String> = match skin.backdrop(page) {
         Backdrop::Picture(name) => vec![name],
         Backdrop::Scene(s) => {
-            let room = screen.room(skin.theme());
             let n = s.choose(&room).unwrap_or_else(|| s.nearest(room.screen));
             s.layouts.get(n).map(|l| l.files(dusk(hour)).into_iter().map(String::from).collect()).unwrap_or_default()
         }
         Backdrop::Live | Backdrop::Clear => Vec::new(),
     };
+    names.extend(skin.first(page, &room));
     if names.is_empty() {
         return Vec::new();
     }
     let size = (screen.w as u32, screen.h as u32);
-    let files = skin.files().into_iter().filter(|f| names.contains(&f.0));
-    files.filter_map(|(name, bytes)| Some((name, read(&bytes, size).ok()?))).collect()
+    let files: Vec<_> = skin.files().into_iter().filter(|f| names.contains(&f.0)).collect();
+    // all at the same time: they are few
+    std::thread::scope(|s| {
+        let all: Vec<_> = files.into_iter().map(|(name, bytes)| s.spawn(move || Some((name, read(&bytes, size).ok()?)))).collect();
+        all.into_iter().filter_map(|t| t.join().ok()?).collect()
+    })
 }
 
 struct Job {

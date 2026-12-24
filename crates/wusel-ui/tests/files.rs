@@ -7,13 +7,14 @@ use wusel_ui::{
     files::{self, Bytes, Change},
     node::id,
     page::Page,
-    screen::Screen,
+    screen::{Room, Screen},
     skin::{Backdrop, Go, Skin},
     text::Fonts,
     theme::Theme,
     ui::Ui,
 };
 
+/// The page "hall" builds its walls itself.
 struct Rooms(Theme, Vec<(String, Bytes)>);
 
 impl Skin for Rooms {
@@ -21,7 +22,10 @@ impl Skin for Rooms {
         &self.0
     }
     fn backdrop(&self, page: &Page) -> Backdrop {
-        Backdrop::Picture(page.kind.to_string())
+        if &*page.kind == "hall" { Backdrop::Live } else { Backdrop::Picture(page.kind.to_string()) }
+    }
+    fn first(&self, page: &Page, _: &Room) -> Vec<String> {
+        if &*page.kind == "hall" { vec!["wall".into(), "gate".into()] } else { Vec::new() }
     }
     fn go(&self, _: &str, _: &str) -> Go {
         Go::Cut
@@ -93,4 +97,17 @@ fn read_before_there_is_an_interface() {
     ui.open(Page::new("a", "harbour", "Harbour"));
     assert_eq!(shown(&mut ui, 0.0), [(id("harbour"), 255)]);
     assert!(!ui.large().1 && ui.large().0 > 640 * 360 * 4);
+}
+
+/// What a page needs at once is its backdrop and what the skin names.
+#[test]
+fn what_the_first_page_needs() {
+    let files = ["harbour", "wall", "gate", "attic"].map(|n| (n.to_string(), webp(64, 36)));
+    let skin = Rooms(Theme::default(), files.into());
+    let read = |kind: &str| {
+        let page = Page::new("a", kind, "");
+        files::behind(&skin, &page, &Screen::new(640.0, 360.0), 12.0).into_iter().map(|f| f.0).collect::<Vec<_>>()
+    };
+    assert_eq!(read("harbour"), ["harbour"]);
+    assert_eq!(read("hall"), ["wall", "gate"]);
 }

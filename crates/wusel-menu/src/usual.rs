@@ -79,6 +79,10 @@ impl Skin for Usual {
     fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
         self.0.files()
     }
+
+    fn first(&self, page: &Page, room: &Room) -> Vec<String> {
+        self.0.first(page, room)
+    }
 }
 
 // ---- nothing may be lost ----

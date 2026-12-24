@@ -127,6 +127,13 @@ pub trait Skin {
     fn files(&self) -> Vec<(String, Bytes)> {
         Vec::new()
     }
+
+    /// Names of `files` a page needs at once besides its backdrop, such as walls the skin
+    /// arranges itself. For the first page of the program: they are read before there is a
+    /// window.
+    fn first(&self, _page: &Page, _room: &Room) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A skin that is only data: a theme and pictures.
