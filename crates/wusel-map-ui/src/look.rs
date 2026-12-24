@@ -153,7 +153,8 @@ const NOT_OFFERED: [&str; 16] = [
 
 /// The world of Widelands a thing belongs to, if to one more than to the others.
 fn world_of(name: &str) -> Option<u8> {
-    if let Some((tree, _)) = wl::tree(name) {
+    // (with its age or without; the names do not always say where it grows)
+    if let Some(tree) = wl::tree(name).map(|t| t.0).or_else(|| wl::TREES.iter().position(|t| t.0 == name)) {
         return Some(wl::TREES[tree].1);
     }
     let of = [
@@ -522,6 +523,7 @@ mod tests {
         assert_eq!(count, wl::TREES.len() * wl::AGES.len() + wl::THINGS.len());
         let rocks = all.iter().find(|s| s.name == "mix:trees").unwrap();
         assert!(rocks.mix.iter().all(|m| world_of(&m.0[3..]) == Some(wl::WINTER)), "{rocks:?}");
+        assert_eq!((world_of("larch_summer"), world_of("larch_summer_old")), (Some(wl::WINTER), Some(wl::WINTER)));
         assert_eq!(world_of("winterland_rocks2"), Some(wl::WINTER));
         assert_eq!(world_of("standing_stone2_desert"), Some(wl::DESERT));
         assert_eq!(world_of("pebble1"), None);

@@ -30,6 +30,9 @@ fn colour(plan: &Plan, class: Class) -> i32 {
         // the mountains of its wasteland are black, and its winter has ice instead of deserts
         Class::Mountain if widelands && plan.landscape == 1 => 0x3A3C30,
         Class::Desert if widelands && plan.landscape == 2 => 0x8EC0E4,
+        // brown, both of them
+        Class::Mountain if plan.game() == Game::S1 => 0x8B5B3F,
+        Class::Desert if plan.game() == Game::S1 => 0xAB7F5B,
         Class::Sea => 0x10386C,
         Class::River => 0x3A84BC,
         Class::Beach => 0xD2BE78,

@@ -33,8 +33,15 @@ const LAST: u16 = 15;
 /// Largest amount of anything in the ground.
 pub const MOST: i32 = 31;
 
-/// Red, green, blue by number, for maps seen from far away.
+/// Red, green, blue by number, for maps seen from far away: about what one sees in the game.
 pub const COLOURS: [[u8; 3]; 16] = [
+    [3, 3, 163], [3, 7, 171], [7, 15, 179], [15, 27, 187],
+    [91, 143, 39], [75, 131, 27], [79, 123, 35], [103, 143, 43],
+    [163, 119, 87], [171, 127, 91], [183, 135, 99],
+    [155, 107, 75], [147, 99, 67], [139, 91, 63],
+    [211, 211, 215], [235, 235, 239],
+];
+16] = [
     [27, 47, 131], [31, 55, 139], [39, 63, 147], [47, 75, 159],
     [91, 143, 39], [75, 131, 27], [79, 123, 35], [103, 143, 43],
     [187, 159, 67], [207, 175, 75], [219, 187, 83],

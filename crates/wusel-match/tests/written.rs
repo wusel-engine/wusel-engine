@@ -11,7 +11,7 @@ use wusel_map::edit::Editor;
 use wusel_map::formats;
 use wusel_mapgen::Recipe;
 use wusel_match::ai::{self, Crew};
-use wusel_match::setup::{MapData, Setup, Tribe};
+use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish};
 use wusel_match::{GameId, Match, Rulebook, files};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::loopback::{Endpoint, Hub};
@@ -207,7 +207,11 @@ fn a_world_without_castles() {
     let path = file(e.doc(), "drawn");
     let map = MapData::open(GameId::S1, &path).unwrap();
     let mut s = Setup::for_map(&map, "Drawn", "Host", files::installed()).unwrap();
-    assert_eq!(fill(&mut s), 2);
+    // (computer players would choose at once)
+    for local in 0..2 {
+        s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
+        s.apply(0, Wish::Tribe { local, tribe: Some(Tribe { game: GameId::S1, number: 0 }) });
+    }
     let mut m = s.begin(&map, Some(&path), &book, 5).unwrap();
     assert_eq!((m.players(), at_home(&m)), (2, 0));
     for player in 1..=2 {
