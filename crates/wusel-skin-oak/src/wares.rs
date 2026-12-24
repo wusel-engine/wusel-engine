@@ -484,16 +484,31 @@ const CONTROL: f32 = 400.0;
 
 /// The settings as planks, each with what it does below its name where there
 /// is room (`w`: of the board), and how high each of them is, if that is known.
-/// Also how many lines are left to tell, at most.
-pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
-    let control = all.iter().map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
+/// Also how many lines are left to tell, at most. `said`: what stands on the
+/// board beside them.
+pub fn settings(all: &[Entry], w: f32, roomy: bool, room: &Room, said: &str) -> (Vec<(Node, f32)>, u16) {
+    let finger = room.finger;
+    // a question whose answers are explained there: all of them side by side
+    let asked = |e: &Entry| match &e.value {
+        Value::Choice { names, at } if !e.help.is_empty() && said.contains(&*e.help) => {
+            let k = Pick { id: e.id, name: e.name.clone(), names: names.clone(), at: *at, help: "".into(), tabs: false, key: None };
+            (beside_w(&k, room) <= w).then_some(k)
+        }
+        _ => None,
+    };
+    let control = all.iter().filter(|e| asked(e).is_none()).map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
     let words = w - 52.0 - control - 24.0 - 46.0;
     let roomy = roomy && words > 420.0;
     let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
     let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
     let mut left = 0;
     let mut plank = |e: &Entry| {
-        if !roomy || e.help.is_empty() || matches!(e.value, Value::Head) {
+        if let Some(k) = asked(e) {
+            return (pick(&k, true).off(e.off), finger.max(64.0) + 62.0);
+        }
+        let plain = Entry { help: if said.contains(&*e.help) { "".into() } else { e.help.clone() }, ..e.clone() };
+        let e = &plain;
+        if !roomy || matches!(e.value, Value::Head) {
             left = left.max(if e.help.is_empty() { 0 } else { Hand::Told.lines_of(&e.help, 28.0, w * 0.7) });
             return (skin::entry(e), f32::MAX);
         }
@@ -505,8 +520,11 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
             _ => (begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
         left = left.max(if rest.is_empty() { 0 } else { Hand::Told.lines_of(rest, 28.0, w * 0.7) });
-        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 52.0 + 33.0 * f32::from(lines(&help).min(2)) };
-        let mut kids = vec![column(vec![label(&e.name).lines(2), note(&help).lines(2)]).gap(0.0).wide()];
+        let told = if help.is_empty() { 0 } else { lines(&help).min(2) };
+        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 52.0 + 33.0 * f32::from(told) };
+        let mut names = vec![label(&e.name).lines(2)];
+        names.extend((told > 0).then(|| note(&help).lines(2)));
+        let mut kids = vec![column(names).gap(0.0).wide()];
         if e.changed {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
         }
@@ -559,7 +577,7 @@ pub fn search(b: &Body) -> Option<Node> {
 
 /// How high a text is that may have paragraphs, in this width.
 pub fn text_h(text: &str, w: f32) -> f32 {
-    text.split('\n').map(|l| Hand::Told.lines_of(l, 26.0, w)).sum::<u16>() as f32 * 37.0
+    text.split('\n').map(|l| Hand::Told.lines_of(l, 26.0, w).max(1)).sum::<u16>() as f32 * 37.0
 }
 
 /// How high a title is.

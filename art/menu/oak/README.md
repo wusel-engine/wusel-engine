@@ -12,7 +12,7 @@ The letters of the name on the beam are Vollkorn (SIL Open Font License 1.1, `cr
 | File | What |
 |---|---|
 | `kit.py` | Camera, light, materials (wood, paint that comes off, iron, gold), and shapes: beams, planks, turned things, ropes, chains, the lantern, settlers |
-| `things.py` | Boards, frames, the three toys (ship, house, shield with laurel), ground, stones, pigeon, the house that is being built, the valley |
+| `things.py` | Boards, frames, iron shoes for the ends of beams, the three toys (ship, house, shield with laurel), ground, stones, pigeon, the house that is being built, the valley |
 | `icons.py` | The signs of the pages as drawings; `python3 icons.py render/emblems.json` writes their outlines |
 | `pieces.py` | Every piece with its size, its edges and the room for its shadow |
 | `letters.py` | The name of the engine: gilded letters cut into a beam, the last one half done |

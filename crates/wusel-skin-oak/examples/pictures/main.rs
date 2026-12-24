@@ -4,7 +4,7 @@
 //! written; without a filter that is every page, size and language, with a
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
 //! `menu-…` those of the menu with its made-up world, `empty-…` with nearly
-//! nothing in it, `room-…` a match with
+//! nothing in it, `first-…` the first day, `room-…` a match with
 //! guests, `party-…` so many people here and so many machines elsewhere.
 //! `LIVE=<file.png>` is shown behind the boards as if it were a match, instead of our own land;
 //! `HOUR=21` is the time of day; `PIECES=<folder>` takes newer pictures of the
@@ -161,7 +161,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         }
                     }
                 }
-                let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]).chain(["free", "people"].map(|k| ("room", k)));
+                let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]).chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
                     // that one opens only from within another page
@@ -171,6 +171,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let content = match world {
                         "menu" => sample::full(),
                         "empty" => sample::empty(),
+                        "first" => sample::first("found"),
                         _ => sample::room_world(),
                     };
                     let skin = s.skin();

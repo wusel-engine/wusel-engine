@@ -6,9 +6,12 @@
 //! for this moment is chosen, and how far he has walked.
 
 use crate::pieces::{self, Piece, piece};
-use std::{collections::HashMap, sync::OnceLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::OnceLock,
+};
 use wusel_ui::{
-    draw::{Cmd, Color, List, Pic, Shape, WHITE, mixed},
+    draw::{Cmd, Color, List, Pic, Shape, State, WHITE, mixed},
     geom::Rect,
     node::id,
     scene,
@@ -60,6 +63,43 @@ pub fn evening(name: &str) -> Color {
         "ground" => [112, 104, 116, 255],
         _ => [150, 122, 124, 255],
     }
+}
+
+/// Wood that cannot be pressed is not half transparent: it is darker, and only
+/// what is on it fades. `off`: how the toolkit fades it.
+fn solid(list: &mut List, off: f32) {
+    let faint = State { alpha: off, ..State::default() };
+    if !list.cmds.contains(&Cmd::Push(faint)) {
+        return;
+    }
+    let (mut within, mut out) = (Vec::new(), Vec::with_capacity(list.cmds.len() + 16));
+    for mut c in std::mem::take(&mut list.cmds) {
+        match &c {
+            Cmd::Push(s) => within.push(*s == faint),
+            Cmd::Pop => _ = within.pop(),
+            _ => {}
+        }
+        let wood = match &mut c {
+            Cmd::Nine { pic, tint, .. } if long().contains_key(pic) => Some(tint),
+            Cmd::Picture { pic, tint, .. } if boards().contains(pic) => Some(tint),
+            _ => None,
+        };
+        if let (Some(tint), Some(true)) = (wood, within.last()) {
+            (0..3).for_each(|n| tint[n] = (u16::from(tint[n]) * u16::from(DULL[n]) / 255) as u8);
+            out.extend([Cmd::Pop, c, Cmd::Push(faint)]);
+        } else {
+            out.push(c);
+        }
+    }
+    list.cmds = out;
+}
+
+/// Wood that nobody can press.
+const DULL: Color = [186, 180, 176, 255];
+
+fn boards() -> &'static HashSet<Pic> {
+    static ALL: OnceLock<HashSet<Pic>> = OnceLock::new();
+    ALL.get_or_init(|| BOARDS.iter().map(|b| id(&pieces::picture(b))).collect())
 }
 
 /// The toolkit cuts a part out of the wood of a board. One that is longer than
@@ -277,8 +317,8 @@ fn covering(at: Rect) -> Rect {
 }
 
 /// The answer: seconds until something changes. `seen`: how much of a match is
-/// to be seen behind the pages, 0 to 1.
-pub fn go_on(list: &mut List, now: f64, calm: bool, seen: f32) -> f64 {
+/// to be seen behind the pages, 0 to 1. `off`: how what cannot be pressed fades.
+pub fn go_on(list: &mut List, now: f64, calm: bool, seen: f32, off: f32) -> f64 {
     let late = scene::dusk(list.hour);
     let land = land(list).filter(|_| seen < 1.0);
     let clear = if land.is_some() { LESS + (1.0 - LESS) * seen } else { 1.0 };
@@ -360,6 +400,7 @@ pub fn go_on(list: &mut List, now: f64, calm: bool, seen: f32) -> f64 {
             }
         }
     }
+    solid(list, off);
     join(list);
     next
 }
@@ -495,7 +536,7 @@ mod tests {
         let mut l = List { hour: 12.0, ..List::default() };
         l.picture(id(LOW), at, 0.0, WHITE);
         l.picture(id("oak.frame"), at, 2.0 * UNITS, WHITE);
-        go_on(&mut l, 0.0, true, 1.0);
+        go_on(&mut l, 0.0, true, 1.0, 0.5);
         let room = 2.0 * piece("frame").unwrap().room;
         let top = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, .. } = c { Some(at.y) } else { None }).fold(f32::MAX, f32::min);
         assert_eq!(top, 40.0 - room);
@@ -517,16 +558,16 @@ mod tests {
         let mut l = List::default();
         l.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
         l.hour = 12.0;
-        go_on(&mut l, 0.0, true, 1.0);
+        go_on(&mut l, 0.0, true, 1.0, 0.5);
         assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: DAY, .. }), Cmd::Picture { tint: WHITE, .. }]));
         let mut b = List { hour: 12.0, ..List::default() };
         b.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
         b.picture(id("oak.frame"), Rect::new(0.0, 100.0, 800.0, 600.0), 0.0, WHITE);
-        go_on(&mut b, 0.0, true, 1.0);
+        go_on(&mut b, 0.0, true, 1.0, 0.5);
         assert!(matches!(b.cmds[0], Cmd::Shape(Shape { fill, .. }) if fill[3] == DAY[3] + CALM));
         l.cmds.remove(0);
         l.hour = 22.0;
-        go_on(&mut l, 0.0, true, 1.0);
+        go_on(&mut l, 0.0, true, 1.0, 0.5);
         assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: NIGHT, .. }), Cmd::Picture { tint: [150, 122, 124, 255], .. }]), "{:?}", l.cmds);
     }
 
@@ -544,9 +585,9 @@ mod tests {
         let own = |l: &List| l.cmds.iter().filter(|c| matches!(c, Cmd::Picture { pic, .. } if *pic == id(LAND))).count();
         let dark = |l: &List| l.cmds.iter().find_map(|c| if let Cmd::Shape(s) = c { Some(s.fill[3]) } else { None }).unwrap();
         let (mut none, mut half, mut all) = (page(), page(), page());
-        go_on(&mut none, 0.0, true, 0.0);
-        go_on(&mut half, 0.0, true, 0.5);
-        go_on(&mut all, 0.0, true, 1.0);
+        go_on(&mut none, 0.0, true, 0.0, 0.5);
+        go_on(&mut half, 0.0, true, 0.5, 0.5);
+        go_on(&mut all, 0.0, true, 1.0, 0.5);
         assert_eq!((own(&none), own(&half), own(&all)), (1, 1, 0));
         assert!(dark(&none) < dark(&half) && dark(&half) < dark(&all) && dark(&all) == DAY[3]);
         // the lowest of all, and not pressed together on a wide screen
@@ -565,9 +606,23 @@ mod tests {
             l
         };
         let (mut a, mut b, mut c) = (list(), list(), list());
-        assert_eq!((go_on(&mut a, 3.0, true, 1.0), go_on(&mut b, 9.0, true, 1.0)), (f64::INFINITY, f64::INFINITY));
-        assert!(go_on(&mut c, 3.0, false, 1.0) < 0.1);
+        assert_eq!((go_on(&mut a, 3.0, true, 1.0, 0.5), go_on(&mut b, 9.0, true, 1.0, 0.5)), (f64::INFINITY, f64::INFINITY));
+        assert!(go_on(&mut c, 3.0, false, 1.0, 0.5) < 0.1);
         let at = |l: &List| l.cmds.iter().find_map(|c| if let Cmd::Picture { at, .. } = c { Some(*at) } else { None });
         assert!(at(&a) == at(&b) && at(&a) != at(&c));
+    }
+
+    /// A board that cannot be pressed stays solid, whatever is on it fades.
+    #[test]
+    fn faint_boards_are_wood() {
+        let mut l = List::default();
+        l.push(State { alpha: 0.5, ..State::default() });
+        l.cmds.push(Cmd::Nine { pic: id(&pieces::picture("new-1")), at: Rect::new(0.0, 0.0, 900.0, 64.0), edge: Sides::all(8.0), scale: 1.0, tint: WHITE, tile: Tile::default() });
+        l.picture(id("oak.lantern"), Rect::new(0.0, 0.0, 10.0, 10.0), 0.0, WHITE);
+        l.pop();
+        solid(&mut l, 0.5);
+        let alphas: Vec<f32> = l.cmds.iter().filter_map(|c| if let Cmd::Push(s) = c { Some(s.alpha) } else { None }).collect();
+        assert!(matches!(l.cmds[1], Cmd::Pop) && matches!(l.cmds[2], Cmd::Nine { tint, .. } if tint[0] < 200 && tint[3] == 255), "{:?}", l.cmds);
+        assert_eq!((alphas, l.cmds.len()), (vec![0.5, 0.5], 6));
     }
 }

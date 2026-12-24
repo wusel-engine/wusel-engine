@@ -25,7 +25,7 @@ use wusel_ui::{
     node::{Id, id},
     screen::Screen,
     skin::Skin,
-    ui::{Event, Ui},
+    ui::{Event, Ui, What},
 };
 
 pub struct Desk {
@@ -93,6 +93,14 @@ impl Desk {
             d.frame()
         };
         (0..(seconds * 20.0).ceil() as usize).flat_map(|_| more(self)).collect()
+    }
+
+    /// Somebody has done that with this control.
+    pub fn say(&mut self, name: &str, what: What) {
+        let page = self.ui.page();
+        self.menu.event(&mut self.ui, &Event { seat: 0, page, id: name.into(), index: 0, what });
+        self.client.serve(&mut self.menu, &mut self.ui);
+        self.wait(0.2);
     }
 
     pub fn plug_pad(&mut self, n: u64) {

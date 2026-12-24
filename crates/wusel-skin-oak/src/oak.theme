@@ -14,7 +14,8 @@ ring_gap = 0
 ring_color = ffcf5a
 ring_edge = 3a1c08d8
 lift = 0
-off = 0.5
+# (the boards themselves stay solid, only darker: life.rs)
+off = 0.62
 accent = 8a2a18
 good = 2c5a26
 warn = 8a2a18
@@ -213,10 +214,10 @@ knob.ink = 26120a
 rail.picture = oak.groove
 switch.picture = oak.switch
 switch.frames = 6
-switch.w = 98
-switch.h = 52
+switch.w = 90
+switch.h = 48
 grip.picture = oak.grip
-grip.repeat = y
+grip.repeat = both
 
 focus.fill = none
 focus.ink = none

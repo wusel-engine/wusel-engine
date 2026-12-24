@@ -39,7 +39,8 @@ pub fn trade(kind: &str) -> Trade {
         "numbers" => ("numbers", HOUSE),
         "controls" => ("controls", HOUSE),
         "minds" | "mind" => ("minds", ARMS),
-        "files" | "welcome" => ("files", HOUSE),
+        "files" => ("files", HOUSE),
+        "welcome" => ("thanks", HOUSE),
         "saves" => ("load", SHIP),
         "replays" => ("replays", SHIP),
         "credits" => ("thanks", HOUSE),
@@ -641,11 +642,15 @@ impl<'a> Maker<'a> {
         let single = !s.spread || alone || broad;
         let list_left = (told && story_right) || set || table;
         // many kinds of settings hang on two ropes at the side
+        let said = parts.iter().find_map(|p| if let Body::Story { text, .. } = &p.body { Some(&**text) } else { None }).unwrap_or("");
         let ladder = set && !single && !s.side && self.tabs().is_some_and(|t| t.1.names.len() > 3);
         let fold: f32 = if single {
             1.0
         } else if ladder {
             (400.0 / s.w).max(0.24)
+        } else if set && told && !s.side {
+            // (what is asked needs more room than what is told)
+            0.37
         } else if set || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
         } else if table {
@@ -771,7 +776,7 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
+                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room, said);
                     most_told = told;
                     let high = all.iter().map(|p| p.1 + 2.0).sum();
                     right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), low(4.0), 5.0, 0) });
@@ -802,8 +807,11 @@ impl<'a> Maker<'a> {
                     let need = text_h(text, w - 2.0 * INSET);
                     let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else { 130.0 }) + 12.0;
                     // on the left the toy of the board stands below it
-                    let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
-                    let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
+                    // (also below a longer text, if there is room for both)
+                    let whole = words.max(title_h(title, w - 2.0 * INSET) + need + 28.0);
+                    let short = pic.is_none() && !right_here && (need <= 130.0 || set && main && whole + 330.0 < s.h);
+                    let grows = if short { 0.0 } else { 2.0 };
+                    let least = if short { whole } else { words + if pic.is_some() && !right_here { 170.0 } else { 0.0 } };
                     // below a ladder there is hardly room: the picture beside the
                     // words, and buttons go first. It may still be in the making:
                     // nothing moves when it comes

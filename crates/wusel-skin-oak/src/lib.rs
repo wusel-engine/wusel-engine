@@ -79,7 +79,9 @@ impl Oak {
             let Some(p) = pieces::of(&look.picture) else { continue };
             // both ends of a board keep their nails; of a long one comes only a part
             (look.edges, look.edge_scale, look.shadow) = (Some(p.sides()), 1.0 / p.scale, p.room);
-            look.repeat = "x".into();
+            if look.repeat.is_empty() {
+                look.repeat = "x".into();
+            }
             look.evening = Some(life::evening(p.name));
         }
         if let Some(p) = pieces::of(&theme.ring_picture) {
@@ -140,7 +142,7 @@ impl Skin for Oak {
 
     /// The settlers at their work.
     fn alive(&self, list: &mut List, now: f64, calm: bool) -> f64 {
-        life::go_on(list, now, calm, self.told.take().unwrap_or(1.0))
+        life::go_on(list, now, calm, self.told.take().unwrap_or(1.0), self.theme.off)
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
