@@ -12,9 +12,9 @@ const S2: [&str; 11] =
      "read_me"];
 
 /// The same of The Settlers III, from `wusel-play-s3`.
-const S3: [&str; 27] = [
+const S3: [&str; 28] = [
     "select_kind", "select_near", "straight", "patrol", "wounded", "keep_group",
-    "last_place", "bar", "louder", "quieter", "skip_minute", "settings", "panel_small",
+    "last_place", "next_place", "bar", "louder", "quieter", "skip_minute", "settings", "panel_small",
     "panel_medium", "panel_large", "build_resources", "build_food", "build_military", "build_others",
     "stock", "tools", "shares", "transport", "population", "professions",
     "soldiers", "production",
