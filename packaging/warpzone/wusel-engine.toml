@@ -4,6 +4,7 @@ id = "wusel-engine"
 name = "Wusel Engine"
 # (one game: the one whose files the launcher looks for)
 plays = "The Settlers IV"
+homepage = "https://github.com/wusel-engine/wusel-engine"
 accent = "#b45309"
 motif = "castle"
 tier = 3
