@@ -73,7 +73,7 @@ impl Match {
         match &self.part {
             Part::S4(g) => !g.enemies(a, b),
             Part::S2(g) => g.is_ally(a - 1, b - 1),
-            Part::S3(g) => g.read().same_team(a - 1, b - 1),
+            Part::S3(g) => g.read().is_some_and(|r| r.same_team(a - 1, b - 1)),
             Part::Wl(g) => {
                 let team = |p: u8| g.players[usize::from(p)].team;
                 a == b || team(a) != 0 && team(a) == team(b)
