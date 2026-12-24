@@ -9,6 +9,7 @@ no pictures from elsewhere, no textures from files. Own work, GPL-3.0-or-later o
 | `roman.py`, `viking.py`, `egyptian.py`, `mayan.py`, `trojan.py`, `asian.py` | one people each: materials, gate, hall, reliefs, the wall of the other pages. The ground plan is the same for all of them, so that every name lies at the same place |
 | `pieces.py` | puts together what is rendered: `blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]`. Kinds: `gate`, `hall`, `painted`, `room`, `sheet`, `cloths`, `crew`, `medals` |
 | `pack.py` | trims the finished pictures, writes the WebP files of the crate and a table of places: `python3 pack.py FOLDER TRIBE… medals` (Python with Pillow) |
+| `kin.py` | the plates and cloths of a people who cut their stones like the Romans: the Roman pictures in its own colours, without Blender: `python3 kin.py FOLDER egyptian mayan trojan asian` |
 | `marks.py` | the signs on the stones (`marks.webp`), drawn without Blender |
 
 Settlers, ships and houses come from `art/people/` and `art/buildings/`.
@@ -16,8 +17,9 @@ Settlers, ships and houses come from `art/people/` and `art/buildings/`.
 ## Making all of it again
 
 Blender 4.5, only its processor renderer (three threads: 2 to 25 minutes a picture). For each
-people the kinds `gate hall painted room` with 8 samples, `sheet cloths crew` with 6, all at a
-scale of 133 %; for the Romans also `medals`. The pictures go to one folder as
+people the kinds `gate hall painted room` with 5 to 8 samples and `crew` with 4 to 6, for the Romans
+and the Vikings also `sheet cloths` (the others get theirs from `kin.py`), for the Romans `medals`,
+all at a scale of 133 %. The pictures go to one folder as
 `TRIBE-KIND.png` (`painted` makes three), then `pack.py` reads that folder. Finally run
 `cargo test -p wusel-skin-stone`: it finds missing pieces.
 
