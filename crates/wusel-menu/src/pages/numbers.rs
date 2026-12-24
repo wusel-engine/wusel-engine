@@ -188,7 +188,7 @@ impl Menu {
             let make = |(s, changed, _): &(&Stat, BTreeSet<&str>, bool)| Item {
                 note: if changed.is_empty() { self.t(kind(s.subject)) } else { self.tw("changed-count", &[("n", &changed.len().to_string())]) }.into(),
                 sign: (!changed.is_empty()).then_some(Sign::Star),
-                pic: self.pic(Picture::Subject(n.tag.clone(), s.subject, s.of.clone())),
+                pic: self.pic(Picture::Subject(n.tag.clone(), tribe, s.subject, s.of.clone())),
                 ..Item::new(self.id(&Menu::row_of(s)), &self.subject_name(n, s))
             };
             rows.iter().filter(fits).map(make).collect()

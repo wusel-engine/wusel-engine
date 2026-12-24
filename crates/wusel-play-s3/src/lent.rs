@@ -22,7 +22,7 @@ pub fn group(thing: Thing) -> Group {
 
 /// `looks`: by their numbers. The first one has a picture of everything.
 pub fn lender(looks: Vec<Arc<dyn Look>>) -> Lender {
-    Box::new(move |number, thing, width, height| {
+    Arc::new(move |number, thing, width, height| {
         let own = looks.get(number as usize).into_iter().chain(looks.first());
         own.filter_map(|look| picture(&**look, thing, width, height)).next()
     })

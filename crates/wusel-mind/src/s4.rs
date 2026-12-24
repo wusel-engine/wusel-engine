@@ -83,6 +83,11 @@ pub struct Body {
 
 /// Buildings of Settlers IV behind a name; two for the drink of a tribe, farm and brewery.
 fn types(thing: &Thing, tribe: u8) -> Vec<u16> {
+    if thing.s4 == S4_DRINK
+        && let Some(f) = wusel_game::folk::get(tribe)
+    {
+        return f.brewing.clone();
+    }
     match (thing.s4, tribe) {
         (0, _) => Vec::new(),
         (S4_DRINK, 0) => vec![35],
@@ -154,15 +159,15 @@ impl Body {
         let Some(own) = self.own(g) else { return };
         let me = usize::from(self.player);
         let squares = &g.ai.res;
-        self.land = squares.sq.iter().map(|s| u32::from(s.owner[me])).sum();
+        self.land = squares.sq.iter().map(|s| u32::from(s.owned_by(me))).sum();
         if self.memory.land_at_start == 0 {
             self.memory.land_at_start = self.land;
         }
         self.land_of_others.clear();
         for (i, s) in (0i32..).zip(&squares.sq) {
             if self.sees_all || own.has_seen(g, (i % squares.w, i / squares.w)) {
-                for (p, n) in (0u8..).zip(&s.owner).skip(1).filter(|(p, n)| **n > 0 && g.enemies(self.player, *p)) {
-                    *self.land_of_others.entry(p).or_default() += u32::from(*n);
+                for &(p, n) in s.owners.iter().filter(|o| g.enemies(self.player, o.0)) {
+                    *self.land_of_others.entry(p).or_default() += u32::from(n);
                 }
             }
         }
@@ -339,7 +344,7 @@ impl Body {
                 let me = usize::from(self.player);
                 let resource = [0, 1, 2, 3, 4, 6, 7][kind];
                 let area = u32::from(256u16);
-                let sum: u32 = g.ai.res.sq.iter().map(|s| u32::from(s.res[resource]) * u32::from(s.owner[me]).min(area) / area).sum();
+                let sum: u32 = g.ai.res.sq.iter().map(|s| u32::from(s.res[resource]) * u32::from(s.owned_by(me)).min(area) / area).sum();
                 sum.into()
             }
             Ask::Idle => c.settlers(CARRIER).into(),

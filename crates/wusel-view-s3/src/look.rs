@@ -45,6 +45,7 @@
 
 pub use wusel_drawings::Kind as Own;
 pub use wusel_drawings::small::{LANDS as BLOW_LANDS, Spell as Miracle};
+use std::sync::Arc;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, Landscape, People, Settler};
 use wusel_formats_s3::map::types::Resource;
 
@@ -695,8 +696,9 @@ pub trait Look: Send + Sync {
 }
 
 /// The looks a view may use and in which order, for each [`Group`] separately.
+#[derive(Clone)]
 pub struct Looks {
-    looks: Vec<Box<dyn Look>>,
+    looks: Vec<Arc<dyn Look>>,
     order: [Vec<usize>; Group::ALL.len()],
 }
 
@@ -705,14 +707,25 @@ impl Looks {
     /// [`crate::s3look::S3Look`], which has an answer to every question.
     pub fn new(looks: Vec<Box<dyn Look>>) -> Self {
         let all: Vec<usize> = (0..looks.len()).collect();
+        let looks = looks.into_iter().map(Arc::from).collect();
         Self { looks, order: std::array::from_fn(|_| all.clone()) }
     }
 
     /// Adds a look that is asked only where a player ([`Lent`]) or [`Self::prefer`] says so,
     /// and returns its number.
     pub fn add(&mut self, look: Box<dyn Look>) -> usize {
+        self.share(look.into())
+    }
+
+    /// The same for one that others use, too.
+    pub fn share(&mut self, look: Arc<dyn Look>) -> usize {
         self.looks.push(look);
         self.looks.len() - 1
+    }
+
+    /// Everybody is asked in the same order.
+    pub fn is_like(&self, other: &Looks) -> bool {
+        self.order == other.order
     }
 
     pub fn len(&self) -> usize {
@@ -725,6 +738,10 @@ impl Looks {
 
     pub fn get(&self, look: usize) -> &dyn Look {
         &*self.looks[look]
+    }
+
+    pub(crate) fn all(&self) -> &[Arc<dyn Look>] {
+        &self.looks
     }
 
     /// Asks `look` first for things of this group, then the others as before.

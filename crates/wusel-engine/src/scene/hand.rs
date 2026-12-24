@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use winit::keyboard::KeyCode;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Command;
 use wusel_game::grid::Pos;
 use wusel_game::orders::mv;
@@ -58,7 +58,7 @@ impl Scene {
     // ---- who is selected ----
 
     /// Select these (nobody: the panel closes).
-    fn set_selection(&mut self, ids: Vec<u16>) {
+    fn set_selection(&mut self, ids: Vec<Id>) {
         if ids.is_empty() {
             self.clear_selection();
             self.ui.close_context();
@@ -70,7 +70,7 @@ impl Scene {
     }
 
     /// All of the player's own who can be selected.
-    fn own_units(&self) -> Vec<(u16, Sort)> {
+    fn own_units(&self) -> Vec<(Id, Sort)> {
         let g = self.session.game();
         let p = self.player;
         let known = g.mil.units.keys().chain(g.veh.ids.keys()).chain(g.specialists.units.keys()).chain(g.dark.kopters.keys()).copied();
@@ -78,7 +78,7 @@ impl Scene {
         let idle = g.entities.iter().filter(|e| {
             e.owner == p && matches!(&e.kind, Kind::Settler(s) if wusel_game::specialists::is_specialist(s.stype))
         });
-        let mut ids: Vec<u16> = known.chain(idle.map(|e| e.id)).collect();
+        let mut ids: Vec<Id> = known.chain(idle.map(|e| e.id)).collect();
         ids.sort_unstable();
         ids.dedup();
         ids.into_iter().filter_map(|id| Some((id, sort_of(g, p, id)?))).collect()
@@ -91,9 +91,9 @@ impl Scene {
     }
 
     /// The player's own under a point of the picture.
-    fn unit_at(&self, px: f32, py: f32, w: u32, h: u32) -> Option<(u16, Sort)> {
+    fn unit_at(&self, px: f32, py: f32, w: u32, h: u32) -> Option<(Id, Sort)> {
         let zoom = self.camera.zoom.max(0.5);
-        let hit = |(id, sort): (u16, Sort)| {
+        let hit = |(id, sort): (Id, Sort)| {
             let sp = self.unit_screen(id, w, h)?;
             let d = (sp[0] - px).powi(2) + (sp[1] - py).powi(2);
             let r = match sort {
@@ -130,14 +130,14 @@ impl Scene {
     }
 
     /// Those of one kind around one of them on the same land, the nearest first.
-    fn alike(&self, id: u16, sort: Sort, reach: i32, limit: usize) -> Vec<u16> {
+    fn alike(&self, id: Id, sort: Sort, reach: i32, limit: usize) -> Vec<Id> {
         let g = self.session.game();
-        let place = |id: u16| {
+        let place = |id: Id| {
             let at = g.entities.get(id).map_or(Pos::new(0, 0), |e| e.pos);
             (at, g.tiling.as_ref().map_or(0, |t| t.sector(&g.world, at)))
         };
         let (middle, land) = place(id);
-        let mut all: Vec<(i32, u16)> = self
+        let mut all: Vec<(i32, Id)> = self
             .own_units()
             .into_iter()
             .filter(|&(_, s)| s == sort)
@@ -195,7 +195,7 @@ impl Scene {
     }
 
     /// The living members of control group `n`.
-    fn group(&self, n: u8) -> Vec<u16> {
+    fn group(&self, n: u8) -> Vec<Id> {
         let g = self.session.game();
         let player = self.player;
         let of = g.mil.players.get(usize::from(player).saturating_sub(1));
@@ -309,9 +309,9 @@ impl Scene {
     }
 
     /// The nearest building around a click that `from` can send goods to.
-    fn trade_target_at(&self, from: u16, at: Pos) -> Option<u16> {
+    fn trade_target_at(&self, from: Id, at: Pos) -> Option<Id> {
         let g = self.session.game();
-        let fits = |id: u16| g.trade_possible(from, id);
+        let fits = |id: Id| g.trade_possible(from, id);
         let near = || {
             let all = g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Building(_)) && e.pos.dist(at) <= TRADE_REACH);
             all.filter(|e| fits(e.id)).min_by_key(|e| (e.pos.dist(at), e.id)).map(|e| e.id)
@@ -355,7 +355,7 @@ impl Scene {
     fn cast(&mut self, at: Pos) {
         let g = self.session.game();
         let of = |stype: u16| {
-            let mut ids: Vec<(i32, u16)> = Vec::new();
+            let mut ids: Vec<(i32, Id)> = Vec::new();
             for &id in &self.mil.selected {
                 if g.entities.settler(id).is_some_and(|s| s.stype == stype) {
                     ids.push((g.entities.get(id).map_or(0, |e| e.pos.dist(at)), id));
@@ -391,7 +391,7 @@ impl Scene {
         true
     }
 
-    fn orders(&self, kind: SelKind, ids: Vec<u16>, to: Pos, held: Mods) -> Vec<Command> {
+    fn orders(&self, kind: SelKind, ids: Vec<Id>, to: Pos, held: Mods) -> Vec<Command> {
         let g = self.session.game();
         let player = self.player;
         // own manakopter under the click: board it (soldiers, shamans)
@@ -402,7 +402,7 @@ impl Scene {
             }
         }
         // own ferry under the click: board it
-        let is_ship = |id: &u16| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
+        let is_ship = |id: &Id| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
         if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
             let ferry = self.entity_near(to, 2, |e| {
                 e.owner == player && matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
@@ -416,11 +416,11 @@ impl Scene {
                 let enemy = self.entity_near(to, 2, |e| {
                     g.enemies(player, e.owner) && self.mil.fog_at(e.pos) < 3 && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
                 });
-                let fights = |id: &u16| {
+                let fights = |id: &Id| {
                     let armed = g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_armed(v.vtype));
                     armed && enemy.is_some() && !held.alt
                 };
-                let (armed, other): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(fights);
+                let (armed, other): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(fights);
                 let mut all = Vec::new();
                 if !armed.is_empty() {
                     all.push(Command::VehicleAttack { player, ids: armed, at: to });
@@ -434,8 +434,8 @@ impl Scene {
             SelKind::Specialists if held.alt => vec![Command::MoveUnits { player, ids, to, flags: mv::FORCED }],
             SelKind::Specialists => {
                 // dark gardeners take Dark Tribe work orders
-                let dark = |id: &u16| g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER);
-                let (dark, ids): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(dark);
+                let dark = |id: &Id| g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER);
+                let (dark, ids): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(dark);
                 let mut all = Vec::new();
                 if !ids.is_empty() {
                     all.push(Command::MoveSpecialists { player, ids, to });
@@ -458,7 +458,7 @@ impl Scene {
     pub fn stop_vehicles(&mut self) {
         let player = self.player;
         let g = self.session.game();
-        let ids: Vec<u16> = self.mil.selected.iter().copied().filter(|&id| g.entities.vehicle(id).is_some()).collect();
+        let ids: Vec<Id> = self.mil.selected.iter().copied().filter(|&id| g.entities.vehicle(id).is_some()).collect();
         if !ids.is_empty() {
             self.player_command(Command::StopVehicles { player, ids });
         }
@@ -492,6 +492,7 @@ impl Scene {
             KeyCode::KeyG => self.stop_vehicles(),
             // (F7 alone is the original's key for the clock)
             KeyCode::F7 if held.shift && crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
+            KeyCode::F12 if held.shift && crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
             KeyCode::F7 => {
                 // (a countdown stays)
                 let clock = &mut self.ui.script.clock;

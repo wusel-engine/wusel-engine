@@ -112,6 +112,7 @@ impl Home {
     pub(super) fn saves_changed(&mut self) {
         let w = &mut self.menu.world;
         w.saves = gather::saves(&self.remote_saves);
+        gather::previews(w);
         w.last = gather::last(&w.saves);
         self.menu.refresh(&mut self.ui);
     }

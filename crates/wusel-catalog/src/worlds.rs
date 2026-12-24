@@ -30,6 +30,12 @@ pub fn path(number: &str, size: u8) -> Option<PathBuf> {
     Some(World { number: number.parse().ok()?, size: Size::new(size).ok()? }.path())
 }
 
+/// The same for several of them side by side and below each other.
+pub fn repeated(number: &str, size: u8, across: u16, down: u16) -> Option<PathBuf> {
+    let size = Size::new(size).ok()?.repeated(across, down)?;
+    Some(World { number: number.parse().ok()?, size }.path())
+}
+
 /// `7258 2862 6424 6656`
 pub fn title(world: &World) -> String {
     let digits = world.number.to_string();
@@ -72,8 +78,14 @@ pub(crate) fn head(path: &Path) -> Result<Head, String> {
 }
 
 pub(crate) fn ground(path: &Path, _details: bool) -> Result<Ground, String> {
-    let world = world(path)?;
+    ground_of(&world(path)?)
+}
+
+pub(crate) fn ground_of(world: &World) -> Result<Ground, String> {
     let (map, size) = (world.map(), world.size);
+    if size.cells() * 2 > crate::ground::MAX_CELLS {
+        return Err("impossible size".into());
+    }
     let surface = |kind: u8| match kind {
         0..=3 => Surface::Water,
         8..=10 => Surface::Desert,

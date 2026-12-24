@@ -197,7 +197,7 @@ fn a_preset_as_text() {
     d.click("preset:own-1");
     d.click("share");
     let text = d.client.clipboard.clone();
-    assert!(text.starts_with("WuselPreset2-"), "{text}");
+    assert!(text.starts_with("WuselPreset3-"), "{text}");
 
     // somebody else, with an older version that does not know everything
     let mut w = sample::full();
@@ -223,7 +223,7 @@ fn a_preset_as_text() {
     assert_eq!(p.unknown["values"]["hints"], serde_json::json!(false));
     // and what was not known here goes on to the next
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselPreset2-") && d.client.clipboard != text);
+    assert!(d.client.clipboard.starts_with("WuselPreset3-") && d.client.clipboard != text);
     let shared = wusel_share::find(&d.client.clipboard).unwrap();
     assert_eq!(shared.data["values"]["hints"], serde_json::json!(false));
 
@@ -427,6 +427,36 @@ fn egyptians_with_the_economy_of_the_trojans() {
     assert_eq!((s.place(own).unwrap().guise, s.place(other).unwrap().guise), (Some(s3(1)), Some(s3(3))));
 }
 
+/// With the option "More tribes" the Egyptians are a tribe of Settlers IV like its own.
+#[test]
+fn egyptians_by_their_own_rules() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.menu.world.setup.as_mut().unwrap().set_options(vec![("more_tribes".into(), 1)]);
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let egyptians = Tribe { game: GameId::S4, number: 5 };
+    let at = d.menu.world.setup.as_ref().unwrap().all_tribes(own).iter().position(|t| *t == egyptians).expect("Egyptians");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list begins with chance, and is longer than its window)
+    d.ui.focus(0, format!("choice:{}", 1 + at).as_str(), 0);
+    d.wait(0.6);
+    d.click(&format!("choice:{}", 1 + at));
+    d.wait(0.4);
+    let place = d.menu.world.setup.as_ref().unwrap().place(own).unwrap().clone();
+    assert_eq!((place.tribe, place.guise), (Some(egyptians), None));
+    assert!(d.reads("Egyptians"), "{:?}", d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>());
+    d.click("begin");
+    assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(egyptians));
+}
+
 #[test]
 fn a_map_from_the_community() {
     let mut d = desk(sample::full());
@@ -599,6 +629,27 @@ fn a_random_map() {
     d.click("take");
     assert_eq!(d.menu.page(), "free");
     assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
+}
+
+/// The page with the small pictures: one press changes the map, and the list of numbers grows.
+#[test]
+fn symmetry_and_copies() {
+    let mut d = desk(sample::full());
+    d.show("generator");
+    d.click("symmetry");
+    assert_eq!(d.menu.page(), "symmetry");
+    let last = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::Generate(r) = o { Some(r.clone()) } else { None }).unwrap();
+    d.click("kind:half_turn");
+    assert_eq!(last(&d).values["symmetry"], Setting::Name("half_turn".into()));
+    d.say("dial:tiles_across", What::Choose(7));
+    d.say("dial:tiles_across", What::Choose(11));
+    d.say("dial:tiles_down", What::Choose(1));
+    d.say("dial:tiles_mirrored", What::Switch(true));
+    let r = last(&d);
+    assert_eq!((&r.values["tiles_across"], &r.values["tiles_down"]), (&Setting::Number(12), &Setting::Number(2)));
+    assert_eq!(r.values["tiles_mirrored"], Setting::On(true));
+    d.click("done");
+    assert_eq!(d.menu.page(), "generator");
 }
 
 #[test]
@@ -812,6 +863,56 @@ fn teams_from_the_sheet_of_a_place() {
     assert!(!d.ui.is_open("seat"));
 }
 
+/// With a hundred places nobody does it one by one: computer players, strength and teams for all.
+#[test]
+fn all_places_at_once() {
+    let choose = |d: &mut Desk, name: &str, n: usize| {
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: wusel_ui::node::id("everybody"), id: name.into(), index: 0, what: What::Choose(n) });
+        d.wait(0.1);
+    };
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.menu.world.setup.as_mut().expect("a match").set_places(100);
+    d.wait(0.1);
+    d.click("everybody");
+    assert!(d.ui.is_open("everybody"));
+    if !setup(&d).computer_places().is_empty() {
+        d.click("all-empty");
+    }
+    let people = setup(&d).players().len();
+    assert!(setup(&d).computer_places().is_empty());
+    d.click("all-fill");
+    let there = setup(&d).computer_places();
+    assert_eq!(there.len() + people, 100);
+    let level = |d: &Desk| there.iter().map(|n| setup(d).place(*n).unwrap().computer.clone().unwrap().level).collect::<Vec<_>>();
+    choose(&mut d, "all-level", 0);
+    assert!(level(&d).iter().all(|l| *l == 1), "{:?}", level(&d));
+    // (none, 2, 3, 4 …, and before them "as chosen for each" while it is so)
+    let own = |d: &Desk| usize::from(setup(d).teams_shared().is_none());
+    let four = own(&d) + 3;
+    choose(&mut d, "all-teams", four);
+    let s = setup(&d);
+    assert_eq!(s.teams_shared(), Some(4));
+    for team in 1..=4 {
+        assert_eq!((1..=100).filter(|n| s.place(*n).unwrap().team == team).count(), 25);
+    }
+    choose(&mut d, "all-teams", 0);
+    assert!((1..=100).all(|n| setup(&d).place(n).unwrap().team == 0));
+    d.click("all-empty");
+    assert_eq!(setup(&d).players().len(), people);
+    // a team for each copy of a repeated map
+    let mut d = desk(sample::full());
+    d.show("free");
+    assert!(d.menu.world.setup.as_mut().expect("a match").set_repeat(2, 2, false));
+    d.wait(0.1);
+    d.click("everybody");
+    assert_eq!(setup(&d).copies_teamed(), Some(false));
+    // (after "none")
+    let copies = own(&d) + 1;
+    choose(&mut d, "all-teams", copies);
+    assert_eq!(setup(&d).copies_teamed(), Some(true));
+}
+
 /// On a phone most buttons of a page are behind one.
 #[test]
 fn a_save_is_deleted_on_a_phone() {
@@ -1015,4 +1116,52 @@ fn guests_look_on() {
     drag(&mut d, (0.3, 0.3), (0.6, 0.6));
     assert_eq!(*setup(&d), before);
     assert!(d.at("suggest").is_none() && d.at("clear").is_none());
+}
+
+// ---- the map several times ----
+
+#[test]
+fn the_map_several_times() {
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.click("repeat");
+    assert_eq!(d.menu.page(), "repeat");
+    let of_map = setup(&d).places.len();
+    d.say("across", What::Choose(1));
+    d.say("down", What::Choose(2));
+    let r = &setup(&d).repeat;
+    assert_eq!((r.across, r.down, setup(&d).places.len()), (2, 3, of_map * 6));
+    assert!(d.reads(&format!("2 × 3: {} players", of_map * 6)), "it says how many have room");
+    let picture = d.menu.match_picture(setup(&d));
+    assert!(matches!(picture, Some(Picture::Repeated { across: 2, down: 3, .. })), "{picture:?}");
+    // everybody keeps the place on the first copy
+    assert_eq!(setup(&d).people[0].place, Some(1));
+    d.click("once");
+    assert!(setup(&d).repeat.is_once() && setup(&d).places.len() == of_map);
+
+    // the land grows with the computer players
+    d.say("as-needed", What::Switch(true));
+    for _ in 0..of_map * 2 {
+        d.click("one-more");
+        d.wait(0.1);
+    }
+    let s = setup(&d);
+    assert!(s.repeat.copies() >= 2 && s.players().len() > of_map, "{:?}", s.repeat);
+    assert!(s.players().iter().all(|n| usize::from(*n) <= s.places.len()));
+    d.click("done");
+    assert_eq!(d.menu.page(), "free");
+}
+
+#[test]
+fn guests_see_how_often() {
+    let mut d = desk(sample::room_world());
+    d.menu.world.setup.as_mut().unwrap().set_repeat(2, 2, false);
+    d.menu.world.machine = 1;
+    d.show("repeat");
+    let before = setup(&d).clone();
+    d.say("across", What::Choose(4));
+    d.say("as-needed", What::Switch(true));
+    assert_eq!(*setup(&d), before);
+    assert!(d.at("one-more").is_none() && d.at("once").is_none());
+    assert!(d.reads("2 × 2"));
 }

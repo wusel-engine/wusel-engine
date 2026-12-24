@@ -181,7 +181,7 @@ fn vehicle_hall_builds_war_machine_and_cart() {
     let p = g.entities.get(wm).unwrap().pos;
     assert_eq!(g.world.map_obj[g.world.idx(p)], wm);
     for d in 0..6u8 {
-        assert_eq!(g.world.map_obj[g.world.idx(p.step(d))], d as u16 + 1);
+        assert_eq!(g.world.map_obj[g.world.idx(p.step(d))], d as u32 + 1);
     }
     let hp = g.entities.get(wm).unwrap().health;
     assert_eq!(hp, 125, "Roman war machine: 250 (file) / 2");
@@ -649,6 +649,7 @@ fn trade_route_moves_goods_between_market_places() {
     let imp = g.trade_state(b).unwrap().imports[0];
     assert!(
         g.nearest_offered_pile(
+            g.entities.get(imp).unwrap().owner,
             g.eco_of(g.entities.get(imp).unwrap().pos),
             gd("BOARD"),
             ap,

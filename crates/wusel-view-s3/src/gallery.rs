@@ -316,7 +316,7 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
         }
     }
     for i in 0..8 {
-        let (x, y) = point(4 + i * 7, 88 + 11 * 9);
+        let (x, y) = point(78 + i * 6, 106);
         scene.effects.push(EffectView { x, y, what: EffectInfo::Blow, progress: (i as f32 + 0.5) / 8.0, player: 1 });
     }
     let posts = [(0, 10), (6, 10), (0, 6), (6, 6)];

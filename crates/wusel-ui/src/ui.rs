@@ -378,7 +378,8 @@ impl Ui {
         self.put_on(skin, pictures);
     }
 
-    fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
+    /// The same with its pictures, drawn before: that can take seconds.
+    pub fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
         for (name, bytes) in skin.fonts() {
             if !self.fonts.has(&name) {
                 self.fonts.add(&name, bytes);
@@ -430,6 +431,12 @@ impl Ui {
     /// A picture of the application is there now, `w` by `h` pixels.
     pub fn picture(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
         self.art.known.insert(pic.into(), (w, h, self.now));
+        self.stir();
+    }
+
+    /// The same for one that was there before the page: it does not fade in.
+    pub fn picture_at_once(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
+        self.art.known.insert(pic.into(), (w, h, f64::NEG_INFINITY));
         self.stir();
     }
 

@@ -79,7 +79,18 @@ fn s4_tribe(number: u8) -> Wish {
 
 /// Tribe names (our own text; the lobby shows them).
 pub(crate) fn tribe(t: usize) -> String {
-    tr!(["tribe-romans", "tribe-vikings", "tribe-mayans", "tribe-dark", "tribe-trojans"][t % 5])
+    const NAMES: [&str; 9] = [
+        "tribe-romans",
+        "tribe-vikings",
+        "tribe-mayans",
+        "tribe-dark",
+        "tribe-trojans",
+        "tribe-egyptians",
+        "tribe-asians",
+        "tribe-amazons",
+        "tribe-romans-iii",
+    ];
+    tr!(NAMES[t % NAMES.len()])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1129,6 +1140,7 @@ impl Menu {
 
     /// Network housekeeping every frame; returns `Started` when a game begins.
     pub fn update(&mut self) -> Option<MenuAction> {
+        self.audio.keep_up();
         if let Some(news) = self.rooms.poll()
             && let Some(started) = self.news(news)
         {
@@ -1818,10 +1830,10 @@ impl Menu {
                     let p = at(60.0, 45.0);
                     let address = crate::online::provider().caps().address;
                     let title = match (&code, host) {
-                        (Some(c), true) if address => tr!("lobby-title-address", map = st.map.name.as_str(), address = c.as_str()),
-                        (Some(c), true) => tr!("lobby-title-code", map = st.map.name.as_str(), code = c.as_str()),
-                        (None, true) => tr!("lobby-title-opening", map = st.map.name.as_str()),
-                        _ => st.map.name.clone(),
+                        (Some(c), true) if address => tr!("lobby-title-address", map = st.title().as_str(), address = c.as_str()),
+                        (Some(c), true) => tr!("lobby-title-code", map = st.title().as_str(), code = c.as_str()),
+                        (None, true) => tr!("lobby-title-opening", map = st.title().as_str()),
+                        _ => st.title(),
                     };
                     texts.push((
                         title,

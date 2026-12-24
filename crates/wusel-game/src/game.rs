@@ -480,7 +480,9 @@ impl Game {
             .enumerate()
             .map(|(i, (tribe, start))| {
                 let tribe = if tribe > 4 {
-                    tribes.get(i).copied().filter(|&t| t <= 4).unwrap_or(0)
+                    // (a map of the editor can ask for one of the engine's own)
+                    let own = || u8::try_from(tribe).ok();
+                    tribes.get(i).copied().or_else(own).filter(|&t| crate::folk::exists(t)).unwrap_or(0)
                 } else {
                     tribe as u8
                 };
@@ -543,13 +545,15 @@ impl Game {
         for b in map.buildings()?.iter().filter(|b| gone.left_out(b.player, Pos::new(b.x as i32, b.y as i32))) {
             g.clear_site(b.player, b.kind as u16, Pos::new(b.x as i32, b.y as i32));
         }
-        g.rebuild_tiling();
+        // (the tiles come after the buildings: cut anew for each of them, a map with very many
+        // players would take minutes to begin)
         for b in map.buildings()? {
             let at = Pos::new(b.x as i32, b.y as i32);
             if !gone.left_out(b.player, at) {
                 g.place_finished_building(b.player, b.kind as u16, at);
             }
         }
+        g.rebuild_tiling();
         for s in map.settlers()? {
             if gone.left_out(s.player, Pos::new(s.x as i32, s.y as i32)) {
                 continue;
@@ -620,7 +624,7 @@ impl Game {
             let player = pi as u8 + 1;
             let count = |g: &Game, t: u16| {
                 g.entities
-                    .iter()
+                    .of(player)
                     .filter(|e| {
                         e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == t)
                     })
@@ -628,7 +632,7 @@ impl Game {
             };
             let stock = |g: &Game, good: u8| -> i16 {
                 g.entities
-                    .iter()
+                    .of(player)
                     .filter(|e| e.owner == player)
                     .filter_map(|e| match &e.kind {
                         Kind::Pile(p) if p.good == good => Some(p.amount as i16),
@@ -659,7 +663,7 @@ impl Game {
     /// Number of settlers of `stype` a player owns.
     pub fn count_settlers(&self, player: u8, stype: u16) -> usize {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| {
                 e.alive
                     && e.owner == player
@@ -1075,6 +1079,7 @@ impl Game {
             }
         };
         self.tick = self.tick.wrapping_add(1);
+        self.ai.units_moved();
         self.notices.clear();
         for (p, c) in commands {
             self.apply(*p, c);
@@ -1117,6 +1122,7 @@ impl Game {
         mark(self, 7);
         // step 2: computer players
         self.ai_update();
+        self.ai.units_moved();
         mark(self, 8);
         // step 4 (after logic, AI and tiling).
         self.explore_update();

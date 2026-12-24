@@ -524,12 +524,16 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
                 Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
                 _ => None,
             });
-            (Sign::Gear, first.or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
+            // a page of its own that begins here is not found behind another word
+            let page = o.first().filter(|e| first.is_none() || matches!(e.value, Value::Press(_))).map(|e| e.name.to_string());
+            (Sign::Gear, page.into_iter().chain(first).collect::<Vec<_>>().join(", "))
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),
         Body::Items(l) => {
             let first = l.chosen.and_then(|n| l.items.get(n)).or(l.items.first());
-            (first.and_then(sign_of).unwrap_or(Sign::Plus), first.map(|i| i.name.to_string()).unwrap_or_default())
+            // (not only that one)
+            let more = if l.chosen.is_none() && l.items.len() > 1 { " …" } else { "" };
+            (first.and_then(sign_of).unwrap_or(Sign::Plus), first.map(|i| format!("{}{more}", i.name)).unwrap_or_default())
         }
         Body::Pick(k) => (Sign::Gear, k.names.get(k.at).map(|n| n.to_string()).unwrap_or_default()),
         Body::Search { hint, .. } => (Sign::Search, hint.to_string()),

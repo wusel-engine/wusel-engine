@@ -26,6 +26,8 @@ pub const START_DISTANCE: i32 = 50;
 pub const START_DISTANCE_S2: i32 = 18;
 /// The original of Settlers IV allows no more islands.
 pub const MOST_LANDS: usize = 1024;
+/// The longest side of its maps, which are all square.
+const ORIGINAL_SIDE: u16 = 1024;
 /// Places listed per problem.
 const PLACES: usize = 100;
 
@@ -243,7 +245,9 @@ impl Check<'_> {
             self.add(Error, Fault::NoLand, 1, Vec::new(), None);
         }
         if doc.ground() == Game::S4 && lands.sizes.len() > MOST_LANDS {
-            self.add(Error, Fault::ManyLands, lands.sizes.len(), Vec::new(), None);
+            // (larger land is only for this engine, which has numbers for all of them)
+            let of_original = doc.w == doc.h && doc.w <= ORIGINAL_SIDE;
+            self.add(if of_original { Error } else { Warning }, Fault::ManyLands, lands.sizes.len(), Vec::new(), None);
         }
         if is_known {
             let second = doc.ground().has_triangles();

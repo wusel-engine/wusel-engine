@@ -531,7 +531,7 @@ pub fn convert_good(tribe: u8, good: u8) -> u8 {
             (&[30, 26, 13], 39),
             (&[5, 6], 38),
         ],
-        _ => &[],
+        _ => return crate::folk::own_good(tribe, good),
     };
     map.iter()
         .find(|(from, _)| from.contains(&good))
@@ -585,7 +585,7 @@ fn kill_settler(g: &mut Game, id: Id, visible: bool) {
 
 fn buildings_of(g: &Game, p: i32, btype: i32) -> Vec<Id> {
     g.entities
-        .iter()
+        .of(u8::try_from(p).unwrap_or(0))
         .filter(|e| {
             e.alive
                 && e.owner as i32 == p
@@ -703,7 +703,8 @@ fn player_race(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if !(1..=g.players.len() as i32).contains(&p) {
         return n(0);
     }
-    n(g.tribe_of(p as u8) as i32)
+    // (scripts know the tribes of the game's files only)
+    n(crate::folk::kin(g.tribe_of(p as u8)) as i32)
 }
 
 fn show_text(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
@@ -771,7 +772,7 @@ fn find_any_unit(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         return n(0);
     }
     let c = Pos::new(x, y);
-    let found = g.entities.iter().any(|e| {
+    let found = g.entities.of(u8::try_from(p).unwrap_or(0)).any(|e| {
         e.alive
             && e.owner as i32 == p
             && matches!(&e.kind, Kind::Settler(s) if s.visible)
@@ -1143,7 +1144,7 @@ fn settlers_amount_in_sector(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     };
     let c = g
         .entities
-        .iter()
+        .of(u8::try_from(p).unwrap_or(0))
         .filter(|e| {
             e.alive
                 && e.owner as i32 == p
@@ -1793,7 +1794,7 @@ fn tut_rwm(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 fn ai_set_player_var(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let p = a.i(0);
     let Some(name) = a.s(1) else { return none() };
-    if !(0..=8).contains(&p) {
+    if !(0..=g.players.len().max(8) as i32).contains(&p) {
         return none();
     }
     // missing values repeat the previous one; negative or non-numbers → ignored

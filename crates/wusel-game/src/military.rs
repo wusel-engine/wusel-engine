@@ -62,6 +62,8 @@ pub fn warrior_type(stype: u16) -> u8 {
         45 => wt::PRIEST,
         46..=50 | 52 => wt::MISC,
         60 => wt::DONKEY,
+        // the special soldiers of the engine's own tribes
+        71..=82 => wt::SPECIAL,
         DOOR_TYPE => wt::DOOR,
         _ => wt::NONE,
     }
@@ -73,6 +75,7 @@ pub fn level(stype: u16) -> u8 {
         30 | 33 | 36 | 39 | 42 | 62 => 2,
         31 | 34 | 37 | 40 | 43 | 63 => 3,
         44 => 4,
+        71..=82 => ((stype - 71) % 3) as u8 + 1,
         _ => 1,
     }
 }
@@ -108,6 +111,9 @@ pub fn class_of(stype: u16) -> Option<Class> {
         61..=63 => Class::C,
         54 => Class::S,
         46 => Class::Sab,
+        71..=73 | 77..=79 => Class::B,
+        74..=76 => Class::C,
+        80..=82 => Class::M,
         _ => return None,
     })
 }
@@ -129,9 +135,11 @@ pub mod missile {
     /// Missile of a ranged soldier of settler type `stype`.
     pub fn of_soldier(stype: u16, tribe: u8) -> u8 {
         match stype {
-            41..=43 => DART,
+            // (a net flies like a dart; it is drawn as one where nobody has our picture of it)
+            41..=43 | 77..=79 => DART,
             61 | 62 => SMALL_STONE,
             63 => BIG_STONE,
+            71..=73 => SMALL_STONE,
             _ if tribe == super::DARK_TRIBE => SLIME,
             _ => ARROW,
         }
@@ -139,7 +147,7 @@ pub mod missile {
 
     /// Missile of a war machine or warship.
     pub fn of_vehicle(warship: bool, tribe: u8) -> u8 {
-        match (tribe, warship) {
+        match (crate::folk::kin(tribe), warship) {
             (1, false) => THORSHAMMER,
             (1, true) => STONE_VIKING,
             (2, _) => STONE_MAYA,
@@ -230,7 +238,7 @@ pub fn props(c: Class) -> ClassProps {
 
 /// Fight animation job part name of a unit type.
 pub fn fight_part(stype: u16, heal: bool) -> &'static str {
-    match stype {
+    match crate::folk::moves_like(stype) {
         29 => "SML01_FIGHT",
         30 => "SML02_FIGHT",
         31 => "SML03_FIGHT",
@@ -322,6 +330,8 @@ pub struct Unit {
     pub shield_until: u32,
     pub bloodlust_until: u32,
     pub invisible_until: u32,
+    /// A bowman without arrows.
+    pub no_arrows_until: u32,
     pub recruit: Option<RecruitJob>,
     pub spell: Option<SpellJob>,
 }
@@ -353,6 +363,7 @@ impl Unit {
             shield_until: 0,
             bloodlust_until: 0,
             invisible_until: 0,
+            no_arrows_until: 0,
             recruit: None,
             spell: None,
         }
@@ -490,8 +501,9 @@ pub struct Military {
     /// Specialists and donkeys: they are no fighters, but fighters look for
     /// them as well (id → unique id, looked up every 16 ticks).
     pub others: BTreeMap<Id, u32>,
-    /// Influence gate: per 16×16 square, bit `a` = alliance `a` has a
-    /// warrior-typed entity in this or a neighbouring square (derived).
+    /// Influence gate: per 16×16 square, which alliance has a warrior-typed
+    /// entity in this or a neighbouring square; [`NOBODY_NEAR`] and
+    /// [`SEVERAL_NEAR`] are no alliances (derived).
     #[serde(skip)]
     pub gate: Vec<u16>,
     /// Border-stone bit per cell (derived, cosmetic).
@@ -506,6 +518,9 @@ pub struct Military {
 }
 
 pub const MAX_DOOR_HP: i32 = 50;
+
+const NOBODY_NEAR: u16 = u16::MAX;
+const SEVERAL_NEAR: u16 = u16::MAX - 1;
 
 impl Game {
     /// Military setup after a map was loaded: players, map soldiers,
@@ -710,7 +725,8 @@ impl Game {
         }
         for p in 1..=self.players.len() {
             let tribe = self.players[p - 1].tribe;
-            let base = 768 / (n + 4);
+            // (for more players than the original has: as for its eight)
+            let base = 768 / (n.min(8) + 4);
             let mut t: i64;
             let played = self.dark_playable(p as u8);
             if played {
@@ -791,14 +807,16 @@ impl Game {
             self.mil.others = self.entities.iter().filter(other).map(|e| (e.id, e.uid)).collect();
         }
         let (sq, rows) = self.world.squares(16);
-        let mut gate = vec![0u16; (sq * rows) as usize];
+        let mut gate = vec![NOBODY_NEAR; (sq * rows) as usize];
         let mut mark = |p: Pos, a: u8| {
+            let a = u16::from(a);
             let (vx, vy) = (p.x / 16, p.y / 16);
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let (x, y) = (vx + dx, vy + dy);
                     if x >= 0 && y >= 0 && x < sq && y < rows {
-                        gate[(y * sq + x) as usize] |= 1 << (a & 15);
+                        let near = &mut gate[(y * sq + x) as usize];
+                        *near = if *near == NOBODY_NEAR || *near == a { a } else { SEVERAL_NEAR };
                     }
                 }
             }
@@ -845,8 +863,8 @@ impl Game {
     pub fn enemy_near(&self, pos: Pos, owner: u8) -> bool {
         let sq = self.world.squares(16).0;
         let i = ((pos.y / 16) * sq + pos.x / 16) as usize;
-        let mine = 1u16 << (self.alliance(owner) & 15);
-        self.mil.gate.get(i).is_some_and(|&m| m & !mine != 0)
+        let mine = u16::from(self.alliance(owner));
+        self.mil.gate.get(i).is_some_and(|&near| near != NOBODY_NEAR && near != mine)
     }
 
     /// An enemy fighter (wt 2–5) of `owner` stands within `r` cells of `p`.

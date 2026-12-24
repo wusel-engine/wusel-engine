@@ -17,6 +17,7 @@ wusel-formats-s3 = { path = "../wusel-formats-s3" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-input = { path = "../wusel-input" }
 wusel-looks = { path = "../wusel-looks" }
+wusel-players = { path = "../wusel-players" }
 wusel-s3 = { path = "../wusel-s3" }
 wusel-sound = { path = "../wusel-sound" }
 wusel-ui-s3 = { path = "../wusel-ui-s3" }

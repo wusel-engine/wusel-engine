@@ -192,7 +192,10 @@ impl Home {
             Out::Paste => self.menu.pasted(&mut self.ui, &outside::paste()),
             Out::RestartNow => {
                 updater::restart_now();
-                self.acts.push(Act::Quit);
+                // (a phone's installer asks first, and ends the app itself)
+                if !cfg!(target_os = "android") {
+                    self.acts.push(Act::Quit);
+                }
             }
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
@@ -323,9 +326,11 @@ impl Home {
 
     /// Where on the open map there is room to begin.
     fn survey(&mut self) {
-        let Some(map) = self.map.as_ref().map(|m| m.data.clone()) else { return };
+        let Some(map) = self.map.clone() else { return };
+        let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
         let (tx, rx) = channel();
-        let look = move || Spots::of(&map, &online::rulebook(true).map_err(|e| format!("{e:#}"))?);
+        let text = |e: anyhow::Error| format!("{e:#}");
+        let look = move || Spots::of(&*map.land(&repeat).map_err(text)?, &online::rulebook(true).map_err(text)?);
         match std::thread::Builder::new().name("survey".into()).spawn(move || _ = tx.send(look())) {
             Ok(_) => self.surveying = Some(rx),
             Err(e) => log::warn!("no thread for the land: {e}"),
@@ -350,8 +355,10 @@ impl Home {
     /// Begin the match as it is arranged, as soon as the page that says so can
     /// be seen.
     fn start(&mut self, setup: Setup) {
-        let title = self.map.as_ref().map_or_else(String::new, |m| m.title.clone());
+        let repeated = !setup.repeat.is_once();
+        let title = if repeated { setup.title() } else { self.map.as_ref().map_or_else(String::new, |m| m.title.clone()) };
         let picture = match (&self.mission, &self.map) {
+            _ if repeated => self.menu.match_picture(&setup),
             (Some(m), _) => Some(Picture::Mission(m.campaign.clone(), m.id.clone())),
             (None, Some(m)) => Some(Picture::Map(m.path.clone())),
             _ => None,
@@ -592,7 +599,8 @@ impl Home {
 /// (Only Settlers IV has that yet.)
 fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
     let MapData::S4(_) = &*map.data else { return None };
-    if setup.games() != [GameId::S4] {
+    // (it could not be told about the copies; the savegame has all of them)
+    if setup.games() != [GameId::S4] || !setup.repeat.is_once() {
         return None;
     }
     let free = !setup.campaign;

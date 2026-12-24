@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{MINUTE, Table, computer};
+use common::{MINUTE, THINKING, Table, computer};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
 use wusel_match::ai::{Computer, Crew};
@@ -51,8 +51,9 @@ fn on_map(name: &str, computers: &[(Computer, u8)], seed: u64) -> Option<Table> 
 
 /// An hour of four peoples: everything a soldier needs is made, by everybody. None of them
 /// sees more than a person would.
-fn an_hour_of(name: &str, peoples: [u8; 4]) {
-    let seats = peoples.map(|people| (computer("jsettlers", 4, false), people));
+fn an_hour_of(name: &str, ids: [&str; 4], peoples: [u8; 4]) {
+    let mut people = peoples.into_iter();
+    let seats = ids.map(|id| (computer(id, 4, false), people.next().unwrap_or(0)));
     let Some(mut t) = on_map(name, &seats, 1) else { return };
     t.play(60 * MINUTE);
     let mut problems = Vec::new();
@@ -78,33 +79,56 @@ fn an_hour_of(name: &str, peoples: [u8; 4]) {
         }
     }
     eprintln!("{} of {} orders refused: {:?}", t.refusals(), t.ordered, t.refused);
+    eprintln!("{} microseconds to think in a tick", t.thinks());
+    assert!(t.thinks() < THINKING, "{} microseconds", t.thinks());
     assert!(problems.is_empty(), "{name}: {problems:?}");
     assert!(t.refusals() * 50 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
 }
 
 #[test]
 fn an_hour_on_utopia() {
-    an_hour_of("448-4-Utopia.map", NATIVE);
+    an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], NATIVE);
 }
 
 #[test]
 fn an_hour_on_a_small_map() {
-    an_hour_of("384-4-Stargate.map", NATIVE);
+    an_hour_of("384-4-Stargate.map", ["jsettlers"; 4], NATIVE);
 }
 
 #[test]
 fn an_hour_on_a_long_shore() {
-    an_hour_of("512-4-Fischauge.map", NATIVE);
+    an_hour_of("512-4-Fischauge.map", ["jsettlers"; 4], NATIVE);
 }
 
 #[test]
 fn an_hour_of_the_guests_on_utopia() {
-    an_hour_of("448-4-Utopia.map", GUESTS);
+    an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], GUESTS);
 }
 
 #[test]
 fn an_hour_of_the_guests_on_a_small_map() {
-    an_hour_of("384-4-Stargate.map", GUESTS);
+    an_hour_of("384-4-Stargate.map", ["jsettlers"; 4], GUESTS);
+}
+
+#[test]
+fn an_hour_of_mono_on_utopia() {
+    an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], NATIVE);
+}
+
+/// Every character with people it was not made for.
+#[test]
+fn an_hour_of_mono_on_a_small_map() {
+    an_hour_of("384-4-Stargate.map", ["hothead", "unyielding", "legion", "skirmisher"], NATIVE);
+}
+
+#[test]
+fn an_hour_of_mono_on_a_long_shore() {
+    an_hour_of("512-4-Fischauge.map", ["skirmisher", "general", "standard", "legion"], NATIVE);
+}
+
+#[test]
+fn an_hour_of_mono_with_the_guests() {
+    an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], GUESTS);
 }
 
 /// Each of the peoples of Settlers IV builds up and wins against a weaker player who does not see
@@ -147,7 +171,17 @@ fn romans_of_iv_win() {
 /// early has none, and falls after a few blows.)
 #[test]
 fn two_fight_it_out() {
-    let seats = [0, 1].map(|people| (computer("jsettlers", 4, true), people));
+    fight_it_out(["jsettlers"; 2], true);
+}
+
+#[test]
+fn two_of_mono_fight_it_out() {
+    fight_it_out(["hothead", "legion"], false);
+}
+
+fn fight_it_out(ids: [&str; 2], sight: bool) {
+    let mut people = 0..;
+    let seats = ids.map(|id| (computer(id, 4, sight), people.next().unwrap_or(0)));
     let Some(mut t) = on_map("eYe-448-2-bigrock.map", &seats, 1) else { return };
     let mut minutes = 0;
     while minutes < 120 && !(1..=2).any(|player| t.m.defeated(player)) {

@@ -17,13 +17,13 @@ use crate::object::{Blocking, Kind};
 use crate::player::Player;
 use crate::rng::Rng;
 use crate::settings::{Exploration, GoldDeposits, Pace, PlayerSetup, Settings, Water};
-use crate::visibility::Fog;
 use crate::world::World;
 use thiserror::Error;
 use wusel_formats_s2::map::{Animal, Layer, Map, Object as MapObject, Resource as MapResource};
 use wusel_stats::Changes;
 
-pub const MAX_PLAYERS: usize = 8;
+/// As many as a byte can tell apart: there is no limit of the rules.
+pub const MAX_PLAYERS: usize = wusel_players::MOST;
 
 #[derive(Debug, Error)]
 pub enum LoadError {
@@ -49,19 +49,19 @@ impl State {
         if players.is_empty() || players.len() > MAX_PLAYERS {
             return Err(LoadError::Players(players.len()));
         }
-        let fog = if settings.exploration == Exploration::Disabled { Fog::Visible } else { Fog::Unseen };
+        let visible = settings.exploration == Exploration::Disabled;
         let settings = Settings { options: settings.options.checked(), ..settings };
         let pace = settings.options.pace;
         let mut state = Self {
             rng: Rng::new(settings.seed),
-            world: World::new(land, players.len(), &fog),
+            world: World::new(land, players.len(), visible),
             players: players.iter().map(Player::new).collect(),
             settings,
             events: Default::default(),
             objects: Default::default(),
             harbor_sites_from_sea: Vec::new(),
             decided: false,
-            winners: 0,
+            winners: Default::default(),
             mission: None,
             contest: None,
             numbers: Numbers::new(pace, Changes::default()),

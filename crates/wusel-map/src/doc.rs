@@ -8,11 +8,13 @@
 
 use crate::{Error, Result, file, grid::Grid};
 
-/// Longest side of a map.
-pub const MAX_SIDE: u16 = 2048;
+/// Longest side of a map. This is no choice: the rules of Settlers III count
+/// columns and rows in 16 bits with a sign, and all points of a map together
+/// have to fit into 32.
+pub const MAX_SIDE: u16 = i16::MAX as u16;
 /// Smallest side of a map.
 pub const MIN_SIDE: u16 = 16;
-pub const MAX_PLAYERS: usize = 64;
+pub const MAX_PLAYERS: usize = wusel_players::MOST;
 pub const MAX_THINGS: usize = 2_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

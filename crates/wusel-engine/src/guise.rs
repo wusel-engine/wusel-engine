@@ -21,9 +21,10 @@ use std::collections::HashMap;
 use wusel_drawings::{Picture, Pixels, people::{Cut, Frame, Tribe}};
 use wusel_drawings::sheet::Sheet;
 use wusel_drawings::small::{self, FALLS, Small};
-use wusel_formats::defines::{self, SETTLER_TYPES};
+use wusel_formats::defines::SETTLER_TYPES;
+use wusel_formats::own;
 use wusel_formats::gamedata::BuildingInfo as Plan;
-use wusel_formats::gfx::{GfxFile, player_color};
+use wusel_formats::gfx::GfxFile;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_game::entity::{Activity, Building as House, Entity, Kind, RoleState};
 use wusel_game::game::{Game, MS_PER_TICK};
@@ -75,14 +76,16 @@ impl Whose {
     }
 }
 
-/// The people that `player` looks like: the one chosen before the match, or with the option the
-/// one that goes with his tribe.
+/// The people that `player` looks like: the one chosen before the match or the one he is, or with
+/// the option the one that goes with his tribe.
 pub fn people_of(m: &Match, player: u8) -> Option<People> {
     if player == 0 {
         return None;
     }
     let usual = || m.tribe(player).usual_variant(GameId::S3).filter(|_| crate::options::value("look_tribes") == 1);
-    let guise = m.guise(player).or_else(usual)?;
+    let tribe = m.tribe(player);
+    let own = || tribe.is_adopted().then(|| tribe.home());
+    let guise = m.guise(player).or_else(own).or_else(usual)?;
     (guise.game == GameId::S3).then(|| same::people(guise.number)).flatten()
 }
 
@@ -112,6 +115,8 @@ type Bounds = [f32; 4];
 /// The pictures of Settlers III as they are needed here.
 pub struct Faces {
     look: S3Look,
+    /// The colours of the players.
+    worn: crate::worn::Worn,
     sprites: HashMap<Key, Option<SpriteRef>>,
     /// Shadow and body; those of plants have no row and frame.
     figures: HashMap<FigureKey, [Option<SpriteRef>; 2]>,
@@ -123,7 +128,7 @@ impl Faces {
     pub fn open() -> Option<Self> {
         let folder = files::folder(GameId::S3)?;
         match S3Look::open(&folder) {
-            Ok(look) => Some(Self { look, sprites: HashMap::new(), figures: HashMap::new(), fits: HashMap::new(), parts: Parts::default() }),
+            Ok(look) => Some(Self { look, sprites: HashMap::new(), figures: HashMap::new(), fits: HashMap::new(), parts: Parts::default(), worn: Default::default() }),
             Err(e) => {
                 log::warn!("no graphics of The Settlers III: {e:#}");
                 None
@@ -141,7 +146,7 @@ impl Faces {
         let image = self.look.image(part.picture).filter(|i| i.width > 0 && i.height > 0);
         let sprite = image.map(|image| {
             let shown = if color >= GREY { 0 } else { color };
-            let mut rgba = painted(&image, player_color(shown as usize), part.shadow);
+            let mut rgba = painted(&image, self.worn.rgb(shown), part.shadow);
             if color == GREY {
                 bleach(&mut rgba);
             }
@@ -163,7 +168,7 @@ impl Faces {
         }
         let frame = shot.act.frame(shot.row, shot.frame);
         let shown = if color >= GREY { 0 } else { color };
-        let mut body = dressed(&frame, shot.tribe, player_color(shown as usize));
+        let mut body = dressed(&frame, shot.tribe, self.worn.rgb(shown));
         if color == GREY {
             bleach(&mut body.rgba);
         }
@@ -238,6 +243,16 @@ impl Faces {
     }
 }
 
+/// How the button of a spell looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SpellLook {
+    Plain,
+    /// Under the mouse, or chosen.
+    Chosen,
+    /// There is not enough mana for it.
+    Grey,
+}
+
 /// The graphics card.
 type Card<'a> = (&'a wgpu::Device, &'a wgpu::Queue);
 
@@ -253,7 +268,7 @@ impl SpriteCache {
                 self.still(card, color, |look, parts| look.building(&what, Moment::default(), parts))
             }
             Shown::Settler(stype) => {
-                if let Some(shot) = defines::name(SETTLER_TYPES, i32::from(stype)).and_then(|name| figures::standing(name, people)) {
+                if let Some(shot) = own::name(SETTLER_TYPES, own::SETTLER_TYPES, i32::from(stype)).and_then(|name| figures::standing(name, people)) {
                     return self.standing(card, &shot, color);
                 }
                 let Some(kind) = same::settler(stype, people) else { return Vec::new() };
@@ -267,6 +282,20 @@ impl SpriteCache {
                 if icon.is_empty() { self.still(card, color, |look, parts| look.stack(good, 1, parts)) } else { icon }
             }
         }
+    }
+
+    /// Our own button of a spell. It needs no files of Settlers III.
+    pub fn spell(&mut self, card: Card, spell: small::Spell, how: SpellLook) -> Option<SpriteRef> {
+        let (number, sheet) = small::spell(spell, 34)?;
+        let atlas = &mut self.atlas;
+        let sprite = self.spells.entry((number, how)).or_insert_with(|| {
+            let mut image = image_of(&sheet.frame(0, usize::from(how == SpellLook::Chosen)).body);
+            if how == SpellLook::Grey {
+                bleach(&mut image.rgba);
+            }
+            atlas.add(card.0, card.1, image.width, image.height, &image.rgba, [0.0; 2])
+        });
+        Some(*sprite)
     }
 
     /// A machine or ship for the panels, seen from the side.
@@ -320,7 +349,8 @@ impl SpriteCache {
 
     /// The pictures of Settlers III; opened when somebody asks for them first.
     pub fn faces(&mut self) -> Option<&mut Faces> {
-        self.faces.get_or_insert_with(|| Faces::open().map(Box::new)).as_deref_mut()
+        let worn = &self.worn;
+        self.faces.get_or_insert_with(|| Faces::open().map(|f| Box::new(Faces { worn: worn.clone(), ..f }))).as_deref_mut()
     }
 }
 

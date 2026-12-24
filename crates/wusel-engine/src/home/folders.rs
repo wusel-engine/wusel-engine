@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use wusel_match::{GameId, files, folders};
+use wusel_menu::world::GameFiles;
 
 /// Hundredths of a pixel per millimetre of a screen that is held in the
 /// hands; 0: nobody knows.
@@ -43,6 +44,33 @@ pub fn look_again() {
     #[cfg(target_os = "android")]
     crate::android::locate_data();
     window::use_folders();
+}
+
+/// A search for the games that nobody waits for.
+pub(super) struct Search {
+    found: Receiver<Vec<GameFiles>>,
+    since: Instant,
+    /// The player was away once more meanwhile.
+    again: bool,
+}
+
+/// Search all places again in a thread of its own: on a phone that can take seconds, and the
+/// system ends a program that does not answer. The pages go on with what was found before.
+fn search_beside() -> Option<Search> {
+    let (tx, found) = std::sync::mpsc::channel();
+    let search = move || {
+        #[cfg(target_os = "android")]
+        {
+            files::look_again(crate::android::games_folders());
+            crate::android::locate_data();
+        }
+        #[cfg(not(target_os = "android"))]
+        files::look_again([]);
+        window::use_folders();
+        _ = tx.send(gather::games());
+    };
+    std::thread::Builder::new().name("games".into()).spawn(search).ok()?;
+    Some(Search { found, since: Instant::now(), again: false })
 }
 
 /// What came of the system's window for folders.
@@ -248,14 +276,27 @@ impl Home {
         if self.at_bench() || !(phone() || shown && files::installed().is_empty()) {
             return;
         }
-        look_again();
+        match &mut self.searching {
+            // (one return is told of twice, by the window and by the focus)
+            Some(s) => s.again |= s.since.elapsed() > Duration::from_secs(1),
+            None => self.searching = search_beside(),
+        }
+    }
+
+    /// Every frame: has the search found something else than before?
+    pub(super) fn look_games(&mut self) {
+        let Some(s) = self.searching.as_ref().filter(|_| !self.at_bench()) else { return };
+        let games = match s.found.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            games => games,
+        };
+        self.searching = if s.again { search_beside() } else { None };
         let no_access = no_access();
-        let games = gather::games();
-        if (no_access, &games) == (self.menu.world.no_access, &self.menu.world.games) {
+        if games.is_err() || games.is_ok_and(|g| (no_access, &g) == (self.menu.world.no_access, &self.menu.world.games)) {
             return;
         }
         self.games_changed();
-        if shown {
+        if self.menu.page() == "files" {
             self.menu.games_found(&mut self.ui);
         }
     }

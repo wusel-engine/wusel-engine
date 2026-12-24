@@ -16,8 +16,10 @@ pub mod chronicle;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod load;
 pub mod mixed;
 pub mod options;
+pub mod repeat;
 pub mod save_layout;
 pub mod setup;
 pub mod starts;
@@ -39,6 +41,8 @@ use wusel_formats_wl::model::Data as WlData;
 use wusel_wl::diary::Diary;
 use wusel_wl::{Note as WlNote, Order as WlOrder, State as Wl};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
+/// As many players as a match can have, see there.
+pub use wusel_players::MOST as MOST_PLAYERS;
 pub use wusel_stats::Changes;
 
 /// The games, by the number that files and network messages use for them.
@@ -250,6 +254,12 @@ mod shared {
 /// saved, never part of the hash.
 type News<T> = VecDeque<(u32, T)>;
 
+/// The news after a tick. They lie in the order in which they happened, and in every tick every
+/// computer player asks for the last ones.
+fn later<T>(news: &News<T>, after: u32) -> impl Iterator<Item = &T> {
+    news.range(news.partition_point(|(tick, _)| *tick <= after)..).map(|(_, note)| note)
+}
+
 /// How long a match remembers its news: about five seconds.
 pub const NEWS_TICKS: u32 = 100;
 
@@ -419,7 +429,7 @@ impl Match {
     /// sound, the messages and the computer players. Only the last
     /// [`NEWS_TICKS`] ticks are known.
     pub fn s2_news(&self, after: u32) -> impl Iterator<Item = &S2Note> {
-        self.s2_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
+        later(&self.s2_news, after)
     }
 
     /// The Settlers III part.
@@ -433,7 +443,7 @@ impl Match {
 
     /// The same for Settlers III.
     pub fn s3_news(&self, after: u32) -> impl Iterator<Item = &S3Note> {
-        self.s3_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
+        later(&self.s3_news, after)
     }
 
     /// The Widelands part.
@@ -448,13 +458,13 @@ impl Match {
 
     /// The same for Widelands.
     pub fn wl_news(&self, after: u32) -> impl Iterator<Item = &WlNote> {
-        self.wl_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
+        later(&self.wl_news, after)
     }
 
     /// Orders that the rules of Settlers II, III and Widelands refused after a tick, as far
     /// back as [`NEWS_TICKS`].
     pub fn refused(&self, after: u32) -> impl Iterator<Item = &Refusal> {
-        self.refused.iter().filter(move |(tick, _)| *tick > after).map(|(_, r)| r)
+        later(&self.refused, after)
     }
 
     /// See [`files::widelands_with`].
@@ -819,7 +829,7 @@ impl Match {
         let at = usize::from(player).wrapping_sub(1);
         match &self.part {
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.won),
-            Part::S2(g) => at < 32 && g.winners & 1 << at != 0,
+            Part::S2(g) => g.winners.contains(at),
             Part::Wl(g) => {
                 // (a scenario goes on after it is won)
                 let solved = |s: &wusel_wl::script::Script| s.campaign && s.player == player && !s.solved.is_empty();

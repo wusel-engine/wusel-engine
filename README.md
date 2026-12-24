@@ -55,9 +55,10 @@ These are plain links: nobody pays us for them.
   Settlers III. Or play one game with the graphics of another: Settlers II or III
   with the buildings, people and land of Settlers IV, and switch back and forth
   in the middle of a match.
-- **More tribes for Settlers III**: the Vikings, Mayans, Trojans and Romans of
-  Settlers IV as tribes of their own, by the rules of III but with their own
-  buildings, drinks, special fighters, war machines and spells.
+- **More tribes for Settlers III and IV**: the Vikings, Mayans, Trojans and Romans
+  of IV as tribes of their own in III, and the Egyptians, Asians, Amazons and
+  Romans of III in IV. They live by the rules of the game they are guests in, but
+  with their own buildings, drinks, special fighters, war machines and spells.
 - **Play the Dark Tribe of Settlers IV** in free play and online: it lives on
   mana from mushroom farms, spreads dark land and makes slaves of its enemies.
 - **Choose where you begin**: set the start positions on the map, give every
@@ -65,6 +66,10 @@ These are plain links: nobody pays us for them.
   the match starts.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
+- **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
+  people and computer players as your computer and your line can take. Repeat any
+  map side by side when you start a match: a map for 4 becomes one for 16 with
+  2 × 2, or it grows by itself while people join.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
   and buildings, let it check whether the map is fair, and try it at once.
 - **A map generator** with many settings for Settlers I to IV. Draw a rough
@@ -164,6 +169,9 @@ This engine stands on years of work by people who love these games.
 - **JSettlers** ([settlers-remake](https://github.com/jsettlers/settlers-remake)
   and [Paul Wedeck's fork](https://github.com/paulwedeck/settlers-remake),
   which we worked with) — the same for Settlers III.
+- **[monoSettlers](https://github.com/meue/monogameSettlers)** — computer
+  players with characters of their own for Settlers III, and ideas for the map
+  generator.
 - **[Widelands](https://www.widelands.org/)**
   ([source](https://github.com/widelands/widelands)) — the reader for its
   tribes, worlds and maps; a wonderful free game of its own.

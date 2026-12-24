@@ -13,16 +13,17 @@ use wusel_formats_s3::{
     map::{MapFile, types},
 };
 
-/// Maps are at most this wide; the largest known ones have 768 points.
-const MAX_SIZE: u32 = 4096;
+/// As far as numbers for places go. (Maps for this game have up to 768 points; the same one several
+/// times side by side has more.)
+const MAX_SIZE: u32 = i16::MAX as u32;
 
 pub fn scene(map: &MapFile) -> Result<SceneData> {
     let area = map.area()?;
-    ensure!((2..=MAX_SIZE).contains(&area.size), "a map of {} points", area.size);
+    ensure!([area.size, area.height].iter().all(|n| (2..=MAX_SIZE).contains(n)), "a map of {} points", area.size);
     let mut scene = SceneData {
         land: Land {
             width: area.size,
-            height: area.size,
+            height: area.height,
             heights: area.tiles.iter().map(|t| t.height).collect(),
             height_step: crate::grid::FILE_HEIGHT_STEP,
             rows: crate::grid::Rows::default(),

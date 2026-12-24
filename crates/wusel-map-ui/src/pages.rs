@@ -19,7 +19,7 @@ use wusel_map::{
     fair::Good,
     formats::{Loss, Lost},
     grid::{Symmetry, WhyNot},
-    names,
+    memory, names, repeat, whole,
 };
 use wusel_mapgen::sketch::{Close, Paint, Wrong};
 use wusel_ui::{
@@ -113,10 +113,11 @@ fn symmetry_key(s: Symmetry) -> &'static str {
         Symmetry::ThirdTurns { .. } => "third-turns",
         Symmetry::SixthTurns { .. } => "sixth-turns",
         Symmetry::QuarterTurns => "quarter-turns",
+        Symmetry::Repeat { .. } => "repeat",
     }
 }
 
-fn why_key(w: WhyNot) -> &'static str {
+pub(crate) fn why_key(w: WhyNot) -> &'static str {
     match w {
         WhyNot::Slanted => "slanted",
         WhyNot::NotSlanted => "not-slanted",
@@ -127,6 +128,7 @@ fn why_key(w: WhyNot) -> &'static str {
         WhyNot::HeightNotBy4 => "height-by-4",
         WhyNot::OddHeight => "odd-height",
         WhyNot::DoesNotFit => "no-room",
+        WhyNot::UnequalParts => "unequal",
     }
 }
 
@@ -679,38 +681,134 @@ impl Desk {
         p.with("main", Body::Options(lines.into()))
     }
 
-    fn symmetry_page(&mut self) -> Page {
-        let p = Page::new("symmetry", "behind", &self.words.say("map-symmetry"));
+    /// How often the map of the sketch lies side by side and below each other.
+    fn sketch_times(&self) -> (u16, u16) {
+        self.recipe.as_ref().map_or((1, 1), |r| (r.repeat().across, r.repeat().down))
+    }
+
+    /// The same for the sheet of a sketch: what is drawn on one side appears on the others.
+    fn sketch_symmetry_page(&mut self) -> Page {
+        let p = Page::new("symmetry", "symmetry", &self.words.say("map-symmetry"));
+        let Some(paper) = self.open_paper() else { return p };
+        let (mirror, game) = (paper.mirror, paper.game);
+        let kinds: Vec<(&'static str, Symmetry, usize)> =
+            paper.mirrors().into_iter().filter_map(|w| Some((w, paper.symmetry(w)?))).map(|(w, i)| (w, i.symmetry, i.parts())).collect();
         let mut list = Vec::new();
-        // the others, with the reason: several may have the same
-        let mut without: Vec<(WhyNot, Vec<String>)> = Vec::new();
-        for (s, can) in self.ed.grid().symmetries() {
+        for (word, s, parts) in kinds {
+            let key = word.replace('_', "-");
+            let id = self.does(&format!("sketch-mirror:{word}"), Do::SketchMirror(word));
+            let mut i = Item::new(id, &self.words.say(&format!("gen-symmetry-{key}")));
+            i.pic = Some(self.small_picture(&format!("symmetry {game:?} {key}"), Small::Pattern(game, s)));
+            if parts > 1 {
+                i.note = self.words.fill("map-symmetry-parts", &[("n", &parts.to_string())]).into();
+            }
+            i.first = word == mirror;
+            list.push(i);
+        }
+        let chosen = list.iter().position(|i| i.first);
+        let mut p = p.with("main", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
+        let (across, down) = self.sketch_times();
+        let count = |now: u16| Value::Choice { names: (1..=(now + 4).max(8)).map(|n| n.to_string().into()).collect(), at: usize::from(now) - 1 };
+        let mut lines = vec![self.head("enlarge-head")];
+        lines.push(self.entry("tiles-across", Do::SketchSet("across"), count(across)));
+        lines.push(self.entry("tiles-down", Do::SketchSet("down"), count(down)));
+        if repeat::Repeat::can_mirror(game) {
+            let on = self.recipe.as_ref().is_some_and(|r| r.repeat().mirrored);
+            lines.push(self.entry("tiles-mirrored", Do::SketchSet("mirrored"), Value::Switch(on)));
+        }
+        p = p.with("rules", Body::Options(lines.into()));
+        p
+    }
+
+    fn symmetry_page(&mut self) -> Page {
+        if self.on_paper() {
+            return self.sketch_symmetry_page();
+        }
+        let p = Page::new("symmetry", "symmetry", &self.words.say("map-symmetry"));
+        let (grid, game, t) = (*self.ed.grid(), self.ed.doc().ground(), self.tiles);
+        let mut list = Vec::new();
+        // the others behind them, with the reason
+        let mut without = Vec::new();
+        for (s, can) in grid.symmetries() {
+            // (chosen below, for any number of parts)
+            if matches!(s, Symmetry::RepeatAcross | Symmetry::RepeatDown | Symmetry::RepeatBoth) || t.once && s == Symmetry::None {
+                continue;
+            }
             let key = symmetry_key(s);
             let name = self.words.say(&format!("map-symmetry-{key}"));
             match can {
                 Ok(images) => {
                     let id = self.does(&format!("symmetry:{key}"), Do::Mirrored(s));
                     let mut i = Item::new(id, &name);
+                    i.pic = Some(self.small_picture(&format!("symmetry {game:?} {key}"), Small::Pattern(game, s)));
                     if images.parts() > 1 {
                         i.note = self.words.fill("map-symmetry-parts", &[("n", &images.parts().to_string())]).into();
                     }
-                    i.first = s == self.symmetry;
+                    i.first = !t.once && s == self.symmetry;
                     list.push(i);
                 }
-                Err(why) => match without.iter_mut().find(|w| w.0 == why) {
-                    Some(w) => w.1.push(name),
-                    None => without.push((why, vec![name])),
-                },
+                // no map of this game can have these
+                Err(WhyNot::Slanted | WhyNot::NotSlanted | WhyNot::SixNeighbours | WhyNot::HasEdge) => {}
+                Err(why) => {
+                    let id = self.does(&format!("symmetry:{key}"), Do::NotHere(why));
+                    let why = self.words.say(&format!("map-why-{}", why_key(why)));
+                    let pic = Some(self.small_picture(&format!("symmetry {game:?} {key}"), Small::Pattern(game, s)));
+                    without.push(Item { sign: Some(Sign::Lock), pic, help: why.into(), ..Item::new(id, &name) });
+                }
             }
         }
-        let chosen = list.iter().position(|i| i.first);
-        let p = p.with("list", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
-        if without.is_empty() {
-            return p;
+        // so many parts as are chosen beside it
+        let parts = Symmetry::Repeat { across: t.across, down: t.down };
+        let times = format!("{} × {}", t.across, t.down);
+        let fits = grid.symmetry(parts).is_ok();
+        let several = t.across * t.down > 1;
+        if several && fits {
+            let id = self.does("symmetry:repeat", Do::Mirrored(parts));
+            let mut i = Item::new(id, &self.words.fill("map-symmetry-repeat", &[("n", &times)]));
+            i.pic = Some(self.small_picture(&format!("symmetry {game:?} {times}"), Small::Pattern(game, parts)));
+            i.note = self.words.fill("map-symmetry-parts", &[("n", &(t.across * t.down).to_string())]).into();
+            i.first = !t.once && self.symmetry == parts;
+            list.push(i);
         }
-        let lines = without.iter().map(|(why, names)| format!("{}\n{}", names.join(" · "), self.words.say(&format!("map-why-{}", why_key(*why)))));
-        let text = lines.collect::<Vec<_>>().join("\n\n");
-        p.with("story", Body::Story { title: self.words.say("map-symmetry-not").into(), text: text.into(), pic: None })
+        let chosen = list.iter().position(|i| i.first);
+        list.append(&mut without);
+        let p = p.with("main", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
+
+        let mut lines = vec![self.entry("symmetry-how", Do::SymmetryHow, self.choice("symmetry-how", &["keep", "once"], usize::from(t.once)))];
+        lines.push(self.head("tiles"));
+        let count = |now: u16| {
+            let names = (1..=(now + 4).max(8)).map(|n| n.to_string().into()).collect();
+            Value::Choice { names, at: usize::from(now) - 1 }
+        };
+        lines.push(self.entry("tiles-across", Do::TilesAcross, count(t.across)));
+        lines.push(self.entry("tiles-down", Do::TilesDown, count(t.down)));
+        let named = |e: Entry, name: String| Entry { name: name.into(), ..e };
+        let size = |(w, h): (u16, u16)| format!("{w} × {h}");
+        if several && !fits {
+            let near = whole::dividing_size(game, self.ed.doc().size(), t.across, t.down);
+            let e = self.line_to_press("tiles-fit", Do::TilesFit);
+            let name = near.map_or_else(|| self.words.say("map-tiles-never"), |s| self.words.fill("map-tiles-fit", &[("size", &size(s))]));
+            lines.push(Entry { off: near.is_none(), ..named(e, name) });
+        }
+        lines.push(self.head("enlarge-head"));
+        let mirrors = repeat::Repeat::can_mirror(game);
+        if mirrors {
+            lines.push(self.entry("tiles-mirrored", Do::TilesMirrored, Value::Switch(t.mirrored)));
+        }
+        let (w, h) = self.ed.doc().size();
+        let large = w.checked_mul(t.across).zip(h.checked_mul(t.down)).filter(|(w, h)| *w <= MAX_SIDE && *h <= MAX_SIDE);
+        let e = self.line_to_press("enlarge", Do::Enlarge);
+        let room = large.map(|(w, h)| memory::check(game, u64::from(w) * u64::from(h), 0));
+        let name = match (large, &room) {
+            (_, Some(Err(wusel_map::Error::Memory { need, have }))) => {
+                let (need, have) = (memory::gigabytes(*need), memory::gigabytes(*have));
+                self.words.fill("map-enlarge-memory", &[("n", &times), ("need", &need), ("have", &have)])
+            }
+            (Some(s), _) => self.words.fill("map-enlarge", &[("n", &times), ("size", &size(s))]),
+            (None, _) => self.words.say("map-enlarge-not"),
+        };
+        lines.push(Entry { off: !matches!(room, Some(Ok(()))) || !several, ..named(e, name) });
+        p.with("rules", Body::Options(lines.into()))
     }
 
     fn tribe_page(&mut self, player: usize) -> Page {
@@ -1104,7 +1202,7 @@ impl Desk {
         let small = self.small();
         let Some(paper) = self.open_paper() else { return Page::new("land", "land", "") };
         let (pen, paint, wide, player, players) = (paper.pen, paper.paint, paper.wide, paper.player, paper.players);
-        let (mirror, mirrors, close) = (paper.mirror, paper.mirrors(), paper.sketch.close);
+        let (mirror, close) = (paper.mirror, paper.sketch.close);
         let (undo, redo, blank) = (paper.can_undo(), paper.can_redo(), paper.sketch.is_blank());
         // what cannot work comes first
         let mut wrong: Vec<Wrong> = paper.troubles.iter().map(|t| t.what).collect();
@@ -1182,9 +1280,10 @@ impl Desk {
             let at = Close::ALL.iter().position(|c| *c == close).unwrap_or(1);
             let v = self.choice("sketch-close", &Close::ALL.map(|c| c.key()), at);
             lines.push(self.entry("sketch-close", Do::SketchSet("close"), v));
-            let names = mirrors.iter().map(|m| self.words.say(&format!("gen-symmetry-{}", m.replace('_', "-"))).into()).collect();
-            let v = Value::Choice { names, at: mirrors.iter().position(|m| *m == mirror).unwrap_or(0) };
-            lines.push(self.entry("sketch-mirror", Do::SketchSet("mirror"), v));
+            // (all kinds with their pictures are on a page of their own)
+            let (word, times) = (self.words.say(&format!("gen-symmetry-{}", mirror.replace('_', "-"))), self.sketch_times());
+            let now = if times == (1, 1) { word } else { format!("{word} · {} × {}", times.0, times.1) };
+            lines.push(self.entry("sketch-mirror", Do::Symmetry, Value::Press(now.into())));
             if let Some((most, least)) = self.recipe.as_ref().and_then(|r| {
                 use wusel_mapgen::settings::{Kind, about};
                 let s = about(r.game()).into_iter().find(|s| s.id == "players")?;

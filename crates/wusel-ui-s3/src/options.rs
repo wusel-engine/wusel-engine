@@ -31,6 +31,10 @@ pub struct Options {
     pub diplomacy: bool,
     /// A button in the game menu for the pictures of another game, and back.
     pub look_switch: bool,
+    /// A button there for the settings of the program.
+    pub all_settings: bool,
+    /// The same for whoever plays with fingers.
+    pub touch_settings: bool,
 }
 
 impl Options {
@@ -49,6 +53,8 @@ impl Options {
             clock: false,
             diplomacy: false,
             look_switch: false,
+            all_settings: false,
+            touch_settings: false,
         }
     }
 
@@ -72,6 +78,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, ..Self::plus() }
     }
 }

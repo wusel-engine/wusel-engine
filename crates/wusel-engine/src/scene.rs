@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use wusel_formats::install;
 use wusel_formats::map::{Landscape, Tile};
 use wusel_game::dark::set::look;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
@@ -23,7 +23,7 @@ pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
-    building: wusel_game::entity::Id,
+    building: Id,
     /// Index in the draw list (before the building's later overlays).
     index: usize,
     order: (u32, u32),
@@ -84,7 +84,10 @@ fn tile_of(w: &World, fog: Option<&wusel_game::fog::Fog>, i: usize) -> Tile {
 /// Vehicle gfx: set 30 + tribe (the Dark Tribe has none: Roman set), first
 /// job of each vehicle type (groups 0, 1, 10, 19, 28, 37).
 pub(crate) fn vehicle_set(tribe: u8) -> u32 {
-    30 + if tribe == 3 { 0 } else { tribe as u32 }
+    match wusel_game::folk::kin(tribe) {
+        3 => 30,
+        t => 30 + u32::from(t),
+    }
 }
 
 pub fn vehicle_job(vtype: u8) -> usize {
@@ -255,9 +258,9 @@ fn pile_patch(g: &Game, pos: Pos, p: &wusel_game::entity::Pile) -> Option<(i32, 
 /// is at a virtual position relative to the building.
 fn worker_patch(
     g: &Game,
-    id: wusel_game::entity::Id,
+    id: Id,
     s: &wusel_game::entity::Settler,
-) -> Option<wusel_game::entity::Id> {
+) -> Option<Id> {
     s.vpos?;
     let wusel_game::entity::Activity::Job(run) = &s.activity else {
         return None;
@@ -316,7 +319,8 @@ fn building_overlays(
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
     let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
-    if let (None, Some(gfx)) = (people, sets.get(10 + look(e.tribe, b.btype).tribe as u32)) {
+    let set = look(e.tribe, b.btype).tribe;
+    if let (None, Some(gfx)) = (people, sets.get(10 + u32::from(set))) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
                 continue;
@@ -332,7 +336,7 @@ fn building_overlays(
                 _ => p.ticks == 0,
             };
             let frame = if animated {
-                patch_frame(g.tick, e.tribe, frames)
+                patch_frame(g.tick, set, frames)
             } else if is_farm {
                 // open for spores, the spores flow in, the sphere grows
                 use wusel_game::dark::FarmPhase::{Flow, Open};
@@ -375,7 +379,7 @@ fn building_overlays(
                     continue;
                 }
             }
-            let Some(image) = gfx.frame(p.good as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
+            let Some(image) = gfx.frame(wusel_game::folk::good_like(p.good) as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
             else {
                 continue;
             };
@@ -399,7 +403,7 @@ fn building_overlays(
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
     // slot direction; the door guard stands on the map instead
     if let (true, None, Some(t)) = (military, people, tower) {
-        if let Some(gfx) = sets.get(20 + e.tribe as u32) {
+        if let Some(gfx) = sets.get(20 + u32::from(wusel_game::folk::kin(e.tribe))) {
             for (i, &sid) in t.slots.iter().enumerate() {
                 if sid == 0 || sid == t.guard {
                     continue;
@@ -409,7 +413,7 @@ fn building_overlays(
                 };
                 let Kind::Settler(st) = &se.kind else { continue };
                 let dir = spot.direction.rem_euclid(6) as usize;
-                let Some(job) = objects::group_job(gfx, st.stype as usize, dir) else {
+                let Some(job) = objects::group_job(gfx, wusel_game::folk::moves_like(st.stype) as usize, dir) else {
                     continue;
                 };
                 let Some(image) = gfx.frame(job, dir, 0) else { continue };
@@ -492,7 +496,7 @@ fn draw_flag(
     push: &mut impl FnMut(SpriteRef, (i32, i32)),
 ) {
     let (obj, dir, frame) = if military {
-        let obj = match e.tribe {
+        let obj = match wusel_game::folk::kin(e.tribe) {
             0 => 541,
             1 => 543,
             2 | 4 => 542,
@@ -502,7 +506,7 @@ fn draw_flag(
         (obj, 0, 0)
     } else {
         // one global frame counter, one step per game tick
-        let c = (e.owner.max(1) - 1) as usize % 8;
+        let c = sprites.worn.drawn(e.owner.saturating_sub(1));
         (544 + c, usize::from(!b.working), g.tick as usize % 12)
     };
     let Some(gfx) = sets.get(5) else { return };
@@ -520,7 +524,7 @@ fn draw_flag(
         // emblem: the owner's logo (set 1), placed at the standard's
         // top-left minus the logo's own hotspot
         let Some(logos) = sets.get(1) else { return };
-        let idx = 2 * (e.owner.max(1) as usize - 1);
+        let idx = 2 * sprites.worn.drawn(e.owner.saturating_sub(1));
         if let Some(logo) = sprites.get(&gpu.device, &gpu.queue, logos, idx, 0) {
             let off = (
                 miniflag.0 + flag.offset[0] as i32,
@@ -807,7 +811,7 @@ pub struct Scene {
     pub select_mode: bool,
     /// The player's carriers on their way to become specialists (they are
     /// selected when done, game_flow.rs).
-    pub converting: std::collections::BTreeSet<u16>,
+    pub converting: std::collections::BTreeSet<Id>,
     /// Script output, end of game, autosave (game_flow.rs).
     pub flow: crate::game_flow::Flow,
     /// A menu of the platform's over the game (`Overlay`).
@@ -928,7 +932,9 @@ impl Parts {
     #[allow(clippy::too_many_arguments)]
     pub fn of_match(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, player: u8, texture_set: u32, shared: Option<&Scene>, but: Option<GameId>) -> Result<Self> {
         let game = m.s4().context("no match of Settlers IV")?;
-        let parts = Self::load(gpu, format, game, player, texture_set, shared)?;
+        let mut parts = Self::load(gpu, format, game, player, texture_set, shared)?;
+        parts.sprites.worn = crate::worn::Worn::of(m);
+        parts.ui.worn = parts.sprites.worn.clone();
         Ok(Self { guests: crate::among::Guests::of(gpu, format, m, but)?, ..parts })
     }
 }
@@ -1060,7 +1066,7 @@ impl Scene {
         let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
         let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
         let minimap = crate::minimap::Minimap::new();
-        let audio = crate::audio::Audio::new(&data, game.tribe_of(player));
+        let audio = crate::audio::Audio::new(&data, wusel_game::folk::kin(game.tribe_of(player)));
         let mut s = Self {
             land,
             land_pipe,
@@ -1183,9 +1189,9 @@ impl Scene {
     }
 
     /// Building whose footprint covers `p` (nearest hotspot within 6 cells).
-    pub fn building_at(&self, p: Pos) -> Option<u16> {
+    pub fn building_at(&self, p: Pos) -> Option<Id> {
         let g = self.session.game();
-        let mut best: Option<(i32, u16)> = None;
+        let mut best: Option<(i32, Id)> = None;
         for e in g.entities.iter() {
             let Kind::Building(b) = &e.kind else { continue };
             let d = e.pos.dist(p);
@@ -1207,7 +1213,7 @@ impl Scene {
     }
 
     /// Open the context panel for building `id`.
-    pub fn select(&mut self, id: u16) {
+    pub fn select(&mut self, id: Id) {
         if self.session.game().entities.building(id).is_some() {
             self.clear_selection();
             self.ui.show_building(id);
@@ -1225,6 +1231,7 @@ impl Scene {
         self.mil.selected = self.ui.units.clone();
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
+        self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.mil.critters.center = self.ui.view_center;
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
@@ -1497,7 +1504,7 @@ impl Scene {
         let target = if id == 0 { 0 } else { g.trade_target(id) };
         let key = match target {
             0 => (0, 0, 0),
-            t => (id as u32, t as u32, g.tick / 256),
+            t => (id, t, g.tick / 256),
         };
         if key != self.trade_route.0 {
             let way = if target == 0 { Vec::new() } else { g.trade_route(id) };
@@ -1609,7 +1616,7 @@ impl Scene {
             crate::ui::Context::Building { id } => Some(id),
             _ => None,
         };
-        let mut workers: Vec<(wusel_game::entity::Id, Draw)> = Vec::new();
+        let mut workers: Vec<(Id, Draw)> = Vec::new();
         let mut worker_slots: Vec<WorkerSlot> = Vec::new();
         // only what can reach into the view: a late game has thousands of
         // settlers off screen (on a phone that was ~5 ms a frame)
@@ -1649,7 +1656,7 @@ impl Scene {
                     if !s.visible {
                         continue;
                     }
-                    let Some(gfx) = self.sets.get(20 + e.tribe as u32) else {
+                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(e.tribe, s.stype))) else {
                         continue;
                     };
                     let dir = s.dir as usize;
@@ -1658,7 +1665,7 @@ impl Scene {
                     let job = if anim > 0 && gfx.first_frame(anim as usize, dir).is_some() {
                         Some(anim as usize)
                     } else {
-                        objects::group_job(gfx, s.stype as usize, dir)
+                        objects::group_job(gfx, wusel_game::folk::moves_like(s.stype) as usize, dir)
                     };
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
@@ -2074,7 +2081,7 @@ impl Scene {
                         continue;
                     }
                 }
-                let Some(image) = gfx.frame(job, 0, (owner - 1) % frames) else {
+                let Some(image) = gfx.frame(job, 0, self.sprites.worn.drawn(owner as u8 - 1) % frames) else {
                     continue;
                 };
                 let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
@@ -2316,7 +2323,7 @@ impl Scene {
                 continue;
             }
             let tribe = g.tribe_of(an.owner);
-            let Some(gfx) = self.sets.get(20 + tribe as u32) else {
+            let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::kin(tribe))) else {
                 continue;
             };
             // SETTLER_ANGEL_01..03 = 57..59 (only direction 2 exists)
@@ -2412,7 +2419,7 @@ impl Scene {
                 let mut icons = vec![if ship { 81 } else { 65 } + health];
                 if wusel_game::vehicle::is_armed(v.vtype) {
                     let shots = g.shots_left(id) as f32;
-                    let full = if e.tribe == 1 {
+                    let full = if wusel_game::vehicle::shoots_with_mana(e.tribe) {
                         8.0
                     } else {
                         g.max_ammo(id).max(1) as f32
@@ -2475,7 +2482,7 @@ impl Scene {
     }
 
     /// Screen position of an entity's body (window pixels).
-    fn unit_screen(&self, id: u16, w: u32, h: u32) -> Option<[f32; 2]> {
+    fn unit_screen(&self, id: Id, w: u32, h: u32) -> Option<[f32; 2]> {
         let g = self.session.game();
         let e = g.entities.get(id)?;
         let world = &g.world;
@@ -2506,8 +2513,8 @@ impl Scene {
         let player = self.player;
         let g = self.session.game();
         // the local player's settlers of a type with a warrior type, newest first
-        let list = |t: u16| -> Vec<u16> {
-            let mut v: Vec<(u32, u16)> = g
+        let list = |t: u16| -> Vec<Id> {
+            let mut v: Vec<(u32, Id)> = g
                 .entities
                 .iter()
                 .filter(|e| e.alive && e.owner == player)
@@ -2521,11 +2528,11 @@ impl Scene {
         };
         let levels = |t: u16| -> Vec<u16> {
             match t {
-                29 | 32 | 35 | 38 | 41 | 61 => vec![t, t + 1, t + 2],
+                29 | 32 | 35 | 38 | 41 | 61 | 71 | 74 | 77 | 80 => vec![t, t + 1, t + 2],
                 _ => vec![t],
             }
         };
-        let mut found: Vec<u16> = Vec::new();
+        let mut found: Vec<Id> = Vec::new();
         let limit = g.max_group();
         let mut centre = false;
         match (t, mode) {
@@ -2630,7 +2637,7 @@ impl Scene {
         at: Pos,
         r: usize,
         f: impl Fn(&wusel_game::entity::Entity) -> bool,
-    ) -> Option<u16> {
+    ) -> Option<Id> {
         let g = self.session.game();
         let w = &g.world;
         wusel_game::grid::Spiral::get()
@@ -2888,6 +2895,45 @@ impl Scene {
             .prepare(&gpu.device, &gpu.queue, &self.batch, view);
     }
 
+    /// Whether everybody's number is to be seen beside their colour.
+    fn numbered(&self) -> bool {
+        let g = self.session.game();
+        let playing = (0..g.players.len()).map(|p| self.sprites.worn.rgb(p as u8));
+        crate::table::numbers().now(playing)
+    }
+
+    /// Everybody's number below their towers and castles, as far as they can be seen: colours
+    /// alone do not tell many players apart.
+    fn tower_numbers(&mut self, gpu: &Gpu, w: u32, h: u32) {
+        if self.camera.zoom < 0.3 || !self.numbered() {
+            return;
+        }
+        let g = self.session.game();
+        let own = g.mil.towers.keys().filter_map(|id| g.entities.get(*id)).filter(|e| e.alive).map(|e| (e.pos, e.owner));
+        let guests = self.session.running().mixed().map(|m| m.towers()).unwrap_or_default();
+        let seen = |p: Pos| g.world.inside(p) && self.mil.fog.as_ref().map_or(0, |f| f.value(p)) < 3;
+        let place = |(p, owner): (Pos, u8)| {
+            let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
+            (to_screen(&self.camera, w, h, [at[0], at[1] + 12.0]), owner)
+        };
+        let inside = |([x, y], _): &([f32; 2], u8)| (0.0..w as f32).contains(x) && (0.0..h as f32).contains(y);
+        let all: Vec<_> = own.chain(guests).filter(|t| t.1 > 0 && seen(t.0)).map(place).filter(inside).collect();
+        let white = self.white(gpu);
+        for ([x, y], owner) in all {
+            // (black and white)
+            let color = self.sprites.worn.rgb(owner - 1);
+            let font = if wusel_players::color::ink(color) == [0; 3] { 8 } else { 6 };
+            let (text, high) = (owner.to_string(), crate::text::TextRenderer::line_height(font) + 2.0);
+            let wide = (self.ui.text.width(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &text, font) + 6.0).round();
+            let rect = [(x - wide / 2.0).round(), y.round(), wide, high];
+            let around = [rect[0] - 1.0, rect[1] - 1.0, wide + 2.0, high + 2.0];
+            self.ui_batch.push_rect(&white, around, [0, 0, 0, 200]);
+            self.ui_batch.push_rect(&white, rect, [color[0], color[1], color[2], 255]);
+            let align = crate::text::Align::Center;
+            self.ui.text.draw(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &mut self.ui_batch, &text, font, rect, align, true, false);
+        }
+    }
+
     /// Everything above the land: the game's interface, marks, messages.
     fn interface(&mut self, gpu: &Gpu, w: u32, h: u32) {
         self.ui.screen = (w, h);
@@ -2912,6 +2958,8 @@ impl Scene {
                 Some(view),
                 self.ui.minimap_mask,
                 &others.unwrap_or_default(),
+                self.numbered(),
+                &self.sprites.worn,
             );
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
@@ -2927,6 +2975,7 @@ impl Scene {
                 }
             }
         }
+        self.tower_numbers(gpu, w, h);
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }

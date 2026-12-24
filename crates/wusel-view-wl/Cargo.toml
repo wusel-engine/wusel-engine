@@ -13,5 +13,6 @@ png.workspace = true
 wgpu = "30.0.1"
 wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-players = { path = "../wusel-players" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-wl = { path = "../wusel-wl" }

@@ -32,8 +32,42 @@ struct Page {
     row_h: u32,
 }
 
+impl Page {
+    fn has_room(&self, w: u32, h: u32) -> bool {
+        let (w, h) = (w.clamp(1, PAGE) + 1, h.clamp(1, PAGE) + 1);
+        let y = if self.x + w > PAGE { self.y + self.row_h } else { self.y };
+        y + h <= PAGE
+    }
+}
+
+/// Which pages have pictures that can be made again at any time ([`Atlas::add_loose`]).
+#[derive(Default)]
+struct Loose {
+    /// The oldest first, the one that is being filled last.
+    pages: Vec<usize>,
+    /// The next one to fill.
+    empty: Option<usize>,
+}
+
+impl Loose {
+    /// So many pages of 64 MB, whatever is seen of a match.
+    const MOST: usize = 4;
+
+    /// The oldest page is given up for new pictures, before the last one is full.
+    fn make_room(&mut self, nearly_full: bool) -> Option<usize> {
+        if !nearly_full || self.empty.is_some() || self.pages.len() < Self::MOST {
+            return None;
+        }
+        self.empty = Some(self.pages.remove(0));
+        self.empty
+    }
+}
+
 pub struct Atlas {
     pages: Vec<Page>,
+    /// The page for pictures that stay.
+    lasting: Option<usize>,
+    loose: Loose,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     fine: Option<FineStore>,
@@ -70,6 +104,8 @@ impl Atlas {
         });
         Self {
             pages: Vec::new(),
+            lasting: None,
+            loose: Loose::default(),
             layout,
             sampler,
             fine: None,
@@ -82,7 +118,7 @@ impl Atlas {
         let mut atlas = Self::new(device);
         atlas.fine = Some(FineStore::new(device, budget));
         // a page to bind for batches without ordinary sprites
-        atlas.new_page(device);
+        atlas.lasting = Some(atlas.new_page(device));
         atlas
     }
 
@@ -90,7 +126,7 @@ impl Atlas {
         self.fine.as_mut()
     }
 
-    fn new_page(&mut self, device: &wgpu::Device) {
+    fn new_page(&mut self, device: &wgpu::Device) -> usize {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("atlas page"),
             size: wgpu::Extent3d {
@@ -127,6 +163,7 @@ impl Atlas {
             y: 0,
             row_h: 0,
         });
+        self.pages.len() - 1
     }
 
     /// Overwrite the pixels of an existing sprite (same size).
@@ -168,19 +205,45 @@ impl Atlas {
         rgba: &[u8],
         offset: [f32; 2],
     ) -> SpriteRef {
+        let page = match self.lasting {
+            Some(p) if self.pages[p].has_room(w, h) => p,
+            _ => self.new_page(device),
+        };
+        self.lasting = Some(page);
+        self.add_to(page, queue, (w, h), rgba, offset)
+    }
+
+    /// The same for a picture that can be made again: it goes with its page when
+    /// [`Atlas::make_room`] says so.
+    pub fn add_loose(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), rgba: &[u8], offset: [f32; 2]) -> SpriteRef {
+        let page = match self.loose.pages.last() {
+            Some(&p) if self.pages[p].has_room(size.0, size.1) => p,
+            _ => {
+                let p = self.loose.empty.take().unwrap_or_else(|| self.new_page(device));
+                self.loose.pages.push(p);
+                p
+            }
+        };
+        self.add_to(page, queue, size, rgba, offset)
+    }
+
+    /// Between two frames: the page whose loose pictures are gone from now on, if there are
+    /// too many of them.
+    pub fn make_room(&mut self) -> Option<u32> {
+        let nearly_full = self.loose.pages.last().is_some_and(|p| self.pages[*p].y > PAGE / 4 * 3);
+        let gone = self.loose.make_room(nearly_full)?;
+        let p = &mut self.pages[gone];
+        (p.x, p.y, p.row_h) = (0, 0, 0);
+        Some(gone as u32)
+    }
+
+    fn add_to(&mut self, page: usize, queue: &wgpu::Queue, (w, h): (u32, u32), rgba: &[u8], offset: [f32; 2]) -> SpriteRef {
         let (pw, ph) = (w.clamp(1, PAGE) + 1, h.clamp(1, PAGE) + 1); // 1px gutter
-        if self.pages.is_empty() {
-            self.new_page(device);
-        }
-        let mut p = self.pages.last_mut().unwrap();
+        let p = &mut self.pages[page];
         if p.x + pw > PAGE {
             p.x = 0;
             p.y += p.row_h;
             p.row_h = 0;
-        }
-        if p.y + ph > PAGE {
-            self.new_page(device);
-            p = self.pages.last_mut().unwrap();
         }
         let (x, y) = (p.x, p.y);
         if w > 0 && h > 0 {
@@ -208,7 +271,7 @@ impl Atlas {
         p.row_h = p.row_h.max(ph);
         let s = PAGE as f32;
         SpriteRef {
-            page: (self.pages.len() - 1) as u32,
+            page: page as u32,
             uv: [
                 x as f32 / s,
                 y as f32 / s,
@@ -532,6 +595,28 @@ mod tests {
         assert_eq!(r(&[N, N]), [(0, 0..2)]);
         assert_eq!(r(&[N, 2, N, 2, 1, N, N]), [(2, 0..4), (1, 4..7)]);
         assert_eq!(r(&[1, 1, 0]), [(1, 0..2), (0, 2..3)]);
+    }
+
+    /// However many colours of settlers there are, the oldest pictures go.
+    #[test]
+    fn loose_pictures_have_so_many_pages() {
+        let (mut l, mut made) = (Loose::default(), 0);
+        for frame in 0..1000 {
+            // a page is full after ten frames
+            if frame % 10 == 0 {
+                let p = l.empty.take().unwrap_or_else(|| {
+                    made += 1;
+                    made - 1
+                });
+                assert!(!l.pages.contains(&p), "still in use");
+                l.pages.push(p);
+            }
+            let oldest = l.pages[0];
+            if let Some(gone) = l.make_room(frame % 10 == 8) {
+                assert_eq!(gone, oldest);
+            }
+        }
+        assert_eq!(made, Loose::MOST);
     }
 
     #[test]

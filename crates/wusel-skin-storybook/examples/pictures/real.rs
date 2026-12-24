@@ -82,7 +82,7 @@ impl Desk {
     pub fn new(skin: Option<Rc<dyn Skin>>, language: &str, screen: Screen, world: World) -> Desk {
         let skin = skin.unwrap_or_else(|| Rc::new(Blind(Storybook::new(screen.unit()))));
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
-        let mut ui = Ui::new(Rc::new(Usual(skin.clone())), FONTS.with(|f| f.clone()), screen);
+        let mut ui = Ui::new(Rc::new(Usual(skin.clone(), None)), FONTS.with(|f| f.clone()), screen);
         sizes(&mut ui, screen);
         ui.language = language.into();
         ui.done_word = "OK".into();

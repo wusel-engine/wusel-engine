@@ -11,6 +11,7 @@ use wusel_map::file;
 use wusel_map::formats::{self, Format};
 use wusel_map::land::Lands;
 use wusel_map::picture::{self, Layout};
+use wusel_map::repeat::{self, Repeat};
 use wusel_map::{Error, Result};
 
 const HELP: &str = "\
@@ -23,6 +24,9 @@ usage: wusel-map <command> <map> [...]
   picture <map> <new .png>         the whole map from above
           [--side <points>]        length of the longer side, 512 if not given
           [--slanted]              as in the game instead of as a square
+  repeat <map> <new .png or map> <2x2>   the map several times side by side
+          [--mirrored]             every other one as a mirror image (Settlers II)
+          [--side <points>] [--slanted]   for a picture
 
 Maps of Settlers II, III and IV and of the editor can be read.";
 
@@ -79,6 +83,24 @@ fn run(args: &[String]) -> Result<bool> {
             let layout = if rest.iter().any(|a| a == "--slanted") { Layout::Slanted } else { Layout::Square };
             let doc = formats::open(Path::new(from))?;
             std::fs::write(to, picture::render(&doc, side, layout).png()?)?;
+            Ok(true)
+        }
+        ("repeat", [from, to, times, side @ ..]) if side.len() < 2 => {
+            let (across, down) = times.split_once('x').and_then(|(a, d)| Some((a.parse().ok()?, d.parse().ok()?))).ok_or_else(usage)?;
+            let repeat = Repeat { mirrored: rest.iter().any(|a| a == "--mirrored"), ..Repeat::new(across, down) };
+            let doc = formats::open(Path::new(from))?;
+            let begun = std::time::Instant::now();
+            let new = repeat::document(&doc, repeat)?;
+            let (w, h) = new.doc.size();
+            let players = new.doc.info().players.iter().filter(|p| p.start.is_some()).count();
+            println!("{w}×{h}, {players} starts, {:?}, {} ms", new.joined, begun.elapsed().as_millis());
+            if to.ends_with(".png") {
+                let side = side.first().map_or(Ok(1024), |s| s.parse()).map_err(|_| usage())?;
+                let layout = if rest.iter().any(|a| a == "--slanted") { Layout::Slanted } else { Layout::Square };
+                std::fs::write(to, picture::render(&new.doc, side, layout).png()?)?;
+            } else {
+                std::fs::write(to, formats::for_playing(&new.doc)?)?;
+            }
             Ok(true)
         }
         _ => Err(usage()),

@@ -9,6 +9,7 @@ mod act;
 pub mod bench;
 mod choosing;
 pub mod controls;
+mod drawn;
 pub mod folders;
 mod gather;
 mod generator;
@@ -30,6 +31,7 @@ use crate::gpu::Gpu;
 use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Rooms};
 use crate::session::Session;
+use wusel_match::repeat::Repeat;
 use crate::{audio, options, settings, table, whatsnew};
 use anyhow::Result;
 use std::path::PathBuf;
@@ -56,7 +58,7 @@ use wusel_ui::geom::Rect;
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::skin::{Plain, Skin};
-use wusel_ui::text::Fonts;
+use wusel_ui::text::{Faces, Fonts};
 use wusel_ui::ui::Ui;
 
 /// What the pages want from the client around them.
@@ -121,8 +123,16 @@ pub struct Home {
     input: Input,
     paint: Renderer,
     pictures: pictures::Pictures,
+    /// Those of the look that the first page does not need.
+    later: Option<Receiver<drawn::Ready>>,
+    /// Another look that is being drawn, and for how many pixels per unit.
+    changing: Option<(i32, f32, Receiver<drawn::Drawn>)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
+    /// Those of the look, which come before them.
+    coming: std::collections::VecDeque<(Pic, wusel_ui::render::Ready)>,
+    /// Until its first picture is on the screen.
+    opened: Option<std::time::Instant>,
     /// The menu music and clicks of Settlers IV.
     audio: Option<audio::Audio>,
     maps: MapList,
@@ -174,6 +184,8 @@ pub struct Home {
     arriving: bool,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
+    /// The games are searched for again.
+    searching: Option<folders::Search>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// The settings over a match ([`over`]), and the page under them: whoever goes back
@@ -202,6 +214,22 @@ fn fonts() -> Fonts {
     f
 }
 
+/// These and the ones of a look, read: that takes some time, in any thread.
+fn read_fonts(skin: &dyn Skin) -> Faces {
+    let mut f = fonts();
+    let mut names = vec!["regular".to_string(), "bold".into()];
+    if gather::language() == wusel_catalog::Language::Chinese {
+        names.push("chinese".into());
+    }
+    for (name, bytes) in skin.fonts() {
+        if !f.has(&name) {
+            f.add(&name, bytes);
+        }
+        names.push(name);
+    }
+    f.read(&names)
+}
+
 /// The look the player has chosen, made for a screen with so many pixels per
 /// unit.
 struct Look {
@@ -211,20 +239,8 @@ struct Look {
 }
 
 impl Look {
-    /// The pictures of the skin that is chosen now: drawn by the program, which takes a
-    /// while; in any thread.
-    fn pictures(unit: f32) -> Vec<(String, Image)> {
-        match options::value("menu") {
-            1 => Living::new().pictures(),
-            2 => Storybook::new(unit).pictures(),
-            3 => Toybox::new("Wusel Engine", unit).pictures(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn new(unit: f32) -> Self {
-        let chosen = options::value("menu");
-        let skin: Rc<dyn Skin> = match chosen {
+    fn skin(chosen: i32, unit: f32) -> Rc<dyn Skin> {
+        match chosen {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
@@ -232,8 +248,15 @@ impl Look {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
             }
-        };
-        Self { chosen, unit, skin: Rc::new(Usual(skin)) }
+        }
+    }
+
+    fn new(unit: f32) -> Self {
+        Self::of(options::value("menu"), unit)
+    }
+
+    fn of(chosen: i32, unit: f32) -> Self {
+        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
@@ -261,7 +284,8 @@ fn last_setup() -> &'static Mutex<Option<Setup>> {
 pub struct Prepared {
     world: World,
     look: (i32, f32),
-    pictures: Vec<(String, Image)>,
+    pictures: drawn::Drawn,
+    fonts: Faces,
 }
 
 impl Home {
@@ -281,13 +305,15 @@ impl Home {
         crate::android::read_later();
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
-        let (world, pictures) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (Look::pictures(unit), begun.elapsed()));
-            (world(), pictures.join())
+        let look = (options::value("menu"), unit);
+        let (world, pictures, fonts) = std::thread::scope(|s| {
+            let pictures = s.spawn(|| (drawn::begin(look.0, look.1), begun.elapsed()));
+            let fonts = s.spawn(|| read_fonts(&*Look::skin(look.0, look.1)));
+            (world(), pictures.join(), fonts.join().unwrap_or_else(|_| crate::home::fonts().read(&[])))
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
-        Prepared { world, look: (options::value("menu"), unit), pictures }
+        Prepared { world, look, pictures, fonts }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -312,6 +338,7 @@ impl Home {
     fn world() -> World {
         let language = gather::language();
         let mut world = World {
+            power: gather::power(),
             first: !settings::first_launch_done(),
             campaigns: gather::campaigns(language),
             progress: progress(),
@@ -327,6 +354,7 @@ impl Home {
             ..Self::settings()
         };
         world.last = gather::last(&world.saves);
+        gather::previews(&mut world);
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
@@ -353,9 +381,9 @@ impl Home {
         let pictures = match ready.look == (look.chosen, look.unit) {
             true => ready.pictures,
             // (the window has another size now)
-            false => look.skin.pictures(),
+            false => drawn::begin(look.chosen, look.unit),
         };
-        let mut ui = Ui::with_pictures(look.skin.clone(), pictures, fonts(), screen(size));
+        let mut ui = Ui::with_pictures(look.skin.clone(), Vec::new(), ready.fonts.into(), screen(size));
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
@@ -365,7 +393,11 @@ impl Home {
             input: Input::new(Devices::simulated(), bindings, folders::phone()),
             paint: Renderer::new(&gpu.device, format),
             pictures: Default::default(),
+            later: pictures.later,
+            changing: None,
             fresh: Default::default(),
+            coming: Default::default(),
+            opened: Some(std::time::Instant::now()),
             audio: None,
             maps: MapList::start(maps_to_read()),
             rooms: Rooms::default(),
@@ -401,10 +433,12 @@ impl Home {
             shown: None,
             arriving: false,
             asked: folders::left_open(),
+            searching: None,
             awake: false,
             below: None,
             places: places::Places::wanted(),
         };
+        home.wear(pictures.now);
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
@@ -506,6 +540,11 @@ impl Home {
         self.audio.as_mut()
     }
 
+    /// Others may be waiting for this device.
+    pub fn in_room(&self) -> bool {
+        self.rooms.room.is_some() || self.rooms.busy()
+    }
+
     pub fn mute(&mut self, on: bool) {
         if let Some(a) = &mut self.audio {
             a.mute(on);
@@ -539,15 +578,11 @@ impl Home {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Act> {
         self.clock += f64::from(dt);
         self.size = size;
-        self.fit();
-        let unit = screen(size).unit();
-        if self.look.is_old(unit) {
-            self.look = Look::new(unit);
-            self.ui.wear(self.look.skin.clone());
-            if let Some(b) = &mut self.bench {
-                b.desk.wear(self.look.skin.clone());
-            }
+        if let Some(a) = &mut self.audio {
+            a.keep_up();
         }
+        self.fit();
+        self.change_look(screen(size).unit());
         if self.at_bench() {
             self.look();
             self.work(dt);
@@ -587,10 +622,21 @@ impl Home {
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
                 Some(Picture::Generated(_)) => self.generated_picture(pic),
+                Some(Picture::Symmetry(game, choice)) => self.symmetry_picture(pic, &game, &choice),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
                 Some(Picture::Land(_)) => {
                     if let Some(map) = &self.map {
-                        self.pictures.want_land(pic, &map.path);
+                        let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
+                        self.pictures.want_land(pic, map.clone(), repeat);
+                    }
+                }
+                Some(Picture::Repeated { path, across, down, mirrored, .. }) => {
+                    let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
+                    let repeat = Repeat { across, down, mirrored, ..repeat };
+                    match (path, &self.map) {
+                        (Some(path), _) => self.pictures.want_repeated(pic, path, repeat),
+                        (None, Some(map)) => self.pictures.want_land(pic, map.clone(), repeat),
+                        _ => {}
                     }
                 }
                 Some(what) => self.pictures.want(pic, &what, &self.menu.world.campaigns),
@@ -603,6 +649,46 @@ impl Home {
             a.gui_click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// Another look, or this one for another size of the screen. It is drawn beside the pages,
+    /// for seconds on a phone, and until then they stay as they are.
+    fn change_look(&mut self, unit: f32) {
+        let Some((chosen, for_unit, drawing)) = &self.changing else {
+            if self.look.is_old(unit) {
+                let (to, from) = std::sync::mpsc::channel();
+                let chosen = options::value("menu");
+                std::thread::spawn(move || to.send(drawn::begin(chosen, unit)));
+                self.changing = Some((chosen, unit, from));
+            }
+            return;
+        };
+        let drawn = match drawing.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            drawn => drawn.unwrap_or_default(),
+        };
+        self.look = Look::of(*chosen, *for_unit);
+        (self.changing, self.later) = (None, drawn.later);
+        self.coming.clear();
+        self.wear(drawn.now);
+        self.ui.put_on(self.look.skin.clone(), Vec::new());
+        if let Some(b) = &mut self.bench {
+            b.desk.wear(self.look.skin.clone());
+        }
+    }
+
+    /// The pictures of the look the pages begin with.
+    fn wear(&mut self, pictures: drawn::Ready) {
+        for (pic, ready) in pictures {
+            let (w, h) = ready.size();
+            self.ui.picture_at_once(pic, w as f32, h as f32);
+            self.paint.put(&self.gpu.device, &self.gpu.queue, pic, ready);
+        }
+    }
+
+    /// Pictures of the look are still to come.
+    fn is_drawing(&self) -> bool {
+        self.changing.is_some() || self.later.is_some()
     }
 
     /// The page in the size it needs on this screen.
@@ -623,6 +709,19 @@ impl Home {
             self.ui.picture(pic, i.w as f32, i.h as f32);
             self.fresh.push_back((pic, i));
         }
+        while let Some(later) = &self.later {
+            match later.try_recv() {
+                Ok(all) => {
+                    for (pic, ready) in all {
+                        let (w, h) = ready.size();
+                        self.ui.picture(pic, w as f32, h as f32);
+                        self.coming.push_back((pic, ready));
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.later = None,
+            }
+        }
         if self.maps.poll() {
             let w = &mut self.menu.world;
             // (when they are read again, the old list stays until the new one is
@@ -631,6 +730,7 @@ impl Home {
                 w.maps.clone_from(&self.maps.maps);
                 gather::lacking(&mut w.maps, &w.campaigns);
                 w.maps_done = self.maps.done;
+                gather::previews(w);
                 changed = true;
             }
         }
@@ -671,6 +771,7 @@ impl Home {
         }
         self.ask_again();
         self.look_folder();
+        self.look_games();
         self.look_account();
         self.look_editor();
         if let Some(b) = &mut self.browser {
@@ -706,6 +807,11 @@ impl Home {
             return false;
         }
         self.shown = Some((setup.clone(), room.chat().len()));
+        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat) {
+            // (more people have come, and the land has grown)
+            self.menu.forget_land();
+        }
+        let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
         match online::provider().caps().address {
@@ -771,8 +877,10 @@ impl Home {
         // (a guest may still have a map of their own from before)
         let own = self.map.take().filter(|_| machine == 0);
         let (title, map) = match (own, &setup) {
+            // (what the map says of itself is about the one map)
+            (Some(_), Some(s)) if !s.repeat.is_once() => (s.title(), None),
             (Some(m), _) => (m.title, Some(m.path)),
-            (None, Some(s)) => (s.map.name.clone(), None),
+            (None, Some(s)) => (s.title(), None),
             _ => Default::default(),
         };
         // those with a place first, in the order they sat down
@@ -796,10 +904,14 @@ impl Home {
 
     fn take_fresh(&mut self, gpu: &Gpu, time: std::time::Duration) {
         let begun = std::time::Instant::now();
-        while begun.elapsed() < time
-            && let Some((pic, i)) = self.fresh.pop_front()
-        {
-            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+        while begun.elapsed() < time {
+            if let Some((pic, ready)) = self.coming.pop_front() {
+                self.paint.put(&gpu.device, &gpu.queue, pic, ready);
+            } else if let Some((pic, i)) = self.fresh.pop_front() {
+                self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+            } else {
+                return;
+            }
         }
     }
 

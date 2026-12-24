@@ -304,10 +304,10 @@ impl Game {
         let tribe = self.tribe_of(to);
         self.dark.workers.remove(&s);
         let tick = self.tick;
+        self.entities.set_owner(s, to);
         let Some(e) = self.entities.get_mut(s) else {
             return;
         };
-        e.owner = to;
         e.tribe = tribe;
         e.health = 0;
         if let Kind::Settler(st) = &mut e.kind {

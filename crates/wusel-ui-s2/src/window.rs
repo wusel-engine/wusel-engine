@@ -179,6 +179,8 @@ pub struct Ctx<'a> {
     pub look: &'a Look,
     pub game: &'a dyn Game,
     pub opt: &'a Options,
+    /// A finger is used here.
+    pub touch: bool,
     /// Size of the view when it is a small one.
     pub small: Option<(i32, i32)>,
     pub road: Option<&'a Road>,
@@ -199,6 +201,11 @@ impl<'a> Ctx<'a> {
 
     pub fn own(&self, w: Word) -> &'static str {
         w.get(self.look.language)
+    }
+
+    /// Whether there is a way to the settings of the program.
+    pub fn has_settings(&self) -> bool {
+        self.opt.settings || self.touch && self.opt.touch_settings
     }
 
     /// The font for details: the small one, but not in small views, where it
@@ -270,7 +277,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Help(topic) => system::help_page(cx, topic),
         Window::Mission => system::mission(cx),
         Window::Letters => system::letters(cx, state),
-        Window::Diplomacy => system::diplomacy(cx),
+        Window::Diplomacy => system::diplomacy(cx, state),
         Window::BuildOrder => extras::build_order(cx, state),
         Window::Trade(at) => extras::trade(cx, at, state),
         Window::Economy => extras::economy(cx),

@@ -16,11 +16,17 @@ use wusel_ui::{
     ui::What,
 };
 
-const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
+const WORLDS: [(&str, fn() -> World); 4] =
+    [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
-    KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people", "starts"].contains(k))).collect()
+    let some: &[&str] = match world {
+        "room" => &["free", "people", "starts", "repeat"],
+        "crowd" => &["free", "starts", "repeat", "result"],
+        _ => &KINDS,
+    };
+    KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
 }
 
 /// The sizes to try; `WUSEL_SIZES=phone,deck` for some of them.
@@ -93,8 +99,13 @@ fn nothing_is_cut_in_a_room() {
 }
 
 #[test]
+fn nothing_is_cut_with_a_hundred_players() {
+    nothing_is_cut("crowd");
+}
+
+#[test]
 fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "empty", "room"], |d, _| {
+    everywhere(&["full", "empty", "room", "crowd"], |d, _| {
         d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} ({}) to {b:?} ({})", d.menu.name_of(a), d.menu.name_of(b))).collect()
     });
 }
@@ -102,7 +113,7 @@ fn everything_can_be_reached_with_a_stick() {
 /// Every part of every page is there or behind a button, on every screen.
 #[test]
 fn nothing_is_forgotten() {
-    everywhere(&["full", "room"], |d, kind| {
+    everywhere(&["full", "room", "crowd"], |d, kind| {
         let mut out = Vec::new();
         let all = d.menu.shown();
         match d.skin.arrange(&all, &d.ui.room()) {

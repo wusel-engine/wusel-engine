@@ -64,34 +64,8 @@ pub fn decode_color(v: u16, f: PixelFormat) -> [u8; 4] {
     }
 }
 
-/// Player colours. The first eight are the game's own; more players need more.
-pub const PLAYER_COLORS: [[u8; 3]; 20] = [
-    [240, 21, 21],
-    [69, 62, 210],
-    [0, 200, 54],
-    [250, 238, 0],
-    [190, 75, 255],
-    [253, 160, 36],
-    [33, 197, 181],
-    [230, 255, 255],
-    [255, 128, 190],
-    [146, 84, 40],
-    [160, 222, 96],
-    [112, 128, 144],
-    [150, 200, 255],
-    [128, 0, 48],
-    [24, 96, 48],
-    [24, 32, 112],
-    [216, 188, 140],
-    [128, 128, 24],
-    [96, 32, 120],
-    [48, 44, 48],
-];
-
-/// The colour of player number `player` (from 0).
-pub fn player_color(player: usize) -> [u8; 3] {
-    PLAYER_COLORS[player % PLAYER_COLORS.len()]
-}
+/// Player colours: the first twenty, and one for any number.
+pub use wusel_players::color::{FIRST as PLAYER_COLORS, color as player_color};
 
 /// A palette file: 16-bit colours after the header, addressed by byte offset.
 pub struct Palettes {

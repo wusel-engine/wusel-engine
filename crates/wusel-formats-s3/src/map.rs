@@ -125,9 +125,22 @@ impl Tile {
 /// The ground. Maps are square; the axes are the game's skewed ones.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Area {
+    /// The width; the maps of the game are square.
     pub size: u32,
+    /// Differs from the width only on land made by this engine.
+    pub height: u32,
     /// Row by row.
     pub tiles: Vec<Tile>,
+}
+
+/// The first number of the area: the side of a square map. Land made by this
+/// engine that is not square has the height in the upper half; no map of the
+/// game is nearly that large.
+fn sides(size: u32) -> (u32, u32) {
+    match size >> 16 {
+        0 => (size, size),
+        height => (size & 0xFFFF, height),
+    }
 }
 
 impl Area {
@@ -420,7 +433,7 @@ impl MapFile {
         }))
     }
 
-    /// Width and height without reading the whole ground.
+    /// The width without reading the whole ground.
     pub fn size(&self) -> Result<u32> {
         let wanted = |p: &&Part| p.kind == part::AREA;
         let part = self.parts.iter().rfind(wanted);
@@ -429,15 +442,24 @@ impl MapFile {
             len: part.len.min(4),
             ..*part
         };
-        Reader::new(&self.part_data(&head)).u32()
+        Reader::new(&self.part_data(&head)).u32().map(|s| sides(s).0)
+    }
+
+    /// Width and height without reading the whole ground.
+    pub fn sides(&self) -> Result<(u32, u32)> {
+        let wanted = |p: &&Part| p.kind == part::AREA;
+        let part = self.parts.iter().rfind(wanted);
+        let part = part.ok_or_else(|| Error::NotFound("map part 6 (area)".into()))?;
+        let head = Part { len: part.len.min(4), ..*part };
+        Reader::new(&self.part_data(&head)).u32().map(sides)
     }
 
     pub fn area(&self) -> Result<Area> {
         let data = self.required(part::AREA, "area")?;
         let mut r = Reader::new(&data);
-        let size = r.u32()?;
+        let (size, height) = sides(r.u32()?);
         let count = (size as usize)
-            .checked_mul(size as usize)
+            .checked_mul(height as usize)
             .filter(|&n| n <= r.remaining() / 6)
             .ok_or_else(|| Error::Invalid(format!("area: size {size} but too little data")))?;
         let tiles = r
@@ -455,7 +477,7 @@ impl MapFile {
                 resource_amount: t[5] & 15,
             })
             .collect();
-        Ok(Area { size, tiles })
+        Ok(Area { size, height, tiles })
     }
 
     /// Records of `size` bytes after a count; none if the part is missing.

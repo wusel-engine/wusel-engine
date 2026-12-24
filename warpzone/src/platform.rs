@@ -244,8 +244,7 @@ fn open_warp_ui(sc: &mut Scene, remote: Vec<Vec<String>>) {
     let names = sc.session.player_names();
     let tiles = (1..=game.players.len() as u8)
         .map(|p| {
-            let tribe = tr!(["warp-tribe-romans", "warp-tribe-vikings", "warp-tribe-mayans", "warp-tribe-dark", "warp-tribe-trojans"]
-                [(game.players[p as usize - 1].tribe as usize).min(4)]);
+            let tribe = warpmenu::tribe_name(game.players[p as usize - 1].tribe);
             let level = game.ai_level(p);
             let seat = tr!("warp-seat-player", player = p as u32);
             if p == me {

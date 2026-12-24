@@ -202,6 +202,11 @@ impl Spots {
         })
     }
 
+    /// The nearest node with room.
+    pub fn nearest_room(&self, at: Node) -> Option<Node> {
+        self.nearest(at, |_| true)
+    }
+
     /// The nearest of the nodes with room that `fits` allows.
     fn nearest(&self, at: Node, mut fits: impl FnMut(Node) -> bool) -> Option<Node> {
         let (h, mut best) = (i32::from(self.height), None::<(u32, Node)>);
@@ -290,7 +295,7 @@ impl Setup {
     /// Where everybody begins: the chosen places, else those of the map.
     pub(crate) fn begins(&self, own: &[Option<Node>]) -> Vec<Option<Node>> {
         let of_map = |n: usize| own.get(n).copied().flatten();
-        self.places.iter().enumerate().map(|(n, p)| p.at.filter(|_| self.starts_chosen()).or_else(|| of_map(n))).collect()
+        self.places.iter().enumerate().map(|(n, p)| p.at.filter(|_| self.starts_chosen() || self.repeat.mirrored).or_else(|| of_map(n))).collect()
     }
 
     /// Where the player begins, as far as it is known.

@@ -5,7 +5,8 @@
 
 use super::{DEEDS, Deed, Moment};
 use wusel_drawings::people::{Act, Good, Job, Move, Person, Tribe, person};
-use wusel_formats::defines::{self, GOODS, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
+use wusel_formats::defines::{GOODS, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
+use wusel_formats::own;
 use wusel_formats_s3::contents::People;
 
 /// One picture of a figure.
@@ -41,7 +42,10 @@ fn job(name: &str) -> Option<Job> {
         "SQUADLEADER" => Job::Leader,
         "TEMPLE_SERVANT" => Job::TempleServant,
         _ => {
-            let tribes = ["MEDIC_", "AXEWARRIOR_", "BLOWGUNWARRIOR_", "BACKPACKCATAPULTIST_"];
+            let tribes = [
+                "MEDIC_", "AXEWARRIOR_", "BLOWGUNWARRIOR_", "BACKPACKCATAPULTIST_",
+                "SLINGER_", "FIRELANCER_", "NETTHROWER_", "STANDARDBEARER_",
+            ];
             return tribes.iter().find_map(|t| rank(&format!("SETTLER_{t}")));
         }
     })
@@ -68,10 +72,10 @@ fn good(name: &str) -> Option<Good> {
         "IRONBAR" | "IRONORE" | "THIRDGOOD" | "STEEL" => Good::Iron,
         "MEAT" | "ANIMAL" => Good::Meat,
         "STONE" => Good::Stone,
-        "WINE" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" | "OIL" => Good::Drink,
-        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" => Good::Ammunition,
+        "WINE" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" | "OIL" | "BEER" | "LIQUOR" => Good::Drink,
+        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" | "BOLT" => Good::Ammunition,
         "TREE" | "SEED" | "PLANT" | "SMALL_PLANT" | "SMALLAGAVE" => Good::Plant,
-        "HONEY" | "AGAVE" | "SUNFLOWER" | "GRAPE" | "FULL_FOOD" => Good::Crop,
+        "HONEY" | "AGAVE" | "SUNFLOWER" | "GRAPE" | "RICE" | "FULL_FOOD" => Good::Crop,
         _ => return None,
     })
 }
@@ -79,10 +83,10 @@ fn good(name: &str) -> Option<Good> {
 /// A settler with an animation of Settlers IV, seen in direction `dir`. `None`: Settlers III has
 /// somebody for this, or nobody has drawn him yet.
 pub fn settler(stype: u16, anim: u16, carrying: u8, dir: u8, people: People, at: Moment) -> Option<Shot> {
-    let who = drawn(defines::name(SETTLER_TYPES, i32::from(stype))?, people)?;
+    let who = drawn(own::name(SETTLER_TYPES, own::SETTLER_TYPES, i32::from(stype))?, people)?;
     let deed = DEEDS.get(anim as usize).copied().flatten().unwrap_or(Deed::Walk(""));
     let held = |name: &str| match name {
-        "" => defines::name(GOODS, i32::from(carrying)).and_then(good),
+        "" => own::name(GOODS, own::GOODS, i32::from(carrying)).and_then(good),
         _ => good(name),
     };
     let works = at.works && !at.moving;
@@ -138,7 +142,7 @@ pub fn standing(name: &str, people: People) -> Option<Shot> {
 
 /// Somebody who falls and stays there; `done` from 0 to 1. `None`: he is not one of ours, or has no such pictures.
 pub fn dying(stype: u16, dir: u8, people: People, done: f32) -> Option<Shot> {
-    let who = drawn(defines::name(SETTLER_TYPES, i32::from(stype))?, people)?;
+    let who = drawn(own::name(SETTLER_TYPES, own::SETTLER_TYPES, i32::from(stype))?, people)?;
     let act = who.act(Move::Die)?;
     Some(Shot { tribe: who.tribe, act, row: dir as usize % 6, frame: through(act, done) })
 }
@@ -162,6 +166,7 @@ mod tests {
     fn everybody_that_only_settlers_iv_knows_has_a_figure_of_ours() {
         assert_eq!(job("SETTLER_HUNTER"), Some(Job::Hunter));
         assert_eq!(job("SETTLER_AXEWARRIOR_02"), Some(Job::Special(2)));
+        assert_eq!(job("SETTLER_SLINGER_03"), Some(Job::Special(3)));
         assert_eq!(job("SETTLER_BUILDER"), None);
         assert_eq!(good("GOOD_MEAT"), Some(Good::Meat));
     }
@@ -173,6 +178,8 @@ mod tests {
             let falls = |t: &&(i32, &str)| dying(t.0 as u16, 2, people, 1.0).is_some_and(|s| s.frame + 1 == s.act.frames());
             let names: Vec<_> = SETTLER_TYPES.iter().filter(falls).map(|t| t.1).collect();
             assert_eq!(names.len(), 4 * 3 + 1, "{people:?}: {names:?}");
+            // those of the tribes of Settlers III, too
+            assert_eq!(own::SETTLER_TYPES.iter().filter(falls).count(), 4 * 3, "{people:?}");
         }
     }
 
@@ -180,7 +187,7 @@ mod tests {
     fn every_drawn_figure_is_used_with_every_animation() {
         let at = Moment { moving: false, steps: 0.0, done: 0.99, works: true, down: false };
         for &people in People::ALL {
-            for &(n, name) in SETTLER_TYPES.iter().filter(|t| drawn(t.1, people).is_some()) {
+            for &(n, name) in SETTLER_TYPES.iter().chain(own::SETTLER_TYPES).filter(|t| drawn(t.1, people).is_some()) {
                 for anim in 0..SETTLER_JOB_PARTS_ANIMATIONS.len() {
                     let shot = settler(n as u16, anim as u16, 0, 5, people, at);
                     let shot = shot.unwrap_or_else(|| panic!("{people:?} {name} {anim}"));

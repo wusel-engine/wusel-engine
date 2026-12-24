@@ -583,6 +583,8 @@ pub enum Action {
     TogglePause,
     /// The pictures of another game, or the original's again.
     SwitchLook,
+    /// The settings of the program.
+    AllSettings,
     SkipMinute,
     Play(Click),
 }
