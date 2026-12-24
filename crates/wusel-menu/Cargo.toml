@@ -11,6 +11,7 @@ wusel-formats = { path = "../wusel-formats" }
 wusel-input = { path = "../wusel-input", default-features = false }
 wusel-mapkeys = { path = "../wusel-mapkeys" }
 wusel-match = { path = "../wusel-match" }
+wusel-options = { path = "../wusel-options" }
 wusel-share = { path = "../wusel-share" }
 wusel-stats = { path = "../wusel-stats" }
 wusel-ui = { path = "../wusel-ui", default-features = false }

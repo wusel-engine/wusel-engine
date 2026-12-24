@@ -53,7 +53,7 @@ game from the player's own installation.
 | `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs. `src/second` shows a match to the view of Settlers II instead, which draws it with the pictures of II, III or IV: `equals.rs` says which house, worker, ware, tree and ground stands for which (`cargo run -p wusel-view-wl --example stand-ins <data>` lists the stand-ins), `stage.rs` makes the scene, `own.rs` has Widelands' own pictures for whatever has no equal |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (Settlers IV and III for Settlers II and I, II for I, Settlers IV for Settlers III, tribes of Settlers III for Settlers IV; II, III and IV for Widelands), with the table of what corresponds to what. `guise.rs`: all peoples in one list; each people of II and I can look like any of them (options `look_romans` …, only drawing), put together in `wardrobe.rs` for the tables of II, I and Widelands. `look-view OUT.png X,Y III` draws a demo settlement in any look. `s3_for_s4.rs`: a player with a *guise* (`Place::guise`: Settlers IV's economy, the houses and people of a tribe of Settlers III), drawn by the client's `guise.rs` on the sites of Settlers IV. What Settlers III lacks shows a drawing of our own, or something similar until there is one: `cargo test -p wusel-looks stand_ins -- --nocapture` lists those. `s3-look` in `wusel-play-s3` draws everything of a kind as a tribe of Settlers IV shows it |
 | `crates/wusel-portraits` | Single pictures (RGBA, no graphics card) of a tribe and its buildings from the installed games, for menus and help pages: `Portraits::get(tribe, thing)`. Opens a game's files when they are first needed; call it on a thread and `close` it afterwards. `cargo run -p wusel-portraits --example portraits OUT.png` draws all tribes |
-| `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. `people` has figures that move (people, carts, ships) with the player's colour as a part of its own. `folk` has what the trades of Widelands wear over the plain helper of II, and its pack animals; `wares` its wares; `land` its fields, bushes and ponds. `small` has goods, buttons of spells and miracles, and what is seen when they work. The programs that paint them are in `art/buildings` and `art/people` |
+| `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. `people` has figures that move (people, carts, ships) with the player's colour as a part of its own. `folk` has what the trades of Widelands wear over the plain helper of II, what they hold and handle at their work outside, and its pack animals; `wares` its wares; `land` its fields, bushes and ponds. `small` has goods, buttons of spells and miracles, and what is seen when they work. The programs that paint them are in `art/buildings` and `art/people` |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
 | `crates/wusel-play-s3` | The same for Settlers III (`wusel-engine/src/table/s3.rs`, `s3-play`) |
@@ -144,6 +144,10 @@ preset still match its description?
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
+6. The page with the options begins with the few that most people look for
+   (`EVERYDAY` in the same table, at most 25). A new one belongs there only if
+   somebody who has never opened the settings before would look for it;
+   everything else is found by the search and under "Everything".
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
@@ -345,6 +349,15 @@ all values written out, unknown names kept and reported, and a setting that a co
 does not mention behaves as before that setting existed. The rules are in the
 documentation of the crate; the tests keep codes of old versions in lists that
 only grow (`crates/wusel-options/tests/codes.txt`).
+
+A text may hold several codes (a group of presets, with its name in a first line `# …` and
+the name of each above its code); whatever else stands around them is ignored. Older
+versions take the first one.
+
+People may have thousands of presets. Each is one file in `presets/` of the player's folder
+(`wusel_options::Store` says what else is there), and nothing on a page may take longer because
+there are many: `cargo test -p wusel-menu --test walks thousands` measures it, and
+`wusel_menu::sample::many` is a world like that for tests and pictures.
 
 ## Clean room
 

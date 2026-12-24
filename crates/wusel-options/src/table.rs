@@ -265,6 +265,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
@@ -587,6 +589,34 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
+];
+
+/// What most people look for: the settings begin with these, in the order of [`OPTIONS`]. Everything
+/// else is one press away. Between 15 and 25; whatever is new has to be worth the place of another.
+pub const EVERYDAY: &[&str] = &[
+    "language",
+    "fullscreen",
+    "fx_volume",
+    "music_volume",
+    "controller",
+    "auto_updates",
+    "menu",
+    "hd_graphics",
+    "free_zoom",
+    "touch_buttons",
+    "replays",
+    "repeat_build",
+    "wasd_scroll",
+    "building_places",
+    "edge_scroll",
+    "settler_limit",
+    "game_speed",
+    "more_tribes",
+    "open_map",
+    "peaceful",
+    "treaties",
+    "start_choose",
+    "split_screen",
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

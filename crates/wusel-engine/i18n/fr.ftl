@@ -252,6 +252,8 @@ ui-spec-line = { $name } : { $state }
 ui-spec-line-disguised = { $name } : { $state } (déguisé)
 ui-no-vehicle = Aucun véhicule en construction
 ui-trade-click-dest = Clique sur la destination sur la carte
+ui-trade-no-ship = Aucun navire ne peut y aller
+ui-trade-no-way = Aucun chemin par la terre n'y mène
 ui-trade-none = Aucun
 ui-trade-pick = Choisir sur la carte
 ui-dark-swordsmen = Épéistes
@@ -425,6 +427,10 @@ opt-dark-tribe = Jouer le Peuple des Ténèbres
 opt-dark-tribe-desc = Le Peuple des Ténèbres peut être choisi en partie libre et en ligne, par les joueurs et pour l'ordinateur. Il ne connaît pas les marchandises : ses champignonnières en terre sombre donnent du mana, qui paie ses bâtiments et ses soldats. Le hasard ne le tire jamais. Dans l'original, il n'est que l'ennemi des campagnes.
 opt-archers-retreat = Les tireurs gardent leurs distances
 opt-archers-retreat-desc = Les archers et autres tireurs s'éloignent d'un ennemi trop proche pour être visé. Dans l'original, ils courent toujours vers la gauche, même droit sur lui.
+opt-blow-counts = Un coup compte même si un nouvel ordre arrive
+opt-blow-counts-desc = Les soldats qui reçoivent un nouvel ordre au milieu d'un coup le terminent, et il blesse ; les soins d'un médecin agissent aussi. Dans l'original, ils le terminent également, mais sans aucun effet.
+opt-trade-both-ways = Les marchés envoient et reçoivent en même temps
+opt-trade-both-ways-desc = Les marchés et les ports appellent des porteurs pour leurs propres marchandises pendant que d'autres leur en apportent, et gardent un peu de place pour ce qui arrive. Dans l'original, deux d'entre eux qui s'approvisionnent l'un l'autre peuvent laisser un sens attendre longtemps, ou se bloquer pour toujours.
 opt-game-speed = Vitesse du jeu
 opt-game-speed-desc = En solo, + et − changent la vitesse du jeu (de 1× à 4×).
 game-speed = Vitesse { $speed }×
@@ -942,6 +948,7 @@ thought-land = A besoin de plus de terres
 order-refused = Ce n'est pas possible ici, ou ça ne l'est plus.
 screenshot-saved = Image enregistrée : { $file }
 screenshot-failed = L'image n'a pas pu être enregistrée : { $error }
+text-saved = Enregistré dans un fichier : { $file }
 
 # Random maps
 gen-group-map = Carte

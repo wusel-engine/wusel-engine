@@ -10,7 +10,6 @@ bincode = "1"
 log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
 wusel-layout = { path = "../wusel-layout" }
-wusel-mapkeys = { path = "../wusel-mapkeys" }
 wusel-players = { path = "../wusel-players" }
 wusel-script = { path = "../wusel-script" }
 wusel-stats = { path = "../wusel-stats" }

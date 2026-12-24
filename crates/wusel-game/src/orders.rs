@@ -175,7 +175,8 @@ impl Game {
             } else {
                 Mode::AttackMove
             };
-            if flags & mv::APPEND != 0 && un.dest.is_some() {
+            let more = flags & mv::APPEND != 0 && un.dest.is_some();
+            if more {
                 un.queue.push_back(slot);
             } else {
                 un.queue.clear();
@@ -184,12 +185,27 @@ impl Game {
             un.patrol = (flags & mv::PATROL != 0 && pos.dist(slot) >= 3).then_some(pos);
             un.next_full = tick;
             let attacking = un.attack_until != 0;
+            if !more {
+                self.break_blow(u);
+            }
             if let Some(s) = self.entities.settler_mut(u) {
                 s.walker.stop();
             }
             if !attacking {
                 self.sched.register(u, 1);
             }
+        }
+    }
+
+    /// Unit `u` got something else to do in the middle of a blow (or of healing somebody):
+    /// it is played to its end, but nothing comes of it (`Tweaks::blow_counts`). An order for
+    /// afterwards, added to those he has, changes nothing.
+    pub(crate) fn break_blow(&mut self, u: Id) {
+        if self.tweaks.blow_counts {
+            return;
+        }
+        if let Some(un) = self.unit_mut(u) {
+            un.attack_target = 0;
         }
     }
 

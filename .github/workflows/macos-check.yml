@@ -1,13 +1,9 @@
 name: macOS check
 
-# Starts the released macOS version on a Mac: on its own, so that no release
-# waits for it or fails with it. GitHub has had no macOS machine for this
-# project since December 2026; then this run fails and says nothing about
-# the program.
+# Starts the released macOS version on a Mac: only by hand, because GitHub has
+# had no macOS machine for this project since December 2026 (a run then waits
+# for 15 minutes and is cancelled, which says nothing about the program).
 on:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +15,6 @@ permissions:
 
 jobs:
   start:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     strategy:
       fail-fast: false
       matrix:

@@ -251,6 +251,8 @@ ui-spec-line = { $name }: { $state }
 ui-spec-line-disguised = { $name }: { $state } (disguised)
 ui-no-vehicle = No vehicle under construction
 ui-trade-click-dest = Click the destination on the map
+ui-trade-no-ship = No ship can get there
+ui-trade-no-way = No way over land leads there
 ui-trade-none = None
 ui-trade-pick = Pick on the map
 ui-dark-swordsmen = Swordsmen
@@ -424,6 +426,10 @@ opt-dark-tribe = Play the Dark Tribe
 opt-dark-tribe-desc = The Dark Tribe can be chosen in free play and online, by people and for computer players. It has no goods: mushroom farms on dark land bring mana, and mana pays for its buildings and soldiers. Chance never draws it. In the original it is only the enemy of the campaigns.
 opt-archers-retreat = Archers keep their distance
 opt-archers-retreat-desc = Archers and other shooters run away from an enemy who came too close to shoot at. In the original they always run to the left, even straight into him.
+opt-blow-counts = A blow counts even if a new order comes
+opt-blow-counts-desc = Soldiers who get a new order in the middle of a blow finish it, and it hurts; a medic's healing works too. In the original they finish it as well, but nothing comes of it.
+opt-trade-both-ways = Market places send and receive at once
+opt-trade-both-ways-desc = Market places and ports call bearers for their own goods while others bring goods to them, and keep some room for what comes. In the original, two that send to each other can keep one direction waiting for a long time, or block each other for ever.
 opt-game-speed = Game speed
 opt-game-speed-desc = In single player, + and − change the speed of the game (1× to 4×).
 game-speed = Speed { $speed }×
@@ -941,6 +947,7 @@ thought-land = Needs more land
 order-refused = That is not possible here, or not any more.
 screenshot-saved = Picture saved: { $file }
 screenshot-failed = The picture could not be saved: { $error }
+text-saved = Saved as a file: { $file }
 
 # Random maps
 gen-group-map = Map

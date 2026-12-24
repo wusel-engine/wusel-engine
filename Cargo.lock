@@ -5021,6 +5021,7 @@ dependencies = [
  "wusel-input",
  "wusel-mapkeys",
  "wusel-match",
+ "wusel-options",
  "wusel-share",
  "wusel-skin-living",
  "wusel-skin-oak",

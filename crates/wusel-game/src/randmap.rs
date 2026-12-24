@@ -3,11 +3,6 @@
 //! them into an ordinary in-memory map file, so menus, the game, savegames and
 //! network games treat a random map like any other. Maps are named `RD_<key>`.
 //!
-//! The original's generator is `wusel-mapkeys`; the same key gives another map
-//! there. Its maps are called `RD_<key>.s4world`, and `open_map` here opens
-//! both. This one stays for older savegames and replays, for the mirrored
-//! maps of more than 8 players, and where Settlers IV is not installed.
-//!
 //! Integers only and one seeded RNG: every machine generates the same map from
 //! the same key (network games send only the name).
 //!
@@ -111,14 +106,12 @@ impl Params {
 }
 
 /// The key of a random-map name: `RD_<key>`, `[<key>]` or `<<key>>`; a
-/// path or a `.map`/`.sav` extension is ignored, and so is that of the
-/// original's maps (`RD_<key>.s4world`, see [`open_map`]).
+/// path or a `.map`/`.sav` extension is ignored.
 pub fn key_of_name(name: &str) -> Option<&str> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let base = base
         .strip_suffix(".map")
         .or_else(|| base.strip_suffix(".sav"))
-        .or_else(|| base.strip_suffix(wusel_mapkeys::ENDING)?.strip_suffix('.'))
         .unwrap_or(base);
     if let Some(k) = base.strip_prefix("RD_") {
         return Some(k);
@@ -136,36 +129,14 @@ pub fn name_of(p: &Params) -> String {
     format!("RD_{}", p.key())
 }
 
-/// What a new map with these settings is opened as: the original's own if the
-/// original can make it, else ours.
-pub fn path_of(p: &Params) -> std::path::PathBuf {
-    let name = name_of(p);
-    match name.parse::<wusel_mapkeys::Key>() {
-        Ok(key) => key.path(),
-        Err(_) => name.into(),
-    }
-}
-
-/// Whether a path stands for a random map and no file has to be there.
-pub fn is_name(path: &std::path::Path) -> bool {
-    wusel_mapkeys::Key::from_path(path).is_some() || key_of_name(&path.to_string_lossy()).and_then(Params::from_key).is_some()
-}
-
 /// The map file of a random-map path (`…/RD_<key>`), or None.
 pub fn map_for_path(path: &std::path::Path) -> Option<wusel_formats::map::MapFile> {
-    if let Some(map) = wusel_mapkeys::open(path) {
-        return map.ok();
-    }
     let p = Params::from_key(key_of_name(&path.to_string_lossy())?)?;
     wusel_formats::map::MapFile::parse(generate(&p)).ok()
 }
 
-/// Open a map: a random-map name is generated (by the original's generator or
-/// by ours, as its ending says), anything else read.
+/// Open a map: a random-map name is generated, anything else read.
 pub fn open_map(path: &std::path::Path) -> wusel_formats::Result<wusel_formats::map::MapFile> {
-    if let Some(map) = wusel_mapkeys::open(path) {
-        return map;
-    }
     if let Some(k) = key_of_name(&path.to_string_lossy()) {
         let p = Params::from_key(k)
             .ok_or_else(|| wusel_formats::Error::Invalid(format!("invalid map key {k}")))?;
