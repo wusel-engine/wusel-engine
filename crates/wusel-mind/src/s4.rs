@@ -11,6 +11,8 @@
 
 mod machines;
 mod priests;
+#[cfg(test)]
+mod tests;
 
 use crate::mind::{Aims, Eyes, Hands, Object, Wish};
 use crate::words::{Act, Ask, GROUND, S4_DRINK, Thing, Trait, Whom, Why};

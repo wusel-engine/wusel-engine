@@ -563,6 +563,30 @@ fn steering() {
     assert!(on.ai.players[0].steer.is_none() && on.ai.players[0].seen.is_empty());
 }
 
+/// What it never builds by itself finds a place as well: whoever makes ammunition, and all that
+/// the drink needs.
+#[test]
+fn it_brews_and_makes_ammunition_when_told() {
+    use wusel_game::ai::steer::Steer;
+    let Some(mut g) = game(RUSH) else { return };
+    let brewing: &[u16] = match g.tribe_of(1) {
+        0 => &[35],
+        1 => &[38, 39],
+        2 => &[36, 37],
+        _ => &[82, 81],
+    };
+    let wants: Vec<(u16, u16)> = brewing.iter().chain(&[28]).map(|&t| (t, 1)).collect();
+    g.step(&[(0, Command::SteerAi { player: 1, level: 2, steer: Steer { wants: wants.clone(), ..Steer::default() } })]);
+    let missing = |g: &Game| wants.iter().map(|w| w.0).filter(|&t| g.ai.players[0].census.count(t) == 0).collect::<Vec<_>>();
+    for _ in 0..12_000 {
+        g.step(&[]);
+        if g.tick % 100 == 0 && missing(&g).is_empty() {
+            return;
+        }
+    }
+    panic!("without {:?}", missing(&g));
+}
+
 /// Little land and few places for towers, few goods to begin with: where the original's computer
 /// players soon stand still, sturdy ones go on.
 #[test]
