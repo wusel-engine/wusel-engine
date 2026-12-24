@@ -372,7 +372,9 @@ mod tests {
     fn habits_change_the_order() {
         let at = |c: &Character, kind| c.build_order(People::Roman).iter().position(|o| o.0 == kind).unwrap();
         assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [8, 10, 13, 14]);
-        assert!(at(&LEGION, GoldMine) + 8 < at(&STANDARD, GoldMine));
+        // Legion has gold before the second smelter, the others long after it
+        let smelters = |c: &Character| c.build_order(People::Roman).iter().position(|o| *o == (IronMelt, 2)).unwrap();
+        assert!(at(&LEGION, GoldMine) < smelters(&LEGION) && at(&STANDARD, GoldMine) > smelters(&STANDARD));
         assert!(at(&LEGION, GoldMine) < at(&LEGION, GoldMelt));
     }
 }
