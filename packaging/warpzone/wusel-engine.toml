@@ -184,7 +184,8 @@ spectators = true
 replay_resume = true
 translations = ["en", "de", "fr", "es", "zh-Hans", "ru"]
 bot_training = "n/a"
-unsupported_reason = { online_native = "The original plays only by exact simulation lockstep (and the History Edition only over Ubisoft's services); a clean-room engine cannot stay in sync with it.", leaderboards = "Rankings come from the 1 vs 1 ladder.", bot_training = "Training bots is out of reach for a full RTS AI." }
+platforms_equal = true
+unsupported_reason = { online_native = "Online you play with everybody who has Wusel Engine, not with players of the original program." }
 
 [[data]]
 id = "game"
