@@ -59,9 +59,9 @@ const MINES_NEAR: usize = 217;
 /// What does not limit how much of a good can be made.
 const PLENTY: i32 = 1000;
 /// So much of what a workshop works with lies about when it cannot keep up.
-const LIES_ABOUT: u32 = 4;
-/// When it is short of stones after so many ticks it digs for them (in two places).
-const DIGS: [u32; 2] = [7000, 20_000];
+const LIES_ABOUT: u32 = 6;
+/// When it is short of stones after so many ticks it digs for them (in so many places).
+const DIGS: [u32; 3] = [7000, 20_000, 36_000];
 
 impl Game {
     /// A sturdy computer player makes no soldiers of its last carriers.
@@ -172,12 +172,14 @@ impl EcoAi {
         usual * (if n > 0 { sum / n } else { USUALLY_FOUND }).max(10) / 100
     }
 
-    /// What there is of a kind of workshop does not even have enough to work with: another one
+    /// What there is of a kind of workshop is not ready, or does not have enough to work with: another one
     /// would only cost stones, and fill its shelves with what the first one lacks.
     fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
         let workshop = matches!(btype, b::SAWMILL | b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
         let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
-        workshop && pa.steer.is_some() && Self::digs_like_people(pa) && pa.census.count(btype) > 0 && prod(btype).is_some_and(|p| p.inputs.iter().any(lacks))
+        let (all, built) = (pa.census.count(btype), pa.census.built(btype));
+        let enough = || all > built || prod(btype).is_some_and(|p| p.inputs.iter().any(lacks));
+        workshop && all > 0 && pa.steer.is_some() && Self::digs_like_people(pa) && enough()
     }
 
     /// The people in its mines of a kind have nothing to eat: another one is of no use.

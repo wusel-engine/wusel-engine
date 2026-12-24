@@ -102,9 +102,16 @@ const FOUNDATION: [(u16, usize); 4] = [(b::STONECUTTER, 1), (b::SAWMILL, 1), (b:
 /// There are few diggers and builders before that, too.
 const FIRST_SITES: usize = 6;
 
+/// What of the foundation is missing. (A town with mines has used up the rocks around it: its
+/// stones come out of the mountains now, and a stonecutter would have nothing to do.)
+fn missing(pa: &PlayerAi) -> impl Iterator<Item = (u16, usize)> {
+    let has_mines = [b::COALMINE, b::STONEMINE].iter().any(|t| pa.census.built(*t) > 0);
+    FOUNDATION.into_iter().filter(move |f| pa.census.built(f.0) < f.1 && !(f.0 == b::STONECUTTER && has_mines))
+}
+
 /// It still lacks what brings wood and stones.
 pub(super) fn begins(pa: &PlayerAi) -> bool {
-    FOUNDATION[..3].iter().any(|f| pa.census.built(f.0) < f.1)
+    missing(pa).any(|f| f.0 != b::RES_MEDIUM)
 }
 
 pub(super) fn is_scarce(pa: &PlayerAi) -> bool {
@@ -403,7 +410,6 @@ impl EcoAi {
         let orders = |s: &Site| (s.stage >= 3 || s.digger_came) && Self::lacks(g, s, 0).max(Self::lacks(g, s, 1)) > 0;
         let working = |id: &Id| g.entities.building(*id).is_some_and(|x| x.working && x.site.as_ref().is_some_and(orders)) && !stuck(id);
         let furthest = |t: u16| sites().filter(|x| x.btype == t && working(&x.id)).max_by_key(|x| (x.progress, std::cmp::Reverse(x.uid))).map(|x| x.id);
-        let missing = FOUNDATION.iter().filter(|f| pa.census.built(f.0) < f.1);
         let source = Self::source_site(pa);
         self.starved = match self.starved {
             _ if source.is_none() => 0,
@@ -416,7 +422,7 @@ impl EcoAi {
             furthest(self.alert).into_iter().collect()
         } else if let Some(t) = source {
             furthest(t).into_iter().collect()
-        } else if let Some(id) = missing.clone().find_map(|f| furthest(f.0)) {
+        } else if let Some(id) = missing(pa).find_map(|f| furthest(f.0)) {
             vec![id]
         } else if let Some(id) = furthest(b::STONEMINE).filter(|_| pa.census.stock(good::STONE) < SCARCE) {
             vec![id]
@@ -453,11 +459,13 @@ impl EcoAi {
     /// them: its type.
     fn source_site(pa: &PlayerAi) -> Option<u16> {
         let site = |t: &u16| pa.census.buildings.iter().any(|x| !x.built && x.btype == *t);
-        if pa.census.stock(good::STONE) < NOTHING && site(&b::STONECUTTER) {
-            return Some(b::STONECUTTER);
+        if pa.census.stock(good::STONE) < NOTHING
+            && let Some(t) = [b::STONEMINE, b::STONECUTTER].into_iter().find(site)
+        {
+            return Some(t);
         }
         let wood = [b::SAWMILL, b::WOODCUTTER, b::FORESTER];
-        let missing = || FOUNDATION.iter().filter(|f| wood.contains(&f.0) && pa.census.built(f.0) < f.1).map(|f| f.0);
+        let missing = || missing(pa).map(|f| f.0).filter(|t| wood.contains(t));
         let next = if missing().next().is_some() { missing().find(site) } else { [b::FORESTER, b::WOODCUTTER].into_iter().find(site) };
         next.filter(|_| pa.census.stock(good::BOARD) < NOTHING && pa.census.stock(good::LOG) < NOTHING)
     }
