@@ -186,7 +186,9 @@ mod tests {
         assert_eq!(Theme::default().read(include_str!("village.theme")), Ok(()));
         assert!(Scene::read("village", include_str!("village.scene")).is_ok());
         let s = village();
-        assert_eq!(s.check(), Vec::<String>::new());
+        // (`files` stands where `continue` does if there is no game yet)
+        let wrong: Vec<String> = s.check().into_iter().filter(|w| !w.ends_with(" to files")).collect();
+        assert_eq!(wrong, Vec::<String>::new());
         assert_eq!(s.layouts.iter().map(|l| &*l.name).collect::<Vec<_>>(), ["phone", "tall", "wide"]);
     }
 

@@ -172,6 +172,7 @@ bubble.picture_down = village.small-red
 bubble.edge = 50
 bubble.edge_scale = 0.5
 bubble.shadow = 14
+bubble.pad_x = 12
 bubble.ink = fff3d6
 bubble.note = e2d3ae
 groove.fill = 3a2412

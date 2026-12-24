@@ -648,7 +648,7 @@ impl<'a> Maker<'a> {
             right.extend(n.map(|n| left.remove(n)));
         }
         // hardly anything for the left one: a single board, and more of the room
-        let bare = left.iter().all(|p| p.body.is_none());
+        let bare = left.iter().all(|p| matches!(p.body, None | Some(Body::Explain(_))));
         if bare {
             left.append(&mut right);
             left.sort_by_key(place);

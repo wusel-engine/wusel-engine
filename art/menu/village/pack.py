@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|puff [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|party|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
+import json
 import os
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 # boards that hang or stand before something; planks and the like lie flat on it
 LIFTED = {"big": 1.0, "big-red": 1.0, "big-gold": 1.0, "big-gold-red": 1.0, "small": .8, "small-red": .8, "small-dark": .8, "panel": 1.2, "sheet": .7, "slip": .7, "slip-gold": .7, "slip-red": .7,
@@ -26,6 +27,20 @@ def shadow(im, k):
     return Image.alpha_composite(under, im)
 
 
+def quiet(im):
+    """The joints between the planks of a panel become faint: text runs across them."""
+    px, grey = im.load(), im.convert("L")
+    x0, x1 = 110, im.width - 110
+    light = [ImageStat.Stat(grey.crop((x0, y, x1, y + 1))).mean[0] for y in range(im.height)]
+    for y in range(60, im.height - 60):
+        usual = sorted(light[y - 14:y + 15])[14]
+        if light[y] < usual - 5:
+            for x in range(52, im.width - 52):              # mostly what is a little above
+                p, q = px[x, y], px[x, y - 9]
+                px[x, y] = (*(int(c * .14 + d * .82) for c, d in zip(p[:3], q[:3])), p[3])
+    return im
+
+
 def puff(to, size=96):
     """A ball of smoke that is soft all round."""
     noise = Image.effect_noise((size, size), 60).filter(ImageFilter.GaussianBlur(size / 11))
@@ -35,6 +50,20 @@ def puff(to, size=96):
     ball = ImageChops.multiply(ball.filter(ImageFilter.GaussianBlur(size / 9)), noise)
     im = Image.merge("RGBA", (*Image.new("RGB", ball.size, (232, 228, 220)).split(), ball))
     im.save(os.path.join(to, "puff.webp"), quality=85, method=6)
+
+
+def party(src, out):
+    """The sheet of party.py: a picture for each figure and tent, and a strip of the fire."""
+    im, of = Image.open(src).convert("RGBA"), json.load(open(src[:-4] + ".json"))
+    C, D = of["cell"]
+    cell = lambda col, row: im.crop((col * C, row * D, (col + 1) * C, (row + 1) * D))
+    all_ = {f"folk{i}": cell(i % 10, i // 10) for i in range(20)}
+    all_ |= {f"tent{i}": cell(i, 7) for i in range(10)} | {"place": cell(0, 6), "fire": im.crop((C, 6 * D, 9 * C, 7 * D))}
+    total = 0
+    for n, c in all_.items():
+        c.save(os.path.join(out, n + ".webp"), quality=86, alpha_quality=90, method=6)
+        total += os.path.getsize(os.path.join(out, n + ".webp"))
+    print(f"{len(all_)} pictures, {total / 1024:.0f} kB, cell {C}x{D}")
 
 
 def start(src, out, name, scale, crops, quality):
@@ -58,6 +87,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     if kind == "puff":
         return puff(out)
+    if kind == "party":
+        return party(src, out)
     if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY], a * in NAME: every shape
         name, percent, *q = names
         return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, int(q[0]) if q else QUALITY["start"])
@@ -73,6 +104,8 @@ def main():
             if n == "post":                                # it is stretched to any height
                 x0, y0, x1, y1 = im.getbbox()
                 im = im.crop((x0 - 1, y0, x1 + 1, y1))
+            if n == "panel":
+                im = quiet(im)
             if n in LIFTED:
                 im = shadow(im, LIFTED[n])
             im.save(to, quality=88, alpha_quality=90, method=6)

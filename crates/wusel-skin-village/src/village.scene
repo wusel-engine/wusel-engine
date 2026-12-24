@@ -132,7 +132,7 @@ ways = left:library up:extra down:quit
 at = 1838 344
 pin = 0.5 0
 stand = 1770,420,87
-ways = up:credits down:ranked
+ways = up:credits
 
 [place news]
 at = 150 1006
@@ -241,7 +241,7 @@ at = 800 960
 pin = 0.5 0
 area = 690,860 780,690 1010,820 950,960 680,960
 stand = 990,1050,182
-ways = left:news right:saves up:continue
+ways = left:news right:saves
 
 [place saves]
 at = 1240 960

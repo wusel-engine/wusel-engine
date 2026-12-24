@@ -55,7 +55,7 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
         Board::Large => (Plate::Main, true, 66.0, 16.0, 32.0),
         Board::Small => (Plate::Tab, false, 48.0, 4.0, 16.0),
-        Board::Dark => (Plate::Bubble, false, 40.0, 14.0, 13.0),
+        Board::Dark => (Plate::Bubble, false, 40.0, 2.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
     b.h = Len::Units(high.max(finger));
