@@ -19,7 +19,8 @@ use crate::sprite::{Atlas, Batch, SpriteRef};
 use crate::ui::guise::Shown;
 use std::collections::HashMap;
 use wusel_drawings::{Picture, Pixels, people::{Cut, Frame, Tribe}};
-use wusel_formats::defines::{self, SETTLER_TYPES};
+use wusel_formats::defines::SETTLER_TYPES;
+use wusel_formats::own;
 use wusel_formats::gamedata::BuildingInfo as Plan;
 use wusel_formats::gfx::{GfxFile, player_color};
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
@@ -73,14 +74,16 @@ impl Whose {
     }
 }
 
-/// The people that `player` looks like: the one chosen before the match, or with the option the
-/// one that goes with his tribe.
+/// The people that `player` looks like: the one chosen before the match or the one he is, or with
+/// the option the one that goes with his tribe.
 pub fn people_of(m: &Match, player: u8) -> Option<People> {
     if player == 0 {
         return None;
     }
     let usual = || m.tribe(player).usual_variant(GameId::S3).filter(|_| crate::options::value("look_tribes") == 1);
-    let guise = m.guise(player).or_else(usual)?;
+    let tribe = m.tribe(player);
+    let own = || tribe.is_adopted().then(|| tribe.home());
+    let guise = m.guise(player).or_else(own).or_else(usual)?;
     (guise.game == GameId::S3).then(|| same::people(guise.number)).flatten()
 }
 
@@ -231,7 +234,7 @@ impl SpriteCache {
                 self.still(card, color, |look, parts| look.building(&what, Moment::default(), parts))
             }
             Shown::Settler(stype) => {
-                if let Some(shot) = defines::name(SETTLER_TYPES, i32::from(stype)).and_then(|name| figures::standing(name, people)) {
+                if let Some(shot) = own::name(SETTLER_TYPES, own::SETTLER_TYPES, i32::from(stype)).and_then(|name| figures::standing(name, people)) {
                     return self.standing(card, &shot, color);
                 }
                 let Some(kind) = same::settler(stype, people) else { return Vec::new() };

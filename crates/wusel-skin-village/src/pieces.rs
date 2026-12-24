@@ -284,8 +284,10 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Press(_) => return t,
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03).fold(0.0, f32::max).max(400.0),
-        Value::Slider { unit, .. } => if unit.is_empty() { 170.0 } else { 280.0 },
-        Value::Keys { .. } | Value::Text { .. } => 200.0,
+        // (a slider takes what it likes, the name gets the rest)
+        Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
+        Value::Keys { .. } => 380.0,
+        Value::Text { .. } => 440.0,
     };
     let star = if e.changed { 84.0 } else { 0.0 };
     if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 36.0 {

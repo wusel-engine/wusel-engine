@@ -4656,7 +4656,6 @@ dependencies = [
  "arboard",
  "bincode",
  "bytemuck",
- "cpal",
  "encoding_rs",
  "env_logger",
  "flate2",

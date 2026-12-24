@@ -627,7 +627,11 @@ impl<'a> Painter<'a> {
     /// `of`: only this part of it.
     fn picture(&mut self, pic: Pic, of: Option<Rect>, at: Rect, fit: Fit, radius: f32, tint: Color) {
         let Some(seen) = self.art.look(pic, self.now, 2.0 * self.th.quick) else {
-            // its place is kept
+            if self.art.files.has(pic) {
+                // the look's own is there in a moment, and may be a figure without any ground
+                return;
+            }
+            // the place of what the application was asked for is kept
             let c = faded(self.th.look(Plate::Groove).fill, 0.35);
             return self.out.fill(at, radius, c);
         };

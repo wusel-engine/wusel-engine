@@ -78,9 +78,20 @@ enum Page {
 
 const TRIBES: [u8; 4] = [0, 1, 2, 4];
 
-/// A tribe's name (0 Romans, 1 Vikings, 2 Mayans, 3 Dark Tribe, 4 Trojans).
-fn tribe_name(t: u8) -> String {
-    tr!(["warp-tribe-romans", "warp-tribe-vikings", "warp-tribe-mayans", "warp-tribe-dark", "warp-tribe-trojans"][(t as usize).min(4)])
+/// A tribe's name (0 Romans, 1 Vikings, 2 Mayans, 3 Dark Tribe, 4 Trojans, then those of Settlers III).
+pub(crate) fn tribe_name(t: u8) -> String {
+    const NAMES: [&str; 9] = [
+        "warp-tribe-romans",
+        "warp-tribe-vikings",
+        "warp-tribe-mayans",
+        "warp-tribe-dark",
+        "warp-tribe-trojans",
+        "warp-tribe-egyptians",
+        "warp-tribe-asians",
+        "warp-tribe-amazons",
+        "warp-tribe-romans-iii",
+    ];
+    tr!(NAMES[usize::from(t) % NAMES.len()])
 }
 
 fn mode_name(m: u8) -> String {

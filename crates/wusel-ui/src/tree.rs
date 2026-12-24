@@ -870,6 +870,8 @@ impl Lay<'_> {
                 // a turned row's children keep their own height
                 Len::Fill(g) if matches!(self.t.items[i].node.kind, Kind::Column) => (h, h, g, most),
                 Len::Part(p) => (inner.h * p, inner.h * p, 0.0, most),
+                // a window is as high as what is in it, and lower where others need the room
+                Len::Fit if matches!(n.kind, Kind::Scroll { across: false }) => (h.min(2.0 * self.m.target), h, 0.0, most),
                 _ => (h, h, 0.0, most),
             });
             ws.push(w);

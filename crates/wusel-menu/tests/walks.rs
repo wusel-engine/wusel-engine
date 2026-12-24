@@ -434,6 +434,36 @@ fn egyptians_with_the_economy_of_the_trojans() {
     assert_eq!((s.place(own).unwrap().guise, s.place(other).unwrap().guise), (Some(s3(1)), Some(s3(3))));
 }
 
+/// With the option "More tribes" the Egyptians are a tribe of Settlers IV like its own.
+#[test]
+fn egyptians_by_their_own_rules() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.menu.world.setup.as_mut().unwrap().set_options(vec![("more_tribes".into(), 1)]);
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let egyptians = Tribe { game: GameId::S4, number: 5 };
+    let at = d.menu.world.setup.as_ref().unwrap().all_tribes(own).iter().position(|t| *t == egyptians).expect("Egyptians");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list begins with chance, and is longer than its window)
+    d.ui.focus(0, format!("choice:{}", 1 + at).as_str(), 0);
+    d.wait(0.6);
+    d.click(&format!("choice:{}", 1 + at));
+    d.wait(0.4);
+    let place = d.menu.world.setup.as_ref().unwrap().place(own).unwrap().clone();
+    assert_eq!((place.tribe, place.guise), (Some(egyptians), None));
+    assert!(d.reads("Egyptians"), "{:?}", d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>());
+    d.click("begin");
+    assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(egyptians));
+}
+
 #[test]
 fn a_map_from_the_community() {
     let mut d = desk(sample::full());

@@ -131,8 +131,8 @@ impl Desk {
 
     pub fn with(skin: Rc<dyn Skin>, seen: bool, language: &str, screen: Screen, world: World) -> Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
-        let pictures = if seen { skin.pictures() } else { Vec::new() };
-        let mut ui = Ui::with_pictures(Rc::new(Usual(skin.clone())), pictures, FONTS.with(|f| f.clone()), screen);
+        let pictures = if seen { wusel_ui::packed::all(&skin.pictures(), 4) } else { Vec::new() };
+        let mut ui = Ui::with_pictures(Rc::new(Usual(skin.clone(), None)), pictures, FONTS.with(|f| f.clone()), screen);
         if !seen {
             for (name, w, h) in wusel_skin_village::frame_sizes() {
                 ui.picture(id(&name), w as f32, h as f32);

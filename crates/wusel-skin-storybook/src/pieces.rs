@@ -405,10 +405,13 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let star = if e.changed { 84.0 } else { 0.0 };
     let need = wide(&e.name, 28.0) * 1.03 + 20.0 + star;
     if need + control <= w - 36.0 {
-        // with its arrows a long choice may leave less for the name: then that has two lines
+        // a control that would like to be wider leaves less for the name: then that has two lines
         let arrows = 2.0 * room.finger.max(44.0) + 52.0;
         let all = match &e.value {
             Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03 + arrows).fold(control, f32::max),
+            Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
+            Value::Keys { .. } => 380.0,
+            Value::Text { .. } => 440.0,
             _ => control,
         };
         return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };

@@ -302,7 +302,7 @@ def hall_room():
     beams("oak_", tint=(.86, .84, .82), roof="tile", tones=REDS)
     hanging(98, 210, 96, 420, (.66, .06, .05), "tower")
     hanging(1806, 190, 92, 520, (.66, .06, .05), "tower")
-    torch(516, 640)
+    torch(430, 640)                                        # (left of the boards of a page)
     # the map table with a little land on it
     a, b = floor(70, 1030), floor(560, 1030)
     c = V(((a.x + b.x) / 2 + 6, a.y + 34, Z0))
@@ -456,7 +456,7 @@ def armoury_room():
         box("slab", (q.x + x - 23, q.y - 4, Z0), (45.6, 0, 0), (0, 34, 0), (0, 0, h), 1.6, .3, tint=(1.05, 1.02, .96))
         lathe_disc(V((q.x + x, q.y - 5.2, Z0 + h * .5)), min(6.4, h * .36))
     person_("s4-roman-burner", "win", lambda b: stand(b, handR=(2.0, -4.8, 11.0), handL=(2.0, 4.8, 11.0), elbowR=(0, -1, .2), elbowL=(0, 1, .2), nod=-8), V((q.x, q.y + 12, Z0 + 25)), 90, RED, 1.5)
-    torch(560, 330)
+    torch(430, 400)
     daylight()
 
 
@@ -870,7 +870,7 @@ def treasury_room():
     outside()
     shell("stone", "flags", posts=(), rail=0, stones=[(.92, .84, .74), (.8, .74, .66), (1.0, .92, .8), (.86, .8, .72)], high=12)
     beams("slab", tint=(1.0, .94, .84), roof="slate", tones=SLATES)
-    torch(530, 660)
+    torch(440, 600)
     torch(1812, 420)
     from crowd import cup
     # the golden settler who holds the cup
@@ -1008,7 +1008,7 @@ def gate_room():
         tube("iron", (V((x, BACK - 2, b.z)), V((x, BACK - 2, b.z - 9))), [2.4, .2], 7, vary=0)
     for z in (b.z + 7, b.z + 22):
         box("iron", (a.x, BACK - 6, z), (b.x - a.x, 0, 0), (0, 2, 0), (0, 0, 3), .4, 0, vary=0)
-    torch(540, 620)
+    torch(400, 480)
     hanging(1806, 200, 92, 470, (.10, .22, .56), "sun")
     flush(bpy.context.scene.collection)
     from scene import cart_at

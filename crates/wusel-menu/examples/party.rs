@@ -75,10 +75,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn wearing(look: &str, unit: f32) -> Rc<dyn Skin> {
     match look {
-        "living" => Rc::new(Usual(Rc::new(Living::new()))),
-        "storybook" => Rc::new(Usual(Rc::new(Storybook::new(unit)))),
-        "toybox" => Rc::new(Usual(Rc::new(Toybox::new("Wusel Engine", unit)))),
-        "village" => Rc::new(Usual(Rc::new(Village::new()))),
+        "living" => Rc::new(Usual(Rc::new(Living::new()), None)),
+        "storybook" => Rc::new(Usual(Rc::new(Storybook::new(unit)), None)),
+        "toybox" => Rc::new(Usual(Rc::new(Toybox::new("Wusel Engine", unit)), None)),
+        "village" => Rc::new(Usual(Rc::new(Village::new()), None)),
         _ => desk::skin(look),
     }
 }
