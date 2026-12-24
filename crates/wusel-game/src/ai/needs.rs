@@ -125,10 +125,11 @@ impl EcoAi {
     }
 
     /// Carriers without work, and those who are about to leave a new house; counted up to `most`.
+    /// (Whoever has no bed is on strike and does nothing until there is one.)
     fn idle(g: &Game, player: u8, pa: &PlayerAi, most: usize) -> usize {
         let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
         let coming: usize = homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum();
-        let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle());
+        let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
         coming + g.entities.iter().filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
     }
 

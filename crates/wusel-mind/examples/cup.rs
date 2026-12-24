@@ -192,7 +192,8 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                     let no: Vec<String> = eco.no_place.iter().map(|n| n.0.to_string()).collect();
                     format!("planned [{}] no place [{}] alarm {} wanted {:?}", planned.join(" "), no.join(" "), eco.alert, eco.wanted.map(|w| w.0))
                 });
-                let folk = format!("{} still [{}] lost {lost} {} mines {} priests {priests} mana {}", people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
+                let strike = g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if s.strike)).count();
+                let folk = format!("{} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));
             }
         }

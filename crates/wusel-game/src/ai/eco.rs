@@ -637,6 +637,10 @@ const NEW_LAND: usize = 150;
 const NEW_LAND_STEP: usize = 7;
 
 const SQUARES_PER_TICK: u32 = 4;
+/// Squares around where it would like a mine in which a sturdy computer player looks for the best
+/// place; further away than so many fields every one of them counts against it.
+const MINE_REACH: i32 = 10;
+const MINE_NEAR: i32 = 40;
 
 /// Rounds before a manager of resources asks for a single building (hunter's hut, stone mine,
 /// charcoal maker), again and at the start.
@@ -2664,6 +2668,8 @@ impl EcoAi {
                 };
                 squares = match job.everywhere {
                     true => region.clone(),
+                    // (a good mine may be further away)
+                    false if is_mine(btype) && pa.sturdy(g) => near_squares(&region, reference, MINE_REACH),
                     false => near_squares(&region, reference, reach(job.kind, btype).0),
                 };
             }
@@ -2952,7 +2958,11 @@ impl EcoAi {
                 }
                 s
             }
-            t if is_mine(t) && s.sturdy => self.digs_up(g, t, (code >> 4) as u8, pos),
+            t if is_mine(t) && s.sturdy => {
+                // (the first of a chain has nothing it is to be near to)
+                let far = if s.reference == Pos::new(0, 0) { 0 } else { i64::from(pos.dist(s.reference) - MINE_NEAR).max(0) };
+                (self.digs_up(g, t, (code >> 4) as u8, pos) - far).max(0)
+            }
             t if is_mine(t) => {
                 let kind = (code >> 4) as u8;
                 Spiral::get()
