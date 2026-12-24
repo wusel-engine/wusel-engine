@@ -263,7 +263,7 @@ impl Menu {
             p = p.with("act", Body::Items(Items::new("map-act", act)));
         }
         let mut more = Vec::new();
-        if self.world.can.generator && !self.map_tabs().contains(&Tab::Random) {
+        if self.world.can.generator && !self.games_with_maps().is_empty() && !self.map_tabs().contains(&Tab::Random) {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
         }
         if self.world.can.community {

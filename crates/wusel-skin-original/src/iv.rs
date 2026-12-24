@@ -313,7 +313,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     }
     let mut b = ground(room);
     if &*page.kind == "start" {
-        return Some(start(page, room, b));
+        return Some(start(page, room, b, theme));
     }
     let z = b.z;
     let small = if b.low { 0.72 } else { 1.0 };
@@ -389,18 +389,18 @@ fn figure(kind: &str) -> Option<(&'static str, f32)> {
 }
 
 /// The heroes, the name of the game, and its buttons one below the other.
-fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
+fn start(page: &Page, room: &Room, mut b: Ground, theme: &Theme) -> Node {
     let z = b.z;
     let mut s = Start::of(page);
     // (one alone is what the game did not have)
     let more = if s.small.len() == 1 { s.small.pop() } else { None };
     let high = (30.0 * z).max(room.finger).max(50.0);
     let gap = (5.0 * z).max(6.0);
-    let broad = (161.0 * z).max(270.0);
     let from = b.y + z * if b.low { 104.0 } else { 122.0 };
     let to = (b.y + z * LOW).min(room.h);
     let right = (b.x + (b.w - 86.0) * z).min(room.w);
     let most = right - (b.x + SIDE * z).max(0.0);
+    let broad = s.broad((161.0 * z).max(270.0), 1.0, theme).min(most);
     let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
     let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (most, to - from), dress);
     // the heroes are there if nothing would lie over them (a little does in the game, too)

@@ -581,6 +581,10 @@ pub fn original(game: GameId) -> World {
     w.games.iter_mut().filter(|g| g.tag == tag).for_each(|g| (g.intro, g.manual) = (true, true));
     let lessons = Campaign { kind: Kind::Tutorial, ..campaign(&format!("{tag}:tutorial"), game, "Tutorial", None, 6, false) };
     w.campaigns.insert(0, lessons);
+    // (there are random maps for all of them but Widelands)
+    if game != GameId::Wl && !w.generator.games.contains(&game) {
+        w.generator.games.push(game);
+    }
     // (and somebody played it last)
     let own = w.saves.iter().find(|s| s.games.contains(&game)).map(|s| s.id.clone());
     if let Some(l) = &mut w.last {

@@ -198,6 +198,21 @@ impl<'a> Start<'a> {
         s
     }
 
+    /// How wide its buttons are: `least`, or as much as the longest name takes. `letters`: how wide
+    /// those of the game are.
+    pub fn broad(&self, least: f32, letters: f32, theme: &Theme) -> f32 {
+        let size = theme.texts[Role::Label as usize].size * letters;
+        let of = |c: char| match c as u32 {
+            0x2e80.. => 1.0,
+            0x400..0x530 => 0.6,
+            _ if c.is_uppercase() => 0.62,
+            _ => 0.47,
+        };
+        let name = |i: &&Item| i.name.chars().map(of).sum::<f32>() * size + i.progress.map_or(0.0, |_| 80.0 + theme.gap);
+        let longest = self.all.iter().map(name).fold(0.0, f32::max);
+        least.max(longest + 2.0 * theme.look(Plate::Main).pad_x.max(theme.look(Plate::Button).pad_x) + 12.0)
+    }
+
     /// The small entries side by side, so high.
     pub fn below(&self, high: f32) -> Node {
         let of = |i: &&Item| acts(i, press(i.id, label(&i.name).lines(1).centered().wide()).look("version")).wide().height(Len::Units(high));
@@ -293,8 +308,9 @@ pub struct Foot<'a> {
 }
 
 impl Foot<'_> {
-    fn wide(&self, word: &str, theme: &Theme) -> f32 {
-        button_width(word, self.letters, theme).clamp(self.least, ((self.right - self.left) * 0.45).max(self.least))
+    /// `most`: no more than this part of the foot.
+    fn wide(&self, word: &str, most: f32, theme: &Theme) -> f32 {
+        button_width(word, self.letters, theme).clamp(self.least, ((self.right - self.left) * most).max(self.least))
     }
 
     /// Puts it there. The answer: everything else of the page, as large as `room`.
@@ -302,9 +318,9 @@ impl Foot<'_> {
         const GAP: f32 = 14.0;
         const MORE: f32 = 96.0;
         let act = main_act(self.page);
-        let back = self.page.back.as_ref().map(|word| (word, self.wide(word, theme)));
+        let back = self.page.back.as_ref().map(|word| (word, self.wide(word, 0.35, theme)));
         let from = self.left + back.map_or(0.0, |b| b.1 + GAP);
-        let to = self.right - act.map_or(0.0, |i| self.wide(&i.name, theme) + GAP);
+        let to = self.right - act.map_or(0.0, |i| self.wide(&i.name, 0.6, theme) + GAP);
         let (what, more) = if to - from >= MORE { usual::inside_apart(self.page, room, theme) } else { (usual::inside(self.page, room, theme, None), None) };
         // a stick leads from each to the next, however far that is
         let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
@@ -331,7 +347,7 @@ impl Foot<'_> {
             if let Some(last) = between.or(back.map(|_| BACK)) {
                 n = n.way(Dir::Left, last);
             }
-            let w = self.wide(&i.name, theme);
+            let w = self.wide(&i.name, 0.6, theme);
             stage.put(n, self.right - w, self.y, w, self.high);
         }
         what

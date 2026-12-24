@@ -370,7 +370,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let bar = (20.0 * b.z).clamp(50.0, 60.0).max(room.finger);
     let edge = if b.low { 10.0 } else { (room.w * 0.03).max(20.0) };
 
-    let (y, high) = if b.low { (2.0, 44.0) } else { (12.0, 60.0) };
+    let (y, high) = if b.low { (0.0, 48.0) } else { (12.0, 60.0) };
     b.stage.put(column(vec![title(&page.title).lines(1).centered()]).align(Align::Stretch, Align::Center), edge, y, room.w - 2.0 * edge, high);
     let top = y + high + if b.low { 2.0 } else { 8.0 };
     let below = room.h - bar - if b.low { 6.0 } else { 18.0 };

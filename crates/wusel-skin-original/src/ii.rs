@@ -297,7 +297,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
         return None;
     }
     if &*page.kind == "start" {
-        return Some(start(page, room, named));
+        return Some(start(page, room, theme, named));
     }
     let mut b = Ground::of((450.0, H as f32), room, (4.0, 4.0));
     behind(&mut b, place(&page.kind));
@@ -340,7 +340,7 @@ fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
 }
 
 /// The ship at the right edge with the sea before it, the name above, the entries below it.
-fn start(page: &Page, room: &Room, named: bool) -> Node {
+fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let mut b = Ground::of((450.0, H as f32), room, (0.0, 0.0));
     let (z, w, h) = (b.z, b.w, b.h);
     let s = Start::of(page);
@@ -359,8 +359,8 @@ fn start(page: &Page, room: &Room, named: bool) -> Node {
 
     let high = (22.0 * z).max(room.finger).max(46.0);
     let gap = (7.0 * z).clamp(5.0, 16.0);
-    let broad = (190.0 * z).clamp(300.0, 460.0);
     let edge = (18.0 * z).min(room.w * 0.05);
+    let broad = s.broad((190.0 * z).clamp(300.0, 460.0), 1.4, theme).min(room.w - 2.0 * edge);
     let bottom = room.h - if b.low { 8.0 } else { 14.0 * z };
     let dress = |_: &Item, n: Node| n.plate(Plate::Main);
     // below the name of the game, or beside it where that is too low for all
@@ -378,7 +378,7 @@ fn start(page: &Page, room: &Room, named: bool) -> Node {
 
     if let Some(i) = s.news {
         let n = board::acts(i, press(i.id, label(&i.name).lines(1)).look("version"));
-        let width = (board::wide(&i.name, Role::Label, &Theme::default()) + 60.0).min(room.w * 0.4);
+        let width = (board::wide(&i.name, Role::Label, theme) * 1.25 + 60.0).min(room.w * 0.55);
         b.stage.put(n, room.w - width - edge, room.h - high - 6.0, width, high);
     }
     if let Some(p) = s.party {

@@ -327,13 +327,13 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     b.stretched("iii.colour", 0.0, 0.0, w, h);
     let high = (32.0 * z).max(room.finger).max(50.0);
     let gap = (8.0 * z).clamp(6.0, 14.0);
-    let broad = (172.0 * z).max(290.0);
     // on wide screens both move towards the middle
     let more = (w - 800.0).max(0.0);
     let edge = (40.0 * z).min(room.w * 0.06);
     let left = (b.x + (80.0 + 0.3 * more) * z).max(edge);
     let (from, to) = (if b.low { 8.0 } else { 20.0 * z }, room.h - if b.low { 8.0 } else { 26.0 * z });
-    let most = (room.w - left - edge).max(broad);
+    let broad = s.broad((172.0 * z).max(290.0), 1.1, theme).min(room.w - left - edge);
+    let most = room.w - left - edge;
     let dress = |_: &Item, n: Node| n.look("entry");
     let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 20.0 * z), (most, to - from), dress);
     // the helmets stay as long as they have room beside the entries
@@ -359,7 +359,8 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
         if below {
             b.stage.put(column(vec![n]).align(Align::Center, Align::Center), left + (broad - width) / 2.0, top + needed + gap, width, line);
         } else {
-            let n = column(vec![n]).align(Align::Center, Align::Center).plate(Plate::Bubble);
+            // (a button as high as a finger, whatever the edge of that plate is)
+            let n = stack(vec![space().plate(Plate::Bubble).fill(), column(vec![n]).align(Align::Center, Align::Center).fill()]);
             b.stage.put(n, (b.x + (w - 40.0) * z).min(room.w) - width, room.h - line - 6.0, width, line);
         }
     }

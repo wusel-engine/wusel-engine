@@ -243,11 +243,12 @@ fn start(mut b: Stage, page: &Page, room: &Room, theme: &Theme) -> Node {
     let low = room.h < 820.0;
     let high = (room.screen.h / 20.0).clamp(50.0, 58.0).max(room.finger);
     let gap = (high / 3.0).min(if low { 8.0 } else { 14.0 });
-    let broad = (room.screen.w / 5.0).clamp(310.0, 420.0).min((room.w - 3.0 * gap) / 2.0);
+    let broad = s.broad((room.screen.w / 5.0).clamp(310.0, 420.0), 1.0, theme).min((room.w - 3.0 * gap) / 2.0);
     let news = s.news.map(|i| (i, high.min(56.0)));
     let after = news.map_or(0.0, |n| n.1 + 2.0 * gap);
     // as many below each other as make two columns, or more if that is too much for the screen
-    let rows = s.all.len().div_ceil(2) as f32;
+    // (a few stand in one)
+    let rows = if s.all.len() <= 4 { s.all.len() } else { s.all.len().div_ceil(2) } as f32;
     let most = room.h - after - if low { 2.0 * gap } else { 0.36 * room.h };
     let small = if s.small.is_empty() { 0.0 } else { high.ceil() + 2.0 * gap.ceil() };
     let tall = (rows * (high.ceil() + gap.ceil() + 1.0) + small).min(most);
