@@ -1670,7 +1670,7 @@ impl Ui {
     }
 
     /// The explanation of what is under the pointer in the bottom-right
-    /// corner (the size of container 73, taller for long translations), and
+    /// corner, above the messages if they reach that far (the size of container 73, taller for long translations), and
     /// the label with its name at the pointer.
     fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
         const FONT: u8 = 6;
@@ -1688,7 +1688,9 @@ impl Ui {
                 let line = TextRenderer::line_height(FONT);
                 let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
                 let h = h.max(lines.len() as f32 * line + 8.0);
-                let (x, y) = (screen.0 as f32 - w, screen.1 as f32 - h);
+                // (above the messages, where they take the whole edge)
+                let x = screen.0 as f32 - w;
+                let y = self.messages_top_at(x + 1.0).unwrap_or(screen.1 as f32) - h;
                 // the original's dither over the view
                 batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
                 for (i, l) in lines.iter().enumerate() {

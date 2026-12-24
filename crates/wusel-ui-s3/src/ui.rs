@@ -344,8 +344,9 @@ impl Ui {
         out
     }
 
+    /// (The list of what can be counted needs all of a small view.)
     fn strip_shown(&self) -> bool {
-        self.small && self.page.is_none()
+        self.small && self.page.is_none() && !self.counting
     }
 
     fn strip_area(&self, count: i32) -> Rect {
@@ -1415,7 +1416,7 @@ impl Ui {
     /// Where the map is seen beside the interface.
     fn free(&self) -> Rect {
         if self.small {
-            let below = if self.page.is_none() { STRIP } else { 0 };
+            let below = if self.strip_shown() { STRIP } else { 0 };
             return rect(0, 0, self.size.0, self.size.1 - below);
         }
         let p = panel(self.panel);

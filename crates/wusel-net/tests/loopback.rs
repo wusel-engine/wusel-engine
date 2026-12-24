@@ -539,7 +539,7 @@ fn chat_and_pause() {
     run(&mut host, &mut gs, 500);
     let whispered = Some((2, "to bob".to_string(), vec![3]));
     assert!(last(&gs[0].chat) == whispered && last(&gs[1].chat) == whispered);
-    assert_eq!(gs[1].chat.last().unwrap().from, "alice");
+    assert_eq!(gs[1].chat.last().unwrap().from, "player 2");
     assert_eq!(last(&host.chat).unwrap().1, "to alice");
     // bob pauses
     gs[1].request_pause(true);

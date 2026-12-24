@@ -32,8 +32,6 @@ const FRAME: f32 = 10.0;
 const HEAD: f32 = 22.0;
 /// Less than this, and the chat has no place beside the messages.
 const TWO: f32 = 760.0;
-/// What the explanations in the lower right corner need.
-const EXPLAINED: f32 = 300.0;
 /// So long what somebody says stands there if the box is closed.
 const TALK: Duration = Duration::from_secs(15);
 /// The window of the original with its buttons: older, newer, close.
@@ -192,6 +190,11 @@ impl News {
         self.typing.is_some() || self.talk.is_some_and(|t| t.elapsed() < TALK)
     }
 
+    /// Where the box ends at the right, if it is there.
+    pub(super) fn end(&self) -> Option<f32> {
+        self.area.map(|a| a[0] + a[2])
+    }
+
     pub(super) fn top(&self) -> Option<f32> {
         self.area.map(|a| a[1])
     }
@@ -324,9 +327,8 @@ impl Ui {
             return;
         }
         let (width, height) = (self.screen.0 as f32, self.screen.1 as f32);
-        let end = if self.ext_tips && width > PANEL_WIDTH + TWO { width - EXPLAINED } else { width };
-        let area_width = (end - PANEL_WIDTH).max(200.0).min(width);
-        let left = end - area_width;
+        let area_width = (width - PANEL_WIDTH).max(200.0).min(width);
+        let left = width - area_width;
         let line = if self.touch { 28.0 } else { 18.0 };
         let rows = if height < 700.0 || self.touch { 3 } else { 5 };
         let has_chat = self.news.may_chat || self.news.typing.is_some() || !self.news.chat.is_empty();

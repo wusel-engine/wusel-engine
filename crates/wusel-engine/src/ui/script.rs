@@ -261,6 +261,12 @@ impl Ui {
         self.news.top().or_else(|| self.container(self.message_window()?).map(|c| f32::from(c.y)))
     }
 
+    /// The same if it reaches as far to the right as this.
+    pub(super) fn messages_top_at(&self, x: f32) -> Option<f32> {
+        let window = self.message_window().and_then(|c| self.container(c)).map(|c| f32::from(c.x) + f32::from(c.width));
+        window.or(self.news.end()).filter(|end| *end > x).and_then(|_| self.messages_top())
+    }
+
     /// Message window container for the screen width and the extended
     /// tooltip option.
     fn message_container(&self) -> usize {

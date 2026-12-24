@@ -18,8 +18,6 @@ const EDGE: f32 = 16.0;
 /// The window with the messages: its rows of text and the line for typing.
 const ROWS: std::ops::RangeInclusive<u16> = 958..=961;
 const TYPED: u16 = 969;
-/// What the explanations in the lower right corner need.
-const EXPLAINED: u16 = 300;
 
 /// One side of a box, `long` pixels, made of the same side of a picture of `of` pixels: from
 /// where to where in the picture, and where in the box. The middle is repeated, every other time
@@ -119,8 +117,7 @@ impl Ui {
         let Some(c) = self.message_window() else { return };
         let Some(now) = self.container(c).cloned() else { return };
         let original = self.script.windows.entry(c).or_insert(now).clone();
-        let corner = if self.ext_tips { EXPLAINED } else { 0 };
-        let room = (self.screen.0.min(u16::MAX.into()) as u16).saturating_sub(original.x + corner);
+        let room = (self.screen.0.min(u16::MAX.into()) as u16).saturating_sub(original.x);
         let more = if crate::options::on("to_the_edges") { room.saturating_sub(original.width) } else { 0 };
         let mut window = widened(&original, more);
         window.y = (self.screen.1.min(u16::MAX.into()) as u16).saturating_sub(window.height);

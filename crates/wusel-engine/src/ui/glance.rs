@@ -508,10 +508,9 @@ impl Ui {
         }
         let gpu = (device, queue);
         let shown = self.glance.shown();
-        let pic = if self.touch { 28 } else { 22 };
-        let sizes = Sizes { pic, gap: if self.touch { 6 } else { 3 } };
+        let sizes = Sizes { pic: if self.touch { 28 } else { 22 }, gap: if self.touch { 6 } else { 3 } };
         let clock = (!self.script.clock_off).then(|| super::script::hms(super::script::game_seconds(self.script.tick)));
-        let (numbers, widest, time) = {
+        let (numbers, widest, time, small_time) = {
             let mut wide = |text: &str, font: u8| self.text.line_width(text, font).ceil() as i32;
             let least = wide("00", NUMBER);
             let mut number = |c: &Count| {
@@ -521,28 +520,34 @@ impl Ui {
             let numbers: Vec<i32> = shown.iter().map(&mut number).collect();
             let widest = numbers.iter().copied().max().unwrap_or(least).max(wide("000", NUMBER));
             let time = clock.as_ref().map_or(0, |c| wide(c, NUMBER).max(wide("0:00:00", NUMBER)));
-            (numbers, widest, time)
+            let small_time = clock.as_ref().map_or(0, |c| wide(c, SMALL).max(wide("0:00:00", SMALL)));
+            (numbers, widest, time, small_time)
         };
         let (w, h) = (self.screen.0 as f32, self.screen.1 as i32);
-        // in the room below the panel, if all of them fit there, with the time at the end
+        // in the room below the panel, if all of them fit there, with the time at the end; a little
+        // smaller if that is what it takes
         let room = self.rest().filter(|_| self.glance.place != Place::Corner).map(|r| r.map(|v| v as i32));
         let last = usize::from(clock.is_some());
         let below = room.and_then(|[x, y, w, h]| {
             let (inner, edge) = ([x + FRAME, y + FRAME, w - 2 * FRAME, h - 2 * FRAME], FRAME);
-            let cells = rows::grid(inner, (sizes.pic, sizes.gap), widest.max(time - pic));
-            let all = cells.len() >= shown.len() + last && !cells.is_empty();
-            (all || self.glance.takes_window() && cells.len() > last).then_some(([x, y, w, h], cells, edge))
+            let fits = |s: Sizes, time: i32| {
+                let cells = rows::grid(inner, (s.pic, s.gap), widest.max(time - s.pic));
+                let all = cells.len() >= shown.len() + last && !cells.is_empty();
+                (all || self.glance.takes_window() && cells.len() > last).then_some(([x, y, w, h], cells, edge, s))
+            };
+            let tight = Sizes { pic: sizes.pic - 6, gap: 2 };
+            fits(sizes, time).map(|b| (b, NUMBER)).or_else(|| fits(tight, small_time).map(|b| (b, SMALL)))
         });
         // else in the corner, beside the buttons for fingers
         let buttons = self.touch.then(|| crate::scene::Scene::touch_buttons(self.screen.0)[0]);
         let left = (crate::minimap::W as f32).min(w / 2.0);
         let is_below = below.is_some();
-        let (area, cells, at_time, sign) = match below {
-            Some((area, mut cells, edge)) => {
+        let (area, cells, at_time, sign, pic, letters) = match below {
+            Some(((area, mut cells, edge, sizes), letters)) => {
                 let at = (last > 0).then(|| cells.pop()).flatten();
                 cells.truncate(shown.len());
                 let sign = [area[0] + area[2] - edge - 8, area[1] + area[3] - edge - 5, 8, 8];
-                (area, cells, at, sign)
+                (area, cells, at, sign, sizes.pic, letters)
             }
             None => {
                 let right = buttons.map_or(w, |b| b[0] - 4.0);
@@ -550,7 +555,7 @@ impl Ui {
                 let room = Room { right: right as i32, top: 0, width: (right - left) as i32, height: h };
                 let bar = places::bar(room, sizes, &numbers, people, time);
                 self.draw_ground(gpu, cache, sets, batch, rect(bar.area));
-                (bar.area, bar.cells, bar.time, bar.sign)
+                (bar.area, bar.cells, bar.time, bar.sign, sizes.pic, NUMBER)
             }
         };
         for line in places::sign(sign) {
@@ -568,14 +573,14 @@ impl Ui {
             self.draw_count(gpu, cache, sets, batch, rect(cell), pic as f32, count);
         }
         if let (Some(at), Some(clock)) = (at_time, clock) {
-            self.text.draw(device, queue, &mut cache.atlas, batch, &clock, NUMBER, rect(at), Align::Center, true, false);
+            self.text.draw(device, queue, &mut cache.atlas, batch, &clock, letters, rect(at), Align::Center, true, false);
         }
         let mut drawn = Drawn { area, cells, below: is_below, ..Drawn::default() };
         if self.glance.open {
             // beside the panel, or below the bar and the buttons for fingers
             let top = if is_below { 4 } else { buttons.map_or(0, |b| (b[1] + b[3]) as i32).max(area[3]) + 4 };
             let left = if is_below { super::edges::WIDTH } else { left };
-            self.draw_list(gpu, cache, sets, batch, white, (left as i32 + 4, top), &mut drawn, pic);
+            self.draw_list(gpu, cache, sets, batch, white, (left as i32 + 4, top), &mut drawn, sizes.pic);
         }
         if let Some(count) = pull.and_then(|p| shown.get(p.from)) {
             let at = [hover.0 - pic as f32 / 2.0, hover.1 - pic as f32 / 2.0, (pic + widest + 6) as f32, (pic + 3) as f32];
