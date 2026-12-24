@@ -32,7 +32,8 @@
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
-//! | `bar <id> [<n>]`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar (the settlement `n`), or a jump |
+//! | `bar <id> [<n>]`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar (the settlement `n`; it waits until there is one), or a jump |
+//! | `until plays`, `until watches` | the replay has become a match that goes on, or that a replay again |
 //! | `back` | a match that goes on from a replay: back to that |
 //! | `with <n>` | on a replay: wait until so many others watch, too |
 //! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
@@ -232,7 +233,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             // (the lists of files are read beside the menu)
             "until" if rest == "replay" => frames(&mut h, size, &mut begun, |h| !h.menu.world.replays.is_empty())?,
             "until" if rest == "land" => frames(&mut h, size, &mut begun, Home::is_choosing)?,
-            "until" => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
+            "until" if !["plays", "watches"].contains(&rest) => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
             "door" => {
                 frames(&mut h, size, &mut begun, |h| h.menu.world.lobby.state != Net::Busy && h.shown.is_some())?;
                 println!("open: {:?}", h.menu.world.lobby.address.as_ref().or(h.menu.world.lobby.code.as_ref()));
@@ -357,14 +358,32 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 p.go(0.1, size)?;
             }
             "bar" => {
-                let (session, bar) = match &mut played.as_mut().context("no match was played")?.on {
-                    On::Table(t) => t.bar(),
-                    On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
-                };
-                let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
-                match second {
-                    seconds if first == "go" => v.go_to(seconds.parse()?),
-                    n => ensure!(bar.press(v, first, n.parse().ok()), "nothing on the bar is called {rest}"),
+                let p = played.as_mut().context("no match was played")?;
+                let end = Instant::now() + PATIENCE;
+                loop {
+                    let (session, bar) = match &mut p.on {
+                        On::Table(t) => t.bar(),
+                        On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
+                    };
+                    let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
+                    if first == "go" {
+                        v.go_to(second.parse()?);
+                        break;
+                    }
+                    if bar.press(v, first, second.parse().ok()) {
+                        break;
+                    }
+                    ensure!(Instant::now() < end, "nothing on the bar is called {rest}");
+                    p.go(0.2, size)?;
+                }
+            }
+            // (from a replay into the match, or back)
+            "until" if ["plays", "watches"].contains(&rest) => {
+                let p = played.as_mut().context("no match was played")?;
+                let end = Instant::now() + PATIENCE;
+                while p.on.session().is_replay() != (rest == "watches") {
+                    ensure!(Instant::now() < end, "nobody {rest}");
+                    p.go(0.2, size)?;
                 }
             }
             "with" => {
