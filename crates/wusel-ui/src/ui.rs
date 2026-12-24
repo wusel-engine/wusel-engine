@@ -1307,9 +1307,22 @@ impl Ui {
         }
         while self.layers[l].tree.items[i].window != NONE {
             i = self.layers[l].tree.items[i].window;
-            self.scroll_to(l, i, r, rim);
+            self.scroll_to(l, i, self.with_title(l, i, r), rim);
             r = self.layers[l].tree.items[i].rect;
         }
+    }
+
+    /// Nobody can go to what stands above the first thing in a window, such as its title: with
+    /// this thing as much of it is seen as there is room for.
+    fn with_title(&self, l: usize, window: usize, r: Rect) -> Rect {
+        let t = &self.layers[l].tree;
+        let it = &t.items[window];
+        let above = |i: usize| i != window && t.items[i].can_focus() && t.items[i].rect.bottom() <= r.y + 1.0;
+        if !matches!(it.node.kind, Kind::Scroll { across: false }) || t.inside(window).any(above) {
+            return r;
+        }
+        let top = it.view.y.max(r.bottom() - it.view.h + 1.0).min(r.y);
+        Rect { y: top, h: r.bottom() - top, ..r }
     }
 
     fn scroll_to(&mut self, l: usize, window: usize, r: Rect, rim: f32) {
