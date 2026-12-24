@@ -40,6 +40,7 @@ pub mod online;
 pub mod platform;
 pub mod input;
 mod hands;
+mod hold;
 mod signals;
 pub mod keys;
 pub mod netui;
@@ -758,6 +759,7 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
 fn border_scroll(r: &mut Running, dt: f32) {
     let st = settings::get();
     if r.is_split() || !st.border_scroll
+        || r.hold.from().is_some()
         || !r.pointer_in
         || !r.focused
         || r.mode.mode() != input::InputMode::KeyboardMouse
@@ -950,6 +952,8 @@ pub struct Running {
     pub paused_by_suspend: bool,
     /// The match draws the pointers of its people itself.
     pointer_hidden: bool,
+    /// It stands still while the map is dragged.
+    hold: hold::Hold,
     /// The on-screen keyboard is requested (a text field has the focus).
     pub ime: bool,
     /// Cut-scenes playing over the menu or before the game.
@@ -1148,6 +1152,7 @@ impl App {
             upscale: None,
             paused_by_suspend: false,
             pointer_hidden: false,
+            hold: hold::Hold::default(),
             ime: false,
             video: None,
             #[cfg(not(target_os = "android"))]
@@ -1497,6 +1502,13 @@ impl App {
         self.as_view(el, i, |app, el| app.window_event(el, id, event));
     }
 
+    /// The mouse is there now, says somebody else than the system.
+    fn pointer_at(&mut self, el: &ActiveEventLoop, (x, y): hold::At) {
+        let Some(r) = self.run.as_ref() else { return };
+        let position = winit::dpi::PhysicalPosition::new(x, y);
+        self.window_event(el, r.window.id(), WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
+    }
+
     /// Do something while view `i` has the window's place.
     fn as_view(&mut self, el: &ActiveEventLoop, i: usize, what: impl FnOnce(&mut App, &ActiveEventLoop)) {
         let Some(r) = self.run.as_mut() else { return };
@@ -1757,6 +1769,9 @@ impl ApplicationHandler for App {
         if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
             self.poll_pad(el);
         }
+        if let Some(back) = self.run.as_mut().and_then(hold::look) {
+            self.pointer_at(el, back);
+        }
         // a tap on a text field: the keyboard comes up right away
         if let Some(r) = self.run.as_mut() {
             sync_ime(r);
@@ -1768,8 +1783,15 @@ impl ApplicationHandler for App {
         el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + sleep));
     }
 
-    fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
+    fn device_event(&mut self, el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
         let Some(r) = self.run.as_mut() else { return };
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event {
+            // (points of a Mac, pixels elsewhere)
+            let k = if cfg!(target_os = "macos") { r.window.scale_factor() } else { 1.0 };
+            if let Some(to) = r.hold.motion((delta.0 * k, delta.1 * k)) {
+                return self.pointer_at(el, to);
+            }
+        }
         if home::over::is_open(r) {
             if let Some(h) = home::over::pages_mut(r) {
                 h.device_event(id, &event);
@@ -1799,6 +1821,13 @@ impl ApplicationHandler for App {
                 None => return,
             },
             false => event,
+        };
+        let event = match event {
+            WindowEvent::CursorMoved { device_id, position } if !self.from_pad && !self.of_finger && !self.in_view => {
+                let (x, y) = r.hold.moved(&*r.window, (position.x, position.y));
+                WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(x, y) }
+            }
+            e => e,
         };
         if !self.from_pad {
             match &event {
@@ -1855,10 +1884,11 @@ impl ApplicationHandler for App {
         }
         // people who play another game have a part of the window, and what
         // happens there is not for the scene
+        let mouse = r.hold.from().unwrap_or(r.mouse);
         if !self.in_view && r.scene.is_some()
             && let Some(area) = r.layout().table
             && let Some(b) = r.beside.as_mut()
-            && b.event(&event, area, r.mouse)
+            && b.event(&event, area, mouse)
         {
             r.window.request_redraw();
             return;
@@ -1868,11 +1898,9 @@ impl ApplicationHandler for App {
         if !self.in_view && r.is_split() && r.scene.is_some() {
             let rects = r.layout().views;
             let route = match &event {
-                WindowEvent::CursorMoved { position, .. } => {
-                    Some(split::view_at(&rects, position.x, position.y))
-                }
-                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
-                    Some(split::view_at(&rects, r.mouse.0, r.mouse.1))
+                // (a hand that drags a map stays in its view)
+                WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                    Some(split::view_at(&rects, mouse.0, mouse.1))
                 }
                 WindowEvent::KeyboardInput { .. } => Some(0),
                 _ => None,
@@ -1971,7 +1999,6 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
             return;
         }
-        let cam = &mut r.scene.as_mut().unwrap().camera;
         match event {
             WindowEvent::CloseRequested => request_exit(r, el),
             WindowEvent::Resized(s) => {
@@ -2024,11 +2051,8 @@ impl ApplicationHandler for App {
                 r.alt = m.state().alt_key();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let Some((x, y)) = r.drag {
-                    cam.center[0] -= ((position.x - x) as f32) / cam.zoom;
-                    cam.center[1] -= ((position.y - y) as f32) / cam.zoom;
-                    r.drag = Some((position.x, position.y));
-                    r.window.request_redraw();
+                if hands::drag(r, (position.x, position.y)) {
+                    return;
                 }
                 r.cursor = (position.x, position.y);
                 if let Some((x, y)) = r.press {
@@ -2292,10 +2316,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
                 .map(|()| tr!("screenshot-saved", file = path.display().to_string().as_str()))
                 .map_err(|e| tr!("screenshot-failed", error = format!("{e:#}").as_str()))
         }
-        table::Out::Pointer { x, y } => {
-            let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-            return;
-        }
+        table::Out::Pointer { x, y } => return hold::put(r, (x.into(), y.into())),
         table::Out::PlayOn => {
             let session::Session::Replay(v) = &mut t.session else { return };
             let title = v.map.clone();
@@ -2374,10 +2395,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         table::Out::Load(path) => return load_into(r, &path),
         table::Out::Screenshot => screenshot(r),
         table::Out::Fullscreen => return toggle_fullscreen(r),
-        table::Out::Pointer { x, y } => {
-            let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-            return;
-        }
+        table::Out::Pointer { x, y } => return hold::put(r, (x.into(), y.into())),
         table::Out::Leave => return leave_match(r, None),
         table::Out::SwitchLook => match pictures::switch_lands(&sc.session.running().games()) {
             Some(text) => text,
@@ -3195,7 +3213,7 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let covered = over.is_some();
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     let painted = !elsewhere && options::on("own_pointer");
-    let hidden = elsewhere || painted;
+    let hidden = elsewhere || painted || r.hold.from().is_some();
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
@@ -3203,8 +3221,7 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let raw = keys::held(r.shift, r.ctrl, r.alt);
     let held = if r.scene.is_some() { hands::keys(r).would_mean(keys::Hand::Order, raw) } else { Mods::default() };
     let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
-        let scrolling = r.drag.is_some()
-            && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
+        let scrolling = r.drag.is_some() && (r.right.is_none() || hands::has_moved(&r.begun));
         cursor::choose(
             sc,
             cursor::Input {
@@ -3223,6 +3240,14 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
 
 /// The pointer over the finished picture, if it is ours to paint.
 fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
+    if let Some((x, y)) = r.hold.from() {
+        // (the tables of the other games paint what is theirs)
+        let ours = r.scene.is_some() && !home::over::is_open(r) && r.beside.as_ref().is_none_or(|b| b.play.holds_pointer().is_none());
+        if ours && !options::on("drag_hides_pointer") {
+            r.cursors.paint_mark(&r.gpu, r.format, frame, (r.config.width, r.config.height), (x as f32, y as f32));
+        }
+        return;
+    }
     let own = r.scene.is_some() && !r.is_split() && !home::over::is_open(r);
     // (a controller moves the one of the match, which the system need not follow)
     let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale)) } else { r.mouse };

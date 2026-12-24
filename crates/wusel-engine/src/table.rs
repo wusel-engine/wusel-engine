@@ -190,6 +190,11 @@ pub trait Table {
     fn hides_pointer(&self) -> bool {
         false
     }
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer has
+    /// to stay there ([`crate::hold`]).
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        None
+    }
     // --- What allies show each other ([`crate::signals`]); places as the game's rules count ---
 
     /// Where a place is for a seat, in pixels of the land.
@@ -1033,6 +1038,10 @@ impl Play {
         if let Some(backdrop) = &mut self.backdrop {
             backdrop.mute(on);
         }
+    }
+
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
     }
 
     pub fn hides_pointer(&self) -> bool {

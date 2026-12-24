@@ -204,7 +204,10 @@ impl Beside {
                     None => contains(&area, position.x, position.y),
                 };
                 if self.pointed {
-                    self.play.window_event(&WindowEvent::CursorMoved { device_id: *device_id, position: within(position.x, position.y) });
+                    // (a hand that drags the map may go on and on)
+                    let free = self.play.holds_pointer().is_some();
+                    let position = if free { *position } else { within(position.x, position.y) };
+                    self.play.window_event(&WindowEvent::CursorMoved { device_id: *device_id, position });
                 } else if was {
                     self.play.window_event(&WindowEvent::CursorLeft { device_id: *device_id });
                 }

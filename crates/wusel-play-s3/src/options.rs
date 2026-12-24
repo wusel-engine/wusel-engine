@@ -47,6 +47,8 @@ pub struct Options {
     /// How much sharper the land is drawn, in percent.
     pub sharpen: i32,
     pub drag: Drag,
+    /// No pointer is seen while the mouse drags the map.
+    pub hide_dragging: bool,
     /// The view moves while the pointer is at the edge of the view. Players can
     /// switch it in the game's own settings, too.
     pub edge_scroll: bool,
@@ -99,6 +101,7 @@ impl Options {
             free_zoom: false,
             sharpen: 0,
             drag: Drag::View,
+            hide_dragging: false,
             edge_scroll: true,
             scroll_speed: 50,
             more_keys: false,

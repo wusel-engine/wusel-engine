@@ -1154,6 +1154,14 @@ impl Place {
         }
     }
 
+    /// Where the hand began to drag the land, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Land { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
+    }
+
     fn begin_drag(&mut self, a: Around) {
         let local = self.local();
         let hit = self.hit(local).map(|(s, at)| (s.id, s.scroll.most > 0.0 && s.scroll.area.is_some_and(|r| holds(r, at))));
@@ -1383,8 +1391,9 @@ impl Place {
 
     /// At the end of a frame the mouse goes back to where it began to move the view.
     pub fn end_frame(&mut self, can_warp: bool) {
-        if let Some(Held::Land { last, origin, follows: false }) = &mut self.held
+        if let Some(Held::Land { last, origin, .. }) = &mut self.held
             && can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;

@@ -476,6 +476,12 @@ impl Table {
         true
     }
 
+    /// Where the hand with the window's mouse began to drag the land, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
+    }
+
     // --- A match that nobody plays here ---
 
     /// The places where buildings stand, in pixels of the land.
