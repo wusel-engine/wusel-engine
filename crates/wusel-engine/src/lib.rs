@@ -20,6 +20,7 @@ pub mod crash;
 pub mod critters;
 pub mod cursor;
 mod debug_view;
+pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;

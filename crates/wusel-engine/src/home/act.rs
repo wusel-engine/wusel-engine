@@ -597,6 +597,10 @@ impl Home {
         crate::tr::sync_language();
         self.ui.language = crate::tr::language();
         self.ui.done_word = tr!("page-ok");
+        // (dates and what is new are words, too)
+        let w = &mut self.menu.world;
+        (w.replays, w.recent, w.news) = (gather::replays(), super::bench::recent(), gather::news(&w.update));
+        self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
     }
