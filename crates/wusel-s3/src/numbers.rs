@@ -518,6 +518,9 @@ impl Numbers {
 
     /// The share of a good a kind of building gets at first.
     pub(crate) fn share(&self, people: People, good: Good, kind: BuildingKind) -> u32 {
+        if kind == BuildingKind::StoneMine {
+            return STONE_MINE_FOOD;
+        }
         let is_it = |s: &&Share| (s.good, s.kind) == (good, kind) && s.people.is_none_or(|p| p == people);
         self.shares.iter().find(is_it).map_or(FULL_SHARE, |s| s.percent)
     }
@@ -622,7 +625,8 @@ fn usual_shares() -> Vec<Share> {
     let is_shared = |good: &Good| good.has_distribution() && People::ALL.iter().any(|&p| users(p, *good) > 1);
     let shared: Vec<Good> = Good::droppable().iter().copied().filter(is_shared).collect();
     let mut shares = Vec::new();
-    for &kind in BuildingKind::ALL {
+    // (a stone mine is not in the lists of numbers: hardly any match has one)
+    for &kind in BuildingKind::ALL.iter().filter(|k| **k != BuildingKind::StoneMine) {
         for &good in &shared {
             let is_user = |people: &People| data::users_of(*people, good).any(|k| k == kind);
             let of = |people| Share { kind, good, people: Some(people), percent: usual_share(people, good, kind) };
@@ -639,6 +643,8 @@ fn usual_shares() -> Vec<Share> {
 
 /// A full bar.
 const FULL_SHARE: u32 = 100;
+/// The share of every food for a stone mine: less than for the mine that lives of it.
+const STONE_MINE_FOOD: u32 = 25;
 
 /// Who gets how much of a good in the beginning, in percent of a full bar, from
 /// the top of the original's page to its bottom.
@@ -1149,7 +1155,7 @@ const TURN: (i32, i32) = (100, 30_000);
 fn walk(n: &mut Numbers, ask: &mut Ask) {
     let mut walk = Walk { ask };
     let w = &mut walk;
-    for &kind in BuildingKind::ALL {
+    for &kind in BuildingKind::ALL.iter().filter(|k| **k != BuildingKind::StoneMine) {
         building(w, n, kind);
     }
     for &kind in MovableKind::ALL.iter().filter(|&&k| is_listed(k)) {

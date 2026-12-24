@@ -49,7 +49,8 @@ These are plain links: nobody pays us for them.
 - **Your choice how close to the original.** The settings come with three
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
-  *Recommended*. Every addition can be switched on or off on its own.
+  *Recommended*. The first start asks how you want to play, and every addition
+  can be switched on or off on its own.
 - **Tribe against tribe across the games.** Settlers II, III and IV on one map,
   each with their own economy, rules and screen: on maps of Settlers IV and of
   Settlers III. Or play one game with the graphics of another: Settlers I or II
@@ -91,6 +92,11 @@ These are plain links: nobody pays us for them.
   (carriers no longer jam on coal and other goods), a higher settler limit,
   selections of up to 2500 units, placing a building type several times in a
   row, and a faster game speed in single player.
+- **An economy that explains itself** in Settlers III and IV, if you want it: the
+  window of a workshop says why it stands still, and you can set how much of a good
+  shall lie in stock before the workshops pause.
+- **More ways to win** a free match of Settlers III and IV: hold most of the land,
+  collect goods, have most settlers or be the last one standing, alone or as a team.
 - **Network games without a server**: on your local network, or directly
   by address. If someone drops out, they rejoin into their own settlement;
   if the host leaves, another player takes over and the game goes on.

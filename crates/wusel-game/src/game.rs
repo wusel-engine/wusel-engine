@@ -147,6 +147,8 @@ pub enum Command {
     /// It attacks at once with up to `squads` squads, whatever it thinks of
     /// it (`target` 0: any enemy); 0 squads: it breaks off (host only).
     AiAttack { player: u8, target: u8, squads: u8 },
+    /// So much of a good shall lie in stock (`targets.rs`), 0 = no matter.
+    SetTarget { player: u8, good: u8, amount: u8 },
 }
 
 /// Transport priority edits.
@@ -199,6 +201,7 @@ impl Command {
             | Command::SetSupplyWeight { player, .. }
             | Command::MoveTransportPriority { player, .. }
             | Command::SetMinCarriers { player, .. }
+            | Command::SetTarget { player, .. }
             | Command::MoveUnits { player, .. }
             | Command::SetGroup { player, .. }
             | Command::MoveSpecialists { player, .. }
@@ -294,6 +297,8 @@ pub struct PlayerState {
     /// Goods produced per good type (statistics).
     pub produced: Vec<u32>,
     pub tally: crate::tally::Tally,
+    /// How much of each good shall lie in stock (`targets.rs`), 0 = no matter.
+    pub targets: Vec<u8>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -385,6 +390,14 @@ pub struct Tweaks {
     /// Archers and other shooters run away from an enemy who came too close. (The original's
     /// always run to the left, wherever he stands.)
     pub archers_retreat: bool,
+    /// Players can say how much of a good they want in stock (`targets.rs`).
+    pub stock_targets: bool,
+    /// Whoever has no tower left is not out yet: the match says when
+    /// (`wusel_match::race`).
+    pub towers_decide_later: bool,
+    /// Guests with the economy of Settlers III may have mines for stones, and with them in
+    /// the match the mountains of a map with few stones got some when it began (`granite.rs`).
+    pub stone_mine: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -508,6 +521,7 @@ impl Game {
                     mana_total: 0,
                     produced: vec![0; good::COUNT],
                     tally: Default::default(),
+                    targets: vec![0; good::COUNT],
                 }
             })
             .collect();
@@ -999,6 +1013,7 @@ impl Game {
                     p.min_carriers = n;
                 }
             }
+            Command::SetTarget { player, good, amount } => self.set_stock_target(player, good, amount),
             Command::SetWorkArea { id, at } => {
                 let pos = self.entities.get(id).map(|e| e.pos);
                 if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {

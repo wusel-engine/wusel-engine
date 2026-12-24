@@ -9,7 +9,7 @@
 use super::home::Census;
 use super::minister::{self, Goods, Situation};
 use super::plan::{PerKind, building_counts};
-use super::shortage::{fishes_in_vain, has_tool, is_hungry};
+use super::shortage::{fishes_in_vain, has_tool, is_hungry, wants_stone_mine};
 use super::sites::Finder;
 use super::world::Thing;
 use super::{Mind, Scene};
@@ -123,7 +123,7 @@ impl Mind {
             return destroy(b);
         }
         if self.fixes.clear_used_up {
-            let empty = [CoalMine, IronMine, GoldMine, GemsMine, Fisher].into_iter().find_map(idle);
+            let empty = [CoalMine, IronMine, GoldMine, GemsMine, StoneMine, Fisher].into_iter().find_map(idle);
             let empty = empty.or_else(|| c.of(Fisher).find(|b| fishes_in_vain(&self.catches, b, s.v.now())));
             if let Some(b) = empty {
                 return destroy(b);
@@ -211,6 +211,9 @@ impl Mind {
         }
         if self.fixes.early_towers && s.home.lacks_stones() && self.wants_land(s) {
             self.wishes.push_back(Wish::Build(Tower));
+        }
+        if self.fixes.quick_start && wants_stone_mine(s) {
+            self.wishes.push_back(Wish::Build(StoneMine));
         }
         if self.fixes.quick_start {
             self.wishes.extend(self.producer(s).map(Wish::Build));
