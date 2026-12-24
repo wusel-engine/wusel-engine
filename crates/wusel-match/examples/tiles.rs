@@ -64,8 +64,8 @@ fn main() -> Result<(), String> {
     let mut m = s.begin(&large, Some(path), &book, 1)?;
     let (w, h) = large.sides();
     println!(
-        "{}: {w} × {h}, {} players; land {} ms, {land} MB and at most {most} MB for it; begun after {} ms, {} MB with the match",
-        s.title(), s.players().len(), made.as_millis(), clock.elapsed().as_millis(), memory().0.saturating_sub(empty)
+        "{}: {w} × {h}, {} players; land {} ms, {land} MB and at most {most} MB for it; begun after {} ms, {} MB with the match, {:016x}",
+        s.title(), s.players().len(), made.as_millis(), clock.elapsed().as_millis(), memory().0.saturating_sub(empty), m.state_hash()
     );
     drop(large);
     let mut crew = Crew::default();

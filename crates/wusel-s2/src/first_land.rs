@@ -128,28 +128,82 @@ impl State {
     /// A good place for the castle of a player who does not choose himself: even ground,
     /// trees, stones and mountains close by, and nobody else near.
     pub fn best_castle(&self) -> Option<Pt> {
-        use crate::ground::Ground;
+        self.best_castle_of(&mut Places::new(self))
+    }
+
+    /// The same where several players choose one after the other: what `places` found out about
+    /// the land for the first of them is not looked at again.
+    pub fn best_castle_of(&self, places: &mut Places) -> Option<Pt> {
         let size = self.world.size();
-        let taken: Vec<Pt> = self.players.iter().filter_map(|p| p.hq).collect();
-        let far = u32::from(size.w.min(size.h)) / 3;
-        let score = |p: Pt| {
-            let (mut room, mut trees, mut stones, mut ore, mut water) = (0u32, 0u32, 0u32, 0u32, 0u32);
-            for q in size.around(p, 9) {
-                room += u32::from(self.calc_quality(q) >= Quality::Castle);
-                match self.object_at(q).map(|id| &self.get(id).kind) {
-                    Some(Kind::Tree(_)) => trees += 1,
-                    Some(Kind::Granite(_)) => stones += 1,
-                    _ => {}
-                }
-                let below = self.world.land.resource(q);
-                ore += u32::from(matches!(below.kind, ResourceKind::Coal | ResourceKind::Iron | ResourceKind::Gold));
-                water += u32::from(below.has(ResourceKind::Fish));
+        for at in self.players.iter().filter_map(|p| p.hq) {
+            places.taken(size, at);
+        }
+        let mut best: Option<(u32, Pt)> = None;
+        for (i, p) in size.points().filter(|p| p.x % 2 == 0 && p.y % 2 == 0).enumerate() {
+            let better = |land: u32| best.is_none_or(|(most, _)| land + 12 * places.near[i] > most);
+            // (the rows from the top: of equal places the first one stays)
+            if self.world.owner(p) != 0 || !places.land[i].is_none_or(better) || !self.castle_possible(p) {
+                continue;
             }
-            let near = taken.iter().map(|&t| size.distance(p, t)).min().unwrap_or(far).min(far);
-            4 * room.min(40) + 3 * trees.min(25) + 12 * stones.min(6) + 2 * ore.min(30) + water.min(15) + 12 * near
-        };
-        // (every second node of every second row is close enough)
-        let places = size.points().filter(|p| p.x % 2 == 0 && p.y % 2 == 0 && self.castle_possible(*p));
-        places.map(|p| (score(p), p)).max_by_key(|&(points, p)| (points, std::cmp::Reverse((p.y, p.x)))).map(|(_, p)| p)
+            let land = places.land[i].unwrap_or_else(|| self.worth_for_castle(p));
+            if better(land) {
+                best = Some((land + 12 * places.near[i], p));
+            }
+            places.land[i] = Some(land);
+        }
+        best.map(|(_, p)| p)
+    }
+
+    /// What the land around a place is worth for a castle.
+    fn worth_for_castle(&self, p: Pt) -> u32 {
+        use crate::ground::Ground;
+        let (mut room, mut trees, mut stones, mut ore, mut water) = (0u32, 0u32, 0u32, 0u32, 0u32);
+        for q in self.world.size().around(p, 9) {
+            room += u32::from(self.calc_quality(q) >= Quality::Castle);
+            match self.object_at(q).map(|id| &self.get(id).kind) {
+                Some(Kind::Tree(_)) => trees += 1,
+                Some(Kind::Granite(_)) => stones += 1,
+                _ => {}
+            }
+            let below = self.world.land.resource(q);
+            ore += u32::from(matches!(below.kind, ResourceKind::Coal | ResourceKind::Iron | ResourceKind::Gold));
+            water += u32::from(below.has(ResourceKind::Fish));
+        }
+        4 * room.min(40) + 3 * trees.min(25) + 12 * stones.min(6) + 2 * ore.min(30) + water.min(15)
+    }
+}
+
+/// What is known of the places for castles, of every second node of every second row (which is
+/// close enough).
+pub struct Places {
+    /// What the land is worth; nobody has looked yet where there is nothing.
+    land: Vec<Option<u32>>,
+    /// How far the next castle is, up to a third of the world.
+    near: Vec<u32>,
+    castles: Vec<Pt>,
+}
+
+impl Places {
+    /// A castle changes the land as far as this at most: the places near it are looked at again.
+    const CHANGED: u32 = 16;
+
+    pub fn new(state: &State) -> Self {
+        let size = state.world.size();
+        let count = size.points().filter(|p| p.x % 2 == 0 && p.y % 2 == 0).count();
+        Self { land: vec![None; count], near: vec![u32::from(size.w.min(size.h)) / 3; count], castles: Vec::new() }
+    }
+
+    fn taken(&mut self, size: Size, at: Pt) {
+        if self.castles.contains(&at) {
+            return;
+        }
+        self.castles.push(at);
+        for (i, p) in size.points().filter(|p| p.x % 2 == 0 && p.y % 2 == 0).enumerate() {
+            let distance = size.distance(p, at);
+            self.near[i] = self.near[i].min(distance);
+            if distance <= Self::CHANGED {
+                self.land[i] = None;
+            }
+        }
     }
 }

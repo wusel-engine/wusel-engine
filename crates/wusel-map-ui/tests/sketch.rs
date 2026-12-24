@@ -142,11 +142,7 @@ fn both_halves_of_the_sheet_and_the_land_twice() {
         assert!(land > 2 && land % 2 == 0, "{game:?}: {land}");
         // the finished land lies there twice
         p.click(id("sketch-mirror"));
-        p.click(id("tiles-across"));
-        if p.desk.recipe().unwrap().repeat().across == 1 {
-            // (a list opens, or the next one is chosen at once)
-            p.click_word("2");
-        }
+        p.choose(id("tiles-across"), 0);
         p.key(Key::Escape);
         assert!(p.reads("2 × 1"), "{:?}", p.texts());
         p.key(Key::Escape);

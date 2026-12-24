@@ -158,7 +158,7 @@ fn both_sides_at_once() {
     for game in [Game::S2, Game::S4] {
         let mut p = walk(&format!("symmetry-{}", game.prefix()), game, 64);
         p.click(id("symmetry"));
-        p.click_word("Half turn");
+        p.click(id("symmetry:half-turn"));
         p.key(Key::Digit2);
         let at = p.land(0.2, 0.1);
         p.press(MouseButton::Left, at);
@@ -191,8 +191,8 @@ fn equal_parts_and_larger_land() {
         let before = p.desk.doc().clone();
         p.click(id("symmetry"));
         // three do not fit into 64: the nearest size that can be divided is offered
-        // (it begins with 2 × 2, and a click takes the next one)
-        p.click(id("tiles-across"));
+        // (it begins with 2 × 2)
+        p.choose(id("tiles-across"), 0);
         assert!(p.reads("3 × 2"), "{game:?}: {:?}", p.texts());
         assert!(p.has("tiles-fit") && !p.has("symmetry:repeat"), "{game:?}: {:?}", p.texts());
         p.click(id("tiles-fit"));
@@ -602,13 +602,12 @@ fn a_controller_alone() {
 #[test]
 fn ways_out() {
     let mut p = walk("out", Game::S4, 96);
-    let words = p.texts().len();
     p.click(id("layers"));
-    assert!(p.texts().len() > words);
+    assert!(p.has("show-sites"), "{:?}", p.texts());
     // beside a sheet
     p.press(MouseButton::Left, p.land(0.8, 0.4));
     p.wait(0.4);
-    assert_eq!(p.texts().len(), words, "{:?}", p.texts());
+    assert!(!p.has("show-sites"), "{:?}", p.texts());
     assert!(p.desk.is_saved(), "that click painted something");
     p.click(id("layers"));
     p.key(Key::Escape);

@@ -1236,9 +1236,10 @@ impl Setup {
             }
         }
         // computer players choose at once, people see where the others are
+        let mut free = wusel_s2::first_land::Places::new(&state);
         for player in 0..players.len() as u8 {
             if state.players[usize::from(player)].control == s2::Control::Computer && state.wants_castle(player) {
-                let place = state.best_castle().ok_or("no room for a castle in this world")?;
+                let place = state.best_castle_of(&mut free).ok_or("no room for a castle in this world")?;
                 state.place_castle(player, place).map_err(|e| format!("a castle: {e:?}"))?;
             }
         }
