@@ -158,6 +158,14 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    // only seen, of the installation's own two sets
+    local(
+        "ground_set",
+        C::Display,
+        &[S4],
+        Kind::Choice(&[("map", "opt-ground-set-map"), ("first", "opt-ground-set-first"), ("new-world", "opt-ground-set-new-world")]),
+        [0, 0, 0],
+    ),
     local("look_buildings", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_settlers", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_goods", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
