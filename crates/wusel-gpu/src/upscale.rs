@@ -30,6 +30,34 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 fn fs(i: Out) -> @location(0) vec4<f32> {
     return textureSample(tex, samp, i.uv);
 }
+
+// How much sharper, 0 to 1.
+override strength: f32 = 0.0;
+
+// Nearly the brightness that is seen (the texture holds light).
+fn seen(c: vec4<f32>) -> vec3<f32> {
+    return sqrt(max(c.rgb, vec3<f32>(0.0)));
+}
+
+// Each pixel moves away from the mean of its four neighbours, but hardly beyond the darkest and
+// the brightest of them: edges get steeper and have no bright or dark rim.
+@fragment
+fn sharper(i: Out) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(i.uv * vec2<f32>(textureDimensions(tex)));
+    let last = vec2<i32>(textureDimensions(tex)) - 1;
+    let middle = textureLoad(tex, at, 0);
+    let c = seen(middle);
+    let n = seen(textureLoad(tex, clamp(at + vec2<i32>(0, -1), vec2<i32>(0), last), 0));
+    let s = seen(textureLoad(tex, clamp(at + vec2<i32>(0, 1), vec2<i32>(0), last), 0));
+    let w = seen(textureLoad(tex, clamp(at + vec2<i32>(-1, 0), vec2<i32>(0), last), 0));
+    let e = seen(textureLoad(tex, clamp(at + vec2<i32>(1, 0), vec2<i32>(0), last), 0));
+    let low = min(c, min(min(n, s), min(w, e)));
+    let high = max(c, max(max(n, s), max(w, e)));
+    let more = c + (c - (n + s + w + e) * 0.25) * strength;
+    let over = (high - low) * 0.15 * strength;
+    let result = clamp(more, max(low - over, vec3<f32>(0.0)), min(high + over, vec3<f32>(1.0)));
+    return vec4<f32>(result * result, middle.a);
+}
 "#;
 
 pub struct Upscale {
@@ -57,6 +85,16 @@ pub fn game_size((w, h): (u32, u32), factor: f32) -> (u32, u32) {
 
 impl Upscale {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
+        Self::with(gpu, format, None)
+    }
+
+    /// Not to stretch a picture but to make it sharper: `target` gets the land, `draw` puts it
+    /// where the interface comes upon it. `strength`: 0 to 1.
+    pub fn sharper(gpu: &Gpu, format: wgpu::TextureFormat, strength: f32) -> Self {
+        Self::with(gpu, format, Some(strength))
+    }
+
+    fn with(gpu: &Gpu, format: wgpu::TextureFormat, strength: Option<f32>) -> Self {
         let dev = &gpu.device;
         let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("upscale"),
@@ -99,8 +137,11 @@ impl Upscale {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
+                entry_point: Some(if strength.is_some() { "sharper" } else { "fs" }),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &strength.map(|s| ("strength", f64::from(s))).into_iter().collect::<Vec<_>>(),
+                    ..Default::default()
+                },
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: None,
@@ -168,9 +209,6 @@ impl Upscale {
 
     /// Stretch the last drawn game picture over `frame`.
     pub fn present(&self, gpu: &Gpu, frame: &wgpu::TextureView) {
-        let Some((_, _, bind, _)) = &self.target else {
-            return;
-        };
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -186,11 +224,18 @@ impl Upscale {
                 })],
                 ..Default::default()
             });
+            self.draw(&mut pass);
+        }
+        gpu.queue.submit([enc.finish()]);
+    }
+
+    /// The last drawn game picture, over the whole viewport of a pass.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass) {
+        if let Some((_, _, bind, _)) = &self.target {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        gpu.queue.submit([enc.finish()]);
     }
 }
 

@@ -2607,6 +2607,8 @@ pub fn run() -> Result<()> {
             t.patient();
             let mut debug = debug_view::DebugView::for_picture();
             t.run_ticks(args.ticks);
+            // (else the land of The Settlers III would get its light only little by little)
+            t.jumped();
             if let Some(player) = looked_at() {
                 t.look_at(Some(player));
                 t.follow_view(&gpu);

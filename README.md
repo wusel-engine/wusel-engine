@@ -89,7 +89,7 @@ These are plain links: nobody pays us for them.
   [Settlers United](https://settlers-united.com/en/) in your Settlers IV
   folder, the engine draws its sharp settlers and buildings.
 - **Gameplay helpers for Settlers IV, if you want them**: Transport+
-  (carriers no longer jam on coal and other goods), a higher settler limit,
+  (carriers no longer jam on coal and other goods), no settler limit,
   selections of up to 2500 units, placing a building type several times in a
   row, and a faster game speed in single player.
 - **An economy that explains itself** in Settlers III and IV, if you want it: the
