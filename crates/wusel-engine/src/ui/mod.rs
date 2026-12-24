@@ -102,6 +102,10 @@ pub(super) enum Local {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The finest pictures and ground, or the original's.
+    Fine,
+    /// The next of the choices how sharp the land is drawn.
+    Sharper,
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
     /// The good that the page with the goods in stock sets this for.
@@ -970,6 +974,14 @@ impl Ui {
                 Some(Local::TargetGood(good)) => self.sel.target_good = good,
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::Fine) => {
+                    let on = crate::options::on("hd_graphics");
+                    crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
+                }
+                Some(Local::Sharper) => {
+                    let next = crate::options::find("sharpen").map_or(0, |o| crate::options::step(o, crate::options::value(o.key), 1));
+                    crate::options::choose([("sharpen", next)]);
+                }
                 None => {}
             }
             return Some(match e.goto {

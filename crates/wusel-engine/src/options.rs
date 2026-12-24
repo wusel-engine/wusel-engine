@@ -375,6 +375,33 @@ pub fn may_open_settings() -> bool {
     players_own("match_settings")
 }
 
+/// Pages of the games themselves can change how the player's own preset draws
+/// (not that of a campaign, nor the original game a launcher asks for).
+pub fn may_change_pictures() -> bool {
+    !forced_vanilla() && !campaign()
+}
+
+/// The recommended value of an option.
+pub fn best(key: &str) -> i32 {
+    find(key).map_or(0, |o| o.presets[RECOMMENDED])
+}
+
+/// Change options with a button in the match. Pictures that a key shows for
+/// now give way to the choice.
+pub fn choose<const N: usize>(values: [(&str, i32); N]) {
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        for kind in PICTURES.into_iter().filter(|kind| kind.keys().any(|key| values.iter().any(|(k, _)| *k == key))) {
+            a.shown[kind as usize] = None;
+        }
+    }
+    changed();
+    for (key, v) in values {
+        if let Err(e) = set(key, v) {
+            log::warn!("option {key} not kept: {e}");
+        }
+    }
+}
+
 /// Whoever plays with fingers has buttons for what is a key elsewhere.
 pub fn has_touch_buttons() -> bool {
     players_own("touch_buttons")
