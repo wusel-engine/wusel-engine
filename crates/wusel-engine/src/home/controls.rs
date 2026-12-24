@@ -96,7 +96,11 @@ impl Set {
 
     /// Its heading; there are many buildings, and they have one of their own.
     fn group(&self, info: &ActionInfo) -> &'static str {
-        if info.group == "s4-place" { "keys-s4-place" } else { self.group }
+        match info.group {
+            "s3-place" => "keys-s3-place",
+            "s4-place" => "keys-s4-place",
+            _ => self.group,
+        }
     }
 
     /// The key of an action in words.
@@ -131,12 +135,15 @@ impl Set {
     }
 }
 
-/// What Settlers IV calls its buildings, by their names in its files.
+/// What Settlers III and IV call their buildings, by the names in their files.
 type Titles = std::collections::HashMap<String, String>;
 
 fn name(info: &ActionInfo, titles: &Titles) -> String {
     if let Some((_, house)) = info.id.split_once("s4_place_") {
         return titles.get(&format!("BUILDING_{}", house.to_uppercase())).unwrap_or(&info.label).clone();
+    }
+    if let Some((_, house)) = info.id.split_once("s3_place_") {
+        return titles.get(&format!("S3_{house}")).unwrap_or(&info.label).clone();
     }
     let key = info.text_key();
     if tr::has(&key) { tr::text(&key) } else { info.label.clone() }
@@ -192,13 +199,18 @@ impl Keys {
         if files::folder(GameId::S2).is_some() {
             self.sets.push(Set::s2(&self.changes));
         }
-        if files::folder(GameId::S3).is_some() {
+        let (three, four) = (files::folder(GameId::S3), files::folder(GameId::S4));
+        if three.is_some() {
             self.sets.push(Set::s3(&self.changes));
         }
-        if let Some(folder) = files::folder(GameId::S4) {
+        if four.is_some() {
             self.sets.push(Set::s4(&self.changes));
-            self.titles.get_or_insert_with(|| crate::ui::tables::titles(&folder));
         }
+        self.titles.get_or_insert_with(|| {
+            let mut titles = four.as_deref().map(crate::ui::tables::titles).unwrap_or_default();
+            titles.extend(three.as_deref().map(crate::table::s3::titles).unwrap_or_default());
+            titles
+        });
         if files::folder(GameId::Wl).is_some() {
             self.sets.push(Set::wl(&self.changes));
         }

@@ -13,6 +13,7 @@ use wusel_input::chord::Chord;
 use wusel_input::controls::Controls;
 use wusel_input::defaults::{Game, Profile};
 use wusel_ui_s3::input::{Key, Mods};
+use wusel_ui_s3::kinds::House;
 
 /// Actions only this game has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,13 +177,26 @@ pub struct Keys {
     /// What the player changed.
     pub changes: Controls,
     own: [Action; OWN.len()],
+    /// To place a building at once; none has a key of its own.
+    houses: Vec<(House, Action)>,
+}
+
+/// The name of the action that places a building, after `s3_place_`.
+pub fn name_of(house: House) -> String {
+    house.0.name().to_lowercase()
 }
 
 impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label, usage)| actions.add(Context::Match, "s3", id, label, usage));
-        Self { actions, changes: Controls::default(), own }
+        let place = |house| {
+            let name = name_of(house);
+            let label = format!("Build: {}", name.replace('_', " "));
+            (house, actions.add(Context::Match, "s3-place", &format!("s3_place_{name}"), &label, Use::Press))
+        };
+        let houses = House::all().map(place).collect();
+        Self { actions, changes: Controls::default(), own, houses }
     }
 }
 
@@ -196,9 +210,15 @@ impl Keys {
         self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
     }
 
+    /// The building that is placed with this.
+    pub fn house(&self, action: Action) -> Option<House> {
+        self.houses.iter().find(|h| h.1 == action).map(|h| h.0)
+    }
+
     /// It does something in this game.
     pub fn has(&self, action: Action) -> bool {
         matches!(action, Action::Group(1..=9) | Action::MakeGroup(1..=9))
+            || self.house(action).is_some()
             || TABLE.iter().any(|line| match line.0 {
                 Row::A(a) => a == action,
                 Row::O(own) => self.action(own) == action,
@@ -319,6 +339,22 @@ mod tests {
         for (own, ..) in OWN {
             assert_eq!(keys.own(keys.action(own)), Some(own));
         }
+    }
+
+    #[test]
+    fn each_building_can_have_a_key() {
+        let mut keys = Keys::default();
+        let mut all: Vec<_> = House::all().map(name_of).collect();
+        let count = all.len();
+        all.sort();
+        all.dedup();
+        assert_eq!((all.len(), count > 40), (count, true));
+        let sawmill = keys.houses.iter().find(|h| name_of(h.0) == "sawmill").unwrap().1;
+        keys.changes = Controls::parse("s3.keys.match.s3_place_sawmill = Ctrl+'q'");
+        let bindings = keys.bindings(PadStyle::Mouse, true, false);
+        let chord = Chord::parse("Ctrl+'q'").unwrap();
+        assert_eq!(bindings.chords(Context::Match, sawmill), [chord]);
+        assert_eq!(keys.house(sawmill).map(name_of).as_deref(), Some("sawmill"));
     }
 
     /// The original's letters do what the interface says they do.

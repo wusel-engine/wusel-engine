@@ -85,6 +85,22 @@ impl Art {
         Ok(Look { sizes, fonts, texts, language })
     }
 
+    /// What the game calls its buildings; where a kind has several names, all of them.
+    pub fn names_of_houses(root: &Path, language: Language) -> Result<Vec<(House, String)>> {
+        let texts = Self::open(root)?.texts(8, language)?;
+        let name = |house: House| {
+            let mut names: Vec<&str> = Vec::new();
+            for &people in People::ALL.iter().filter(|p| house.is_of(**p)) {
+                let name = texts.get(usize::from(house.name(people))).map_or("", |t| t.trim());
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            names.join(" / ")
+        };
+        Ok(House::all().map(|house| (house, name(house))).filter(|n| !n.1.is_empty()).collect())
+    }
+
     fn texts(&self, file: u8, language: Language) -> Result<Vec<String>> {
         let file: Arc<DatFile> = self.graphics.file(file)?;
         let coding = match language.code_page() {

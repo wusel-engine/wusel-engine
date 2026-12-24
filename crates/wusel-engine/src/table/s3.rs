@@ -468,6 +468,13 @@ fn language() -> Language {
     }
 }
 
+/// What the game calls its buildings, for the page with the keys.
+pub fn titles(folder: &std::path::Path) -> std::collections::HashMap<String, String> {
+    let names = wusel_ui_s3::art::Art::names_of_houses(folder, language());
+    let names = names.inspect_err(|e| log::warn!("the names of the buildings of Settlers III: {e}")).unwrap_or_default();
+    names.into_iter().map(|(house, name)| (format!("S3_{}", s3::keys::name_of(house)), name)).collect()
+}
+
 /// What the active preset says about the picture and the interface. `treaties`:
 /// the match lets people make alliances.
 fn options(treaties: bool) -> s3::Options {

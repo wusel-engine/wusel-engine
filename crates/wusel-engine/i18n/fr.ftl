@@ -915,6 +915,7 @@ keys-pages = Menus
 keys-s2 = Parties de The Settlers II
 keys-s3 = Parties de The Settlers III
 keys-s4 = Parties de The Settlers IV
+keys-s3-place = The Settlers III : placer un bâtiment
 keys-s4-place = The Settlers IV : placer un bâtiment
 keys-wl = Parties de Widelands
 keys-needed = Sans cela, les menus seraient inutilisables. Choisissez d'abord une autre touche.

@@ -914,6 +914,7 @@ keys-pages = Menüs
 keys-s2 = Partien von Siedler II
 keys-s3 = Partien von Siedler III
 keys-s4 = Partien von Siedler IV
+keys-s3-place = Siedler III: Gebäude setzen
 keys-s4-place = Siedler IV: Gebäude setzen
 keys-wl = Partien von Widelands
 keys-needed = Ohne das lassen sich die Menüs nicht bedienen. Wähle zuerst eine andere Taste.

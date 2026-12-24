@@ -916,6 +916,7 @@ keys-pages = Меню
 keys-s2 = Партии The Settlers II
 keys-s3 = Партии The Settlers III
 keys-s4 = Партии The Settlers IV
+keys-s3-place = The Settlers III: поставить здание
 keys-s4-place = The Settlers IV: поставить здание
 keys-wl = Партии Widelands
 keys-needed = Без этого меню не будут работать. Сначала выберите другую клавишу.

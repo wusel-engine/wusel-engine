@@ -914,6 +914,7 @@ keys-pages = 菜单
 keys-s2 = 《工人物语2》对局
 keys-s3 = 《工人物语3》对局
 keys-s4 = 《工人物语4》对局
+keys-s3-place = 《工人物语3》：放置建筑
 keys-s4-place = 《工人物语4》：放置建筑
 keys-wl = Widelands 对局
 keys-needed = 没有它就无法使用菜单。请先选择其他按键。
