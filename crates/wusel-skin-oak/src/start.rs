@@ -347,7 +347,7 @@ impl<'a> Maker<'a> {
             on.piece("saw", right - 330.0 * z - p, h - 190.0 * z, z);
         }
         // people cross the yard behind everything
-        on.piece("fetch", x0 + 60.0, help_y + help_h + 2.0, 1.0);
+        on.piece("fetch", x0 + 180.0, help_y + help_h + 2.0, 1.0);
         on.piece("carry", right - 120.0, help_y + help_h + 12.0, 1.0);
         for x in [pl, pr] {
             on.long("post", x, beam_y + 20.0, h - 34.0 * z - beam_y - 20.0, z);
@@ -359,6 +359,8 @@ impl<'a> Maker<'a> {
         on.piece("brace-left", pr - 200.0 * brace + 8.0, beam_y + beam_h - 14.0, brace);
         // the shelf and what stands on it
         on.long("shelf", pl - 24.0, shelf_y, pr + p + 24.0 - (pl - 24.0), z);
+        on.piece("shoe-shelf", pl - 26.0, shelf_y, z);
+        on.piece("shoe-shelf", pr + p + 26.0 - 28.0 * z, shelf_y, z);
         let (from, to) = (pl + p + inner, pr - inner);
         let widths = Self::ways_w(&t.ways, to - from + 2.0 * p * 0.7, 26.0);
         let total = widths.iter().sum::<f32>() + 26.0 * (widths.len() as f32 - 1.0);
@@ -394,6 +396,7 @@ impl<'a> Maker<'a> {
         }
         // the beam lies before the chains
         on.long("beam", 0.0, beam_y, right, z);
+        on.piece("shoe", right + 2.0 - 38.0 * z, beam_y, z);
         for x in [pl, pr] {
             on.piece("post-top", x - 8.0 * z, beam_y - 22.0 * z, z);
             on.piece("peg", x + 24.0 * z, beam_y + 46.0 * z, z);
@@ -405,7 +408,7 @@ impl<'a> Maker<'a> {
         // somebody still gilds the last letter
         if t.going.is_some() {
             let gz = z * 1.05;
-            let gx = name_x + name_w - 24.0 * z;
+            let gx = name_x + name_w - 44.0 * z;
             on.piece("gild", gx, top + 2.0 - 114.0 * gz, gz);
             on.piece("pot", gx + 92.0 * z, top + 2.0 - 30.0 * z, z);
         }
@@ -497,6 +500,7 @@ impl<'a> Maker<'a> {
         let top = beam_y + beam_h + 22.0;
         let hang_h = if t.going.is_some() { ((shelf_y - top) * 0.56).clamp(130.0, 270.0) } else { 0.0 };
         on.long("shelf", 0.0, shelf_y, right, 0.72);
+        on.piece("shoe-shelf", right + 2.0 - 28.0 * 0.72, shelf_y, 0.72);
         let (from, to) = (16.0 + p + 14.0, right - p - 24.0);
         let widths = Self::ways_w(&t.ways, right - 40.0, 16.0);
         let total = widths.iter().sum::<f32>() + 16.0 * (widths.len() as f32 - 1.0);
@@ -524,6 +528,7 @@ impl<'a> Maker<'a> {
             }
         }
         on.long("beam", 0.0, beam_y, right, bz);
+        on.piece("shoe", right + 2.0 - 38.0 * bz, beam_y, bz);
         self.name(&mut on, right * 0.18, beam_y + 6.0, right * 0.64, beam_h - 10.0);
         Self::ways(&mut on, &t.ways, &widths, (right - total) / 2.0, way_y, way_h, 16.0);
         // the signpost

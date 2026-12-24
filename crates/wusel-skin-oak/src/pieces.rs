@@ -86,9 +86,9 @@ pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
 
 /// What only some pages show: it needs memory only as long as it is seen.
 /// Frames, planks and buttons stay.
-const NOW_AND_THEN: [&str; 28] = [
+const NOW_AND_THEN: [&str; 29] = [
     "brace", "cap", "carry", "emblem", "fetch", "gild", "ground", "hammer", "logs", "name", "painted-blue", "painted-green", "pile", "post", "pot", "raising", "saw", "sheet", "shelf",
-    "sign", "sit", "stones", "strap", "tip", "toy", "trunk", "dove", "land",
+    "sign", "sit", "stones", "strap", "tip", "toy", "trunk", "dove", "land", "shoe",
 ];
 
 fn now_and_then(name: &str) -> bool {
@@ -108,7 +108,7 @@ pub fn first(page: &str) -> Vec<String> {
         "files" => name == "sheet" || name.starts_with("emblem"),
         "start" => !begins(name, &["raising", "hammer", "emblem", "sheet", "sit"]) || ["sit-1", "sit-2", "raising-5"].contains(&name),
         "loading" => begins(name, &["ground", "hammer", "saw", "logs", "pile", "post", "raising-1"]),
-        _ => name.strip_prefix("emblem-") == Some(trade.emblem) || begins(name, &["post", "sit"]) || picture(name) == trade.toy.0,
+        _ => name.strip_prefix("emblem-") == Some(trade.emblem) || begins(name, &["post", "sit", "ground"]) || picture(name) == trade.toy.0,
     };
     FILES.iter().map(|f| f.0).filter(|n| now_and_then(n) && of(n)).map(picture).collect()
 }

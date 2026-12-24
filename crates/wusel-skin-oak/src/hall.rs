@@ -159,7 +159,9 @@ pub fn hung(ground: Ground, inside: Node, rim: f32) -> Node {
 
 impl Stand {
     /// Posts, ropes and chains: behind the boards.
-    fn behind(&self, hangs: &[Hang]) -> Node {
+    /// `works`: from here on, so wide and so high, there is room for the workshop
+    /// on the grass.
+    fn behind(&self, hangs: &[Hang], works: Option<(f32, f32, f32)>) -> Node {
         let mut on = Canvas::new(self.all.0, self.all.1);
         let (y, high) = self.beam;
         if !self.side && self.left >= 84.0 {
@@ -173,10 +175,27 @@ impl Stand {
             let from = y + high - 30.0;
             on.long(name, h.x - w / 2.0, from, h.to - from, 1.0);
         }
+        if self.grass() > 0.0 {
+            on.grass(self.grass());
+        }
+        if let Some((x, w, h)) = works {
+            let foot = self.all.1 - self.bottom + 4.0;
+            let z = (h / 200.0).min(w / 850.0).min(1.35);
+            let x = x + (w - 810.0 * z) / 2.0;
+            on.piece("logs", x + 270.0 * z, foot - 112.0 * z, z);
+            on.piece("saw", x, foot - 172.0 * z, z);
+            on.piece("pile", x + 510.0 * z, foot - 132.0 * z, z);
+        }
         on.done()
     }
 
-    /// The beam itself, and who sits on it today: at its end if there are tabs.
+    /// How high the grass is in which the posts stand: to be seen where there is
+    /// something below the boards.
+    fn grass(&self) -> f32 {
+        if !self.side && self.left >= 84.0 && self.bottom >= 30.0 { 96.0 } else { 0.0 }
+    }
+
+    /// The beam itself, and who sits on it today, if there is room beside the title.
     fn wood(&self, (who, tabs): (usize, bool)) -> Node {
         let mut on = Canvas::new(self.all.0, self.all.1);
         let (y, high) = self.beam;
@@ -188,9 +207,8 @@ impl Stand {
                 on.piece("peg", x + 26.0, y + 70.0 * z, z);
             }
         }
-        if y >= 40.0 {
-            let z = 0.78;
-            let x = if tabs { 0.955 } else { 0.58 + 0.05 * (who % 3) as f32 };
+        if y >= 40.0 && !tabs {
+            let (z, x) = (0.78, 0.58 + 0.05 * (who % 3) as f32);
             on.piece(&format!("sit-{}", 1 + who % 8), self.all.0 * x, y - 47.0 * z, z);
         }
         on.done()
@@ -198,10 +216,10 @@ impl Stand {
 }
 
 /// The boards in the room and the beam above them, which lies in front.
-fn standing(s: &Stand, who: (usize, bool), hangs: &[Hang], boards: Node, beam: Node) -> Node {
+fn standing(s: &Stand, who: (usize, bool), (hangs, works): (&[Hang], Option<(f32, f32, f32)>), boards: Node, beam: Node) -> Node {
     let all = column(vec![boards.fill()]).fill();
     let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
-    let mut layers = vec![s.behind(hangs), all];
+    let mut layers = vec![s.behind(hangs, works), all];
     if !s.side {
         layers.push(s.wood(who));
     }
@@ -659,7 +677,8 @@ impl<'a> Maker<'a> {
         let tiny = s.h < 500.0;
         let (mut left, mut right, mut act): (Vec<Piece>, Vec<Piece>, Option<(Node, f32)>) = Default::default();
         let line = s.t + 12.0;
-        let mut all_told = false;
+        let mut most_told = u16::MAX;
+        let mut foot_of_all = None;
         // what a list needs at least, where there is not much
         let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
         // something is only told: then the other board has the picture
@@ -725,14 +744,16 @@ impl<'a> Maker<'a> {
                     to.push(piece(pick(k, above), h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
-                Body::Explain(_) if all_told => {}
+                Body::Explain(_) if most_told == 0 => {}
                 Body::Explain(n) => {
                     // next to what it is about, or below what is told on the right
                     let to = if (set || told && story_right) && !single { &mut right } else { &mut left };
-                    let (n, h) = (explain(*n).pad(INSET, 0.0), *n as f32 * 37.0);
                     // a batten lies between the lines and what is told about one
-                    let split = set && !single && s.h > 700.0;
-                    to.push(if split { piece(column(vec![batten(), n]).gap(4.0), h + 30.0, 0.0, 8) } else { piece(n, h, 0.0, 8) });
+                    if set && !single && s.h > 700.0 {
+                        foot_of_all = Some((*n).min(most_told.max(2).into()));
+                    } else {
+                        to.push(piece(explain(*n).pad(INSET, 0.0), *n as f32 * 37.0, 0.0, 8));
+                    }
                 }
                 Body::Party(party) => {
                     let w = s.inner(if single { s.w } else { wl });
@@ -751,7 +772,7 @@ impl<'a> Maker<'a> {
                 }
                 Body::Options(o) if p.slot == "main" => {
                     let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
-                    all_told = told;
+                    most_told = told;
                     let high = all.iter().map(|p| p.1 + 2.0).sum();
                     right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), low(4.0), 5.0, 0) });
                 }
@@ -852,6 +873,13 @@ impl<'a> Maker<'a> {
             free -= w;
             hints.last_mut().into_iter().for_each(|l| l.push(hint(*a, word)));
         }
+        if let Some(n) = foot_of_all {
+            let beside = if hints.len() == 1 { hints.pop() } else { None };
+            let mut kids = vec![explain(n).wide()];
+            kids.extend(beside.map(|b| row(b).gap(24.0).height(Len::Units(44.0))));
+            let all = row(kids).gap(24.0).align(Align::Center, Align::Start).pad(INSET, 0.0);
+            right.push(Piece { slot: "help", body: None, make: Box::new(move |_| column(vec![batten(), all]).gap(4.0)), least: n as f32 * 37.0 + 30.0, grows: 0.0, rank: 8, most: f32::MAX });
+        }
         if !hints.is_empty() {
             let least = hints.len() as f32 * 50.0 - 6.0;
             let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).pad(INSET, 0.0).height(Len::Units(44.0))).collect()).gap(6.0);
@@ -880,7 +908,7 @@ impl<'a> Maker<'a> {
             // here the main thing comes first
             let ground = if left.iter().any(|p| p.lines()) { Ground::Dark } else { Ground::Light };
             let hangs = self.chains(0.0, s.w);
-            return standing(&s, self.who(), &hangs, hung(ground, self.alone(left, h, act), s.rim), beam);
+            return standing(&s, self.who(), (&hangs, None), hung(ground, self.alone(left, h, act), s.rim), beam);
         }
         // nothing for the right board: what is on the left goes there
         if right.is_empty() && act.is_some() {
@@ -953,7 +981,10 @@ impl<'a> Maker<'a> {
         } else {
             hangs.extend(self.chains(0.0, wl));
         }
-        standing(&s, self.who(), &hangs, row(vec![l, r]).gap(GAP), beam)
+        // below a short board there is somebody at work
+        let free = [(s.left + wl + GAP, wr, h - hr), (s.left, wl, if ladder { 0.0 } else { h - hl })];
+        let works = free.into_iter().find(|f| s.grass() > 0.0 && f.1 > 700.0 && f.2 > 190.0);
+        standing(&s, self.who(), (&hangs, works), row(vec![l, r]).gap(GAP), beam)
     }
 
     /// While a match is being loaded a house goes up on the grass, with the
@@ -1005,7 +1036,7 @@ impl<'a> Maker<'a> {
         let hangs = [bx + 110.0, bx + bw - 110.0].map(|x| Hang { x, rope: false, to: top + 16.0 });
         let mut layers = vec![on.done()];
         if !s.side {
-            layers.extend([s.behind(&hangs), s.wood(self.who())]);
+            layers.extend([s.behind(&hangs, None), s.wood(self.who())]);
         }
         layers.push(front.done());
         layers.push(self.beam(Vec::new(), false).0);

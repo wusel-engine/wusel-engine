@@ -210,9 +210,10 @@ def switch(out, steps=6):
     left, right, top, low = 28, w - 28, 28, h - 28
     paint = np.asarray(part("painted-green").crop((330, 50, 330 + (right - left), 50 + (low - top))).convert("RGB")).astype(np.float32)
     shade = 1 - .5 * np.exp(-np.arange(low - top) / 5)[:, None, None]
-    paint = Image.fromarray((paint * 1.18 * shade).clip(0, 255).astype(np.uint8))
+    paint = Image.fromarray((paint * 1.75 * shade).clip(0, 255).astype(np.uint8))
     size = 100
     knob = part("knob-brass").resize((size, size), Image.LANCZOS)
+    knob = Image.merge("RGBA", [c.point(lambda v: min(255, int(v * 1.22))) for c in knob.split()[:3]] + [knob.getchannel("A")])
     grey = Image.merge("RGBA", [knob.convert("L").point(lambda v, k=k: int(v * k)) for k in (.86, .8, .72)] + [knob.getchannel("A")])
     # (what is empty around the groove would only make every line higher)
     m, wide = 14, w - 28

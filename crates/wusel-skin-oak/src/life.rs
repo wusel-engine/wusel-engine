@@ -148,11 +148,12 @@ fn long() -> &'static HashMap<Pic, (f32, f32, (f32, f32))> {
     ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), sizes(p))).collect())
 }
 
-/// Over the running match behind the boards: by day, and in the evening.
-const DAY: Color = [18, 20, 8, 138];
-const NIGHT: Color = [10, 10, 34, 124];
+/// Mist over the running match behind the boards, by day and in the evening. (A
+/// dark veil would leave all its contrasts: the land would not step back.)
+const DAY: Color = [112, 134, 98, 164];
+const NIGHT: Color = [22, 24, 46, 168];
 /// So much more behind boards full of words: there the land is calm.
-const CALM: u8 = 30;
+const CALM: u8 = 20;
 
 fn works() -> &'static HashMap<Pic, Work> {
     static ALL: OnceLock<HashMap<Pic, Work>> = OnceLock::new();
@@ -204,9 +205,9 @@ fn hang(list: &mut List, late: f32) {
     }
 }
 
-/// From the outer edge of a frame to where the lantern hangs: at the outer
-/// side of its timber, beside what is on the board.
-const TIMBER: f32 = 22.0;
+/// From the outer edge of a frame (with the room for its shadow) to where the
+/// lantern hangs: on its timber, beside what is on the board.
+const TIMBER: f32 = 32.0;
 /// The lantern on a page, compared to the one on the start page.
 const SMALLER: f32 = 0.84;
 
@@ -243,7 +244,7 @@ fn shade(list: &List, late: f32) -> Option<Shape> {
 }
 
 /// How dark it is there, above and below.
-const SHADE: (f32, f32) = (80.0, 145.0);
+const SHADE: (f32, f32) = (30.0, 84.0);
 
 /// Our own land, for as long as there is no match behind the pages: every page
 /// has it as its lowest picture (what is not on a page is not on the graphics
@@ -251,8 +252,8 @@ const SHADE: (f32, f32) = (80.0, 145.0);
 pub const LAND: &str = "oak.land";
 /// The colour of its evening.
 const DUSK: Color = [112, 112, 168, 255];
-/// So much of the dark in front of a match it needs: it is calm by itself.
-const LESS: f32 = 0.35;
+/// So much of the mist in front of a match it needs: it has its own.
+const LESS: f32 = 0.08;
 
 /// Takes it out of the pages: where it was.
 fn land(list: &mut List) -> Option<Rect> {

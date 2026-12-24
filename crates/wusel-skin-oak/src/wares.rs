@@ -484,25 +484,27 @@ const CONTROL: f32 = 400.0;
 
 /// The settings as planks, each with what it does below its name where there
 /// is room (`w`: of the board), and how high each of them is, if that is known.
-/// `true`: everything is told there.
-pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, bool) {
+/// Also how many lines are left to tell, at most.
+pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
     let control = all.iter().map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
     let words = w - 52.0 - control - 24.0 - 46.0;
     let roomy = roomy && words > 420.0;
     let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
     let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
-    let told = roomy && all.iter().all(fits);
-    let plank = |e: &Entry| {
+    let mut left = 0;
+    let mut plank = |e: &Entry| {
         if !roomy || e.help.is_empty() || matches!(e.value, Value::Head) {
+            left = left.max(if e.help.is_empty() { 0 } else { Hand::Told.lines_of(&e.help, 28.0, w * 0.7) });
             return (skin::entry(e), f32::MAX);
         }
         // what is in brackets at the end is told below, and so is the whole of
         // what does not fit: nothing stands on the board twice
-        let (help, rest) = match e.help.rsplit_once(" (") {
-            _ if fits(e) => (e.help.to_string(), ""),
+        let (help, rest) = match e.help.rsplit_once(" (").filter(|b| b.1.ends_with(')')) {
             Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
+            _ if fits(e) => (e.help.to_string(), ""),
             _ => (begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
+        left = left.max(if rest.is_empty() { 0 } else { Hand::Told.lines_of(rest, 28.0, w * 0.7) });
         let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 52.0 + 33.0 * f32::from(lines(&help).min(2)) };
         let mut kids = vec![column(vec![label(&e.name).lines(2), note(&help).lines(2)]).gap(0.0).wide()];
         if e.changed {
@@ -518,7 +520,8 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         };
         (n.plate(Plate::Row).gap(20.0).off(e.off).help(rest), high.max(finger + 20.0))
     };
-    (all.iter().map(plank).collect(), told)
+    let planks = all.iter().map(&mut plank).collect();
+    (planks, left)
 }
 
 /// The whole sentences at the beginning of a text, as many as fit; else what

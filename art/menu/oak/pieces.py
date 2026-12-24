@@ -587,6 +587,25 @@ def land():
 
 
 
+# --- (new ones stand at the end: the wood of a piece depends on its number)
+
+@piece(38, 118, room=12, wall=30)
+def shoe():
+    """Iron around the end of a beam."""
+    x, y = C(NOW)
+    beam(P(x - 17, y, 0), P(x + 17, y, 0), 114, 84, mat=M.iron(), wob=.7, cham=8, end=M.iron())
+    for q in ((19, 40), (19, 94)):
+        nail(at(*q, -43), 6)
+
+
+@piece(28, 70, room=12, wall=30)
+def shoe_shelf():
+    """The same for the shelf."""
+    x, y = C(NOW)
+    beam(P(x - 12, y, 0), P(x + 12, y, 0), 49, DEEP + 5, mat=M.iron(), wob=.6, cham=6, end=M.iron())
+    nail(at(14, 48, -(DEEP + 5) / 2 - 1), 5)
+
+
 # --- running it
 
 def shoot(name, q, out, samples):

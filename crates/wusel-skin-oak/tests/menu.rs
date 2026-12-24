@@ -145,7 +145,7 @@ fn no_board_is_squeezed() {
             let (w, h) = (p.outer().0 * p.scale, p.outer().1 * p.scale);
             let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
             let (x, y) = ((at.w - (edge.left + edge.right) * k) / (w - edge.left - edge.right), (at.h - (edge.top + edge.bottom) * k) / (h - edge.top - edge.bottom));
-            if ["groove", "brass", "grip", "field"].contains(&p.name) {
+            if ["groove", "brass", "field"].contains(&p.name) {
                 continue; // the same all along
             }
             // (along the grain the wood is cut, not pressed)
