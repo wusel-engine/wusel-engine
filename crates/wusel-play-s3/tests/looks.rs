@@ -90,6 +90,7 @@ fn to_and_fro(peoples: &[People], guises: &[Option<Guise>], name: &str) {
         let begun = Instant::now();
         desk.table.set_options(&state, options());
         let asked = begun.elapsed();
+        desk.table.finish_looks();
         eprintln!("{name}: and back: {asked:.1?} to ask, picture {:.1} ms", desk.milliseconds());
         assert!(desk.draw(&format!("{name}-back")) == before, "the way back leads elsewhere");
     }
@@ -113,6 +114,40 @@ fn with_a_guise() {
 #[test]
 fn with_a_guest() {
     to_and_fro(&[People::Roman, People::Viking, People::Asian, People::Trojan], &[], "guest");
+}
+
+/// In a window nobody waits for the pictures: the old ones stay until the others are there, and
+/// then those are complete.
+#[test]
+fn nothing_stands_still() {
+    let Some(mut desk) = desk(options(), &[]) else { return };
+    desk.table.place_mut(0).show(Page::Stock);
+    desk.wait(0.5);
+    let quiet = (0..20).map(|_| desk.milliseconds()).fold(0.0, f32::max);
+    let before = desk.draw("smooth-before");
+    let state = desk.state.clone();
+    for (way, options) in [("there", all_four()), ("back", options()), ("there again", all_four())] {
+        desk.table.set_options(&state, options);
+        let begun = Instant::now();
+        let mut longest = (0.0, 0);
+        let mut pictures = 0;
+        while desk.table.is_changing_looks() {
+            let took = desk.milliseconds();
+            pictures += 1;
+            if took > longest.0 {
+                longest = (took, pictures);
+            }
+            assert!(begun.elapsed().as_secs() < 30, "the others never come");
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let all = begun.elapsed();
+        let first = (0..3).map(|_| desk.milliseconds()).collect::<Vec<_>>();
+        eprintln!("{way}: {all:.1?}, {pictures} pictures, the longest {:.1} ms (number {}), with the others {first:.1?} ms; before {quiet:.1} ms", longest.0, longest.1);
+        let now = desk.draw("smooth-now");
+        desk.table.finish_looks();
+        assert!(desk.draw("smooth-complete") == now, "something was missing");
+        assert_eq!(change(&before, &now) > 40, way != "back");
+    }
 }
 
 /// The key and the button ask for it, if the player wants them to.

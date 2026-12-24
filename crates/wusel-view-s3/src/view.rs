@@ -5,16 +5,18 @@
 use crate::{
     grid::{Rows, Visible},
     ground::GroundRenderer,
-    land::Tracker,
-    look::{Looks, Parts},
+    land::{Changes, Tracker},
+    look::{Lent, Looks, Parts},
     scene::SceneData,
-    sprites::Sprites,
+    sprites::{Ready, Sprites, Wanted, ready},
     things::{Collector, Thing},
 };
 use anyhow::{Context, Result};
 use std::ops::Range;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_gpu::{
     Camera, Other,
+    ahead::{Ahead, Patience, deadline},
     sprite::{Batch, SpritePipeline},
 };
 
@@ -38,6 +40,23 @@ pub struct Statistics {
     pub all_chunks: usize,
 }
 
+/// Looks that are to come, see [`View::rehearse`].
+struct Rehearsal {
+    looks: Looks,
+    players: Vec<Lent>,
+    pictures: Ahead<Wanted, Option<Ready>>,
+    ground: NextGround,
+    patience: Patience,
+}
+
+enum NextGround {
+    /// No other one is needed.
+    Same,
+    /// A thread makes it.
+    Coming(Receiver<Result<(usize, GroundRenderer)>>),
+    There(usize, GroundRenderer),
+}
+
 /// Draws a match. Every frame: [`View::prepare`], then [`View::draw`] in a
 /// render pass that was cleared to black.
 pub struct View {
@@ -53,6 +72,7 @@ pub struct View {
     pipeline: SpritePipeline,
     camera: Camera,
     size: (u32, u32),
+    rehearsal: Option<Rehearsal>,
     /// Another game draws the land, see [`Self::draw_among`]. To be set before
     /// the first picture.
     pub among: bool,
@@ -78,6 +98,7 @@ impl View {
             batch: Batch::default(),
             camera: Camera { center: [0.0; 2], zoom: 1.0 },
             size: (1, 1),
+            rehearsal: None,
             among: false,
         })
     }
@@ -86,35 +107,75 @@ impl View {
         &self.looks
     }
 
-    /// For [`Looks::prefer`] and [`Looks::add`] while the match goes on. Pictures that are on
-    /// the graphics card stay there.
-    pub fn change_looks(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        change: impl FnOnce(&mut Looks),
-    ) -> Result<()> {
-        change(&mut self.looks);
+    /// Other looks while the match goes on: those there were with the same numbers, and
+    /// perhaps more. Pictures that are on the graphics card stay there. What was not made
+    /// ready before ([`Self::rehearse`]) is made with the next picture, which takes a moment.
+    pub fn change_looks(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, looks: Looks) -> Result<()> {
+        self.looks = looks;
+        let mut next = self.rehearsal.take().map(|r| r.ground);
         if self.among {
             return Ok(());
         }
-        for i in self.looks.grounds() {
+        let order: Vec<usize> = self.looks.grounds().collect();
+        for i in order {
             if i == self.ground.0 {
                 break;
             }
-            let mut other = match self.ground_before.take_if(|b| b.0 == i) {
-                Some((_, ground)) => ground,
-                None => {
-                    let Some(ground) = self.looks.get(i).ground() else { continue };
-                    GroundRenderer::new(device, queue, self.format, &ground)?
-                }
+            let other = match next.take() {
+                Some(NextGround::There(n, ground)) if n == i => ground,
+                _ => match self.used_ground(i) {
+                    Some(ground) => ground,
+                    None => {
+                        let Some(ground) = self.looks.get(i).ground() else { continue };
+                        GroundRenderer::new(device, queue, self.format, &ground)?
+                    }
+                },
             };
-            // (it was not told what has changed since)
-            other.forget();
             self.ground_before = Some(std::mem::replace(&mut self.ground, (i, other)));
             break;
         }
         Ok(())
+    }
+
+    /// That of the look `i`, if it was shown before.
+    fn used_ground(&mut self, i: usize) -> Option<GroundRenderer> {
+        let (_, mut ground) = self.ground_before.take_if(|b| b.0 == i)?;
+        // (it was not told what has changed since)
+        ground.forget();
+        Some(ground)
+    }
+
+    /// Threads make ready what the next pictures would need with other looks ([`Lent`] of all
+    /// `players`), until [`Self::change_looks`]. Until then everything is shown as before.
+    pub fn rehearse(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, looks: Looks, players: Vec<Lent>) {
+        self.stop_rehearsal();
+        let first = looks.grounds().next().filter(|&i| !self.among && i != self.ground.0);
+        let ground = match first.map(|i| (i, self.used_ground(i))) {
+            None => NextGround::Same,
+            Some((i, Some(ground))) => NextGround::There(i, ground),
+            Some((_, None)) => {
+                let (send, coming) = channel();
+                let (device, queue, format, looks) = (device.clone(), queue.clone(), self.format, looks.clone());
+                // (without the thread it is made when it is needed)
+                _ = std::thread::Builder::new().name("ground".into()).spawn(move || send.send(ground(&device, &queue, format, &looks)));
+                NextGround::Coming(coming)
+            }
+        };
+        let (pictures, patience) = (Ahead::default(), Patience::default());
+        self.rehearsal = Some(Rehearsal { looks, players, pictures, ground, patience });
+    }
+
+    /// It stays as it is.
+    pub fn stop_rehearsal(&mut self) {
+        if let Some(Rehearsal { ground: NextGround::There(i, ground), .. }) = self.rehearsal.take() {
+            self.ground_before = Some((i, ground));
+        }
+    }
+
+    /// Once after every picture: whether there is nothing left to make ready, or it takes too
+    /// long.
+    pub fn is_rehearsed(&mut self) -> bool {
+        self.rehearsal.as_mut().is_none_or(|r| r.patience.is_over())
     }
 
     /// Uploads what the frame needs. The camera's centre is in land pixels
@@ -137,7 +198,7 @@ impl View {
         if !self.among {
             let (look, ground) = &mut self.ground;
             let look = self.looks.get(*look);
-            ground.prepare(device, queue, look, &self.land, &changes, area, matrix, zoom);
+            ground.prepare(device, queue, look, &self.land, &changes, area, matrix, zoom, None);
         }
         self.sprites.begin(area, zoom);
         if self.land.size().0 > 0 {
@@ -151,6 +212,7 @@ impl View {
                 among: self.among,
                 visible: around(area, self.land.highest(), scene.land.rows),
                 parts: Parts::default(),
+                lent: None,
             }
             .collect();
         }
@@ -171,6 +233,51 @@ impl View {
         }
         self.sprites.finish(&mut self.batch);
         self.pipeline.prepare(device, queue, &self.batch, matrix);
+        self.prepare_next(device, queue, scene, &changes, area);
+    }
+
+    /// The same for the looks that are to come, as far as there is time.
+    fn prepare_next(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &SceneData, changes: &Changes, area: [f32; 4]) {
+        let Some(Rehearsal { looks, players, pictures, ground, patience }) = &mut self.rehearsal else { return };
+        let until = deadline();
+        for (wanted, ready) in pictures.made(until) {
+            self.sprites.put(device, queue, wanted, ready);
+        }
+        if let NextGround::Coming(coming) = ground {
+            match coming.try_recv() {
+                Ok(Ok((i, made))) if i != self.ground.0 => *ground = NextGround::There(i, made),
+                Err(TryRecvError::Empty) => patience.not_yet(),
+                _ => *ground = NextGround::Same,
+            }
+        }
+        let zoom = self.camera.zoom;
+        if let NextGround::There(i, ground) = ground {
+            let matrix = self.camera.matrix(self.size.0, self.size.1);
+            if !ground.prepare(device, queue, looks.get(*i), &self.land, changes, area, matrix, zoom, Some(until)) {
+                patience.not_yet();
+            }
+        }
+        if self.land.size().0 == 0 {
+            return;
+        }
+        self.sprites.only_note();
+        Collector {
+            device,
+            queue,
+            looks,
+            scene,
+            land: &self.land,
+            sprites: &mut self.sprites,
+            among: self.among,
+            visible: around(area, self.land.highest(), scene.land.rows),
+            parts: Parts::default(),
+            lent: Some(players),
+        }
+        .collect();
+        let missing = self.sprites.missing();
+        patience.missing(missing.len());
+        let all = looks.all().to_vec();
+        pictures.ask(missing, move |wanted| ready(&*all[usize::from(wanted.0.0)], wanted));
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {

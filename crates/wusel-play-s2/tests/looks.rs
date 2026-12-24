@@ -92,6 +92,7 @@ fn to_settlers_four_and_back() {
         let begun = Instant::now();
         desk.table.set_options(&desk.gpu, &state, options());
         let asked = begun.elapsed();
+        desk.table.finish_looks(&desk.gpu);
         eprintln!("and back: {asked:.1?} to ask, picture {:.1} ms", desk.milliseconds());
         assert!(desk.draw("looks-back") == before, "the way back leads elsewhere");
     }
@@ -114,7 +115,40 @@ fn a_mixture() {
     let part = change(&before, &houses);
     assert!((1..40).contains(&part), "{part} % for the houses alone");
     desk.table.set_options(&desk.gpu, &state, options());
+    desk.table.finish_looks(&desk.gpu);
     assert!(desk.draw("looks-one") == before);
+}
+
+/// In a window nobody waits for the pictures: the old ones stay until the others are there, and
+/// then those are complete.
+#[test]
+fn nothing_stands_still() {
+    let Some(mut desk) = desk(options()) else { return };
+    let quiet = (0..20).map(|_| desk.milliseconds()).fold(0.0, f32::max);
+    let before = desk.draw("smooth-before");
+    let state = desk.state.clone();
+    for (way, options) in [("there", all_four()), ("back", options()), ("there again", all_four())] {
+        desk.table.set_options(&desk.gpu, &state, options);
+        let begun = Instant::now();
+        let mut longest = (0.0, 0);
+        let mut pictures = 0;
+        while desk.table.is_changing_looks() {
+            let took = desk.milliseconds();
+            pictures += 1;
+            if took > longest.0 {
+                longest = (took, pictures);
+            }
+            assert!(begun.elapsed().as_secs() < 30, "the others never come");
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let all = begun.elapsed();
+        let first = (0..3).map(|_| desk.milliseconds()).collect::<Vec<_>>();
+        eprintln!("{way}: {all:.1?}, {pictures} pictures, the longest {:.1} ms (number {}), with the others {first:.1?} ms; before {quiet:.1} ms", longest.0, longest.1);
+        let now = desk.draw("smooth-now");
+        desk.table.finish_looks(&desk.gpu);
+        assert!(desk.draw("smooth-complete") == now, "something was missing");
+        assert_eq!(change(&before, &now) > 50, way != "back");
+    }
 }
 
 /// The key and the button ask for it, if the player wants them to.
@@ -185,6 +219,7 @@ fn everything_else() {
     let state = desk.state.clone();
     desk.table.place_mut(0).eye.zoom = 0.4;
     desk.table.set_options(&desk.gpu, &state, Options::vanilla());
+    desk.table.finish_looks(&desk.gpu);
     desk.wait(0.1);
     assert_eq!(desk.table.place(0).eye.zoom, 1.0, "the original knows two sizes");
     let vanilla = desk.draw("looks-vanilla");
@@ -192,5 +227,6 @@ fn everything_else() {
     let (own, new) = (desk.table.shared(), fresh.table.shared());
     assert!(own.options == new.options);
     desk.table.set_options(&desk.gpu, &state, options());
+    desk.table.finish_looks(&desk.gpu);
     assert!(desk.draw("looks-again") != vanilla);
 }

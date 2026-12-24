@@ -24,7 +24,7 @@ const PANEL_FILE: u8 = 4;
 
 /// Draws a [`Thing`] as the look with a number shows it, as large as fits
 /// into width x height pixels.
-pub type Lender = Box<dyn Fn(u8, Thing, u32, u32) -> Option<Picture> + Send + Sync>;
+pub type Lender = std::sync::Arc<dyn Fn(u8, Thing, u32, u32) -> Option<Picture> + Send + Sync>;
 
 pub struct Art {
     graphics: Graphics,

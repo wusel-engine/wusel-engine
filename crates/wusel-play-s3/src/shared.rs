@@ -14,7 +14,6 @@ use crate::terrain::{Among, Terrain};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
-use wusel_formats_s3::contents::{Building, Direction, Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
@@ -86,78 +85,17 @@ pub struct Viewer {
     pub shows: Option<usize>,
 }
 
-/// A look that several views use.
-struct Shares(Arc<dyn Look>);
+/// How everything looks.
+#[derive(Clone)]
+struct Dress {
+    /// What belongs to the land: nature and the ground.
+    land: Looks,
+    players: Vec<Lent>,
+}
 
-impl Look for Shares {
-    fn name(&self) -> &str {
-        self.0.name()
-    }
-    fn sound(&self, what: &SettlerInfo) -> Option<(f32, u16)> {
-        self.0.sound(what)
-    }
-    fn image(&self, picture: PictureId) -> Option<Image> {
-        self.0.image(picture)
-    }
-    fn native_zoom(&self) -> f32 {
-        self.0.native_zoom()
-    }
-    fn building(&self, what: &BuildingInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.building(what, at, out)
-    }
-    fn places(&self, kind: Building, people: People) -> Option<&BuildingPlaces> {
-        self.0.places(kind, people)
-    }
-    fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
-        self.0.places_of(what)
-    }
-    fn guard(&self, kind: Settler, people: People, right: bool, out: &mut Parts) -> bool {
-        self.0.guard(kind, people, right, out)
-    }
-    fn bowl(&self, people: People, fill: f32, out: &mut Parts) -> bool {
-        self.0.bowl(people, fill, out)
-    }
-    fn flag(&self, kind: FlagKind, people: People, at: Moment, out: &mut Parts) -> bool {
-        self.0.flag(kind, people, at, out)
-    }
-    fn border_post(&self, people: People, out: &mut Parts) -> bool {
-        self.0.border_post(people, out)
-    }
-    fn dock(&self, out: &mut Parts) -> bool {
-        self.0.dock(out)
-    }
-    fn settler(&self, what: &SettlerInfo, out: &mut Parts) -> bool {
-        self.0.settler(what, out)
-    }
-    fn ship(&self, what: &ShipInfo, layer: ShipLayer, out: &mut Parts) -> bool {
-        self.0.ship(what, layer, out)
-    }
-    fn deck(&self, kind: Settler) -> Deck {
-        self.0.deck(kind)
-    }
-    fn ship_site(&self, what: &ShipInfo, progress: f32, out: &mut Parts) -> bool {
-        self.0.ship_site(what, progress, out)
-    }
-    fn stack(&self, good: Good, count: u8, out: &mut Parts) -> bool {
-        self.0.stack(good, count, out)
-    }
-    fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.nature(what, at, out)
-    }
-    fn shot(&self, what: ShotKind, to: Direction, progress: f32, out: &mut Parts) -> bool {
-        self.0.shot(what, to, progress, out)
-    }
-    fn effect(&self, what: EffectInfo, progress: f32, out: &mut Parts) -> bool {
-        self.0.effect(what, progress, out)
-    }
-    fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
-        self.0.mark(what, out)
-    }
-    fn ground(&self) -> Option<Ground> {
-        self.0.ground()
-    }
-    fn ground_part(&self, what: &GroundTriangle) -> Option<GroundPart> {
-        self.0.ground_part(what)
+impl PartialEq for Dress {
+    fn eq(&self, other: &Self) -> bool {
+        self.land.is_like(&other.land) && self.players == other.players
     }
 }
 
@@ -177,6 +115,8 @@ pub struct Shared {
     /// The tribes of Settlers IV that somebody looks like. Their numbers in a view's
     /// [`Looks`] follow that of Settlers III.
     tribes: Tribes,
+    /// What is to be seen now.
+    worn: Dress,
     colors: Vec<PlayerView>,
     peoples: Vec<wusel_s3::kinds::People>,
     /// Points of the map.
@@ -207,17 +147,10 @@ pub struct Setup {
     pub look: Arc<wusel_ui_s3::look::Look>,
 }
 
-/// What belongs to the land and not to a player.
-fn prefer(looks: &mut Looks, options: &Options) {
-    for group in [Group::Nature, Group::Ground] {
-        // (0: Settlers III, which is there in any case)
-        looks.prefer(group, usize::from(options.styles[group as usize] == Style::SettlersFour));
-    }
-}
-
 impl Shared {
     pub fn new(state: &State, parts: Setup) -> Self {
         let Setup { who, look3, tribes, format, options, look } = parts;
+        let worn = Dress { land: Looks::new(Vec::new()), players: Vec::new() };
         let mut shared = Self {
             who,
             desks: Vec::new(),
@@ -228,6 +161,7 @@ impl Shared {
             census: Census::default(),
             look3,
             tribes,
+            worn,
             colors: Vec::new(),
             peoples: Vec::new(),
             size: (0, 0),
@@ -262,13 +196,14 @@ impl Shared {
         }
         self.size = state.size();
         self.peoples = state.players.iter().map(|p| p.people).collect();
-        let dressed = |(w, p): (&Who, &Player)| PlayerView {
+        self.worn = self.wanted();
+        let dressed = |((w, p), &looks): ((&Who, &Player), &Lent)| PlayerView {
             color: w.color,
             people: crate::names::people(p.people),
             posts: true,
-            looks: self.lent(w.guise, p.people),
+            looks,
         };
-        self.colors = self.who.iter().zip(&state.players).map(dressed).collect();
+        self.colors = self.who.iter().zip(&state.players).zip(&self.worn.players).map(dressed).collect();
         self.viewers.clear();
         self.terrain = Terrain::of(state, self.among.as_ref());
         self.desks.clear();
@@ -335,12 +270,7 @@ impl Shared {
         if let Some(i) = self.viewers.iter().position(|v| v.player == player) {
             return Ok(i);
         }
-        let mut looks = Looks::new(vec![Box::new(Shares(self.look3.clone()))]);
-        for (_, look) in &self.tribes {
-            looks.add(Box::new(Shares(look.clone())));
-        }
-        prefer(&mut looks, &self.options);
-        let mut view = View::new(device, queue, self.format, looks)?;
+        let mut view = View::new(device, queue, self.format, self.worn.land.clone())?;
         view.among = self.among.is_some();
         let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
         if let Some(among) = &self.among {
@@ -364,25 +294,62 @@ impl Shared {
         self.tribes.extend(tribes);
     }
 
+    /// What the options say.
+    fn wanted(&self) -> Dress {
+        let mut land = Looks::new(Vec::new());
+        for look in self.looks() {
+            land.share(look);
+        }
+        // Settlers III is there in any case; the tribes only where somebody says so.
+        for group in Group::ALL {
+            land.prefer(group, 0);
+        }
+        for group in [Group::Nature, Group::Ground] {
+            land.prefer(group, usize::from(self.options.styles[group as usize] == Style::SettlersFour));
+        }
+        let players = self.who.iter().zip(&self.peoples).map(|(w, &people)| self.lent(w.guise, people)).collect();
+        Dress { land, players }
+    }
+
+    fn put_on(&mut self, players: &[Lent]) {
+        self.colors.iter_mut().zip(players).for_each(|(c, &looks)| c.looks = looks);
+    }
+
     /// The pictures that the options say, in all views that there are.
     pub fn dress(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue)) -> anyhow::Result<()> {
-        for i in 0..self.colors.len() {
-            self.colors[i].looks = self.lent(self.who[i].guise, self.peoples[i]);
-        }
+        self.worn = self.wanted();
+        self.put_on(&self.worn.players.clone());
         for viewer in &mut self.viewers {
             for (player, own) in viewer.eyes.scene.players.iter_mut().zip(&self.colors) {
                 player.looks = own.looks;
             }
-            viewer.view.change_looks(device, queue, |looks| {
-                for (_, look) in &self.tribes[looks.len() - 1..] {
-                    looks.add(Box::new(Shares(look.clone())));
-                }
-                prefer(looks, &self.options);
-            })?;
+            viewer.view.change_looks(device, queue, self.worn.land.clone())?;
             // (what was under a pointer was found among other pictures)
             viewer.shows = None;
         }
         Ok(())
+    }
+
+    /// All views make ready what the options say, for [`Self::dress`]. False: it is worn already.
+    pub fn rehearse(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue)) -> bool {
+        let next = self.wanted();
+        let other = next != self.worn;
+        for viewer in &mut self.viewers {
+            match other {
+                true => viewer.view.rehearse(device, queue, next.land.clone(), next.players.clone()),
+                false => viewer.view.stop_rehearsal(),
+            }
+        }
+        other
+    }
+
+    /// What `f` finds when the players look as the options say.
+    pub fn in_next_dress<R>(&mut self, f: impl FnOnce(&Self) -> R) -> R {
+        let (now, next) = (self.worn.players.clone(), self.wanted().players);
+        self.put_on(&next);
+        let found = f(self);
+        self.put_on(&now);
+        found
     }
 
     pub fn letters(&self, player: Option<u8>) -> &Letters {

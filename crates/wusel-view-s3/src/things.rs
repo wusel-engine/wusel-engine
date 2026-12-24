@@ -41,6 +41,8 @@ pub struct Collector<'a> {
     /// Points whose things can reach into the picture.
     pub visible: Visible,
     pub parts: Parts,
+    /// Of the players, instead of what the scene says.
+    pub lent: Option<&'a [Lent]>,
 }
 
 impl Collector<'_> {
@@ -114,10 +116,15 @@ impl Collector<'_> {
         })
     }
 
+    fn lent(&self, player: u8) -> Lent {
+        let player = player as usize;
+        let own = self.lent.map_or_else(|| self.scene.players.get(player).map(|p| p.looks), |all| all.get(player).copied());
+        own.unwrap_or_default()
+    }
+
     /// The spot of a player's thing.
     fn owned(&self, spot: Spot, player: u8) -> Spot {
-        let looks = self.scene.players.get(player as usize).map_or(Lent::default(), |p| p.looks);
-        Spot { player: self.color(player), looks, ..spot }
+        Spot { player: self.color(player), looks: self.lent(player), ..spot }
     }
 
     /// The same for things of whom only the place is known: whose land it is.
@@ -174,7 +181,7 @@ impl Collector<'_> {
                 let player = player.unwrap_or_else(|| {
                     PlayerView::new(owner, wusel_formats_s3::contents::People::Roman)
                 });
-                let (layer, looks) = (Layer::Flat, player.looks);
+                let (layer, looks) = (Layer::Flat, self.lent(owner));
                 let spot = Spot { layer, player: player.color, looks, ..spot };
                 self.add(Group::Buildings, &spot, None, |l, o| l.border_post(player.people, o));
             }
