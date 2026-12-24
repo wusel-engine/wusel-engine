@@ -339,7 +339,7 @@ const REPLAY: &[Row] = &[
     (Action::JumpBack, "back", "Jump back", Use::Press),
     (Action::JumpForward, "forward", "Jump forward", Use::Press),
     (Action::OtherView, "view", "See another player", Use::Press),
-    (Action::ReplayBar, "bar", "To the buttons, and who else watches", Use::Press),
+    (Action::ReplayBar, "bar", "Buttons and who watches", Use::Press),
 ];
 
 const TAKEOVER: &[Row] = &[
