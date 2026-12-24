@@ -568,8 +568,8 @@ impl Place {
             Do::Ping | Do::PingAttack | Do::PingDefend => {
                 let [x, y] = self.local();
                 let at = self.point(a.shared, Spot::View { x: x as i32, y: y as i32 }).filter(|_| !self.item(a).0);
-                if let Some((player, at)) = self.me.seat.player.zip(at) {
-                    self.out.push(Out::Signal { player, what: input.action, at });
+                if let Some(at) = at {
+                    self.out.push(Out::Signal { seat: self.number, what: input.action, at });
                 }
             }
             Do::GoHome => self.me.eye.jump(self.start),

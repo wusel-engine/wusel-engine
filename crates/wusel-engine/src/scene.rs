@@ -19,6 +19,7 @@ use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 use wusel_players::sites::{self, Palette};
 
+mod along;
 mod area;
 mod extra;
 pub mod hand;
@@ -867,6 +868,10 @@ pub struct Scene {
     pub name: Option<String>,
     /// The other people at this screen, by player.
     pub company: Vec<(u8, String)>,
+    /// Which of the people at this screen has the view (of a replay), and so far down the bar of
+    /// that reaches into it.
+    place: usize,
+    below: f32,
     /// Tells scenes apart (split screen: the views follow one game).
     pub uid: u64,
 }
@@ -1007,7 +1012,7 @@ impl Scene {
         if !self.touch_ui {
             return false;
         }
-        if self.replay_click(x, y) || self.signal_tap(x, y) {
+        if self.signal_tap(x, y) {
             return true;
         }
         if !crate::options::on("touch_buttons") {
@@ -1026,12 +1031,6 @@ impl Scene {
         } else {
             false
         }
-    }
-
-    /// A click on the replay viewer's buttons (game pixels): acts, true if hit.
-    pub fn replay_click(&mut self, x: f32, y: f32) -> bool {
-        let view = self.view;
-        self.net.replay_click(&mut self.session, x, y, view)
     }
 
     pub fn wants_text(&self) -> bool {
@@ -1160,6 +1159,8 @@ impl Scene {
             blind: false,
             name: None,
             company: Vec::new(),
+            place: 0,
+            below: 0.0,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         if s.session.is_replay() {
@@ -1217,8 +1218,9 @@ impl Scene {
             .and_then(|m| m.file_stem())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.flow.info.title.clone());
-        match crate::replay::Recorder::start(self.session.running(), g.rules().multiplayer, self.texture_set, &map, &seats, stream) {
-            Ok(r) => self.replay_rec = Some(r),
+        let network = self.session.is_multiplayer();
+        match crate::replay::Recorder::start(self.session.running(), network, self.texture_set, &map, &seats, stream) {
+            Ok(r) => self.replay_rec = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
     }
@@ -1281,6 +1283,7 @@ impl Scene {
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.ui.watches = self.session.is_replay();
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
         if m.race().is_some() {
@@ -1527,17 +1530,6 @@ impl Scene {
             self.center_on(start);
         }
         self.world_version = u64::MAX;
-    }
-
-    /// The view the replay viewer asks for, if it changed.
-    pub(crate) fn follow_view(&mut self) {
-        if let Session::Replay(v) = &self.session
-            && (v.view, v.open) != (self.shown_view, self.shown_open)
-        {
-            let view = v.view;
-            self.shown_open = v.open;
-            self.set_view(view);
-        }
     }
 
     /// Run `n` ticks at once (offscreen tests).
@@ -2879,6 +2871,8 @@ impl Scene {
                 let house = g.entities.iter().find(here).map(|e| (e.id, e.uid));
                 let spot = crate::ui::news::Spot { at, house, what, tick: g.tick };
                 self.ui.push_warning(name, kind, spot);
+            } else if let Some(text) = crate::warnings::own_words(what) {
+                self.ui.push_message(text, None, true);
             }
         }
         // sounds of vehicle / Dark Tribe events
@@ -3206,7 +3200,7 @@ impl Scene {
             }
         }
         let heard = self.net.shown(&self.session);
-        if let Some(area) = self.net.chat_area(heard.len(), w).filter(|_| !self.ui.has_chat()) {
+        if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
         }
         let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
@@ -3220,6 +3214,7 @@ impl Scene {
             &mut self.ui_batch,
             w,
             h,
+            self.below,
         );
         if self.game_speed() > 1 {
             let s = tr!("game-speed", speed = self.game_speed() as u32);

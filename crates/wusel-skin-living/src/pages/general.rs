@@ -138,6 +138,7 @@ pub fn general(page: &Page, room: &Room) -> Node {
             hidden.push(p);
         }
     }
+    let spare = free;
     if let Some(p) = away {
         right.push(away_button(p));
     }
@@ -164,7 +165,12 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let (rows, tabbed) = (tabs.len(), !tabs.is_empty());
     let kept = s.act.len();
     let mut top = Vec::new();
-    right.extend(rest(&hidden));
+    // one thing that leads on says where to, instead of a button that hides it
+    let on = match &hidden[..] {
+        [p] if p.slot == "more" => items(p).first().filter(|i| items(p).len() == 1 && about(&i.name, 28.0) + 20.0 < spare),
+        _ => None,
+    };
+    right.extend(on.map(word).or_else(|| rest(&hidden)));
     if wide {
         // the name on the map, the rest on the bank
         top.push(patch(names.gap(10.0)));
@@ -338,11 +344,18 @@ fn pegs(some: &[(&str, &Item)], most: usize) -> Vec<Node> {
     out
 }
 
+/// How wide a field in the head of a page is: the one to search in as wide as what is said in it.
+fn field_w(of: Id, hint: &str, room: &Room) -> f32 {
+    let (least, most) = if room.w < 1100.0 { (260.0, 380.0) } else { (340.0, 480.0) };
+    if of == id("search") { (about(hint, 28.0) + 150.0).clamp(least, most) } else { least }
+}
+
 /// About how wide it is in the head of a page.
 pub(super) fn length(b: &Body) -> f32 {
     match b {
         // tabs have the pictures of two buttons beside them
         Body::Pick(k) => k.names.iter().map(|n| about(n, 28.0) + 44.0).sum::<f32>() + about(&k.name, 28.0) + if k.tabs { 150.0 } else { 60.0 },
+        Body::Search { id: of, hint, .. } if *of == id("search") => (about(hint, 28.0) + 140.0).clamp(330.0, 470.0),
         Body::Search { .. } => 330.0,
         Body::Items(l) => {
             let words = |i: &Item| about(&i.name, 28.0).max(Some(about(&i.note, 25.0)).filter(|w| *w <= 400.0).unwrap_or(0.0));
@@ -392,8 +405,7 @@ fn fills(p: &Part) -> bool {
 fn small(p: &Part, room: &Room) -> Node {
     match &p.body {
         Body::Search { id, text, hint } => {
-            let wide = if room.w < 1100.0 { 260.0 } else { 340.0 };
-            let n = field(text, hint, 40).id(*id).width(Len::Units(wide));
+            let n = field(text, hint, 40).id(*id).width(Len::Units(field_w(*id, hint, room)));
             if p.slot == "search" { n.key(Action::Search) } else { n }
         }
         Body::Pick(k) => wusel_ui::skin::pick(k),

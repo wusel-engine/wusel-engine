@@ -17,6 +17,7 @@ mod military;
 pub mod news;
 mod own_names;
 mod panels;
+pub(crate) mod peace;
 mod reasons;
 mod saves;
 pub mod script;
@@ -128,6 +129,8 @@ pub(super) enum Local {
     Ware(u8),
     /// What is free stands beside every number, or no more.
     Free,
+    /// The player has had enough of the match.
+    GiveUp,
 }
 
 /// For `Label::moved`: beyond all controls and numbers.
@@ -223,6 +226,8 @@ pub enum UiEvent {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The same pages, with the question whether he gives up.
+    GiveUp,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
 }
@@ -357,6 +362,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// Nobody plays here: a replay, or a match of others.
+    pub watches: bool,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -562,6 +569,7 @@ impl Ui {
             pages: HashMap::new(),
             sel: Sel::default(),
             economy: false,
+            watches: false,
             view_center: None,
             minimap_mask: 7,
             zoom_wish: None,
@@ -1076,6 +1084,7 @@ impl Ui {
                 Some(Local::Free) => self.turn_free(),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));

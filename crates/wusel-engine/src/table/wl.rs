@@ -110,7 +110,8 @@ impl Screen {
     fn translate(&mut self, out: wl::Out) -> Option<Out> {
         Some(match out {
             wl::Out::Order { player, order } => Out::Order(player, Order::Wl(order)),
-            wl::Out::Signal { player, what, at } => Out::Order(player, Order::Signal { signal: of_action(what)?, at: at.into() }),
+            wl::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            wl::Out::Before { seat, act } => Out::Bar(seat, act),
             wl::Out::Say { seat, text, team } => {
                 // several people at one screen have one line to the others
                 let text = match self.people.get(seat).filter(|_| self.people.len() > 1) {
@@ -251,12 +252,23 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
-        let (Some(state), Some(one)) = (m.wl(), self.people.first_mut()) else { return };
-        one.player = player;
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
         self.open = open;
         self.table.open_land(open);
-        self.table.set_seats(state, vec![wl::Seat { player, name: one.name.clone() }]);
+        let Some(state) = m.wl() else { return };
+        for (one, player) in self.people.iter_mut().zip(players) {
+            one.player = *player;
+        }
+        let seat = |s: &Seat| wl::Seat { player: s.player, name: s.name.clone() };
+        self.table.set_seats(state, self.people.iter().map(seat).collect());
+    }
+
+    fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.table.set_before(all);
+    }
+
+    fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        self.table.look_at(seat, camera);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {

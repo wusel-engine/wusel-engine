@@ -335,6 +335,9 @@ pub struct Options {
     pub border_must_be_reachable: bool,
     /// `PEACEFULMODE`
     pub peaceful: bool,
+    /// Nobody can attack before this minute, and no new building takes land away from anybody.
+    /// [`u16::MAX`]: never, but the land is not safe ([`Self::peaceful`] with silent catapults).
+    pub peace: u16,
     /// `SINGLE_SOLDIER_COIN_TRAINING`: a coin promotes only the weakest soldier of a building,
     /// even if he is alone, and not one of every rank.
     pub train_single_soldier: bool,
@@ -398,6 +401,7 @@ impl Default for Options {
             military_control: MilitaryControl::None,
             border_must_be_reachable: false,
             peaceful: false,
+            peace: 0,
             train_single_soldier: false,
             stranded_search_halves: 2,
             statistics: Comparison::Everybody,
