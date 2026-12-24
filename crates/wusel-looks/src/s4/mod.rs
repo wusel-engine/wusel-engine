@@ -36,6 +36,7 @@ pub struct S4Look {
     tribes: [Tribe; 4],
     /// The tribes' buildings in the order of [`every`].
     models: [OnceLock<Vec<Option<Model>>>; 5],
+    ground: OnceLock<Option<Ground>>,
 }
 
 impl S4Look {
@@ -51,7 +52,22 @@ impl S4Look {
             landscape,
             tribes: Nation::ALL.map(|n| tribe.unwrap_or(Tribe::for_nation(n))),
             models: std::array::from_fn(|_| OnceLock::new()),
+            ground: OnceLock::new(),
         })
+    }
+
+    /// Does what takes a while and is otherwise done for the first picture: for a thread,
+    /// before a match that runs gets this look.
+    pub fn warm(&self, nations: &[Nation], ground: bool) {
+        for tribe in nations.iter().map(|n| self.tribe(*n)) {
+            for set in set::of(tribe as u8) {
+                self.files.set(set);
+            }
+            self.model(tribe, Building::Headquarters);
+        }
+        if ground {
+            self.ground.get_or_init(|| ground::make(&self.files, self.landscape));
+        }
     }
 
     /// Chooses the tribe for one nation. Pictures already shown stay valid.
@@ -181,6 +197,6 @@ impl Look for S4Look {
     }
 
     fn ground(&self) -> Option<Ground> {
-        ground::make(&self.files, self.landscape)
+        self.ground.get_or_init(|| ground::make(&self.files, self.landscape)).clone()
     }
 }

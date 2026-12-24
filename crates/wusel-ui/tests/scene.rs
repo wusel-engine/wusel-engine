@@ -145,6 +145,8 @@ fn boards_stand_at_their_places_and_make_room() {
     for (w, h) in SIZES {
         for play in ["Play", "Ein ziemlich langes Wort", "Spielen und noch viel länger als alles andere"] {
             let mut ui = village(play, Screen::new(w, h), false);
+            // (nobody has to draw a match behind it)
+            assert!(!ui.live());
             ui.paint(1.0);
             assert_eq!(ui.problems(), [""; 0], "{w}x{h} {play}");
             assert_eq!(ui.unreachable(0), [], "{w}x{h}");

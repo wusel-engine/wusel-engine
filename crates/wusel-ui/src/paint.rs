@@ -204,6 +204,7 @@ impl<'a> Painter<'a> {
     /// The colours of a box in its state.
     fn look(&self, l: &Look, focus: f32, chosen: bool, down: bool) -> Look {
         let mut l = l.clone();
+        let keeps = !l.picture_chosen.is_empty() && l.picture_focus.is_empty();
         if self.dusk > 0.0 {
             l.ink = Self::tint(l.ink, l.ink_evening, self.dusk);
             l.note = Self::tint(l.note, l.note_evening, self.dusk);
@@ -223,7 +224,8 @@ impl<'a> Painter<'a> {
         if chosen {
             apply(&self.th.chosen, 1.0);
         }
-        if focus > 0.0 {
+        // (what keeps its picture for "chosen" keeps its ink, too)
+        if focus > 0.0 && !(chosen && keeps) {
             apply(&self.th.focus, focus);
         }
         if down {
@@ -271,7 +273,8 @@ impl<'a> Painter<'a> {
             if focus >= 1.0 {
                 all.remove(0);
             }
-        } else if focus > 0.5 {
+        } else if focus > 0.5 && (plain || l.picture_chosen.is_empty()) {
+            // (what has a picture for "chosen" keeps it)
             all = vec![(of(&l.picture_focus, &th.focus), 1.0)];
         }
         let dusk = l.evening.map_or(WHITE, |e| mixed(WHITE, e, self.dusk));
@@ -558,7 +561,7 @@ impl<'a> Painter<'a> {
             if l.lines.len() == 1 {
                 // the letters themselves, from the highest to the lowest: lines of text may
                 // stand closer than usual
-                (all.y, all.h) = (all.y + l.h / 2.0 - 0.42 * l.size, l.size);
+                all = all.cut(&Rect::new(x, all.y + l.h / 2.0 - 0.42 * l.size, all.w, l.size));
             }
             // above and below it is only scrolled away
             let whole = self.sideways || (all.x >= self.clip.x - 1.0 && all.right() <= self.clip.right() + 1.0);
@@ -969,7 +972,7 @@ impl<'a> Painter<'a> {
         };
         // on a small one the number is smaller, too
         let s = &self.m.styles[Role::Label as usize];
-        let size = s.size.min((at.h * 0.68).round());
+        let size = s.size.min((at.h * if text.len() > 1 { 0.66 } else { 0.76 }).round());
         let s = crate::text::Style { size, min: s.min.min((at.h * 0.4).round()), ..s.clone() };
         let l = self.fonts.lay(text, false, &s, at.w, 1);
         self.show(text, &l, at, 0.5, on, Role::Label, None);

@@ -129,6 +129,11 @@ preset still match its description?
    part of the match's state. Anything else the client asks for by key
    (`options::on("key")`).
 4. `cargo test -p wusel-options -p wusel-match` tells what is missing.
+5. Personal options also change while a match runs (the settings over it, `home/over.rs`,
+   and the key for other graphics, `options::switch_pictures`). Settlers IV reads most of
+   them for every picture; whatever keeps a value looks at it again when
+   `options::version()` is another number. The tables of the other games get
+   `Table::refresh` then and must lose nothing of what is open.
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into

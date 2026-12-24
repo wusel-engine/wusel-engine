@@ -364,7 +364,7 @@ fn few(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
     };
     let mut kids: Vec<Node> = p.here.iter().map(person).collect();
     if joins {
-        let says = if cell >= 280.0 && high >= 64.0 || cell >= 460.0 { &p.press } else { &p.join };
+        let says = if cell >= 340.0 && high >= 64.0 || cell >= 460.0 { &p.press } else { &p.join };
         kids.push(row(vec![sign(Sign::Plus, 26.0).tone(Tone::Note), words(note(says))]).gap(10.0).align(Align::Center, Align::Start).wide());
     }
     equal(kids, cols, high, (14.0, 6.0))

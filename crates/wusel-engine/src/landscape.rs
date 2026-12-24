@@ -380,6 +380,9 @@ pub struct LandscapePipeline {
     fine: Option<(Pages, wgpu::BindGroup)>,
     /// Counts the changes of `fine`.
     version: u32,
+    /// The HD ground that was shown before the one there is now: people go to
+    /// and fro between two.
+    before: Option<(ground::Look, Pages)>,
     coming: Option<Receiver<Option<Vec<Vec<u8>>>>>,
 }
 
@@ -546,7 +549,7 @@ impl LandscapePipeline {
             cache: None,
         });
         let plain = Pages::new(device, queue, tex.size, 1, &tex.pages).bind(device, &layout, &globals);
-        Self { pipeline, globals, layout, plain, texture_set, look: None, fine: None, version: 0, coming: None }
+        Self { pipeline, globals, layout, plain, texture_set, look: None, fine: None, version: 0, before: None, coming: None }
     }
 
     /// Once per frame: the HD ground, if the player wants it (`hd_ground`)
@@ -560,9 +563,14 @@ impl LandscapePipeline {
             _ => None,
         };
         if look != self.look {
+            if let (Some(look), Some((pages, _))) = (self.look, &self.fine) {
+                self.before = Some((look, pages.clone()));
+            }
             self.look = look;
-            self.show(device, None);
-            self.coming = look.and_then(|look| {
+            let known = self.before.as_ref().filter(|b| Some(b.0) == look).map(|b| b.1.clone());
+            let missing = look.filter(|_| known.is_none());
+            self.show(device, known);
+            self.coming = missing.and_then(|look| {
                 let (send, coming) = std::sync::mpsc::channel();
                 let load = move || drop(send.send(hd_pages(look)));
                 std::thread::Builder::new().name("hd-ground".into()).spawn(load).ok().map(|_| coming)

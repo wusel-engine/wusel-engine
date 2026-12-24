@@ -236,6 +236,14 @@ impl Table for Screen {
         }
     }
 
+    fn refresh(&mut self, _gpu: &Gpu, _m: &Match) {
+        *self.table.options() = options();
+        // (this binds the keys anew as well; tests have the original ones)
+        let changes = if self.speaker.is_some() { crate::home::controls::read() } else { Default::default() };
+        self.table.set_controls(changes);
+        self.levels_in = 0.0;
+    }
+
     fn reset(&mut self, m: &Match) {
         self.seen = m.tick();
         if let Some(state) = m.wl() {

@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{on, value};
+use crate::options::{may_switch_pictures, on, value};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -18,6 +18,7 @@ use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
+use wusel_s2::ground::Ground as _;
 use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
 use wusel_play_s2::terrain::Terrain;
@@ -73,8 +74,7 @@ pub(crate) fn open(
         (own, _) => own.context("the files of Settlers II are missing")?,
     };
     let options = options(state);
-    let four = options.styles.contains(&Style::SettlersFour);
-    let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four), s1: files::folder(GameId::S1) };
+    let files = Files { s2: own, s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let landscape = m.scenery().landscape();
     let terrain = match m.scenery().triangles(state.world.size().count()) {
@@ -87,6 +87,11 @@ pub(crate) fn open(
     let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)?;
     table.input.set_phone(crate::touch::is_phone());
     Ok(table)
+}
+
+/// The options may have changed.
+pub(crate) fn refresh(table: &mut play::Table, gpu: &Gpu, state: &wusel_s2::State) {
+    table.set_options(gpu, state, options(state));
 }
 
 impl Land for play::Table {
@@ -205,6 +210,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
+            s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
             s2::Out::Leave => Out::Leave,
@@ -336,6 +342,21 @@ impl Table for Screen {
         if let Some(state) = m.s2() {
             self.table.render(gpu, target, size, state);
         }
+    }
+
+    fn refresh(&mut self, gpu: &Gpu, m: &Match) {
+        // (tests have the original keys)
+        if self.speaker.is_some() {
+            self.table.set_controls(crate::home::controls::read());
+        }
+        self.levels_in = 0.0;
+        if let Some(state) = m.s2() {
+            refresh(&mut self.table, gpu, state);
+        }
+    }
+
+    fn finish(&mut self, gpu: &Gpu) {
+        self.table.finish_looks(gpu);
     }
 
     fn views(&self) -> Vec<WorldView> {
@@ -490,6 +511,8 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             soldier_health: on("soldier_health"),
             ranges: on("building_ranges"),
             thoughts: on("computer_thoughts"),
+            // (Settlers I has only its own)
+            look_switch: may_switch_pictures() && !state.world.land.steep(),
             ..ui
         },
         language: language(),
