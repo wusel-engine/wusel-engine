@@ -1,21 +1,60 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The pages with the settings over a match that runs: whoever changes something sees it at
-//! once behind them, and on closing them is back where they were. A match alone waits
+//! Pages over a match that runs, the settings or the chains of goods: whoever changes a setting
+//! sees it at once behind them, and on closing them is back where they were. A match alone waits
 //! meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
 use crate::{Args, Running, options, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, Touch, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
+use wusel_match::Match;
+use wusel_menu::world::Chains;
+
+/// What somebody in the match wants to see.
+pub enum Goal {
+    Settings,
+    /// What the tribes of the match make of what, and the house they asked about. `part`: of a
+    /// split screen, theirs who asked.
+    Chains { all: Box<Chains>, house: Option<String>, part: Share },
+}
+
+/// A part of the window: x, y, width and height, each as a share of the window's.
+pub type Share = [f32; 4];
+
+pub const WHOLE: Share = [0.0, 0.0, 1.0, 1.0];
+
+/// The smallest part of a window that a page fits in, in pixels.
+const LEAST: (u32, u32) = (640, 360);
+
+/// `area` in pixels of a window of this size.
+pub fn share(area: [u32; 4], (w, h): (u32, u32)) -> Share {
+    let of = |n: u32, all: u32| n as f32 / all.max(1) as f32;
+    [of(area[0], w), of(area[1], h), of(area[2], w), of(area[3], h)]
+}
+
+/// The same in pixels. Where a page would not fit, it takes the whole window.
+pub(super) fn area([x, y, w, h]: Share, size: (u32, u32)) -> [u32; 4] {
+    let of = |share: f32, all: u32| (share * all as f32).round() as u32;
+    let (left, top) = (of(x, size.0), of(y, size.1));
+    let (right, bottom) = (of(x + w, size.0).min(size.0), of(y + h, size.1).min(size.1));
+    let fits = |from: u32, to: u32, least: u32| to >= from + least;
+    match fits(left, right, LEAST.0) && fits(top, bottom, LEAST.1) {
+        true => [left, top, right - left, bottom - top],
+        false => [0, 0, size.0, size.1],
+    }
+}
 
 pub struct Over {
+    /// Until they are there.
+    goal: Option<Goal>,
     /// Read in a thread: until it is there the match goes on.
     coming: Option<Receiver<Prepared>>,
     home: Option<Box<Home>>,
+    part: Share,
     /// The last movement of the mouse over them.
     mouse: Option<WindowEvent>,
     /// The keys like Shift that are held, if that changed.
@@ -23,8 +62,8 @@ pub struct Over {
 }
 
 /// Somebody in the match asked for them.
-pub(crate) fn open(r: &mut Running) {
-    if !ask(r) {
+pub(crate) fn open(r: &mut Running, goal: Goal) {
+    if !ask(r, goal) {
         return;
     }
     let text = tr!("settings-coming");
@@ -46,16 +85,27 @@ fn unsay(r: &mut Running) {
     }
 }
 
+/// The chains of goods, for this player (counted from 1) and from this house, in this part of
+/// the window.
+pub(crate) fn chains(m: &Match, player: u8, house: Option<String>, part: Share) -> Goal {
+    Goal::Chains { all: super::chains::of_match(m, player).into(), house, part }
+}
+
 /// The same for whoever says it themselves. False: they are open or will be soon.
-pub(crate) fn ask(r: &mut Running) -> bool {
+pub(crate) fn ask(r: &mut Running, goal: Goal) -> bool {
     if r.over.is_some() {
         return false;
     }
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
+    let part = match &goal {
+        Goal::Settings => WHOLE,
+        Goal::Chains { part, .. } => *part,
+    };
+    // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
-    r.over = Some(Over { coming: Some(from), home: None, mouse: None, held: None });
+    r.over = Some(Over { goal: Some(goal), coming: Some(from), home: None, part, mouse: None, held: None });
     true
 }
 
@@ -88,11 +138,13 @@ pub(crate) fn look(r: &mut Running) {
         _ => return,
     };
     o.coming = None;
+    let goal = o.goal.take().unwrap_or(Goal::Settings);
     unsay(r);
-    let size = (r.config.width, r.config.height);
+    let [.., w, h] = theirs(r);
+    let size = (w, h);
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
-            home.over_match();
+            home.over_match(goal);
             if let Some(o) = r.over.as_mut() {
                 o.home = Some(Box::new(home));
             }
@@ -103,6 +155,20 @@ pub(crate) fn look(r: &mut Running) {
             r.over = None;
         }
     }
+}
+
+/// The pixels of the window that are theirs who opened them.
+fn theirs(r: &Running) -> [u32; 4] {
+    area(r.over.as_ref().map_or(WHOLE, |o| o.part), (r.config.width, r.config.height))
+}
+
+/// The same event for pages that begin there.
+fn moved(event: &WindowEvent, [x, y, ..]: [u32; 4]) -> WindowEvent {
+    let mut event = event.clone();
+    if let WindowEvent::CursorMoved { position: at, .. } | WindowEvent::Touch(Touch { location: at, .. }) = &mut event {
+        (at.x, at.y) = (at.x - f64::from(x), at.y - f64::from(y));
+    }
+    event
 }
 
 /// Nothing in the match stays pressed, and it hears nothing until they close.
@@ -171,8 +237,9 @@ pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: W
         (WindowEvent::ModifiersChanged(_), Some(o)) => o.held = Some(event.clone()),
         _ => {}
     }
+    let from = theirs(r);
     let Some(home) = pages_mut(r) else { return Vec::new() };
-    home.window_event(&event);
+    home.window_event(&moved(&event, from));
     match event {
         WindowEvent::CloseRequested => crate::request_exit(r, el),
         WindowEvent::Focused(true) => home.returned(),
@@ -198,11 +265,11 @@ pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: W
             if r.table.is_none() && r.scene.is_none() {
                 return Vec::new(); // the match ended meanwhile
             }
-            let size = (r.config.width, r.config.height);
+            let part = theirs(r);
             let view = frame.texture.create_view(&Default::default());
             crate::draw_match(r, &view);
             if let Some(home) = r.over.as_mut().and_then(|o| o.home.as_deref_mut()) {
-                home.render(&r.gpu, &view, size);
+                home.render_in(&r.gpu, &view, part);
             }
             crate::show(r, frame);
             return missed;
@@ -217,7 +284,7 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let now = Instant::now();
     let dt = (now - r.last_frame).as_secs_f32();
     r.last_frame = now;
-    let size = (r.config.width, r.config.height);
+    let [.., w, h] = theirs(r);
     if let Some(t) = r.table.as_mut().filter(|t| t.session.is_multiplayer()) {
         t.advance(dt * 1000.0);
     }
@@ -231,7 +298,7 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     drop_input(r);
     window::follow(r);
     let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return Vec::new() };
-    let acts = home.frame(dt.min(1.0), size);
+    let acts = home.frame(dt.min(1.0), (w, h));
     let done = home.is_done();
     // the client does what they ask for in the place where it knows them
     let menu = r.home.replace(*home);
@@ -250,5 +317,25 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
             Vec::new()
         }
         _ => close(r),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::split::rects;
+
+    #[test]
+    fn a_page_stays_in_the_part_of_whoever_asked() {
+        for size in [(1920, 1080), (1281, 721)] {
+            for part in rects(4, size.0, size.1).into_iter().chain(rects(2, size.0, size.1)) {
+                assert_eq!(area(share(part, size), size), part);
+            }
+        }
+        // the window became larger meanwhile
+        assert_eq!(area(share([960, 0, 960, 1080], (1920, 1080)), (3840, 2160)), [1920, 0, 1920, 2160]);
+        // and here it would be too small
+        assert_eq!(area(share([500, 0, 500, 700], (1000, 700)), (1000, 700)), [0, 0, 1000, 700]);
+        assert_eq!(area(WHOLE, (640, 360)), [0, 0, 640, 360]);
     }
 }

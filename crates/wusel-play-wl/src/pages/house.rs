@@ -176,6 +176,10 @@ fn buttons(ask: &Ask, id: Id, owner: u8, b: &Building) -> Node {
     }
     all.push(press("images/wui/stats/genstats_nrwares.png").act(Act::Open(Topic::Economy(b.flag))).tip(ask.t("Configure this building’s economy")));
     all.push(ask.goto(b.at, "Center view on this"));
+    if let Some(words) = &ask.options.chains {
+        let act = Act::Chains(Some(b.meant()));
+        all.push(press("images/wui/stats/menu_tab_wares_production.png").act(act).tip(words.clone()).called("chains"));
+    }
     all.push(press("images/ui_basic/menu_help.png").act(Act::Subject(Subject::Building(b.meant()))).tip(ask.t("Help")));
     row(0.0, all).wide()
 }

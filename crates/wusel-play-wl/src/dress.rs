@@ -18,7 +18,7 @@ use wusel_view_s2::view::View;
 use wusel_view_wl::Eyes;
 use wusel_view_wl::pictures::Index;
 use wusel_view_wl::second::stage::FIRST_TRIBE;
-use wusel_view_wl::second::{OwnLook, Stage, Tables};
+use wusel_view_wl::second::{MapLook, OwnLook, Stage, Tables};
 use wusel_wl::State;
 
 /// The number of Widelands' own look among those of a match.
@@ -94,8 +94,12 @@ pub(crate) struct Closet {
 }
 
 impl Closet {
-    pub fn new(format: wgpu::TextureFormat, files: Arc<Files>, index: Arc<Index>, folders: Folders, state: &State) -> Self {
-        let tables = Arc::new(Tables::new(&state.data));
+    pub fn new(format: wgpu::TextureFormat, files: Arc<Files>, index: Arc<Index>, folders: Folders, map: Option<MapLook>, state: &State) -> Self {
+        let mut tables = Tables::new(&state.data);
+        if let Some(map) = map.filter(|m| m.triangles.len() == state.ground.size.count()) {
+            tables = tables.on_map(map, &state.data);
+        }
+        let tables = Arc::new(tables);
         let landscape = tables.landscape(state);
         let own = Arc::new(OwnLook::new(files, index));
         // (player 1 is the first one)

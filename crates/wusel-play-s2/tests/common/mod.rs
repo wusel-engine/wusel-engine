@@ -301,6 +301,14 @@ impl Desk {
         }
     }
 
+    /// While Shift, Ctrl or Alt is held.
+    pub fn key_with(&mut self, held: Key, key: Key) {
+        for (key, down) in [(held, true), (key, true), (key, false), (held, false)] {
+            self.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch: None, down, repeat: false });
+            self.frame();
+        }
+    }
+
     // --- Fingers ---
 
     pub fn finger(&mut self, finger: u64, phase: TouchPhase, (x, y): (f32, f32)) {

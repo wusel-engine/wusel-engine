@@ -139,6 +139,10 @@ pub struct Shared {
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
     pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
+    /// Dots for places to build, by step and width.
+    pub dots: RefCell<HashMap<(wusel_players::sites::Palette, usize, u32), Arc<Picture>>>,
+    /// Signs over houses.
+    pub signs: RefCell<HashMap<crate::signs::Key, Arc<Picture>>>,
 }
 
 pub struct Setup {
@@ -181,6 +185,8 @@ impl Shared {
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
+            dots: RefCell::default(),
+            signs: RefCell::default(),
         };
         shared.begin(state);
         shared
@@ -264,7 +270,7 @@ impl Shared {
     /// Looks at everybody once for all seats, after the state has changed.
     pub fn count(&mut self, state: &State) {
         self.crowd.gather(state);
-        self.census.take(state);
+        self.census.take(state, self.client.counters.is_some());
         for (desk, player) in self.desks.iter_mut().zip(&state.players) {
             desk.tally.update(state.now, &player.statistics.produced);
         }
