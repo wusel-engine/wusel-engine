@@ -161,7 +161,8 @@ fn memory(size: &str, language: &str) -> Result<(), Box<dyn Error>> {
         for n in 0..200 {
             d.frame();
             r.take_from(&gpu.device, &gpu.queue, &mut d.ui);
-            let list = d.ui.paint(d.now).list;
+            let mut list = List::default();
+            list.append(d.ui.paint(d.now).list);
             r.prepare(&gpu.device, &gpu.queue, (screen.w as u32, screen.h as u32), &list, d.ui.fonts());
             draw(&gpu, &r, &view);
             _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());

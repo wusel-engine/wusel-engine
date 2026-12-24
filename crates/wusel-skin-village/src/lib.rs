@@ -182,6 +182,13 @@ impl Skin for Village {
         }
     }
 
+    fn first(&self, page: &Page, room: &Room) -> Vec<String> {
+        // who walks behind the houses, and where those are
+        let scene = if &*page.kind == "start" { self.start() } else { return Vec::new() };
+        let near = scene.choose(room).map(|n| scene.layouts[n].near.clone());
+        near.into_iter().filter(|n| !n.is_empty()).chain(["village.walker".to_string()]).collect()
+    }
+
     fn go(&self, _from: &str, _to: &str) -> Go {
         Go::Fade
     }
