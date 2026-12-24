@@ -7,6 +7,7 @@ use crate::art::{Art, Pen, Rgb};
 use crate::ask::{clock, fill};
 use crate::node::{HIGH, LOW, MEDIUM};
 use crate::seat::{Around, Place};
+use wusel_s2::geometry::Pt;
 use wusel_view_wl::view;
 use wusel_wl::Id;
 use wusel_wl::building::Use;
@@ -93,6 +94,38 @@ pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
             if place.shown.status && let Some((text, color)) = status(a, id) {
                 center(&text, top, false, color);
             }
+        }
+    }
+}
+
+/// Everybody's number below what holds their land, as far as it can be seen: colours alone do
+/// not tell many players apart.
+pub fn numbers(place: &Place, a: Around, sees: impl Fn(Pt) -> bool, pen: &mut Pen) {
+    if place.eye.zoom < 0.3 || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
+        return;
+    }
+    let camera = place.eye.camera(place.k);
+    let window = view::window(&camera, place.area.size());
+    let px = 12.0 * place.k;
+    let high = Art::line_height(px);
+    for y in window.y..window.y + window.rows as i32 {
+        for x in window.x..window.x + window.columns as i32 {
+            let p = a.land.size.wrap(x, y);
+            let Some(id) = a.state.thing_at(p).map(|t| t.0) else { continue };
+            let Some(b) = a.state.as_building(id).filter(|b| b.at == p && sees(p)) else { continue };
+            if a.state.data.buildings[b.kind.index()].conquers() == 0 {
+                continue;
+            }
+            let owner = a.state.owner(id);
+            let Some(who) = usize::from(owner).checked_sub(1).and_then(|n| a.who.get(n)) else { continue };
+            let [x, y] = screen(place, &camera, a.land.place(x, y)).map(f32::round);
+            let (text, y) = (owner.to_string(), y + (8.0 * camera.zoom).round());
+            let wide = (pen.art.width(&text, px, true) + 6.0 * place.k).round();
+            let left = (x - wide / 2.0).round();
+            let ([r, g, b], edge) = (who.color, place.k.round().max(1.0));
+            pen.fill([left - edge, y - edge, wide + 2.0 * edge, high + 2.0 * edge], [0, 0, 0, 200]);
+            pen.fill([left, y, wide, high], [r, g, b, 255]);
+            pen.text(&text, [left + 3.0 * place.k, y], px, true, wusel_players::color::ink(who.color), false);
         }
     }
 }

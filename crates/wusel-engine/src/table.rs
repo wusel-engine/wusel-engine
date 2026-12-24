@@ -11,7 +11,7 @@ pub(crate) use wl::kept;
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
-use crate::options::on;
+use crate::options::{on, value};
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -24,6 +24,16 @@ use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_gpu::{Other, WorldView};
+
+/// When a player's number is to be seen beside the colour.
+pub(crate) fn numbers() -> wusel_players::Show {
+    use wusel_players::Show;
+    match value("player_numbers") {
+        0 => Show::Never,
+        1 => Show::Alike,
+        _ => Show::Always,
+    }
+}
 
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]

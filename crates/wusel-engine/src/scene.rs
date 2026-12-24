@@ -765,7 +765,7 @@ pub struct Scene {
     pub cursor: (f32, f32),
     /// Placement markers for the selected building: cell → level (1..8).
     markers: std::collections::HashMap<Pos, u8>,
-    marker_scan: (Option<Id>, u32, usize),
+    marker_scan: (Option<u16>, u32, usize),
     /// Way of the goods of the market place or port in the panel: (building,
     /// destination, tick block), cells.
     trade_route: ((u32, u32, u32), Vec<Pos>),
@@ -3078,6 +3078,45 @@ impl Scene {
         crate::fps::lap(5);
     }
 
+    /// Whether everybody's number is to be seen beside their colour.
+    fn numbered(&self) -> bool {
+        let g = self.session.game();
+        let playing = (0..g.players.len()).map(wusel_formats::gfx::player_color);
+        crate::table::numbers().now(playing)
+    }
+
+    /// Everybody's number below their towers and castles, as far as they can be seen: colours
+    /// alone do not tell many players apart.
+    fn tower_numbers(&mut self, gpu: &Gpu, w: u32, h: u32) {
+        if self.camera.zoom < 0.3 || !self.numbered() {
+            return;
+        }
+        let g = self.session.game();
+        let own = g.mil.towers.keys().filter_map(|id| g.entities.get(*id)).filter(|e| e.alive).map(|e| (e.pos, e.owner));
+        let guests = self.session.running().mixed().map(|m| m.towers()).unwrap_or_default();
+        let seen = |p: Pos| g.world.inside(p) && self.mil.fog.as_ref().map_or(0, |f| f.value(p)) < 3;
+        let place = |(p, owner): (Pos, u8)| {
+            let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
+            (to_screen(&self.camera, w, h, [at[0], at[1] + 12.0]), owner)
+        };
+        let inside = |([x, y], _): &([f32; 2], u8)| (0.0..w as f32).contains(x) && (0.0..h as f32).contains(y);
+        let all: Vec<_> = own.chain(guests).filter(|t| t.1 > 0 && seen(t.0)).map(place).filter(inside).collect();
+        let white = self.white(gpu);
+        for ([x, y], owner) in all {
+            // (black and white)
+            let color = wusel_formats::gfx::player_color(usize::from(owner) - 1);
+            let font = if wusel_players::color::ink(color) == [0; 3] { 8 } else { 6 };
+            let (text, high) = (owner.to_string(), crate::text::TextRenderer::line_height(font) + 2.0);
+            let wide = (self.ui.text.width(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &text, font) + 6.0).round();
+            let rect = [(x - wide / 2.0).round(), y.round(), wide, high];
+            let around = [rect[0] - 1.0, rect[1] - 1.0, wide + 2.0, high + 2.0];
+            self.ui_batch.push_rect(&white, around, [0, 0, 0, 200]);
+            self.ui_batch.push_rect(&white, rect, [color[0], color[1], color[2], 255]);
+            let align = crate::text::Align::Center;
+            self.ui.text.draw(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &mut self.ui_batch, &text, font, rect, align, true, false);
+        }
+    }
+
     /// Everything above the land: the game's interface, marks, messages.
     fn interface(&mut self, gpu: &Gpu, w: u32, h: u32) {
         self.ui.screen = (w, h);
@@ -3102,6 +3141,7 @@ impl Scene {
                 Some(view),
                 self.ui.minimap_mask,
                 &others.unwrap_or_default(),
+                self.numbered(),
             );
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
@@ -3117,6 +3157,7 @@ impl Scene {
                 }
             }
         }
+        self.tower_numbers(gpu, w, h);
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }

@@ -231,6 +231,11 @@ impl Shared {
         state.size() == self.size && people.eq(self.colors.iter().map(|c| c.people))
     }
 
+    /// Whether everybody's number is to be seen beside their colour.
+    pub fn numbers(&self) -> bool {
+        self.options.numbers.now(self.who.iter().map(|w| w.color))
+    }
+
     /// Another match: nothing of the last one stays.
     pub fn begin(&mut self, state: &State) {
         // Every player has a name, also one nobody told about.

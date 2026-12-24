@@ -55,7 +55,7 @@ impl Minis {
         self.list.borrow_mut().clear();
     }
 
-    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32)) -> Arc<Picture> {
+    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool) -> Arc<Picture> {
         let mut list = self.list.borrow_mut();
         let now = state.now;
         if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
@@ -81,6 +81,7 @@ impl Minis {
             settlers: show.settlers != ui::Dots::None,
             only_soldiers: show.settlers == ui::Dots::Soldiers,
             viewer: eyes.player.unwrap_or(wusel_view_s3::scene::NOBODY),
+            numbers,
         };
         let drawn = minimap::draw(&eyes.whole_map(state, crowd), options, size.0, size.1);
         let image = Arc::new(Picture {
@@ -136,6 +137,8 @@ pub struct Answers<'a> {
     /// Nothing: somebody who watches.
     pub player: Option<u8>,
     pub who: &'a [Who],
+    /// Everybody's number is to be seen beside their colour.
+    pub numbers: bool,
     /// Which looks show what is the player's.
     pub lent: Lent,
     pub counts: Option<&'a Counts>,
@@ -389,7 +392,7 @@ impl ui::Game for Answers<'_> {
         if width == 0 || height == 0 {
             return None;
         }
-        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height));
+        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);
         let part = |v: f32, all: u32| (v / all as f32).clamp(0.0, 1.0);
         let view = [part(x, width), part(y, height), part(x + w, width), part(y + h, height)];

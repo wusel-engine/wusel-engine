@@ -8,8 +8,10 @@
 //! is a byte in all stored states, orders and cells of the maps ([`MOST`]).
 
 pub mod color;
+mod numbers;
 mod set;
 
+pub use numbers::{Numbers, Show};
 pub use set::Players;
 
 /// How many players the byte can tell apart that holds their number. Settlers III, IV and

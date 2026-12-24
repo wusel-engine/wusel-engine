@@ -1092,7 +1092,10 @@ impl Table {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
         let place = &self.places[i];
-        let mut draws = place.ui.paint(&place.me.answers(a.shared, state));
+        let mut below = Painter::new(&a.shared.look, Size::Small);
+        overlay::numbers(place, a, &mut below);
+        let mut draws = below.out;
+        draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
         overlay::texts(place, a, self.banner.as_deref(), &mut above);

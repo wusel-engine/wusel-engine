@@ -83,6 +83,8 @@ pub(super) enum Local {
     VehView(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(Id),
+    /// The next eight players of a page, or those before.
+    Leaf { next: bool },
 }
 
 impl Extra {
@@ -189,8 +191,10 @@ struct Sel {
     stat_good: u8,
     land_mode: u8,
     war_mode: u8,
-    /// Players hidden in the statistics charts (bit per player).
-    stat_hidden: u8,
+    /// Players hidden in the statistics charts, from 0.
+    stat_hidden: wusel_players::Players,
+    /// Which eight players the statistics and the chat page list, see `Ui::leaf`.
+    leaf: usize,
     /// Statistics time range: 0 = 15 minutes, 1 = one hour, 2 = four hours.
     stat_range: u8,
     /// Statistics chart: y scale, cursor sample (15 = newest), rescale due.
@@ -870,6 +874,8 @@ impl Ui {
                     };
                 }
                 Some(Local::VehView(v)) => self.veh_view = v,
+                // (the page knows where it ends)
+                Some(Local::Leaf { next }) => self.sel.leaf = if next { self.sel.leaf + 1 } else { self.sel.leaf.saturating_sub(1) },
                 Some(Local::TradePick(id)) => {
                     self.trade_pick = if self.trade_pick == Some(id) {
                         None

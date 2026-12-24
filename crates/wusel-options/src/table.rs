@@ -137,6 +137,18 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    // (with the usual colours it begins at nine players)
+    local(
+        "player_numbers",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("alike", "opt-player-numbers-alike"),
+            ("always", "opt-player-numbers-always"),
+        ]),
+        [0, 1, 1],
+    ),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",

@@ -523,6 +523,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             1 => Military::Building,
             _ => Military::Attack,
         },
+        numbers: super::numbers(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

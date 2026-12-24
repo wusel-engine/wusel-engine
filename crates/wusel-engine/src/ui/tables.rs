@@ -282,20 +282,17 @@ pub const OPTION_CAPTIONS: &[(&str, &str)] = &[
     ("GUI_GRAPHICS_FILTERINGONOFF_TT", "GUI_ACP_GR_FILT"),
 ];
 
-/// Player colours for statistics bars: a little calmer than on the land.
-pub fn bar_color(player: usize) -> [u8; 3] {
-    const FIRST: [[u8; 3]; 8] = [
-        [230, 40, 30],
-        [40, 90, 230],
-        [40, 190, 50],
-        [235, 215, 40],
-        [170, 60, 200],
-        [240, 140, 30],
-        [40, 210, 210],
-        [235, 235, 235],
-    ];
-    FIRST.get(player).copied().unwrap_or_else(|| wusel_formats::gfx::player_color(player))
-}
+/// Player colours for statistics bars, those of the eight buttons on the page.
+pub const PLAYER_COLORS: [[u8; 3]; 8] = [
+    [230, 40, 30],
+    [40, 90, 230],
+    [40, 190, 50],
+    [235, 215, 40],
+    [170, 60, 200],
+    [240, 140, 30],
+    [40, 210, 210],
+    [235, 235, 235],
+];
 
 /// Strip one of `prefixes` and the `_TT` suffix from a tooltip name.
 pub fn abbr<'a>(name: &'a str, prefixes: &[&str]) -> Option<&'a str> {

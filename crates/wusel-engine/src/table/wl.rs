@@ -335,6 +335,7 @@ fn options() -> wl::Options {
             1 => Places::Touch,
             _ => Places::Always,
         },
+        numbers: super::numbers(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

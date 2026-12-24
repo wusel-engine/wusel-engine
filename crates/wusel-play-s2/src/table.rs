@@ -1306,6 +1306,7 @@ impl Table {
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());
         let window = view::window(place.land(a.shared), &camera, place.area.size());
+        overlay::numbers(place, a, &window, &mut below);
         overlay::buildings(place, a, &window, &mut below);
         let mut draws = below.out;
         let game = a.shared.answers(state, place.viewpoint(a.shared));

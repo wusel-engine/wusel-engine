@@ -434,6 +434,7 @@ fn options(treaties: bool) -> s3::Options {
         more_keys: on("more_keys"),
         site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
+        numbers: super::numbers(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

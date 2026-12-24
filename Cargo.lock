@@ -4676,6 +4676,7 @@ dependencies = [
  "wusel-play-s2",
  "wusel-play-s3",
  "wusel-play-wl",
+ "wusel-players",
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
@@ -5049,6 +5050,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",
+ "wusel-players",
  "wusel-s2",
  "wusel-ui-s2",
  "wusel-view-s2",
@@ -5069,6 +5071,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",
+ "wusel-players",
  "wusel-s3",
  "wusel-sound",
  "wusel-ui-s3",
@@ -5087,6 +5090,7 @@ dependencies = [
  "wusel-formats-wl",
  "wusel-gpu",
  "wusel-input",
+ "wusel-players",
  "wusel-s2",
  "wusel-view-wl",
  "wusel-wl",
@@ -5265,6 +5269,7 @@ dependencies = [
  "wusel-drawings",
  "wusel-formats-s2",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]
@@ -5279,6 +5284,7 @@ dependencies = [
  "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]

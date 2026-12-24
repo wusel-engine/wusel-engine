@@ -135,6 +135,8 @@ fn shared_or_personal() {
         "quick_orders",
         "road_preview",
         "building_places",
+        // the colours say the same
+        "player_numbers",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",
