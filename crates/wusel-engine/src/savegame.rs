@@ -347,7 +347,7 @@ pub fn question(path: &Path, m: &Match, saved: u64) -> Option<[String; 3]> {
     if lost <= SHORT {
         return None;
     }
-    let date = crate::replay::date(written.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
+    let date = crate::dates::moment(written.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
     let name = head_at(path).map(|h| h.map).filter(|n| !n.is_empty()).unwrap_or_else(|| display_name(path));
     let about = tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64);
     Some([tr!("game-load-ask"), about, tr!("game-load-keys")])

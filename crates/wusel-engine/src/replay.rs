@@ -713,7 +713,8 @@ fn part_of(path: &Path, (from, bytes): (u64, usize)) -> Result<Vec<u8>> {
 
 /// The speeds one can choose from: the last ones only alone and with the debug view.
 fn speeds(alone: bool) -> &'static [f32] {
-    if alone && crate::pace::beyond() { &SPEEDS } else { &SPEEDS[..USUAL] }
+    let all: &'static [f32] = &SPEEDS;
+    if alone && crate::pace::beyond() { all } else { &all[..USUAL] }
 }
 
 /// Who plays a seat when a game goes on from a replay.
