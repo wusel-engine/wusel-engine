@@ -13,7 +13,7 @@ use crate::look::*;
 use crate::scene::*;
 use crate::sprites::{Draw, Key, Ready, Sprites, ready};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use wusel_formats_s2::content::{Building, Nation};
+use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::palette::shades_of;
 use wusel_gpu::ahead::{Ahead, Patience, deadline};
 use wusel_gpu::{Camera, Gpu};
@@ -898,15 +898,13 @@ fn brightness(fog: Fog) -> u8 {
 
 /// What is left of a building in the memory of the player.
 fn remembered(info: &BuildingInfo) -> BuildingInfo {
-    let mut old = BuildingInfo::new(info.kind, info.nation);
-    old.stage = match info.stage {
+    let stage = match info.stage {
         Stage::Construction { frame, walls, .. } => {
             Stage::Construction { boards: 0, stones: 0, frame, walls }
         }
         stage => stage,
     };
-    debug_assert!(old.kind != Building::Mill || old.work.is_none());
-    old
+    BuildingInfo { own: info.own, stage, ..BuildingInfo::new(info.kind, info.nation) }
 }
 
 #[cfg(test)]
@@ -943,6 +941,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fog_keeps_what_house_it_is() {
+        let mut house = BuildingInfo::new(wusel_formats_s2::content::Building::Woodcutter, Nation::Romans);
+        house.own = Some(Own::Charburner);
+        house.staffed = true;
+        house.stage = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 40 };
+        let old = remembered(&house);
+        assert_eq!((old.kind, old.own, old.staffed), (house.kind, house.own, false));
+        assert_eq!(old.stage, Stage::Construction { boards: 0, stones: 0, frame: 100, walls: 40 });
     }
 
     #[test]
