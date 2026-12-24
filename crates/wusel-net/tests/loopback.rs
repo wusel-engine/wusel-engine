@@ -87,7 +87,7 @@ fn three_players_stay_in_sync_and_recover_from_desync() {
             });
         }
         if ms == 20_000 && !corrupted {
-            if let Some(g) = guests[0].game.as_mut().and_then(|g| g.s4_mut()) {
+            if let Some(g) = guests[0].game.as_mut().and_then(|g| g.get_mut().s4_mut()) {
                 g.rng.state ^= 0xdead_beef; // simulate a desync
                 corrupted = true;
             }

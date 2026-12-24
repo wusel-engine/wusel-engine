@@ -17,6 +17,7 @@ pub mod crew;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod live;
 pub mod load;
 pub mod mixed;
 pub mod options;
@@ -864,6 +865,11 @@ impl Match {
         if let Some(g) = self.s4_mut() {
             g.script.local_player = player;
         }
+    }
+
+    /// The player who was set last. Nothing without Settlers IV: only its scripts ask.
+    pub fn local_player(&self) -> Option<u8> {
+        self.s4().map(|g| g.script.local_player)
     }
 
     /// Hash of the whole state: equal on every machine.

@@ -21,6 +21,7 @@ use std::sync::Arc;
 use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
 use winit::keyboard::KeyCode;
+use wusel_match::live::Live;
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
 
@@ -59,19 +60,19 @@ pub fn recording() -> bool {
 
 /// The simulation a viewer runs.
 pub struct Sim {
-    pub game: Match,
+    pub game: Live,
     pub rules: Rulebook,
 }
 
 impl Sim {
     /// A simulation from a keyframe's state.
     pub fn from_state(state: &[u8], rules: Rulebook) -> Result<Sim> {
-        Ok(Sim { game: read_state(state, &rules)?, rules })
+        Ok(Sim { game: read_state(state, &rules)?.into(), rules })
     }
 
     /// Replace the state with a keyframe's.
     pub fn restore(&mut self, state: &[u8]) -> Result<()> {
-        self.game = read_state(state, &self.rules)?;
+        self.game = read_state(state, &self.rules)?.into();
         Ok(())
     }
 
@@ -81,13 +82,23 @@ impl Sim {
 
     /// One tick with a tick's recorded commands.
     pub fn step(&mut self, cmds: &[u8]) {
-        let cmds: Vec<(u8, Order)> = if cmds.is_empty() { Vec::new() } else { bincode::deserialize(cmds).unwrap_or_default() };
-        self.game.step(&cmds);
+        self.game.step(&orders_of(cmds));
+    }
+
+    /// If ticks take long, the next one is begun already, with a tick's recorded commands.
+    pub fn look_ahead(&mut self, cmds: Option<&[u8]>) {
+        if let Some(cmds) = cmds.filter(|_| self.game.is_slow()) {
+            self.game.begin(&orders_of(cmds));
+        }
     }
 
     pub fn checksum(&self) -> u64 {
         self.game.quick_hash()
     }
+}
+
+fn orders_of(cmds: &[u8]) -> Vec<(u8, Order)> {
+    if cmds.is_empty() { Vec::new() } else { bincode::deserialize(cmds).unwrap_or_default() }
 }
 
 fn read_state(state: &[u8], rules: &Rulebook) -> Result<Match> {
@@ -222,6 +233,10 @@ pub trait Source: Send {
     /// Run the next tick; false at the end (or when a live game has no
     /// tick yet).
     fn step(&mut self, sim: &mut Sim) -> Result<bool>;
+    /// The commands of the next tick, if there is one and they are known.
+    fn coming(&self) -> Option<&[u8]> {
+        None
+    }
     /// Go to `tick` (files).
     fn seek(&mut self, _sim: &mut Sim, _tick: u64) -> Result<()> {
         Ok(())
@@ -611,6 +626,10 @@ impl Source for FileReader {
         Ok(true)
     }
 
+    fn coming(&self) -> Option<&[u8]> {
+        (self.tick < self.end).then(|| self.commands.get(&(self.tick + 1)).map_or(&[][..], |c| &c[..]))
+    }
+
     fn seek(&mut self, sim: &mut Sim, tick: u64) -> Result<()> {
         let tick = tick.clamp(self.start, self.end);
         // from the keyframe at or before `tick`, unless we are already
@@ -830,6 +849,7 @@ impl Viewer {
                 break;
             }
         }
+        self.sim.look_ahead(self.src.coming());
     }
 
     /// Jump by `seconds` of game time (backwards too).
@@ -1054,7 +1074,7 @@ impl Viewer {
     pub fn resumed(&mut self) -> Result<Resumed> {
         anyhow::ensure!(!self.src.live(), "a live game cannot be played on");
         let seats = self.seats.clone().context("no seats chosen")?;
-        let mut game = self.sim.game.clone();
+        let mut game = Match::clone(&self.sim.game);
         let me = seats.iter().position(|&s| s == SeatChoice::Me).context("no seat for you")? as u8 + 1;
         let mut open = Vec::new();
         for (i, &c) in seats.iter().enumerate() {

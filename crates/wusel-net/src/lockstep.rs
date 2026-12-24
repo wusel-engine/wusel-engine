@@ -6,16 +6,19 @@ use crate::release::{Other, Release, Why};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
-use wusel_match::ai::Crew;
+use wusel_match::live::Live;
 use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::{No, Spots};
 use wusel_match::{Match, Order, Rulebook};
+use wusel_threads::pool::{self, Later};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Ticks between state-hash reports.
 pub const HASH_INTERVAL: u32 = 32;
+/// After so many ticks a hash is waited for: until then it is worked out in the background.
+const HASH_WAIT: u32 = 8;
 /// The host never runs more than this many ticks ahead of the slowest guest.
 pub const MAX_LEAD: u32 = 42;
 /// More bytes than any compressed game state has.
@@ -118,9 +121,8 @@ pub struct Host<T: Transport> {
     pub transport: T,
     /// What this program is.
     pub release: Release,
-    pub game: Match,
-    /// The computer players.
-    pub crew: Crew,
+    /// The match, and the computer players, which run here only.
+    pub game: Live,
     /// The first player at this machine.
     pub player: u8,
     /// Player number of each person at this machine (split screen; 0:
@@ -132,11 +134,15 @@ pub struct Host<T: Transport> {
     /// reconnects gets their own settlements back.
     seats: BTreeMap<String, Vec<u8>>,
     pending: Bundle,
+    /// Where in `pending` the orders belong that the computer players are thinking about.
+    thinking: usize,
     bundles: BTreeMap<u32, Bundle>,
     /// Next tick a bundle will be created for.
     next_bundle: u32,
     pub delay: u32,
-    hashes: BTreeMap<u32, (u64, Vec<(&'static str, u64)>)>,
+    hashes: BTreeMap<u32, Hashes>,
+    /// Those of this tick, in the making.
+    hashing: Option<(u32, Later<Hashes>)>,
     snapshot_id: u32,
     pub resyncs: u32,
     /// Guest hashes for ticks the host has not reached yet.
@@ -215,7 +221,7 @@ impl<T: Transport> Host<T> {
     /// Like [`Host::new`] with several people at this machine: the player
     /// number of each (0: watches).
     pub fn with_players(transport: T, game: impl Into<Match>, players: Vec<u8>, slots: Vec<u8>) -> Self {
-        let game = game.into();
+        let game = Live::from(game.into());
         let next = game.tick() + 1;
         Host {
             transport,
@@ -227,10 +233,12 @@ impl<T: Transport> Host<T> {
             free_slots: slots.into_iter().rev().collect(),
             seats: BTreeMap::new(),
             pending: Vec::new(),
+            thinking: 0,
             bundles: BTreeMap::new(),
             next_bundle: next,
             delay: MIN_DELAY,
             hashes: BTreeMap::new(),
+            hashing: None,
             snapshot_id: 0,
             resyncs: 0,
             pending_hashes: Vec::new(),
@@ -243,7 +251,6 @@ impl<T: Transport> Host<T> {
             paused: 0,
             name: "host".into(),
             identity: None,
-            crew: Crew::default(),
             last_desync: None,
             waiting_for_seats: false,
             last_step: Vec::new(),
@@ -275,7 +282,7 @@ impl<T: Transport> Host<T> {
     /// already scheduled by the old host are kept.
     pub fn from_guest(g: GuestSession<T>) -> Option<Self> {
         let roster = g.roster?;
-        let game = g.game?;
+        let game = g.game?.into_match();
         let next = g
             .bundles
             .keys()
@@ -769,7 +776,8 @@ impl<T: Transport> Host<T> {
 
     /// Compare guest hashes with ours once we have reached their tick.
     fn check_hashes(&mut self) {
-        let now = self.game.tick();
+        // (up to the last tick whose hashes are known)
+        let now = self.hashing.as_ref().map_or(self.game.tick(), |h| h.0 - 1);
         let (due, later): (Vec<_>, Vec<_>) =
             self.pending_hashes.drain(..).partition(|h| h.1 <= now);
         self.pending_hashes = later;
@@ -840,6 +848,10 @@ impl<T: Transport> Host<T> {
     /// Run one tick (call every 71 ms when `can_tick`).
     pub fn tick(&mut self) {
         self.packed = None;
+        // what the computer players have thought of since the last tick; it goes to everybody
+        let thought = self.game.orders();
+        self.pending.splice(self.thinking..self.thinking, thought);
+        self.thinking = 0;
         self.update_delay();
         let target = self.game.tick() + 1 + self.delay;
         while self.next_bundle <= target {
@@ -860,15 +872,22 @@ impl<T: Transport> Host<T> {
         let cmds = self.bundles.get(&t).cloned().unwrap_or_default();
         self.game.step(&cmds);
         self.last_step = cmds;
-        // the computer players run here only; their orders go to everybody
-        self.pending.extend(self.crew.think(&self.game));
-        if t % HASH_INTERVAL == 0 {
-            self.hashes
-                .insert(t, (self.game.state_hash(), self.game.part_hashes()));
+        self.thinking = self.pending.len();
+        self.game.think();
+        if let Some((of, made)) = self.hashing.take_if(|(of, made)| made.is_ready() || t >= *of + HASH_WAIT) {
+            self.hashes.insert(of, made.get());
             // keep a few seconds of history
-            let old = t.saturating_sub(HASH_INTERVAL * 32);
+            let old = of.saturating_sub(HASH_INTERVAL * 32);
             self.hashes.retain(|&k, _| k >= old);
             self.check_hashes();
+        }
+        if t % HASH_INTERVAL == 0 {
+            self.hashing = Some((t, hashes(&self.game)));
+        }
+        if self.game.is_slow()
+            && let Some(next) = self.bundles.get(&(t + 1))
+        {
+            self.game.begin(next);
         }
         let keep_from = t.saturating_sub(MAX_LEAD * 4);
         self.bundles.retain(|&k, _| k >= keep_from);
@@ -879,7 +898,9 @@ pub struct GuestSession<T: Transport> {
     pub transport: T,
     rules: Rulebook,
     pub host: PeerId,
-    pub game: Option<Match>,
+    pub game: Option<Live>,
+    /// The hashes of this tick, in the making; the host has to get them.
+    hashing: Option<(u32, Later<Hashes>)>,
     /// The first player at this machine.
     pub player: u8,
     /// Player number of each person at this machine (0: watches).
@@ -949,6 +970,7 @@ impl<T: Transport> GuestSession<T> {
             rules: rules.into(),
             host,
             game: None,
+            hashing: None,
             player: 0,
             players: Vec::new(),
             member: 0,
@@ -1136,7 +1158,9 @@ impl<T: Transport> GuestSession<T> {
                                     Ok(g) => {
                                         debug_assert_eq!(g.tick(), tick);
                                         self.bundles.retain(|&k, _| k > tick);
-                                        self.game = Some(g);
+                                        self.game = Some(Live::from(g));
+                                        // (nobody asks any more what was wrong)
+                                        self.hashing = None;
                                         self.resyncs += 1;
                                     }
                                     Err(e) => {
@@ -1184,6 +1208,10 @@ impl<T: Transport> GuestSession<T> {
         if let (Some(c), Some(setup)) = (&self.countdown, &mut self.lobby) {
             setup.starts.now = Some(c.left());
         }
+        if let Some(now) = self.game.as_ref().map(|g| g.tick()) {
+            self.tell_hashes(now);
+            self.look_ahead();
+        }
     }
 
     /// The host has sent something this release cannot read. If it is another one, that is why, and
@@ -1216,21 +1244,44 @@ impl<T: Transport> GuestSession<T> {
         };
         g.step(&cmds);
         self.last_step = cmds;
+        self.tell_hashes(t);
         if t % HASH_INTERVAL == 0 {
-            let hash = g.state_hash();
-            self.transport.send(
-                self.host,
-                true,
-                &encode(&Msg::Hash {
-                    tick: t,
-                    hash,
-                    parts: g.part_hashes().into_iter().map(|p| p.1).collect(),
-                }),
-            );
-        } else if t % 8 == 0 {
+            self.hashing = self.game.as_ref().map(|g| (t, hashes(g)));
+        }
+        if t % 8 == 0 {
             self.transport
                 .send(self.host, false, &encode(&Msg::Progress { tick: t }));
         }
+        self.look_ahead();
         true
     }
+
+    /// The host gets the hashes that are ready, at tick `now` at the latest `HASH_WAIT` after theirs.
+    fn tell_hashes(&mut self, now: u32) {
+        let ready = self.hashing.take_if(|(of, made)| made.is_ready() || now >= *of + HASH_WAIT);
+        if let Some((tick, made)) = ready {
+            let (hash, parts) = made.get();
+            let parts = parts.into_iter().map(|p| p.1).collect();
+            self.transport.send(self.host, true, &encode(&Msg::Hash { tick, hash, parts }));
+        }
+    }
+
+    /// A long tick is begun as soon as its orders are here.
+    fn look_ahead(&mut self) {
+        if let Some(g) = &mut self.game
+            && g.is_slow()
+            && let Some(next) = self.bundles.get(&(g.tick() + 1))
+        {
+            g.begin(next);
+        }
+    }
+}
+
+/// The hash of the whole state, and those of its parts with their names.
+type Hashes = (u64, Vec<(&'static str, u64)>);
+
+/// They go through the whole state, which takes longer than many a tick.
+fn hashes(game: &Live) -> Later<Hashes> {
+    let state = game.shared();
+    pool::later(move || (state.state_hash(), state.part_hashes()))
 }

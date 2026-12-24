@@ -131,8 +131,9 @@ pub struct Later<T> {
 pub fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Later<T> {
     let answer = Arc::new((Mutex::new(None), Condvar::new()));
     let to = answer.clone();
+    let here = HERE.get();
     let job: Job = Box::new(move || {
-        let made = catch_unwind(AssertUnwindSafe(work));
+        let made = catch_unwind(AssertUnwindSafe(|| with(here, work)));
         *lock(&to.0) = Some(made);
         to.1.notify_all();
     });
@@ -167,6 +168,12 @@ impl<T> Later<T> {
                 None => answer = self.answer.1.wait(answer).unwrap_or_else(PoisonError::into_inner),
             }
         }
+    }
+
+    /// Nothing, if no thread has begun with it: then it is not done at all.
+    pub fn if_begun(self) -> Option<Later<T>> {
+        let job = lock(&self.job).take();
+        job.is_none().then_some(self)
     }
 
     /// Nobody would have to wait for it.

@@ -24,6 +24,7 @@ use wusel_catalog::{MapEntry, What};
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_match::ai::{self, Computer, Crew};
+use wusel_match::live::Live;
 use wusel_match::{GameId, Match};
 
 /// Game minutes the thread plays, so that there is something to see.
@@ -111,8 +112,7 @@ enum Stage {
 }
 
 struct Other {
-    game: Match,
-    crew: Crew,
+    game: Live,
     land: Box<dyn Land>,
     /// Milliseconds since the last tick, and seconds since the last picture.
     acc: f32,
@@ -138,8 +138,9 @@ impl Other {
         self.acc = (self.acc + dt * 1000.0).min(4.0 * tick);
         while self.acc >= tick {
             self.acc -= tick;
-            let orders = self.crew.think(&self.game);
+            let orders = self.game.orders();
             self.game.step(&orders);
+            self.game.think();
         }
     }
 
@@ -434,7 +435,7 @@ fn load(gpu: &Gpu, format: TextureFormat, (on, window): (View, Option<(f32, f32)
     let Some(s4) = game.s4() else {
         let land = open_land(gpu, format, &game, 1)?;
         let places = choose(land.sights(&game))?;
-        let mut other = Other { game, crew: Crew::default(), land, acc: 0.0, dt: 0.0 };
+        let mut other = Other { game: game.into(), land, acc: 0.0, dt: 0.0 };
         tour(&places, &mut |center| {
             other.render(gpu, &view, on, center);
             other.go_on(0.4);

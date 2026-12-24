@@ -9,13 +9,3 @@ description = "What computer players have in common: ratings of places, searches
 serde = { version = "1", features = ["derive"] }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
-
-[dev-dependencies]
-bincode = "1"
-wusel-ai-s2 = { path = "../wusel-ai-s2" }
-wusel-ai-s3 = { path = "../wusel-ai-s3" }
-wusel-ai-wl = { path = "../wusel-ai-wl" }
-wusel-game = { path = "../wusel-game" }
-wusel-map = { path = "../wusel-map" }
-wusel-mapgen = { path = "../wusel-mapgen" }
-wusel-match = { path = "../wusel-match" }

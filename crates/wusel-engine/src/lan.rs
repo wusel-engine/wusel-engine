@@ -150,7 +150,7 @@ impl Online for Lan {
         let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: saved.game.games()[0], max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
         let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, Some(&id));
-        host.crew = saved.crew;
+        host.game.set_crew(saved.crew);
         host.name = name();
         log::info!("resuming {} as player {} (paused until everybody is back, or P)", path.display(), host.player);
         Ok((Session::Host(Box::new(host)), texture_set))

@@ -6,7 +6,9 @@ use super::common::{Crowd, crowd};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use wusel_match::ai::Crew;
+use wusel_match::live::Live;
 use wusel_match::{GameId, Match};
+use wusel_threads::pool;
 
 /// The time this thread has been at work: what else runs on the machine does not count (where the
 /// system tells, else the time of the clock). With `WUSEL_CLOCK` it is the time of the clock: right
@@ -107,24 +109,52 @@ pub fn parts(m: &Match, ticks: u32) -> Option<String> {
     Some(all.iter().take(6).map(|(n, d)| format!("{n} {:.2}", ms(**d, ticks))).collect::<Vec<_>>().join(", "))
 }
 
-/// `players` on land of `size` at the beginning and after playing for `seconds` of this machine.
-#[allow(dead_code)]
-pub fn early_and_late(game: GameId, players: usize, size: u16, seconds: u64, ticks: u32) -> Option<String> {
-    let crowd = crowd(game, players, size)?;
-    let (mut m, mut crew) = (crowd.begin(1), Crew::default());
-    let first = line(game, &mut m, &mut crew, ticks);
-    let begun = worked();
-    while worked() - begun < Duration::from_secs(seconds) {
-        for _ in 0..50 {
-            let orders = crew.think(&m);
+/// What the thread that draws still does when `threads` threads work on the match, and what copying
+/// and hashing the match takes.
+pub fn beside_the_picture(m: Match, crew: Crew, ticks: u32, threads: usize) -> String {
+    let (t, copy) = (worked(), m.clone());
+    let copied = worked() - t;
+    drop(copy);
+    let t = worked();
+    let _ = (m.state_hash(), m.part_hashes());
+    let hashed = worked() - t;
+    pool::with(threads, || {
+        let mut m = Live::new(m, crew);
+        m.think();
+        let wait = |ready: &dyn Fn() -> bool| {
+            while !ready() {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        };
+        let (mut all, mut worst, mut long) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+        for _ in 0..ticks {
+            let clock = Instant::now();
+            wait(&|| m.has_thought());
+            let t = worked();
+            let orders = m.orders();
+            m.begin(&orders);
+            let begun = worked() - t;
+            wait(&|| m.is_ready());
+            long += clock.elapsed();
+            let t = worked();
             m.step(&orders);
+            m.think();
+            let here = begun + (worked() - t);
+            all += here;
+            worst = worst.max(here);
         }
-    }
-    Some(format!("{first}\n{}", line(game, &mut m, &mut crew, ticks)))
+        format!(
+            "  with {threads} threads: {:.2} ms of a tick on the thread that draws (worst {:.1}), {:.1} ms by the clock; a copy {:.1} ms, all hashes {:.1} ms",
+            ms(all, ticks),
+            ms(worst, 1),
+            ms(long, ticks),
+            ms(copied, 1),
+            ms(hashed, 1),
+        )
+    })
 }
 
 /// `players` on land of `size`, after `warm_up` ticks.
-#[allow(dead_code)]
 pub fn row(game: GameId, players: usize, size: u16, warm_up: u32, ticks: u32, file: Option<&Path>) -> Option<String> {
     let crowd = crowd(game, players, size)?;
     let (mut m, mut crew) = warm(&crowd, warm_up, file);
@@ -132,5 +162,10 @@ pub fn row(game: GameId, players: usize, size: u16, warm_up: u32, ticks: u32, fi
     if let Some(parts) = parts(&m, ticks) {
         text.push_str(&format!("\n  (ms of each tick: {parts})"));
     }
+    if let Some(g) = m.s4_mut() {
+        g.prof = None;
+    }
+    let threads = std::env::var("WUSEL_TABLE_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
+    text.push_str(&format!("\n{}", beside_the_picture(m, crew, ticks, threads)));
     Some(text)
 }

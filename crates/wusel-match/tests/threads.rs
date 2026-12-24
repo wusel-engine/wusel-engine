@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The same match with one thread and with many: the same orders in every tick, the same state.
-//! Without a game's files its test is skipped.
+//! The same match played twice, with one thread and with many, there also with ticks begun in the
+//! background ([`Live`]): the same orders in every tick, the same state. Without a game's files its
+//! test is skipped.
 //!
 //! `WUSEL_LONG=<n>` plays that many times as long.
 
@@ -9,7 +10,8 @@ mod common;
 
 use common::crowd;
 use wusel_match::ai::Crew;
-use wusel_match::{GameId, Match};
+use wusel_match::live::Live;
+use wusel_match::{GameId, Order};
 use wusel_threads::pool;
 
 /// How many threads the second match has; it changes while it goes on, as people may do it.
@@ -18,30 +20,52 @@ const THREADS: [usize; 4] = [8, 2, 32, 5];
 fn compare(game: GameId, players: usize, size: u16, ticks: u32) {
     let Some(crowd) = crowd(game, players, size) else { return };
     let long = std::env::var("WUSEL_LONG").ok().and_then(|n| n.parse::<u32>().ok()).unwrap_or(1);
-    let mut one = (crowd.begin(11), Crew::default());
-    let mut many = (crowd.begin(11), Crew::default());
-    let mut orders = 0;
+    let (mut one, mut crew) = (crowd.begin(11), Crew::default());
+    let mut many = Live::from(crowd.begin(11));
+    many.think();
+    let mut count = 0;
     for tick in 0..ticks * long {
         let threads = THREADS[(tick / 200) as usize % THREADS.len()];
-        let a = pool::with(1, || turn(&mut one));
-        let b = pool::with(threads, || turn(&mut many));
-        assert_eq!(a, b, "{game:?}: the orders in tick {tick} with {threads} threads");
-        orders += a;
-        assert_eq!(one.0.quick_hash(), many.0.quick_hash(), "{game:?}: tick {tick} with {threads} threads");
+        let orders = pool::with(1, || {
+            let orders = crew.think(&one);
+            one.step(&orders);
+            orders
+        });
+        let same = pool::with(threads, || turn(&mut many, tick));
+        assert_eq!(orders, same, "{game:?}: the orders in tick {tick} with {threads} threads");
+        count += orders.len();
+        assert_eq!(one.quick_hash(), many.quick_hash(), "{game:?}: tick {tick} with {threads} threads");
         if tick % 250 == 249 {
-            assert_eq!(one.0.state_hash(), many.0.state_hash(), "{game:?}: tick {tick} with {threads} threads");
+            assert_eq!(one.state_hash(), many.state_hash(), "{game:?}: tick {tick} with {threads} threads");
         }
     }
-    assert_eq!(one.0.to_bytes(), many.0.to_bytes(), "{game:?}");
-    assert_eq!(one.1.to_bytes(), many.1.to_bytes(), "{game:?}: what the computer players have noted down");
-    println!("{game:?}: {players} players, {} ticks, {orders} orders", one.0.tick());
+    assert_eq!(one.to_bytes(), many.to_bytes(), "{game:?}");
+    assert_eq!(crew.think(&one), many.orders(), "{game:?}: the last orders");
+    assert_eq!(crew.to_bytes(), many.crew_memory(), "{game:?}: what the computer players have noted down");
+    println!("{game:?}: {players} players, {} ticks, {count} orders", one.tick());
 }
 
-/// One tick; how many orders there were. (What they are shows in the state.)
-fn turn((m, crew): &mut (Match, Crew)) -> usize {
-    let orders = crew.think(m);
+/// One tick, in every way that a match goes on.
+fn turn(m: &mut Live, tick: u32) -> Vec<(u8, Order)> {
+    let orders = m.orders();
+    match tick % 8 {
+        0 => {}
+        // somebody changes the match, or orders something else: it was begun for nothing
+        1 => {
+            m.begin(&orders);
+            m.get_mut();
+        }
+        2 => m.begin(&[]),
+        _ => m.begin(&orders),
+    }
+    // (somebody who saves the match keeps it for longer)
+    let kept = (tick % 8 == 4).then(|| (m.shared(), m.quick_hash()));
     m.step(&orders);
-    orders.len()
+    m.think();
+    if let Some((kept, hash)) = kept {
+        assert_eq!(kept.quick_hash(), hash, "nobody changes what is shown");
+    }
+    orders
 }
 
 #[test]

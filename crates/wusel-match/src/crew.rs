@@ -57,6 +57,11 @@ impl Crew {
         orders
     }
 
+    /// There is nobody to think, and nothing left to say.
+    pub fn is_idle(&self, m: &Match) -> bool {
+        self.seats.is_empty() && self.kept.orders.is_empty() && (1..=m.players()).all(|p| m.guest_computer(p).is_none())
+    }
+
     /// Everybody who should be here is, and nobody else.
     fn sit_down(&mut self, m: &Match) {
         let mut new = Vec::new();

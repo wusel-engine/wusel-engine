@@ -130,3 +130,22 @@ fn a_panic_in_the_background_comes_with_the_answer() {
         assert_eq!(later(|| 3).get(), 3);
     });
 }
+
+#[test]
+fn what_nobody_has_begun_is_not_done() {
+    let done = Arc::new(AtomicUsize::new(0));
+    let work = |done: &Arc<AtomicUsize>| {
+        let done = done.clone();
+        later(move || done.fetch_add(1, Ordering::Relaxed))
+    };
+    with(1, || assert!(work(&done).if_begun().is_none()));
+    assert_eq!(done.load(Ordering::Relaxed), 0);
+    with(2, || {
+        let one = work(&done);
+        while !one.is_ready() {
+            std::thread::yield_now();
+        }
+        assert_eq!(one.if_begun().map(Later::get), Some(0));
+    });
+    assert_eq!(done.load(Ordering::Relaxed), 1);
+}

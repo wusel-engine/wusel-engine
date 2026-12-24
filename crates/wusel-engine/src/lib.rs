@@ -2857,7 +2857,7 @@ pub fn run() -> Result<()> {
         // WUSEL_SAVE_AT=<seconds>:<file>: a savegame then (busy late-game saves
         // for frame-time checks on devices: `--load` it there)
         if let session::Session::Local { game: g, .. } = &mut session {
-            seat_computers(g);
+            seat_computers(g.get_mut());
         }
         let mut save_at = std::env::var("WUSEL_SAVE_AT").ok().and_then(|v| {
             let (t, f) = v.split_once(':')?;
