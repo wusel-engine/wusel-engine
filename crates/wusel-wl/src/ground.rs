@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use wusel_formats_wl::model::{Data, ResourceId, TerrainId, TerrainKind};
+use wusel_threads::pieces::Pieces;
 pub use wusel_s2::geometry::{Dir, Pt, Size};
 
 /// What a node allows: bits of [`Node::caps`]. The two lowest are a number,
@@ -93,7 +94,7 @@ pub fn step_time(slope: i32) -> i32 {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ground {
     pub size: Size,
-    nodes: Vec<Node>,
+    nodes: Pieces<Node, 64>,
     /// By terrain: bits.
     is: Vec<u8>,
     pub port_spaces: Vec<Pt>,
@@ -193,7 +194,7 @@ impl Ground {
             TerrainKind::Unwalkable => UNWALKABLE,
         };
         assert_eq!(nodes.len(), size.count());
-        Ground { size, nodes, is: data.terrains.iter().map(|t| is(&t.kind)).collect(), port_spaces: Vec::new(), steepest: steepest.max(1) }
+        Ground { size, nodes: nodes.into(), is: data.terrains.iter().map(|t| is(&t.kind)).collect(), port_spaces: Vec::new(), steepest: steepest.max(1) }
     }
 
     pub fn next(&self, p: Pt, dir: Dir) -> Pt {

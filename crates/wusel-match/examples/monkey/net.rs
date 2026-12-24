@@ -281,7 +281,7 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
                 saved += 1;
                 desyncs += host.desyncs;
                 let bytes = host.game.to_bytes();
-                let crew = host.crew.to_bytes();
+                let crew = host.game.crew_memory();
                 let roster = host.roster();
                 let game = Match::from_bytes(&bytes, book).map_err(|e| format!("CHECK the state cannot be read: {e}"))?;
                 if game.state_hash() != host.game.state_hash() {
@@ -301,7 +301,7 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
                 let end = peer(&me);
                 host_id = end.id;
                 host = Host::resume(end, game, &roster, Some(&me));
-                host.crew = wusel_match::ai::Crew::from_bytes(&crew);
+                host.game.set_crew(wusel_match::ai::Crew::from_bytes(&crew));
                 let keep = names.iter().filter(|n| **n != me).cloned().collect::<Vec<_>>();
                 others = keep.into_iter().map(|name| Machine { name, session: None, back_at: Some(now + rng.below(4_000) as u64) }).collect();
                 phase("in a network match");

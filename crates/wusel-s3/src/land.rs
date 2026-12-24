@@ -201,7 +201,7 @@ pub struct S3Ground {
     landscapes: Pieces<Landscape8>,
     flags: Pieces<u8>,
     /// How trodden a tile is.
-    trodden: Pieces<i8>,
+    trodden: Pieces<i8, 256>,
     /// Paths that may grow over.
     paths: Vec<Pos>,
     resources: Pieces<Resource8>,
@@ -213,7 +213,7 @@ pub struct S3Ground {
     next_island: i32,
     next_water: i32,
     owners: Pieces<u8>,
-    standing: Pieces<u32>,
+    standing: Pieces<u32, 256>,
     nature: Things<Nature>,
     /// When something changes: (time, order of planning).
     changes: BTreeMap<(u32, u32), (Key, Change)>,

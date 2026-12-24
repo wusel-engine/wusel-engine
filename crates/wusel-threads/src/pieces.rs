@@ -76,6 +76,14 @@ impl<T: Clone, const SIZE: usize> Pieces<T, SIZE> {
 }
 
 impl<T: Clone + PartialEq, const SIZE: usize> Pieces<T, SIZE> {
+    /// Like writing to it, but what is the same already stays shared.
+    #[inline]
+    pub fn set(&mut self, i: usize, item: T) {
+        if self[i] != item {
+            self[i] = item;
+        }
+    }
+
     /// Every item becomes what `join` makes of it and its partner in `other`. Of two that are the
     /// same it has to make the same.
     pub fn join(&mut self, other: &Self, join: impl Fn(&T, &T) -> T) {
@@ -293,6 +301,16 @@ mod tests {
         let at: *const u8 = &a[5 * SIZE];
         a[5 * SIZE + 4] = 7;
         assert_eq!(at, &a[5 * SIZE] as *const u8);
+    }
+
+    #[test]
+    fn what_is_the_same_stays_shared() {
+        let a: Pieces<u32, SIZE> = (0..3 * SIZE as u32).collect();
+        let mut b = a.clone();
+        b.set(5, 5);
+        assert_eq!(b.shared_with(&a), 3);
+        b.set(5, 6);
+        assert!(b.shared_with(&a) == 2 && b[5] == 6 && a[5] == 5);
     }
 
     #[test]

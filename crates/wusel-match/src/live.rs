@@ -31,15 +31,18 @@ pub struct Live {
     /// The computer players that this machine runs. (Whoever wants to read their thoughts may have
     /// to wait for them, also with a shared reference.)
     crew: Mutex<Thinkers>,
-    /// How long the longest of the last ticks took.
+    /// How long the longest of the last ticks took, without the copy.
     longest: Duration,
+    /// How long the longest of the last copies took.
+    copy: Duration,
     /// What the map's script has said and nobody has asked for yet.
     script_output: Vec<ScriptOutput>,
 }
 
 struct Next {
     orders: Vec<(u8, Order)>,
-    made: Later<(Arc<Match>, Duration)>,
+    /// With the time of the copy and that of the tick.
+    made: Later<(Arc<Match>, Duration, Duration)>,
 }
 
 /// What computer players order, with the player who does.
@@ -83,7 +86,7 @@ impl Deref for Live {
 impl Live {
     pub fn new(m: Match, crew: Crew) -> Live {
         let crew = Mutex::new(Thinkers { here: crew, ..Thinkers::default() });
-        Live { shown: Arc::new(m), next: None, crew, longest: Duration::ZERO, script_output: Vec::new() }
+        Live { shown: Arc::new(m), next: None, crew, longest: Duration::ZERO, copy: Duration::ZERO, script_output: Vec::new() }
     }
 
     /// The state that is shown, for somebody who wants to keep it while the match goes on.
@@ -118,14 +121,15 @@ impl Live {
     }
 
     /// Ticks take so long that they should be begun early ([`Live::begin`]), and there is another
-    /// core for it.
+    /// core for it. If the copy is what makes the match fall behind, there is none for a while.
     pub fn is_slow(&self) -> bool {
-        self.longest > LONG && pool::count() > 1
+        let too_dear = self.copy > self.longest && self.copy + self.longest > Duration::from_millis(self.tick_ms().into());
+        self.longest > LONG && pool::count() > 1 && !too_dear
     }
 
     /// How long before its time a tick should be begun to be ready then.
     pub fn lead(&self) -> Duration {
-        self.longest * 3 / 2
+        (self.longest + self.copy) * 3 / 2
     }
 
     /// Whether the next tick is in the making.
@@ -149,8 +153,9 @@ impl Live {
             let begun = Instant::now();
             let mut next = Match::clone(&shown);
             drop(shown);
+            let copied = begun.elapsed();
             next.step(&own);
-            (Arc::new(next), begun.elapsed())
+            (Arc::new(next), copied, begun.elapsed() - copied)
         });
         self.next = Some(Next { orders: orders.to_vec(), made });
     }
@@ -159,18 +164,18 @@ impl Live {
     pub fn step(&mut self, orders: &[(u8, Order)]) {
         // (what no thread has come to is done faster here, without the copy)
         let made = self.next.take().filter(|next| next.orders == orders).and_then(|next| next.made.if_begun());
-        let took = match made {
+        let (copy, took) = match made {
             Some(made) => {
-                let (made, took) = made.get();
+                let (made, copy, took) = made.get();
                 let old = std::mem::replace(&mut self.shown, made);
                 // (to throw a big match away takes time too)
                 drop(pool::later(move || drop(old)));
-                took
+                (copy, took)
             }
             None => {
                 let begun = Instant::now();
                 Arc::make_mut(&mut self.shown).step(orders);
-                begun.elapsed()
+                (Duration::ZERO, begun.elapsed())
             }
         };
         // Taken out at once: a copy would say it all again.
@@ -178,6 +183,7 @@ impl Live {
             self.script_output.append(&mut g.script.outbox);
         }
         self.longest = took.max(self.longest * 31 / 32);
+        self.copy = copy.max(self.copy * 127 / 128);
     }
 
     /// The computer players of this machine begin to think about the state that is shown.

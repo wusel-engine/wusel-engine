@@ -5,6 +5,8 @@
 use crate::grid::{DIRS, Pos, hex_ring};
 use crate::world::{World, flag, ground};
 use std::collections::VecDeque;
+use std::sync::Arc;
+use wusel_threads::pieces::Pieces;
 
 pub const SQUARE: i32 = 16;
 /// Tile ids below this are per-owner pseudo tiles of excluded cells: one for every number an
@@ -43,11 +45,12 @@ pub struct Tiling {
     /// Size of the map in squares.
     across: i32,
     down: i32,
-    pub tile_of: Vec<u32>,
-    pub tiles: Vec<Tile>,
+    pub tile_of: Pieces<u32, 256>,
+    /// Copies of the match share it until the land changes.
+    pub tiles: Arc<Vec<Tile>>,
     free: Vec<u32>,
     /// Tiles per square (for re-tiling one square).
-    by_square: Vec<Vec<u32>>,
+    by_square: Pieces<Vec<u32>, 64>,
 }
 
 /// Type of a cell, or None if excluded (it then belongs to the owner's pseudo tile).
@@ -73,16 +76,37 @@ fn cell_type(w: &World, p: Pos) -> Option<u32> {
     Some(t)
 }
 
+fn flood(
+    tiles: &mut [Tile],
+    start: u32,
+    value: u32,
+    ok: impl Fn(&Tile) -> bool,
+    field: impl Fn(&mut Tile) -> &mut u32,
+) {
+    let mut q = VecDeque::from([start]);
+    *field(&mut tiles[start as usize]) = value;
+    while let Some(t) = q.pop_front() {
+        for k in 0..tiles[t as usize].links.len() {
+            let n = tiles[t as usize].links[k];
+            let nt = &mut tiles[n as usize];
+            if nt.alive && *field(nt) == 0 && ok(nt) {
+                *field(nt) = value;
+                q.push_back(n);
+            }
+        }
+    }
+}
+
 impl Tiling {
     pub fn new(w: &World) -> Self {
         let (across, down) = w.squares(SQUARE);
         let mut t = Tiling {
             across,
             down,
-            tile_of: vec![0; w.cells()],
-            tiles: (0..FIRST_REAL).map(|_| Tile::default()).collect(),
+            tile_of: Pieces::of(0, w.cells()),
+            tiles: Arc::new((0..FIRST_REAL).map(|_| Tile::default()).collect()),
             free: Vec::new(),
-            by_square: vec![Vec::new(); (across * down) as usize],
+            by_square: Pieces::of(Vec::new(), (across * down) as usize),
         };
         for sy in 0..down {
             for sx in 0..across {
@@ -98,10 +122,10 @@ impl Tiling {
 
     fn alloc(&mut self) -> u32 {
         if let Some(id) = self.free.pop() {
-            self.tiles[id as usize] = Tile::default();
+            Arc::make_mut(&mut self.tiles)[id as usize] = Tile::default();
             id
         } else {
-            self.tiles.push(Tile::default());
+            Arc::make_mut(&mut self.tiles).push(Tile::default());
             (self.tiles.len() - 1) as u32
         }
     }
@@ -164,7 +188,7 @@ impl Tiling {
                         .find(|c| w.inside(*c) && members.contains(c))
                         .unwrap_or(members[0])
                 };
-                let t = &mut self.tiles[id as usize];
+                let t = &mut Arc::make_mut(&mut self.tiles)[id as usize];
                 *t = Tile {
                     ty,
                     size: members.len() as u32,
@@ -206,56 +230,37 @@ impl Tiling {
                 }
             }
         }
-        self.tiles[id as usize].links = links;
+        Arc::make_mut(&mut self.tiles)[id as usize].links = links;
     }
 
     /// Sectors (connectivity over shared class bits) and eco-sectors
     /// (connected tiles of the same owner > 0).
     pub fn recompute_components(&mut self) {
-        for t in &mut self.tiles {
+        let tiles = Arc::make_mut(&mut self.tiles);
+        for t in tiles.iter_mut() {
             t.sector = 0;
             t.eco = 0;
         }
         let (mut next_sector, mut next_eco) = (1u32, 1u32);
-        for start in FIRST_REAL..self.tiles.len() as u32 {
-            if !self.tiles[start as usize].alive {
+        for start in FIRST_REAL..tiles.len() as u32 {
+            if !tiles[start as usize].alive {
                 continue;
             }
-            if self.tiles[start as usize].sector == 0 {
-                let class = self.tiles[start as usize].ty & CLASSES;
-                self.flood(start, next_sector, |t| t.ty & class != 0, |t| &mut t.sector);
+            if tiles[start as usize].sector == 0 {
+                let class = tiles[start as usize].ty & CLASSES;
+                flood(tiles, start, next_sector, |t| t.ty & class != 0, |t| &mut t.sector);
                 next_sector += 1;
             }
-            let owner = self.tiles[start as usize].owner();
-            if owner > 0 && self.tiles[start as usize].eco == 0 {
-                self.flood(
+            let owner = tiles[start as usize].owner();
+            if owner > 0 && tiles[start as usize].eco == 0 {
+                flood(
+                    tiles,
                     start,
                     next_eco,
                     |t| t.owner() == owner && t.ty & CLASS_LAND != 0,
                     |t| &mut t.eco,
                 );
                 next_eco += 1;
-            }
-        }
-    }
-
-    fn flood(
-        &mut self,
-        start: u32,
-        value: u32,
-        ok: impl Fn(&Tile) -> bool,
-        field: impl Fn(&mut Tile) -> &mut u32,
-    ) {
-        let mut q = VecDeque::from([start]);
-        *field(&mut self.tiles[start as usize]) = value;
-        while let Some(t) = q.pop_front() {
-            for k in 0..self.tiles[t as usize].links.len() {
-                let n = self.tiles[t as usize].links[k];
-                let nt = &mut self.tiles[n as usize];
-                if nt.alive && *field(nt) == 0 && ok(nt) {
-                    *field(nt) = value;
-                    q.push_back(n);
-                }
             }
         }
     }
@@ -270,7 +275,7 @@ impl Tiling {
         for &(sx, sy) in &squares {
             let si = self.square_index(sx, sy);
             for id in std::mem::take(&mut self.by_square[si]) {
-                self.tiles[id as usize].alive = false;
+                Arc::make_mut(&mut self.tiles)[id as usize].alive = false;
                 self.free.push(id);
             }
             self.tile_square(w, sx, sy);
@@ -310,25 +315,29 @@ impl Tiling {
         let mut map = vec![0u32; self.tiles.len()];
         let mut tiles: Vec<Tile> = Vec::with_capacity(self.tiles.len());
         tiles.extend((0..FIRST_REAL).map(|_| Tile::default()));
-        for (si, sq) in self.by_square.iter_mut().enumerate() {
+        let old = Arc::make_mut(&mut self.tiles);
+        for si in 0..self.by_square.len() {
+            let sq = &self.by_square[si];
             let Some(&first) = sq.first() else { continue };
             let now = tiles.len() as u32;
-            for id in sq.iter_mut() {
-                let nid = tiles.len() as u32;
-                map[*id as usize] = nid;
-                tiles.push(std::mem::take(&mut self.tiles[*id as usize]));
-                *id = nid;
+            for &id in sq {
+                map[id as usize] = tiles.len() as u32;
+                tiles.push(std::mem::take(&mut old[id as usize]));
             }
             let (sx, sy) = (si as i32 % self.across, si as i32 / self.across);
             let anew = changed.binary_search(&(sx, sy)).is_ok();
             if !anew && first == now {
                 continue;
             }
+            self.by_square[si] = (now..tiles.len() as u32).collect();
             for y in sy * SQUARE..((sy + 1) * SQUARE).min(w.h) {
                 let row = w.idx(Pos::new(sx * SQUARE, y));
                 let long = SQUARE.min(w.w - sx * SQUARE) as usize;
-                for v in self.tile_of[row..row + long].iter_mut().filter(|v| **v >= FIRST_REAL) {
-                    *v = if anew { map[*v as usize] } else { *v - first + now };
+                for i in row..row + long {
+                    let v = self.tile_of[i];
+                    if v >= FIRST_REAL {
+                        self.tile_of[i] = if anew { map[v as usize] } else { v - first + now };
+                    }
                 }
             }
         }
@@ -337,7 +346,7 @@ impl Tiling {
                 *l = map[*l as usize];
             }
         }
-        self.tiles = tiles;
+        self.tiles = Arc::new(tiles);
         self.free.clear();
     }
 

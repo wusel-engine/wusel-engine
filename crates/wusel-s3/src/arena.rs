@@ -121,7 +121,7 @@ pub struct Key {
 /// Things that come and go often.
 #[derive(Clone, Debug)]
 pub struct Slots<T> {
-    items: Pieces<(u32, Option<T>)>,
+    items: Pieces<(u32, Option<T>), 32>,
     free: Vec<u32>,
 }
 wusel_layout::nameless!(Slots: Clone { items, free });
@@ -197,7 +197,7 @@ impl<T: Clone> IndexMut<Key> for Slots<T> {
 #[derive(Clone, Debug)]
 pub struct Things<T> {
     /// First thing of every tile.
-    first: Pieces<Option<Key>>,
+    first: Pieces<Option<Key>, 256>,
     things: Slots<Thing<T>>,
 }
 wusel_layout::nameless!(Things: Clone { first, things });

@@ -5194,6 +5194,7 @@ dependencies = [
  "wusel-layout",
  "wusel-players",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -5486,6 +5487,7 @@ dependencies = [
  "wusel-layout",
  "wusel-lua",
  "wusel-s2",
+ "wusel-threads",
 ]
 
 [[package]]

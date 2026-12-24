@@ -3,6 +3,7 @@
 use crate::entity::Id;
 use crate::grid::Pos;
 use wusel_formats::map::MapFile;
+use wusel_threads::pieces::Pieces;
 
 /// World flag bits.
 pub mod flag {
@@ -75,25 +76,25 @@ pub struct World {
     pub w: i32,
     pub h: i32,
     pub edge: Edge,
-    pub height: Vec<u8>,
-    pub ground: Vec<u8>,
+    pub height: Pieces<u8>,
+    pub ground: Pieces<u8>,
     /// Landscape byte 2: brightness (bits 0–3) and terrain flags.
-    pub shade: Vec<u8>,
-    pub flags: Vec<u8>,
+    pub shade: Pieces<u8>,
+    pub flags: Pieces<u8>,
     /// Moving entity standing on the cell (or building at its hotspot).
-    pub map_obj: Vec<Id>,
+    pub map_obj: Pieces<Id, 256>,
     /// Decoration object type on the cell (0 = none).
-    pub deco: Vec<u16>,
+    pub deco: Pieces<u16>,
     /// Stage of the cell's object (trees: 0..2 growing, 3 grown, 4+ felled).
-    pub deco_stage: Vec<u8>,
+    pub deco_stage: Pieces<u8>,
     /// Pile entity on the cell (0 = none).
-    pub pile: Vec<Id>,
+    pub pile: Pieces<Id, 256>,
     /// High nibble kind, low nibble amount.
-    pub resource: Vec<u8>,
+    pub resource: Pieces<u8>,
     /// Bits 0–2 move-cost class, bits 3–7 walk count.
-    pub walk: Vec<u8>,
+    pub walk: Pieces<u8, 256>,
     /// Owner: player from 1 on, 0 = nobody.
-    pub owner: Vec<u8>,
+    pub owner: Pieces<u8>,
     /// Bumped whenever ground types/heights change (renderer refresh).
     pub ground_version: u64,
     /// Cells whose ground changed since the ship water map last looked at
@@ -233,14 +234,14 @@ impl World {
             height: land.tiles.iter().map(|t| t.height).collect(),
             ground: land.tiles.iter().map(|t| t.terrain).collect(),
             shade: land.tiles.iter().map(|t| t.sub).collect(),
-            flags: vec![0; cells],
-            map_obj: vec![0; cells],
-            deco: vec![0; cells],
-            deco_stage: vec![3; cells],
-            pile: vec![0; cells],
-            resource: vec![0; cells],
-            walk: vec![cost::NORMAL; cells],
-            owner: vec![0; cells],
+            flags: Pieces::of(0, cells),
+            map_obj: Pieces::of(0, cells),
+            deco: Pieces::of(0, cells),
+            deco_stage: Pieces::of(3, cells),
+            pile: Pieces::of(0, cells),
+            resource: Pieces::of(0, cells),
+            walk: Pieces::of(cost::NORMAL, cells),
+            owner: Pieces::of(0, cells),
             ground_version: 0,
             ground_dirty: None,
             deco_version: 0,
@@ -339,17 +340,17 @@ pub(crate) mod tests {
             w,
             h,
             edge,
-            height: vec![0; n],
-            ground: vec![0; n],
-            shade: vec![0; n],
-            flags: vec![0; n],
-            map_obj: vec![0; n],
-            deco: vec![0; n],
-            deco_stage: vec![0; n],
-            pile: vec![0; n],
-            resource: vec![0; n],
-            walk: vec![0; n],
-            owner: vec![0; n],
+            height: Pieces::of(0, n),
+            ground: Pieces::of(0, n),
+            shade: Pieces::of(0, n),
+            flags: Pieces::of(0, n),
+            map_obj: Pieces::of(0, n),
+            deco: Pieces::of(0, n),
+            deco_stage: Pieces::of(0, n),
+            pile: Pieces::of(0, n),
+            resource: Pieces::of(0, n),
+            walk: Pieces::of(0, n),
+            owner: Pieces::of(0, n),
             ground_version: 0,
             ground_dirty: None,
             deco_version: 0,

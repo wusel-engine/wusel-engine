@@ -454,7 +454,7 @@ fn load(gpu: &Gpu, format: TextureFormat, (on, window): (View, Option<(f32, f32)
     })?;
     let (session, parts) = scene.into_parts()?;
     let Session::Local { game, .. } = session else { anyhow::bail!("not a local match") };
-    Ok(Ready { what: Made::Four(Box::new((*game, parts))), places })
+    Ok(Ready { what: Made::Four(Box::new((game.into_match(), parts))), places })
 }
 
 fn path(m: &MapEntry) -> Option<&Path> {
