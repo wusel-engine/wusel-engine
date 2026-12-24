@@ -107,7 +107,7 @@ pub(super) fn begins(pa: &PlayerAi) -> bool {
     FOUNDATION[..3].iter().any(|f| pa.census.built(f.0) < f.1)
 }
 
-fn is_scarce(pa: &PlayerAi) -> bool {
+pub(super) fn is_scarce(pa: &PlayerAi) -> bool {
     [good::BOARD, good::STONE].iter().any(|k| pa.census.stock(*k) < SCARCE)
 }
 
@@ -331,7 +331,7 @@ impl EcoAi {
             if !found {
                 self.no_place.push((btype, g.tick));
                 // more land may have what this land has not
-                if !self.tower_underway() {
+                if !self.tower_underway(pa) {
                     self.start_expansion(if btype == b::STONEMINE { 80 } else { -5 }, 0);
                 }
             }
@@ -355,7 +355,7 @@ impl EcoAi {
         let Some(&(btype, _)) = next else { return };
         if btype == bt::SMALL_TOWER {
             // these are for the border: that is what expansion does
-            if !self.tower_underway() {
+            if !self.tower_underway(pa) {
                 self.start_expansion(-5, 0);
             }
             return;

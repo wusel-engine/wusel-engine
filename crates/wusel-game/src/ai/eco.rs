@@ -1325,9 +1325,16 @@ impl EcoAi {
         self.entries.iter().any(|(_, e)| matches!(e, Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER)))
     }
 
-    /// Either of the two.
-    pub(super) fn tower_underway(&self) -> bool {
-        self.expansion_running() || self.tower_site()
+    /// Either of the two; with enough to build with there may be two towers at once.
+    pub(super) fn tower_underway(&self, pa: &PlayerAi) -> bool {
+        self.expansion_running() || self.enough_begun(pa)
+    }
+
+    /// So many towers of a sturdy computer player are planned or being built that the next one
+    /// waits.
+    fn enough_begun(&self, pa: &PlayerAi) -> bool {
+        let begun = self.entries.iter().filter(|(_, e)| matches!(e, Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER))).count();
+        begun >= if super::steer::is_scarce(pa) || super::steer::begins(pa) { 1 } else { 2 }
     }
 
     pub(super) fn start_expansion(&mut self, code: i32, requester: u32) {
@@ -1666,7 +1673,8 @@ impl EcoAi {
             }
             let now = g.tick;
             self.alert_blocked.retain(|b| b.1 > now);
-            if self.alert_blocked.iter().any(|b| b.0 == alert) {
+            // (nor is there any use in waiting for one that has no place)
+            if self.alert_blocked.iter().any(|b| b.0 == alert) || pa.sturdy(g) && self.count_all(pa, alert) == 0 && self.no_place.iter().any(|n| n.0 == alert) {
                 alert = 0;
             }
             if alert != self.alert {
@@ -2020,7 +2028,7 @@ impl EcoAi {
             }
             return (false, false);
         }
-        if self.tower_site() || self.enough_towers(pa) {
+        if self.enough_begun(pa) || self.enough_towers(pa) {
             return (true, false);
         }
         // these five it tries, and no others
