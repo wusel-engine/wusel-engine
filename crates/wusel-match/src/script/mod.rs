@@ -215,7 +215,7 @@ impl One {
             told: Default::default(),
             said: BTreeMap::new(),
         };
-        let mut one = One { lua, memory: Default::default(), own, natives: Vec::new() };
+        let mut one = One { lua, memory: Default::default(), own, natives: Vec::new(), steps: 0 };
         one.wake_up();
         one.lua.table_mut(text).set("__call".into(), one.natives[0].clone());
         for (i, n) in api::natives().iter().enumerate() {

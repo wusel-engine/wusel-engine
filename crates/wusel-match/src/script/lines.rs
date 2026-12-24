@@ -55,6 +55,7 @@ impl Scripts {
             }
         }
         for one in all.iter_mut() {
+            one.steps = 0;
             one.hear(&news, now);
             one.wake(now, &silent);
             if new_second {
@@ -78,7 +79,9 @@ impl Scripts {
                     }
                     break 'rounds;
                 }
-                used += all[i].run(m, shared, &mut common, now, most.min(left));
+                let more = all[i].run(m, shared, &mut common, now, most.min(left));
+                all[i].steps += more;
+                used += more;
             }
             shared.first = 0;
         }

@@ -66,6 +66,9 @@ pub struct One {
     /// The functions of [`super::api`] as Lua has them.
     #[serde(skip)]
     pub(super) natives: Vec<Value>,
+    /// What it did in the last tick.
+    #[serde(skip)]
+    pub(super) steps: u64,
 }
 
 /// Tables of Lua that belong to the interface.
@@ -361,6 +364,11 @@ pub enum Note {
 impl Scripts {
     pub fn all(&self) -> impl Iterator<Item = &Own> {
         self.all.iter().map(|s| &s.own)
+    }
+
+    /// The steps each script did in the last tick (none after loading).
+    pub fn steps(&self) -> impl Iterator<Item = u64> {
+        self.all.iter().map(|s| s.steps)
     }
 
     /// Steps of the last ticks beyond what there is for one: they are missing in the next ones.

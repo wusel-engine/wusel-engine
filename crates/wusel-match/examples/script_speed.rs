@@ -2,13 +2,15 @@
 
 //! How long scripts take at most: `script_speed [s3|s4] [size of the land]`.
 //! Eight modes and the script of the map do nothing but one thing all the time, so every tick
-//! uses all steps there are. Prints how long that takes here and on a weak phone.
+//! uses all steps there are. Prints how long that takes here and on a weak phone. Then what our own
+//! modes really need.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use std::time::Instant;
 use wusel_match::ai::Crew;
+use wusel_match::modes;
 use wusel_match::script::state::Kind;
 use wusel_match::script::lines::STEPS;
 use wusel_match::script::{MOST, Source, Start};
@@ -107,5 +109,20 @@ fn main() {
             size / 1024,
             if errors > 0 { format!(", {errors} errors") } else { String::new() },
         );
+    }
+    println!("our own modes, five minutes of a match:");
+    for found in modes::all(None) {
+        let Some(mut crowd) = common::crowd(game, 4, size) else { return };
+        crowd.setup.add_mode(found.mode.expect("one of ours"));
+        let (mut m, mut crew) = (crowd.begin(1), Crew::default());
+        let (mut all, mut most) = (0, 0);
+        let count = 300_000 / m.tick_ms();
+        for _ in 0..count {
+            let orders = crew.think(&m);
+            m.step(&orders);
+            let steps = m.scripts().map_or(0, |s| s.steps().sum());
+            (all, most) = (all + steps, most.max(steps));
+        }
+        println!("{:>18}: {} steps in a tick, at most {most}", found.id, all / u64::from(count));
     }
 }
