@@ -901,6 +901,7 @@ page-credit-widelands = 部族、世界和地图的读取程序来自他们。�
 page-credit-monosettlers = 它的电脑玩家在我们的引擎中玩《工人物语3》，我们的一些新地图也采用了它的造型方式。
 page-credit-settlers-ts = 作者 Thomas Zeugner。它为我们打开了工人物语4的文件。
 page-credit-settlers-united = 用修复、大厅和高清画面让工人物语3和4保持活力，我们的引擎也能显示这些画面。
+page-credit-players-wiki = 工人物语4的玩家们多年来的统计与计时；我们用他们的数据核对我们的规则。
 page-credit-freeserf = 让世人了解了初代工人物语的运作方式。
 page-credit-portmaster = 把游戏带到掌机上。
 page-credit-font = 你正在阅读的字体之一。

@@ -916,6 +916,7 @@ page-credit-widelands = От них пришло чтение её народо�
 page-credit-monosettlers = Его компьютерные игроки играют в The Settlers III в нашем движке, а некоторые из наших новых карт устроены так же, как у него.
 page-credit-settlers-ts = Автор: Thomas Zeugner. Этот проект открыл нам файлы Settlers IV.
 page-credit-settlers-united = Поддерживает жизнь в Settlers III и IV: исправления, лобби и HD-графика, которую умеет рисовать наш движок.
+page-credit-players-wiki = Игроки Settlers IV годами считали и измеряли; по их числам мы проверяем наши правила.
 page-credit-freeserf = Показал миру, как устроена первая Settlers.
 page-credit-portmaster = Переносит игры на портативные консоли.
 page-credit-font = Один из шрифтов, которые ты сейчас читаешь.
