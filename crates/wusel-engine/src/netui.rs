@@ -171,7 +171,8 @@ impl NetUi {
                 false,
             );
         }
-        if self.paused(session) {
+        // (the bar of the time lies there, and its buttons say so)
+        if self.paused(session) && !session.is_turning() {
             text.draw(
                 device,
                 queue,
