@@ -35,6 +35,7 @@ pub(super) struct Asked {
     game: Option<String>,
     language: &'static str,
     folk: &'static str,
+    guests: bool,
 }
 
 /// The people somebody played last.
@@ -48,9 +49,9 @@ fn lends(g: GameId) -> bool {
 }
 
 /// The original game whose menu it is: of the match it lies over, else the one chosen last, else
-/// the first that is here.
+/// the first that is here. The match of a guest looks like the game it is played in.
 fn original(over: Option<GameId>) -> Option<GameId> {
-    if over.is_some() {
+    if over.is_some() && !options::on("guests") {
         return over.filter(|g| lends(*g));
     }
     let kept = settings::get().original.and_then(|t| gather::game_of(&t));
@@ -67,8 +68,8 @@ impl Asked {
     /// Cheap enough for every picture.
     pub fn now() -> Asked {
         match options::value("menu") {
-            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()), folk: "" },
-            option => Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" } },
+            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()), folk: "", guests: options::on("guests") },
+            option => Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false },
         }
     }
 
