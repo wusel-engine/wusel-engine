@@ -170,6 +170,8 @@ mod tests {
         }
         for (tag, file) in [
             ("s4", "wusel-game/data/tribes/romans.txt"),
+            ("s4", "wusel-haul/src/lib.rs"),
+            ("s3", "wusel-haul/src/near.rs"),
             ("s4", "wusel-formats/src/gfx.rs"),
             ("s3", "wusel-s3/data/buildings-roman.txt"),
             ("s3", "wusel-formats-s3/data/movables.txt"),
