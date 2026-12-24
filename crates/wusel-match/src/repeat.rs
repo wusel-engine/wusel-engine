@@ -342,15 +342,15 @@ impl Setup {
     /// With everybody who plays now, once they have towns.
     ///
     /// Measured with 64 computer players after 15 to 20 minutes, on 1024 nodes a side (III, IV)
-    /// and 512 (others), for each player: 2.9 thousandths of a core in III and IV, 1.0 in II,
-    /// 0.3 in I. Towns go on growing, so about twice as much is reckoned with.
+    /// and 512 (others), for each player: 2.9 thousandths of a core in III and IV, 1.5 in
+    /// Widelands, 1.0 in II, 0.3 in I. Towns go on growing, so about twice as much is reckoned with.
     pub fn cost(&self) -> Cost {
         let players = self.players().len() as u64;
         // for a million nodes and for each player: thousandths of a core
         let (land, player) = match self.map.game {
             GameId::S1 => (4, 1),
             GameId::S2 => (4, 3),
-            GameId::Wl => (4, 4),
+            GameId::Wl => (4, 3),
             GameId::S3 | GameId::S4 => (4, 6),
         };
         let load = (self.repeat.nodes() * land / 1_000_000 + players * player) / 10;
