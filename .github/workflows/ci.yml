@@ -60,7 +60,7 @@ jobs:
             sleep 30
           done
           gh api "$RUNS/runs/${run%% *}/jobs?per_page=50" --jq '.jobs[] | "\(.name) \(.conclusion)"' | tee jobs
-          for j in build tests docs; do grep -qx "$j success" jobs || exit 0; done
+          for j in build tests; do grep -qx "$j success" jobs || exit 0; done
           echo good=yes >> "$GITHUB_OUTPUT"
 
   programs:
@@ -70,12 +70,26 @@ jobs:
     with:
       deep: ${{ github.event_name == 'schedule' }}
 
+  docs:
+    # the examples in the documentation (without optimization: they only have to compile and be right)
+    runs-on: ubuntu-24.04
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - run: >-
+          cargo test --doc --workspace --exclude wusel-engine-android --exclude wusel-warpzone-android
+          --config 'profile.dev.package."*".opt-level=0' --no-fail-fast
+
   linux:
     # the one word for all tests, wherever they ran
-    needs: [known, programs]
+    needs: [known, programs, docs]
     if: always()
     runs-on: ubuntu-latest
     steps:
+      - run: test "${{ needs.docs.result }}" = success
       - run: test "${{ needs.known.outputs.good }}" = yes || test "${{ needs.programs.result }}" = success
 
   windows:
