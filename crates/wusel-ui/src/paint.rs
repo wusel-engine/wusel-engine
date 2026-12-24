@@ -421,27 +421,27 @@ impl<'a> Painter<'a> {
     }
 
     fn picture(&mut self, pic: Pic, at: Rect, fit: Fit, radius: f32, tint: Color) {
-        let Some(&(w, h, since)) = self.art.known.get(&pic) else {
+        let Some(seen) = self.art.look(pic, self.now, 2.0 * self.th.quick) else {
             // its place is kept
-            self.art.want(pic);
             let c = faded(self.th.look(Plate::Groove).fill, 0.35);
             return self.out.fill(at, radius, c);
         };
-        let t = if self.th.quick > 0.0 { ((self.now - since) as f32 / (2.0 * self.th.quick)).clamp(0.0, 1.0) } else { 1.0 };
-        if t < 1.0 {
-            self.again = true;
+        self.again |= seen.moves();
+        let (w, h) = seen.size;
+        for (pic, t) in seen.of {
+            let tint = faded(tint, t);
+            let k = (at.w / w.max(1.0), at.h / h.max(1.0));
+            if fit == Fit::Whole {
+                let k = k.0.min(k.1);
+                let r = at.anchor(w * k, h * k, 0.5, 0.5).snapped();
+                self.out.picture(pic, r, radius, tint);
+                continue;
+            }
+            let k = k.0.max(k.1);
+            let (pw, ph) = ((at.w / (w * k)).min(1.0), (at.h / (h * k)).min(1.0));
+            let part = Rect::new((1.0 - pw) / 2.0, (1.0 - ph) / 2.0, pw, ph);
+            self.out.cmds.push(Cmd::Picture { pic, at, part, radius, tint });
         }
-        let tint = faded(tint, t);
-        let k = (at.w / w.max(1.0), at.h / h.max(1.0));
-        if fit == Fit::Whole {
-            let k = k.0.min(k.1);
-            let r = at.anchor(w * k, h * k, 0.5, 0.5).snapped();
-            return self.out.picture(pic, r, radius, tint);
-        }
-        let k = k.0.max(k.1);
-        let (pw, ph) = ((at.w / (w * k)).min(1.0), (at.h / (h * k)).min(1.0));
-        let part = Rect::new((1.0 - pw) / 2.0, (1.0 - ph) / 2.0, pw, ph);
-        self.out.cmds.push(Cmd::Picture { pic, at, part, radius, tint });
     }
 
     // ---- items ----

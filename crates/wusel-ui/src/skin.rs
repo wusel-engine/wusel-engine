@@ -24,6 +24,7 @@
 
 use crate::{
     draw::{List, Pic, State},
+    files::Bytes,
     geom::Rect,
     node::*,
     page::*,
@@ -115,6 +116,12 @@ pub trait Skin {
 
     /// Frames, signs and backgrounds by name.
     fn pictures(&self) -> Vec<(String, Image)> {
+        Vec::new()
+    }
+
+    /// Large pictures by name, as WebP files. Each is read in another thread
+    /// when a page shows it, and freed when none does; see [`crate::files`].
+    fn files(&self) -> Vec<(String, Bytes)> {
         Vec::new()
     }
 }
