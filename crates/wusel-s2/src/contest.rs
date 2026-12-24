@@ -11,7 +11,7 @@
 use crate::{Players, State};
 use crate::data::{Good, Job, SOLDIERS, Tool};
 use crate::settings::{Exploration, Objective};
-use crate::visibility::Fog;
+use crate::visibility::Sight;
 use serde::{Deserialize, Serialize};
 
 /// What is collected and who collects together.
@@ -146,9 +146,7 @@ impl State {
         self.win(winners);
         // Everybody may see how the others have lived.
         self.settings.exploration = Exploration::Disabled;
-        for fog in self.world.fog.iter_mut().flatten() {
-            *fog = Fog::Visible;
-        }
+        self.world.sight.iter_mut().for_each(Sight::see_everything);
     }
 }
 

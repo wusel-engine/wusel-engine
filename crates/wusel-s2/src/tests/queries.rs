@@ -17,7 +17,6 @@ use crate::object::Kind;
 use crate::path::{Finder, Traveller};
 use crate::queries::{Force, Wanted, WorkNear};
 use crate::settings::StartWares;
-use crate::visibility::Fog;
 
 fn stocked(w: u16, h: u16) -> (State, Pt, ObjId) {
     let (mut state, hq) = one_player(w, h);
@@ -417,7 +416,7 @@ fn whom_to_attack_and_how_strong_he_is() {
     let targets = |state: &State| state.attack_targets(&mut Finder::default(), 1).len();
     war.station(towers[1], 4, 1);
     assert!(targets(&war.state) > 0);
-    war.state.world.fog[1].fill(Fog::Unseen);
+    war.state.world.sight[1].forget_everything();
     assert_eq!(targets(&war.state), 0);
 }
 

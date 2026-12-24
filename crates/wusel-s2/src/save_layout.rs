@@ -46,6 +46,9 @@ pub fn upgrade(state: &mut crate::State, from: u32) {
         for id in warehouses {
             state.schedule_goods(id);
         }
+        // What the players know is kept in pieces.
+        let fog = std::mem::take(&mut state.world.fog);
+        state.world.sight = fog.iter().map(|nodes| crate::visibility::Sight::of(nodes)).collect();
     }
 }
 
@@ -132,6 +135,7 @@ mod tests {
             crate::statistics::Stat,
             crate::trade::Part,
             crate::visibility::Fog,
+            crate::visibility::Piece,
             crate::visibility::Seen,
             crate::wares::Next,
             crate::wares::WareState,

@@ -66,6 +66,7 @@ use wusel_ai::budget::Budget;
 use wusel_ai::chance::Chance;
 use wusel_ai::jobs::Jobs;
 use wusel_ai::ratings::Ratings;
+use wusel_ai::sparse::Sparse;
 use wusel_ai::s2::roads::RoadFinder;
 use wusel_ai::s2::walks::Walks;
 use wusel_ai::s2::worth::Worth;
@@ -248,7 +249,7 @@ pub struct Mind {
     pub(crate) ratings: Vec<Ratings>,
     pub(crate) reach: places::Reach,
     /// How many farms want each node for their fields.
-    pub(crate) farmed: Vec<u8>,
+    pub(crate) farmed: Sparse<u8>,
     pub(crate) known: Known,
     pub(crate) lessons: Vec<Lesson>,
 
@@ -308,7 +309,7 @@ impl Mind {
             must_expand: false,
             ratings: Worth::ALL.map(|w| Ratings::new(places, w.radius())).into(),
             reach: places::Reach::new(places),
-            farmed: vec![0; places],
+            farmed: Sparse::new(places),
             known: Known::default(),
             lessons: Vec::new(),
             finder: Finder::default(),
