@@ -1189,7 +1189,8 @@ impl Scene {
             .and_then(|m| m.file_stem())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.flow.info.title.clone());
-        match crate::replay::Recorder::start(self.session.running(), g.rules().multiplayer, self.texture_set, &map, &seats, stream) {
+        let network = self.session.is_multiplayer();
+        match crate::replay::Recorder::start(self.session.running(), network, self.texture_set, &map, &seats, stream) {
             Ok(r) => self.replay_rec = Some(r),
             Err(e) => log::warn!("no replay: {e:#}"),
         }

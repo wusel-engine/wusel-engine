@@ -127,9 +127,18 @@ pub struct Header {
     /// The rules it was played by (`wusel_net::release::Rules::word`); as `games`.
     #[serde(default)]
     pub rules: String,
+    /// Settlers IV has other values for some units in network games. A free play has them, too, so
+    /// `multiplayer` does not tell; `None`: an older release, where it does.
+    #[serde(default)]
+    pub network_values: Option<bool>,
 }
 
 impl Header {
+    /// Which of the two tables of Settlers IV it is played with.
+    pub fn network_values(&self) -> bool {
+        self.network_values.unwrap_or(self.multiplayer)
+    }
+
     /// Whether this release plays it the way it went: with the same rules; older recordings only
     /// with the same release.
     pub fn is_ours(&self) -> bool {
@@ -283,8 +292,8 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// Start recording `game` (at its current state). `stream`: also for
-    /// spectators (where the platform has them).
+    /// Start recording `game` (at its current state). `multiplayer`: with people at other machines.
+    /// `stream`: also for spectators (where the platform has them).
     pub fn start(game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo], stream: bool) -> Result<Recorder> {
         Self::start_with(&*store(), game, multiplayer, texture_set, map, seats, stream)
     }
@@ -304,6 +313,7 @@ impl Recorder {
             parent: NEXT_PARENT.lock().unwrap().take(),
             games: game.games(),
             rules: Rules::own().word(&game.games()).unwrap_or_default(),
+            network_values: game.s4().map(|g| g.rules().multiplayer),
         };
         let writer = store.create(header, game, stream)?;
         let path = writer.path().to_path_buf();
@@ -737,7 +747,7 @@ impl Viewer {
     pub fn with_source(mut src: Box<dyn Source>, header: &Header) -> Result<Viewer> {
         // matches of other games do without Settlers IV
         let book = match wusel_formats::install::find() {
-            Some(data) => Arc::new(Rules4::load(&data, header.multiplayer)?).into(),
+            Some(data) => Arc::new(Rules4::load(&data, header.network_values())?).into(),
             None => Rulebook::default(),
         };
         let sim = src.first(book)?;

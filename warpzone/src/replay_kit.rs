@@ -3,9 +3,11 @@
 //! host's recording streamed to the room's spectators.
 //!
 //! The file name carries what the viewer needs before the first keyframe:
-//! `<start>-<sp|mp><texture set>-<map>.wzreplay` (single player and network
-//! games load different rules). The header's `seed` holds the texture set
-//! too, for spectators, who get the stream without a file name. Each tick's
+//! `<start>-<kind><texture set>-<map>.wzreplay`. The kind tells whether people at
+//! several machines played (`mp`, `np`) or not (`sp`, `ap`), and which of the two tables of
+//! values Settlers IV was played with: that of network games (`mp`, `ap`) or the other
+//! one. The header's `seed` holds the texture set and the table, too, for spectators,
+//! who get the stream without a file name. Each tick's
 //! commands are one input on seat 0 (bincode `Vec<(player, Command)>`).
 
 use anyhow::{Context, Result};
@@ -72,16 +74,40 @@ fn slug(s: &str) -> String {
     if s.is_empty() { "game".into() } else { s }
 }
 
-/// What the file name says: (started, multiplayer, texture set, map).
-fn parse_name(path: &Path) -> Option<(i64, bool, u32, String)> {
+/// What the file name says.
+struct Name {
+    started: i64,
+    multiplayer: bool,
+    network_values: bool,
+    texture_set: u32,
+    map: String,
+}
+
+fn parse_name(path: &Path) -> Option<Name> {
     let stem = path.file_stem()?.to_str()?;
     let mut it = stem.splitn(3, '-');
     let started = it.next()?.parse().ok()?;
-    let kind = it.next()?;
-    let mp = kind.starts_with("mp");
-    let ts = kind.get(2..)?.parse().ok()?;
-    Some((started, mp, ts, it.next().unwrap_or("").to_string()))
+    let (kind, texture_set) = it.next()?.split_at_checked(2)?;
+    Some(Name {
+        started,
+        multiplayer: matches!(kind, "mp" | "np"),
+        network_values: matches!(kind, "mp" | "ap"),
+        texture_set: texture_set.parse().ok()?,
+        map: it.next().unwrap_or("").to_string(),
+    })
 }
+
+fn kind(multiplayer: bool, network_values: bool) -> &'static str {
+    match (multiplayer, network_values) {
+        (true, true) => "mp",
+        (true, false) => "np",
+        (false, true) => "ap",
+        (false, false) => "sp",
+    }
+}
+
+/// In the header's `seed` beside the texture set: played without the values of network games.
+const OWN_VALUES: u64 = 1 << 32;
 
 fn files() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir())
@@ -91,7 +117,7 @@ fn files() -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == warpzone_kit::replay::EXTENSION))
         .collect();
-    v.sort_by_key(|p| std::cmp::Reverse(parse_name(p).map_or(0, |n| n.0)));
+    v.sort_by_key(|p| std::cmp::Reverse(parse_name(p).map_or(0, |n| n.started)));
     v
 }
 
@@ -121,7 +147,7 @@ impl Store for KitStore {
             data_hash: None,
             lockfile: None,
             // what a spectator needs before the first keyframe
-            seed: h.texture_set as u64,
+            seed: h.texture_set as u64 | if h.network_values() { 0 } else { OWN_VALUES },
             tick_rate: TICK_RATE,
             started: h.started,
             seats: h
@@ -138,7 +164,7 @@ impl Store for KitStore {
             parent: h.parent.map(|p| ReplayParent { replay: p.id, tick: p.tick }),
             ..Default::default()
         };
-        let kind = if h.multiplayer { "mp" } else { "sp" };
+        let kind = kind(h.multiplayer, h.network_values());
         let mut path = dir.join(format!("{}-{kind}{}-{}.wzreplay", h.started, h.texture_set, slug(&h.map)));
         let mut n = 1;
         while path.exists() {
@@ -155,7 +181,7 @@ impl Store for KitStore {
         files()
             .into_iter()
             .filter_map(|path| {
-                let (started, multiplayer, _, map) = parse_name(&path)?;
+                let Name { started, multiplayer, map, .. } = parse_name(&path)?;
                 let r = ReplayReader::open(&path).ok()?;
                 let h = r.header();
                 let players = h.participants.iter().filter_map(|p| p.name.clone()).collect();
@@ -172,7 +198,7 @@ impl Store for KitStore {
     }
 
     fn open(&self, path: &Path) -> Result<(Header, Box<dyn Source>)> {
-        let (started, multiplayer, texture_set, map) = parse_name(path).context("not a replay of this game")?;
+        let Name { started, multiplayer, network_values, texture_set, map } = parse_name(path).context("not a replay of this game")?;
         let mut reader = ReplayReader::open(path).with_context(|| format!("opening {}", path.display()))?;
         let id = reader.id().ok();
         anyhow::ensure!(reader.header().game == GAME_ID, "not a replay of this game");
@@ -189,6 +215,7 @@ impl Store for KitStore {
             parent: h.parent.as_ref().map(|p| Parent { id: p.replay.clone(), tick: p.tick }),
             games: Vec::new(),
             rules: crate::release::rules_of(&h.game_version, &h.build),
+            network_values: Some(network_values),
         };
         Ok((header, Box::new(KitFile { player: ReplayPlayer::new(reader)?, id })))
     }
@@ -411,7 +438,7 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
         if let Some(h) = live.rx.header() {
             let ours = wusel_engine::replay::is_ours(&h.game_version, &crate::release::rules_of(&h.game_version, &h.build));
             anyhow::ensure!(h.game == GAME_ID && ours, "{}", tr!("mp-other-version", version = h.game_version.as_str(), mine = env!("CARGO_PKG_VERSION")));
-            break h.seed as u32;
+            break h.seed;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -419,12 +446,14 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
         version: env!("CARGO_PKG_VERSION").into(),
         started: 0,
         multiplayer: true,
-        texture_set: if seed == 0 { 2 } else { seed },
+        // (0: the viewer takes the usual one)
+        texture_set: seed as u32,
         map,
         seats: Vec::new(),
         parent: None,
         games: Vec::new(),
         rules: String::new(),
+        network_values: Some(seed & OWN_VALUES == 0),
     };
     let v = wusel_engine::replay::Viewer::with_source(Box::new(live), &header)?;
     let ts = v.texture_set;
