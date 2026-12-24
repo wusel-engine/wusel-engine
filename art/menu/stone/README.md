@@ -9,7 +9,7 @@ no pictures from elsewhere, no textures from files. Own work, GPL-3.0-or-later o
 | `roman.py`, `viking.py`, `egyptian.py`, `mayan.py`, `trojan.py`, `asian.py` | one people each: materials, gate, hall, reliefs, the wall of the other pages. The ground plan is the same for all of them, so that every name lies at the same place |
 | `pieces.py` | puts together what is rendered: `blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]`. Kinds: `gate`, `hall`, `painted`, `room`, `sheet`, `cloths`, `crew`, `medals` |
 | `pack.py` | trims the finished pictures, writes the WebP files of the crate and a table of places: `python3 pack.py FOLDER TRIBE… medals` (Python with Pillow) |
-| `kin.py` | the plates and cloths of a people who cut their stones like the Romans: the Roman pictures in its own colours, without Blender: `python3 kin.py FOLDER egyptian mayan trojan asian` |
+| `kin.py` | plates, cloths and the room of a people who cut their stones like the Romans: the Roman pictures in its own colours, without Blender: `python3 kin.py FOLDER egyptian mayan trojan asian`. (`room` in the module of a people makes a room of its own.) |
 | `marks.py` | the signs on the stones (`marks.webp`), drawn without Blender |
 
 Settlers, ships and houses come from `art/people/` and `art/buildings/`.
