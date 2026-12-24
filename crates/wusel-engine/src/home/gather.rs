@@ -5,6 +5,7 @@
 
 use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
+use crate::signals;
 use crate::platform::RemoteSave;
 use crate::{replay, savegame, settings, spmenu, updater, whatsnew};
 use std::collections::HashMap;
@@ -169,7 +170,17 @@ pub fn options() -> Vec<Opt> {
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
         peoples: peoples(o),
     };
-    options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect()
+    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect();
+    // over a match: whose signals are to be seen
+    if let Some(n) = all.iter().position(|o| o.key == "signals") {
+        let of = |(i, name): (usize, String)| {
+            let key = format!("{}{i}", signals::SWITCH);
+            Opt { key, games: Vec::new(), presets: None, value: (!signals::is_muted(&name)).into(), ..all[n].clone() }
+        };
+        let more: Vec<Opt> = signals::people().into_iter().enumerate().map(of).collect();
+        all.splice(n + 1..n + 1, more);
+    }
+    all
 }
 
 pub fn preset(p: &options::Preset) -> Preset {

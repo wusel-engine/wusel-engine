@@ -3,7 +3,8 @@
 //! The left stick moves the pointer, A/B (or the triggers) are the left
 //! and right button, the right stick and the d-pad scroll the map (the menu's
 //! lists in the menu), the bumpers zoom, Start is Escape and Back toggles
-//! fullscreen. Everything becomes the same window events the mouse sends,
+//! fullscreen; in a match all this is what the player has not changed
+//! (`keys`). Everything becomes the same window events the mouse sends,
 //! like the touch input does (`touch.rs`), so the game handles one kind of
 //! input. Only the controller that was used last counts: on a Steam Deck
 //! Steam's virtual pad and the built-in one may both show up.
@@ -14,6 +15,12 @@
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use std::time::Instant;
 use crate::input::{PadButton, PadFamily};
+use crate::keys::{Hand, Keys};
+use crate::scene::hand::Mods;
+use wusel_input::action::{self, Context};
+use wusel_input::chord::{Dir, Input, Stick};
+use wusel_input::device::{Event, EventKind, PadAxis, PadButton as Pushed};
+use wusel_input::mapper::{Act, Mapper, Phase};
 use winit::dpi::PhysicalPosition;
 use winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 
@@ -21,6 +28,10 @@ use winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, Window
 pub enum Action {
     /// A mouse event, in window pixels.
     Event(WindowEvent),
+    /// In a match: what the mouse's button would do, down or up, and how it is meant.
+    Hand(MouseButton, bool, Mods),
+    /// In a match: something that is done once.
+    Do(action::Action),
     /// Scroll the view by screen pixels.
     Pan(f32, f32),
     Escape,
@@ -51,6 +62,144 @@ fn kit_button(b: Button) -> Option<PadButton> {
     })
 }
 
+/// The same with the d-pad and the sticks, as the player's choice of buttons names them.
+fn pushed(b: Button) -> Option<Pushed> {
+    Some(match b {
+        Button::South => Pushed::South,
+        Button::East => Pushed::East,
+        Button::West => Pushed::West,
+        Button::North => Pushed::North,
+        Button::LeftTrigger => Pushed::LeftBumper,
+        Button::RightTrigger => Pushed::RightBumper,
+        Button::LeftTrigger2 => Pushed::LeftTrigger,
+        Button::RightTrigger2 => Pushed::RightTrigger,
+        Button::LeftThumb => Pushed::LeftStick,
+        Button::RightThumb => Pushed::RightStick,
+        Button::Select => Pushed::View,
+        Button::Start => Pushed::Menu,
+        Button::Mode => Pushed::Guide,
+        Button::DPadUp => Pushed::Up,
+        Button::DPadDown => Pushed::Down,
+        Button::DPadLeft => Pushed::Left,
+        Button::DPadRight => Pushed::Right,
+        _ => return None,
+    })
+}
+
+/// A controller in a match, with what the player has bound to it.
+#[derive(Default)]
+struct Player {
+    mapper: Mapper,
+    acts: Vec<Act>,
+    /// Left x and y, right x and y; down is positive.
+    sticks: [f32; 4],
+}
+
+/// How far a d-pad pushes, compared with a stick.
+const DPAD: f32 = 0.6;
+/// Steps of the wheel in a second for a stick that zooms.
+const STICK_ZOOM: f32 = 6.0;
+
+impl Player {
+    fn event(&mut self, kind: EventKind, keys: &Keys, now: f64) {
+        self.mapper.set_contexts(&[Context::Global, Context::Match], &mut self.acts);
+        let device = wusel_input::device::KEYBOARD;
+        self.mapper.event(&Event { device, kind }, &keys.bindings, now, &mut self.acts);
+    }
+
+    fn button(&mut self, b: Button, down: bool, keys: &Keys, now: f64) {
+        if let Some(button) = pushed(b) {
+            self.event(EventKind::Pad { button, down }, keys, now);
+        }
+    }
+
+    /// The sticks are here now (up is positive).
+    fn sticks(&mut self, [lx, ly, rx, ry]: [f32; 4], keys: &Keys, now: f64) {
+        self.sticks = [lx, -ly, rx, -ry];
+        for (axis, value) in [PadAxis::LeftX, PadAxis::LeftY, PadAxis::RightX, PadAxis::RightY].into_iter().zip(self.sticks) {
+            self.event(EventKind::Axis { axis, value }, keys, now);
+        }
+        self.mapper.update(&keys.bindings, now, &mut self.acts);
+    }
+
+    /// How strongly something is held.
+    fn push(&self, a: action::Action) -> f32 {
+        let one = |input: Input| match input {
+            Input::Stick(stick, dir) => {
+                let x = if stick == Stick::Left { 0 } else { 2 };
+                match dir {
+                    Dir::Left => curve(-self.sticks[x]),
+                    Dir::Right => curve(self.sticks[x]),
+                    Dir::Up => curve(-self.sticks[x + 1]),
+                    Dir::Down => curve(self.sticks[x + 1]),
+                }
+                .max(0.0)
+            }
+            _ => DPAD,
+        };
+        self.mapper.sources(Context::Match, a).map(|s| one(s.0)).sum()
+    }
+
+    fn direction(&self, [up, down, left, right]: [action::Action; 4]) -> (f32, f32) {
+        (self.push(right) - self.push(left), self.push(down) - self.push(up))
+    }
+
+    /// Where the pointer is pushed to.
+    fn pointer(&self) -> (f32, f32) {
+        self.direction(wusel_input::mapper::POINTER)
+    }
+
+    /// What was done since the last time, `dt` seconds ago; `h`: the height of the view.
+    fn done(&mut self, keys: &Keys, h: f32, dt: f32, out: &mut Vec<Action>) {
+        use action::Action as A;
+        for act in std::mem::take(&mut self.acts) {
+            let down = act.phase == Phase::Down;
+            if let Some((hand, mods)) = keys.hand(act.action) {
+                let b = if hand == Hand::Select { MouseButton::Left } else { MouseButton::Right };
+                if matches!(act.phase, Phase::Down | Phase::Up) {
+                    out.push(Action::Hand(b, down, mods));
+                }
+                continue;
+            }
+            let of_stick = || self.mapper.sources(act.context, act.action).any(|s| matches!(s.0, Input::Stick(..)));
+            match act.action {
+                A::DragMap if matches!(act.phase, Phase::Down | Phase::Up) => {
+                    out.push(Action::Hand(MouseButton::Middle, down, Mods::default()));
+                }
+                _ if !down => {}
+                A::ScrollUp | A::ScrollDown | A::ScrollLeft | A::ScrollRight => {}
+                A::PointerUp | A::PointerDown | A::PointerLeft | A::PointerRight => {}
+                A::ZoomIn | A::ZoomOut if of_stick() => {}
+                A::ZoomIn => out.push(wheel(1.0)),
+                A::ZoomOut => out.push(wheel(-1.0)),
+                A::GameMenu => out.push(Action::Escape),
+                A::Fullscreen => out.push(Action::ToggleFullscreen),
+                other => out.push(Action::Do(other)),
+            }
+        }
+        let (x, y) = self.direction([A::ScrollUp, A::ScrollDown, A::ScrollLeft, A::ScrollRight]);
+        if x != 0.0 || y != 0.0 {
+            let speed = 1.2 * h * dt;
+            out.push(Action::Pan(x * speed, y * speed));
+        }
+        let of_sticks = |a| {
+            let stick = |s: &(Input, f32)| matches!(s.0, Input::Stick(..));
+            self.mapper.sources(Context::Match, a).filter(stick).map(|s| s.1).sum::<f32>()
+        };
+        let near = of_sticks(A::ZoomIn) - of_sticks(A::ZoomOut);
+        if near != 0.0 {
+            out.push(wheel(near * STICK_ZOOM * dt));
+        }
+    }
+}
+
+/// Of a split screen: one person's.
+struct Slot {
+    id: GamepadId,
+    pos: (f64, f64),
+    player: Player,
+}
+
 pub struct Pad {
     gilrs: Option<Gilrs>,
     active: Option<GamepadId>,
@@ -61,10 +210,13 @@ pub struct Pad {
     seen: (f64, f64),
     /// Leftover d-pad / menu scroll, so slow pushes still scroll.
     dpad: (i8, i8),
+    /// In a match that somebody has alone.
+    player: Player,
+    began: Instant,
     /// Split screen: the controller of each view (index = view), with its
-    /// pointer and d-pad. A view is taken by the controller the launcher's
+    /// pointer. A view is taken by the controller the launcher's
     /// party seated there (`wanted`), else by the next one first used.
-    slots: Vec<Option<(GamepadId, (f64, f64), (i8, i8))>>,
+    slots: Vec<Option<Slot>>,
     /// The device a launcher seated at each view (`platform::party`):
     /// `pad:<guid>#<n>`, `keyboard`, or none.
     wanted: Vec<Option<String>>,
@@ -163,15 +315,12 @@ fn dev() -> DeviceId {
 }
 
 fn button(b: MouseButton, down: bool) -> Action {
-    Action::Event(WindowEvent::MouseInput {
-        device_id: dev(),
-        state: if down {
-            ElementState::Pressed
-        } else {
-            ElementState::Released
-        },
-        button: b,
-    })
+    Action::Event(button_event(b, down))
+}
+
+pub fn button_event(button: MouseButton, down: bool) -> WindowEvent {
+    let state = if down { ElementState::Pressed } else { ElementState::Released };
+    WindowEvent::MouseInput { device_id: dev(), state, button }
 }
 
 fn wheel(lines: f32) -> Action {
@@ -204,6 +353,8 @@ impl Pad {
             pos: (0.0, 0.0),
             seen: (0.0, 0.0),
             dpad: (0, 0),
+            player: Player::default(),
+            began: Instant::now(),
             slots: Vec::new(),
             wanted: crate::platform::get().party().into_iter().map(|d| Some(d).filter(|d| !d.is_empty())).collect(),
             handed_out: Vec::new(),
@@ -229,8 +380,9 @@ impl Pad {
     /// Split screen: read every controller; each drives its own view
     /// (`sizes`: the views in pixels; pointer events are in view pixels).
     /// `others`: so many people more get a controller but read it themselves.
-    pub fn poll_split(&mut self, sizes: &[(u32, u32)], others: usize) -> Vec<(usize, Action)> {
+    pub fn poll_split(&mut self, sizes: &[(u32, u32)], others: usize, keys: &Keys) -> Vec<(usize, Action)> {
         let now = Instant::now();
+        let clock = (now - self.began).as_secs_f64();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
         let mut out = Vec::new();
@@ -239,11 +391,11 @@ impl Pad {
         };
         let people = sizes.len() + others;
         if self.slots.len() < people {
-            self.slots.resize(people, None);
+            self.slots.resize_with(people, || None);
         }
         while let Some(ev) = g.next_event() {
             let id = ev.id;
-            let known = self.slots.iter().position(|o| o.is_some_and(|o| o.0 == id));
+            let known = self.slots.iter().position(|o| o.as_ref().is_some_and(|o| o.id == id));
             match ev.event {
                 EventType::Connected | EventType::Disconnected => continue,
                 EventType::AxisChanged(_, v, _) if v.abs() < 0.3 && known.is_none() => continue,
@@ -264,7 +416,7 @@ impl Pad {
                     }
                     let size = sizes.get(v).copied().unwrap_or_default();
                     let centre = (size.0 as f64 / 2.0, size.1 as f64 / 2.0);
-                    self.slots[v] = Some((id, centre, (0, 0)));
+                    self.slots[v] = Some(Slot { id, pos: centre, player: Player::default() });
                     v
                 }
             };
@@ -277,39 +429,24 @@ impl Pad {
                 EventType::ButtonReleased(b, _) => (b, false),
                 _ => continue,
             };
-            let mut acts = Vec::new();
             let Some(s) = self.slots[slot].as_mut() else { continue };
-            button_actions(b, down, &mut s.2, &mut acts);
-            out.extend(acts.into_iter().map(|a| (slot, a)));
+            s.player.button(b, down, keys, clock);
         }
         for (slot, s) in self.slots.iter_mut().enumerate().take(sizes.len()) {
-            let Some((id, pos, dpad)) = s.as_mut() else { continue };
+            let Some(Slot { id, pos, player }) = s.as_mut() else { continue };
             let p = g.gamepad(*id);
             if !p.is_connected() {
                 continue;
             }
             let (w, h) = sizes[slot];
-            let (lx, ly) = (curve(p.value(Axis::LeftStickX)), -curve(p.value(Axis::LeftStickY)));
-            if lx != 0.0 || ly != 0.0 {
-                let speed = 1.25 * h.max(1) as f32 * dt;
-                pos.0 = (pos.0 + (lx * speed) as f64).clamp(0.0, w.saturating_sub(1) as f64);
-                pos.1 = (pos.1 + (ly * speed) as f64).clamp(0.0, h.saturating_sub(1) as f64);
-                out.push((
-                    slot,
-                    Action::Event(WindowEvent::CursorMoved {
-                        device_id: dev(),
-                        position: PhysicalPosition::new(pos.0, pos.1),
-                    }),
-                ));
+            player.sticks(axes(&p), keys, clock);
+            let mut acts = Vec::new();
+            let push = player.pointer();
+            if push != (0.0, 0.0) {
+                acts.push(moved(pos, push, (w, h), dt));
             }
-            let (rx, ry) = (
-                curve(p.value(Axis::RightStickX)) + dpad.0 as f32 * 0.6,
-                -curve(p.value(Axis::RightStickY)) + dpad.1 as f32 * 0.6,
-            );
-            if rx != 0.0 || ry != 0.0 {
-                let speed = 1.2 * h.max(1) as f32 * dt;
-                out.push((slot, Action::Pan(rx * speed, ry * speed)));
-            }
+            player.done(keys, h.max(1) as f32, dt, &mut acts);
+            out.extend(acts.into_iter().map(|a| (slot, a)));
         }
         out
     }
@@ -344,13 +481,16 @@ impl Pad {
     pub fn drop_input(&mut self) {
         self.last = Instant::now();
         self.dpad = (0, 0);
-        self.slots.iter_mut().flatten().for_each(|s| s.2 = (0, 0));
+        self.player = Player::default();
+        self.slots.iter_mut().flatten().for_each(|s| s.player = Player::default());
         while self.gilrs.as_mut().and_then(Gilrs::next_event).is_some() {}
     }
 
-    /// Read the controllers. `size` is the window in pixels.
-    pub fn poll(&mut self, size: (u32, u32)) -> Vec<Action> {
+    /// Read the controllers. `size` is the window in pixels, `keys` what they do in a
+    /// match, if there is one.
+    pub fn poll(&mut self, size: (u32, u32), keys: Option<&Keys>) -> Vec<Action> {
         let now = Instant::now();
+        let clock = (now - self.began).as_secs_f64();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
         let mut out = Vec::new();
@@ -379,50 +519,65 @@ impl Pad {
             if self.active != Some(id) {
                 self.active = Some(id);
                 self.dpad = (0, 0);
+                self.player = Player::default();
             }
             let (b, down) = match ev.event {
                 EventType::ButtonPressed(b, _) => (b, true),
                 EventType::ButtonReleased(b, _) => (b, false),
                 _ => continue,
             };
-            button_actions(b, down, &mut self.dpad, &mut out);
+            raw_actions(b, down, &mut out);
+            match keys {
+                Some(keys) => self.player.button(b, down, keys, clock),
+                None => button_actions(b, down, &mut self.dpad, &mut out),
+            }
         }
         let Some(id) = self.active else {
             return out;
         };
         let p = g.gamepad(id);
         let h = size.1.max(1) as f32;
-        // left stick: the pointer, a full push crosses the screen in ~0.8 s
-        let (lx, ly) = (
-            curve(p.value(Axis::LeftStickX)),
-            -curve(p.value(Axis::LeftStickY)),
-        );
-        if lx != 0.0 || ly != 0.0 {
-            let speed = 1.25 * h * dt;
-            let x = (self.pos.0 + (lx * speed) as f64).clamp(0.0, size.0.saturating_sub(1) as f64);
-            let y = (self.pos.1 + (ly * speed) as f64).clamp(0.0, size.1.saturating_sub(1) as f64);
-            self.pos = (x, y);
-            out.push(Action::Event(WindowEvent::CursorMoved {
-                device_id: dev(),
-                position: PhysicalPosition::new(x, y),
-            }));
+        let raw = axes(&p);
+        let Some(keys) = keys else {
+            self.player = Player::default();
+            let push = (curve(raw[0]), -curve(raw[1]));
+            if push != (0.0, 0.0) {
+                out.push(moved(&mut self.pos, push, size, dt));
+            }
+            // right stick and d-pad: scroll
+            let (rx, ry) = (curve(raw[2]) + f32::from(self.dpad.0) * DPAD, -curve(raw[3]) + f32::from(self.dpad.1) * DPAD);
+            if rx != 0.0 || ry != 0.0 {
+                let speed = 1.2 * h * dt;
+                out.push(Action::Pan(rx * speed, ry * speed));
+            }
+            return out;
+        };
+        self.dpad = (0, 0);
+        self.player.sticks(raw, keys, clock);
+        let push = self.player.pointer();
+        if push != (0.0, 0.0) {
+            out.push(moved(&mut self.pos, push, size, dt));
         }
-        // right stick and d-pad: scroll
-        let (rx, ry) = (
-            curve(p.value(Axis::RightStickX)) + self.dpad.0 as f32 * 0.6,
-            -curve(p.value(Axis::RightStickY)) + self.dpad.1 as f32 * 0.6,
-        );
-        if rx != 0.0 || ry != 0.0 {
-            let speed = 1.2 * h * dt;
-            out.push(Action::Pan(rx * speed, ry * speed));
-        }
+        self.player.done(keys, h, dt, &mut out);
         out
     }
 }
 
-/// What a button press or release does; the d-pad's held direction goes
-/// into `dpad` (it scrolls).
-fn button_actions(b: Button, down: bool, dpad: &mut (i8, i8), out: &mut Vec<Action>) {
+/// Left x and y, right x and y; up is positive.
+fn axes(p: &gilrs::Gamepad) -> [f32; 4] {
+    [Axis::LeftStickX, Axis::LeftStickY, Axis::RightStickX, Axis::RightStickY].map(|a| p.value(a))
+}
+
+/// The pointer goes on: a full push crosses the screen in ~0.8 s.
+fn moved(pos: &mut (f64, f64), (x, y): (f32, f32), size: (u32, u32), dt: f32) -> Action {
+    let speed = 1.25 * size.1.max(1) as f32 * dt;
+    pos.0 = (pos.0 + f64::from(x * speed)).clamp(0.0, f64::from(size.0.saturating_sub(1)));
+    pos.1 = (pos.1 + f64::from(y * speed)).clamp(0.0, f64::from(size.1.saturating_sub(1)));
+    Action::Event(WindowEvent::CursorMoved { device_id: dev(), position: PhysicalPosition::new(pos.0, pos.1) })
+}
+
+/// The button itself, for a menu over the game that knows what it is for.
+fn raw_actions(b: Button, down: bool, out: &mut Vec<Action>) {
     if let Some(k) = kit_button(b) {
         out.push(Action::Button(k, down));
     }
@@ -433,6 +588,11 @@ fn button_actions(b: Button, down: bool, dpad: &mut (i8, i8), out: &mut Vec<Acti
         Button::DPadRight if down => out.push(Action::NavX(1)),
         _ => {}
     }
+}
+
+/// What a button press or release does outside a match; the d-pad's held
+/// direction goes into `dpad` (it scrolls).
+fn button_actions(b: Button, down: bool, dpad: &mut (i8, i8), out: &mut Vec<Action>) {
     match b {
         Button::South | Button::RightTrigger2 => out.push(button(MouseButton::Left, down)),
         Button::East | Button::LeftTrigger2 => out.push(button(MouseButton::Right, down)),
