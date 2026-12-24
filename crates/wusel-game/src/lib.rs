@@ -39,6 +39,7 @@ pub mod sched;
 pub mod save_layout;
 pub mod script;
 pub mod script_api;
+pub mod shore;
 pub mod specialists;
 pub mod spells;
 pub mod squad;

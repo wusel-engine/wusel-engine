@@ -84,6 +84,7 @@ fn shared_or_personal() {
         "dark_tribe",
         "archers_retreat",
         "signs_stay",
+        "cheats",
         "blow_counts",
         "trade_both_ways",
         "first_fog",
@@ -140,6 +141,8 @@ fn shared_or_personal() {
         "game_speed",
         "split_screen",
         "frame_log",
+        "debug_view",
+        "no_world",
         "look_buildings",
         "look_settlers",
         "look_goods",
@@ -159,6 +162,7 @@ fn shared_or_personal() {
         "look_switch",
         "national_catapults",
         "smooth_pixels",
+        "sharpen",
         "free_zoom",
         "window_comfort",
         "quick_orders",
@@ -201,13 +205,14 @@ fn shared_or_personal() {
     }
 }
 
-/// Keys, words and values of the released versions. Never change a line here;
-/// what is new comes at the end.
+/// Keys, words and values of the released versions. Never change or remove a key or a word here;
+/// what is new comes at the end. (What a built-in preset holds may change on purpose: files and
+/// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
     let released = "resizable_window 0 1 1|fullscreen_key 0 1 1|hd_graphics 0 0 2 off small full|hd_ground 0 0 1 off map lava snow\
         |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
-        |settler_limit 0 0 0 original double quadruple|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
+        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
         let mut words = line.split_whitespace();
@@ -304,7 +309,7 @@ fn rules_of_a_match() {
     assert_eq!((value_in(&s4, "transport_plus"), value_in(&s4, "tool_ordering")), (1, 0));
     assert!(s4.iter().all(|(k, _)| find(k).is_some_and(|o| o.scope == Scope::Rule && o.games.contains(&Game::S4))));
     let odd = [("settler_limit".to_owned(), 99), ("from_the_future".to_owned(), 3)];
-    assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (2, 0));
+    assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (3, 0));
 }
 
 /// A choice of a people names it, and nothing else does.

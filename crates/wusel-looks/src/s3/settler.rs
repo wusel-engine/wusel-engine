@@ -7,10 +7,11 @@
 //! the feet slide a little, and a whole number keeps the gait unbroken from node to node.
 
 use super::building::standing;
-use super::{Paint, S3Look, SCALE, fade, lay, on_node, put_own};
+use super::{OURS, Paint, S3Look, SCALE, fade, lay, on_node, put_own};
 use crate::equals::{good_s3, job_s3};
 use crate::look::*;
 use crate::s3_for_s4::{self, drink, figures};
+use crate::s4::figure::Figure as Rower;
 use crate::s4::pictures::own_figure;
 use crate::s4::place::{self, Place};
 use crate::s4::play::walk_frame;
@@ -37,8 +38,6 @@ fn aslant(to: To) -> To {
 fn settler(job: Job, people: People) -> Option<Settler> {
     Some(match job {
         Job::Brewer | Job::Vintner => drink(people).1,
-        // The strongest of those with a lance.
-        Job::Officer => Settler::PikemanL3,
         _ => job_s3(job).thing()?,
     })
 }
@@ -46,10 +45,8 @@ fn settler(job: Job, people: People) -> Option<Settler> {
 /// Whom the people does not have, but we have drawn: his number, and the figure.
 fn figure(job: Job, people: People) -> Option<(u32, &'static Figure)> {
     let trade = match job {
-        Job::Hunter => Trade::Hunter,
-        Job::General => Trade::Leader,
         Job::CharBurner if people != People::Roman => Trade::Charburner,
-        _ => return None,
+        _ => job_s3(job).figure()?,
     };
     let tribe = figures::tribe(people);
     (0..).zip(ours::all()).find(|(_, p)| p.job == trade && p.tribe == tribe)
@@ -90,7 +87,7 @@ impl S3Look {
             Person::Worker(job) => job,
             Person::Carrier { .. } => Job::Helper,
             Person::Donkey => return self.donkey(what, people, to, out),
-            Person::Boat => return self.boat(what, people, to, at, out),
+            Person::Boat => return self.boat(what, people, at, out),
         };
         if let Some(who) = figure(job, people) {
             return self.figure(what, who, out);
@@ -258,7 +255,7 @@ impl S3Look {
         Some(())
     }
 
-    /// One of our own figures: hunters, leaders, charburners.
+    /// One of our own figures: hunters, officers, leaders, scouts, charburners.
     fn figure(
         &self,
         what: &SettlerInfo,
@@ -346,38 +343,32 @@ impl S3Look {
         Some(())
     }
 
-    /// Settlers III has no small boats: the hull of its ferry, much smaller, and a bearer.
-    fn boat(
-        &self,
-        what: &SettlerInfo,
-        people: People,
-        direction: To,
-        at: Moment,
-        out: &mut Parts,
-    ) -> Option<()> {
-        let rock = (at.time as f32 / 420.0 + at.x as f32).sin() * 0.7;
-        let place = Place { scale: BOAT, origin: [0.0, rock] };
-        let ferry = three::ShipInfo { kind: Settler::Ferry, people, direction, sailing: false };
-        self.sail(&ferry, &[ShipLayer::Hull], &place, out)?;
-        // Leans forward and back while rowing.
-        let progress = match what.pose {
-            Pose::Walk { cycle } => cycle.fract(),
-            _ => 0.0,
+    /// Settlers III has no small boats: our own, with the one who rows.
+    fn boat(&self, what: &SettlerInfo, people: People, at: Moment, out: &mut Parts) -> Option<()> {
+        let direction = what.direction as u32;
+        let rower = Rower::among(figures::tribe(people), Trade::Rower)?;
+        let boat = rower.strip(Move::Walk, direction)?;
+        let frame = match what.pose {
+            Pose::Walk { cycle } => walk_frame(cycle, boat.count),
+            _ => 0,
         };
-        let action = if progress > 0.0 { Action::Walking } else { Action::NoAction };
-        let rower = three::SettlerInfo { action, progress, ..standing(Settler::Bearer, people, direction) };
-        let mut parts = three::Parts::default();
-        self.source.original.settler(&rower, &mut parts);
-        parts.list.retain(|p| !p.shadow);
-        let seat = Place { scale: SCALE * 0.85, origin: [0.0, rock - 3.0] };
-        lay(&mut parts, &seat, Paint::None, out);
-        if let Some(good) = what.carrying {
-            let side = HANDS[what.direction as usize][0] * -0.9;
-            let mut ware = Parts::default();
-            self.put_ware(good, &Place { scale: 0.42, origin: [side, rock - 4.0] }, &mut ware);
-            out.list.extend(ware.list.into_iter().filter(|p| !p.shadow));
+        let rock = (at.time as f32 / 420.0 + at.x as f32).sin() * 0.7;
+        let place = Place { origin: [0.0, rock], ..on_node() };
+        put_own(boat.frame(frame), &place, out);
+        let Some(good) = what.carrying else { return Some(()) };
+        let ([ahead, high], [right, down]) = (LOAD[people as usize], AHEAD[direction as usize]);
+        let held =
+            Place { scale: place.scale * 0.72, origin: place.at(ahead * right, ahead * down - high) };
+        let mut ware = Parts::default();
+        self.put_ware(good, &held, &mut ware)?;
+        out.list.extend(ware.list.into_iter().filter(|p| !p.shadow));
+        // Whoever rows away from the viewer sits before the load.
+        if matches!(direction, 4 | 5) {
+            let person = rower.strip(Move::Over, direction)?.frame(frame);
+            out.scale = place.scale;
+            out.push(PictureId(person.id().0 | OURS)).at = place.origin;
         }
-        self.sail(&ferry, &[ShipLayer::Front], &place, out)
+        Some(())
     }
 
     pub(super) fn draw_ship(&self, what: &ShipInfo, at: Moment, out: &mut Parts) -> Option<()> {
@@ -437,8 +428,12 @@ fn bout(left: bool, act: Fight, part: f32) -> ([f32; 2], f32, Option<f32>) {
 /// Where hands are, by direction, in pixels of Settlers IV: its people are as large.
 const HANDS: [[f32; 2]; 6] =
     [[9.0, -13.0], [7.0, -10.0], [-7.0, -10.0], [-9.0, -13.0], [-6.0, -16.0], [6.0, -16.0]];
-/// Ships are drawn to their own scale; these fit waterways and harbours.
-const BOAT: f32 = 0.22;
+/// Where the load of a rowing boat lies, by people: pixels of its picture ahead of the boat's point, and above it.
+const LOAD: [[f32; 2]; 4] = [[13.0, 2.2], [5.0, 2.2], [6.0, 2.2], [5.0, 1.9]];
+/// One pixel towards the bow, by direction.
+const AHEAD: [[f32; 2]; 6] =
+    [[1.0, 0.0], [0.71, 0.47], [-0.71, 0.47], [-1.0, 0.0], [-0.71, -0.47], [0.71, -0.47]];
+/// Ships are drawn to their own scale; this one fits waterways and harbours.
 const SHIP: f32 = 0.42;
 
 #[cfg(test)]
@@ -456,10 +451,17 @@ mod tests {
                 }
             }
             // Five ranks, five pictures.
-            let ranks = [Job::Private, Job::PrivateFirstClass, Job::Sergeant, Job::Officer];
+            let ranks = [Job::Private, Job::PrivateFirstClass, Job::Sergeant];
             let mut kinds: Vec<_> = ranks.iter().filter_map(|&j| settler(j, people)).collect();
             kinds.dedup();
-            assert_eq!((kinds.len(), figure(Job::General, people).is_some()), (4, true));
+            assert_eq!(kinds.len(), 3);
+            let ours = [Job::Officer, Job::General].map(|j| figure(j, people).expect("drawn"));
+            assert!(ours[0].0 != ours[1].0 && ours.iter().all(|f| act(f.1, Move::Fight).is_some()));
+            let rower = Rower::among(figures::tribe(people), Trade::Rower).expect("drawn");
+            for direction in 0..6 {
+                let [boat, over] = [Move::Walk, Move::Over].map(|m| rower.strip(m, direction).unwrap());
+                assert_eq!(boat.count, over.count);
+            }
         }
     }
 

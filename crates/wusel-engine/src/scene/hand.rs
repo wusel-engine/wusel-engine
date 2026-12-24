@@ -298,9 +298,8 @@ impl Scene {
         if self.ui.window.choosing {
             self.choose_for_window(at);
         } else if let Some(id) = self.ui.work_area {
-            // (elsewhere the pointer stays as it is)
+            // (as in the original one click after the other moves it, until the right button)
             if let Some(at) = self.session.game().work_center(id, at) {
-                self.ui.work_area = None;
                 self.player_command(Command::SetWorkArea { id, at });
             }
         } else if let Some(id) = self.ui.trade_pick {
@@ -574,7 +573,13 @@ impl Scene {
                         more => more,
                     };
                 }
+                Some(Own::SkipMinute) => return done(self.skip_minute()),
                 Some(Own::Players) => return event(self.ui.show_players()),
+                Some(own @ (Own::PlayersBack | Own::PlayersNext)) => {
+                    if !self.ui.turn_leaf(own == Own::PlayersNext) {
+                        return Pressed::Nothing;
+                    }
+                }
                 Some(Own::Settings) if crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
                 // (a tutorial says itself what may be pressed)
                 Some(Own::Page(main, tab)) if !self.ui.script.tutorial_game => {

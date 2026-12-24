@@ -4,7 +4,7 @@
 //! WUSEL_DATA_S2=<folder> s2-ui --window NAME|all|list --shot out.png
 //!     [--size 1024x768] [--scale N] [--seat desk|couch] [--options vanilla|plus|all]
 //!     [--language en|de|fr] [--keys] [--page N] [--pointer X,Y]
-//!     [--type TEXT] [--split N] [--addons] [--nation romans|vikings|japanese|africans]
+//!     [--type TEXT] [--split N] [--players N] [--addons] [--nation romans|vikings|japanese|africans]
 //! ```
 //! Several names separated by commas open several windows. `all` writes one
 //! file for every window, with the window's name before the ending.
@@ -39,6 +39,8 @@ struct Args {
     typed: String,
     /// Shows this many views in a grid, each with the next window.
     split: u32,
+    /// The demo has four; more are computer players.
+    players: usize,
     /// Everything the addons bring.
     addons: bool,
     nation: Nation,
@@ -58,6 +60,7 @@ fn args() -> Result<Args> {
         pointer: None,
         typed: String::new(),
         split: 1,
+        players: 4,
         addons: false,
         nation: Nation::Romans,
     };
@@ -80,6 +83,7 @@ fn args() -> Result<Args> {
             "--type" => a.typed = v,
             "--split" => a.split = v.parse::<u32>()?.clamp(1, 12),
             "--page" => a.page = v.parse()?,
+            "--players" => a.players = v.parse()?,
             "--pointer" => a.pointer = pair(&v, ',').map(|(x, y)| Some((x as f32, y as f32)))?,
             "--nation" => {
                 let all = [
@@ -133,6 +137,7 @@ fn main() -> Result<()> {
     let mut renderer = Renderer::new(&gpu.device, format, Box::new(art));
     let mut demo = if a.addons { Demo::with_addons() } else { Demo::new() };
     demo.nation = a.nation;
+    demo.crowd(a.players);
 
     // One view for every picture, or several beside each other.
     let mut shots: Vec<(PathBuf, Vec<Vec<Window>>)> = Vec::new();

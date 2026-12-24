@@ -946,8 +946,8 @@ impl Home {
             return false;
         }
         self.shown = Some((setup.clone(), room.chat().len()));
-        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat) {
-            // (more people have come, and the land has grown)
+        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat || s.rules() != setup.rules()) {
+            // (more people have come, and the land has grown; or other tribes are to play)
             self.menu.forget_land();
         }
         let w = &mut self.menu.world;
@@ -1172,11 +1172,11 @@ pub fn progress() -> Progress {
     progress
 }
 
-/// The player won a mission.
-pub fn won(mission: &Mission, seconds: u32) {
+/// The player won a mission. `seconds`: only if the time counts, that is without cheats.
+pub fn won(mission: &Mission, seconds: Option<u32>) {
     let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs());
     let mut all = progress();
-    all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), Some(seconds)));
+    all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), seconds));
     if let Err(e) = all.save(&crate::platform::get().save_dir()) {
         log::warn!("campaign progress: {e}");
     }

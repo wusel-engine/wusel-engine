@@ -379,7 +379,7 @@ pub struct Tweaks {
     /// The transport pass starts every transport it can, not just one per
     /// good and eco-sector (the original's goods jam, coal above all).
     pub transport_plus: bool,
-    /// Settler limit: 0 the original's, 1 twice, 2 four times as high.
+    /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
     pub settler_limit: u8,
     /// Orders reach up to 2500 selected units instead of 100.
     pub big_selection: bool,
@@ -724,6 +724,7 @@ impl Game {
         if std::mem::take(&mut self.old_ground) {
             self.repair_objects();
         }
+        self.take_all_shores();
         self.rebuild_tiling();
         self.rebuild_animal_index();
     }
@@ -920,10 +921,12 @@ impl Game {
                         ids: vec![id],
                         to,
                     });
-                } else if let Some(s) = self.entities.settler_mut(id) {
+                } else if self.entities.settler(id).is_some() {
+                    self.sent_on(id);
+                    let s = self.entities.settler_mut(id).unwrap();
                     s.activity = Activity::GoTo { to, enter: false };
                     s.walker.go(to, crate::walk::wflag::CLOSE_ENOUGH);
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::Build { player, btype, at } => {

@@ -142,6 +142,13 @@ impl Header {
     }
 }
 
+/// How long so many ticks of a match with these rules (as in [`Header::rules`]) take at normal
+/// speed. Only Settlers IV alone has its own tick; an older release does not say what it played.
+pub fn seconds(ticks: u64, rules: &str) -> u64 {
+    let of_s4 = rules.rsplit_once('-').is_none_or(|(games, _)| games == "s4");
+    ticks * if of_s4 { u64::from(MS_PER_TICK) } else { 50 } / 1000
+}
+
 /// A file next to a replay says that it is never deleted to make room.
 fn keeper(replay: &Path) -> PathBuf {
     replay.with_extension("keep")
@@ -436,7 +443,7 @@ impl Store for FileStore {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
                 let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
-                let seconds = r.end.saturating_sub(r.start) * MS_PER_TICK as u64 / 1000;
+                let seconds = seconds(r.end.saturating_sub(r.start), &r.header.rules);
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
                 (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs })
             })
@@ -718,6 +725,8 @@ pub struct Viewer {
     pub ended: bool,
     /// Whose fog to show (0: the whole map).
     pub view: u8,
+    /// Without fog, with the panels of `view` ([`crate::look`]).
+    pub open: bool,
     pub texture_set: u32,
     pub map: String,
     /// Seats being chosen to play on from here (`resumed`).
@@ -748,6 +757,7 @@ impl Viewer {
             paused: false,
             ended: false,
             view: 0,
+            open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
             seats: None,
@@ -900,6 +910,13 @@ impl Viewer {
     /// screen is that of Settlers IV, with what the player sees by the rules of his own.)
     pub fn next_view(&mut self) {
         self.view = if self.view < self.players() { self.view + 1 } else { 0 };
+        self.open = false;
+    }
+
+    /// All of what a player has, without fog; `None`: with fog again.
+    pub fn look_at(&mut self, player: Option<u8>) {
+        self.view = player.unwrap_or(self.view);
+        self.open = player.is_some();
     }
 
     /// What can be pressed now.
@@ -1111,6 +1128,9 @@ mod tests {
         assert_eq!(slug("Rivers 2 × 2"), "Rivers-2x2");
         assert_eq!(clock(3725), "1:02:05");
         assert_eq!(clock(65), "1:05");
+        for (games, time) in [(vec![], 171), (vec![GameId::S4], 171), (vec![GameId::Wl], 120), (vec![GameId::S1], 120), (vec![GameId::S3], 120), (vec![GameId::S4, GameId::S2], 120)] {
+            assert_eq!(seconds(2415, &Rules::own().word(&games).unwrap_or_default()), time, "{games:?}");
+        }
         assert_eq!(date_in(1763550000, jiff::tz::TimeZone::UTC), "2025-11-19 11:00");
     }
 
@@ -1193,6 +1213,14 @@ mod tests {
         assert_eq!(got.len(), hashes.len());
         assert!(got == hashes, "playback differs");
         assert_eq!(v.desyncs(), 0);
+        // in a window, a second at normal speed is a second of the match
+        let (header, src) = store.open(&path).unwrap();
+        let mut session = crate::session::Session::Replay(Box::new(Viewer::with_source(src, &header).unwrap()));
+        let (mut part, mut ran) = (0.0, 0u32);
+        for _ in 0..60 {
+            session.advance_with(1000.0 / 60.0, &mut part, |_, _| ran += 1);
+        }
+        assert!(ran.abs_diff(1000 / session.running().tick_ms()) <= 1, "{ran} ticks in a second");
         // jumps land on the same states as the first run
         for back in [-10, -100, 30] {
             v.jump(back);

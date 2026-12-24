@@ -147,6 +147,7 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     /// To draw the picture of a seat again when something under its pointer is
     /// looked for.
     device: wgpu::Device,
@@ -205,6 +206,7 @@ impl Table {
             places: Vec::new(),
             input,
             renderer,
+            sharpen: Default::default(),
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
@@ -374,18 +376,25 @@ impl Table {
         std::mem::take(&mut self.input.devices)
     }
 
+    /// Everybody here sees the whole land without fog, whoever's pages they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.shared.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their pages and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) -> anyhow::Result<()> {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.shared.viewer((&self.device, &self.queue), state, seat.player)?;
+            let sees = seat.player.filter(|_| !self.shared.open);
+            let viewer = self.shared.viewer((&self.device, &self.queue), state, sees)?;
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.me.seat.player == seat.player);
             let mut place = match same {
                 Some(place) => place,
                 None => Place::new(&self.shared, state, seat.clone(), viewer, i),
             };
-            place.me.seat = seat;
+            (place.me.seat, place.me.viewer) = (seat, viewer);
             self.places.push(place);
         }
         let seats = &mut self.input.seats;
@@ -590,6 +599,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.shared.blind = on;
     }
 
     /// No sounds while the window is in the background.
@@ -1178,6 +1192,8 @@ impl Table {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.shared.options.sharpen);
         while !waiting.is_empty() {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1187,8 +1203,8 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
-                for &i in &round {
+                let mut pass = pass(&mut encoder, &land, load);
+                for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
                 }
@@ -1197,6 +1213,8 @@ impl Table {
             load = wgpu::LoadOp::Load;
             waiting = later;
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.
@@ -1222,7 +1240,9 @@ impl Table {
         // The signs of building sites are the scene's own.
         let own = (std::mem::take(&mut scene.marks.site_posts), std::mem::take(&mut scene.marks.site_signs));
         scene.marks = Marks { site_posts: own.0, site_signs: own.1, ..marks };
-        viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        if !self.shared.blind {
+            viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        }
         viewer.shows = Some(i);
     }
 
