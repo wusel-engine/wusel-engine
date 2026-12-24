@@ -4712,6 +4712,7 @@ dependencies = [
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
+ "wusel-skin-oak",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -4938,6 +4939,7 @@ dependencies = [
  "wusel-mapgen",
  "wusel-menu",
  "wusel-skin-living",
+ "wusel-skin-oak",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -5007,6 +5009,7 @@ dependencies = [
  "wusel-options",
  "wusel-share",
  "wusel-skin-living",
+ "wusel-skin-oak",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -5219,6 +5222,19 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-oak"
+version = "0.5.0"
+dependencies = [
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-skin-storybook",
  "wusel-ui",
 ]
 

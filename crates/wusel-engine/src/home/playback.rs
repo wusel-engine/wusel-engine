@@ -208,7 +208,8 @@ impl Playback {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
-        let list = self.ui.paint(self.clock).list.clone();
+        let mut list = self.ui.paint(self.clock).list.clone();
+        self.look.skin.alive(&mut list, self.clock, self.ui.calm);
         self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui);
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
         let mut enc = gpu.device.create_command_encoder(&Default::default());

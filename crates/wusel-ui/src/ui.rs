@@ -277,6 +277,8 @@ struct Seat {
     pointer: (f32, f32),
     /// The mark is visible.
     shown: bool,
+    /// Went on by a direction last, not with a pointer.
+    steps: bool,
     since: f64,
     press: Option<Press>,
     edit: Option<Edit>,
@@ -1499,6 +1501,7 @@ impl Ui {
 
     /// A direction from stick, d-pad or arrow keys.
     fn step(&mut self, seat: usize, dir: Dir, repeated: bool) {
+        self.seats[seat].steps = true;
         let Some(l) = self.layer_of(seat) else { return };
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
@@ -1863,6 +1866,7 @@ impl Ui {
     fn pointed(&mut self, seat: usize, x: f32, y: f32) {
         let before = self.seats[seat].pointer;
         self.seats[seat].pointer = (x, y);
+        self.seats[seat].steps = false;
         if self.pointers || self.pad_pointers {
             self.fresh = true;
         }
@@ -2363,6 +2367,11 @@ impl Ui {
         }
     }
 
+    /// This person goes from one thing to the next by stick, cross or keys, and does not point.
+    pub fn steps(&self, seat: usize) -> bool {
+        self.seats[seat].steps
+    }
+
     /// Button pictures for this person; `None`: none.
     pub fn show_hints(&mut self, seat: usize, set: Option<HintSet>) {
         if set.is_some() {
@@ -2832,6 +2841,11 @@ impl Ui {
     fn help_of(&self, l: usize) -> Rc<str> {
         let none: Rc<str> = "".into();
         let seat = if self.layer_of(self.last) == Some(l) { self.last } else { return none };
+        let who = &self.seats[seat];
+        if who.mode == Mode::Mouse && !who.shown && who.edit.is_none() {
+            // the pointer is at nothing: it would be about something that nobody sees
+            return none;
+        }
         let Some(s) = self.layers[l].memory.here[seat] else { return none };
         let t = &self.layers[l].tree;
         let Some(i) = t.find(s.id) else { return none };
