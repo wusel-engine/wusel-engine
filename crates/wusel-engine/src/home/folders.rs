@@ -82,7 +82,13 @@ pub enum Wanted {
     Files(Option<String>),
     /// The same with a folder.
     Shelf(Option<String>),
+    /// Where the program is to go (`setup.rs`).
+    Place { portable: bool },
 }
+
+/// In place of the tag of a game: the folder for the program.
+const INSTALLED: &str = "setup";
+const PORTABLE: &str = "setup-portable";
 
 /// What came of the system's window for folders.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -246,6 +252,7 @@ impl Home {
                 }
                 Wanted::Files(_) => (tr!("hand-files-title"), None),
                 Wanted::Shelf(_) => (tr!("hand-folder-title"), None),
+                Wanted::Place { .. } => (tr!("setup-folder-title"), None),
             };
             dialog(window, title, near, matches!(what, Wanted::Files(_))).map(Some)
         };
@@ -261,6 +268,7 @@ impl Home {
         match what {
             Wanted::Game(tag) => self.menu.type_folder(&mut self.ui, tag),
             Wanted::Shelf(_) => self.menu.type_folder(&mut self.ui, ""),
+            Wanted::Place { portable } => self.menu.type_folder(&mut self.ui, if *portable { PORTABLE } else { INSTALLED }),
             Wanted::Files(_) => self.error(&tr!("hand-no-window")),
         }
     }
@@ -274,6 +282,8 @@ impl Home {
             (Answer::Folder(folder), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(vec![folder], source, false),
             (Answer::Files(files), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(files, source, false),
             (Answer::Files(files), Wanted::Game(_)) => self.hand_over(files, None, false),
+            (Answer::Folder(folder), Wanted::Place { portable }) => self.setup_folder(&folder, portable),
+            (Answer::Files(_), Wanted::Place { .. }) => {}
             (Answer::Elsewhere, _) => self.error(&tr!("folder-elsewhere")),
             (Answer::Closed, _) => {}
             (Answer::Nothing, what) => self.no_window(&what),
@@ -283,6 +293,12 @@ impl Home {
     /// The folder of a game as text (`tag` empty: whatever is in it), or none:
     /// look for it again.
     pub(super) fn folder(&mut self, tag: &str, folder: &str) {
+        if [INSTALLED, PORTABLE].contains(&tag) {
+            if !folder.trim().is_empty() {
+                self.setup_folder(&typed(folder), tag == PORTABLE);
+            }
+            return;
+        }
         if !folder.trim().is_empty() {
             let folder = typed(folder);
             // (without a game it may be a folder with maps as well)

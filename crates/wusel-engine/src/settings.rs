@@ -551,6 +551,14 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
     }
 }
 
+/// What was changed in the settings of the setup goes into the file of the program it has installed.
+pub fn hand_on(to: &Path, before: &str, now: &str) {
+    let text = with_changes(&crate::paths::text_of(to), before, now, |_| false);
+    if let Err(e) = wusel_files::replace(to, text.as_bytes()) {
+        log::warn!("writing {}: {e}", to.display());
+    }
+}
+
 /// At start, if everything is beside the program: folders that move with it are written as seen from
 /// there. (They may come from the time before, or somebody has copied the files.)
 pub fn move_along() {

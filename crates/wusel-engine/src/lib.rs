@@ -17,6 +17,7 @@ pub mod audio;
 pub mod campaign;
 pub mod cheats;
 pub mod computers;
+mod console;
 pub mod crash;
 pub mod critters;
 pub mod cursor;
@@ -174,8 +175,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--host" => host = true,
             // (paths.rs has read it)
             "--home" => _ = it.next(),
-            // (setup.rs has seen it)
-            "--setup" => {}
+            // (setup.rs has read these)
+            own if setup::own_arg(own).is_some() => (1..setup::own_arg(own).unwrap_or(1)).for_each(|_| _ = it.next()),
             "--repeat" => online::set_repeat(&it.next().context("--repeat 2x3")?)?,
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),
@@ -262,6 +263,10 @@ fn default_fullscreen() -> bool {
     #[cfg(not(target_os = "android"))]
     if pad::gaming_mode() {
         return true;
+    }
+    // (a setup that covers everything frightens people)
+    if setup::wanted() {
+        return false;
     }
     settings::get()
         .fullscreen
@@ -995,11 +1000,27 @@ struct App {
     error: Option<anyhow::Error>,
 }
 
+/// A window with our picture. (Linux looks it up by this name in the menu, macOS and Android have it
+/// from the package.)
+fn own_attributes() -> winit::window::WindowAttributes {
+    let window = Window::default_attributes();
+    #[cfg(target_os = "linux")]
+    let window = winit::platform::wayland::WindowAttributesExtWayland::with_name(window, wusel_setup::NAME, "wusel-engine");
+    #[cfg(windows)]
+    let window = {
+        use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+        // (the one the program itself has: `packaging/windows/resources.rs`)
+        let icon = |size| winit::window::Icon::from_resource(1, Some(winit::dpi::PhysicalSize::new(size, size))).ok();
+        window.with_window_icon(icon(32)).with_taskbar_icon(icon(256))
+    };
+    window
+}
+
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
         let window = Arc::new(
             el.create_window(
-                Window::default_attributes()
+                own_attributes()
                     .with_title("Wusel Engine")
                     .with_inner_size(winit::dpi::PhysicalSize::new(
                         self.args.size.0,
@@ -2436,16 +2457,21 @@ fn until_loaded(mut draw: impl FnMut() -> bool) {
 pub fn run() -> Result<()> {
     memory::begin();
     paths::use_argument();
-    env_logger::Builder::from_env(
+    let mut notes = env_logger::Builder::from_env(
         env_logger::Env::default()
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
-    )
-    .init();
+    );
+    console::begin(&mut notes);
+    notes.init();
     crash::install();
     platform::get().init();
+    if setup::begin()? {
+        return Ok(());
+    }
     let args = parse_args()?;
     // (whoever starts first is the first one)
     wusel_formats::home::instance();
+    console::open();
     home::beside::move_along();
     home::window::use_folders();
     home::minds::install();
@@ -3126,6 +3152,7 @@ pub fn run() -> Result<()> {
     }
     let el = EventLoop::new()?;
     run_window(el, args)?;
+    setup::end();
     // another release, if somebody has chosen a match or a replay that needs it
     releases::run_next();
     Ok(())

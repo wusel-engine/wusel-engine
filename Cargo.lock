@@ -5267,6 +5267,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-setup"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "windows",
+ "winreg",
+ "wusel-files",
+ "wusel-formats",
+]
+
+[[package]]
 name = "wusel-share"
 version = "0.5.0"
 dependencies = [

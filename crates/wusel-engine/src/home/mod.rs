@@ -17,6 +17,7 @@ mod gather;
 mod generator;
 mod ground;
 pub(crate) mod leave;
+mod installing;
 mod library;
 pub(crate) mod over;
 mod pictures;
@@ -221,6 +222,8 @@ pub struct Home {
     taken: sources::Taken,
     /// Everything is being copied beside the program.
     moving: Option<beside::Moving>,
+    /// The program is being installed or removed.
+    working: Option<installing::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -508,6 +511,7 @@ impl Home {
             looking: None,
             taken: Default::default(),
             moving: None,
+            working: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -533,6 +537,8 @@ impl Home {
         let w = &self.menu.world;
         match () {
             _ if w.installing.is_some() => "setup",
+            // (after it, everybody sees which of the games are found)
+            _ if crate::setup::is_done() => "files",
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
@@ -923,6 +929,7 @@ impl Home {
         changed |= self.look_library();
         changed |= self.look_sources();
         changed |= self.look_beside();
+        changed |= self.look_setup();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,

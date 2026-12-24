@@ -140,6 +140,8 @@ pub struct Installing {
     /// Entries in the system's menu and on the desktop, where the system has such.
     pub in_menu: Option<bool>,
     pub on_desktop: Option<bool>,
+    /// Somebody has come to remove it.
+    pub removing: bool,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
     /// Why it did not work, ready to read.

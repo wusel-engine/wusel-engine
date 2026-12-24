@@ -21,7 +21,7 @@ const NEW: [&str; 3] = ["setup-install", "setup-portable", "setup-start"];
 const THERE: [&str; 3] = ["setup-update", "setup-remove", "setup-start"];
 
 #[derive(Default)]
-pub struct At(usize);
+pub struct At(Option<usize>);
 
 /// The end of a long path, which says more than its beginning.
 fn short(folder: &str) -> String {
@@ -37,7 +37,8 @@ fn short(folder: &str) -> String {
 impl Menu {
     /// The ways and which of them is chosen.
     fn setup_ways(&self, s: &Installing) -> (&'static [&'static str; 3], usize) {
-        (if s.installed.is_some() { &THERE } else { &NEW }, self.at.setup.0.min(2))
+        let ways = if s.installed.is_some() { &THERE } else { &NEW };
+        (ways, self.at.setup.0.unwrap_or((s.removing && s.installed.is_some()) as usize).min(2))
     }
 
     pub(crate) fn setup(&self) -> Page {
@@ -89,7 +90,7 @@ impl Menu {
         let Some(s) = self.world.installing.clone().filter(|s| s.part.is_none()) else { return };
         let (ways, at) = self.setup_ways(&s);
         if let (What::Press, Some(n)) = (&e.what, ways.iter().position(|w| *w == name)) {
-            self.at.setup.0 = n;
+            self.at.setup.0 = Some(n);
             return;
         }
         let portable = ways[at] == "setup-portable";
