@@ -136,9 +136,13 @@ fn good_places(key: &Key) {
             let (dx, dy) = (at.0 as i32 - other.0 as i32, at.1 as i32 - other.1 as i32);
             assert!(dx.abs().max(dy.abs()).max((dx - dy).abs()) >= 48, "{key:?}: {at:?} and {other:?}");
         }
-        for m in mirrored(*at, side - 1, key.mirror) {
-            assert!(starts.contains(&m), "{key:?}: nobody opposite {at:?}");
+        let opposite = mirrored(*at, side - 1, key.mirror);
+        for m in &opposite {
+            assert!(starts.contains(m), "{key:?}: nobody opposite {at:?}");
         }
+        // (two teams are opposite each other)
+        let half = starts.len() / 2;
+        assert!(key.mirror == Mirror::None || opposite.iter().any(|m| starts[n / half * half..][..half].iter().all(|s| s != m)), "{key:?}: {at:?}");
     }
     // everybody can walk to everybody
     let walk = |i: usize| map.ground[i] > 7 && !matches!(map.ground[i], 80 | 81 | 128 | 129);

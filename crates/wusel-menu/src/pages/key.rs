@@ -23,6 +23,8 @@ pub struct Keyed {
     pub wrong: Option<String>,
     /// The picture is one of a key, not one of our generator's: both have the same place.
     pub shown: bool,
+    /// So many teams, 0: everybody alone. As in the original the key says nothing of them.
+    pub teams: u8,
 }
 
 /// Letters of a typed key, and of what may stand around it.
@@ -38,11 +40,16 @@ pub(crate) fn game_of(key: &MapKey) -> GameId {
     }
 }
 
-/// The settings that are lists, as they stand on the page.
+/// The numbers of teams that can be chosen. As many as players would be none at all.
+fn teams(key: &MapKey) -> Vec<u8> {
+    std::iter::once(0).chain(2..key.players()).collect()
+}
+
+/// The settings that are lists, in the order of the original's page.
 fn lists(key: &MapKey) -> &'static [&'static str] {
     match key {
         MapKey::S3(_) => &["size", "mirror", "players"],
-        MapKey::S4(_) => &["size", "land", "minerals", "mirror", "players"],
+        MapKey::S4(_) => &["size", "land", "mirror", "minerals", "players"],
     }
 }
 
@@ -160,7 +167,7 @@ impl Menu {
     pub(crate) fn take_key(&mut self, key: MapKey) {
         let k = &mut self.at.keyed;
         let other = k.key.filter(|old| game_of(old) != game_of(&key)).or(k.other);
-        *k = Keyed { key: Some(key), other, wrong: None, shown: true };
+        *k = Keyed { key: Some(key), other, wrong: None, shown: true, teams: k.teams };
         self.out(Out::MakeKey(key));
     }
 
@@ -194,8 +201,12 @@ impl Menu {
         let line = |name: &str, value: Value| Entry::new(self.id(&format!("key-{name}")), &self.t(&format!("key-{name}")), &self.key_text(game, &format!("key-{name}-help")), value);
         let text = |text: &str, hint: &str, most: usize| Value::Text { text: text.into(), hint: self.key_text(game, hint).into(), most };
         let typed = k.wrong.clone().unwrap_or_else(|| key.to_string());
-        let mut entries = vec![line("text", text(&typed, "key-hint", TYPED)), line("seed", text(&key.seed().to_string(), "key-seed-hint", 6))];
+        let mut entries = Vec::new();
         for list in lists(&key) {
+            if *list == "players" {
+                entries.push(line("seed", text(&key.seed().to_string(), "key-seed-hint", 6)));
+                entries.push(line("text", text(&typed, "key-hint", TYPED)));
+            }
             let (at, all) = place(&key, list);
             let name = |n: usize| {
                 let there = choose(&key, list, n);
@@ -209,6 +220,12 @@ impl Menu {
             // (how many players there can be depends on the rest)
             let changed = if *list == "players" { key.players() != usual(&key).players() } else { at != place(&usual(&key), list).0 };
             entries.push(Entry { changed, ..line(list, Value::Choice { names: (0..all).map(|n| name(n).into()).collect(), at }) });
+        }
+        let all = teams(&key);
+        if all.len() > 1 {
+            let at = all.iter().position(|n| *n == k.teams).unwrap_or(0);
+            let names = all.iter().map(|n| if *n == 0 { self.t("key-teams-none") } else { n.to_string() }.into()).collect();
+            entries.push(Entry { changed: at > 0, ..line("teams", Value::Choice { names, at }) });
         }
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
@@ -252,6 +269,7 @@ impl Menu {
                 self.take_key(with_seed(&key, digits.parse().unwrap_or(0)));
             }
             (What::Choose(n), _) if name.strip_prefix("key-").is_some_and(|l| lists(&key).contains(&l)) => self.take_key(choose(&key, &name[4..], *n)),
+            (What::Choose(n), "key-teams") => self.at.keyed.teams = teams(&key).get(*n).copied().unwrap_or(0),
             (What::Press, "reseed") => {
                 let seed = self.a_seed();
                 self.take_key(with_seed(&key, seed));
@@ -268,7 +286,9 @@ impl Menu {
                 self.at.free.auto = false;
                 let name = key.title();
                 self.wait_for_map(&name);
-                self.out(Out::OpenMap { game: game_of(&key), path: key.path(), name });
+                // (somebody may have chosen fewer players since)
+                let teams = Some(self.at.keyed.teams).filter(|n| teams(&key).contains(n)).unwrap_or(0);
+                self.out(Out::OpenKey { key, teams });
                 self.open(ui, "free");
             }
             _ => _ = self.follow(ui, e, name),

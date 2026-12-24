@@ -1138,16 +1138,27 @@ fn a_random_map() {
     let first = last(&d);
     d.say("dial:water", What::Slide(70.0));
     assert_eq!(last(&d).values["water"], Setting::Number(70));
-    d.say("dial:water", What::More);
+    // at first there are the basics only, the rest is one press away
+    let tabs = |d: &Desk| if let Some(Body::Pick(p)) = d.menu.shown().part("tabs") { p.names.len() } else { 0 };
+    assert_eq!(tabs(&d), 2);
+    assert!(d.reads("Teams") && !d.reads("Mountains") && !d.reads("Surprise me") && !d.reads("Changed under"));
+    d.say("group", What::Choose(1));
+    assert!(tabs(&d) > 3 && d.reads("Mountains") && !d.reads("Teams"));
+    d.say("dial:mountains", What::Slide(55.0));
+    d.say("dial:mountains", What::More);
+    assert!(d.reads("Mountains (kept)"));
     for _ in 0..5 {
         d.click("surprise");
-        assert_eq!(last(&d).values["water"], Setting::Number(70), "it was kept");
+        assert_eq!(last(&d).values["mountains"], Setting::Number(55), "it was kept");
     }
     assert_ne!(last(&d).seed, first.seed);
+    d.say("group", What::Choose(0));
+    assert_eq!(tabs(&d), 2);
+    assert!(d.reads("Changed under"), "whoever sees only the basics knows that there is more");
     d.click("copy");
     let (code, recipe) = (d.client.clipboard.clone(), last(&d));
     assert!(code.starts_with("WuselMap2-"));
-    for _ in 0..6 {
+    for _ in 0..7 {
         d.click("undo");
     }
     assert_eq!(last(&d), first);
@@ -1155,9 +1166,11 @@ fn a_random_map() {
     d.click("paste");
     d.click("answer:1");
     assert_eq!(last(&d), recipe);
+    d.say("group", What::Choose(1));
     d.click("sketch");
     let drawn = Recipe { sketch: Some("land".into()), ..recipe.clone() };
     assert_eq!(last(&d), drawn);
+    d.say("group", What::Choose(0));
     d.say("dial:water", What::Slide(30.0));
     d.click("reseed");
     assert_eq!(last(&d).sketch, drawn.sketch, "another map from the same sketch");
@@ -1213,12 +1226,18 @@ fn a_map_from_a_key() {
     assert_eq!((d.menu.page(), asked(&d)), ("generator", before + 1), "our own map is seen again");
     d.click("map-key");
     assert_eq!(last(&d).to_string(), "LSGN5SF0", "and the other one, too");
+    // (teams change nothing of the map)
+    let pictures = d.asked(|o| matches!(o, Out::MakeKey(_)));
+    d.say("key-teams", What::Choose(1));
+    assert_eq!(d.asked(|o| matches!(o, Out::MakeKey(_))), pictures);
     d.click("take");
     assert_eq!((d.menu.page(), asked(&d)), ("free", before + 1));
     let path: PathBuf = "RD_LSGN5SF0.s4world".into();
-    assert_eq!(d.asked(|o| *o == Out::OpenMap { game: GameId::S4, path: path.clone(), name: "RD_LSGN5SF0".into() }), 1);
+    let key: wusel_mapkeys::MapKey = "LSGN5SF0".parse().unwrap();
+    assert_eq!(d.asked(|o| *o == Out::OpenKey { key, teams: 2 }), 1);
     let setup = d.menu.world.setup.as_ref().unwrap();
     assert_eq!((setup.map.name.as_str(), setup.places.len()), ("RD_LSGN5SF0", 6));
+    assert_eq!(setup.places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 2, 1, 2, 1, 2], "as the original deals them out");
     assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
 }
 
@@ -1258,7 +1277,7 @@ fn a_map_like_those_of_settlers_iii() {
     d.click("take");
     assert_eq!(d.menu.page(), "free");
     let path = MapKey::S3(Key { seed: 9, ..key }).path();
-    assert_eq!(d.asked(|o| matches!(o, Out::OpenMap { game: GameId::S3, path: p, .. } if *p == path)), 1);
+    assert_eq!(d.asked(|o| *o == Out::OpenKey { key: Key { seed: 9, ..key }.into(), teams: 0 }), 1);
     let setup = d.menu.world.setup.as_ref().unwrap();
     assert_eq!(setup.places.len(), 8);
     assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));

@@ -105,11 +105,17 @@ fn nor_with_a_sketch() {
                 let mut out = Vec::new();
                 for (size, screen) in screens() {
                     let mut d = sit("generator", language, screen, Look::default());
+                    d.say("group", What::Choose(1));
                     d.say("sketch", What::Press);
                     d.say("reseed", What::Press);
                     d.wait(0.5);
                     assert_eq!(d.asked(|o| matches!(o, Out::Sketch(_))), 1, "{size}");
-                    out.extend(whole(&mut d, "generator").into_iter().map(|p| format!("{size} {language}: {p}")));
+                    // with all settings, and with the basics
+                    for group in [1, 0] {
+                        d.say("group", What::Choose(group));
+                        d.wait(0.5);
+                        out.extend(whole(&mut d, "generator").into_iter().map(|p| format!("{size} {language} {group}: {p}")));
+                    }
                 }
                 out
             })

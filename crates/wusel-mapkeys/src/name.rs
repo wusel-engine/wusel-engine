@@ -68,6 +68,21 @@ impl MapKey {
             MapKey::S4(k) => k.seed,
         }
     }
+
+    /// The team of each player, from 1, if there are so many teams; with fewer than two everybody
+    /// has 0. The key says nothing of them. Settlers IV deals them out in turn. On a mirrored map
+    /// in the manner of Settlers III those of the second half begin opposite those of the first:
+    /// there neighbours in the list belong together.
+    pub fn teams(&self, teams: u8) -> Vec<u8> {
+        let all = self.players();
+        let n = teams.min(all);
+        let team = |p: u8| match self {
+            _ if n < 2 => 0,
+            MapKey::S3(_) => (u16::from(p) * u16::from(n) / u16::from(all)) as u8 + 1,
+            MapKey::S4(_) => p % n + 1,
+        };
+        (0..all).map(team).collect()
+    }
 }
 
 impl From<s3::Key> for MapKey {
@@ -115,6 +130,8 @@ mod tests {
         for no in ["RD_LSGN5SF0", "RD_LSGN5SF0.map", "RD_LSGN5SF0.s3world", "RD_LSGN5SF9.s4world"] {
             assert_eq!(MapKey::from_path(no.as_ref()), None, "{no}");
         }
+        assert_eq!((four.players(), four.teams(2), four.teams(1)), (6, vec![1, 2, 1, 2, 1, 2], vec![0; 6]));
+        assert_eq!((three.players(), three.teams(2), three.teams(9)), (4, vec![1, 1, 2, 2], vec![1, 2, 3, 4]));
         for key in [three, four] {
             assert_eq!(key.to_string().parse(), Ok(key));
             assert_eq!(key.title().to_lowercase().parse(), Ok(key));

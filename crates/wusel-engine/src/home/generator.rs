@@ -106,7 +106,7 @@ fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
         };
         let slanted = recipe.game().has_rings();
         let picture = |g: &Generator| {
-            answer(Made::Drawn(image(&g.preview(SIDE, slanted, false).with_starts())));
+            answer(Made::Drawn(numbered(g.preview(SIDE, slanted, false))));
         };
         let newer = || asked.try_iter().last();
         if recipe.game() == Game::S1 {
@@ -188,7 +188,7 @@ fn leaning(p: &wusel_mapkeys::s4::Preview) -> Image {
     }
     let place = |&(x, y): &(usize, usize)| ((2 * x + side - y) * w / (3 * side), y * h / side, 0);
     let starts = p.starts.iter().map(place).collect();
-    image(&wusel_mapgen::Preview { picture: wusel_map::picture::Picture { width: w, height: h, rgb }, starts }.with_starts())
+    numbered(wusel_mapgen::Preview { picture: wusel_map::picture::Picture { width: w, height: h, rgb }, starts })
 }
 
 /// The land of a map with a spot for every player.
@@ -196,7 +196,56 @@ fn spotted(p: wusel_catalog::Picture) -> Image {
     let rgb = p.rgba.chunks_exact(4).flat_map(|c| if c[3] > 0 { [c[0], c[1], c[2]] } else { [0; 3] }).collect();
     let starts = p.starts.iter().map(|s| (s.x as usize, s.y as usize, 0)).collect();
     let picture = wusel_map::picture::Picture { width: p.width as usize, height: p.height as usize, rgb };
-    image(&wusel_mapgen::Preview { picture, starts }.with_starts())
+    numbered(wusel_mapgen::Preview { picture, starts })
+}
+
+/// Of more players there are only spots, for want of room.
+const NUMBERS: usize = 20;
+
+/// Where everybody begins: a spot in the player's colour with the number on it, as on the page of
+/// Settlers IV.
+fn numbered(p: wusel_mapgen::Preview) -> Image {
+    let starts = p.starts.clone();
+    let mut picture = p.with_starts();
+    for (n, &(x, y, _)) in starts.iter().enumerate().filter(|_| starts.len() <= NUMBERS) {
+        number(&mut picture, (x as i32, y as i32), n + 1);
+    }
+    image(&picture)
+}
+
+fn number(p: &mut wusel_map::picture::Picture, (x, y): (i32, i32), n: usize) {
+    /// Three dots across and five down, from the top left.
+    const DIGITS: [u16; 10] = [
+        0b111_101_101_101_111, 0b010_110_010_010_111, 0b111_001_111_100_111, 0b111_001_111_001_111, 0b101_101_111_001_001,
+        0b111_100_111_001_111, 0b111_100_111_101_111, 0b111_001_001_001_001, 0b111_101_111_101_111, 0b111_101_111_001_111,
+    ];
+    const RADIUS: i32 = 9;
+    let (w, h) = (p.width as i32, p.height as i32);
+    let mut dot = |x: i32, y: i32, c: [u8; 3]| {
+        if (0..w).contains(&x) && (0..h).contains(&y) {
+            p.rgb[(y * w + x) as usize * 3..][..3].copy_from_slice(&c);
+        }
+    };
+    let color = wusel_players::color::color(n - 1);
+    for (dx, dy) in (-RADIUS..=RADIUS).flat_map(|dy| (-RADIUS..=RADIUS).map(move |dx| (dx, dy))) {
+        match dx * dx + dy * dy {
+            // (not quite black: that is where a map has no land)
+            d if d > RADIUS * RADIUS => {}
+            d if d > (RADIUS - 1) * (RADIUS - 1) => dot(x + dx, y + dy, [8; 3]),
+            _ => dot(x + dx, y + dy, color),
+        }
+    }
+    let light = 3 * u32::from(color[0]) + 6 * u32::from(color[1]) + u32::from(color[2]);
+    let ink = if light > 1300 { [8; 3] } else { [255; 3] };
+    let digits: Vec<usize> = if n > 9 { vec![n / 10 % 10, n % 10] } else { vec![n] };
+    let left = x + 1 - 4 * digits.len() as i32;
+    for (k, d) in (0..).zip(digits) {
+        for i in (0..15).filter(|i| DIGITS[d] >> (14 - i) & 1 == 1) {
+            // (dots of two by two)
+            let (x, y) = (left + 8 * k + i % 3 * 2, y - 5 + i / 3 * 2);
+            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| dot(x + a, y + b, ink));
+        }
+    }
 }
 
 /// Nothing is seen where a slanted map has no land.
@@ -595,6 +644,21 @@ mod tests {
                 assert!(matches!((&d.kind, v), (DialKind::Switch, Setting::On(_)) | (DialKind::Choice(_), Setting::Name(_)) | (DialKind::Amount { .. }, Setting::Number(_))), "{}", d.id);
             }
         }
+    }
+
+    #[test]
+    fn starts_have_numbers() {
+        let picture = |starts: &[(usize, usize, u8)]| {
+            let green = wusel_map::picture::Picture { width: 60, height: 40, rgb: [20, 120, 30].repeat(60 * 40) };
+            numbered(wusel_mapgen::Preview { picture: green, starts: starts.to_vec() })
+        };
+        let changed = |i: &Image| i.rgba.chunks_exact(4).filter(|c| c[..3] != [20, 120, 30]).count();
+        // (one at the very corner)
+        let (one, two) = (picture(&[(30, 20, 0)]), picture(&[(30, 20, 0), (0, 0, 0)]));
+        assert!((200..300).contains(&changed(&one)) && changed(&two) > changed(&one));
+        assert!(one.rgba.chunks_exact(4).any(|c| c[..3] == [255; 3]) || one.rgba.chunks_exact(4).any(|c| c[..3] == [8; 3]));
+        // where there is no room there are spots
+        assert!(changed(&picture(&[(30, 20, 0); NUMBERS + 1])) < 100);
     }
 
     #[test]

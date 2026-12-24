@@ -305,9 +305,10 @@ fn dials() -> Vec<Dial> {
         dial("shape", "gen-land", "Shape", "What the land looks like from above.", choice(&["Mainland", "Islands", "Ring", "River", "By chance"]), name("mainland")),
         dial("mountains", "gen-land", "Mountains", "How much of the land is mountain.", amount(0, 60, 5, " %"), Setting::Number(20)),
         dial("trees", "gen-goods", "Trees", "How much forest there is.", amount(0, 100, 5, " %"), Setting::Number(40)),
-        dial("ore", "gen-goods", "Ore", "How long the mines last.", amount(25, 400, 25, " %"), Setting::Number(100)),
+        dial("richness", "gen-goods", "Ore", "How long the mines last.", amount(25, 400, 25, " %"), Setting::Number(100)),
         dial("fish", "gen-goods", "Fish", "Whether there is fish in the water.", DialKind::Switch, Setting::On(true)),
         dial("players", "gen-players", "Players", "How many can play on it.", amount(1, 8, 1, " "), Setting::Number(4)),
+        dial("teams", "gen-players", "Teams", "How many teams there are.", amount(0, 8, 1, " "), Setting::Number(0)),
         dial("near", "gen-players", "Neighbours", "How far everybody is from the next one.", choice(&["Near", "Usual", "Far"]), name("usual")),
         dial("fair", "gen-players", "Same for everybody", "Everybody has the same land around them.", DialKind::Switch, Setting::On(true)),
         dial("season", "gen-looks", "Season", "Only how it looks.", choice(&["Summer", "Autumn", "Winter"]), name("summer")),
@@ -854,6 +855,12 @@ impl Client {
                 });
                 let found = keyed.or_else(|| menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup));
                 menu.map_opened(ui, found.ok_or_else(|| "This map cannot be read.".into()));
+            }
+            Out::OpenKey { key, teams } => {
+                self.answer(menu, ui, &Out::OpenMap { game: crate::pages::key::game_of(key), path: key.path(), name: key.title() });
+                if let Some(s) = &mut menu.world.setup {
+                    s.places.iter_mut().zip(key.teams(*teams)).for_each(|(p, t)| p.team = t);
+                }
             }
             Out::OpenGenerated(_) => {
                 let m = map(0);
