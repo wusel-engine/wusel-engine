@@ -44,12 +44,13 @@ fn kinds(world: &str) -> Vec<&'static str> {
 
 /// Every game, every size, one page after the other.
 fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
+    let mut wrong = Vec::new();
     for game in GAMES {
         let Some(folder) = desk::folder(game) else {
             eprintln!("skipped: no files of {game:?}");
             continue;
         };
-        let wrong = every_size(|size, screen| {
+        wrong.extend(every_size(|size, screen| {
             let mut out = Vec::new();
             for (name, language) in worlds.iter().flat_map(|w| languages.iter().map(move |l| (w, l))) {
                 let mut d = Desk::new(game, &folder, language, screen, world(name, game));
@@ -60,10 +61,10 @@ fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &st
                 }
             }
             out
-        });
-        let most = if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 };
-        assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(most).cloned().collect::<Vec<_>>().join("\n"));
+        }));
     }
+    let most = if std::env::var_os("ALL").is_some() { usize::MAX } else { 200 };
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(most).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 fn whole(d: &mut Desk) -> Vec<String> {

@@ -277,7 +277,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let small = if b.low { 0.85 } else { 1.0 };
     let words = (board::wide(&page.title, Role::Title, theme) / z + 40.0).clamp(210.0, b.w - 120.0);
     let (x, y) = ((b.w - words) / 2.0, if b.low { 18.0 } else { 23.0 });
-    let high = TITLE.3 as f32 * 1.12 * small;
+    // (and as high as large letters need)
+    let letters = &theme.texts[Role::Title as usize];
+    let high = (TITLE.3 as f32 * 1.12 * small).max((letters.size * letters.line + 2.0) / z);
     b.in_three("iii.title", TITLE_ENDS, x, y, words, high, small);
     let name = column(vec![title(&page.title).lines(1).centered()]).align(Align::Stretch, Align::Center);
     b.put(name, x + 8.0, y - 2.0, words - 16.0, high + 4.0);

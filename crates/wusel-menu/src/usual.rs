@@ -208,6 +208,11 @@ pub fn lines(l: &Items) -> Node {
     n
 }
 
+/// How long the longest line below a name is.
+fn longest_note(l: &Items) -> usize {
+    l.items.iter().map(|i| i.note.chars().count()).max().unwrap_or(0)
+}
+
 /// Things with pictures that are worth looking at.
 pub fn shelf(l: &Items, room: &Room) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
@@ -226,7 +231,7 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
         }
         n
     };
-    let w = if room.w < 1000.0 { 220.0 } else { 260.0 };
+    let w = if room.w < 1000.0 { 220.0 } else if longest_note(l) > 17 { 292.0 } else { 260.0 };
     let mut n = cards(l.id, l.items.len(), w, if long { 300.0 } else { 268.0 }, card);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
@@ -688,6 +693,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         foot.push(explain(n).wide());
     }
     beside.extend(only);
+    // (that column is as wide as a corner that is taken)
+    let corner = act.and_then(|p| if let Body::Own(f) = &p.body { Some(f(room).w) } else { None });
     let beside_taken = beside.is_empty() && act.is_some_and(|p| matches!(p.body, Body::Own(_)));
     if let Some(a) = act {
         let all = aside(a, room, low);
@@ -697,7 +704,11 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     if beside.is_empty() {
         out.push(column(vec![middle.fill()]).fill());
     } else {
-        out.push(row(vec![middle.width(Len::Fill(2.1)).tall(), column(beside).width(Len::Fill(1.0)).tall()]).gap(28.0).fill());
+        let (one, other) = match corner {
+            Some(Len::Units(w)) if w > (room.w - 28.0) / 3.1 => (Len::Fill(1.0), Len::Units(w)),
+            _ => (Len::Fill(2.1), Len::Fill(1.0)),
+        };
+        out.push(row(vec![middle.width(one).tall(), column(beside).width(other).tall()]).gap(28.0).fill());
     }
     if !low {
         let hints = skin::hints(page);
