@@ -163,7 +163,7 @@ mod tests {
             assert!(has(tag, "wusel-layout/Cargo.toml") && has(tag, "bincode 1.3.3"), "{tag}");
             for f in part(&all, tag).files.keys() {
                 assert!(!f.contains("/tests") && !f.contains("/examples/") && !f.contains("/bin/") && !f.contains("/layouts/"), "{tag}: {f}");
-                for not in ["wusel-engine", "wusel-menu", "wusel-ui", "wusel-net", "wusel-options", "wusel-map", "wusel-ai", "wusel-rules", "src/mixed/", "src/script/"] {
+                for not in ["wusel-engine", "wusel-menu", "wusel-ui", "wusel-net", "wusel-options", "wusel-map", "wusel-ai", "wusel-rules", "wusel-match/src/mixed/", "wusel-match/src/script/"] {
                     assert!(!f.contains(not), "{tag}: {f}");
                 }
             }

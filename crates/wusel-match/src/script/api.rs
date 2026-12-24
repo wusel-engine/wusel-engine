@@ -286,7 +286,7 @@ rows! {
             let all = d.units(lua, one(me), &what, area);
             Ok(vec![d.list(lua, all)])
         });
-        "has" ("word") Truth "Whether the player's people know something at all, or can do it: \"ships\", \"magic\", \"free_soldiers\" …" "print(player(1):has(\"vineyard\"))" Do(|d, _, me, a| Ok(vec![d.has(one(me), a)?.into()]));
+        "has" ("word") Truth "Whether the player's people know something at all, or can do it: \"ships\", \"magic\", \"free_soldiers\" and so on." "print(player(1):has(\"vineyard\"))" Do(|d, _, me, a| Ok(vec![d.has(one(me), a)?.into()]));
         "allowed" ("what") Truth "Whether the player may build or have it." "print(player(1):allowed(\"castle\"))" Do(|d, lua, me, a| {
             let what = d.what(lua, a.get(0))?;
             Ok(vec![d.m.is_allowed(one(me), &what).into()])
