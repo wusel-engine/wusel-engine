@@ -495,6 +495,14 @@ impl Ui {
         }
     }
 
+    /// Whether numbers are written with a comma, as in `1,5`.
+    pub fn set_comma(&mut self, comma: bool) {
+        if comma != self.fonts.comma {
+            self.fonts.comma = comma;
+            self.fresh = true;
+        }
+    }
+
     fn color_seats(&mut self) {
         let of = self.skin.theme();
         for (n, own) in self.colors.iter().enumerate() {

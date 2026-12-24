@@ -21,6 +21,7 @@ pub mod script;
 mod sidebars;
 pub(crate) mod tables;
 mod targets;
+mod told;
 mod units;
 mod vehicles;
 pub mod zoom;
@@ -113,6 +114,8 @@ pub(super) enum Local {
     Sharper,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// Everything one can look up, over the match (`told.rs`).
+    Help,
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
     /// The good that the page with the goods in stock sets this for.
@@ -202,6 +205,8 @@ pub enum UiEvent {
     Settings,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// Everything one can look up ([`Ui::asked`]).
+    Help,
 }
 
 /// What the context panel shows.
@@ -327,7 +332,7 @@ pub struct Ui {
     /// The label with the name at the pointer, and the explanation in the
     /// corner with the time it was last asked for.
     pub label: crate::label::Label,
-    explained: Option<(String, std::time::Instant)>,
+    explained: Option<(String, std::time::Instant, (f32, f32))>,
     /// Explanation of what is under the pointer, where the files have none.
     about: Option<String>,
     commands: Vec<Command>,
@@ -950,14 +955,14 @@ impl Ui {
         let hit = self.control_at(x, y);
         self.hover = hit
             .as_ref()
-            .filter(|(_, k)| matches!(k.kind, 0..=3 | 5 | 7 | 8 | 13 | 17 | 18 | 19 | 20))
+            .filter(|(_, k)| can_be_pointed_at(k.kind))
             .map(|(c, k)| (*c, k.id));
-        let ours = self.extras.iter().find(|e| matches!(e.local, Some(Local::Chains(Some(_)))) && e.contains(x, y));
+        let ours = self.extras.iter().filter(|e| e.contains(x, y)).find_map(|e| self.name_of(e.local?));
         let on = hit.as_ref().filter(|_| ours.is_none()).map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
-        self.label.moved(on.or(ours.map(|_| u64::MAX)), (x, y));
+        self.label.moved(on.or(ours.as_ref().map(|_| u64::MAX)), (x, y));
         if ours.is_some() {
             (self.hover, self.about) = (None, None);
-            self.tip = Some((0xFFFF, 0xFFFF, Some(tr!("ui-chains-house"))));
+            self.tip = Some((0xFFFF, 0xFFFF, ours));
             return;
         }
         self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
@@ -1041,6 +1046,7 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::Help) => return Some(UiEvent::Help),
                 None => {}
             }
             return Some(match e.goto {
@@ -1623,16 +1629,18 @@ impl Ui {
     }
 
     /// The explanation of what is under the pointer in the bottom-right
-    /// corner (the size of container 73, taller for long translations), and
-    /// the label with its name at the pointer.
+    /// corner (the size of container 73, taller for long translations) or
+    /// beside the panel, and the label with its name at the pointer.
     fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
         const FONT: u8 = 6;
         if let Some((_, ext, _)) = self.tip {
             let text = self.about.clone().unwrap_or_else(|| self.text_id(ext));
-            self.explained = Some((text, std::time::Instant::now()));
+            // (it does not run after the pointer)
+            let before = self.explained.take().filter(|e| e.0 == text && e.1.elapsed() < crate::label::STAYS);
+            self.explained = Some((text, std::time::Instant::now(), before.map_or(self.pointer, |e| e.2)));
         }
         let (tip, screen) = (self.tip.clone(), self.screen);
-        if let Some((text, since)) = self.explained.clone()
+        if let Some((text, since, about)) = self.explained.clone()
             && self.ext_tips
             && since.elapsed() < crate::label::STAYS
         {
@@ -1641,7 +1649,7 @@ impl Ui {
                 let line = TextRenderer::line_height(FONT);
                 let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
                 let h = h.max(lines.len() as f32 * line + 8.0);
-                let (x, y) = (screen.0 as f32 - w, screen.1 as f32 - h);
+                let (x, y) = self.place_of_explanation(about, w, h);
                 // the original's dither over the view
                 batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
                 for (i, l) in lines.iter().enumerate() {
@@ -1658,6 +1666,11 @@ impl Ui {
             crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
+}
+
+/// Kinds of controls that say what they are when the pointer is over them.
+fn can_be_pointed_at(kind: u8) -> bool {
+    matches!(kind, 0..=3 | 5 | 7 | 8 | 13 | 17..=20)
 }
 
 /// Labels (type 4) directly below a control, left to right.

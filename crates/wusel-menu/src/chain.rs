@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What the page `chains` looks like inside: houses as cards from left to right, with what each
+//! What the pages `chains` and `help` look like inside: houses as cards from left to right, with what each
 //! hands to the next one between them, and all about one of them beside it. Which skin is worn
 //! does not matter: it is made of the parts of the toolkit.
 
@@ -212,6 +212,8 @@ pub(crate) enum Bit {
     Head(Rc<str>),
     Text(Rc<str>),
     Lines(Vec<Line>),
+    /// A name and what stands for it.
+    Pair(Rc<str>, Rc<str>),
     /// What goes in and what comes out.
     Work { from: Vec<Line>, to: Vec<Line>, note: Rc<str> },
 }
@@ -279,6 +281,7 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
             Bit::Head(h) => note(h).tone(Tone::Accent),
             Bit::Text(t) => text(t),
             Bit::Lines(all) => beside(all),
+            Bit::Pair(name, value) => row(vec![note(name).lines(3).width(Len::Fill(1.2)), label(value).lines(4).right().width(Len::Fill(1.0))]).gap(14.0),
             Bit::Work { from, to, note: n } => {
                 let mut sides = Vec::new();
                 if !from.is_empty() {

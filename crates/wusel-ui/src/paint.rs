@@ -861,7 +861,8 @@ impl<'a> Painter<'a> {
                 let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
                 let track = parts::track(it, m).shift(dx, dy);
                 let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text: Rc<str> = format!("{v:.digits$}{unit}").into();
+                let text = format!("{v:.digits$}{unit}");
+                let text: Rc<str> = if self.fonts.comma { text.replace('.', ",") } else { text }.into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));

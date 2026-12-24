@@ -310,7 +310,7 @@ impl Shop<'_> {
             How::Below => self.t("chain-below"),
             How::Supplies => self.t("chain-supplies"),
         };
-        let time = if r.time > 0 { self.n("chain-time", seconds(r.time)) } else { String::new() };
+        let time = if r.time > 0 { self.n("chain-time", self.menu.decimal(&seconds(r.time))) } else { String::new() };
         Bit::Work {
             from: r.needs.iter().flat_map(|n| self.need_lines(n)).collect(),
             to: r.makes.iter().enumerate().map(made).collect(),
@@ -473,6 +473,34 @@ impl Menu {
 
     fn economy_of(&self, tribe: Tribe) -> Option<&Known> {
         self.world.chains.known.iter().find(|k| k.tribe == tribe)
+    }
+
+    /// Everything about `house:MILL` or `thing:good:FLOUR` in the player's own tribe.
+    pub(crate) fn chain_tale(&self, subject: &str) -> Option<Tale> {
+        let tribe = self.world.chains.tribes.first().copied()?;
+        let known = self.economy_of(tribe)?;
+        let shop = Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default() };
+        match (subject.strip_prefix("house:"), thing_of(subject)) {
+            (Some(h), _) => shop.economy.house(h).map(|h| shop.house_tale(h)),
+            (_, Some(t)) => Some(shop.thing_tale(&t)),
+            _ => None,
+        }
+    }
+
+    /// The houses and goods of the player's own tribe that these words are about: what they are here,
+    /// their names and pictures.
+    pub(crate) fn chain_hits(&self, text: &str) -> Vec<(Rc<str>, Rc<str>, Option<wusel_ui::draw::Pic>)> {
+        let known = self.world.chains.tribes.first().and_then(|t| Some((*t, self.economy_of(*t)?)));
+        let Some((tribe, known, economy)) = known.and_then(|(t, k)| Some((t, k, k.economy.as_deref()?))) else { return Vec::new() };
+        let shop = Shop { menu: self, tribe, known, economy, led: RefCell::default() };
+        shop.found(text).into_iter().flat_map(|s| s.alone).map(|c| (c.of, c.name, c.pic)).collect()
+    }
+
+    /// Go to the page, to `house:MILL` or `thing:good:FLOUR`.
+    pub(crate) fn to_chains(&mut self, ui: &mut Ui, subject: &str) {
+        let tribe = self.world.chains.tribes.first().copied();
+        self.at.chains = Shown { tribe, list: List { chosen: plain(subject).into(), ..List::default() } };
+        self.open(ui, "chains");
     }
 
     /// Go to the page, to this house if one is named: "where does this belong?"

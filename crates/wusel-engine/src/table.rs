@@ -99,6 +99,8 @@ pub enum Out {
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// Everything one can look up.
+    Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again
     /// ([`crate::pictures`]).
     SwitchLook,

@@ -140,6 +140,8 @@ pub struct Fonts {
     laid: HashMap<Key, Rc<Laid>, Quickly>,
     /// Widths of whole texts and of their longest words.
     wide: HashMap<WideKey, (f32, f32), Quickly>,
+    /// The language writes one and a half as `1,5`.
+    pub(crate) comma: bool,
 }
 
 /// Characters that may be followed by a new line without a space.

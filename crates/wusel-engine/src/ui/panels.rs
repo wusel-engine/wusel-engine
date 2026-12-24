@@ -348,6 +348,7 @@ impl Ui {
         self.player = player;
         self.messages_frame();
         self.extras.clear();
+        self.help_button();
         self.script.tick = g.tick;
         self.audio_cur = *audio;
         self.repeat();

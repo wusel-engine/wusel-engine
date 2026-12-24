@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 32] = [
+pub const KINDS: [&str; 33] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+    "welcome", "loading", "result", "minds", "mind", "help",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -384,6 +384,7 @@ impl Menu {
         }
         self.choose_bases();
         ui.set_colors(self.colors());
+        ui.set_comma(words::has_comma(self.world.language));
         ui.set(kind, self.build(kind));
         // a sheet about something that is gone
         let gone: Vec<Id> = self.sheets.iter().filter(|s| self.sheet(s).is_none()).map(|s| s.id).collect();
@@ -423,6 +424,7 @@ impl Menu {
             "presets" => self.presets(),
             "numbers" => self.numbers(),
             "chains" => self.chains(),
+            "help" => self.help_page(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -663,7 +665,11 @@ impl Menu {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
-            let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
+            let changed = match kind {
+                "chains" => self.look_at_chains(ui.points(seat), name),
+                "help" => self.look_at_help(ui.points(seat), name),
+                _ => self.look(kind, name),
+            };
             if changed || chosen {
                 if kind == "maps" {
                     self.describe();
@@ -699,6 +705,7 @@ impl Menu {
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
+            "help" => self.on_help(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
@@ -745,6 +752,11 @@ impl Menu {
     pub(crate) fn known(&self, key: &str, with: &[(&str, &str)]) -> Option<String> {
         let key = format!("page-{key}");
         (self.say)(&key, with).or_else(|| words::find(words::ENGLISH, &key, with))
+    }
+
+    /// A number like `1.5` as people write it in their language.
+    pub(crate) fn decimal(&self, number: &str) -> String {
+        words::decimal(self.world.language, number)
     }
 
     /// A text of the client's.

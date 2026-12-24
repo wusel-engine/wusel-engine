@@ -10,6 +10,7 @@
 //! they describe.
 
 use std::rc::Rc;
+use wusel_catalog::Language;
 
 /// Key, and what to fill in: name and value. `None`: no such text.
 pub type Say = Rc<dyn Fn(&str, &[(&str, &str)]) -> Option<String>>;
@@ -69,6 +70,17 @@ pub fn of_file(file: &'static str) -> Say {
     })
 }
 
+/// Whether a language writes one and a half as `1,5`.
+pub fn has_comma(language: Language) -> bool {
+    use Language::*;
+    !matches!(language, English | Korean | Chinese | Japanese | Hebrew | Thai)
+}
+
+/// A number like `1.5` as this language writes it.
+pub fn decimal(language: Language, number: &str) -> String {
+    if has_comma(language) { number.replace('.', ",") } else { number.into() }
+}
+
 /// Which form of a word a language uses with a number: `one`, `few`, or
 /// nothing for the usual form. A text that changes with `{ $n }` has more
 /// lines, `page-maps-count-one`, and only those that language needs.
@@ -109,6 +121,15 @@ mod tests {
         assert_eq!(fill("{ $a } of { $b }", &[("a", "{ $b }"), ("b", "2")]), "{ $b } of 2");
         assert_eq!(fill("{ $x", &[]), "{ $x");
         assert_eq!(plain("a*b\\"), "a\\*b\\\\");
+    }
+
+    #[test]
+    fn a_comma_where_it_belongs() {
+        assert_eq!(decimal(Language::English, "1.5"), "1.5");
+        assert_eq!(decimal(Language::Chinese, "1.5"), "1.5");
+        for l in [Language::German, Language::French, Language::Spanish, Language::Russian] {
+            assert_eq!(decimal(l, "1.5"), "1,5");
+        }
     }
 
     #[test]

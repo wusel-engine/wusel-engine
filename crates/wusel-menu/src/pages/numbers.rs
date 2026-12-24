@@ -134,7 +134,7 @@ impl Menu {
         p.and_then(|p| p.numbers.get(game)).cloned().unwrap_or_default()
     }
 
-    fn field_name(&self, n: &Numbers, s: &Stat) -> String {
+    pub(crate) fn field_name(&self, n: &Numbers, s: &Stat) -> String {
         if let Some(name) = n.fields.get(&s.field) {
             return name.clone();
         }
@@ -143,7 +143,7 @@ impl Menu {
         if text == key { readable(&s.field) } else { text }
     }
 
-    fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
+    pub(crate) fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
         let title = n.titles.get(&format!("{}:{}", kind(s.subject), s.of)).or_else(|| n.titles.get(&s.of));
         title.cloned().unwrap_or_else(|| readable(&s.of))
     }
@@ -153,7 +153,7 @@ impl Menu {
         self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
     }
 
-    fn name_in(&self, n: &Numbers, tribe: u8) -> String {
+    pub(crate) fn name_in(&self, n: &Numbers, tribe: u8) -> String {
         use wusel_match::{GameId, setup::Tribe};
         let Some(game) = GameId::ALL.into_iter().find(|g| crate::world::tag(*g) == n.tag) else { return String::new() };
         let tribe = Tribe { game, number: tribe };
@@ -212,9 +212,9 @@ impl Menu {
         out
     }
 
-    fn number_text(&self, s: &Stat, v: i32) -> String {
+    pub(crate) fn number_text(&self, s: &Stat, v: i32) -> String {
         let (per, unit) = shown(s.unit);
-        if s.unit == Unit::Switch { self.t(if v != 0 { "on" } else { "off" }) } else { format!("{}{}", v as f32 / per, unit.trim_end()) }
+        if s.unit == Unit::Switch { self.t(if v != 0 { "on" } else { "off" }) } else { self.decimal(&format!("{}{}", v as f32 / per, unit.trim_end())) }
     }
 
     fn number_entry(&self, n: &Numbers, l: &Line, c: &Changes) -> Entry {
@@ -450,7 +450,7 @@ impl Menu {
         let lines = self.lines(n, &row);
         let Some(l) = lines.iter().find(|l| l.stats[0].name == name).filter(|_| self.world.preset_fixed.is_none()) else { return };
         let (s, v) = (l.stats[0], l.value(&self.changes(&n.tag)));
-        let now = format!("{}", v as f32 / shown(s.unit).0);
+        let now = self.decimal(&(v as f32 / shown(s.unit).0).to_string());
         let title = format!("{}: {}", self.subject_name(n, s), self.field_name(n, s));
         let text = self.tw(self.usual_text(["number-range", "number-range-based"]), &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max)), ("value", &self.number_text(s, s.original))]);
         let q = Question { title, text, input: Some((now, String::new(), 12)), ..self.question("", "", &["cancel", "original", "ok"]) };

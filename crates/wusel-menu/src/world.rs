@@ -82,6 +82,8 @@ pub struct World {
     pub preset_fixed: Option<String>,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
+    /// For the page `help`, over a match only.
+    pub lookup: Option<Box<Lookup>>,
     pub controls: Vec<Control>,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
     pub other_keys: bool,
@@ -509,6 +511,48 @@ impl Chains {
     }
 }
 
+/// What somebody in a match can look up, for the page `help`. Buildings and goods are in
+/// [`World::chains`], whose first tribe is the player's, and keys in [`World::controls`].
+#[derive(Clone, Debug, Default)]
+pub struct Lookup {
+    /// The game they play, `s4`: its keys count.
+    pub game: String,
+    /// The name of the window or page that was open.
+    pub open: String,
+    /// What was on the screen, in the order of reading.
+    pub seen: Vec<Sight>,
+    /// The kind of building (its name in the rules) whose window was open.
+    pub house: Option<String>,
+    /// Titles (or nothing) and texts.
+    pub goal: Vec<(String, String)>,
+    /// The options of the match that are not as in the original, as in [`Preset::value`].
+    pub rules: Vec<(String, i32)>,
+    /// Of every game in the match, for the tribes in it, and what is changed.
+    pub numbers: Vec<(Numbers, Changes)>,
+    pub tables: Vec<Table>,
+    /// The messages with their time in seconds, if it is known; the oldest first.
+    pub log: Vec<(Option<u32>, String)>,
+    /// The game came with a manual that can be opened here.
+    pub manual: bool,
+}
+
+/// Something that can be pressed in the match.
+#[derive(Clone, Debug, Default)]
+pub struct Sight {
+    pub name: String,
+    pub note: String,
+    /// The client has its picture: [`Picture::Seen`] with its number.
+    pub pictured: bool,
+}
+
+/// Numbers that belong together, ready to read.
+#[derive(Clone, Debug, Default)]
+pub struct Table {
+    pub title: String,
+    pub text: String,
+    pub lines: Vec<(String, String)>,
+}
+
 /// Something a key or button does.
 #[derive(Clone, Debug, Default)]
 pub struct Control {
@@ -518,6 +562,8 @@ pub struct Control {
     pub name: String,
     pub keys: Vec<Vec<Icon>>,
     pub buttons: Vec<Vec<Icon>>,
+    /// The same in words.
+    pub words: [String; 2],
     /// Only a controller can do this.
     pub only_pad: bool,
     pub changed: bool,
@@ -873,6 +919,8 @@ pub enum Picture {
     Honour(String),
     /// `s2`
     Game(String),
+    /// What was seen in the match: the number in [`Lookup::seen`]. The client brings these along.
+    Seen(usize),
 }
 
 impl Picture {
@@ -881,7 +929,7 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Seen(_) => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) | Game(_) => false,
         }
