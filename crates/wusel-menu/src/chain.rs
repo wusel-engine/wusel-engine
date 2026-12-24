@@ -221,6 +221,18 @@ pub(crate) struct Tale {
     pub bits: Vec<Bit>,
 }
 
+impl Tale {
+    /// The first line that leads on.
+    pub fn first(&self) -> Option<Id> {
+        let lines = |b: &Bit| match b {
+            Bit::Lines(all) => all.iter().map(|l| l.id).collect(),
+            Bit::Work { from, to, .. } => from.iter().chain(to).map(|l| l.id).collect(),
+            _ => Vec::new(),
+        };
+        self.bits.iter().flat_map(lines).find(|i| !i.is_none())
+    }
+}
+
 fn line(l: &Line) -> Node {
     let what = Mini { count: 0, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
@@ -275,5 +287,6 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
             }
         });
     }
-    scroll(TALE, column(kids).gap(10.0))
+    // a window of its own for each of them: the next one begins at its top
+    scroll(id(&format!("chains-tale:{}", t.name)), column(kids).gap(10.0).id(TALE))
 }

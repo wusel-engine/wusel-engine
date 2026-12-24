@@ -528,6 +528,14 @@ impl Menu {
         p.with("search", self.search("search", &shown.list.text, "search"))
     }
 
+    /// Where the tale of what is chosen begins.
+    fn first_line(&self) -> Option<Id> {
+        let tribe = self.chain_tribe()?;
+        let known = self.economy_of(tribe)?;
+        let shop = Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default() };
+        shop.tale("").first()
+    }
+
     fn games_of(all: &[Tribe]) -> Vec<GameId> {
         GameId::ALL.into_iter().filter(|g| all.iter().any(|t| t.game == *g)).collect()
     }
@@ -576,10 +584,13 @@ impl Menu {
             (What::Press, _) if name.starts_with("go:") => {
                 let l = &mut self.at.chains.list;
                 (l.chosen, l.seen) = (plain(&name[3..]).into(), String::new());
-                // and to its place in the chains, unless a sheet lies over them
+                self.refresh(ui);
                 if e.page == id("chains") {
-                    self.refresh(ui);
+                    // and to its place in the chains
                     ui.focus(e.seat, plain(&name[3..]), 0);
+                } else if let Some(first) = self.first_line() {
+                    // a sheet lies over them, which begins at its top again
+                    ui.focus(e.seat, first, 0);
                 }
             }
             _ => {}
