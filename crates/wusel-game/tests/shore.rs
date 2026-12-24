@@ -2,7 +2,6 @@
 //! installation.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Id, Kind};
@@ -16,31 +15,12 @@ use wusel_game::world::{flag, ground};
 const PORT: u16 = 32;
 const SHIPYARD: u16 = 31;
 
+/// A map on which player 1 has long shores from the start.
+const SHORES: &str = "Map/Multiplayer/Choices.map";
+
 fn rules() -> Arc<Rules> {
     static R: OnceLock<Arc<Rules>> = OnceLock::new();
     R.get_or_init(|| Arc::new(Rules::load(&install::find().unwrap(), false).unwrap())).clone()
-}
-
-fn maps() -> Vec<PathBuf> {
-    fn walk(dir: &Path, all: &mut Vec<PathBuf>) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(&p, all);
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map")) {
-                all.push(p);
-            }
-        }
-    }
-    let mut all = Vec::new();
-    // (not the player's own ones)
-    for dir in ["Map/Campaign", "Map/Singleplayer", "Map/Multiplayer"] {
-        if let Some(d) = install::find() {
-            walk(&d.join(dir), &mut all);
-        }
-    }
-    all.sort();
-    all
 }
 
 fn game(map: &str) -> Option<Game> {
@@ -88,43 +68,29 @@ fn eight_directions() {
     }
 }
 
-/// The ports and shipyards on the original's maps stand the way the original turns them: taken
-/// away and asked for again at the same place, they come out the same.
+/// Maps name one of the eight, and that is what stands there, wherever the water is.
 #[test]
-fn as_on_the_maps_of_the_original() {
-    let (mut same, mut other, mut none, mut looks) = (0, 0, 0, 0);
-    for path in maps() {
-        let Ok(map) = MapFile::open(&path) else { continue };
-        let Ok(list) = map.buildings() else { continue };
-        if !list.iter().any(|b| wusel_game::shore::at_shore(b.kind.into())) {
-            continue;
-        }
-        let Ok(mut g) = Game::from_map(&map, rules()) else { continue };
-        for (id, player, btype, at) in harbours(&g) {
-            g.burn_building(id);
-            let found = g.check_build(player, plain(btype), at).map(|c| c.btype);
-            let look = g.facing(player, plain(btype), at);
-            looks += u32::from(look == btype);
-            match found {
-                Some(t) if t == btype => same += 1,
-                Some(_) => other += 1,
-                None => none += 1,
-            }
-            if found != Some(btype) {
-                eprintln!("{} player {player} {btype} at {at:?}: {found:?}, most water {look}", path.file_name().unwrap().to_string_lossy());
-            }
+fn maps_say_the_direction() {
+    let mut n = 0;
+    for name in ["Map/Campaign/AO_trojan09.map", "Map/Campaign/MCD2_roman1.map", "Map/Campaign/MCD2_trojan1.map"] {
+        let Some(map) = install::find().and_then(|d| MapFile::open(&d.join(name)).ok()) else { continue };
+        let g = Game::from_map(&map, rules()).unwrap();
+        let there: BTreeMap<_, _> = harbours(&g).into_iter().map(|h| (h.3, h.2)).collect();
+        for b in map.buildings().unwrap().iter().filter(|b| wusel_game::shore::at_shore(b.kind.into())) {
+            assert_eq!(there.get(&Pos::new(b.x.into(), b.y.into())), Some(&u16::from(b.kind)), "{name}");
+            n += 1;
         }
     }
-    eprintln!("same {same}, other {other}, none {none}; most water {looks}");
+    assert!(n >= 10 || install::find().is_none(), "{n}");
 }
 
 /// Where a port can stand on a coast that winds, it turns with it, always close to the water.
 #[test]
 fn turns_with_the_shore() {
     let mut all: BTreeSet<u16> = BTreeSet::new();
-    for map in ["Map/Campaign/viking02.map", "Map/Campaign/MCD2_viking1.map", "Map/Campaign/roman01.map"] {
-        let Some(g) = game(map) else { return };
-        for player in 1..=g.players.len() as u8 {
+    for map in ["Choices", "Rivers", "Stripeland", "Countdown", "Oasis", "Dollar"] {
+        let Some(g) = game(&format!("Map/Multiplayer/{map}.map")) else { return };
+        for player in 1..=g.players.len().min(4) as u8 {
             for btype in [PORT, SHIPYARD] {
                 let places = places(&g, player, btype);
                 eprintln!("{map} player {player} {btype}: {} places, {:?}", places.len(), places.values().collect::<BTreeSet<_>>());
@@ -149,7 +115,7 @@ fn turns_with_the_shore() {
             }
         }
     }
-    assert!(all.len() >= 8, "{all:?}");
+    assert!(all.len() >= 14, "{all:?}");
 }
 
 /// The first own place for `btype`, or none.
@@ -163,7 +129,7 @@ fn put(g: &mut Game, player: u8, btype: u16) -> Option<(Id, u16, Pos)> {
 /// A site gets the direction of the shore, whichever port is asked for.
 #[test]
 fn the_shore_decides() {
-    let Some(g) = game("Map/Campaign/viking02.map") else { return };
+    let Some(g) = game(SHORES) else { return };
     let (&at, &t) = places(&g, 1, PORT).iter().next().expect("a place for a port");
     for asked in [PORT, building::PORTA, 79] {
         let mut g = g.clone();
@@ -178,7 +144,7 @@ fn the_shore_decides() {
 /// when they are loaded.
 #[test]
 fn its_own_water() {
-    let Some(mut g) = game("Map/Campaign/viking02.map") else { return };
+    let Some(mut g) = game(SHORES) else { return };
     let empty = marks(&g);
     let (a, t, at) = put(&mut g, 1, PORT).expect("a place for a port");
     let info = g.building_info(g.tribe_of(1), t).unwrap();

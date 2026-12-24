@@ -715,12 +715,7 @@ fn donkeys_wait_until_they_are_full() {
 
 #[test]
 fn transport_ship_carries_goods_between_ports() {
-    for (map, player) in [
-        ("Map/Campaign/viking02.map", 1u8),
-        ("Map/Campaign/MCD2_viking1.map", 2),
-        ("Map/Campaign/MCD2_viking1.map", 6),
-        ("Map/Campaign/roman01.map", 2),
-    ] {
+    for (map, player) in [("Map/Multiplayer/Choices.map", 1u8), ("Map/Multiplayer/Countdown.map", 1), ("Map/Campaign/viking02.map", 2)] {
         let Some(mut g) = game(map) else {
             return;
         };
@@ -791,14 +786,14 @@ fn transport_ship_carries_goods_between_ports() {
         assert!(loaded);
         return;
     }
-    eprintln!("no map with two port sites for one player");
+    panic!("no map with two port sites for one player");
 }
 
 /// A carrier works in every port, a market place needs nobody. Ports of older
 /// saves had none: they call one after loading.
 #[test]
 fn ports_call_a_carrier() {
-    let Some(mut g) = game("Map/Campaign/MCD2_viking1.map") else {
+    let Some(mut g) = game("Map/Multiplayer/Choices.map") else {
         return;
     };
     g.ensure_water();
@@ -1327,11 +1322,11 @@ fn a_port_that_ships_no_longer_reach() {
     run_until(&mut g, 4000, |g| phase(g) == Some(leg::TO_TARGET)).expect("it leaves with the gold");
     let all = all_of(&g, bars);
     assert!(all == 16 && !vehicle(&g, ship).goods.is_empty());
-    run(&mut g, 30);
     // the canal silts up before the ship is there
-    let at = g.entities.get(ship).unwrap().pos;
-    assert!(canal.iter().all(|c| c.dist(at) > 0), "still in the pond, {at:?}");
+    run_until(&mut g, 60, |g| g.entities.get(ship).unwrap().pos != dock).expect("on its way");
     flood(&mut g, &canal, false);
+    let at = g.entities.get(ship).unwrap().pos;
+    assert!(g.sea(at) != 0 && g.sea(at) == g.sea(dock), "still in the pond, {at:?}");
     run_until(&mut g, 6000, |g| vehicle(g, ship).goods.is_empty()).expect("it unloads somewhere");
     assert_eq!((lying(&g, a, bars), all_of(&g, bars)), (16, all), "at home");
     // new ones wait: nobody sets out with them again and again

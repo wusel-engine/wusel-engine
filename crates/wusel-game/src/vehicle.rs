@@ -816,13 +816,14 @@ impl Game {
     pub(crate) fn route(&self, ship: bool, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let w = &self.world;
         let n = w.w;
-        // (a port was built around it)
-        let trapped = ship && w.inside(start) && crate::shore::is_shut(w, w.idx(start));
+        // (a port was built around it: it may get out of the closed water, but no ship into it)
+        let shut = |c: Pos| crate::shore::is_shut(w, w.idx(c));
+        let trapped = ship && w.inside(start) && shut(start);
         let cost = |c: Pos| -> Option<u32> {
             if !w.inside(c) {
                 return None;
             }
-            let near_start = c.dist(start) <= 3 || trapped && crate::shore::is_shut(w, w.idx(c));
+            let near_start = c.dist(start) <= 3;
             if ship {
                 let nav = self.ship_nav(c);
                 let o = w.map_obj[w.idx(c)];
@@ -832,6 +833,7 @@ impl Game {
                 match nav {
                     1 => Some(16),
                     2 => Some(40),
+                    _ if shut(c) => trapped.then_some(64),
                     _ if near_start && self.is_water(c) => Some(64),
                     _ => None,
                 }

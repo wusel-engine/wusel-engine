@@ -1745,7 +1745,7 @@ mod tests {
                         continue;
                     }
                     let b = ui.build_buttons.get(&id).copied();
-                    let known = b.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(b)));
+                    let known = b.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(wusel_game::ids::building::canonical(b))));
                     assert!(known, "tribe {tribe}, page {page}: {name} builds {b:?}");
                 }
             }

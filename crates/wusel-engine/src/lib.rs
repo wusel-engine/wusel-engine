@@ -388,7 +388,10 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                         Some(p) => Some(p),
                         None => near(game, &|c| game.check_build(player, bt, c).is_some()),
                     };
-                    p.and_then(|p| Some((game.place_finished_building(player, game.facing(player, bt, p), p)?, p)))
+                    p.and_then(|p| {
+                        let bt = game.check_build(player, bt, p).map_or_else(|| game.facing(player, bt, p), |c| c.btype);
+                        Some((game.place_finished_building(player, bt, p)?, p))
+                    })
                 }
             }
             "s" => {
