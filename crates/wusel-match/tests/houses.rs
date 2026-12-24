@@ -297,7 +297,10 @@ fn same_answers(game: Game, tribe: &str) {
             let look = b.rulers.look(doc, state, &Wish { name: &name, owner: 1, at: i, instead: None });
             times.push(begin.elapsed().as_micros());
             let really = match (m.s4(), m.s3()) {
-                (Some(g), _) => g.check_build(1, id, wusel_game::grid::Pos::new(x.into(), y.into())).is_some(),
+                (Some(g), _) => {
+                    let found = g.check_build(1, wusel_game::ids::building::plain(id), wusel_game::grid::Pos::new(x.into(), y.into()));
+                    found.is_some_and(|f| f.btype == id)
+                }
                 (_, Some(g)) => g.read().unwrap().can_build(0, s3_kind(id).unwrap(), wusel_s3::geo::at(x.into(), y.into())),
                 _ => unreachable!(),
             };

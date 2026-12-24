@@ -8,10 +8,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use wusel_formats_s3::map::types;
 use wusel_game::game::Game as S4;
+use wusel_game::ids::building;
 use wusel_game::military::bt;
 use wusel_game::rules::Rules;
 use wusel_game::world::{flag, ground};
-use wusel_game::{folk, grid::Pos as S4Pos};
+use wusel_game::{folk, grid::Pos as S4Pos, shore};
 use wusel_map::doc::{Document, Game, ThingKind};
 use wusel_map::grid::{Hex, hex};
 use wusel_map::houses::{self, Houses, Obstacle, Plan, Wish, piece, tribes};
@@ -245,7 +246,9 @@ fn ask_s4(g: &mut S4, player: u8, number: u16, at: (i32, i32), plan: &Plan, free
             }
         }
     }
-    let done = if g.check_build(player, number, at).is_some() { Ok(()) } else { Err(why_s4(g, player, number, at, plan)) };
+    // (a port turns to the water by itself: this one stands there if it is the one that comes out)
+    let found = g.check_build(player, building::plain(number), at);
+    let done = if found.is_some_and(|f| f.btype == number) { Ok(()) } else { Err(why_s4(g, player, number, at, plan)) };
     (g.world.owner, g.world.flags) = (owners, flags);
     done
 }
@@ -254,12 +257,18 @@ fn ask_s4(g: &mut S4, player: u8, number: u16, at: (i32, i32), plan: &Plan, free
 fn why_s4(g: &S4, player: u8, number: u16, at: S4Pos, plan: &Plan) -> Obstacle {
     let w = &g.world;
     let tribe = g.tribe_of(player);
-    let Some(info) = g.building_info(tribe, number) else { return Obstacle::Tribe };
-    if !info.water.is_empty() && !g.water_check(&info, at) {
-        return Obstacle::Shore;
+    if g.building_info(tribe, number).is_none() {
+        return Obstacle::Tribe;
     }
-    let mut cells: Vec<usize> = plan.floor.iter().map(|d| at.offset(d.a, d.b)).filter(|c| w.inside(*c)).map(|c| w.idx(c)).collect();
-    cells.push(w.idx(at));
+    let mut cells = vec![w.idx(at)];
+    if shore::at_shore(number) {
+        // (which points it takes up depends on how it turns)
+        if ground::is_water(w.ground[cells[0]]) {
+            return Obstacle::Shore;
+        }
+    } else {
+        cells.extend(plan.floor.iter().map(|d| at.offset(d.a, d.b)).filter(|c| w.inside(*c)).map(|c| w.idx(c)));
+    }
     if is_s4_mine(number) {
         if cells.iter().any(|&i| !(w.ground[i] == 0x11 || w.ground[i] >> 4 == 2)) {
             return Obstacle::Mountain;
@@ -276,7 +285,11 @@ fn why_s4(g: &S4, player: u8, number: u16, at: S4Pos, plan: &Plan) -> Obstacle {
     if cells.iter().any(|&i| w.owner[i] != player) {
         return Obstacle::Nobody;
     }
-    if is_s4_mine(number) { Obstacle::Mountain } else { Obstacle::Steep }
+    match number {
+        _ if is_s4_mine(number) => Obstacle::Mountain,
+        _ if shore::at_shore(number) => Obstacle::Shore,
+        _ => Obstacle::Steep,
+    }
 }
 
 // ---- Settlers III ----
