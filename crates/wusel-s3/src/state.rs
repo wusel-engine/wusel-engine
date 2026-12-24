@@ -127,6 +127,9 @@ pub struct State {
     /// Changes when towers begin or cease to hold land, for the match.
     #[serde(skip)]
     pub(crate) guard_changes: u32,
+    /// See [`State::set_guest_army`].
+    #[serde(skip)]
+    pub(crate) guest_armies: Vec<u32>,
     #[serde(skip)]
     pub(crate) finder: PathFinder,
     /// The building on every tile, its number + 1.
@@ -198,6 +201,7 @@ impl State {
             history: History::default(),
             notices: Vec::new(),
             guard_changes: 0,
+            guest_armies: Vec::new(),
             finder: PathFinder::default(),
             sites: vec![0; tiles],
         }

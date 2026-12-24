@@ -416,6 +416,91 @@ fn fight(kind: MovableKind, stype: u16, number: u64) -> Option<(usize, usize, u3
     }
 }
 
+/// How often a tower falls, and how many of the attackers are left: soldiers of one game against
+/// the tower the other one begins with, with some more inside. `S3_FIGHTS=12` tries more.
+#[test]
+#[ignore = "a measurement"]
+fn how_even_sieges_are() {
+    let fights: u64 = std::env::var("S3_FIGHTS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
+    let sieges: Vec<_> = [1, 3].into_iter().flat_map(|level| [(4, 1), (8, 1), (8, 3), (16, 3)].map(|(army, inside)| (level, army, inside))).collect();
+    std::thread::scope(|scope| {
+        for part in sieges.chunks(4) {
+            scope.spawn(move || {
+                for &(level, army, inside) in part {
+                    for of_s3 in [true, false] {
+                        let ends: Vec<_> = (0..fights).filter_map(|i| siege(of_s3, level, army, inside, i)).collect();
+                        let taken = ends.iter().filter(|e| e.0).count();
+                        let left: usize = ends.iter().map(|e| e.1).sum();
+                        let name = if of_s3 { "III attacks IV" } else { "IV attacks III" };
+                        println!("{name}, {army} of level {level} against {inside} inside: taken {taken} of {}, left {left}: {ends:?}", ends.len());
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Whether the tower falls, how many attackers are left and after how many ticks.
+fn siege(of_s3: bool, level: u8, army: usize, inside: usize, number: u64) -> Option<(bool, usize, u32)> {
+    use wusel_s3::kinds::Arm;
+    let (mut m, _) = begin(&[EGYPTIANS, MAYANS])?;
+    run(&mut m, 20 + number as u32);
+    let pair = *m.mixed().unwrap().s3_pairs().iter().find(|p| p.real_in_s3 != of_s3).unwrap();
+    let (s3, s4) = parts(&mut m);
+    let door = s3.buildings.get(pair.s3).unwrap().door();
+    let at = door.plus((6, 14));
+    let swordsmen = MovableKind::soldier(Arm::Swordsman, level - 1);
+    let stype = 28 + u16::from(level);
+    let there = |m: &mut Match| -> usize {
+        let (s3, s4) = parts(m);
+        let troops = if of_s3 { s4.tower_troops(pair.s4) } else { s3.tower_troops(pair.s3) };
+        troops.iter().sum::<u32>() as usize
+    };
+    if of_s3 {
+        for _ in 1..inside {
+            s4.add_soldier_to_start_tower(pair.s4, stype);
+        }
+    } else if inside > 1 {
+        s3.spawn_for_test(0, swordsmen, inside - 1, door);
+        for _ in 1..inside {
+            m.step(&[(1, S3Command::CallSoldier { building: pair.s3, arm: Arm::Swordsman }.into())]);
+        }
+        run(&mut m, 200);
+    }
+    let begun = m.tick();
+    let real = there(&mut m);
+    let (s3, s4) = parts(&mut m);
+    let mut ours = Vec::new();
+    let mut theirs = Vec::new();
+    if of_s3 {
+        ours = s3.spawn_for_test(0, swordsmen, army, at);
+        m.step(&[(1, S3Command::Move { movables: ours.clone(), to: door }.into())]);
+    } else {
+        for _ in 0..army {
+            let at = s4.free_cell_near(s3_ground::to_s4(at)).unwrap();
+            let id = s4.spawn_settler(2, stype, at).unwrap();
+            s4.make_unit(id);
+            theirs.push(id);
+        }
+        let to = s3_ground::to_s4(door).offset(1, 3);
+        m.step(&[(2, S4Command::MoveUnits { player: 2, ids: theirs.clone(), to, flags: 0 }.into())]);
+    }
+    let attacker = if of_s3 { 1 } else { 2 };
+    loop {
+        m.step(&[]);
+        let is_taken = !m.mixed().unwrap().s3_pairs().iter().any(|p| p.s4 == pair.s4 && p.owner != attacker);
+        let (s3, s4) = parts(&mut m);
+        let left = ours.iter().filter(|id| s3.movables.get(**id).is_some()).count()
+            + theirs.iter().filter(|id| s4.entities.get(**id).is_some_and(|e| e.alive && e.owner == 2)).count();
+        if is_taken || left == 0 || m.tick() - begun > 6000 {
+            if real != inside {
+                println!("({real} inside instead of {inside})");
+            }
+            return Some((is_taken, left, m.tick() - begun));
+        }
+    }
+}
+
 /// Settlers II, III and IV on one map.
 #[test]
 fn three_games() {

@@ -306,11 +306,12 @@ impl Mixed {
         }
         let s3 = match s3 {
             Some((s3, link)) => {
-                let s3 = S3::load(&s3).map_err(|e| e.to_string())?;
+                let mut s3 = S3::load(&s3).map_err(|e| e.to_string())?;
                 let (link, _) = save_layout::S3_LINK.read::<S3Link>(&link, format)?;
                 if s3.size() != (s4.world.w, s4.world.h) || s3.land().is_none() || !link.fits(s4.world.cells()) {
                     return unfit();
                 }
+                S3Link::tell_armies(&mut s3, &mut s4);
                 Some((s3, link))
             }
             None => None,

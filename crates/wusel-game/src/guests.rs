@@ -327,6 +327,26 @@ impl Game {
         levels.into_iter().any(|level| self.one_falls_inside(id, level))
     }
 
+    /// All soldiers of a player who plays here, in towers and outside.
+    pub fn soldiers_of(&self, player: u8) -> u32 {
+        let is_soldier = |id: Id| self.entities.settler(id).is_some_and(|s| crate::military::warrior_type(s.stype) != 0);
+        let own = self.mil.units.iter().filter(|&(&id, u)| {
+            u.recruit.is_none() && self.entities.get(id).is_some_and(|e| e.alive && e.uid == u.uid && e.owner == player) && is_soldier(id)
+        });
+        own.count() as u32
+    }
+
+    /// How strong the army of a guest is for the evaluation by the computer players: they know
+    /// that of everybody else, too. The match tells it after every tick and after loading.
+    pub fn set_guest_army(&mut self, player: u8, fighters: i32) {
+        let index = usize::from(player) - 1;
+        if self.is_guest(player) {
+            let armies = &mut self.ai.guest_armies;
+            armies.resize(armies.len().max(index + 1), 0);
+            armies[index] = fighters;
+        }
+    }
+
     // Soldiers in the open
 
     /// The soldiers outside whose player plays here.
