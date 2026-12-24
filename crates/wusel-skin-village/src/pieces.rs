@@ -175,7 +175,7 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
     n.help(match () {
         _ if !i.help.is_empty() => &i.help,
         _ if !told && !i.note.is_empty() => &i.note,
-        _ if *name != *i.name => &i.name,
+        _ if !told && *name != *i.name => &i.name,
         _ => "",
     })
 }
