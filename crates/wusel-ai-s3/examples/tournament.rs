@@ -93,7 +93,7 @@ impl Look {
     fn at(state: &State, me: u8) -> Look {
         let r = state.read().expect("a match with land");
         let land = state.land().expect("a match with land");
-        let (width, height) = state.size;
+        let (width, height) = state.size();
         let mut ore = [0; 3];
         for p in (0..height).flat_map(|y| (0..width).map(move |x| at(x, y))).filter(|&p| r.owner(p) == Some(me)) {
             match land.resource(p) {
