@@ -65,7 +65,9 @@
 //!   ids of the content; events stay the same. `skin::part`, `heading`,
 //!   `item_button`, `item_lines`, `pick`, `entry`, `people`, `hints` make the
 //!   pieces, `node::places` puts things anywhere on a picture or a live map,
-//! * `backdrop`: a picture behind a page, or `Live`: the program draws there,
+//! * `backdrop`: a picture behind a page, or `Live`: the program draws there
+//!   (a look with pictures behind all pages can have the running match in a
+//!   frame on one of them, `node::live`),
 //! * `go` and `motion`: how one page follows another. For flights of a camera
 //!   the program reads `Ui::flight`,
 //! * `fonts` and `pictures`: files and images by the names the theme uses. A
