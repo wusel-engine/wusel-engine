@@ -234,9 +234,11 @@ impl Menu {
                     Some(mut old) if !old.campaign && !new.campaign => {
                         let fixed = new.places.iter().map(|p| p.tribe.filter(|_| p.fixed)).collect();
                         let before = old.repeat.clone();
+                        let wishes = old.wl.or(self.at.free.wl);
                         old.set_map(new.map.clone(), fixed);
                         old.goods = new.goods;
-                        old.wl = new.wl.map(|map| old.wl.or(self.at.free.wl).map_or(map, |wishes| wishes.on(map)));
+                        // (a map of another game that is played like that has nothing special)
+                        old.wl = old.wl.map(|_| new.wl.unwrap_or_default()).map(|map| wishes.map_or(map, |w| w.on(map)));
                         for (n, p) in new.places.iter().enumerate() {
                             old.places[n].team = p.team;
                             if p.closed {
@@ -524,8 +526,10 @@ impl Menu {
             let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
             Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
         };
+        // (one of Widelands' only counts on maps of Settlers II)
+        let counts = |o: &Opt| o.key != "mountain_stone" || s.map.game != s.rules();
         let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
-            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game)) && wanted(o));
+            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
                 Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
@@ -533,6 +537,11 @@ impl Menu {
             all.map(one).collect()
         };
         let mut out = Vec::new();
+        // whose tribes: it decides about nearly everything that follows
+        if let all @ [_, _, ..] = s.all_rules() {
+            let names = all.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
+            out.push(entry("tribes-of", "tribes-of", Value::Choice { names, at: all.iter().position(|g| *g == s.rules()).unwrap_or(0) }));
+        }
         if s.campaign {
             let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
             out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
@@ -703,6 +712,7 @@ impl Menu {
                 self.over(ui, Some(seat), Place::At(e.id), Over::Choose(name.into(), seat));
             }
             (What::Choose(n), "rules-preset") => self.use_preset(*n),
+            (What::Choose(n), "tribes-of") => self.play_with(ui, *n),
             (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
             (What::Choose(n), "wl-goal") => self.change_wl(|w| w.goal = w.goals().get(*n).copied().unwrap_or(w.goal)),
             (What::Choose(n), "wl-start") => self.change_wl(|w| w.start = w.starts().get(*n).copied().unwrap_or(w.start)),
@@ -713,6 +723,23 @@ impl Menu {
             (w, _) if name.starts_with("opt:") => self.option_of_match(&name[4..], w),
             _ => _ = self.follow(ui, e, name),
         }
+    }
+
+    /// The tribes of another game on this map, with their own rules: all of them.
+    fn play_with(&mut self, ui: &mut Ui, choice: usize) {
+        let Some(game) = self.world.setup.as_ref().and_then(|s| s.all_rules().get(choice).copied()) else { return };
+        if !self.world.installed(tag(game)) {
+            let name = self.t(&format!("game-{}", tag(game)));
+            let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &name)]), self.t("files-how"));
+            return self.no_files(ui, &name, text);
+        }
+        let wishes = self.at.free.wl;
+        self.change(|s| {
+            s.set_rules(game);
+            if let (Some(map), Some(wishes)) = (s.wl, wishes) {
+                s.wl = Some(wishes.on(map));
+            }
+        });
     }
 
     fn change_wl(&mut self, f: impl Fn(&mut WlGame)) {

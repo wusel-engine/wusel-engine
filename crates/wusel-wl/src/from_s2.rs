@@ -201,11 +201,18 @@ impl Names {
     }
 }
 
-pub fn convert(from: &S2Map, data: &Data) -> Result<Map, String> {
-    convert_with(from, data, Lies::default())
+/// `stone_for`: the mountains get stone if they have too little for so many players
+/// ([`crate::stone`]); 0: they stay as they are.
+pub fn convert(from: &S2Map, data: &Data, stone_for: u32) -> Result<Map, String> {
+    let mut lies = Lies::default();
+    if let Ok(v) = std::env::var("WUSEL_LIES") {
+        let mut n = v.split(',').map(|n| n.parse::<u8>().ok());
+        lies = Lies { fish: n.next().flatten(), water: n.next().flatten() };
+    }
+    convert_with(from, data, stone_for, lies)
 }
 
-pub fn convert_with(from: &S2Map, data: &Data, lies: Lies) -> Result<Map, String> {
+pub fn convert_with(from: &S2Map, data: &Data, stone_for: u32, lies: Lies) -> Result<Map, String> {
     let header = &from.header;
     let landscape = from.landscape().map_err(|e| e.to_string())?;
     let size = Size::new(header.width, header.height);
@@ -289,6 +296,9 @@ pub fn convert_with(from: &S2Map, data: &Data, lies: Lies) -> Result<Map, String
         out.resources.push(found.map(|(name, n)| Deposit { resource: resources.number(name), amount: u32::from(n), at_first: u32::from(n) }));
     }
     out.resource_names = resources.0;
+    if stone_for > 0 {
+        crate::stone::enrich(&mut out, &ground, stone_for);
+    }
 
     // ------------------------------------------------------------ places to begin and for ports
     let big = |p: Pt| ground[p].max_caps & caps::SIZE == caps::BIG && ground[ground.next(p, Dir::SE)].max_caps & caps::FLAG != 0;

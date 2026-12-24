@@ -393,7 +393,7 @@ impl Rooms {
                 lobby.poll(|t, p| t.peer_name(p));
                 // (the map may be another one, or repeated, since the room was opened)
                 let (title, places) = (lobby.setup.title(), lobby.setup.places.len());
-                lobby.transport.announce(&title, lobby.setup.map.game, places);
+                lobby.transport.announce(&title, lobby.setup.rules(), places);
                 for e in lobby.transport.take_events() {
                     if let LinkEvent::Code(c) = e {
                         log::info!("lobby: code {}", c.as_deref().unwrap_or("-"));

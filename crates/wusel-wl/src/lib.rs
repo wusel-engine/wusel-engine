@@ -67,6 +67,7 @@ pub mod site;
 pub mod soldier;
 pub mod start;
 pub mod state;
+pub mod stone;
 pub mod training;
 pub mod ware;
 pub mod warehouse;

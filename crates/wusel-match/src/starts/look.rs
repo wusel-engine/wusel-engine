@@ -50,13 +50,17 @@ pub(super) fn empty(setup: &Setup, map: &MapData, book: &Rulebook) -> Result<Mat
         (vec![player; setup.places.len().clamp(1, wusel_s2::loader::MAX_PLAYERS)], settings)
     };
     let changes = |game| setup.changes_for(game).cloned().unwrap_or_default();
-    let mut land: Match = match map {
+    let (of_map, converted) = (map, setup.converted(map, book)?);
+    let mut land: Match = match converted.as_ref().unwrap_or(map) {
         MapData::S4(m) => Game::empty_land(m, book.s4_with(setup.changes_for(GameId::S4))?).map_err(|e| text(&e))?.into(),
         MapData::S2(m) => s2_land(m, nobody(GameId::S2), &changes(GameId::S2))?,
         MapData::S1(world) => s1_land(world, nobody(GameId::S1), &changes(GameId::S2), &changes(GameId::S1))?,
         MapData::S3(m) => s3_land(m, setup)?,
         MapData::Wl(m) => wl_land(m, book)?,
     };
+    if let (MapData::S2(m), Some(_)) = (of_map, &converted) {
+        land.scenery = Scenery::of(m).map_err(|e| text(&e))?;
+    }
     land.set_colors(setup.places.iter().map(|p| p.color).collect());
     Ok(land)
 }
@@ -89,12 +93,16 @@ fn wl_land(map: &WlMap, book: &Rulebook) -> Result<Match, String> {
 }
 
 /// Where the map puts its players.
-pub(super) fn starts(map: &MapData) -> Result<Vec<Option<Node>>, String> {
+pub(super) fn starts(map: &MapData, land: &Match) -> Result<Vec<Option<Node>>, String> {
     let node = |(x, y): (u32, u32)| Some((u16::try_from(x).ok()?, u16::try_from(y).ok()?));
     Ok(match map {
         MapData::S4(m) => m.players().map_err(|e| e.to_string())?.iter().map(|p| node(p.start)).collect(),
         MapData::S3(m) => m.players().map_err(|e| e.to_string())?.iter().map(|p| node((p.start_x, p.start_y))).collect(),
-        MapData::S2(m) => m.start_positions(),
+        MapData::S2(m) => match &land.part {
+            // (Widelands moves some of them a little)
+            Part::Wl(g) => (1..=m.start_positions().len()).map(|n| g.players.get(n)?.home.map(|p| (p.x, p.y))).collect(),
+            _ => m.start_positions(),
+        },
         MapData::Wl(m) => m.starting_positions.clone(),
         MapData::S1(_) => Vec::new(),
     })

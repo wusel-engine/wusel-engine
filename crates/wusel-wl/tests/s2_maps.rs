@@ -14,7 +14,7 @@ use wusel_formats_wl::map::Map;
 use wusel_formats_wl::model::Data;
 use wusel_wl::ground::{Dir, Pt, caps};
 use wusel_wl::immovable::growth;
-use wusel_wl::{Seat, State, from_s2};
+use wusel_wl::{Seat, State, from_s2, stone};
 
 fn find_maps(folder: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
@@ -61,7 +61,7 @@ fn all_maps() {
     let Some(data) = data() else { return };
     let mut chances: BTreeMap<(u8, u8), (u64, u64)> = BTreeMap::new();
     for (name, from) in maps() {
-        let map = from_s2::convert(&from, &data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let map = from_s2::convert(&from, &data, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let s = begin_on(&data, &map);
         let g = &s.ground;
         let landscape = from.landscape().unwrap();
@@ -152,12 +152,44 @@ fn all_maps() {
     }
 }
 
+/// Where a map has too little stone in its mountains, some of the coal makes room.
+#[test]
+fn stone_in_the_mountains() {
+    let Some(data) = data() else { return };
+    let (mut without, mut few) = (0, Vec::new());
+    for (name, from) in maps() {
+        let players = from.start_positions().iter().flatten().count() as u32;
+        let amount = |map: &Map, name: &str| {
+            let n = map.resource_names.iter().position(|n| n == name);
+            map.resources.iter().flatten().filter(|d| Some(usize::from(d.resource)) == n).map(|d| d.amount).sum::<u32>()
+        };
+        let before = from_s2::convert(&from, &data, 0).unwrap();
+        let after = from_s2::convert(&from, &data, players).unwrap();
+        let (had, has) = (stone::stones(&before), stone::stones(&after));
+        without += u32::from(had == 0);
+        for ore in ["resource_iron", "resource_gold", "resource_water", "resource_fish"] {
+            assert_eq!(amount(&before, ore), amount(&after, ore), "{name}: {ore}");
+        }
+        if had >= players * stone::STONES {
+            assert_eq!(before, after, "{name} has enough");
+            continue;
+        }
+        let coal = ["resource_coal"; 2].map(|c| (amount(&before, c), amount(&after, c)))[0];
+        println!("{name:10} {players} players: stone {had} -> {has}, {} for each; coal {} -> {}", has / players, coal.0, coal.1);
+        assert!(has > had && coal.1 * 5 >= coal.0 * 3, "{name}: {had} -> {has}, coal {coal:?}");
+        if has < players * 200 {
+            few.push(name);
+        }
+    }
+    println!("{without} maps without any; still few: {few:?}");
+}
+
 /// The two triangles of a node lie as in II.
 #[test]
 fn ground_lies_as_in_ii() {
     let Some(data) = data() else { return };
     let Some((_, from)) = maps().into_iter().next() else { return };
-    let map = from_s2::convert(&from, &data).unwrap();
+    let map = from_s2::convert(&from, &data, 0).unwrap();
     let landscape = from.landscape().unwrap();
     let s = begin_on(&data, &map);
     for p in s.ground.size.points() {
