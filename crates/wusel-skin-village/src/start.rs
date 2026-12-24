@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The start page: the village itself, with a board before each house.
+
+use crate::{color::CREAM, pieces::*};
+use std::rc::Rc;
+use wusel_ui::{
+    node::*,
+    page::*,
+    scene::{Layout, Scene},
+    screen::Room,
+    skin,
+    theme::{Plate, Role},
+};
+
+/// How much a board weighs.
+#[derive(Clone, Copy, PartialEq)]
+enum Board {
+    /// What most people come for, in gold.
+    Gold,
+    Large,
+    Small,
+    /// Also there.
+    Dark,
+}
+
+fn weight(i: &Item) -> Board {
+    let is = |names: &[&str]| names.iter().any(|n| id(n) == i.id);
+    match i.rank {
+        _ if is(&["continue", "files"]) => Board::Gold,
+        Rank::Main => Board::Large,
+        _ if is(&["saves", "options", "online", "more"]) => Board::Small,
+        _ => Board::Dark,
+    }
+}
+
+/// A board with its posts. What to do with it stands in its first child.
+fn board(i: &Item, l: &Layout, finger: f32) -> Node {
+    let w = weight(i);
+    let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Note).lines(1).tone(Tone::Is(CREAM));
+    let name = match w {
+        Board::Gold => label(&i.name).role(Role::Title),
+        Board::Large => label(&i.name).role(Role::Head),
+        Board::Small => label(&i.name),
+        Board::Dark => small(&i.name),
+    };
+    let mut words = vec![name.centered().lines(1)];
+    if w == Board::Gold && !i.note.is_empty() {
+        words.push(note(&i.note).centered().lines(1).role(Role::Body));
+    }
+    let mut kids = vec![column(words).gap(0.0).align(Align::Stretch, Align::Center).wide()];
+    if w == Board::Dark && i.id == id("news") {
+        kids.insert(0, sign(Sign::Star, 24.0).tone(Tone::Is(crate::color::GOLD)));
+    }
+    let (plate, chosen, high, x, legs) = match w {
+        Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
+        Board::Large => (Plate::Main, true, 66.0, 16.0, 32.0),
+        Board::Small => (Plate::Tab, false, 48.0, 4.0, 16.0),
+        Board::Dark => (Plate::Page, true, 38.0, 14.0, 11.0),
+    };
+    let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
+    b.h = Len::Units(high.max(finger));
+    (b.key, b.hold, b.first, b.off) = (i.key, i.hold, i.first, i.locked);
+    let b = skin::led(b.help(if i.help.is_empty() { &i.note } else { &i.help }), l);
+    let post = || picture("village.post", 9.0, legs).height(Len::Units(legs));
+    let far = if w == Board::Gold { 46.0 } else { 26.0 };
+    let posts = row(vec![post(), post()]).align(Align::Start, Align::Between).pad(far, 0.0).height(Len::Units(legs));
+    column(vec![b, posts]).gap(0.0)
+}
+
+/// `None`: no layout suits this window, or something on the page is unknown.
+pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
+    let n = scene.choose(room)?;
+    let l = scene.layouts.get(n)?;
+    let mut kids = Vec::new();
+    let mut rest = Vec::new();
+    for p in &page.parts {
+        match &p.body {
+            // it appears beside what it is about
+            Body::Explain(_) => {}
+            Body::Items(all) if p.slot == "people" => kids.push((id("people"), people(all))),
+            Body::Items(all) => {
+                for i in all.items.iter() {
+                    if l.place(i.id).is_none_or(|p| p.at.is_none()) {
+                        rest.push(i.clone());
+                        continue;
+                    }
+                    kids.push((i.id, board(i, l, room.finger)));
+                    if let (Some(pic), Some(_)) = (i.pic, l.place(i.id).and_then(|p| p.shows)) {
+                        kids.push((i.id.at(1), full(pic)));
+                    }
+                }
+            }
+            _ => return None,
+        }
+    }
+    if !rest.is_empty() {
+        // a post with many signs leads to them
+        l.place(id("more"))?;
+        let word = page.parts.iter().find(|p| p.slot == "more").map(|_| "…").unwrap_or("…");
+        let more = Item { rank: Rank::Small, ..Item::new("behind:more", word) };
+        let names: Vec<&str> = rest.iter().map(|i| &*i.name).collect();
+        let more = Item { help: names.join(" · ").into(), ..more };
+        let mut b = board(&more, l, room.finger);
+        // its ways are those of the place `more`
+        if let Some(press) = b.kids.first_mut() {
+            let id_ = std::mem::replace(&mut press.id, id("more"));
+            *press = skin::led(press.clone(), l);
+            press.id = id_;
+        }
+        kids.push((id("more"), b));
+    }
+    Some(on_scene(scene, n, kids))
+}
+
+/// Who is here, until there is a place of its own for it.
+fn people(l: &Items) -> Node {
+    let one = |i: &Item| {
+        let mut n = press(i.id, row(vec![label(&i.name)])).plate(Plate::Tab).help(&i.help);
+        n.first = i.first;
+        n
+    };
+    grid(170.0, 4, l.items.iter().map(one).collect()).gap(10.0)
+}

@@ -990,7 +990,7 @@ def beach_room():
     p = floor(1130, 1046)
     for i in range(5):
         a, b = V((p.x, p.y, Z0 + 2)), V((p.x, p.y, Z0 + 1.6)) + polar(i * 72 + 10, 13)
-        tube("orange_", (a, b), [4, 1.4], 8, tint=(1, 1, 1))
+        tube("cloth", (a, b), [4, 1.4], 8, tint=(.9, .42, .1))
     daylight(False)
 
 

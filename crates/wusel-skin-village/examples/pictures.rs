@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Pictures of all pages in this skin: `cargo run --release --example pictures
+//! -- <folder> [filter …]`. Only pictures whose name contains all filters are
+//! written; without a filter that is every page, size and language, with a
+//! controller. `menu-…` is the menu with its made-up world, `room-…` a match
+//! with guests, `sheet-…` what lies over a page. `HOUR=21`: in the evening.
+
+#[path = "../tests/desk/mod.rs"]
+mod desk;
+
+use desk::{Desk, screens};
+use std::{error::Error, fs, path::PathBuf, time::Instant};
+use wusel_gpu::{gpu::Gpu, shot::render_to_png};
+use wusel_input::device::PadButton;
+use wusel_menu::{KINDS, sample};
+use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer, screen::Screen};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
+/// Sheets that lie over a page.
+const SHEETS: [&str; 5] = ["seat", "tribe", "rename", "behind", "leave"];
+
+struct Studio {
+    gpu: Gpu,
+    r: Renderer,
+    out: PathBuf,
+}
+
+impl Studio {
+    fn take(&mut self, d: &mut Desk, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
+        let begin = Instant::now();
+        d.wait(0.3);
+        // large pictures are read in another thread
+        while d.ui.large().1 && begin.elapsed().as_secs() < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            d.frame();
+            self.r.take_from(&self.gpu.device, &self.gpu.queue, &mut d.ui);
+        }
+        let read = begin.elapsed();
+        d.wait(1.0);
+        self.r.take_from(&self.gpu.device, &self.gpu.queue, &mut d.ui);
+        for pic in std::mem::take(&mut d.wanted) {
+            if let Some(i) = desk::picture(d, pic) {
+                self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
+            }
+        }
+        let mut list = List::default();
+        if d.ui.live() {
+            list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
+        }
+        d.ui.join(0);
+        let start = Instant::now();
+        list.append(d.ui.paint(d.now).list);
+        let painted = start.elapsed();
+        let size = (screen.w as u32, screen.h as u32);
+        self.r.prepare(&self.gpu.device, &self.gpu.queue, size, &list, d.ui.fonts());
+        render_to_png(&self.gpu, FORMAT, size, &self.out.join(format!("{name}.png")), |view, _, _| draw(&self.gpu, &self.r, view))?;
+        println!("{name}: painted in {painted:.0?}, pictures read in {read:.0?}, {} MB on the card", d.ui.large().0 >> 20);
+        d.ui.problems().iter().for_each(|p| println!("    {p}"));
+        Ok(())
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args().skip(1);
+    let out = PathBuf::from(args.next().ok_or("where to?")?);
+    let filter: Vec<String> = args.collect();
+    fs::create_dir_all(&out)?;
+    let hour = std::env::var("HOUR").ok().and_then(|h| h.parse().ok());
+    let gpu = Gpu::new(None, Gpu::instance(None))?;
+    let r = Renderer::new(&gpu.device, FORMAT);
+    let mut s = Studio { gpu, r, out };
+    let live = desk::pictures::land(1280, 720, 1);
+    s.r.set(&s.gpu.device, &s.gpu.queue, id("live"), live.w, live.h, &live.rgba);
+    for (size, screen) in screens() {
+        for language in LANGUAGES {
+            let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
+            for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
+                let name = format!("{world}-{page}-{size}-{language}");
+                // that one opens only from within another page
+                if page == "mind" || !filter.iter().all(|f| name.contains(f.as_str())) {
+                    continue;
+                }
+                let content = if world == "menu" { sample::full() } else { sample::room_world() };
+                let mut d = Desk::new(true, language, screen, content);
+                d.ui.hour = hour.unwrap_or(d.ui.hour);
+                d.plug_pad(1);
+                if world == "sheet" { sheet(&mut d, page) } else { d.show(page) }
+                d.push(1, PadButton::Down);
+                s.take(&mut d, &name, screen)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Something that lies over a page.
+fn sheet(d: &mut Desk, which: &str) {
+    let (page, what) = match which {
+        "seat" => ("free", "who:4"),
+        "tribe" => ("free", "tribe:1"),
+        "rename" => ("saves", "rename"),
+        "behind" => ("free", "behind:rules"),
+        _ => ("options", "reset"),
+    };
+    d.show(page);
+    d.ui.focus(0, what, 0);
+    d.wait(0.4);
+    if let Some(at) = d.at(what) {
+        d.click_at(at);
+    }
+    d.wait(0.6);
+}
+
+fn draw(gpu: &Gpu, r: &Renderer, view: &wgpu::TextureView) {
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("pages"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    });
+    r.draw(&mut pass);
+    drop(pass);
+    gpu.queue.submit([enc.finish()]);
+}

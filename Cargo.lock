@@ -5192,6 +5192,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-skin-village"
+version = "0.4.0"
+dependencies = [
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
 name = "wusel-sound"
 version = "0.4.0"
 dependencies = [
