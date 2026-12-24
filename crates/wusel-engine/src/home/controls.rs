@@ -424,13 +424,7 @@ impl Keys {
         let set = &self.sets[s];
         self.changes.store(&set.bindings, &set.actions, if set.tag == ONE { Whose::All } else { Whose::Game });
         self.gather();
-        let path = file();
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let new = path.with_extension("new");
-        std::fs::write(&new, self.changes.text())?;
-        std::fs::rename(new, path)?;
+        wusel_files::replace(&file(), self.changes.text().as_bytes())?;
         // (a match may be running behind the pages)
         crate::options::changed();
         Ok(())

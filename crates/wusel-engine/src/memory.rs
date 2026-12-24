@@ -47,11 +47,24 @@ pub fn is_plenty() -> bool {
     !(1..2500).contains(&wusel_map::memory::here())
 }
 
-/// Megabytes of the program itself by kind, as far as the system says it.
-fn own() -> String {
+/// Megabytes that the program has, what of them are files, and the most it had: 0 where the
+/// system does not say it this way.
+fn sizes() -> [u64; 3] {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let of = |name: &str| status.lines().find_map(|l| l.strip_prefix(name)?.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0) >> 10;
-    format!("{} MB, {} of them files, {} at most", of("VmRSS:"), of("RssFile:"), of("VmHWM:"))
+    ["VmRSS:", "RssFile:", "VmHWM:"].map(of)
+}
+
+/// Megabytes now, and the most so far; 0: not known.
+pub fn of_program() -> (u64, u64) {
+    let [now, _, most] = sizes();
+    (now, most)
+}
+
+/// Megabytes of the program itself by kind, as far as the system says it.
+fn own() -> String {
+    let [now, files, most] = sizes();
+    format!("{now} MB, {files} of them files, {most} at most")
 }
 
 /// What is on the card, by what it is for.
