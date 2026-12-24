@@ -643,7 +643,7 @@ impl<'a> Maker<'a> {
                     let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
                     left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
                 }
-                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, pick(k, false))),
+                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, tool(k))),
                 Body::Search { .. } if drawer => tools.push((260.0, search(&p.body).unwrap_or_else(space))),
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
@@ -677,6 +677,12 @@ impl<'a> Maker<'a> {
                     right.push(piece(people(x, iw), least, 5.0, 0).most(all + 20.0));
                 }
                 Body::Party(x) => left.push(piece(crate::party::area(x, iw, 104.0), 104.0, 0.0, 0)),
+                // all about what is chosen on the other board
+                Body::Own(f) if p.slot == "story" => {
+                    let room = Room { w: s.inner(if one_board { s.w } else { wl }), ..*self.room };
+                    let body = if p.opens_itself() { None } else { Some(&p.body) };
+                    left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, most: f32::MAX, rank: 5 });
+                }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_board { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, most: f32::MAX, rank: 0 });

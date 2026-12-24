@@ -899,6 +899,11 @@ impl Ui {
         (0..MAX_SEATS).filter(|s| self.seats[*s].used)
     }
 
+    /// They have a mouse or a finger, so that going somewhere is not yet meaning it.
+    pub fn points(&self, seat: usize) -> bool {
+        self.seats.get(seat).is_some_and(|s| matches!(s.mode, Mode::Mouse | Mode::Touch))
+    }
+
     /// Where a person is on the page they see.
     pub fn focused(&mut self, seat: usize) -> Option<Spot> {
         let l = self.layer_of(seat)?;
@@ -1111,9 +1116,9 @@ impl Ui {
     fn ready(&mut self, l: usize) {
         if !self.layers[l].arranged {
             self.layers[l].foot = self.foot_of(l);
-            let tree = Tree::new(self.arrange(l));
+            let node = self.arrange(l);
             let layer = &mut self.layers[l];
-            layer.tree = tree;
+            layer.tree = std::mem::take(&mut layer.tree).again(node);
             (layer.arranged, layer.laid) = (true, false);
             if let Source::Page(p) = &layer.source {
                 layer.first = p.first;
@@ -1132,7 +1137,7 @@ impl Ui {
             let mut node = self.arrange(l);
             let (rim, depth) = self.th.box_of(&node).map_or((0.0, 0.0), |b| (if node.tight { 0.0 } else { b.pad_y }, b.depth));
             (node.pad.top, node.pad.bottom) = (node.pad.top - rim, node.pad.bottom - rim - depth);
-            tree = Tree::new(node);
+            tree = tree.again(node);
         }
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
@@ -1143,7 +1148,7 @@ impl Ui {
             if place.is_some() {
                 (all.plate, all.w, all.h) = (plate, Len::Fit, Len::Units(area.h / self.m.k));
             }
-            tree = Tree::new(self.with_strip(l, all));
+            tree = tree.again(self.with_strip(l, all));
         }
         let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
         let at = match place {
@@ -1464,9 +1469,22 @@ impl Ui {
         }
         while self.layers[l].tree.items[i].window != NONE {
             i = self.layers[l].tree.items[i].window;
-            self.scroll_to(l, i, r, rim);
+            self.scroll_to(l, i, self.with_title(l, i, r), rim);
             r = self.layers[l].tree.items[i].rect;
         }
+    }
+
+    /// Nobody can go to what stands above the first thing in a window, such as its title: with
+    /// this thing as much of it is seen as there is room for.
+    fn with_title(&self, l: usize, window: usize, r: Rect) -> Rect {
+        let t = &self.layers[l].tree;
+        let it = &t.items[window];
+        let above = |i: usize| i != window && t.items[i].can_focus() && t.items[i].rect.bottom() <= r.y + 1.0;
+        if !matches!(it.node.kind, Kind::Scroll { across: false }) || t.inside(window).any(above) {
+            return r;
+        }
+        let top = it.view.y.max(r.bottom() - it.view.h + 1.0).min(r.y);
+        Rect { y: top, h: r.bottom() - top, ..r }
     }
 
     fn scroll_to(&mut self, l: usize, window: usize, r: Rect, rim: f32) {

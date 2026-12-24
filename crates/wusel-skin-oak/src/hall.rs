@@ -27,7 +27,7 @@ pub fn trade(kind: &str) -> Trade {
         "free" | "starts" | "choosing" => ("free", HOUSE),
         "people" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
-        "library" => ("library", HOUSE),
+        "library" | "chains" => ("library", HOUSE),
         "generator" => ("generator", HOUSE),
         "ranked" => ("ranked", ARMS),
         "online" => ("online", SHIP),
@@ -797,6 +797,12 @@ impl<'a> Maker<'a> {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
                     right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, 5.0, 0) });
+                }
+                // all about what is chosen on the other board
+                Body::Own(f) if p.slot == "story" => {
+                    let room = Room { w: s.inner(if single { s.w } else { wl }), ..*self.room };
+                    let body = if p.opens_itself() { None } else { Some(&p.body) };
+                    left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, rank: 5, most: f32::MAX });
                 }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };

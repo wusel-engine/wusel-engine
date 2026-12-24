@@ -9,7 +9,7 @@ use crate::{
     screen::Measures,
     scroll::Scroll,
     text::{Fonts, Laid, Style},
-    theme::{Look, Plate, Role, Theme, Tint, Token, ink_on},
+    theme::{Look, Plate, Role, Theme, Tint, Token, contrast, ink_on},
     tree::{Lay, NONE, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -618,6 +618,8 @@ impl<'a> Painter<'a> {
         match t {
             Tone::Ink => ink.ink,
             Tone::Note => ink.note,
+            // (on a ground of its own kind it could not be read)
+            Tone::Accent if contrast(self.th.accent, ink.ink) > 5.0 => ink.ink,
             Tone::Accent => self.th.accent,
             Tone::Good => self.th.good,
             Tone::Warn => self.th.warn,
@@ -765,7 +767,7 @@ impl<'a> Painter<'a> {
     }
 
     fn kids(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
-        for k in t.items[i].kids.clone() {
+        for &k in t.items[i].kids.clone().iter() {
             self.item(t, k, dx, dy, ink, None);
         }
     }

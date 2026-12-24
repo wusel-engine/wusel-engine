@@ -69,6 +69,14 @@ pub struct Part {
     pub body: Body,
 }
 
+impl Part {
+    /// All about what is chosen, ready made: where there is no room for it the page opens it
+    /// when somebody chooses something, so a skin leaves it out without a button for it.
+    pub fn opens_itself(&self) -> bool {
+        self.slot == "story" && matches!(self.body, Body::Own(_))
+    }
+}
+
 #[derive(Clone)]
 pub enum Body {
     Items(Items),
@@ -81,7 +89,8 @@ pub enum Body {
     Story { title: Rc<str>, text: Rc<str>, pic: Option<Pic> },
     /// Room for the help of what somebody is at, in lines.
     Explain(u16),
-    /// Anything else, ready made.
+    /// Anything else, ready made. In the slot `story` it tells all about what is chosen and
+    /// belongs where a story stands; it moves by itself if it is higher than its room.
     Own(Rc<dyn Fn(&Room) -> Node>),
 }
 

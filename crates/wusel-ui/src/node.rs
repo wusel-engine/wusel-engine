@@ -338,8 +338,9 @@ pub enum Kind {
     Column,
     /// On top of each other, each at its `anchor`.
     Stack,
-    /// As many columns as fit, none narrower than `least`, at most `most`.
-    Grid { least: f32, most: usize },
+    /// As many columns as fit, none narrower than `least`, at most `most`. `even`: also where
+    /// there is nothing to stand in them, so that grids below each other have the same.
+    Grid { least: f32, most: usize, even: bool },
     /// A window that moves over its only child.
     Scroll { across: bool },
     Text(Text),
@@ -518,6 +519,13 @@ pub struct Float {
     pub over: bool,
 }
 
+thread_local! {
+    /// The help of all that have none: there are hundreds of them on a page.
+    static NOTHING: Rc<str> = "".into();
+}
+
+// (`inline`: skins and pages make hundreds of nodes in small steps, and a call would copy all of
+// it every time)
 impl Node {
     /// The choices with these names open something: they show one name between two arrows, however
     /// much room there is.
@@ -569,7 +577,7 @@ impl Node {
             wraps: false,
             ways: [Id::NONE; 4],
             means: Id::NONE,
-            help: "".into(),
+            help: NOTHING.with(Rc::clone),
             bleed: false,
             part: None,
             stages: [Id::NONE; 3],
@@ -578,96 +586,114 @@ impl Node {
         }
     }
 
+    #[inline]
     pub fn id(mut self, id: impl Into<Id>) -> Node {
         self.id = id.into();
         self
     }
 
+    #[inline]
     pub fn width(mut self, w: Len) -> Node {
         self.w = w;
         self
     }
 
+    #[inline]
     pub fn height(mut self, h: Len) -> Node {
         self.h = h;
         self
     }
 
     /// Take all the room in both directions.
+    #[inline]
     pub fn fill(self) -> Node {
         self.width(Len::Fill(1.0)).height(Len::Fill(1.0))
     }
 
     /// Take the rest of the row.
+    #[inline]
     pub fn wide(self) -> Node {
         self.width(Len::Fill(1.0))
     }
 
+    #[inline]
     pub fn tall(self) -> Node {
         self.height(Len::Fill(1.0))
     }
 
     /// Smallest size in units.
+    #[inline]
     pub fn least(mut self, w: f32, h: f32) -> Node {
         (self.least_w, self.least_h) = (w, h);
         self
     }
 
     /// Largest size in units, 0: any.
+    #[inline]
     pub fn most(mut self, w: f32, h: f32) -> Node {
         (self.most_w, self.most_h) = (w, h);
         self
     }
 
     /// All the room there is around what is inside, whatever the plate says.
+    #[inline]
     pub fn rim(mut self, r: Sides) -> Node {
         (self.pad, self.tight) = (r, true);
         self
     }
 
+    #[inline]
     pub fn pad(mut self, x: f32, y: f32) -> Node {
         self.pad = Sides::of(x, y);
         self
     }
 
+    #[inline]
     pub fn gap(mut self, g: f32) -> Node {
         self.gap = Some(g);
         self
     }
 
+    #[inline]
     pub fn align(mut self, across: Align, along: Align) -> Node {
         (self.align, self.justify) = (across, along);
         self
     }
 
+    #[inline]
     pub fn own(mut self, a: Align) -> Node {
         self.own = Some(a);
         self
     }
 
+    #[inline]
     pub fn anchor(mut self, x: f32, y: f32) -> Node {
         self.anchor = (x, y);
         self
     }
 
+    #[inline]
     pub fn plate(mut self, p: Plate) -> Node {
         self.plate = Some(p);
         self
     }
 
     /// A box of the skin's own: `look.<name>` in its theme.
+    #[inline]
     pub fn look(mut self, name: &str) -> Node {
         self.look = Some(name.into());
         self.plate = self.plate.or(Some(Plate::Quiet));
         self
     }
 
+    #[inline]
     pub fn paint(mut self, c: Color) -> Node {
         self.paint = Some(c);
         self
     }
 
     /// Of a picture: only this part, 0 to 1.
+    #[inline]
     pub fn part(mut self, x: f32, y: f32, w: f32, h: f32) -> Node {
         self.part = Some(Rect::new(x, y, w, h));
         self
@@ -675,6 +701,7 @@ impl Node {
 
     /// Of a picture: those with the focus, chosen, and when it cannot be used,
     /// by their names; empty: the same.
+    #[inline]
     pub fn stages(mut self, focus: &str, chosen: &str, off: &str) -> Node {
         self.stages = [focus, chosen, off].map(|n| if n.is_empty() { Id::NONE } else { id(n) });
         self
@@ -683,58 +710,69 @@ impl Node {
     /// An ornament: `pin` of it hangs at `at` of what contains it, moved by so
     /// many units, under its plate: a chain begins behind a board. Whatever
     /// comes later on the page lies over it.
+    #[inline]
     pub fn hangs(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
         self.float = Some(Float { at, pin, by, over: false });
         self
     }
 
     /// The same over everything else there.
+    #[inline]
     pub fn lies(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
         self.float = Some(Float { at, pin, by, over: true });
         self
     }
 
+    #[inline]
     pub fn help(mut self, s: &str) -> Node {
         self.help = s.into();
         self
     }
 
+    #[inline]
     pub fn hold(mut self, seconds: f32) -> Node {
         self.hold = seconds;
         self
     }
 
+    #[inline]
     pub fn key(mut self, a: Action) -> Node {
         self.key = Some(a);
         self
     }
 
     /// Pressing it chooses option `n` of the choice `id`.
+    #[inline]
     pub fn picks(mut self, id: Id, n: usize, tabs: bool) -> Node {
         self.picks = Some(Picks { id, n, tabs });
         self
     }
 
+    #[inline]
     pub fn chosen(mut self, on: bool) -> Node {
         self.chosen = on;
         self
     }
 
+    #[inline]
     pub fn off(mut self, off: bool) -> Node {
         self.off = off;
         self
     }
 
+    #[inline]
     pub fn owner(mut self, seat: usize) -> Node {
         self.owner = Some(seat);
         self
     }
 
+    #[inline]
     pub fn begins(mut self, seat: Option<usize>) -> Node {
         self.seat = seat;
         self
     }
 
+    #[inline]
     pub fn spare(mut self) -> Node {
         self.spare = true;
         self
@@ -742,27 +780,32 @@ impl Node {
 
     /// One line that may be too long: it moves past when somebody is at it. Only
     /// for what can be read elsewhere as a whole.
+    #[inline]
     pub fn brief(mut self) -> Node {
         self.brief = true;
         self
     }
 
     /// A text that is left out unless all of it can be read.
+    #[inline]
     pub fn whole(mut self) -> Node {
         self.whole = true;
         self
     }
 
+    #[inline]
     pub fn first(mut self) -> Node {
         self.first = true;
         self
     }
 
+    #[inline]
     pub fn group(mut self) -> Node {
         self.group = true;
         self
     }
 
+    #[inline]
     pub fn wraps(mut self) -> Node {
         (self.group, self.wraps) = (true, true);
         self
@@ -770,16 +813,19 @@ impl Node {
 
     /// A push in this direction leads to `to`. The other way has to be said
     /// there; `Scene::check` finds what is missing.
+    #[inline]
     pub fn way(mut self, dir: Dir, to: impl Into<Id>) -> Node {
         self.ways[DIRS.iter().position(|d| *d == dir).unwrap_or(0)] = to.into();
         self
     }
 
+    #[inline]
     pub fn means(mut self, id: impl Into<Id>) -> Node {
         self.means = id.into();
         self
     }
 
+    #[inline]
     pub fn bleed(mut self) -> Node {
         self.bleed = true;
         self
@@ -787,6 +833,7 @@ impl Node {
 
     // of texts; anything else is left alone
 
+    #[inline]
     pub fn role(mut self, r: Role) -> Node {
         if let Kind::Text(t) | Kind::Hint { text: t, .. } = &mut self.kind {
             t.role = r;
@@ -794,6 +841,7 @@ impl Node {
         self
     }
 
+    #[inline]
     pub fn tone(mut self, t: Tone) -> Node {
         match &mut self.kind {
             Kind::Text(x) => x.tone = t,
@@ -803,6 +851,7 @@ impl Node {
         self
     }
 
+    #[inline]
     pub fn centered(mut self) -> Node {
         if let Kind::Text(t) = &mut self.kind {
             t.align = 0.5;
@@ -810,6 +859,7 @@ impl Node {
         self
     }
 
+    #[inline]
     pub fn right(mut self) -> Node {
         if let Kind::Text(t) = &mut self.kind {
             t.align = 1.0;
@@ -817,6 +867,7 @@ impl Node {
         self
     }
 
+    #[inline]
     pub fn lines(mut self, n: u16) -> Node {
         if let Kind::Text(t) = &mut self.kind {
             t.lines = n;
@@ -843,7 +894,12 @@ pub fn stack(kids: Vec<Node>) -> Node {
 }
 
 pub fn grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
-    Node { kids, ..Node::new(Kind::Grid { least, most }) }
+    Node { kids, ..Node::new(Kind::Grid { least, most, even: false }) }
+}
+
+/// A grid whose columns do not become wider where it has only a few children.
+pub fn even_grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Grid { least, most, even: true }) }
 }
 
 pub fn scroll(id: impl Into<Id>, kid: Node) -> Node {
