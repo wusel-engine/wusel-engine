@@ -4,7 +4,7 @@
 //! folders, what is wrong with the one somebody chose, and games that came
 //! while the player was elsewhere (a phone's settings, a file manager).
 
-use super::{Act, Home, gather, window};
+use super::{Home, gather, window};
 use crate::settings;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -73,10 +73,22 @@ fn search_beside() -> Option<Search> {
     Some(Search { found, since: Instant::now(), again: false })
 }
 
+/// What the player is to choose in the system's window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wanted {
+    /// The folder of this game; empty: of any.
+    Game(String),
+    /// Files to hand over, for this source if somebody was at one.
+    Files(Option<String>),
+    /// The same with a folder.
+    Shelf(Option<String>),
+}
+
 /// What came of the system's window for folders.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 enum Answer {
     Folder(PathBuf),
+    Files(Vec<PathBuf>),
     /// A place that is no folder of this machine.
     Elsewhere,
     Closed,
@@ -84,19 +96,18 @@ enum Answer {
     Nothing,
 }
 
-/// The window for folders that is open.
+/// The window for folders or files that is open.
 pub(super) struct Asked {
-    /// Which game it is for; empty: any.
-    tag: String,
+    what: Wanted,
     since: Instant,
     /// `None`: on Android the activity has the answer.
-    from: Option<Receiver<Option<PathBuf>>>,
+    from: Option<Receiver<Option<Vec<PathBuf>>>>,
 }
 
 /// At start: while a phone's window for folders is open, the system may end
 /// the app, and gives its answer to the next one.
 pub(super) fn left_open() -> Option<Asked> {
-    cfg!(target_os = "android").then(|| Asked { tag: String::new(), since: Instant::now(), from: None })
+    cfg!(target_os = "android").then(|| Asked { what: Wanted::Game(String::new()), since: Instant::now(), from: None })
 }
 
 /// A window that is closed faster than this was never there.
@@ -104,6 +115,10 @@ const BLINK: Duration = Duration::from_millis(400);
 
 impl Asked {
     fn answer(&self) -> Option<Answer> {
+        #[cfg(target_os = "android")]
+        if self.from.is_none() && matches!(self.what, Wanted::Files(_)) {
+            return crate::android::take_files().map(|f| if f.is_empty() { Answer::Closed } else { Answer::Files(f) });
+        }
         #[cfg(target_os = "android")]
         if self.from.is_none() {
             return crate::android::take_folder().map(|address| match folders::of_tree(&address, &crate::android::storage()) {
@@ -113,7 +128,8 @@ impl Asked {
             });
         }
         match self.from.as_ref()?.try_recv() {
-            Ok(Some(folder)) => Some(Answer::Folder(folder)),
+            Ok(Some(all)) if matches!(self.what, Wanted::Files(_)) => Some(Answer::Files(all)),
+            Ok(Some(all)) => Some(all.into_iter().next().map_or(Answer::Closed, Answer::Folder)),
             Ok(None) if self.since.elapsed() < BLINK => Some(Answer::Nothing),
             Ok(None) => Some(Answer::Closed),
             Err(TryRecvError::Empty) => None,
@@ -122,33 +138,47 @@ impl Asked {
     }
 }
 
-/// The system's window for folders, on a thread of its own: the pages go on
-/// behind it.
+/// The system's window for folders, or for files, on a thread of its own: the
+/// pages go on behind it.
 #[cfg(not(target_os = "android"))]
-fn dialog(window: &winit::window::Window, title: String, start: Option<PathBuf>) -> Option<Receiver<Option<PathBuf>>> {
+fn dialog(window: &winit::window::Window, title: String, start: Option<PathBuf>, files: bool) -> Option<Receiver<Option<Vec<PathBuf>>>> {
     #[cfg(any(windows, target_os = "linux"))]
     let ask = {
         let mut d = rfd::FileDialog::new().set_title(title).set_parent(window);
         if let Some(start) = start {
             d = d.set_directory(start);
         }
-        move || d.pick_folder()
+        move || if files { d.pick_files() } else { d.pick_folder().map(|f| vec![f]) }
     };
     #[cfg(target_os = "macos")]
     let ask = {
         _ = (window, start);
         move || {
             // (the title is an argument, no part of the script)
-            let script = ["on run argv", "activate", "POSIX path of (choose folder with prompt (item 1 of argv))", "end run"];
+            let script: &[&str] = if files {
+                &[
+                    "on run argv",
+                    "activate",
+                    "set all to \"\"",
+                    "repeat with f in (choose file with prompt (item 1 of argv) with multiple selections allowed)",
+                    "set all to all & POSIX path of f & linefeed",
+                    "end repeat",
+                    "return all",
+                    "end run",
+                ]
+            } else {
+                &["on run argv", "activate", "POSIX path of (choose folder with prompt (item 1 of argv))", "end run"]
+            };
             let lines = script.iter().flat_map(|l| ["-e", *l]);
             let done = std::process::Command::new("osascript").args(lines).arg(title).stdin(std::process::Stdio::null()).output().ok()?;
-            let folder = String::from_utf8(done.stdout).ok()?;
-            (done.status.success() && !folder.trim().is_empty()).then(|| folder.trim_end_matches('\n').into())
+            let paths = String::from_utf8(done.stdout).ok()?;
+            let all: Vec<PathBuf> = paths.lines().filter(|l| !l.trim().is_empty()).map(PathBuf::from).collect();
+            (done.status.success() && !all.is_empty()).then_some(all)
         }
     };
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     let ask = {
-        _ = (window, title, start);
+        _ = (window, title, start, files);
         || None
     };
     let (tx, rx) = std::sync::mpsc::channel();
@@ -193,13 +223,8 @@ fn wrong(wanted: Option<GameId>, folder: &Path, found: &[(GameId, PathBuf)]) -> 
 }
 
 impl Home {
-    /// The player wants to choose a folder (empty: of any game).
-    pub(super) fn ask_folder(&mut self, tag: String) {
-        self.acts.push(Act::ChooseFolder(tag));
-    }
-
     /// Show the system's window for it.
-    pub fn choose_folder(&mut self, window: &winit::window::Window, tag: String) {
+    pub fn ask_for(&mut self, window: &winit::window::Window, what: Wanted) {
         if self.asked.is_some() && !phone() {
             // (it is still open, maybe behind this one)
             return;
@@ -207,19 +232,36 @@ impl Home {
         #[cfg(target_os = "android")]
         let from = {
             _ = window;
-            crate::android::choose_folder().then_some(None)
+            let there = if matches!(what, Wanted::Files(_)) { crate::android::choose_files() } else { crate::android::choose_folder() };
+            there.then_some(None)
         };
         #[cfg(not(target_os = "android"))]
         let from = {
-            let game = gather::game_of(&tag);
-            let title = game.map_or_else(|| tr!("folder-title"), name);
-            // where the game is now, or where another one is
-            let near = game.and_then(files::folder).or_else(|| files::installed().first().and_then(|g| files::folder(*g)));
-            dialog(window, title, near.and_then(|f| Some(f.parent()?.to_path_buf()))).map(Some)
+            let (title, near) = match &what {
+                Wanted::Game(tag) => {
+                    let game = gather::game_of(tag);
+                    // where the game is now, or where another one is
+                    let near = game.and_then(files::folder).or_else(|| files::installed().first().and_then(|g| files::folder(*g)));
+                    (game.map_or_else(|| tr!("folder-title"), name), near.and_then(|f| Some(f.parent()?.to_path_buf())))
+                }
+                Wanted::Files(_) => (tr!("hand-files-title"), None),
+                Wanted::Shelf(_) => (tr!("hand-folder-title"), None),
+            };
+            dialog(window, title, near, matches!(what, Wanted::Files(_))).map(Some)
         };
         match from {
-            Some(from) => self.asked = Some(Asked { tag, since: Instant::now(), from }),
-            None => self.menu.type_folder(&mut self.ui, &tag),
+            Some(from) => self.asked = Some(Asked { what, since: Instant::now(), from }),
+            None => self.no_window(&what),
+        }
+    }
+
+    /// The system has no window for it: then the player types a folder, or
+    /// draws the file here.
+    fn no_window(&mut self, what: &Wanted) {
+        match what {
+            Wanted::Game(tag) => self.menu.type_folder(&mut self.ui, tag),
+            Wanted::Shelf(_) => self.menu.type_folder(&mut self.ui, ""),
+            Wanted::Files(_) => self.error(&tr!("hand-no-window")),
         }
     }
 
@@ -227,11 +269,14 @@ impl Home {
     pub(super) fn look_folder(&mut self) {
         let Some(answer) = self.asked.as_ref().and_then(Asked::answer) else { return };
         let Some(asked) = self.asked.take() else { return };
-        match answer {
-            Answer::Folder(folder) => self.take_folder(&asked.tag, &folder),
-            Answer::Elsewhere => self.error(&tr!("folder-elsewhere")),
-            Answer::Closed => {}
-            Answer::Nothing => self.menu.type_folder(&mut self.ui, &asked.tag),
+        match (answer, asked.what) {
+            (Answer::Folder(folder), Wanted::Game(tag)) => self.take_folder(&tag, &folder),
+            (Answer::Folder(folder), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(vec![folder], source, false),
+            (Answer::Files(files), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(files, source, false),
+            (Answer::Files(files), Wanted::Game(_)) => self.hand_over(files, None, false),
+            (Answer::Elsewhere, _) => self.error(&tr!("folder-elsewhere")),
+            (Answer::Closed, _) => {}
+            (Answer::Nothing, what) => self.no_window(&what),
         }
     }
 
@@ -239,7 +284,12 @@ impl Home {
     /// look for it again.
     pub(super) fn folder(&mut self, tag: &str, folder: &str) {
         if !folder.trim().is_empty() {
-            return self.take_folder(tag, &typed(folder));
+            let folder = typed(folder);
+            // (without a game it may be a folder with maps as well)
+            if tag.is_empty() && self.menu.page() == "sources" && folders::games_in(&folder).is_empty() {
+                return self.hand_over(vec![folder], None, false);
+            }
+            return self.take_folder(tag, &folder);
         }
         if let Some(game) = gather::game_of(tag) {
             settings::update(|s| _ = s.folders.remove(tag));
@@ -256,6 +306,8 @@ impl Home {
         let new: Vec<_> = found.iter().filter(|(g, _)| wanted == Some(*g) || wanted.is_none() || files::folder(*g).is_none()).cloned().collect();
         for (game, folder) in &new {
             let tag = wusel_menu::world::tag(*game);
+            // the one from before stays in the list of copies
+            files::folder(*game).filter(|f| f != folder).iter().for_each(|f| super::sources::keep_folder(f));
             settings::update(|s| _ = s.folders.insert(tag.into(), folder.clone()));
             files::choose(*game, folder.clone());
         }
@@ -271,7 +323,7 @@ impl Home {
     /// The player comes back from elsewhere, maybe with a game or with leave to
     /// see the files.
     pub fn returned(&mut self) {
-        let shown = self.menu.page() == "files";
+        let shown = ["files", "sources"].contains(&self.menu.page());
         // (a computer's disks are large, and people go to and fro all the time)
         if self.at_bench() || !(phone() || shown && files::installed().is_empty()) {
             return;

@@ -101,8 +101,9 @@ impl Menu {
             let pic = self.pic(Picture::Campaign(c.id.clone()));
             p = p.with("story", Body::Story { title: self.campaign_title(c).into(), text: text.trim().into(), pic });
         }
-        // where somebody goes on: the campaign played last
+        // where somebody goes on: the one chosen before, else the campaign played last
         let last = self.world.progress.last.as_ref().map(|c| format!("campaign:{c}"));
+        let last = Some(l.chosen.clone()).filter(|c| self.campaign_named(c).is_some()).or(last);
         p.with("preset", Body::Pick(Pick { key: Some(Action::Extra), ..self.campaign_preset() }))
             .with("help", Body::Explain(2))
             .first(last.map_or(Id::NONE, |l| self.id(&l)))
@@ -229,7 +230,8 @@ impl Menu {
                     return self.open_campaign(ui, &id);
                 }
                 let text = format!("{}\n\n{}", self.campaign_missing(c), self.t("files-how"));
-                self.no_files(ui, &self.campaign_title(c), text);
+                let from = self.campaign_source(c);
+                self.no_files(ui, &self.campaign_title(c), text, &from);
             }
             (What::Press, _) if name.starts_with("mission:") => {
                 let Some(items) = self.campaign_open().map(|c| self.mission_items(c)) else { return };
@@ -244,10 +246,18 @@ impl Menu {
         }
     }
 
-    /// Something needs files that are not there.
-    pub(crate) fn no_files(&mut self, ui: &mut Ui, title: &str, text: String) {
-        let q = crate::menu::Question { title: title.into(), text, ..self.question("", "", &["ok", "files"]) };
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Open("files")));
+    /// Where its files are to be had: the page of a campaign made by players,
+    /// else its game.
+    fn campaign_source(&self, c: &Campaign) -> String {
+        let from = c.id.strip_prefix("library:").filter(|id| self.world.sources.iter().any(|s| s.id == *id));
+        from.unwrap_or(&c.source).into()
+    }
+
+    /// Something needs files that are not there. `from`: the game (`s2`) or
+    /// source that has them.
+    pub(crate) fn no_files(&mut self, ui: &mut Ui, title: &str, text: String, from: &str) {
+        let q = crate::menu::Question { title: title.into(), text, ..self.question("", "", &["ok", "files-here"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Source(from.into())));
     }
 
     fn play(&mut self, ui: &mut Ui, together: bool) {
@@ -259,7 +269,8 @@ impl Menu {
         let (campaign, mission, difficulty) = (c.id.clone(), m.id.clone(), self.at.campaign.difficulty);
         if m.path().is_none() {
             let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
-            return self.no_files(ui, &title, text);
+            let from = self.campaign_source(c);
+            return self.no_files(ui, &title, text, &from);
         }
         // whoever waits in our room comes along
         if together || self.world.host() && self.others() {

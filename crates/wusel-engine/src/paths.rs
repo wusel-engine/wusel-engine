@@ -41,6 +41,11 @@ pub fn screenshot() -> PathBuf {
     (0..).map(name).find(|p| !p.exists()).unwrap_or_else(|| name(0))
 }
 
+/// On a phone: what another app gave us, until it is taken in.
+pub fn handed_dir() -> PathBuf {
+    user_dir().join("handed")
+}
+
 /// The current account's savegames.
 pub fn saves_dir() -> PathBuf {
     crate::platform::get().save_dir().join("saves")

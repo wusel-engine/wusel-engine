@@ -17,6 +17,7 @@
 //! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
+//! | `hand <path>` | hand over this file or folder, as if somebody had dropped it, and wait until it is taken in; `WUSEL_DOWNLOADS` is the folder for `press downloads` |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
@@ -128,6 +129,11 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             }
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
+            "hand" => {
+                h.add_file(rest.into());
+                let end = Instant::now() + PATIENCE;
+                frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+            }
             "more" => event(rest, What::More),
             "as" => seat = rest.parse::<usize>()?.saturating_sub(1),
             "join" => {

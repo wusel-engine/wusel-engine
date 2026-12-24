@@ -29,7 +29,7 @@ pub fn area(kind: &str) -> Area {
         "campaigns" | "campaign" => (0, "ship"),
         "start" | "news" | "welcome" => (0, "castle"),
         "free" | "people" | "maps" => (1, "castle"),
-        "library" => (1, "chest"),
+        "library" | "sources" => (1, "chest"),
         "generator" => (1, "treehouse"),
         "ranked" => (2, "colosseum"),
         "online" => (2, "pagoda"),

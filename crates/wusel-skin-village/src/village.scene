@@ -125,9 +125,9 @@ lit = village.desk-lit-table_land 1448 84 184 182 light
 line = 1464 196 1540 196
 area = 1470,150 1540,108 1604,150 1540,196
 stand = 1440,250,53
-ways = left:minds right:library down:ranked
+ways = left:minds right:sources down:ranked
 
-[place library]
+[place sources]
 at = 1695 202
 pin = 0.5 0
 lit = village.desk-lit-map_stall 1588 52 200 184 light
@@ -140,13 +140,13 @@ ways = left:editor right:extra down:credits
 at = 1836 262
 pin = 0.5 0
 stand = 1740,300,63
-ways = left:library down:credits
+ways = left:sources down:credits
 
 [place credits]
 at = 1836 312
 pin = 0.5 0
 stand = 1650,380,79
-ways = left:library up:extra down:quit
+ways = left:sources up:extra down:quit
 
 [place quit]
 at = 1836 362
@@ -199,10 +199,10 @@ through = 1130,330,69 1090,560,114 1100,700,142
 [road editor minds]
 through = 1300,250,53
 
-[road editor library]
+[road editor sources]
 through = 1530,262,56
 
-[road library extra]
+[road sources extra]
 through = 1680,290,61
 
 [road extra credits]
@@ -407,7 +407,7 @@ at = 1480 196
 pin = 0.5 0
 line = 1400 196 1540 196
 
-[place library]
+[place sources]
 at = 1716 202
 pin = 0.5 0
 line = 1650 202 1740 202
@@ -475,7 +475,7 @@ at = 1504 160
 pin = 0.5 0
 line = 1440 160 1540 160
 
-[place library]
+[place sources]
 at = 1725 160
 pin = 0.5 0
 line = 1650 160 1760 160

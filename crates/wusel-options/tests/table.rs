@@ -126,6 +126,7 @@ fn shared_or_personal() {
         "hd_graphics",
         "hd_ground",
         "hd_memory",
+        "graphics_packs",
         "soft_fog",
         "match_settings",
         "touch_buttons",

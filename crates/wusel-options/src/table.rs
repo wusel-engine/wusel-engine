@@ -158,6 +158,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    // what the player has handed over: other ground for II, winter for III
+    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 0, 1]),
     local("look_buildings", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_settlers", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_goods", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),

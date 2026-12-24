@@ -158,6 +158,30 @@ pub enum Out {
     ChooseFolder(String),
     /// The player typed one; empty: look for it again.
     Folder { tag: String, folder: String },
+    /// This copy of the game (`World::copies`) from now on.
+    UseCopy { tag: String, folder: PathBuf },
+    /// Do not look for games in this folder any more.
+    ForgetCopy(PathBuf),
+    // ---- what the player has loaded ----
+    /// Show the system's window for files, then do what `HandOver` does. With
+    /// the source (`World::sources`) somebody was at.
+    ChooseFile(Option<String>),
+    /// The same for a folder with maps, graphics or a game.
+    ChooseShelf(Option<String>),
+    /// Find out what these files and folders are and take them in; tell how it
+    /// went with `Menu::handed`. `copy`: also a folder, else it is read where
+    /// it is.
+    HandOver { files: Vec<PathBuf>, source: Option<String>, copy: bool },
+    StopHanding,
+    /// Look once through the player's downloads: `World::downloads`.
+    LookInDownloads,
+    /// Show what is there of this source in the game, or nothing of it.
+    Switch { source: String, on: bool },
+    /// Something handed over (its id) is a campaign, or is not.
+    IsCampaign { id: String, yes: bool },
+    /// Delete our copy of something handed over; a folder of the player's is
+    /// only not read any more.
+    Forget(String),
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,

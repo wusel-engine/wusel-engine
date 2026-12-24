@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
 use wusel_formats_hd::folder::{HdFolder, Size};
@@ -32,10 +32,61 @@ const PAUSE: Duration = Duration::from_secs(2);
 /// pixel for each of the game's and gets soft as soon as it is made larger.
 const NEAR: f32 = 1.01;
 
-/// The HD graphics of the installation in use, if there are any.
+/// The folders that the player has handed over, and what is in use.
+#[derive(Default)]
+struct Place {
+    handed: Vec<PathBuf>,
+    /// The player wants to see nothing of them, wherever they are.
+    off: bool,
+    /// `None`: not looked for yet.
+    found: Option<Option<&'static HdFolder>>,
+}
+
+static PLACE: Mutex<Place> = Mutex::new(Place { handed: Vec::new(), off: false, found: None });
+
+impl Place {
+    /// Also while they are switched off.
+    fn there(&mut self, install: impl FnOnce() -> Option<PathBuf>) -> Option<&'static HdFolder> {
+        let handed = &self.handed;
+        *self.found.get_or_insert_with(|| {
+            let installed = || HdFolder::find(&install()?);
+            let found = installed().or_else(|| handed.iter().find_map(|f| HdFolder::at(f)));
+            // (there are never more than a few of them in the life of a program)
+            found.map(|f| &*Box::leak(Box::new(f)))
+        })
+    }
+
+    fn used(&mut self, install: impl FnOnce() -> Option<PathBuf>) -> Option<&'static HdFolder> {
+        if self.off { None } else { self.there(install) }
+    }
+
+    fn set(&mut self, handed: Vec<PathBuf>, on: bool) {
+        self.off = !on;
+        if self.handed != handed {
+            (self.handed, self.found) = (handed, None);
+        }
+    }
+}
+
+fn place() -> MutexGuard<'static, Place> {
+    PLACE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The HD graphics of the installation in use, else those that the player has
+/// handed over, if there are any and they are not switched off.
 pub fn folder() -> Option<&'static HdFolder> {
-    static FOLDER: OnceLock<Option<HdFolder>> = OnceLock::new();
-    FOLDER.get_or_init(|| HdFolder::find(&wusel_formats::install::find()?)).as_ref()
+    place().used(wusel_formats::install::find)
+}
+
+/// The same, also if they are switched off.
+pub fn there() -> Option<&'static HdFolder> {
+    place().there(wusel_formats::install::find)
+}
+
+/// Folders of the player with HD graphics, and whether any are to be seen; a
+/// match that runs keeps its own.
+pub fn use_folders(handed: Vec<PathBuf>, on: bool) {
+    place().set(handed, on);
 }
 
 /// Bytes on the card for the option `hd_memory`.
@@ -425,5 +476,37 @@ impl Shared {
             }
         };
         Ok(Loaded { picture, inner, offset, size: drawn })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Those next to the game come first; whoever switches them off sees none,
+    /// wherever they are, and still finds them on the page.
+    #[test]
+    fn switched_off_is_off_everywhere() {
+        let own = std::env::temp_dir().join(format!("wusel-hd-{}", std::process::id()));
+        let (game, handed) = (own.join("game"), own.join("handed"));
+        let installed = game.join("Plugins/HDPatch");
+        for folder in [&installed, &handed] {
+            std::fs::create_dir_all(folder.join("paks-lite")).unwrap();
+        }
+        let root = |f: Option<&HdFolder>| f.map(|f| f.root.clone());
+
+        let mut p = Place::default();
+        assert_eq!(root(p.used(|| Some(game.clone()))), Some(installed.clone()));
+        p.set(Vec::new(), false);
+        assert_eq!(root(p.used(|| Some(game.clone()))), None);
+        assert_eq!(root(p.there(|| Some(game.clone()))), Some(installed.clone()));
+        p.set(vec![handed.clone()], true);
+        assert_eq!(root(p.used(|| Some(game.clone()))), Some(installed));
+        // a game without any
+        p.set(Vec::new(), true);
+        assert_eq!(root(p.used(|| None)), None);
+        p.set(vec![handed.clone()], true);
+        assert_eq!(root(p.used(|| None)), Some(handed));
+        std::fs::remove_dir_all(own).unwrap();
     }
 }

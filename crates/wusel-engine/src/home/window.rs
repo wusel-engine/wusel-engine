@@ -30,6 +30,7 @@ pub fn use_folders() {
             // whoever starts the program with another folder means it
             Some(game) if std::env::var_os(game.variable()).is_some_and(|v| !v.is_empty()) => {}
             Some(game) if game.is_in(&folder) => files::choose(game, folder),
+            None if super::sources::is_other(&tag) => files::add_folders([folder]),
             _ => log::warn!("{tag} is not in {} any more", folder.display()),
         }
     }
@@ -159,9 +160,9 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             crate::toggle_fullscreen(r);
             Ok(())
         }
-        Act::ChooseFolder(tag) => {
+        Act::Choose(what) => {
             if let Some(h) = r.home.as_mut() {
-                h.choose_folder(&r.window, tag);
+                h.ask_for(&r.window, what);
             }
             Ok(())
         }

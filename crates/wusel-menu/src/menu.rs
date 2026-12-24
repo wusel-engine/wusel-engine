@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 31] = [
+pub const KINDS: [&str; 32] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "preset", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+    "welcome", "loading", "result", "minds", "mind", "sources",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -165,8 +165,8 @@ pub(crate) enum Then {
     Folder(String),
     ResetNumbers,
     Account,
-    /// Go to this page.
-    Open(&'static str),
+    /// What the page `sources` says about this game (`s2`) or source.
+    Source(String),
 }
 
 impl Menu {
@@ -411,6 +411,7 @@ impl Menu {
             "repeat" => self.repeat(),
             "maps" => self.maps(),
             "library" => self.library(),
+            "sources" => self.sources(),
             "generator" => self.generator(),
             "symmetry" => self.symmetry(),
             "online" => self.online(),
@@ -687,6 +688,7 @@ impl Menu {
             "repeat" => self.on_repeat(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
+            "sources" => self.on_sources(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),

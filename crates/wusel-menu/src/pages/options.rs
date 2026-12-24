@@ -81,6 +81,8 @@ impl Menu {
 
     pub(crate) fn option_entry(&self, o: &Opt, value: i32) -> Entry {
         let control = match &o.kind {
+            // (nothing to choose between yet)
+            _ if o.lacks.is_some() => Value::Press(self.t("get-here").into()),
             // (a list with pictures opens)
             OptKind::Choice(_) if !o.peoples.is_empty() => Value::Press(self.value_name(o, value).into()),
             OptKind::Switch => Value::Switch(value != 0),
@@ -105,6 +107,12 @@ impl Menu {
             off: o.off.is_some() || fixed,
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &help, control)
         }
+    }
+
+    /// The source with what this option needs, if it is not here.
+    fn lacking(&self, name: &str) -> Option<String> {
+        let key = name.strip_prefix("opt:")?;
+        self.world.options.iter().find(|o| o.key == key)?.lacks.clone()
     }
 
     /// The values of an option about peoples, with their pictures.
@@ -298,7 +306,7 @@ impl Menu {
             more.push(self.small("numbers", "numbers", None));
         }
         more.push(self.small("controls", "controls", Some(Sign::Keyboard)));
-        more.push(self.small("files", "files", None));
+        more.push(self.small("sources", "sources", None));
         if !self.world.news.is_empty() {
             more.push(self.small("news", "news-all", None));
         }
@@ -342,6 +350,10 @@ impl Menu {
             (What::Press, "reset") => {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
+            }
+            (What::Press, _) if self.lacking(name).is_some() => {
+                let id = self.lacking(name).unwrap_or_default();
+                self.show_source(ui, &id);
             }
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
             (What::Press, _) if name.starts_with("undo:") => self.reset_option(&name[5..]),

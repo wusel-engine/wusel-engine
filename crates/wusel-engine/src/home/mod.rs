@@ -28,6 +28,7 @@ mod monkey;
 pub mod script;
 pub mod minds;
 mod shell;
+pub mod sources;
 pub mod window;
 
 use crate::gpu::Gpu;
@@ -82,8 +83,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
-    /// Show the system's window for folders, for this game (empty: any).
-    ChooseFolder(String),
+    /// Show the system's window for folders or files.
+    Choose(folders::Wanted),
     /// Put the system's pointer there.
     Pointer(f32, f32),
     Quit,
@@ -212,6 +213,8 @@ pub struct Home {
     asked: Option<folders::Asked>,
     /// The games are searched for again.
     searching: Option<folders::Search>,
+    looking: Option<sources::Looking>,
+    taken: sources::Taken,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -493,6 +496,8 @@ impl Home {
             release: Default::default(),
             asked: folders::left_open(),
             searching: None,
+            looking: None,
+            taken: Default::default(),
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -854,6 +859,7 @@ impl Home {
                 gather::lacking(&mut w.maps, &w.campaigns);
                 w.maps_done = self.maps.done;
                 gather::previews(w);
+                w.origins = sources::origins(&self.shelf.library, &w.maps);
                 changed = true;
             }
         }
@@ -885,6 +891,7 @@ impl Home {
         self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
+        changed |= self.look_sources();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,
@@ -1159,8 +1166,9 @@ const BEHIND: [f64; 4] = [0.01, 0.02, 0.03, 1.0];
 
 fn maps_to_read() -> Request {
     let mut own_folders = gather::own_maps();
-    own_folders.push(gather::library_folders().maps);
-    Request { own_folders, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+    let (more, without) = wusel_library::kept::map_places(&gather::library_folders());
+    own_folders.extend(more);
+    Request { own_folders, without, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
 }
 
 /// The missions won so far, also those the older menu of Settlers IV knows.

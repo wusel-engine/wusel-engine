@@ -4,11 +4,11 @@
 //! with a lot of everything, one with nearly nothing, and a client that
 //! answers at once.
 
-use crate::{Menu, Out, words, words::Say, world::*};
+use crate::{Menu, Out, pages::TAGS, words, words::Say, world::*};
 use std::{
     collections::{BTreeMap, HashMap},
     rc::Rc,
-    sync::Once,
+    sync::{Arc, Once},
 };
 use wusel_catalog::{
     Campaign, Description, Land, MapEntry, Mission, Text as Words, What as Map, Win,
@@ -207,7 +207,7 @@ fn map(n: usize) -> MapEntry {
 }
 
 fn option(key: &str, category: &str, kind: OptKind, presets: Option<[i32; 3]>, value: i32) -> Opt {
-    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, peoples: Vec::new() }
+    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, lacks: None, peoples: Vec::new() }
 }
 
 fn options() -> Vec<Opt> {
@@ -314,6 +314,33 @@ fn dials() -> Vec<Dial> {
     ]
 }
 
+/// Two copies of one game, and one that lacks something.
+fn copies() -> Vec<GameCopy> {
+    let copy = |tag: &str, edition: &str, languages: &str, folder: &str| GameCopy {
+        tag: tag.into(),
+        edition: edition.into(),
+        languages: languages.into(),
+        folder: folder.into(),
+        ..GameCopy::default()
+    };
+    vec![
+        GameCopy { used: true, ..copy("s2", "Gold Edition", "Deutsch", "/games/settlers2") },
+        GameCopy { added: true, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
+        GameCopy { lacks: Some("GFX, SND".into()), ..copy("s2", "", "", "/old/S2") },
+        GameCopy { used: true, ..copy("s3", "History Edition", "English, Deutsch", "/games/The Settlers 3 – History Edition with a long name") },
+        GameCopy { used: true, ..copy("s4", "History Edition", "English, Deutsch, Polski", "/games/settlers4") },
+    ]
+}
+
+fn origin(tag: &str) -> Origin {
+    let source = match tag {
+        "s2" => "free",
+        "s3" => "archive",
+        _ => "cup",
+    };
+    Origin { source: source.into(), people: vec!["A. Player".into()], licence: None }
+}
+
 fn offers() -> Vec<Offer> {
     let make = |n: usize| {
         let kind = if n % 9 == 8 { OfferKind::Campaign } else { OfferKind::Map };
@@ -358,6 +385,58 @@ fn offers() -> Vec<Offer> {
         ..Offer::default()
     };
     (0..80).map(make).chain([data]).collect()
+}
+
+/// What there is beside the games, all of it made up. `here`: some of it has been handed over.
+fn sources(here: bool) -> Vec<Source> {
+    let source = |id: &str, group, games: &[&str], name: &str, about: &str| Source {
+        id: id.into(),
+        group,
+        games: games.iter().map(|g| g.to_string()).collect(),
+        name: name.into(),
+        about: about.into(),
+        people: vec!["A. Player".into(), "Somebody Else".into()],
+        page: Some(format!("https://{id}.example/")),
+        steps: vec!["Open the page and download the archive.".into(), "Come back and press “My downloads”, or drop the file on this window.".into()],
+        on: true,
+        ..Source::default()
+    };
+    let part = |id: &str, title: &str, group, tag: &str, maps, bytes| Here {
+        id: id.into(),
+        title: title.into(),
+        group,
+        tag: tag.into(),
+        folder: format!("/home/anna/WuselEngine/{id}").into(),
+        maps,
+        bytes,
+        when: "23.12.2026".into(),
+        ..Here::default()
+    };
+    let some = |all: Vec<Here>| if here { all } else { Vec::new() };
+    let (pictures, maps, campaigns) = (Group::Pictures, Group::Maps, Group::Campaigns);
+    let mut all = vec![
+        Source { built_in: true, page: None, steps: Vec::new(), licence: Some("GPL-3.0".into()), ..source("drawings", pictures, &TAGS, "Our own drawings", "Trees, houses and people drawn for this program, for whatever a game has no picture of.") },
+        source("fine", pictures, &["s4"], "Fine graphics", "Buildings, settlers and trees of The Settlers IV, drawn twice as fine."),
+        Source { here: some(vec![part("winter", "Winter", pictures, "s3", 0, 41 << 20)]), ..source("winter", pictures, &["s3"], "Winter", "Snow on the land and the roofs of The Settlers III.") },
+        source("ground", pictures, &["s2"], "Rusty ground", "Another ground for The Settlers II, brown as in autumn."),
+        Source {
+            here: some(vec![part("year-1", "Year 2005", maps, "s3", 412, 88 << 20), part("year-2", "Year 2006", maps, "s3", 388, 79 << 20), Here { watched: true, ..part("usb", "Year 2007", maps, "s3", 130, 0) }]),
+            note: "Many of the maps are older than their pages; some makers are not known any more.".into(),
+            ..source("archive", maps, &["s3"], "The old archive", "Thousands of maps that players have made since 1998, one pack for every year.")
+        },
+        Source { press: true, licence: Some("GPL-3.0".into()), newer: if here { 2 } else { 0 }, here: some(vec![part("free", "Maps with a free licence", maps, "s2", 34, 9 << 20)]), ..source("free", maps, &["s2"], "Free maps", "Maps that come with a free licence, each with its author.") },
+        Source { here: some(vec![part("cup", "Cup 2024", maps, "s4", 27, 6 << 20)]), ..source("cup", maps, &["s4"], "Tournament maps", "The maps of the yearly tournament, all of them fair for both sides.") },
+        Source { on: !here, here: some(vec![part("large", "Large maps", maps, "s4", 60, 21 << 20)]), ..source("large", maps, &["s4"], "Another archive with many maps", "Maps for two to eight players.") },
+        Source { here: some(vec![Here { maps: 9, ..part("saga", "The long way home", campaigns, "s4", 9, 3 << 20) }]), ..source("saga", campaigns, &["s4"], "The long way home", "Nine missions about a people that looks for its island.") },
+        source("rome", campaigns, &["s2"], "Rome again", "Ten missions with new land for the Romans."),
+        Source { press: true, licence: Some("GPL-2.0".into()), ..source("add-ons", Group::AddOns, &["wl"], "Add-ons for Widelands", "Maps, worlds and tribes from the page of the game.") },
+    ];
+    if here {
+        let own = |h: Here| Source { id: format!("own:{}", h.id), group: h.group, games: vec![h.tag.clone()], name: h.title.clone(), own: true, on: true, here: vec![h], ..Source::default() };
+        all.push(own(part("friends", "Maps from Bruno", maps, "s2", 5, 700_000)));
+        all.push(own(Here { watched: true, gone: true, ..part("stick", "Old stick", maps, "s4", 0, 0) }));
+    }
+    all
 }
 
 fn room(n: usize) -> Room {
@@ -534,6 +613,9 @@ pub fn full() -> World {
             ..Online::default()
         },
         library: offers(),
+        copies: copies(),
+        origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),
+        sources: sources(true),
         generator: Generator {
             games: vec![GameId::S4, GameId::S2],
             dials: dials(),
@@ -630,6 +712,7 @@ pub fn empty() -> World {
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
+        sources: sources(false),
         ..World::default()
     }
 }

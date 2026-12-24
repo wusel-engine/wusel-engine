@@ -80,7 +80,7 @@ impl Maker<'_> {
         let mut more_door = false;
         if lines < all_lines && more.len() > cols * lines {
             let mut left_out = more.len() + 1 - cols * lines;
-            for seldom in ["credits", "extra", "honours", "minds", "replays", "library", "editor", "quit"] {
+            for seldom in ["credits", "extra", "honours", "minds", "replays", "library", "editor", "sources", "quit"] {
                 if left_out > 0 && let Some(n) = more.iter().position(|i| i.id == id(seldom)) {
                     more.remove(n);
                     left_out -= 1;
