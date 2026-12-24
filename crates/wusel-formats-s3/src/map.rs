@@ -88,6 +88,9 @@ pub struct MapInfo {
 pub struct Player {
     /// `None` = free choice.
     pub people: Option<People>,
+    /// A people that The Settlers III does not have, by the number this engine gives it (from 4);
+    /// only in files that this engine writes for itself.
+    pub guest: Option<u8>,
     pub start_x: u32,
     pub start_y: u32,
     pub name: String,
@@ -373,16 +376,18 @@ impl MapFile {
         let mut r = Reader::new(&data);
         (0..count)
             .map(|_| {
-                let people = match r.u32()? {
+                let number = r.u32()?;
+                let people = match number {
                     0 => Some(People::Roman),
                     1 => Some(People::Egyptian),
                     2 => Some(People::Asian),
                     3 => Some(People::Amazon),
-                    255 => None,
+                    4..=31 | 255 => None,
                     v => return invalid(format!("players: unknown people {v}")),
                 };
                 Ok(Player {
                     people,
+                    guest: (4..=31).contains(&number).then_some(number as u8),
                     start_x: r.u32()?,
                     start_y: r.u32()?,
                     name: text(r.bytes(33)?),

@@ -76,7 +76,7 @@ pub fn shares(cx: &Ctx) -> Sheet {
     for (i, &(house, share)) in shares.iter().enumerate() {
         let g = s.group(38, 32 + step * i as i32, 121, 38);
         g.column = i == 0;
-        let name = cx.t(house.name(cx.game.people()));
+        let name = cx.house_name(house, cx.game.people(), cx.game.guest());
         g.add(text(rect(0, 0, 121, 17), name).left());
         g.add(text(rect(3, 20, 37, 16), format!("{}%", (share * 100 + sum / 2) / sum)).left());
         let setting = Setting::Share(good, house);
@@ -140,7 +140,7 @@ pub fn output(cx: &Ctx) -> Sheet {
     for (i, good) in GOODS.into_iter().enumerate() {
         let at = rect(24 * (i as i32 % 6), 24 * (i as i32 / 6), 24, 24);
         let b = button(at, cx.good_pic(good), cx.good_tip(good), Act::Good(good));
-        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people())));
+        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people(), cx.game.guest())));
     }
     s
 }

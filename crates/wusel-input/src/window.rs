@@ -26,11 +26,13 @@ pub(crate) fn mouse_button(b: winit::event::MouseButton) -> MouseButton {
     }
 }
 
-/// winit's keys have the names of ours.
-fn key(k: PhysicalKey) -> Option<Key> {
-    match k {
-        PhysicalKey::Code(c) => Key::from_name(&format!("{c:?}")),
-        PhysicalKey::Unidentified(_) => None,
+/// winit's keys have the names of ours. Some have no place on a keyboard but only a meaning:
+/// the back button (or gesture) of a phone is one of them.
+fn key(place: PhysicalKey, meaning: &winit::keyboard::Key) -> Option<Key> {
+    match (place, meaning) {
+        (PhysicalKey::Code(c), _) => Key::from_name(&format!("{c:?}")),
+        (PhysicalKey::Unidentified(_), winit::keyboard::Key::Named(n)) => Key::from_name(&format!("{n:?}")),
+        _ => None,
     }
 }
 
@@ -71,7 +73,7 @@ impl Devices {
                     winit::keyboard::Key::Character(s) => only_char(s),
                     _ => None,
                 };
-                if let Some(key) = key(event.physical_key) {
+                if let Some(key) = key(event.physical_key, &event.logical_key) {
                     self.window(KEYBOARD, EventKind::Key { key, ch, down, repeat: event.repeat });
                 }
                 if down && !self.holds(Mods::SUPER) {
@@ -270,8 +272,16 @@ mod tests {
             (K::ContextMenu, Key::ContextMenu),
             (K::BrowserBack, Key::BrowserBack),
         ] {
-            assert_eq!(key(PhysicalKey::Code(code)), Some(ours));
+            assert_eq!(key(PhysicalKey::Code(code), &winit::keyboard::Key::Dead(None)), Some(ours));
         }
+    }
+
+    #[test]
+    fn the_back_button_of_a_phone_has_only_a_meaning() {
+        use winit::keyboard::{Key as Meaning, NamedKey, NativeKeyCode};
+        let place = PhysicalKey::Unidentified(NativeKeyCode::Android(4));
+        assert_eq!(key(place, &Meaning::Named(NamedKey::BrowserBack)), Some(Key::BrowserBack));
+        assert_eq!(key(place, &Meaning::Character("x".into())), None);
     }
 
     #[test]

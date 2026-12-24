@@ -79,7 +79,7 @@ impl Mind {
         let is_for_mana = matches!(
             kind,
             Winegrower | Brewery | RiceFarm | Distillery | Beekeeping | MeadBrewery | Temple | BigTemple
-        );
+        ) || matches!(kind, AgaveFarm | AgaveDistillery | SunflowerFarm | OilPress);
         let is_short = c.finished[Weaponsmith] == 0 || !shortage.is_empty();
         // they would take the corn or the food others need more
         let is_waste = match kind {
@@ -158,7 +158,7 @@ impl Mind {
             let last = self.catches.get(&b.id).copied().filter(|_| !has_fish).unwrap_or(state.now);
             catches.insert(b.id, last);
             if state.now > last + IN_VAIN {
-                self.known.fished_out(b.work_center, state.numbers().house(b.kind).radius);
+                self.known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
             }
         }
         self.catches = catches;

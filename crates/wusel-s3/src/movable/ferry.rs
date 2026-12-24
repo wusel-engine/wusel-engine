@@ -34,10 +34,10 @@ const LANDING_RADII: (i32, i32) = (2, 8);
 /// the numbers of the original manual.
 pub fn seats(people: People) -> usize {
     match people {
-        People::Roman => 7,
-        People::Egyptian => 9,
+        People::Roman | People::Mayan | People::RomanFour => 7,
+        People::Egyptian | People::Trojan => 9,
         People::Asian => 6,
-        People::Amazon => 8,
+        People::Amazon | People::Viking => 8,
     }
 }
 

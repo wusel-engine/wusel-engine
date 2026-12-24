@@ -205,7 +205,7 @@ impl World<'_> {
                     self.own_building(player, building)?;
                     return ok(stock::set_accepted(self, building, good, accept));
                 }
-                self.own_partition(player, at)?.settings.stock[good.index()] = accept;
+                self.own_partition(player, at)?.settings.stock[good.slot()] = accept;
                 let home = self.partition_at(at);
                 for id in self.s.buildings.ids() {
                     let is_there = |b: &Building| b.kind == BuildingKind::Stock && self.partition_at(b.pos) == home;

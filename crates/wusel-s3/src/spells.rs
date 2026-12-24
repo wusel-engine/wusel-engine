@@ -14,7 +14,8 @@
 use crate::arena::MovableId;
 use crate::geo::{Circle, Pos, rings};
 use crate::ground::{Crop, Standing};
-use crate::kinds::{Arm, Good, Landscape, MAX_RESOURCE, MovableKind, Resource, STACK_SIZE};
+use crate::building::{mine, tower};
+use crate::kinds::{Arm, Good, HEALTH_UNIT, Landscape, MAX_RESOURCE, MovableKind, Resource, STACK_SIZE};
 use crate::magic::Spell;
 use crate::movable::{Movable, units};
 use crate::numbers::{Magic, influence_of};
@@ -23,6 +24,7 @@ use crate::objects::Effect;
 use crate::search::Goal;
 use crate::state::World;
 use crate::terraform;
+use crate::war::Hit;
 
 /// The usual radius around the target in which people and goods are concerned,
 /// and that in which landscapes change.
@@ -40,6 +42,7 @@ impl Spell {
         Some(match self {
             Spell::AmazonEye => return None,
             Spell::Gifts => 3,
+            Spell::MoreResources => 8,
             Spell::CurseMountain | Spell::SummonFish => 5,
             Spell::Irrigate | Spell::Desertification | Spell::DrainMoor | Spell::MeltSnow => LAND,
             Spell::SummonForest => LAND,
@@ -84,7 +87,8 @@ impl World<'_> {
         let foe = |w: &Self, m: &Movable| !w.same_team(m.player, player);
         let friend = |w: &Self, m: &Movable| w.same_team(m.player, player);
         let soldier = |m: &Movable| m.kind.is_soldier();
-        let bowman = |m: &Movable| m.kind.arm() == Some(Arm::Bowman);
+        let bowman = |m: &Movable| m.kind.shoots();
+        let hit = Hit { strength: magic.damage * HEALTH_UNIT, player, from, by: None };
         match spell {
             // --- goods ---
             Spell::SendGoods => self.move_goods(c, from, at, |_, _| true),
@@ -97,8 +101,10 @@ impl World<'_> {
 
             // --- people ---
             Spell::GreenThumb => {
-                use MovableKind::{Farmer, Forester, RiceFarmer, Winegrower};
-                let plants = |_: &Self, m: &Movable| matches!(m.kind, Farmer | Forester | RiceFarmer | Winegrower);
+                use MovableKind::*;
+                let plants = |_: &Self, m: &Movable| {
+                    matches!(m.kind, Farmer | Forester | RiceFarmer | Winegrower | AgaveFarmer | SunflowerFarmer)
+                };
                 let one = self.people_near(c, at, plants);
                 self.influence(one, spell);
             }
@@ -148,7 +154,75 @@ impl World<'_> {
                 });
             }
 
+            Spell::Bloodlust => {
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m) && !bowman(m));
+                self.influence(them, spell);
+            }
+            Spell::Fear => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && soldier(m));
+                self.influence(them, spell);
+            }
+            Spell::Invisibility => {
+                let them = self.units_near(c, at, |_, m| m.player == player && soldier(m));
+                self.influence(them, spell);
+            }
+            Spell::Pacify => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && soldier(m));
+                return self.for_each(them, |w, id| w.change_kind(id, MovableKind::Pioneer));
+            }
+            Spell::RaiseRank => {
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m) && m.kind.level() < 2);
+                return self.for_each(them, |w, id| {
+                    if let Some(kind) = w.s.movables.get(id).map(|m| m.kind) {
+                        w.change_kind(id, kind.with_level(kind.level() + 1));
+                        w.heal(id);
+                    }
+                });
+            }
+            Spell::PunishBowmen => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && bowman(m));
+                return self.for_each(them, |w, id| w.hit_movable(id, hit));
+            }
+            Spell::Lightning => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && soldier(m));
+                return self.for_each(them, |w, id| w.hit_movable(id, hit));
+            }
+
+            // --- buildings ---
+            Spell::WrathOfThor => {
+                let near = self.s.buildings.iter().filter(|b| !self.same_team(b.player, player));
+                let near = near.map(|b| (b.pos.distance(at), b.id, b.pos)).filter(|b| b.0 <= magic.radius);
+                let Some((_, id, place)) = near.min_by_key(|b| (b.0, b.1)) else { return vec![at] };
+                self.break_building(id, hit);
+                return vec![place];
+            }
+            Spell::FortifyDoors => {
+                let own = |b: &&crate::building::Building| b.player == player && b.kind.is_military() && b.is_finished();
+                let mut near: Vec<_> = self.s.buildings.iter().filter(own).map(|b| (b.pos.distance(at), b.id, b.door())).collect();
+                near.retain(|b| b.0 <= magic.radius);
+                near.sort_by_key(|b| (b.0, b.1));
+                near.truncate(magic.limit as usize);
+                near.iter().for_each(|b| tower::fortify(self, b.1, magic.percent as i32));
+                return near.into_iter().map(|b| b.2).collect();
+            }
+            Spell::RestockMines => {
+                let own = |b: &&crate::building::Building| b.player == player && b.kind.is_mine() && b.is_finished();
+                let mines = self.s.buildings.iter().filter(own).filter(|b| b.pos.distance(at) <= magic.radius);
+                let mines: Vec<_> = mines.map(|b| (b.id, b.door())).take(magic.limit as usize).collect();
+                mines.iter().for_each(|b| mine::feed(self, b.0, magic.percent));
+                return mines.into_iter().map(|b| b.1).collect();
+            }
+
             // --- the land ---
+            Spell::MoreResources => {
+                for p in self.circle(at, magic.radius) {
+                    let (resource, amount) = self.g.resource(p);
+                    if self.g.landscape(p) == Landscape::Mountain && resource != Resource::Nothing && amount > 0 {
+                        let more = amount as u32 * (100 + magic.percent) / 100 + 1;
+                        self.g.set_resource(p, resource, more.min(MAX_RESOURCE as u32) as u8);
+                    }
+                }
+            }
             Spell::Irrigate => {
                 use Landscape::*;
                 let flat = |l| matches!(l, FlattenedDesert | SharpFlattenedDesert);
@@ -273,6 +347,9 @@ impl World<'_> {
     }
 
     fn make_gifts(&mut self, c: Cast) -> Vec<Pos> {
+        // the weapon of a pikeman is of no use to somebody who has none
+        let people = self.s.players[c.player as usize].people;
+        let own = |good| if good == Good::Spear { people.weapon(Arm::Pikeman) } else { good };
         let mut free = self.circle(c.at, c.magic.radius);
         free.retain(|&p| {
             let is_open = !self.g.is_blocked(p) && !self.g.is_protected(p);
@@ -284,7 +361,7 @@ impl World<'_> {
                 break;
             }
             let p = free.remove(self.s.rng.below(free.len() as u32) as usize);
-            let good = Good::droppable()[self.s.rng.below(Good::DROPPABLE as u32) as usize];
+            let good = own(Good::droppable()[self.s.rng.below(Good::NATIVE as u32) as usize]);
             for _ in 0..1 + self.s.rng.below(STACK_SIZE as u32) {
                 self.drop_good(p, good);
             }

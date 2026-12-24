@@ -71,7 +71,7 @@ impl Art {
             }
         }
         for &people in People::ALL {
-            for house in (0..4).flat_map(|tab| House::menu(tab, people)) {
+            for house in (0..4).flat_map(|tab| House::menu(tab, people, None)) {
                 for link in house.pictures(people) {
                     one(link)?;
                 }

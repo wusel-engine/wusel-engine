@@ -304,8 +304,8 @@ impl World<'_> {
         self.leave_map(id);
         let health = |kind: MovableKind| self.s.numbers.person(kind).health as i64;
         let Some(m) = self.s.movables.get_mut(id) else { return };
-        // the health stays the same in proportion
-        m.health = (m.health as i64 * health(kind) / health(m.kind)) as i32;
+        // the health stays the same in proportion, and nobody who lives dies of it
+        m.health = ((m.health as i64 * health(kind) / health(m.kind)) as i32).max(m.health.min(1));
         if m.kind != kind {
             m.carries = None;
         }

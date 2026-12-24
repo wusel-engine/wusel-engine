@@ -22,8 +22,8 @@ pub static HISTORY: History = History {
     root: "State",
     current: SAVE_FORMAT,
     layouts: &[
-        layout!(3, "0.4.354 –", "3.json"),
-        layout!(2, "0.4.350 – 0.4.353", "2.json"),
+        layout!(3, "0.5.0 –", "3.json"),
+        layout!(2, "0.4.350 – 0.4.357", "2.json"),
         layout!(1, "0.4.0 – 0.4.205", "1.json"),
     ],
     renames: &[],
