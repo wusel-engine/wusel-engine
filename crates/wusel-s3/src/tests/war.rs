@@ -132,7 +132,8 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
         run(&mut s, 2);
         let place = |s: &State, id| drawn(s.movables.get(id).unwrap(), s.now);
         let mut was: Vec<[i32; 2]> = ids.iter().map(|&id| place(&s, id)).collect();
-        for t in 0..400u32 {
+        let mut left = 0.0;
+        for t in 0..2600u32 {
             if t == 0 || every > 0 && t.is_multiple_of(every) {
                 let to = at(120 + (t / every.max(1) % 2) as i32, 60);
                 s.apply(0, &Command::Move { movables: ids.clone(), to }).unwrap();
@@ -145,8 +146,13 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
                 assert!(way <= 1000 * crate::timer::SLICE as i32 / step + 2, "jumps {way} at {t} (order every {every})");
                 *was = now;
             }
+            if t == 400 {
+                left = ids.iter().map(|&id| s.movables.get(id).unwrap().pos.distance(at(120, 60))).sum::<i32>() as f64 / ids.len() as f64;
+            }
         }
-        ids.iter().map(|&id| s.movables.get(id).unwrap().pos.distance(at(120, 60))).sum::<i32>() as f64 / ids.len() as f64
+        // (until all of them are there and make room for each other; the last two go to work)
+        assert!(ids[..9].iter().all(|&id| s.movables.get(id).unwrap().pos.distance(at(120, 60)) < 12), "somebody is not there (order every {every})");
+        left
     };
     let once = left(0);
     assert!(once < 80.0, "{once}");

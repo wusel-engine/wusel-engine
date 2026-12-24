@@ -416,8 +416,14 @@ impl Game {
         }
     }
 
-    /// Move an idle settler one cell out of the way (not onto `avoid`).
+    /// Move an idle settler one cell out of the way (not onto `avoid`). Whoever is still on
+    /// his way to his cell gets there first, or he would jump: ask again in the next tick.
     pub fn push_aside(&mut self, id: Id, avoid: Pos) -> bool {
+        self.step_left(id).is_none() && self.push_at_once(id, avoid)
+    }
+
+    /// The same for a place that is needed now, also in the middle of a step.
+    pub(crate) fn push_at_once(&mut self, id: Id, avoid: Pos) -> bool {
         let Some(e) = self.entities.get(id) else {
             return false;
         };

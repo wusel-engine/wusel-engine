@@ -227,7 +227,7 @@ impl Game {
                 0 => {}
                 // Whoever stands there goes a step aside, or he is run over.
                 somebody => {
-                    self.push_aside(somebody, at);
+                    self.push_at_once(somebody, at);
                     if self.world.map_obj[i] == somebody && self.entities.settler(somebody).is_some() {
                         self.remove_from_map(somebody);
                     }
