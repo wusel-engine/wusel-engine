@@ -35,17 +35,29 @@ fn sit(language: &str, screen: Screen, kind: &str) -> Desk {
     d
 }
 
+/// The real pages of the menu are tried in every language and size (`pages.rs`); of the example pages
+/// the longest words, other letters and the narrowest screens are enough. `WUSEL_DEEP=1`: all.
+fn languages_and_sizes() -> (&'static [&'static str], Vec<(&'static str, Screen)>) {
+    let mut all = desk::screens();
+    if std::env::var_os("WUSEL_DEEP").is_some() {
+        return (&words::LANGUAGES, all);
+    }
+    all.retain(|s| ["deck", "phone", "square", "largest-text"].contains(&s.0));
+    (&["de", "zh-Hans"], all)
+}
+
 /// One thread per size.
 fn everywhere(check: impl Fn(&str, Screen, &str) -> Vec<String> + Sync) {
+    let (languages, sizes) = languages_and_sizes();
     let wrong: Vec<String> = std::thread::scope(|s| {
         let check = &check;
         let one = |(size, screen): (&'static str, Screen)| {
             s.spawn(move || {
-                let all = words::LANGUAGES.iter().flat_map(|l| app::KINDS.map(|k| (*l, k)));
+                let all = languages.iter().flat_map(|l| app::KINDS.map(|k| (*l, k)));
                 all.flat_map(|(l, k)| check(l, screen, k).into_iter().map(move |p| format!("{k} {size} {l}: {p}"))).collect::<Vec<_>>()
             })
         };
-        let all: Vec<_> = desk::screens().into_iter().map(one).collect();
+        let all: Vec<_> = sizes.into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(400).cloned().collect::<Vec<_>>().join("\n"));

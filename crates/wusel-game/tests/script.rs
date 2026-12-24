@@ -57,6 +57,8 @@ fn known_error(e: &str) -> bool {
     e.contains("init_GetUserPosition")
 }
 
+/// Every fourth map, others than those of `no_map_ends_at_once`, which looks for errors as well;
+/// with `WUSEL_DEEP=1` all of them.
 #[test]
 fn all_map_scripts_run_without_errors() {
     let Some(d) = install::find() else {
@@ -65,6 +67,9 @@ fn all_map_scripts_run_without_errors() {
     };
     let mut list = Vec::new();
     maps(&d.join("Map"), &mut list);
+    if std::env::var_os("WUSEL_DEEP").is_none() {
+        list = list.into_iter().skip(2).step_by(4).collect();
+    }
     let ticks: u32 = std::env::var("WUSEL_SCRIPT_TICKS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -156,7 +161,7 @@ fn all_map_scripts_run_without_errors() {
         .filter(|n| !names.contains(n))
         .collect();
     eprintln!("script files without a map: {unused:?}");
-    assert!(count > 200, "only {count} scripts ran");
+    assert!(count > if std::env::var_os("WUSEL_DEEP").is_some() { 200 } else { 40 }, "only {count} scripts ran");
     let f = failures.into_inner().unwrap();
     assert!(
         f.is_empty(),

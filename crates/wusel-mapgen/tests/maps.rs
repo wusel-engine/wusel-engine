@@ -200,6 +200,11 @@ fn end(kind: &Kind, high: bool) -> Value {
     }
 }
 
+/// Whether to do all of it (`WUSEL_DEEP=1`): see AGENTS.md, "The deep set".
+fn deep() -> bool {
+    std::env::var_os("WUSEL_DEEP").is_some()
+}
+
 fn limits(game: Game) {
     // (land several times: `limits_of_several_times`)
     let mut table = about(game);
@@ -209,6 +214,11 @@ fn limits(game: Game) {
         for high in [false, true] {
             let mut r = small(game, s.id, 3);
             r.set(s.id, end(&s.kind, high)).unwrap();
+            // As many players as there can be take longer than all the rest together: one game is
+            // enough for them, the others are tried with many.
+            if s.id == "players" && high && game != Game::S2 && !deep() {
+                r.set("players", 64).unwrap();
+            }
             list.push(r);
         }
         if let Kind::Choice { options, .. } = &s.kind {

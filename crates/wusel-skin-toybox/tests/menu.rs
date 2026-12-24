@@ -42,26 +42,16 @@ fn everywhere(check: impl Fn(&str, Screen, &str) -> Vec<String> + Sync) {
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Also what had no room on a page: it is behind one of its buttons.
 #[test]
 fn every_page_with_a_controller() {
-    everywhere(|language, screen, scene| desk(language, screen, scene, true).wrong());
-}
-
-#[test]
-fn every_page_with_a_mouse() {
-    everywhere(|language, screen, scene| if language == "de" { desk(language, screen, scene, false).wrong() } else { Vec::new() });
-}
-
-/// What had no room on a page is behind one of its buttons.
-#[test]
-fn what_has_no_room_is_behind_a_button() {
     everywhere(|language, screen, scene| {
-        let mut out = Vec::new();
+        let mut d = desk(language, screen, scene, true);
+        let mut out = d.wrong();
         // over some of them lies a sheet already
         if !["en", "ru"].contains(&language) || scene.contains('-') || ["seat", "tribe", "delete", "rename"].contains(&scene) {
             return out;
         }
-        let d = desk(language, screen, scene, true);
         let there = ["behind:*", "behind:rules", "behind:list", "behind:filter"].into_iter().filter(|n| d.ui.rect(id(n)).is_some());
         for name in there {
             let mut d = desk(language, screen, scene, true);
@@ -76,4 +66,9 @@ fn what_has_no_room_is_behind_a_button() {
         }
         out
     });
+}
+
+#[test]
+fn every_page_with_a_mouse() {
+    everywhere(|language, screen, scene| if language == "de" { desk(language, screen, scene, false).wrong() } else { Vec::new() });
 }

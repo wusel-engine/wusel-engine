@@ -2,11 +2,12 @@
 
 //! Two computer players with the usual balancing and with the other one (the options `mono_economy`
 //! and `mono_military`): an hour later there has to be a living settlement either way. Needs the
-//! game, see `maps.rs`. `S3_MINUTES=20 S3_SEED=2` plays other matches.
+//! game, see `maps.rs`. `S3_MINUTES=20 S3_SEED=2` plays other matches. (The usual balancing is what
+//! `maps.rs` plays with: here only with `WUSEL_DEEP=1`, to compare.)
 
 mod common;
 
-use common::{MINUTE, Table, computer};
+use common::{MINUTE, Table, computer, deep};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
 use wusel_match::setup::{MapData, Setup, Tribe};
@@ -96,7 +97,9 @@ const BOTH: [&str; 2] = ["mono_economy", "mono_military"];
 
 #[test]
 fn an_hour_with_the_usual_balancing_on_artokia() {
-    play("384-2-Artokia.map", &[]);
+    if deep() {
+        play("384-2-Artokia.map", &[]);
+    }
 }
 
 #[test]
@@ -106,10 +109,14 @@ fn an_hour_with_the_other_balancing_on_artokia() {
 
 #[test]
 fn an_hour_with_the_usual_balancing_on_utopia() {
-    play("448-4-Utopia.map", &[]);
+    if deep() {
+        play("448-4-Utopia.map", &[]);
+    }
 }
 
 #[test]
 fn an_hour_with_the_other_balancing_on_utopia() {
-    play("448-4-Utopia.map", &BOTH);
+    if deep() {
+        play("448-4-Utopia.map", &BOTH);
+    }
 }

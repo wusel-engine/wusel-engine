@@ -254,9 +254,11 @@ impl Desk {
         d
     }
 
+    /// In the largest steps the toolkit takes (a tenth of a second), to get on with it.
     pub fn wait(&mut self, s: f64) {
-        for _ in 0..(s * 60.0).ceil() as usize {
-            self.now += 1.0 / 60.0;
+        let n = (s * 10.0).ceil().max(if s < 0.05 { 1.0 } else { 2.0 });
+        for _ in 0..n as usize {
+            self.now += s / n;
             for e in self.ui.run(&mut self.input, self.now) {
                 self.menu.event(&mut self.ui, &e);
             }

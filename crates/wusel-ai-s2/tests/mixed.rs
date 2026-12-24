@@ -10,13 +10,8 @@ use wusel_match::ai::{Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Match, Rulebook, files};
 
-fn play(m: &mut Match, crew: &mut Crew, until: u32, mut each: impl FnMut(&Match)) {
-    while m.tick() < until {
-        let orders = crew.think(m);
-        m.step(&orders);
-        each(m);
-    }
-}
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
 #[test]
 fn towers_change_hands_in_both_games() {
@@ -26,13 +21,13 @@ fn towers_change_hands_in_both_games() {
     };
     wusel_ai_s2::register();
     // One match alone may end before the weaker side has taken anything.
-    let seeds: &[u32] = if cfg!(debug_assertions) { &[1] } else { &[2, 3, 4] };
+    let seeds: &[u32] = if SLOW { &[1] } else { &[2, 3, 4] };
     let ends: Vec<End> = std::thread::scope(|scope| {
         let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(folder, seed))).collect();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     println!("{ends:?}");
-    if !cfg!(debug_assertions) {
+    if !SLOW {
         assert!((0..2).all(|side| ends.iter().any(|end| end.taken[side] > 0)), "{ends:?}");
     }
 }
@@ -60,21 +55,30 @@ fn one_match(folder: &Path, seed: u32) -> End {
     let mut m = setup.begin(&map, Some(&path), &book, seed.into()).unwrap();
     let mut crew = Crew::default();
     // (without optimization the fights would take minutes)
-    let end = if cfg!(debug_assertions) { 3_000 } else { 72_000 };
+    let end = if SLOW { 3_000 } else { 72_000 };
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
 
     let mut owners = BTreeMap::new();
-    let mut taken = [0; 2];
-    play(&mut m, &mut crew, end - 1000, |m| {
+    let (mut taken, mut first) = ([0; 2], [None::<u32>; 2]);
+    while m.tick() < end - 1000 {
+        // once both have taken something, and gone on with it for a while, all has been seen
+        if !deep && first.iter().all(|t| t.is_some_and(|t| t + 3000 < m.tick())) {
+            break;
+        }
+        let orders = crew.think(&m);
+        m.step(&orders);
         let mixed = m.mixed().unwrap();
         for pair in mixed.pairs() {
             if owners.insert(pair.s2, pair.owner).is_some_and(|before| before != pair.owner) {
-                taken[usize::from(pair.owner) - 1] += 1;
+                let side = usize::from(pair.owner) - 1;
+                taken[side] += 1;
+                first[side] = first[side].or(Some(m.tick()));
             }
         }
         if m.tick() % 50 == 0 {
             assert_eq!(mixed.check(), Vec::<String>::new(), "tick {}", m.tick());
         }
-    });
+    }
     let mixed = m.mixed().unwrap();
     for player in [1, 2] {
         let out = m.defeated(player);
@@ -84,11 +88,13 @@ fn one_match(folder: &Path, seed: u32) -> End {
     // A match that is loaded goes on the same with the same orders.
     let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
     assert_eq!(again.state_hash(), m.state_hash());
-    while m.tick() < end {
+    let ticks = m.tick() + 1000;
+    while m.tick() < ticks {
         let orders = crew.think(&m);
         m.step(&orders);
         again.step(&orders);
         assert_eq!(again.state_hash(), m.state_hash(), "tick {}", m.tick());
     }
+    println!("{seed}: taken {taken:?}, the first after {first:?}, {ticks} ticks");
     End { taken }
 }

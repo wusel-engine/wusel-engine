@@ -150,7 +150,7 @@ fn md_settle1_foundation_cart() {
 }
 
 /// No map of the game is decided, no player beaten and no script broken half
-/// a minute after the start.
+/// a minute after the start: every fourth of them, with `WUSEL_DEEP=1` all.
 #[test]
 fn no_map_ends_at_once() {
     let Some(d) = install::find() else { return };
@@ -162,6 +162,9 @@ fn no_map_ends_at_once() {
         maps.extend(files.filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))));
     }
     maps.sort();
+    if std::env::var_os("WUSEL_DEEP").is_none() {
+        maps = maps.into_iter().step_by(4).collect();
+    }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|s| {

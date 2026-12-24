@@ -29,7 +29,24 @@ use wusel_ui::{
     skin::{Plain, Skin},
 };
 
-const LANGUAGES: [&str; 4] = ["de", "en", "ru", "zh-Hans"];
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
+
+/// The real pages of the menu are tried in every language and size (`menu.rs`); of the example pages
+/// the longest words, other letters and the narrowest screens are enough. `WUSEL_DEEP=1`: all.
+fn deep() -> bool {
+    std::env::var_os("WUSEL_DEEP").is_some()
+}
+
+fn languages() -> &'static [&'static str] {
+    if deep() { &["de", "en", "ru", "zh-Hans"] } else { &["de", "zh-Hans"] }
+}
+
+fn sizes() -> Vec<(&'static str, Screen)> {
+    let mut all = screens();
+    all.retain(|s| deep() || ["deck", "phone", "square", "largest-text"].contains(&s.0));
+    all
+}
 
 fn desk(language: &str, screen: Screen) -> Desk {
     Desk::new(Worn::blind(screen.unit()), language, screen)
@@ -39,12 +56,12 @@ fn desk(language: &str, screen: Screen) -> Desk {
 fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
     let wrong: Vec<String> = std::thread::scope(|s| {
         let check = &check;
-        let all: Vec<_> = screens()
+        let all: Vec<_> = sizes()
             .into_iter()
             .map(|(name, screen)| {
                 s.spawn(move || {
                     let mut out = Vec::new();
-                    for language in LANGUAGES {
+                    for language in languages() {
                         for kind in app::KINDS {
                             out.extend(check(language, kind, screen).into_iter().map(|p| format!("{kind} {name} {language}: {p}")));
                         }
@@ -59,7 +76,7 @@ fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
 }
 
 #[test]
-fn nothing_is_cut_or_covered() {
+fn nothing_is_cut_or_covered_and_a_stick_gets_everywhere() {
     everywhere(|language, kind, screen| {
         let mut d = desk(language, screen);
         d.plug_pad(1, 0x045e, 0x0b13);
@@ -68,6 +85,7 @@ fn nothing_is_cut_or_covered() {
         if d.ui.rect(id("all of it")).is_some() {
             out.push("higher than the screen".into());
         }
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
         d.push(1, B::Down);
         d.wait(0.5);
         out.extend(d.ui.problems());
@@ -113,15 +131,6 @@ fn every_help_fits() {
     });
 }
 
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(|language, kind, screen| {
-        let mut d = desk(language, screen);
-        d.show(kind);
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
-    });
-}
-
 /// Every numbers of people that can sit at one screen.
 #[test]
 fn up_to_twelve_people() {
@@ -150,7 +159,10 @@ fn up_to_twelve_people() {
 /// A page nobody told this skin about looks like the others.
 #[test]
 fn unknown_pages_have_a_place() {
-    everywhere(|_, _, screen| {
+    everywhere(|language, kind, screen| {
+        if (language, kind) != ("de", "maps") {
+            return Vec::new();
+        }
         let mut d = desk("de", screen);
         let thing = |n: usize| Item { note: "Notiz".into(), ..Item::new(&*format!("thing-{n}"), &format!("Ding Nummer {n}")) };
         let l = Items::new("things", (0..23).map(thing).collect());
@@ -194,7 +206,7 @@ fn nothing_moves_if_nobody_wants_that() {
 /// allowed.
 #[test]
 fn a_page_takes_less_than_a_millisecond() {
-    if cfg!(debug_assertions) {
+    if SLOW {
         return;
     }
     let time = |skin: Rc<dyn Skin>, kind: &str| {

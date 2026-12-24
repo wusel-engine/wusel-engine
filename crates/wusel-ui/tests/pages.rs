@@ -26,6 +26,9 @@ use wusel_ui::{
     ui::{Event, Grip, Place, What},
 };
 
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
+
 const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
 
 /// One size per thread: every page, skin and language.
@@ -603,7 +606,7 @@ fn a_new_page_is_quick() {
             assert!(d.ui.work.laid >= work.laid + 200 && d.ui.work.painted >= work.painted + 200, "{name} {kind}: nothing measured");
             times.sort_by(f64::total_cmp);
             println!("{name} {kind}: {} texts, fastest {:.3} ms, middle {:.3} ms", d.ui.texts().len(), times[0], times[100]);
-            assert!(cfg!(debug_assertions) || times[0] < 1.0, "{name} {kind}: {:.2} ms", times[0]);
+            assert!(SLOW || times[0] < 1.0, "{name} {kind}: {:.2} ms", times[0]);
         }
     }
 }
@@ -681,7 +684,7 @@ fn a_hundred_and_fifty_options() {
                 .collect();
             times.sort_by(f64::total_cmp);
             println!("{name}: 150 options, fastest {:.3} ms, middle {:.3} ms", times[0], times[50]);
-            assert!(cfg!(debug_assertions) || times[0] < 2.0, "{name}: {:.2} ms", times[0]);
+            assert!(SLOW || times[0] < 2.0, "{name}: {:.2} ms", times[0]);
         }
     }
 }

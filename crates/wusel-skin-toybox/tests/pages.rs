@@ -30,6 +30,9 @@ use wusel_ui::{
     skin::Skin,
 };
 
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
+
 thread_local! {
     /// Tiny pictures: nobody looks at them here.
     static SKIN: Rc<Toybox> = Rc::new(Toybox::new("Wusel Engine", 0.06));
@@ -52,14 +55,26 @@ fn desk(language: &str, screen: Screen) -> Desk {
     d
 }
 
+/// The real pages of the menu are tried in every language and size (`menu.rs`); of the example pages
+/// the longest words, other letters and the narrowest screens are enough. `WUSEL_DEEP=1`: all.
+fn languages_and_sizes() -> (&'static [&'static str], Vec<(&'static str, Screen)>) {
+    let mut all = sizes();
+    if std::env::var_os("WUSEL_DEEP").is_some() {
+        return (&words::LANGUAGES, all);
+    }
+    all.retain(|s| ["deck", "phone", "square", "largest-text"].contains(&s.0));
+    (&["de", "zh-Hans"], all)
+}
+
 /// One size per thread: every page and language.
 fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
+    let (languages, sizes) = languages_and_sizes();
     let wrong: Vec<String> = std::thread::scope(|s| {
         let check = &check;
         let work = |(name, screen): (&'static str, Screen)| {
             s.spawn(move || {
                 let mut out = Vec::new();
-                for language in words::LANGUAGES {
+                for language in languages {
                     for kind in KINDS {
                         let found = check(language, kind, screen);
                         out.extend(found.into_iter().map(|p| format!("{kind} {name} {language}: {p}")));
@@ -68,14 +83,14 @@ fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
                 out
             })
         };
-        let all: Vec<_> = sizes().into_iter().map(work).collect();
+        let all: Vec<_> = sizes.into_iter().map(work).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 /// No text is cut or on top of another, nothing sticks out, everything is
-/// large enough, with and without button pictures.
+/// large enough, with and without button pictures, and a stick gets everywhere.
 #[test]
 fn nothing_is_cut_or_covered() {
     everywhere(|language, kind, screen| {
@@ -83,6 +98,7 @@ fn nothing_is_cut_or_covered() {
         d.plug_pad(1, 0x045e, 0x0b13);
         d.show(kind);
         let mut out = d.ui.problems();
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
         d.push(1, B::Down);
         d.wait(0.5);
         out.extend(d.ui.problems());
@@ -139,18 +155,6 @@ fn every_help_fits() {
         }
         out.dedup();
         out
-    });
-}
-
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(|language, kind, screen| {
-        if !["de", "zh-Hans"].contains(&language) {
-            return Vec::new();
-        }
-        let mut d = desk(language, screen);
-        d.show(kind);
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
     });
 }
 
@@ -274,7 +278,7 @@ fn it_is_quick() {
         worst = worst.max(best);
     }
     // other programs may be busy, and tests are not built for speed
-    let limit = if cfg!(debug_assertions) { 6.0 } else { 1.0 };
+    let limit = if SLOW { 6.0 } else { 1.0 };
     assert!(worst < limit, "{worst} ms");
 }
 

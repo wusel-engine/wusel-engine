@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The computer players on maps of the original game. `WUSEL_DATA_S3` names its folder;
-//! without it these tests do nothing. Without `--release` they take very long.
+//! without it these tests do nothing. Without `--release` they take very long. An hour of each kind
+//! of computer player is always played, on the smallest of the maps; `WUSEL_DEEP=1` plays all.
 
 mod common;
 
-use common::{MINUTE, THINKING, Table, computer};
+use common::{MINUTE, THINKING, Table, computer, deep};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
 use wusel_match::ai::{Computer, Crew};
@@ -87,7 +88,9 @@ fn an_hour_of(name: &str, ids: [&str; 4], peoples: [u8; 4]) {
 
 #[test]
 fn an_hour_on_utopia() {
-    an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], NATIVE);
+    if deep() {
+        an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], NATIVE);
+    }
 }
 
 #[test]
@@ -97,12 +100,16 @@ fn an_hour_on_a_small_map() {
 
 #[test]
 fn an_hour_on_a_long_shore() {
-    an_hour_of("512-4-Fischauge.map", ["jsettlers"; 4], NATIVE);
+    if deep() {
+        an_hour_of("512-4-Fischauge.map", ["jsettlers"; 4], NATIVE);
+    }
 }
 
 #[test]
 fn an_hour_of_the_guests_on_utopia() {
-    an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], GUESTS);
+    if deep() {
+        an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], GUESTS);
+    }
 }
 
 #[test]
@@ -112,7 +119,9 @@ fn an_hour_of_the_guests_on_a_small_map() {
 
 #[test]
 fn an_hour_of_mono_on_utopia() {
-    an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], NATIVE);
+    if deep() {
+        an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], NATIVE);
+    }
 }
 
 /// Every character with people it was not made for.
@@ -123,12 +132,16 @@ fn an_hour_of_mono_on_a_small_map() {
 
 #[test]
 fn an_hour_of_mono_on_a_long_shore() {
-    an_hour_of("512-4-Fischauge.map", ["skirmisher", "general", "standard", "legion"], NATIVE);
+    if deep() {
+        an_hour_of("512-4-Fischauge.map", ["skirmisher", "general", "standard", "legion"], NATIVE);
+    }
 }
 
 #[test]
 fn an_hour_of_mono_with_the_guests() {
-    an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], GUESTS);
+    if deep() {
+        an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], GUESTS);
+    }
 }
 
 /// The first stone pits of the Romans are empty after half an hour here, and there are more stones
@@ -164,7 +177,9 @@ fn wins(people: u8) {
 
 #[test]
 fn vikings_win() {
-    wins(4);
+    if deep() {
+        wins(4);
+    }
 }
 
 #[test]
@@ -174,19 +189,25 @@ fn mayans_win() {
 
 #[test]
 fn trojans_win() {
-    wins(6);
+    if deep() {
+        wins(6);
+    }
 }
 
 #[test]
 fn romans_of_iv_win() {
-    wins(7);
+    if deep() {
+        wins(7);
+    }
 }
 
 /// A long match of two: somebody attacks, and either wins or meets soldiers. (Whoever gets no iron
 /// early has none, and falls after a few blows.)
 #[test]
 fn two_fight_it_out() {
-    fight_it_out(["jsettlers"; 2], true);
+    if deep() {
+        fight_it_out(["jsettlers"; 2], true);
+    }
 }
 
 #[test]

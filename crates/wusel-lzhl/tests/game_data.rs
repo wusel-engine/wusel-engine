@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Every chunk of every map and savegame below the folder in `WUSEL_DATA`.
+//! Every chunk of the maps and savegames below the folder in `WUSEL_DATA`: of forty of them from
+//! all folders, with `WUSEL_DEEP=1` of all.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,8 @@ struct Sum {
 #[test]
 fn all_chunks() {
     let files = files();
+    let step = if std::env::var_os("WUSEL_DEEP").is_some() { 1 } else { (files.len() / 40).max(1) };
+    let files: Vec<PathBuf> = files.into_iter().step_by(step).collect();
     let next = AtomicUsize::new(0);
     let sums = Mutex::new(BTreeMap::<u32, Sum>::new());
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(6);

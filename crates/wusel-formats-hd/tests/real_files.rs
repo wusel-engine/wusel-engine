@@ -23,6 +23,16 @@ const SHEETS: [u32; 22] = [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 22, 23,
 const MASKED: [u32; 8] = [20, 21, 22, 24, 30, 31, 32, 34];
 const SIZES: [Size; 2] = [Size::Full, Size::Lite];
 
+/// Whether to do all of it (`WUSEL_DEEP=1`): see AGENTS.md, "The deep set".
+fn deep() -> bool {
+    std::env::var_os("WUSEL_DEEP").is_some()
+}
+
+/// Of a sample only one in so many, if not all of it is wanted.
+fn part(of: usize) -> usize {
+    if deep() { 1 } else { of }
+}
+
 fn data() -> Option<(PathBuf, HdFolder)> {
     let game = PathBuf::from(std::env::var_os("WUSEL_DATA")?);
     let hd = HdFolder::find(&game);
@@ -137,7 +147,7 @@ fn outlines_agree() {
     let jobs: Vec<_> = sets.iter().flat_map(|s| SIZES.map(|size| (*s, size))).collect();
     parallel(&jobs, |&((set, least, poor), size)| {
         let s = open(&game, &hd, set, size);
-        let step = (s.own.len() / 700).max(1);
+        let step = (s.own.len() / 700).max(1) * part(3);
         let (mut sum, mut count, mut moved, mut bad) = (0.0, 0, 0, 0);
         for (n, page) in s.sheets.pages.iter().enumerate() {
             let page = page.load().unwrap();
@@ -181,7 +191,7 @@ fn effects_lie_on_their_originals() {
             for dir in 0..s.own.directions() {
                 let (Some(a), Some(b)) = (s.own.first_frame(job, dir), back.first_frame(job, dir)) else { continue };
                 let frames = s.own.frame_count(job, dir).min(back.frame_count(job, dir));
-                for k in (0..frames).step_by(3) {
+                for k in (0..frames).step_by(3 * part(3)) {
                     let p = s.places[a + k].unwrap();
                     let f = s.sheets.frame(p.picture).unwrap();
                     let hd = pages[f.page as usize].picture(f).unwrap();
@@ -235,7 +245,7 @@ fn player_colours_agree() {
         let (pages, mask_pages) = (load(&s.sheets), load(&masks));
         let strength = Strength::of_sheets(Size::Lite);
         let (mut coloured, mut plain) = ((0u64, 0u64), (0u64, 0u64));
-        for i in (0..s.own.len()).step_by(s.own.len() / 150) {
+        for i in (0..s.own.len()).step_by(s.own.len() / 150 * part(3)) {
             let (f, m) = (s.sheets.frame(i).unwrap(), masks.frame(i).unwrap());
             let picture = pages[f.page as usize].picture(f).unwrap();
             let mask = mask_pages[m.page as usize].picture(m).unwrap();
@@ -283,7 +293,7 @@ fn single_pictures_equal_the_pages() {
         for i in 0..s.own.len() {
             let p = s.places[i].unwrap();
             let f = s.sheets.frame(p.picture).unwrap();
-            if f.page != 0 || count > 400 {
+            if f.page != 0 || count > 400 / part(2) {
                 continue;
             }
             let sprite = sprites.load(i, 3).unwrap().unwrap();
@@ -400,6 +410,8 @@ fn every_file_is_readable() {
             }
         }
     }
+    // (the pages of one set are made alike: every fifth has all kinds among them)
+    let work: Vec<_> = work.into_iter().step_by(part(5)).collect();
     eprintln!("{} pages and parts of archives", work.len());
     parallel(&work, |(entries, page)| {
         if let Some((path, entries)) = entries {
