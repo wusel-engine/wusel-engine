@@ -362,7 +362,8 @@ fn going_on_from_the_people() {
     d.push(1, B::West);
     d.wait(0.2);
     assert_eq!(d.menu.page(), "people");
-    assert!(d.reads("Hold to confirm: On to the match"), "{:?}", d.texts());
+    let told: Vec<String> = d.ui.floating().iter().map(|t| t.text.to_string()).collect();
+    assert!(told.iter().any(|t| t == "Hold to confirm: On to the match"), "{told:?}");
     d.hold(1, B::West, 1.0);
     assert_ne!(d.menu.page(), "people");
     let mut d = desk(sample::full());

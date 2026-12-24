@@ -400,8 +400,10 @@ fn only_a_controller_has_to_hold() {
     d.plug_pad(1, 0x045e, 0x0b13);
     d.show("people");
     let what = |e: &[Event]| did(e).iter().filter(|e| e.1 == id("begin")).map(|e| e.2.clone()).collect::<Vec<_>>();
-    // on the button itself or with the button that is written on it
+    // (the first push only shows where they are)
+    d.push(1, B::Up);
     d.ui.focus(0, "begin", 0);
+    // on the button itself or with the button that is written on it
     for button in [B::West, B::South] {
         d.pad(1, button, true);
         let mut e = d.wait(0.1);
@@ -417,6 +419,7 @@ fn only_a_controller_has_to_hold() {
     e.extend(d.finger(TouchPhase::Up, x, y));
     e.extend(d.wait(0.1));
     assert_eq!(what(&e), [What::Press], "a finger");
+    d.key(Key::Up);
     d.ui.focus(0, "begin", 0);
     let mut e = d.key(Key::Enter);
     e.extend(d.wait(0.1));
