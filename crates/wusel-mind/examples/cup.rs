@@ -20,8 +20,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use wusel_formats::{install, map::MapFile};
+use wusel_game::ai::eco::Entry;
 use wusel_game::ai::mil::weight;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Activity, Kind};
 use wusel_game::folk;
 use wusel_game::game::Game;
 use wusel_game::ids::{good, settler};
@@ -140,13 +141,18 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let houses: Vec<String> = houses.iter().map(|(t, n)| format!("{t}:{n}")).collect();
                 let stock = [("log", good::LOG), ("board", good::BOARD), ("stone", good::STONE), ("coal", good::COAL), ("ore", good::IRONORE), ("iron", good::IRONBAR), ("fish", good::FISH), ("meat", good::MEAT), ("bread", good::BREAD), ("grain", good::GRAIN), ("gold", good::GOLDBAR), ("sword", good::SWORD), ("bow", good::BOW)];
                 let stock: Vec<String> = stock.iter().map(|(name, good)| format!("{name} {}/{}", c.stock(*good), g.players[usize::from(p) - 1].produced[usize::from(*good)])).collect();
-                // (what a site waits for: `off`, it was told to rest, the ground, boards or stones; `!`, it comes first)
+                let home = g.ai.players[usize::from(p) - 1].base;
+                let elsewhere = |id: u32| g.entity_eco(id) != g.eco_of(home);
+                // (what a site waits for: `off`, it was told to rest, the ground, boards or stones and
+                // how many are on their way; `!`, it comes first; `x`, nobody gets there from home)
                 let waits = |id: u32| {
                     let Some(b) = g.entities.building(id) else { return String::new() };
                     let Some(s) = &b.site else { return String::new() };
                     let lacks = |k: usize| s.cost[k] > s.consumed[k].saturating_add(g.entities.pile(s.piles[k]).map_or(0, |p| p.amount));
-                    let what = [(!b.working, "off"), (s.level_left > 0, "d"), (lacks(0), "b"), (lacks(1), "s"), (b.priority, "!")];
-                    what.iter().filter(|w| w.0).map(|w| w.1).collect()
+                    let coming: u32 = s.piles.iter().filter_map(|p| g.entities.pile(*p)).map(|p| u32::from(p.coming)).sum();
+                    let what = [(!b.working, "off"), (s.level_left > 0, "d"), (lacks(0), "b"), (lacks(1), "s"), (b.priority, "!"), (elsewhere(id), "x")];
+                    let what: String = what.iter().filter(|w| w.0).map(|w| w.1).collect();
+                    if coming > 0 { format!("{what}+{coming}") } else { what }
                 };
                 let sites: Vec<String> = c.buildings.iter().filter(|b| !b.built).map(|b| format!("{}:{}{}", b.btype, b.progress, waits(b.id))).collect();
                 // coal, iron, gold and stones in its own ground, and in what it knows of nobody's
@@ -172,7 +178,21 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                     Some(format!("{}:{}%{food}", b.btype, g.mine_productivity(b.id)))
                 }).collect();
                 let priests = g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if s.stype == PRIEST)).count();
-                let folk = format!("{} mines {} priests {priests} mana {}", people.join(" "), mines.join(" "), g.players[usize::from(p) - 1].mana);
+                // people at work who have not moved for a minute, and goods nobody from home gets to
+                let still: Vec<String> = g.entities.iter().filter(|e| e.alive && e.owner == p).filter_map(|e| match &e.kind {
+                    Kind::Settler(s) if matches!(&s.activity, Activity::Job(j) if j.walking) && s.step_start + 14 * 60 < g.tick => Some(format!("{}@{},{}", s.stype, e.pos.x, e.pos.y)),
+                    _ => None,
+                }).collect();
+                let lost: u32 = g.entities.iter().filter(|e| e.alive && e.owner == p && elsewhere(e.id)).filter_map(|e| if let Kind::Pile(x) = &e.kind { Some(u32::from(x.amount)) } else { None }).sum();
+                let plans = g.ai.players[usize::from(p) - 1].eco.as_ref().map(|eco| {
+                    let planned: Vec<String> = eco.entries.iter().filter_map(|(_, e)| match e {
+                        Entry::Site(s) if s.state <= 2 => Some(s.btype.to_string()),
+                        _ => None,
+                    }).collect();
+                    let no: Vec<String> = eco.no_place.iter().map(|n| n.0.to_string()).collect();
+                    format!("planned [{}] no place [{}] alarm {} wanted {:?}", planned.join(" "), no.join(" "), eco.alert, eco.wanted.map(|w| w.0))
+                });
+                let folk = format!("{} still [{}] lost {lost} {} mines {} priests {priests} mana {}", people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));
             }
         }
