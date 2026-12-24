@@ -1729,7 +1729,7 @@ impl Ui {
             let by = match &self.layers[l].tree.items[i].node.kind {
                 Kind::Slider { from, to, step, .. } if *step > 0.0 => {
                     let most = ((to - from).abs() / step / 20.0).max(1.0) as i32;
-                    by * [1, 2, 5, 10][usize::from(on / 10).min(3)].min(most)
+                    by * [1i32, 2, 5, 10][usize::from(on / 10).min(3)].min(most)
                 }
                 _ => by,
             };

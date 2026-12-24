@@ -170,10 +170,10 @@ impl Menu {
         let made = self.made();
         let base = match made {
             // (what it was made from is over)
-            Some(p) => Entry { off: true, ..self.line("base", Value::Press(self.t(&format!("preset-{}", BUILTIN[p.base.min(2)])).into())) },
+            Some(p) => Entry { off: true, ..self.balance_line("base", Value::Press(self.t(&format!("preset-{}", BUILTIN[p.base.min(2)])).into())) },
             None => {
                 let names = self.bases().into_iter().map(|n| self.preset_name(&self.world.presets[n]).into()).collect();
-                self.line("base", Value::Choice { names, at: g.base })
+                self.balance_line("base", Value::Choice { names, at: g.base })
             }
         };
         let (name, about, picture) = match made {
@@ -184,10 +184,10 @@ impl Menu {
         let faces = self.faces();
         let at = faces.iter().position(|f| f.id == picture).map_or(0, |n| n + 1);
         let names = std::iter::once(self.t("balance-picture-none")).chain(faces.into_iter().map(|f| f.name)).map(Into::into).collect();
-        vec![base, self.line("name", Value::Press(name.into())), self.line("about", Value::Press(about.into())), self.line("picture", Value::Choice { names, at })]
+        vec![base, self.balance_line("name", Value::Press(name.into())), self.balance_line("about", Value::Press(about.into())), self.balance_line("picture", Value::Choice { names, at })]
     }
 
-    fn line(&self, what: &str, value: Value) -> Entry {
+    fn balance_line(&self, what: &str, value: Value) -> Entry {
         Entry::new(self.id(&format!("balance:{what}")), &self.t(&format!("balance-{what}")), &self.t(&format!("balance-{what}-help")), value)
     }
 

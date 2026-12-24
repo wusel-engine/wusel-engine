@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use wusel_input::action::Action;
 use wusel_stats::{Changes, Stat, Subject, Unit};
 use wusel_ui::{
-    node::{Len, Sign},
+    node::{Column, Len, Sign},
     page::*,
     ui::{Event, Place, Ui, What},
 };
