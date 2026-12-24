@@ -218,11 +218,14 @@ impl<'a> Maker<'a> {
                 let (tw, th) = p.outer();
                 on.put(full("oak.tip").tone(tone), x + w - (tw - p.room) * z, ty - p.room * z, tw * z, th * z);
             }
-            // two nails hold it at the post, above and below the words
+            // two nails hold it at the post, above and below the words (or one,
+            // where letters might touch it)
+            let words = x + 26.0 + if icon(i).is_some() || i.sign.is_some() { 44.0 } else { 0.0 } + wide(&i.name, 28.0) * 1.05;
             if let Some(p) = piece("nail") {
                 let size = 11.0 * z.min(1.5);
-                for at in [ty + 5.0 * z, ty + h - 5.0 * z - size] {
-                    on.piece("nail", pole - size / 2.0, at, size / p.w);
+                on.piece("nail", pole - size / 2.0, ty + 5.0 * z, size / p.w);
+                if words < pole - size {
+                    on.piece("nail", pole - size / 2.0, ty + h - 5.0 * z - size, size / p.w);
                 }
             }
             on.put(Self::sign_words(i, w, z), x, ty, w, h);
@@ -346,9 +349,11 @@ impl<'a> Maker<'a> {
         if t.party.as_ref().is_none_or(|c| c.party.here.len() < 2) {
             on.piece("saw", right - 330.0 * z - p, h - 190.0 * z, z);
         }
-        // people cross the yard behind everything
-        on.piece("fetch", x0 + 180.0, help_y + help_h + 2.0, 1.0);
-        on.piece("carry", right - 120.0, help_y + help_h + 12.0, 1.0);
+        // people cross the yard behind everything, unless it is full of shields
+        if t.party.as_ref().is_none_or(|c| c.party.here.len() < 4) {
+            on.piece("fetch", x0 + 180.0, help_y + help_h + 2.0, 1.0);
+            on.piece("carry", right - 120.0, help_y + help_h + 12.0, 1.0);
+        }
         for x in [pl, pr] {
             on.long("post", x, beam_y + 20.0, h - 34.0 * z - beam_y - 20.0, z);
         }
@@ -428,9 +433,11 @@ impl<'a> Maker<'a> {
         let most = to - from + p * 1.2;
         let help_w = (told * 1.08 + 80.0).clamp(620.0f32.min(most), most);
         on.put(row(vec![explain(1).wide()]).plate(Plate::Bubble).pad(4.0, -4.0), (from + to - help_w) / 2.0, help_y, help_w, help_h);
-        if let Some(p) = &t.party {
-            let (x, w) = (x0 + 60.0, right - x0 - 90.0);
-            on.put(p.rack(w, rack_h), x, rack_y, w, rack_h);
+        if let Some(crowd) = &t.party {
+            // (beside the foot of the post, not before it)
+            let x = pl + p + 12.0;
+            let w = right - 30.0 - x;
+            on.put(crowd.rack(w, rack_h), x, rack_y, w, rack_h);
         }
         self.signpost(&mut on, &mut t, x0 + wide_ - post_w - 6.0, post_w, h, z);
         on.done()

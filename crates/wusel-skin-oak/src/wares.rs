@@ -559,8 +559,8 @@ pub fn planks(all: Vec<(Node, f32)>, h: f32) -> Node {
         used += all[seen].1 + 2.0;
         seen += 1;
     }
-    // what is left over goes to those that are seen
-    let more = if seen > 0 && seen < all.len() { ((h + 2.0 - used) / seen as f32).floor() } else { 0.0 };
+    // what is left over goes to those that are seen (if all are: only a little)
+    let more = if seen > 0 && (seen < all.len() || h + 2.0 - used < 14.0 * seen as f32) { ((h + 2.0 - used) / seen as f32).floor() } else { 0.0 };
     let known = all.iter().all(|p| p.1 < f32::MAX);
     let one = |(n, high): (Node, f32)| if known { n.height(Len::Units(high + more)) } else { n };
     scroll("options", column(all.into_iter().map(one).collect()).gap(2.0))

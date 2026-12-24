@@ -524,7 +524,7 @@ def valley():
             link(o)
     for x, y, k, yaw in ((560, 1750, .85, 32), (860, 2050, .8, -20), (-1330, 2000, .8, 24)):
         house(Vector((x, y, hill(x, y) - 6)), k, yaw)
-    ship(Vector((-420, 2150, level + 6)), .8, -16)
+    ship(Vector((-60, 2190, level + 6)), .8, -16)
     for _ in range(60):
         x, y = rnd.uniform(-1600, 1600), rnd.uniform(500, 3200)
         s = rnd.uniform(8, 26)
