@@ -87,11 +87,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (size, screen) in screens() {
         for language in LANGUAGES {
             let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
+            let kinds = kinds.chain(["free", "people", "repeat", "result"].map(|k| ("crowd", k)));
             let crowds = CROWDS.iter().flat_map(|c| [(c.0, "start"), (c.0, "people")]);
             for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))).chain(crowds) {
                 let name = format!("{world}-{page}-{size}-{language}");
                 // that one opens only from within another page
-                if page == "mind" || !filter.iter().all(|f| name.contains(f.as_str())) {
+                if page == "mind" || (!filter.is_empty() && !filter.iter().any(|f| name.contains(f.as_str()))) {
                     continue;
                 }
                 let crowd = CROWDS.iter().find(|c| c.0 == world);
@@ -99,6 +100,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     Some(("long", here, houses)) => sample::party(*here, *houses, |n| format!("{}tta Wintersberger", name_of(n))),
                     Some((_, here, houses)) => sample::party(*here, *houses, name_of),
                     None if world == "menu" => sample::full(),
+                    None if world == "crowd" => sample::crowd_world(),
                     None => sample::room_world(),
                 };
                 let mut d = Desk::new(true, language, screen, content);

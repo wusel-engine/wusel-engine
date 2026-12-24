@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! All pages of the menu in this skin, with a lot of data, with nearly none,
-//! and in a room with guests, on every screen: nothing is cut or forgotten,
+//! in a room with guests and with a hundred players, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
 mod desk;
@@ -11,11 +11,16 @@ use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_ui::{node::id, screen::Screen};
 
-const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
+const WORLDS: [(&str, fn() -> World); 4] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
-    KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people"].contains(k))).collect()
+    let some = |k: &&str| match world {
+        "room" => ["free", "people"].contains(k),
+        "crowd" => ["free", "repeat", "result", "people"].contains(k),
+        _ => *k != "mind",
+    };
+    KINDS.into_iter().filter(some).collect()
 }
 
 /// One thread per size, one page after the other.
@@ -75,8 +80,13 @@ fn nothing_is_cut_in_a_room() {
 }
 
 #[test]
+fn nothing_is_cut_with_a_hundred_players() {
+    everywhere(&["crowd"], &LANGUAGES, |d, _| whole(d));
+}
+
+#[test]
 fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "empty", "room"], &["de", "zh-Hans"], |d, _| {
+    everywhere(&["full", "empty", "room", "crowd"], &["de", "zh-Hans"], |d, _| {
         d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
     });
 }
@@ -84,7 +94,7 @@ fn everything_can_be_reached_with_a_stick() {
 /// Every part of every page is there or behind a button.
 #[test]
 fn nothing_is_forgotten() {
-    everywhere(&["full", "empty", "room"], &["de"], |d, kind| {
+    everywhere(&["full", "empty", "room", "crowd"], &["de"], |d, kind| {
         if kind == "files" {
             // (the same in all looks, see `wusel_menu::first`)
             return Vec::new();
