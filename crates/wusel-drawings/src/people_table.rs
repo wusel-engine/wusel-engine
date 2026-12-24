@@ -114,7 +114,7 @@ static S3_ROMAN_SPECIAL3: [Act; 4] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-roman/special3-walk.png"), [6, 12], [18, 51]),
     Act::new(Move::Fight, include_bytes!("../people/s3-roman/special3-fight.png"), [6, 25], [33, 51]),
     Act::new(Move::Heal, include_bytes!("../people/s3-roman/special3-heal.png"), [6, 17], [17, 54]),
-    Act::new(Move::Die, include_bytes!("../people/s3-roman/special3-die.png"), [6, 12], [46, 54]),
+    Act::new(Move::Die, include_bytes!("../people/s3-roman/special3-die.png"), [6, 12], [47, 55]),
 ];
 
 #[rustfmt::skip]
