@@ -219,16 +219,17 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
     }
     for x in &p.here {
         let (cx, y) = at(x.seat);
-        // a name goes on into the room its neighbours leave, then it ends early; everybody has
-        // their number, so less than three letters say nothing
-        let beside = |s: usize| p.at(s).map_or(0.0, |x_| need(&x_.name, NAME).min(step - 1.0));
-        let left = if x.seat % half > 0 { beside(x.seat - 1) } else { 2.0 * (step - cx) };
-        let right = if x.seat % half + 1 < half { beside(x.seat + 1) } else { step - 12.0 };
+        // a name goes on into the room its neighbours leave, if need be more to one side, then it
+        // ends early; everybody has their number, so less than three letters say nothing
+        let beside = |s: usize| step - p.at(s).map_or(0.0, |x_| need(&x_.name, NAME).min(step - 1.0)) / 2.0;
+        let from = if x.seat % half > 0 { cx - beside(x.seat - 1) } else { 0.0 };
+        // (the last one has the fire beside them)
+        let to = cx + if x.seat % half + 1 < half { beside(x.seat + 1) } else { step / 2.0 + 6.0 };
         // (a hair too wide is better than a name cut off)
-        let most = 2.0 * step - left.max(right) + 3.0;
-        let whole = need(&x.name, LEAST) <= most;
-        if whole || need("Mia…", NAME) <= step - 1.0 {
-            g.words(&x.name, None, cx, y + 13.0 * k, if whole { most } else { step - 1.0 });
+        let most = to - from + 3.0;
+        if need(&x.name, LEAST) <= most || need("Mia…", NAME) <= most {
+            let w = need(&x.name, NAME).min(most);
+            g.words(&x.name, None, cx.min(to + 1.5 - w / 2.0).max(from - 1.5 + w / 2.0), y + 13.0 * k, most);
         }
         g.put(small(x.sign, CREAM), cx + CLOTH.0 * k - 15.0, y - 10.0 * k, 30.0, 20.0);
     }
