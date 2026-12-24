@@ -11,6 +11,7 @@
 use crate::entity::{Activity, Entity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::Pos;
+use crate::happened::Happened;
 use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -1011,7 +1012,11 @@ impl Game {
         if !e.alive || self.peace() && self.enemies(e.owner, attacker_owner) {
             return;
         }
-        let tribe = e.tribe;
+        let (tribe, owner, at) = (e.tribe, e.owner, e.pos);
+        if attacker_owner != 0 && owner != 0 && attacker_owner != owner && !self.is_guest(owner) {
+            self.happens(Happened::Hit { player: owner, at, by: attacker_owner });
+        }
+        let Some(e) = self.entities.get(target) else { return };
         // loaded donkeys and carts drop their goods and are not hurt
         let bearer = match &e.kind {
             Kind::Settler(s) => s.stype == crate::ids::settler::DONKEY,
@@ -1094,7 +1099,9 @@ impl Game {
         let (owner, pos) = (e.owner, e.pos);
         match &e.kind {
             Kind::Building(b) => {
-                if bt::is_tower(b.btype) {
+                let btype = b.btype;
+                self.culprit = if killer == owner { 0 } else { killer };
+                if bt::is_tower(btype) {
                     if let Some(p) = self.mil_player(owner) {
                         p.towers_lost += 1;
                     }
@@ -1102,6 +1109,7 @@ impl Game {
                 } else {
                     self.burn_building(id);
                 }
+                self.culprit = 0;
             }
             Kind::Settler(s) => {
                 let stype = s.stype;
@@ -1116,6 +1124,7 @@ impl Game {
                     self.door_killed(tower);
                     return;
                 }
+                self.happens_to(id, |player, unit, at| Happened::Died { player, unit, stype, at, by: killer });
                 let w = warrior_type(stype);
                 let fleeing = self.mil.fleeing.contains_key(&id);
                 if visible && ((2..=6).contains(&w) || fleeing) {

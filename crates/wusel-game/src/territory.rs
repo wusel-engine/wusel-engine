@@ -185,8 +185,12 @@ impl Game {
             }
         }
         for v in victims {
+            // whoever has the land now
+            let (at, owner) = self.entities.get(v).map_or((Pos::default(), 0), |e| (e.pos, e.owner));
+            self.culprit = Some(self.world.owner_at(at)).filter(|&now| now != owner).unwrap_or(0);
             self.burn_building(v);
         }
+        self.culprit = 0;
     }
 
     // ---------------------------------------------------------- borders

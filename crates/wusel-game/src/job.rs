@@ -576,6 +576,7 @@ impl Game {
                         }
                         self.entities.settler_mut(id).unwrap().stype = profession;
                         crate::script_api::settler_changed_type(self, profession);
+                        self.unit_made(id);
                         if then != 0 {
                             if let (Some(e), Some(owner)) = (
                                 self.entities.get(then),

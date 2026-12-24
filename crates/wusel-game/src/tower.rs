@@ -8,6 +8,7 @@ use crate::grid::{Pos, Spiral};
 use crate::military::{
     DOOR_TYPE, MilEvent, Mode, SlotShot, Tower, bt, class_of, tf, warrior_type, wt,
 };
+use crate::happened::Happened;
 use crate::notices::Notice;
 
 /// Swordsman (0) or bowman (1) slot kind of a unit type.
@@ -574,6 +575,9 @@ impl Game {
             p.towers_lost += 1;
         }
         self.notice(old, at, Notice::Captured);
+        if let Some(building) = self.named(tower) {
+            self.happens(Happened::Taken { building, from: old, to: new_owner, at });
+        }
         self.mil.events.push(MilEvent::Captured {
             building: tower,
             from: old,

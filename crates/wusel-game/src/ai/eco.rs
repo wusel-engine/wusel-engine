@@ -2461,7 +2461,8 @@ impl EcoAi {
                     everywhere: false,
                 },
             };
-            if job.steps.is_empty() {
+            // (nor what a script does not let him build)
+            if job.steps.is_empty() || job.steps.iter().any(|&t| g.is_forbidden_house(player, t)) {
                 self.results.push((job.id, false));
                 return;
             }

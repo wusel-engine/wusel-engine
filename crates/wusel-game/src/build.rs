@@ -3,6 +3,7 @@
 
 use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
 use crate::game::Game;
+use crate::happened::Happened;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{good, house, settler};
 use crate::notices::Notice;
@@ -96,6 +97,9 @@ impl Game {
         }
         // (dark land is no obstacle to those who live on it)
         let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
+        if self.is_forbidden_house(player, btype) {
+            return None;
+        }
         let info = self.building_info(tribe, btype)?;
         let w = &self.world;
         // (nor are trees, which their buildings swallow)
@@ -459,6 +463,7 @@ impl Game {
             t.update(&self.world, &blocked);
         }
         self.sched.register(id, 16);
+        self.happens_to(id, |player, building, at| Happened::Placed { player, building, at });
         Some(id)
     }
 
@@ -870,6 +875,7 @@ impl Game {
             (e.owner, e.pos, self.entities.building(id).unwrap().btype)
         };
         self.tally_building(owner, btype);
+        self.happens_to(id, |player, building, at| Happened::Finished { player, building, at });
         if btype == crate::ids::building::STORAGEAREA {
             self.notice(owner, at, Notice::StorageReady);
         }
@@ -1010,6 +1016,8 @@ impl Game {
         let Some(info) = self.building_info(tribe, b.btype) else {
             return;
         };
+        let by = self.culprit;
+        self.happens_to(id, |player, building, at| Happened::Gone { player, building, btype: b.btype, at, by });
         if b.site.is_some() {
             self.delete_stakes(id);
         }

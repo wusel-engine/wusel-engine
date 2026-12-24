@@ -1017,7 +1017,7 @@ impl MilAi {
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
         let d = sw - 2 * bw;
-        let (mut swords, bows) = match d {
+        let (mut swords, mut bows) = match d {
             0..=6 => (12, 12),
             7..=12 => (4, 12),
             13.. => (0, 16),
@@ -1058,6 +1058,12 @@ impl MilAi {
                 return self.set_weapon_orders(g, player, pa, 0, 0, 0, armor);
             }
         }
+        // (what a script lets nobody carry is not made: the other weapon takes its share)
+        if !g.weapon_is_of_use(player, good::SWORD) {
+            bows += swords;
+        } else if !g.weapon_is_of_use(player, good::BOW) {
+            swords += bows;
+        }
         self.set_weapon_orders(g, player, pa, swords, bows, special, armor);
     }
 
@@ -1083,6 +1089,7 @@ impl MilAi {
         }
         let cur = g.players[player as usize - 1].weapon_orders.clone();
         for (gd_, want) in list {
+            let want = if g.weapon_is_of_use(player, gd_) { want } else { 0 };
             let n = (want - pa.census.stock(gd_) as i64).clamp(0, 99) as u8;
             if cur.get(gd_ as usize).copied() != Some(n) {
                 g.ai_cmd(
@@ -1134,6 +1141,13 @@ impl MilAi {
                     }
                     _ => {}
                 }
+            }
+        }
+        // not what a script does not let the player train
+        let not = |slot: usize| crate::barracks::recruit_need(tribe, slot).is_none_or(|n| g.is_forbidden_unit(player, n.stype));
+        for (slot, w) in want.iter_mut().enumerate() {
+            if *w > 0 && not(slot) {
+                *w = 0;
             }
         }
         if let Some(&b0) = barracks.first() {

@@ -351,6 +351,12 @@ pub struct Game {
     /// What this tick has to tell the players: whom, where, what.
     #[serde(skip)]
     pub notices: Vec<(u8, Pos, crate::notices::Notice)>,
+    /// What a script may ask for (happened.rs).
+    #[serde(skip)]
+    pub(crate) happened: Vec<crate::happened::Happened>,
+    /// Whose doing it is that a building falls now; 0: nobody's.
+    #[serde(skip)]
+    pub(crate) culprit: u8,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -369,6 +375,9 @@ pub struct Game {
     /// Rule changes beyond the original this game was started with.
     #[serde(default)]
     pub tweaks: Tweaks,
+    /// What a script does not let players build and train (forbidden.rs).
+    #[serde(default)]
+    pub forbidden: Vec<crate::forbidden::Forbidden>,
 }
 
 /// Rule changes beyond the original game (the engine's gameplay options),
@@ -411,6 +420,9 @@ pub struct Tweaks {
     pub trade_both_ways: bool,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
+    /// A script decides who wins and who is out, not the usual rule
+    /// (`wusel_match::script`).
+    pub script_decides: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -561,11 +573,14 @@ impl Game {
             spells: Default::default(),
             work_offset: (0, 0),
             notices: Vec::new(),
+            happened: Vec::new(),
+            culprit: 0,
             prof: None,
             veh: Default::default(),
             dark: Default::default(),
             explore: None,
             tweaks: Tweaks::default(),
+            forbidden: Vec::new(),
         };
         g.dark.players = played;
         g.rules = g.rules.take().map(|r| g.dark_rules(r));
@@ -1120,6 +1135,7 @@ impl Game {
         self.tick = self.tick.wrapping_add(1);
         self.ai.units_moved();
         self.notices.clear();
+        self.happened.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

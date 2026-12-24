@@ -350,6 +350,7 @@ impl Game {
         }
         self.player_mut(player)?.mana -= house.mana;
         self.sched.register(id, 16);
+        self.happens_to(id, |player, building, at| crate::happened::Happened::Placed { player, building, at });
         Some(id)
     }
 
@@ -625,7 +626,7 @@ impl Game {
             let Some(p) = self.dark_player_ref(player) else { return };
             let next = (0..6).map(|k| (usize::from(p.next_slot) + k) % 6).find(|&s| {
                 let stype = ORDER_SLOTS[s];
-                p.orders[s] > 0 && made_in(stype, btype) && unit_price(stype).is_some_and(|c| c.0 <= mana)
+                p.orders[s] > 0 && made_in(stype, btype) && !self.is_forbidden_unit(player, stype) && unit_price(stype).is_some_and(|c| c.0 <= mana)
             });
             let Some(slot) = next else { continue };
             let stype = ORDER_SLOTS[slot];
@@ -643,6 +644,7 @@ impl Game {
                 }
             }
             self.tally_settler(player, stype);
+            self.unit_made(u);
             self.players[usize::from(player) - 1].mana -= price;
             self.work_of(id).ready = tick + time;
             if let Some(p) = self.dark_player(player) {

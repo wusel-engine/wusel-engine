@@ -8,6 +8,7 @@ use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, Spiral, direction_of, opposite};
 use crate::military::{MilEvent, tf};
+use crate::happened::Happened;
 use crate::notices::Notice;
 use crate::world::ground;
 use serde::{Deserialize, Serialize};
@@ -699,6 +700,7 @@ impl Game {
             s.produced[vtype as usize] += 1;
         }
         self.veh.events.push(VehEvent::Built { id, owner, vtype });
+        self.happens_to(id, |player, unit, at| Happened::VehicleMade { player, unit, vtype, at });
         if vtype != vt::CART {
             let tribe = self.tribe_of(owner);
             self.notice_for(id, Notice::Vehicle { vtype, tribe });
@@ -718,6 +720,7 @@ impl Game {
         let Some(v) = self.entities.vehicle(id).cloned() else {
             return;
         };
+        self.happens_to(id, |player, unit, at| Happened::VehicleGone { player, unit, vtype: v.vtype, at, by: killer });
         if v.aboard == 0 {
             self.lift_vehicle(id, pos, is_wheeler(v.vtype));
         }

@@ -638,6 +638,7 @@ impl Game {
                 s.told = kind;
             }
             self.notice_for(id, Notice::Found(kind));
+            self.happens_to(id, |player, _, at| crate::happened::Happened::Found { player, what: kind, at });
         }
     }
 

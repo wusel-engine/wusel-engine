@@ -394,6 +394,7 @@ impl Game {
         }
         if by.is_some() {
             self.notice(owner, at, crate::notices::Notice::Attacked);
+            self.happens(crate::happened::Happened::Hit { player: owner, at, by: by.unwrap_or(0) });
         }
         if share == 0 {
             self.kill_entity(id, by.unwrap_or(0));
