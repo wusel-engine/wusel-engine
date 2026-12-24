@@ -11,7 +11,7 @@ use wusel_ui::{party::{self, Guest, House, Kit}, theme::ink_on};
 pub fn area(p: &Party, w: f32, h: f32, theme: &Theme) -> Node {
     let banner = |g: &Guest, h: f32| {
         // so small that no number can be read on the cloth
-        if h < 42.0 {
+        if h < 52.0 {
             return party::token(g, h);
         }
         let h = h.min(84.0);
