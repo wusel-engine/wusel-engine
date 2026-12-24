@@ -1203,6 +1203,14 @@ mod tests {
         assert_eq!(got.len(), hashes.len());
         assert!(got == hashes, "playback differs");
         assert_eq!(v.desyncs(), 0);
+        // in a window, a second at normal speed is a second of the match
+        let (header, src) = store.open(&path).unwrap();
+        let mut session = crate::session::Session::Replay(Box::new(Viewer::with_source(src, &header).unwrap()));
+        let (mut part, mut ran) = (0.0, 0u32);
+        for _ in 0..60 {
+            session.advance_with(1000.0 / 60.0, &mut part, |_, _| ran += 1);
+        }
+        assert!(ran.abs_diff(1000 / session.running().tick_ms()) <= 1, "{ran} ticks in a second");
         // jumps land on the same states as the first run
         for back in [-10, -100, 30] {
             v.jump(back);
