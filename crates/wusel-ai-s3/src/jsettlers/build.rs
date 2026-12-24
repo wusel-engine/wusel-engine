@@ -388,10 +388,13 @@ impl Mind {
 /// Bricklayers take all hammers there are. Without one there is no toolsmith, and without that
 /// no hammer. So there are fewer of them until the first smiths work, and never so many that
 /// all iron becomes hammers and blades. `spares_iron`: there is little of it, so whoever has nothing
-/// to build is a carrier again.
+/// to build is a carrier again. Without a house, or with a finished building nobody is left to work
+/// in, there are few of either: a player whose people all build stands still for ever, because
+/// nobody brings the planks for the first house.
 pub fn limit_builders(s: &Scene, spares_iron: bool, commands: &mut Vec<Command>) {
     /// Too many of them, and nobody carries anything.
     const MOST: u32 = 14;
+    const FEW: u32 = 3;
     let c = s.census;
     let Some(partition) = s.v.reader().partition(c.base) else { return };
     let has_smiths = [Toolsmith, Weaponsmith].iter().all(|&kind| c.of(kind).any(Building::is_occupied));
@@ -406,6 +409,14 @@ pub fn limit_builders(s: &Scene, spares_iron: bool, commands: &mut Vec<Command>)
     } else {
         [bricklayers, most]
     };
+    // (some distance between the two numbers of carriers, or the limits would change to and fro)
+    let is_limited = !now.diggers.relative && now.diggers.target <= FEW as i32;
+    let lacks_carriers = c.idle_bearers() < if is_limited { 10 } else { 5 };
+    let r = s.v.reader();
+    let waits = |b: &&Building| matches!(r.why_idle(b.id), Some(Idle::NoWorker { tool: None, .. }));
+    let houses = c.finished[SmallResidence] + c.finished[MediumResidence] + c.finished[BigResidence];
+    let lacks_hands = lacks_carriers && (houses == 0 || c.buildings.iter().any(waits));
+    let [bricklayers, diggers] = if lacks_hands { [FEW, FEW] } else { [bricklayers, diggers] };
     for (kind, limit, target) in
         [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, diggers)]
     {
