@@ -84,7 +84,7 @@
 //! | `honours` | `list`, `story` | `list`: `honour:<id>`, `progress`, `sign: Check` |
 //! | `credits` | `list`, `story`, `act` | `list`: `credit:<n>`. `act`: `page` (its page in the browser) |
 //! | `news` | `list`, `story`, `act` | what every version brought. `list` (if there is more than one): `news:<version>`, `sign: Star` if the player has not seen it yet; `news:new`, all of these. `act`: `restart`, `later`, or `ok` |
-//! | `welcome` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help`; the options are in `main` if somebody has chosen already | the first start: how somebody wants to play, and what the program may do. `main`: `manner-old`, `manner-handy`, `manner-modern`. `rules`: `opt:<key>`. `act`: `ok` |
+//! | `welcome` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help`; the options are in `main` if somebody has chosen already | the first start: whose interface somebody wants, the originals' or ours, and what the program may do. `main`: `manner-old`, `manner-new`. `rules`: `opt:<key>`. `act`: `ok` |
 //! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
 //! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`, or one of them as curves; `tabs` chooses. `story` only where there is something to tell. `act`: `next`, `again`, `watch`, `start` |
 //!
