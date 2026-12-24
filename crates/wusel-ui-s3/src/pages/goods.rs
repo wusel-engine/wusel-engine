@@ -9,7 +9,7 @@ use super::{CHOSEN, Ctx, Page};
 use crate::{
     game::{Action, Good, Id, Setting},
     geom::rect,
-    item::{Act, Item, Kind, button, text, title},
+    item::{Act, Button, Item, Kind, button, text, title},
     kinds::{GOODS, House, SHARED, TOOLS, WEAPONS, is_made_by, select_text},
     layout::Sheet,
     look::Font,
@@ -53,22 +53,41 @@ fn target_tip(cx: &Ctx, good: Good, target: u16) -> String {
     }
 }
 
-/// How much of a good shall lie in stock, with arrows, and a button for no
-/// matter how much.
+/// How much of a good shall lie in stock: a line that says it. Pressing it opens arrows to change
+/// the number, and a button for no matter how much.
 pub(super) fn target_row(cx: &Ctx, s: &mut Sheet, y: i32, building: Option<Id>, good: Good) {
     let Some(target) = cx.game.target(building, good) else { return };
     let setting = Setting::Target(building, good);
     let target = cx.now(setting, target);
     let g = s.group(3, y, 154, 24);
-    g.add(Item::new(rect(0, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good)));
-    let help = cx.word(Word::TargetHelp);
-    g.add(text(rect(26, 4, 46, 16), format!("{}:", cx.word(Word::Target))).left().tip(help));
+    let help = target_help(cx, building, good, target);
+    if !cx.state.targets {
+        let amount = if target == 0 { cx.word(Word::AnyAmount).to_string() } else { target.to_string() };
+        let line = Button { label: format!("{}: {amount}", cx.word(Word::KeepInStock)), plain: true, ..Button::default() };
+        g.add(Item::new(rect(0, 2, 154, 20), Kind::Button(line)).tip(help).act(Act::Targets));
+        return;
+    }
+    g.add(button(rect(0, 0, 24, 24), cx.good_pic(good), &help, Act::Targets).plain());
     let number = if target == 0 { "–".to_string() } else { target.to_string() };
-    g.add(text(rect(72, 4, 28, 16), number).number(setting, target).tip(help));
-    cx.arrows(&mut g.items, (102, 0), help, setting, target, 1);
+    g.add(text(rect(40, 4, 40, 16), number).number(setting, target).tip(&help));
+    cx.arrows(&mut g.items, (92, 0), &help, setting, target, 1);
     if !cx.small {
         g.add(cx.set(rect(126, 0, 24, 24), 192, 0, setting, target, 0).tip(cx.word(Word::NoTarget)));
     }
+}
+
+/// "Plank: 12 free. Keep in stock: any amount", and what that means.
+fn target_help(cx: &Ctx, building: Option<Id>, good: Good, target: u16) -> String {
+    let free = match cx.game.stock(good) {
+        _ if building.is_some() => String::new(),
+        0 => format!("{}: {}. ", cx.good_name(good), cx.word(Word::NoneFree)),
+        n => format!("{}: {n} {}. ", cx.good_name(good), cx.word(Word::AreFree)),
+    };
+    let (amount, why) = match target {
+        0 => (cx.word(Word::AnyAmount).to_string(), cx.word(Word::NoTarget)),
+        n => (n.to_string(), cx.word(Word::TargetHelp)),
+    };
+    format!("{free}{}: {amount}. {why}", cx.word(Word::KeepInStock))
 }
 
 /// Tools and weapons: how many are wanted at once, and how often each is made

@@ -163,7 +163,9 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
             let at = if shift { rect(0, 204, 157, 32) } else { rect(0, 28, 157, 32) };
             s.group(at.x, at.y, at.w, at.h).add(text(rect(2, 0, at.w - 4, at.h), note).wrap());
         }
-        if let Some((good, _)) = h.makes {
+        // (only what is set is said here: the page about goods is the place to set it)
+        let is_set = |good: &Good| cx.game.target(Some(h.id), *good).is_some_and(|t| t != 0);
+        if let Some(good) = h.makes.as_ref().map(|m| m.0).filter(is_set) {
             let y = if matches!(inside, Inside::Mine { .. }) { 189 } else { 213 };
             target_row(cx, s, y, Some(h.id), good);
         }

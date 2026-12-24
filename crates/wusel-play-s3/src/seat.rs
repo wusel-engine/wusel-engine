@@ -879,11 +879,15 @@ impl Place {
         let people = state.players[usize::from(player)].people;
         let ware = if let Counted::Good(good) = what { names::own_good(good, people) } else { None };
         let who = crate::census::counted(what);
-        let idle = state.movables.iter().filter(|m| m.player == player && who.is_some() && crate::census::idle(m) == who);
+        let is_it = |m: &&Movable| match what {
+            Counted::Soldiers | Counted::Strength => m.kind.is_soldier(),
+            _ => who.is_some() && crate::census::idle(m) == who,
+        };
+        let found = state.movables.iter().filter(|m| m.player == player).filter(is_it);
         let offers = state.economy.offers.iter().map(|o| o.1);
         let lies = offers.filter(|o| Some(o.good) == ware && o.amount > o.promised && reader.owner(o.at) == Some(player));
         let place = |p: Pos| (p.y as u32, p.x as u32);
-        let all: Vec<_> = idle.map(|m| ((m.id.0, 0), m.pos)).chain(lies.map(|o| (place(o.at), o.at))).collect();
+        let all: Vec<_> = found.map(|m| ((m.id.0, 0), m.pos)).chain(lies.map(|o| (place(o.at), o.at))).collect();
         let last = self.found.filter(|f| f.0 == what).map(|f| f.1);
         let Some(next) = wusel_players::glance::next(all.iter().map(|x| x.0), last) else { return };
         self.found = Some((what, next));

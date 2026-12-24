@@ -603,6 +603,8 @@ mod tests {
             last_tribe: Some("s4-1".into()),
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
             counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
+            counters_place: [("s4".to_string(), "corner".to_string())].into(),
+            show_free: true,
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

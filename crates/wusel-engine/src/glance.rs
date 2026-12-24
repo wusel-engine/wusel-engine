@@ -43,8 +43,8 @@ pub const SETS: [&str; 4] = ["little", "economy", "war", "everything"];
 pub fn set(game: &str, name: &str) -> Vec<String> {
     let ready: &[&str] = match (game, name) {
         ("s3", "little") => &["carriers", "diggers", "builders", "plank", "stone", "coal", "iron"],
-        ("s3", "economy") => &["carriers", "diggers", "builders", "workers", "plank", "stone", "log", "coal", "iron", "gold", "bread", "meat", "fish"],
-        ("s3", "war") => &["soldiers", "sword", "bow", "spear", "coal", "iron", "gold", "carriers"],
+        ("s3", "economy") => &["carriers", "diggers", "builders", "workers", "plank", "stone", "trunk", "coal", "iron", "gold", "bread", "meat", "fish"],
+        ("s3", "war") => &["soldiers", "strength", "sword", "bow", "spear", "coal", "iron", "gold", "carriers"],
         ("s3", "everything") => {
             return wusel_ui_s3::game::Counted::all().map(|c| c.id()).collect();
         }

@@ -28,6 +28,8 @@ pub enum Out {
     /// What the bar over the land counts from now on; [`crate::ClientInfo::counters`] has it
     /// already.
     Counters(Vec<wusel_ui_s3::game::Counted>),
+    /// The player wants to have these again some day: [`crate::ClientInfo::counter_keeper`].
+    KeepCounters(Vec<wusel_ui_s3::game::Counted>),
     /// Open the client's own settings.
     Settings,
     /// Other pictures instead of the original's, or those again: with

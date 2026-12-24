@@ -41,6 +41,14 @@ words! {
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
     SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
+    Soldiers = "Soldaten|Soldiers|Soldati|Soldats|Żołnierze|Soldados|병사|兵士",
+    StrengthAbroad = "Kampfkraft auf fremdem Land in Prozent|Fighting strength on foreign land in percent|Forza in terra straniera in percentuale|Force en terre étrangère en pour cent|Siła bojowa na obcej ziemi w procentach|Fuerza en tierra ajena en porcentaje|적지에서의 전투력 (%)|敵地での戦闘力（%）",
+    /// Before the number, or "any amount".
+    KeepInStock = "Auf Lager halten|Keep in stock|Tenere in magazzino|Garder en stock|Trzymaj w magazynie|Mantener en almacén|비축량 유지|在庫を保つ",
+    AnyAmount = "beliebig viel|any amount|senza limite|sans limite|bez limitu|sin límite|제한 없음|無制限",
+    /// Behind the name of a good, the second one behind a number.
+    NoneFree = "nichts frei|none free|niente di libero|rien de libre|nic wolnego|nada libre|여유 없음|空きなし",
+    AreFree = "frei|free|liberi|libres|wolne|libres|여유|空き",
     /// How much of a good shall lie in stock.
     Target = "Ziel|Target|Obiettivo|Objectif|Cel|Objetivo|목표|目標",
     NoTarget = "Kein Ziel: es wird immer weiter hergestellt|No target: work never pauses|Nessun obiettivo: si produce sempre|Aucun objectif : on produit toujours|Bez celu: produkcja trwa stale|Sin objetivo: se produce siempre|목표 없음: 계속 생산|目標なし：作り続ける",

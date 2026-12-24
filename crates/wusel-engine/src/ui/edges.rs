@@ -115,8 +115,8 @@ impl Ui {
     /// lower edge.
     pub(super) fn fit_messages(&mut self) {
         let Some(c) = self.message_window() else { return };
-        let Some(now) = self.container(c) else { return };
-        let original = self.script.windows.entry(c).or_insert_with(|| now.clone()).clone();
+        let Some(now) = self.container(c).cloned() else { return };
+        let original = self.script.windows.entry(c).or_insert(now).clone();
         let corner = if self.ext_tips { EXPLAINED } else { 0 };
         let room = (self.screen.0.min(u16::MAX.into()) as u16).saturating_sub(original.x + corner);
         let more = if crate::options::on("to_the_edges") { room.saturating_sub(original.width) } else { 0 };
