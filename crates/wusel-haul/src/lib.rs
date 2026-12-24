@@ -12,6 +12,7 @@
 //! Whole numbers only, and the same result whatever order things are stored in. The work grows
 //! with the transports, not with carriers times goods times houses.
 
+pub mod ideas;
 mod near;
 
 pub use near::Near;

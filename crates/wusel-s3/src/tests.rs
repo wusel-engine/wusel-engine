@@ -20,6 +20,7 @@ use wusel_stats::Changes;
 
 mod crowd;
 mod goals;
+mod haul;
 mod adopted;
 mod looks;
 mod magic;

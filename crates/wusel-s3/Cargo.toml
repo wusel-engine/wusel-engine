@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
+wusel-haul = { path = "../wusel-haul" }
 wusel-stats = { path = "../wusel-stats" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 serde = { version = "1", features = ["derive"] }

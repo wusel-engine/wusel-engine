@@ -5207,6 +5207,7 @@ dependencies = [
  "serde-reflection",
  "thiserror 2.0.21",
  "wusel-formats-s3",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-stats",

@@ -65,6 +65,9 @@ pub struct Request {
     pub stock: Option<u8>,
     /// The partition in whose queue it waits.
     pub(super) home: Option<PartitionId>,
+    /// Since when it waits for a good, 0: it does not (only in the balanced order of transports).
+    #[serde(skip)]
+    pub(super) since: u32,
 }
 
 impl Request {
@@ -97,6 +100,11 @@ impl Queues {
         let count = self.count();
         let group = self.groups.iter().position(|&g| g == kind).unwrap_or(count - 1);
         &mut self.lists[priority as usize * count + group]
+    }
+
+    /// All that wait, the urgent ones first.
+    pub(super) fn keys(&self) -> impl Iterator<Item = Key> + '_ {
+        self.lists.iter().rev().flatten().copied()
     }
 
     /// Whether a building of this kind has a request here.
@@ -287,6 +295,7 @@ impl World<'_> {
             used: 0,
             stock,
             home: Some(home),
+            since: 0,
         });
         if let Some(partition) = e.partitions.get_mut(home) {
             let list = partition.requests[good.slot()].list(priority, kind);
@@ -327,21 +336,21 @@ impl World<'_> {
     }
 
     /// Goods still to be sent; those on the way do not count.
-    fn still_needed(&self, r: &Request) -> i32 {
+    pub(super) fn still_needed(&self, r: &Request) -> i32 {
         if let Some(stack) = r.stock {
             return piles::still_needed(self, r.building, stack, r.good);
         }
         r.missing.unwrap_or(i16::MAX as u16) as i32 - r.coming as i32
     }
 
-    fn room(&self, r: &Request) -> i32 {
+    pub(super) fn room(&self, r: &Request) -> i32 {
         // what mines keep of their food; sites of mines get all they need
         let is_food = r.kind.is_mine() && r.missing.is_none();
         let most = if is_food { self.s.numbers.mine_stack } else { STACK_SIZE };
         most as i32 - self.stack_size(r.at, r.good) as i32
     }
 
-    fn takes_more(&self, r: &Request) -> bool {
+    pub(super) fn takes_more(&self, r: &Request) -> bool {
         (r.coming as i32) < self.room(r) && self.still_needed(r) > 0
     }
 

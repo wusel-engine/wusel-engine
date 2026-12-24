@@ -8,49 +8,14 @@ use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
 use std::collections::BTreeMap;
-use wusel_haul::{Job, NO_KIND, Numbers, Share, Source, Town, Trip};
+use wusel_haul::ideas::{Ideas, ideas};
+use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip};
 
 /// Since when a building waits for a good and when it asked last; in ticks.
 type Waits = BTreeMap<(Id, u8), (u32, u32)>;
 
 /// Whoever has not asked for so long does not wait any more (a pile asks every 31 ticks).
 const FORGOTTEN: u32 = 48;
-
-/// TEMPORARY: the ideas to compare, `WUSEL_HAUL="first=4,patience=30,…"`.
-#[derive(Clone, Copy, Debug)]
-pub struct Ideas {
-    pub n: Numbers,
-    /// Sites: what is needed next counts most.
-    pub next: bool,
-    /// Sites that lack little are finished first.
-    pub finish: bool,
-    /// The way to a storage waits with all others.
-    pub store: bool,
-}
-
-pub fn ideas() -> &'static Ideas {
-    static IDEAS: std::sync::OnceLock<Ideas> = std::sync::OnceLock::new();
-    IDEAS.get_or_init(|| {
-        let mut i = Ideas { n: Numbers::default(), next: true, finish: true, store: true };
-        for part in std::env::var("WUSEL_HAUL").unwrap_or_default().split(',').filter(|p| !p.is_empty()) {
-            let (k, v) = part.split_once('=').expect("key=value");
-            let v: i32 = v.parse().expect("a number");
-            match k {
-                "first" => i.n.first = v as u32,
-                "patience" => i.n.patience = v as u32,
-                "hands" => i.n.hands = v as u32,
-                "shares" => i.n.shares = v != 0,
-                "way" => i.n.no_way = v == 0,
-                "farthest" => i.n.farthest = v,
-                "next" => i.next = v != 0,
-                "finish" => i.finish = v != 0,
-                "store" => i.store = v != 0,
-                _ => panic!("{k}?"),
-            }
-        }
-        i
-    })
-}
 
 /// What one part of the land has to give and who is free there.
 #[derive(Default)]

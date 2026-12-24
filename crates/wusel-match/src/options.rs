@@ -319,6 +319,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
     options.stock_targets = value_in(values, "stock_targets") != 0;
+    options.transport_order = value_in(values, "transport_order") as u8;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -332,6 +333,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
         ("stock_targets", o.stock_targets.into()),
+        ("transport_order", o.transport_order.into()),
     ])
 }
 
@@ -340,6 +342,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
     let v = |key: &str| value_in(values, key);
     Tweaks {
         transport_plus: v("transport_plus") != 0,
+        transport_order: v("transport_order") as u8,
         settler_limit: v("settler_limit") as u8,
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
@@ -361,6 +364,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
 pub fn of_s4(t: &Tweaks) -> Values {
     values([
         ("transport_plus", t.transport_plus.into()),
+        ("transport_order", t.transport_order.into()),
         ("settler_limit", t.settler_limit.into()),
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),

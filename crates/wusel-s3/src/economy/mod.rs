@@ -14,6 +14,7 @@
 
 mod borders;
 pub mod goods;
+mod haul;
 mod manager;
 pub mod settings;
 pub mod targets;
