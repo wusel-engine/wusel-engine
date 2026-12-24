@@ -229,3 +229,29 @@ pub fn choose(scene: &Scene, input: Input) -> u16 {
         _ => ARROW,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All of them are in the files of the game, and point with a pixel of their own.
+    #[test]
+    fn the_games_pointers() {
+        let Some(folder) = wusel_formats::install::find() else {
+            eprintln!("no game data: skipped");
+            return;
+        };
+        let all = pictures(&folder);
+        for id in res::ALL {
+            let p = all.get(&id).unwrap_or_else(|| panic!("no pointer {id}"));
+            assert_eq!(p.rgba.len() as u32, p.size.0 * p.size.1 * 4);
+            assert!(p.hot.0 < p.size.0 && p.hot.1 < p.size.1, "{id}");
+            assert!(p.rgba.chunks_exact(4).any(|c| c[3] != 0), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_folder_without_a_game_has_none() {
+        assert!(pictures(Path::new("/nowhere")).is_empty());
+    }
+}
