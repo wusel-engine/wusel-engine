@@ -154,22 +154,22 @@ pub const GAMES: [Game; 3] = [Game::S2, Game::S3, Game::S4];
 
 pub const SYMMETRIES: [(&str, &str); 15] = [
     ("none", "None"),
-    ("auto", "An exact one that fits the players"),
-    ("copies", "Same surroundings for every start"),
-    ("diagonal", "Mirrored at one diagonal"),
-    ("antidiagonal", "Mirrored at the other diagonal"),
-    ("both_diagonals", "Mirrored at both diagonals"),
-    ("half_turn", "Turned by half"),
-    ("left_right", "Left and right mirrored"),
-    ("up_down", "Top and bottom mirrored"),
-    ("four_mirrors", "Mirrored both ways"),
-    ("repeat_across", "Left half again on the right"),
-    ("repeat_down", "Top half again at the bottom"),
+    ("auto", "Fits the players"),
+    ("copies", "Same start areas"),
+    ("diagonal", "One diagonal"),
+    ("antidiagonal", "The other diagonal"),
+    ("both_diagonals", "Both diagonals"),
+    ("half_turn", "Half a turn"),
+    ("left_right", "Left and right"),
+    ("up_down", "Top and bottom"),
+    ("four_mirrors", "Both ways"),
+    ("repeat_across", "Twice, side by side"),
+    ("repeat_down", "Twice, below each other"),
     ("repeat_both", "Four equal parts"),
     ("eight", "Eight parts"),
-    ("third_turns", "Turned by thirds"),
+    ("third_turns", "Thirds of a turn"),
 ];
-const SIXTH: (&str, &str) = ("sixth_turns", "Turned by sixths");
+const SIXTH: (&str, &str) = ("sixth_turns", "Sixths of a turn");
 
 /// How often the made land lies side by side and below each other. As many
 /// as there can be players: a copy without any would be of no use.

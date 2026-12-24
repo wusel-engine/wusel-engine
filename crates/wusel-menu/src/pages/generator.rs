@@ -150,7 +150,7 @@ impl Menu {
         self.dial(id).map_or(1, |d| if let Setting::Number(n) = self.setting(d) { n } else { 1 })
     }
 
-    /// `Turned by half · 2 × 2`
+    /// `Half a turn · 2 × 2`
     fn symmetry_line(&self) -> Entry {
         let mut now: Vec<String> = Vec::new();
         if let Some(d) = self.dial("symmetry")
