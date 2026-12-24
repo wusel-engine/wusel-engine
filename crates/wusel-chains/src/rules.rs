@@ -36,7 +36,7 @@ pub fn economy(book: &Rulebook, values: &[(String, i32)], changes: &AllChanges, 
             let mut options = Default::default();
             options::apply_s3(values, &mut options);
             let numbers = S3Numbers::new(&wusel_s3::mono::base(&options), changed.clone());
-            Some(s3::economy(&numbers, *S3_PEOPLES.get(usize::from(tribe.number))?))
+            Some(s3::economy(&numbers, &options, *S3_PEOPLES.get(usize::from(tribe.number))?))
         }
         GameId::S2 => {
             let mut settings = Default::default();
@@ -62,7 +62,10 @@ pub fn usual(book: &Rulebook, tribe: Tribe) -> Option<Economy> {
 pub fn in_match(m: &Match, tribe: Tribe) -> Option<Economy> {
     match tribe.game {
         GameId::S4 => s4::economy(m.s4()?.rules.as_ref()?, tribe.number),
-        GameId::S3 => Some(s3::economy(m.s3()?.numbers(), *S3_PEOPLES.get(usize::from(tribe.number))?)),
+        GameId::S3 => {
+            let state = m.s3()?;
+            Some(s3::economy(state.numbers(), &state.options, *S3_PEOPLES.get(usize::from(tribe.number))?))
+        }
         GameId::S1 | GameId::S2 => {
             let state = m.s2()?;
             let player = (0..state.players.len()).find(|&i| m.tribe(i as u8 + 1).game == tribe.game)?;

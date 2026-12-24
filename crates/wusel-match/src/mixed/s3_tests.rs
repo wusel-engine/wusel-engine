@@ -19,6 +19,10 @@ fn begin(tribes: &[Tribe]) -> Option<(Match, Rulebook)> {
 }
 
 fn begin_on(game: GameId, map: &str, tribes: &[Tribe]) -> Option<(Match, Rulebook)> {
+    begin_with(game, map, tribes, &[])
+}
+
+fn begin_with(game: GameId, map: &str, tribes: &[Tribe], more: &[(&str, i32)]) -> Option<(Match, Rulebook)> {
     let (Some(folder), Some(of_map)) = (files::folder(GameId::S4), files::folder(game)) else {
         eprintln!("skipped: no Settlers IV or no {}", game.title());
         return None;
@@ -28,7 +32,8 @@ fn begin_on(game: GameId, map: &str, tribes: &[Tribe]) -> Option<(Match, Ruleboo
     let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())), wl: None };
     let games = vec![GameId::S2, GameId::S3, GameId::S4];
     let mut setup = Setup::for_map(&map, "Test", "Host", games.clone()).unwrap();
-    setup.set_options(vec![("more_tribes".into(), 1)]);
+    let more = more.iter().map(|&(key, value)| (key.to_string(), value));
+    setup.set_options([("more_tribes".to_string(), 1)].into_iter().chain(more).collect());
     for (machine, &tribe) in (0u32..).zip(tribes) {
         let n = machine as u8 + 1;
         if machine > 0 {
@@ -121,6 +126,52 @@ fn trees_and_stones_stand_in_both() {
     s4.guest_fells(s3_ground::to_s4(tree));
     run(&mut m, 20);
     assert_eq!(parts(&mut m).0.land().unwrap().shared(tree), Shared::Nothing);
+}
+
+/// With the option, tribes of Settlers III dig for the stones in the mountains of Settlers IV, and
+/// a map that has none gets some. What one digs out is gone in the other game, too.
+#[test]
+fn stone_mines_in_the_mountains_of_settlers_four() {
+    use wusel_s3::kinds::Good;
+    // (nothing is in its rock)
+    const MAP: &str = "Map/Multiplayer/Treasure Island.map";
+    let stones = |m: &Match| m.mixed().unwrap().s4.stones();
+    let tribes = [EGYPTIANS, MAYANS];
+    let Some((usual, _)) = begin_with(GameId::S4, MAP, &tribes, &[]) else { return };
+    let Some((m, _)) = begin_with(GameId::S4, MAP, &tribes, &[("stone_mine", 1)]) else { return };
+    assert!(stones(&m) > stones(&usual), "{} {}", stones(&m), stones(&usual));
+    assert!(!usual.s3().unwrap().options.stone_mine && m.s3().unwrap().options.stone_mine);
+
+    // Dug on maps with rock in the land everybody begins with. (What is in it differs: here stone.)
+    for map in ["Eris", "Barretar", "Tomb", "Borderline"] {
+        let path = format!("Map/Multiplayer/{map}.map");
+        let (mut m, book) = begin_with(GameId::S4, &path, &tribes, &[("stone_mine", 1)]).unwrap();
+        let w = &mut parts(&mut m).1.world;
+        for i in 0..w.cells() {
+            if w.ground[i] == 0x20 {
+                w.resource[i] = 0x58;
+            }
+        }
+        run(&mut m, 40);
+        let (s3, _) = parts(&mut m);
+        let Some(mine) = s3.build_for_test(0, BuildingKind::StoneMine) else { continue };
+        s3.spawn_for_test(0, MovableKind::Miner, 1, s3.buildings.get(mine).unwrap().door());
+        s3.gift_goods(0, 24); // (food is among them)
+        let before = stones(&m);
+        let produced = |m: &Match| m.s3().unwrap().players[0].statistics.produced[Good::Stone.index()];
+        let ticks = (0..60).find(|_| {
+            run(&mut m, 100);
+            produced(&m) > 0
+        });
+        assert!(ticks.is_some(), "{map}: {:?}", m.s3().unwrap().buildings.get(mine));
+        run(&mut m, 20);
+        assert!(stones(&m) < before, "{map}");
+        let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+        assert_eq!(again.state_hash(), m.state_hash());
+        println!("{map}: a stone after {} ticks", m.tick());
+        return;
+    }
+    panic!("no map with rock at the beginning");
 }
 
 #[test]

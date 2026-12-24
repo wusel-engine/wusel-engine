@@ -418,6 +418,7 @@ stat-building-goldmine = Gold mine
 stat-building-ironmine = Iron mine
 stat-building-coalmine = Coal mine
 stat-building-granitemine = Stone mine
+stat-building-stonemine = Stone mine
 stat-building-storehouse = Storehouse
 stat-building-harborbuilding = Harbour
 stat-building-headquarters = Headquarters

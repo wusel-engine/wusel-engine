@@ -418,6 +418,7 @@ stat-building-goldmine = Mina de oro
 stat-building-ironmine = Mina de hierro
 stat-building-coalmine = Mina de carbón
 stat-building-granitemine = Mina de piedra
+stat-building-stonemine = Mina de piedra
 stat-building-storehouse = Almacén
 stat-building-harborbuilding = Puerto
 stat-building-headquarters = Cuartel general

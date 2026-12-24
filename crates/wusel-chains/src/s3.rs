@@ -8,6 +8,7 @@ use crate::topics;
 use wusel_s3::data::{self, BuildingData};
 use wusel_s3::kinds::{Arm, BuildingKind, Good, MovableKind, People, SoldierClass};
 use wusel_s3::numbers::Numbers;
+use wusel_s3::state::Options;
 
 fn good(g: Good) -> Item {
     Item::good(g.name())
@@ -18,9 +19,11 @@ fn unit(kind: MovableKind) -> Item {
 }
 
 /// All about the houses of a people.
-pub fn economy(numbers: &Numbers, people: People) -> Economy {
+pub fn economy(numbers: &Numbers, options: &Options, people: People) -> Economy {
     let read = |&kind: &BuildingKind| data::building(people, kind).map(|data| Reader { numbers, people, kind, data }.house());
-    let houses: Vec<House> = BuildingKind::ALL.iter().filter_map(read).collect();
+    // (only with granite in the mountains, as maps of Settlers IV have it)
+    let there = |k: &&BuildingKind| **k != BuildingKind::StoneMine || options.stone_mine;
+    let houses: Vec<House> = BuildingKind::ALL.iter().filter(there).filter_map(read).collect();
     let chains = layout::chains(&houses, &topics::of_s3);
     Economy { houses, chains }
 }
@@ -114,7 +117,7 @@ impl Reader<'_> {
             K::Fisher => gather(Nature::Fish),
             K::Waterworks => gather(Nature::Water),
             K::Farm | K::Winegrower | K::RiceFarm | K::Beekeeping | K::AgaveFarm | K::SunflowerFarm => fields(),
-            K::CoalMine | K::IronMine | K::GoldMine | K::SulfurMine | K::GemsMine => self.mine(time),
+            K::CoalMine | K::IronMine | K::GoldMine | K::SulfurMine | K::GemsMine | K::StoneMine => self.mine(time),
             K::Sawmill
             | K::Mill
             | K::Baker
@@ -236,5 +239,27 @@ fn ammunition(people: People) -> Option<Good> {
         People::Egyptian => Some(Good::BallistaAmmo),
         People::Asian => Some(Good::CannonAmmo),
         People::Amazon | People::Viking | People::Mayan | People::Trojan => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a match on a map of Settlers IV can have one.
+    #[test]
+    fn a_stone_mine_only_where_it_may_stand() {
+        for people in People::ALL.iter().copied() {
+            let of = |stone_mine| {
+                let options = Options { stone_mine, ..Options::default() };
+                economy(&Numbers::new(&wusel_s3::mono::base(&options), Default::default()), &options, people)
+            };
+            assert!(of(false).house("STONEMINE").is_none(), "{people:?}");
+            let with = of(true);
+            let mine = with.house("STONEMINE").unwrap_or_else(|| panic!("{people:?} has none"));
+            assert!(mine.ground == Ground::Mountain && mine.makes_item(&good(Good::Stone)), "{people:?}");
+            assert!(!mine.recipes[0].needs[0].any.is_empty(), "{people:?}");
+            assert_eq!(with.makers(&good(Good::Stone)).count(), 2, "{people:?}");
+        }
     }
 }

@@ -4,11 +4,11 @@
 //! that.
 
 use crate::picture::{Portrait, layers};
-use crate::{Source, Who, s2};
+use crate::{Source, Who, s2, s3::is_theirs};
 use std::path::Path;
 use std::sync::Arc;
 use wusel_formats_s2::terrain::Landscape;
-use wusel_formats_s3::contents::{self, Action, Building, Direction, Good, People, Settler};
+use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_looks::s4::S4Look;
 use wusel_looks::s4_for_s3::{self, table::tribe_for};
 use wusel_view_s3::look::{BuildingInfo, Look, Moment, Parts, SettlerInfo};
@@ -49,7 +49,7 @@ impl Source for Third {
     fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let color = self.color;
         let (people, look) = self.look(who)?;
-        let kind = Building::from_name(name).filter(|b| contents::building(people, *b).is_some())?;
+        let kind = Building::from_name(name).filter(|b| is_theirs(people, *b))?;
         let mut parts = Parts::default();
         look.building(&BuildingInfo::new(kind, people), Moment::default(), &mut parts).then_some(())?;
         Portrait::of(&layers!(look, parts, color))

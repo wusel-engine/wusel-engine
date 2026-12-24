@@ -134,11 +134,13 @@ fn nobody_gets_what_is_not_theirs() {
         assert_eq!(who(&mut has, "FARM"), [true; 4]);
         assert_eq!(who(&mut has, "BREWERY"), [false, true, false, false]);
         assert_eq!(who(&mut has, "AGAVE_FARM"), [false; 4]);
+        assert_eq!(who(&mut has, "STONEMINE"), [true; 4], "on maps of Settlers IV everybody may have one");
         assert!(has(GameId::S4, 5, "BUILDING_BREWERY") && !has(GameId::S4, 6, "BUILDING_BREWERY"));
     }
     if files::folder(GameId::S4).is_some() {
         assert!(has(GameId::S4, 1, "BUILDING_MEADMAKERHUT") && !has(GameId::S4, 0, "BUILDING_MEADMAKERHUT"));
         assert!(has(GameId::S3, 5, "AGAVE_FARM") && !has(GameId::S3, 4, "AGAVE_FARM"));
+        assert!([4, 5, 6, 7].iter().all(|n| has(GameId::S3, *n, "STONEMINE")));
         assert!(has(GameId::S3, 4, "MEAD_BREWERY") && !has(GameId::S3, 4, "BREWERY"));
     }
 }

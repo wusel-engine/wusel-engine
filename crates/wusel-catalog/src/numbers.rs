@@ -288,6 +288,13 @@ mod tests {
         assert_eq!(name(Subject::Unit, "SETTLER_NOBODY"), None);
     }
 
+    /// No file names what a match adds.
+    #[test]
+    fn the_stone_mine_of_settlers_iii_has_a_name() {
+        let of = |language| names(GameId::S3, std::iter::once((Subject::Building, "STONEMINE")), &[], language);
+        assert_eq!(of(Language::German)["building:STONEMINE"], "Steinmine");
+    }
+
     /// Whoever has only Settlers I has no file with names.
     #[test]
     fn the_first_settlers_have_names_without_the_second() {

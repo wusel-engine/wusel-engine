@@ -418,6 +418,7 @@ stat-building-goldmine = Золотая шахта
 stat-building-ironmine = Железная шахта
 stat-building-coalmine = Угольная шахта
 stat-building-granitemine = Каменная шахта
+stat-building-stonemine = Каменная шахта
 stat-building-storehouse = Склад
 stat-building-harborbuilding = Гавань
 stat-building-headquarters = Штаб

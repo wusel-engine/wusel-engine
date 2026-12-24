@@ -59,7 +59,16 @@ fn has_the(good: Which) -> Node {
     test(move |w, id| good(w, id).is_some_and(|g| is_supplied(w, id, g)))
 }
 
+/// As [`has_room`].
 fn has_room_for(good: Which) -> Node {
+    test(move |w, id| {
+        let Some(good) = good(w, id) else { return false };
+        output(w, id, good).is_some_and(|p| is_open(w, id, p)) && !has_enough(w, id, good)
+    })
+}
+
+/// As [`has_place`].
+fn has_place_for(good: Which) -> Node {
     test(move |w, id| good(w, id).and_then(|g| output(w, id, g)).is_some_and(|p| is_open(w, id, p)))
 }
 
@@ -182,9 +191,11 @@ fn choose_product(w: &mut World<'_>, id: MovableId) -> bool {
     let good = if kind == BuildingKind::Toolsmith {
         let ordered = w.partition_mut(door).and_then(|p| p.settings.production.next_ordered_tool());
         ordered.or_else(|| w.next_missing_tool(door)).or_else(|| {
+            let lacks = Good::TOOLS.map(|tool| (tool, !w.has_enough(door, tool)));
+            let lacks = |tool| lacks.iter().any(|&(good, lacks)| good == tool && lacks);
             let home = w.partition_at(door);
             let production = &w.s.economy.partitions.get(home)?.settings.production;
-            production.next_tool_by_share(&mut w.s.rng)
+            production.next_tool_by_share(&mut w.s.rng, lacks)
         })
     } else {
         let home = w.partition_at(door);
@@ -192,7 +203,9 @@ fn choose_product(w: &mut World<'_>, id: MovableId) -> bool {
         // (counted only if there is a limit)
         let limit = w.s.numbers.weapon_stock;
         let weapons = w.s.players.get(player as usize).map_or(Good::WEAPONS, |p| p.people.weapons());
-        let lacks = weapons.map(|good| (good, limit == 0 || w.weapons_around(player, good) < limit));
+        let lacks = weapons.map(|good| {
+            (good, (limit == 0 || w.weapons_around(player, good) < limit) && !w.has_enough(door, good))
+        });
         let lacks = |weapon| lacks.iter().any(|&(good, lacks)| good == weapon && lacks);
         let partition = w.s.economy.partitions.get_mut(home);
         partition.and_then(|p| p.settings.production.next_weapon(&mut w.s.rng, lacks))
@@ -401,8 +414,8 @@ pub(super) fn alchemist() -> Node {
                 |w, id| next_metal(w, id).is_some(),
                 seq(vec![
                     select(vec![
-                        has_room_for(next_metal),
-                        seq(vec![enter_home(), wait_until(vec![has_room_for(next_metal)]), show()]),
+                        has_place_for(next_metal),
+                        seq(vec![enter_home(), wait_until(vec![has_place_for(next_metal)]), show()]),
                     ]),
                     go_to_output_of(next_metal),
                     crouch(seq(vec![act(put_down_metal), show_metals()])),

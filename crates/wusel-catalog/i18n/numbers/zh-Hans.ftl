@@ -418,6 +418,7 @@ stat-building-goldmine = 金矿
 stat-building-ironmine = 铁矿
 stat-building-coalmine = 煤矿
 stat-building-granitemine = 石矿
+stat-building-stonemine = 石矿
 stat-building-storehouse = 仓库
 stat-building-harborbuilding = 港口
 stat-building-headquarters = 总部

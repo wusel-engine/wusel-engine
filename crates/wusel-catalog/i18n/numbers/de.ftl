@@ -418,6 +418,7 @@ stat-building-goldmine = Goldmine
 stat-building-ironmine = Eisenmine
 stat-building-coalmine = Kohlemine
 stat-building-granitemine = Steinmine
+stat-building-stonemine = Steinmine
 stat-building-storehouse = Lagerhaus
 stat-building-harborbuilding = Hafen
 stat-building-headquarters = Hauptquartier

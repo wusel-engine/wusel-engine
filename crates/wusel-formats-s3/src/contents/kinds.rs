@@ -100,6 +100,8 @@ named_enum! {
         MachineHall = "MACHINE_HALL",
         /// Gunpowder is made here (Asians).
         PowderMaker = "POWDER_MAKER",
+        /// Not in the game: a mine for stones, as in The Settlers IV.
+        Stonemine = "STONEMINE",
     }
 }
 

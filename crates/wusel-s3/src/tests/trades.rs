@@ -47,6 +47,7 @@ pub(super) fn workshop_with(
     options: Options,
     numbers: &Changes,
 ) -> (State, BuildingId, BuildingId) {
+    let options = Options { stone_mine: kind == BuildingKind::StoneMine, ..options };
     let mut land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(kind, p));
     for i in 0..12 {
         let p = at(58 + 3 * i, 82);
@@ -80,11 +81,15 @@ pub(super) fn workshop_with(
 }
 
 pub(super) fn supply(s: &mut State, people: People, kind: BuildingKind) {
+    supply_at(s, people, kind, 62);
+}
+
+fn supply_at(s: &mut State, people: People, kind: BuildingKind, y: i32) {
     s.with(|w| {
         for (i, stack) in building(people, kind).unwrap().wants.iter().enumerate() {
             // enough for two pieces of charcoal
             for row in 0..2 {
-                goods(w, at(50 + 2 * i as i32, 62 + 2 * row), stack.good.unwrap(), 8);
+                goods(w, at(50 + 2 * i as i32, y + 2 * row), stack.good.unwrap(), 8);
             }
         }
     });
@@ -165,6 +170,12 @@ fn try_workshop(people: People, kind: BuildingKind) {
     }
     let produced: Vec<_> = made.iter().map(|g| (g.name(), s.players[0].statistics.produced[g.index()])).collect();
     println!("{name:<28} 2 delivered after {second:>4} s, {produced:?}");
+    let runs = s.buildings.get(work).unwrap().last_runs();
+    if kind.is_mine() || kind == BuildingKind::Fisher {
+        assert!(runs.contains(&true), "{name}: {runs:?}");
+    } else {
+        assert!(runs.is_empty(), "{name}: {runs:?}");
+    }
     if kind == BuildingKind::Toolsmith {
         assert_eq!(s.players[0].statistics.produced[Good::Axe.index()], 1, "{name}");
         assert_eq!(s.players[0].statistics.produced[Good::Scythe.index()], 1, "{name}");
@@ -226,4 +237,120 @@ fn every_trojan_trade_works() {
 #[test]
 fn every_trade_of_the_fourth_games_romans_works() {
     workshops(People::RomanFour).for_each(|kind| try_workshop(People::RomanFour, kind));
+}
+
+/// The mine for stones needs its option: without it there is no such house, and nobody gets less
+/// food because of it.
+#[test]
+fn stone_mines_need_the_option() {
+    for &people in People::ALL {
+        let new = |stone_mine| {
+            let options = Options { stone_mine, ..Default::default() };
+            let land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(BuildingKind::StoneMine, p));
+            let mut s = State::new(land, vec![Player::new(people, 0)], options, 3);
+            s.with(|w| settle(w, 0, at(50, 50))).unwrap();
+            s
+        };
+        let site = |s: &mut State| s.with(|w| w.nearest_site(0, BuildingKind::StoneMine, WORK)).unwrap();
+        let share = |s: &State, mine| {
+            let settings = &s.read().unwrap().partition(s.read().unwrap().partition_at(at(50, 50))).unwrap().settings;
+            settings.distribution(Good::Bread).unwrap().iter().find(|x| x.0 == mine).map(|x| x.1)
+        };
+        let (mut without, mut with) = (new(false), new(true));
+        assert_eq!((site(&mut without), share(&without, BuildingKind::StoneMine)), (None, None), "{people:?}");
+        let at = site(&mut with).unwrap_or_else(|| panic!("{people:?}: no place"));
+        assert!(share(&with, BuildingKind::StoneMine) > Some(0), "{people:?}");
+        let coal = [&without, &with].map(|s| share(s, BuildingKind::CoalMine));
+        assert_eq!(coal[0], coal[1], "{people:?}");
+        let order = Command::Build { kind: BuildingKind::StoneMine, at };
+        assert!(without.apply(0, &order).is_err() && with.apply(0, &order).is_ok(), "{people:?}");
+    }
+}
+
+/// With a target stock, a workshop stops when there is enough, says why, and goes on when the
+/// player wants more or somebody took some of it away.
+fn try_target(people: People, kind: BuildingKind) {
+    let name = format!("{} {}", people.name(), kind.name());
+    let options = Options { players_lose: false, stock_targets: true, ..Default::default() };
+    let (mut s, work, _) = workshop_with(people, kind, options, &Changes::default());
+    let set = |s: &mut State, good, amount| s.apply(0, &Command::SetTarget { at: STORE, good, amount }).unwrap();
+    let mut made = products(people, kind);
+    if kind == BuildingKind::Toolsmith {
+        made = vec![Good::Axe, Good::Saw];
+        for &good in &made {
+            s.apply(0, &Command::SetProductionShare { at: STORE, good, share: 100 }).unwrap();
+        }
+    }
+    made.iter().for_each(|&good| set(&mut s, good, 2));
+    supply(&mut s, people, kind);
+    let why = |s: &mut State| s.with(|w| w.why_idle(work)).unwrap();
+    let enough = |s: &mut State| matches!(why(s), Some(Idle::Enough(good)) if made.contains(&good));
+    let offered = |s: &mut State, good| s.with(|w| w.goods_offered(w.partition_at(STORE), good)).unwrap();
+    let mut second = 0;
+    while !enough(&mut s) {
+        run(&mut s, 1);
+        second += 1;
+        assert!(second < 1500, "{name}: never enough: {:?}", why(&mut s));
+    }
+    // (carriers may be bringing some of it to the store)
+    run(&mut s, 40);
+    save_and_load(&mut s, &name);
+    let pieces = s.numbers.house(kind).output.max(1) as u32;
+    for &good in &made {
+        let there = offered(&mut s, good);
+        // (what is on its way to the store does not count until it lies there)
+        assert!((2..=5 + 2 * pieces).contains(&there), "{name}: {there} {}", good.name());
+    }
+    let count = |s: &State| made.iter().map(|g| s.players[0].statistics.produced[g.index()]).sum::<u32>();
+    let before = count(&s);
+    run(&mut s, 120);
+    assert_eq!(count(&s), before, "{name} goes on although there is enough");
+    assert!(enough(&mut s), "{name}: {:?}", why(&mut s));
+    // more is wanted of the last one
+    supply_at(&mut s, people, kind, 66);
+    let (last, there) = (made[made.len() - 1], offered(&mut s, made[made.len() - 1]));
+    set(&mut s, last, there as u8 + 1);
+    assert!(run_until(&mut s, 900, |s| count(s) > before), "{name}: does not go on: {:?}", why(&mut s));
+}
+
+/// Workshops with one product, and the smiths. (Alchemists make two metals by chance.)
+fn try_targets(people: People) {
+    let smith = |kind| matches!(kind, BuildingKind::Toolsmith | BuildingKind::Weaponsmith);
+    workshops(people).filter(|&k| smith(k) || products(people, k).len() == 1).for_each(|kind| try_target(people, kind));
+}
+
+#[test]
+fn roman_workshops_pause_at_a_target() {
+    try_targets(People::Roman);
+}
+
+#[test]
+fn asian_workshops_pause_at_a_target() {
+    try_targets(People::Asian);
+}
+
+#[test]
+fn viking_workshops_pause_at_a_target() {
+    try_targets(People::Viking);
+}
+
+#[test]
+fn targets_need_the_option() {
+    let (mut s, ..) = workshop(People::Roman, BuildingKind::Sawmill);
+    let target = Command::SetTarget { at: STORE, good: Good::Plank, amount: 5 };
+    assert!(s.apply(0, &target).is_err());
+    s.options.stock_targets = true;
+    s.apply(0, &target).unwrap();
+    assert!(s.apply(1, &target).is_err(), "the land of somebody else");
+    assert_eq!(s.with(|w| w.read().target(STORE, Good::Plank)), Some(5));
+    // without a number it is the same game with and without the option
+    let play = |stock_targets| {
+        let options = Options { players_lose: false, stock_targets, ..Default::default() };
+        let (mut s, ..) = workshop_with(People::Roman, BuildingKind::Weaponsmith, options, &Changes::default());
+        supply(&mut s, People::Roman, BuildingKind::Weaponsmith);
+        run(&mut s, 400);
+        s.options.stock_targets = false;
+        s.hash()
+    };
+    assert_eq!(play(false), play(true));
 }

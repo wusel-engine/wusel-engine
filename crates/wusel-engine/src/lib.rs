@@ -20,6 +20,7 @@ pub mod cursor;
 pub mod game_flow;
 pub mod hd;
 pub mod end_table;
+pub mod goal;
 pub mod front;
 pub mod home;
 pub mod label;
@@ -798,13 +799,17 @@ pub fn launch_game(
         setup.draw_economy_goods(now.subsec_nanos());
     }
     // a campaign mission is played with the original numbers
-    let rules = match wusel_match::setup::is_campaign_map(&l.map) {
-        true => rules,
-        false => wusel_match::changed_rules(&rules, &l.changes),
-    };
+    let is_mission = wusel_match::setup::is_campaign_map(&l.map);
+    let rules = if is_mission { rules } else { wusel_match::changed_rules(&rules, &l.changes) };
+    // (the menu of Settlers IV has modes of its own, only the usual one leaves the goal open)
+    let is_free = !is_mission && !setup.tutorial && matches!(l.mode, None | Some(1));
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
-    Ok((session::Session::local(game.into(), 1), texture_set))
+    let mut m: wusel_match::Match = game.into();
+    if is_free {
+        m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
+    }
+    Ok((session::Session::local(m, 1), texture_set))
 }
 
 /// `WUSEL_AI_SEATS="1:2,2:lazy:1"`: computer players for tests, see
