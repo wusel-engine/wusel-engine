@@ -929,9 +929,11 @@ impl SpMenu {
             .entry(d)
             .or_insert_with(|| {
                 let p = wusel_formats::text::find_ci(&dir, d.file())?;
-                GuiDat::open(&p)
-                    .map_err(|e| log::warn!("{}: {e}", d.file()))
-                    .ok()
+                let mut dat = GuiDat::open(&p).map_err(|e| log::warn!("{}: {e}", d.file())).ok()?;
+                if d == Dat::Start {
+                    crate::end_table::add(&mut dat);
+                }
+                Some(dat)
             })
             .as_ref()
     }
@@ -1583,8 +1585,14 @@ impl SpMenu {
         self.select_map(i);
     }
 
-    /// A navigation key on the map list; false if it is not taken.
+    /// A navigation key on the map list or the table after a match; false if it is not taken.
     pub fn map_key(&mut self, k: crate::settings_ui::Key) -> bool {
+        if self.screen == Some(Sp::Table) {
+            if let Some(t) = self.result.as_ref().and_then(|r| r.table.as_ref()) {
+                t.key(&mut self.look, k);
+            }
+            return true;
+        }
         if !self.map_keys() {
             return false;
         }
@@ -2475,6 +2483,7 @@ impl SpMenu {
             let tip = c.controls.iter().rev().filter(under).filter(|k| st.get(&k.id).is_some_and(|s| !s.hidden)).find_map(|k| t.tip(&self.look, k.id));
             let tip = match tip {
                 Some(Tip::Text(n)) => self.text_id(n),
+                Some(Tip::Players(next)) => if next { tr!("players-next") } else { tr!("players-back") },
                 Some(Tip::Good(g)) => crate::ui::good_text(g).map(|n| self.text(&n)).unwrap_or_default(),
                 None => String::new(),
             };

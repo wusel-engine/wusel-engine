@@ -1857,6 +1857,8 @@ impl Ui {
         let me = self.player;
         let mut any = false;
         let first = self.leaf(58, n, &[]);
+        // (the game has pictures in eight colours: those of the statistics' page)
+        let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
         for i in 0..8u16 {
             let ids = [570 + i, 579 + i, 590 + i, 598 + i];
             let at = first + usize::from(i);
@@ -1871,14 +1873,12 @@ impl Ui {
             let name = self.player_name(g, p);
             self.set_text(58, ids[0], name);
             let foe = g.alliance(p) != g.alliance(me);
-            let color = self.worn.drawn(at as u8) as u16;
+            let color = listed.get(usize::from(i)).copied().unwrap_or(0) as u16;
             if let Some(k) = self.ctl(58, ids[0]) {
                 k.font = Some(if foe { 13 } else { 11 });
             }
             if let Some(k) = self.ctl(58, ids[2]) {
-                // (the game has eight colours for it)
                 k.image = Some((505 + color, 0));
-                k.hidden = at >= 8;
             }
             let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
             if let Some(k) = self.ctl(58, ids[3]) {

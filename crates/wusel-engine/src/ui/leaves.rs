@@ -4,6 +4,7 @@
 //! rows turns to the others: two buttons, which go on while they are held, and the wheel.
 
 use super::Ui;
+use crate::painter::own_control;
 use wusel_formats::guidat::{Container, Control, GuiDat};
 
 /// Rows of a page.
@@ -39,29 +40,11 @@ const STEP: u16 = 17;
 pub(super) fn add(dat: &mut GuiDat) {
     for line in &LINES {
         let Some(c) = dat.containers.get_mut(line.page).and_then(Option::as_mut) else { continue };
-        let control = |id, (x, width): (u16, u16), kind, image, pressed_image| Control {
-            x,
-            y: line.y,
-            width,
-            height: HEIGHT,
-            image,
-            id,
-            edit_max: 0,
-            edit_flags: 0,
-            pressed_image,
-            tooltip: 0xFFFF,
-            tooltip_extra: 0xFFFF,
-            kind,
-            font: 7,
-            state: 0,
-            group: 0,
-            param2: 0,
-            text_format: if kind == 4 { 4 } else { 0 },
-        };
+        let control = |id, (x, width): (u16, u16), kind, pictures| own_control(id, [x, line.y, width, HEIGHT], kind, pictures);
         // (the buttons come last: they are over the text)
-        c.controls.push(control(WHICH, line.which, 4, 0, 0));
-        c.controls.push(control(BACK, line.back, 17, 516, 517));
-        c.controls.push(control(NEXT, line.next, 17, 518, 519));
+        c.controls.push(control(WHICH, line.which, 4, (0, 0)));
+        c.controls.push(control(BACK, line.back, 17, (516, 517)));
+        c.controls.push(control(NEXT, line.next, 17, (518, 519)));
     }
 }
 
