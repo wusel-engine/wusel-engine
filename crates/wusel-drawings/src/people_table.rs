@@ -737,7 +737,99 @@ static S4_TROJAN_CATAPULT: [Act; 2] = [
 ];
 
 #[rustfmt::skip]
-pub static ALL: [Person; 89] = [
+static S3_ROMAN_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/scout-walk.png"), [6, 12], [15, 35]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/officer-walk.png"), [6, 12], [15, 37]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/officer-fight.png"), [6, 13], [27, 38]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/rower-walk.png"), [6, 13], [32, 28]),
+    Act::new(Move::Over, include_bytes!("../people/s3-roman/rower-over.png"), [6, 13], [31, 26]),
+];
+
+#[rustfmt::skip]
+static S3_ROMAN_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-roman/catapult-walk.png"), [6, 1], [36, 33]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/catapult-fight.png"), [6, 12], [36, 39]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/scout-walk.png"), [6, 12], [18, 39]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/officer-walk.png"), [6, 12], [15, 32]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/officer-fight.png"), [6, 13], [27, 39]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/rower-walk.png"), [6, 13], [34, 36]),
+    Act::new(Move::Over, include_bytes!("../people/s3-egyptian/rower-over.png"), [6, 13], [32, 36]),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIAN_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/catapult-walk.png"), [6, 1], [29, 35]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/catapult-fight.png"), [6, 12], [57, 62]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/scout-walk.png"), [6, 12], [15, 35]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/officer-walk.png"), [6, 12], [18, 42]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/officer-fight.png"), [6, 13], [30, 44]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/rower-walk.png"), [6, 13], [33, 37]),
+    Act::new(Move::Over, include_bytes!("../people/s3-asian/rower-over.png"), [6, 13], [33, 37]),
+];
+
+#[rustfmt::skip]
+static S3_ASIAN_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-asian/catapult-walk.png"), [6, 1], [32, 43]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/catapult-fight.png"), [6, 12], [55, 62]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/scout-walk.png"), [6, 12], [14, 40]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/officer-walk.png"), [6, 12], [16, 40]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/officer-fight.png"), [6, 13], [29, 46]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/rower-walk.png"), [6, 13], [37, 31]),
+    Act::new(Move::Over, include_bytes!("../people/s3-amazon/rower-over.png"), [6, 13], [20, 28]),
+];
+
+#[rustfmt::skip]
+static S3_AMAZON_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s3-amazon/catapult-walk.png"), [6, 1], [27, 36]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/catapult-fight.png"), [6, 12], [27, 47]),
+];
+
+#[rustfmt::skip]
+pub static ALL: [Person; 105] = [
     Person { job: Job::TradeCart, tribe: Tribe::S3Romans, acts: &S3_ROMAN_CART },
     Person { job: Job::Hunter, tribe: Tribe::S3Romans, acts: &S3_ROMAN_HUNTER },
     Person { job: Job::Grower, tribe: Tribe::S3Romans, acts: &S3_ROMAN_GROWER },
@@ -827,4 +919,20 @@ pub static ALL: [Person; 89] = [
     Person { job: Job::Officer, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_OFFICER },
     Person { job: Job::Rower, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_ROWER },
     Person { job: Job::Catapult, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S3Romans, acts: &S3_ROMAN_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S3Romans, acts: &S3_ROMAN_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S3Romans, acts: &S3_ROMAN_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S3Romans, acts: &S3_ROMAN_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S3Egyptians, acts: &S3_EGYPTIAN_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S3Asians, acts: &S3_ASIAN_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S3Asians, acts: &S3_ASIAN_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S3Asians, acts: &S3_ASIAN_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S3Asians, acts: &S3_ASIAN_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S3Amazons, acts: &S3_AMAZON_CATAPULT },
 ];
