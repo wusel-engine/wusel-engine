@@ -56,6 +56,7 @@ pub mod military;
 pub mod order;
 mod pieces;
 pub mod player;
+pub mod ports;
 pub mod production;
 pub mod road;
 pub mod save_layout;

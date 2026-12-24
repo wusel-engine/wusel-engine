@@ -3,7 +3,6 @@
 //! What every player sees and has seen. The fog hides things from the player
 //! only; the rules do not ask it.
 
-use crate::arena::BuildingId;
 use crate::geo::{Circle, Pos};
 use crate::read::Reader;
 use crate::rows::Rows;
@@ -159,10 +158,11 @@ impl World<'_> {
         self.s.fog.eyes.retain(|e| e.until > now);
         // Everybody has a turn once in a period: with more players than slices several at a time.
         let at_once = count.div_ceil(PERIOD / SLICE);
+        let circles = self.circles();
         for _ in 0..at_once {
             let player = self.s.fog.next;
             self.s.fog.next = ((u32::from(player) + 1) % count) as u8;
-            self.look_around(player);
+            self.look_around(player, &circles);
             if let (Some(e), Some(v)) =
                 (self.s.fog.explored.get_mut(player as usize), self.s.fog.visible.get(player as usize))
             {
@@ -172,25 +172,33 @@ impl World<'_> {
         self.s.timer.add(Task::Fog, PERIOD * at_once / count);
     }
 
-    /// Finds out anew what a player and the allies see.
-    fn look_around(&mut self, player: u8) {
+    /// What everybody's buildings and people look over, by player.
+    fn circles(&self) -> Vec<Vec<Circle>> {
+        let mut all = vec![Vec::new(); self.s.players.len()];
+        if self.s.options.fog {
+            let buildings = self.s.buildings.iter().map(|b| (b.player, Circle::new(b.pos, b.view_distance(&self.s.numbers))));
+            let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
+            let people = on_map.map(|m| (m.player, Circle::new(m.pos, self.s.numbers.person(m.kind).sight)));
+            for (player, circle) in buildings.chain(people).filter(|(_, c)| c.radius > 0) {
+                if let Some(of) = all.get_mut(usize::from(player)) {
+                    of.push(circle);
+                }
+            }
+        }
+        all
+    }
+
+    /// Finds out anew what a player and the allies see; `circles`: see [`World::circles`].
+    fn look_around(&mut self, player: u8, circles: &[Vec<Circle>]) {
         if !self.s.options.fog || !self.s.players.get(player as usize).is_some_and(|p| p.playing) {
             return;
         }
-        let mut circles: Vec<Circle> = Vec::new();
-        let friends: Vec<bool> = (0..self.s.players.len() as u8).map(|p| self.same_team(p, player)).collect();
-        let is_friend = |p: u8| friends.get(p as usize).is_some_and(|&f| f);
-        for id in self.s.buildings.ids::<BuildingId>() {
-            let Some(b) = self.s.buildings.get(id).filter(|b| is_friend(b.player)) else { continue };
-            circles.push(Circle::new(b.pos, b.view_distance(&self.s.numbers)));
-        }
-        let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
-        let movables = on_map.filter(|m| is_friend(m.player));
-        circles.extend(movables.map(|m| Circle::new(m.pos, self.s.numbers.person(m.kind).sight)));
+        let is_friend = |p: u8| usize::from(p) < self.s.players.len() && self.same_team(p, player);
+        let friends = circles.iter().enumerate().filter(|(p, _)| is_friend(*p as u8));
         let eyes = || self.s.fog.eyes.iter().filter(|e| is_friend(e.player));
-        circles.extend(eyes().filter_map(|e| e.circle));
+        let seen_by_spells = eyes().filter_map(|e| e.circle).filter(|c| c.radius > 0);
+        let circles: Vec<Circle> = friends.flat_map(|(_, c)| c.iter().copied()).chain(seen_by_spells).collect();
         let sees_all = eyes().any(|e| e.circle.is_none());
-        circles.retain(|c| c.radius > 0);
         let (width, height) = self.g.size();
         let mut bits = self.s.fog.dark.clone();
         if sees_all {
@@ -241,8 +249,9 @@ impl World<'_> {
             self.s.players.iter().map(|p| if p.playing { dark.clone() } else { Bits::default() }).collect();
         self.s.fog.dark = dark;
         self.s.fog.news = vec![Rows::default(); self.s.players.len()];
+        let circles = self.circles();
         for player in 0..self.s.players.len() {
-            self.look_around(player as u8);
+            self.look_around(player as u8, &circles);
         }
     }
 }
