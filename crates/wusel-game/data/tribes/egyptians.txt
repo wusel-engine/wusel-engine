@@ -15,7 +15,7 @@
 # coal and iron mine, iron smelter, tool and weapon smith, barracks) costs one
 # to four stones less than that. With only one less for the first few of them
 # computer players trained four soldiers in a match and won a third of 42; with
-# these prices they win about half (example folk_cup).
+# these prices they win about half (example cup of wusel-mind).
 
 tribe Egyptian
 kin TROJAN

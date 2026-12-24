@@ -4,7 +4,11 @@
   "plan": [
     { "key": 1, "name": "Weapons at once", "minutes": 14, "want": [
       { "what": "woodcutter", "count": 3 }, { "what": "sawmill", "count": 1 }, { "what": "stonecutter", "count": 2 }, { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 } ] },
-    { "key": 2, "name": "Never stop", "want": [ { "what": "weaponsmith", "count": 2 }, { "what": "coal-mine", "count": 3 }, { "what": "iron-mine", "count": 2 }, { "what": "home", "count": 1 } ] }
+    { "key": 2, "name": "Never stop", "minutes": 16, "want": [ { "what": "weaponsmith", "count": 2 }, { "what": "coal-mine", "count": 3 }, { "what": "iron-mine", "count": 2 }, { "what": "home", "count": 1 } ] },
+    { "key": 3, "name": "Gold for the best", "minutes": 16, "want": [
+      { "what": "farm", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "well", "count": 1 }, { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "barracks", "count": 2 } ] },
+    { "key": 4, "name": "Break their walls", "want": [
+      { "what": "siege-workshop", "count": 1 }, { "what": "ammo-maker", "count": 1 }, { "what": "drink", "count": 1 }, { "what": "temple-small", "count": 1 }, { "what": "weaponsmith", "count": 3 }, { "what": "coal-mine", "count": 4 } ] }
   ],
   "rules": [
     { "name": "First wave", "when": [ { "ask": "time", "is": "min", "than": 6 }, { "ask": "soldiers", "is": "min", "than": 14 } ], "then": [ { "do": "attack", "of": "nearest", "n": 100 } ], "pause": 2 },

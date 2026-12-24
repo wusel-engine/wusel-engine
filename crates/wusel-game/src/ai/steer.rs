@@ -10,7 +10,7 @@ use super::{PlayerAi, SQ, info, sq_of, var};
 use crate::entity::{Id, Kind, Site};
 use crate::game::{Command, Game};
 use crate::grid::Pos;
-use crate::ids::good;
+use crate::ids::{building, good};
 use crate::military::{bt, warrior_type};
 use crate::walk::State;
 use serde::{Deserialize, Serialize};
@@ -37,12 +37,15 @@ pub mod dial {
     pub const HOME: u8 = 6;
     /// Soldiers it keeps for marching instead of putting them into new towers.
     pub const TROOP: u8 = 7;
+    /// Special fighters it shall have, in percent of its swordsmen and bowmen.
+    /// (Without steering only from level 2 on.)
+    pub const SPECIAL: u8 = 8;
 
     pub const FAIR_MINES: i32 = 1;
     pub const FAIR_STRENGTH: i32 = 2;
     pub const FAIR_SIGHT: i32 = 4;
 
-    pub const ALL: [(u8, i32, i32, i32); 8] = [
+    pub const ALL: [(u8, i32, i32, i32); 9] = [
         (EXPAND, 5, 10_000, 100),
         (SITES, 1, 40, 15),
         (WAR_GOODS, 0, 400, 100),
@@ -51,6 +54,7 @@ pub mod dial {
         (ARMY, 5, 500, 15),
         (HOME, 0, 90, 20),
         (TROOP, 0, 200, 0),
+        (SPECIAL, 0, 100, 12),
     ];
 }
 
@@ -136,7 +140,7 @@ impl Steer {
 
 /// Types the site search never looks for by itself.
 pub(super) fn is_extra(btype: u16) -> bool {
-    matches!(btype, 23 | 27 | 33 | 34 | bt::LOOKOUT | bt::CASTLE | bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST)
+    matches!(btype, 23 | 27 | 33 | 34 | building::LABORATORY | bt::LOOKOUT | bt::CASTLE | bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST)
 }
 
 /// Buildings the site search can find a place for.
@@ -177,7 +181,14 @@ impl Game {
     /// `player` the way somebody wants. It starts if it is not playing yet.
     pub(crate) fn steer_ai(&mut self, player: u8, level: u8, steer: &Steer) {
         let i = usize::from(player).wrapping_sub(1);
-        if i >= self.players.len() || level == 0 || self.tribe_of(player) == crate::military::DARK_TRIBE {
+        if i >= self.players.len() || level == 0 {
+            return;
+        }
+        // the Dark Tribe of a campaign has a computer player of its own
+        if self.tribe_of(player) == crate::military::DARK_TRIBE && !self.dark_playable(player) {
+            if self.ai_level(player) == 0 {
+                self.set_ai(player, level);
+            }
             return;
         }
         // before it begins: its first look at the land is a look already
@@ -340,18 +351,33 @@ impl EcoAi {
             }
             return;
         }
-        let of = match btype {
-            b::FORESTER => b::WOODCUTTER,
-            b::SAWMILL => b::WOODCUTTER,
-            b::MILL | b::RANCH => b::GRAINFARM,
-            b::BAKERY => b::MILL,
-            b::SLAUGHTER => b::RANCH,
-            b::SMELTIRON | b::SMELTGOLD => b::COALMINE,
-            b::WEAPONSMITH | b::TOOLSMITH => b::SMELTIRON,
-            b::BARRACKS => b::WEAPONSMITH,
-            _ => btype,
+        // the first ones of a brewery stand together where the ground is good for its farm
+        let (drink, brewery) = super::eco::drink(tribe);
+        let brewing = super::eco::chain(drink, tribe);
+        if btype != b::GRAINFARM && brewing.contains(&btype) && brewing.iter().filter(|t| **t != b::GRAINFARM).all(|t| self.count_all(pa, *t) == 0) {
+            self.wanted = Some((btype, self.request(Goal::Chain { good: drink, target: None })));
+            return;
+        }
+        let of: &[u16] = match btype {
+            b::FORESTER | b::SAWMILL => &[b::WOODCUTTER],
+            b::MILL | b::RANCH => &[b::GRAINFARM],
+            b::BAKERY => &[b::MILL],
+            b::SLAUGHTER => &[b::RANCH],
+            b::WATERWORKS => &[b::BAKERY, b::RANCH, b::GRAINFARM],
+            b::SMELTIRON | b::SMELTGOLD => &[b::COALMINE],
+            b::WEAPONSMITH | b::TOOLSMITH => &[b::SMELTIRON],
+            b::BARRACKS => &[b::WEAPONSMITH],
+            b::SMALLTEMPLE => &[brewery],
+            b::BIGTEMPLE => &[b::SMALLTEMPLE, brewery],
+            building::VEHICLEHALL => &[b::WEAPONSMITH, b::SMELTIRON],
+            b::AMMOMAKER => &[building::VEHICLEHALL, b::COALMINE],
+            building::LABORATORY => &[b::SULFURMINE, b::COALMINE],
+            building::HEALERHUT => &[b::BARRACKS],
+            // where it brews (a brewery next to its farm)
+            t if t == brewery => &brewing[..1],
+            _ => &[btype],
         };
-        let at = Self::mean_pos(pa, of).unwrap_or(pa.base);
+        let at = of.iter().find_map(|t| Self::mean_pos(pa, *t)).unwrap_or(pa.base);
         self.wanted = Some((btype, self.request(Goal::Near { btype, at })));
     }
 

@@ -323,7 +323,7 @@ pub fn prod(btype: u16) -> Option<&'static Prod> {
 }
 
 /// The tribe's drink and its producer.
-fn drink(tribe: u8) -> (u8, u16) {
+pub(super) fn drink(tribe: u8) -> (u8, u16) {
     if let Some(f) = crate::folk::get(tribe) {
         return (f.drink, f.brewing[f.brewing.len() - 1]);
     }
@@ -336,7 +336,7 @@ fn drink(tribe: u8) -> (u8, u16) {
 }
 
 /// Production chain of a good, raw-material end first.
-fn chain(good_: u8, tribe: u8) -> Vec<u16> {
+pub(super) fn chain(good_: u8, tribe: u8) -> Vec<u16> {
     match good_ {
         good::BOARD => vec![b::WOODCUTTER, b::SAWMILL],
         good::STONE => vec![b::STONECUTTER],
@@ -2878,7 +2878,7 @@ impl EcoAi {
                 let tg = s.target.unwrap_or(pos);
                 100_000 - 3 * level - 5 * (pos.dist(tg) - s.reference.dist(tg)) as i64
             }
-            t if super::steer::is_extra(t) => 1000 - 10 * level - 2 * pos.dist(s.reference) as i64,
+            t if super::steer::is_extra(t) || t == b::AMMOMAKER => 1000 - 10 * level - 2 * pos.dist(s.reference) as i64,
             _ => 0,
         }
     }

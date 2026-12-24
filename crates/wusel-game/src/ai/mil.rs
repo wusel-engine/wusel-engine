@@ -1024,7 +1024,12 @@ impl MilAi {
         };
         let tribe = g.tribe_of(player);
         let mut special = 0;
-        if pa.level != 1 && sw > 10 && (ev.specialists as i64) < (sw + bw) / 8 {
+        let enough = match pa.dial(super::steer::dial::SPECIAL) {
+            Some(percent) => (sw + bw) * i64::from(percent) / 100,
+            None if pa.level != 1 => (sw + bw) / 8,
+            None => 0,
+        };
+        if sw > 10 && (ev.specialists as i64) < enough {
             special = (g.rng.next() & 3) as i64 + 1;
             if matches!(tribe, 0 | crate::folk::ROMANS_3) {
                 swords += special;
@@ -1123,6 +1128,9 @@ impl MilAi {
                     _ if crate::production::special_weapon(tribe).is_some() => {
                         want[6] = 12;
                         want[7] = 4;
+                        if pa.dial(super::steer::dial::SPECIAL).is_some() {
+                            (want[7], want[8]) = (8, 8);
+                        }
                     }
                     0 | crate::folk::ROMANS_3 if self.want_specialists => {
                         want[6] = 1;

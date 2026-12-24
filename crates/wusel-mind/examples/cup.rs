@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Computer players and tribes of Settlers IV against each other on the game's own maps, for
+//! the balance of the tribes and to see who uses what a tribe has:
+//!
+//!     cup <who/tribes> <who/tribes, or same> [maps] [first map] [minutes] [level] [goods 1-3] [at once]
+//!
+//! `who` is a style (`allrounder`), `own` (the computer player of the rules) or a recipe's file,
+//! `tribes` are numbers (`0,1,2`) or `all`. Everybody of the first list plays everybody of the
+//! second one with another tribe, each map twice with changed sides; `own/same` is the same tribe
+//! with the other computer player. `each/…` is one style after the other, by the map. The maps
+//! are those for two players that come with the game; from number 100 on they are random mirrored
+//! ones. Whoever has more land and soldiers when the time is up wins.
+//!
+//! `WUSEL_NUMBERS`: a file with numbers to try, a line for each: `5/sawmill.cost.stone 3` (tribe,
+//! name as in `numbers.txt`, value). `WUSEL_TRACE`: tells every ten minutes what each has.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use wusel_formats::{install, map::MapFile};
+use wusel_game::ai::mil::weight;
+use wusel_game::entity::Kind;
+use wusel_game::folk;
+use wusel_game::game::Game;
+use wusel_game::ids::good;
+use wusel_game::military::{level, warrior_type, wt};
+use wusel_game::randmap::{Params, map_for_path, name_of};
+use wusel_game::rules::Rules;
+use wusel_game::script::{GameSetup, Slot};
+use wusel_game::vehicle::vt;
+use wusel_match::ai::{self, Ai, Brain, Computer, S4_OWN, Seat};
+use wusel_match::{Changes, Match, Order, changed_rules};
+use wusel_mind::play::{self, Made, seconds};
+use wusel_mind::recipe::Recipe;
+use wusel_mind::styles;
+
+/// Two players, no islands, and everybody chooses his tribe.
+const MAPS: [&str; 6] = ["Rush Puppy", "Borderline", "Keep Smiling", "Barretar", "Omega", "Countdown"];
+const NAMES: [&str; 9] = ["Romans", "Vikings", "Mayans", "Dark", "Trojans", "Egyptians", "Asians", "Amazons", "Romans3"];
+const COLUMNS: [&str; 12] = ["drink", "gold", "iron", "mana", "goods sp", "war sp", "machines", "special", "level 2", "level 3", "soldiers", "strength"];
+
+struct Terms {
+    minutes: u32,
+    level: u8,
+    goods: u8,
+    trace: bool,
+}
+
+type Side = (String, u8);
+
+struct End {
+    winner: usize,
+    /// If it was won before the time was up.
+    minute: Option<u32>,
+    /// Of all that both have at the end, in percent.
+    parts: [i64; 2],
+    done: [[i64; COLUMNS.len()]; 2],
+}
+
+fn map_of(number: u32) -> MapFile {
+    if let Some(name) = MAPS.get(number as usize) {
+        let file = install::find().expect("no files of Settlers IV").join("Map").join("Multiplayer").join(format!("{name}.map"));
+        return MapFile::open(&install::resolve(&file)).expect("a map of the game");
+    }
+    let p = Params { seed: number, size: 256, players: 2, mirror: 1, ..Params::default() };
+    map_for_path(Path::new(&name_of(&p))).expect("a random map")
+}
+
+/// `None`: the computer player of the rules.
+fn made(name: &str, number: u32) -> Option<Made> {
+    let all = styles::of(wusel_match::GameId::S4);
+    let one = match name {
+        "own" => return None,
+        "each" => Some(all[number as usize % all.len()]),
+        _ => all.iter().copied().find(|s| s.id == format!("style-{name}")),
+    };
+    let recipe = one.map(|s| s.recipe()).unwrap_or_else(|| {
+        let text = std::fs::read_to_string(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        Recipe::read(&text).unwrap_or_else(|e| panic!("{name}: {e}")).0
+    });
+    Made::built_in(recipe)
+}
+
+fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
+    let map = map_of(number);
+    let mut setup = GameSetup::from_map(&map);
+    setup.start_resources = t.goods;
+    for (n, s) in setup.slots.iter_mut().enumerate() {
+        *s = if n < 2 { Slot { team: n as u8 + 1, kind: 3 } } else { Slot { team: 0, kind: 0 } };
+    }
+    setup.tribes = sides.iter().map(|s| s.1).collect();
+    setup.tribes.resize(setup.slots.len(), 0);
+    let mut g = Game::from_map_with(&map, rules.clone(), setup).expect("a match");
+    (g.tweaks.sturdy_computers, g.tweaks.make_way) = (true, true);
+    assert_eq!([1, 2].map(|p| g.tribe_of(p)), sides.map(|s| s.1), "map {number} has tribes of its own");
+    let who = sides.map(|s| made(&s.0, number));
+    for (p, _) in (1..).zip(&who).filter(|w| w.1.is_none()) {
+        g.set_ai(p, t.level);
+    }
+    let mut m = Match::from(g);
+    let mut minds: Vec<(u8, Box<dyn Brain>)> = Vec::new();
+    for (p, who) in (1..).zip(&who) {
+        let c = who.as_ref().map_or(Computer::new(S4_OWN, t.level), |w| Computer::of(w, t.level));
+        m.set_computer(p, Some(c.clone()));
+        if let Some(w) = who {
+            minds.push((p, w.begin(Seat::of(p, &c, number.into()), &m, None)));
+        }
+    }
+    let mut orders: Vec<(u8, Order)> = Vec::new();
+    let mut minute = None;
+    let mut told = 0;
+    // (soldiers trained, by level and special ones: whoever is there every ten seconds is counted once)
+    let mut seen: [BTreeMap<u32, u16>; 2] = Default::default();
+    while seconds(&m) < t.minutes * 60 {
+        m.step(&orders);
+        orders.clear();
+        for (p, mind) in &mut minds {
+            orders.extend(mind.think(&m).into_iter().map(|o| (ai::issuer(*p, &o), o)));
+        }
+        if m.tick() % 140 != 0 {
+            continue;
+        }
+        let g = m.s4().expect("Settlers IV");
+        for e in g.entities.iter().filter(|e| e.alive && (1..=2).contains(&e.owner)) {
+            if let Kind::Settler(s) = &e.kind
+                && (wt::SWORD..=wt::LEADER).contains(&warrior_type(s.stype))
+            {
+                seen[usize::from(e.owner) - 1].insert(e.uid, s.stype);
+            }
+        }
+        let now = seconds(&m) / 60;
+        if t.trace && now >= told + 10 {
+            told = now;
+            for p in 1..=2u8 {
+                let c = &g.ai.players[usize::from(p) - 1].census;
+                let mut houses: BTreeMap<u16, u32> = BTreeMap::new();
+                c.buildings.iter().filter(|b| b.built).for_each(|b| *houses.entry(b.btype).or_default() += 1);
+                let houses: Vec<String> = houses.iter().map(|(t, n)| format!("{t}:{n}")).collect();
+                println!("  {now} min {} {}: {:?} {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "));
+            }
+        }
+        if g.loss_rule(1) != g.loss_rule(2) {
+            minute = Some(now);
+            break;
+        }
+    }
+    let g = m.s4().expect("Settlers IV");
+    let [a, b] = [1, 2].map(|p| worth(g, p));
+    let first = match minute {
+        Some(_) => if g.loss_rule(1) { 0 } else { 100 },
+        None => a * 100 / (a + b).max(1),
+    };
+    End { winner: usize::from(first < 50), minute, parts: [first, 100 - first], done: [1, 2].map(|p| done(g, p, &seen)) }
+}
+
+fn done(g: &Game, p: u8, seen: &[BTreeMap<u32, u16>; 2]) -> [i64; COLUMNS.len()] {
+    let i = usize::from(p) - 1;
+    let ps = &g.players[i];
+    let drink = match g.tribe_of(p) {
+        0 => 37,
+        1 => 23,
+        2 => 35,
+        4 => 41,
+        t => folk::get(t).map_or(0, |f| f.drink),
+    };
+    let made = |good: u8| i64::from(ps.produced[usize::from(good)]);
+    let mil = g.mil.players.get(i);
+    let casts = |of: &[usize]| of.iter().filter_map(|&k| mil?.spell_casts.get(k)).map(|n| i64::from(*n)).sum::<i64>();
+    let count = |f: &dyn Fn(u16) -> bool| seen[i].values().filter(|t| f(**t)).count() as i64;
+    [
+        made(drink),
+        made(good::GOLDBAR),
+        made(good::IRONBAR),
+        ps.mana_total.into(),
+        casts(&[0, 1, 2, 3, 7]),
+        casts(&[4, 5, 6]),
+        g.vehicle_stats(p).produced[usize::from(vt::WARMACHINE)].into(),
+        count(&|t| warrior_type(t) == wt::SPECIAL),
+        count(&|t| level(t) == 2),
+        count(&|t| level(t) == 3),
+        mil.map_or(0, |m| m.soldiers_produced).into(),
+        mil.map_or(0, |m| i64::from(m.offence) * 100 / 256),
+    ]
+}
+
+fn worth(g: &Game, p: u8) -> i64 {
+    let land = g.world.owner.iter().filter(|&&o| o == p).count() as i64;
+    let soldiers = g.entities.iter().filter(|e| e.alive && e.owner == p).map(|e| match &e.kind {
+        Kind::Settler(s) => i64::from(weight(s.stype)),
+        _ => 0,
+    });
+    land / 40 + soldiers.sum::<i64>()
+}
+
+fn numbers_to_try(rules: Rules) -> Arc<Rules> {
+    let Ok(file) = std::env::var("WUSEL_NUMBERS") else { return Arc::new(rules) };
+    let known = wusel_game::numbers::stats(&rules);
+    let mut changes = Changes::default();
+    for line in std::fs::read_to_string(file).expect("the numbers").lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+        let (key, value) = line.split_once(' ').expect("a name and a number");
+        let (tribe, name) = key.split_once('/').expect("tribe/name");
+        assert!(known.iter().any(|s| s.name == name && s.tribe.map(|t| t.to_string()).as_deref() == Some(tribe)), "no number {key}");
+        changes.0.insert(key.into(), value.trim().parse().expect("a number"));
+    }
+    changed_rules(&Arc::new(rules), &changes)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let number = |i: usize, usual: u32| args.get(i).map_or(usual, |s| s.parse().expect("a number"));
+    let side = |text: &str| -> Vec<Side> {
+        let (who, tribes) = text.rsplit_once('/').expect("who/tribes");
+        let tribes = if tribes == "all" { "0,1,2,4,5,6,7,8" } else { tribes };
+        tribes.split(',').map(|t| (who.to_owned(), t.parse().expect("a tribe"))).collect()
+    };
+    let (Some(first), Some(second)) = (args.get(1), args.get(2)) else {
+        return eprintln!("cup <who/tribes> <who/tribes, or who/same> [maps] [first map] [minutes] [level] [goods 1-3] [at once]");
+    };
+    let mut pairs: Vec<[Side; 2]> = Vec::new();
+    for a in side(first) {
+        match second.strip_suffix("/same") {
+            Some(who) => pairs.push([a.clone(), (who.to_owned(), a.1)]),
+            None => pairs.extend(side(second).into_iter().filter(|b| b.1 != a.1).map(|b| [a.clone(), b])),
+        }
+    }
+    // (the same two only once)
+    let mut known: Vec<[Side; 2]> = Vec::new();
+    pairs.retain(|[a, b]| {
+        let new = !known.contains(&[b.clone(), a.clone()]);
+        known.push([a.clone(), b.clone()]);
+        new
+    });
+    let (maps, from) = (number(3, MAPS.len() as u32), number(4, 0));
+    let terms = Terms { minutes: number(5, 75), level: number(6, 3) as u8, goods: number(7, 3) as u8, trace: std::env::var("WUSEL_TRACE").is_ok() };
+    let rules = numbers_to_try(Rules::load(&install::find().expect("no files of Settlers IV"), false).expect("the rules"));
+    play::install();
+    let matches: Vec<([&Side; 2], u32)> =
+        (from..from + maps).flat_map(|seed| pairs.iter().flat_map(move |[a, b]| [([a, b], seed), ([b, a], seed)])).collect();
+    let next = AtomicUsize::new(0);
+    #[derive(Default)]
+    struct Row {
+        matches: i64,
+        won: i64,
+        part: i64,
+        done: [i64; COLUMNS.len()],
+        /// By map: matches, and what it had of all.
+        maps: BTreeMap<u32, (i64, i64)>,
+    }
+    let table: Mutex<BTreeMap<Side, Row>> = Mutex::default();
+    std::thread::scope(|s| {
+        for _ in 0..number(8, 3) {
+            s.spawn(|| {
+                while let Some(&(sides, seed)) = matches.get(next.fetch_add(1, Relaxed)) {
+                    let e = play(&rules, &terms, sides, seed);
+                    let names = sides.map(|s| format!("{} {}", s.0, NAMES[usize::from(s.1)]));
+                    let how = e.minute.map_or(format!("has more, {}:{}", e.parts[0], e.parts[1]), |m| format!("after {m} min"));
+                    println!("map {seed}, {} : {}: {} {how}  {:?} {:?}", names[0], names[1], names[e.winner], e.done[0], e.done[1]);
+                    let mut table = table.lock().expect("nobody fails");
+                    for (i, side) in sides.into_iter().enumerate() {
+                        let row = table.entry(side.clone()).or_default();
+                        row.matches += 1;
+                        row.won += i64::from(e.winner == i);
+                        row.part += e.parts[i];
+                        row.done.iter_mut().zip(e.done[i]).for_each(|(sum, n)| *sum += n);
+                        let map = row.maps.entry(seed).or_default();
+                        *map = (map.0 + 1, map.1 + i64::from(e.winner == i));
+                    }
+                }
+            });
+        }
+    });
+    println!("{:22}{:>8}{:>6}{:>7}{}  won by map", "", "matches", "won %", "part %", COLUMNS.map(|c| format!("{c:>9}")).concat());
+    for ((who, tribe), r) in table.into_inner().expect("nobody fails") {
+        let done = r.done.map(|d| format!("{:>9}", d / r.matches)).concat();
+        let maps: Vec<String> = r.maps.values().map(|(n, won)| (won * 100 / n).to_string()).collect();
+        println!("{:22}{:>8}{:>6}{:>7}{done}  {}", format!("{who} {}", NAMES[usize::from(tribe)]), r.matches, r.won * 100 / r.matches, r.part / r.matches, maps.join(" "));
+    }
+}

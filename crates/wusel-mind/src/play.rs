@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_match::ai::{About, Ai, Brain, Cheat, Computer, Gift, Seat, tribes_of};
+use wusel_match::setup::DARK_TRIBE;
 use wusel_match::{GameId, Match, Order};
 
 /// Games in which minds can play.
@@ -44,7 +45,8 @@ impl Made {
             name: recipe.name.clone(),
             author: recipe.author.clone(),
             text: recipe.about.clone(),
-            tribes: tribes_of(&games),
+            // (the Dark Tribe too, where the match has it)
+            tribes: tribes_of(&games).into_iter().chain(games.contains(&GameId::S4).then_some(DARK_TRIBE)).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
             choices: Cheat::ALL.into_iter().filter(|c| possible(c) && !cheats.contains(c)).collect(),
             cheats: cheats.into_iter().filter(possible).map(|c| (1, c)).collect(),
