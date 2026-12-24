@@ -1402,7 +1402,7 @@ impl Viewer {
                     self.ask(Ask::Go(end));
                 }
             }
-            Control::Ways | Control::Way(_) | Control::Close => {}
+            Control::Ways | Control::Way(_) | Control::Close | Control::Lab => {}
         }
     }
 

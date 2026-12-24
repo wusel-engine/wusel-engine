@@ -3,6 +3,7 @@
 //! Who wins? In every game: equal armies win equally often, more and better soldiers win. A game
 //! without files is skipped.
 
+#[allow(dead_code)]
 mod common;
 
 use std::sync::Arc;

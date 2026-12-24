@@ -403,7 +403,7 @@ fn color(m: &Match, player: u8) -> [u8; 4] {
 
 /// A line of the match has a colour of its own, whoever's numbers are shown.
 fn color_of_line(number: usize) -> [u8; 4] {
-    let [r, g, b] = wusel_formats::gfx::player_color((number % 8) as u8);
+    let [r, g, b] = wusel_formats::gfx::player_color(number % 8);
     [r, g, b, 255]
 }
 
