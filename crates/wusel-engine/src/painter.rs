@@ -49,6 +49,30 @@ pub fn clickable(kind: u8) -> bool {
     matches!(kind, 0..=3 | 5 | 13 | 17 | 18 | 19 | 20)
 }
 
+/// A control that the game's files do not have: a text (4) or a button (17: goes on while it is
+/// held), with the pictures of its two states.
+pub fn own_control(id: u16, [x, y, width, height]: [u16; 4], kind: u8, (image, pressed_image): (u16, u16)) -> Control {
+    Control {
+        x,
+        y,
+        width,
+        height,
+        image,
+        id,
+        edit_max: 0,
+        edit_flags: 0,
+        pressed_image,
+        tooltip: 0xFFFF,
+        tooltip_extra: 0xFFFF,
+        kind,
+        font: 7,
+        state: 0,
+        group: 0,
+        param2: 0,
+        text_format: if kind == 4 { 4 } else { 0 },
+    }
+}
+
 /// Topmost visible clickable control of a container at a design point.
 pub fn hit(c: &Container, st: &HashMap<u16, MCtl>, x: f32, y: f32) -> Option<u16> {
     let (cx, cy) = (c.x as f32, c.y as f32);

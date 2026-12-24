@@ -520,6 +520,16 @@ impl Game {
         self.script.just_loaded = true;
     }
 
+    /// A line that a player gives to the script of the map (the cheats of the original).
+    /// "The local player" is this one on every machine.
+    pub fn run_line(&mut self, player: u8, line: &str) {
+        let here = std::mem::replace(&mut self.script.local_player, player);
+        if let Some(Err(e)) = self.with_lua(|l, h| l.exec(h, "line", line.as_bytes())) {
+            self.script.report(&e);
+        }
+        self.script.local_player = here;
+    }
+
     /// Send event `ev` with integer arguments to its callbacks.
     pub fn script_event(&mut self, ev: u8, args: &[i32]) {
         let e = ev as usize;

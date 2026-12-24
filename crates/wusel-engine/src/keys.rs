@@ -37,7 +37,13 @@ pub enum Own {
     /// Back from there.
     NextPlace,
     Clock,
+    /// A minute of the match passes as fast as it can (alone).
+    SkipMinute,
     Players,
+    /// A page that lists players has room for eight: those before,
+    PlayersBack,
+    /// or the next ones.
+    PlayersNext,
     Settings,
     Manual,
     /// Building without materials, for whoever works on the engine.
@@ -46,7 +52,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 37] = [
+const OWN: [(Own, &str, &str, Use); 40] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -68,7 +74,10 @@ const OWN: [(Own, &str, &str, Use); 37] = [
     (Own::LastPlace, "s4_last_place", "Back to the last place", Use::Press),
     (Own::NextPlace, "s4_next_place", "Forward to the next place", Use::Press),
     (Own::Clock, "s4_clock", "Clock", Use::Press),
+    (Own::SkipMinute, "s4_skip_minute", "One minute ahead", Use::Press),
     (Own::Players, "s4_players", "Players", Use::Press),
+    (Own::PlayersBack, "s4_players_back", "Lists of players: back", Use::Press),
+    (Own::PlayersNext, "s4_players_next", "Lists of players: on", Use::Press),
     (Own::Settings, "s4_settings", "Settings", Use::Press),
     (Own::Manual, "s4_manual", "Manual", Use::Press),
     (Own::DebugBuild, "s4_debug_build", "Build without materials", Use::Press),
@@ -179,7 +188,10 @@ const TABLE: &[Line] = {
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
+        (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
+        (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
+        (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
         (O(Own::Settings), "", "", "", ""),
         (O(Own::Manual), "F1", "", "", ""),
         (O(Own::DebugBuild), "", "", "", ""),
@@ -561,7 +573,9 @@ mod tests {
             (Key::KeyQ, ALT, nothing),
             (Key::KeyS, CTRL, a(A::QuickSave)),
             (Key::F5, NONE, a(A::QuickSave)),
+            (Key::F9, NONE, o(Own::SkipMinute)),
             (Key::KeyL, CTRL, a(A::QuickLoad)),
+            (Key::KeyL, NONE, nothing),
             (Key::F1, NONE, o(Own::Manual)),
             (Key::F6, NONE, o(Own::Players)),
             (Key::F7, NONE, o(Own::Clock)),
@@ -580,6 +594,7 @@ mod tests {
             (Key::Escape, NONE, a(A::GameMenu)),
             (Key::PageUp, NONE, a(A::ZoomIn)),
             (Key::PageDown, ALT, a(A::ZoomOut)),
+            (Key::PageDown, SHIFT, a(A::ZoomOut)),
             (Key::ArrowUp, NONE, a(A::ScrollUp)),
             (Key::Digit5, NONE, a(A::Group(5))),
             (Key::Digit5, ALT, a(A::Group(5))),
@@ -622,6 +637,7 @@ mod tests {
             (Key::KeyD, SHIFT, page(1, 2)),
             (Key::KeyE, NONE, page(0, 2)),
         ]);
+        check(Rules { more: true, ..vanilla }, &[(Key::PageDown, SHIFT, o(Own::PlayersNext)), (Key::PageUp, NONE, a(A::ZoomIn))]);
         // the characters + and -, wherever they are
         assert_eq!(keys(more).pressed(&[Input::Key(Key::BracketRight), Input::Char('+')], NONE, true), [A::Faster]);
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::BracketRight), Input::Char('+')], NONE, false), []);

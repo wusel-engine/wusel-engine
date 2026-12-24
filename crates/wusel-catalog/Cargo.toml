@@ -6,6 +6,7 @@ license.workspace = true
 description = "One list of the campaigns and maps of all installed Settlers games"
 
 [dependencies]
+wusel-files = { path = "../wusel-files" }
 wusel-match = { path = "../wusel-match" }
 wusel-game = { path = "../wusel-game" }
 wusel-formats = { path = "../wusel-formats" }

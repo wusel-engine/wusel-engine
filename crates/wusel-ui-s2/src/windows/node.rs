@@ -29,6 +29,7 @@ enum Tab {
     Road,
     Attack,
     SeaAttack,
+    Headquarters,
     View,
 }
 
@@ -50,6 +51,9 @@ fn tabs(n: &Node) -> Vec<Tab> {
     }
     if n.road && n.flag.is_none() {
         tabs.push(Tab::Road);
+    }
+    if n.headquarters {
+        tabs.push(Tab::Headquarters);
     }
     tabs.push(Tab::View);
     tabs
@@ -196,6 +200,7 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             Tab::Road => (io::REMOVE_ROAD, cx.t(235)),
             Tab::Attack => (98, cx.t(236)),
             Tab::SeaAttack => (io::SEA_ATTACK, cx.own(Word::SeaAttack)),
+            Tab::Headquarters => (HEADQUARTERS, cx.own(Word::PlaceHeadquarters)),
             Tab::View => (io::OBSERVE, cx.t(252)),
         };
         (i, Pic::io(pic), tab_tip(cx, tip))
@@ -217,6 +222,10 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             g.add(icon(rect(90, 0, 90, 36), Grey, io::SET_FLAG, tip, and_close(Action::DonkeyRoad(at))));
         }
         Tab::Road => wide(&mut l, cx, 32, 235, and_close(Action::DigUpRoad(at))),
+        Tab::Headquarters => {
+            let button = icon(rect(0, 0, 180, 36), Grey, HEADQUARTERS, cx.own(Word::PlaceHeadquarters), and_close(Action::Headquarters(at)));
+            l.group(11, 65, 180, 36).add(button);
+        }
         Tab::Attack => attack(&mut l, cx, at, n.attack.unwrap_or_default().soldiers, false, state),
         Tab::SeaAttack => attack(&mut l, cx, at, n.attack.unwrap_or_default().by_sea, true, state),
         Tab::View => {
@@ -247,6 +256,9 @@ pub fn first_button(items: &[Item]) -> Option<Rect> {
         .or_else(|| is(|a| !matches!(a, Act::Tab(_))))
         .or_else(|| is(|_| true))
 }
+
+/// The picture of the original's button for it.
+const HEADQUARTERS: usize = 18;
 
 /// The interface replaces this by a number that is not used yet.
 pub const NEW_WORLD: u32 = u32::MAX;

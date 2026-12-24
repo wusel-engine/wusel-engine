@@ -1211,6 +1211,7 @@ impl Setup {
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         s.check_guises();
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
+        m.agree_on_cheats(wusel_options::value_in(&s.options, "cheats") != 0);
         if !s.campaign && matches!(map.game(), GameId::S3 | GameId::S4) {
             m.set_goal(&s.options);
         }
