@@ -65,7 +65,7 @@ impl Build<'_> {
         for p in others {
             match &p.body {
                 Body::Story { title, text, pic } if ["story", "chat"].contains(&p.slot) && !low => {
-                    let n = self.story(p.slot, title, text, *pic, if p.slot == "chat" && spare > 0.0 { 330.0 } else { 260.0 });
+                    let n = self.story(p.slot, title, text, *pic, (side, if p.slot == "chat" && spare > 0.0 { 330.0 } else { 260.0 }));
                     if p.slot == "chat" {
                         talk.insert(0, n.tall());
                     } else if spare > 260.0 {
@@ -123,7 +123,7 @@ impl Build<'_> {
         let names: Vec<Rc<str>> = here.iter().filter_map(name).collect();
         let most = |cols: usize| {
             let w = room / cols as f32 - SEAT_REST;
-            names.iter().map(|n| self.lines_of(n, 27.5, w)).max().unwrap_or(1)
+            names.iter().map(|n| self.lines_of(n, 28.6, w)).max().unwrap_or(1)
         };
         // and for tribe, colour and team beside each other
         let pair = |some: &[(&Cell, f32)]| some.iter().map(|(c, _)| match c {
@@ -335,7 +335,7 @@ impl Build<'_> {
         if s.taken {
             face.push(match head {
                 Some(head) => sized(&format!("medal.{head}.lit"), d, d),
-                None => glazed(Mark::Usual(Sign::Dice), d * 0.84),
+                None => die(d * 0.84),
             }.anchor(0.5, 0.5));
         }
         // (its number at the shoulder, not over the face)
@@ -391,7 +391,7 @@ impl Build<'_> {
 /// A map with its names beside it.
 const MAP_LOW: f32 = 180.0;
 /// Units of a place's card that are not for the name: the head, and what is around both.
-const SEAT_REST: f32 = 214.0;
+const SEAT_REST: f32 = 226.0;
 const FREE_NAME: f32 = 0.62;
 
 /// The same for all cards of a row.

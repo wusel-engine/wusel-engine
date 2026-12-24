@@ -357,6 +357,12 @@ fn glazed(m: Mark, d: f32) -> Node {
     stack(vec![tinted(sized("coin", d, d), c), on]).width(Len::Units(d)).height(Len::Units(d))
 }
 
+/// A die on pale clay, where chance decides.
+fn die(d: f32) -> Node {
+    let on = sign(Sign::Dice, d * 0.66).tone(Tone::Is(DARK)).anchor(0.5, 0.5);
+    stack(vec![tinted(sized("coin", d, d), [0xee, 0xe0, 0xba, 255]), on]).width(Len::Units(d)).height(Len::Units(d))
+}
+
 fn at_corner(n: Node, side: f32) -> Node {
     let mut c = column(vec![n]).width(Len::Fit).anchor(side, 0.0);
     c.h = Len::Fit;
@@ -397,19 +403,23 @@ impl Build<'_> {
         2.0 * self.finger.max(64.0) + 50.0
     }
 
-    /// Words about what is chosen, on a card of about this height. Where
+    /// Words about what is chosen, on a card of about this size. Where
     /// that is little, the picture goes with the words when they are read on.
-    fn story(&self, slot: &str, title: &str, text: &str, pic: Option<Pic>, high: f32) -> Node {
+    fn story(&self, slot: &str, title: &str, text: &str, pic: Option<Pic>, (wide, high): (f32, f32)) -> Node {
         let name = id("story").at(slot.len());
         // a title of two lines, a window for the text, what is around them
         let left = high - 92.0 - 2.0 * self.finger.max(64.0) - 70.0;
         // more of it for the picture if the words are few
-        let w = self.inner() / 2.9 - 60.0;
+        let w = wide - 52.0;
         let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w).max(1)).sum();
-        let left = left.max(high - 48.0 * self.lines_of(title, 41.0, w).min(2) as f32 - 38.0 * lines as f32 - 66.0);
+        let words = 38.0 * lines as f32 + 20.0;
+        // (a window for so few would be higher than they are)
+        let few = pic.is_some() && words < 2.0 * self.finger.max(64.0);
+        let left = if few { left.max(high - 48.0 * self.lines_of(title, 41.0, w).min(2) as f32 - words - 62.0) } else { left };
         let roomy = left > if pic.is_some() { 150.0 } else { 0.0 };
         let h = if roomy { (self.h * 0.26).min(280.0).min(left) } else { (high * 0.4).max(90.0) };
-        if let Some(p) = pic.filter(|_| !roomy && w > 420.0 && high > 200.0) {
+        let word = title.split([' ', '\u{ad}']).map(|t| self.skin.wide(t)).fold(0.0, f32::max) * 43.0;
+        if let Some(p) = pic.filter(|_| !roomy && w * 0.56 - 60.0 > word.max(200.0) && high > 200.0) {
             // low, but wide: the words beside the picture
             let mut words = vec![head(title).lines(2)];
             words.extend((!text.is_empty()).then(|| rich(text)));
@@ -427,7 +437,7 @@ impl Build<'_> {
             return column(vec![scroll(name, column(kids).gap(8.0).pad(6.0, 4.0)).tall()]).plate(Plate::Panel).pad(-6.0, -4.0);
         }
         if !text.is_empty() {
-            kids.push(scroll(name, column(vec![rich(text)])));
+            kids.push(if few { rich(text) } else { scroll(name, column(vec![rich(text)])) });
         }
         let words = column(kids).gap(8.0).pad(16.0, 8.0).fill();
         column(pic.into_iter().chain([words]).collect()).plate(Plate::Panel).pad(-4.0, -4.0)

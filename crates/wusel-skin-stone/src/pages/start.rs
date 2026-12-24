@@ -301,7 +301,8 @@ impl Build<'_> {
         if stones.is_empty() {
             return Some(Vec::new());
         }
-        let room = wide - JOINT * (stones.len() - 1) as f32 - 1.0;
+        // (each may be rounded up to a whole pixel)
+        let room = wide - JOINT * (stones.len() - 1) as f32 - stones.len() as f32;
         let need = |two: bool| -> Vec<f32> { stones.iter().map(|s| self.needs(s, two)).collect() };
         let one = need(false);
         let sum: f32 = one.iter().sum();

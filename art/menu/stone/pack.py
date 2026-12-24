@@ -15,7 +15,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageMa
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METHOD = int(os.environ.get("METHOD", "6"))      # 2: fast, for a try
-OUT = HERE + "/../../../crates/wusel-skin-stone/assets"
+OUT = os.environ.get("OUT", HERE + "/../../../crates/wusel-skin-stone/assets")
 
 
 # several files at once
@@ -167,7 +167,7 @@ def load(path):
 THINGS = ("linen", "tuft", "board", "back", "coin", "cloth", "hang", "pole", "rack", "token", "laid", "laurel", "frame")
 
 
-def sheet(folder, tribe, kinds, lines, quality=80):
+def sheet(folder, tribe, kinds, lines, quality=76):
     """Pieces beside each other; the plates and the other things of a people in two files."""
     files, spare, kind_of = {}, {}, {}
     for kind in kinds:
@@ -218,7 +218,7 @@ def sheet(folder, tribe, kinds, lines, quality=80):
     return k
 
 
-def scene(folder, tribe, kind, lines, quality=86):
+def scene(folder, tribe, kind, lines, quality=82):
     """A large picture that is mostly empty: only the part with something on it."""
     im, d = load(f"{folder}/{tribe}-{kind}")
     k, box = d["scale"], d["border"]
@@ -233,7 +233,7 @@ def scene(folder, tribe, kind, lines, quality=86):
     return d
 
 
-def room(folder, tribe, lines, quality=86):
+def room(folder, tribe, lines, quality=84):
     """The wall of a page and the plinth below it: two pictures, for the start page has only the plinth."""
     im, d = load(f"{folder}/{tribe}-room")
     k = d["scale"]
@@ -258,7 +258,7 @@ def painted(folder, tribe, lines):
         im.paste(p, (x, 0))
         lines.append(f"painted painted.{n} {x} 0 {p.width} {p.height} 0 {r[0] / k:.2f} {r[1] / k:.2f}")
         x += p.width + 2
-    save(im, f"{tribe}-painted", 86)
+    save(im, f"{tribe}-painted", 82)
 
 
 def main():

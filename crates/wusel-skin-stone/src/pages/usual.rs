@@ -131,8 +131,10 @@ impl Build<'_> {
     fn opens_block(&self, p: &Part) -> Node {
         let fits = |t: &String| self.lines_of(t, 31.0, 210.0) <= 2;
         let names = names_in(&p.body);
-        let text = [3, 2].into_iter().map(|n| some_of(&names, n)).find(fits);
-        opens_with(p, &text.unwrap_or_else(|| some_of(&names, 1)))
+        let mut text = [3, 2, 1].into_iter().map(|n| some_of(&names, n));
+        // (what it is without what is set)
+        let name = if let Body::Pick(k) = &p.body { k.name.to_string() } else { String::new() };
+        opens_with(p, &text.find(fits).unwrap_or(name))
     }
 
     /// The button for all of them, with as many names as this room has
@@ -300,7 +302,9 @@ impl Build<'_> {
             if let Some(more) = told {
                 n = n.pad(0.0, more - 2.0);
                 let name = n.kids.remove(0);
-                n.kids.insert(0, column(vec![name, note(in_short(&e.help)).tone(Tone::Ink).lines(2)]).gap(1.0).wide());
+                let words = column(vec![name, note(in_short(&e.help)).tone(Tone::Ink).lines(2)]).gap(1.0).wide();
+                // (what can be set stays beside it)
+                n.kids.insert(0, words.most(self.told_w(e), 0.0));
                 // the plinth has the rest of it
                 return if in_short(&e.help) == &*e.help { n.help("") } else { n };
             }
@@ -461,7 +465,7 @@ impl Build<'_> {
         }
         dropped.extend(rest.0);
         if let Some(Part { body: Body::Story { title, text, pic }, slot, .. }) = tale {
-            side.push(self.story(slot, title, text, *pic, spare + self.story_least()).height(Len::Fill(1.0)));
+            side.push(self.story(slot, title, text, *pic, (side_w, spare + self.story_least())).height(Len::Fill(1.0)));
         }
         side.extend(below);
         // the way to the rest says what is there where a block has room for that
@@ -718,14 +722,24 @@ impl Build<'_> {
         if &*self.page.kind != "options" || self.low() || self.small() || !self.explains() {
             return None;
         }
-        // without the tabs beside them and what is set
-        let w = self.inner() - 860.0;
-        let high = |e: &Entry| 50.0 + self.lines_of(in_short(&e.help), 27.0, w).min(2) as f32 * 33.0;
-        if w < 480.0 || all.iter().any(|e| e.help.is_empty() || matches!(e.value, Value::Head | Value::Keys { .. })) {
+        let lines = |e: &Entry| self.lines_of(in_short(&e.help), 27.0, self.told_w(e));
+        let high = |e: &Entry| 50.0 + lines(e) as f32 * 33.0;
+        if all.iter().any(|e| self.told_w(e) < 480.0 || lines(e) > 2) || all.iter().any(|e| e.help.is_empty() || matches!(e.value, Value::Head | Value::Keys { .. })) {
             return None;
         }
         let spare = self.body_h(0.0) - 46.0 - all.iter().map(high).sum::<f32>();
         (spare >= 0.0).then(|| (spare / 2.0 / all.len() as f32).min(12.0))
+    }
+
+    /// Units for the words of such an option: without the tabs beside the
+    /// list, and what is set.
+    fn told_w(&self, e: &Entry) -> f32 {
+        let set = match &e.value {
+            Value::Switch(_) => 120.0,
+            Value::Choice { names, .. } => names.iter().map(|n| self.text_w(n) + 140.0).fold(400.0, f32::max),
+            _ => 420.0,
+        };
+        self.inner() - 400.0 - set - 70.0
     }
 
     /// Something large.
