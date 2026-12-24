@@ -3,8 +3,8 @@
 //!
 //! Sizes are whole pixels, so that a glyph is drawn once and used again.
 
-use fontdue::{Font, FontSettings};
-use std::{borrow::Cow, cell::OnceCell, collections::HashMap, rc::Rc};
+use crate::letters::Letters;
+use std::{borrow::Cow, collections::HashMap, rc::Rc};
 
 /// One character at its place. `y` is the baseline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,9 +56,7 @@ pub struct Style {
 #[derive(Clone)]
 struct Face {
     name: String,
-    bytes: Cow<'static, [u8]>,
-    /// Read on first use: a Chinese font takes a while.
-    font: Rc<OnceCell<Option<Font>>>,
+    font: Rc<Option<Letters>>,
 }
 
 #[derive(Clone)]
@@ -126,7 +124,7 @@ fn breaks(a: char, b: char) -> bool {
 
 impl Fonts {
     pub fn add(&mut self, name: &str, bytes: impl Into<Cow<'static, [u8]>>) {
-        self.faces.push(Face { name: name.into(), bytes: bytes.into(), font: Rc::default() });
+        self.faces.push(Face { name: name.into(), font: Rc::new(Letters::new(bytes.into())) });
         self.chains.clear();
         self.infos.clear();
         self.laid.clear();
@@ -144,9 +142,33 @@ impl Fonts {
             && !(0..self.faces.len() as u16).any(|f| self.font(f).is_some_and(|f| f.lookup_glyph_index(c) != 0))
     }
 
-    pub fn font(&self, face: u16) -> Option<&Font> {
-        let f = self.faces.get(face as usize)?;
-        f.font.get_or_init(|| Font::from_bytes(&f.bytes[..], FontSettings::default()).ok()).as_ref()
+    pub fn font(&self, face: u16) -> Option<&Letters> {
+        self.faces.get(face as usize)?.font.as_ref().as_ref()
+    }
+
+    /// Letters that have been read of all fonts together.
+    pub fn letters(&self) -> usize {
+        self.faces.iter().filter_map(|f| f.font.as_ref().as_ref()).map(Letters::count).sum()
+    }
+
+    /// Read what a text needs at once.
+    fn read(&self, chain: u16, text: &str) {
+        let known = |c: &char| self.infos.contains_key(&(chain, *c));
+        let mut left: Vec<char> = text.chars().filter(|c| !known(c)).collect();
+        let Some(ch) = self.chains.get(chain as usize).filter(|_| !left.is_empty()) else { return };
+        for f in &ch.faces {
+            let Some(font) = self.font(f.0) else { continue };
+            let mut here = Vec::new();
+            left.retain(|c| {
+                let g = font.lookup_glyph_index(*c);
+                here.extend((g != 0).then_some(g));
+                g == 0
+            });
+            font.want(here.into_iter());
+            if left.is_empty() {
+                break;
+            }
+        }
     }
 
     /// Fonts by name, separated by commas; a character comes from the first
@@ -222,6 +244,10 @@ impl Fonts {
         let mut out: Vec<Unit> = Vec::with_capacity(text.len());
         let (mut strong, mut escaped) = (false, false);
         let digit = self.chains.get(s.chain as usize).map_or(0.5, |c| c.digit);
+        self.read(s.chain, text);
+        if rich && text.contains('*') {
+            self.read(s.strong, text);
+        }
         for ch in text.chars() {
             if rich && !escaped {
                 match ch {
@@ -361,7 +387,7 @@ impl Fonts {
     }
 }
 
-fn cap_height(f: &Font) -> f32 {
+fn cap_height(f: &Letters) -> f32 {
     let h = f.metrics('H', 200.0).height as f32 / 200.0;
     if h > 0.0 { h } else { 0.7 }
 }
