@@ -9,6 +9,13 @@ use wusel_input::draw::Image;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cut(pub i32, pub i32, pub u32, pub u32);
 
+impl Cut {
+    /// The same part of a picture that is so many times larger.
+    pub fn by(self, k: u32) -> Cut {
+        Cut(self.0 * k as i32, self.1 * k as i32, self.2 * k, self.3 * k)
+    }
+}
+
 /// How many pixels a piece fades over at its edges.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fade {
@@ -23,6 +30,11 @@ impl Fade {
 
     pub const fn all(n: u32) -> Fade {
         Fade { left: n, top: n, right: n, bottom: n }
+    }
+
+    /// As [`Cut::by`].
+    pub fn by(self, k: u32) -> Fade {
+        Fade { left: self.left * k, top: self.top * k, right: self.right * k, bottom: self.bottom * k }
     }
 
     /// How much is seen of this pixel, 0 to 1.

@@ -24,8 +24,9 @@ pub(super) enum Which {
     Ours(i32),
     /// Number 6, built by the masons of the people somebody played last.
     Stone(&'static str),
-    /// Of this game, with its name in one of its own languages.
-    Original(GameId, &'static str),
+    /// Of this game, with its name in one of its own languages. `true`: with finer pictures, if the
+    /// player has them.
+    Original(GameId, &'static str, bool),
 }
 
 /// What the player has asked for; the look follows from it and the games that are here.
@@ -36,6 +37,12 @@ pub(super) struct Asked {
     language: &'static str,
     folk: &'static str,
     guests: bool,
+    fine: bool,
+}
+
+/// The pictures of the HD patch are wanted, in matches and so in the menu, too.
+pub(super) fn fine() -> bool {
+    options::value("hd_graphics") > 0
 }
 
 /// The people somebody played last.
@@ -68,15 +75,15 @@ impl Asked {
     /// Cheap enough for every picture.
     pub fn now() -> Asked {
         match options::value("menu") {
-            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()), folk: "", guests: options::on("guests") },
-            option => Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false },
+            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()), folk: "", guests: options::on("guests"), fine: fine() },
+            option => Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false, fine: false },
         }
     }
 
     /// Looks at the disk. `over`: the game of the match that runs behind the pages.
     pub fn which(&self, over: Option<GameId>) -> Which {
         match self.option {
-            0 => original(over).map_or(Which::Ours(0), |g| Which::Original(g, self.language)),
+            0 => original(over).map_or(Which::Ours(0), |g| Which::Original(g, self.language, self.fine && g == GameId::S4 && crate::hd::folder().is_some())),
             6 => Which::Stone(self.folk),
             n => Which::Ours(n),
         }
@@ -91,7 +98,7 @@ impl Which {
     /// The pages show only this game.
     pub fn only(self, over: Option<GameId>) -> Option<GameId> {
         match self {
-            Which::Original(g, _) => Some(g),
+            Which::Original(g, ..) => Some(g),
             Which::Ours(0) => over,
             Which::Ours(_) | Which::Stone(_) => None,
         }
@@ -102,10 +109,10 @@ impl Which {
         match self {
             Which::Ours(n) => n.to_string(),
             Which::Stone(folk) => folk.into(),
-            Which::Original(g, language) => {
+            Which::Original(g, language, fine) => {
                 let mut h = DefaultHasher::new();
                 files::folder(g).hash(&mut h);
-                format!("{}{language}{:x}", tag(g), h.finish() as u32)
+                format!("{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
             }
         }
     }
@@ -123,9 +130,9 @@ impl Which {
             Which::Ours(4) => Rc::new(Village::new()),
             Which::Ours(5) => Rc::new(Oak::new()),
             Which::Stone(_) => Rc::new(Stone::new(&played())),
-            Which::Original(g, language) => {
+            Which::Original(g, language, fine) => {
                 match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
-                    Some(o) => Rc::new(o),
+                    Some(o) => Rc::new(o.fine(fine)),
                     // (they are gone since then)
                     None => Which::Ours(0).skin(unit),
                 }

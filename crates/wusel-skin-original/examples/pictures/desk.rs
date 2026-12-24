@@ -65,10 +65,15 @@ pub fn with_guests(game: GameId) -> World {
     w
 }
 
+/// The pictures of the HD patch are asked for: `FINE=1`.
+fn fine() -> bool {
+    std::env::var("FINE").is_ok_and(|v| v == "1")
+}
+
 /// The look; `THEME=<file>` tries another theme.
 pub fn look(game: GameId, folder: &std::path::Path, language: &str) -> Original {
     let theme = std::env::var("THEME").ok().and_then(|f| std::fs::read_to_string(f).ok());
-    Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game)))
+    Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine())
 }
 
 /// Tells the pages how large the pictures of a look are.
@@ -265,7 +270,7 @@ pub fn picture(d: &Desk, pic: wusel_ui::draw::Pic) -> Option<Image> {
     if let Picture::Game(t) = &p {
         // the real one, if this game is here
         let g = GameId::ALL.into_iter().find(|g| tag(*g) == &**t)?;
-        return poster(g, &folder(g)?, "en");
+        return poster(g, &folder(g)?, "en", fine());
     }
     let n = id(&format!("{p:?}")).0 as u32 % 97;
     let (w, h) = (480u32, 300u32);

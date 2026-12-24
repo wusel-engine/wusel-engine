@@ -5,6 +5,9 @@
 //!
 //! The game has one picture of 800 by 600 for every page. All of them have the same board, whose
 //! moss repeats itself every 324 pixels: cut in the middle, it is as wide as any screen.
+//!
+//! Players who have the HD patch in their game's folder have the same pictures twice as fine or
+//! finer: with them the pages are sharp on large screens.
 
 use crate::{
     art::{self, Cut, Fade},
@@ -12,8 +15,9 @@ use crate::{
 };
 use std::path::Path;
 use wusel_formats::gfx::GfxFile;
+use wusel_formats_hd::{folder::{HdFolder, Size}, pak::Pak};
 use wusel_input::{action::Action, draw::Image};
-use wusel_menu::usual;
+use wusel_menu::{behind, usual};
 use wusel_ui::{
     node::*,
     page::*,
@@ -57,35 +61,72 @@ pub fn is_there(folder: &Path) -> bool {
     GfxFile::open(&folder.join("Gfx"), 0).is_ok_and(|g| g.len() >= 320)
 }
 
-/// All pieces, from the files of the game.
-pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, String> {
-    let set = GfxFile::open(&folder.join("Gfx"), 0).map_err(|e| e.to_string())?;
-    let get = |n: usize| -> Result<Image, String> {
-        let i = set.image(n).map_err(|e| format!("picture {n}: {e}"))?;
-        Ok(Image { w: i.width, h: i.height, rgba: i.rgba })
-    };
-    let whole = |n: usize| get(n).and_then(|i| if (i.w, i.h) == (800, 600) { Ok(i) } else { Err(format!("picture {n} has another size")) });
-    let mut p = Pieces::default();
+/// Where the pictures come from: the game itself, or the HD patch in its folder.
+struct Source {
+    set: GfxFile,
+    fine: Option<Pak>,
+}
+
+impl Source {
+    fn open(folder: &Path, fine: bool) -> Result<Source, String> {
+        let set = GfxFile::open(&folder.join("Gfx"), 0).map_err(|e| e.to_string())?;
+        let of = |f: HdFolder| f.pak(0, Size::Full, false, None).or_else(|_| f.pak(0, Size::Lite, false, None)).ok();
+        Ok(Source { set, fine: fine.then(|| HdFolder::find(folder).and_then(of)).flatten() })
+    }
+
+    /// So many pixels for one of the game.
+    fn k(&self) -> u32 {
+        if self.fine.is_some() { 2 } else { 1 }
+    }
+
+    fn get(&self, n: usize) -> Result<Image, String> {
+        let i = self.set.image(n).map_err(|e| format!("picture {n}: {e}"))?;
+        let i = Image { w: i.width, h: i.height, rgba: i.rgba };
+        let Some(pak) = &self.fine else { return Ok(i) };
+        let (w, h) = (2 * i.w, 2 * i.h);
+        let there = pak.picture(n as u32).inspect_err(|e| log::info!("picture {n} of the HD patch: {e}")).ok().flatten();
+        let Some(mut p) = there.filter(|p| p.width >= w && p.height >= h) else { return Ok(art::twice(&i)) };
+        while p.width >= 2 * w && p.height >= 2 * h {
+            p = p.half();
+        }
+        let p = Image { w: p.width, h: p.height, rgba: p.rgba };
+        Ok(if (p.w, p.h) == (w, h) { p } else { art::sized(&p, w, h) })
+    }
+
+    /// One that is a page of its own.
+    fn whole(&self, n: usize) -> Result<Image, String> {
+        let k = self.k();
+        self.get(n).and_then(|i| if (i.w, i.h) == (800 * k, 600 * k) { Ok(i) } else { Err(format!("picture {n} has another size")) })
+    }
+}
+
+/// All pieces, from the files of the game. `fine`: from those of the HD patch, if it is there.
+pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, Image)>, String> {
+    let from = Source::open(folder, fine)?;
+    let (get, whole, k) = (|n: usize| from.get(n), |n: usize| from.whole(n), from.k());
+    let mut p = Pieces::new(k > 1);
     let (board, menu) = (whole(42)?, whole(44)?);
 
-    let plain = plain(&board, &menu, &get)?;
-    p.add("iv.left", art::faded(art::crop(&plain, Cut(0, 0, LEFT + JOINT, 600)), Fade { right: JOINT, ..Fade::NONE }));
-    let mut tile = art::crop(&plain, Cut(LEFT as i32, 0, TILE, 600));
+    let plain = plain(&board, &menu, &from)?;
+    let part = |i: &Image, c: Cut| art::crop(i, c.by(k));
+    let faded = |i: Image, f: Fade| art::faded(i, f.by(k));
+    p.add("iv.left", faded(part(&plain, Cut(0, 0, LEFT + JOINT, 600)), Fade { right: JOINT, ..Fade::NONE }));
+    let mut tile = part(&plain, Cut(LEFT as i32, 0, TILE, 600));
     // its end goes on in its beginning
-    art::lay(&mut tile, &plain, Cut((LEFT + TILE) as i32, 0, JOINT, 600), (0, 0), Fade { right: JOINT, ..Fade::NONE });
+    art::lay(&mut tile, &plain, Cut((LEFT + TILE) as i32, 0, JOINT, 600).by(k), (0, 0), Fade { right: JOINT, ..Fade::NONE }.by(k));
     p.add("iv.ground", tile);
-    let right = art::crop(&plain, Cut((800 - RIGHT) as i32, 0, RIGHT, 600));
-    p.add("iv.right", art::faded(right, Fade { left: 60, ..Fade::NONE }));
+    let right = part(&plain, Cut((800 - RIGHT) as i32, 0, RIGHT, 600));
+    p.add("iv.right", faded(right, Fade { left: 60, ..Fade::NONE }));
     p.add("iv.rocks", whole(49)?);
 
     // the cartouche and the plate bring the moss around them along
-    let mut title = art::crop(&board, Cut(200, 0, 406, 106));
-    art::lay(&mut title, &get(183)?, Cut(200, 0, 48, 53), (0, 0), Fade::NONE);
-    art::put(&mut title, &get(184)?, (354, 4));
-    p.add_in_three("iv.title", &art::faded(title, Fade { top: 0, ..Fade::all(8) }), TITLE);
-    let mut plate = art::crop(&board, Cut(492, 490, 246, 110));
-    decorate(&mut plate, (492, 490), &get)?;
-    p.add_in_three("iv.plate", &art::faded(plate, Fade { bottom: 0, ..Fade::all(8) }), PLATE_ENDS);
+    let mut title = part(&board, Cut(200, 0, 406, 106));
+    art::lay(&mut title, &get(183)?, Cut(200, 0, 48, 53).by(k), (0, 0), Fade::NONE);
+    art::put(&mut title, &get(184)?, (354 * k as i32, 4 * k as i32));
+    p.add_in_three("iv.title", &faded(title, Fade { top: 0, ..Fade::all(8) }), TITLE);
+    let mut plate = part(&board, Cut(492, 490, 246, 110));
+    decorate(&mut plate, (492, 490), &from)?;
+    p.add_in_three("iv.plate", &faded(plate, Fade { bottom: 0, ..Fade::all(8) }), PLATE_ENDS);
     for (name, n) in [("iv.back", 65), ("iv.go", 67)] {
         let stone = get(n)?;
         p.add(&format!("{name}-lit"), art::lit(&stone, 1.4));
@@ -96,9 +137,9 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     for (name, n, cut) in FIGURES {
         let mut all = whole(n)?;
         if n != FIGURES[0].1 {
-            without_title(&mut all);
+            without_title(&mut all, k);
         }
-        p.add(name, art::faded(art::crop(&all, cut), Fade::all(12)));
+        p.add(name, faded(part(&all, cut), Fade::all(12)));
     }
     p.add("iv.logo", get(if german { 130 } else { 131 })?);
 
@@ -113,9 +154,9 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     let (key, down) = (get(128)?, get(129)?);
     buttons(&mut p, "iv.key", key, down);
 
-    p.add("iv.dark", dark(&whole(43)?));
-    p.add("iv.sheet", sheet(&plain));
-    p.add("iv.ring", ring(&get(211)?));
+    p.add("iv.dark", dark(&whole(43)?, k));
+    p.add("iv.sheet", sheet(&plain, k));
+    p.add("iv.ring", ring(&get(211)?, k));
     p.add("iv.check", art::beside(&[&get(233)?, &get(234)?]));
     p.add("iv.knob", get(85)?);
     let signs = [
@@ -136,39 +177,38 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
 }
 
 /// The heroes of the main menu below its name.
-pub fn poster(folder: &Path, german: bool) -> Result<Image, String> {
-    let set = GfxFile::open(&folder.join("Gfx"), 0).map_err(|e| e.to_string())?;
-    let get = |n: usize| set.image(n).map(|i| Image { w: i.width, h: i.height, rgba: i.rgba }).map_err(|e| format!("picture {n}: {e}"));
-    let mut out = art::shaded(art::sized(&art::crop(&get(FIGURES[0].1)?, Cut(128, 14, 345, 460)), 540, 720), 200, 0.4);
-    art::title(&mut out, &art::trimmed(&get(if german { 130 } else { 131 })?), 640, 0.86);
+pub fn poster(folder: &Path, german: bool, fine: bool) -> Result<Image, String> {
+    let from = Source::open(folder, fine)?;
+    let mut out = art::shaded(art::sized(&art::crop(&from.whole(FIGURES[0].1)?, Cut(128, 14, 345, 460).by(from.k())), 540, 720), 200, 0.4);
+    art::title(&mut out, &art::trimmed(&from.get(if german { 130 } else { 131 })?), 640, 0.86);
     Ok(out)
 }
 
-type Get<'a> = &'a dyn Fn(usize) -> Result<Image, String>;
-
 /// Leaves, mushrooms and jewels fill what the background leaves out. `at`: where `to` was cut out.
-fn decorate(to: &mut Image, at: (i32, i32), get: Get) -> Result<(), String> {
+fn decorate(to: &mut Image, at: (i32, i32), from: &Source) -> Result<(), String> {
+    let k = from.k() as i32;
     for (n, x, y) in [(190, 10, 19), (185, 769, 18), (186, 711, 212), (187, 607, 0), (188, 0, 524), (189, 0, 470), (193, 711, 579)] {
-        art::put(to, &get(n)?, (x - at.0, y - at.1));
+        art::put(to, &from.get(n)?, ((x - at.0) * k, (y - at.1) * k));
     }
     Ok(())
 }
 
 /// The board with nothing on it: where the cartouche and the plate are, the main menu has none.
-fn plain(board: &Image, menu: &Image, get: Get) -> Result<Image, String> {
-    let mut p = board.clone();
-    art::lay(&mut p, menu, Cut(200, 0, 406, 94), (200, 0), Fade { top: 0, ..Fade::all(8) });
+fn plain(board: &Image, menu: &Image, source: &Source) -> Result<Image, String> {
+    let (mut p, k) = (board.clone(), source.k());
+    let mut lay = |from: &Image, c: Cut, at: (i32, i32), f: Fade| art::lay(&mut p, from, c.by(k), (at.0 * k as i32, at.1 * k as i32), f.by(k));
+    lay(menu, Cut(200, 0, 406, 94), (200, 0), Fade { top: 0, ..Fade::all(8) });
     // … but the feathers and the horns of its heroes: the same moss stands beside them
-    art::lay(&mut p, menu, Cut(524, 22, 48, 80), (200, 22), Fade::all(8));
-    art::lay(&mut p, board, Cut(150, 116, 300, 40), (366, 70), Fade::all(10));
-    art::lay(&mut p, board, Cut(150, 112, 300, 34), (200, 84), Fade::all(8));
-    art::lay(&mut p, board, Cut(150, 112, 206, 34), (404, 84), Fade::all(8));
-    art::lay(&mut p, menu, Cut(596, 490, 138, 110), (596, 490), Fade { bottom: 0, ..Fade::all(8) });
-    art::lay(&mut p, menu, Cut(490, 548, 120, 52), (490, 548), Fade { left: 6, right: 6, ..Fade::NONE });
-    art::lay(&mut p, board, Cut(490 - TILE as i32, 490, 116, 60), (490, 490), Fade { bottom: 0, ..Fade::all(8) });
+    lay(menu, Cut(524, 22, 48, 80), (200, 22), Fade::all(8));
+    lay(board, Cut(150, 116, 300, 40), (366, 70), Fade::all(10));
+    lay(board, Cut(150, 112, 300, 34), (200, 84), Fade::all(8));
+    lay(board, Cut(150, 112, 206, 34), (404, 84), Fade::all(8));
+    lay(menu, Cut(596, 490, 138, 110), (596, 490), Fade { bottom: 0, ..Fade::all(8) });
+    lay(menu, Cut(490, 548, 120, 52), (490, 548), Fade { left: 6, right: 6, ..Fade::NONE });
+    lay(board, Cut(490 - TILE as i32, 490, 116, 60), (490, 490), Fade { bottom: 0, ..Fade::all(8) });
     // (below its figures the dark line is another one)
-    art::lay(&mut p, board, Cut(300, 545, 120, 13), (490, 545), Fade { top: 3, ..Fade::NONE });
-    decorate(&mut p, (0, 0), get)?;
+    lay(board, Cut(300, 545, 120, 13), (490, 545), Fade { top: 3, ..Fade::NONE });
+    decorate(&mut p, (0, 0), source)?;
     Ok(p)
 }
 
@@ -184,12 +224,13 @@ fn buttons(p: &mut Pieces, name: &str, up: Image, down: Image) {
 }
 
 /// Beside the heads of the figures begins the cartouche with the title: nothing is left of it.
-fn without_title(i: &mut Image) {
-    for y in 0..106u32 {
-        let from = 205 + y.saturating_sub(55) * 3 / 4;
+fn without_title(i: &mut Image, k: u32) {
+    for y in 0..106 * k {
+        let from = 205 * k + y.saturating_sub(55 * k) * 3 / 4;
         for x in from..i.w {
             // soft at its edge
-            let seen = 1.0 - ((x - from + 1) as f32 / 6.0).min(((106 - y) as f32) / 6.0).min(1.0);
+            let seen = 1.0 - ((x - from + 1) as f32).min((106 * k - y) as f32) / (6 * k) as f32;
+            let seen = seen.max(0.0);
             if let Some(a) = i.rgba.get_mut(((y * i.w + x) * 4 + 3) as usize) {
                 *a = (f32::from(*a) * seen) as u8;
             }
@@ -198,17 +239,18 @@ fn without_title(i: &mut Image) {
 }
 
 /// The sunken field for lists, its inside as wide as the moss repeats itself.
-fn dark(from: &Image) -> Image {
-    let mut d = art::empty(5 + TILE + 7, 386);
-    art::lay(&mut d, from, Cut(308, 97, 5 + TILE, 386), (0, 0), Fade::NONE);
-    art::lay(&mut d, from, Cut(649, 97, 7, 386), (5 + TILE as i32, 0), Fade::NONE);
+fn dark(from: &Image, k: u32) -> Image {
+    let mut d = art::empty((5 + TILE + 7) * k, 386 * k);
+    art::lay(&mut d, from, Cut(308, 97, 5 + TILE, 386).by(k), (0, 0), Fade::NONE);
+    art::lay(&mut d, from, Cut(649, 97, 7, 386).by(k), (((5 + TILE) * k) as i32, 0), Fade::NONE);
     d
 }
 
 /// A board of its own with the golden edge of the large one.
-fn sheet(plain: &Image) -> Image {
-    const EDGE: i32 = 20;
-    let size = TILE as i32 + 2 * EDGE;
+fn sheet(plain: &Image, k: u32) -> Image {
+    let k = k as i32;
+    let edge = 20 * k;
+    let size = TILE as i32 * k + 2 * edge;
     let mut s = art::empty(size as u32, size as u32);
     let pixel = |x: i32, y: i32| art::crop(plain, Cut(x, y, 1, 1));
     for y in 0..size {
@@ -217,15 +259,15 @@ fn sheet(plain: &Image) -> Image {
             let near = l.min(t).min(r).min(b);
             // along the sides the frame is straight for a hundred pixels: there and back
             let along = |v: i32| {
-                let n = v.rem_euclid(180);
-                196 + if n < 90 { n } else { 179 - n }
+                let n = v.rem_euclid(180 * k);
+                196 * k + if n < 90 * k { n } else { 180 * k - 1 - n }
             };
             let c = match () {
-                _ if near >= EDGE => pixel(LEFT as i32 + x - EDGE, 130 + y - EDGE),
-                _ if near == t => pixel(LEFT as i32 + x, 19 + t),
-                _ if near == b => pixel(LEFT as i32 + x, 561 - b),
-                _ if near == l => pixel(57 + l, along(y)),
-                _ => pixel(742 - r, along(y)),
+                _ if near >= edge => pixel(LEFT as i32 * k + x - edge, 130 * k + y - edge),
+                _ if near == t => pixel(LEFT as i32 * k + x, 19 * k + t),
+                _ if near == b => pixel(LEFT as i32 * k + x, 562 * k - 1 - b),
+                _ if near == l => pixel(57 * k + l, along(y)),
+                _ => pixel(743 * k - 1 - r, along(y)),
             };
             art::put(&mut s, &c, (x, y));
         }
@@ -234,16 +276,16 @@ fn sheet(plain: &Image) -> Image {
 }
 
 /// The four golden corners around what is chosen, without what was between them.
-fn ring(from: &Image) -> Image {
-    const ARM: u32 = 14;
+fn ring(from: &Image, k: u32) -> Image {
+    let (long, thin) = (14 * k, 5 * k);
     let mut out = art::empty(from.w, from.h);
     let (w, h) = (from.w as i32, from.h as i32);
-    let arm = ARM as i32;
+    let arm = long as i32;
     for (x, y) in [(0, 0), (w - arm, 0), (0, h - arm), (w - arm, h - arm)] {
         // only the two arms, no part of the picture inside
-        let (ax, ay) = (if x == 0 { 0 } else { w - 5 }, if y == 0 { 0 } else { h - 5 });
-        art::lay(&mut out, from, Cut(x, ay, ARM, 5), (x, ay), Fade::NONE);
-        art::lay(&mut out, from, Cut(ax, y, 5, ARM), (ax, y), Fade::NONE);
+        let (ax, ay) = (if x == 0 { 0 } else { w - thin as i32 }, if y == 0 { 0 } else { h - thin as i32 });
+        art::lay(&mut out, from, Cut(x, ay, long, thin), (x, ay), Fade::NONE);
+        art::lay(&mut out, from, Cut(ax, y, thin, long), (ax, y), Fade::NONE);
     }
     out
 }
@@ -349,7 +391,9 @@ fn figure(kind: &str) -> Option<(&'static str, f32)> {
 /// The heroes, the name of the game, and its buttons one below the other.
 fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
     let z = b.z;
-    let s = Start::of(page);
+    let mut s = Start::of(page);
+    // (where all is as in the game, what it did not have stands aside)
+    let more = s.all.iter().position(|i| i.rank == Rank::Small && i.id == behind("more")).map(|n| s.all.remove(n));
     let high = (30.0 * z).max(room.finger).max(50.0);
     let gap = (5.0 * z).max(6.0);
     let broad = (161.0 * z).max(270.0);
@@ -375,11 +419,10 @@ fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
     if let Some(p) = s.party {
         below.push(party::arrange(p, room_there, 84.0, &Default::default()));
     }
-    if let Some(i) = s.news {
-        below.push(board::acts(i, press(i.id, label(&i.name).lines(1)).look("version")).own(Align::Start));
-    }
+    let small = [s.news, more];
+    below.extend(small.iter().flatten().map(|i| board::acts(i, press(i.id, label(&i.name).lines(1)).look("version")).own(Align::Start)));
     if !below.is_empty() {
-        let h = if s.party.is_some() { 170.0 } else { 0.0 } + if s.news.is_some() { high.max(64.0) } else { 0.0 };
+        let h = if s.party.is_some() { 170.0 } else { 0.0 } + small.iter().flatten().count() as f32 * (high.max(64.0) + 8.0);
         b.stage.put(column(below).gap(8.0).align(Align::Start, Align::End), (b.x + SIDE * z).max(0.0), to - h, room_there, h);
     }
     b.stage.done()

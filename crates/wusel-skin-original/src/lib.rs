@@ -55,6 +55,8 @@ pub struct Original {
     theme: Theme,
     /// See [`ii::arrange`].
     named: bool,
+    /// See [`Original::fine`].
+    fine: bool,
 }
 
 impl Original {
@@ -85,7 +87,13 @@ impl Original {
             }
         }
         let named = game == GameId::S2 && ii::has_name(folder, language);
-        Original { game, folder: folder.into(), language: language.into(), theme, named }
+        Original { game, folder: folder.into(), language: language.into(), theme, named, fine: false }
+    }
+
+    /// Finer pictures, if the player has put some into the folder of the game: those of the HD patch
+    /// for Settlers IV.
+    pub fn fine(self, fine: bool) -> Original {
+        Original { fine, ..self }
     }
 }
 
@@ -99,10 +107,10 @@ pub fn theme_of(game: GameId) -> &'static str {
     }
 }
 
-/// A tall picture to choose it by: three units wide and four high.
-pub fn poster(game: GameId, folder: &Path, language: &str) -> Option<Image> {
+/// A tall picture to choose it by: three units wide and four high. `fine`: as [`Original::fine`].
+pub fn poster(game: GameId, folder: &Path, language: &str, fine: bool) -> Option<Image> {
     let made = match game {
-        GameId::S4 => iv::poster(folder, language == "de"),
+        GameId::S4 => iv::poster(folder, language == "de", fine),
         GameId::S3 => iii::poster(folder, language == "de"),
         GameId::S2 => ii::poster(folder, language),
         GameId::S1 => i::poster(folder, language),
@@ -176,7 +184,7 @@ impl Skin for Original {
     fn pictures(&self) -> Vec<(String, Image)> {
         let german = self.language == "de";
         let made = match self.game {
-            GameId::S4 => iv::pictures(&self.folder, german),
+            GameId::S4 => iv::pictures(&self.folder, german, self.fine),
             GameId::S3 => iii::pictures(&self.folder, german),
             GameId::S2 => ii::pictures(&self.folder, &self.language),
             GameId::S1 => i::pictures(&self.folder, &self.language),

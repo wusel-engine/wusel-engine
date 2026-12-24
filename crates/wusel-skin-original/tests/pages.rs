@@ -27,6 +27,7 @@ fn world(name: &str, game: GameId) -> World {
         "first" => sample::first("found"),
         "room" => sample::room_world(),
         "many" => sample::many(),
+        "untidy" => sample::untidy(game),
         _ => sample::original(game),
     };
     World { only: Some(game), ..world }
@@ -37,6 +38,7 @@ fn kinds(world: &str) -> Vec<&'static str> {
         "room" => ["free", "people"].contains(k),
         "first" => ["files", "welcome"].contains(k),
         "many" => ["options", "preset", "presets"].contains(k),
+        "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
     };
     KINDS.into_iter().filter(of).collect()
@@ -84,7 +86,7 @@ fn whole(d: &mut Desk) -> Vec<String> {
 
 #[test]
 fn nothing_is_cut_where_there_is_much() {
-    everywhere(&["full", "many"], &LANGUAGES, |d, _| whole(d));
+    everywhere(&["full", "many", "untidy"], &LANGUAGES, |d, _| whole(d));
 }
 
 #[test]
@@ -107,7 +109,7 @@ fn nothing_is_cut_on_the_first_day() {
 
 #[test]
 fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "many", "empty", "room", "first"], &["de", "zh-Hans"], |d, _| {
+    everywhere(&["full", "many", "empty", "room", "first", "untidy"], &["de", "zh-Hans"], |d, _| {
         d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
     });
 }
@@ -115,7 +117,7 @@ fn everything_can_be_reached_with_a_stick() {
 /// Every part of every page is there or behind a button.
 #[test]
 fn nothing_is_forgotten() {
-    everywhere(&["full", "many", "empty", "room", "first"], &["de"], |d, kind| {
+    everywhere(&["full", "many", "empty", "room", "first", "untidy"], &["de"], |d, kind| {
         if kind == "files" {
             // (the same in all looks, see `wusel_menu::first`)
             return Vec::new();

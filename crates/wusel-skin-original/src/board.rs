@@ -14,11 +14,19 @@ pub struct Pieces {
     small: Vec<(String, Image)>,
     /// These are large enough.
     large: Vec<(String, Image)>,
+    /// So is everything that comes.
+    fine: bool,
 }
 
 impl Pieces {
+    /// `fine`: what is added has two pixels for each one of the game already.
+    pub fn new(fine: bool) -> Pieces {
+        Pieces { fine, ..Pieces::default() }
+    }
+
     pub fn add(&mut self, name: &str, i: Image) {
-        self.small.push((name.into(), i));
+        let to = if self.fine { &mut self.large } else { &mut self.small };
+        to.push((name.into(), i));
     }
 
     /// Something whose middle is repeated between its edges: left, top, right, below.
@@ -31,8 +39,10 @@ impl Pieces {
         self.large.push((name.into(), i));
     }
 
-    /// Something with two ends: so many pixels of it are the first and the last.
+    /// Something with two ends: so many pixels of the game's are the first and the last.
     pub fn add_in_three(&mut self, name: &str, i: &Image, (first, last): (u32, u32)) {
+        let k = if self.fine { 2 } else { 1 };
+        let (first, last) = (first * k, last * k);
         let part = |x: u32, w: u32| art::crop(i, Cut(x as i32, 0, w, i.h));
         self.add(&format!("{name}-first"), part(0, first));
         self.add(&format!("{name}-mid"), part(first, i.w - first - last));

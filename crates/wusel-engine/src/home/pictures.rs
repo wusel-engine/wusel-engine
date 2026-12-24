@@ -46,7 +46,7 @@ enum What {
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
     /// Its main menu, in this language.
-    Game(GameId, &'static str),
+    Game(GameId, &'static str, bool),
 }
 
 pub struct Pictures {
@@ -100,11 +100,11 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
             What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
-            What::Game(game, language) => {
+            What::Game(game, language, fine) => {
                 // (all of them are to be seen at once, and nobody waits for the slowest)
                 let send = send.clone();
                 std::thread::spawn(move || {
-                    let made = wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language));
+                    let made = wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language, fine));
                     made.map(|i| send.send((pic, i)))
                 });
                 None
@@ -181,7 +181,7 @@ impl Pictures {
                 };
                 game.zip(thing).map(|(game, thing)| What::Thing(game, *tribe, thing))
             }
-            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_original::language_of(&crate::tr::language()))),
+            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_original::language_of(&crate::tr::language()), super::look::fine())),
             _ => None,
         };
         if let Some(what) = what {
