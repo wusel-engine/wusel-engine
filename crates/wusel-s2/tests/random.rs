@@ -21,7 +21,7 @@ use wusel_s2::path::Finder;
 use wusel_s2::rng::Rng;
 use wusel_s2::seas::ShipDir;
 use wusel_s2::settings::{
-    CatapultLimit, DefenderSetting, DemolitionBan, Exploration, MineBehavior, MineFallback, OnCapture, Options,
+    CatapultLimit, DefenderSetting, DemolitionBan, Exploration, MineBehavior, MineFallback, OnCapture, Options, Pace,
     PlayerSetup, RankStrength, SeaAttack, Settings, StartWares, Water,
 };
 use wusel_s2::ships::ShipState;
@@ -103,6 +103,7 @@ fn harbor_places(state: &State, dice: &mut Rng) -> Vec<Pt> {
 
 fn options(dice: &mut Rng) -> Options {
     Options {
+        pace: [Pace::Original, Pace::Roots][dice.rand(2) as usize],
         ship_speed: dice.rand(5) as u8,
         exploration_scouts: 1 + dice.rand(4) as u8,
         sea_attack: [SeaAttack::Free, SeaAttack::HarborsBlock, SeaAttack::Off][dice.rand(3) as usize],

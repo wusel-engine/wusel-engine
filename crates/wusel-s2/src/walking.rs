@@ -12,6 +12,7 @@ use crate::geometry::{Dir, Pt};
 use crate::first::STEEP_STEPS;
 use crate::ground::Ground;
 use crate::object::{Kind, Object, Walk};
+use crate::settings::Pace;
 
 /// Event number of a step; every moving thing uses 0 for it.
 pub const STEP: u32 = 0;
@@ -24,6 +25,16 @@ impl Object {
             Kind::Ship(s) => Some(&s.walk),
             _ => None,
         }
+    }
+}
+
+/// Frames for a step in the original game: a height of one makes no difference, whatever is
+/// steeper takes longer upwards and is quicker downwards.
+pub(crate) fn on_a_hill(flat: u32, climb: i32) -> u32 {
+    match climb {
+        2.. => flat * 135 / 73,
+        -1..=1 => flat,
+        _ => (flat * 48 / 73).max(1),
     }
 }
 
@@ -56,6 +67,7 @@ impl State {
             *self.walk_mut(id) = Walk { dir, ascent, paused: None, moving: true, timer: Some(timer) };
             return;
         }
+        let flat = length;
         // Uphill takes longer, downhill only looks different.
         let (ascent, length) = match climb {
             1 => (4, length + length / 2),
@@ -66,8 +78,22 @@ impl State {
             -4 | -5 => (0, length),
             _ => (3, length),
         };
+        let length = match self.world_pace() {
+            Pace::Roots => length,
+            Pace::Original if self.through_a_door(pos, dir) => flat,
+            Pace::Original => on_a_hill(flat, climb),
+        };
         let timer = self.events.add(id, length, STEP);
         *self.walk_mut(id) = Walk { dir, ascent, paused: None, moving: true, timer: Some(timer) };
+    }
+
+    /// From a house to its flag or the other way.
+    fn through_a_door(&self, pos: Pt, dir: Dir) -> bool {
+        match dir {
+            Dir::SE => self.building_at(pos).is_some(),
+            Dir::NW => self.building_at(self.world.next(pos, dir)).is_some(),
+            _ => false,
+        }
     }
 
     /// The step is done: moves over to the next node.

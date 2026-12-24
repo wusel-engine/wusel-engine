@@ -287,7 +287,7 @@ fn extras(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
             }
         }
         Building::GraniteMine | Building::CoalMine | Building::IronMine | Building::GoldMine
-            if what.staffed && what.nation == Nation::Africans =>
+            if what.work.is_some() && what.nation == Nation::Africans =>
         {
             let (dx, dy) = match what.kind {
                 Building::GraniteMine => (31.0, -18.0),

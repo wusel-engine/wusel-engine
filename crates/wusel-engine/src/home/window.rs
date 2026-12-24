@@ -95,7 +95,7 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             // (a match has begun: the next frame is its own)
             let Some(home) = r.home.as_mut() else { return r.window.request_redraw() };
             home.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
-            r.gpu.queue.present(frame);
+            crate::show(r, frame);
             r.window.request_redraw();
         }
         _ => r.window.request_redraw(),

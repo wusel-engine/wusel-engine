@@ -13,12 +13,14 @@ use crate::data::Job;
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
 use crate::roads::RoadKind;
+use crate::settings::Pace;
 use crate::wares::Next;
 use serde::{Deserialize, Serialize};
 
 /// Period over which the productivity is measured.
 const PERIOD: u32 = 6000;
-/// From here on (percent) a road gets a donkey.
+/// From here on (percent) a road gets a donkey; for the original see
+/// [`State::road_is_used`].
 const BUSY: u32 = 80;
 const PRODUCTIVITY: u32 = 1;
 
@@ -166,6 +168,10 @@ impl State {
         self.carrier_mut(id).timer = Some(timer);
         self.carrier_works(id);
         let (kind, road) = self.work_road(id);
+        if kind == CarrierKind::Normal {
+            // A road that became a donkey road before it had somebody has asked for none yet.
+            self.try_get_donkey(road);
+        }
         let Some(flag) = self.flag_at(self.pos(id)) else { return };
         let Some(dir) = Dir::ALL.into_iter().find(|&d| self.node(flag).routes[d as usize] == Some(road)) else {
             debug_assert!(false, "the carrier does not find his road");
@@ -189,6 +195,7 @@ impl State {
                 let carrier = self.carrier_mut(id);
                 carrier.ware = Some(ware);
                 carrier.state = CarrierState::Carry;
+                self.road_is_used(road);
             }
         } else if self.are_ware_jobs(road, !back, kind, false) {
             self.set_carrier(id, CarrierState::Fetch);
@@ -378,6 +385,7 @@ impl State {
                 let carrier = self.carrier_mut(id);
                 carrier.ware = Some(ware);
                 carrier.state = CarrierState::Carry;
+                self.road_is_used(road);
             }
             None => self.set_carrier(id, CarrierState::ToMiddle),
         }
@@ -612,6 +620,7 @@ impl State {
     /// The end of a period.
     pub(super) fn carrier_event(&mut self, id: ObjId) {
         let now = self.events.now();
+        let by_productivity = self.pace(self.fig(id).player) == Pace::Roots;
         let timer = self.events.add(id, PERIOD, PRODUCTIVITY);
         let carrier = self.carrier_mut(id);
         carrier.timer = Some(timer);
@@ -620,7 +629,8 @@ impl State {
             *since = now;
         }
         carrier.productivity = std::mem::take(&mut carrier.worked) * 100 / PERIOD;
-        if carrier.productivity >= BUSY
+        if by_productivity
+            && carrier.productivity >= BUSY
             && carrier.kind == CarrierKind::Normal
             && let Some(road) = carrier.road
             && self.road(road).kind == RoadKind::Normal

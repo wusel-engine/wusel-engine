@@ -14,7 +14,7 @@ use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
     CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
-    Options as S2Options, RankStrength, SeaAttack, Settings as S2Settings, Water,
+    Options as S2Options, Pace, RankStrength, SeaAttack, Settings as S2Settings, Water,
 };
 use wusel_s3::state::Options as S3Options;
 
@@ -76,6 +76,7 @@ pub fn of(m: &Match) -> Values {
 }
 
 // The values of a choice, in the order of the table. The original comes first.
+const PACE: [Pace; 2] = [Pace::Original, Pace::Roots];
 const WATER: [Water; 3] = [Water::Inexhaustible, Water::Everywhere, Water::Exhaustible];
 const MINES: [MineBehavior; 8] = [
     MineBehavior::Default,
@@ -140,6 +141,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
     settings.locked_teams = !on("treaties");
     let old = S2Options::default();
     settings.options = S2Options {
+        pace: of(&PACE, v("pace")),
         refund_quarters: (v("demolition_refund") / 25) as u8,
         refund_in_emergency: on("emergency_refund"),
         water: of(&WATER, v("well_water")),
@@ -220,6 +222,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
     values([
         ("open_map", i32::from(settings.exploration == Exploration::Disabled)),
         ("treaties", (!settings.locked_teams).into()),
+        ("pace", at(&PACE, &o.pace)),
         ("demolition_refund", i32::from(o.refund_quarters) * 25),
         ("emergency_refund", o.refund_in_emergency.into()),
         ("well_water", at(&WATER, &o.water)),
@@ -352,7 +355,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "dark_tribe"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =

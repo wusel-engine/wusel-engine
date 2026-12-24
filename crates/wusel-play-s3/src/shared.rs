@@ -9,6 +9,7 @@ use crate::eyes::{Crowd, Eyes};
 use crate::keys::Keys;
 use crate::letters::Letters;
 use crate::options::{Options, Style};
+use crate::table::own_costume;
 use crate::terrain::{Among, Terrain};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use wusel_formats_s3::picture::Picture;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
 use wusel_looks::equals::Tribe;
-use wusel_looks::s4_for_s3::table::tribe_for;
+use wusel_s3::player::Player;
 use wusel_s3::state::State;
 use wusel_view_s3::look::*;
 use wusel_view_s3::scene::{PlayerView, SettlerView};
@@ -35,6 +36,14 @@ pub struct Who {
     pub gone: bool,
     /// Looks like a tribe of Settlers IV, if its files are there.
     pub guise: Option<Tribe>,
+}
+
+/// How the things of a player look with the files of Settlers IV.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Costume {
+    pub tribe: Tribe,
+    /// On the tribe's own ground plans, not on those of a people of Settlers III.
+    pub home: bool,
 }
 
 /// How the client lets time pass, for what the interface shows.
@@ -63,8 +72,8 @@ pub struct Desk {
     pub tally: Tally,
 }
 
-/// Looks of Settlers IV, one for each tribe.
-pub type Tribes = Vec<(Tribe, Arc<dyn Look>)>;
+/// Looks of Settlers IV, one for each costume.
+pub type Tribes = Vec<(Costume, Arc<dyn Look>)>;
 
 /// The pictures of what one player, or somebody who watches, can see.
 pub struct Viewer {
@@ -169,6 +178,7 @@ pub struct Shared {
     /// [`Looks`] follow that of Settlers III.
     tribes: Tribes,
     colors: Vec<PlayerView>,
+    peoples: Vec<wusel_s3::kinds::People>,
     /// Points of the map.
     size: (i32, i32),
     format: wgpu::TextureFormat,
@@ -219,6 +229,7 @@ impl Shared {
             look3,
             tribes,
             colors: Vec::new(),
+            peoples: Vec::new(),
             size: (0, 0),
             format,
             client: ClientInfo::default(),
@@ -238,8 +249,8 @@ impl Shared {
     /// Whether the state belongs to the match that was shown until now, as far
     /// as pictures are concerned: the same map and the same peoples.
     pub fn is_same_match(&self, state: &State) -> bool {
-        let people = state.players.iter().map(|p| crate::names::people(p.people));
-        state.size() == self.size && people.eq(self.colors.iter().map(|c| c.people))
+        let people = state.players.iter().map(|p| p.people);
+        state.size() == self.size && people.eq(self.peoples.iter().copied())
     }
 
     /// Another match: nothing of the last one stays.
@@ -250,14 +261,14 @@ impl Shared {
             self.who.push(Who { name: format!("{}", i + 1), color, human: false, gone: false, guise: None });
         }
         self.size = state.size();
-        let people = state.players.iter().map(|p| crate::names::people(p.people));
-        let dressed = |(w, people): (&Who, People)| PlayerView {
+        self.peoples = state.players.iter().map(|p| p.people).collect();
+        let dressed = |(w, p): (&Who, &Player)| PlayerView {
             color: w.color,
-            people,
+            people: crate::names::people(p.people),
             posts: true,
-            looks: self.lent(w.guise, people),
+            looks: self.lent(w.guise, p.people),
         };
-        self.colors = self.who.iter().zip(people).map(dressed).collect();
+        self.colors = self.who.iter().zip(&state.players).map(dressed).collect();
         self.viewers.clear();
         self.terrain = Terrain::of(state, self.among.as_ref());
         self.desks.clear();
@@ -267,12 +278,14 @@ impl Shared {
     }
 
     /// Which looks show what belongs to a player.
-    fn lent(&self, guise: Option<Tribe>, people: People) -> Lent {
-        let number = |tribe| self.tribes.iter().position(|(t, _)| *t == tribe).map(|n| n as u8 + 1);
-        if let Some(look) = guise.and_then(number) {
+    fn lent(&self, guise: Option<Tribe>, people: wusel_s3::kinds::People) -> Lent {
+        let number = |c: Costume| self.tribes.iter().position(|(t, _)| *t == c).map(|n| n as u8 + 1);
+        let own = own_costume(people);
+        let worn = guise.map(|tribe| Costume { tribe, home: false }).or(own.home.then_some(own));
+        if let Some(look) = worn.and_then(number) {
             return lent(look);
         }
-        let usual = number(tribe_for(people));
+        let usual = number(own);
         let mut all = usual.map_or(Lent::default(), lent);
         for (one, style) in all.iter_mut().zip(self.options.styles) {
             *one = one.filter(|_| style == Style::SettlersFour);
@@ -342,8 +355,8 @@ impl Shared {
         std::iter::once(&self.look3).chain(self.tribes.iter().map(|t| &t.1)).cloned().collect()
     }
 
-    pub fn has_tribe(&self, tribe: Tribe) -> bool {
-        self.tribes.iter().any(|t| t.0 == tribe)
+    pub fn has_costume(&self, costume: Costume) -> bool {
+        self.tribes.iter().any(|t| t.0 == costume)
     }
 
     /// More tribes; the numbers of the others stay.
@@ -354,7 +367,7 @@ impl Shared {
     /// The pictures that the options say, in all views that there are.
     pub fn dress(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue)) -> anyhow::Result<()> {
         for i in 0..self.colors.len() {
-            self.colors[i].looks = self.lent(self.who[i].guise, self.colors[i].people);
+            self.colors[i].looks = self.lent(self.who[i].guise, self.peoples[i]);
         }
         for viewer in &mut self.viewers {
             for (player, own) in viewer.eyes.scene.players.iter_mut().zip(&self.colors) {

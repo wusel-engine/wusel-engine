@@ -15,6 +15,9 @@
 //! workers are. So each building is measured against the picture that it replaces and made as
 //! large as fits its site ([`building`]). Settlers IV draws everything about 1.6 times as large
 //! as Settlers III: settlers, goods and animals have one common size, [`SCALE`].
+//!
+//! A tribe that plays by those rules as a people of its own has its own ground plans, made from
+//! its pictures: [`S4Look::at_home`].
 
 mod building;
 pub mod drawings;
@@ -59,6 +62,9 @@ pub struct Ways {
 
 pub type WaysOf = fn(Building, People) -> Option<Ways>;
 
+/// For a tribe that has its own ground plans in the rules: land pixels per picture pixel.
+pub type PlansOf = fn(Building, Tribe) -> Option<f32>;
+
 /// What the looks of all tribes share.
 pub struct Source {
     files: Files,
@@ -93,6 +99,7 @@ impl Source {
 pub struct S4Look {
     source: Arc<Source>,
     tribe: Tribe,
+    plans: Option<PlansOf>,
     /// By people and building: the sites differ.
     models: Vec<OnceLock<Option<Box<Model>>>>,
     /// By settler: our own for whom the tribe does not have.
@@ -108,9 +115,15 @@ impl S4Look {
         Self {
             source,
             tribe,
+            plans: None,
             models: (0..count).map(|_| OnceLock::new()).collect(),
             figures: Settler::ALL.iter().map(figure).collect(),
         }
+    }
+
+    /// The buildings stand as they do in Settlers IV, their picture's origin on their point.
+    pub fn at_home(self, plans: PlansOf) -> Self {
+        Self { plans: Some(plans), ..self }
     }
 
     pub fn tribe(&self) -> Tribe {
@@ -141,7 +154,8 @@ impl S4Look {
         let own_number = own.map_or(0, |o| o.number() + 1);
         let number = (own_number * Building::ALL.len() + kind as usize) * People::ALL.len();
         let slot = self.models.get(number + people as usize)?;
-        let make = || Model::new(&self.source, self.tribe, kind, own, people).map(Box::new);
+        let home = self.plans.and_then(|plan| plan(kind, self.tribe));
+        let make = || Model::new(&self.source, self.tribe, kind, own, people, home).map(Box::new);
         slot.get_or_init(make).as_deref()
     }
 

@@ -16,9 +16,10 @@ use wusel_ui_s3::game::Action;
 use wusel_ui_s3::item::Act;
 use wusel_ui_s3::pages::Page;
 
-fn settlement() -> State {
-    let peoples = [People::Roman, People::Egyptian, People::Asian, People::Amazon];
-    let mut state = trial::meadow((230, 180), &peoples, Rules::default());
+const OWN: [People; 4] = [People::Roman, People::Egyptian, People::Asian, People::Amazon];
+
+fn settlement(peoples: &[People]) -> State {
+    let mut state = trial::meadow((230, 180), peoples, Rules::default());
     let mut builders = trial::Builders::new(&mut state, 0);
     while state.now < 6 * 60_000 {
         builders.go_on(&mut state);
@@ -30,12 +31,17 @@ fn settlement() -> State {
 
 /// Both games are here, and two people.
 fn desk(options: Options, guises: &[Option<Guise>]) -> Option<Desk> {
-    desk_of(&[Some(0), None], options, guises)
+    desk_of(&[Some(0), None], &OWN, options, guises)
 }
 
-fn desk_of(seats: &[Option<u8>], options: Options, guises: &[Option<Guise>]) -> Option<Desk> {
+fn desk_of(
+    seats: &[Option<u8>],
+    peoples: &[People],
+    options: Options,
+    guises: &[Option<Guise>],
+) -> Option<Desk> {
     let files = Files { s3: folder()?, s4: Some(folder4()?) };
-    Some(Desk::dressed(gpu()?, files, settlement(), seats, options, (1600, 700), guises))
+    Some(Desk::dressed(gpu()?, files, settlement(peoples), seats, options, (1600, 700), guises))
 }
 
 fn options() -> Options {
@@ -58,8 +64,8 @@ fn change(a: &[u8], b: &[u8]) -> usize {
 }
 
 /// `guises`: some have a tribe of Settlers IV already.
-fn to_and_fro(guises: &[Option<Guise>], name: &str) {
-    let Some(mut desk) = desk(options(), guises) else { return };
+fn to_and_fro(peoples: &[People], guises: &[Option<Guise>], name: &str) {
+    let Some(mut desk) = desk_of(&[Some(0), None], peoples, options(), guises) else { return };
     let house = desk.state.buildings.iter().find(|b| b.player == 0 && b.kind != BuildingKind::Tower).map(|b| b.id);
     assert!(house.is_some());
     desk.table.place_mut(0).show(Page::Stock);
@@ -94,19 +100,25 @@ fn to_and_fro(guises: &[Option<Guise>], name: &str) {
 
 #[test]
 fn to_settlers_four_and_back() {
-    to_and_fro(&[], "looks");
+    to_and_fro(&OWN, &[], "looks");
 }
 
 /// Whoever chose a tribe before the match keeps it, and the others follow the option.
 #[test]
 fn with_a_guise() {
-    to_and_fro(&[Some(Guise::Mayan), None, Some(Guise::Roman)], "guises");
+    to_and_fro(&OWN, &[Some(Guise::Mayan), None, Some(Guise::Roman)], "guises");
+}
+
+/// A people of Settlers IV has no other pictures than its own.
+#[test]
+fn with_a_guest() {
+    to_and_fro(&[People::Roman, People::Viking, People::Asian, People::Trojan], &[], "guest");
 }
 
 /// The key and the button ask for it, if the player wants them to.
 #[test]
 fn a_key_and_a_button() {
-    let Some(mut desk) = desk_of(&[Some(0)], options(), &[]) else { return };
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
     let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::SwitchLook)).count();
     asked(&mut desk);
     desk.key(Key::F7);

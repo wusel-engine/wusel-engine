@@ -18,12 +18,15 @@ use crate::figures::worker::{WORK, WorkState};
 use crate::geometry::{Dir, Pt};
 use crate::nature::{Decoration, Picture};
 use crate::object::Kind;
+use crate::pace::clock;
+use crate::settings::Pace;
 use serde::{Deserialize, Serialize};
 
 /// Frames to turn by a sixth of a circle.
 const TURN: u32 = 15;
 const HIT_RADIUS: u32 = 15;
 const FLIGHT: u32 = 80;
+const QUICK_FLIGHT: u32 = clock(48);
 const BURST: u32 = 10;
 /// Pictures of the rubble a stone leaves on open land.
 const RUBBLE: u16 = 502;
@@ -75,6 +78,24 @@ impl State {
         self.world.military_near(pos, 3).into_iter().filter(fits).map(|b| self.pos(b)).collect()
     }
 
+    /// The rule of the original game: he draws one of the nearest houses, whoever owns them;
+    /// with one of his own he does not shoot this time.
+    fn catapult_draws(&mut self, catapult: ObjId) -> Vec<Pt> {
+        const CHOICE: usize = 5;
+        let (pos, player) = (self.pos(catapult), self.node(catapult).player);
+        let house = |p: Pt| self.building_at(p).filter(|&b| self.is_military(b) && !self.building(b).never_occupied());
+        let near: Vec<ObjId> =
+            self.world.size().around(pos, self.numbers.catapult_range).filter_map(house).take(CHOICE).collect();
+        if near.is_empty() {
+            return Vec::new();
+        }
+        let drawn = near[self.rng.rand(near.len() as u32) as usize];
+        let owner = self.node(drawn).player;
+        let allies = self.settings.options.catapults_hit_allies;
+        let shoots = self.can_attack(player, owner) || allies && player != owner;
+        if shoots { vec![self.pos(drawn)] } else { Vec::new() }
+    }
+
     /// The man at the catapult has done what he was doing.
     pub(crate) fn catapult_event(&mut self, id: ObjId, catapult: ObjId) {
         match (self.worker(id).state, self.usual(catapult).shooting) {
@@ -95,13 +116,17 @@ impl State {
     }
 
     fn catapult_aims(&mut self, id: ObjId, catapult: ObjId) {
-        let targets = self.catapult_targets(catapult);
+        let targets = match self.pace(self.node(catapult).player) {
+            Pace::Roots => self.catapult_targets(catapult),
+            Pace::Original => self.catapult_draws(catapult),
+        };
         if targets.is_empty() {
             self.catapult_wait(id, self.numbers.house(BuildingType::Catapult).pause);
             self.usual_starts_idling(catapult);
             return;
         }
         self.consume_goods(catapult);
+        self.pause_begins(id, catapult);
         let target = targets[self.rng.rand(targets.len() as u32) as usize];
         let dir = shooting_dir(self.pos(catapult), target, self.world.size().w, self.world.size().h);
         let steps = match dir as i8 - 4 {
@@ -139,7 +164,11 @@ impl State {
             end[1] -= self.rng.rand(HIT_RADIUS) as i32;
         }
         let stone = self.add(from, Kind::Stone(Box::new(Stone { target, node, start, end, bursting: false, timer: None })));
-        self.stone_waits(stone, FLIGHT, false);
+        let flight = match self.world_pace() {
+            Pace::Roots => FLIGHT,
+            Pace::Original => QUICK_FLIGHT,
+        };
+        self.stone_waits(stone, flight, false);
         self.catapult_wait(id, TURN * (u32::from(steps.unsigned_abs()) + 3));
         self.usual_mut(catapult).shooting = Some(Shooting { done: true, ..shooting });
     }

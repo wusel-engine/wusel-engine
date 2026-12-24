@@ -82,7 +82,9 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
-        "first_fog", "open_map",
+        "first_fog",
+        "more_tribes",
+        "open_map",
         "peaceful",
         "economy_match",
         // hides what the others could see
@@ -102,6 +104,7 @@ fn shared_or_personal() {
         "start_time",
         "start_apart",
         "start_secret",
+        "pace",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only

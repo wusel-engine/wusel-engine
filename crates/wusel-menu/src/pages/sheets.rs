@@ -76,10 +76,16 @@ impl Menu {
             match &p.guise.or(p.tribe) {
                 None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
                 Some(t) => {
-                    let game = tag(t.game);
+                    // (at home in one game and by the rules of another: those who play at home are there as well)
+                    let rules = self.t(&format!("game-{}", tag(t.game)));
+                    let text = |key: &str| self.tw(key, &[("game", &rules)]).into();
+                    let item = match t.is_adopted() {
+                        true => Item { note: text("tribe-adopted"), help: text("tribe-adopted-help"), ..item },
+                        false => item,
+                    };
                     let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));
-                    let item = Item { badge: badge(game).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
-                    if self.world.installed(game) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
+                    let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
+                    if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }
         };
