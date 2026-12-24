@@ -307,6 +307,7 @@ impl Menu {
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
             "online" => self.out(Out::Look(true)),
+            "presets" => self.first_preset(),
             "people" => {
                 self.first_map();
                 self.out(Out::Joining(true));
@@ -686,6 +687,9 @@ impl Menu {
             _ => self.on_rest(ui, e, name),
         }
         self.refresh(ui);
+        if name == "search" && matches!(e.what, What::Text(_)) {
+            ui.to_top();
+        }
     }
 
     /// Open the page of this name if it is one: many buttons are just that.

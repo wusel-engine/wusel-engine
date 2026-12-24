@@ -132,6 +132,15 @@ pub struct Shown {
     pub base: usize,
     /// Only those that change something in this game; empty: all.
     pub game: String,
+    /// The lines for all this are on the page. (They take the room of the list.)
+    pub filters: bool,
+}
+
+impl Shown {
+    /// Something other than the usual is chosen in those lines.
+    pub(crate) fn is_filtered(&self) -> bool {
+        self.order > 0 || self.base > 0 || !self.game.is_empty()
+    }
 }
 
 #[derive(Default)]
@@ -391,7 +400,6 @@ impl Menu {
         }
         if !c.compares {
             p = p.with("more", self.small_items("preset-more", vec![self.small("presets", "presets-manage", None), self.small("paste", "preset-paste", None)]));
-            p = p.hint(Action::Details, &self.t("preset-star"));
         }
         p.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
@@ -410,11 +418,6 @@ impl Menu {
             (What::Choose(n), "filter:group") => self.at.preset.shown.group = self.group_at(*n),
             (What::Press, "filter:group") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Press, "paste") => self.out(Out::Paste),
-            (What::More, _) if name.starts_with("preset:") && !self.at.preset.compares => {
-                let id = name[7..].to_string();
-                let on = self.preset_at(&id).is_some_and(|n| !self.world.presets[n].mark.star);
-                self.star(&[id], on);
-            }
             (What::Press, _) if name.starts_with("preset:") => {
                 let Some(n) = self.preset_at(&name[7..]) else { return };
                 if self.at.preset.compares {

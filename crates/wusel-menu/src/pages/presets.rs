@@ -22,7 +22,7 @@ use wusel_input::action::Action;
 use wusel_options::{BUILTIN, clean_group, clean_name, working, working_id};
 use wusel_stats::Changes;
 use wusel_ui::{
-    node::Sign,
+    node::{Sign, id},
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -294,12 +294,21 @@ impl Menu {
         self.show_presets(ui, &first);
     }
 
+    /// The page begins with the one in use, unless somebody looked at another one before.
+    pub(crate) fn first_preset(&mut self) {
+        if self.preset_named(&self.at.presets.list.chosen).is_none()
+            && let Some(p) = self.world.presets.get(self.world.preset)
+        {
+            self.at.presets.list.chosen = format!("preset:{}", p.id);
+        }
+    }
+
     /// The page with this one chosen, whatever was searched for before.
     pub(crate) fn show_presets(&mut self, ui: &mut Ui, id: &str) {
         let l = &mut self.at.presets;
         let seen = l.shown.which != Which::Deleted && self.world.presets.iter().any(|p| p.id == id) && l.list.text.is_empty();
         if !seen || self.world.presets.iter().any(|p| p.id == id && !p.mark.groups.contains(&l.shown.group)) {
-            (l.shown, l.list.text) = (Shown { order: l.shown.order, ..Shown::default() }, String::new());
+            (l.shown, l.list.text) = (Shown { order: l.shown.order, filters: l.shown.filters, ..Shown::default() }, String::new());
         }
         l.list.chosen = format!("preset:{id}");
         l.list.seen.clear();
@@ -563,7 +572,7 @@ impl Menu {
             head.push(self.t("preset-no-difference"));
         }
         let head = plain(&head.join("\n"));
-        if lines.is_empty() { head } else { format!("{head}\n\n{}", lines.join("\n")) }
+        if lines.is_empty() { head } else { format!("{head}\n\n{}", lines.join("\n").trim_start()) }
     }
 
     // ---- the page ----
@@ -592,7 +601,11 @@ impl Menu {
         let s = &self.at.presets.shown;
         let names = |keys: &[&str]| keys.iter().map(|k| self.t(k).into()).collect::<Vec<_>>();
         let line = |id: &str, key: &str, names, at: usize| Entry { changed: at > 0, ..Entry::new(self.id(id), &self.t(key), "", Value::Choice { names, at }) };
-        let mut all = Vec::new();
+        let mut all = Vec::from_iter(self.group_filter(s));
+        // (on a phone all this is behind a button, and nothing has to make room)
+        if !s.filters && !s.is_filtered() && !self.world.can.phone {
+            return all;
+        }
         if s.which != Which::Deleted {
             all.push(Entry { changed: false, ..line("filter:order", "presets-order", names(&["presets-by-name", "presets-by-use", "presets-by-age"]), s.order) });
         }
@@ -600,7 +613,6 @@ impl Menu {
         let (_, tags) = self.preset_games();
         let games = tags.iter().map(|t| if t.is_empty() { self.t("presets-any-game") } else { badge(t).into() }.into()).collect();
         all.push(line("filter:game", "presets-game", games, tags.iter().position(|t| *t == s.game).unwrap_or(0)));
-        all.extend(self.group_filter(s));
         all
     }
 
@@ -619,39 +631,60 @@ impl Menu {
             (go.locked, go.help) = (true, self.t("preset-in-use").into());
         }
         let star = if p.mark.star { "preset-unstar" } else { "preset-star" };
-        let mut act = vec![go, self.small("star", star, Some(Sign::Star)), self.small("copy", "preset-copy", Some(Sign::Plus))];
-        if !p.built_in {
-            act.push(self.small("rename", "rename", None));
-            act.push(self.small("group", "presets-group", None));
+        vec![go, self.small("star", star, Some(Sign::Star)), self.small("share", "preset-share", None), self.small("other", "presets-other", None)]
+    }
+
+    /// What else can be done, in a list of its own: a page with all these buttons has no room for
+    /// anything else.
+    pub(crate) fn other_items(&self) -> Items {
+        let own = self.concerned().first().and_then(|id| self.preset_at(id)).is_some_and(|n| !self.world.presets[n].built_in);
+        let make = |(n, (_, text, sign)): (usize, &(&str, &'static str, Option<Sign>))| {
+            Item { id: self.id(&format!("choice:{n}")), ..self.small("other", text, *sign) }
+        };
+        Items::new("choice", self.other_acts(own).iter().enumerate().map(make).collect())
+    }
+
+    /// Id, text and sign of each.
+    fn other_acts(&self, own: bool) -> Vec<(&'static str, &'static str, Option<Sign>)> {
+        let mut all = Vec::new();
+        if self.at.presets.many.is_some() {
+            all.extend([("star", "presets-star-all", Some(Sign::Star)), ("group", "presets-group", None), ("share", "preset-share", None)]);
+            if self.world.can.folders {
+                all.push(("share-file", "presets-file", None));
+            }
+            return all;
         }
-        act.push(self.small("share", "preset-share", None));
-        act.push(self.small("compare", "preset-compare", None));
-        if !p.built_in {
-            act.push(self.small("delete", "delete", Some(Sign::Cross)));
+        all.push(("copy", "preset-copy", Some(Sign::Plus)));
+        if own {
+            all.extend([("rename", "rename", None), ("group", "presets-group", None)]);
         }
-        act
+        all.push(("compare", "preset-compare", None));
+        if own {
+            all.push(("delete", "delete", Some(Sign::Cross)));
+        }
+        all
+    }
+
+    /// As if there had been a button for it on the page.
+    pub(crate) fn other_chosen(&mut self, ui: &mut Ui, seat: usize, n: usize) {
+        let own = self.concerned().first().and_then(|id| self.preset_at(id)).is_some_and(|n| !self.world.presets[n].built_in);
+        if let Some((what, ..)) = self.other_acts(own).get(n).copied() {
+            let e = Event { seat, page: id("presets"), id: id("other"), index: 0, what: What::Press };
+            self.on_presets(ui, &e, what);
+        }
     }
 
     fn many_actions(&self, many: &BTreeSet<String>) -> Vec<Item> {
-        let marked = many.iter().filter_map(|id| self.preset_at(id)).map(|n| &self.world.presets[n]);
-        let starred = !many.is_empty() && marked.clone().all(|p| p.mark.star);
+        let all = if self.shown_ids().iter().all(|id| many.contains(id)) { "presets-none" } else { "presets-mark-all" };
         let mut act = vec![
             self.main("done", "presets-done", Some(Sign::Check)),
-            self.small("all", if self.shown_ids().iter().all(|id| many.contains(id)) { "presets-none" } else { "presets-mark-all" }, None),
+            self.small("all", all, None),
+            self.small("delete", "delete", Some(Sign::Cross)),
+            self.small("other", "presets-other", None),
         ];
-        let mut rest = vec![
-            self.small("star", if starred { "preset-unstar" } else { "preset-star" }, Some(Sign::Star)),
-            self.small("group", "presets-group", None),
-            self.small("share", "preset-share", None),
-        ];
-        if self.world.can.folders {
-            rest.push(self.small("share-file", "presets-file", None));
-        }
-        rest.push(self.small("delete", "delete", Some(Sign::Cross)));
         if many.is_empty() {
-            rest.iter_mut().for_each(|i| (i.locked, i.help) = (true, self.t("presets-mark-some").into()));
+            act.iter_mut().skip(2).for_each(|i| (i.locked, i.help) = (true, self.t("presets-mark-some").into()));
         }
-        act.append(&mut rest);
         act
     }
 
@@ -685,7 +718,10 @@ impl Menu {
             page = page.with("tabs", Body::Pick(tabs));
         }
         page = page.with("search", self.search("search", &l.list.text, "search"));
-        page = page.with("filter", Body::Options(self.preset_filters().into())).opening("filter:group");
+        let filters = self.preset_filters();
+        if !filters.is_empty() {
+            page = page.with("filter", Body::Options(filters.into())).opening("filter:group");
+        }
         let mut more = Vec::new();
         if !l.undo.ids.is_empty() {
             let n = l.undo.ids.len().to_string();
@@ -693,6 +729,9 @@ impl Menu {
         }
         if !l.compare.is_empty() {
             more.push(self.small("compare-end", "preset-compare-end", None));
+        }
+        if !self.world.can.phone {
+            more.push(self.small("filters", if l.shown.filters || l.shown.is_filtered() { "presets-no-filters" } else { "presets-filters" }, None));
         }
         if l.many.is_none() {
             more.push(self.small("paste", "preset-paste", None));
@@ -740,6 +779,13 @@ impl Menu {
                 return self.restore_presets(ui, undo);
             }
             "compare-end" => return self.at.presets.compare.clear(),
+            "filters" => {
+                let s = &mut self.at.presets.shown;
+                let on = !s.filters && !s.is_filtered();
+                *s = Shown { which: s.which, group: std::mem::take(&mut s.group), filters: on, ..Shown::default() };
+                return;
+            }
+            "other" => return self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("preset-other".into(), e.seat)),
             "several" => return self.at.presets.many = Some(BTreeSet::new()),
             "group-share" | "group-file" => {
                 let ids: Vec<String> = self.world.presets.iter().filter(|p| p.mark.groups.contains(&group)).map(|p| p.id.clone()).collect();

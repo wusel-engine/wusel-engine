@@ -366,7 +366,7 @@ fn sheets() {
         let more: &[&str] = match kind {
             "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
             "saves" | "minds" => &["delete", "copy", "rename"],
-            "presets" => &["rename", "group", "filter:group"],
+            "presets" => &["other", "filter:group"],
             "options" => &["category"],
             _ => &[],
         };

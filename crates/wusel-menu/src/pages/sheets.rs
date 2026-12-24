@@ -147,6 +147,9 @@ impl Menu {
         if cell == "preset-group" {
             return Some((self.t("presets-group"), self.group_items()));
         }
+        if cell == "preset-other" {
+            return Some((self.t("presets-other"), self.other_items()));
+        }
         if !["filter:group", "category"].contains(&cell) {
             return None;
         }
@@ -167,6 +170,7 @@ impl Menu {
     pub(crate) fn chosen(&mut self, ui: &mut Ui, cell: &str, seat: usize, choice: usize) {
         match cell {
             "preset-group" => return self.group_chosen(ui, choice),
+            "preset-other" => return self.other_chosen(ui, seat, choice),
             // as if somebody had gone there with the arrows
             "filter:group" | "category" => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };

@@ -280,18 +280,23 @@ impl Menu {
             });
             let Some((n, s)) = stat else {
                 let value = |v: Option<i32>| v.map_or_else(|| self.t("original"), |v| v.to_string());
-                return Menu::difference(name, &value(of(there)), &value(of(here)));
+                return Some(Menu::difference(name, &value(of(there)), &value(of(here))));
             };
+            // (somebody may have changed it to what it is anyway)
+            if of(there).unwrap_or(s.original) == of(here).unwrap_or(s.original) {
+                return None;
+            }
             let mut title = format!("{}, {}", self.subject_name(n, s), self.field_name(n, s));
             if let Some(t) = tribe.filter(|_| n.tribes.len() > 1) {
                 title = format!("{} ({}), {}", self.subject_name(n, s), self.name_in(n, t), self.field_name(n, s));
             }
             let value = |v: Option<i32>| self.number_text(s, v.unwrap_or(s.original));
-            Menu::difference(&title, &value(of(there)), &value(of(here)))
+            Some(Menu::difference(&title, &value(of(there)), &value(of(here))))
         };
-        let mut lines: Vec<String> = names.iter().take(most.max(1)).map(|n| line(n)).collect();
-        if names.len() > lines.len() {
-            lines.push(format!("… (+{})", names.len() - lines.len()));
+        let most = most.max(1);
+        let mut lines: Vec<String> = names.iter().take(most).filter_map(|n| line(n)).collect();
+        if names.len() > most {
+            lines.push(format!("… (+{})", names.len() - most));
         }
         lines
     }

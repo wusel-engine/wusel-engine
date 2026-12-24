@@ -11,7 +11,7 @@
 //! WuselPreset3-…
 //! ```
 //!
-//! The first line is the name of the group; it and the names may be missing. Versions that do not
+//! The line with `#` is the name of the group; it and the names may be missing. Versions that do not
 //! know collections read the first preset.
 
 use crate::world::*;
@@ -100,6 +100,10 @@ pub(crate) fn from_json(data: Json, options: &[Opt], numbers: &[Numbers]) -> Opt
     let base = all.remove("base");
     let known = base.as_ref().and_then(|b| BUILTIN.iter().position(|x| Some(*x) == b.as_str()));
     out.preset.base = known.unwrap_or(2);
+    if let (Some(base), None) = (&base, known) {
+        out.unknown.push("base".into());
+        all.insert("base".into(), base.clone());
+    }
     let mut values = match all.remove("values") {
         Some(Json::Object(v)) => v,
         // no preset at all
@@ -232,7 +236,8 @@ pub fn presets(text: &str, options: &[Opt], numbers: &[Numbers]) -> Found {
             }
         }
     }
-    let first = text.trim_start_matches(['\u{feff}', '\n', '\r', ' ']).lines().next().unwrap_or("");
-    found.group = first.strip_prefix(GROUP).map(wusel_options::clean_group).unwrap_or_default();
+    // (a chat may have put something before it)
+    let before = text.lines().map(|l| l.trim_start_matches(['\u{feff}', '>', ' '])).take_while(|l| !l.contains("WuselPreset"));
+    found.group = before.filter_map(|l| l.strip_prefix(GROUP)).last().map(wusel_options::clean_group).unwrap_or_default();
     found
 }

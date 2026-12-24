@@ -718,6 +718,23 @@ impl Ui {
         }
     }
 
+    /// The page shows something else now (somebody searches): whatever nobody is in begins at its top.
+    pub fn to_top(&mut self) {
+        let Some(l) = self.layers.iter().rposition(|l| l.sheet.is_none()) else { return };
+        self.ready(l);
+        let layer = &mut self.layers[l];
+        let mut within = Vec::new();
+        for s in layer.memory.here.iter().flatten() {
+            let mut at = layer.tree.find(s.id).unwrap_or(NONE);
+            while at != NONE {
+                within.push(layer.tree.items[at].node.id);
+                at = layer.tree.items[at].window;
+            }
+        }
+        layer.memory.scrolls.iter_mut().filter(|(id, _)| !within.contains(id)).for_each(|(_, s)| *s = Scroll::default());
+        self.stir();
+    }
+
     /// Take away the uppermost sheet, or else leave the page. Returns the
     /// page that is there now.
     pub fn back(&mut self) -> Option<Id> {

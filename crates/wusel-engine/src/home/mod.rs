@@ -341,22 +341,26 @@ impl Home {
 
     fn world() -> World {
         let language = gather::language();
-        let mut world = World {
-            power: gather::power(),
-            first: !settings::first_launch_done(),
-            campaigns: gather::campaigns(language),
-            progress: progress(),
-            numbers: gather::numbers(language),
-            generator: generator::world(Default::default()),
-            last: None,
-            saves: gather::saves(&[]),
-            replays: gather::replays(),
-            minds: minds::all(),
-            recent: bench::recent(),
-            extra: crate::platform::get().main_button(),
-            setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
-            ..Self::settings()
-        };
+        // (somebody may have thousands of presets: nothing else waits for them)
+        let mut world = std::thread::scope(|s| {
+            let settings = s.spawn(Self::settings);
+            World {
+                power: gather::power(),
+                first: !settings::first_launch_done(),
+                campaigns: gather::campaigns(language),
+                progress: progress(),
+                numbers: gather::numbers(language),
+                generator: generator::world(Default::default()),
+                last: None,
+                saves: gather::saves(&[]),
+                replays: gather::replays(),
+                minds: minds::all(),
+                recent: bench::recent(),
+                extra: crate::platform::get().main_button(),
+                setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ..settings.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+            }
+        });
         world.last = gather::last(&world.saves);
         gather::previews(&mut world);
         world.online.account = gather::account();
