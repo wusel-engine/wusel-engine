@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Draws the demo settlement of the Settlers II view with Settlers IV's
-//! pictures, through the real view.
+//! Draws the demo settlement of the Settlers II view with the pictures of
+//! Settlers IV or III, through the real view.
 //!
 //! ```text
-//! look-view OUT.png X,Y [ZOOM] [WIDTHxHEIGHT] [roman|viking|mayan|trojan|dark] [GROUP]
+//! look-view OUT.png X,Y [ZOOM] [WIDTHxHEIGHT] [II|III|IV] [TRIBE] [GROUP]
 //! ```
 //!
-//! X,Y is the node in the middle, counted from the settlement's corner. With a
-//! group (`Buildings`, `Settlers`, ...) only that one comes from Settlers IV.
-//! The games' folders come from `WUSEL_DATA` and `WUSEL_DATA_S2`; the map is
+//! X,Y is the node in the middle, counted from the settlement's corner. TRIBE is
+//! that of all four players (`roman`, `viking`, ...; `roman`, `egyptian`, ... of
+//! Settlers III), else each has the one that fits. With a group (`Buildings`,
+//! `Settlers`, ...) only that one comes from the other game. The games' folders
+//! come from `WUSEL_DATA`, `WUSEL_DATA_S3` and `WUSEL_DATA_S2`; the map is
 //! `WUSEL_MAP` or a small one of the world campaign.
 
 use std::path::Path;
@@ -18,6 +20,8 @@ use wusel_formats_s2::map::Map;
 use wusel_gpu::{Camera, Gpu};
 use wusel_looks::equals::Tribe;
 use wusel_looks::look::{Group, Looks};
+use wusel_formats_s3::contents::People;
+use wusel_looks::s3::S3Look;
 use wusel_looks::s4::S4Look;
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::Player;
@@ -35,23 +39,28 @@ fn pair<T: std::str::FromStr>(text: &str, by: char) -> Option<[T; 2]> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, at, more @ ..] = args.as_slice() else {
-        return Err("usage: look-view OUT.png X,Y [ZOOM] [WxH] [TRIBE] [GROUP]".into());
+        return Err("usage: look-view OUT.png X,Y [ZOOM] [WxH] [II|III|IV] [TRIBE] [GROUP]".into());
     };
     let folder = |name: &str| {
         let list = std::env::var_os(name).unwrap_or_default();
         std::env::split_paths(&list).next().ok_or(format!("{name} is not set"))
     };
-    let (s4, s2) = (folder("WUSEL_DATA")?, folder("WUSEL_DATA_S2")?);
+    let s2 = folder("WUSEL_DATA_S2")?;
     let at: [f32; 2] = pair(at, ',').ok_or("X,Y are not two numbers")?;
-    let (mut zoom, mut size, mut tribe, mut only) = (2.0, [1600, 1000], None, None);
+    let (mut zoom, mut size, mut only) = (2.0, [1600, 1000], None);
+    let (mut game, mut tribe, mut people) = (4, None, None);
     for word in more {
         let named = |t: &Tribe| format!("{t:?}").eq_ignore_ascii_case(word);
+        let called = |p: &People| p.name().eq_ignore_ascii_case(word);
         if let Ok(z) = word.parse() {
             zoom = z;
         } else if let Some(s) = pair(word, 'x') {
             size = s;
-        } else if let Some(t) = Tribe::ALL.into_iter().find(named) {
-            tribe = Some(t);
+        } else if let Some(g) = ["II", "III", "IV"].iter().position(|g| g == word) {
+            game = g + 2;
+        } else if Tribe::ALL.iter().any(named) || People::ALL.iter().any(called) {
+            tribe = tribe.or(Tribe::ALL.into_iter().find(named));
+            people = people.or(People::ALL.iter().copied().find(called));
         } else if let Some(g) = Group::ALL.into_iter().find(|g| format!("{g:?}") == *word) {
             only = Some(g);
         } else {
@@ -61,11 +70,12 @@ fn main() -> Result<()> {
     let map = std::env::var("WUSEL_MAP").unwrap_or("DATA/MAPS4/KARTE05.WLD".into());
     let map = Map::open(&wusel_formats_s2::resolve(&s2, &map))?;
     let landscape = map.landscape()?;
-    let looks: Vec<Box<dyn wusel_looks::look::Look>> = vec![
-        Box::new(S2Look::open(&s2, landscape)?),
-        Box::new(S4Look::open(&s4, landscape, tribe)?),
-    ];
-    let mut looks = Looks::new(looks);
+    let mut looks = Looks::new(vec![Box::new(S2Look::open(&s2, landscape)?)]);
+    match game {
+        3 => _ = looks.add(Box::new(S3Look::open(&folder("WUSEL_DATA_S3")?, landscape, people)?)),
+        4 => _ = looks.add(Box::new(S4Look::open(&folder("WUSEL_DATA")?, landscape, tribe)?)),
+        _ => {}
+    }
     for group in Group::ALL.into_iter().filter(|g| only.is_none_or(|o| o == *g)) {
         looks.prefer(group, 1);
     }

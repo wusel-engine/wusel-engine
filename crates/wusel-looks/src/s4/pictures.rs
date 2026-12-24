@@ -167,25 +167,37 @@ fn load_building(number: u32, shadow: bool) -> Option<Image> {
     picture::crop(&Image { width, height, origin: p.origin, rgba, player: None })
 }
 
+/// One of our own drawings of goods.
+pub fn own_good(what: Drawing) -> Picture {
+    Picture::new(DRAWINGS, what as u32)
+}
+
 /// One of our own drawings or its shadow.
 pub fn drawing(what: Drawing, shadow: bool) -> PictureId {
-    let picture = Picture::new(DRAWINGS, what as u32);
+    let picture = own_good(what);
     if shadow { picture.shadow() } else { picture.id() }
+}
+
+/// One of our own pictures, which need no files.
+pub fn own(id: PictureId) -> Option<Image> {
+    let (picture, shadow) = Picture::from_id(id)?;
+    match picture.set {
+        DRAWINGS => {
+            let what = *Drawing::ALL.get(picture.number as usize)?;
+            picture::crop(&drawn::paint(what, shadow.then_some(SHADOW)))
+        }
+        BUILDINGS => load_building(picture.number, shadow),
+        PEOPLE => load_figure(picture.number, shadow),
+        _ => None,
+    }
 }
 
 /// Decodes a picture. `None` also for pictures without a visible pixel, as
 /// most shadows of smoke are.
 pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     let (picture, shadow) = Picture::from_id(id)?;
-    if picture.set == DRAWINGS {
-        let what = *Drawing::ALL.get(picture.number as usize)?;
-        return picture::crop(&drawn::paint(what, shadow.then_some(SHADOW)));
-    }
-    if picture.set == BUILDINGS {
-        return load_building(picture.number, shadow);
-    }
-    if picture.set == PEOPLE {
-        return load_figure(picture.number, shadow);
+    if picture.set >= PEOPLE {
+        return own(id);
     }
     let set = files.set(picture.set)?;
     let decode = |number: u32, player: usize| {

@@ -29,7 +29,7 @@ pub struct House {
 }
 
 /// Who makes the drink, where, and what it is.
-fn drink(people: People) -> (Building, Settler, Good) {
+pub(crate) fn drink(people: People) -> (Building, Settler, Good) {
     match people {
         People::Roman => (Building::Winegrower, Settler::Winegrower, Good::Wine),
         People::Egyptian => (Building::Brewery, Settler::Brewer, Good::Keg),
@@ -39,7 +39,7 @@ fn drink(people: People) -> (Building, Settler, Good) {
 }
 
 /// The same for what the drink is made of.
-fn crop(people: People) -> (Building, Settler, Good) {
+pub(crate) fn crop(people: People) -> (Building, Settler, Good) {
     match people {
         // (they press the grapes themselves, and beer is made of corn)
         People::Roman | People::Egyptian => (Building::Farm, Settler::Farmer, Good::Crop),

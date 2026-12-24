@@ -8,7 +8,7 @@
 
 mod building;
 pub mod files;
-mod goods;
+pub(crate) mod goods;
 mod ground;
 mod nature;
 pub mod pictures;
@@ -65,12 +65,17 @@ impl S4Look {
         tribe: Option<Tribe>,
     ) -> wusel_formats::Result<Self> {
         let tribes = Nation::ALL.map(|n| tribe.unwrap_or(Tribe::for_nation(n)));
-        Ok(Self { source: Source::open(root, landscape)?, tribes })
+        Ok(Self::of_nations(Source::open(root, landscape)?, tribes))
+    }
+
+    /// `tribes`: for each nation of Settlers II.
+    pub fn of_nations(source: Arc<Source>, tribes: [Tribe; 4]) -> Self {
+        Self { source, tribes }
     }
 
     /// Everybody as one tribe.
     pub fn new(source: Arc<Source>, tribe: Tribe) -> Self {
-        Self { source, tribes: [tribe; 4] }
+        Self::of_nations(source, [tribe; 4])
     }
 
     /// Does what takes a while and is otherwise done for the first picture: for a thread,
