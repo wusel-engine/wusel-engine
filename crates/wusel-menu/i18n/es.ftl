@@ -88,8 +88,10 @@ page-welcome-ok = Vamos allá
 page-manner = ¿Qué interfaz quieres?
 page-manner-old = Las originales
 page-manner-old-desc = Cada juego se ve y se maneja como antes: sus paneles, teclas y reglas, sin añadidos. Solo este menú es nuevo.
+page-manner-old-note = ratón y teclado, como antes
 page-manner-new = La nuestra
 page-manner-new-desc = Mejor para pantallas táctiles y mandos, y para combinar juegos: pueblos, mapas y gráficos de todos. Con correcciones y comodidades; las reglas no cambian.
+page-manner-new-note = táctil, mando, mezclas
 
 # Campaigns
 

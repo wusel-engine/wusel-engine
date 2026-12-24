@@ -87,8 +87,10 @@ page-welcome-ok = Los geht's
 page-manner = Welche Oberfläche möchtest du?
 page-manner-old = Die originalen
 page-manner-old-desc = Jedes Spiel sieht aus und spielt sich wie früher: eigene Leisten, Tasten und Regeln, nichts dazu. Nur dieses Menü ist neu.
+page-manner-old-note = Maus und Tastatur, wie früher
 page-manner-new = Unsere
 page-manner-new-desc = Besser für Touchscreen und Controller und um Spiele zu kombinieren: Völker, Karten und Grafik von allen. Mit behobenen Fehlern und Erleichterungen; die Regeln bleiben.
+page-manner-new-note = Touch, Controller, Mischen
 
 # Campaigns
 
