@@ -758,6 +758,14 @@ enum Midway {
     IntoTower,
 }
 
+/// An open cell on the same land, at least `far` cells from both.
+fn open_away(g: &Game, a: Pos, b: Pos, far: i32) -> Pos {
+    let sector = g.tiling().sector(&g.world, a);
+    let around = Spiral::get().up_to(60).iter().map(|e| a.offset(e.dx as i32, e.dy as i32));
+    let free = |c: Pos| g.world.inside(c) && g.world.free(c) && g.tiling().sector(&g.world, c) == sector;
+    around.filter(|&c| c.dist(a) >= far && c.dist(b) >= far).find(|&c| free(c)).expect("an open cell far away")
+}
+
 /// The damage of the blow in which a swordsman gets this order, and how far he has gone 60
 /// ticks after it.
 fn blow(counts: bool, order: Midway) -> Option<(i32, i32)> {
@@ -769,10 +777,10 @@ fn blow(counts: bool, order: Midway) -> Option<(i32, i32)> {
     let enemy = spawn(&mut g, 2, 31, a.offset(3, 0));
     g.mil.units.get_mut(&enemy).unwrap().frozen_until = 10_000;
     g.entities.get_mut(enemy).unwrap().health = 10_000;
-    let far = open_cell(&g, a.offset(-14, 0));
+    let far = open_away(&g, a, a, 14);
     let go = |to, flags| Command::MoveUnits { player: 1, ids: vec![sword], to, flags };
     // he is on his way past the enemy, so there is something to add a place to
-    let past = open_cell(&g, a.offset(12, 0));
+    let past = open_away(&g, a, far, 12);
     g.step(&[(1, go(past, 0))]);
     let busy = |g: &Game| g.unit(sword).unwrap().attack_until;
     run_until(&mut g, 300, |g| busy(g) > g.tick + 3).expect("he strikes");
@@ -835,7 +843,7 @@ fn an_order_in_the_middle_of_healing() {
         assert!(u.attack_heal);
         let (until, charges) = (u.attack_until, u.heal_charges);
         let before = g.entities.get(friend).unwrap().health;
-        let far = open_cell(&g, a.offset(-14, 0));
+        let far = open_away(&g, a, a, 14);
         g.step(&[(1, Command::MoveUnits { player: 1, ids: vec![medic], to: far, flags: 0 })]);
         while g.tick <= until {
             g.step(&[]);

@@ -3,7 +3,7 @@
 //! handed out as map storage piles, so each chain runs quickly.
 
 use wusel_formats::{install, map::MapFile};
-use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, JobRun, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::grid::{Pos, Spiral};
 use std::sync::{Arc, OnceLock};
@@ -1273,26 +1273,41 @@ fn stopping_a_house_locks_no_pile() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
     let mill = place(&mut g, 1, "SAWMILL");
     give(&mut g, 1, gd("LOG"), 24);
-    let promised = |g: &Game| -> (u32, u32) {
+    let piles = g.entities.building(mill).unwrap().piles.clone();
+    // who is on the way to it: with a log already, or still to fetch one
+    let on_the_way = |g: &Game| -> Vec<bool> {
         (g.entities.iter())
-            .filter(|e| e.alive && e.owner == 1)
+            .filter(|e| e.alive)
             .filter_map(|e| match &e.kind {
-                Kind::Pile(p) if p.good == gd("LOG") => Some((u32::from(p.leaving), u32::from(p.coming))),
+                Kind::Settler(s) => match &s.activity {
+                    Activity::Job(run) if piles.contains(&run.dest) => Some(s.carrying != 0),
+                    _ => None,
+                },
                 _ => None,
             })
-            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+            .collect()
     };
-    for t in 0..2000 {
-        // one who has not fetched it yet, and one who has
-        if t > 0 && promised(&g).0 > 0 && promised(&g).1 > promised(&g).0 {
-            break;
-        }
-        assert!(t < 1999, "nobody is on his way");
-        run(&mut g, 1);
-    }
+    run_until(&mut g, 2000, |g| [true, false].iter().all(|x| on_the_way(g).contains(x))).expect("carriers");
     cmd(&mut g, Command::SetWorking { id: mill, on: false });
     run(&mut g, 1500);
-    assert_eq!(promised(&g), (0, 0), "{}", describe(&g, mill));
+    let left: Vec<_> = piles.iter().filter_map(|&p| g.entities.pile(p)).map(|p| (p.leaving, p.coming)).collect();
+    assert!(left.iter().all(|&p| p == (0, 0)), "{left:?}, {}", describe(&g, mill));
+    // the piles of the others wait for no more than what somebody brings or fetches
+    for e in g.entities.iter().filter(|e| e.alive) {
+        let Kind::Pile(p) = &e.kind else { continue };
+        if p.good != gd("LOG") {
+            continue;
+        }
+        let runs = |of: fn(&JobRun) -> Id| {
+            let on_the_way = g.entities.iter().filter(|c| c.alive).filter(|c| match &c.kind {
+                Kind::Settler(s) => matches!(&s.activity, Activity::Job(run) if of(run) == e.id),
+                _ => false,
+            });
+            on_the_way.count()
+        };
+        assert!(usize::from(p.coming) <= runs(|r| r.dest), "{p:?} at {:?}", e.pos);
+        assert!(usize::from(p.leaving) <= runs(|r| r.source), "{p:?} at {:?}", e.pos);
+    }
     assert!(g.requests[gd("LOG") as usize].iter().all(|&b| b != mill));
     // somebody else gets all of it, also what lies in the stopped house
     let before = produced(&g, 1, gd("BOARD"));

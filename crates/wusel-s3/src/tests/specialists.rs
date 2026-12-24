@@ -359,13 +359,14 @@ fn miners_like_their_favourite_food() {
 #[test]
 fn a_theft_at_the_own_border() {
     let (mut s, _) = two_villages();
-    let (x, id) = s
+    let (x, id, home) = s
         .with(|w| {
             let y = 45;
             let x = (50..114).find(|&x| w.owner(at(x, y)) == Some(1)).expect("a border");
             goods(w, at(x + 2, y), Good::Gold, 1);
             let own = (50..x).rev().find(|&x| w.owner(at(x, y)) == Some(0)).unwrap();
-            (x, people(w, 0, MovableKind::Thief, 1, at(own - 6, y))[0])
+            let id = people(w, 0, MovableKind::Thief, 1, at(own - 6, y))[0];
+            (x, id, w.s.movables.get(id).unwrap().pos)
         })
         .unwrap();
     s.apply(0, &work(&[id], at(x + 2, 45))).unwrap();
@@ -378,10 +379,30 @@ fn a_theft_at_the_own_border() {
         })
         .unwrap()
     };
+    // he carries it over the border to where he was when he was sent, and lets go of it at once
     let [(place, Some(0))] = lies(&mut s)[..] else { panic!("{:?}", lies(&mut s)) };
-    // at the border, not carried farther
-    let foreign = s.with(|w| crate::geo::rings(place, 0, 3).any(|p| w.owner(p) != Some(0)));
-    assert_eq!(foreign, Some(true), "{place:?}");
+    assert!(place.distance(home) <= 2, "{place:?}, sent from {home:?}");
     go_on(&mut s, 60);
     assert_eq!(lies(&mut s), [(place, Some(0))]);
+}
+
+/// Another order on the way home: the loot goes where he goes, and is free there.
+#[test]
+fn a_thief_carries_his_loot_where_he_is_sent() {
+    let (mut s, _) = two_villages();
+    let (loot, id, goal) = s
+        .with(|w| {
+            let x = (50..114).find(|&x| w.owner(at(x, 45)) == Some(1)).expect("a border");
+            let own = (50..x).rev().find(|&x| w.owner(at(x, 45)) == Some(0)).unwrap();
+            goods(w, at(x + 2, 45), Good::Gold, 1);
+            let id = people(w, 0, MovableKind::Thief, 1, at(own - 3, 45))[0];
+            (at(x + 2, 45), id, at(own - 10, 45))
+        })
+        .unwrap();
+    s.apply(0, &work(&[id], loot)).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries == Some(Good::Gold)));
+    s.apply(0, &work(&[id], goal)).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries.is_none()));
+    let place = s.movables.get(id).unwrap().pos;
+    assert!(place.distance(goal) <= 2, "{place:?}, sent to {goal:?}");
 }

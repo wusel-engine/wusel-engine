@@ -662,8 +662,8 @@ impl Game {
         }
         let port = |id: Id| self.entities.building(id).is_some_and(|x| is_port(x.btype));
         let ships = port(b) && port(target);
-        // (the original's wait for those too who bring something: with enough of them one
-        // direction stands still for ever)
+        // (the original's wait for those too who bring something: while they come, one
+        // direction stands still, and two full places wait for each other for ever)
         let both = self.tweaks.trade_both_ways;
         let busy = self.trips().iter().any(|t| {
             (t.by == Bearer::Ship) == ships

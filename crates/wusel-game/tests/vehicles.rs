@@ -1266,13 +1266,13 @@ fn two_ponds() -> Option<Ponds> {
     Some(Ponds { g, ports, canal })
 }
 
-/// Stones in all piles and on all ships.
-fn stones(g: &Game) -> u32 {
+/// How much of `good` there is in all piles and on all ships.
+fn all_of(g: &Game, good: u8) -> u32 {
     (g.entities.iter())
         .filter(|e| e.alive)
         .map(|e| match &e.kind {
-            Kind::Pile(p) if p.good == gd("STONE") => u32::from(p.amount),
-            Kind::Vehicle(v) => v.goods.iter().filter(|x| x.0 == gd("STONE")).map(|x| u32::from(x.1)).sum(),
+            Kind::Pile(p) if p.good == good => u32::from(p.amount),
+            Kind::Vehicle(v) => v.goods.iter().filter(|x| x.0 == good).map(|x| u32::from(x.1)).sum(),
             _ => 0,
         })
         .sum()
@@ -1310,16 +1310,17 @@ fn a_port_that_ships_no_longer_reach() {
     use wusel_game::vehicle::Order;
     let Some(Ponds { mut g, ports: [a, b], canal }) = two_ponds() else { return };
     flood(&mut g, &canal, true);
-    let stone = gd("STONE");
+    // (of these there are none on the map: nobody brings more of them)
+    let bars = gd("GOLDBAR");
+    assert_eq!(all_of(&g, bars), 0);
     let dock = g.dock_of(a).unwrap();
     let ship = g.add_vehicle(1, vt::TRANSPORT, dock, 0).expect("a ship");
     cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
-    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: stone, count: ALWAYS });
-    // (nobody carries anything there: what is to leave simply lies there)
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: bars, count: ALWAYS });
     let store = |g: &mut Game| {
         let slot = g.entities.building(a).unwrap().piles.iter().copied().find(|&p| g.entities.pile(p).is_some_and(|s| s.good == 0));
         let s = g.entities.pile_mut(slot.expect("a free slot")).unwrap();
-        (s.good, s.amount) = (stone, 8);
+        (s.good, s.amount) = (bars, 8);
     };
     store(&mut g);
     store(&mut g);
@@ -1327,26 +1328,26 @@ fn a_port_that_ships_no_longer_reach() {
         Order::Trade(r) => Some(r.phase),
         _ => None,
     };
-    run_until(&mut g, 4000, |g| phase(g) == Some(leg::TO_TARGET)).expect("it leaves with the stones");
-    let all = stones(&g);
-    assert!(all >= 16 && !vehicle(&g, ship).goods.is_empty());
+    run_until(&mut g, 4000, |g| phase(g) == Some(leg::TO_TARGET)).expect("it leaves with the gold");
+    let all = all_of(&g, bars);
+    assert!(all == 16 && !vehicle(&g, ship).goods.is_empty());
     run(&mut g, 30);
     // the canal silts up before the ship is there
     let at = g.entities.get(ship).unwrap().pos;
     assert!(canal.iter().all(|c| c.dist(at) > 0), "still in the pond, {at:?}");
     flood(&mut g, &canal, false);
     run_until(&mut g, 6000, |g| vehicle(g, ship).goods.is_empty()).expect("it unloads somewhere");
-    assert_eq!((lying(&g, a, stone), stones(&g)), (16, all), "at home");
+    assert_eq!((lying(&g, a, bars), all_of(&g, bars)), (16, all), "at home");
     // new ones wait: nobody sets out with them again and again
     store(&mut g);
     for _ in 0..4000 {
         g.step(&[]);
         assert!(vehicle(&g, ship).goods.is_empty(), "nothing is loaded for a port nobody reaches");
     }
-    assert_eq!((g.trade_target(a), lying(&g, a, stone), stones(&g)), (b, 24, all + 8));
+    assert_eq!((g.trade_target(a), lying(&g, a, bars), all_of(&g, bars)), (b, 24, all + 8));
     // and leave when there is a way again
     flood(&mut g, &canal, true);
-    run_until(&mut g, 12_000, |g| lying(g, b, stone) >= 8).expect("there they are");
+    run_until(&mut g, 12_000, |g| lying(g, b, bars) >= 8).expect("there they are");
 }
 
 /// Two market places that send to each other without end, with so many donkeys: how often
@@ -1393,6 +1394,10 @@ fn two_market_places_send_to_each_other() {
     for donkeys in [1, 6] {
         let (Some(original), Some(both)) = (both_ways(false, donkeys, goods), both_ways(true, donkeys, goods)) else { return };
         eprintln!("{donkeys} donkeys, came to A and B: original {original:?}, both ways {both:?}");
+        // a single donkey only ever serves one direction for a long time there
+        if donkeys == 1 {
+            assert!(original.iter().all(|h| h[0].min(h[1]) * 5 < h[0].max(h[1])), "as in the original: {original:?}");
+        }
         for half in both {
             assert!(half.iter().all(|&n| n > 0), "{donkeys} donkeys: {both:?}");
             assert!(half[0] * 3 >= half[1] && half[1] * 3 >= half[0], "about as many: {both:?}");
@@ -1406,6 +1411,7 @@ fn full_market_places_do_not_block_each_other() {
     let goods: [&[&str]; 2] = [&["BOARD", "LOG", "COAL"], &["STONE", "IRONORE", "GOLDORE"]];
     let (Some(original), Some(both)) = (both_ways(false, 6, goods), both_ways(true, 6, goods)) else { return };
     eprintln!("three goods each, came to A and B: original {original:?}, both ways {both:?}");
+    assert_eq!(original, [[0; 2]; 2], "as in the original, both wait for ever");
     for half in both {
         assert!(half.iter().all(|&n| n > 0), "{both:?}");
     }

@@ -556,7 +556,8 @@ fn unknown_kinds_of_land_are_grass() {
         match n / 256 {
             0 => tile.landscape = n as u8,
             1 => tile.object = n as u8,
-            2 => tile.owner = Some(n as u8),
+            // (255 is how the file says nobody)
+            2 => tile.owner = (n as u8 != 255).then_some(n as u8),
             _ => (tile.resource, tile.resource_amount) = (n as u8 >> 4, n as u8 & 15),
         }
     }
