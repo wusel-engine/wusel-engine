@@ -282,36 +282,40 @@ fn no_spells_against_others() {
 fn thieves_and_saboteurs_have_no_work() {
     let work = |agreed: Agreed| -> Option<(bool, bool)> {
         let mut g = game(ISSOS, agreed)?;
-        let house = towers_of(&g, 2)[0];
-        let at = pos(&g, house);
-        // (nobody chases them away)
-        clear_units_near(&mut g, at, 60);
-        let field = open_cell(&g, at.offset(0, 8));
-        // everything around is theirs, with the goods that lie there
-        for c in near(at, 40) {
-            if g.world.inside(c) {
-                let i = g.world.idx(c);
-                g.world.owner[i] = 2;
-            }
-        }
-        g.create_pile(open_cell(&g, field.offset(4, 0)), 1, 8, PileRole::Anywhere, 0);
-        let thieves: Vec<Id> = (0..4).map(|_| spawn(&mut g, 1, 48, field)).collect();
-        let others: Vec<Id> = (0..4).map(|_| spawn(&mut g, 1, 46, field)).collect();
+        let sector = |g: &Game, c: Pos| g.tiling().sector(&g.world, c);
+        // a pile of theirs, and the nearest place of ours a thief can come from
+        let pile = near(g.players[1].start, 30).find(|&c| {
+            let there = g.world.inside(c).then(|| g.entities.pile(g.world.pile[g.world.idx(c)])).flatten();
+            there.is_some_and(|p| p.available() > 0 && p.role != PileRole::Site) && g.world.owner_at(c) == 2
+        });
+        let pile = pile.expect("a pile of theirs");
+        let home = near(pile, 70).find(|&c| g.world.inside(c) && g.world.owner_at(c) == 1 && g.world.free(c) && sector(&g, c) == sector(&g, pile));
+        let home = home.expect("a way from home");
+        let hut = near(g.players[1].start, 40).find(|&c| g.world.inside(c) && g.check_build(2, 1, c).is_some()).expect("a site");
+        let hut = g.place_finished_building(2, 1, hut).unwrap();
+        let at = pos(&g, hut);
+        let mut send = |stype: u16, from: Pos| {
+            let c = g.free_cell_near(from).unwrap();
+            g.spawn_settler(1, stype, c).unwrap()
+        };
+        let (thief, saboteur) = (send(48, home), send(46, at.offset(0, 4)));
         let before = health(&g);
-        g.step(&[(1, Command::MoveSpecialists { player: 1, ids: thieves.clone(), to: field }), (1, Command::MoveSpecialists { player: 1, ids: others, to: at })]);
+        let order = |id: Id, to: Pos| (1, Command::MoveSpecialists { player: 1, ids: vec![id], to });
+        g.step(&[order(thief, pile), order(saboteur, at)]);
         let (mut stolen, mut broken) = (false, false);
-        for _ in 0..1600 {
+        for _ in 0..6000 {
             g.step(&[]);
-            stolen |= thieves.iter().any(|&t| g.entities.settler(t).is_some_and(|s| s.carrying != 0));
-            broken |= hurt(&before, &g, &[house]);
+            stolen |= g.entities.settler(thief).is_some_and(|s| s.carrying != 0);
+            broken |= hurt(&before, &g, &[hut]);
+            if stolen && broken {
+                break;
+            }
         }
         Some((stolen, broken))
     };
-    let Some(peace) = work(PEACE) else { return };
+    let Some(peace) = work(Agreed { peace: 10, ..PEACE }) else { return };
     assert_eq!(peace, (false, false));
-    let war = work(Agreed::default()).unwrap();
-    eprintln!("without peace: stolen {}, broken {}", war.0, war.1);
-    assert!(war.0, "at war they steal");
+    assert_eq!(work(Agreed::default()), Some((true, true)), "at war they do");
 }
 
 /// Saved and loaded in the middle, everything goes on as it would have.
@@ -451,7 +455,8 @@ fn mined(mines: u8, ore: u8) -> Option<(u32, u32, u32)> {
     assert_eq!(kind, 1, "coal");
     let left = |g: &Game| -> u32 { near(at, 9).map(|c| u32::from(g.world.resource[g.world.idx(c)] & 15)).sum() };
     let before = left(&g);
-    let (mut found, mut shifts, mut last) = (0, 0, 0);
+    // (the first miners do not need a meal)
+    let (mut found, mut shifts, mut last) = (0, 0, g.entities.building(mine).unwrap().credits);
     let piles = g.entities.building(mine).unwrap().piles.clone();
     for _ in 0..12_000 {
         for &p in &piles {
