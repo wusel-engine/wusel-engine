@@ -70,8 +70,10 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
         GameId::S3 => Game::S3,
         GameId::S4 => Game::S4,
     };
+    // (more than the generator makes is the same land several times)
+    let made = (0..).map(|n| size.div_ceil(1 << n)).find(|s| *s <= 1024).unwrap();
     let mut recipe = Recipe::new(of, "quiet otter 7");
-    recipe.set("size", i32::from(size)).unwrap();
+    recipe.set("size", i32::from(made)).unwrap();
     recipe.set("style", "continent").unwrap();
     let map = wusel_mapgen::generate(&recipe).unwrap();
     let bytes = wusel_map::formats::for_playing(&map.doc).unwrap();
@@ -80,7 +82,7 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
     std::fs::write(&path, bytes).unwrap();
     let map = MapData::open(game, &path);
     let _ = std::fs::remove_file(&path);
-    Some(map.unwrap())
+    Some(if made < size { repeated(map.unwrap(), size) } else { map.unwrap() })
 }
 
 /// `players` computer players of `game` on large land; `None` if the game is not installed.
