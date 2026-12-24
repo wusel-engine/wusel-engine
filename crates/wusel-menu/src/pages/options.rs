@@ -167,6 +167,9 @@ impl Menu {
         }
         if o.presets.is_none() {
             self.world.options[n].value = value;
+            if key == "guests" {
+                self.guests_changed();
+            }
             return self.out(Out::Set { key: key.into(), value });
         }
         let Some(p) = self.own_preset(ui) else { return };
@@ -175,6 +178,14 @@ impl Menu {
         // (whoever pulls a slider comes past the usual value)
         if !matches!(self.world.options[n].kind, OptKind::Amount { .. }) {
             self.tidy_preset();
+        }
+    }
+
+    /// Somebody did something to the line of this option.
+    pub(crate) fn turn_option(&mut self, ui: &mut Ui, key: &str, what: &What) {
+        let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, what));
+        if let Some(v) = value {
+            self.set_option(ui, key, v);
         }
     }
 
@@ -197,6 +208,9 @@ impl Menu {
     /// all games, if somebody has asked for them.
     pub(crate) fn option_game(&self) -> &str {
         let w = &self.world;
+        if let Some(g) = w.alone() {
+            return tag(g);
+        }
         if let Some(g) = &self.at.options.game {
             return g;
         }
@@ -205,8 +219,16 @@ impl Menu {
         w.over.map(tag).or_else(last).or_else(newest).unwrap_or("")
     }
 
+    /// The one game this menu is about; empty: all.
+    fn only_game(&self) -> &'static str {
+        self.world.alone().map_or("", tag)
+    }
+
     /// The games that have options of their own here, the empty one for all of them first.
     fn option_games(&self) -> Vec<&'static str> {
+        if let Some(g) = self.world.alone() {
+            return vec![tag(g)];
+        }
         let own = |t: &&str| self.world.installed(t) && self.world.options.iter().any(|o| o.games.iter().any(|g| tag(*g) == *t));
         std::iter::once("").chain(TAGS.into_iter().filter(own)).collect()
     }
@@ -301,7 +323,7 @@ impl Menu {
         let text = &self.at.options.text;
         let hit = |x: &&Opt| Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &self.theirs(&x.category)]);
         let game = self.option_game();
-        let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(hit).partition(|x| self.fits_game(x, game));
+        let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(|x| self.fits_game(x, self.only_game())).filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
         all.extend(self.by_games(there.into_iter(), |x, games| format!("{} ({games})", self.theirs(&x.category))));
         all
@@ -313,14 +335,15 @@ impl Menu {
         let base = self.t(&format!("preset-{}", wusel_options::BUILTIN[p.base.min(2)]));
         let usual = |o: &Opt| o.presets.map(|all| all[p.base.min(2)]);
         let fixed = self.world.preset_fixed.is_some();
-        let changed = self.world.options.iter().filter(|o| usual(o).is_some_and(|v| v != p.value(o)));
+        let changed = self.world.options.iter().filter(|o| self.fits_game(o, self.only_game()) && usual(o).is_some_and(|v| v != p.value(o)));
         let mut all = self.under_heads(changed, |o, of| {
             let before = self.value_name(o, usual(o).unwrap_or(0));
             let name = self.tw("option-before", &[("base", &base), ("value", &before)]);
             let back = Entry::new(self.id(&format!("undo:{}", o.key)), &name, &self.option_help(o, self.option_value(o)), Value::Press(self.t("option-back").into()));
             of.push(Entry { off: fixed || o.off.is_some(), ..back });
         });
-        let numbers = self.world.numbers.iter().filter_map(|n| Some((n, p.numbers.get(&n.tag)?.0.len())));
+        let of_this = |tag: &str| self.only_game().is_empty() || tag == self.only_game();
+        let numbers = self.world.numbers.iter().filter(|n| of_this(&n.tag)).filter_map(|n| Some((n, p.numbers.get(&n.tag)?.0.len())));
         let mut numbers = numbers.peekable();
         if numbers.peek().is_some() {
             all.push(self.head("numbers", &self.t("numbers")));
@@ -337,6 +360,7 @@ impl Menu {
         let have = self.world.have();
         let here = |o: &&Opt| match self.world.over {
             Some(g) => self.fits_game(o, tag(g)),
+            None if self.world.alone().is_some() => self.fits_game(o, self.only_game()),
             None => o.games.is_empty() || have.is_empty() || o.games.iter().any(|g| have.contains(g)),
         };
         let (mut all, mut preset) = (Vec::new(), self.preset_entries());
@@ -504,11 +528,7 @@ impl Menu {
                 self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat));
             }
             (w, _) if name.starts_with("opt:") => {
-                let key = &name[4..];
-                let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, w));
-                if let Some(v) = value {
-                    self.set_option(ui, key, v);
-                }
+                self.turn_option(ui, &name[4..], w);
             }
             _ => _ = self.follow(ui, e, name),
         }

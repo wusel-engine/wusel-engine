@@ -450,7 +450,8 @@ impl Menu {
             let dark = (game == GameId::S4).then_some(DARK_TRIBE);
             game.all_tribes().map(move |number| Tribe { game, number }).chain(dark)
         };
-        GameId::ALL.into_iter().filter(|g| self.world.installed(tag(*g))).flat_map(of).collect()
+        // (the menu of one original game has only its own)
+        GameId::ALL.into_iter().filter(|g| self.world.installed(tag(*g)) && self.shows(*g)).flat_map(of).collect()
     }
 
     fn chain_tribe(&self) -> Option<Tribe> {

@@ -1,38 +1,16 @@
 # Textes de l'interface d'Wusel Engine (fr) : catalogue français. Mêmes clés dans
 # chaque fichier (tests de tr.rs). Les textes du jeu viennent de l'installation
 # du joueur ; ceci ne contient que nos propres mots.
-
 ## Menu principal
 
 menu-back = Retour
-menu-start = Démarrer
-menu-host-game = Créer une partie
-menu-friends = Amis
-menu-replays = Replays
 menu-choose-map = Choisir une carte
-menu-choose-map-host = Choisir une carte à héberger
 menu-loading = Chargement…
 leaving-match = Retour au menu…
-maps-mod = Mod { $title } : { $name }
-maps-random = Carte aléatoire, { $players } joueurs, { $size }x{ $size } ({ $key })
-maps-resume = Reprendre la partie sauvegardée : { $name }
 
 ## Multiplayer: join screen and hosting
 
-mp-join-help = Choisis une partie ouverte, saisis un code de salon, crée une partie ou joue en classé
-mp-join-help-vanilla = Choisis une partie ouverte, saisis un code de salon ou crée une partie
-mp-open-games = Parties ouvertes
-mp-unreachable = Le service de jeu est inaccessible
-mp-looking = Recherche de parties…
-mp-no-games = Aucune partie ouverte pour l'instant — crées-en une
-mp-room-friends = amis uniquement
-mp-room-mods = mods
-mp-room-version = version { $version }
-mp-room-code = Code du salon :
-mp-join = Rejoindre
 mp-joining = Connexion à la partie…
-mp-joined = Connecté — en attente du lancement par l'hôte
-mp-pick-game = Choisis une partie dans la liste ou saisis un code à 6 caractères
 mp-other-version = Cette partie utilise Wusel Engine { $version } (tu as { $mine })
 release-fetching = Téléchargement de la version { $version }…
 release-starting = La version { $version } démarre
@@ -47,84 +25,22 @@ release-did-not-start = La version { $version } n’a pas démarré ou s’est a
 replay-other-release = Seule la version { $version } peut montrer cet enregistrement
 replay-still-here = Tu joues encore cette partie. Tu pourras regarder son enregistrement quand elle sera finie.
 replay-was-watched = Tu as regardé l'enregistrement de cette partie et tu sais tout d'elle : tu ne peux plus y revenir.
-mp-host-public = Hôte : public
-mp-host-friends = Hôte : amis
-mp-host-private = Hôte : privé
-mp-host-public-help = Les parties créées sont listées : tout le monde peut les rejoindre
-mp-host-friends-help = Les parties créées ne sont listées que pour tes amis : ils les rejoignent sans code
-mp-host-private-help = Les parties créées sont privées : les joueurs les rejoignent avec le code
-mp-wait-public = En attente de joueurs — la partie est dans la liste publique
-mp-wait-friends = En attente de joueurs — tes amis voient la partie dans leur liste
-mp-wait-code = En attente de joueurs — donne-leur le code du salon
-mp-connecting = Connexion…
-mp-could-not-start = Démarrage impossible : { $error }
 mp-full = Cette partie est complète.
 mp-kicked = Expulsé : { $reason }
-mp-ranked = Classé 1v1
-mp-leave-queue = Quitter la file
-mp-ranked-looking = Classé 1v1 : recherche d'un adversaire…
-mp-ranked-waiting = Classé 1v1 : recherche d'un adversaire… ({ $count } dans la file)
-mp-ranked-found = Classé 1v1 : adversaire trouvé, démarrage…
-mp-ranked-leaving = Sortie de la file classée…
-mp-leave = Quitter
-mp-start-game = Lancer la partie
 
 ## Lobby
 
-lobby-title-code = { $map } — code du salon { $code }
-lobby-title-opening = { $map } — ouverture du salon…
-lobby-open = — libre —
-lobby-open-host = — libre — (clic : ordinateur)
-lobby-set-by-map = , fixé par la carte
 lobby-team = Équipe { $team }
-lobby-resources = Ressources de départ : { $amount }
-lobby-res-few = peu
-lobby-res-medium = moyennes
-lobby-res-many = beaucoup
-lobby-archon-on = Peuples partagés : oui (clic)
-lobby-archon-off = Peuples partagés : non (clic)
-lobby-coop-campaign = Campagne coop : un peuple ensemble
-lobby-difficulty = Difficulté : { $level }
-lobby-diff-easy = facile
-lobby-diff-hard = difficile
 lobby-missing-files = Il manque à { $name } les fichiers de { $game }
 lobby-other-release = { $name } a la version { $version }, dont les règles sont différentes
 lobby-wants-rules = Cette partie a des règles fixées, et celles de ta version sont différentes
-split-off = Écran : un joueur
-split-n = Écran partagé : { $n } joueurs
-split-shared = Joueurs : un peuple ensemble
-split-own = Joueurs : peuples séparés
 
 ## Friends
 
-friends-title = Amis
-friends-help = Tes amis : rejoins leurs parties, réponds aux demandes, ajoute des amis par nom ou code ami
-friends-your-code = Ton code ami : { $code }
-friends-loading = Chargement de tes amis…
 friends-none = Pas encore d'amis — ajoutes-en un ci-dessous
-friends-row-incoming = { $name } veut devenir ton ami
-friends-row-outgoing = { $name } — demande envoyée
-friends-in-game = en partie : { $map } ({ $players }/{ $max })
-friends-playing-game = joue à Wusel Engine
-friends-playing-other = joue à { $game }
-friends-online = en ligne
-friends-offline = hors ligne
-friends-add-label = Ajouter un ami (nom ou code ami) :
-friends-add = Ajouter
-friends-accept = Accepter
-friends-decline = Refuser
-friends-withdraw = Annuler
-friends-remove = Retirer
-friends-join = Rejoindre
-friends-type-name = Saisis d'abord un nom ou un code ami
-friends-working = Un instant…
 
 ## Replays
 
-replays-title = Replays
-replays-help = Tes dernières parties. Choisis-en une pour la regarder (le double-clic marche aussi)
-replays-none = Pas encore de replay : chaque partie jouée est enregistrée
-replays-watch = Regarder
 replay-status = Replay · { $map } · { $time } / { $length } · { $state }
 replay-paused = en pause
 replay-ended = terminé
@@ -179,28 +95,12 @@ nodata-exe-body =
     (il n'est pas exécuté). Copie-le depuis le dossier du jeu (Gold Edition : Exe/S4_Main.exe)
     dans ce dossier.
 
-
-
-
 ## Single-player menus (spmenu.rs)
 
 sp-player = Joueur
-sp-ai-player = Joueur IA
 sp-ai-slot = (IA) { $name }
-sp-default-game-name = Partie de joueur
-sp-cloud-save = { $title } (en ligne)
-sp-no-slots = Cette carte n'a pas de place de joueur
-sp-map-missing = { $map }.map introuvable
-sp-file-missing = { $file } introuvable
 sp-on = Oui
 sp-off = Non
-sp-opt-language = Langue
-sp-opt-autosave = Sauvegarde auto
-sp-minutes = { $count } min
-sp-continue = Clique pour continuer
-sp-continue-next = Clique pour continuer avec la mission suivante
-
-
 
 ## Game end (game_flow.rs)
 
@@ -300,14 +200,7 @@ resume-host = Héberger en ligne
 resume-cancel = Retour
 watch-status = Spectateur · { $map } · { $time } · { $view }
 watch-ended = la partie est terminée
-mp-watch = Regarder
-mp-watching = Connexion en spectateur…
 achievement-unlocked = Succès : { $name }
-mp-join-help-lan = Choisis une partie sur ton réseau, saisis l'adresse de l'hôte (nom ou IP, éventuellement :port) ou crée une partie
-mp-pick-game-lan = Choisis une partie dans la liste ou saisis l'adresse de l'hôte
-mp-address = Adresse de l'hôte :
-lobby-title-address = { $map } — les autres rejoignent avec { $address }
-mp-wait-address = En attente de joueurs — ils trouvent ta partie sur le réseau ou rejoignent avec ton adresse
 whatsnew-title = Nouveautés de Wusel Engine { $version }
 whatsnew-version = Version { $version } :
 whatsnew-more = … et plus dans les notes de version
@@ -368,13 +261,20 @@ save-months = janv févr mars avr mai juin juil août sept oct nov déc
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }/{ $month }/{ $year }
 opt-menu = Menu principal
-opt-menu-desc = Le menu de tous les jeux, dans l'un de plusieurs styles, ou le menu original de The Settlers IV. Avec le menu original, seul The Settlers IV peut être lancé.
+opt-menu-desc = Un menu pour tous les jeux, dans l'un de plusieurs styles, ou le menu d'origine d'un jeu, dessiné avec ses propres fichiers.
+opt-menu-more = Le menu d'origine ne montre que son propre jeu, sauf si vous invitez les autres.
 opt-menu-living = Carte vivante
 opt-menu-storybook = Livre d'images
 opt-menu-toybox = Coffre à jouets
 opt-menu-village = Village
 opt-menu-oak = Chêne
 opt-menu-stone = Taillé dans la pierre
+opt-guests = Invités des autres jeux
+opt-guests-desc = Avec le menu d'origine d'un jeu : il propose aussi les campagnes, les cartes et les peuples de vos autres jeux.
+opt-guests-more = Leurs parties commencent avec les graphismes du jeu choisi, quand il en a pour elles, et davantage de peuples peuvent être choisis. Désactivé : seulement ce qui appartient à ce jeu.
+opt-menus-tidy = Menus d'origine épurés
+opt-menus-tidy-desc = Le menu d'un jeu d'origine montre le moins possible : un joueur, multijoueur, éditeur de cartes et options, le reste derrière une petite entrée.
+opt-menus-tidy-more = Toutes les campagnes sont derrière un seul bouton et toutes les cartes dans une liste. Désactivé : comme dans ce jeu, avec ses propres entrées pour les extensions et les CD de missions et un dossier par sorte de carte.
 opt-menu-match = Partie dans le menu
 opt-menu-match-desc = Derrière le menu, des joueurs IA construisent et combattent sur l'une de vos cartes. Désactivé, cela économise l'énergie et jusqu'à 400 Mo de mémoire.
 opt-menu-match-more = Dans le village, on les voit dans le tableau de la page d'accueil, tant qu'il n'y a rien à reprendre. Les appareils de moins de 5 Go de mémoire ne les affichent jamais.
@@ -390,7 +290,7 @@ opt-fullscreen-key = Touche plein écran
 opt-fullscreen-key-desc = { $full } (ou le bouton Back d'une manette) passe à tout moment du plein écran à une fenêtre et inversement.
 opt-hd-graphics = Graphismes HD
 opt-hd-graphics-desc = Dessine les colons, les bâtiments et les objets du paysage avec le pack de graphismes HD de ton installation (Plugins/HDPatch). Prend effet à la prochaine partie.
-opt-hd-graphics-more = « Tout » utilise aussi ses grandes images quand on zoome.
+opt-hd-graphics-more = « Tout » utilise aussi ses grandes images quand on zoome. Le menu à l'apparence des Settlers IV utilise aussi ses images.
 opt-hd-graphics-off = Non
 opt-hd-graphics-small = Petites images
 opt-hd-graphics-full = Tout
@@ -791,36 +691,12 @@ preset-recommended = Recommandé
 preset-recommended-desc = Va un peu plus loin que Vanilla+ : rediffusions, grandes sélections, écran partagé, peuples partagés et campagnes en coopération. Rien qui change la façon dont le jeu lui-même se joue. Dans The Settlers II aussi : commande d'outils, ordre de construction par type, sylviculteurs qui épargnent les champs et les ports, panneaux des érudits plus durables et alliés qui respectent vos frontières.
 preset-custom-desc = Votre propre profil, créé à partir de { $base }. Modifiez ses options ci-dessous ; chaque modification est enregistrée aussitôt.
 preset-copy-name = { $name } (copie)
-settings-title = Réglages du moteur
-settings-open = Réglages du moteur…
 settings-preset = Profil
-settings-preset-launcher = { $name } (choisi par le lanceur)
-settings-copy = Copier
-settings-rename = Renommer
-settings-delete = Supprimer
-settings-delete-really = Vraiment supprimer ?
 settings-ok = OK
 settings-cancel = Annuler
 settings-search = Chercher
-settings-search-hint = Tapez pour chercher dans les réglages
-settings-general-note = Hors profil : ces réglages valent pour tous les profils.
 settings-no-hits = Aucun réglage ne correspond à la recherche.
-settings-keys = Clic ou Entrée : changer · clic droit ou ← : revenir · Échap : quitter
-settings-forced-vanilla = Le lanceur a démarré le jeu original : le profil Vanilla s'applique et ne peut pas être changé ici.
 settings-host-rules = Cette partie en réseau utilise le réglage de l'hôte pour cette option.
-settings-save-failed = Impossible d'enregistrer le profil : { $error }
-settings-copied = Votre copie « { $name } » est maintenant le profil actif.
-settings-preset-chosen = Profil : { $name }
-settings-builtin-fixed = Les profils intégrés ne peuvent être ni renommés ni supprimés : copiez-en un d'abord.
-settings-delete-confirm = Appuyez encore sur Supprimer pour supprimer « { $name } ».
-settings-deleted = « { $name } » supprimé ; { $base } est actif.
-first-title = Bienvenue
-first-intro = Avant de jouer : ce que le jeu peut faire par Internet. Tout est activé ; désactivez ce que vous ne voulez pas.
-first-auto-updates = Quand une nouvelle version sort, le jeu la télécharge et l'installe tout seul : vous avez toujours les dernières corrections.
-first-show-changelog = Après une mise à jour, le jeu montre une courte liste des nouveautés.
-first-crash-reports = Si le jeu plante, il envoie un court rapport pour que l'erreur puisse être corrigée. Aucune donnée personnelle : seulement la version du jeu, votre système, votre carte graphique, vos réglages et l'endroit du plantage.
-first-continue = Continuer
-first-later = Vous pouvez changer cela à tout moment dans Options → Réglages du moteur.
 ai-computer = Ordinateur
 ai-with-level = {$name} ({$level})
 ai-level-beginner = débutant
@@ -1003,6 +879,7 @@ look-now-mixed = Graphismes : ton propre mélange
 look-now-hd = Graphismes : HD
 look-needs-four = Il n'y a pas d'autres graphismes ici. Il faut The Settlers IV.
 look-needs-other = Il n'y a pas d'autres graphismes ici. Il faut The Settlers III ou IV.
+intro-not-shown = Ce film ne peut pas être montré ici. Il faut un programme qui lit les vidéos.
 look-needs-any = Il n'y a pas d'autres graphismes ici. Il faut The Settlers II, III ou IV.
 look-needs-files = Il n'y a pas d'autres graphismes ici. Il faut le pack de graphismes HD ou The Settlers III.
 settings-coming = Ouverture des réglages…

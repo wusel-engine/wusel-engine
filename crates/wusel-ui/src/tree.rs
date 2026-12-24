@@ -220,7 +220,7 @@ impl Tree {
 impl Tree {
     /// A button with nothing but a sign has its button picture at its corner.
     pub fn only_sign(&self, i: usize) -> bool {
-        matches!(self.items[i].kids[..], [k] if matches!(self.items[k].node.kind, Kind::Sign(..)))
+        self.items[i].node.hint_over || matches!(self.items[i].kids[..], [k] if matches!(self.items[k].node.kind, Kind::Sign(..)))
     }
 }
 
@@ -524,7 +524,12 @@ impl Lay<'_> {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let (whole, word) = self.fonts.widths(&x.text, x.rich, &s);
-                let w = if x.lines == 1 { whole } else { word };
+                let w = match x.lines {
+                    1 => whole,
+                    // (every line but the last is full up to the word that did not fit)
+                    n if n > 1 && self.t.items[i].node.roomy => ((whole + (n - 1) as f32 * word) / n as f32).max(word).min(whole),
+                    _ => word,
+                };
                 let w = (w * s.min / s.size).ceil() + 1.0;
                 // it moves past if there is less
                 if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
@@ -587,7 +592,11 @@ impl Lay<'_> {
                 Len::Part(p) => (0.0, Some(p * w)),
                 _ => (0.0, None),
             };
-            let (least, natural) = (self.least(*k), self.natural(*k));
+            let (mut least, natural) = (self.least(*k), self.natural(*k));
+            // what stands beside a control keeps its line: the control gets narrower first
+            if matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !is_control(&self.t.items[*k].node.kind) {
+                least = least.max(natural);
+            }
             of.push(match part {
                 Some(p) => (p, p, 0.0, most),
                 None => (least, natural.max(least), grow, most),

@@ -34,6 +34,11 @@ pub struct World {
     pub can: Can,
     pub power: Power,
     pub games: Vec<GameFiles>,
+    /// The games whose own menus are here ([`Out::Original`](crate::Out::Original)).
+    pub originals: Vec<GameId>,
+    /// The menu is that of this game: only what belongs to it is shown, unless the others are its
+    /// guests ([`World::has_guests`]).
+    pub only: Option<GameId>,
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
@@ -195,6 +200,10 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// The film it begins with is there and can be shown.
+    pub intro: bool,
+    /// So is its manual.
+    pub manual: bool,
 }
 
 /// The land of the map that is open.
@@ -933,7 +942,7 @@ pub enum Picture {
     /// `symmetry` (`wusel_map::pattern`).
     Symmetry(String, String),
     Honour(String),
-    /// `s2`
+    /// The menu of a game as it was: `s2`.
     Game(String),
     /// What was seen in the match: the number in [`Lookup::seen`]. The client brings these along.
     Seen(usize),
@@ -950,9 +959,9 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) | Seen(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
-            Honour(_) | Game(_) => false,
+            Honour(_) => false,
         }
     }
 
@@ -960,7 +969,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) | Picture::Dressed(game, ..) => Some(game),
+            Picture::Subject(game, ..) | Picture::Dressed(game, ..) | Picture::Game(game) => Some(game),
             _ => None,
         }
     }
@@ -1007,6 +1016,17 @@ impl World {
     /// The games whose files are here.
     pub fn have(&self) -> Vec<GameId> {
         GameId::ALL.into_iter().filter(|g| self.installed(tag(*g))).collect()
+    }
+
+    /// The menu of one game also has the campaigns, maps and tribes of the others (the option
+    /// `guests`).
+    pub fn has_guests(&self) -> bool {
+        self.only.is_some() && self.options.iter().any(|o| o.key == "guests" && o.value != 0)
+    }
+
+    /// The one game whose things are shown; `None`: those of all.
+    pub fn alone(&self) -> Option<GameId> {
+        self.only.filter(|_| !self.has_guests())
     }
 
     pub fn host(&self) -> bool {

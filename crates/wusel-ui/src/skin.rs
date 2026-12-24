@@ -624,7 +624,7 @@ fn cell(c: &Cell) -> Node {
     match c {
         Cell::Empty => space().height(Len::Fit),
         Cell::Name(s) => label(s),
-        Cell::Note(s) => note(s),
+        Cell::Note(s) => note(s).lines(2).roomy(),
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),

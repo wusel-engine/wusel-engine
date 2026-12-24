@@ -4732,6 +4732,7 @@ dependencies = [
  "wusel-s3",
  "wusel-skin-living",
  "wusel-skin-oak",
+ "wusel-skin-original",
  "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
@@ -5282,6 +5283,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-skin-original"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats",
+ "wusel-formats-hd",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-formats-wl",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-match",
+ "wusel-menu",
+ "wusel-ui",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "wusel-skin-stone"
 version = "0.5.0"
 dependencies = [
@@ -5758,4 +5780,19 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
+]
+
+[[package]]
+name = "zune-core"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f423a2c17029964870cfaabb1f13dfab7d092a62a29a89264f4d36990ca414a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.4.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29ce2c8a9384ad323cf564b67da86e21d3cfdff87908bc1223ed5c99bc792713"
+dependencies = [
+ "zune-core",
 ]

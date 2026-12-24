@@ -7,6 +7,7 @@ mod chains;
 mod editor;
 mod everybody;
 mod files;
+mod games;
 pub(crate) mod free;
 mod generator;
 mod help;
@@ -29,7 +30,7 @@ mod starts;
 
 use crate::{
     menu::Menu,
-    world::{Net, badge},
+    world::{Net, badge, tag},
 };
 use std::rc::Rc;
 use wusel_catalog::fold;
@@ -45,7 +46,11 @@ pub struct Pages {
     pub leaving: bool,
     /// Machines whose people are not shown one by one.
     pub folded: std::collections::BTreeSet<u32>,
+    /// The start page of an original game shows what one can play alone.
+    pub single: bool,
     pub campaigns: List,
+    /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
+    pub pack: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,
@@ -195,7 +200,25 @@ impl Menu {
         items
     }
 
-    /// The games there is something of. Empty tag: all.
+    /// The game whose things a list shows; empty: all of them.
+    pub(crate) fn game_of<'a>(&self, l: &'a List) -> &'a str {
+        self.world.alone().map_or(&*l.game, |g| tag(g))
+    }
+
+    /// In the menu of one game there is no other, unless as a guest.
+    pub(crate) fn shows(&self, g: GameId) -> bool {
+        self.world.alone().is_none_or(|only| only == g)
+    }
+
+    /// These games, the one whose menu it is before its guests.
+    pub(crate) fn own_first(&self, games: impl IntoIterator<Item = GameId>) -> Vec<GameId> {
+        let mut all: Vec<GameId> = games.into_iter().filter(|g| self.shows(*g)).collect();
+        all.sort_by_key(|g| self.world.only != Some(*g));
+        all
+    }
+
+    /// The games there is something of. Empty tag: all. (The page leaves them out if only one
+    /// game is shown: `Menu::build`.)
     pub(crate) fn game_tabs(&self, at: &str, there: impl Fn(&str) -> bool) -> (Pick, Vec<&'static str>) {
         let tags: Vec<&str> = std::iter::once("").chain(TAGS.into_iter().filter(|t| there(t))).collect();
         let names = tags.iter().map(|t| if t.is_empty() { self.t("all-games") } else { badge(t).to_string() }).collect();

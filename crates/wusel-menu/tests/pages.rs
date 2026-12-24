@@ -275,8 +275,9 @@ fn the_table_says_all_slots_and_ids() {
             }
         }
     }
-    // slots that no page has, except those that need a button or a search first
-    let asked = [("generator", "locks")];
+    // slots that no page has, except those that need a button or a search first, or the menu of one
+    // original game
+    let asked = [("generator", "locks"), ("maps", "tabs"), ("maps", "kind"), ("generator", "folders")];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {

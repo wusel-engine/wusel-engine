@@ -26,7 +26,7 @@ use wusel_ui::ui::Ui;
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
 /// Texts of a client for the options below: key, English, German.
-const TEXTS: [(&str, &str, &str); 61] = [
+const TEXTS: &[(&str, &str, &str)] = &[
     ("optcat-picture", "Picture", "Bild"),
     ("optcat-sound", "Sound", "Ton"),
     ("optcat-play", "While playing", "Beim Spielen"),
@@ -38,6 +38,10 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("opt-shadows-desc", "Softer shadows under buildings and people.", "Weichere Schatten unter Gebäuden und Menschen."),
     ("opt-zoom", "Largest zoom", "Größter Zoom"),
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
+    ("opt-menus-tidy", "Tidy original menus", "Aufgeräumte Originalmenüs"),
+    ("opt-menus-tidy-desc", "As little as possible on the menu, all campaigns behind one button and all maps in one list.", "So wenig wie möglich im Menü, alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
+    ("opt-guests", "Guests from the other games", "Gäste aus den anderen Spielen"),
+    ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),
     ("opt-music-desc", "How loud the music is.", "Wie laut die Musik ist."),
     ("opt-effects", "Sounds", "Geräusche"),
@@ -66,7 +70,7 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("opt-crashes-desc", "Without your name or your files.", "Ohne deinen Namen und deine Dateien."),
     ("opt-start-kind", "Start positions", "Startpositionen"),
     ("opt-start-kind-desc", "Where the settlements begin.", "Wo die Siedlungen beginnen."),
-    ("opt-start-kind-map", "As on the map", "Wie auf der Karte"),
+    ("opt-start-kind-map", "As on the map", "Laut Karte"),
     ("opt-start-kind-free", "Anywhere", "Überall"),
     ("opt-start-kind-areas", "Team areas", "Teamgebiete"),
     ("opt-start-choose", "Choose on the land", "Im Gelände wählen"),
@@ -234,6 +238,7 @@ fn options() -> Vec<Opt> {
         starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
         starts("start_apart", amount(0, 200, 5, " "), [0, 0, 20]),
         starts("start_secret", OptKind::Switch, [0, 0, 0]),
+        option("guests", "optcat-machine", OptKind::Switch, None, 0),
         option("updates", "optcat-machine", OptKind::Switch, None, 1),
         Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-machine", OptKind::Switch, None, 1) },
     ]
@@ -500,7 +505,7 @@ pub fn full() -> World {
     };
     let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), state };
     let rung = |n: i32| Rung { name: format!("Player {}", n + 1), rating: 1900 - 13 * n, won: (90 - n) as u32, played: 120 };
-    let files = |t: &str, edition: &str, folder: &str| GameFiles { tag: t.into(), edition: edition.into(), folder: Some(folder.into()), problem: None };
+    let files = |t: &str, edition: &str, folder: &str| GameFiles { tag: t.into(), edition: edition.into(), folder: Some(folder.into()), ..GameFiles::default() };
     let honour = |n: usize| Honour {
         id: format!("honour-{n}"),
         name: ["First house", "Master builder", "Seafarer", "Peacemaker"][n % 4].into(),
@@ -538,6 +543,7 @@ pub fn full() -> World {
             files("s3", "History Edition", "/games/The Settlers 3 – History Edition with a long name"),
             files("s4", "History Edition", "/games/settlers4"),
         ],
+        originals: GameId::ALL.to_vec(),
         campaigns,
         progress,
         campaign_preset: 2,
@@ -608,6 +614,33 @@ pub fn full() -> World {
     }
 }
 
+/// The same in the menu of one of the original games, which has lessons.
+pub fn original(game: GameId) -> World {
+    let mut w = World { only: Some(game), ..full() };
+    let tag = tag(game);
+    w.games.iter_mut().filter(|g| g.tag == tag && g.folder.is_none()).for_each(|g| g.folder = Some("/games/settlers".into()));
+    w.games.iter_mut().filter(|g| g.tag == tag).for_each(|g| (g.intro, g.manual) = (true, true));
+    let lessons = Campaign { kind: Kind::Tutorial, ..campaign(&format!("{tag}:tutorial"), game, "Tutorial", None, 6, false) };
+    w.campaigns.insert(0, lessons);
+    // (there are random maps for all of them but Widelands)
+    if game != GameId::Wl && !w.generator.games.contains(&game) {
+        w.generator.games.push(game);
+    }
+    // (and somebody played it last)
+    let own = w.saves.iter().find(|s| s.games.contains(&game)).map(|s| s.id.clone());
+    if let Some(l) = &mut w.last {
+        l.save = own;
+    }
+    w
+}
+
+/// The same with every entry and every folder of maps where that game had them.
+pub fn untidy(game: GameId) -> World {
+    let mut w = original(game);
+    w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
+    w
+}
+
 /// Somebody who has been collecting for years: two thousand presets, and one that is only changed for now.
 pub fn many() -> World {
     let mut w = full();
@@ -667,6 +700,7 @@ pub fn empty() -> World {
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         short: short(),
         presets: built_in(),
+        originals: vec![GameId::S4],
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
@@ -689,6 +723,8 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
+        intro: false,
+        manual: false,
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {

@@ -43,6 +43,7 @@ game from the player's own installation.
 | `crates/wusel-skin-toybox` | A look of these pages: big toy blocks with little settlers on them, over a running match. All pictures are drawn in code. The option `menu` chooses the look (`Look` in `wusel-engine/src/home/mod.rs`) |
 | `crates/wusel-skin-village` | The look they have unless one chooses another: a settlement seen from above, every page is a room of one of its houses. Pictures are made with Blender (`art/menu/village`), where everything stands is in `src/village.scene` |
 | `crates/wusel-skin-oak` | Another look: the carpenter's work. Boards hang on chains from beams over the running match, settlers sit on them, a lantern shows what has the focus. The pieces of wood are rendered one by one (`art/menu/oak`); `hall.rs` hangs the pages, `start.rs` the first one, `life.rs` cuts long boards, moves the settlers and brings the evening |
+| `crates/wusel-skin-original` | The menus of the original games: every page in the look of Settlers I, II, III or IV, made of the player's own files at run time (nothing of them is in here). `iv.rs`, `iii.rs`, `ii.rs`, `i.rs` cut the pieces out and arrange the pages, each with a theme beside it; `art.rs` works on pictures, `board.rs` has what all four need, `letters.rs` makes a font of the small pictures the older games have for letters. `cargo run --release -p wusel-skin-original --example pictures -- <folder> [filters]` draws all pages |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
@@ -444,10 +445,8 @@ patch or a distribution package:
   through the `Platform` trait (`crates/wusel-engine/src/platform.rs`);
   multiplayer services implement `online::Online` and
   `wusel_net::transport::Link`;
-- there are two menus, the pages for all games and the original one of
-  Settlers IV. A platform talks to whichever is open through
-  `Running::front()` (`front.rs`): rooms, questions, savegames that are
-  elsewhere. Accounts are `Platform::accounts` and `use_account`;
+- a platform talks to the menu through `Running::front()` (`front.rs`):
+  rooms, questions, savegames that are elsewhere. Accounts are `Platform::accounts` and `use_account`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a match or a replay may need another release (above, "Who can play with

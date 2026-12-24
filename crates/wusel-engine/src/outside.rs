@@ -24,7 +24,17 @@ pub fn folder(path: &Path) -> bool {
     path.is_dir() && !cfg!(target_os = "android") && open(path.as_ref())
 }
 
-/// Open the manual of The Settlers IV that came with the game.
+/// Open a file with the program the player has for it.
+pub fn file(path: &Path) -> bool {
+    path.is_file() && !cfg!(target_os = "android") && open(path.as_ref())
+}
+
+/// There is a manual that [`manual`] can open.
+pub fn has_manual(game: &Path) -> bool {
+    !cfg!(target_os = "android") && find_manual(game, "en").is_some()
+}
+
+/// Open the manual that came with the game.
 pub fn manual(game: &Path) -> bool {
     !cfg!(target_os = "android") && find_manual(game, &crate::tr::language()).is_some_and(|p| open(p.as_ref()))
 }
@@ -41,6 +51,20 @@ fn find_manual(game: &Path, language: &str) -> Option<PathBuf> {
         "fr" => &["Handbook/french"],
         _ => &[],
     };
+    // (The Settlers I and II have it beside the program, in one file for each language)
+    let beside = |end: &str| {
+        let files = std::fs::read_dir(game).ok()?;
+        let name = files.flatten().filter_map(|f| f.file_name().into_string().ok()).find(|n| n.to_lowercase().ends_with(end))?;
+        Some(game.join(name))
+    };
+    let first = match language {
+        "de" => beside("manual-de.pdf"),
+        "fr" => beside("manual-fr.pdf"),
+        _ => None,
+    };
+    if let Some(found) = first.or_else(|| beside("manual-en.pdf")) {
+        return Some(found);
+    }
     own.iter().chain(&["Manual", "Handbook/english", "Handbuch"]).find_map(|folder| {
         let files = std::fs::read_dir(game.join(folder)).ok()?;
         let name = best_manual(files.flatten().filter_map(|f| f.file_name().into_string().ok()))?;

@@ -128,6 +128,12 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 4, 4],
     ),
+    // the menu of one original game also has what the others have (of this machine, so that nobody
+    // needs a preset of their own to have friends over)
+    global("guests", Kind::Switch),
+    // … and has few entries, all campaigns behind one button and all maps in one list, not everything
+    // where that game had it
+    local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
     local(

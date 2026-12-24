@@ -93,11 +93,52 @@ page-welcome-text = Потом всё можно изменить в настр�
 page-welcome-ok = Поехали
 page-manner = Какой интерфейс выбрать?
 page-manner-old = Оригинальные
-page-manner-old-desc = Каждая игра выглядит и управляется как раньше: свои панели, клавиши и правила, ничего лишнего. Новое здесь только это меню.
+page-manner-old-desc = Каждая игра выглядит и управляется как раньше: свои панели, клавиши и правила, ничего лишнего. Меню тоже: игру выберешь на следующей странице.
 page-manner-old-note = мышь и клавиатура, как раньше
 page-manner-new = Наш
 page-manner-new-desc = Удобнее для сенсорного экрана и геймпада, и чтобы сочетать игры: народы, карты и графика всех сразу. С исправлениями и удобствами; правила прежние.
 page-manner-new-note = сенсор, геймпад, сочетания
+
+# The menus of the original games
+
+page-games = Какая игра?
+page-games-help = Другая из оригинальных игр со своим меню.
+page-games-text = Меню, кампании, карты и народы будут из этой игры.
+page-games-lacking = Нет её файлов. Выбери её, чтобы указать, где они лежат.
+page-guests = Гости из других игр
+page-guests-help = Кампании, карты и народы других твоих игр тоже здесь и выглядят как эта игра, насколько возможно.
+page-guests-here = Другие игры теперь у тебя в гостях.
+page-guests-gone = Теперь видна только эта игра.
+page-intro = Вступление
+page-intro-help = Фильм, с которого начинается эта игра.
+page-original-tutorial = Обучение
+page-original-tutorial-help = Изучи игру шаг за шагом.
+page-original-alone = Одиночная игра
+page-original-alone-help = Кампании и отдельные карты против компьютера.
+page-original-map = Карта
+page-original-map-help = Карта на твой выбор против компьютера.
+page-original-maps = Карты
+page-original-maps-help = Отдельная карта против компьютера.
+page-original-new = Новая игра
+page-original-new-help = Карта на твой выбор против компьютера.
+page-manual = Руководство
+page-manual-help = Открывает руководство, которое идёт с игрой.
+page-original-free = Свободная игра
+page-original-free-help = Карта на твой выбор против компьютера.
+page-original-scenario = Сценарий
+page-original-scenario-help = Одна карта против компьютера.
+page-original-unlimited = Свободная игра
+page-original-unlimited-help = Карта на твой выбор, сколько захочешь.
+page-original-resume = Продолжить игру
+page-original-resume-help = С того места, где игра остановилась.
+page-original-multi = Сетевая игра
+page-original-multi-help = Партии в локальной сети и онлайн.
+page-original-load = Загрузить игру
+page-original-load-help = Твои сохранения.
+page-original-credits = Авторы
+page-original-credits-help = Кому этот движок обязан всем.
+page-original-more = Ещё
+page-original-more-help = Всё остальное.
 
 # Campaigns
 
@@ -440,6 +481,7 @@ page-maps-none-text = Карты появятся здесь, как тольк�
 page-maps-take = Взять эту карту
 page-maps-open = Открыть
 page-maps-to-editor = Изменить
+page-maps-own = Свои карты
 page-show-folder = Показать в папке
 page-map-needs = Для этой карты нужно: { $what }.
 page-map-single = для одного игрока

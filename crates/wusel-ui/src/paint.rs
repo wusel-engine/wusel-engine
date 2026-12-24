@@ -300,6 +300,7 @@ impl<'a> Painter<'a> {
             x: matches!(&*l.repeat, "x" | "both"),
             y: matches!(&*l.repeat, "y" | "both"),
             from: (part(begins), part(begins >> 16)),
+            joint: l.joint,
             ..Tile::default()
         };
         let mut done = false;

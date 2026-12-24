@@ -127,6 +127,7 @@ fn shared_or_personal() {
     // orders the original allows as well; game speed: single player only
     let local = [
         "menu",
+        "menus_tidy",
         "menu_match",
         "menu_hour",
         "resizable_window",

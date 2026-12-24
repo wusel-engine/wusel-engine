@@ -9,7 +9,7 @@ use crate::options::{self, Scope};
 use crate::platform::ToAccount;
 use crate::rooms::Room;
 use crate::session::Session;
-use crate::{outside, platform, replay, savegame, settings, spmenu, updater};
+use crate::{launch, outside, platform, replay, savegame, settings, updater};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
@@ -191,6 +191,10 @@ impl Home {
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
             Out::Folder { tag, folder } => self.folder(&tag, &folder),
             Out::ChooseFolder(tag) => self.ask_folder(tag),
+            // (the look follows, see `Home::change_look`)
+            Out::Original(g) => settings::update(|s| s.original = Some(wusel_menu::world::tag(g).into())),
+            Out::Intro(g) => self.acts.push(Act::Intro(g)),
+            Out::Manual(g) => _ = files::folder(g).is_some_and(|f| outside::manual(&f)),
             Out::AskAccess => super::folders::ask_access(),
             Out::Rescan => {
                 super::folders::look_again();
@@ -435,11 +439,22 @@ impl Home {
         Ok((Session::local(game, me), map.texture_set().into()))
     }
 
+    /// What the campaign goes on with after the mission played last: the one that follows it, else
+    /// one that is open and not won yet.
+    pub(super) fn mission_after(&self) -> Option<Mission> {
+        let m = self.mission.as_ref()?;
+        let (c, progress) = (self.menu.world.campaigns.iter().find(|c| c.id == m.campaign)?, &self.menu.world.progress);
+        let at = c.missions.iter().position(|x| x.id == m.id);
+        let follows = c.missions.iter().position(|x| x.after.iter().any(|n| Some(*n) == at));
+        let open = || progress.next_mission(c).filter(|&n| progress.win(&c.id, &c.missions[n].id).is_none());
+        let next = c.missions.get(follows.or_else(open)?).filter(|x| x.id != m.id)?;
+        Some(Mission { id: next.id.clone(), ..m.clone() })
+    }
+
     fn next_mission(&mut self) {
-        let Some(m) = self.mission.clone() else { return };
-        let Some(c) = self.menu.world.campaigns.iter().find(|c| c.id == m.campaign) else { return };
-        let Some(next) = self.menu.world.progress.next_mission(c).and_then(|n| c.missions.get(n)) else { return };
-        self.mission(Mission { id: next.id.clone(), ..m }, true);
+        if let Some(m) = self.mission_after() {
+            self.mission(m, true);
+        }
     }
 
     /// The same match once more.
@@ -566,8 +581,9 @@ impl Home {
         (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers(language));
         (w.can, w.no_access) = (gather::can(), super::folders::no_access());
         (w.maps, w.maps_done) = (Vec::new(), false);
+        self.look.ask_again();
         if self.awake {
-            // (the music and the clicks are those of Settlers IV)
+            // (the music and the clicks are those of a game)
             self.wake();
         }
         self.maps = wusel_catalog::MapList::start(super::maps_to_read());
@@ -591,8 +607,8 @@ impl Home {
             "language" => self.speak(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" => {
-                if let Some(a) = &mut self.audio {
-                    a.set_settings(settings::get().audio(a.settings));
+                if let Some(n) = &mut self.noise {
+                    n.set_levels();
                 }
             }
             _ => {}
@@ -659,7 +675,7 @@ impl Home {
 
 /// The match as the platform keeps it, to start it again on another machine.
 /// (Only Settlers IV has that yet.)
-fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
+fn launch(setup: &Setup, map: &HostMap) -> Option<launch::Launch> {
     let MapData::S4(_) = &*map.data else { return None };
     // (it could not be told about the copies; the savegame has all of them)
     if setup.games() != [GameId::S4] || !setup.repeat.is_once() {
@@ -667,7 +683,7 @@ fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
     }
     let free = !setup.campaign;
     let views = setup.players_of(0);
-    Some(spmenu::Launch {
+    Some(launch::Launch {
         map: map.path.clone(),
         difficulty: setup.difficulty,
         slots: free.then(|| setup.s4_slots()),

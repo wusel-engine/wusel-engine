@@ -126,7 +126,8 @@ impl Menu {
 
     fn numbers_of(&self) -> Option<&Numbers> {
         let l = &self.at.numbers.list;
-        self.world.numbers.iter().find(|n| n.tag == l.game).or(self.world.numbers.first())
+        let of = |tag: &str| self.world.numbers.iter().find(|n| n.tag == tag);
+        of(self.game_of(l)).or_else(|| of(tag(self.world.only?))).or(self.world.numbers.first())
     }
 
     fn changes(&self, game: &str) -> Changes {

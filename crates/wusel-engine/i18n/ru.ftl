@@ -1,37 +1,15 @@
 # Текст интерфейса Wusel Engine (ru): русский каталог. Ключи те же, что в каждом файле (тесты tr.rs).
 # Тексты самой игры берутся из установки игрока; здесь только наши собственные слова.
-
 ## Main menu
 
 menu-back = Назад
-menu-start = Старт
-menu-host-game = Создать игру
-menu-friends = Друзья
-menu-replays = Записи
 menu-choose-map = Выбери карту
-menu-choose-map-host = Выбери карту для игры
 menu-loading = Загрузка…
 leaving-match = Возвращение в меню…
-maps-mod = Мод { $title }: { $name }
-maps-random = Случайная карта, игроков: { $players }, { $size }x{ $size } ({ $key })
-maps-resume = Продолжить сохранённую игру: { $name }
 
 ## Multiplayer: join screen and hosting
 
-mp-join-help = Выбери открытую игру, введи код комнаты, создай свою или играй рейтинговую
-mp-join-help-vanilla = Выбери открытую игру, введи код комнаты или создай свою
-mp-open-games = Открытые игры
-mp-unreachable = Игровой сервис недоступен
-mp-looking = Поиск игр…
-mp-no-games = Сейчас нет открытых игр — создай свою
-mp-room-friends = только друзья
-mp-room-mods = моды
-mp-room-version = версия { $version }
-mp-room-code = Код комнаты:
-mp-join = Войти
 mp-joining = Вход в игру…
-mp-joined = Ты в игре — ждём старта от хозяина
-mp-pick-game = Выбери игру из списка или введи код из 6 символов
 mp-other-version = В этой игре Wusel Engine { $version } (у тебя { $mine })
 release-fetching = Загружается версия { $version }…
 release-starting = Запускается версия { $version }
@@ -46,84 +24,22 @@ release-did-not-start = Версия { $version } не запустилась и
 replay-other-release = Эту запись может показать только версия { $version }
 replay-still-here = Эта партия здесь ещё идёт. Запись можно будет посмотреть, когда она закончится.
 replay-was-watched = Запись этой партии здесь уже посмотрели, и о ней всё известно: вернуться в партию нельзя.
-mp-host-public = Игра: открытая
-mp-host-friends = Игра: друзья
-mp-host-private = Игра: закрытая
-mp-host-public-help = Игра видна в списке: войти может любой
-mp-host-friends-help = Игра видна в списке только твоим друзьям: они входят без кода
-mp-host-private-help = Игра закрытая: игроки входят по коду
-mp-wait-public = Ждём игроков — игра в открытом списке
-mp-wait-friends = Ждём игроков — друзья видят игру в своём списке
-mp-wait-code = Ждём игроков — сообщи им код комнаты
-mp-connecting = Подключение…
-mp-could-not-start = Не удалось начать: { $error }
 mp-full = В этой игре нет мест.
 mp-kicked = Исключён: { $reason }
-mp-ranked = Рейтинг 1 на 1
-mp-leave-queue = Выйти из очереди
-mp-ranked-looking = Рейтинг 1 на 1: ищем соперника…
-mp-ranked-waiting = Рейтинг 1 на 1: ищем соперника… (в очереди: { $count })
-mp-ranked-found = Рейтинг 1 на 1: соперник найден, начинаем…
-mp-ranked-leaving = Выход из рейтинговой очереди…
-mp-leave = Выйти
-mp-start-game = Начать игру
 
 ## Lobby
 
-lobby-title-code = { $map } — код комнаты { $code }
-lobby-title-opening = { $map } — открываем комнату…
-lobby-open = — свободно —
-lobby-open-host = — свободно — (щелчок: компьютер)
-lobby-set-by-map = , задано картой
 lobby-team = Команда { $team }
-lobby-resources = Начальные ресурсы: { $amount }
-lobby-res-few = мало
-lobby-res-medium = средне
-lobby-res-many = много
-lobby-archon-on = Общие народы: вкл. (щелчок)
-lobby-archon-off = Общие народы: выкл. (щелчок)
-lobby-coop-campaign = Кооп-кампания: один народ вместе
-lobby-difficulty = Сложность: { $level }
-lobby-diff-easy = легко
-lobby-diff-hard = сложно
 lobby-missing-files = У { $name } нет файлов { $game }
 lobby-other-release = У { $name } версия { $version }, в которой правила другие
 lobby-wants-rules = У этой игры заданы правила, а в твоей версии они другие
-split-off = Экран: один игрок
-split-n = Разделённый экран: { $n } игрока
-split-shared = Игроки: один народ вместе
-split-own = Игроки: свои народы
 
 ## Friends
 
-friends-title = Друзья
-friends-help = Твои друзья: заходи в их игры, отвечай на запросы, добавляй друзей по имени или коду друга
-friends-your-code = Твой код друга: { $code }
-friends-loading = Загрузка списка друзей…
 friends-none = Друзей пока нет — добавь кого-нибудь ниже
-friends-row-incoming = { $name } хочет дружить
-friends-row-outgoing = { $name } — запрос отправлен
-friends-in-game = в игре: { $map } ({ $players }/{ $max })
-friends-playing-game = играет в Wusel Engine
-friends-playing-other = играет в { $game }
-friends-online = в сети
-friends-offline = не в сети
-friends-add-label = Добавить друга (имя или код друга):
-friends-add = Добавить
-friends-accept = Принять
-friends-decline = Отклонить
-friends-withdraw = Отозвать
-friends-remove = Удалить
-friends-join = В игру
-friends-type-name = Сначала введи имя или код друга
-friends-working = Минутку…
 
 ## Replays
 
-replays-title = Записи
-replays-help = Твои последние игры. Выбери одну и смотри (двойной щелчок тоже работает)
-replays-none = Записей пока нет: каждая твоя игра записывается
-replays-watch = Смотреть
 replay-status = Запись · { $map } · { $time } / { $length } · { $state }
 replay-paused = пауза
 replay-ended = конец
@@ -178,28 +94,12 @@ nodata-exe-body =
     (он не запускается). Скопируй его из папки игры (Gold Edition: Exe/S4_Main.exe)
     в эту папку.
 
-
-
-
 ## Single-player menus (spmenu.rs)
 
 sp-player = Игрок
-sp-ai-player = Игрок ИИ
 sp-ai-slot = (ИИ) { $name }
-sp-default-game-name = Игра игрока
-sp-cloud-save = { $title } (онлайн)
-sp-no-slots = На этой карте нет мест для игроков
-sp-map-missing = { $map }.map не найден
-sp-file-missing = { $file } не найден
 sp-on = Вкл
 sp-off = Выкл
-sp-opt-language = Язык
-sp-opt-autosave = Автосохранение
-sp-minutes = { $count } мин
-sp-continue = Щёлкни, чтобы продолжить
-sp-continue-next = Щёлкни, чтобы перейти к следующей миссии
-
-
 
 ## Game end (game_flow.rs)
 
@@ -301,14 +201,7 @@ resume-host = Создать онлайн-игру
 resume-cancel = Назад
 watch-status = Наблюдение · { $map } · { $time } · { $view }
 watch-ended = игра окончена
-mp-watch = Смотреть
-mp-watching = Подключение зрителем…
 achievement-unlocked = Достижение: { $name }
-mp-join-help-lan = Выберите игру в своей сети, введите адрес хоста (имя или IP, можно с :портом) или создайте игру
-mp-pick-game-lan = Выберите игру из списка или введите адрес хоста
-mp-address = Адрес хоста:
-lobby-title-address = { $map } — другие подключаются по адресу { $address }
-mp-wait-address = Ожидание игроков — они найдут вашу игру в сети или подключатся по вашему адресу
 whatsnew-title = Что нового в Wusel Engine { $version }
 whatsnew-version = Версия { $version }:
 whatsnew-more = … и другое в примечаниях к выпуску
@@ -369,13 +262,20 @@ save-months = янв фев мар апр мая июн июл авг сен о�
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }.{ $month }.{ $year }
 opt-menu = Главное меню
-opt-menu-desc = Меню для всех игр в одном из нескольких стилей или оригинальное меню The Settlers IV. С оригинальным меню можно запустить только The Settlers IV.
+opt-menu-desc = Одно меню для всех игр в одном из нескольких стилей или оригинальное меню одной игры, нарисованное из её собственных файлов.
+opt-menu-more = В оригинальном меню только его игра, если не пригласить гостей.
 opt-menu-living = Живая карта
 opt-menu-storybook = Книга сказок
 opt-menu-toybox = Ящик с игрушками
 opt-menu-village = Поселение
 opt-menu-oak = Дуб
 opt-menu-stone = Высечено в камне
+opt-guests = Гости из других игр
+opt-guests-desc = С оригинальным меню одной игры: в нём есть и кампании, карты и народы других ваших игр.
+opt-guests-more = Их партии начинаются с графикой выбранной игры, если она у неё для них есть, и можно выбрать больше народов. Выключено: только то, что относится к этой игре.
+opt-menus-tidy = Упрощённые меню оригиналов
+opt-menus-tidy-desc = В меню оригинальной игры как можно меньше: одиночная и сетевая игра, редактор карт и настройки, остальное за одним небольшим пунктом.
+opt-menus-tidy-more = Все кампании за одной кнопкой, все карты в одном списке. Выключено: как в той игре, с отдельными пунктами для дополнений и дисков с миссиями и папкой для каждого вида карт.
 opt-menu-match = Партия в меню
 opt-menu-match-desc = За меню компьютерные игроки строят и сражаются на одной из ваших карт. Выключение экономит энергию и до 400 МБ памяти.
 opt-menu-match-more = В поселении они видны на картине начальной страницы, пока нечего продолжать. Устройства, где меньше 5 ГБ памяти, их не показывают.
@@ -391,7 +291,7 @@ opt-fullscreen-key = Клавиша полного экрана
 opt-fullscreen-key-desc = { $full } (или кнопка Back на геймпаде) в любой момент переключает между полным экраном и окном.
 opt-hd-graphics = HD-графика
 opt-hd-graphics-desc = Рисует поселенцев, здания и объекты местности из набора HD-графики в вашей установке (Plugins/HDPatch). Действует со следующей игры.
-opt-hd-graphics-more = «Всё» при приближении использует и большие изображения.
+opt-hd-graphics-more = «Всё» при приближении использует и большие изображения. Меню в облике The Settlers IV тоже использует эти изображения.
 opt-hd-graphics-off = Выкл
 opt-hd-graphics-small = Малые изображения
 opt-hd-graphics-full = Всё
@@ -792,36 +692,12 @@ preset-recommended = Рекомендуемый
 preset-recommended-desc = Идёт чуть дальше Vanilla+: повторы, большой выбор, разделённый экран, общие племена и совместные кампании. Ничего, что меняет сам игровой процесс. В The Settlers II также: заказ отдельных инструментов, очерёдность строительства по типу, лесники, не занимающие поля и места для гаваней, дольше стоящие знаки геологов и союзники, уважающие ваши границы.
 preset-custom-desc = Ваш собственный профиль на основе { $base }. Меняйте его параметры ниже; каждое изменение сразу сохраняется.
 preset-copy-name = { $name } (копия)
-settings-title = Настройки движка
-settings-open = Настройки движка…
 settings-preset = Профиль
-settings-preset-launcher = { $name } (задан лаунчером)
-settings-copy = Копировать
-settings-rename = Переименовать
-settings-delete = Удалить
-settings-delete-really = Точно удалить?
 settings-ok = OK
 settings-cancel = Отмена
 settings-search = Поиск
-settings-search-hint = Начните печатать, чтобы искать в настройках
-settings-general-note = Не входят в профиль: действуют для всех профилей.
 settings-no-hits = Ни одна настройка не подходит под поиск.
-settings-keys = Щелчок или Enter: изменить · правый щелчок или ←: назад · Esc: выйти
-settings-forced-vanilla = Лаунчер запустил оригинальную игру: действует профиль Vanilla, здесь его изменить нельзя.
 settings-host-rules = Эта сетевая игра идёт с настройкой хоста для этого параметра.
-settings-save-failed = Не удалось сохранить профиль: { $error }
-settings-copied = Ваша копия «{ $name }» теперь активный профиль.
-settings-preset-chosen = Профиль: { $name }
-settings-builtin-fixed = Встроенные профили нельзя переименовать или удалить: сначала скопируйте один.
-settings-delete-confirm = Нажмите «Удалить» ещё раз, чтобы удалить «{ $name }».
-settings-deleted = «{ $name }» удалён; активен { $base }.
-first-title = Добро пожаловать
-first-intro = Перед игрой: что игра может делать через интернет. Всё включено; выключите то, что вам не нужно.
-first-auto-updates = Когда выходит новая версия, игра сама её скачивает и устанавливает, так что у вас всегда последние исправления.
-first-show-changelog = После обновления игра показывает короткий список нового.
-first-crash-reports = Если игра аварийно завершится, она отправит короткий отчёт, чтобы ошибку можно было исправить. Никаких личных данных: только версия игры, ваша система, видеокарта, настройки и место сбоя.
-first-continue = Продолжить
-first-later = Это можно изменить в любой момент: Опции → Настройки движка.
 ai-computer = Компьютер
 ai-with-level = {$name} ({$level})
 ai-level-beginner = новичок
@@ -1004,6 +880,7 @@ look-now-mixed = Графика: ваш собственный набор
 look-now-hd = Графика: HD
 look-needs-four = Другой графики здесь нет. Для неё нужна The Settlers IV.
 look-needs-other = Другой графики здесь нет. Для неё нужна The Settlers III или IV.
+intro-not-shown = Этот фильм нельзя показать здесь. Нужна программа, которая воспроизводит видео.
 look-needs-any = Другой графики здесь нет. Для неё нужна The Settlers II, III или IV.
 look-needs-files = Другой графики здесь нет. Для неё нужен набор HD-графики или The Settlers III.
 settings-coming = Открываются настройки…

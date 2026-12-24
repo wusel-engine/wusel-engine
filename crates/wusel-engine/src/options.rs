@@ -42,16 +42,6 @@ fn changed_title(base: usize) -> String {
     tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
 }
 
-/// The few presets that arrows go through: the built-in ones, those with a star, and those used last.
-pub fn at_hand() -> Vec<Preset> {
-    let store = store();
-    let (all, mut marks, active) = (store.list(), store.marks(), active().id);
-    let marks: Vec<_> = all.iter().map(|p| marks.remove(&p.id).unwrap_or_default()).collect();
-    let marked: Vec<_> = all.iter().zip(&marks).map(|(p, m)| (p.name.as_str(), !p.custom, m)).collect();
-    let few = wusel_options::short_list(&marked, all.iter().position(|p| p.id == active).unwrap_or(RECOMMENDED));
-    few.into_iter().map(|n| all[n].clone()).collect()
-}
-
 pub fn description(p: &Preset) -> String {
     if !p.custom {
         return tr!(&format!("preset-{}-desc", p.id));
@@ -67,6 +57,8 @@ pub fn offered(o: &Opt) -> bool {
         "auto_updates" => !crate::platform::get().manages_updates(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
+        // only the menu of one game leaves the others out
+        "guests" | "menus_tidy" => value("menu") == 0,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),
@@ -114,6 +106,8 @@ struct Active {
     campaign: Option<usize>,
     /// What the key for the pictures says, for each of [`Pictures`].
     shown: [Option<Shown>; 3],
+    /// What it said before a match began with other pictures, see [`lend`].
+    before: Option<[Option<Shown>; 3]>,
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -129,6 +123,23 @@ pub(crate) fn changed() {
     VERSION.fetch_add(1, Ordering::Relaxed);
 }
 
+impl Active {
+    fn new(preset: Preset) -> Self {
+        Active { preset, session: None, campaign: None, shown: Default::default(), before: None }
+    }
+
+    /// See [`lend`].
+    fn lend(&mut self, pictures: Option<(Pictures, Shown)>) {
+        if let Some(before) = self.before.take() {
+            self.shown = before;
+        }
+        if let Some((kind, shown)) = pictures {
+            self.before = Some(self.shown);
+            self.shown[kind as usize] = Some(shown);
+        }
+    }
+}
+
 static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
 
 fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
@@ -138,7 +149,7 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
     let id = crate::settings::get().preset;
     let preset = store().load(&id).unwrap_or_else(|| Preset::builtin(RECOMMENDED));
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let a = w.get_or_insert(Active { preset, session: None, campaign: None, shown: Default::default() });
+    let a = w.get_or_insert(Active::new(preset));
     f(a)
 }
 
@@ -244,13 +255,13 @@ pub fn hides_world() -> bool {
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let new = Active { preset: p, session: None, campaign: None, shown: Default::default() };
+    let new = Active::new(p);
     *w = Some(match w.take() {
         Some(old) => {
             // whoever chooses pictures in the settings wants to see them
             let same = |kind: &Pictures| kind.values(&old.preset).eq(kind.values(&new.preset));
             let shown = PICTURES.map(|kind| old.shown[kind as usize].filter(|_| same(&kind)));
-            Active { session: old.session, campaign: old.campaign, shown, ..new }
+            Active { session: old.session, campaign: old.campaign, shown, before: old.before, ..new }
         }
         None => new,
     });
@@ -473,6 +484,18 @@ pub fn switch_pictures(stage: Stage) -> Option<Shown> {
     Some(now)
 }
 
+/// These pictures for one match, as if somebody had pressed the key for them; `None` when it is
+/// over: what was shown before comes back.
+pub fn lend(pictures: Option<(Pictures, Shown)>) {
+    if with_active(|a| pictures.is_none() && a.before.is_none()) {
+        return;
+    }
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.lend(pictures);
+    }
+    changed();
+}
+
 /// Change an option. A preset option changes the active preset; a
 /// built-in one is copied first (the copy becomes the active one).
 pub fn set(key: &str, v: i32) -> std::io::Result<()> {
@@ -513,6 +536,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "auto_updates" => s.auto_updates as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "guests" => s.guests as i32,
         _ => 0,
     }
 }
@@ -528,6 +552,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "auto_updates" => s.auto_updates = on,
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "guests" => s.guests = on,
         _ => {}
     }
 }
@@ -676,13 +701,31 @@ mod tests {
     }
 
     #[test]
+    fn a_match_can_begin_with_other_pictures() {
+        let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
+        let mut a = Active::new(Preset::builtin(0));
+        a.shown[Pictures::Tribes as usize] = Some(Shown::Others);
+        a.lend(Some((Pictures::Lands, Shown::Game(2))));
+        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_romans"), ask(&a, "look_tribes")], [2, 0, 1]);
+        // the next match begins straight after this one, and with pictures of its own
+        a.lend(Some((Pictures::Lands, Shown::Game(1))));
+        assert_eq!(ask(&a, "look_ground"), 1);
+        a.lend(None);
+        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_tribes")], [0, 1], "as it was");
+        // the player's choice stays when no pictures were lent
+        a.shown[Pictures::Lands as usize] = Some(Shown::Game(3));
+        a.lend(None);
+        assert_eq!(ask(&a, "look_ground"), 3);
+    }
+
+    #[test]
     fn one_key_for_other_pictures() {
         let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
         let press = |a: &mut Active, kind: Pictures| {
             let game = if kind == Pictures::Lands { Game::S3 } else { Game::S4 };
             a.shown[kind as usize] = Some(Stage { kind, game, there: &[1] }.next(a));
         };
-        let new = |preset: Preset| Active { preset, session: None, campaign: None, shown: Default::default() };
+        let new = Active::new;
         // nothing chosen: everything from the other game, and back
         let mut a = new(Preset::builtin(1));
         press(&mut a, Pictures::Lands);
@@ -731,7 +774,7 @@ mod tests {
         let walk = |changes: &[(&str, i32)], steps: usize| -> Vec<[i32; 3]> {
             let mut preset = Preset::own("Mine", 2);
             changes.iter().for_each(|(key, v)| preset.set(find(key).unwrap(), *v));
-            let mut a = Active { preset, session: None, campaign: None, shown: Default::default() };
+            let mut a = Active::new(preset);
             let step = |_| {
                 a.shown[0] = Some(stage.next(&a));
                 ["look_buildings", "look_ground", "look_nubians"].map(|key| ask(&a, key))
@@ -757,7 +800,7 @@ mod tests {
         // (somebody of Settlers II plays no part here)
         preset.set(find("look_nubians").unwrap(), 7);
         let walk = |preset: &Preset| -> Vec<Shown> {
-            let mut a = Active { preset: preset.clone(), session: None, campaign: None, shown: Default::default() };
+            let mut a = Active::new(preset.clone());
             (0..5).map(|_| *a.shown[0].insert(stage.next(&a))).collect()
         };
         let [two, three, four] = [3, 2, 1].map(Shown::Game);

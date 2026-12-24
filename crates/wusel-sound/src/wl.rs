@@ -78,6 +78,13 @@ pub fn pieces(data: &Path) -> Vec<Piece> {
     all.take_while(|p| p.is_file()).map(Piece::File).collect()
 }
 
+/// Those of its menu; those of a match if this copy has none.
+pub fn menu_pieces(data: &Path) -> Vec<Piece> {
+    let numbered = (0..100).map(|n| data.join(format!("music/menu_{n:02}.ogg"))).take_while(|p| p.is_file());
+    let all: Vec<Piece> = std::iter::once(data.join("music/menu.ogg")).filter(|p| p.is_file()).chain(numbered).map(Piece::File).collect();
+    if all.is_empty() { pieces(data) } else { all }
+}
+
 /// The original weakens the other side the more, the farther a sound is on one; the mixer
 /// leaves both sides alone in the middle. Gain and pan for the mixer.
 fn sides(pan: f32) -> (f32, f32) {

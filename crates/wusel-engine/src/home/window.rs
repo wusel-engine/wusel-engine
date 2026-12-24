@@ -6,7 +6,7 @@
 use super::{Act, Begin, Home, Mission, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
-use crate::{Args, Running, computers, goal, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
+use crate::{Args, Running, computers, goal, launch, online, options, platform, replay, savegame, settings, split, table, upscale};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,12 +16,6 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_match::{GameId, Match, chronicle::Number, files, race::Team};
 use wusel_menu::world::{Course, Line, Outcome, Score};
-
-/// These pages, not the menu of Settlers IV.
-pub fn wanted() -> bool {
-    let own = || files::folder(GameId::S4).is_some() && !super::folders::lacks_exe();
-    platform::get().menu_for_all_games() && (options::value("menu") != 0 || !own())
-}
 
 /// The folders of the games as the player has chosen them. Once, at start.
 pub fn use_folders() {
@@ -173,6 +167,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
             Ok(())
         }
+        Act::Intro(game) => crate::show_intro(r, game),
         Act::Quit | Act::Platform(MenuAction::Exit) => {
             crate::request_exit(r, el);
             Ok(())
@@ -186,7 +181,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::Platform(_) | Act::GiveUp(_) => Ok(()),
+        Act::GiveUp(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -204,6 +199,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
+    crate::pictures::begin(super::look::host(), &session.running().games());
     (r.bar, r.play_on) = (None, false);
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
@@ -244,7 +240,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     if let Some(b) = r.home.as_mut().and_then(Home::take_bench) {
         r.bench = Some(b);
     }
-    (r.mission, r.home, r.menu) = (mission.map(|m| (m, false)), None, None);
+    (r.mission, r.home) = (mission.map(|m| (m, false)), None);
     r.last_frame = std::time::Instant::now();
     // (each picture of a match asks for the next one, and the pages may have been resting)
     r.window.request_redraw();
@@ -286,7 +282,7 @@ pub(super) fn saved(saved: savegame::Loaded, path: &Path) -> Begin {
 }
 
 /// A match the platform wants, of Settlers IV.
-fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
+fn launch(r: &mut Running, args: &Args, l: &launch::Launch) -> Result<()> {
     let folder = files::folder(GameId::S4).context("the files of Settlers IV are missing")?;
     let rules = Arc::new(wusel_game::rules::Rules::load(&folder, false)?);
     let (session, texture_set) = crate::launch_game(l, rules)?;
@@ -358,7 +354,12 @@ fn numbers(m: &Match, names: &BTreeMap<u8, String>) -> (Vec<Score>, Vec<Course>)
         let own = || m.computer(p).map_or_else(|| tr!("net-player", player = u32::from(p)), |c| computers::name(&c));
         names.get(&p).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(own)
     };
-    let who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
+    let mut who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
+    // (computer players of one kind are told apart by their number)
+    let all: Vec<String> = who.iter().map(|w| w.1.clone()).collect();
+    for w in who.iter_mut().filter(|w| all.iter().filter(|n| **n == w.1).count() > 1) {
+        w.1 = format!("{} {}", w.1, w.0);
+    }
     let (now, end) = (m.samples(), m.seconds() as u32);
     let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
     let row = |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, Number::ALL.map(|n| of(*p, n).to_string()).to_vec());
@@ -417,16 +418,18 @@ pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won:
 }
 
 /// The same from Settlers IV.
-pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
+pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
         numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
     });
+    // a script names a text of the game
+    let said = res.message.as_deref().and_then(|name| Some(r.scene.as_ref()?.ui.texts_ref()?.by_name(name)?.to_owned()));
     Outcome {
         won: Some(res.won),
         title: res.title.clone(),
-        text: res.message.clone().unwrap_or_default(),
+        text: said.unwrap_or_default(),
         seconds: seconds.max(0) as u64,
         tables,
         courses,

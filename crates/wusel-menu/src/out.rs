@@ -146,6 +146,13 @@ pub enum Out {
     /// It counts from now on.
     UsePreset(String),
     CampaignPreset(usize),
+    /// The menu of this game is worn from now on, and the next time, too. `World::only` says so
+    /// already.
+    Original(GameId),
+    /// Show the film this game begins with ([`GameFiles::intro`](crate::world::GameFiles::intro)).
+    Intro(GameId),
+    /// Open the manual that came with this game ([`GameFiles::manual`](crate::world::GameFiles::manual)).
+    Manual(GameId),
     /// Wait for a key or button and bind it to this control; put its id into
     /// `World::listening` meanwhile.
     Listen { id: String, pad: bool },

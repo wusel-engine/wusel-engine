@@ -157,8 +157,9 @@ the same authors.
 `crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps),
 `crates/wusel-wl` (the rules) and `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`,
 `ground.wgsl`: how a match is drawn), `crates/wusel-play-wl/src/pages` (what its windows
-show) and `crates/wusel-sound/src/wl.rs` (which sounds are played, and from which side) are partly and largely ported from Widelands, https://github.com/widelands/widelands
-(commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
+show), `crates/wusel-sound/src/wl.rs` (which sounds are played, and from which side) and
+`crates/wusel-skin-original/src/wl.rs` (where things are on its first page) are partly and largely
+ported from Widelands, https://github.com/widelands/widelands (commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
 under version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
 their header. The data files themselves are not part of this repository.
 

@@ -57,11 +57,6 @@ pub fn beside() -> Option<String> {
     std::env::var(BESIDE).ok().filter(|v| !v.is_empty())
 }
 
-/// Somebody goes to another release or comes from there: no videos on the way.
-pub fn is_on_the_way() -> bool {
-    beside().is_some() || std::env::var_os(BACK).is_some()
-}
-
 /// The release that was to run and did not; said once.
 pub fn failed() -> Option<String> {
     static TOLD: AtomicBool = AtomicBool::new(false);

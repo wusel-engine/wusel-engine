@@ -1,37 +1,15 @@
 # Wusel Engine UI text (en). Same keys in every file (tr.rs tests). The game's own
 # text comes from the player's install; these are only our own words.
-
 ## Main menu
 
 menu-back = Back
-menu-start = Start
-menu-host-game = Host game
-menu-friends = Friends
-menu-replays = Replays
 menu-choose-map = Choose a map
-menu-choose-map-host = Choose a map to host
 menu-loading = Loading…
 leaving-match = Back to the menu…
-maps-mod = Mod { $title }: { $name }
-maps-random = Random map, { $players } players, { $size }x{ $size } ({ $key })
-maps-resume = Resume saved game: { $name }
 
 ## Multiplayer: join screen and hosting
 
-mp-join-help = Pick an open game, enter a room code, host one or play ranked
-mp-join-help-vanilla = Pick an open game, enter a room code or host one
-mp-open-games = Open games
-mp-unreachable = The game service is not reachable
-mp-looking = Looking for games…
-mp-no-games = No open games right now — host one
-mp-room-friends = friends only
-mp-room-mods = mods
-mp-room-version = version { $version }
-mp-room-code = Room code:
-mp-join = Join
 mp-joining = Joining the game…
-mp-joined = Joined — waiting for the host to start
-mp-pick-game = Pick a game from the list or enter a 6-character code
 mp-other-version = That game runs Wusel Engine { $version } (you have { $mine })
 release-fetching = Fetching release { $version }…
 release-starting = Release { $version } starts
@@ -46,84 +24,22 @@ release-did-not-start = Release { $version } did not start or stopped at once. T
 replay-other-release = Only release { $version } can show this replay
 replay-still-here = You are still playing this match. You can watch its replay when it is over.
 replay-was-watched = You have watched the replay of this match, so you know everything about it and can't go back into it.
-mp-host-public = Host: public
-mp-host-friends = Host: friends
-mp-host-private = Host: private
-mp-host-public-help = Hosted games are listed: anybody can join
-mp-host-friends-help = Hosted games are listed for your friends only: they join without a code
-mp-host-private-help = Hosted games are private: players join with the code
-mp-wait-public = Waiting for players — the game is in the public list
-mp-wait-friends = Waiting for players — your friends see the game in their list
-mp-wait-code = Waiting for players — give them the room code
-mp-connecting = Connecting…
-mp-could-not-start = Could not start: { $error }
 mp-full = This match is full.
 mp-kicked = Kicked: { $reason }
-mp-ranked = Ranked 1v1
-mp-leave-queue = Leave queue
-mp-ranked-looking = Ranked 1v1: looking for an opponent…
-mp-ranked-waiting = Ranked 1v1: looking for an opponent… ({ $count } in the queue)
-mp-ranked-found = Ranked 1v1: match found, starting…
-mp-ranked-leaving = Leaving the ranked queue…
-mp-leave = Leave
-mp-start-game = Start game
 
 ## Lobby
 
-lobby-title-code = { $map } — room code { $code }
-lobby-title-opening = { $map } — opening room…
-lobby-open = — open —
-lobby-open-host = — open — (click: computer)
-lobby-set-by-map = , set by map
 lobby-team = Team { $team }
-lobby-resources = Start resources: { $amount }
-lobby-res-few = few
-lobby-res-medium = medium
-lobby-res-many = many
-lobby-archon-on = Shared tribes: on (click)
-lobby-archon-off = Shared tribes: off (click)
-lobby-coop-campaign = Co-op campaign: one tribe together
-lobby-difficulty = Difficulty: { $level }
-lobby-diff-easy = easy
-lobby-diff-hard = hard
 lobby-missing-files = { $name } does not have the files of { $game }
 lobby-other-release = { $name } has release { $version }, whose rules are others
 lobby-wants-rules = This match has fixed rules, and those of your release are others
-split-off = Screen: one player
-split-n = Split screen: { $n } players
-split-shared = Split players: one tribe together
-split-own = Split players: own tribes
 
 ## Friends
 
-friends-title = Friends
-friends-help = Your friends: join their games, answer requests, add friends by name or friend code
-friends-your-code = Your friend code: { $code }
-friends-loading = Loading your friends…
 friends-none = No friends yet — add one below
-friends-row-incoming = { $name } wants to be your friend
-friends-row-outgoing = { $name } — request sent
-friends-in-game = in a game: { $map } ({ $players }/{ $max })
-friends-playing-game = playing Wusel Engine
-friends-playing-other = playing { $game }
-friends-online = online
-friends-offline = offline
-friends-add-label = Add a friend (name or friend code):
-friends-add = Add friend
-friends-accept = Accept
-friends-decline = Decline
-friends-withdraw = Withdraw
-friends-remove = Remove
-friends-join = Join game
-friends-type-name = Type a name or a friend code first
-friends-working = One moment…
 
 ## Replays
 
-replays-title = Replays
-replays-help = Your recent games. Pick one and watch it (double-click works too)
-replays-none = No replays yet: every game you play is recorded
-replays-watch = Watch
 replay-status = Replay · { $map } · { $time } / { $length } · { $state }
 replay-paused = paused
 replay-ended = ended
@@ -178,28 +94,12 @@ nodata-exe-body =
     (it is not run). Copy it from the game folder (Gold Edition: Exe/S4_Main.exe)
     into that folder.
 
-
-
-
 ## Single-player menus (spmenu.rs)
 
 sp-player = Player
-sp-ai-player = AI Player
 sp-ai-slot = (AI) { $name }
-sp-default-game-name = Player's game
-sp-cloud-save = { $title } (online)
-sp-no-slots = This map has no player slots
-sp-map-missing = { $map }.map not found
-sp-file-missing = { $file } not found
 sp-on = On
 sp-off = Off
-sp-opt-language = Language
-sp-opt-autosave = Autosave
-sp-minutes = { $count } min
-sp-continue = Click to continue
-sp-continue-next = Click to continue with the next mission
-
-
 
 ## Game end (game_flow.rs)
 
@@ -299,14 +199,7 @@ resume-host = Host online
 resume-cancel = Back
 watch-status = Watching · { $map } · { $time } · { $view }
 watch-ended = the game has ended
-mp-watch = Watch
-mp-watching = Joining as a spectator…
 achievement-unlocked = Achievement: { $name }
-mp-join-help-lan = Pick a game on your network, type the host's address (name or IP, optionally :port) or host one
-mp-pick-game-lan = Pick a game from the list or type the host's address
-mp-address = Host address:
-lobby-title-address = { $map } — others join with { $address }
-mp-wait-address = Waiting for players — they find your game on the network or join with your address
 whatsnew-title = What's new in Wusel Engine { $version }
 whatsnew-version = Version { $version }:
 whatsnew-more = … and more in the release notes
@@ -367,13 +260,20 @@ save-months = Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $bare } { $name } { $year }
 opt-menu = Main menu
-opt-menu-desc = The menu for all games, in one of several looks, or the original one of Settlers IV. With the original one only Settlers IV can be started.
+opt-menu-desc = One menu for all games, in one of several looks, or the original menu of one game, drawn from its own files.
+opt-menu-more = The original menu shows only its own game, unless you let guests in.
 opt-menu-living = Living map
 opt-menu-storybook = Storybook
 opt-menu-toybox = Toy box
 opt-menu-village = Village
 opt-menu-oak = Oak
 opt-menu-stone = Carved in stone
+opt-guests = Guests from the other games
+opt-guests-desc = With the original menu of a game: it also offers the campaigns, maps and tribes of your other games.
+opt-guests-more = Their matches begin with the graphics of the chosen game, where it has some for them, and more tribes can be chosen. Off: only what belongs to that game.
+opt-menus-tidy = Tidy original menus
+opt-menus-tidy-desc = The menu of an original game shows as little as possible: single player, multiplayer, map editor and options, the rest behind one small entry.
+opt-menus-tidy-more = All campaigns are behind one button, and all maps in one list. Off: as that game has it, with its own entries for add-ons and mission CDs and a folder for every kind of map.
 opt-menu-match = Match in the menu
 opt-menu-match-desc = Computer players build and fight behind the menu, on one of your maps. Off saves power and up to 400 MB of memory.
 opt-menu-match-more = In the village they are in the picture on the start page, while there is nothing to continue. Devices with less than 5 GB of memory never show them.
@@ -389,7 +289,7 @@ opt-fullscreen-key = Fullscreen key
 opt-fullscreen-key-desc = { $full } (or a controller's Back button) switches between fullscreen and a window at any time.
 opt-hd-graphics = HD graphics
 opt-hd-graphics-desc = Draws the settlers, buildings and landscape objects from the HD graphics pack in your installation (Plugins/HDPatch). Takes effect with the next game.
-opt-hd-graphics-more = "Everything" also uses its large pictures when you zoom in.
+opt-hd-graphics-more = "Everything" also uses its large pictures when you zoom in. The menu in the look of The Settlers IV uses its pictures, too.
 opt-hd-graphics-off = Off
 opt-hd-graphics-small = Small pictures
 opt-hd-graphics-full = Everything
@@ -790,36 +690,12 @@ preset-recommended = Recommended
 preset-recommended-desc = Goes a bit further than Vanilla+: replays, large selections, split screen, shared tribes and co-op campaigns. Nothing that changes how the game itself plays. In The Settlers II also: ordering single tools, a building order by type, foresters who leave farmland and harbour sites free, longer lasting signs of the geologists, and allies who respect your borders.
 preset-custom-desc = Your own preset, made from { $base }. Change its options below; every change is saved at once.
 preset-copy-name = { $name } (copy)
-settings-title = Engine settings
-settings-open = Engine settings…
 settings-preset = Preset
-settings-preset-launcher = { $name } (set by the launcher)
-settings-copy = Copy
-settings-rename = Rename
-settings-delete = Delete
-settings-delete-really = Really delete?
 settings-ok = OK
 settings-cancel = Cancel
 settings-search = Search
-settings-search-hint = Type to search the settings
-settings-general-note = Not part of a preset: these apply to every preset.
 settings-no-hits = No setting matches the search.
-settings-keys = Click or Enter: change · right click or ←: back · Esc: leave
-settings-forced-vanilla = The launcher started the original game: the Vanilla preset applies and cannot be changed here.
 settings-host-rules = This network game runs with the host's setting for this option.
-settings-save-failed = Could not save the preset: { $error }
-settings-copied = Your copy "{ $name }" is the active preset now.
-settings-preset-chosen = Preset: { $name }
-settings-builtin-fixed = Built-in presets cannot be renamed or deleted: copy one first.
-settings-delete-confirm = Press Delete again to delete "{ $name }".
-settings-deleted = "{ $name }" deleted; { $base } is active.
-first-title = Welcome
-first-intro = Before you play: what the game may do over the internet. All of it is on; switch off what you do not want.
-first-auto-updates = When a new version comes out, the game downloads and installs it by itself, so you always have the latest fixes.
-first-show-changelog = After an update, the game shows a short list of what is new.
-first-crash-reports = If the game crashes, it sends a short report so the error can be fixed. No personal data: only the game version, your system, your graphics card, your settings and where it crashed.
-first-continue = Continue
-first-later = You can change this at any time in Options → Engine settings.
 ai-computer = Computer
 ai-with-level = {$name} ({$level})
 ai-level-beginner = beginner
@@ -1002,6 +878,7 @@ look-now-mixed = Graphics: your own mixture
 look-now-hd = Graphics: HD
 look-needs-four = There are no other graphics here. They need The Settlers IV.
 look-needs-other = There are no other graphics here. They need The Settlers III or IV.
+intro-not-shown = This film cannot be shown here. It needs a program that plays videos.
 look-needs-any = There are no other graphics here. They need The Settlers II, III or IV.
 look-needs-files = There are no other graphics here. They need the HD graphics pack or The Settlers III.
 settings-coming = The settings are opening …

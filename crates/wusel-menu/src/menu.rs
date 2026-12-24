@@ -67,8 +67,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 33] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 34] = [
+    "start", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind", "help",
 ];
@@ -247,6 +247,11 @@ impl Menu {
         self.stack.first() == Some(&kind)
     }
 
+    /// `page` is open and was opened from the page `from`.
+    pub(crate) fn comes_from(&self, page: &str, from: &str) -> bool {
+        self.stack.windows(2).any(|s| s[0] == from && s[1] == page)
+    }
+
     /// What an event has to name to reach what lies on top: a sheet, or else the page.
     pub fn top(&self) -> Id {
         self.sheets.last().map_or_else(|| id(self.page()), |s| s.id)
@@ -255,6 +260,9 @@ impl Menu {
     /// Go to a page. One that is open already is gone back to.
     pub fn open(&mut self, ui: &mut Ui, kind: &str) {
         let Some(kind) = KINDS.into_iter().find(|k| *k == kind) else { return };
+        if kind == "start" {
+            self.at.single = false;
+        }
         for s in self.sheets.drain(..) {
             ui.close(s.id);
         }
@@ -350,6 +358,7 @@ impl Menu {
             // these are left with their buttons, or by the client
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
+            "start" if self.at.single => return self.open_single(ui, 0, false),
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
@@ -360,7 +369,7 @@ impl Menu {
             // the host looks for something else: the room stays open, and the start page says so
         }
         if self.stack.len() < 2 {
-            if ["start", "files"].contains(&self.page()) && self.world.can.quit {
+            if ["start", "files", "games"].contains(&self.page()) && self.world.can.quit {
                 let q = self.question("ask-quit", "ask-quit-text", &["no", "quit"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Quit])));
             }
@@ -406,8 +415,9 @@ impl Menu {
     }
 
     fn build(&self, kind: &str) -> Page {
-        let p = match kind {
+        let mut p = match kind {
             "start" => self.start(),
+            "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
@@ -445,6 +455,10 @@ impl Menu {
         // a skin may put any slot behind a button: see `behind`
         for slot in p.parts.iter().map(|p| p.slot).chain(["*"]) {
             self.id(&format!("behind:{slot}"));
+        }
+        // there is only one game: nobody chooses
+        if self.world.alone().is_some() {
+            p.parts.retain(|x| x.slot != "game");
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
@@ -693,6 +707,7 @@ impl Menu {
         }
         match kind {
             "start" => self.on_start(ui, e, name),
+            "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),

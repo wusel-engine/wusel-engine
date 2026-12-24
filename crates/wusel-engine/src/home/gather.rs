@@ -7,7 +7,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{dates, releases, replay, savegame, settings, spmenu, updater, whatsnew};
+use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -96,9 +96,18 @@ pub fn games() -> Vec<GameFiles> {
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
-        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem }
+        let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
+        let manual = folder.as_deref().is_some_and(crate::outside::has_manual);
+        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem, intro, manual }
     };
     TAGS.map(of).into()
+}
+
+/// The original games whose menus are made, whether they are here or not.
+pub fn originals() -> Vec<GameId> {
+    let mut all = wusel_skin_original::GAMES.to_vec();
+    all.sort_by_key(|g| tag(*g));
+    all
 }
 
 /// Where downloaded maps and data of free games are.
@@ -324,7 +333,7 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
-    for s in spmenu::list_saves() {
+    for s in savegame::list_s4() {
         let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
         let (games, seconds) = (vec![GameId::S4], head.seconds.into());

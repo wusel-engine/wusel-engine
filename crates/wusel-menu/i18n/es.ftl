@@ -92,11 +92,52 @@ page-welcome-text = Más tarde puedes cambiarlo todo en las opciones.
 page-welcome-ok = Vamos allá
 page-manner = ¿Qué interfaz quieres?
 page-manner-old = Las originales
-page-manner-old-desc = Cada juego se ve y se maneja como antes: sus paneles, teclas y reglas, sin añadidos. Solo este menú es nuevo.
+page-manner-old-desc = Cada juego se ve y se maneja como antes: sus paneles, teclas y reglas, sin añadidos. También el menú: el juego lo eliges a continuación.
 page-manner-old-note = ratón y teclado, como antes
 page-manner-new = La nuestra
 page-manner-new-desc = Mejor para pantallas táctiles y mandos, y para combinar juegos: pueblos, mapas y gráficos de todos. Con correcciones y comodidades; las reglas no cambian.
 page-manner-new-note = táctil, mando, mezclas
+
+# The menus of the original games
+
+page-games = ¿Qué juego?
+page-games-help = Otro de los juegos originales, con su propio menú.
+page-games-text = El menú, las campañas, los mapas y los pueblos serán los de ese juego.
+page-games-lacking = Faltan sus archivos. Elígelo para indicar dónde están.
+page-guests = Invitados de los otros juegos
+page-guests-help = Las campañas, los mapas y los pueblos de tus otros juegos también están aquí y se parecen a este juego en lo posible.
+page-guests-here = Los otros juegos son ahora tus invitados.
+page-guests-gone = Ahora solo se muestra este juego.
+page-intro = Introducción
+page-intro-help = La película con la que empieza este juego.
+page-original-tutorial = Tutorial
+page-original-tutorial-help = Aprende el juego paso a paso.
+page-original-alone = Un jugador
+page-original-alone-help = Campañas y mapas sueltos contra el ordenador.
+page-original-map = Mapa
+page-original-map-help = Un mapa a tu elección contra el ordenador.
+page-original-maps = Mapas
+page-original-maps-help = Un solo mapa contra el ordenador.
+page-original-new = Partida nueva
+page-original-new-help = Un mapa a tu elección contra el ordenador.
+page-manual = Manual
+page-manual-help = Abre el manual que viene con el juego.
+page-original-free = Partida libre
+page-original-free-help = Un mapa a tu elección contra el ordenador.
+page-original-scenario = Escenario
+page-original-scenario-help = Un solo mapa contra el ordenador.
+page-original-unlimited = Juego libre
+page-original-unlimited-help = Un mapa a tu elección, todo el tiempo que quieras.
+page-original-resume = Seguir la partida
+page-original-resume-help = Donde lo dejaste la última vez.
+page-original-multi = Multijugador
+page-original-multi-help = Partidas en tu red y en línea.
+page-original-load = Cargar partida
+page-original-load-help = Tus partidas guardadas.
+page-original-credits = Créditos
+page-original-credits-help = A quién le debe todo este motor.
+page-original-more = Más
+page-original-more-help = Todo lo demás.
 
 # Campaigns
 
@@ -437,6 +478,7 @@ page-maps-none-text = Los mapas aparecen aquí en cuanto se encuentran los archi
 page-maps-take = Usar este mapa
 page-maps-open = Abrir
 page-maps-to-editor = Editar
+page-maps-own = Mapas propios
 page-show-folder = Ver en su carpeta
 page-map-needs = Este mapa necesita { $what }.
 page-map-single = para un jugador

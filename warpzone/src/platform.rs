@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wusel_engine::input::{Hints, PadButton, PadFamily, PadNav};
 use wusel_engine::menu::{Choice, MenuAction, Question, QuestionKey};
-use wusel_engine::platform::{AccountApplied, AccountRow, Action, CrashReport, Defaults, Platform, Start, Win};
+use wusel_engine::platform::{Action, CrashReport, Defaults, Platform, Start, Win};
 use wusel_engine::scene::Scene;
 use wusel_engine::session::Session;
-use wusel_engine::{Running, spmenu};
+use wusel_engine::{Running, launch};
 use wusel_game::game::Command;
 use wusel_match::ai::Computer;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -207,7 +207,7 @@ fn follow_account(r: &mut Running) {
 fn poll_cloud(r: &mut Running, el: &ActiveEventLoop) {
     let Some(c) = state!(r).cloud.as_mut() else { return };
     c.poll();
-    if let Some(mut f) = wusel_engine::front::Front::of(&mut r.home, &mut r.menu) {
+    if let Some(mut f) = wusel_engine::front::Front::of(&mut r.home) {
         if let Some(a) = f.take_answer("sync") {
             c.answer(answer_of(a));
             c.poll();
@@ -391,7 +391,7 @@ fn warp_outcome(r: &mut Running, el: &ActiveEventLoop, o: warpmenu::Outcome) {
 /// The warp menu's mode page started a new game: it replaces the running
 /// one straight away (the warp state records the new settings), without
 /// going through the main menu.
-fn warp_new_game(r: &mut Running, el: &ActiveEventLoop, l: spmenu::Launch) {
+fn warp_new_game(r: &mut Running, el: &ActiveEventLoop, l: launch::Launch) {
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
     }
@@ -417,54 +417,6 @@ pub fn keep_for_warp(sc: &Scene) {
             cloud::saved(&path);
         }
         Err(e) => log::warn!("saving the game for warp mode: {e:#}"),
-    }
-}
-
-/// The account row of account_row.rs behind the engine's interface.
-struct Row(crate::account_row::AccountRow);
-
-fn applied(a: Option<crate::account_row::Applied>) -> Option<AccountApplied> {
-    a.map(|a| AccountApplied { tribe: a.tribe })
-}
-
-fn entry(i: wusel_engine::input::TextInput) -> warpzone_kit::accounts::EntryInput {
-    use warpzone_kit::accounts::EntryInput;
-    use wusel_engine::input::TextInput;
-    match i {
-        TextInput::Char(c) => EntryInput::Char(c),
-        TextInput::Backspace => EntryInput::Backspace,
-        TextInput::Done => EntryInput::Done,
-        TextInput::Cancel => EntryInput::Cancel,
-    }
-}
-
-impl AccountRow for Row {
-    fn label(&self) -> String {
-        self.0.label()
-    }
-    fn seat_name(&self) -> String {
-        self.0.seat_name()
-    }
-    fn typing(&self) -> bool {
-        self.0.typing()
-    }
-    fn step(&mut self, forward: bool) -> Option<AccountApplied> {
-        applied(self.0.step(forward))
-    }
-    fn input(&mut self, i: wusel_engine::input::TextInput) -> Option<AccountApplied> {
-        applied(self.0.input(entry(i)))
-    }
-    fn click(&mut self, x: f32, y: f32) -> Option<Option<AccountApplied>> {
-        self.0.click(x, y).map(applied)
-    }
-    fn save_tribe(&mut self, tribe: u8) {
-        self.0.save_tribe(tribe)
-    }
-    fn commit(&mut self) {
-        self.0.commit()
-    }
-    fn draw(&self, p: &mut wusel_engine::painter::Painter) {
-        self.0.draw(p)
     }
 }
 
@@ -521,7 +473,7 @@ impl Platform for Warpzone {
         s
     }
 
-    fn resume_failed(&self) -> Option<spmenu::Launch> {
+    fn resume_failed(&self) -> Option<launch::Launch> {
         if warp::active() { warp::resume_failed() } else { None }
     }
 
@@ -591,14 +543,6 @@ impl Platform for Warpzone {
 
     fn party(&self) -> Vec<String> {
         warp::party_devices()
-    }
-
-    fn account_row(&self, at: Option<[f32; 4]>) -> Option<Box<dyn AccountRow>> {
-        let row = crate::account_row::AccountRow::new();
-        Some(Box::new(Row(match at {
-            Some(r) => row.compact_at(r),
-            None => row,
-        })))
     }
 
     fn player_name(&self) -> String {
@@ -714,7 +658,8 @@ impl Platform for Warpzone {
             }
         }
         // switching games: standby, the room's warp messages, the switch
-        online_warp::poll(r, el).map(|(s, ts)| Action::Start(s, ts))
+        online_warp::poll(r, el);
+        None
     }
 
     fn window_event(&self, r: &mut Running, el: &ActiveEventLoop, e: &WindowEvent) -> bool {
@@ -783,7 +728,7 @@ impl Platform for Warpzone {
         cloud::saved(path);
     }
 
-    fn game_started(&self, launch: Option<&spmenu::Launch>) {
+    fn game_started(&self, launch: Option<&launch::Launch>) {
         if let Some(l) = launch {
             warp::record_new(l);
         }

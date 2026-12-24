@@ -299,6 +299,32 @@ fn head_of(d: &[u8]) -> Option<(Head, String, usize)> {
 /// Longer than any [`Head`].
 const HEAD: u64 = 8 << 10;
 
+/// A savegame of a match of Settlers IV.
+#[derive(Clone, Debug)]
+pub struct SaveEntry {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    pub date: String,
+    pub modified: std::time::SystemTime,
+}
+
+/// Those in the player's folder, the newest first.
+pub fn list_s4() -> Vec<SaveEntry> {
+    let files = std::fs::read_dir(crate::paths::saves_dir()).into_iter().flatten().flatten().map(|e| e.path());
+    let entry = |path: std::path::PathBuf| {
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        SaveEntry { name: display_name(&path), date: format_time(modified), path, modified }
+    };
+    let mut all: Vec<SaveEntry> = files.filter(|p| p.extension().is_some_and(|x| x == "s4save")).map(entry).collect();
+    all.sort_by_key(|s| std::cmp::Reverse(s.modified));
+    all
+}
+
+/// "YYYY-MM-DD HH:MM", as the clock of the player shows it.
+fn format_time(t: std::time::SystemTime) -> String {
+    crate::dates::moment(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64)
+}
+
 /// The savegames of Settlers II and III matches: file, what it says about
 /// itself, date. The newest first.
 pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
@@ -313,7 +339,7 @@ pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0));
-    found.into_iter().map(|(when, p, head)| (p, head, crate::spmenu::format_time(when))).collect()
+    found.into_iter().map(|(when, p, head)| (p, head, format_time(when))).collect()
 }
 
 fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {

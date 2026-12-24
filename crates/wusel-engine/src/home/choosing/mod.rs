@@ -282,7 +282,7 @@ impl Choosing {
             layout: Layout::new(spots.game, spots.width, spots.height),
             spots,
             seats: Vec::new(),
-            look: Look::new(screen((1280, 720)).unit()),
+            look: Look::new(screen((1280, 720)).unit(), None),
             paint: Renderer::new(&gpu.device, format),
             dots: Vec::new(),
             format,
@@ -321,8 +321,8 @@ impl Choosing {
         let people = if people.is_empty() { vec![&nobody] } else { people };
         let areas = views(people.len(), size);
         let unit = screen(areas[0].size()).unit();
-        if self.look.is_old(unit) {
-            self.look = Look::new(unit);
+        if let Some(which) = self.look.next(unit, None) {
+            self.look = Look::of(which, unit);
             self.seats.iter_mut().for_each(|s| s.ui.wear(self.look.skin.clone()));
         }
         if self.seats.iter().map(|s| s.local).ne(people.iter().map(|p| p.local)) {
@@ -1026,17 +1026,14 @@ impl Home {
             lobby.poll(|_, _| None);
         }
         let wants = c.frame(&mut self.input, room, dt, self.size);
+        let noise = &mut self.noise;
         for w in &wants {
             match *w {
                 Want::Back => {}
                 Want::Fullscreen => self.acts.push(Act::Fullscreen),
                 Want::Screenshot => self.acts.push(Act::Screenshot),
                 Want::Pointer(x, y) => self.acts.push(Act::Pointer(x, y)),
-                Want::Click => {
-                    if let Some(a) = &mut self.audio {
-                        a.gui_click();
-                    }
-                }
+                Want::Click => noise.iter_mut().for_each(|n| n.click()),
             }
         }
         let back = wants.contains(&Want::Back);

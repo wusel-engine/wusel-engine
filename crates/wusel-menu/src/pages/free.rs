@@ -190,7 +190,7 @@ impl Menu {
             return;
         }
         let people = self.world.people.len() as u8;
-        let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people);
+        let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people && self.shows(m.game));
         let last = self.world.last_map.as_ref().filter(last).cloned();
         let known = last.is_some() || self.world.maps_done;
         match last.or_else(|| self.map_for_all()) {
@@ -213,7 +213,7 @@ impl Menu {
         };
         let maps = &self.world.maps;
         let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
-        [GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1].iter().find_map(of)?.path().map(PathBuf::from)
+        self.own_first([GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1]).iter().find_map(of)?.path().map(PathBuf::from)
     }
 
     /// The map that was asked for is there: a setup made with
@@ -289,7 +289,10 @@ impl Menu {
     pub(crate) fn set_rules(&mut self) {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
-        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
+        // (who has guests wants to see them at the table, whatever the preset says)
+        let guests = self.world.has_guests();
+        let value = |o: &Opt| if guests && o.key == "more_tribes" { 1 } else { p.value(o) };
+        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), value(o))).collect();
         self.change(|s| {
             s.set_options(rules);
             s.starts_as_optioned();

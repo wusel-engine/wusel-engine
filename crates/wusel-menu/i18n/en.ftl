@@ -92,11 +92,52 @@ page-welcome-text = You can change all of it later in the options.
 page-welcome-ok = Let's go
 page-manner = Which interface would you like?
 page-manner-old = The original ones
-page-manner-old-desc = Every game looks and plays as it did: its own panels, keys and rules, nothing added. Only this menu is new.
+page-manner-old-desc = Every game looks and plays as it did: its own panels, keys and rules, nothing added. Its menu, too: you choose the game next.
 page-manner-old-note = mouse and keyboard, as it was
 page-manner-new = Ours
 page-manner-new-desc = Better for touch screens and controllers, and for combining games: tribes, maps and graphics of all of them. With repairs and conveniences; the rules stay.
 page-manner-new-note = touch, gamepad, mixed games
+
+# The menus of the original games
+
+page-games = Which game?
+page-games-help = Another of the original games, with its own menu.
+page-games-text = The menu, the campaigns, maps and tribes are then those of this game.
+page-games-lacking = Its files are missing. Choose it to say where they are.
+page-guests = Guests from the other games
+page-guests-help = The campaigns, maps and tribes of your other games are here, too, and look like this game as far as they can.
+page-guests-here = The other games are your guests now.
+page-guests-gone = Only this game is shown now.
+page-intro = Intro
+page-intro-help = The film this game begins with.
+page-original-tutorial = Tutorial
+page-original-tutorial-help = Learn the game step by step.
+page-original-alone = Single player
+page-original-alone-help = Campaigns and single maps against the computer.
+page-original-map = Map
+page-original-map-help = A map of your choice against the computer.
+page-original-maps = Maps
+page-original-maps-help = A single map against the computer.
+page-original-new = New game
+page-original-new-help = A map of your choice against the computer.
+page-manual = Manual
+page-manual-help = Opens the manual that came with the game.
+page-original-free = Free game
+page-original-free-help = A map of your choice against the computer.
+page-original-scenario = Scenario
+page-original-scenario-help = A single map against the computer.
+page-original-unlimited = Unlimited play
+page-original-unlimited-help = A map of your choice, as long as you like.
+page-original-resume = Resume last game
+page-original-resume-help = Where you stopped the last time.
+page-original-multi = Multiplayer
+page-original-multi-help = Matches in your network and online.
+page-original-load = Load game
+page-original-load-help = Your savegames.
+page-original-credits = Credits
+page-original-credits-help = Whose work this engine is built on.
+page-original-more = More
+page-original-more-help = Everything else.
 
 # Campaigns
 
@@ -437,6 +478,7 @@ page-maps-none-text = Maps appear here as soon as the files of a game are found.
 page-maps-take = Take this map
 page-maps-open = Open
 page-maps-to-editor = Edit
+page-maps-own = Own maps
 page-show-folder = Show in its folder
 page-map-needs = This map needs { $what }.
 page-map-single = for one player

@@ -496,6 +496,10 @@ pub struct Node {
     pub help: Rc<str>,
     /// Its box or picture reaches the edge of the screen, over the safe area.
     pub bleed: bool,
+    /// The picture of its button lies on its lower right corner and takes no room, as on signs.
+    pub hint_over: bool,
+    /// Of a text with a number of lines: never narrower than these lines need.
+    pub roomy: bool,
     /// Of a picture: only this rectangle, 0 to 1.
     pub part: Option<Rect>,
     /// Of a picture: others of the same size for the states of the button it
@@ -579,6 +583,8 @@ impl Node {
             means: Id::NONE,
             help: NOTHING.with(Rc::clone),
             bleed: false,
+            hint_over: false,
+            roomy: false,
             part: None,
             stages: [Id::NONE; 3],
             float: None,
@@ -822,6 +828,16 @@ impl Node {
     #[inline]
     pub fn means(mut self, id: impl Into<Id>) -> Node {
         self.means = id.into();
+        self
+    }
+
+    pub fn roomy(mut self) -> Node {
+        self.roomy = true;
+        self
+    }
+
+    pub fn hint_over(mut self) -> Node {
+        self.hint_over = true;
         self
     }
 

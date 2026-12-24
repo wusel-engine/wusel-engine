@@ -190,10 +190,11 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     let question = if let Goal::Help(h) = &mut goal { h.question.take() } else { None };
     // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
+    let game = game_of(r);
     std::thread::spawn(move || {
         let ready = std::thread::scope(|s| {
             let lookup = question.map(|q| s.spawn(move || q.read()));
-            let mut ready = Home::prepare_settings(size);
+            let mut ready = Home::prepare_settings(size, game);
             ready.world.lookup = lookup.and_then(|l| l.join().ok()).map(Box::new);
             ready
         });

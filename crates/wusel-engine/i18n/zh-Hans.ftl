@@ -1,37 +1,15 @@
 # Wusel Engine 界面文字（zh-Hans，简体中文目录）。所有文件的键必须相同（tr.rs 测试）。
 # 游戏自身的文字来自玩家的安装目录，这里只是我们自己的文字。
-
 ## 主菜单
 
 menu-back = 返回
-menu-start = 开始
-menu-host-game = 创建游戏
-menu-friends = 好友
-menu-replays = 回放
 menu-choose-map = 选择地图
-menu-choose-map-host = 选择要创建的地图
 menu-loading = 加载中…
 leaving-match = 正在返回菜单…
-maps-mod = 模组 { $title }：{ $name }
-maps-random = 随机地图，{ $players } 名玩家，{ $size }x{ $size }（{ $key }）
-maps-resume = 继续存档：{ $name }
 
 ## 多人游戏：加入界面与创建
 
-mp-join-help = 选择一个开放的游戏，输入房间码，创建游戏或进行排位
-mp-join-help-vanilla = 选择一个开放的游戏，输入房间码或创建游戏
-mp-open-games = 开放的游戏
-mp-unreachable = 无法连接游戏服务
-mp-looking = 正在寻找游戏…
-mp-no-games = 目前没有开放的游戏，请自己创建一个
-mp-room-friends = 仅限好友
-mp-room-mods = 模组
-mp-room-version = 版本 { $version }
-mp-room-code = 房间码：
-mp-join = 加入
 mp-joining = 正在加入游戏…
-mp-joined = 已加入，等待主机开始
-mp-pick-game = 从列表中选择游戏，或输入6位代码
 mp-other-version = 该游戏运行 Wusel Engine { $version }（你的版本是 { $mine }）
 release-fetching = 正在下载版本 { $version }…
 release-starting = 正在启动版本 { $version }
@@ -46,84 +24,22 @@ release-did-not-start = 版本 { $version } 未能启动或立即退出了。现
 replay-other-release = 只有版本 { $version } 能播放这段回放
 replay-still-here = 这场对局还在进行。结束后才能观看回放。
 replay-was-watched = 你看过这场对局的回放，已经知道了一切，所以不能再回去。
-mp-host-public = 创建：公开
-mp-host-friends = 创建：好友
-mp-host-private = 创建：私人
-mp-host-public-help = 创建的游戏会出现在列表中，任何人都可加入
-mp-host-friends-help = 创建的游戏只对你的好友列出，他们无需代码即可加入
-mp-host-private-help = 创建的游戏为私人游戏，玩家凭代码加入
-mp-wait-public = 等待玩家加入，游戏已在公开列表中
-mp-wait-friends = 等待玩家加入，你的好友能在列表中看到该游戏
-mp-wait-code = 等待玩家加入，请把房间码告诉他们
-mp-connecting = 正在连接…
-mp-could-not-start = 无法启动：{ $error }
 mp-full = 这局已满。
 mp-kicked = 已被踢出：{ $reason }
-mp-ranked = 排位 1v1
-mp-leave-queue = 离开队列
-mp-ranked-looking = 排位 1v1：正在寻找对手…
-mp-ranked-waiting = 排位 1v1：正在寻找对手…（队列中 { $count } 人）
-mp-ranked-found = 排位 1v1：已找到对手，即将开始…
-mp-ranked-leaving = 正在离开排位队列…
-mp-leave = 离开
-mp-start-game = 开始游戏
 
 ## 大厅
 
-lobby-title-code = { $map }，房间码 { $code }
-lobby-title-opening = { $map }，正在开启房间…
-lobby-open = — 空位 —
-lobby-open-host = — 空位 —（点击：电脑）
-lobby-set-by-map = ，由地图指定
 lobby-team = 队伍 { $team }
-lobby-resources = 初始资源：{ $amount }
-lobby-res-few = 少
-lobby-res-medium = 中
-lobby-res-many = 多
-lobby-archon-on = 共享种族：开（点击）
-lobby-archon-off = 共享种族：关（点击）
-lobby-coop-campaign = 合作战役：共同指挥一个种族
-lobby-difficulty = 难度：{ $level }
-lobby-diff-easy = 简单
-lobby-diff-hard = 困难
 lobby-missing-files = { $name } 缺少 { $game } 的文件
 lobby-other-release = { $name } 的版本是 { $version }，规则不同
 lobby-wants-rules = 这局指定了规则，而你的版本规则不同
-split-off = 画面：一名玩家
-split-n = 分屏：{ $n } 名玩家
-split-shared = 分屏玩家：共同指挥一个种族
-split-own = 分屏玩家：各自的种族
 
 ## 好友
 
-friends-title = 好友
-friends-help = 你的好友：加入他们的游戏，回应请求，按名字或好友码添加好友
-friends-your-code = 你的好友码：{ $code }
-friends-loading = 正在加载好友…
 friends-none = 还没有好友，请在下方添加
-friends-row-incoming = { $name } 想加你为好友
-friends-row-outgoing = { $name }，请求已发送
-friends-in-game = 游戏中：{ $map }（{ $players }/{ $max }）
-friends-playing-game = 正在玩 Wusel Engine
-friends-playing-other = 正在玩 { $game }
-friends-online = 在线
-friends-offline = 离线
-friends-add-label = 添加好友（名字或好友码）：
-friends-add = 添加好友
-friends-accept = 接受
-friends-decline = 拒绝
-friends-withdraw = 撤回
-friends-remove = 删除
-friends-join = 加入游戏
-friends-type-name = 请先输入名字或好友码
-friends-working = 请稍候…
 
 ## 回放
 
-replays-title = 回放
-replays-help = 你最近的游戏。选择一个观看（双击也可以）
-replays-none = 还没有回放：你玩的每局游戏都会被记录
-replays-watch = 观看
 replay-status = 回放 · { $map } · { $time } / { $length } · { $state }
 replay-paused = 已暂停
 replay-ended = 已结束
@@ -178,28 +94,12 @@ nodata-exe-body =
     （不会运行它）。请从游戏文件夹复制（黄金版：Exe/S4_Main.exe）
     到该文件夹中。
 
-
-
-
 ## 单人菜单（spmenu.rs）
 
 sp-player = 玩家
-sp-ai-player = 电脑玩家
 sp-ai-slot = （电脑）{ $name }
-sp-default-game-name = 玩家的游戏
-sp-cloud-save = { $title }（在线）
-sp-no-slots = 这张地图没有玩家位置
-sp-map-missing = 未找到 { $map }.map
-sp-file-missing = 未找到 { $file }
 sp-on = 开
 sp-off = 关
-sp-opt-language = 语言
-sp-opt-autosave = 自动保存
-sp-minutes = { $count } 分钟
-sp-continue = 点击继续
-sp-continue-next = 点击继续下一个任务
-
-
 
 ## 游戏结束（game_flow.rs）
 
@@ -299,14 +199,7 @@ resume-host = 在线主持
 resume-cancel = 返回
 watch-status = 观战 · { $map } · { $time } · { $view }
 watch-ended = 游戏已结束
-mp-watch = 观战
-mp-watching = 正在以观众身份加入…
 achievement-unlocked = 成就：{ $name }
-mp-join-help-lan = 选择局域网中的游戏，输入主机地址（名称或 IP，可加 :端口），或创建游戏
-mp-pick-game-lan = 从列表中选择游戏，或输入主机地址
-mp-address = 主机地址：
-lobby-title-address = { $map } — 其他玩家通过 { $address } 加入
-mp-wait-address = 等待玩家 — 他们可在局域网中找到你的游戏，或通过你的地址加入
 whatsnew-title = Wusel Engine { $version } 的新内容
 whatsnew-version = 版本 { $version }：
 whatsnew-more = … 更多内容见发布说明
@@ -367,13 +260,20 @@ save-months = 1 2 3 4 5 6 7 8 9 10 11 12
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $year }/{ $month }/{ $day }
 opt-menu = 主菜单
-opt-menu-desc = 所有游戏共用的菜单，有多种风格，也可以使用《工人物语4》的原版菜单。使用原版菜单时只能启动《工人物语4》。
+opt-menu-desc = 所有游戏共用一个菜单，有多种风格；也可以使用某个游戏的原版菜单，用它自己的文件绘制。
+opt-menu-more = 原版菜单只显示它自己的游戏，除非您邀请其他游戏做客。
 opt-menu-living = 活地图
 opt-menu-storybook = 故事书
 opt-menu-toybox = 玩具箱
 opt-menu-village = 村庄
 opt-menu-oak = 橡木
 opt-menu-stone = 石刻
+opt-guests = 来自其他游戏的客人
+opt-guests-desc = 使用某个游戏的原版菜单时：它也提供您其他游戏的战役、地图和部族。
+opt-guests-more = 只要所选游戏有相应的画面，这些对局就以它的画面开始，并且可以选择更多部族。关闭：只显示属于该游戏的内容。
+opt-menus-tidy = 简洁的原版菜单
+opt-menus-tidy-desc = 原版游戏的菜单尽量精简：单人游戏、多人游戏、地图编辑器和选项，其余都在一个小入口之后。
+opt-menus-tidy-more = 所有战役归于一个按钮，所有地图在一个列表中。关闭：与该游戏一样，资料片和任务光盘各有入口，每种地图各有文件夹。
 opt-menu-match = 菜单中的对局
 opt-menu-match-desc = 菜单背后，电脑玩家在您的一张地图上建设和战斗。关闭可省电，并节省最多 400 MB 内存。
 opt-menu-match-more = 在村庄中，没有可继续的游戏时，会显示在起始页的画框里。内存不足 5 GB 的设备不会显示。
@@ -389,7 +289,7 @@ opt-fullscreen-key = 全屏键
 opt-fullscreen-key-desc = { $full }（或手柄的 Back 键）随时在全屏和窗口之间切换。
 opt-hd-graphics = 高清画面
 opt-hd-graphics-desc = 用安装目录中的高清图像包（Plugins/HDPatch）绘制人物、建筑和地面物体。下一局游戏生效。
-opt-hd-graphics-more = 选择“全部”时，放大画面还会使用其大尺寸图像。
+opt-hd-graphics-more = 选择“全部”时，放大画面还会使用其大尺寸图像。《工人物语 IV》外观的菜单也会使用这些图像。
 opt-hd-graphics-off = 关
 opt-hd-graphics-small = 小图像
 opt-hd-graphics-full = 全部
@@ -790,36 +690,12 @@ preset-recommended = 推荐
 preset-recommended-desc = 比 Vanilla+ 更进一步：录像、大规模选择、分屏、共享部族和合作战役。不会改变游戏本身的玩法。在《工人物语2》中还包括：订购单件工具、按类型排列建造顺序、避开农田和港口位置的护林员、保留更久的勘探标牌，以及尊重你边界的盟友。
 preset-custom-desc = 你自己的预设，基于 { $base }。在下方修改选项；每次修改都会立即保存。
 preset-copy-name = { $name }（副本）
-settings-title = 引擎设置
-settings-open = 引擎设置…
 settings-preset = 预设
-settings-preset-launcher = { $name }（由启动器设定）
-settings-copy = 复制
-settings-rename = 重命名
-settings-delete = 删除
-settings-delete-really = 确定删除？
 settings-ok = 确定
 settings-cancel = 取消
 settings-search = 搜索
-settings-search-hint = 输入文字以搜索设置
-settings-general-note = 不属于预设：这些设置对所有预设都有效。
 settings-no-hits = 没有符合搜索的设置。
-settings-keys = 点击或 Enter：更改 · 右键或 ←：返回上一项 · Esc：离开
-settings-forced-vanilla = 启动器以原版游戏方式启动：使用 Vanilla 预设，此处无法更改。
 settings-host-rules = 本局网络游戏使用主机对此选项的设置。
-settings-save-failed = 无法保存预设：{ $error }
-settings-copied = 你的副本“{ $name }”现在是当前预设。
-settings-preset-chosen = 预设：{ $name }
-settings-builtin-fixed = 内置预设不能重命名或删除：请先复制一个。
-settings-delete-confirm = 再按一次“删除”即可删除“{ $name }”。
-settings-deleted = 已删除“{ $name }”；当前为 { $base }。
-first-title = 欢迎
-first-intro = 开始游戏前：游戏可以通过互联网做哪些事。全部默认开启；关闭你不需要的。
-first-auto-updates = 有新版本时，游戏会自动下载并安装，让你始终拥有最新的修复。
-first-show-changelog = 更新后，游戏会显示一份简短的新内容列表。
-first-crash-reports = 游戏崩溃时会发送一份简短报告，以便修复错误。不含个人数据：只有游戏版本、你的系统、显卡、设置以及崩溃的位置。
-first-continue = 继续
-first-later = 你可以随时在“选项 → 引擎设置”中更改。
 ai-computer = 电脑
 ai-with-level = {$name} ({$level})
 ai-level-beginner = 新手
@@ -1002,6 +878,7 @@ look-now-mixed = 画面：自选组合
 look-now-hd = 画面：高清
 look-needs-four = 这里没有其他画面，需要《The Settlers IV》。
 look-needs-other = 这里没有其他画面，需要《The Settlers III》或《The Settlers IV》。
+intro-not-shown = 这部影片无法在这里播放，需要能播放视频的程序。
 look-needs-any = 这里没有其他画面，需要《The Settlers II》、《The Settlers III》或《The Settlers IV》。
 look-needs-files = 这里没有其他画面，需要高清图像包或《The Settlers III》。
 settings-coming = 正在打开设置…
