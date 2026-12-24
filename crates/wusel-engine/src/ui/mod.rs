@@ -1713,6 +1713,29 @@ mod tests {
         }
     }
 
+    /// The way to the chains covers nothing of the original in the panel of any building
+    /// (with the installed game only).
+    #[test]
+    fn the_way_to_the_chains_has_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            for n in 14..=24 {
+                let c = ui.container(n).unwrap();
+                let next = c.controls.iter().find(|k| ui.tname(k.tooltip) == "GUI_CT_NEXT_TT").unwrap();
+                let [x, y, w, h] = panels::chains_place(c, next).map(|v| v as i32);
+                for k in &c.controls {
+                    let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
+                    let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
+                    assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
+                }
+                // (inside of the panel's frame)
+                assert!(x > i32::from(c.x) + 60 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
+            }
+        }
+    }
+
     /// Every button of every tribe's build menu, of its soldiers and spells stands for something
     /// that the tribe has (with the installed game only).
     #[test]

@@ -5,7 +5,7 @@
 
 use super::tables;
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
-use wusel_formats::guidat::Control;
+use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
@@ -154,6 +154,22 @@ impl Snap {
             }
         }
     }
+}
+
+/// The way to the chains in a building's panel, near the arrow to the next one: above it where
+/// the switch to stop the work is missing, else below it, left of what the original has there.
+pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
+    const SIZE: (i32, i32) = (24, 22);
+    let free = |x: i32, y: i32| {
+        c.controls.iter().all(|k| {
+            let (kx, ky) = (i32::from(k.x), i32::from(k.y));
+            kx > x + SIZE.0 || kx + i32::from(k.width) < x || ky > y + SIZE.1 || ky + i32::from(k.height) < y
+        })
+    };
+    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 2 - SIZE.0, i32::from(next.y));
+    let (above, below) = (top - SIZE.1 - 3, top + i32::from(next.height) + 6);
+    let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
+    [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
 }
 
 fn icon32(k: &Control) -> bool {
@@ -755,11 +771,9 @@ impl Ui {
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
-                // always enabled in the original; below it is room
+                // always enabled in the original
                 if crate::options::may_open_chains() {
-                    let right = f32::from(cont.x) + f32::from(k.x) + f32::from(k.width);
-                    let y = f32::from(cont.y) + f32::from(k.y) + f32::from(k.height) + 6.0;
-                    self.extras.push(Extra::local([right - 26.0, y, 24.0, 22.0], "?", Local::Chains(Some(building::plain(b.btype)))));
+                    self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::plain(b.btype)))));
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_disabled(c, k.id, !wa);
