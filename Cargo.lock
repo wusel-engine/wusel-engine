@@ -4881,6 +4881,7 @@ dependencies = [
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-s3",
  "wusel-view-s2",
  "wusel-view-s3",
 ]
@@ -5082,6 +5083,7 @@ dependencies = [
  "winit",
  "wusel-formats-s1",
  "wusel-formats-s2",
+ "wusel-formats-s3",
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",

@@ -113,6 +113,12 @@ impl Menu {
 
     /// A short list next to a cell.
     pub(crate) fn choose(&self, cell: &str, _seat: usize) -> Option<Page> {
+        if let Some(key) = cell.strip_prefix("opt:") {
+            let o = self.world.options.iter().find(|o| o.key == key)?;
+            let items = self.people_items(o);
+            let first = items.chosen.and_then(|c| items.items.get(c)).map(|i| i.id).unwrap_or_default();
+            return Some(Page::new("choose", "choose", &self.option_name(o)).with("main", Body::Items(items)).first(first));
+        }
         let s = self.world.setup.as_ref()?;
         let (what, n) = parts(cell)?;
         s.place(n)?;
@@ -133,6 +139,13 @@ impl Menu {
     }
 
     pub(crate) fn chosen(&mut self, ui: &mut Ui, cell: &str, _seat: usize, choice: usize) {
+        if let Some(key) = cell.strip_prefix("opt:") {
+            let people = self.world.options.iter().find(|o| o.key == key).and_then(|o| o.peoples.get(choice).copied().flatten());
+            return match people.filter(|t| !self.world.installed(tag(t.game))) {
+                Some(t) => self.lacks(ui, t),
+                None => self.set_option(ui, key, choice as i32),
+            };
+        }
         let Some((what, n)) = parts(cell) else { return };
         match what {
             "tribe" => self.set_tribe(ui, n, choice),
@@ -160,12 +173,17 @@ impl Menu {
         }
     }
 
+    /// The files of a tribe's game are missing.
+    fn lacks(&mut self, ui: &mut Ui, t: Tribe) {
+        let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
+        self.no_files(ui, &self.tribe_name(t), text);
+    }
+
     fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
         let Some(s) = &self.world.setup else { return };
         let Some(Played { tribe, guise }) = self.tribe_choices(s, n).get(choice).copied() else { return };
         if let Some(t) = guise.or(tribe).filter(|t| !self.world.installed(tag(t.game))) {
-            let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
-            return self.no_files(ui, &self.tribe_name(t), text);
+            return self.lacks(ui, t);
         }
         match self.own_at(s, n) {
             Some(local) => self.wish(Wish::Guise { local, tribe, guise }),

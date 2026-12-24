@@ -236,6 +236,11 @@ impl Look for S2Look {
         "The Settlers II"
     }
 
+    fn files(&self) -> Option<usize> {
+        // (somebody else may wear it: `wusel_looks::fitted`)
+        Some(std::ptr::from_ref(self).addr())
+    }
+
     fn image(&self, picture: PictureId) -> Option<Image> {
         let (source, n) = ((picture.0 >> 32) as u32, picture.0 as u32 as usize);
         match source {
