@@ -90,7 +90,6 @@ impl Game {
             let there = around.find_map(|c| self.check_build(player, crate::ids::building::plain(btype), c).map(|b| (c, b.btype)));
             there.and_then(|(c, btype)| self.place_finished_building(player, btype, c))
         } else {
-            drop(around);
             Some(self.script_add_building(at.x, at.y, player, btype, ring)).filter(|&id| id != 0)
         };
         self.forbidden = forbidden;
