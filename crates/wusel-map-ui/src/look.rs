@@ -295,8 +295,17 @@ pub fn things(game: Game, kind: ThingKind) -> Vec<String> {
     });
     let mut seen = Vec::new();
     let all = all.filter(|n| !seen.contains(n) && { seen.push(n.clone()); true });
-    all.filter(|n| !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect()
+    let mut all: Vec<String> =
+        all.filter(|n| !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect();
+    if kind == ThingKind::Building {
+        // every town begins with one of these
+        all.sort_by_key(|n| GUARDS.iter().position(|g| Some(*g) == n.split(':').nth(1)).unwrap_or(GUARDS.len()));
+    }
+    all
 }
+
+/// Guard houses of Settlers III and IV, from small to large.
+const GUARDS: [&str; 5] = ["tower", "guardtowersmall", "big_tower", "guardtowerbig", "castle"];
 
 /// The animals that can be set out on maps of a game, by the number in the map (from 1).
 pub fn animals(game: Game) -> Vec<String> {
