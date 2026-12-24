@@ -88,7 +88,7 @@ impl S3Look {
 
     pub(super) fn draw_shot(&self, what: &ShotInfo, out: &mut Parts) -> Option<()> {
         match *what {
-            ShotInfo::Flying { shadow } => {
+            ShotInfo::Flying { shadow, .. } => {
                 let place = Place { scale: 0.5, origin: [0.0; 2] };
                 self.ask(&place, out, |l, o| l.stack(s3::Good::Stone, 1, o))?;
                 out.list.retain(|p| p.shadow == shadow);

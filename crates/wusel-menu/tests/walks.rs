@@ -596,6 +596,38 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
+/// Whoever wants the old games back gets them, but keeps this menu and the buttons for fingers.
+#[test]
+fn the_first_start_asks_how_to_play() {
+    let started = || {
+        let mut d = first_start("found");
+        d.menu.world.preset = 2;
+        d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
+        d.menu.refresh(&mut d.ui);
+        d.click("go-on");
+        assert_eq!(d.menu.page(), "welcome");
+        d
+    };
+    for (n, preset) in [(0, "own-"), (1, "vanilla-plus"), (2, "recommended")] {
+        let mut d = started();
+        d.say("manner", What::Choose(n));
+        d.click("ok");
+        assert_eq!(d.menu.page(), "start");
+        let w = &d.menu.world;
+        let p = &w.presets[w.preset];
+        assert!(p.id.starts_with(preset), "{}", p.id);
+        assert_eq!((p.base, w.campaign_preset), (n, n));
+        let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
+        assert_eq!((value("touch_buttons"), value("repeat")), (i32::from(n != 1), i32::from(n != 0)));
+        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 1);
+        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
+    }
+    // whoever changes nothing keeps what there was
+    let mut d = started();
+    d.click("ok");
+    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_) | Out::CampaignPreset(_))), 0);
+}
+
 /// Somebody who only wants to look around gets to the menu without a game.
 #[test]
 fn a_first_start_without_a_game() {

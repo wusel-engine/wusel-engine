@@ -8,9 +8,12 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 SCALE = {"roman4-lab": 1.18, "viking4-lab": 1.14, "mayan4-lab": 1.1, "trojan4-lab": 1.1, "roman4-gems": 1, "viking4-gems": 1.2,
-         "mayan4-gems": 1.16, "trojan4-gems": 1.12, "viking4-ammo": 1.08}
+         "mayan4-gems": 1.16, "trojan4-gems": 1.12, "viking4-ammo": 1.08,
+         "roman4-head": 1.1, "viking4-head": 1.07, "mayan4-head": 1.1, "trojan4-head": 1.1,
+         "roman4-guard": 1.2, "viking4-guard": 1.1, "mayan4-guard": 1.2, "trojan4-guard": 1.2,
+         "roman4-cata": 1, "viking4-cata": 1.1, "mayan4-cata": 1.06, "trojan4-cata": 1.1}
 PLACES = {
-    # name: middle, flag, door, takes, gives, works
+    # name: middle, flag, door, takes, gives, works; of the catapults also where the machine stands
     "roman4-store": ((0, 0, 0), (77, 77, 118), (56, -9, 0), (-20, 40, 0), (0, -30, 0), (28, -9, 0)),
     "viking4-store": ((0, 0, 0), (80, -50, 106), (46, 4, 0), (-20, 40, 0), (0, -30, 0), (28, 4, 0)),
     "mayan4-store": ((0, 0, 0), (80, 77, 134), (52, 0, 0), (-20, 40, 0), (0, -30, 0), (28, 0, 0)),
@@ -25,8 +28,21 @@ PLACES = {
     "trojan4-lab": ((24, 20, 0), (24, 26, 99), (-6, 12, 0), (-68, 20, 0), (-20, -70, 0), (-40, -34, 0)),
     "viking4-ammo": ((24, 30, 0), (28, -8, 82), (-6, 19, 0), (-40, 60, 0), (-34, -50, 0), (-66, -28, 0)),
     "roman4-vines": ((24, 36, 0), (28, -5, 80), (-8, 8, 0), (-30, -44, 0), (-66, -40, 0), (-40, 0, 0)),
+    "roman4-head": ((20, 0, 0), (56, 52, 114), (48, -80, 0), (-11, -62, 0), (10, -100, 0), (-72, 0, 0)),
+    "viking4-head": ((16, 0, 0), (27, 31, 144), (27, -64, 11), (-30, -84, 0), (12, -115, 0), (-70, 10, 0)),
+    "mayan4-head": ((20, 0, 0), (58, 16, 99), (35, -34, 16), (-30, -90, 0), (4, -100, 0), (-96, 0, 0)),
+    "trojan4-head": ((22, 0, 0), (56, 60, 112), (46, -74, 5), (-20, -90, 0), (10, -98, 0), (-70, 0, 0)),
+    "roman4-guard": ((12, 4, 0), (15, 10, 94), (15, -36, 0), (-20, -70, 0), (-48, -42, 0), (-70, 10, 0)),
+    "viking4-guard": ((10, 4, 0), (11, 0, 87), (13, -46, 3), (-36, -64, 0), (-60, -40, 0), (-70, 6, 0)),
+    "mayan4-guard": ((9, 8, 0), (11, 11, 103), (8, -34, 0), (-19, -48, 0), (-33, -34, 0), (-76, 8, 0)),
+    "trojan4-guard": ((4, 4, 0), (14, -14, 73), (0, -48, 2), (-50, -64, 0), (-56, -42, 0), (-76, 4, 0)),
+    "roman4-cata": ((6, 0, 0), (34, 34, 90), (-18, -68, 0), (-60, -90, 0), (-90, -76, 0), (-104, 0, 0), (-15, -15, 33)),
+    "viking4-cata": ((6, 0, 0), (28, 29, 84), (7, -70, 0), (-46, -92, 0), (-63, -69, 0), (-96, 0, 0), (-10, -10, 31)),
+    "mayan4-cata": ((6, 0, 0), (28, 28, 92), (-12, -70, 14), (-56, -96, 0), (-66, -72, 0), (-98, 0, 0), (-12, -12, 37)),
+    "trojan4-cata": ((6, 0, 0), (30, 30, 112), (6, -68, 0), (-46, -92, 0), (-63, -69, 0), (-98, 0, 0), (-10, -10, 32)),
 }
-NAMES = "flag", "door", "takes", "gives", "works"
+FEET = {"mayan4-head": (27, -84, 0), "mayan4-cata": (-12, -92, 0)}    # where the stairs to a raised threshold begin
+NAMES = "flag", "door", "takes", "gives", "works", "stand"
 LOOSE = {"grass", "leaf", "ivy"}              # one can walk through these
 
 
@@ -77,7 +93,9 @@ def plan(name, spans):
     """The ground plan with the door, the piles and the place of work, each on the nearest free cell."""
     taken = {(x, y) for y, a, b in spans for x in range(a, b + 1)}
     found, spots = [], places(name)
-    for n in NAMES[1:]:
+    if name in FEET:
+        spots["door"] = [a - b for a, b in zip(pixel(name, FEET[name]), pixel(name, PLACES[name][0]))]
+    for n in NAMES[1:5]:
         near = lambda c: (24 * (c[0] - c[1] / 2) - spots[n][0]) ** 2 + (12 * c[1] - spots[n][1]) ** 2
         found.append(min(((x, y) for y in range(-14, 15) for x in range(-16, 17) if (x, y) not in taken and (x, y) not in found), key=near))
-    return dict(blocked=spans, **dict(zip(NAMES[1:], map(list, found))))
+    return dict(blocked=spans, **dict(zip(NAMES[1:5], map(list, found))))

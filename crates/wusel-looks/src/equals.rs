@@ -8,6 +8,7 @@
 //! [`wusel_formats::defines`]. Things of Settlers I are to follow: it needs
 //! one more column in each table.
 
+use wusel_drawings::{Kind, Manner, people};
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation, map};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_s3::contents as s3;
@@ -41,6 +42,26 @@ impl Tribe {
     }
 }
 
+/// Among whose buildings our own drawings for a tribe stand. The Dark Tribe takes the Romans'.
+pub fn manner_s4(tribe: Tribe) -> Manner {
+    match tribe {
+        Tribe::Roman | Tribe::Dark => Manner::S4Romans,
+        Tribe::Viking => Manner::S4Vikings,
+        Tribe::Mayan => Manner::S4Mayans,
+        Tribe::Trojan => Manner::S4Trojans,
+    }
+}
+
+/// The same for our own figures.
+pub fn people_s4(tribe: Tribe) -> people::Tribe {
+    match tribe {
+        Tribe::Roman | Tribe::Dark => people::Tribe::S4Romans,
+        Tribe::Viking => people::Tribe::S4Vikings,
+        Tribe::Mayan => people::Tribe::S4Mayans,
+        Tribe::Trojan => people::Tribe::S4Trojans,
+    }
+}
+
 /// Which people of Settlers III stands for a nation of Settlers II if nobody chooses.
 pub fn people_for(nation: Nation) -> s3::People {
     match nation {
@@ -61,7 +82,9 @@ pub enum Equal<T> {
     /// Put together at run time from several pictures; the base and how.
     Composed(T, &'static str),
     /// The game has none, but there is one of our own that stands well among its buildings.
-    Drawn(wusel_drawings::Kind, &'static str),
+    Drawn(Kind, &'static str),
+    /// The same for somebody.
+    Figure(people::Job, &'static str),
     /// Nothing fits. What we propose to draw or to put together.
     None(&'static str),
 }
@@ -70,14 +93,22 @@ impl<T: Copy> Equal<T> {
     pub fn thing(self) -> Option<T> {
         match self {
             Self::Same(t) | Self::Near(t, _) | Self::Composed(t, _) => Some(t),
-            Self::Drawn(..) | Self::None(_) => None,
+            Self::Drawn(..) | Self::Figure(..) | Self::None(_) => None,
         }
     }
 
     /// The drawing of our own to take where the game has nothing.
-    pub fn own(self) -> Option<wusel_drawings::Kind> {
+    pub fn own(self) -> Option<Kind> {
         match self {
             Self::Drawn(kind, _) => Some(kind),
+            _ => None,
+        }
+    }
+
+    /// And the figure of our own.
+    pub fn figure(self) -> Option<people::Job> {
+        match self {
+            Self::Figure(job, _) => Some(job),
             _ => None,
         }
     }
@@ -85,15 +116,18 @@ impl<T: Copy> Equal<T> {
     pub fn note(self) -> &'static str {
         match self {
             Self::Same(_) => "",
-            Self::Near(_, n) | Self::Composed(_, n) | Self::Drawn(_, n) | Self::None(n) => n,
+            Self::Near(_, n) | Self::Composed(_, n) | Self::Drawn(_, n) | Self::Figure(_, n) => n,
+            Self::None(n) => n,
         }
     }
 }
 
-use Equal::{Composed, Drawn, Near, Same};
+use Equal::{Composed, Drawn, Figure, Near, Same};
 
 const DARK_BUILDING: &str = "the Dark Tribe has no economy: use another tribe's building, \
     darkened, until there are drawings";
+
+const OURS: &str = "our own, for each tribe in its manner";
 
 const ADDON: &str = "of an addon for Settlers II: its stand-in there";
 
@@ -109,15 +143,8 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
         };
     }
     match kind {
-        B::Headquarters => Composed(
-            "BUILDING_RESIDENCEBIG",
-            "the big residence, where the settlers of Settlers IV come from, with a flag",
-        ),
-        B::Barracks => Composed(
-            "BUILDING_RESIDENCESMALL",
-            "the small residence with flags and a guard; BUILDING_BARRACKS is a training ground \
-             three times as large",
-        ),
+        B::Headquarters => Drawn(Kind::Headquarters, OURS),
+        B::Barracks => Drawn(Kind::GuardHut, OURS),
         B::Guardhouse => Same("BUILDING_GUARDTOWERSMALL"),
         B::Watchtower => Same("BUILDING_GUARDTOWERBIG"),
         B::Fortress => Same("BUILDING_CASTLE"),
@@ -126,10 +153,7 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
         B::IronMine => Same("BUILDING_IRONMINE"),
         B::GoldMine => Same("BUILDING_GOLDMINE"),
         B::LookoutTower => Same("BUILDING_LOOKOUTTOWER"),
-        B::Catapult => Composed(
-            "BUILDING_VEHICLEHALL",
-            "the hall where catapults are built, with the tribe's war machine in its yard",
-        ),
+        B::Catapult => Drawn(Kind::Catapult, OURS),
         B::Woodcutter => Same("BUILDING_WOODCUTTERHUT"),
         B::Fishery => Same("BUILDING_FISHERHUT"),
         B::Quarry => Same("BUILDING_STONECUTTERHUT"),
@@ -165,9 +189,9 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
 /// Which of our own buildings stands for one of Settlers III where a game or a people has nothing
 /// like it: for its economy with the graphics of Settlers II, or for that of another people of
 /// Settlers III. [`wusel_drawings::art`] has the pictures; not every manner has every kind.
-pub fn own_for_s3(kind: s3::Building) -> Option<wusel_drawings::Kind> {
+pub fn own_for_s3(kind: s3::Building) -> Option<Kind> {
     use s3::Building as T;
-    use wusel_drawings::Kind as K;
+    use Kind as K;
     Some(match kind {
         T::CharcoalBurner => K::Charburner,
         T::BigLivinghouse => K::Residence,
@@ -181,8 +205,8 @@ pub fn own_for_s3(kind: s3::Building) -> Option<wusel_drawings::Kind> {
 }
 
 /// The same for the buildings of Settlers IV and its name in the data files.
-pub fn own_for_s4(name: &str) -> Option<wusel_drawings::Kind> {
-    use wusel_drawings::Kind as K;
+pub fn own_for_s4(name: &str) -> Option<Kind> {
+    use Kind as K;
     Some(match name {
         "BUILDING_CHARCOALMAKER" => K::Charburner,
         "BUILDING_RESIDENCEBIG" => K::Residence,
@@ -202,14 +226,13 @@ pub fn own_for_s4(name: &str) -> Option<wusel_drawings::Kind> {
 pub fn building_s3(kind: Building) -> Equal<s3::Building> {
     use Building as B;
     use s3::Building as T;
-    const OURS: &str = "our own, for each people in its manner";
     match kind {
         B::Headquarters => Near(T::Castle, "no headquarters; the largest building with soldiers"),
         B::Barracks => Near(T::Barrack, "trains soldiers there"),
         B::Guardhouse => Same(T::Tower),
         B::Watchtower => Same(T::BigTower),
         B::Fortress => Same(T::Castle),
-        B::GraniteMine => Drawn(wusel_drawings::Kind::Stonemine, OURS),
+        B::GraniteMine => Drawn(Kind::Stonemine, OURS),
         B::CoalMine => Same(T::Coalmine),
         B::IronMine => Same(T::Ironmine),
         B::GoldMine => Same(T::Goldmine),
@@ -220,7 +243,7 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Quarry => Same(T::Stonecutter),
         B::Forester => Same(T::Forester),
         B::Slaughterhouse => Same(T::Slaughterhouse),
-        B::Hunter => Drawn(wusel_drawings::Kind::Hunter, OURS),
+        B::Hunter => Drawn(Kind::Hunter, OURS),
         B::Brewery => Near(T::Brewery, "only one of the peoples brews; others make wine or mead"),
         B::Armory => Same(T::Weaponsmith),
         B::Metalworks => Same(T::Toolsmith),
@@ -289,14 +312,11 @@ pub fn job_s4(job: Job, tribe: Tribe) -> Equal<&'static str> {
         J::Private => Same("SML01_WALK"),
         J::PrivateFirstClass => Same("SML02_WALK"),
         J::Sergeant => Same("SML03_WALK"),
-        J::Officer => Composed(
-            "SQL_WALK",
-            "Settlers IV has four ranks, not five: the squad leader with silver instead of gold",
-        ),
+        J::Officer => Figure(people::Job::Officer, OURS),
         J::General => Same("SQL_WALK"),
         J::Geologist => Same("G_WALK"),
         J::Shipwright => Same("SYW_WALK"),
-        J::Scout => Near("TH_WALK", "the thief explores foreign land"),
+        J::Scout => Figure(people::Job::Scout, OURS),
         J::CharBurner => Same("CO_WALK"),
         J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
             job_s4(job.like(), tribe)
@@ -897,8 +917,19 @@ mod tests {
     #[test]
     fn four_tribes_have_every_building_and_job() {
         for tribe in [Tribe::Roman, Tribe::Viking, Tribe::Mayan, Tribe::Trojan] {
-            assert!(Building::ALL.iter().all(|&b| building_s4(b, tribe).thing().is_some()));
-            assert!(Job::ALL.iter().all(|&j| job_s4(j, tribe).thing().is_some()));
+            let (manner, people) = (manner_s4(tribe), people_s4(tribe));
+            for b in Building::ALL {
+                let equal = building_s4(b, tribe);
+                let ours = equal.own().is_some_and(|k| wusel_drawings::art(k, manner).is_some());
+                assert!(equal.thing().is_some() || ours, "{tribe:?} {b:?}");
+            }
+            for j in Job::ALL {
+                let equal = job_s4(j, tribe);
+                let ours = equal.figure().is_some_and(|j| people::person(j, people).is_some());
+                assert!(equal.thing().is_some() || ours, "{tribe:?} {j:?}");
+            }
+            assert!(people::person(people::Job::Rower, people).is_some());
+            assert!(people::person(people::Job::Catapult, people).is_some());
         }
         // Military buildings must not be mistaken for each other.
         let military = [
@@ -909,7 +940,10 @@ mod tests {
             Building::Fortress,
         ];
         for tribe in Tribe::ALL {
-            let name = |&b: &Building| building_s4(b, tribe).thing();
+            let name = |&b: &Building| match building_s4(b, tribe) {
+                Drawn(kind, _) => Some(format!("{kind:?}")),
+                other => other.thing().map(String::from),
+            };
             let names: Vec<_> = military.iter().filter_map(name).collect();
             assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         }
@@ -917,7 +951,7 @@ mod tests {
 
     #[test]
     fn our_own_buildings_have_pictures_and_real_names() {
-        use wusel_drawings::{Kind, Manner, art};
+        use wusel_drawings::art;
         let peoples = [Manner::S3Romans, Manner::S3Egyptians, Manner::S3Asians, Manner::S3Amazons];
         for (building, kind) in
             [(Building::Hunter, Kind::Hunter), (Building::GraniteMine, Kind::Stonemine)]
