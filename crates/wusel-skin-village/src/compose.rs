@@ -534,6 +534,9 @@ impl<'a> Maker<'a> {
             1.0
         } else if drawer {
             0.31
+        } else if settings && told {
+            // (a picture, and what else can be done with it in two rows)
+            0.44
         } else if settings || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
         } else if crowd {
@@ -658,13 +661,14 @@ impl<'a> Maker<'a> {
                         pic = None;
                     }
                     let pic = pic.map(|x| mounted(x, cut));
+                    let shown = pic.is_some();
                     let need = text_h(text, w);
                     let few = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
                     // on the left something may stand below it
                     let all = title_h(title, w) + need + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
                     let least = few + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)).pad(by, 0.0));
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else { 5 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else if shown { 3 } else { 5 } };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {

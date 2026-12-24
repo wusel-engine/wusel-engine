@@ -68,7 +68,7 @@ def big(paint, frame="dark_"):
 def small(paint):
     """One plank, hewn at the ends, two nails."""
     def f(w, h):
-        boards_(paint, w, h, 2 if h > 40 else 1, 0, 6, ragged=2.2)
+        boards_(paint, w, h, 1, 0, 6, ragged=2.2)
         for x in (3, w - 9):
             box("dark_", (x, -2.4, -3), (6, 0, 0), (0, 3, 0), (0, 0, h + 6), 1.0, .2, vary=.05)
         nails([(6, 6), (6, h - 6), (w - 6, 6), (w - 6, h - 6)])

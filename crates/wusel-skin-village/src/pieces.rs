@@ -280,25 +280,32 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
     (above, room.finger.max(64.0) + 12.0 + if above { 46.0 } else { 0.0 })
 }
 
-/// How high a setting is in this width: its control goes below its name if
-/// there is no room beside it.
+/// How high a setting is in this width: its name goes on two lines where there
+/// is hardly room beside its control, and above it where there is none.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     let t = room.finger.max(64.0);
-    let control = match &e.value {
+    // what the control needs, and what it likes
+    let (least, likes) = match &e.value {
         Value::Head => return 52.0,
         Value::Press(_) => return t,
-        Value::Switch(_) => 84.0f32.max(room.finger),
-        Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03).fold(0.0, f32::max).max(400.0),
-        // (a slider takes what it likes, the name gets the rest)
-        Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
-        Value::Keys { .. } => 380.0,
-        Value::Text { .. } => 440.0,
+        Value::Switch(_) => (84.0f32.max(room.finger), 84.0f32.max(room.finger)),
+        Value::Choice { names, .. } => {
+            let widest = names.iter().map(|n| wide(n, 28.0) * 1.07).fold(0.0, f32::max) + 2.0 * room.finger.max(44.0);
+            (widest.max(400.0), (widest + 24.0).max(400.0))
+        }
+        Value::Slider { unit, .. } => if unit.is_empty() { (170.0, 300.0) } else { (280.0, 410.0) },
+        Value::Keys { .. } => (200.0, 380.0),
+        Value::Text { .. } => (200.0, 440.0),
     };
-    let star = if e.changed { 84.0 } else { 0.0 };
-    if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 36.0 {
-        return t;
+    let star = if e.changed { 46.0 } else { 0.0 };
+    let name = wide(&e.name, 28.0) * 1.07 + 20.0 + star;
+    if name + likes <= w - 36.0 {
+        t
+    } else if name + least <= w - 36.0 {
+        t.max(88.0)
+    } else {
+        t + 58.0 + star
     }
-    t + 58.0 + if e.changed { 46.0 } else { 0.0 }
 }
 
 pub fn search(b: &Body) -> Option<Node> {
