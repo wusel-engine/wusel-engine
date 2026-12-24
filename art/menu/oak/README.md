@@ -15,7 +15,7 @@ The letters of the name on the beam are Vollkorn (SIL Open Font License 1.1, `cr
 | `icons.py` | The signs of the pages as drawings; `python3 icons.py render/emblems.json` writes their outlines |
 | `pieces.py` | Every piece with its size, its edges and the room for its shadow |
 | `letters.py` | The name of the engine: gilded letters cut into a beam, the last one half done |
-| `cut.py` | Makes the files of the skin: shadows, seamless beams, signs for the other side, small white signs of the pages (`icon-…`), the name, steps of a movement side by side, WebP; writes `assets/pieces.txt` and `src/files.rs` of the crate |
+| `cut.py` | Makes the files of the skin: shadows, seamless beams, the way back as a sign for the other side, a switch from the groove and the knob, small white signs of the pages (`icon-…`), the name, steps of a movement side by side, WebP; writes `assets/pieces.txt` and `src/files.rs` of the crate |
 
 Needs Blender 4.5, and Python 3.11 with numpy, scipy and Pillow. All of it anew takes about an hour:
 

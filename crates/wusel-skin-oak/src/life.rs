@@ -22,7 +22,7 @@ const MOVES: [(&str, f32, f32, f32); 5] = [("carry", 12.0, -0.42, 26.0), ("fetch
 const OFTEN: f64 = 12.0;
 
 /// Pictures that are cut to a length, all of the same height.
-const BOARDS: [&str; 9] = ["sign-1", "sign-2", "sign-3", "sign-1-left", "sign-2-left", "sign-3-left", "painted-blue", "painted-green", "painted-red"];
+const BOARDS: [&str; 7] = ["sign-1", "sign-2", "sign-3", "sign-1-left", "painted-blue", "painted-green", "painted-red"];
 
 /// Pictures of which only the four corners keep their size. The arrangement
 /// gives them a radius of [`UNITS`], so that it is known how large a unit is.
@@ -140,10 +140,10 @@ fn long() -> &'static HashMap<Pic, (f32, f32)> {
 }
 
 /// Over the running match behind the boards: by day, and in the evening.
-const DAY: Color = [18, 20, 8, 96];
+const DAY: Color = [18, 20, 8, 116];
 const NIGHT: Color = [10, 10, 34, 124];
 /// So much more behind boards full of words: there the land is calm.
-const CALM: u8 = 64;
+const CALM: u8 = 46;
 
 fn works() -> &'static HashMap<Pic, Work> {
     static ALL: OnceLock<HashMap<Pic, Work>> = OnceLock::new();

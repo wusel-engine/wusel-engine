@@ -106,7 +106,7 @@ pub fn first(page: &str) -> Vec<String> {
     let begins = |name: &str, of: &[&str]| of.iter().any(|o| name.starts_with(o));
     let of = |name: &str| match page {
         "files" => name == "sheet" || name.starts_with("emblem"),
-        "start" => !begins(name, &["raising", "hammer", "emblem", "sheet", "sit"]) || ["sit-1", "sit-2"].contains(&name),
+        "start" => !begins(name, &["raising", "hammer", "emblem", "sheet", "sit"]) || ["sit-1", "sit-2", "raising-5"].contains(&name),
         "loading" => begins(name, &["ground", "hammer", "saw", "logs", "pile", "post", "raising-1"]),
         _ => name.strip_prefix("emblem-") == Some(trade.emblem) || begins(name, &["post", "sit"]) || picture(name) == trade.toy.0,
     };

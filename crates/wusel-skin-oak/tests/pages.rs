@@ -91,7 +91,9 @@ fn every_help_fits() {
                 d.now += 1.0;
                 d.wait(0.05);
                 out.extend(d.ui.problems());
-                if !d.ui.explained(&e.help) {
+                // (what stands on its plank is not told below once more)
+                let rest = |(_, more): (&str, &str)| d.ui.explained(more.strip_suffix(')').unwrap_or(more));
+                if !d.ui.explained(&e.help) && !e.help.rsplit_once(" (").is_some_and(rest) {
                     out.push(format!("no help is shown for {}", e.name));
                 }
             }

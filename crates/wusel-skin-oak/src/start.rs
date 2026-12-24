@@ -129,6 +129,9 @@ fn icon(i: &Item) -> Option<&'static str> {
     ALL.iter().find(|a| id(a.0) == i.id).map(|a| a.1)
 }
 
+/// On the board of a game that has no picture.
+const OWN: &str = "raising-5";
+
 /// Which of the signs may go behind a door first.
 const SELDOM: [&str; 10] = ["credits", "extra", "honours", "minds", "replays", "library", "quit", "editor", "saves", "online"];
 
@@ -197,24 +200,19 @@ impl<'a> Maker<'a> {
         more.push(Item::new("behind:more", "…"));
     }
 
-    /// The signs of the post, one below the other, turned to both sides.
-    #[allow(clippy::too_many_arguments)]
+    /// The signs of the post, one below the other: all as long as the longest
+    /// one needs, their tips in the colour of what they are about.
     fn signs(on: &mut Canvas, all: &[Item], pole: f32, y: f32, h: f32, step: f32, most: f32) {
+        let z = h / 60.0;
+        let need = |i: &Item| wide(&i.name, 30.0) * 1.05 + if icon(i).is_some() || i.sign.is_some() { 118.0 } else { 80.0 } + 28.0 * z;
+        let w = all.iter().map(need).fold(most * 0.76, f32::max).min(most);
+        let x = pole - w * 0.48;
         for (n, i) in all.iter().enumerate() {
-            let left = [false, true, false, true, false, true][n % 6];
-            let icon = icon(i).is_some() || i.sign.is_some();
-            let (ty, z) = (y + n as f32 * step, h / 60.0);
-            // the words begin in one line below each other, wherever the signs point to
-            let over = if left { 50.0 * z - 22.0 } else { 0.0 };
-            let need = wide(&i.name, 30.0) * 1.05 + if icon { 118.0 } else { 80.0 };
-            let w = need.clamp(most * 0.72, most - 28.0 * z) + if left { 0.0 } else { 28.0 * z };
-            let x = pole - most * 0.44 - over;
-            on.board(&format!("sign-{}{}", 1 + n * 2 % 3, if left { "-left" } else { "" }), x, ty, w, h);
+            let ty = y + n as f32 * step;
+            on.board(&format!("sign-{}", 1 + n * 2 % 3), x, ty, w, h);
             if let (Some(tone), Some(p)) = (tip(i), piece("tip")) {
                 let (tw, th) = p.outer();
-                let paint = full(if left { "oak.tip-left" } else { "oak.tip" }).tone(tone);
-                let at = if left { x - p.room * z } else { x + w - (tw - p.room) * z };
-                on.put(paint, at, ty - p.room * z, tw * z, th * z);
+                on.put(full("oak.tip").tone(tone), x + w - (tw - p.room) * z, ty - p.room * z, tw * z, th * z);
             }
             // two nails hold it at the post, above and below the words
             if let Some(p) = piece("nail") {
@@ -223,12 +221,12 @@ impl<'a> Maker<'a> {
                     on.piece("nail", pole - size / 2.0, at, size / p.w);
                 }
             }
-            on.put(Self::sign_words(i, w, z, left), x, ty, w, h);
+            on.put(Self::sign_words(i, w, z), x, ty, w, h);
         }
     }
 
     /// What is written on a sign.
-    fn sign_words(i: &Item, w: f32, z: f32, left: bool) -> Node {
+    fn sign_words(i: &Item, w: f32, z: f32) -> Node {
         let mut words = Vec::new();
         if i.id == id("behind:more") {
             // the door to everything that has no sign here
@@ -239,7 +237,7 @@ impl<'a> Maker<'a> {
         words.extend(own);
         words.push(label(&short(&i.name, 28.0, room, 2)).lines(2).tone(BURNT).wide());
         let mut n = press(i.id, row(words).gap(12.0)).look("burnt").help(&i.help);
-        (n.pad.left, n.pad.right) = if left { (50.0 * z, 16.0) } else { (22.0, 44.0 * z) };
+        (n.pad.left, n.pad.right) = (26.0, 44.0 * z);
         (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
         n
     }
@@ -251,12 +249,11 @@ impl<'a> Maker<'a> {
         let pic_h = h - 44.0;
         // (the picture is smaller if the name needs the room)
         let need = (wide(&i.name, 44.0) * 1.06).max(Hand::Told.wide(&i.note, 28.0) * 0.55) + 8.0;
-        let pic_w = (pic_h * 1.72).min(w * 0.36).min((w - 182.0 - need).max(w * 0.24));
-        let mut inside = Vec::new();
-        if let Some(p) = i.pic {
-            inside.push(framed(p, pic_w, pic_h));
-        }
-        let words = w - 152.0 - if i.pic.is_some() { pic_w + 30.0 } else { 0.0 };
+        let pic_w = (pic_h * 2.1).min(w * 0.38).min((w - 182.0 - need).max(w * 0.24));
+        // (without a picture of the game: there is still something to build)
+        let own = || mounted((&*picture(OWN)).into(), false).width(Len::Units(pic_w)).height(Len::Units(pic_h));
+        let mut inside = vec![i.pic.map_or_else(own, |p| framed(p, pic_w, pic_h))];
+        let words = w - 152.0 - pic_w - 30.0;
         // (the toolkit makes a title smaller, down to 40.) Another kind of letters where that is
         // not enough, or where two lines stand below it
         let below = if i.note.is_empty() { 0 } else { Hand::Told.lines_of(&i.note, 28.0, words).min(2) };
@@ -417,8 +414,11 @@ impl<'a> Maker<'a> {
             x += widths[n] + 26.0;
         }
         Self::ways(&mut on, &t.ways, &widths, (from + to - total) / 2.0, way_y, way_h, 26.0);
-        // what it is about
-        on.put(row(vec![explain(1).wide()]).plate(Plate::Bubble).pad(4.0, -4.0), from - p * 0.6, help_y, to - from + p * 1.2, help_h);
+        // what it is about: a plank as long as the longest of these texts
+        let told = t.going.iter().chain(&t.ways).chain(&t.news).chain(&t.more).map(|i| Hand::Told.wide(&i.help, 28.0)).fold(0.0, f32::max);
+        let most = to - from + p * 1.2;
+        let help_w = (told * 1.08 + 80.0).clamp(620.0f32.min(most), most);
+        on.put(row(vec![explain(1).wide()]).plate(Plate::Bubble).pad(4.0, -4.0), (from + to - help_w) / 2.0, help_y, help_w, help_h);
         if let Some(p) = &t.party {
             let (x, w) = (x0 + 60.0, right - x0 - 90.0);
             on.put(p.rack(w, rack_h), x, rack_y, w, rack_h);

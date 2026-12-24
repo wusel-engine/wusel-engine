@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! All pictures. Written by `art/menu/oak/cut.py`.
 
-pub const FILES: [(&str, &[u8]); 125] = [
+pub const FILES: [(&str, &[u8]); 123] = [
     ("bar", include_bytes!("../assets/bar.webp")),
     ("beam", include_bytes!("../assets/beam.webp")),
     ("brace", include_bytes!("../assets/brace.webp")),
@@ -103,9 +103,7 @@ pub const FILES: [(&str, &[u8]); 125] = [
     ("sign-1", include_bytes!("../assets/sign-1.webp")),
     ("sign-1-left", include_bytes!("../assets/sign-1-left.webp")),
     ("sign-2", include_bytes!("../assets/sign-2.webp")),
-    ("sign-2-left", include_bytes!("../assets/sign-2-left.webp")),
     ("sign-3", include_bytes!("../assets/sign-3.webp")),
-    ("sign-3-left", include_bytes!("../assets/sign-3-left.webp")),
     ("sit-1", include_bytes!("../assets/sit-1.webp")),
     ("sit-2", include_bytes!("../assets/sit-2.webp")),
     ("sit-3", include_bytes!("../assets/sit-3.webp")),
@@ -118,8 +116,8 @@ pub const FILES: [(&str, &[u8]); 125] = [
     ("stones-2", include_bytes!("../assets/stones-2.webp")),
     ("strap-bottom", include_bytes!("../assets/strap-bottom.webp")),
     ("strap-top", include_bytes!("../assets/strap-top.webp")),
+    ("switch", include_bytes!("../assets/switch.webp")),
     ("tip", include_bytes!("../assets/tip.webp")),
-    ("tip-left", include_bytes!("../assets/tip-left.webp")),
     ("token-paint", include_bytes!("../assets/token-paint.webp")),
     ("token-rim", include_bytes!("../assets/token-rim.webp")),
     ("toy-arms", include_bytes!("../assets/toy-arms.webp")),

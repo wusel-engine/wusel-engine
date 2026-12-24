@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter, median_filter
 import icons
 import letters
@@ -14,9 +14,11 @@ import letters
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
 ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "ranked", "news", "generator")
-COARSE = {"dark": .75, "wall": .92}  # large, and nobody looks at them closely: so many of their pixels are kept
+# large, and nobody looks at them closely: so many of their pixels are kept
+COARSE = {"dark": .75, "wall": .7, "frame": .9, "saw": .8, "lantern": .85}
 FIGURES = ("sit", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
-TURNED = ("sign", "tip", "brace")
+TURNED = ("sign", "brace")
+BACK = "sign-1"  # the only sign that also points to the left
 SMALLER = {"sheet": .78}  # used so much smaller than it was made: its timber is thinner
 READ = {"wall": 0, "sheet": 54}  # texts stand on these; so many units around it are the frame
 
@@ -105,14 +107,23 @@ def seamless(a, over):
     return out
 
 
+def smaller(a, size):
+    return np.stack([np.asarray(Image.fromarray(a[..., i]).resize(size, Image.LANCZOS)) for i in range(4)], -1).clip(0, 1)
+
+
 def strip(name, folder, out, quality):
     """The steps of a movement side by side."""
     q = json.load(open(os.path.join(folder, name + "-0.json")))
     room = round(q["room"] * q["scale"])
     one = lambda i: fall(load(os.path.join(folder, f"{name}-{i}.png")), q["scale"])
     all_ = [soft_edge(shadow(one(i), q.get("wall", 0), q["scale"]), max(2, room * .45)) for i in range(q["strip"])]
+    s = q["scale"]
+    if name in COARSE:
+        size = (round(all_[0].shape[1] * COARSE[name]), round(all_[0].shape[0] * COARSE[name]))
+        all_ = [smaller(a, size) for a in all_]
+        s = size[0] / (q["w"] + 2 * q["room"])
     save(np.concatenate(all_, 1), os.path.join(out, name + ".webp"), quality)
-    yield f"{name} {q['w']:g} {q['h']:g} {q['room']} {q.get('high', 0)} {q['scale']:g} 0 0 0 0 - {q['strip']}"
+    yield f"{name} {q['w']:g} {q['h']:g} {q['room']} {q.get('high', 0)} {s:g} 0 0 0 0 - {q['strip']}"
 
 
 def cut(name, folder, out, quality):
@@ -124,8 +135,8 @@ def cut(name, folder, out, quality):
     if base in COARSE:
         s *= COARSE[base]
         size = (round(raw.shape[1] * COARSE[base]), round(raw.shape[0] * COARSE[base]))
-        raw = np.stack([np.asarray(Image.fromarray(raw[..., i]).resize(size, Image.LANCZOS)) for i in range(4)], -1).clip(0, 1)
-    for turned in (False, True) if base in TURNED else (False,):
+        raw = smaller(raw, size)
+    for turned in (False, True) if name == BACK or base in TURNED and base != "sign" else (False,):
         a = raw[:, ::-1] if turned else raw
         if tile:
             x = tile in "xX"
@@ -158,6 +169,46 @@ def cut(name, folder, out, quality):
             e = (e[2], e[1], e[0], e[3])
         k = SMALLER.get(base, 1)
         yield f"{n} {w * k:g} {h * k:g} {q['room'] * k:g} {q.get('high', 0) * k:g} {s / k:g} {' '.join('%g' % (v * k) for v in e)} {tile.lower() or '-'} 1"
+
+
+def switch(out, steps=6):
+    """A switch from off to on: a brass knob in a groove, which is painted green behind it. Two pixels a unit."""
+    part = lambda n: Image.open(os.path.join(out, n + ".webp")).convert("RGBA")
+    # the groove, 84 x 44 units and 8 around it, from its corners
+    g, (w, h) = part("groove"), (200, 120)
+    g = g.resize((g.width * 4 // 3, g.height * 4 // 3), Image.LANCZOS)
+    box = Image.new("RGBA", (w, h))
+    for x0, x1, a0, a1 in ((0, 48, 0, 48), (48, w - 48, 48, g.width - 48), (w - 48, w, g.width - 48, g.width)):
+        for y0, y1, b0, b1 in ((0, 44, 0, 44), (44, h - 44, 44, g.height - 44), (h - 44, h, g.height - 44, g.height)):
+            box.paste(g.crop((a0, b0, a1, b1)).resize((x1 - x0, y1 - y0), Image.LANCZOS), (x0, y0))
+    left, right, top, low = 28, w - 28, 28, h - 28
+    paint = np.asarray(part("painted-green").crop((330, 50, 330 + (right - left), 50 + (low - top))).convert("RGB")).astype(np.float32)
+    shade = 1 - .5 * np.exp(-np.arange(low - top) / 5)[:, None, None]
+    paint = Image.fromarray((paint * 1.18 * shade).clip(0, 255).astype(np.uint8))
+    size = 100
+    knob = part("knob-brass").resize((size, size), Image.LANCZOS)
+    grey = Image.merge("RGBA", [knob.convert("L").point(lambda v, k=k: int(v * k)) for k in (.86, .8, .72)] + [knob.getchannel("A")])
+    # (what is empty around the groove would only make every line higher)
+    m, wide = 14, w - 28
+    all_ = Image.new("RGBA", (wide * steps, h - 2 * m))
+    for n in range(steps):
+        t = n / (steps - 1)
+        a, x = box.copy(), round(left + 32 + (right - left - 64) * t)
+        if x > left + 34:
+            a.paste(paint.crop((0, 0, x - left, low - top)), (left, top))
+        k = Image.blend(grey, knob, t)
+        d = ImageDraw.Draw(big := Image.new("L", (size * 4, size * 4)))
+        line = [(-12, 0), (-3, 10), (13, -10)] if t > .5 else None
+        c = lambda p: tuple((size / 2 + v) * 4 for v in p)
+        for l in [line] if line else [[(-9, -9), (9, 9)], [(9, -9), (-9, 9)]]:
+            d.line([c(p) for p in l], 255, 22, "curve")
+            for p in l:
+                d.ellipse([c(p)[0] - 11, c(p)[1] - 11, c(p)[0] + 11, c(p)[1] + 11], 255)
+        k.paste((38, 18, 10, 255), (0, 0), big.resize((size, size), Image.LANCZOS))
+        a.alpha_composite(k, (x - size // 2, h // 2 - size // 2))
+        all_.paste(a.crop((m, m, w - m, h - m)), (n * wide, 0))
+    all_.save(os.path.join(out, "switch.webp"), "WEBP", quality=88, method=6, alpha_quality=88)
+    yield f"switch {wide // 2} {h // 2 - m} 0 0 2 0 0 0 0 - {steps}"
 
 
 def soft(out):
@@ -201,7 +252,7 @@ def main():
                     continue
             for line in (strip if q.get("strip") else cut)(n, folder, out, quality):
                 table[line.split()[0]] = line
-    for line in soft(out):
+    for line in [*soft(out), *switch(out)]:
         table[line.split()[0]] = line
     with open(path, "w") as f:
         f.write("# name, width and height in units, room around it, more room above, pixels per unit, edges left top right bottom, seamless along, steps of a movement\n")

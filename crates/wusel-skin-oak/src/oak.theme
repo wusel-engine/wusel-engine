@@ -211,6 +211,10 @@ level.picture = oak.brass
 knob.picture = oak.knob-brass
 knob.ink = 26120a
 rail.picture = oak.groove
+switch.picture = oak.switch
+switch.frames = 6
+switch.w = 86
+switch.h = 46
 grip.picture = oak.grip
 
 focus.fill = none

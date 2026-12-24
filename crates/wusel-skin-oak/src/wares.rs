@@ -313,14 +313,12 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
     let mut over = Vec::new();
     // (it ends below the timber of its frame)
     let inside = |n: Node| column(vec![n]).pad(5.0, 5.0).fill();
-    match i.pic {
+    // (a map can have corners where nothing is)
+    over.push(inside(full("oak.dark")));
+    if let Some(p) = i.pic {
         // what is not open yet is still dark
-        Some(p) if i.sign == Some(Sign::Lock) || i.locked => {
-            over.push(inside(full("oak.dark")));
-            over.push(inside(full(p).tone(Tone::Is([255, 255, 255, 90]))));
-        }
-        Some(p) => over.push(inside(full(p))),
-        None => over.push(inside(full("oak.dark"))),
+        let shut = i.sign == Some(Sign::Lock) || i.locked;
+        over.push(inside(if shut { full(p).tone(Tone::Is([255, 255, 255, 90])) } else { full(p) }));
     }
     over.push(decor(Plate::Field));
     if !i.badge.is_empty() {
@@ -367,7 +365,7 @@ fn with_letters(n: Node, l: &Items, finger: f32) -> Node {
     if !l.sorted || l.items.len() < 2 {
         return n;
     }
-    let strip = space().plate(Plate::Row).width(Len::Units(finger.max(48.0))).tall().anchor(1.0, 0.0);
+    let strip = full("oak.wall").width(Len::Units(finger.max(48.0))).anchor(1.0, 0.0);
     stack(vec![strip, n]).fill()
 }
 
@@ -391,13 +389,23 @@ pub fn shelf(l: &Items, (w, h): (f32, f32), told: bool, finger: f32) -> Node {
     with_letters(named(n.gap(12.0), l), l, finger)
 }
 
-/// A list `w` wide, in a place `h` high.
-pub fn lines(l: &Items, (w, h): (f32, f32), finger: f32) -> Node {
-    let (items, chosen) = (l.items.clone(), l.chosen);
+/// How wide and how high the boards of a list are on a board `w` wide.
+fn line_size(l: &Items, w: f32, finger: f32) -> (f32, f32) {
     // two lines of text need more room
     let w = if l.sorted { w - finger.max(48.0) } else { w } - 28.0;
     let high = l.items.iter().take(200).any(|i| below(i, w) || lines_of(&i.name, 28.0, words_room(i, w)) > 1);
-    let want = if high { 82.0f32 } else { 62.0 }.max(finger);
+    (w, if high { 82.0f32 } else { 62.0 }.max(finger))
+}
+
+/// How high all of a list is.
+pub fn lines_h(l: &Items, w: f32, finger: f32) -> f32 {
+    l.items.len() as f32 * (line_size(l, w, finger).1 * 1.08 + 6.0)
+}
+
+/// A list `w` wide, in a place `h` high.
+pub fn lines(l: &Items, (w, h): (f32, f32), finger: f32) -> Node {
+    let (items, chosen) = (l.items.clone(), l.chosen);
+    let (w, want) = line_size(l, w, finger);
     with_letters(named(rows(l.id, items.len(), whole_rows(h, want, 6.0, items.len(), 0.0), move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
 }
 
@@ -464,25 +472,28 @@ fn control_w(e: &Entry, finger: f32) -> f32 {
 const CONTROL: f32 = 400.0;
 
 /// The settings as planks, each with what it does below its name where there
-/// is room (`w`: of the board). `true`: everything is told there.
-pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool) {
+/// is room (`w`: of the board). `true`: everything is told there. And how high
+/// all of them are, if that is known.
+pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool, f32) {
     let control = all.iter().map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
     let words = w - 52.0 - control - 24.0 - 46.0;
     let roomy = roomy && words > 420.0;
-    let fits = |e: &Entry| e.help.is_empty() || Hand::Told.lines_of(&e.help, 26.0, words) <= 2;
+    let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
+    let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
     let told = roomy && all.iter().all(fits);
     let plank = |e: &Entry| {
         if !roomy || e.help.is_empty() || matches!(e.value, Value::Head) {
-            return skin::entry(e);
+            return (skin::entry(e), f32::MAX);
         }
-        let name = label(&e.name).lines(2);
-        // (what is in brackets at the end is told below, rather than half of it here)
-        let help = match e.help.rsplit_once(" (") {
-            Some((says, _)) if !fits(e) && Hand::Told.lines_of(says, 26.0, words) <= 2 => says.to_string(),
-            _ => Hand::Told.short(&e.help, 26.0, words, 2),
+        // what is in brackets at the end is told below, and so is the whole of
+        // what does not fit: nothing stands on the board twice
+        let (help, rest) = match e.help.rsplit_once(" (") {
+            _ if fits(e) => (e.help.to_string(), ""),
+            Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
+            _ => (Hand::Told.short(&e.help, 26.0, words, 2), &*e.help),
         };
-        let help = note(&help).lines(2);
-        let mut kids = vec![column(vec![name, help]).gap(0.0).wide()];
+        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 53.0 + 33.0 * f32::from(lines(&help).min(2)) };
+        let mut kids = vec![column(vec![label(&e.name).lines(2), note(&help).lines(2)]).gap(0.0).wide()];
         if e.changed {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
         }
@@ -494,9 +505,10 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool)
             kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
             Node { holds: true, ..row(kids) }
         };
-        n.plate(Plate::Row).gap(20.0).off(e.off).help(&e.help)
+        (n.plate(Plate::Row).gap(20.0).off(e.off).help(rest), high.max(finger + 20.0))
     };
-    (scroll("options", column(all.iter().map(plank).collect()).gap(2.0)), told)
+    let (planks, highs): (Vec<Node>, Vec<f32>) = all.iter().map(plank).unzip();
+    (scroll("options", column(planks).gap(2.0)), told, highs.iter().map(|h| h + 2.0).sum())
 }
 
 pub fn search(b: &Body) -> Option<Node> {
