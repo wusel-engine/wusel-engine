@@ -397,7 +397,9 @@ fn sign(s: Sign, px: u32) -> Image {
             let side = |x: f32| if back { 16.0 - x } else { x };
             let ends = if jump { [(1.2, 7.0), (6.6, 12.4)] } else { [(1.6, 8.0), (8.0, 14.4)] };
             for (a, b) in ends {
-                c.fill(&Shape::Poly([(side(a), 3.0), (side(b), 8.0), (side(a), 13.0)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+                // (corners go round clockwise, also in the mirror)
+                let (first, last) = if back { (13.0, 3.0) } else { (3.0, 13.0) };
+                c.fill(&Shape::Poly([(side(a), first), (side(b), 8.0), (side(a), last)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
             }
             if jump {
                 line(&mut c, &[(side(13.6), 3.4), (side(13.6), 12.6)], 2.0);
