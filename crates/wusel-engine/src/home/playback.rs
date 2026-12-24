@@ -782,7 +782,7 @@ fn page_of(now: &Shown) -> Page {
             changed: false,
             off: now.asks || now.steers.is_err(),
         };
-        page.marks.push((TIME, now.marks.clone()));
+        page.marks.push((TIME, now.marks.as_slice().into()));
         page = page.with("time", Body::Options([time].into()));
     }
     if !now.title.is_empty() {

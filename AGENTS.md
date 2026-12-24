@@ -273,8 +273,14 @@ every `Link`.
   and three machines, late ones, slow ones and a host who leaves.
 - `replay::Viewer` is somebody who watches, alone or in a `rooms::Room`; `along.rs` is what they
   see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
-- `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
-  (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- `home/playback.rs` is the bar, one for all games: a page of the kind `land` that
+  `wusel-menu/src/watch.rs` arranges. `home/matching.rs` makes its look from the panels of the game
+  below it, `moments.rs` finds the marks on the line of time in the match's chronicle. A `Table` is
+  told whom each person watches (`watch`), where to look (`look_at`) and which buttons of a controller
+  belong to the bar (`before`).
+- Seen as another player, everything is that player's, also the panels: `Table` keeps a set for each
+  person, `Scene::dress` (`ui/another.rs`) changes those of Settlers IV. The debug view
+  (`debug_view.rs`) looks around the same way. With the whole map the panels of the last one stay.
 - Playing on (`wusel_net::again`, `setup/take.rs`, the engine's `again.rs`): with `Show::from` in the
   set-up everybody chooses one of the settlements of that moment (`Setup::keeper` says who has it),
   `Setup::go_on` makes the match, and `HostLobby::start` starts it as any other. The match keeps the

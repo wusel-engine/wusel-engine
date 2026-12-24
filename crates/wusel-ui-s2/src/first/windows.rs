@@ -195,7 +195,7 @@ impl<'a> Sheet<'a> {
 }
 
 /// What windows are filled with, brown.
-pub fn ground() -> Pic {
+pub fn filling() -> Pic {
     entry(icon(pattern::BROWN))
 }
 
