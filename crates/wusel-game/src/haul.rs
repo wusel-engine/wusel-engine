@@ -27,7 +27,7 @@ struct Region {
     full: Vec<usize>,
     storages: Vec<Id>,
     /// Building sites, those to be finished first at the front, and their ranks by number.
-    sites: Vec<(bool, u32, Id)>,
+    sites: Vec<(bool, bool, u32, Id)>,
     ranks: BTreeMap<Id, usize>,
 }
 
@@ -93,9 +93,10 @@ impl Game {
             for (eco, region) in &mut regions {
                 // whoever became free last is taken first
                 region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
-                // first those with level ground, of these the one that lacks least, then the oldest
+                // first those the player wants first, then those with level ground, of these the one
+                // that lacks least, then the oldest
                 region.sites.sort_unstable();
-                region.ranks = region.sites.iter().enumerate().map(|(i, s)| (s.2, i)).collect();
+                region.ranks = region.sites.iter().enumerate().map(|(i, s)| (s.3, i)).collect();
                 let asked = asked.get(&(*eco, owner)).map_or(&[][..], |a| a);
                 self.balanced_region(ideas, owner, asked, region, &mut waits);
             }
@@ -183,7 +184,7 @@ impl Game {
                 Kind::Building(b) => {
                     if let Some(site) = b.site.as_ref().filter(|_| b.working) {
                         let missing = self.missing(site).iter().sum();
-                        regions.entry(self.entity_eco(e.id)).or_default().sites.push((site.stage < 4, missing, e.id));
+                        regions.entry(self.entity_eco(e.id)).or_default().sites.push((!b.priority, site.stage < 4, missing, e.id));
                     } else if b.btype == building::STORAGEAREA && b.site.is_none() && b.working {
                         regions.entry(self.entity_eco(e.id)).or_default().storages.push(e.id);
                     }
