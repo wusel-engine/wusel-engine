@@ -251,9 +251,10 @@ mod tests {
         let mut s = Setup::new(Map::default(), vec![tribe; 4], "Anna", vec![GameId::S4]);
         s.show = Some(Show { from: Some(1000), lost: vec![4], ..Show::default() });
         s.shared = true;
-        s.nobody_sits();
         s.add_machine(1, "Ben");
-        s.apply(1, Wish::Join { local: 0, name: "Ben".into(), device: Default::default() });
+        for (machine, name) in [(0, "Anna"), (1, "Ben")] {
+            s.apply(machine, Wish::Join { local: 0, name: name.into(), device: Default::default() });
+        }
         s
     }
 
