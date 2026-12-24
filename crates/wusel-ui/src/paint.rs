@@ -439,9 +439,7 @@ impl<'a> Painter<'a> {
     }
 
     fn token_size(&self) -> (f32, f32) {
-        let (t, m) = (&self.th.token, self.m);
-        let h = m.px(t.h).max(m.styles[Role::Note as usize].min + m.px(8.0));
-        (h * t.w / t.h.max(1.0), h)
+        token_size(&self.th.token, self.m)
     }
 
     /// The tokens of everybody at `at`: in one row, in two, and with "+3" for
@@ -1422,6 +1420,17 @@ impl<'a> Painter<'a> {
         let radius = m.px(self.th.look(Plate::Card).radius);
         self.rings(Rect::new(inner.center().0 - w / 2.0, inner.center().1 - h / 2.0, w, h).snapped(), radius, &who);
     }
+}
+
+pub(crate) fn token_size(t: &Token, m: &Measures) -> (f32, f32) {
+    let h = m.px(t.h).max(m.styles[Role::Note as usize].min + m.px(8.0));
+    (h * t.w / t.h.max(1.0), h)
+}
+
+/// How far the tokens of so many people reach above and below what they are at.
+pub(crate) fn token_reach(t: &Token, m: &Measures, who: usize) -> (f32, f32) {
+    let (h, two) = (token_size(t, m).1, who > t.row as usize);
+    if t.rise >= 0.9 { (h * t.rise + if two { h + 2.0 } else { 0.0 }, 0.0) } else { (h * t.rise, if two { h * t.rise } else { 0.0 }) }
 }
 
 /// Where the tokens of so many people stand who are at `at`, and how many of

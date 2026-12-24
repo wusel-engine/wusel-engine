@@ -12,23 +12,34 @@ use wusel_input::action::Action;
 use std::rc::Rc;
 use wusel_match::setup::{self, Wish};
 use wusel_ui::{
+    draw::Color,
     node::{Column, Len, Sign},
     page::*,
     ui::{Event, Place, Ui, What},
 };
 
 impl Menu {
+    /// What somebody at this screen has chosen for the match.
+    fn chosen_color(&self, seat: usize) -> Option<(u8, Color)> {
+        let place = self.world.setup.as_ref()?.place(self.local(seat).0?)?;
+        Some((place.color, color(place.color)))
+    }
+
+    /// The colours of those at this screen, by seat.
+    pub(crate) fn colors(&self) -> [Option<Color>; 12] {
+        std::array::from_fn(|n| self.world.people.iter().find(|p| p.seat == n).and_then(|p| self.chosen_color(p.seat)).map(|c| c.1))
+    }
+
     /// Everybody who plays together, for the start page.
     pub(crate) fn party(&self) -> Party {
         let w = &self.world;
         let guest = |p: &crate::world::Local| {
-            let place = self.local(p.seat).0.and_then(|n| w.setup.as_ref()?.place(n));
             Guest {
                 id: self.id(&format!("person:{}", p.seat)),
                 seat: p.seat,
                 name: p.name.as_str().into(),
                 sign: device(p.device),
-                chosen: place.map(|p| (p.color, color(p.color))),
+                chosen: self.chosen_color(p.seat),
             }
         };
         let afar = self.houses();

@@ -190,6 +190,12 @@ fn twelve_people_on_one_button() {
             let on = (0..12).filter(|s| d.ui.focused(*s).is_some_and(|f| f.id == id(name))).count();
             assert_eq!(on, 12, "{look} {size}");
             assert!(d.ui.problems().is_empty(), "{look} {size}: {:?}", d.ui.problems());
+            // the help stands beside their tokens, not over them
+            if ["desktop", "phone"].contains(&size) {
+                let entry = d.ui.rect(id(name)).unwrap().grow(30.0 * screen.unit());
+                let over: Vec<_> = d.ui.floating().iter().filter(|t| t.at.overlaps(&entry, 0.0)).collect();
+                assert!(over.is_empty(), "{look} {size}: {entry:?} {over:?}");
+            }
         }
     }
 }

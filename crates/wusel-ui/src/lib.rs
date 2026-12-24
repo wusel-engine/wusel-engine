@@ -74,7 +74,8 @@
 //!   as fine as the window shows them, and freed when no page has them. With
 //!   a `hall.tiny`, a few dozen pixels wide, there is something of `hall` at
 //!   once; else the picture before stays until it is read. Frames of a theme,
-//!   signs and everything on a scene may be files, too.
+//!   signs and everything on a scene may be files, too. The backdrop of the
+//!   first page is read before there is a window, and so is what `first` names.
 //!
 //! A page as a picture, with a board at each house, is a [`scene::Scene`]:
 //!

@@ -191,7 +191,7 @@ fn measure(gpu: &Gpu, shown: Shown, fonts: Fonts, (w, h): (f32, f32), hour: f32)
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
-    let begun = Instant::now();
+    let (begun, before) = (Instant::now(), worked());
     let l = shown.scene.nearest(Rect::new(0.0, 0.0, w, h));
     let content = page(&shown.scene.layouts[l]);
     let mut steps = Vec::new();
@@ -231,6 +231,7 @@ fn measure(gpu: &Gpu, shown: Shown, fonts: Fonts, (w, h): (f32, f32), hour: f32)
     };
     frame(&mut ui);
     let first = begun.elapsed();
+    let work = worked() - before;
     // everything is there when all large pictures have been read
     while ui.large().1 && begun.elapsed().as_secs() < 10 {
         std::thread::sleep(Duration::from_millis(4));
@@ -256,7 +257,7 @@ fn measure(gpu: &Gpu, shown: Shown, fonts: Fonts, (w, h): (f32, f32), hour: f32)
     let mb = ui.large().0 as f64 / 1e6;
     println!("{w}x{h}: first picture after {:.0} ms, everything after {:.0} ms, large pictures {mb:.0} MB", first.as_secs_f64() * 1e3, all.as_secs_f64() * 1e3);
     let steps: Vec<String> = steps.iter().map(|(n, t)| format!("{n} ready at {:.0} ms", t.as_secs_f64() * 1e3)).collect();
-    println!("  {}", steps.join(", "));
+    println!("  {}; {:.0} ms of work until the first picture", steps.join(", "), work * 1e3);
     println!("  moving: {:.1} % of a core, {:.0} looks a second; calm: {:.1} %, {:.0} looks a second", costs[0].0, costs[0].1, costs[1].0, costs[1].1);
     Ok(())
 }
