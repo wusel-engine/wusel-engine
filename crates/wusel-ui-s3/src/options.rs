@@ -21,6 +21,8 @@ pub struct Options {
     /// The page of a workshop says why it stands still, and how the last pieces
     /// of work went.
     pub reasons: bool,
+    /// The soldiers of each arm and rank and how strong they are, on the page about soldiers.
+    pub ranks: bool,
     /// After placing a building the next one of its kind can be placed.
     pub keep_placing: bool,
     /// Older messages can be read again.
@@ -55,6 +57,7 @@ impl Options {
             building_counts: false,
             next_building: false,
             reasons: false,
+            ranks: false,
             keep_placing: false,
             old_messages: false,
             double_click: false,
@@ -79,6 +82,7 @@ impl Options {
             building_counts: true,
             next_building: true,
             reasons: true,
+            ranks: true,
             keep_placing: true,
             old_messages: true,
             double_click: true,

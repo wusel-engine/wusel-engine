@@ -138,6 +138,8 @@ const TABLE: &[Line] = {
         (O(Own::NextPlace), "", "Shift+'b'", None, "", ""),
         (A(WorkArea), "", "'k'", None, "PadRightTrigger+PadUp", ""),
         (A(AllWorkAreas), "", "Shift+'k'", None, "", ""),
+        // (as the options for signs and ranges say)
+        (A(AllSigns), "", "Ctrl+'k'", None, "", ""),
         (A(StopWork), "", "'o'", None, "", ""),
         (A(StopWorkOfKind), "", "Shift+'o'", None, "", ""),
         (A(RepeatBuilding), "", "'u'", None, "", ""),

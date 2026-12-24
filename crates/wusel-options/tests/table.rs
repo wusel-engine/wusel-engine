@@ -168,10 +168,18 @@ fn shared_or_personal() {
         "quick_orders",
         "road_preview",
         "building_places",
+        "place_colours",
         // the colours say the same
         "player_numbers",
         // F7 shows it to anybody
         "clock",
+        "counters",
+        // one could look into every house
+        "house_signs",
+        // the circles are in the lists of numbers
+        "ranges",
+        // the message about it leads there
+        "attack_marks",
         // allies could tell each other in the chat
         "signals",
         "own_pointer",
@@ -186,6 +194,8 @@ fn shared_or_personal() {
         "placement_preview",
         "more_keys",
         "workshop_reasons",
+        // everybody could count and multiply
+        "army_ranks",
         "explain_refusals",
         "edge_scroll",
         "drag_land",

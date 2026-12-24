@@ -15,9 +15,11 @@ use crate::options::{Options, Style};
 use crate::orders;
 use crate::out::Out;
 use crate::overlay;
+use crate::rings;
 use crate::seat::{Around, Place, SENT, Seat, speed};
 use crate::shared::{Costume, Mode, Setup, Shared, Tribes, Who};
 use crate::terrain::{Among, Terrain};
+use crate::signs;
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
@@ -35,6 +37,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
 use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
+use wusel_players::ranges::Show as Rings;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
@@ -45,7 +48,7 @@ use wusel_s3::state::State;
 use wusel_sound::ear;
 use wusel_sound::s3::Event as SoundEvent;
 use wusel_ui_s3::art::Art;
-use wusel_ui_s3::game::{Action, Click, Go as How, Hearers, Setting, Spot, Words};
+use wusel_ui_s3::game::{Action, Click, Counted, Go as How, Hearers, Setting, Spot, Words};
 use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
@@ -903,6 +906,7 @@ impl Table {
                 }
             }
             Action::GoBack => place.me.eye.back(),
+            Action::Find(what) => place.find(a, what),
             Action::Say { text, to } => {
                 let text = text.trim().to_string();
                 if !text.is_empty() && self.shared.mode.chat {
@@ -924,6 +928,14 @@ impl Table {
                 }
             }
             Action::SetEdgeScroll(on) => place.me.own.edge_scroll = on,
+            Action::Count { what, shown } => {
+                if let Some(chosen) = &mut self.shared.client.counters {
+                    chosen.retain(|c| *c != what);
+                    chosen.extend(shown.then_some(what));
+                    let all = Counted::all().filter(|c| chosen.contains(c)).collect();
+                    self.out.push(Out::Counters(all));
+                }
+            }
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
@@ -1254,6 +1266,9 @@ impl Table {
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
         let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
+        let ranges = self.shared.options.ranges != Rings::None;
+        self.places[i].planned = None;
+        self.places[i].dots.clear();
         let place = &self.places[i];
         let age = |since: f64| ((clock - since) / SENT).clamp(0.0, 1.0) as f32;
         let mut marks = Marks {
@@ -1261,10 +1276,7 @@ impl Table {
             ..Marks::default()
         };
         let Some(player) = place.me.player(state) else { return marks };
-        // Nothing hovers over the map while a finger is used.
-        let [x, y] = place.local().map(|v| v as i32);
-        let over = !place.touch && x >= place.ui.panel_width() as i32;
-        let pointed = place.point(&self.shared, Spot::View { x, y }).filter(|_| over);
+        let pointed = place.pointed(&self.shared);
         let radius = |people, kind| state.numbers().house_of(people, kind).radius as f32;
         if place.areas {
             // (of the kind that is selected, if there is one)
@@ -1278,6 +1290,7 @@ impl Table {
                 let people = state.players[player as usize].people;
                 let Some(kind) = names::own_house(house, people) else { return marks };
                 let radius = radius(people, kind);
+                let mut dots = Vec::new();
                 let sites = &mut self.places[i].sites;
                 marks.construction = sites.update(state, player, kind, visible);
                 let people = names::whose(kind, people);
@@ -1285,17 +1298,22 @@ impl Table {
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
                 }
-                if let Some(at) = pointed.filter(|_| preview || houses) {
+                if self.shared.options.site_colors.is_some() {
+                    dots = std::mem::take(&mut marks.construction);
+                }
+                if let Some(at) = pointed.filter(|_| preview || houses || ranges) {
                     let site = sites.nearest(state, player, kind, at);
                     let (x, y) = site.map(names::point).map_or(at, |p| (p.x, p.y));
-                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || p.fits);
+                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || houses && p.fits);
                     // those around it would hide it
                     let around = |p: &Placement| crate::marks::distance((p.x, p.y), (x, y)) < crate::marks::APART;
                     marks.suggested.retain(|p| site.is_none() || !around(p));
                     if preview && site.is_some() && radius > 0.0 && !kind.is_military() {
                         marks.work_area = Some((x, y, radius));
                     }
+                    self.places[i].planned = site.filter(|_| ranges && kind.is_military()).map(|p| (p, kind));
                 }
+                self.places[i].dots = dots;
             }
             Some(Aim::WorkArea(id)) => {
                 let building = state.buildings.get(orders::building_id(id));
@@ -1313,8 +1331,13 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let known = std::mem::take(&mut self.places[i].signs);
+        self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look, Size::Small);
+        rings::dots(place, a, &mut below);
+        rings::draw(place, a, &mut below);
+        signs::draw(place, a, &mut below);
         overlay::numbers(place, a, &mut below);
         let mut draws = below.out;
         draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));

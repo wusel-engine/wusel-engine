@@ -12,6 +12,7 @@ pub mod replay;
 mod among;
 mod worn;
 mod guise;
+mod glance;
 pub mod audio;
 pub mod campaign;
 pub mod cheats;
@@ -308,7 +309,7 @@ fn debug_guises(scene: &mut Scene, list: &str) {
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
 /// `v<type>` vehicle, `b<NAME>` finished building (`BUILDING_` omitted),
 /// `s<type>` settler (soldiers become units), `k` manakopter, `a<species>`
-/// animal, `g<NAME>:<n>` goods; each optionally `@x,y` (else near the
+/// animal, `g<NAME>:<n>` goods, `m<n>` mana; each optionally `@x,y` (else near the
 /// player's start), `:p<player>`, `:a<ammo>` (vehicles). `c<cmd>` runs a
 /// command on the newest spawned entity: `cwork:<type>:<n>` workshop order,
 /// `ctrade:<GOOD>:<n>` export order, `ctarget` trade target = previous
@@ -410,6 +411,12 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
             "k" => {
                 let p = near(game, &|c| game.world.free(c))?;
                 Some((game.create_kopter(player, p, 0)?, p))
+            }
+            "m" => {
+                if let Some(p) = game.players.get_mut(player.saturating_sub(1) as usize) {
+                    p.mana = arg.parse().unwrap_or(100);
+                }
+                None
             }
             "a" => {
                 let sp: u8 = arg.parse().unwrap_or(4);

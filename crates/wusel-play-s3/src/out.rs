@@ -25,6 +25,9 @@ pub enum Out {
     Save(Option<String>),
     /// One of the names in [`crate::ClientInfo::saves`].
     Load(String),
+    /// What the bar over the land counts from now on; [`crate::ClientInfo::counters`] has it
+    /// already.
+    Counters(Vec<wusel_ui_s3::game::Counted>),
     /// Open the client's own settings.
     Settings,
     /// Show what is made of what: for this player (counted from 0), and from this kind of

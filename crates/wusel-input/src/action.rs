@@ -147,6 +147,7 @@ pub enum Action {
     Demolish,
     WorkArea,
     AllWorkAreas,
+    AllSigns,
     BuildingSites,
     RepeatBuilding,
     Pause,
@@ -314,6 +315,7 @@ const BUILDINGS: &[Row] = &[
     (Action::Demolish, "demolish", "Demolish", Use::Press),
     (Action::WorkArea, "work_area", "Set the work area", Use::Press),
     (Action::AllWorkAreas, "all_work_areas", "Show all work areas", Use::Press),
+    (Action::AllSigns, "all_signs", "Show all signs and ranges", Use::Press),
     (Action::BuildingSites, "building_sites", "Show where buildings fit", Use::Press),
     (Action::RepeatBuilding, "repeat_building", "Build the same again", Use::Press),
 ];

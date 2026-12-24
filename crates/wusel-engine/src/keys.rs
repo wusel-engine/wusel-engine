@@ -177,6 +177,7 @@ const TABLE: &[Line] = {
         (A(Demolish), "", "Delete", "", ""),
         (A(WorkArea), "", "KeyK", "", ""),
         (A(AllWorkAreas), "", "Shift+KeyK", "", ""),
+        (A(AllSigns), "", "Ctrl+KeyK", "", ""),
         (A(RepeatBuilding), "", "KeyU", "", "PadNorth+PadUp"),
         (A(Pause), "KeyP, Pause", "", "", "PadNorth+PadMenu"),
         (A(Faster), "NumpadAdd, '+'", "", "", "PadNorth+PadRightBumper"),

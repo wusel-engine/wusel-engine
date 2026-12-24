@@ -38,6 +38,36 @@ pub(crate) fn numbers() -> wusel_players::Show {
     }
 }
 
+/// Which signs are over the player's own houses.
+pub(crate) fn house_signs() -> wusel_players::signs::Which {
+    use wusel_players::signs::Which;
+    match value("house_signs") {
+        0 => Which::None,
+        1 => Which::Important,
+        _ => Which::All,
+    }
+}
+
+/// Rings around what the player has chosen.
+pub(crate) fn ranges() -> wusel_players::ranges::Show {
+    use wusel_players::ranges::Show;
+    match value("ranges") {
+        0 => Show::None,
+        1 => Show::Towers,
+        _ => Show::Soldiers,
+    }
+}
+
+/// In which colours places to build are marked; nothing: with the pictures of the game.
+pub(crate) fn site_colors() -> Option<wusel_players::sites::Palette> {
+    use wusel_players::sites::Palette;
+    match value("place_colours") {
+        0 => None,
+        1 => Some(Palette::Clear),
+        _ => Some(Palette::Blind),
+    }
+}
+
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mode {
