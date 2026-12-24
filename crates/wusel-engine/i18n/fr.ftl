@@ -432,6 +432,7 @@ opt-cheats-desc = Dans les parties en réseau, les codes de triche des originaux
 opt-game-speed = Vitesse du jeu
 opt-game-speed-desc = En solo, + et − changent la vitesse du jeu (de 1× à 4×).
 game-speed = Vitesse { $speed }×
+touch-minute = +1 min
 opt-start-kind = Positions de départ
 opt-start-kind-desc = Où commencent les colonies : aux emplacements de la carte, n'importe où sur le terrain, ou n'importe où dans une zone de sa propre équipe. Pas dans les missions de campagne.
 opt-start-kind-map = Comme sur la carte

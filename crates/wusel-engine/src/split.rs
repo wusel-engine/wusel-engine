@@ -157,8 +157,6 @@ pub struct Beside {
     pub pointed: bool,
     /// Mouse buttons held: the pointer stays where it is.
     held: u32,
-    /// Milliseconds of the match that are to pass as fast as possible.
-    pub skip: f32,
 }
 
 impl Beside {
@@ -166,7 +164,7 @@ impl Beside {
     fn of(gpu: &crate::gpu::Gpu, format: wgpu::TextureFormat, scene: &mut Scene, seats: Vec<Seat>, first: bool, owned: Option<bool>) -> Result<Self> {
         let memory = scene.session.take_desk().memory;
         let play = Play::beside(gpu, format, &scene.session, scene.texture_set, &scene.flow.info.title, seats)?;
-        let mut beside = Self { play, first, primary: scene.uid, owned, pointed: owned == Some(true), held: 0, skip: 0.0 };
+        let mut beside = Self { play, first, primary: scene.uid, owned, pointed: owned == Some(true), held: 0 };
         beside.with(scene, |play, _| play.recall(&memory));
         Ok(beside)
     }

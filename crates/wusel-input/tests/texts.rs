@@ -19,12 +19,12 @@ const S3: [&str; 28] = [
     "stock", "tools", "shares", "transport", "population", "professions",
     "soldiers", "production",
 ];
-const S4: [&str; 39] = [
+const S4: [&str; 40] = [
     "alike", "all_alike", "straight", "patrol", "wounded", "healthy", "group_0", "make_group_0", "add_group_0",
     "add_group_1", "add_group_2", "add_group_3", "add_group_4", "add_group_5", "add_group_6", "add_group_7",
     "add_group_8", "add_group_9", "last_place", "next_place", "clock", "players", "settings", "manual", "debug_build",
     "build_basic", "build_metal", "build_food", "build_others", "build_military", "population", "professions",
-    "specialists", "find", "stock", "shares", "transport", "players_back", "players_next",
+    "specialists", "find", "stock", "shares", "transport", "players_back", "players_next", "skip_minute",
 ];
 const WL: [&str; 13] = [
     "last_place", "main_menu", "names", "status", "levels", "wares", "buildings", "soldiers", "objectives", "players",

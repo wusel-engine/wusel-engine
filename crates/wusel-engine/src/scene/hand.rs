@@ -544,6 +544,7 @@ impl Scene {
                         more => more,
                     };
                 }
+                Some(Own::SkipMinute) => return done(self.skip_minute()),
                 Some(Own::Players) => return event(self.ui.show_players()),
                 Some(own @ (Own::PlayersBack | Own::PlayersNext)) => {
                     if !self.ui.turn_leaf(own == Own::PlayersNext) {

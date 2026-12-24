@@ -827,6 +827,8 @@ pub struct Scene {
     pub frozen: bool,
     /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
     pub speed: u8,
+    /// Milliseconds of the match that are to pass as fast as possible.
+    pub skip: f32,
     /// Which button hints to draw (set by the window code each frame).
     pub hints: crate::input::Hints,
     /// The replay being recorded (replay.rs); started on the first tick,
@@ -975,11 +977,10 @@ static NEXT_SCENE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 impl Scene {
     /// A text field has the keyboard (save name, chat line): the touch
     /// version shows the on-screen keyboard.
-    /// The touch buttons (game pixels): [1:1 zoom, pan/select mode].
-    pub fn touch_buttons(w: u32) -> [[f32; 4]; 2] {
+    /// The touch buttons (game pixels): [a minute ahead, 1:1 zoom, pan/select mode].
+    pub fn touch_buttons(w: u32) -> [[f32; 4]; 3] {
         let (bw, bh, m) = (64.0, 40.0, 8.0);
-        let x = w as f32 - m - bw;
-        [[x - bw - m, m, bw, bh], [x, m, bw, bh]]
+        [3.0, 2.0, 1.0].map(|n| [w as f32 - n * (bw + m), m, bw, bh])
     }
 
     /// A touch at game pixel (x, y) on a touch button: act on it, true if hit.
@@ -994,8 +995,10 @@ impl Scene {
             return false;
         }
         let hit = |r: &[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
-        let [zoom, mode] = Self::touch_buttons(w);
-        if hit(&zoom) {
+        let [minute, zoom, mode] = Self::touch_buttons(w);
+        if hit(&minute) && self.skip_minute() {
+            true
+        } else if hit(&zoom) {
             self.camera.zoom = 1.0;
             true
         } else if hit(&mode) {
@@ -1122,6 +1125,7 @@ impl Scene {
             hold: false,
             frozen: false,
             speed: 1,
+            skip: 0.0,
             hints: crate::input::Hints::None,
             replay_rec: None,
             rec_started: false,
@@ -1425,6 +1429,33 @@ impl Scene {
         }
         self.speed = if faster { (self.speed + 1).min(MAX_SPEED.max(self.speed)) } else { self.speed.saturating_sub(1).max(1) };
         true
+    }
+
+    /// The match can go ahead by itself: nobody plays it over a network, and it is not watched
+    /// while it is played.
+    pub fn may_skip(&self) -> bool {
+        match &self.session {
+            Session::Replay(v) => !v.is_live(),
+            s => !s.is_multiplayer(),
+        }
+    }
+
+    /// One minute of the match passes as fast as it can, or until somebody pauses it.
+    pub fn skip_minute(&mut self) -> bool {
+        if !self.may_skip() {
+            return false;
+        }
+        match &mut self.session {
+            Session::Replay(v) => v.jump(60),
+            _ => self.skip_ahead(60_000.0),
+        }
+        true
+    }
+
+    /// The same for so many milliseconds, of whoever plays alone.
+    pub fn skip_ahead(&mut self, ms: f32) {
+        self.net.local_paused = false;
+        self.skip += ms;
     }
 
     pub fn normal_speed(&mut self) -> bool {
@@ -3070,9 +3101,9 @@ impl Scene {
         if self.touch_ui && crate::options::on("touch_buttons") {
             // touch buttons: 1:1 zoom, pan / select mode
             let white = self.white(gpu);
-            let labels = ["1:1", if self.select_mode { "Select" } else { "Scroll" }];
-            for (i, r) in Self::touch_buttons(w).iter().enumerate() {
-                let on = i == 1 && self.select_mode;
+            let labels = [tr!("touch-minute"), "1:1".into(), if self.select_mode { "Select".into() } else { "Scroll".into() }];
+            for (i, r) in Self::touch_buttons(w).iter().enumerate().filter(|(i, _)| *i > 0 || self.may_skip()) {
+                let on = i == 2 && self.select_mode;
                 let bg = if on { [200, 160, 40, 220] } else { [20, 20, 20, 215] };
                 self.ui_batch.push_rect(&white, *r, bg);
                 for q in [
@@ -3088,7 +3119,7 @@ impl Scene {
                     &gpu.queue,
                     &mut self.sprites.atlas,
                     &mut self.ui_batch,
-                    labels[i],
+                    &labels[i],
                     9,
                     *r,
                     crate::text::Align::Center,

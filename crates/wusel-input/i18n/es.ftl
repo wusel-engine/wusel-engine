@@ -268,6 +268,7 @@ action-match-s4-add-group-0 = Añadir el grupo 0
 action-match-s4-last-place = Volver al último lugar
 action-match-s4-next-place = Avanzar al lugar siguiente
 action-match-s4-clock = Reloj
+action-match-s4-skip-minute = Avanzar un minuto
 action-match-s4-players = Jugadores
 action-match-s4-players-back = Jugadores: página anterior
 action-match-s4-players-next = Jugadores: página siguiente

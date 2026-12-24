@@ -431,6 +431,7 @@ opt-cheats-desc = In Netzwerkspielen funktionieren die Cheats der Originale für
 opt-game-speed = Spielgeschwindigkeit
 opt-game-speed-desc = Im Einzelspieler ändern + und − die Geschwindigkeit des Spiels (1× bis 4×).
 game-speed = Tempo { $speed }×
+touch-minute = +1 Min
 opt-start-kind = Startpositionen
 opt-start-kind-desc = Wo die Siedlungen beginnen: an den Plätzen der Karte, irgendwo im Land oder irgendwo in einem Gebiet des eigenen Teams. Nicht in Kampagnenmissionen.
 opt-start-kind-map = Wie auf der Karte

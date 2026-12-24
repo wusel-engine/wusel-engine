@@ -1551,11 +1551,12 @@ fn advance_scene(r: &mut Running, ms: f32) {
     // time that somebody skips (alone): as much as fits into a frame
     let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
     let tick = sc.session.running().tick_ms() as f32;
-    while let Some(b) = r.beside.as_mut().filter(|b| b.skip > 0.0 && !sc.paused())
-        && std::time::Instant::now() < until
-    {
-        b.skip -= tick;
-        split::advance(sc, &mut r.views, Some(b), tick);
+    if sc.paused() || sc.frozen {
+        sc.skip = 0.0;
+    }
+    while sc.skip > 0.0 && !sc.hold && std::time::Instant::now() < until {
+        sc.skip -= tick * f32::from(sc.game_speed());
+        split::advance(sc, &mut r.views, r.beside.as_mut(), tick);
     }
 }
 
@@ -2285,8 +2286,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Skip(ms) => {
             if alone {
-                sc.net.local_paused = false;
-                b.skip += ms;
+                sc.skip_ahead(ms);
             }
             return;
         }

@@ -36,6 +36,8 @@ pub enum Own {
     /// Back from there.
     NextPlace,
     Clock,
+    /// A minute of the match passes as fast as it can (alone).
+    SkipMinute,
     Players,
     /// A page that lists players has room for eight: those before,
     PlayersBack,
@@ -49,7 +51,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 39] = [
+const OWN: [(Own, &str, &str, Use); 40] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -71,6 +73,7 @@ const OWN: [(Own, &str, &str, Use); 39] = [
     (Own::LastPlace, "s4_last_place", "Back to the last place", Use::Press),
     (Own::NextPlace, "s4_next_place", "Forward to the next place", Use::Press),
     (Own::Clock, "s4_clock", "Clock", Use::Press),
+    (Own::SkipMinute, "s4_skip_minute", "One minute ahead", Use::Press),
     (Own::Players, "s4_players", "Players", Use::Press),
     (Own::PlayersBack, "s4_players_back", "Lists of players: back", Use::Press),
     (Own::PlayersNext, "s4_players_next", "Lists of players: on", Use::Press),
@@ -177,8 +180,9 @@ const TABLE: &[Line] = {
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
-        (A(QuickLoad), "F9", "", "", ""),
+        (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
+        (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
         (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
         (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
@@ -539,7 +543,9 @@ mod tests {
             (Key::KeyQ, ALT, nothing),
             (Key::KeyS, CTRL, a(A::QuickSave)),
             (Key::F5, NONE, a(A::QuickSave)),
-            (Key::F9, NONE, a(A::QuickLoad)),
+            (Key::F9, NONE, o(Own::SkipMinute)),
+            (Key::KeyL, CTRL, a(A::QuickLoad)),
+            (Key::KeyL, NONE, nothing),
             (Key::F1, NONE, o(Own::Manual)),
             (Key::F6, NONE, o(Own::Players)),
             (Key::F7, NONE, o(Own::Clock)),

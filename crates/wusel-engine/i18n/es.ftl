@@ -432,6 +432,7 @@ opt-cheats-desc = En las partidas en red, los trucos de los originales funcionan
 opt-game-speed = Velocidad del juego
 opt-game-speed-desc = En un jugador, + y − cambian la velocidad del juego (de 1× a 4×).
 game-speed = Velocidad { $speed }×
+touch-minute = +1 min
 opt-start-kind = Posiciones iniciales
 opt-start-kind-desc = Dónde empiezan los asentamientos: en los lugares del mapa, en cualquier parte del terreno o en cualquier parte de una zona del propio equipo. No en las misiones de campaña.
 opt-start-kind-map = Como en el mapa

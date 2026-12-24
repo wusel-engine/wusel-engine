@@ -268,6 +268,7 @@ action-match-s4-add-group-0 = Добавить группу 0
 action-match-s4-last-place = К прошлому месту
 action-match-s4-next-place = Вперёд к следующему месту
 action-match-s4-clock = Часы
+action-match-s4-skip-minute = На минуту вперёд
 action-match-s4-players = Игроки
 action-match-s4-players-back = Списки игроков: назад
 action-match-s4-players-next = Списки игроков: дальше

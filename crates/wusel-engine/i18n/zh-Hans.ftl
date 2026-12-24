@@ -431,6 +431,7 @@ opt-cheats-desc = 在联网对战中，原版的作弊码对所有人有效：�
 opt-game-speed = 游戏速度
 opt-game-speed-desc = 在单人游戏中，用 + 和 − 改变游戏速度（1× 到 4×）。
 game-speed = 速度 { $speed }×
+touch-minute = +1分钟
 opt-start-kind = 起始位置
 opt-start-kind-desc = 定居点从哪里开始：地图规定的位置、地图上任意位置，或己方队伍区域内的任意位置。不适用于战役任务。
 opt-start-kind-map = 按地图

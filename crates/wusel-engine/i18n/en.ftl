@@ -431,6 +431,7 @@ opt-cheats-desc = In network games, the cheats of the originals work for everybo
 opt-game-speed = Game speed
 opt-game-speed-desc = In single player, + and − change the speed of the game (1× to 4×).
 game-speed = Speed { $speed }×
+touch-minute = +1 min
 opt-start-kind = Start positions
 opt-start-kind-desc = Where the settlements begin: at the places of the map, anywhere on the land, or anywhere inside an area of the own team. Not in campaign missions.
 opt-start-kind-map = As on the map
