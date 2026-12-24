@@ -88,8 +88,11 @@ impl NetUi {
                 PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => {
                     let line = std::mem::take(line);
                     self.input = None;
-                    if !line.trim().is_empty() {
-                        self.refused = session.say_to(session.player(), self.to.clone(), line.trim()).err();
+                    if !line.trim().is_empty()
+                        && let Err(why) = session.say_to(session.player(), self.to.clone(), line.trim())
+                    {
+                        // (what was typed is still there for others)
+                        (self.refused, self.input) = (Some(why), Some(line));
                     }
                 }
                 PhysicalKey::Code(KeyCode::Tab) => self.next_hearers(session),
@@ -117,10 +120,11 @@ impl NetUi {
         }
     }
 
-    /// The same, and only allies are to read it (if there are any).
+    /// The same, and only allies are to read it. Without any it is not sent: it must not go to
+    /// everybody instead.
     pub fn open_team_chat(&mut self, session: &Session) {
         self.open_chat(session);
-        if self.input.is_some() && session.hearers(session.player()).contains(&Hearers::Allies) {
+        if self.input.is_some() && session.is_multiplayer() {
             self.to = Hearers::Allies;
         }
     }

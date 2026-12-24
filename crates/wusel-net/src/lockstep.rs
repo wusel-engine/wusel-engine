@@ -1,7 +1,7 @@
 //! Host and guest lockstep sessions.
 
 use crate::lobby::{BEAT, Countdown};
-use crate::msg::{Joiner, Msg, PART, Roster, Stand, compress, decompress, encode, frames, unpack};
+use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
 use crate::release::{Other, Release, Why};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
