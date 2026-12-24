@@ -10,25 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use wusel_match::{Match, Order, Rulebook};
 
-/// A state that the recording has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct State {
-    pub tick: u32,
-    /// Of the packed state.
-    pub size: u32,
-    pub checksum: u64,
-}
-
-impl State {
-    pub fn of(tick: u32, packed: &[u8]) -> State {
-        State { tick, size: packed.len() as u32, checksum: checksum(packed) }
-    }
-
-    pub fn fits(&self, packed: &[u8]) -> bool {
-        State::of(self.tick, packed) == *self
-    }
-}
-
 /// It travels from the host to everybody, so new fields go to the end.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Film {
@@ -42,8 +23,8 @@ pub struct Film {
     pub orders: BTreeMap<u32, Vec<u8>>,
     /// `Match::quick_hash` after a tick.
     pub checksums: BTreeMap<u32, u64>,
-    /// The states in between that the host can send.
-    pub states: Vec<State>,
+    /// The ticks of the states that the recording has in between. The host can send them.
+    pub states: Vec<u32>,
 }
 
 impl Film {
@@ -78,14 +59,32 @@ impl Film {
         self.checksums.get(&game.tick()).is_none_or(|c| *c == game.quick_hash())
     }
 
-    pub fn state(&self, tick: u32) -> Option<&State> {
-        self.states.iter().find(|s| s.tick == tick)
-    }
-
     /// The last state of the recording that is not after `tick`.
     pub fn state_before(&self, tick: u32) -> Option<u32> {
-        self.states.iter().map(|s| s.tick).filter(|t| *t <= tick).max()
+        self.states.iter().copied().filter(|t| *t <= tick).max()
     }
+
+    /// Some recordings count their ticks from another beginning than the match: from now on this
+    /// one begins at `start`.
+    pub fn begin_at(&mut self, start: u32) {
+        let old = std::mem::replace(&mut self.start, start);
+        let moved = |t: u32| (t + start).saturating_sub(old);
+        self.end = moved(self.end);
+        self.orders = std::mem::take(&mut self.orders).into_iter().map(|(t, o)| (moved(t), o)).collect();
+        self.checksums = std::mem::take(&mut self.checksums).into_iter().map(|(t, c)| (moved(t), c)).collect();
+        self.states.iter_mut().for_each(|t| *t = moved(*t));
+    }
+}
+
+/// A state as it is sent: with its checksum before it.
+pub(super) fn seal(packed: &[u8]) -> Vec<u8> {
+    [&checksum(packed).to_le_bytes(), packed].concat()
+}
+
+/// `None`: damaged.
+pub(super) fn unseal(data: &[u8]) -> Option<&[u8]> {
+    let (sum, packed) = data.split_at_checked(8)?;
+    (checksum(packed).to_le_bytes() == sum).then_some(packed)
 }
 
 /// A packed state.
@@ -98,12 +97,16 @@ pub(super) fn write(game: &Match) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec(&game.to_bytes(), 1)
 }
 
+/// Reads a state of the recording, packed, by its tick.
+type Read = Arc<dyn Fn(u32) -> Option<Vec<u8>> + Send + Sync>;
+
 #[derive(Default)]
 struct States {
     by_tick: BTreeMap<u32, Arc<Vec<u8>>>,
-    /// Those of the recording: they stay.
+    /// Those that `read` can bring.
     recorded: BTreeSet<u32>,
-    /// Bytes of those that can go, and how many they may be.
+    read: Option<Read>,
+    /// Bytes in memory, and how many they may be.
     used: usize,
     room: usize,
 }
@@ -118,19 +121,18 @@ impl Shelf {
         Shelf(Arc::new(Mutex::new(States { room, ..States::default() })))
     }
 
+    /// The same, and `read` brings the states of these ticks from the recording when somebody
+    /// needs one.
+    pub fn of(room: usize, ticks: &[u32], read: impl Fn(u32) -> Option<Vec<u8>> + Send + Sync + 'static) -> Shelf {
+        let recorded = ticks.iter().copied().collect();
+        Shelf(Arc::new(Mutex::new(States { room, recorded, read: Some(Arc::new(read)), ..States::default() })))
+    }
+
     fn lock(&self) -> MutexGuard<'_, States> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// One that the recording has. It is never thrown away.
-    pub fn keep(&self, tick: u32, packed: Vec<u8>) {
-        let mut s = self.lock();
-        if s.recorded.insert(tick) && let Some(old) = s.by_tick.insert(tick, Arc::new(packed)) {
-            s.used -= old.len();
-        }
-    }
-
-    /// Another one. If there is no more room, the one goes that is farthest from tick `near`.
+    /// One more. If there is no more room, the one goes that is farthest from tick `near`.
     pub fn put(&self, tick: u32, packed: Vec<u8>, near: u32) {
         let mut s = self.lock();
         if s.by_tick.contains_key(&tick) {
@@ -138,28 +140,49 @@ impl Shelf {
         }
         s.used += packed.len();
         s.by_tick.insert(tick, Arc::new(packed));
-        while s.used > s.room {
-            let States { by_tick, recorded, .. } = &*s;
-            let Some(far) = by_tick.keys().copied().filter(|t| !recorded.contains(t)).max_by_key(|t| t.abs_diff(near)) else { break };
+        while s.used > s.room && s.by_tick.len() > 1 {
+            let Some(far) = s.by_tick.keys().copied().max_by_key(|t| t.abs_diff(near)) else { break };
             s.used -= s.by_tick.remove(&far).map_or(0, |p| p.len());
         }
     }
 
     pub fn get(&self, tick: u32) -> Option<Arc<Vec<u8>>> {
-        self.lock().by_tick.get(&tick).cloned()
+        let read = {
+            let s = self.lock();
+            if let Some(there) = s.by_tick.get(&tick) {
+                return Some(there.clone());
+            }
+            s.read.clone().filter(|_| s.recorded.contains(&tick))?
+        };
+        let Some(packed) = read(tick) else {
+            log::warn!("the state of tick {tick} cannot be read");
+            self.lock().recorded.remove(&tick);
+            return None;
+        };
+        self.put(tick, packed.clone(), tick);
+        Some(Arc::new(packed))
     }
 
     /// The last one that is not after `tick`.
     pub fn before(&self, tick: u32) -> Option<(u32, Arc<Vec<u8>>)> {
-        self.lock().by_tick.range(..=tick).next_back().map(|(t, p)| (*t, p.clone()))
+        loop {
+            let at = self.tick_before(tick)?;
+            // (one that cannot be read is not there the next time)
+            if let Some(packed) = self.get(at) {
+                return Some((at, packed));
+            }
+        }
     }
 
     pub fn tick_before(&self, tick: u32) -> Option<u32> {
-        self.lock().by_tick.range(..=tick).next_back().map(|(t, _)| *t)
+        let s = self.lock();
+        let here = s.by_tick.range(..=tick).next_back().map(|(t, _)| *t);
+        here.max(s.recorded.range(..=tick).next_back().copied())
     }
 
     pub fn has(&self, tick: u32) -> bool {
-        self.lock().by_tick.contains_key(&tick)
+        let s = self.lock();
+        s.by_tick.contains_key(&tick) || s.recorded.contains(&tick)
     }
 }
 
@@ -176,12 +199,20 @@ mod tests {
             first: vec![1, 2, 3],
             orders: [(7, vec![9; 40])].into(),
             checksums: [(14, 99)].into(),
-            states: vec![State::of(60, &[4, 5, 6])],
+            states: vec![60],
         };
         let packed = film.pack();
         assert_eq!(Film::unpack(&packed).as_ref(), Some(&film));
         assert_eq!((film.state_before(59), film.state_before(60), film.state_before(80)), (None, Some(60), Some(60)));
-        assert!(film.states[0].fits(&[4, 5, 6]) && !film.states[0].fits(&[4, 5, 7]));
+        let mut later = film.clone();
+        later.begin_at(105);
+        assert_eq!((later.start, later.end, later.states[0]), (105, 190, 160));
+        assert_eq!((later.orders.keys().next(), later.checksums.keys().next()), (Some(&107), Some(&114)));
+        later.begin_at(5);
+        assert_eq!(later, film);
+        let sealed = seal(&[4, 5, 6]);
+        assert_eq!(unseal(&sealed), Some(&[4, 5, 6][..]));
+        assert_eq!((unseal(&sealed[..10]), unseal(&sealed[..5])), (None, None));
         for n in 0..packed.len() {
             assert_eq!(Film::unpack(&packed[..n]), None);
         }
@@ -189,18 +220,22 @@ mod tests {
 
     #[test]
     fn a_full_shelf_forgets_what_is_far_away() {
-        let shelf = Shelf::new(100);
-        shelf.keep(0, vec![0; 500]);
+        let shelf = Shelf::of(100, &[0, 250, 260], |t| (t != 260).then(|| vec![1; 50]));
         for tick in [100, 200, 300, 400] {
             shelf.put(tick, vec![0; 30], 390);
         }
-        assert_eq!([0, 100, 200, 300, 400].map(|t| shelf.has(t)), [true, false, true, true, true]);
-        assert_eq!((shelf.tick_before(150), shelf.tick_before(299), shelf.before(1000).map(|b| b.0)), (Some(0), Some(200), Some(400)));
-        // what is there stays as it is; a recorded one is not counted any more
+        assert_eq!([0, 100, 200, 250, 300, 400].map(|t| shelf.has(t)), [true, false, true, true, true, true]);
+        assert_eq!((shelf.tick_before(150), shelf.tick_before(299)), (Some(0), Some(260)));
+        // the recording is read when it is needed; what cannot be read is not there
+        assert_eq!(shelf.before(299).map(|(t, p)| (t, p.len())), Some((250, 50)));
+        assert_eq!(shelf.tick_before(299), Some(250));
+        assert!(shelf.has(250) && !shelf.has(400), "it needs its room, too");
+        assert_eq!(shelf.get(250).unwrap().len(), 50);
+        // what is there stays as it is
         shelf.put(200, vec![1; 90], 0);
         assert_eq!(shelf.get(200).unwrap().len(), 30);
-        shelf.keep(200, vec![2; 80]);
-        shelf.put(500, vec![0; 40], 500);
-        assert_eq!([200, 300, 400, 500].map(|t| shelf.has(t)), [true; 4]);
+        // and one of them is always kept
+        shelf.put(500, vec![0; 400], 500);
+        assert!(shelf.has(500));
     }
 }

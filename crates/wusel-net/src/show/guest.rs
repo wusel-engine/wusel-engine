@@ -2,6 +2,7 @@
 
 //! The side that gets the replay from the host and goes along.
 
+use super::film::unseal;
 use super::{Ask, Clock, Eye, FILM, Film, LOOK_MS, Now, Other, Point, Shelf, Word, checksum};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -121,7 +122,7 @@ impl Guest {
 
     /// The state of this tick would help. (Only the newest wish counts, one at a time is fetched.)
     pub fn want(&mut self, tick: u32) {
-        let known = self.film.as_ref().is_some_and(|f| f.state(tick).is_some());
+        let known = self.film.as_ref().is_some_and(|f| f.states.contains(&tick));
         if known && !self.shelf.has(tick) && self.load.as_ref().is_none_or(|l| l.file != tick) {
             self.wanted = Some(tick);
             self.next_state();
@@ -195,8 +196,8 @@ impl Guest {
         let Some(Load { data, .. }) = self.load.take() else { return };
         if file == FILM {
             self.film_is_here(data);
-        } else if self.film.as_ref().and_then(|f| f.state(file)).is_some_and(|s| s.fits(&data)) {
-            self.shelf.put(file, data, file);
+        } else if let Some(packed) = unseal(&data) {
+            self.shelf.put(file, packed.to_vec(), file);
         } else {
             log::warn!("the state of tick {file} arrived damaged");
         }

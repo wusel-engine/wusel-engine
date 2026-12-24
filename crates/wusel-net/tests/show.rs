@@ -14,7 +14,7 @@ use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
 use wusel_net::msg::compress;
 use wusel_net::release::{Release, Why};
-use wusel_net::show::{Ask, Did, Eye, Film, Point, Screen, Shelf, State, Who};
+use wusel_net::show::{Ask, Did, Eye, Film, Point, Screen, Shelf, Who};
 use wusel_net::transport::{Link, Transport};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 use wusel_net::udp::UdpTransport;
@@ -26,7 +26,7 @@ fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
     let players = [Nation::Romans, Nation::Japanese, Nation::Vikings].map(PlayerSetup::human);
     let mut game: Match = S2::new(Land::S2(land), &players, Settings::default()).unwrap().into();
     let mut film = Film { head: b"{}".to_vec(), start: game.tick(), first: compress(&game.to_bytes()), ..Film::default() };
-    let shelf = Shelf::new(8 << 20);
+    let mut states = std::collections::BTreeMap::new();
     let mut hashes = vec![game.state_hash()];
     for t in 1..=ticks {
         let flag = wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new((t % 61) as u16, (t % 59) as u16) };
@@ -39,13 +39,13 @@ fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
             film.checksums.insert(t, game.quick_hash());
         }
         if t % 2000 == 0 {
-            let state = compress(&game.to_bytes());
-            film.states.push(State::of(t, &state));
-            shelf.keep(t, state);
+            film.states.push(t);
+            states.insert(t, compress(&game.to_bytes()));
         }
         hashes.push(game.state_hash());
     }
     film.end = ticks;
+    let shelf = Shelf::of(8 << 20, &film.states, move |t| states.get(&t).cloned());
     (Arc::new(film), shelf, hashes)
 }
 

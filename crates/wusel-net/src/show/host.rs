@@ -2,6 +2,7 @@
 
 //! The side that gives everybody the replay and says where it is.
 
+use super::film::seal;
 use super::{Ask, BEAT_MS, Clock, Did, Eye, FILM, Film, LOOK_MS, Now, Other, Point, REST_MS, Shelf, WAIT_MS, Who, Word, bound, checksum};
 use crate::msg::PART;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +24,8 @@ pub struct Host {
     film: Arc<Film>,
     packed: Arc<Vec<u8>>,
     checksum: u64,
+    /// The state somebody asked for last, as it is sent.
+    state: Option<(u32, Arc<Vec<u8>>)>,
     pub shelf: Shelf,
     pub clock: Clock,
     now: Now,
@@ -67,6 +70,7 @@ impl Host {
             checksum: checksum(&packed),
             film,
             packed,
+            state: None,
             shelf,
             now: Now { speed: clock.speed, ..Now::default() },
             clock,
@@ -205,7 +209,7 @@ impl Host {
     }
 
     fn send(&mut self, machine: u32, file: u32, from: u32, count: u32) {
-        let data = if file == FILM { Some(self.packed.clone()) } else { self.shelf.get(file) };
+        let data = if file == FILM { Some(self.packed.clone()) } else { self.sealed(file) };
         let parts = data.as_ref().map_or(0, |d| d.len().div_ceil(PART) as u32);
         let to = To::One(machine);
         let Some(data) = data else {
@@ -217,6 +221,13 @@ impl Host {
             let data = data[begin..data.len().min(begin + PART)].to_vec();
             self.out.push((to, Word::Part { file, parts, index, data }));
         }
+    }
+
+    fn sealed(&mut self, tick: u32) -> Option<Arc<Vec<u8>>> {
+        if self.state.as_ref().is_none_or(|s| s.0 != tick) {
+            self.state = Some((tick, Arc::new(seal(&self.shelf.get(tick)?))));
+        }
+        self.state.as_ref().map(|s| s.1.clone())
     }
 
     /// So many milliseconds later, and this machine shows tick `mine` (`None`: it is not ready).
