@@ -67,6 +67,13 @@ impl Screen {
     pub fn area(&self) -> Rect {
         Rect::new(0.0, 0.0, self.w, self.h).inset(self.safe)
     }
+
+    /// What a page on this screen has to know.
+    pub fn room(&self, theme: &Theme) -> Room {
+        let (a, k) = (self.area(), self.unit());
+        let finger = if self.touch { (theme.target * k).round().max((FINGER * self.mm).ceil()) / k } else { 0.0 };
+        Room { w: a.w / k, h: a.h / k, touch: self.touch, finger, screen: Rect::new(-a.x / k, -a.y / k, self.w / k, self.h / k) }
+    }
 }
 
 /// What a page has to know about the screen to choose what to show.
@@ -78,6 +85,8 @@ pub struct Room {
     pub touch: bool,
     /// What a finger needs, 0 without touch.
     pub finger: f32,
+    /// The whole screen in units; the safe area begins at 0, 0.
+    pub screen: Rect,
 }
 
 /// All sizes in pixels.

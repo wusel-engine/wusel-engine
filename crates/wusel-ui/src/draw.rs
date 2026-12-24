@@ -61,6 +61,17 @@ impl Default for State {
     }
 }
 
+/// How near things on a scene are: the red of a picture, from black (far) to
+/// white.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Behind {
+    pub pic: Pic,
+    /// Which part of it lies where the sprite is, 0 to 1.
+    pub part: Rect,
+    /// Of the sprite itself, 0 to 255.
+    pub near: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Shape(Shape),
@@ -70,6 +81,9 @@ pub enum Cmd {
     Text { glyphs: Range<u32>, color: Color, outline: f32 },
     /// `part`: of the picture, 0 to 1.
     Picture { pic: Pic, at: Rect, part: Rect, radius: f32, tint: Color },
+    /// The same for something that moves on a scene. `light`: it is added to
+    /// what is there. `behind`: things that are nearer hide it.
+    Sprite { pic: Pic, at: Rect, part: Rect, tint: Color, light: bool, behind: Option<Behind> },
     /// Corners keep their size, edges and middle are stretched. `edge` in
     /// pixels of the picture, drawn `scale` times as large.
     Nine { pic: Pic, at: Rect, edge: Sides, scale: f32, tint: Color },
@@ -159,6 +173,15 @@ impl List {
         self.cmds.push(Cmd::Picture { pic, at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius, tint });
     }
 
+    /// Every picture it needs.
+    pub fn pictures(&self) -> impl Iterator<Item = Pic> + '_ {
+        self.cmds.iter().flat_map(|c| match c {
+            Cmd::Picture { pic, .. } | Cmd::Nine { pic, .. } => [Some(*pic), None],
+            Cmd::Sprite { pic, behind, .. } => [Some(*pic), behind.map(|b| b.pic)],
+            _ => [None, None],
+        }).flatten()
+    }
+
     pub fn push(&mut self, s: State) {
         self.cmds.push(Cmd::Push(s));
     }
@@ -169,6 +192,11 @@ impl List {
 
     pub fn clip(&mut self, r: Rect) {
         self.push(State { clip: Some(r), ..State::default() });
+    }
+
+    /// There is mist: the wind moves it from picture to picture.
+    pub fn is_windy(&self) -> bool {
+        self.cmds.iter().any(|c| matches!(c, Cmd::Shape(s) if s.billow > 0.0))
     }
 
     /// Everything of another list, after this.

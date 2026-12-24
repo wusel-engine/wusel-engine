@@ -50,7 +50,9 @@ use wusel_skin_living::Living;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_ui::draw::{List, Pic};
+use wusel_ui::files::Large;
 use wusel_ui::geom::Rect;
+use wusel_ui::page::Page;
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::skin::{Plain, Skin};
@@ -174,6 +176,8 @@ pub struct Home {
     asked: Option<folders::Asked>,
     /// The window is there, with sound and devices.
     awake: bool,
+    /// When (`clock`) the skin moves something the next time.
+    lively: f64,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -205,20 +209,8 @@ struct Look {
 }
 
 impl Look {
-    /// The pictures of the skin that is chosen now: drawn by the program, which takes a
-    /// while; in any thread.
-    fn pictures(unit: f32) -> Vec<(String, Image)> {
-        match options::value("menu") {
-            1 => Living::new().pictures(),
-            2 => Storybook::new(unit).pictures(),
-            3 => Toybox::new("Wusel Engine", unit).pictures(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn new(unit: f32) -> Self {
-        let chosen = options::value("menu");
-        let skin: Rc<dyn Skin> = match chosen {
+    fn skin(chosen: i32, unit: f32) -> Rc<dyn Skin> {
+        match chosen {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
@@ -226,8 +218,23 @@ impl Look {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
             }
-        };
-        Self { chosen, unit, skin: Rc::new(Usual(skin)) }
+        }
+    }
+
+    /// The pictures of the skin that is chosen now, drawn by the program, which takes a while; and
+    /// the large ones behind the first page. In any thread.
+    fn pictures(size: (u32, u32)) -> Drawn {
+        let (s, chosen) = (screen(size), options::value("menu"));
+        let first = std::thread::spawn(move || {
+            let page = Page::new("start", "start", "");
+            wusel_ui::files::behind(&*Self::skin(chosen, s.unit()), &page, &s, hour())
+        });
+        Drawn { small: Self::skin(chosen, s.unit()).pictures(), first: first.join().unwrap_or_default() }
+    }
+
+    fn new(unit: f32) -> Self {
+        let chosen = options::value("menu");
+        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
@@ -255,7 +262,19 @@ fn last_setup() -> &'static Mutex<Option<Setup>> {
 pub struct Prepared {
     world: World,
     look: (i32, f32),
-    pictures: Vec<(String, Image)>,
+    pictures: Drawn,
+}
+
+/// The pictures of a skin: all it draws, and the large ones the first page needs.
+#[derive(Default)]
+struct Drawn {
+    small: Vec<(String, Image)>,
+    first: Vec<(String, Large)>,
+}
+
+/// The hour of the day the skins show.
+fn hour() -> f32 {
+    12.0
 }
 
 impl Home {
@@ -264,7 +283,7 @@ impl Home {
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let (world, pictures) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (Look::pictures(unit), begun.elapsed()));
+            let pictures = s.spawn(|| (Look::pictures(size), begun.elapsed()));
             (Self::world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
@@ -325,9 +344,12 @@ impl Home {
         let pictures = match ready.look == (look.chosen, look.unit) {
             true => ready.pictures,
             // (the window has another size now)
-            false => look.skin.pictures(),
+            false => Drawn { small: look.skin.pictures(), first: Vec::new() },
         };
-        let mut ui = Ui::with_pictures(look.skin.clone(), pictures, fonts(), screen(size));
+        let mut ui = Ui::with_pictures(look.skin.clone(), pictures.small, fonts(), screen(size));
+        for (name, large) in pictures.first {
+            ui.give(&name, large);
+        }
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
@@ -374,6 +396,7 @@ impl Home {
             arriving: false,
             asked: folders::left_open(),
             awake: false,
+            lively: 0.0,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -559,6 +582,18 @@ impl Home {
             a.gui_click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// Seconds until the picture has to be drawn again; 0: now.
+    pub fn due(&self) -> f64 {
+        let always = self.at_bench() || self.is_choosing() || self.shows_match() || self.starting.is_some() || !self.fresh.is_empty();
+        if always { 0.0 } else { self.ui.due().min(self.lively - self.clock).max(0.0) }
+    }
+
+    /// Seconds that may pass before somebody looks at the controllers again, and what has come from
+    /// elsewhere. (Mouse, keys and fingers wake the program themselves.)
+    pub fn rest(&self) -> f64 {
+        if self.input.devices.pads().next().is_some() { 1.0 / 60.0 } else { 0.05 }
     }
 
     /// The page in the size it needs on this screen.
@@ -779,7 +814,11 @@ impl Home {
         }
         let mut page = self.ui.paint(self.clock).list.clone();
         self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui);
-        self.look.skin.alive(&mut page, self.clock, self.ui.calm);
+        let calm = self.ui.calm;
+        self.lively = self.clock + self.look.skin.alive(&mut page, self.clock, calm);
+        if !calm && page.is_windy() {
+            self.lively = self.clock;
+        }
         list.append(&page);
         self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
