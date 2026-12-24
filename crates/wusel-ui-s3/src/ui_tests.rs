@@ -906,11 +906,15 @@ fn what_shall_lie_in_stock() {
             demo.has_targets = false;
             let without = ui.shown(&demo).items.len();
             demo.has_targets = true;
-            let items = ui.shown(&demo).items;
+            let shown = ui.shown(&demo);
+            let (size, items) = (shown.size, shown.items);
             assert_eq!(items.len(), without + 1, "{what}");
             check(&what, &demo, &ui, false);
             let line = items.iter().find(|i| i.act == Act::Targets).unwrap_or_else(|| panic!("{what}: no line"));
             assert!(!line.tip.is_empty());
+            let Kind::Button(b) = &line.kind else { panic!("{what}: not to be pressed") };
+            let (_, words) = item::line(look, Font::Title, size, &b.label, item::label_width(line.at, b.plain), line.at.h);
+            assert!(words.iter().all(|w| !w.ends_with("...")), "{what}: {words:?}");
             let at = middle(&ui, line.at);
             click(&mut demo, &mut ui, at, Button::Left);
             assert!(ui.shown(&demo).items.len() > without + 2, "{what}: nothing to change it with");

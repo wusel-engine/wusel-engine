@@ -59,12 +59,14 @@ pub(super) fn target_row(cx: &Ctx, s: &mut Sheet, y: i32, building: Option<Id>, 
     let Some(target) = cx.game.target(building, good) else { return };
     let setting = Setting::Target(building, good);
     let target = cx.now(setting, target);
-    let g = s.group(3, y, 154, 24);
+    // (in some languages the words need two lines, and there is room below the goods)
+    let high = if cx.state.targets || building.is_some() { 24 } else { 34 };
+    let g = s.group(3, y, 154, high);
     let help = target_help(cx, building, good, target);
     if !cx.state.targets {
         let amount = if target == 0 { cx.word(Word::AnyAmount).to_string() } else { target.to_string() };
         let line = Button { label: format!("{}: {amount}", cx.word(Word::KeepInStock)), plain: true, ..Button::default() };
-        g.add(Item::new(rect(0, 2, 154, 20), Kind::Button(line)).tip(help).act(Act::Targets));
+        g.add(Item::new(rect(0, 2, 154, high - 4), Kind::Button(line)).tip(help).act(Act::Targets));
         return;
     }
     g.add(button(rect(0, 0, 24, 24), cx.good_pic(good), &help, Act::Targets).plain());
