@@ -2333,7 +2333,8 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             Some(text) => Ok(text),
             None => return,
         },
-        table::Out::Settings => return home::over::open(r),
+        table::Out::Settings => return home::over::open(r, home::over::Shows::Settings),
+        table::Out::Statistics => return home::over::open(r, home::over::Shows::Statistics),
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
@@ -2407,10 +2408,16 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => {
-            if !home::over::ask(r) {
+            if !home::over::ask(r, home::over::Shows::Settings) {
                 return;
             }
-            tr!("settings-coming")
+            home::over::Shows::Settings.coming()
+        }
+        table::Out::Statistics => {
+            if !home::over::ask(r, home::over::Shows::Statistics) {
+                return;
+            }
+            home::over::Shows::Statistics.coming()
         }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
@@ -3551,7 +3558,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.ui.push_state(text);
             }
         }
-        ui::UiEvent::Settings => home::over::open(r),
+        ui::UiEvent::Settings => home::over::open(r, home::over::Shows::Settings),
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {

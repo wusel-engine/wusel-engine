@@ -177,6 +177,29 @@ fn a_key_and_a_button() {
     assert_eq!(asked(&mut desk), 0);
 }
 
+/// The statistics of the program: a button and a key, both only with the option.
+#[test]
+fn the_statistics() {
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::Statistics)).count();
+    let button = |act: &Act| matches!(act, Act::Game(Action::Statistics));
+    let state = desk.state.clone();
+    desk.table.place_mut(0).show(Page::System);
+    for on in [false, true] {
+        let mut options = options();
+        options.ui.statistics = on;
+        desk.table.set_options(&state, options);
+        asked(&mut desk);
+        desk.key(Key::F8);
+        assert_eq!(asked(&mut desk), usize::from(on));
+        desk.wait(0.5);
+        assert_eq!(desk.has_control(0, button), on);
+    }
+    let at = desk.at_control(0, button);
+    desk.click(at);
+    assert_eq!(asked(&mut desk), 1);
+}
+
 /// The way to the settings: a key and a button as the option says, for fingers the button.
 #[test]
 fn the_settings() {

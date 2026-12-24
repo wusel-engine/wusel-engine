@@ -917,6 +917,7 @@ impl Table {
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::Statistics => self.out.push(Out::Statistics),
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {

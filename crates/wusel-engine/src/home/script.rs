@@ -28,6 +28,7 @@
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
+//! | `statistics <file>` | the same with how the match stands, at a table |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
@@ -280,10 +281,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" => {
+            // (over the match, `statistics` only at a table)
+            "settings" | "statistics" => {
                 let on = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
-                    h.over_match();
+                    h.over_match(match on {
+                        On::Table(t) if what == "statistics" => Some(super::window::standing(&t.session, &t.seats, t.title())),
+                        _ => None,
+                    });
                 }
                 frames(&mut h, size, &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);

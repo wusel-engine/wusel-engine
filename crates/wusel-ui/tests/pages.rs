@@ -729,3 +729,38 @@ fn a_controller_points_at_a_picture() {
     d.wait(1.0);
     assert_eq!(d.ui.page(), id("start"));
 }
+
+/// On a chart people point at a time: what lies between the first and the last one counts, not the
+/// numbers beside it.
+#[test]
+fn a_time_on_a_chart() {
+    use wusel_ui::{node::{Chart, Curve, chart}, page::{Body, Page}};
+    let up = |n: u8| (f32::from(n) / 2.0, format!("{n}000000").into());
+    let c = Chart {
+        curves: vec![Curve { color: [200, 40, 40, 255], text: "1".into(), points: vec![(0.0, 0.0), (0.5, 1.0), (1.0, 0.5)] }],
+        up: (0..=2).map(up).collect(),
+        along: vec![(0.0, "0".into()), (1.0, "10".into())],
+        mark: Some(0.25),
+        pointed: true,
+        ..Chart::default()
+    };
+    assert_eq!([-1.0, 0.0, 0.25, 0.5, 0.75, 1.0, 2.0].map(|x| c.curves[0].height(x)), [0.0, 0.0, 0.5, 1.0, 0.75, 0.5, 0.5]);
+    for (filled, pointed_at) in [(false, true), (true, true), (true, false)] {
+        let c = Chart { filled, pointed: pointed_at, ..c.clone() };
+        let mut d = Desk::new("night", "en", HD);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.ui.open(Page::new("with a chart", "chart", "A chart").with("main", Body::Own(std::rc::Rc::new(move |_| chart(c.clone()).id("land").fill()))));
+        d.wait(1.0);
+        if !pointed_at {
+            assert!(d.ui.sheets().is_empty());
+            continue;
+        }
+        let r = d.ui.sheets()[0];
+        assert_eq!(pointed(&d.cursor(r.x + r.w * 0.25, r.y + r.h * 0.5)), [(25, 50, Grip::Over)]);
+        // the numbers of the lines are left of it and still belong to the chart
+        assert_eq!(pointed(&d.cursor(r.x - 20.0, r.y + r.h * 0.5)), [(0, 50, Grip::Over)]);
+        d.push(1, B::Down);
+        d.ui.focus(0, "land", 0);
+        assert_eq!(pointed(&d.push(1, B::South)), [(50, 50, Grip::Over)]);
+    }
+}

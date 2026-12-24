@@ -24,6 +24,8 @@ pub enum Out {
     Load(String),
     /// Open the client's own settings.
     Settings,
+    /// Show how the match stands, for those who play here.
+    Statistics,
     /// Other pictures instead of the original's, or those again: with
     /// [`crate::Table::set_options`].
     SwitchLook,

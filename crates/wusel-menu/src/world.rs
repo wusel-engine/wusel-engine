@@ -690,6 +690,8 @@ pub struct Loading {
 /// After a match.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
+    /// The match goes on, and this is how it stands: the page only leads back to it.
+    pub running: bool,
     /// `None`: watched, or left.
     pub won: Option<bool>,
     pub title: String,
@@ -718,6 +720,9 @@ pub struct Score {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Course {
     pub name: String,
+    /// Everybody's part of what all have together, in percent, one above the other. All lines
+    /// have the same times then.
+    pub shares: bool,
     pub lines: Vec<Line>,
 }
 

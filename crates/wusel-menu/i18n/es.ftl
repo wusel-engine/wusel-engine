@@ -369,6 +369,7 @@ page-all-fill-help = Un jugador IA en cada plaza libre. Quien llegue después oc
 page-all-empty = Quitar los jugadores IA
 page-all-empty-help = Todas las plazas con jugadores IA quedan libres.
 page-curves-help = Muestra u oculta la curva de este jugador.
+page-curves-at = Tiempo: { $time }
 page-level = Nivel
 page-minds-own = Crear uno propio
 page-cheats = hace trampas
@@ -802,11 +803,13 @@ page-honour-done = Logrado
 page-honour-open = Aún no
 page-loading = Cargando
 page-result = La partida ha terminado
+page-statistics = Estadísticas
 page-victory = ¡Victoria!
 page-defeat = Derrota
 page-next-mission = Siguiente misión
 page-again = Otra vez
 page-to-start = Al menú
+page-to-match = Volver a la partida
 
 # Thanks
 

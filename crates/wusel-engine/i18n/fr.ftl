@@ -196,6 +196,17 @@ flow-stat-goods = Marchandises produites
 flow-stat-gold = Or
 flow-stat-beaten = Vaincus
 flow-stat-all = Chiffres
+flow-stat-share = Part du territoire
+flow-stat-rate = Marchandises par minute
+flow-stat-people = Métiers
+flow-stat-arms = Types de soldats
+flow-stat-carriers = Porteurs
+flow-stat-workers = Ouvriers
+flow-stat-specialists = Spécialistes
+flow-stat-priests = Prêtres
+flow-stat-swordsmen = Épéistes
+flow-stat-archers = Archers
+flow-stat-other-soldiers = Autres soldats
 
 ## In-game panels (ui/)
 
@@ -833,6 +844,7 @@ look-needs-other = Il n'y a pas d'autres graphismes ici. Il faut The Settlers II
 look-needs-any = Il n'y a pas d'autres graphismes ici. Il faut The Settlers II, III ou IV.
 look-needs-files = Il n'y a pas d'autres graphismes ici. Il faut le pack de graphismes HD ou The Settlers III.
 settings-coming = Ouverture des réglages…
+statistics-coming = Les statistiques arrivent …
 options-of-mission = Une mission de campagne garde les options qui lui appartiennent. Dans le menu principal, on peut les changer pour toutes les autres parties.
 opt-national-catapults = Catapultes par peuple
 opt-national-catapults-desc = Le bois des catapultes a une teinte un peu différente pour chaque peuple. S'applique dès la prochaine partie.
@@ -844,6 +856,8 @@ opt-free-zoom = Zoom libre
 opt-free-zoom-desc = Zoomez par petits pas avec la molette, deux doigts ou un stick, et plus loin : les petites cartes se voient en entier. Les jeux originaux des Settlers ne connaissent que près et loin.
 opt-window-comfort = Fenêtres plus pratiques
 opt-window-comfort-desc = Les fenêtres peuvent être épinglées et s'accrochent entre elles, les curseurs suivent le pointeur et montrent leur valeur, les maisons montrent leurs quantités, un bouton mène à la maison suivante du même type et un clic dans la liste des maisons en montre une sur la carte. Dans The Settlers III : noms des marchandises, une horloge, anciens messages, sauvegarde et chargement pendant la partie, et des bâtiments placés l'un après l'autre.
+opt-match-statistics = Statistiques pendant la partie
+opt-match-statistics-desc = Un bouton du menu de jeu et la touche des statistiques montrent comment vous et vos alliés vous en êtes sortis jusqu'ici : tableaux et courbes avec les chiffres de chaque instant. Les spectateurs voient tout le monde. La courbe des marchandises produites donne ses chiffres sous le pointeur.
 opt-quick-orders = Routes et drapeaux rapides
 opt-quick-orders-desc = Le clic droit, le deuxième bouton d'une manette ou un doigt maintenu commence une route à votre drapeau et pose un drapeau ailleurs, sans fenêtre.
 opt-road-preview = Aperçu de la route

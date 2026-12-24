@@ -180,7 +180,8 @@ pub fn output(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(337));
     let chosen = cx.state.good(Page::Output).unwrap_or(GOODS[0]);
     let values = cx.game.produced(chosen);
-    s.group(12, 20, 133, 121).add(Item::new(rect(0, 0, 133, 121), Kind::Chart { values }));
+    let numbers = if cx.options.statistics { cx.word(Word::MadeBefore) } else { "" };
+    s.group(12, 20, 133, 121).add(Item::new(rect(0, 0, 133, 121), Kind::Chart { values }).tip(numbers));
     let g = s.group(7, 144, 144, 144);
     for (i, good) in GOODS.into_iter().enumerate() {
         let at = rect(24 * (i as i32 % 6), 24 * (i as i32 / 6), 24, 24);

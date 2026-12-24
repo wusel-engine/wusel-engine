@@ -86,7 +86,7 @@
 //! | `news` | `list`, `story`, `act` | what every version brought. `list` (if there is more than one): `news:<version>`, `sign: Star` if the player has not seen it yet; `news:new`, all of these. `act`: `restart`, `later`, or `ok` |
 //! | `welcome` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help`; the options are in `main` if somebody has chosen already | the first start: how somebody wants to play, and what the program may do. `main`: `manner-old`, `manner-handy`, `manner-modern`. `rules`: `opt:<key>`. `act`: `ok` |
 //! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
-//! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`, or one of them as curves; `tabs` chooses. `story` only where there is something to tell. `act`: `next`, `again`, `watch`, `start` |
+//! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`, or one of them as curves (`chart`, people point at a time) or shares; `tabs` chooses. Over a match that runs ([`world::Outcome::running`]) `start` leads back to it. `story` only where there is something to tell. `act`: `next`, `again`, `watch`, `start` |
 //!
 //! A page with nothing to show yet ("no savegames yet") has a `story` that says
 //! so, and sometimes nothing else.

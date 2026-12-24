@@ -368,6 +368,7 @@ page-all-fill-help = 每个空位来一名电脑玩家。之后加入的人会�
 page-all-empty = 移除电脑玩家
 page-all-empty-help = 所有电脑玩家的位置都会空出来。
 page-curves-help = 显示或隐藏该玩家的曲线。
+page-curves-at = 时间：{ $time }
 page-level = 级别
 page-minds-own = 自己做一个
 page-cheats = 作弊
@@ -798,11 +799,13 @@ page-honour-done = 已达成
 page-honour-open = 尚未达成
 page-loading = 加载中
 page-result = 对局结束
+page-statistics = 统计
 page-victory = 胜利！
 page-defeat = 失败
 page-next-mission = 下一个任务
 page-again = 再来一局
 page-to-start = 回到菜单
+page-to-match = 返回对局
 
 # Thanks
 

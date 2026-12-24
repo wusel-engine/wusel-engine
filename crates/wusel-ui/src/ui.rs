@@ -205,6 +205,8 @@ struct Layer {
     texts: Vec<Painted>,
     /// Where it shows the match (`node::live`).
     live: Option<Rect>,
+    /// Where the charts lie that people point at, from the corner of their place.
+    faces: Vec<(Id, Rect)>,
     /// The page shows no help itself, or not this one.
     unexplained: bool,
     memory: Memory,
@@ -219,6 +221,11 @@ enum Mode {
     /// A controller, or a keyboard.
     Pad,
     Keys,
+}
+
+/// Something people point at, not only a control.
+fn is_pointed(k: &Kind) -> bool {
+    matches!(k, Kind::Plot(_)) || matches!(k, Kind::Chart(c) if c.pointed)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -669,6 +676,7 @@ impl Ui {
             list: List::default(),
             texts: Vec::new(),
             live: None,
+            faces: Vec::new(),
             unexplained: true,
             memory: self.kept.get(&id).cloned().unwrap_or_default(),
             enter: None,
@@ -1638,7 +1646,7 @@ impl Ui {
                 Some(w) => w,
                 None => return,
             },
-            (Kind::Slider { .. } | Kind::Plot(_), _) => return,
+            (Kind::Slider { .. } | Kind::Plot(_) | Kind::Chart(_), _) => return,
             (Kind::Field { .. }, _) => return self.begin(l, seat, s.id, part == Part::Board),
             _ => What::Press,
         };
@@ -1682,11 +1690,23 @@ impl Ui {
 
     // ---- pictures to point at ----
 
+    /// Where the picture of a plot is, or what lies between the lines of a chart (which only its
+    /// painter knows, for the numbers beside it need room).
+    fn face(&self, l: usize, i: usize) -> Rect {
+        let it = &self.layers[l].tree.items[i];
+        if matches!(it.node.kind, Kind::Plot(_)) {
+            return parts::plot(it);
+        }
+        let inner = it.inner();
+        let face = self.layers[l].faces.iter().find(|f| f.0 == it.node.id);
+        face.map_or(inner, |f| f.1.shift(inner.x, inner.y))
+    }
+
     /// The pointer of a person, on the picture of a plot.
     fn point(&mut self, l: usize, seat: usize, s: Spot, grip: Grip) {
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
         let ((dx, dy), (x, y)) = (self.shift(l, i), self.seats[seat].pointer);
-        let r = parts::plot(&self.layers[l].tree.items[i]).shift(dx, dy);
+        let r = self.face(l, i).shift(dx, dy);
         let part = |v: f32, from: f32, size: f32| ((v - from) / size.max(1.0)).clamp(0.0, 1.0);
         let at = (part(x, r.x, r.w), part(y, r.y, r.h));
         self.event(l, seat, s, What::Point { at, grip });
@@ -1715,7 +1735,7 @@ impl Ui {
     /// `far`: as a part of the picture's height.
     fn move_cross(&mut self, seat: usize, by: (f32, f32), far: f32) {
         let Some((l, i, c)) = self.cross(seat) else { return };
-        let r = parts::plot(&self.layers[l].tree.items[i]);
+        let r = self.face(l, i);
         let at = ((c.at.0 + by.0 * far * r.h / r.w.max(1.0)).clamp(0.0, 1.0), (c.at.1 + by.1 * far).clamp(0.0, 1.0));
         if at != c.at {
             self.seats[seat].cross = Some(Cross { at, ..c });
@@ -1736,10 +1756,10 @@ impl Ui {
     /// Pictures that are drawn on, for fingers (`Touch::sheets`).
     pub fn sheets(&self) -> Vec<Rect> {
         let Some(l) = self.layers.len().checked_sub(1) else { return Vec::new() };
-        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| matches!(i.node.kind, Kind::Plot(_)) && !i.off && !i.gone);
-        plots.map(|(i, it)| {
+        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| is_pointed(&i.node.kind) && !i.off && !i.gone);
+        plots.map(|(i, _)| {
             let (dx, dy) = self.shift(l, i);
-            parts::plot(it).shift(dx, dy).cut(&self.seen_in(l, i))
+            self.face(l, i).shift(dx, dy).cut(&self.seen_in(l, i))
         }).collect()
     }
 
@@ -1751,7 +1771,7 @@ impl Ui {
         }
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let (hold, off) = self.feel(l, s);
-        let plot = self.layers[l].tree.find(s.id).is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Plot(_)));
+        let plot = self.layers[l].tree.find(s.id).is_some_and(|i| is_pointed(&self.layers[l].tree.items[i].node.kind));
         if plot && !off {
             if self.cross(seat).is_some() {
                 return self.cross_says(seat, Grip::Down);
@@ -2804,8 +2824,9 @@ impl Ui {
         p.dusk = scene::dusk(self.hour);
         p.out.clear();
         p.run(&mut tree);
-        let (list, again, texts, unexplained) = (p.out, p.again, p.texts, p.unexplained);
+        let (list, again, texts, unexplained, faces) = (p.out, p.again, p.texts, p.unexplained, p.faces);
         let layer = &mut self.layers[l];
+        layer.faces = faces;
         layer.unexplained = unexplained || !tree.items.iter().any(|i| matches!(i.node.kind, Kind::Explain { .. }));
         (layer.list, layer.again, layer.texts, layer.tree, layer.painted) = (list, again, texts, tree, true);
         self.work.painted += 1;

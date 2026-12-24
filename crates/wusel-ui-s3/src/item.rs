@@ -470,6 +470,15 @@ pub fn draw_ring(p: &mut Painter, at: Rect, held: bool) {
     p.frame(at.inset(-1), 2, if held { YELLOW } else { [255; 3] });
 }
 
+/// The value of a chart below a pointer, and minutes since then.
+pub fn chart_value(at: Rect, values: &[u32], x: i32) -> Option<(u32, usize)> {
+    let last = values.len().checked_sub(1)?;
+    let wide = (at.w - 4).max(1);
+    // (the nearest one)
+    let i = ((x - at.x - 2).clamp(0, wide) as usize * last + wide as usize / 2) / wide as usize;
+    Some((values[i], last - i))
+}
+
 /// The last sixty minutes. Axes and labels as in the original; its labels
 /// stand between dotted lines.
 fn draw_chart(p: &mut Painter, at: Rect, values: &[u32]) {
@@ -525,6 +534,13 @@ mod tests {
         let at = rect(10, 10, 72, 16);
         assert_eq!((bar_value(at, 10), bar_value(at, 81), bar_value(at, 46)), (0, 100, 50));
         assert!((1..100).all(|x| bar_value(at, x) <= bar_value(at, x + 1)));
+    }
+
+    #[test]
+    fn numbers_of_a_chart() {
+        let (at, values) = (rect(10, 0, 122, 80), (0..60).collect::<Vec<u32>>());
+        assert_eq!([0, 12, 70, 72, 130, 500].map(|x| chart_value(at, &values, x)), [(0, 59), (0, 59), (29, 30), (30, 29), (59, 0), (59, 0)].map(Some));
+        assert_eq!((chart_value(at, &[], 50), chart_value(at, &[7], 50)), (None, Some((7, 0))));
     }
 
     #[test]

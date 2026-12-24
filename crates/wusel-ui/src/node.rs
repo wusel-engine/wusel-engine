@@ -287,6 +287,29 @@ pub struct Chart {
     pub up: Vec<(f32, Rc<str>)>,
     /// And below them.
     pub along: Vec<(f32, Rc<str>)>,
+    /// Shares of a whole: every curve is filled down to the one before it, the first one down to the
+    /// bottom. All have their points at the same times, and their discs in the middle of what they fill.
+    pub filled: bool,
+    /// A line at this time, with a dot on every curve.
+    pub mark: Option<f32>,
+    /// People can point at it like at a [`Plot`]: `at` is a part of what lies between the first and
+    /// the last time and between the bottom and the highest line. It needs an id.
+    pub pointed: bool,
+}
+
+impl Curve {
+    /// How high it is at a time.
+    pub fn height(&self, x: f32) -> f32 {
+        let after = self.points.iter().position(|p| p.0 >= x);
+        match (after, self.points.last()) {
+            (Some(0), _) => self.points[0].1,
+            (Some(n), _) => {
+                let (a, b) = (self.points[n - 1], self.points[n]);
+                a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0).max(f32::EPSILON)
+            }
+            (None, last) => last.map_or(0.0, |p| p.1),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

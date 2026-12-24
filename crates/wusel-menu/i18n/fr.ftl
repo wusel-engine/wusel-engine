@@ -369,6 +369,7 @@ page-all-fill-help = Un joueur ordinateur sur chaque place libre. Qui arrive plu
 page-all-empty = Retirer les joueurs ordinateur
 page-all-empty-help = Toutes les places des joueurs ordinateur deviennent libres.
 page-curves-help = Affiche ou masque la courbe de ce joueur.
+page-curves-at = Temps : { $time }
 page-level = Niveau
 page-minds-own = Créer le tien
 page-cheats = triche
@@ -802,11 +803,13 @@ page-honour-done = Obtenu
 page-honour-open = Pas encore
 page-loading = Chargement
 page-result = La partie est terminée
+page-statistics = Statistiques
 page-victory = Victoire !
 page-defeat = Défaite
 page-next-mission = Mission suivante
 page-again = Rejouer
 page-to-start = Au menu
+page-to-match = Retour à la partie
 
 # Thanks
 

@@ -499,15 +499,24 @@ impl Home {
     }
 
     /// The settings, over a match that runs. (It has the music, so no [`Home::wake`].)
-    pub fn over_match(&mut self) {
+    /// `standing`: they show how it stands, not the settings.
+    pub fn over_match(&mut self, standing: Option<Outcome>) {
         self.input.devices.set_pads(settings::get().controller);
         self.below = Some(self.menu.page());
         // a mission has the options of its campaign
         self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
-        self.open("options");
+        let page = if standing.is_some() { "result" } else { "options" };
+        self.menu.world.result = standing;
+        self.open(page);
     }
 
-    /// Whoever came for the settings has left them.
+    /// Newer numbers of the match under them.
+    pub fn stands(&mut self, standing: Outcome) {
+        self.menu.world.result = Some(standing);
+        self.menu.refresh(&mut self.ui);
+    }
+
+    /// Whoever came for the pages over a match has left them.
     pub fn is_done(&self) -> bool {
         self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }

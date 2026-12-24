@@ -16,7 +16,7 @@ use wusel_menu::{KINDS, Menu, Out, Question, sample, words, world::*};
 use wusel_ui::{
     page::{Body, Cell, Value},
     screen::Screen,
-    ui::What,
+    ui::{Grip, What},
 };
 
 const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
@@ -180,6 +180,37 @@ fn a_tribe_of_another_game() {
     assert!(d.reads("III Vikings (IV)"), "{:?}", texts(&d));
     d.click("begin");
     assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
+}
+
+/// Somebody points at a time on the curves and reads the numbers of then.
+#[test]
+fn numbers_of_a_time() {
+    let mut d = desk(sample::full());
+    d.show("result");
+    let point = |x| What::Point { at: (x, 0.3), grip: Grip::Over };
+    let own = |d: &Desk| ["3400", "2880", "2400", "1600"].map(|n| d.reads(n));
+    d.say("table", What::Choose(3));
+    d.wait(0.5);
+    assert!(d.reads("Time: 1:28:00") && own(&d) == [false; 4]);
+    d.say("chart", point(0.5));
+    d.wait(0.5);
+    assert!(d.reads("Time: 44:00") && own(&d) == [true; 4]);
+    // the same time on the next one, as shares
+    d.say("table", What::Choose(5));
+    d.wait(0.5);
+    assert!(d.reads("Time: 44:00") && ["33 %", "28 %", "23 %", "16 %"].iter().all(|n| d.reads(n)));
+}
+
+/// How a match stands that goes on: nothing but the numbers, and the way back.
+#[test]
+fn a_match_that_runs() {
+    let mut world = sample::full();
+    let r = world.result.as_mut().unwrap();
+    *r = Outcome { running: true, title: "Green Valley".into(), seconds: 75, tables: r.tables.clone(), courses: r.courses.clone(), ..Outcome::default() };
+    let mut d = desk(world);
+    d.show("result");
+    d.wait(0.5);
+    assert!(d.reads("Statistics") && d.reads("Back to the match") && !d.reads("To the menu") && !d.reads("Again"));
 }
 
 /// The host gives a computer player and themself a handicap; the option decides whether anybody has one.

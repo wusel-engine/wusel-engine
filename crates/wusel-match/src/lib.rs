@@ -747,6 +747,25 @@ impl Match {
         }
     }
 
+    /// Whether two players (from 1) stand together now. Everybody does with themselves.
+    pub fn allied(&self, a: u8, b: u8) -> bool {
+        if a == 0 || b == 0 || a == b {
+            return a == b;
+        }
+        let of_s4 = |g: &Game| g.alliance(a) == g.alliance(b);
+        let of_s3 = |g: &S3| g.read().is_some_and(|r| r.same_team(a - 1, b - 1));
+        match &self.part {
+            Part::S4(g) => of_s4(g),
+            Part::S2(g) => usize::from(a.max(b)) <= g.players.len() && g.is_ally(a - 1, b - 1),
+            Part::S3(g) => of_s3(g),
+            Part::Wl(g) => {
+                let team = |p: u8| g.players.get(usize::from(p)).map(|p| p.team).filter(|t| *t != 0);
+                team(a).is_some() && team(a) == team(b)
+            }
+            Part::Mixed(m) => m.s3().filter(|_| m.plays_s3(a)).map_or_else(|| of_s4(&m.s4), of_s3),
+        }
+    }
+
     /// What a player plays.
     pub fn tribe(&self, player: u8) -> Tribe {
         let at = usize::from(player).wrapping_sub(1);

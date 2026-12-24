@@ -195,6 +195,17 @@ flow-stat-goods = Goods made
 flow-stat-gold = Gold
 flow-stat-beaten = Defeated
 flow-stat-all = Numbers
+flow-stat-share = Share of land
+flow-stat-rate = Goods per minute
+flow-stat-people = Occupations
+flow-stat-arms = Kinds of soldiers
+flow-stat-carriers = Carriers
+flow-stat-workers = Workers
+flow-stat-specialists = Specialists
+flow-stat-priests = Priests
+flow-stat-swordsmen = Swordsmen
+flow-stat-archers = Archers
+flow-stat-other-soldiers = Other soldiers
 
 ## In-game panels (ui/)
 
@@ -832,6 +843,7 @@ look-needs-other = There are no other graphics here. They need The Settlers III 
 look-needs-any = There are no other graphics here. They need The Settlers II, III or IV.
 look-needs-files = There are no other graphics here. They need the HD graphics pack or The Settlers III.
 settings-coming = The settings are opening …
+statistics-coming = The statistics open in a moment …
 options-of-mission = A mission of a campaign keeps the options that belong to it. In the main menu they can be changed for all other matches.
 opt-national-catapults = Catapults by nation
 opt-national-catapults-desc = Each nation's catapults have wood of a slightly different color. Applies from the next match on.
@@ -843,6 +855,8 @@ opt-free-zoom = Free zoom
 opt-free-zoom-desc = Zoom in and out in small steps with the mouse wheel, two fingers or a stick, and further out: small maps are seen as a whole. The originals of the Settlers games only know near and far.
 opt-window-comfort = Handier windows
 opt-window-comfort-desc = Windows can be pinned and join each other at the edges, sliders follow the pointer and show their value, houses show how much of what they have, a button leads to the next house of the same kind, and a click in the list of houses shows one on the map. In The Settlers III: names of goods, a clock, older messages, saving and loading in the match, and buildings are placed one after the other.
+opt-match-statistics = Statistics during the match
+opt-match-statistics-desc = A button in the game menu, and the key for statistics, show how you and your allies have done so far: tables and curves with the numbers of any moment. Whoever watches sees everybody. The curve of the goods made tells its numbers under the pointer.
 opt-quick-orders = Quick roads and flags
 opt-quick-orders-desc = The right mouse button, a controller's second button or a held finger begins a road at your flag and sets a flag elsewhere, without a window.
 opt-road-preview = Road preview

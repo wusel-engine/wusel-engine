@@ -196,6 +196,17 @@ flow-stat-goods = Mercancías producidas
 flow-stat-gold = Oro
 flow-stat-beaten = Derrotados
 flow-stat-all = Cifras
+flow-stat-share = Parte del territorio
+flow-stat-rate = Mercancías por minuto
+flow-stat-people = Oficios
+flow-stat-arms = Tipos de soldados
+flow-stat-carriers = Porteadores
+flow-stat-workers = Trabajadores
+flow-stat-specialists = Especialistas
+flow-stat-priests = Sacerdotes
+flow-stat-swordsmen = Espadachines
+flow-stat-archers = Arqueros
+flow-stat-other-soldiers = Otros soldados
 
 ## Paneles del juego (ui/)
 
@@ -833,6 +844,7 @@ look-needs-other = Aquí no hay otros gráficos. Hace falta The Settlers III o I
 look-needs-any = Aquí no hay otros gráficos. Hace falta The Settlers II, III o IV.
 look-needs-files = Aquí no hay otros gráficos. Hace falta el paquete de gráficos HD o The Settlers III.
 settings-coming = Abriendo los ajustes…
+statistics-coming = Las estadísticas se abren enseguida …
 options-of-mission = Una misión de campaña conserva las opciones que le pertenecen. En el menú principal se pueden cambiar para todas las demás partidas.
 opt-national-catapults = Catapultas por pueblo
 opt-national-catapults-desc = La madera de las catapultas tiene un tono algo distinto para cada pueblo. Se aplica a partir de la próxima partida.
@@ -844,6 +856,8 @@ opt-free-zoom = Zoom libre
 opt-free-zoom-desc = Acerca y aleja en pasos pequeños con la rueda del ratón, dos dedos o una palanca, y más lejos: los mapas pequeños se ven enteros. Los originales de los juegos de Settlers solo conocen cerca y lejos.
 opt-window-comfort = Ventanas más prácticas
 opt-window-comfort-desc = Las ventanas se pueden fijar y se acoplan entre sí, los controles siguen al puntero y muestran su valor, las casas muestran cuánto tienen, un botón lleva a la siguiente casa del mismo tipo y un clic en la lista de casas muestra una en el mapa. En The Settlers III: nombres de las mercancías, un reloj, mensajes anteriores, guardar y cargar durante la partida, y edificios colocados uno tras otro.
+opt-match-statistics = Estadísticas durante la partida
+opt-match-statistics-desc = Un botón del menú de la partida y la tecla de las estadísticas muestran cómo os ha ido hasta ahora a ti y a tus aliados: tablas y curvas con las cifras de cada momento. Quien mira ve a todos. La curva de las mercancías producidas indica sus cifras bajo el puntero.
 opt-quick-orders = Caminos y banderas rápidos
 opt-quick-orders-desc = El botón derecho, el segundo botón de un mando o un dedo mantenido empieza un camino en tu bandera y pone una bandera en otro sitio, sin ventana.
 opt-road-preview = Vista previa del camino

@@ -115,6 +115,9 @@ pub fn system(cx: &Ctx) -> Sheet {
         all.push((cx.look.texts.menu(213), Act::Show(Page::Saves), false));
         all.push((cx.word(Word::Settings), Act::Show(Page::Settings), false));
     }
+    if cx.options.statistics {
+        all.push((cx.word(Word::Statistics), Act::Game(Action::Statistics), false));
+    }
     if cx.options.look_switch {
         all.push((cx.word(Word::OtherPictures), Act::Game(Action::SwitchLook), false));
     }
@@ -128,8 +131,8 @@ pub fn system(cx: &Ctx) -> Sheet {
     // (closer together if they would not fit)
     let step = ((PAGE.1 - 4 - 32 - 30) / (all.len() as i32 - 1)).min(40);
     for (i, (label, act, off)) in all.into_iter().enumerate() {
-        let g = s.group(6, 30 + step * i as i32, 144, 32);
-        g.add(words(rect(0, 0, 144, 32), label, act).off_if(off));
+        let g = s.group(6, 30 + step * i as i32, 144, step.min(32));
+        g.add(words(rect(0, 0, 144, step.min(32)), label, act).off_if(off));
     }
     s
 }

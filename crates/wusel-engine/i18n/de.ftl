@@ -195,6 +195,17 @@ flow-stat-goods = Hergestellte Waren
 flow-stat-gold = Gold
 flow-stat-beaten = Besiegt
 flow-stat-all = Zahlen
+flow-stat-share = Anteil am Land
+flow-stat-rate = Waren pro Minute
+flow-stat-people = Berufe
+flow-stat-arms = Waffengattungen
+flow-stat-carriers = Träger
+flow-stat-workers = Arbeiter
+flow-stat-specialists = Spezialisten
+flow-stat-priests = Priester
+flow-stat-swordsmen = Schwertkämpfer
+flow-stat-archers = Bogenschützen
+flow-stat-other-soldiers = Andere Soldaten
 
 ## Spieloberfläche (ui/)
 
@@ -832,6 +843,7 @@ look-needs-other = Hier gibt es keine andere Grafik. Sie braucht Die Siedler III
 look-needs-any = Hier gibt es keine andere Grafik. Sie braucht Die Siedler II, III oder IV.
 look-needs-files = Hier gibt es keine andere Grafik. Sie braucht das HD-Grafikpaket oder Die Siedler III.
 settings-coming = Die Einstellungen werden geöffnet …
+statistics-coming = Die Statistik öffnet sich gleich …
 options-of-mission = Eine Mission einer Kampagne behält die Optionen, die zu ihr gehören. Im Hauptmenü lassen sie sich für alle anderen Partien ändern.
 opt-national-catapults = Katapulte je Volk
 opt-national-catapults-desc = Die Katapulte jedes Volkes haben Holz in einem etwas anderen Farbton. Gilt ab dem nächsten Spiel.
@@ -843,6 +855,8 @@ opt-free-zoom = Freier Zoom
 opt-free-zoom-desc = Mit Mausrad, zwei Fingern oder Stick in kleinen Schritten vergrößern und verkleinern, und weiter hinaus: Kleine Karten sind ganz zu sehen. Die Originale der Siedler-Spiele kennen nur nah und fern.
 opt-window-comfort = Praktischere Fenster
 opt-window-comfort-desc = Fenster lassen sich anheften und rasten aneinander ein, Regler folgen dem Zeiger und zeigen ihren Wert, Häuser zeigen, wie viel sie wovon haben, ein Knopf führt zum nächsten Haus derselben Art, und ein Klick in der Häuserliste zeigt eins auf der Karte. In Die Siedler III: Namen der Waren, eine Uhr, ältere Nachrichten, Speichern und Laden in der Partie, und Gebäude lassen sich hintereinander setzen.
+opt-match-statistics = Statistik während der Partie
+opt-match-statistics-desc = Ein Knopf im Spielmenü und die Taste für die Statistik zeigen, wie es dir und deinen Verbündeten bisher ergangen ist: Tabellen und Kurven mit den Zahlen jedes Zeitpunkts. Wer zuschaut, sieht alle. Die Kurve der hergestellten Waren nennt ihre Zahlen unter dem Zeiger.
 opt-quick-orders = Schnelle Straßen und Flaggen
 opt-quick-orders-desc = Rechte Maustaste, zweite Taste des Controllers oder gehaltener Finger beginnt an deiner Flagge eine Straße und setzt anderswo eine Flagge, ohne Fenster.
 opt-road-preview = Straßenvorschau

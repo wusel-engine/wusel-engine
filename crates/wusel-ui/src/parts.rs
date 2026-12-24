@@ -131,7 +131,7 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
             let t = track(it, m).grow(m.px(24.0));
             if x >= t.x && x < t.right() { Part::Track } else { Part::Whole }
         }
-        Kind::Plot(_) => Part::Plot,
+        Kind::Plot(_) | Kind::Chart(_) => Part::Plot,
         Kind::Field { .. } if board(it, m).contains(x, y) => Part::Board,
         _ => Part::Whole,
     }

@@ -1,18 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The pages with the settings over a match that runs: whoever changes something sees it at
-//! once behind them, and on closing them is back where they were. A match alone waits
-//! meanwhile, one with others in the network goes on.
+//! The pages over a match that runs: the settings, where whoever changes something sees it at
+//! once behind them, and how the match stands. On closing them people are back where they were.
+//! A match alone waits meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
+use crate::session::Session;
 use crate::{Args, Running, options};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
+use wusel_menu::world::Outcome;
+
+/// What they show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shows {
+    Settings,
+    /// Only at a table; Settlers IV has its own.
+    Statistics,
+}
+
+impl Shows {
+    pub(crate) fn coming(self) -> String {
+        match self {
+            Shows::Settings => tr!("settings-coming"),
+            Shows::Statistics => tr!("statistics-coming"),
+        }
+    }
+}
 
 pub struct Over {
+    shows: Shows,
+    /// The second of the match its numbers are from.
+    second: u64,
     /// Read in a thread: until it is there the match goes on.
     coming: Option<Receiver<Prepared>>,
     home: Option<Box<Home>>,
@@ -23,11 +45,11 @@ pub struct Over {
 }
 
 /// Somebody in the match asked for them.
-pub(crate) fn open(r: &mut Running) {
-    if !ask(r) {
+pub(crate) fn open(r: &mut Running, shows: Shows) {
+    if !ask(r, shows) {
         return;
     }
-    let text = tr!("settings-coming");
+    let text = shows.coming();
     if let Some(t) = r.table.as_mut() {
         t.message(&text);
     } else if let Some(sc) = r.scene.as_mut() {
@@ -36,8 +58,8 @@ pub(crate) fn open(r: &mut Running) {
 }
 
 /// They no longer come.
-fn unsay(r: &mut Running) {
-    let text = tr!("settings-coming");
+fn unsay(r: &mut Running, shows: Shows) {
+    let text = shows.coming();
     for t in [r.table.as_mut(), r.beside.as_mut().map(|b| &mut b.play)].into_iter().flatten() {
         t.take_back(&text);
     }
@@ -47,14 +69,14 @@ fn unsay(r: &mut Running) {
 }
 
 /// The same for whoever says it themselves. False: they are open or will be soon.
-pub(crate) fn ask(r: &mut Running) -> bool {
+pub(crate) fn ask(r: &mut Running, shows: Shows) -> bool {
     if r.over.is_some() {
         return false;
     }
     let (to, from) = channel();
     let size = (r.config.width, r.config.height);
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
-    r.over = Some(Over { coming: Some(from), home: None, mouse: None, held: None });
+    r.over = Some(Over { shows, second: 0, coming: Some(from), home: None, mouse: None, held: None });
     true
 }
 
@@ -78,28 +100,57 @@ pub(crate) fn look(r: &mut Running) {
         r.over = None;
         return;
     }
+    let shows = o.shows;
     let ready = match o.coming.as_ref().map(Receiver::try_recv) {
         Some(Ok(ready)) => ready,
         Some(Err(TryRecvError::Disconnected)) => {
             r.over = None;
-            return unsay(r);
+            return unsay(r, shows);
         }
         _ => return,
     };
     o.coming = None;
-    unsay(r);
+    unsay(r, shows);
     let size = (r.config.width, r.config.height);
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
-            home.over_match();
+            let standing = if shows == Shows::Statistics { standing(r) } else { None };
             if let Some(o) = r.over.as_mut() {
+                o.second = standing.as_ref().map_or(0, |s| s.seconds);
+                home.over_match(standing);
                 o.home = Some(Box::new(home));
             }
             let_go(r);
         }
         Err(e) => {
-            log::warn!("no settings: {e:#}");
+            log::warn!("no pages over the match: {e:#}");
             r.over = None;
+        }
+    }
+}
+
+/// How the match at the table stands now.
+fn standing(r: &Running) -> Option<Outcome> {
+    let table = r.table.as_ref().or(r.beside.as_ref().map(|b| &b.play))?;
+    Some(window::standing(session(r)?, &table.seats, table.title()))
+}
+
+/// Beside a scene the table has none of its own.
+fn session(r: &Running) -> Option<&Session> {
+    r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session))
+}
+
+/// The numbers go on with a match that does not wait.
+fn follow(r: &mut Running) {
+    let Some(o) = r.over.as_ref().filter(|o| o.shows == Shows::Statistics && o.home.is_some()) else { return };
+    if session(r).is_none_or(|s| s.running().seconds() == o.second) {
+        return;
+    }
+    let standing = standing(r);
+    if let (Some(s), Some(o)) = (standing, r.over.as_mut()) {
+        o.second = s.seconds;
+        if let Some(home) = o.home.as_deref_mut() {
+            home.stands(s);
         }
     }
 }
@@ -227,6 +278,7 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     }
     drop_input(r);
     window::follow(r);
+    follow(r);
     let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return Vec::new() };
     let acts = home.frame(dt.min(1.0), size);
     let done = home.is_done();

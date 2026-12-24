@@ -14,7 +14,7 @@ use std::sync::Arc;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use wusel_match::{GameId, Match, chronicle::Number, files, race::Team};
+use wusel_match::{GameId, Match, chronicle::{Number, Work}, files, race::Team};
 use wusel_menu::world::{Course, Line, Outcome, Score};
 
 /// These pages, not the menu of Settlers IV.
@@ -333,8 +333,21 @@ fn ended(m: &Match, player: u8) -> Option<bool> {
     (others.peek().is_some() && others.all(|p| m.defeated(p))).then_some(true)
 }
 
-/// How everybody has done: a table, and the same in the course of the match.
-fn numbers(m: &Match, names: &BTreeMap<u8, String>) -> (Vec<Score>, Vec<Course>) {
+/// Goods per minute from what was made until then: by the number at least two minutes before,
+/// so that a single good does not make a peak.
+fn per_minute(made: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let one = |(at, &(time, n)): (usize, &(u32, u32))| {
+        let before = made[..at].iter().rev().find(|p| p.0 + 120 <= time).or(made.first());
+        let (since, had) = before.copied().unwrap_or((time, n));
+        let minute = 60 * u64::from(n.saturating_sub(had));
+        (time, (minute as f64 / f64::from((time - since).max(1))).round() as u32)
+    };
+    made.iter().enumerate().map(one).collect()
+}
+
+/// How everybody has done: tables, and the same in the course of the match. `seen`: whose
+/// numbers the reader may know.
+fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8) -> bool) -> (Vec<Score>, Vec<Course>) {
     let title = |n: Number| match n {
         Number::Land => tr!("flow-stat-land"),
         Number::Buildings => tr!("flow-stat-buildings"),
@@ -344,25 +357,62 @@ fn numbers(m: &Match, names: &BTreeMap<u8, String>) -> (Vec<Score>, Vec<Course>)
         Number::Gold => tr!("flow-stat-gold"),
         Number::Beaten => tr!("flow-stat-beaten"),
     };
+    let occupation = |w: Work| match w {
+        Work::Carriers => tr!("flow-stat-carriers"),
+        Work::Workers => tr!("flow-stat-workers"),
+        Work::Specialists => tr!("flow-stat-specialists"),
+        Work::Priests => tr!("flow-stat-priests"),
+        Work::Swordsmen => tr!("flow-stat-swordsmen"),
+        Work::Archers => tr!("flow-stat-archers"),
+        Work::OtherSoldiers => tr!("flow-stat-other-soldiers"),
+    };
     let name = |p: u8| {
         let own = || m.computer(p).map_or_else(|| tr!("net-player", player = u32::from(p)), |c| computers::name(&c));
         names.get(&p).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(own)
     };
-    let who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
+    let playing: Vec<u8> = (1..=m.players()).filter(|p| m.plays(*p)).collect();
+    let who: Vec<(u8, String, u8)> = playing.iter().filter(|p| seen(**p)).map(|p| (*p, name(*p), m.color(*p))).collect();
     let (now, end) = (m.samples(), m.seconds() as u32);
     let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
     let row = |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, Number::ALL.map(|n| of(*p, n).to_string()).to_vec());
-    let table = Score { name: tr!("flow-stat-all"), columns: Number::ALL.map(title).to_vec(), rows: who.iter().map(row).collect() };
+    let mut tables = vec![Score { name: tr!("flow-stat-all"), columns: Number::ALL.map(title).to_vec(), rows: who.iter().map(row).collect() }];
+    // (players of the other games have none in a match of several)
+    let people = m.people_by_work();
+    // (two of them: the last columns of a wide one are left out where there is little room)
+    for (name, works) in [(tr!("flow-stat-people"), 0..Work::Swordsmen as usize), (tr!("flow-stat-arms"), Work::Swordsmen as usize..Work::ALL.len())] {
+        let row = |(p, name, color): &(u8, String, u8)| {
+            let all = people.get(usize::from(*p) - 1).copied().flatten()?;
+            Some((*p, name.clone(), *color, all[works.clone()].iter().map(u32::to_string).collect()))
+        };
+        let rows: Vec<_> = who.iter().filter_map(row).collect();
+        if !rows.is_empty() {
+            tables.push(Score { name, columns: Work::ALL[works].iter().map(|w| occupation(*w)).collect(), rows });
+        }
+    }
     let course = |n: Number| {
         let line = |who: &(u8, String, u8)| {
             let before = m.chronicle().curve(who.0, n).map(|(minute, v)| (minute * 60, v)).filter(|p| p.0 < end);
             Line { who: who.clone(), points: before.chain([(end, of(who.0, n))]).collect() }
         };
-        Course { name: title(n), lines: who.iter().map(line).collect() }
+        Course { name: title(n), shares: false, lines: who.iter().map(line).collect() }
     };
+    let mut courses = Vec::new();
+    for n in Number::ALL {
+        let c = course(n);
+        let more = match n {
+            // (a share tells how much the others have)
+            Number::Land if who.len() == playing.len() && who.len() > 1 => Some(Course { name: tr!("flow-stat-share"), shares: true, ..c.clone() }),
+            Number::Goods => {
+                let lines = c.lines.iter().map(|l| Line { who: l.who.clone(), points: per_minute(&l.points) }).collect();
+                Some(Course { name: tr!("flow-stat-rate"), shares: false, lines })
+            }
+            _ => None,
+        };
+        courses.extend([Some(c), more].into_iter().flatten());
+    }
     // (where nobody has any there is nothing to see)
-    let some = |c: &Course| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0);
-    (of_goal(m, &who).into_iter().chain([table]).collect(), Number::ALL.map(course).into_iter().filter(some).collect())
+    courses.retain(|c| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0));
+    (of_goal(m, &who).into_iter().chain(tables).collect(), courses)
 }
 
 /// How far everybody was with the goal of the match, the best first, if it had one of its own.
@@ -376,6 +426,16 @@ fn of_goal(m: &Match, who: &[(u8, String, u8)]) -> Option<Score> {
     };
     let rows = race.teams.iter().flat_map(of_team).collect();
     Some(Score { name: goal::title(race.goal), columns: vec![goal::counted(race.goal)], rows })
+}
+
+/// How a match stands for whoever sits at a table: their own numbers and those of their
+/// allies, and everybody's for those who only watch.
+pub(super) fn standing(session: &Session, seats: &[table::Seat], title: &str) -> Outcome {
+    let m = session.running();
+    let own: Vec<u8> = seats.iter().filter_map(|s| s.player).collect();
+    let all = session.is_replay() || own.is_empty();
+    let (tables, courses) = numbers(m, &table::names(session, seats), |p| all || own.iter().any(|o| m.allied(*o, p)));
+    Outcome { running: true, title: title.into(), seconds: m.seconds(), tables, courses, ..Outcome::default() }
 }
 
 /// While a match of another game runs: a won mission is written down at once.
@@ -402,7 +462,7 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
 
 /// How a match has ended.
 pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool) -> Outcome {
-    let (tables, courses) = numbers(m, names);
+    let (tables, courses) = numbers(m, names, |_| true);
     Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, ..Outcome::default() }
 }
 
@@ -411,7 +471,7 @@ pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
-        numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
+        numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)), |_| true)
     });
     Outcome {
         won: Some(res.won),
@@ -458,4 +518,18 @@ fn screenshot(r: &mut Running) {
         Err(e) => tr!("screenshot-failed", error = format!("{e:#}").as_str()),
     });
     r.home = Some(h);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::per_minute;
+
+    #[test]
+    fn goods_per_minute() {
+        // ten every minute, then nothing, and a last number in the middle of a minute
+        let made = [(0, 0), (60, 10), (120, 20), (180, 30), (240, 30), (300, 30), (330, 40)];
+        assert_eq!(per_minute(&made), [(0, 0), (60, 10), (120, 10), (180, 10), (240, 5), (300, 0), (330, 4)]);
+        assert!(per_minute(&[]).is_empty());
+        assert_eq!(per_minute(&[(17, 3)]), [(17, 0)]);
+    }
 }

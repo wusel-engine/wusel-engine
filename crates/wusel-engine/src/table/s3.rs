@@ -180,6 +180,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s3::Out::Settings => Out::Settings,
+            s3::Out::Statistics => Out::Statistics,
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
@@ -456,6 +457,7 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             reasons: on("workshop_reasons"),
+            statistics: on("match_statistics"),
             ..ui
         },
         language: language(),

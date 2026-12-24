@@ -63,6 +63,9 @@ words! {
     NobodyHurt = "Niemand ist verletzt|Nobody is hurt|Nessun ferito|Aucun blessé|Nikt nie jest ranny|Nadie está herido|다친 사람 없음|けが人なし",
     /// How the last pieces of work went; `{a}` and `{b}` are numbers.
     LastRuns = "Zuletzt: {a}-mal etwas, {b}-mal nichts gefunden|Last runs: {a} made, {b} nothing found|Ultimi turni: {a} riusciti, {b} a vuoto|Derniers essais : {a} réussis, {b} sans rien|Ostatnio: {a} udane, {b} bez skutku|Últimos intentos: {a} con éxito, {b} sin nada|최근: 성공 {a}, 허탕 {b}|直近：成功{a}、空振り{b}",
+    Statistics = "Statistik|Statistics|Statistiche|Statistiques|Statystyka|Estadísticas|통계|統計",
+    /// How much of a good was made, and so many minutes ago.
+    MadeBefore = "%u, vor %u Min.|%u, %u min ago|%u, %u min fa|%u, il y a %u min|%u, %u min temu|%u, hace %u min|%u개, %u분 전|%u個、%u分前",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 

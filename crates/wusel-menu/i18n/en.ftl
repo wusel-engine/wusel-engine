@@ -369,6 +369,7 @@ page-all-fill-help = A computer player on every free place. People who join late
 page-all-empty = Remove the computer players
 page-all-empty-help = All places with computer players become free.
 page-curves-help = Shows or hides the curve of this player.
+page-curves-at = Time: { $time }
 page-level = Level
 page-minds-own = Make your own
 page-cheats = cheats
@@ -802,11 +803,13 @@ page-honour-done = Done
 page-honour-open = Not yet
 page-loading = Loading
 page-result = The match is over
+page-statistics = Statistics
 page-victory = Victory!
 page-defeat = Defeat
 page-next-mission = Next mission
 page-again = Again
 page-to-start = To the menu
+page-to-match = Back to the match
 
 # Thanks
 

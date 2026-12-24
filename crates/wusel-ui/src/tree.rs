@@ -64,6 +64,7 @@ pub fn is_control(k: &Kind) -> bool {
     match k {
         Kind::Switch(_) | Kind::Slider { .. } | Kind::Field { .. } | Kind::Choice { .. } | Kind::Keys { .. } | Kind::Plot(_) => true,
         Kind::Rows(r) => r.count > 0,
+        Kind::Chart(c) => c.pointed,
         Kind::Carousel { stops, .. } => !stops.is_empty(),
         _ => false,
     }

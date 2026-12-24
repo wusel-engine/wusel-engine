@@ -63,6 +63,8 @@ pub enum Out {
     Load(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// How the match stands, on the client's page.
+    Statistics,
     /// Other pictures instead of the original's, or those again
     /// ([`crate::pictures`]).
     SwitchLook,

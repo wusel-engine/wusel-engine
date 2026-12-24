@@ -195,6 +195,17 @@ flow-stat-goods = 生产的货物
 flow-stat-gold = 黄金
 flow-stat-beaten = 击败
 flow-stat-all = 数据
+flow-stat-share = 领土占比
+flow-stat-rate = 每分钟货物
+flow-stat-people = 职业
+flow-stat-arms = 兵种
+flow-stat-carriers = 搬运工
+flow-stat-workers = 工人
+flow-stat-specialists = 专业人员
+flow-stat-priests = 祭司
+flow-stat-swordsmen = 剑士
+flow-stat-archers = 弓箭手
+flow-stat-other-soldiers = 其他士兵
 
 ## 游戏内面板（ui/）
 
@@ -832,6 +843,7 @@ look-needs-other = 这里没有其他画面，需要《The Settlers III》或《
 look-needs-any = 这里没有其他画面，需要《The Settlers II》、《The Settlers III》或《The Settlers IV》。
 look-needs-files = 这里没有其他画面，需要高清图像包或《The Settlers III》。
 settings-coming = 正在打开设置…
+statistics-coming = 统计即将打开……
 options-of-mission = 战役任务使用其自带的选项。可在主菜单中为所有其他对局更改这些选项。
 opt-national-catapults = 各民族的投石机
 opt-national-catapults-desc = 每个民族的投石机木料颜色略有不同。从下一局开始生效。
@@ -843,6 +855,8 @@ opt-free-zoom = 自由缩放
 opt-free-zoom-desc = 用鼠标滚轮、双指或摇杆逐步缩放，并且可以拉得更远：小地图可以一眼看全。原版《工人物语》各作只有近和远两档。
 opt-window-comfort = 更方便的窗口
 opt-window-comfort-desc = 窗口可以固定并互相吸附，滑块跟随指针并显示数值，房屋显示库存数量，有按钮跳到下一座同类房屋，点击房屋列表可在地图上显示一座。 在《工人物语3》中：货物名称、时钟、旧消息、对局中存档和读档，并可连续放置建筑。
+opt-match-statistics = 对局中的统计
+opt-match-statistics-desc = 游戏菜单中的按钮和统计键会显示你和盟友至今的情况：表格和曲线，以及任意时刻的数值。观战者可以看到所有玩家。货物产量曲线会在指针下显示数值。
 opt-quick-orders = 快速道路和旗帜
 opt-quick-orders-desc = 鼠标右键、手柄第二按钮或长按，在你的旗帜处开始修路，在其他地方插旗，不打开窗口。
 opt-road-preview = 道路预览

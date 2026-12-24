@@ -368,6 +368,7 @@ page-all-fill-help = Auf jeden freien Platz kommt ein Computerspieler. Wer spät
 page-all-empty = Computerspieler entfernen
 page-all-empty-help = Alle Plätze mit Computerspielern werden frei.
 page-curves-help = Zeigt oder verbirgt die Kurve dieses Spielers.
+page-curves-at = Zeit: { $time }
 page-level = Stärke
 page-minds-own = Selbst einen bauen
 page-cheats = schummelt
@@ -801,11 +802,13 @@ page-honour-done = Geschafft
 page-honour-open = Noch nicht
 page-loading = Lädt
 page-result = Die Partie ist zu Ende
+page-statistics = Statistik
 page-victory = Gewonnen!
 page-defeat = Verloren
 page-next-mission = Nächste Mission
 page-again = Noch einmal
 page-to-start = Zum Menü
+page-to-match = Zurück zur Partie
 
 # Thanks
 

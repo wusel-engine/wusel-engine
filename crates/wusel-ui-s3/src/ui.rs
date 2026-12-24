@@ -8,7 +8,7 @@ use crate::{
     input::{Button, Event, Key, Mods, Way, tab_for_letter},
     item::{self, Act, Item, Kind, Touch, button},
     layout::{self, Placed, SMALL},
-    look::{Font, Look, Pic, Size, panel},
+    look::{Font, Look, Pic, Size, fill, panel},
     options::Options,
     pages::{self, Ctx, MAIN_TIPS, Mode, Page, Pending, State, end, system, tab_button, tab_tip},
     paint::{Align, Draw, GOLD, Painter, WHITE},
@@ -1289,7 +1289,15 @@ impl Ui {
                 _ => None,
             };
             if let Some((i, at)) = hint {
-                self.paint_hint(&mut p, &shown.items[i].tip, at);
+                let item = &shown.items[i];
+                let value = match (&item.kind, self.pointer) {
+                    (Kind::Chart { values }, Some(p)) => item::chart_value(item.at, values, self.own(p).0),
+                    _ => None,
+                };
+                match value {
+                    Some((n, ago)) => self.paint_hint(&mut p, &fill(&item.tip, &[n.to_string(), ago.to_string()]), at),
+                    None => self.paint_hint(&mut p, &item.tip, at),
+                }
             }
         }
         if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {

@@ -370,6 +370,7 @@ page-all-fill-help = На каждое свободное место — ком�
 page-all-empty = Убрать компьютерных игроков
 page-all-empty-help = Все места компьютерных игроков станут свободными.
 page-curves-help = Показать или скрыть кривую этого игрока.
+page-curves-at = Время: { $time }
 page-level = Уровень
 page-minds-own = Создать своего
 page-cheats = жульничает
@@ -806,11 +807,13 @@ page-honour-done = Получено
 page-honour-open = Ещё нет
 page-loading = Загрузка
 page-result = Игра окончена
+page-statistics = Статистика
 page-victory = Победа!
 page-defeat = Поражение
 page-next-mission = Следующая миссия
 page-again = Ещё раз
 page-to-start = В меню
+page-to-match = Вернуться в игру
 
 # Thanks
 

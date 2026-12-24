@@ -631,6 +631,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
+    /// How the match stands, on the pages of the program.
+    Statistics,
     SkipMinute,
     Play(Click),
 }

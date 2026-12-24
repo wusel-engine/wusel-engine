@@ -151,6 +151,7 @@ fn shared_or_personal() {
         "national_catapults",
         "smooth_pixels",
         "free_zoom",
+        "match_statistics",
         "window_comfort",
         "quick_orders",
         "road_preview",

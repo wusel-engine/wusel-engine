@@ -38,6 +38,9 @@ pub struct Options {
     pub all_settings: bool,
     /// The same for whoever plays with fingers.
     pub touch_settings: bool,
+    /// A button there for the statistics of the program, and the numbers of the curve of
+    /// what was made below the pointer.
+    pub statistics: bool,
 }
 
 impl Options {
@@ -59,6 +62,7 @@ impl Options {
             look_switch: false,
             all_settings: false,
             touch_settings: false,
+            statistics: false,
         }
     }
 
@@ -83,6 +87,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, statistics: true, ..Self::plus() }
     }
 }
