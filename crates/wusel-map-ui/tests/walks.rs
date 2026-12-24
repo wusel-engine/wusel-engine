@@ -158,7 +158,7 @@ fn both_sides_at_once() {
     for game in [Game::S2, Game::S4] {
         let mut p = walk(&format!("symmetry-{}", game.prefix()), game, 64);
         p.click(id("symmetry"));
-        p.click(id("symmetry:half-turn"));
+        p.pick("symmetries", "Half turn");
         p.key(Key::Digit2);
         let at = p.land(0.2, 0.1);
         p.press(MouseButton::Left, at);
@@ -179,7 +179,7 @@ fn both_sides_at_once() {
         }
         p.click(id("symmetry"));
         // only what a map of this game can have
-        assert_eq!((p.has("symmetry:left-right"), p.has("symmetry:diagonal")), (game == Game::S2, game == Game::S4));
+        assert_eq!((p.reads("Left and right"), p.reads("One diagonal")), (game == Game::S2, game == Game::S4));
     }
 }
 
@@ -194,19 +194,18 @@ fn equal_parts_and_larger_land() {
         // (it begins with 2 × 2)
         p.choose(id("tiles-across"), 0);
         assert!(p.reads("3 × 2"), "{game:?}: {:?}", p.texts());
-        assert!(p.has("tiles-fit") && !p.has("symmetry:repeat"), "{game:?}: {:?}", p.texts());
+        assert!(p.has("tiles-fit") && !p.reads("The same 3 × 2 times"), "{game:?}: {:?}", p.texts());
         p.click(id("tiles-fit"));
         let (w, h) = p.desk.doc().size();
         assert!(w % 3 == 0 && h % 2 == 0 && w.abs_diff(side) < 24, "{game:?}: {w} × {h}");
         // some would need another size
         if game != Game::S2 && w != h {
             p.click(id("symmetry"));
-            p.click(id("symmetry:diagonal"));
+            p.pick("symmetries", "One diagonal");
             assert!(p.has("symmetries") && p.reads("as wide as it is high"), "{game:?}: {:?}", p.texts());
             p.key(Key::Escape);
         }
         // and what is painted now appears in each part
-        p.key(Key::Escape);
         p.key(Key::Digit2);
         let clean = p.desk.doc().clone();
         let at = p.land(0.02, 0.02);

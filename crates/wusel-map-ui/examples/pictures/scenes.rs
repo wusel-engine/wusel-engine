@@ -108,7 +108,8 @@ pub fn walk(p: &mut Person, scene: &str) {
                 p.click(id("tools"));
             }
             p.click(id("symmetry"));
-            p.click(id("symmetry:half-turn"));
+            let word = p.words.say("map-symmetry-half-turn");
+            p.pick("symmetries", &word);
             let at = p.land(0.1, 0.05);
             p.point(at.0, at.1);
         }

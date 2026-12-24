@@ -45,9 +45,16 @@ fn is_tabs(p: &Part) -> bool {
 
 /// What a button says that opens a part: what is in there.
 fn contents(b: &Body) -> String {
+    // three of them, or as many as two lines of large letters have room for
     let some = |names: Vec<&str>| {
-        let more = if names.len() > 3 { " …" } else { "" };
-        format!("{}{more}", names[..names.len().min(3)].join(", "))
+        let mut long = 0;
+        let fits = |n: &&&str| {
+            long += n.chars().count() + 2;
+            long <= 38
+        };
+        let count = names.iter().take(3).take_while(fits).count().max(1).min(names.len());
+        let more = if names.len() > count { " …" } else { "" };
+        format!("{}{more}", names[..count].join(", "))
     };
     match b {
         Body::Items(l) => some(l.items.iter().map(|i| &*i.name).collect()),
@@ -491,7 +498,12 @@ impl Build<'_> {
             }
         }
         let list = middle.iter().find(|p| p.slot == "list").filter(|_| middle.len() > 1);
-        for p in &middle {
+        // a picture and what changes it: one above the other they have no room
+        let beside = tiny && options && self.w > 800.0 && middle.len() == 2 && middle.iter().any(|p| matches!(p.body, Body::Own(_)));
+        if beside {
+            kids.push(row(middle.iter().map(|p| self.part(p.slot, &p.body).fill()).collect()).gap(10.0).fill());
+        }
+        for p in middle.iter().filter(|_| !beside) {
             match (&p.body, list) {
                 // both have to be seen: the list becomes a button
                 (Body::Items(l), Some(q)) if std::ptr::eq(*q, *p) && options => {
