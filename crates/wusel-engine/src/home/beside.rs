@@ -37,6 +37,7 @@ pub(super) fn keeping(over_match: bool) -> Keeping {
     k.is_beside = home::is_portable();
     if !k.is_beside {
         k.off = why_not(over_match);
+        k.can_install = !over_match && crate::setup::can_install();
     }
     k
 }

@@ -204,6 +204,8 @@ pub enum Out {
     RestartNow,
     /// Copy everything of the player's beside the program and start again (`World::keeping`).
     KeepBeside,
+    /// End here and begin again with the page `setup` (`World::keeping`).
+    Install,
     /// The player has seen what is new.
     NewsSeen,
     Welcomed,
@@ -215,6 +217,21 @@ pub enum Out {
     Quit,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),
+    /// Copies of the games in our own folder (`World::own_copies`).
+    Own(OwnStep),
+}
+
+/// What the page `own-copies` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnStep {
+    /// Which games there are and how large they are.
+    Look,
+    /// Copy those that are switched on.
+    Make,
+    /// Not now; it can go on later.
+    Stop,
+    /// Delete the copies and use the games where they were again.
+    Drop,
 }
 
 /// What the page `setup` asks for; the switches are in `World::installing`.

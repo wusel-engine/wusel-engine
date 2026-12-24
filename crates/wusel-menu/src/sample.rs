@@ -315,6 +315,10 @@ fn dials() -> Vec<Dial> {
 }
 
 /// Two copies of one game, and one that lacks something.
+fn own_copy(tag: &str, bytes: u64, begun: u64, done: bool) -> OwnCopy {
+    OwnCopy { tag: tag.into(), bytes, begun, done, on: true, ..OwnCopy::default() }
+}
+
 fn copies() -> Vec<GameCopy> {
     let copy = |tag: &str, edition: &str, languages: &str, folder: &str| GameCopy {
         tag: tag.into(),
@@ -621,7 +625,13 @@ pub fn full() -> World {
             on_desktop: Some(false),
             ..Installing::default()
         }),
-        keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), ..Keeping::default() },
+        own_copies: Some(OwnCopies {
+            folder: "/home/anna/Wusel Engine/games".into(),
+            free: Some(48 << 30),
+            rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
+            ..OwnCopies::default()
+        }),
+        keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), can_install: true, ..Keeping::default() },
         origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),
         sources: sources(true),
         generator: Generator {

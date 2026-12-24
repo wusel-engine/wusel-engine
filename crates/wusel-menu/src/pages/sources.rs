@@ -425,6 +425,9 @@ impl Menu {
         if tab == Tab::Games {
             more.push(self.small("rescan", "rescan", Some(Sign::Search)));
             more.push(self.small("how", "files-way", None));
+            if self.world.own_copies.is_some() && !self.world.have().is_empty() {
+                more.push(self.small("own-copies", "own-copies-do", None));
+            }
         }
         // (a button is on a page once)
         more.retain(|i| !there.contains(&i.id));
@@ -525,7 +528,7 @@ impl Menu {
                 self.at.options.category = "optcat-display".into();
                 return self.open(ui, "options");
             }
-            "library" => return self.open(ui, "library"),
+            "library" | "own-copies" => return self.open(ui, &name),
             _ => {}
         }
         let items = self.source_items();

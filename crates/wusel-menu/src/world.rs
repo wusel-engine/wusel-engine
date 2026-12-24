@@ -122,6 +122,8 @@ pub struct World {
     pub keeping: Keeping,
     /// The program runs as its own setup.
     pub installing: Option<Installing>,
+    /// Copies of the games in a folder of ours; `None`: this is not the place for it.
+    pub own_copies: Option<OwnCopies>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -142,6 +144,8 @@ pub struct Installing {
     pub on_desktop: Option<bool>,
     /// Somebody has come to remove it.
     pub removing: bool,
+    /// It was started from a folder where nothing stays for long.
+    pub passing: bool,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
     /// Why it did not work, ready to read.
@@ -157,6 +161,8 @@ pub struct Keeping {
     pub beside: String,
     /// It is the one.
     pub is_beside: bool,
+    /// The program can be installed on this computer: it is not yet.
+    pub can_install: bool,
     /// Why it cannot be changed, ready to read.
     pub off: Option<String>,
     /// It is being copied: how much (0 to 1).
@@ -244,6 +250,59 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+}
+
+/// Copies of the games that we make in a folder of ours if somebody wants them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnCopies {
+    /// Where they go.
+    pub folder: String,
+    /// How much still fits there; `None`: the system does not tell.
+    pub free: Option<u64>,
+    pub rows: Vec<OwnCopy>,
+    /// We are still looking how large they are.
+    pub looking: bool,
+    /// What is being copied (the tag of a row), and how much of all (0 to 1).
+    pub now: Option<(String, f32)>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnCopy {
+    /// The game, or `hd`: the graphics that the community has made for IV.
+    pub tag: String,
+    pub bytes: u64,
+    /// Of them there already, from an earlier time.
+    pub begun: u64,
+    /// The copy is complete.
+    pub done: bool,
+    /// The player wants one.
+    pub on: bool,
+    /// The folder it is from is not there any more.
+    pub gone: bool,
+}
+
+impl OwnCopies {
+    /// What is to be copied.
+    pub fn wanted(&self) -> impl Iterator<Item = &OwnCopy> {
+        self.rows.iter().filter(|r| r.on && !r.done)
+    }
+
+    /// It does not fit there.
+    pub fn is_full(&self) -> bool {
+        self.free.is_some_and(|f| f < self.wanted().map(OwnCopy::left).sum())
+    }
+
+    pub fn can_begin(&self) -> bool {
+        self.now.is_none() && !self.looking && !self.is_full() && self.wanted().next().is_some()
+    }
+}
+
+impl OwnCopy {
+    pub fn left(&self) -> u64 {
+        self.bytes.saturating_sub(self.begun)
+    }
 }
 
 /// One copy of a game: many people have several.

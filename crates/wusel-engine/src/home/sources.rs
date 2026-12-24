@@ -190,7 +190,11 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
                 languages: names.join(", "),
                 used: used.as_ref() == Some(&c.folder),
                 added: added.contains(&c.folder),
-                ours: ours.iter().find(|h| is_game(h) && c.folder.starts_with(&h.folder)).map(|h| h.id.clone()),
+                ours: if super::own::is_ours(&c.folder) {
+                    Some(format!("{}{}", super::own::ID, c.folder.display()))
+                } else {
+                    ours.iter().find(|h| is_game(h) && c.folder.starts_with(&h.folder)).map(|h| h.id.clone())
+                },
                 lacks: (!c.lacks.is_empty()).then(|| c.lacks.join(", ")),
                 folder: c.folder,
             }
@@ -279,7 +283,7 @@ pub fn use_packs() {
 // ---- the player's downloads ----
 
 /// Where the browser puts what it loads.
-fn downloads() -> Option<PathBuf> {
+pub fn downloads() -> Option<PathBuf> {
     if let Some(f) = std::env::var_os("WUSEL_DOWNLOADS").filter(|f| !f.is_empty()) {
         return Some(f.into());
     }
@@ -474,6 +478,7 @@ impl Home {
         files::folder(game).iter().for_each(|f| keep_folder(f));
         settings::update(|s| _ = s.folders.insert(tag.into(), folder.into()));
         files::choose(game, folder.into());
+        crate::hd::look_again();
         self.games_changed();
     }
 

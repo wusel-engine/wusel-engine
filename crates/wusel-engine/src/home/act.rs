@@ -196,7 +196,10 @@ impl Home {
             Out::LookInDownloads => self.look_in_downloads(),
             Out::Switch { source, on } => self.switch(&source, on),
             Out::IsCampaign { id, yes } => self.is_campaign(&id, yes),
-            Out::Forget(id) => self.forget(&id),
+            Out::Forget(id) => match id.strip_prefix(super::own::ID) {
+                Some(copy) => self.drop_copies(vec![copy.into()], false),
+                None => self.forget(&id),
+            },
             Out::AskAccess => super::folders::ask_access(),
             Out::Rescan => {
                 super::folders::look_again();
@@ -225,7 +228,12 @@ impl Home {
                 }
             }
             Out::KeepBeside => self.keep_beside(),
+            Out::Install => match crate::setup::again() {
+                Ok(()) => self.acts.push(Act::Quit),
+                Err(e) => self.error(&e.to_string()),
+            },
             Out::Installing(step) => self.setup_step(step),
+            Out::Own(step) => self.own_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);

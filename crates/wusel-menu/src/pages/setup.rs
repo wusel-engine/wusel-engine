@@ -62,7 +62,7 @@ impl Menu {
         };
         text += &plain(&of(ways[at], "desc"));
         if s.installed.is_none() {
-            text += &format!("\n\n{}", plain(&self.t("setup-text")));
+            text += &format!("\n\n{}", plain(&self.t(if s.passing { "setup-passing" } else { "setup-text" })));
         }
 
         let entry = |name: &str, value| Entry { off: s.part.is_some(), ..Entry::new(self.id(name), &self.t(name), &of(name, "desc"), value) };

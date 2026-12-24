@@ -912,6 +912,7 @@ setup-full = 磁盘已满。
 setup-folder-title = 选择程序的文件夹
 setup-gone = Wusel Engine 已移除
 setup-gone-text = 感谢你的游玩。你的游戏保持原样。
+own-closed = 无法写入 { $folder }，或者其中的文件正在使用。
 opt-national-catapults = 各民族的投石机
 opt-national-catapults-desc = 每个民族的投石机木料颜色略有不同。从下一局开始生效。
 opt-smooth-pixels = 平滑图像

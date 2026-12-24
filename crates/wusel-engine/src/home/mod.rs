@@ -20,6 +20,7 @@ pub(crate) mod leave;
 mod installing;
 mod library;
 pub(crate) mod over;
+mod own;
 mod pictures;
 mod places;
 mod platform;
@@ -224,6 +225,8 @@ pub struct Home {
     moving: Option<beside::Moving>,
     /// The program is being installed or removed.
     working: Option<installing::Work>,
+    /// Copies of the games are being made or deleted.
+    owning: Option<own::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -394,6 +397,7 @@ impl Home {
             update: gather::update(),
             keeping: beside::keeping(false),
             installing: crate::setup::wanted().then(crate::setup::state),
+            own_copies: own::offered(),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -512,6 +516,7 @@ impl Home {
             taken: Default::default(),
             moving: None,
             working: None,
+            owning: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -930,6 +935,7 @@ impl Home {
         changed |= self.look_sources();
         changed |= self.look_beside();
         changed |= self.look_setup();
+        changed |= self.look_own();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,

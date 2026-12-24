@@ -450,6 +450,11 @@ patch or a distribution package:
   portable program. Two running programs may share the folder: write files with
   `wusel_files::replace`, and what has a fixed name with a name of
   `home::instance`. Nothing is ever written into the folder of a game;
+- copies of the games that somebody has asked for (the page `own-copies`) lie in
+  `home::copies`, each with a note that says where it is from
+  (`wusel_files::carry`). Only what we read of a game is copied: whoever makes the
+  engine read another file or folder of a game adds it to `read_of` in
+  `wusel_match::copies`, or players with a copy do not have it;
 - the program is its own setup (`setup.rs`, crate `wusel-setup`, the page
   `setup` of the menu): the same file with `-setup` in its name. With `--silent`
   it installs without a window, see the top of `setup.rs`. A new file in the

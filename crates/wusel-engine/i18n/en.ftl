@@ -912,6 +912,7 @@ setup-full = The disk is full.
 setup-folder-title = Choose the folder for the program
 setup-gone = Wusel Engine is removed
 setup-gone-text = Thank you for playing. Your games are as they were.
+own-closed = Nothing can be written to { $folder }, or some of it is in use right now.
 opt-national-catapults = Catapults by nation
 opt-national-catapults-desc = Each nation's catapults have wood of a slightly different color. Applies from the next match on.
 opt-smooth-pixels = Smooth pictures

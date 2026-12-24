@@ -912,6 +912,7 @@ setup-full = Die Festplatte ist voll.
 setup-folder-title = Wähle den Ordner für das Programm
 setup-gone = Wusel Engine ist entfernt
 setup-gone-text = Danke fürs Spielen. Deine Spiele sind, wie sie waren.
+own-closed = In { $folder } lässt sich nichts schreiben, oder etwas davon wird gerade benutzt.
 opt-national-catapults = Katapulte je Volk
 opt-national-catapults-desc = Die Katapulte jedes Volkes haben Holz in einem etwas anderen Farbton. Gilt ab dem nächsten Spiel.
 opt-smooth-pixels = Weiche Bilder

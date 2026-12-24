@@ -46,18 +46,21 @@ static PLACE: Mutex<Place> = Mutex::new(Place { handed: Vec::new(), off: false, 
 
 impl Place {
     /// Also while they are switched off.
-    fn there(&mut self, install: impl FnOnce() -> Option<PathBuf>) -> Option<&'static HdFolder> {
+    /// `installs`: the installation in use, then all others.
+    fn there(&mut self, installs: impl FnOnce() -> Vec<PathBuf>) -> Option<&'static HdFolder> {
         let handed = &self.handed;
         *self.found.get_or_insert_with(|| {
-            let installed = || HdFolder::find(&install()?);
-            let found = installed().or_else(|| handed.iter().find_map(|f| HdFolder::at(f)));
+            let mut all = installs().into_iter();
+            let found = all.next().and_then(|f| HdFolder::find(&f)).or_else(|| handed.iter().find_map(|f| HdFolder::at(f)));
+            // (a copy of the game may have been made without them)
+            let found = found.or_else(|| all.find_map(|f| HdFolder::find(&f)));
             // (there are never more than a few of them in the life of a program)
             found.map(|f| &*Box::leak(Box::new(f)))
         })
     }
 
-    fn used(&mut self, install: impl FnOnce() -> Option<PathBuf>) -> Option<&'static HdFolder> {
-        if self.off { None } else { self.there(install) }
+    fn used(&mut self, installs: impl FnOnce() -> Vec<PathBuf>) -> Option<&'static HdFolder> {
+        if self.off { None } else { self.there(installs) }
     }
 
     fn set(&mut self, handed: Vec<PathBuf>, on: bool) {
@@ -72,21 +75,31 @@ fn place() -> MutexGuard<'static, Place> {
     PLACE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn installs() -> Vec<PathBuf> {
+    let used = wusel_formats::install::find();
+    used.into_iter().chain(wusel_match::files::folders(wusel_match::GameId::S4)).collect()
+}
+
 /// The HD graphics of the installation in use, else those that the player has
 /// handed over, if there are any and they are not switched off.
 pub fn folder() -> Option<&'static HdFolder> {
-    place().used(wusel_formats::install::find)
+    place().used(installs)
 }
 
 /// The same, also if they are switched off.
 pub fn there() -> Option<&'static HdFolder> {
-    place().there(wusel_formats::install::find)
+    place().there(installs)
 }
 
 /// Folders of the player with HD graphics, and whether any are to be seen; a
 /// match that runs keeps its own.
 pub fn use_folders(handed: Vec<PathBuf>, on: bool) {
     place().set(handed, on);
+}
+
+/// Another copy of the game is in use.
+pub fn look_again() {
+    place().found = None;
 }
 
 /// Bytes on the card for the option `hd_memory`.
@@ -496,17 +509,20 @@ mod tests {
         let root = |f: Option<&HdFolder>| f.map(|f| f.root.clone());
 
         let mut p = Place::default();
-        assert_eq!(root(p.used(|| Some(game.clone()))), Some(installed.clone()));
+        assert_eq!(root(p.used(|| vec![game.clone()])), Some(installed.clone()));
         p.set(Vec::new(), false);
-        assert_eq!(root(p.used(|| Some(game.clone()))), None);
-        assert_eq!(root(p.there(|| Some(game.clone()))), Some(installed.clone()));
+        assert_eq!(root(p.used(|| vec![game.clone()])), None);
+        assert_eq!(root(p.there(|| vec![game.clone()])), Some(installed.clone()));
         p.set(vec![handed.clone()], true);
-        assert_eq!(root(p.used(|| Some(game.clone()))), Some(installed));
+        assert_eq!(root(p.used(|| vec![game.clone()])), Some(installed.clone()));
         // a game without any
         p.set(Vec::new(), true);
-        assert_eq!(root(p.used(|| None)), None);
+        assert_eq!(root(p.used(Vec::new)), None);
         p.set(vec![handed.clone()], true);
-        assert_eq!(root(p.used(|| None)), Some(handed));
+        assert_eq!(root(p.used(Vec::new)), Some(handed));
+        // a copy of the game without them: those of the original
+        p.set(Vec::new(), true);
+        assert_eq!(root(p.used(|| vec![own.join("copy"), game.clone()])), Some(installed));
         std::fs::remove_dir_all(own).unwrap();
     }
 }

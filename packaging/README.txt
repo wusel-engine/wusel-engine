@@ -16,6 +16,9 @@ START
 
 Your games are only read, never changed.
 
+Started from your downloads, it asks once where it is to live: installed, in
+one folder, or just as it is.
+
 To have it in the menu of your computer: Windows: use the file that ends with
 "-setup.exe" instead. Linux: start "wusel-engine-setup" once.
 
@@ -31,6 +34,9 @@ Games in a folder "games" beside the program are found by themselves:
     Wusel Engine\wusel-engine.exe
     Wusel Engine\portable\
     Wusel Engine\games\The Settlers III\
+
+They can be copied there, too (only what is needed of them, never by itself):
+"Games and add-ons", "Copy the games".
 
 Without that folder everything is kept in the usual place of your system:
 %APPDATA%\wusel-engine on Windows, ~/.local/share/wusel-engine on Linux.
@@ -66,6 +72,9 @@ STARTEN
 
 Deine Spiele werden nur gelesen, nie verändert.
 
+Aus deinen Downloads gestartet, fragt es einmal, wo es wohnen soll:
+installiert, in einem Ordner, oder einfach so.
+
 Wenn es im Menü deines Computers stehen soll: Windows: Nimm stattdessen die
 Datei, die mit "-setup.exe" endet. Linux: Starte einmal "wusel-engine-setup".
 
@@ -83,6 +92,9 @@ gefunden:
     Wusel Engine\wusel-engine.exe
     Wusel Engine\portable\
     Wusel Engine\games\Die Siedler III\
+
+Sie lassen sich auch dorthin kopieren (nur was davon gebraucht wird, nie von
+allein): "Spiele und Zusätze", "Spiele kopieren".
 
 Ohne diesen Ordner liegt alles am üblichen Platz deines Systems:
 %APPDATA%\wusel-engine unter Windows, ~/.local/share/wusel-engine unter

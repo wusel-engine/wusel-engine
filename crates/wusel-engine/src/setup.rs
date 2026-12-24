@@ -18,7 +18,7 @@
 use crate::settings;
 use crate::updater::VERSION;
 use anyhow::{Context, Result};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use wusel_formats::home;
 use wusel_menu::world::Installing;
@@ -54,10 +54,40 @@ fn mode() -> Option<Mode> {
         // (a launcher does all of this)
         _ if crate::platform::get().manages_updates() => None,
         _ if has(wusel_setup::REMOVE) => Some(Mode::Remove),
-        _ if has("--setup") || is_setup_file() => Some(Mode::Install),
+        _ if has("--setup") || is_setup_file() || is_passing() => Some(Mode::Install),
         _ => None,
     };
     *MODE.get_or_init(find)
+}
+
+/// Whether the options offer it: on a computer, and not if it is installed or in others' care.
+pub fn can_install() -> bool {
+    let platform = crate::platform::get();
+    let own = home::program_folder().filter(|_| cfg!(any(windows, target_os = "linux")) && variable("WUSEL_HOME").is_none());
+    let free = platform.can_keep_beside() && !platform.manages_updates() && crate::releases::beside().is_none();
+    free && !wanted() && own.is_some_and(|p| !p.join(home::INSTALLED).exists())
+}
+
+/// Begins again, now with the page for it.
+pub fn again() -> std::io::Result<()> {
+    home::leave();
+    std::process::Command::new(std::env::current_exe()?).arg("--setup").spawn().map(|_| ())
+}
+
+/// Started for the first time from where browsers put what they load, or (Windows does that with a
+/// ZIP that nobody has unpacked) from a temporary folder: somebody has to say once where the
+/// program is to live. Never with an argument, and never where others look after the program.
+fn is_passing() -> bool {
+    let plain = std::env::args_os().len() < 2 && ["WUSEL_HOME", "WUSEL_PAGES"].iter().all(|v| variable(v).is_none());
+    let Some(program) = home::program_folder().filter(|_| plain && crate::platform::get().can_keep_beside()) else { return false };
+    let settled = program.join(home::PORTABLE).exists() || program.join(home::INSTALLED).exists() || crate::releases::beside().is_some();
+    !settled && !home::usual().join("settings.cfg").exists() && passes(&program, &std::env::temp_dir())
+}
+
+/// Whether what lies here is tidied up now and then.
+fn passes(folder: &Path, temporary: &Path) -> bool {
+    let downloads = |c: Component| c.as_os_str().to_str().is_some_and(|n| ["download", "downloads"].iter().any(|d| n.eq_ignore_ascii_case(d)));
+    folder.starts_with(temporary) || folder.components().any(downloads) || crate::home::sources::downloads().is_some_and(|d| folder.starts_with(d))
 }
 
 /// Whether this start is about installing.
@@ -158,6 +188,7 @@ pub fn state() -> Installing {
         on_desktop: cfg!(windows).then(|| entry(|t| t.on_desktop)),
         installed: there.map(|t| t.version),
         removing: mode() == Some(Mode::Remove),
+        passing: is_passing(),
         ..Installing::default()
     }
 }
@@ -167,11 +198,12 @@ fn wanted_folder() -> Option<PathBuf> {
     std::env::args_os().skip_while(|a| a != "--to").nth(1).filter(|f| !f.is_empty()).map(PathBuf::from)
 }
 
-/// On the stick that the setup lies on. From anywhere else (say, the downloads, which are tidied
+/// On the stick that the setup lies on, and where somebody has unpacked the ZIP. From anywhere else (say, the downloads, which are tidied
 /// up now and then) into the folder of the player.
 fn portable_folder() -> PathBuf {
     let own = variable(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-    let beside = home::program_folder().filter(|p| !same_drive(p, &own));
+    let unpacked = |p: &PathBuf| !is_setup_file() && p.join("NOTICE.md").is_file() && !p.starts_with(std::env::temp_dir());
+    let beside = home::program_folder().filter(|p| unpacked(p) || !same_drive(p, &own));
     wusel_setup::in_folder(&beside.unwrap_or(own))
 }
 
@@ -260,5 +292,12 @@ mod tests {
         for no in ["wusel-engine", "wusel-engine-0.5.1300", "setup", "my-setup"] {
             assert!(!is_setup(no), "{no}");
         }
+    }
+
+    #[test]
+    fn where_nothing_stays() {
+        let at = |folder: &str| passes(Path::new(folder), Path::new("/var/tmp"));
+        assert!(at("/home/anna/Downloads/wusel-engine-0.5.1300-linux") && at("/data/download") && at("/var/tmp/Temp1_wusel.zip"));
+        assert!(!at("/home/anna/Spiele/Wusel Engine") && !at("/opt/Downloads of Anna"));
     }
 }

@@ -1307,7 +1307,6 @@ fn chat() {
     assert_eq!(d.asked(|o| *o == Out::Say("hi".into())), 1, "{:?}", d.client.done);
 }
 
-/// Every text that is asked for on any page exists, and none is there in vain.
 #[test]
 fn the_program_sets_itself_up() {
     use wusel_menu::SetupStep::*;
@@ -1351,6 +1350,54 @@ fn the_program_sets_itself_up() {
 }
 
 #[test]
+fn a_copy_of_the_games() {
+    use wusel_menu::OwnStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.open(&mut d.ui, "start");
+    d.show("sources");
+    d.click("own-copies");
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Own(s) = o { Some(s) } else { None }).next_back();
+    assert_eq!(last(&mut d), Some(Look));
+    let on = |d: &Desk| -> Vec<String> { d.menu.world.own_copies.as_ref().unwrap().wanted().map(|r| r.tag.clone()).collect() };
+    let story = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no text") };
+        text.to_string()
+    };
+    // IV was begun: it goes on. The graphics lie in its copy.
+    assert!(story(&d).contains("340.0 MB are there"), "{}", story(&d));
+    d.say("own:s4", What::Switch(false));
+    assert_eq!(on(&d), ["s3"]);
+    d.say("own:hd", What::Switch(true));
+    assert_eq!(on(&d), ["s3", "s4", "hd"]);
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Make));
+    d.menu.world.own_copies.as_mut().unwrap().now = Some(("s3".into(), 0.42));
+    assert!(story(&d).contains("42 %"));
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Stop));
+    d.menu.world.own_copies.as_mut().unwrap().now = None;
+    // no room
+    d.menu.world.own_copies.as_mut().unwrap().free = Some(1 << 30);
+    d.say("own-ok", What::Press);
+    assert!(last(&mut d).is_none() && story(&d).contains("does not fit"), "{}", story(&d));
+    // back again, after a question
+    d.say("own-drop", What::Press);
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), None);
+    d.click("answer:0");
+    assert_eq!(last(&mut d), None);
+    d.say("own-ok", What::Press);
+    d.click("answer:1");
+    assert_eq!(last(&mut d), Some(Drop));
+    // nothing is copied for somebody who only looks
+    d.menu.world.own_copies.as_mut().unwrap().rows.iter_mut().for_each(|r| (r.begun, r.done) = (0, false));
+    d.say("own-leave", What::Press);
+    d.say("own-ok", What::Press);
+    assert_eq!((last(&mut d), d.menu.page()), (None, "sources"));
+}
+
+#[test]
 fn everything_beside_the_program() {
     let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
     d.menu.world.options_view = "everything".into();
@@ -1378,6 +1425,8 @@ fn everything_beside_the_program() {
     d.say("search", What::Text("beside the program".into()));
     let (off, _, help) = entry(&d).expect("found by its name");
     assert!(!off && help.contains("/home/anna/.local/share/wusel-engine"), "{help}");
+    d.say("install", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::Install)), 1);
     // asked first
     d.say("keep-beside", What::Press);
     assert_eq!(d.asked(|o| matches!(o, Out::KeepBeside)), 0);

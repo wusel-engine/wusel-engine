@@ -219,8 +219,13 @@ impl Menu {
         heads.into_iter().flat_map(with_head).collect()
     }
 
-    /// Not an option that a preset has a value for, but where people look for it: among the general
+    /// No options that a preset has a value for, but where people look for them: among the general
     /// ones, at the end.
+    fn where_it_lives(&self) -> Vec<Entry> {
+        let install = || Entry::new(self.id("install"), &self.t("install"), &self.t("setup-install-desc"), Value::Press(self.t("install-do").into()));
+        self.world.keeping.can_install.then(install).into_iter().chain([self.keep_beside()]).collect()
+    }
+
     fn keep_beside(&self) -> Entry {
         let k = &self.world.keeping;
         let folder = |key: &str, folder: &str| self.tw(key, &[("folder", folder)]);
@@ -246,16 +251,16 @@ impl Menu {
         let hit = |x: &&Opt| Menu::fits(&o.text, &[&self.option_name(x), &self.option_help(x), &self.theirs(&x.category)]);
         let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
-        let beside = self.keep_beside();
-        if Menu::fits(&o.text, &[&beside.name, &beside.help, &self.theirs(GENERAL)]) {
+        let found: Vec<Entry> = self.where_it_lives().into_iter().filter(|e| Menu::fits(&o.text, &[&e.name, &e.help, &self.theirs(GENERAL)])).collect();
+        if !found.is_empty() {
             let is_head = |e: &Entry| matches!(e.value, Value::Head);
             let head = self.head(GENERAL, &self.theirs(GENERAL));
             match all.iter().position(|e| e.id == head.id) {
                 Some(n) => {
                     let end = all[n + 1..].iter().position(is_head).map_or(all.len(), |k| n + 1 + k);
-                    all.insert(end, beside);
+                    all.splice(end..end, found);
                 }
-                None => all.extend([head, beside]),
+                None => all.extend(std::iter::once(head).chain(found)),
             }
         }
         let mut heads: Vec<(String, &str, Vec<Entry>)> = Vec::new();
@@ -312,7 +317,7 @@ impl Menu {
             "changed" => self.changed_options(),
             _ => {
                 let here = |x: &&Opt| categories.get(at) == Some(&x.category.as_str()) && self.fits_game(x, &o.game);
-                let last = (categories.get(at) == Some(&GENERAL)).then(|| self.keep_beside());
+                let last = if categories.get(at) == Some(&GENERAL) { self.where_it_lives() } else { Vec::new() };
                 self.world.options.iter().filter(here).map(|x| self.option_entry(x, self.option_value(x))).chain(last).collect()
             }
         };
@@ -381,6 +386,7 @@ impl Menu {
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
+            (What::Press, "install") => self.out(Out::Install),
             (What::Press, "keep-beside") => {
                 let k = &self.world.keeping;
                 let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);
