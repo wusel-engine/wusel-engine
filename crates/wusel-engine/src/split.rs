@@ -325,7 +325,7 @@ impl Screen {
     }
 
     pub fn advance(&mut self, ms: f32) {
-        advance(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
+        pass(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
     }
 
     /// The table's part of a frame, see [`Beside::frame`].
@@ -361,6 +361,20 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
         desk.memory = b.play.memory();
     }
     desk
+}
+
+/// The time of a frame passes, and of what somebody skips (alone) as much as fits into the frame.
+pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
+    advance(primary, views, beside.as_deref_mut(), ms);
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
+    let tick = primary.session.running().tick_ms() as f32;
+    if primary.paused() || primary.frozen {
+        primary.skip = 0.0;
+    }
+    while primary.skip > 0.0 && !primary.hold && std::time::Instant::now() < until {
+        primary.skip -= tick * f32::from(primary.game_speed());
+        advance(primary, views, beside.as_deref_mut(), tick);
+    }
 }
 
 /// Advance the game, following it tick by tick in every view.

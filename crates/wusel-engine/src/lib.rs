@@ -1569,17 +1569,7 @@ impl Running {
 fn advance_scene(r: &mut Running, ms: f32) {
     check_views(r);
     let Some(sc) = r.scene.as_mut() else { return };
-    split::advance(sc, &mut r.views, r.beside.as_mut(), ms);
-    // time that somebody skips (alone): as much as fits into a frame
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
-    let tick = sc.session.running().tick_ms() as f32;
-    if sc.paused() || sc.frozen {
-        sc.skip = 0.0;
-    }
-    while sc.skip > 0.0 && !sc.hold && std::time::Instant::now() < until {
-        sc.skip -= tick * f32::from(sc.game_speed());
-        split::advance(sc, &mut r.views, r.beside.as_mut(), tick);
-    }
+    split::pass(sc, &mut r.views, r.beside.as_mut(), ms);
 }
 
 impl ApplicationHandler for App {
