@@ -61,8 +61,8 @@ pub(super) fn middle(g: &Game, player: u8, btype: u16, at: Pos) -> Option<Pos> {
     let step = places.len().div_ceil(PLACES);
     // (on land of his own, like one that is chosen by hand)
     let on_land = |p: Pos| {
-        let near = Spiral::get().up_to(4).iter().map(|s| p.offset(s.dx.into(), s.dy.into()));
-        near.into_iter().find(|&c| g.eco_of(c) == eco).filter(|c| c.dist(at) < WORK_AREA_REACH)
+        let mut near = Spiral::get().up_to(radius.max(0) as usize).iter().map(|s| p.offset(s.dx.into(), s.dy.into()));
+        near.find(|&c| g.eco_of(c) == eco && c.dist(at) < WORK_AREA_REACH)
     };
     let all = places.into_iter().step_by(step).filter_map(on_land).chain([usual]);
     let best = all.max_by_key(|&c| (has(c), Reverse(c.dist(usual)), Reverse((c.x, c.y))))?;

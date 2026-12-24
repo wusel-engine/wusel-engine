@@ -218,15 +218,13 @@ flow-stat-all = Chiffres
 
 ui-back = Retour
 ui-autosave-off = Sauvegarde auto : non
-ui-autosave-every = Sauvegarde auto : toutes les { $count } min
+ui-autosave-every = Sauvegarde auto : { $count } min
 ui-health = Santé : { $percent } %
 ui-shots-mana = Tirs (mana) : { $count }
 ui-ammo = Munitions : { $count ->
     [one] 1 tir
    *[other] { $count } tirs
 }
-ui-ammo-pickup-on = { $caption } : oui
-ui-ammo-pickup-off = { $caption } : non
 ui-request-ammo = Demander des munitions
 ui-foundation-cart = Chariot de fondation
 ui-manakopter = Manakopter

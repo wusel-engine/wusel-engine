@@ -217,7 +217,7 @@ flow-stat-all = Числа
 
 ui-back = Назад
 ui-autosave-off = Автосохранение: выкл
-ui-autosave-every = Автосохранение: каждые { $count } мин
+ui-autosave-every = Автосохранение: { $count } мин
 ui-health = Здоровье: { $percent } %
 ui-shots-mana = Выстрелы (мана): { $count }
 ui-ammo = Боеприпасы: { $count ->
@@ -226,8 +226,6 @@ ui-ammo = Боеприпасы: { $count ->
     [many] { $count } выстрелов
    *[other] { $count } выстрела
 }
-ui-ammo-pickup-on = { $caption }: вкл
-ui-ammo-pickup-off = { $caption }: выкл
 ui-request-ammo = Запросить боеприпасы
 ui-foundation-cart = Повозка с фундаментом
 ui-manakopter = Манакоптер
@@ -285,7 +283,7 @@ ui-dark-sphere = Маны в сфере: { $n }
 ui-dark-mushrooms = Грибов в ней: { $n } из { $max }
 ui-dark-garrison = Внутри: луков { $bows }, мечей { $swords }
 ui-dark-fill = Заполнить
-ui-dark-empty = Оставить одного
+ui-dark-empty = Оставить 1
 
 # replay viewer: views, playing on; spectators; achievements
 replay-view = Вид

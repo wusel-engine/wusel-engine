@@ -5,6 +5,7 @@
 //! in code but the DAT has no control for (ammunition, states) are
 //! owner-drawn lines (`Extra`).
 
+use super::plate::Look;
 use super::{Extra, Ui, UiEvent, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Id, Kind};
@@ -363,13 +364,8 @@ impl Ui {
                         .iter()
                         .map(|&id| Command::SetVehicleAutoAmmo { id, on: !on })
                         .collect();
-                    let mut b = Extra::button(
-                        [x, y, w, 20.0],
-                        tr!(if on { "ui-ammo-pickup-on" } else { "ui-ammo-pickup-off" }, caption = &caption),
-                        act,
-                    );
-                    b.on = on;
-                    self.extras.push(b);
+                    let b = Extra::button([x, y, w, 20.0], caption, act);
+                    self.extras.push(Extra { look: Look::Switch, on, ..b });
                     y += 22.0;
                     let act = armed
                         .iter()

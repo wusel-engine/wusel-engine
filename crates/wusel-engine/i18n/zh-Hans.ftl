@@ -224,8 +224,6 @@ ui-ammo = 弹药：{ $count ->
     [one] 1 发
    *[other] { $count } 发
 }
-ui-ammo-pickup-on = { $caption }：开
-ui-ammo-pickup-off = { $caption }：关
 ui-request-ammo = 请求弹药
 ui-foundation-cart = 地基车
 ui-manakopter = 魔力飞行器

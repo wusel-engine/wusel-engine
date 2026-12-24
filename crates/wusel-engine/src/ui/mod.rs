@@ -8,6 +8,8 @@
 
 mod crush;
 mod dark;
+#[cfg(test)]
+mod fits;
 pub mod glance;
 pub mod guise;
 mod history;
@@ -19,6 +21,7 @@ mod military;
 mod own_names;
 mod panels;
 pub(crate) mod peace;
+mod plate;
 mod pulse;
 mod reasons;
 mod saves;
@@ -33,6 +36,7 @@ pub mod zoom;
 pub use dark::titles as dark_titles;
 pub use own_names::own_titles;
 use crate::guise::SpellLook;
+use plate::Look;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
@@ -97,6 +101,9 @@ pub(super) struct Extra {
     pub center: bool,
     /// In as many lines as it needs, in the middle.
     pub wrap: bool,
+    pub look: Look,
+    /// Its name at the pointer.
+    pub tip: Option<String>,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -124,6 +131,8 @@ pub(super) enum Local {
     TargetGood(u8),
     /// The player has had enough of the match.
     GiveUp,
+    /// How often the match is saved by itself: the next of the choices.
+    Autosave,
 }
 
 impl Extra {
@@ -139,6 +148,8 @@ impl Extra {
             clear: false,
             center: false,
             wrap: false,
+            look: Look::Plate,
+            tip: None,
         }
     }
 
@@ -232,6 +243,8 @@ enum Held {
     Repeat(usize, u16, Instant),
     /// Slider being dragged (container, track id).
     Slider(usize, u16),
+    /// A button of ours, which has done its work already.
+    Extra([f32; 4]),
 }
 
 /// Selections inside panels (what the +/- buttons apply to).
@@ -993,12 +1006,12 @@ impl Ui {
             .as_ref()
             .filter(|(_, k)| matches!(k.kind, 0..=3 | 5 | 7 | 8 | 13 | 17 | 18 | 19 | 20))
             .map(|(c, k)| (*c, k.id));
-        let ours = self.extras.iter().find(|e| matches!(e.local, Some(Local::Chains(Some(_)))) && e.contains(x, y));
+        let ours = self.extras.iter().position(|e| e.tip.is_some() && e.contains(x, y));
         let on = hit.as_ref().filter(|_| ours.is_none()).map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
-        self.label.moved(on.or(ours.map(|_| u64::MAX)), (x, y));
-        if ours.is_some() {
+        self.label.moved(on.or(ours.map(|i| u64::MAX - i as u64)), (x, y));
+        if let Some(i) = ours {
             (self.hover, self.about) = (None, None);
-            self.tip = Some((0xFFFF, 0xFFFF, Some(tr!("ui-chains-house"))));
+            self.tip = Some((0xFFFF, 0xFFFF, self.extras[i].tip.clone()));
             return;
         }
         self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
@@ -1041,12 +1054,6 @@ impl Ui {
         if self.glance.click(x, y) {
             return Some(UiEvent::Clicked);
         }
-        if let Some(r) = self.autosave_rect() {
-            if x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] {
-                self.autosave_click();
-                return Some(UiEvent::Clicked);
-            }
-        }
         if !on_name_field(self, x, y) {
             self.saves.editing = false;
         }
@@ -1056,6 +1063,7 @@ impl Ui {
             .find(|e| e.clickable() && e.contains(x, y))
             .cloned()
         {
+            self.held = Some(Held::Extra(e.rect));
             self.commands.extend(e.act);
             match e.local {
                 Some(Local::ShamanCast(s)) => {
@@ -1074,6 +1082,7 @@ impl Ui {
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
+                Some(Local::Autosave) => self.autosave_click(),
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
@@ -1145,6 +1154,7 @@ impl Ui {
                 self.set_pressed(c, id, false);
                 None
             }
+            Held::Extra(_) => None,
             Held::Slider(c, id) => {
                 let v = self.value(c, id);
                 self.slider_released(c, id, v);
@@ -1264,27 +1274,7 @@ impl Ui {
                 lines.push(para.to_string());
                 continue;
             }
-            // word wrap at the rectangle width
-            let mut cur = String::new();
-            for w in para.split(' ') {
-                let cand = if cur.is_empty() {
-                    w.to_string()
-                } else {
-                    format!("{cur} {w}")
-                };
-                if !cur.is_empty()
-                    && self
-                        .text
-                        .width(device, queue, &mut cache.atlas, &cand, font)
-                        > rect[2]
-                {
-                    lines.push(std::mem::take(&mut cur));
-                    cur = w.to_string();
-                } else {
-                    cur = cand;
-                }
-            }
-            lines.push(cur);
+            lines.extend(crate::painter::wrap(para, rect[2], |s| self.text.line_width(s, font)));
         }
         if vc && lines.len() == 1 {
             self.text.draw(
@@ -1592,45 +1582,7 @@ impl Ui {
         for (s, font, rect, fmt, dis) in texts {
             self.draw_text(device, queue, cache, batch, &s, font, rect, fmt, dis);
         }
-        // owner-drawn lines
-        let (px, py) = self.pointer;
-        for e in self.extras.clone() {
-            if e.clear {
-                let [x, y, w, h] = e.rect;
-                let color = if e.on { [230, 190, 90, 255] } else { [140, 120, 90, 255] };
-                if e.on || e.contains(px, py) {
-                    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
-                        batch.push_rect(&white, side, color);
-                    }
-                }
-            } else if e.clickable() || e.on {
-                let hover = e.clickable() && e.contains(px, py);
-                let c = if e.on {
-                    [90, 70, 30, 230]
-                } else if hover {
-                    [70, 60, 40, 230]
-                } else {
-                    [30, 26, 18, 200]
-                };
-                batch.push_rect(&white, e.rect, c);
-                batch.push_rect(
-                    &white,
-                    [e.rect[0], e.rect[1], e.rect[2], 1.0],
-                    [140, 120, 90, 255],
-                );
-            }
-            let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
-            let fmt = match e {
-                Extra { wrap: true, .. } => 7,
-                _ if e.clickable() || e.center => 4,
-                _ => 3,
-            };
-            self.draw_text(device, queue, cache, batch, &e.text, e.font, r, fmt, false);
-        }
-        if let Some(r) = self.autosave_rect() {
-            let t = self.autosave_text();
-            self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
-        }
+        self.draw_extras(device, queue, cache, sets, batch, &white);
         self.above_window = batch.len();
         self.draw_pulse(device, queue, cache, batch);
         self.draw_glance(device, queue, cache, sets, batch, &white);

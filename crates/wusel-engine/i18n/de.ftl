@@ -224,8 +224,6 @@ ui-ammo = Munition: { $count ->
     [one] 1 Schuss
    *[other] { $count } Schüsse
 }
-ui-ammo-pickup-on = { $caption }: an
-ui-ammo-pickup-off = { $caption }: aus
 ui-request-ammo = Munition anfordern
 ui-foundation-cart = Fundamentkarren
 ui-manakopter = Manakopter

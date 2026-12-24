@@ -206,14 +206,6 @@ impl Ui {
     // ---- autosave line on the game settings page (38) ----
 
     /// Rectangle of the autosave line (window pixels), when page 38 is open.
-    pub(super) fn autosave_rect(&self) -> Option<[f32; 4]> {
-        if !self.is_open(38) {
-            return None;
-        }
-        let c = self.container(38)?;
-        Some([c.x as f32 + 16.0, c.y as f32 + 250.0, 180.0, 22.0])
-    }
-
     pub(super) fn autosave_text(&self) -> String {
         match crate::settings::get().autosave_minutes {
             0 => tr!("ui-autosave-off"),

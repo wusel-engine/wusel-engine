@@ -62,6 +62,10 @@ pub fn description(p: &Preset) -> String {
 
 /// The option is shown on this machine.
 pub fn offered(o: &Opt) -> bool {
+    #[cfg(test)]
+    if EVERY.get().is_some() {
+        return true;
+    }
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
@@ -117,6 +121,13 @@ struct Active {
 }
 
 /// Raised when values may have changed, see [`version`].
+#[cfg(test)]
+thread_local! {
+    /// (tests of whole pages) In this thread every option is there and has this value, or the
+    /// nearest it can have.
+    pub static EVERY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
 static VERSION: AtomicU32 = AtomicU32::new(0);
 
 /// Another number than before: options or settings may have other values, and
@@ -196,6 +207,10 @@ pub fn value(key: &str) -> i32 {
         debug_assert!(false, "unknown option {key}");
         return 0;
     };
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return o.clean(v);
+    }
     if o.scope == Scope::Global {
         return global_value(o, &crate::settings::get());
     }
@@ -450,6 +465,10 @@ pub fn has_touch_buttons() -> bool {
 }
 
 fn players_own(key: &str) -> bool {
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return v != 0;
+    }
     !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
 }
 

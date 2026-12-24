@@ -4,6 +4,7 @@
 //! in bar 54), and the Dark Tribe temple's unit orders (owner-drawn in
 //! context 15: the original has no Dark Tribe GUI).
 
+use super::plate::Look;
 use super::{Extra, Local, Ui, UiEvent, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::Id;
@@ -521,13 +522,8 @@ impl Ui {
             })
             .collect();
         cands.sort();
-        let mut none = Extra::button(
-            [x, y, w, 20.0],
-            tr!("ui-trade-none"),
-            vec![Command::SetTradeTarget { id, target: 0 }],
-        );
-        none.on = target == 0;
-        self.extras.push(none);
+        let none = Extra::button([x, y, w, 20.0], tr!("ui-trade-none"), vec![Command::SetTradeTarget { id, target: 0 }]);
+        self.extras.push(Extra { look: Look::Choice, font: 9, on: target == 0, ..none });
         y += 22.0;
         for (d, t, bt, _) in cands.into_iter().take(9) {
             let mut b = Extra::button(
@@ -535,8 +531,7 @@ impl Ui {
                 format!("{} ({d})", self.building_name(bt)),
                 vec![Command::SetTradeTarget { id, target: t }],
             );
-            b.font = 9;
-            b.on = t == target;
+            (b.look, b.font, b.on) = (Look::Choice, 9, t == target);
             self.extras.push(b);
             y += 22.0;
         }

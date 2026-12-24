@@ -3,6 +3,7 @@
 //! whoever makes only one good has the same row.
 
 use super::panels::Pend;
+use super::plate::{self, Look};
 use super::{Extra, Local, Ui};
 use wusel_game::entity::{Id, PileRole};
 use wusel_game::game::{Command, Game};
@@ -14,7 +15,7 @@ const PAGE: usize = 27;
 /// Where the row is on a page (x, y).
 const ON_PAGE: (f32, f32) = (110.0, 282.0);
 /// How wide the row is, with a button for "no target" or without.
-const WIDE: [f32; 2] = [178.0, 224.0];
+const WIDE: [f32; 2] = [166.0, 196.0];
 
 impl Ui {
     /// A new target, shown at once and sent.
@@ -103,18 +104,30 @@ impl Ui {
             at += w + 4.0;
             rect
         };
-        let buttons = [(34.0, "−5", to(-5)), (28.0, "−", to(-1)), (38.0, "", now), (28.0, "+", to(1)), (34.0, "+5", to(5))];
-        for (w, sign, amount) in buttons {
-            let rect = place(w);
-            self.extras.push(if sign.is_empty() {
+        let button = |ui: &Ui, rect: [f32; 4], look: Look, tip: &str, amount: u8| Extra {
+            look,
+            tip: Some(ui.text_by_name(tip)).filter(|t| !t.is_empty()),
+            ..Extra::local(rect, "", Local::Target { good, amount })
+        };
+        let row = [
+            Some((plate::FIVE_LESS, "GUI_JB_5LESS_TT", to(-5))),
+            Some((plate::LESS, "GUI_JB_1LESS_TT", to(-1))),
+            None,
+            Some((plate::MORE, "GUI_JB_1MOR_TT", to(1))),
+            Some((plate::FIVE_MORE, "GUI_JB_5MOR_TT", to(5))),
+        ];
+        for one in row {
+            let Some((look, tip, amount)) = one else {
                 let text = if now == 0 { tr!("ui-target-none") } else { now.to_string() };
-                Extra { center: true, font: 11, ..Extra::label(rect, text) }
-            } else {
-                Extra::local(rect, sign, Local::Target { good, amount })
-            });
+                self.extras.push(Extra { center: true, font: 11, ..Extra::label(place(46.0), text) });
+                continue;
+            };
+            let one = button(self, place(26.0), look, tip, amount);
+            self.extras.push(one);
         }
         if none && now != 0 {
-            self.extras.push(Extra::local(place(42.0), tr!("ui-target-none"), Local::Target { good, amount: 0 }));
+            let zero = button(self, place(26.0), plate::ZERO, "GUI_JB_ZERO_TT", 0);
+            self.extras.push(zero);
         }
     }
 }

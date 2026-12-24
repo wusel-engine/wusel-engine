@@ -3,6 +3,7 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
+use super::plate::{self, Look};
 use super::tables;
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
@@ -10,6 +11,10 @@ use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
 use std::collections::HashMap;
+
+/// Our own buttons on the pages of the menu begin and end where the game's golden lines do.
+const LEFT: f32 = 16.0;
+const WIDE: f32 = 176.0;
 
 /// What a count label shows.
 #[derive(Clone)]
@@ -506,8 +511,8 @@ impl Ui {
 
     /// A button for one of the pages that lie over the match.
     fn way_to_all(&mut self, c: usize, y: f32, text: String, what: Local) {
-        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, 160.0, 26.0], text, what));
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + LEFT, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, WIDE, 26.0], text, what));
         }
     }
 
@@ -543,9 +548,7 @@ impl Ui {
         if !crate::options::may_open_chains() {
             return;
         }
-        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-chains"), Local::Chains(None)));
-        }
+        self.way_to_all(c, y, tr!("ui-chains"), Local::Chains(None));
     }
 
     /// The overview below the side panel.
@@ -843,7 +846,8 @@ impl Ui {
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
                 if crate::options::may_open_chains() {
-                    self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype)))));
+                    let ask = Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype))));
+                    self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_disabled(c, k.id, !wa);
@@ -2238,7 +2242,7 @@ impl Ui {
         }
         match c {
             36 => {
-                let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y));
+                let (x, y) = (f32::from(cont.x) + LEFT, f32::from(cont.y));
                 if crate::options::may_change_pictures() {
                     // What the page was made for (size of the screen, two
                     // engines, filtering) there is nothing to choose of: what
@@ -2247,23 +2251,24 @@ impl Ui {
                         self.set_hidden(36, k.id, true);
                     }
                     // (below the ways to other pages, which end with that to the chains)
-                    let mut top = y + if crate::options::may_open_chains() { 130.0 } else { 100.0 };
+                    let mut top = y + if crate::options::may_open_chains() { 124.0 } else { 94.0 };
+                    self.extras.push(Extra { look: plate::LINE, ..Extra::label([x, top, WIDE, 5.0], "") });
+                    top += 12.0;
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
-                        let v = crate::options::value(key);
-                        let shown = match act {
-                            Local::Fine => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
-                            _ => crate::options::label(o, v),
-                        };
-                        let text = format!("{}: {shown}", tr!(&o.name_key()));
-                        self.extras.push(Extra::local([x, top, 176.0, 26.0], text, act));
+                        let (v, name) = (crate::options::value(key), tr!(&o.name_key()));
+                        let rect = [x, top, WIDE, 26.0];
+                        self.extras.push(match act {
+                            Local::Fine => Extra { look: Look::Switch, font: 7, on: v != 0, ..Extra::local(rect, name, act) },
+                            _ => Extra::local(rect, format!("{name}: {}", crate::options::label(o, v)), act),
+                        });
                         top += 30.0;
                     }
                 } else {
                     self.fill_original_graphics();
                 }
                 if crate::options::may_switch_pictures() {
-                    self.extras.push(Extra::local([x, y + 32.0, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
+                    self.way_to_all(36, 32.0, tr!("ui-other-pictures"), Local::SwitchLook);
                 }
                 self.settings_button(36, 62.0);
                 self.chains_button(36, 92.0);
@@ -2304,6 +2309,7 @@ impl Ui {
                 }
             }
             38 => {
+                self.way_to_all(38, 250.0, self.autosave_text(), Local::Autosave);
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
                     self.set_pressed(38, k.id, self.ext_tips);
                 }
