@@ -510,7 +510,9 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
                 Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
                 _ => None,
             });
-            (Sign::Gear, first.or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
+            // a page of its own that begins here is not found behind another word
+            let page = o.first().filter(|e| first.is_none() || matches!(e.value, Value::Press(_))).map(|e| e.name.to_string());
+            (Sign::Gear, page.into_iter().chain(first).collect::<Vec<_>>().join(", "))
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),
         Body::Items(l) => {
