@@ -72,9 +72,11 @@ These are plain links: nobody pays us for them.
   people and computer players as your computer and your line can take. Repeat any
   map side by side when you start a match: a map for 4 becomes one for 16 with
   2 × 2, or it grows by itself while people join.
-- **A map editor for all five games**: paint the land, plant, place players, let
-  it check whether the map is fair, and try it at once. Settlers I never had one:
-  open one of its numbered worlds and change it, or draw your own.
+- **A map editor for all five games**: click on a place to see and change what is
+  there, or take a tool: paint the land, plant, place players, build towns that
+  follow the rules of a match. It checks whether the map is fair, and you can try
+  it at once. Settlers I never had one: open one of its numbered worlds and
+  change it, or draw your own.
 - **A map generator** with many settings for all five games. Draw a rough
   sketch of land, water and mountains, set a flag where every player begins,
   and it makes a natural looking map of it.
