@@ -336,14 +336,15 @@ impl Game {
         own.count() as u32
     }
 
-    /// How strong the army of a guest is for the evaluation by the computer players: they know
-    /// that of everybody else, too. The match tells it after every tick and after loading.
-    pub fn set_guest_army(&mut self, player: u8, fighters: i32) {
+    /// How many soldiers a guest has and how strong they are together, for the evaluation by the
+    /// computer players: they know that of everybody else, too. The match tells it after every tick
+    /// and after loading.
+    pub fn set_guest_army(&mut self, player: u8, soldiers: i32, fighters: i32) {
         let index = usize::from(player) - 1;
         if self.is_guest(player) {
             let armies = &mut self.ai.guest_armies;
-            armies.resize(armies.len().max(index + 1), 0);
-            armies[index] = fighters;
+            armies.resize(armies.len().max(index + 1), (0, 0));
+            armies[index] = (soldiers, fighters);
         }
     }
 

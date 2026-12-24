@@ -292,7 +292,7 @@ pub struct Ai {
     units: std::sync::OnceLock<std::sync::Arc<Vec<mil::UnitThere>>>,
     /// See [`Game::set_guest_army`]; index = player − 1.
     #[serde(skip)]
-    pub(crate) guest_armies: Vec<i32>,
+    pub(crate) guest_armies: Vec<(i32, i32)>,
 }
 
 impl Ai {
@@ -610,8 +610,9 @@ impl Game {
             }
         }
         // of a guest only those are here who are near an enemy
-        if let Some(&army) = self.ai.guest_armies.get(p as usize - 1) {
-            ev.fighters = ev.fighters.max(army);
+        if let Some(&(soldiers, fighters)) = self.ai.guest_armies.get(p as usize - 1) {
+            ev.units = ev.units.max(soldiers);
+            ev.fighters = ev.fighters.max(fighters);
         }
         if let Some(slot) = self.ai.eval.get_mut(p as usize - 1) {
             *slot = ev;

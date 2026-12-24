@@ -216,15 +216,17 @@ impl S3Link {
     /// How strong the players of the other game are, for the computer players: of an army only
     /// those stand in both games who are near an enemy. Not saved, so a loaded match needs it, too.
     pub(super) fn tell_armies(s3: &mut S3, s4: &mut Game) {
-        let mut of_s3 = vec![0; s3.players.len()];
+        let mut of_s3 = vec![(0, 0); s3.players.len()];
         for m in s3.movables.iter().filter(|m| m.kind.is_soldier() && !s3.is_guest(m.player)) {
-            if let Some(sum) = of_s3.get_mut(usize::from(m.player)) {
-                *sum += 2 + i32::from(m.kind.level());
+            if let Some((soldiers, fighters)) = of_s3.get_mut(usize::from(m.player)) {
+                *soldiers += 1;
+                *fighters += 2 + i32::from(m.kind.level());
             }
         }
         for player in 1..=s4.players.len() as u8 {
             if plays(s3, player) {
-                s4.set_guest_army(player, of_s3[usize::from(player) - 1]);
+                let (soldiers, fighters) = of_s3[usize::from(player) - 1];
+                s4.set_guest_army(player, soldiers, fighters);
             } else {
                 s3.set_guest_army(player - 1, s4.soldiers_of(player));
             }
