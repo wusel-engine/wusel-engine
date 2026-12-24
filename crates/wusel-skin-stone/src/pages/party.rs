@@ -113,7 +113,11 @@ impl Build<'_> {
             let (x, y) = (left + (n % cols) as f32 * (wide + GAP), top + (n / cols) as f32 * (high + 14.0));
             match p.here.get(n) {
                 Some(g) => kids.extend(moved(self.cloth(g, (wide, high)), x, y)),
-                None => kids.extend(moved(linen(&p.join, 1, (wide, high)), x, y)),
+                None => {
+                    // on two lines where one is too short
+                    let lines = if self.skin.wide(&p.join) * NAME > wide - 20.0 { 2 } else { 1 };
+                    kids.extend(moved(linen(&p.join, lines, (wide, high)), x, y));
+                }
             }
         }
         Some(kids)
@@ -268,7 +272,9 @@ fn moved(parts: Vec<(Node, Box4)>, x: f32, y: f32) -> Vec<(Node, Box4)> {
 
 /// A cloth without a colour: there is room for one more.
 fn linen(says: &str, lines: u16, (w, high): (f32, f32)) -> Vec<(Node, Box4)> {
-    let mut words = vec![label(says).lines(lines).centered()];
+    // (two lines of the usual letters need 80)
+    let role = if lines > 1 && high < 80.0 { Role::Note } else { Role::Label };
+    let mut words = vec![label(says).role(role).lines(lines).centered()];
     if high >= 50.0 + 34.0 * lines as f32 + if lines > 1 { 8.0 } else { 0.0 } {
         words.insert(0, Mark::Own("people").node(28.0));
     }
