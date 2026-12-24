@@ -450,8 +450,7 @@ fn plan(p: &People, w: f32) -> Plan {
         }
         (left, keep) = (left - w, i + 1);
     }
-    let (most, lines) = if keep > 0 { (left - NEXT - PRESS, 2) } else { ((left - NEXT - PRESS) / 0.85, 1) };
-    Plan { least: least(left), most, lines, gone: gone(&rest[keep..]), first, tight: true }
+    Plan { least: least(left), most: left - NEXT - PRESS, lines: 2, gone: gone(&rest[keep..]), first, tight: true }
 }
 
 /// The least width of a table where there is room for `w`.
@@ -602,7 +601,7 @@ mod tests {
                     assert!(all.iter().any(|t| t == whole), "{whole} at {w}: {all:?}");
                 }
                 // on two lines nothing is lost
-                if w >= 760 && all.iter().any(|t| t.starts_with("Computer")) {
+                if w >= 700 && all.iter().any(|t| t.starts_with("Computer")) {
                     assert!(all.iter().any(|t| t == long || t == "normal, cheats"), "{w}: {all:?}");
                 }
             }
