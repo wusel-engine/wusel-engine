@@ -11,7 +11,7 @@
 use crate::sheet::{Folk, Spot, Table, file_name, plate_name};
 use std::collections::HashMap;
 use wusel_ui::{
-    draw::{Cmd, Color, List, Pic, State, Tile, WHITE, faded},
+    draw::{Cmd, Color, List, Pic, State, WHITE, faded},
     geom::{Rect, Sides},
     node::id,
 };
@@ -87,6 +87,9 @@ pub struct Chisel {
     files: HashMap<Pic, Pic>,
     /// Frames of plates and how large their pictures are.
     plates: HashMap<Pic, (f32, f32)>,
+    /// The full part of a slider, and what a switch gets instead: painted
+    /// stone with its edges.
+    level: (Pic, (Pic, Sides)),
     signs: Vec<Pic>,
     frames: [Pic; 4],
     scale: f32,
@@ -102,7 +105,7 @@ pub fn mark(what: &str) -> Pic {
 
 /// The names of all of them: the toolkit has to know that they are there.
 pub fn marks() -> Vec<String> {
-    let mut all: Vec<String> = ["lintel", "foot", "hall", "walk", "work", "chief", "back", "flag"].map(|n| format!("v:{n}")).to_vec();
+    let mut all: Vec<String> = ["lintel", "foot", "hall", "walk", "work", "chief", "rest", "flag"].map(|n| format!("v:{n}")).to_vec();
     all.extend(BAYS.map(|n| format!("v:bay.{n}")));
     for n in HEADS {
         all.extend([format!("v:medal.{n}"), format!("v:medal.{n}.lit")]);
@@ -142,7 +145,7 @@ impl Chisel {
         let steps = |name: &str, n: usize| (0..n).filter_map(|i| spot(&format!("{name}.{i}"))).collect::<Vec<_>>();
         let walkers: Vec<_> = WALKERS.iter().map(|(name, n)| steps(name, *n)).filter(|w| !w.is_empty()).collect();
         what.insert(mark("work"), What::Work(steps("smith", 6)));
-        for (n, s) in [("chief", spot("chief.0")), ("back", spot("back.0")), ("flag", spot("flag"))] {
+        for (n, s) in [("chief", spot("chief.0")), ("rest", spot("back.0")), ("flag", spot("flag"))] {
             what.extend(s.map(|s| (mark(n), What::Still(s))));
         }
         let mut files = HashMap::new();
@@ -158,6 +161,7 @@ impl Chisel {
             what,
             files,
             plates,
+            level: (id("stone:level"), (id("stone:tab.hot"), Sides::all(18.0 * table.scale + spot("tab.hot").map_or(0.0, |s| s.out)))),
             signs: crate::sheet::marks().map(|m| id(&format!("mark:{}", m.0))).collect(),
             frames: ["stone:cool", "stone:hot", "stone:kept", "stone:down"].map(id),
             scale: table.scale,
@@ -233,11 +237,11 @@ impl Chisel {
                 out.picture(pic, at.shift(0.0, by), 0.0, c);
                 out.cmds.push(Cmd::Picture { pic, at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius: 0.0, tint });
             }
-            // a small one is cut out of the stone, not pressed together
-            Cmd::Nine { pic, at, edge, scale, tint, tile } if self.plates.contains_key(&pic) => {
-                let (w, h) = self.plates[&pic];
-                let tile = Tile { x: at.w < 0.8 * w * scale, y: at.h < 0.8 * h * scale, from: (0.0, 0.0), ..tile };
-                out.cmds.push(Cmd::Nine { pic, at, edge, scale, tint, tile });
+            Cmd::Nine { pic, at, edge, scale, tint, .. } if self.plates.contains_key(&pic) => {
+                // a switch that is on is as high as a stone, the bar of a slider is not
+                let (pic, edge) = if pic == self.level.0 && at.h > 40.0 * scale { self.level.1 } else { (pic, edge) };
+                let (across, down) = cuts(at, edge, self.plates[&pic], scale);
+                each(&across, &down, |r, part, t| out.cmds.push(Cmd::Picture { pic, at: r, part, radius: 0.0, tint: faded(tint, t) }));
             }
             c => out.cmds.push(c),
         }
@@ -331,53 +335,61 @@ impl Chisel {
         let right = left + wide;
         // the picture is 1920 x 1080 units
         let of = |x: (f32, f32), y: (f32, f32)| s.part((x.0 / 1920.0, x.1 / 1920.0), (y.0 / 1080.0, y.1 / 1080.0));
-        let mut put = |x: (f32, f32), y: (f32, f32), from_x: (f32, f32), from_y: (f32, f32)| {
+        let put = |out: &mut List, x: (f32, f32), y: (f32, f32), from_x: (f32, f32), from_y: (f32, f32), tint: Color| {
             if x.1 - x.0 > 0.5 && y.1 - y.0 > 0.5 {
                 let (x0, x1, y0, y1) = (x.0.round(), x.1.round(), y.0.round(), y.1.round());
-                show(out, loads, &s, Rect::new(x0, y0, x1 - x0, y1 - y0), of(from_x, from_y), WHITE);
+                show(out, loads, &s, Rect::new(x0, y0, x1 - x0, y1 - y0), of(from_x, from_y), tint);
             }
         };
-        // two halves that meet in the middle, so that both ends are ends
+        // two halves, so that both ends are ends; in the middle one goes over into the other
         let half = (wide / 2.0 / k).min(960.0);
-        let halves = [((left, left + wide / 2.0), (0.0, half)), ((left + wide / 2.0, right), (1920.0 - half, 1920.0))];
+        let middle = left + wide / 2.0;
+        let halves = [((left, middle), (0.0, half)), ((middle, right), (1920.0 - half, 1920.0))];
+        let over = if half < 959.0 { 90.0f32.min(960.0 - half) } else { 0.0 };
+        let band = |out: &mut List, y: (f32, f32), from_y: (f32, f32), tint: Color| {
+            for (x, from) in halves {
+                put(out, x, y, from, from_y, tint);
+            }
+            let steps = if over > 8.0 { 8 } else { 0 };
+            for n in 0..steps {
+                let (a, b) = (over * n as f32 / steps as f32, over * (n + 1) as f32 / steps as f32);
+                put(out, (middle + a * k, middle + b * k), y, (half + a, half + b), from_y, faded(tint, 1.0 - (n + 1) as f32 / (steps + 1) as f32));
+            }
+        };
         if let Some(lintel) = lintel {
             let column = column_of(all.w / k);
             let base = foot.map_or(all.bottom() + 40.0 * k, |f| f.y + 14.0 * k);
             // plaster, with the shadow of the lintel on it
             let edge = lintel.bottom();
-            for (x, from) in halves {
-                put(x, (edge - 20.0 * k, edge + 40.0 * k), from, (204.0, 264.0));
-                put(x, (edge + 40.0 * k, base), from, (264.0, 950.0));
-            }
+            band(out, (edge - 20.0 * k, edge + 40.0 * k), (204.0, 264.0), PLASTER);
+            band(out, (edge + 40.0 * k, base), (264.0, 950.0), PLASTER);
             let c = 84.0 * k * column;
             let (cap, foot_h) = (76.0 * k * column, 56.0 * k * column);
             for (x, from) in [((left, left + c), (0.0, 84.0)), ((right - c, right), (1836.0, 1920.0))] {
-                put(x, (edge - 10.0 * k * column, edge + cap), from, (212.0, 298.0));
-                put(x, (edge + cap, base - foot_h), from, (298.0, 908.0));
-                put(x, (base - foot_h, base), from, (908.0, 964.0));
+                put(out, x, (edge - 10.0 * k * column, edge + cap), from, (212.0, 298.0), WHITE);
+                put(out, x, (edge + cap, base - foot_h), from, (298.0, 908.0), WHITE);
+                put(out, x, (base - foot_h, base), from, (908.0, 964.0), WHITE);
             }
             // rather without its upper edge than pressed
             let above = ((lintel.y - all.y) / k).min(62.0);
-            for (x, from) in halves {
-                put(x, (lintel.y, lintel.bottom()), from, (98.0, 224.0));
-                if above > 4.0 {
-                    put(x, (lintel.y - above * k, lintel.y), from, (98.0 - above, 98.0));
-                }
+            band(out, (lintel.y, lintel.bottom()), (98.0, 224.0), WHITE);
+            if above > 4.0 {
+                band(out, (lintel.y - above * k, lintel.y), (98.0 - above, 98.0), WHITE);
             }
         }
         if let Some(f) = foot {
-            for (x, from) in halves {
-                put(x, (f.y, f.bottom()), from, (956.0, 1080.0));
-            }
+            band(out, (f.y, f.bottom()), (956.0, 1080.0), WHITE);
             if left > all.x + 1.0 {
                 let more = ((left - all.x) / k).min(1900.0);
-                put((all.x, left), (f.y, f.bottom()), (1920.0 - more, 1920.0), (956.0, 1080.0));
-                put((right, all.right()), (f.y, f.bottom()), (0.0, more), (956.0, 1080.0));
+                put(out, (all.x, left), (f.y, f.bottom()), (1920.0 - more, 1920.0), (956.0, 1080.0), WHITE);
+                put(out, (right, all.right()), (f.y, f.bottom()), (0.0, more), (956.0, 1080.0), WHITE);
             }
         }
     }
 }
 
+/// The painted wall is a little darker than the marble in front of it.
+const PLASTER: Color = [226, 218, 214, 255];
 /// The widest a building gets, in units.
 pub const WALL_WIDE: f32 = 2000.0;
 /// How thick columns are in a window of this many units.
@@ -413,19 +425,65 @@ fn nine(out: &mut List, loads: &Loads, s: &Spot, at: Rect, edge: [f32; 4], px: f
         return show(out, loads, s, grown, s.part((0.0, 1.0), (0.0, 1.0)), tint);
     }
     let e = Sides { left: edge[0] + s.out, top: edge[1] + s.out, right: edge[2] + s.out, bottom: edge[3] + s.out };
+    let (across, down) = cuts(grown, e, (w, h), px);
+    each(&across, &down, |r, part, t| show(out, loads, s, r, s.part((part.x, part.right()), (part.y, part.bottom())), faded(tint, t)));
+}
+
+/// A piece of a frame in one direction: from where to where on the screen,
+/// which part of the picture (0 to 1), and how far it is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cut {
+    at: (f32, f32),
+    of: (f32, f32),
+    t: f32,
+}
+
+/// Steps in which one piece of stone goes over into the next.
+const JOINT: usize = 7;
+
+/// A frame in one direction: its two ends, and between them the middle. A
+/// small one is cut out of the stone and not pressed together; so that no
+/// joint shows, the last bit before its end goes over into what belongs there.
+fn cut((from, to): (f32, f32), (first, last): (f32, f32), size: f32, k: f32) -> Vec<Cut> {
+    let (a, b) = ((from + first * k).round(), (to - last * k).round());
+    let (u, v) = (first / size, 1.0 - last / size);
+    let (room, whole) = (b - a, (size - first - last) * k);
+    let cut = room < 0.8 * whole;
+    let mut out = vec![Cut { at: (from, a), of: (0.0, u), t: 1.0 }, Cut { at: (b, to), of: (v, 1.0), t: 1.0 }];
+    if room < 0.5 {
+        return out;
+    }
+    out.push(Cut { at: (a, b), of: (u, if cut { u + room / k / size } else { v }), t: 1.0 });
+    let over = (90.0 * k).min(room * 0.7);
+    if cut && over >= JOINT as f32 {
+        let x = |n: usize| (b - over + over * n as f32 / JOINT as f32).round();
+        let of = |x: f32| v - (b - x) / k / size;
+        out.extend((0..JOINT).map(|n| Cut { at: (x(n), x(n + 1)), of: (of(x(n)), of(x(n + 1))), t: (n + 1) as f32 / (JOINT + 1) as f32 }));
+    }
+    out
+}
+
+/// Both directions. `edge` in pixels of the picture, which is so large; `px`:
+/// how large one of them is drawn.
+fn cuts(at: Rect, edge: Sides, (w, h): (f32, f32), px: f32) -> (Vec<Cut>, Vec<Cut>) {
     // never wider than what it frames
-    let k = px.min(grown.w / (e.left + e.right)).min(grown.h / (e.top + e.bottom));
-    let xs = [grown.x, (grown.x + e.left * k).round(), (grown.right() - e.right * k).round(), grown.right()];
-    let ys = [grown.y, (grown.y + e.top * k).round(), (grown.bottom() - e.bottom * k).round(), grown.bottom()];
-    // a small plate is cut out of the stone, not pressed together
-    let middle = |from: f32, to: f32, room: f32, size: f32| (from / size, to.min(from + room / k.max(0.01)) / size);
-    let us = [(0.0, e.left / w), middle(e.left, w - e.right, xs[2] - xs[1], w), (1.0 - e.right / w, 1.0)];
-    let vs = [(0.0, e.top / h), middle(e.top, h - e.bottom, ys[2] - ys[1], h), (1.0 - e.bottom / h, 1.0)];
-    for j in 0..3 {
-        for i in 0..3 {
-            let r = Rect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
-            if !r.is_empty() {
-                show(out, loads, s, r, s.part(us[i], vs[j]), tint);
+    let k = px.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
+    (cut((at.x, at.right()), (edge.left, edge.right), w, k), cut((at.y, at.bottom()), (edge.top, edge.bottom), h, k))
+}
+
+/// All pieces of such a frame, those that go over into others last.
+fn each(across: &[Cut], down: &[Cut], mut put: impl FnMut(Rect, Rect, f32)) {
+    for whole in [true, false] {
+        for y in down {
+            for x in across {
+                let one = |c: &Cut| c.t >= 1.0;
+                if (one(x) && one(y)) != whole || !(one(x) || one(y)) {
+                    continue;
+                }
+                let r = Rect::new(x.at.0, y.at.0, x.at.1 - x.at.0, y.at.1 - y.at.0);
+                if !r.is_empty() {
+                    put(r, Rect::new(x.of.0, y.of.0, x.of.1 - x.of.0, y.of.1 - y.of.0), x.t.min(y.t));
+                }
             }
         }
     }
@@ -465,20 +523,41 @@ mod tests {
     use crate::sheet::FOLKS;
 
     fn plate(name: &str, at: Rect) -> Cmd {
-        Cmd::Nine { pic: id(name), at, edge: Sides::default(), scale: 0.75, tint: WHITE, tile: Tile::default() }
+        Cmd::Nine { pic: id(name), at, edge: Sides::all(40.0), scale: 0.75, tint: WHITE, tile: Default::default() }
+    }
+
+    /// How many pixels of the picture lie on one of the screen, at most.
+    fn pressed(c: &Chisel, name: &str, at: Rect) -> (f32, usize) {
+        let mut l = List { cmds: vec![plate(name, at)], ..Default::default() };
+        c.pass(&mut l, 0.0, false);
+        let w = c.plates[&id(name)].0;
+        let of = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, part, .. } = c { Some(part.w * w * 0.75 / at.w) } else { None });
+        (of.fold(0.0, f32::max), l.cmds.len())
     }
 
     #[test]
-    fn small_plates_are_cut_and_large_ones_are_stretched() {
+    fn small_plates_are_cut_and_not_pressed() {
         for f in &FOLKS {
             let c = Chisel::new(f, &Table::read(f));
             for name in ["stone:stone.1", "stone:stone.2", "stone:stone.3", "stone:main", "stone:row.hot"] {
-                let mut l = List::default();
-                l.cmds = vec![plate(name, Rect::new(0.0, 0.0, 120.0, 90.0)), plate(name, Rect::new(0.0, 0.0, 900.0, 300.0))];
-                c.pass(&mut l, 0.0, false);
-                let cut: Vec<bool> = l.cmds.iter().map(|c| matches!(c, Cmd::Nine { tile, .. } if tile.x)).collect();
-                assert_eq!(cut, [true, false], "{} {name}", f.name);
+                for w in [90.0, 121.0, 260.0, 555.0, 1500.0] {
+                    let (most, pieces) = pressed(&c, name, Rect::new(3.0, 5.0, w, 90.0));
+                    assert!(most < 1.3, "{} {name} {w}: {most}", f.name);
+                    assert!((9..120).contains(&pieces), "{} {name} {w}: {pieces}", f.name);
+                }
             }
+        }
+    }
+
+    #[test]
+    fn a_frame_has_no_gaps() {
+        for to in [60.0, 100.0, 333.0, 2000.0] {
+            let all = cut((10.0, to), (30.0, 20.0), 640.0, if to < 90.0 { 0.9 } else { 1.0 });
+            let mut whole: Vec<_> = all.iter().filter(|c| c.t >= 1.0).map(|c| c.at).collect();
+            whole.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!((whole[0].0, whole[whole.len() - 1].1), (10.0, to));
+            assert!(whole.windows(2).all(|w| w[0].1 == w[1].0), "{whole:?}");
+            assert!(all.iter().all(|c| c.of.0 >= -0.001 && c.of.1 <= 1.001), "{all:?}");
         }
     }
 

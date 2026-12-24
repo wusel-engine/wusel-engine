@@ -42,6 +42,8 @@ impl Build<'_> {
         let body_h = self.body_h(foot_h);
         let side = if map.is_none() { (self.inner() * 0.3).min(540.0) } else { (self.inner() * 0.32).clamp(400.0, 600.0) };
         let mut spare = body_h;
+        // below the places, if there are only a few
+        let mut rules = None;
         if let Some(Part { body: Body::Items(l), .. }) = map {
             left.extend(l.items.iter().map(|i| self.map_card(i)));
             spare -= 270.0;
@@ -75,6 +77,7 @@ impl Build<'_> {
                 Body::Search { .. } if !low => talk.extend(search(&p.body).map(|n| Node { key: None, ..n })),
                 Body::Options(o) if spare > 330.0 => {
                     spare -= 300.0;
+                    rules = Some(left.len());
                     left.push(self.whole_entries(p.slot, o).tall());
                 }
                 Body::Options(_) if spare > high + 40.0 => {
@@ -120,6 +123,8 @@ impl Build<'_> {
         let free = here.iter().filter(|p| Seated::of(p, &table.columns).is_none());
         let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 60.0).fold(0.0, f32::max);
         let size = SeatSize { lines: most(cols).clamp(1, 3), strips, least };
+        let taken = here.len().div_ceil(cols) as f32 * (self.seat_h(size) + 4.0) + 14.0;
+        let below = rules.filter(|_| afar.is_empty() && body_h - taken > 330.0).map(|n| left.remove(n));
         let cards = here.iter().map(|p| self.seat(p, &table.columns, size)).collect();
         let mut inside = vec![grid(270.0, cols, cards).gap(4.0)];
         if !afar.is_empty() {
@@ -129,8 +134,14 @@ impl Build<'_> {
         }
         let mut inside = column(inside).gap(4.0);
         inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
-        let mut body = vec![scroll(table.id, inside).width(Len::Fill(1.0)).tall()];
+        let seats = scroll(table.id, inside).width(Len::Fill(1.0));
+        let mut body = vec![match below {
+            Some(rules) => column(vec![seats.height(Len::Units(taken)), rules]).gap(8.0).width(Len::Fill(1.0)).tall(),
+            None => seats.tall(),
+        }];
         if !left.is_empty() {
+            // (a map alone is not higher than it is wide)
+            let left = if left.len() == 1 && map.is_some() { left.into_iter().map(|n| n.most(0.0, side * 1.12)).collect() } else { left };
             body.insert(0, column(left).gap(8.0).width(Len::Units(side)).tall());
         }
         let body = row(body).align(Align::Stretch, Align::Start).gap(20.0).fill();
@@ -195,12 +206,21 @@ impl Build<'_> {
         column(kids).gap(2.0).plate(Plate::Card).wide()
     }
 
+    fn seat_h(&self, size: SeatSize) -> f32 {
+        let line_h = 64.0f32.max(self.finger);
+        (self.cloth_h(size) + size.strips as f32 * (line_h + 2.0) + 40.0).max(size.least)
+    }
+
+    fn cloth_h(&self, size: SeatSize) -> f32 {
+        (size.lines as f32 * 36.0 + 26.0).max(64.0f32.max(self.finger)) + 62.0
+    }
+
     /// One place of a match as a plate with a cloth in the colour of whoever
     /// has it.
     fn seat(&self, p: &Person, columns: &[Column], size: SeatSize) -> Node {
         let line_h = 64.0f32.max(self.finger);
-        let cloth_h = (size.lines as f32 * 36.0 + 26.0).max(line_h) + 62.0;
-        let high = Len::Units((cloth_h + size.strips as f32 * (line_h + 2.0) + 40.0).max(size.least));
+        let cloth_h = self.cloth_h(size);
+        let high = Len::Units(self.seat_h(size));
         let Some(s) = Seated::of(p, columns) else {
             // nobody yet, or somebody who only watches
             let free = !p.cells.iter().any(|c| matches!(c, Cell::Name(_)));
@@ -221,7 +241,7 @@ impl Build<'_> {
         let tone = if s.taken { Tone::Is(ink) } else { Tone::Ink };
         let mut mine = p.seat;
         let mut begins = |n: Node| if n.press { n.begins(mine.take()) } else { n };
-        // the head of a settler and the number, right names, below them the signs
+        // the head of a settler and the number, beside it the name, below that the signs
         let head = crate::chisel::HEADS[p.seat.unwrap_or(s.number.max(1) - 1) % crate::chisel::HEADS.len()];
         let d = (cloth_h - 24.0).min(112.0);
         let mut face = Vec::new();
@@ -233,15 +253,15 @@ impl Build<'_> {
         let mut right: Vec<Node> = Vec::new();
         match s.who {
             Some(Cell::Press { id, name, help }) => {
-                let n = press(*id, row(vec![label(name).right().lines(size.lines as u16).tone(Tone::Ink).wide()])).plate(Plate::Key).help(help);
+                let n = press(*id, row(vec![label(name).lines(size.lines as u16).tone(Tone::Ink).wide()])).plate(Plate::Key).help(help);
                 right.push(begins(n));
             }
-            Some(Cell::Name(t) | Cell::Note(t) | Cell::Number(t)) => right.push(label(t).right().lines(size.lines as u16).tone(tone)),
+            Some(Cell::Name(t) | Cell::Note(t) | Cell::Number(t)) => right.push(label(t).lines(size.lines as u16).tone(tone)),
             _ => {}
         }
         let mut signs: Vec<Node> = s.signs.iter().map(|x| if *x == Sign::Check { seal(Sign::Check, [0x3a, 0x7a, 0x28, 255]) } else { sign_of(*x).node(36.0).tone(tone) }).collect();
         signs.extend(s.states.iter().map(|t| note(t).tone(tone)));
-        right.push(row(signs).align(Align::Center, Align::End).gap(10.0));
+        right.push(row(signs).align(Align::Center, Align::Start).gap(10.0).pad(14.0, 0.0));
         let right = column(right).gap(4.0).align(Align::Stretch, Align::Center).fill();
         let mut banner = Vec::new();
         if s.taken {

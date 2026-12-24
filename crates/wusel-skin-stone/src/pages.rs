@@ -512,6 +512,7 @@ impl Build<'_> {
             over.push(at_walk(high));
         }
         let mut kids = Vec::new();
+        let mut plated = false;
         if let Some(lines) = lines.filter(|_| self.explains()) {
             let mut inside = vec![explain(lines.clamp(1, 2)).wide()];
             let hints: f32 = self.page.hints.iter().map(|(_, w)| self.text_w(w) + 80.0).sum();
@@ -520,6 +521,7 @@ impl Build<'_> {
             }
             let plate = row(inside).gap(20.0).plate(Plate::Bubble).least(0.0, 96.0);
             let plate = Node { pad: Sides::of(0.0, -8.0), ..plate };
+            plated = true;
             let wide = if buttons.is_empty() { plate.width(Len::Fill(1.0)).most(1180.0, 0.0) } else { plate.wide() };
             kids.push(wide);
         }
@@ -528,8 +530,9 @@ impl Build<'_> {
             kids.push(if alone { turning(buttons).gap(10.0).align(Align::Center, Align::End).wide() } else { usual::in_a_row(buttons) });
         }
         let line = row(kids).gap(24.0).align(Align::Center, if alone { Align::End } else { Align::Center });
-        let mut line = column(vec![line.wide()]).align(Align::Stretch, Align::Center).fill();
-        line.pad = Sides { left: self.side(), right: self.side(), top: 0.0, bottom: if self.low() { 4.0 } else { 0.0 } };
+        // the plate stands on the ground, so that whoever is behind it does not go on his legs alone
+        let mut line = column(vec![line.wide()]).align(Align::Stretch, if plated { Align::End } else { Align::Center }).fill();
+        line.pad = Sides { left: self.side(), right: self.side(), top: 0.0, bottom: if plated { 10.0 } else if self.low() { 4.0 } else { 0.0 } };
         over.push(line);
         stack(over).width(Len::Fill(1.0)).height(Len::Units(high))
     }

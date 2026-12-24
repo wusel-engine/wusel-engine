@@ -77,6 +77,12 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             out_.paste(im.crop(r), (x, y))
             if name == "row":  # only its line, not the shadow of the piece above it
                 out_.paste((0, 0, 0, 0), (x, y, x + r[2] - r[0], y + (r[3] - r[1]) * 3 // 4))
+                w, h = r[2] - r[0], r[3] - r[1]
+                line = out_.crop((x, y, x + w, y + h))
+                ends = Image.new("L", (w, 1))
+                ends.putdata([min(255, max(0, min(i - 6, w - 7 - i) * 9)) for i in range(w)])
+                line.putalpha(ImageChops.multiply(line.getchannel("A"), ends.resize((w, h))))
+                out_.paste(line, (x, y))
         save(soft(out_), f"{tribe}-{to}", quality)
     return k
 

@@ -26,9 +26,6 @@ impl Plan {
     }
 }
 
-/// On the drawing: the pictures of gate and hall.
-const GATE: Box4 = (18.0, 18.0, 636.0, 792.0);
-const HALL: Box4 = (606.0, 214.0, 1920.0, 772.0);
 /// The roof somebody can stand on, and where the courses begin.
 const ROOF: f32 = 234.0;
 const BASE: f32 = 766.0;
@@ -128,7 +125,7 @@ impl Build<'_> {
                 return None;
             }
         };
-        let ((courses, high), left, wide) = fit;
+        let ((courses, high, joints), left, wide) = fit;
         // what is left: land above, then a higher plinth
         let mut spare = left - high;
         let sky = (spare * 0.72).min(170.0);
@@ -143,7 +140,10 @@ impl Build<'_> {
         // the stones
         let top = g.y + BASE * s;
         kids.push(at(courses, ((w - wide) / 2.0, top, wide, high), all));
-        kids.extend(self.grass(&[(top + high + 3.0, 7)], ((w - wide) / 2.0, wide), all));
+        // grass where two of them meet, not before their names
+        for (n, x) in joints.into_iter().enumerate() {
+            kids.push(at(piece(&format!("tuft.{}", n % 4)), ((w - wide) / 2.0 + x - 38.0, top + high - 33.0, 76.0, 36.0), all));
+        }
         let line = g.of(640.0, 0.0, 1890.0, ROOF);
         kids.extend(self.roof(p, (line.0, 0.0, line.2, line.1 + line.3), s, all));
         // the plinth
@@ -159,18 +159,24 @@ impl Build<'_> {
         Some(stack(kids).fill().plate(Plate::Page).bleed())
     }
 
+    /// Where a picture lies on the drawing, from corner to corner.
+    fn drawn(&self, name: &str) -> Box4 {
+        self.skin.table.places.get(&format!("{name}.at")).map_or((0.0, 0.0, 1.0, 1.0), |r| (r.x, r.y, r.right(), r.bottom()))
+    }
+
     /// Gate and hall. `plates`: the names below the reliefs as large plates
     /// of this height, for a hall that ends below its reliefs.
     fn building(&self, p: &Parts, g: Plan, hall: Plan, all: (f32, f32), plates: Option<f32>) -> Vec<Node> {
         let mut kids = Vec::new();
-        let end = if plates.is_some() { 652.0 } else { HALL.3 };
-        kids.push(at(piece("hall"), hall.of(HALL.0, HALL.1, HALL.2, end), all));
+        let (x0, y0, x1, y1) = self.drawn("hall");
+        kids.push(at(piece("hall"), hall.of(x0, y0, x1, if plates.is_some() { 652.0 } else { y1 }), all));
         // the saved match, seen through the arch
         if let Some(pic) = p.gate.pic {
             kids.push(at(picture(pic, 1.0, 1.0).fill(), g.of(156.0, 252.0, 516.0, 662.0), all));
         }
         let name = format!("{}.gate", self.skin.folk.name);
-        kids.push(at(picture(&*name, 1.0, 1.0).fill(), g.of(GATE.0, GATE.1, GATE.2, GATE.3), all));
+        let (x0, y0, x1, y1) = self.drawn("gate");
+        kids.push(at(picture(&*name, 1.0, 1.0).fill(), g.of(x0, y0, x1, y1), all));
         let title = title(&self.page.title).centered();
         kids.push(at(column(vec![title]).look("gold").align(Align::Stretch, Align::Center), g.of(112.0, 86.0, 560.0, 162.0), all));
         // the gate itself: arch and plate are one thing
@@ -205,9 +211,9 @@ impl Build<'_> {
         kids
     }
 
-    /// The stones below the building, in this room; and how high they are.
-    /// Nothing if that cannot be.
-    fn courses(&self, p: &Parts, wide: f32, most: f32) -> Option<(Node, f32)> {
+    /// The stones below the building, in this room; how high they are, and
+    /// where those of the lowest course meet. Nothing if that cannot be.
+    fn courses(&self, p: &Parts, wide: f32, most: f32) -> Option<(Node, f32, Vec<f32>)> {
         let floor = 66.0f32.max(self.finger);
         let mut few: Vec<Stone> = p.few.iter().map(|i| Stone::of(i, SMALL)).collect();
         let big: Vec<Stone> = p.big.iter().map(|i| Stone::of(i, LARGE)).collect();
@@ -243,6 +249,11 @@ impl Build<'_> {
             let share = spare / (found.len() as f32 + 1.4);
             let mut y = 0.0;
             let mut lines = Vec::new();
+            let mut joints = vec![24.0];
+            for x in found.last()?.iter().map(|(_, w)| w + JOINT) {
+                joints.push(joints[joints.len() - 1] + x);
+            }
+            joints.pop();
             for (n, c) in found.into_iter().enumerate() {
                 let high = least[n] + share * if n == 0 { 2.4 } else { 1.0 };
                 let size = if n == 0 { Role::Head } else { Role::Label };
@@ -250,7 +261,7 @@ impl Build<'_> {
                 lines.push(row(kids).gap(JOINT));
                 y += high + if n > 0 { JOINT } else { 0.0 };
             }
-            return Some((column(lines).gap(JOINT), y));
+            return Some((column(lines).gap(JOINT), y, joints));
         }
         None
     }
@@ -274,10 +285,19 @@ impl Build<'_> {
         let need = |two: bool| -> Vec<f32> { stones.iter().map(|s| self.needs(s, two)).collect() };
         let one = need(false);
         let sum: f32 = one.iter().sum();
-        let least = if sum <= room { one } else { need(true) };
-        let sum: f32 = least.iter().sum();
+        let mut least = if sum <= room { one.clone() } else { need(true) };
+        let mut sum: f32 = least.iter().sum();
         if sum > room {
             return None;
+        }
+        // as many as possible keep their name on one line
+        let mut two: Vec<usize> = (0..least.len()).collect();
+        two.sort_by(|a, b| (one[*a] - least[*a]).total_cmp(&(one[*b] - least[*b])));
+        for n in two {
+            if sum + one[n] - least[n] <= room {
+                sum += one[n] - least[n];
+                least[n] = one[n];
+            }
         }
         // no two of them alike, as masons find them
         const UNEVEN: [f32; 5] = [1.35, 0.8, 1.2, 0.7, 1.0];
@@ -310,19 +330,6 @@ impl Build<'_> {
         n.help(help_of(i))
     }
 
-    /// Tufts along these lines, each with so many.
-    fn grass(&self, lines: &[(f32, usize)], (x, w): (f32, f32), all: (f32, f32)) -> Vec<Node> {
-        let mut kids = Vec::new();
-        for (y, many) in lines {
-            for n in 0..*many {
-                // somewhere, but always there
-                let t = (n as f32 + 0.5 + 0.36 * ((n * 7 + 3) as f32 * 1.7).sin()) / *many as f32;
-                kids.push(at(piece(&format!("tuft.{}", n % 4)), (x + w * t - 38.0, y - 36.0, 76.0, 36.0), all));
-            }
-        }
-        kids
-    }
-
     // ---- on the roof ----
 
     /// Who is there, at the right; the news on the crane beside them.
@@ -342,7 +349,7 @@ impl Build<'_> {
         let Some(i) = p.news else {
             // nothing new: somebody is on the way all the same
             if left > 380.0 {
-                kids.push(at(piece("back"), (x + left * 0.5, foot - man.1, man.0, man.1), all));
+                kids.push(at(piece("rest"), (x + left * 0.5, foot - man.1, man.0, man.1), all));
                 kids.push(at(piece("work"), (x + left * 0.16, foot - man.1, man.0, man.1), all));
             }
             return kids;
@@ -434,6 +441,13 @@ impl Build<'_> {
         let area = (hall_x + 16.0, 0.0, row_w - 20.0, roof);
         kids.extend(self.phone_roof(p, area, all));
         kids.push(at(at_walk(foot + 12.0), (0.0, h - foot - 12.0, w, foot + 12.0), all));
+        // what it does stands in the plinth, not over the building
+        if self.page.parts.iter().any(|p| matches!(p.body, Body::Explain(_))) {
+            let wide = (w * 0.5).clamp(620.0, 900.0);
+            let mut plate = row(vec![explain(1).wide()]).plate(Plate::Bubble).align(Align::Center, Align::Center);
+            plate.pad = Sides::of(0.0, -14.0);
+            kids.push(at(plate, ((w - wide) / 2.0, h - foot + 7.0, wide, foot - 11.0), all));
+        }
         Some(stack(kids).fill().plate(Plate::Page).bleed())
     }
 
@@ -463,7 +477,7 @@ impl Build<'_> {
             }
         } else if left > 300.0 {
             kids.push(at(piece("work"), (x + left * 0.3, y + h + 6.0 - man.1, man.0, man.1), all));
-            kids.push(at(piece("back"), (x + left * 0.6, y + h + 6.0 - man.1, man.0, man.1), all));
+            kids.push(at(piece("rest"), (x + left * 0.6, y + h + 6.0 - man.1, man.0, man.1), all));
         }
         kids
     }
