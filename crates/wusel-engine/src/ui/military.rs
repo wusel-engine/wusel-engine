@@ -49,6 +49,7 @@ impl Ui {
         self.veh_view = 0;
         self.close_slot(3);
         self.close_slot(6);
+        self.bars.forget(45);
         self.open_container(45);
         self.units_opened = true;
     }
@@ -150,9 +151,12 @@ impl Ui {
                         m.defence
                     }
                 });
-                if let Some(l) = label_right(&cont, k) {
-                    self.set_text(45, l.id, format!("{}%", v * 100 / 256));
+                let label = label_right(&cont, k).map(|l| l.id);
+                if let Some(l) = label {
+                    self.set_text(45, l, format!("{}%", v * 100 / 256));
                 }
+                let ids: Vec<u16> = label.into_iter().chain([k.id]).collect();
+                self.explain_strength(g, self.player, 45, &ids, n.contains("OFF"));
             } else if n == "GUI_CAPTION_GAME_MANA" || n == "GUI_MANNA_AMOUNT_TT" {
                 if let Some(l) = label_right(&cont, k) {
                     // shamans (Dark Tribe) show their own mana pools

@@ -11,6 +11,11 @@ use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
 use std::collections::HashMap;
 
+/// Whoever lives there has an area to work in.
+fn works_around(g: &Game, tribe: u8, btype: u16) -> bool {
+    g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0)
+}
+
 /// What a count label shows.
 #[derive(Clone)]
 pub(super) enum Bind {
@@ -583,6 +588,39 @@ impl Ui {
         for (id, line) in lines {
             self.set_text(tables::OVERVIEW, id, line);
         }
+        self.explain_strength(g, player, tables::OVERVIEW, &[634, 637], true);
+        self.explain_strength(g, player, tables::OVERVIEW, &[635, 638], false);
+    }
+
+    /// Show with these controls how strong the soldiers are (abroad or at home), to a decimal,
+    /// and what that comes from.
+    pub(super) fn explain_strength(&mut self, g: &Game, player: u8, c: usize, ids: &[u16], abroad: bool) {
+        let percent = |of_256: i32| format!("{:.1}", f64::from(of_256) * 100.0 / 256.0);
+        let words = g.strength_parts(player).filter(|_| crate::options::on("fine_bars")).map(|parts| {
+            if !abroad {
+                return (tr!("ui-strength-home", all = percent(g.defence(player)).as_str()), tr!("ui-strength-home-parts"));
+            }
+            let [start, buildings, ornaments, sets] = parts.map(percent);
+            let mut why = tr!(
+                "ui-strength-parts",
+                start = start.as_str(),
+                buildings = buildings.as_str(),
+                ornaments = ornaments.as_str(),
+                sets = sets.as_str()
+            );
+            let all: i32 = parts.iter().sum();
+            if all > 128 {
+                why += &tr!("ui-strength-less", less = percent((all - g.offence(player)).max(0)).as_str());
+            }
+            (tr!("ui-strength-abroad", all = percent(g.offence(player)).as_str()), why)
+        });
+        let (tip, about) = words.unzip();
+        for &id in ids {
+            if let Some(k) = self.ctl(c, id) {
+                k.tip.clone_from(&tip);
+                k.about.clone_from(&about);
+            }
+        }
     }
 
     /// Settler statistics: total beds under the beds icon and, right of it,
@@ -750,6 +788,8 @@ impl Ui {
             house::MILITARY | house::CASTLE => 16,
             house::SMALLTEMPLE => 20,
             house::GATHER | house::MINE | house::FARM => 18,
+            // (the forester; the healer has it only as long as it is a building site)
+            _ if btype != wusel_game::ids::building::HEALERHUT && works_around(g, tribe, btype) => 18,
             house::WORKUP | house::PRODUCTION | house::WORKSHOP | house::ANIMALRANCH => 19,
             _ => 15,
         }
@@ -831,7 +871,7 @@ impl Ui {
             accept: b.accept,
         };
         let name = self.building_name(b.btype);
-        let wa = info.as_ref().is_some_and(|i| i.working_area_radius > 0) || c == 22;
+        let wa = works_around(g, e.tribe, b.btype) || c == 22;
         // file y of the input/output separator (178×16 image)
         let sep = cont
             .controls
@@ -854,7 +894,7 @@ impl Ui {
                     self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype)))));
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-                self.set_disabled(c, k.id, !wa);
+                self.set_hidden(c, k.id, !wa);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
             } else if n.contains("SDBAR")
                 || n.contains("SBAR")

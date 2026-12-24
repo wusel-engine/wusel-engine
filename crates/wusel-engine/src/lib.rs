@@ -2935,6 +2935,14 @@ pub fn run() -> Result<()> {
                         scene.ui_frame();
                         continue;
                     }
+                    if let Some((x, y)) = item.strip_prefix('h').and_then(|at| at.split_once(',')) {
+                        // "hX,Y": the pointer rests there
+                        let (x, y) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                        scene.cursor = (x, y);
+                        scene.ui.mouse_move(x, y);
+                        scene.ui.label.at_once();
+                        continue;
+                    }
                     if let Some(n) = item.strip_prefix('g').and_then(|n| n.parse().ok()) {
                         // "gN": the selected become group N
                         scene.press_group(n, true);

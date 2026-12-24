@@ -296,6 +296,8 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     local("message_kinds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // the panel's bars glide and show parts of a pixel; the strength says what it is made of
+    local("fine_bars", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("button_hints", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),

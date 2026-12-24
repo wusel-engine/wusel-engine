@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod bars;
 mod dark;
 pub mod glance;
 pub mod guise;
@@ -329,6 +330,7 @@ pub struct Ui {
     pages: HashMap<usize, usize>,
     /// Whether to load a savegame, while that is asked.
     asked: Option<Asked>,
+    bars: bars::Bars,
     sel: Sel,
     /// An economic contest: its goods have a page.
     economy: bool,
@@ -557,6 +559,7 @@ impl Ui {
             bar: 3,
             pages: HashMap::new(),
             asked: None,
+            bars: Default::default(),
             sel: Sel::default(),
             economy: false,
             view_center: None,
@@ -794,6 +797,7 @@ impl Ui {
         if self.is_open(i) {
             return;
         }
+        self.bars.forget(i);
         let dat = &self.dat;
         self.open.retain(|d| {
             dat.containers[d.container]
@@ -893,6 +897,7 @@ impl Ui {
 
     /// Show the context panel of a building (filled by `update`).
     pub fn show_building(&mut self, id: Id) {
+        self.bars = Default::default();
         self.context = Context::Building { id };
         self.work_area = None;
         self.close_slot(3);
@@ -1429,7 +1434,10 @@ impl Ui {
                     let (w, h) = (k.width as f32, k.height as f32);
                     let pct = (v * 100.0).round().clamp(0.0, 100.0);
                     let ih = (h - 2.0).max(0.0);
-                    let n = (pct * (ih * 0.01) + 0.5).trunc().min(ih);
+                    let fine = crate::options::on("fine_bars").then(|| self.bars.shown((ci, k.id), pct, Instant::now()) * ih * 0.01);
+                    let n = fine.unwrap_or_else(|| (pct * (ih * 0.01) + 0.5).trunc()).min(ih);
+                    // (a part of a pixel is a paler one)
+                    let (n, part) = if fine.is_some() { (n.floor(), n.fract()) } else { (n, 0.0) };
                     let iw = (w - 2.0).max(1.0) as usize;
                     let ramp = |base: [f32; 3], e: usize| -> [u8; 4] {
                         let f = if e == 0 { 1.0 } else { 1.0 + (e as f32 - 1.0) * 0.08 };
@@ -1444,6 +1452,10 @@ impl Ui {
                         }
                         if n < ih {
                             batch.push_rect(&white, [x, ky + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
+                        }
+                        if part > 0.0 {
+                            let [r, g, b, _] = ramp([10.0, 150.0, 3.0], e);
+                            batch.push_rect(&white, [x, ky + h - 2.0 - n, 1.0, 1.0], [r, g, b, (part * 255.0) as u8]);
                         }
                     }
                     let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);

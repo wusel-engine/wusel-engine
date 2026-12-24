@@ -203,6 +203,7 @@ fn shared_or_personal() {
         "drag_hides_pointer",
         "side_columns",
         "message_kinds",
+        "fine_bars",
         "pad_strategy",
         "button_hints",
         "rumble",
