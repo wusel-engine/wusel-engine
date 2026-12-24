@@ -73,7 +73,7 @@ def guests(src, out):
         im = Image.open(f"{src}-{row}.png").convert("RGBA")
         k = im.width / 2400
         for i in range(11 if row == 0 else 10):
-            x = 454.0 + i * 124.3 - 75
+            x = 200 + i * 180 - 75
             to = os.path.join(out, "stool.webp" if i == 10 else f"back{row * 10 + i}.webp")
             im.crop([round(q * k) for q in (x, 20, x + 150, 270)]).save(to, quality=86, alpha_quality=90, method=6)
             total += os.path.getsize(to)

@@ -92,7 +92,7 @@ impl Ground {
             if signed {
                 kids.insert(0, sign(g.sign, 24.0).tone(Tone::Is(GOLD)));
             }
-            self.put(row(kids).gap(6.0).align(Align::Center, Align::Start).plate(Plate::Page).pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 64.0);
+            self.put(row(kids).gap(6.0).align(Align::Center, Align::Start).look("name").pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 64.0);
             return x + w / 2.0;
         }
         let most = 2.0 * step - 12.0;
@@ -107,14 +107,14 @@ impl Ground {
         let w = (wide(&text, NAME) * NARROW + extra).min(most);
         let mut kids: Vec<Node> = before.into_iter().map(|(s, c)| sign(s, 24.0).tone(Tone::Is(c))).collect();
         kids.push(note(&text).tone(Tone::Is(CREAM)).centered().lines(1).wide());
-        self.put(row(kids).gap(6.0).plate(Plate::Page).pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 32.0);
+        self.put(row(kids).gap(6.0).look("name").pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 32.0);
     }
 }
 
 /// A small sign on a dark ground: what somebody plays with, below their
 /// banner, or how it is going at a tent.
 fn small(s: Sign, c: Color) -> Node {
-    row(vec![sign(s, 18.0).tone(Tone::Is(c))]).align(Align::Center, Align::Center).plate(Plate::Page).pad(-2.0, 0.0)
+    row(vec![sign(s, 18.0).tone(Tone::Is(c))]).align(Align::Center, Align::Center).look("name").pad(-2.0, 0.0)
 }
 
 fn state(h: &House) -> Option<(Sign, Color)> {
@@ -287,9 +287,8 @@ pub fn table(here: &[(usize, Color)], room: &Room, k: f32) -> Node {
         let name = who.map_or("stool".to_string(), |p| format!("back{}", nearest(p.1)));
         g.put(picture(&*format!("village.{name}"), w, h), x - w / 2.0, (TABLE.top - SEATED_OVER) * k, w, h);
         if let Some((_, c)) = who {
-            let [r, gr, b] = FOLK[nearest(*c)];
-            let number = label(&(s + 1).to_string()).role(Role::Note).tone(Tone::Is(ink_on([r, gr, b, 255]))).centered().lines(1);
-            g.put(number.wide(), x - 30.0, (TABLE.top + SEATED_BACK) * k - 17.0, 60.0, 34.0);
+            // the same as before their name on the board
+            g.put(disc(*c, s + 1), x - 21.0, (TABLE.top + SEATED_BACK) * k - 21.0, 42.0, 42.0);
         }
     }
     stack(g.kids).fill()

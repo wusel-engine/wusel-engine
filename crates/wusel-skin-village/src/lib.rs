@@ -215,6 +215,7 @@ impl Skin for Village {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_ui::theme::Plate;
 
     #[test]
     fn the_data_has_no_mistakes() {
@@ -228,6 +229,13 @@ mod tests {
         }
         let names = all.map(|s| s.layouts.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(" "));
         assert_eq!(names, ["phone tall wide tall wide", "phone tall wide"]);
+    }
+
+    /// Nothing lies between the boards and the picture behind them.
+    #[test]
+    fn the_rooms_are_as_bright_as_they_were_made() {
+        let t = Village::new().theme;
+        assert_eq!((t.veil[3], t.look(Plate::Page).fill[3], t.look(Plate::Page).fill2[3]), (0, 0, 0));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
 [layout desk]
 picture = village.start
+near = village.near
 size = 1920 1080
 keep = 14 8 1892 1064
 anchor = 0.5 0.5
@@ -282,9 +283,9 @@ least = 1560 860
 at = 1060 776 844 304
 
 [place free]
-at = 1330 508
+at = 1330 498
 pin = 0.5 0
-line = 1290 508 1410 508
+line = 1290 498 1410 498
 
 [place ranked]
 at = 1690 640
@@ -343,12 +344,13 @@ line = 150 946 170 946
 [place quit]
 
 [place more]
-at = 1838 280
+at = 1838 290
 pin = 0.5 0
 stand = 1740,300,63
 
 [layout phone]
 picture = village.start-phone
+near = village.near-phone
 size = 2400 1080
 keep = 60 0 2300 1070
 anchor = 0.5 0.5

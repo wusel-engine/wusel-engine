@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """Whoever plays together at the long table of the inn, seen from behind, one of each colour and an empty stool:
 blender -b --python guests.py -- OUT.png [percent] [samples] [only]
-The picture is two rows of the lower part of the room (2400 x 270 each, from line 810), with stools where rooms.py has places."""
+The picture is two rows of the lower part of the room (2400 x 270 each, from line 810)."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell import *
@@ -10,7 +10,7 @@ from moves import stand
 
 a = sys.argv[sys.argv.index("--") + 1:]
 part, times = int(a[1]) if len(a) > 1 else 100, int(a[2]) if len(a) > 2 else 8
-STEP, FIRST, DEEP, HIGH = 124.3, 454.0, -11.0, 21.0        # as `[box table]` of the skin has them: rooms.TABLE in twelve parts
+STEP, FIRST, DEEP, HIGH = 180.0, 200.0, -11.0, 21.0        # wider apart than at the table (124.3), so that no elbow is in the next picture
 
 
 def stool():
@@ -41,7 +41,7 @@ def picture_(row, path):
             put(thing("stool", stool), V((x, DEEP, Z0)))
         if i < 10:
             kind = FOLK[n]
-            posed(kind, f"sit{n}", sit(n), V((x, DEEP, Z0 + 1)), 270 - 45, COLORS[n], 2.0 if kind.startswith("s4") else 1.94 if "amazon" in kind else 2.15)
+            posed(kind, f"sit{n}", sit(n), V((x, DEEP, Z0 + 1)), 270 - 45, (205, 92, 10) if n == 5 else COLORS[n], 2.0 if kind.startswith("s4") else 1.94 if "amazon" in kind else 2.15)
     daylight()
     camera()
     render(path, W, H, times, part, True, (0, 810, W, H))
