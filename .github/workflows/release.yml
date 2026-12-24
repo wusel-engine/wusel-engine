@@ -37,12 +37,18 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The rules
+        run: |
+          .github/scripts/rules.sh check
+          .github/scripts/rules.sh data > rules.txt && cat rules.txt
       - uses: actions/upload-artifact@v7
         with:
           name: notes
           path: |
             notes.md
             history.json
+            rules.txt
 
   linux:
     needs: prepare
@@ -251,11 +257,13 @@ jobs:
           cd dist
           # (to be removed once somebody has played it on a Mac)
           printf '\n_The macOS version is built on Linux and has not been started on a real Mac yet. If it does not start, please open an issue._\n' >> notes.md
+          # (for programs: which rules it has)
+          { cat notes.md; echo; cat rules.txt; } > release.md
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
           sha256sum wusel-engine-* > SHA256SUMS
           cat SHA256SUMS
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Wusel Engine $V" --notes-file notes.md \
+            --title "Wusel Engine $V" --notes-file release.md \
             wusel-engine-* SHA256SUMS
       - name: Publish on warpzone.gg
         env:

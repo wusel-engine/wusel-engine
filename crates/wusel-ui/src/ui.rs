@@ -727,16 +727,21 @@ impl Ui {
     pub fn to_top(&mut self) {
         let Some(l) = self.layers.iter().rposition(|l| l.sheet.is_none()) else { return };
         self.ready(l);
-        // (whoever types on a sheet above it is not in it)
-        let on = |seat: &usize| self.layer_of(*seat) == Some(l);
-        let here: Vec<Spot> = (0..self.layers[l].memory.here.len()).filter(on).filter_map(|n| self.layers[l].memory.here[n]).collect();
+        let on: Vec<bool> = (0..MAX_SEATS).map(|n| self.layer_of(n) == Some(l)).collect();
         let layer = &mut self.layers[l];
         let mut within = Vec::new();
-        for s in here {
-            let mut at = layer.tree.find(s.id).unwrap_or(NONE);
+        for (here, on) in layer.memory.here.iter_mut().zip(on) {
+            let mut at = here.and_then(|s| layer.tree.find(s.id)).unwrap_or(NONE);
+            let mut some = Vec::new();
             while at != NONE {
-                within.push(layer.tree.items[at].node.id);
+                some.push(layer.tree.items[at].node.id);
                 at = layer.tree.items[at].window;
+            }
+            if on {
+                within.append(&mut some);
+            } else if some.iter().any(|id| layer.memory.scrolls.contains_key(id)) {
+                // whoever types on a sheet above it comes back to the beginning
+                *here = None;
             }
         }
         layer.memory.scrolls.iter_mut().filter(|(id, _)| !within.contains(id)).for_each(|(_, s)| *s = Scroll::default());
@@ -1354,7 +1359,12 @@ impl Ui {
         let rim = self.m.target * 0.75;
         if matches!(self.layers[l].tree.items[i].node.kind, Kind::Rows(_)) {
             r = self.row_rect(l, i, s.index);
-            self.scroll_to(l, i, r, rim);
+            // cards of which whole rows fill the window are not cut
+            let it = &self.layers[l].tree.items[i];
+            let gap = it.step.1 - r.h;
+            let rest = (it.view.h + gap) % it.step.1;
+            let whole = it.cols > 1 && it.view.h >= r.h && rest < 2.0 * gap + 1.0;
+            self.scroll_to(l, i, r, if whole { 0.0 } else { rim });
             r = self.layers[l].tree.items[i].rect;
         }
         while self.layers[l].tree.items[i].window != NONE {

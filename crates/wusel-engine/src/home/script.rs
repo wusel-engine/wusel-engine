@@ -142,11 +142,12 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     let found = Found { name: "pad".into(), vendor: 0x045e, product: 0x0b13, unit: Unit::Port("pad".into()), ..Found::default() };
                     h.input.devices.feed(pad, Raw::Plugged(found));
                 }
+                // (let go at once: where a picture takes long it would count as held)
                 for down in [true, false] {
                     h.input.devices.feed(pad, Raw::Event(EventKind::Pad { button, down }));
-                    let end = Instant::now() + Duration::from_millis(50);
-                    frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
                 }
+                let end = Instant::now() + Duration::from_millis(100);
+                frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
             "choose" => event(first, What::Choose(second.parse()?)),
             "type" => {

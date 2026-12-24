@@ -16,6 +16,7 @@ mod online;
 mod options;
 mod people;
 mod presets;
+mod release;
 mod rest;
 mod saves;
 mod sheets;

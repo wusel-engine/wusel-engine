@@ -57,6 +57,9 @@ impl Home {
 
     /// An answer from the pages.
     pub(super) fn answered(&mut self, id: &str, answer: usize) {
+        if id == super::release::BY_HAND {
+            return self.release_starts();
+        }
         if let Some(q) = self.question.take_if(|q| q.id == id) {
             self.answer = in_order(&q).nth(answer).map(|c| (q.id, c.answer));
         }

@@ -492,6 +492,7 @@ fn what_is_found_begins_at_the_top() {
     d.ui.open_sheet("searching", column(vec![label("Search")]).width(Len::Units(300.0)), None, Place::Center);
     d.wait(0.5);
     d.ui.to_top();
+    d.ui.close("searching");
     d.wait(1.0);
     assert!(first(&d));
 }

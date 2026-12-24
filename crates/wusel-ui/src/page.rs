@@ -34,6 +34,8 @@ pub struct Page {
     /// Choices with so much behind them that their arrows only go through a few: pressing the name
     /// between them is a `What::Press`, and the page opens a list of all. No skin has to care.
     pub opens: Vec<Id>,
+    /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
+    pub folks: Vec<(Id, Rc<str>)>,
 }
 
 /// About as wide as a small sign: spaces that stay with their word.

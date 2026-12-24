@@ -375,7 +375,17 @@ fn room(n: usize) -> Room {
         modded: n % 7 == 6,
         watchable: n % 2 == 0,
         running: n % 4 == 2,
+        needs: (n % 3 == 2).then(|| needs(n / 3)),
     }
+}
+
+fn needs(n: usize) -> Needs {
+    let way = match n % 3 {
+        0 => Way::Fetch,
+        1 => Way::Here,
+        _ => Way::Instead("Ask the host to update the game.".into()),
+    };
+    Needs { version: format!("0.2.90{n}"), way }
 }
 
 /// Lots of everything.
@@ -424,6 +434,7 @@ pub fn full() -> World {
         players: vec!["Anna".into(), "Bruno".into(), "Bertha".into()],
         kept: n % 9 == 0,
         picture: (n % 3 > 0).then(|| Picture::Replay(format!("replay-{n}"))),
+        needs: (n % 4 == 1).then(|| needs(n / 4)),
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };
@@ -691,7 +702,7 @@ pub fn room_world() -> World {
     s.machines[0].games = w.have();
     s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Controller });
     for (n, name, games) in [(1, "Bruno", vec![GameId::S4]), (2, "Clara with a rather long name", vec![GameId::S2])] {
-        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games, memory: 0 });
+        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games, memory: 0, ..Default::default() });
         s.apply(n, Wish::Join { local: 0, name: name.into(), device: Device::Mouse });
     }
     s.set_computer(4, Some(Computer::new("gudrun", 3)));
@@ -739,14 +750,14 @@ pub fn party(here: usize, houses: u32, name: impl Fn(usize) -> String) -> World 
     let mut s = setup(&map(4));
     let host = houses > 1;
     let own = if host { 0 } else { 1 };
-    s.machines = vec![wusel_match::setup::Machine { number: 0, name: name(0), games: vec![GameId::S4], memory: 0 }];
+    s.machines = vec![wusel_match::setup::Machine { number: 0, name: name(0), games: vec![GameId::S4], memory: 0, ..Default::default() }];
     s.people.clear();
     let join = |s: &mut Setup, machine: u32, local: usize, name: String, device: Device| {
         s.apply(machine, Wish::Join { local: local as u8, name, device });
     };
     for n in 0..=houses {
         if n > 0 {
-            s.machines.push(wusel_match::setup::Machine { number: n, name: name(n as usize + 11), games: vec![GameId::S4], memory: 0 });
+            s.machines.push(wusel_match::setup::Machine { number: n, name: name(n as usize + 11), games: vec![GameId::S4], memory: 0, ..Default::default() });
         }
         let people = if n == own { here } else { 1 + n as usize % 3 };
         for p in 0..people {
