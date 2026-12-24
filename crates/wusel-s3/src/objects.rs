@@ -200,7 +200,8 @@ impl World<'_> {
         *amount -= 1;
         if *amount == 0 {
             self.s.objects.things.remove(key);
-            if self.building_at(p).is_none() && self.stacks_at(p).next().is_none() {
+            // (what is in the way here keeps the place)
+            if self.building_at(p).is_none() && self.stacks_at(p).next().is_none() && !self.g.is_blocked(p) {
                 self.g.set_protected(p, false);
             }
         }

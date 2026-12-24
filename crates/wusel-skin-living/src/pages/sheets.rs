@@ -78,7 +78,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
     }
     let (least, most) = match kind {
         // two beside each other need their room, or the list is higher than it was measured
-        "choose" => (if colors || pairs && drawn { 760.0 } else if pairs { 620.0 } else if drawn { 480.0 } else { 420.0 }, 760.0),
+        "choose" => (if colors || pairs && drawn { 760.0 } else if pairs { 620.0 } else if drawn { 520.0 } else { 420.0 }, 760.0),
         "message" => (600.0, 860.0),
         // not as wide as the longest line: rounded, that may be a hair too
         // narrow, and the line breaks after the height was measured
