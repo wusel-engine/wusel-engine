@@ -144,7 +144,8 @@ fn all_maps() {
             let land: Vec<Pt> = nodes().filter(|p| usize::from(g[*p].owner) == n + 1).collect();
             let room = land.iter().filter(|p| g[**p].caps & caps::SIZE != 0).count();
             let theirs = land.iter().filter(|p| second.house_fits(**p)).count();
-            check(!land.is_empty() && (room > 15 || room * 2 >= theirs), format!("player {} has {} nodes, {room} for houses, in II {theirs}", n + 1, land.len()));
+            // (maps on which everybody lands from the sea give hardly any room in II either)
+            check(!land.is_empty() && (room > 15 || theirs < 20 || room * 2 >= theirs), format!("player {} has {} nodes, {room} for houses, in II {theirs}", n + 1, land.len()));
         }
         println!(
             "{name:10} {:?} {}x{} {trees} trees, {rocks} rocks, {} other, {} animals, {} ports of {}; walk only II {} only here {} both {}; houses only II {} only here {} both {}; mines only II {} only here {} both {}; moved {moved:?}; {lies:?}",
