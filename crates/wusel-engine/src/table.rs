@@ -778,6 +778,8 @@ impl Play {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         self.watch(dt, size);
         self.advance(dt * 1000.0);
+        // (somebody else may have paused it, or it has begun by itself)
+        self.tell_mode();
         let mut left = Vec::new();
         for out in self.show(dt, size) {
             match out {

@@ -118,9 +118,15 @@ impl Played {
 
     /// As in a window, at its speed.
     fn go(&mut self, seconds: f32, size: (u32, u32)) -> Result<()> {
-        let end = Instant::now() + Duration::from_secs_f32(seconds);
-        while Instant::now() < end {
-            self.run(FRAME, size)?;
+        let (from, mut played) = (Instant::now(), 0.0);
+        while played < seconds {
+            // (as fast as time, also where a frame takes long)
+            for _ in 0..8 {
+                if played < from.elapsed().as_secs_f32() {
+                    self.run(FRAME, size)?;
+                    played += FRAME;
+                }
+            }
             std::thread::sleep(Duration::from_secs_f32(FRAME));
         }
         Ok(())
