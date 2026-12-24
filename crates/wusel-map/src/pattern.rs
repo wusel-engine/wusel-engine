@@ -32,7 +32,7 @@ fn sides(symmetry: Symmetry) -> (u16, u16) {
         // (at least eight points for each part)
         Symmetry::Repeat { across, down } => {
             let side = |n: u16| n.saturating_mul(48u16.div_ceil(n).max(8).next_multiple_of(2));
-            (side(across.clamp(1, 64)), side(down.clamp(1, 64)))
+            (side(across), side(down))
         }
         _ => (48, 48),
     }
@@ -40,6 +40,12 @@ fn sides(symmetry: Symmetry) -> (u16, u16) {
 
 /// `None` if the ground of this game cannot have that symmetry.
 pub fn draw(ground: Game, symmetry: Symmetry, width: u32, height: u32) -> Option<Pattern> {
+    // (nobody can count more parts than that in a small picture)
+    const MOST: u16 = 24;
+    let symmetry = match symmetry {
+        Symmetry::Repeat { across, down } => Symmetry::Repeat { across: across.clamp(1, MOST), down: down.clamp(1, MOST) },
+        s => s,
+    };
     let (w, h) = sides(symmetry);
     let grid = Grid::new(ground, w, h);
     // the hexagon in the middle, whatever map it was worked out for
