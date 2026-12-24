@@ -48,7 +48,10 @@ fn every_tribe_grows() {
         for tribe in 0..WL_TRIBES.len() as u8 {
             s.spawn(move || {
                 let Some(mut m) = begin([Some(tribe), None], 7) else { return };
-                let refused = play(&mut m, &mut Crew::default(), 25);
+                let mut crew = Crew::default();
+                let refused = play(&mut m, &mut crew, 25);
+                let plans = crew.plans(1, &m).unwrap();
+                assert!(plans.iter().any(|l| l.starts_with("wants")) && plans.iter().any(|l| l.contains(" attacks")), "{plans:?}");
                 let state = m.wl().expect("a match of Widelands");
                 let done = state.things().filter(|(id, _)| state.as_building(*id).is_some_and(|b| b.site().is_none())).count();
                 let made: u32 = state.players[1].produced.iter().sum();

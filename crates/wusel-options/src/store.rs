@@ -251,11 +251,7 @@ fn seconds(t: SystemTime) -> u64 {
 
 /// A crash in the middle must not cost what was there.
 fn write(path: &Path, text: &str) -> Result<()> {
-    fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
-    // (another running program may write the same preset)
-    let new = path.with_extension(format!("{}.new", std::process::id()));
-    fs::write(&new, text)?;
-    fs::rename(&new, path)
+    wusel_files::replace(path, text.as_bytes())
 }
 
 fn read_file(path: &Path, id: &str) -> Option<(Preset, Report)> {

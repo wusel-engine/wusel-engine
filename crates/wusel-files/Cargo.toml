@@ -1,0 +1,8 @@
+[package]
+name = "wusel-files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Writes files so that they are always the old or the new one, whoever else writes them"
+
+[dependencies]

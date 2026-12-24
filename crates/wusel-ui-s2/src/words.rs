@@ -53,6 +53,7 @@ pub enum Word {
     NoSaves,
     Sounds,
     DonkeyRoad,
+    PlaceHeadquarters,
     BuildingSequence,
     ByAge,
     ByList,
@@ -76,6 +77,9 @@ pub enum Word {
     NoThoughts,
     OtherPictures,
     Settings,
+    Chains,
+    /// The same in at most eleven letters: the first game's are wide.
+    ChainsShort,
 }
 
 impl Word {
@@ -111,6 +115,7 @@ impl Word {
             Erase => ["Erase", "Löschen", "Effacer"],
             Done => ["Done", "Fertig", "Terminé"],
             Sounds => ["Sounds", "Geräusche", "Bruitages"],
+            PlaceHeadquarters => ["Place a headquarters", "Hauptquartier errichten", "Placer un quartier général"],
             DonkeyRoad => ["Upgrade to donkey road", "Zur Eselstraße ausbauen", "Aménager pour les ânes"],
             BuildingSequence => ["Building sequence", "Baureihenfolge", "Ordre de construction"],
             ByAge => ["Oldest first", "Älteste zuerst", "Par ancienneté"],
@@ -139,6 +144,8 @@ impl Word {
             NoThoughts => ["No computer player is calculated here.", "Hier wird kein Computerspieler berechnet.", "Aucun joueur ordinateur n'est calculé ici."],
             OtherPictures => ["Other graphics, and back", "Andere Grafik und zurück", "Autres graphismes et retour"],
             Settings => ["Settings", "Einstellungen", "Paramètres"],
+            Chains => ["Production chains", "Warenketten", "Chaînes de production"],
+            ChainsShort => ["Production", "Warenketten", "Production"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

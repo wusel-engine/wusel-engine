@@ -60,3 +60,4 @@ pub use options::Options;
 pub use out::{Heard, Out};
 pub use seat::Seat;
 pub use table::{Beside, Table};
+pub use wusel_view_wl::second::MapLook;

@@ -81,6 +81,9 @@ pub fn of(m: &Match) -> Values {
         }
         all.extend(of_race(m.race()));
     }
+    if m.games().iter().any(|g| matches!(g, GameId::S2 | GameId::S4)) {
+        all.push(("cheats".into(), m.cheats().is_rule().into()));
+    }
     all
 }
 
@@ -319,6 +322,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
     options.stock_targets = value_in(values, "stock_targets") != 0;
+    options.signs_stay = value_in(values, "signs_stay") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -332,6 +336,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
         ("stock_targets", o.stock_targets.into()),
+        ("signs_stay", o.signs_stay.into()),
     ])
 }
 
@@ -401,7 +406,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "goal", "goal_time"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "goal", "goal_time", "cheats"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace"].contains(&key);

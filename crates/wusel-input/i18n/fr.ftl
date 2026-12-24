@@ -58,6 +58,7 @@ action-match-zoom-in = Zoom avant
 action-match-zoom-out = Zoom arrière
 action-match-zoom-reset = Zoom normal
 action-match-switch-look = Autres graphismes et retour
+action-match-chains = Chaînes de production
 
 # Match: orders
 action-match-select = Choisir, tracer un cadre
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Même type : arrêt, reprise
 action-match-demolish = Démolir
 action-match-work-area = Fixer la zone de travail
 action-match-all-work-areas = Toutes les zones de travail
+action-match-all-signs = Tous les panneaux et portées
 action-match-building-sites = Voir où l’on peut construire
 action-match-repeat-building = Construire le même encore
 
@@ -269,7 +271,10 @@ action-match-s4-add-group-0 = Ajouter le groupe 0
 action-match-s4-last-place = Retour au dernier endroit
 action-match-s4-next-place = En avant, endroit suivant
 action-match-s4-clock = Horloge
+action-match-s4-skip-minute = Avancer d’une minute
 action-match-s4-players = Joueurs
+action-match-s4-players-back = Page de joueurs précédente
+action-match-s4-players-next = Page de joueurs suivante
 action-match-s4-settings = Réglages
 action-match-s4-manual = Manuel
 action-match-s4-debug-build = Bâtiments d’essai gratuits

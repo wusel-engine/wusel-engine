@@ -8,6 +8,7 @@ description = "The in-game interface of The Settlers III: side panel, pages, con
 [dependencies]
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-players = { path = "../wusel-players" }
 anyhow.workspace = true
 encoding_rs = "0.8.34"
 fontdue = "0.9.4"

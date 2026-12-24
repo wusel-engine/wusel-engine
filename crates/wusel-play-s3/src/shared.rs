@@ -129,12 +129,20 @@ pub struct Shared {
     pub mode: Mode,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// See [`crate::Table::open_land`].
+    pub open: bool,
+    /// Only the interface is drawn, for weak machines.
+    pub blind: bool,
     /// See [`crate::Table::set_among`].
     pub among: Option<Among>,
     /// Seconds since the table was made.
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
     pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
+    /// Dots for places to build, by step and width.
+    pub dots: RefCell<HashMap<(wusel_players::sites::Palette, usize, u32), Arc<Picture>>>,
+    /// Signs over houses.
+    pub signs: RefCell<HashMap<crate::signs::Key, Arc<Picture>>>,
 }
 
 pub struct Setup {
@@ -172,9 +180,13 @@ impl Shared {
             look,
             mode: Mode::default(),
             bare: false,
+            open: false,
+            blind: false,
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
+            dots: RefCell::default(),
+            signs: RefCell::default(),
         };
         shared.begin(state);
         shared
@@ -258,7 +270,7 @@ impl Shared {
     /// Looks at everybody once for all seats, after the state has changed.
     pub fn count(&mut self, state: &State) {
         self.crowd.gather(state);
-        self.census.take(state);
+        self.census.take(state, self.client.counters.is_some());
         for (desk, player) in self.desks.iter_mut().zip(&state.players) {
             desk.tally.update(state.now, &player.statistics.produced);
         }

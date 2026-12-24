@@ -134,11 +134,11 @@ lit = village.desk-lit-map_stall 1588 52 200 184 light
 line = 1650 202 1748 202
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
 stand = 1620,270,57
-ways = left:editor right:extra down:credits
+ways = left:editor right:chains down:credits
 
-[place extra]
-at = 1836 262
-pin = 0.5 0
+[place chains]
+at = 1904 262
+pin = 1 0
 stand = 1740,300,63
 ways = left:sources down:credits
 
@@ -146,13 +146,19 @@ ways = left:sources down:credits
 at = 1836 312
 pin = 0.5 0
 stand = 1650,380,79
-ways = left:sources up:extra down:quit
+ways = left:sources up:chains down:quit
 
 [place quit]
 at = 1836 362
 pin = 0.5 0
 stand = 1770,420,87
-ways = up:credits
+ways = up:credits down:extra
+
+[place extra]
+at = 1836 412
+pin = 0.5 0
+stand = 1720,440,88
+ways = up:quit
 
 [place news]
 at = 150 992
@@ -202,14 +208,17 @@ through = 1300,250,53
 [road editor sources]
 through = 1530,262,56
 
-[road sources extra]
+[road sources chains]
 through = 1680,290,61
 
-[road extra credits]
+[road chains credits]
 through = 1730,340,71
 
 [road credits quit]
 through = 1720,400,83
+
+[road quit extra]
+through = 1745,430,88
 
 [moving fire]
 picture = village.fire
@@ -422,9 +431,9 @@ at = 926 950
 pin = 0.5 0
 line = 890 950 960 950
 
-[place extra]
-at = 1838 270
-pin = 0.5 0
+[place chains]
+at = 1904 270
+pin = 1 0
 
 [place credits]
 at = 1838 323
@@ -432,6 +441,10 @@ pin = 0.5 0
 
 [place quit]
 at = 1838 376
+pin = 0.5 0
+
+[place extra]
+at = 1838 429
 pin = 0.5 0
 
 [place news]
@@ -500,11 +513,13 @@ at = 150 946
 pin = 0.5 0
 line = 150 946 170 946
 
-[place extra]
+[place chains]
 
 [place credits]
 
 [place quit]
+
+[place extra]
 
 [place more]
 at = 1838 290

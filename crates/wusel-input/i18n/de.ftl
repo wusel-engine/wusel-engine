@@ -58,6 +58,7 @@ action-match-zoom-in = Vergrößern
 action-match-zoom-out = Verkleinern
 action-match-zoom-reset = Normaler Zoom
 action-match-switch-look = Andere Grafik und zurück
+action-match-chains = Warenketten
 
 # Match: orders
 action-match-select = Auswählen, Rahmen ziehen
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Alle dieser Art an/aus
 action-match-demolish = Abreißen
 action-match-work-area = Arbeitsbereich setzen
 action-match-all-work-areas = Alle Arbeitsbereiche zeigen
+action-match-all-signs = Schilder und Reichweiten
 action-match-building-sites = Bauplätze zeigen
 action-match-repeat-building = Dasselbe nochmal bauen
 
@@ -269,7 +271,10 @@ action-match-s4-add-group-0 = Gruppe 0 dazunehmen
 action-match-s4-last-place = Zurück zum letzten Ort
 action-match-s4-next-place = Wieder vor zum nächsten Ort
 action-match-s4-clock = Uhr
+action-match-s4-skip-minute = Eine Minute weiter
 action-match-s4-players = Mitspieler
+action-match-s4-players-back = Spielerlisten: zurück
+action-match-s4-players-next = Spielerlisten: weiter
 action-match-s4-settings = Einstellungen
 action-match-s4-manual = Handbuch
 action-match-s4-debug-build = Kostenlose Testgebäude

@@ -58,6 +58,7 @@ action-match-zoom-in = Приблизить
 action-match-zoom-out = Отдалить
 action-match-zoom-reset = Обычный масштаб
 action-match-switch-look = Другая графика и обратно
+action-match-chains = Производственные цепочки
 
 # Match: orders
 action-match-select = Выбрать, обвести рамкой
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Все такие: стоп, продолжит
 action-match-demolish = Снести
 action-match-work-area = Задать рабочую зону
 action-match-all-work-areas = Показать все рабочие зоны
+action-match-all-signs = Все знаки и дальности
 action-match-building-sites = Показать места для зданий
 action-match-repeat-building = Построить ещё такое же
 
@@ -269,7 +271,10 @@ action-match-s4-add-group-0 = Добавить группу 0
 action-match-s4-last-place = К прошлому месту
 action-match-s4-next-place = Вперёд к следующему месту
 action-match-s4-clock = Часы
+action-match-s4-skip-minute = На минуту вперёд
 action-match-s4-players = Игроки
+action-match-s4-players-back = Списки игроков: назад
+action-match-s4-players-next = Списки игроков: дальше
 action-match-s4-settings = Настройки
 action-match-s4-manual = Руководство
 action-match-s4-debug-build = Бесплатные пробные здания

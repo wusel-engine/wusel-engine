@@ -116,6 +116,61 @@ fn over_the_network() {
     }
 }
 
+/// The cheats of the originals are for people who are alone, or have agreed on them.
+#[test]
+fn cheats_need_a_rule() {
+    use wusel_match::cheats::Trick;
+    for rule in [false, true] {
+        let mut m = s2();
+        // (somebody has begun it alone and cheated)
+        m.play_alone(true);
+        m.step(&[(1, Order::Cheat(Trick::Switch(true)))]);
+        m.step(&[(1, Order::Cheat(Trick::Sight(true)))]);
+        m.agree_on_cheats(rule);
+        let tick_ms = m.tick_ms();
+        let hub = Hub::new(60);
+        let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, m, 1, vec![2]);
+        assert!(!host.game.cheats().on(1) && !host.game.cheats().sees_all(1));
+        hub.borrow_mut().join(1, 2);
+        let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", Rulebook::default());
+        let mut acc = 0;
+        for ms in (0..10_000).step_by(10) {
+            hub.borrow_mut().advance(10);
+            host.poll();
+            guest.poll();
+            acc += 10;
+            while acc >= tick_ms && host.can_tick() {
+                acc -= tick_ms;
+                host.tick();
+            }
+            while guest.try_tick() {}
+            match ms {
+                2000 => {
+                    host.command(Order::Cheat(Trick::Switch(true)));
+                    guest.command(Order::Cheat(Trick::Switch(true)));
+                }
+                4000 => {
+                    guest.command(Order::Cheat(Trick::Sight(true)));
+                    // (nobody can do it for somebody else)
+                    guest.command_as(1, Order::Cheat(Trick::Sight(true)));
+                }
+                _ => {}
+            }
+        }
+        let to = guest.game.as_ref().unwrap().tick();
+        while host.game.tick() < to {
+            host.tick();
+        }
+        let theirs = guest.game.as_ref().unwrap();
+        assert_eq!((theirs.tick(), theirs.state_hash()), (host.game.tick(), host.game.state_hash()));
+        assert_eq!(theirs.cheats(), host.game.cheats());
+        let c = theirs.cheats();
+        assert_eq!((c.on(1), c.on(2), c.sees_all(1), c.sees_all(2)), (rule, rule, false, rule), "allowed: {rule}");
+        assert!(c.used(), "it goes on not counting");
+        assert_eq!(host.desyncs, 0);
+    }
+}
+
 /// Sets one flag, once: a computer player that needs nothing but the match.
 struct Planter(About);
 struct PlanterBrain(u8);

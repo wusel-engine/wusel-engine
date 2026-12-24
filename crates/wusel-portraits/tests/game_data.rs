@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use wusel_match::setup::{DARK_TRIBE, Tribe};
 use wusel_match::stats::{Subject, stats};
 use wusel_match::{GameId, Rulebook, files};
-use wusel_portraits::{Portraits, Thing};
+use wusel_portraits::{Guise, Portraits, Style, Thing, Worn};
 
 /// All tribes that people can choose, also those of other games.
 fn tribes(game: GameId) -> Vec<Tribe> {
@@ -134,11 +134,13 @@ fn nobody_gets_what_is_not_theirs() {
         assert_eq!(who(&mut has, "FARM"), [true; 4]);
         assert_eq!(who(&mut has, "BREWERY"), [false, true, false, false]);
         assert_eq!(who(&mut has, "AGAVE_FARM"), [false; 4]);
+        assert_eq!(who(&mut has, "STONEMINE"), [true; 4], "on maps of Settlers IV everybody may have one");
         assert!(has(GameId::S4, 5, "BUILDING_BREWERY") && !has(GameId::S4, 6, "BUILDING_BREWERY"));
     }
     if files::folder(GameId::S4).is_some() {
         assert!(has(GameId::S4, 1, "BUILDING_MEADMAKERHUT") && !has(GameId::S4, 0, "BUILDING_MEADMAKERHUT"));
         assert!(has(GameId::S3, 5, "AGAVE_FARM") && !has(GameId::S3, 4, "AGAVE_FARM"));
+        assert!([4, 5, 6, 7].iter().all(|n| has(GameId::S3, *n, "STONEMINE")));
         assert!(has(GameId::S3, 4, "MEAD_BREWERY") && !has(GameId::S3, 4, "BREWERY"));
     }
 }
@@ -158,4 +160,99 @@ fn things_of_widelands() {
         assert!(p.is_some_and(|p| p.width >= 5 && p.height >= 5), "{thing:?}");
     }
     assert!(portraits.find(GameId::Wl, None, &Thing::Good("nothing of the kind".into())).is_none());
+}
+
+/// Settlers II and III in the graphics of IV: nearly everything has a picture there, and another
+/// one than at home.
+fn dressed_as_four(game: GameId) {
+    if files::folder(game).is_none() || files::folder(GameId::S4).is_none() {
+        eprintln!("skipped: {} and Settlers IV are needed", game.title());
+        return;
+    }
+    let mut portraits = Portraits::default();
+    let four = Worn { styles: [Style::SettlersFour; 3], guises: Vec::new() };
+    let (mut all, mut without) = (0, Vec::new());
+    for s in stats(game, &Rulebook::default()) {
+        let tribe = Tribe { game, number: s.tribe.unwrap_or(0) };
+        let thing = match s.subject {
+            Subject::Building => Thing::Building(s.of),
+            Subject::Unit => Thing::Unit(s.of),
+            Subject::Good => Thing::Good(s.of),
+            Subject::Spell | Subject::General => continue,
+        };
+        if tribe.is_adopted() {
+            assert_eq!(portraits.dressed(tribe, &thing, &four), None, "{tribe:?} is dressed already");
+            continue;
+        }
+        let Some(own) = portraits.get(tribe, &thing) else { continue };
+        all += 1;
+        assert_eq!(portraits.dressed(tribe, &thing, &Worn::default()), None, "nobody wants that");
+        match portraits.dressed(tribe, &thing, &four) {
+            Some(p) => assert!(p != own, "{tribe:?} {thing:?} looks as always"),
+            None => without.push((tribe.number, thing)),
+        }
+    }
+    without.sort_by_key(|w| format!("{w:?}"));
+    without.dedup();
+    println!("{} of {all} without: {without:?}", without.len());
+    assert!(all > 100 && without.len() * 5 < all, "{} of {all}: {without:?}", without.len());
+    portraits.close();
+    assert!(!portraits.is_open());
+}
+
+#[test]
+fn settlers_ii_in_the_graphics_of_iv() {
+    dressed_as_four(GameId::S2);
+}
+
+#[test]
+fn settlers_iii_in_the_graphics_of_iv() {
+    dressed_as_four(GameId::S3);
+}
+
+/// Widelands in the pictures of Settlers II: the houses, people and wares that a match shows, and
+/// other ones for a tribe that shall look like somebody else.
+#[test]
+fn widelands_in_the_graphics_of_ii() {
+    use wusel_formats_s2::content::Nation;
+    let Some(data) = files::widelands().ok().filter(|_| files::folder(GameId::S2).is_some()) else {
+        eprintln!("skipped: Widelands and Settlers II are needed");
+        return;
+    };
+    let mut portraits = Portraits::default();
+    let two = Worn { styles: [Style::SettlersTwo; 3], guises: Vec::new() };
+    let mut without = Vec::new();
+    let mut all = [0; 3];
+    for (number, name) in (0u8..).zip(wusel_match::setup::WL_TRIBES) {
+        let tribe = Tribe { game: GameId::Wl, number };
+        let theirs = |n: &&String| n.starts_with(&format!("{name}_"));
+        let buildings = data.data.buildings.iter().map(|b| &b.object.name).filter(theirs).map(|n| Thing::Building(n.clone()));
+        let workers = data.data.workers.iter().map(|w| &w.object.name).filter(theirs).map(|n| Thing::Unit(n.clone()));
+        let wares = data.data.wares.iter().map(|w| Thing::Good(w.object.name.clone()));
+        for thing in buildings.chain(workers).chain(wares) {
+            let kind = match thing {
+                Thing::Building(_) => 0,
+                Thing::Unit(_) => 1,
+                _ => 2,
+            };
+            all[kind] += 1;
+            match portraits.dressed(tribe, &thing, &two) {
+                Some(p) => assert!(portraits.get(tribe, &thing).is_none_or(|own| own != p), "{thing:?} looks as always"),
+                None => without.push((name, thing)),
+            }
+        }
+    }
+    println!("{} of {all:?} without: {without:?}", without.len());
+    assert!(all.iter().all(|n| *n > 100), "{all:?}");
+    assert!(without.len() * 20 < all.iter().sum::<usize>(), "{} of {all:?}: {without:?}", without.len());
+
+    let well = Thing::Building("barbarians_well".into());
+    let mut of = |number, guises: Vec<(u8, Guise)>| {
+        portraits.dressed(Tribe { game: GameId::Wl, number }, &well, &Worn { styles: Default::default(), guises })
+    };
+    let romans = of(0, vec![(0, Guise::Two(Nation::Romans))]);
+    let vikings = of(0, vec![(0, Guise::Two(Nation::Vikings))]);
+    assert!(romans.is_some() && vikings.is_some() && romans != vikings, "each as whoever was chosen");
+    assert_eq!(of(0, vec![(1, Guise::Two(Nation::Romans))]), None, "somebody else was meant");
+    assert_eq!(of(1, vec![(1, Guise::Two(Nation::Romans))]), None, "that is not a house of the Empire");
 }

@@ -212,7 +212,7 @@ fn write_cache(folder: Option<&Path>, files: HashMap<PathBuf, Known>) {
     let write = || {
         std::fs::create_dir_all(folder)?;
         let text = serde_json::to_vec(&Cache { version: CACHE_VERSION, files })?;
-        crate::progress::replace_file(&folder.join(CACHE_FILE), &text)
+        wusel_files::replace(&folder.join(CACHE_FILE), &text)
     };
     if let Err(e) = write() {
         log::warn!("{}: {e}", folder.display());

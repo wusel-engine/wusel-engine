@@ -58,6 +58,7 @@ action-match-zoom-in = Zoom in
 action-match-zoom-out = Zoom out
 action-match-zoom-reset = Normal zoom
 action-match-switch-look = Other graphics, and back
+action-match-chains = Production chains
 
 # Match: orders
 action-match-select = Select, drag for a box
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Stop or start all like this
 action-match-demolish = Demolish
 action-match-work-area = Set the work area
 action-match-all-work-areas = Show all work areas
+action-match-all-signs = Show all signs and ranges
 action-match-building-sites = Show where buildings fit
 action-match-repeat-building = Build the same again
 
@@ -269,7 +271,10 @@ action-match-s4-add-group-0 = Add group 0
 action-match-s4-last-place = Back to the last place
 action-match-s4-next-place = Forward to the next place
 action-match-s4-clock = Clock
+action-match-s4-skip-minute = One minute ahead
 action-match-s4-players = Players
+action-match-s4-players-back = Lists of players: back
+action-match-s4-players-next = Lists of players: on
 action-match-s4-settings = Settings
 action-match-s4-manual = Manual
 action-match-s4-debug-build = Free test buildings

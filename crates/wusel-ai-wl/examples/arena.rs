@@ -11,6 +11,10 @@
 //! plays that tribe (else the tribes take turns), `wl-steward:3:sight` may see the whole map.
 //! `--wishes 1` tells what the players want to build in the end, `--houses 1` what each house of the first player does, `--list` prints buildings and goods in the end, `--show 2` every order of the second player,
 //! `--save` writes the state for the example `wl-table` of `wusel-play-wl`.
+//!
+//! The map can also be one of Settlers II (`.SWD`, `.WLD`); `--stone 0`: without more stone in its
+//! mountains. `--never 1` tells which goods nobody of a tribe has made in the end, and what lay in
+//! the ground of the map.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -48,10 +52,12 @@ fn seat(text: &str, number: usize) -> Result<(Computer, u8), String> {
     if computer.is_possible() { Ok((computer, tribe as u8)) } else { Err(format!("there is no computer player {text}")) }
 }
 
-fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32) -> Result<Match, String> {
+fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32, stone: bool) -> Result<Match, String> {
     let path = Path::new(map);
-    let data = MapData::open(GameId::Wl, path)?;
+    let second = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("swd") || e.eq_ignore_ascii_case("wld"));
+    let data = MapData::open(if second { GameId::S2 } else { GameId::Wl }, path)?;
     let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::Wl])?;
+    setup.set_options(vec![("mountain_stone".into(), stone.into())]);
     let count = seats.len();
     let mut seats = seats.into_iter();
     for place in &mut setup.places {
@@ -111,7 +117,8 @@ fn play() -> Result<(), String> {
     let [map, seats] = &words[..] else { return Err("arena <map> <seat,seat…>".into()) };
     let seats: Vec<_> = seats.split(',').enumerate().map(|(i, s)| seat(s, i)).collect::<Result<_, _>>()?;
     let every = number("every", 20).max(1);
-    let mut m = begin(map, seats, number("goods", 2) as u8, number("seed", 1))?;
+    let mut m = begin(map, seats, number("goods", 2) as u8, number("seed", 1), number("stone", 1) > 0)?;
+    let lies = options.contains_key("never").then(|| in_the_ground(&m));
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
     let mut crew = Crew::default();
     let mut orders: Vec<(u8, Order)> = Vec::new();
@@ -179,6 +186,16 @@ fn play() -> Result<(), String> {
             }
         }
     }
+    if let Some(before) = &lies {
+        println!("in the ground at first: {before}");
+        println!("in the ground now:      {}", in_the_ground(&m));
+        for &p in &players {
+            let made = |n: &usize| s.players[usize::from(p)].produced[*n] > 0;
+            let own = s.tribe(p).wares.iter().flatten().map(|w| w.ware.index());
+            let never: Vec<&str> = own.filter(|n| !made(n)).map(|n| s.data.wares[n].object.name.as_str()).collect();
+            println!("{p} {} never made: {}", s.tribe(p).name, never.join(", "));
+        }
+    }
     if options.contains_key("wishes") {
         for &p in &players {
             let all = wusel_ai_wl::steward::wishes(&m, p, 3);
@@ -213,6 +230,18 @@ fn play() -> Result<(), String> {
         m.state_hash()
     );
     Ok(())
+}
+
+/// How much of everything lies in the ground.
+fn in_the_ground(m: &Match) -> String {
+    let Some(s) = m.wl() else { return String::new() };
+    let mut all = BTreeMap::<&str, u32>::new();
+    for n in s.ground.size.points().map(|p| &s.ground[p]) {
+        if let Some(r) = n.resource {
+            *all.entry(&s.data.resources[r.index()].name).or_default() += u32::from(n.amount);
+        }
+    }
+    all.iter().map(|(name, n)| format!("{} {n}", name.trim_start_matches("resource_"))).collect::<Vec<_>>().join(", ")
 }
 
 fn name(order: &Order) -> String {

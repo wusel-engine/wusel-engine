@@ -67,7 +67,7 @@ impl Kept {
 
     pub fn write(&mut self, folders: &Folders) -> std::io::Result<()> {
         self.format = self.format.max(FORMAT);
-        home::replace(&folders.maps.join(FILE), &serde_json::to_vec_pretty(self)?)
+        wusel_files::replace(&folders.maps.join(FILE), &serde_json::to_vec_pretty(self)?)
     }
 
     /// At start, if everything is beside the program: folders that move with it are written as seen

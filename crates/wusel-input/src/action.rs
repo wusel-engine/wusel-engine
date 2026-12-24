@@ -115,6 +115,8 @@ pub enum Action {
     ZoomReset,
     /// Other graphics instead of the original ones, or back.
     SwitchLook,
+    /// The page that shows what is made of what.
+    Chains,
     // match
     Select,
     SelectMore,
@@ -145,6 +147,7 @@ pub enum Action {
     Demolish,
     WorkArea,
     AllWorkAreas,
+    AllSigns,
     BuildingSites,
     RepeatBuilding,
     Pause,
@@ -297,6 +300,7 @@ const PANELS: &[Row] = &[
     (Action::NextTab, "next_tab", "Next page of the panel", Use::Press),
     (Action::Details, "details", "Details", Use::Press),
     (Action::SwitchLook, "switch_look", "Other graphics, and back", Use::Press),
+    (Action::Chains, "chains", "Production chains", Use::Press),
     (Action::Messages, "messages", "Messages", Use::Press),
     (Action::LastMessage, "last_message", "Go to the last message", Use::Press),
     (Action::GoHome, "go_home", "Go to the first building", Use::Press),
@@ -311,6 +315,7 @@ const BUILDINGS: &[Row] = &[
     (Action::Demolish, "demolish", "Demolish", Use::Press),
     (Action::WorkArea, "work_area", "Set the work area", Use::Press),
     (Action::AllWorkAreas, "all_work_areas", "Show all work areas", Use::Press),
+    (Action::AllSigns, "all_signs", "Show all signs and ranges", Use::Press),
     (Action::BuildingSites, "building_sites", "Show where buildings fit", Use::Press),
     (Action::RepeatBuilding, "repeat_building", "Build the same again", Use::Press),
 ];

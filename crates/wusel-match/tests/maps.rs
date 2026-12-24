@@ -164,7 +164,8 @@ fn options_reach_the_rules() {
 }
 
 /// Tribes of Settlers II and III can play on maps of Settlers IV, and all three on maps of
-/// Settlers III, but nobody else on those of Settlers II yet.
+/// Settlers III, but nobody else beside those of Settlers II on its maps yet. (Widelands' tribes
+/// have them to themselves: `wl_on_s2.rs`.)
 #[test]
 fn what_can_be_mixed() {
     let Some(path) = map_of(GameId::S2) else { return };

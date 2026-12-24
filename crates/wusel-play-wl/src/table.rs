@@ -39,6 +39,7 @@ use wusel_players::marks::Mark;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_wl::pictures::{Index, Sign};
 use wusel_view_wl::scene::{Scene, road};
+use wusel_view_wl::second::MapLook;
 use wusel_view_wl::{Eyes, View, minimap, view};
 use wusel_wl::player::News;
 use wusel_wl::{Note, STEP_MS, State};
@@ -64,6 +65,8 @@ pub struct Beside {
     pub who: Vec<Who>,
     /// Of the games whose pictures can be seen instead.
     pub others: Folders,
+    /// The match is on a map of Settlers II, which looks like this with its pictures.
+    pub map: Option<MapLook>,
 }
 
 /// What a seat's functions need. A macro because the borrow must not take the whole table.
@@ -99,6 +102,7 @@ pub struct Table {
     view: View,
     closet: Closet,
     art: Art,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
@@ -114,6 +118,10 @@ pub struct Table {
     muted: bool,
     /// Only the land, without an interface.
     bare: bool,
+    /// See [`Table::open_land`].
+    open: bool,
+    /// Only the interface is drawn, for weak machines.
+    blind: bool,
     clock: f64,
     /// When the small maps were made, by window.
     maps: HashMap<u32, (u32, minimap::Layers, u32)>,
@@ -125,7 +133,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
-        let Beside { files, texts, folder, mut who, others } = beside;
+        let Beside { files, texts, folder, mut who, others, map } = beside;
         for n in who.len()..state.players.len().saturating_sub(1) {
             let color = wusel_view_wl::scene::color(n);
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
@@ -134,7 +142,7 @@ impl Table {
         let keys = Keys::new(options.keys, Default::default());
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
         input.actions = keys.actions.clone();
-        let mut closet = Closet::new(format, files.clone(), view.index(), others, state);
+        let mut closet = Closet::new(format, files.clone(), view.index(), others, map, state);
         closet.open(state, &options);
         let mut table = Self {
             texts,
@@ -149,6 +157,7 @@ impl Table {
             places: Vec::new(),
             input,
             art: Art::new(gpu, format, files, state.data.clone()),
+            sharpen: Default::default(),
             view,
             closet,
             batch: Batch::default(),
@@ -161,6 +170,8 @@ impl Table {
             land_changed: false,
             muted: false,
             bare: false,
+            open: false,
+            blind: false,
             clock: 0.0,
             maps: HashMap::new(),
             out: Vec::new(),
@@ -205,16 +216,22 @@ impl Table {
         self.viewers.len() - 1
     }
 
+    /// Everybody here sees the whole land without fog, whoever's windows they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their windows and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.viewer(state, seat.player);
+            let viewer = self.viewer(state, seat.player.filter(|_| !self.open));
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.seat.player == seat.player);
             let place = match same {
                 Some(mut place) => {
-                    place.seat = seat;
+                    (place.seat, place.viewer) = (seat, viewer);
                     place
                 }
                 None => Place::new(around!(self, state, viewer), seat, viewer, i),
@@ -380,6 +397,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.blind = on;
     }
 
     /// No sounds while the window is in the background.
@@ -778,12 +800,16 @@ impl Table {
         if self.listen {
             self.listened = self.clock;
         }
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.options.sharpen);
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
             let camera = self.places[i].eye.camera(self.places[i].k);
-            self.world(gpu, target, state, i, camera, [x, y, w, h], load);
+            self.world(gpu, &land, state, i, camera, [x, y, w, h], load);
             load = wgpu::LoadOp::Load;
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
         if self.bare {
             return self.go_on_dressing(gpu, state);
         }
@@ -855,7 +881,8 @@ impl Table {
         let is_plain = self.closet.is_plain();
         let mut behind = None;
         let mut shown = None;
-        if let Some(dressed) = dressed {
+        let blind = self.blind;
+        if let Some(dressed) = dressed.as_mut().filter(|_| !blind) {
             match is_plain {
                 false => {
                     dressed.prepare(gpu, size, state, eyes, &camera, ahead);
@@ -865,7 +892,7 @@ impl Table {
                 true => {}
             }
         }
-        let whole = shown.is_none() || self.closet.becomes_plain();
+        let whole = !blind && (shown.is_none() || self.closet.becomes_plain());
         let scene = if whole || self.listen { eyes.scene(state, view::window(&camera, size), ahead) } else { Scene::default() };
         if whole || shown.is_some_and(|d| !d.has_ground()) {
             let nothing = Scene::default();
@@ -880,6 +907,7 @@ impl Table {
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, right - x, bottom - y);
             match shown {
+                None if blind => {}
                 None => self.view.paint(&mut pass),
                 Some(dressed) => {
                     if !dressed.has_ground() {

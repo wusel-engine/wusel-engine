@@ -85,11 +85,7 @@ fn set_active(id: &str) {
     if std::fs::read_to_string(&f).ok().as_deref() == Some(id) {
         return;
     }
-    if let Some(d) = f.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let tmp = f.with_extension("tmp");
-    if let Err(e) = std::fs::write(&tmp, id).and_then(|_| std::fs::rename(&tmp, &f)) {
+    if let Err(e) = wusel_files::replace(&f, id.as_bytes()) {
         log::info!("account: writing {}: {e}", f.display());
     }
 }

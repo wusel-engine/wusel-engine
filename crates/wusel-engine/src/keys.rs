@@ -37,7 +37,13 @@ pub enum Own {
     /// Back from there.
     NextPlace,
     Clock,
+    /// A minute of the match passes as fast as it can (alone).
+    SkipMinute,
     Players,
+    /// A page that lists players has room for eight: those before,
+    PlayersBack,
+    /// or the next ones.
+    PlayersNext,
     Settings,
     Manual,
     /// Building without materials, for whoever works on the engine.
@@ -46,7 +52,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 37] = [
+const OWN: [(Own, &str, &str, Use); 40] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -68,7 +74,10 @@ const OWN: [(Own, &str, &str, Use); 37] = [
     (Own::LastPlace, "s4_last_place", "Back to the last place", Use::Press),
     (Own::NextPlace, "s4_next_place", "Forward to the next place", Use::Press),
     (Own::Clock, "s4_clock", "Clock", Use::Press),
+    (Own::SkipMinute, "s4_skip_minute", "One minute ahead", Use::Press),
     (Own::Players, "s4_players", "Players", Use::Press),
+    (Own::PlayersBack, "s4_players_back", "Lists of players: back", Use::Press),
+    (Own::PlayersNext, "s4_players_next", "Lists of players: on", Use::Press),
     (Own::Settings, "s4_settings", "Settings", Use::Press),
     (Own::Manual, "s4_manual", "Manual", Use::Press),
     (Own::DebugBuild, "s4_debug_build", "Build without materials", Use::Press),
@@ -131,6 +140,7 @@ const TABLE: &[Line] = {
         (A(ZoomOut), "WheelDown, PageDown, NumpadAdd", "", "PadLeftBumper", ""),
         (A(ZoomReset), "", "NumpadDivide", "", "PadRightStick"),
         (A(SwitchLook), "", "", "", ""),
+        (A(Chains), "", "", "", ""),
         (A(Select), "MouseLeft", "", "PadSouth, PadRightTrigger", ""),
         (A(SelectMore), "Ctrl+MouseLeft", "", "", ""),
         (O(Own::Alike), "Shift+MouseLeft", "", "", ""),
@@ -167,6 +177,7 @@ const TABLE: &[Line] = {
         (A(Demolish), "", "Delete", "", ""),
         (A(WorkArea), "", "KeyK", "", ""),
         (A(AllWorkAreas), "", "Shift+KeyK", "", ""),
+        (A(AllSigns), "", "Ctrl+KeyK", "", ""),
         (A(RepeatBuilding), "", "KeyU", "", "PadNorth+PadUp"),
         (A(Pause), "KeyP, Pause", "", "", "PadNorth+PadMenu"),
         (A(Faster), "NumpadAdd, '+'", "", "", "PadNorth+PadRightBumper"),
@@ -179,7 +190,10 @@ const TABLE: &[Line] = {
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
+        (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
+        (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
+        (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
         (O(Own::Settings), "", "", "", ""),
         (O(Own::Manual), "F1", "", "", ""),
         (O(Own::DebugBuild), "", "", "", ""),
@@ -213,6 +227,7 @@ pub struct Rules {
     pub speed: bool,
     pub fullscreen: bool,
     pub look: bool,
+    pub chains: bool,
     pub settings: bool,
     pub debug: bool,
 }
@@ -229,6 +244,7 @@ impl Rules {
             speed: speed && options::on("game_speed"),
             fullscreen: options::on("fullscreen_key"),
             look: options::may_switch_pictures(),
+            chains: options::may_open_chains(),
             settings: options::may_open_settings(),
             debug: options::on("debug_build_key"),
         }
@@ -243,6 +259,7 @@ impl Rules {
             A(ZoomOut) if self.speed => "WheelDown, PageDown",
             A(Faster | Slower) if !self.speed => "",
             A(SwitchLook) if self.look => "Shift+F7",
+            A(Chains) if self.chains => "Shift+F1",
             O(Own::Settings) if self.settings => "Shift+F12",
             O(Own::DebugBuild) if self.debug => "KeyB",
             _ => return None,
@@ -256,6 +273,7 @@ impl Rules {
             "global.screenshot" => !self.more,
             "match.faster" | "match.slower" | "match.normal_speed" => !self.speed,
             "match.switch_look" => !self.look,
+            "match.chains" => !self.chains,
             "match.s4_settings" => !self.settings,
             "match.s4_debug_build" => !self.debug,
             _ => false,
@@ -506,8 +524,9 @@ mod tests {
             debug: on(n, 6),
             same: on(n, 7),
             strategy: on(n, 8),
+            chains: on(n, 9),
         };
-        (0..512).map(rules).collect()
+        (0..1024).map(rules).collect()
     }
 
     fn keys(rules: Rules) -> Keys {
@@ -561,7 +580,9 @@ mod tests {
             (Key::KeyQ, ALT, nothing),
             (Key::KeyS, CTRL, a(A::QuickSave)),
             (Key::F5, NONE, a(A::QuickSave)),
+            (Key::F9, NONE, o(Own::SkipMinute)),
             (Key::KeyL, CTRL, a(A::QuickLoad)),
+            (Key::KeyL, NONE, nothing),
             (Key::F1, NONE, o(Own::Manual)),
             (Key::F6, NONE, o(Own::Players)),
             (Key::F7, NONE, o(Own::Clock)),
@@ -580,6 +601,7 @@ mod tests {
             (Key::Escape, NONE, a(A::GameMenu)),
             (Key::PageUp, NONE, a(A::ZoomIn)),
             (Key::PageDown, ALT, a(A::ZoomOut)),
+            (Key::PageDown, SHIFT, a(A::ZoomOut)),
             (Key::ArrowUp, NONE, a(A::ScrollUp)),
             (Key::Digit5, NONE, a(A::Group(5))),
             (Key::Digit5, ALT, a(A::Group(5))),
@@ -605,12 +627,13 @@ mod tests {
         let vanilla = Rules::default();
         check(vanilla, plain);
         check(vanilla, &[(Key::NumpadAdd, NONE, a(A::ZoomOut)), (Key::NumpadSubtract, NONE, a(A::ZoomIn))]);
-        let more = Rules { speed: true, fullscreen: true, look: true, settings: true, ..vanilla };
+        let more = Rules { speed: true, fullscreen: true, look: true, chains: true, settings: true, ..vanilla };
         check(more, &[
             (Key::NumpadAdd, NONE, a(A::Faster)),
             (Key::NumpadSubtract, NONE, a(A::Slower)),
             (Key::F11, NONE, a(A::Fullscreen)),
             (Key::F7, SHIFT, a(A::SwitchLook)),
+            (Key::F1, SHIFT, a(A::Chains)),
             (Key::F7, NONE, o(Own::Clock)),
             (Key::F12, SHIFT, o(Own::Settings)),
             (Key::KeyW, NONE, page(0, 1)),
@@ -622,6 +645,7 @@ mod tests {
             (Key::KeyD, SHIFT, page(1, 2)),
             (Key::KeyE, NONE, page(0, 2)),
         ]);
+        check(Rules { more: true, ..vanilla }, &[(Key::PageDown, SHIFT, o(Own::PlayersNext)), (Key::PageUp, NONE, a(A::ZoomIn))]);
         // the characters + and -, wherever they are
         assert_eq!(keys(more).pressed(&[Input::Key(Key::BracketRight), Input::Char('+')], NONE, true), [A::Faster]);
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::BracketRight), Input::Char('+')], NONE, false), []);
@@ -634,11 +658,12 @@ mod tests {
     #[test]
     fn the_same_as_everywhere() {
         use Action as A;
-        let rules = Rules { more: true, same: true, speed: true, fullscreen: true, look: true, settings: true, ..Rules::default() };
+        let rules = Rules { more: true, same: true, speed: true, fullscreen: true, look: true, chains: true, settings: true, ..Rules::default() };
         let k = keys(rules);
         let o = |own| k.action(own);
         for (key, mods, action) in [
             (Key::F7, NONE, A::SwitchLook),
+            (Key::F1, SHIFT, A::Chains),
             (Key::F7, SHIFT, o(Own::Clock)),
             (Key::F10, NONE, A::GameMenu),
             (Key::Escape, NONE, A::Cancel),

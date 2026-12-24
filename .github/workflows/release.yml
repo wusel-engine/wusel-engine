@@ -37,10 +37,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
+      - name: Savegames and messages of the last release stay readable
+        run: .github/scripts/rules.sh kept
       - uses: dtolnay/rust-toolchain@stable
       - name: The rules
         run: |
           .github/scripts/rules.sh check
+          .github/scripts/rules.sh stamps > stamps.txt && cat stamps.txt
           .github/scripts/rules.sh data > rules.txt && cat rules.txt
       - uses: actions/upload-artifact@v7
         with:
@@ -49,6 +52,7 @@ jobs:
             notes.md
             history.json
             rules.txt
+            stamps.txt
 
   linux:
     needs: prepare
@@ -277,4 +281,4 @@ jobs:
             echo "no WARPZONE_PUBLISH_TOKEN (a fork): not published on warpzone.gg"
             exit 0
           fi
-          .github/scripts/publish-warpzone.sh "$V" dist/notes.md wz-dist
+          .github/scripts/publish-warpzone.sh "$V" dist/notes.md dist/stamps.txt wz-dist

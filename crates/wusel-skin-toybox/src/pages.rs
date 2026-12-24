@@ -162,6 +162,7 @@ fn mark(i: &Item) -> Option<Mark> {
         ("sources", "book"),
         ("honours", "cup"),
         ("ranked", "cup"),
+        ("chains", "chain"),
         ("extra", "heart"),
         ("credits", "people"),
         ("people", "people"),

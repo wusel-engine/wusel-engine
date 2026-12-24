@@ -1743,6 +1743,92 @@ fn guests_look_on() {
     assert!(d.at("suggest").is_none() && d.at("clear").is_none());
 }
 
+// ---- chains of goods ----
+
+/// The tribes of Settlers IV have the houses of III in the sample.
+#[test]
+fn from_house_to_house() {
+    let mut d = desk(sample::full());
+    d.click("chains");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "chains");
+    d.click("house:MILL");
+    assert!(d.reads("Miller") && d.reads("Costs to build"));
+    // from the flour to those who make and need it, and to one of them
+    d.click("go:thing:good:FLOUR");
+    assert!(d.reads("Made by") && d.reads("Needed by") && !d.reads("Miller"));
+    d.click("go:house:BAKER");
+    assert!(d.reads("Costs to build"));
+    assert_eq!(d.ui.focused(0).unwrap().id, "house:BAKER".into(), "its place in the chains is seen");
+}
+
+#[test]
+fn houses_by_name() {
+    let mut d = desk(sample::full());
+    d.show("chains");
+    d.say("search", What::Text("saw".into()));
+    // its own name, and that of what somebody makes
+    assert!(d.at("house:SAWMILL").is_some() && d.at("house:TOOLSMITH").is_some() && d.at("house:MILL").is_none());
+    d.say("search", What::Text("nothing is called that".into()));
+    assert!(d.reads("Nothing found"));
+    d.say("search", What::Text(String::new()));
+    assert!(d.at("house:FORESTER").is_some());
+}
+
+/// What somebody with a controller is at is what the details are about.
+#[test]
+fn chains_with_a_controller() {
+    let mut d = desk(sample::full());
+    d.show("chains");
+    d.push(1, B::Up);
+    d.ui.focus(0, "house:FORESTER", 0);
+    d.wait(0.3);
+    // (Settlers III: the forester has no tool, the lumberjack an axe)
+    let tool = |d: &Desk| d.ui.texts().iter().any(|t| &*t.text == "Tool");
+    assert!(d.reads("Who works here") && !tool(&d), "{:?}", d.texts());
+    // over the tree between them
+    d.push(1, B::Right);
+    d.push(1, B::Right);
+    d.wait(0.3);
+    assert_eq!(d.ui.focused(0).unwrap().id, "house:LUMBERJACK".into());
+    assert!(tool(&d), "{:?}", d.texts());
+}
+
+/// Where there is no room for the details, a house opens them.
+#[test]
+fn chains_on_a_small_screen() {
+    let mut d = Desk::new("paper", "en", Screen::new(640.0, 360.0).touched(5.0), sample::full());
+    d.show("chains");
+    d.click("house:FORESTER");
+    let beside = !d.ui.is_open("behind");
+    assert!(beside || d.reads("Forester"), "{:?}", d.texts());
+    d.click("go:thing:good:PLANK");
+    assert!(d.reads("Made by"));
+    if !beside {
+        assert!(d.ui.is_open("behind"), "a good leads on inside of the sheet");
+        d.click_at(d.ui.rect(wusel_ui::page::BACK).unwrap().center(), 0.0);
+        d.wait(0.3);
+        assert!(!d.ui.is_open("behind"));
+    }
+    assert_eq!(d.menu.page(), "chains");
+}
+
+/// "Where does this belong?" in a building's window.
+#[test]
+fn from_a_house_in_a_match() {
+    let mut d = desk(sample::full());
+    let tribe = wusel_match::setup::Tribe { game: wusel_match::GameId::S3, number: 0 };
+    // the client tells the menu what the match knows before it opens the page
+    let economy = wusel_chains::usual(&wusel_match::Rulebook::default(), tribe);
+    let known = wusel_menu::world::Known { tribe, economy: economy.map(Into::into), names: Default::default() };
+    d.menu.world.chains.learn(known);
+    d.menu.open_chains(&mut d.ui, Some(tribe), Some("GOLDMELT"));
+    d.wait(1.0);
+    let at = d.at("house:GOLDMELT").expect("it is there");
+    assert!((0.0..1080.0).contains(&at.1), "and in sight: {at:?}");
+    assert!(d.reads("Melter"));
+}
+
 // ---- the map several times ----
 
 #[test]

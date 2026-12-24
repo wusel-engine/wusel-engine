@@ -6,6 +6,7 @@ license.workspace = true
 description = "Community maps and campaigns: the list, downloads from their own pages, and what is installed"
 
 [dependencies]
+wusel-files = { path = "../wusel-files" }
 base64 = "0.23"
 flate2 = "1"
 log.workspace = true

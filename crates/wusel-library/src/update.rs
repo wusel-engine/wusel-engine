@@ -202,5 +202,5 @@ fn log_left_out(left_out: &[String]) {
 
 /// The old file stays until the new one is complete.
 pub(crate) fn replace(path: &Path, data: &[u8]) -> Result<()> {
-    Ok(wusel_formats::home::replace(path, data)?)
+    Ok(wusel_files::replace(path, data)?)
 }

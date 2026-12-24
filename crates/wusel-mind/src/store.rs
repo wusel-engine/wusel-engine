@@ -82,7 +82,7 @@ impl Store {
         let path = self.path(recipe)?;
         let mind = serde_json::to_value(recipe).map_err(io::Error::other)?;
         let text = serde_json::to_string_pretty(&File { own, mind }).map_err(io::Error::other)?;
-        wusel_formats::home::replace(&path, text.as_bytes())?;
+        wusel_files::replace(&path, text.as_bytes())?;
         Ok(path)
     }
 

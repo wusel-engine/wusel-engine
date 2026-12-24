@@ -105,6 +105,11 @@ pub trait Platform: Send + Sync {
     fn release_way(&self, _version: &str) -> Option<wusel_menu::world::Way> {
         None
     }
+    /// Where `manages_updates`: what to do to join a match that a host with that release plays,
+    /// in words for the player. `None`: the engine's (update, or ask the host to).
+    fn release_advice(&self, _version: &str) -> Option<String> {
+        None
+    }
     /// Start that release for `errand`, and install it before if need be. `true`: it is coming,
     /// and this program closes; `false`: the engine does it itself.
     fn start_release(&self, _version: &str, _errand: &crate::releases::Errand) -> anyhow::Result<bool> {

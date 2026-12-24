@@ -10,9 +10,7 @@
 //! Games are only read, wherever they are.
 
 use std::fs::{File, TryLockError};
-use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Whoever makes a folder of this name beside the program keeps everything there.
@@ -178,45 +176,6 @@ pub fn lock(path: &Path) -> Lock {
     }
 }
 
-/// The name for a file until it is complete and [renamed](std::fs::rename) to
-/// `path`. No other program and no other thread writes to the same one.
-pub fn unfinished(path: &Path) -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}-{}.new", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    path.with_file_name(name)
-}
-
-/// Writes a file so that it is either the old or the new one, whatever happens
-/// meanwhile, and whoever else writes it.
-pub fn replace(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let new = unfinished(path);
-    let write = || {
-        let mut file = File::create(&new)?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        drop(file);
-        put(&new, path)
-    };
-    write().inspect_err(|_| _ = std::fs::remove_file(&new))
-}
-
-/// Renames, over what is there. Windows refuses while somebody else (another
-/// one of us, a virus scanner) has the file open: that takes a moment.
-fn put(new: &Path, path: &Path) -> std::io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(new, path) {
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 20 => tries += 1,
-            done => return done,
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
 // ---- games beside the program ----
 
 /// Where games lie that somebody has put beside the program: these folders
@@ -320,21 +279,6 @@ mod tests {
         assert_eq!((first.0, second.0), (1, 2));
         drop(first);
         assert_eq!(take_turn(&top.join("running")).0, 1, "the place is free again");
-
-        // both write the same file all the time: every reader finds a whole one
-        let file = top.join("settings.cfg");
-        let texts = [b'a', b'b'].map(|c| vec![c; 40_000]);
-        replace(&file, &texts[0]).unwrap();
-        std::thread::scope(|s| {
-            for t in &texts {
-                s.spawn(|| (0..40).for_each(|_| replace(&file, t).unwrap()));
-            }
-            for _ in 0..200 {
-                let now = std::fs::read(&file).unwrap();
-                assert!(texts.contains(&now), "{} bytes", now.len());
-            }
-        });
-        assert_eq!(std::fs::read_dir(&top).unwrap().count(), 2, "nothing is left");
         std::fs::remove_dir_all(top).unwrap();
     }
 
