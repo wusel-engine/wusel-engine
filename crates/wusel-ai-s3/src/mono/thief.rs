@@ -59,7 +59,7 @@ fn rank(good: Good) -> u8 {
 impl Mind {
     pub(super) fn command_thieves(&mut self, f: &Field, commands: &mut Vec<Command>) {
         let (v, now) = (f.s.v, f.s.v.now());
-        if !self.has(Habit::Thieves) || now < self.thieves.next {
+        if !self.has(Habit::Thieves) || now < self.thieves.next || v.reader().peace() {
             return;
         }
         self.thieves.next = now + PAUSE;

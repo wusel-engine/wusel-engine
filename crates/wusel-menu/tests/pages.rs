@@ -111,6 +111,29 @@ fn nothing_is_cut_with_thousands_of_presets() {
     nothing_is_cut("many");
 }
 
+/// Over a running match the way out of it can be read on every screen, not only behind a button
+/// with another name; for one player and for four who share the screen.
+#[test]
+fn giving_up_is_seen_at_once() {
+    let words = [("en", "Give up"), ("de", "Aufgeben"), ("fr", "Abandonner"), ("es", "Rendirse")];
+    let mut wrong = Vec::new();
+    for ((size, screen), (language, word)) in sizes().into_iter().flat_map(|s| words.map(|w| (s, w))) {
+        for (skin, players) in SKINS.iter().flat_map(|s| [(*s, 1), (*s, 4)]) {
+            let mut world = sample::full();
+            world.may_give_up = (1..=players).map(|n| (n, format!("Player {n}"))).collect();
+            let mut d = Desk::new(skin, language, screen, world);
+            d.show("options");
+            d.wait(0.5);
+            let mut out = d.ui.problems();
+            if d.at("give-up:1").is_none() || !d.reads(word) {
+                out.push("no way to give up".into());
+            }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}, {players} players: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn everything_can_be_reached_with_a_stick() {
     everywhere(&["full", "empty", "room", "crowd", "many"], |d, _| {

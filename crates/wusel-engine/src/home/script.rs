@@ -389,6 +389,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     let all = super::chains::of_match(on.session().running(), 1);
                     h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(on.session()));
                 } else if asked {
+                    h.menu.world.may_give_up = super::over::givers(on.session(), &[]);
                     crate::signals::set_people(match on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),

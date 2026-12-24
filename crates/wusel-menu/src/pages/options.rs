@@ -374,6 +374,17 @@ impl Menu {
         Some(self.tw("reset-to", &[("name", &self.t(&format!("preset-{}", wusel_options::BUILTIN[base])))]))
     }
 
+    /// Over a running match, before all options: the way out of it for each player at this screen.
+    /// (On small screens the buttons beside the list lie behind one with another name.)
+    fn giving_up(&self) -> Vec<Entry> {
+        let all = &self.world.may_give_up;
+        let row = |(player, name): &(u8, String)| {
+            let title = if all.len() > 1 { name.clone() } else { self.t("this-match") };
+            Entry::new(self.id(&format!("give-up:{player}")), &title, &self.t("ask-give-up-text"), Value::Press(self.t("give-up").into()))
+        };
+        all.iter().map(row).collect()
+    }
+
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
     fn told(&self, idle: &str, more: Rc<[Id]>) -> Told {
         let word = |key: &str| self.t(key).into();
@@ -398,7 +409,7 @@ impl Menu {
     }
 
     pub(crate) fn options(&self) -> Page {
-        let entries = if self.finding() { self.found_options() } else { self.short_options() };
+        let entries = if self.finding() { self.found_options() } else { self.giving_up().into_iter().chain(self.short_options()).collect() };
         let p = self.options_page("options", "options", entries, NO_HITS);
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
         p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-advanced", Some(Sign::Gear))]))
@@ -481,6 +492,11 @@ impl Menu {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
             }
+            (What::Press, _) if name.starts_with("give-up:") => {
+                if let Ok(player) = name["give-up:".len()..].parse() {
+                    self.ask_give_up(ui, player);
+                }
+            }
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
             (What::Press, _) if name.starts_with("undo:") => self.reset_option(&name[5..]),
             (What::Press, _) if name.starts_with("numbers:") => self.show_changed_numbers(ui, &name[8..]),
@@ -496,6 +512,16 @@ impl Menu {
             }
             _ => _ = self.follow(ui, e, name),
         }
+    }
+
+    /// Is this player sure about giving up?
+    pub fn ask_give_up(&mut self, ui: &mut Ui, player: u8) {
+        let Some((_, name)) = self.world.may_give_up.iter().find(|p| p.0 == player) else { return };
+        let mut q = self.question("ask-give-up", "ask-give-up-text", &["no", "give-up"]);
+        if self.world.may_give_up.len() > 1 {
+            q.title = format!("{name}: {}", q.title);
+        }
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::GiveUp(player)])));
     }
 
     /// All about one option, and a way back to the usual value.

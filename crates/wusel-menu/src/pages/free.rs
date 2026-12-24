@@ -153,6 +153,7 @@ impl Menu {
         let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
         let before = s.clone();
         f(s);
+        s.share_tribes(None);
         self.mend_repeat(&before);
         self.mend_starts(&before);
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {

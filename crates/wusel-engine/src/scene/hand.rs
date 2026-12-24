@@ -450,7 +450,7 @@ impl Scene {
         let is_ship = |id: &Id| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
         if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
             let ferry = self.entity_near(to, 2, |e| {
-                e.owner == player && matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
+                matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready()) && g.takes_aboard(e.id, player)
             });
             if let Some(ferry) = ferry {
                 return vec![Command::BoardFerry { player, ferry, ids }];

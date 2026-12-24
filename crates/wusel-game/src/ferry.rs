@@ -77,11 +77,18 @@ impl Game {
         matches!(st.activity, Activity::Idle | Activity::GoTo { .. }) && self.on_map(s)
     }
 
+    /// `player`'s people may go aboard: it is his, or allies share them (`agreed.rs`).
+    pub fn takes_aboard(&self, ferry: Id, player: u8) -> bool {
+        let owner = self.entities.get(ferry).map_or(0, |e| e.owner);
+        owner == player
+            || self.tweaks.agreed.allied_ferries && owner != 0 && self.alliance(owner) == self.alliance(player)
+    }
+
     /// `Command::BoardFerry`: the settlers walk to the shore next to the
     /// ferry and step aboard when within `BOARD_DIST`; wheeled vehicles
     /// drive there.
     pub(crate) fn board_ferry(&mut self, player: u8, ferry: Id, ids: &[Id]) {
-        if !self.is_ferry(ferry) || self.entities.get(ferry).unwrap().owner != player {
+        if !self.is_ferry(ferry) || !self.takes_aboard(ferry, player) {
             return;
         }
         let fuid = self.entities.get(ferry).unwrap().uid;
