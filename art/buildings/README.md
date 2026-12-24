@@ -15,7 +15,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `stage.py`, `hunter3.py`, `finish.py` | The hunter's hut for the Romans of The Settlers III: modelled and rendered with Blender, then made small |
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
-| `iv.py` | Renders them; one file for each kind: `stores4.py` storehouse, `gems4.py` gems mine, `labs4.py` laboratory (all for the Romans, Vikings, Mayans and Trojans), `powder4.py` ammunition maker of the Vikings, `vines4.py` vine grower of the Romans |
+| `iv.py` | Renders them; one file for each kind: `stores4.py` storehouse, `gems4.py` gems mine, `labs4.py` laboratory (all for the Romans, Vikings, Mayans and Trojans), `powder4.py` ammunition maker of the Vikings, `vines4.py` vine grower of the Romans; what only The Settlers II knows, for all four: `heads4.py` headquarters, `guards4.py` guard hut, `cata4.py` emplacement of a catapult (its machine is a figure, `../people/engines.py`) |
 | `small4.py`, `places4.py` | Make their pictures small, with light and contrast for each; where flag, door, piles and work are, and which cells of the map they cover, read off the model |
 | `kit3.py` | Materials and parts for the peoples of The Settlers III: walls of blocks, slabs and plaster, tiled and shingled roofs, hoists, skins, horns |
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the Egyptians and Amazons, built with `kit3.py` |
@@ -83,6 +83,16 @@ what chance gives. One place more or less says nothing.
 | lab_egypt | 2, 3, 4 | 3.0 |
 | lab_asian | 3, 3, 4 | 3.3 |
 | gems_asian | 3, 4, 4 | 3.7 |
+
+What only The Settlers II knows, for the tribes of The Settlers IV, judged in the same way (the tables of `last3.py` tell how):
+
+| | Romans | Vikings | Mayans | Trojans |
+|---|---|---|---|---|
+| Headquarters | 1.3 | 1.3 | 1.3 | 1.7 |
+| Guard hut | 4.3 | 3.0 | 4.7 | 3.3 |
+| Emplacement with its catapult | 4.0 | 4.0 | 3.0 | 4.7 |
+
+`iv.py` renders them too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 
 `pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
 from what the model covers. The crate keeps the numbers of each building in a file beside its pictures, and

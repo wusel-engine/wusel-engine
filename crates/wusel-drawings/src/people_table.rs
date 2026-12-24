@@ -645,7 +645,99 @@ static S4_TROJAN_PIKEMAN3: [Act; 3] = [
 ];
 
 #[rustfmt::skip]
-pub static ALL: [Person; 73] = [
+static S4_ROMAN_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/scout-walk.png"), [6, 13], [22, 50]),
+];
+
+#[rustfmt::skip]
+static S4_ROMAN_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/officer-walk.png"), [6, 13], [20, 52]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-roman/officer-fight.png"), [6, 13], [37, 53]),
+];
+
+#[rustfmt::skip]
+static S4_ROMAN_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/rower-walk.png"), [6, 13], [44, 44]),
+    Act::new(Move::Over, include_bytes!("../people/s4-roman/rower-over.png"), [6, 13], [44, 36]),
+];
+
+#[rustfmt::skip]
+static S4_ROMAN_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-roman/catapult-walk.png"), [6, 1], [52, 48]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-roman/catapult-fight.png"), [6, 12], [52, 57]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/scout-walk.png"), [6, 13], [24, 54]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/officer-walk.png"), [6, 13], [23, 52]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-viking/officer-fight.png"), [6, 13], [41, 57]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/rower-walk.png"), [6, 13], [50, 53]),
+    Act::new(Move::Over, include_bytes!("../people/s4-viking/rower-over.png"), [6, 13], [45, 36]),
+];
+
+#[rustfmt::skip]
+static S4_VIKING_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-viking/catapult-walk.png"), [6, 1], [42, 65]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-viking/catapult-fight.png"), [6, 12], [70, 89]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/scout-walk.png"), [6, 13], [20, 51]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/officer-walk.png"), [6, 13], [20, 53]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-mayan/officer-fight.png"), [6, 13], [38, 54]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/rower-walk.png"), [6, 13], [49, 45]),
+    Act::new(Move::Over, include_bytes!("../people/s4-mayan/rower-over.png"), [6, 13], [28, 45]),
+];
+
+#[rustfmt::skip]
+static S4_MAYAN_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-mayan/catapult-walk.png"), [6, 1], [44, 51]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-mayan/catapult-fight.png"), [6, 12], [44, 65]),
+];
+
+#[rustfmt::skip]
+static S4_TROJAN_SCOUT: [Act; 1] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/scout-walk.png"), [6, 13], [23, 54]),
+];
+
+#[rustfmt::skip]
+static S4_TROJAN_OFFICER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/officer-walk.png"), [6, 13], [20, 50]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-trojan/officer-fight.png"), [6, 13], [37, 53]),
+];
+
+#[rustfmt::skip]
+static S4_TROJAN_ROWER: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/rower-walk.png"), [6, 13], [47, 53]),
+    Act::new(Move::Over, include_bytes!("../people/s4-trojan/rower-over.png"), [6, 13], [47, 53]),
+];
+
+#[rustfmt::skip]
+static S4_TROJAN_CATAPULT: [Act; 2] = [
+    Act::new(Move::Walk, include_bytes!("../people/s4-trojan/catapult-walk.png"), [6, 1], [42, 66]),
+    Act::new(Move::Fight, include_bytes!("../people/s4-trojan/catapult-fight.png"), [6, 12], [48, 66]),
+];
+
+#[rustfmt::skip]
+pub static ALL: [Person; 89] = [
     Person { job: Job::TradeCart, tribe: Tribe::S3Romans, acts: &S3_ROMAN_CART },
     Person { job: Job::Hunter, tribe: Tribe::S3Romans, acts: &S3_ROMAN_HUNTER },
     Person { job: Job::Grower, tribe: Tribe::S3Romans, acts: &S3_ROMAN_GROWER },
@@ -719,4 +811,20 @@ pub static ALL: [Person; 73] = [
     Person { job: Job::Pikeman(1), tribe: Tribe::S4Trojans, acts: &S4_TROJAN_PIKEMAN1 },
     Person { job: Job::Pikeman(2), tribe: Tribe::S4Trojans, acts: &S4_TROJAN_PIKEMAN2 },
     Person { job: Job::Pikeman(3), tribe: Tribe::S4Trojans, acts: &S4_TROJAN_PIKEMAN3 },
+    Person { job: Job::Scout, tribe: Tribe::S4Romans, acts: &S4_ROMAN_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S4Romans, acts: &S4_ROMAN_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S4Romans, acts: &S4_ROMAN_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S4Romans, acts: &S4_ROMAN_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S4Vikings, acts: &S4_VIKING_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S4Vikings, acts: &S4_VIKING_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S4Vikings, acts: &S4_VIKING_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S4Vikings, acts: &S4_VIKING_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S4Mayans, acts: &S4_MAYAN_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S4Mayans, acts: &S4_MAYAN_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S4Mayans, acts: &S4_MAYAN_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S4Mayans, acts: &S4_MAYAN_CATAPULT },
+    Person { job: Job::Scout, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_SCOUT },
+    Person { job: Job::Officer, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_OFFICER },
+    Person { job: Job::Rower, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_ROWER },
+    Person { job: Job::Catapult, tribe: Tribe::S4Trojans, acts: &S4_TROJAN_CATAPULT },
 ];

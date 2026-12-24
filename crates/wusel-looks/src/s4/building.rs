@@ -3,12 +3,14 @@
 //! Buildings: construction, moving parts, workers, smoke, flags and fire.
 
 use super::files::{Files, Frames, set};
+use super::figure::Figure;
 use super::pictures::{self, Paint, Picture, WAVES};
 use super::place::{Place, cell};
 use super::play::{Overlay, Play, TICK};
 use super::{S4Look, number, on_node, picture, put, tint_from};
-use crate::equals::{Tribe, building_s4};
+use crate::equals::{Tribe, building_s4, manner_s4};
 use crate::look::*;
+use wusel_drawings::{FRAME, HOUSE, Kind, people};
 use wusel_formats::defines;
 use wusel_formats_s2::content::Building;
 
@@ -41,9 +43,10 @@ struct Overlayer {
 
 /// Everything about a building that does not change.
 pub struct Model {
+    /// Graphics set of the overlays.
     set: u8,
-    scaffold: Frames,
-    finished: Frames,
+    scaffold: Picture,
+    finished: Picture,
     place: Place,
     /// Land pixels from the node.
     pub door: [f32; 2],
@@ -54,6 +57,8 @@ pub struct Model {
     soldiers: Vec<([f32; 2], u32)>,
     /// Places for goods in the yard.
     piles: Vec<[f32; 2]>,
+    /// The machine of an emplacement and where it stands, in picture pixels.
+    machine: Option<(Figure, [f32; 2])>,
     play: Option<Play>,
     tint: Option<[u8; 3]>,
     /// Game ticks per frame of moving parts.
@@ -63,7 +68,11 @@ pub struct Model {
 
 impl Model {
     pub fn new(files: &Files, tribe: Tribe, kind: Building) -> Option<Self> {
-        let Some(name) = building_s4(kind, tribe).thing() else {
+        let equal = building_s4(kind, tribe);
+        if let Some(own) = equal.own() {
+            return Self::drawn(files, tribe, kind, own);
+        }
+        let Some(name) = equal.thing() else {
             // Romans build for the Dark Tribe; what they do not have either, nobody has.
             if tribe != Tribe::Dark {
                 return None;
@@ -127,8 +136,8 @@ impl Model {
         let list = info.anim_lists.first();
         Some(Self {
             set: set_number,
-            scaffold,
-            finished,
+            scaffold: Picture::new(set_number, scaffold.first),
+            finished: Picture::new(set_number, finished.first),
             door: place.door(door),
             place,
             overlays,
@@ -142,6 +151,7 @@ impl Model {
                 })
                 .collect(),
             piles: info.piles.iter().map(|p| pixel(p.offset)).collect(),
+            machine: None,
             play: list.and_then(|&l| Play::new(files, tribe as u8, l, info.door)),
             tint: None,
             frame_ticks: if matches!(tribe, Tribe::Roman | Tribe::Viking) { 3 } else { 1 },
@@ -149,6 +159,34 @@ impl Model {
         })
     }
 
+    /// A building of our own.
+    fn drawn(files: &Files, tribe: Tribe, kind: Building, own: Kind) -> Option<Self> {
+        let is_it = |a: &wusel_drawings::Art| a.kind == own && a.manner == manner_s4(tribe);
+        let number = wusel_drawings::all().iter().position(is_it)?;
+        let art = &wusel_drawings::all()[number];
+        let picture = |what| pictures::own_building(number as u32, what);
+        let bounds = picture::body(&pictures::load(files, picture(HOUSE).id())?)?;
+        let pixel = |[x, y]: [i16; 2]| [x as f32, y as f32];
+        let yard = art.yard?;
+        let place = Place::new(kind.size(), bounds, pixel(yard.door));
+        let machine = Figure::of(people::Job::Catapult, tribe);
+        Some(Self {
+            set: 0,
+            scaffold: picture(FRAME),
+            finished: picture(HOUSE),
+            door: place.door(pixel(yard.door)),
+            place,
+            overlays: Vec::new(),
+            flag: pixel(yard.flag),
+            soldiers: Vec::new(),
+            piles: Vec::new(),
+            machine: machine.zip(art.stand.map(pixel)),
+            play: None,
+            tint: None,
+            frame_ticks: 1,
+            tribe: tribe as u8,
+        })
+    }
 }
 
 impl S4Look {
@@ -168,8 +206,8 @@ impl S4Look {
             }
             Stage::Construction { boards, stones, frame, walls } => {
                 let (frame, walls) = (frame as f32 / 100.0, walls as f32 / 100.0);
-                self.grow(&m.place, Picture::new(m.set, m.scaffold.first), frame, out);
-                self.grow(&m.place, Picture::new(m.set, m.finished.first), walls, out);
+                self.grow(&m.place, m.scaffold, frame, out);
+                self.grow(&m.place, m.finished, walls, out);
                 if frame == 0.0 {
                     put(out, &on_node(), self.pile("GOOD_SHOVEL", 1)?, [14.0, -14.0]);
                 }
@@ -211,7 +249,7 @@ impl S4Look {
     }
 
     fn finished(&self, m: &Model, what: &BuildingInfo, at: Moment, out: &mut Parts) {
-        put(out, &m.place, Picture::new(m.set, m.finished.first), [0.0; 2]);
+        put(out, &m.place, m.finished, [0.0; 2]);
         let work = what.work.filter(|_| !what.stopped || what.staffed);
         let play = m.play.as_ref();
         let tick = play.zip(work).and_then(|(p, w)| p.tick(w.done, w.length));
@@ -256,12 +294,16 @@ impl S4Look {
             tint_from(out, 0, tint);
         }
         if what.kind == Building::Barracks && what.soldiers > 0 {
-            // The barracks have no roof to stand on: a guard next to the door.
+            // The guard hut has no roof to stand on: a guard next to the door.
             let door = self.barracks_guard(m);
             self.person(m, SWORDSMAN, 1, 0, door, out);
         }
-        if what.kind == Building::Catapult {
-            self.catapult(m, what.catapult, out);
+        if let Some((machine, stand)) = &m.machine {
+            let (direction, throw) = catapult(what.catapult);
+            let act = if throw.is_some() { people::Move::Fight } else { people::Move::Walk };
+            if let Some(strip) = machine.strip(act, direction) {
+                put(out, &m.place, strip.part(throw.unwrap_or(0.0)), *stand);
+            }
         }
         if let Some((play, tick)) = play.zip(tick) {
             self.smoke(m, play, tick, out);
@@ -383,34 +425,6 @@ impl S4Look {
         }
     }
 
-    /// The war machine in the yard of its hall.
-    fn catapult(&self, m: &Model, does: Catapult, out: &mut Parts) {
-        let turned = |steps: i8, part: f32| (steps as f32 * part).round() as i32;
-        let (steps, shot) = match does {
-            Catapult::Resting => (0, None),
-            Catapult::Aiming { steps, progress } => (turned(steps, progress.fraction()), None),
-            Catapult::Returning { steps, progress } => {
-                // Fires in the first third, then turns back.
-                let part = progress.fraction();
-                (turned(steps, 1.0 - ((part - 0.4) / 0.6).max(0.0)), Some(part / 0.3))
-            }
-        };
-        let dir = (RESTING + steps).rem_euclid(6) as u32;
-        // The Dark Tribe has none; it borrows the hall anyway.
-        let number_of_set = set::VEHICLES + m.tribe;
-        let Some(vehicles) = self.files().set(number_of_set) else { return };
-        let job = |name| number(defines::VEHICLE_GFX_JOBS, name);
-        let frames = |name| job(name).and_then(|j| vehicles.frames(j, dir));
-        let picture = match shot {
-            Some(part) if part < 1.0 => frames("VEHICLE_WARMACHINE_FIRE")
-                .map(|f| f.first + ((part * f.count as f32) as u32).min(f.count - 1)),
-            _ => frames("VEHICLE_WARMACHINE_MOVE").map(|f| f.first),
-        };
-        if let Some(p) = picture {
-            put(out, &m.place, Picture::new(number_of_set, p), YARD[m.tribe as usize]);
-        }
-    }
-
     pub(super) fn draw_fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> Option<()> {
         let size = if what.large { 1.5 } else { 1.0 };
         let part = what.progress.fraction();
@@ -462,5 +476,20 @@ impl S4Look {
 const SWORDSMAN: u32 = 227;
 /// Direction in which the catapult looks when nothing happens.
 const RESTING: i32 = 1;
-/// Where the war machine stands, by tribe, in picture pixels.
-const YARD: [[f32; 2]; 5] = [[60.0, 60.0], [40.0, 60.0], [60.0, 40.0], [0.0, 0.0], [34.0, 16.0]];
+/// How much of the time after the throw the machine needs for it, before it turns back.
+const THROW: f32 = 0.3;
+
+/// Where the machine of an emplacement looks, and how far it is with its throw.
+fn catapult(does: Catapult) -> (u32, Option<f32>) {
+    let turned = |steps: i8, part: f32| (steps as f32 * part).round() as i32;
+    let (steps, throw) = match does {
+        Catapult::Resting => (0, None),
+        Catapult::Aiming { steps, progress } => (turned(steps, progress.fraction()), None),
+        Catapult::Returning { steps, progress } => {
+            let part = progress.fraction();
+            let back = ((part - THROW - 0.1) / (0.9 - THROW)).max(0.0);
+            (turned(steps, 1.0 - back), Some(part / THROW).filter(|&t| t < 1.0))
+        }
+    };
+    ((RESTING + steps).rem_euclid(6) as u32, throw)
+}
