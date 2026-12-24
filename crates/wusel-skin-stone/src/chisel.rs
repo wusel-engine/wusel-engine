@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The last hand laid on a painted page: walls, reliefs and other pieces are
-//! put where the page has left a mark for them, somebody's entry gets its
-//! paint, letters are cut or gilded, and the carriers walk.
+//! put where the page has left a mark for them, small plates are cut out of
+//! the stone, and the carriers walk.
 //!
 //! A page says where something is with a picture whose name begins with `v:`
 //! ([`mark`]); by itself that picture is nothing. What is around it decides
@@ -11,7 +11,7 @@
 use crate::sheet::{Folk, Spot, Table, file_name};
 use std::collections::HashMap;
 use wusel_ui::{
-    draw::{Cmd, Color, List, Pic, State, WHITE, faded, mixed},
+    draw::{Cmd, Color, List, Pic, State, Tile, WHITE, faded},
     geom::{Rect, Sides},
     node::id,
 };
@@ -85,19 +85,14 @@ pub struct Chisel {
     what: HashMap<Pic, What>,
     /// The files and their tiny versions.
     files: HashMap<Pic, Pic>,
-    /// Frames of plates: their name and whether that is the painted one.
-    plates: HashMap<Pic, (Pic, bool)>,
-    stones: [Pic; 3],
+    /// Frames of plates and how large their pictures are.
+    plates: HashMap<Pic, (f32, f32)>,
     signs: Vec<Pic>,
     frames: [Pic; 4],
     scale: f32,
     room: Option<Spot>,
     hall: Option<Spot>,
     walkers: Vec<Vec<Spot>>,
-    /// How far the paint of each entry is there, by where it stands.
-    paint: HashMap<[i32; 4], f32>,
-    old: HashMap<[i32; 4], f32>,
-    last: f64,
 }
 
 /// The name of such a picture.
@@ -117,8 +112,6 @@ pub fn marks() -> Vec<String> {
     all
 }
 
-/// Seconds until the paint is on.
-const PAINTING: f64 = 0.16;
 /// Pictures of moving settlers in a second.
 const STEPS: f64 = 9.0;
 
@@ -159,38 +152,22 @@ impl Chisel {
             files.insert(id(&format!("{name}.tiny")), id(&name));
         }
         files.insert(id("stone.medals"), id("stone.medals"));
-        let mut plates = HashMap::new();
-        for name in table.spots.keys() {
-            if let Some(base) = name.strip_suffix(".hot") {
-                let cool = id(&format!("stone:{}", if base == "stone" { "stone.a" } else { base }));
-                plates.insert(id(&format!("stone:{name}")), (cool, true));
-                plates.insert(cool, (id(&format!("stone:{name}")), false));
-                plates.insert(id(&format!("stone:{base}.kept")), (id(&format!("stone:{name}")), false));
-            }
-        }
+        let plates = table.spots.iter().map(|(name, s)| (id(&crate::sheet::plate_name(name)), (s.at.w, s.at.h))).collect();
         Chisel {
             what,
             files,
             plates,
-            stones: ["stone:stone.a", "stone:stone.b", "stone:stone.c"].map(id),
             signs: crate::sheet::marks().map(|m| id(&format!("mark:{}", m.0))).collect(),
             frames: ["stone:cool", "stone:hot", "stone:kept", "stone:down"].map(id),
             scale: table.scale,
             room: spot("room"),
             hall: spot("hall"),
             walkers: walkers.into_iter().take(2).collect(),
-            paint: HashMap::new(),
-            old: HashMap::new(),
-            last: 0.0,
         }
     }
 
     /// Seconds until the list has to be made again; 0: something moves now.
-    pub fn pass(&mut self, list: &mut List, now: f64, calm: bool) -> f64 {
-        let step = if calm { 1.0 } else { (((now - self.last) / PAINTING) as f32).clamp(0.0, 1.0) };
-        self.last = now;
-        std::mem::swap(&mut self.paint, &mut self.old);
-        self.paint.clear();
+    pub fn pass(&self, list: &mut List, now: f64, calm: bool) -> f64 {
         // what the files are like now, and how large a unit is
         let mut loads: Loads = HashMap::new();
         let mut unit = None;
@@ -222,24 +199,16 @@ impl Chisel {
         let mut next = f64::INFINITY;
         for n in 0..cmds.len() {
             match &cmds[n] {
-                Cmd::Nine { pic, at, .. } if self.frames.contains(pic) => {
+                Cmd::Nine { pic, at, tint, .. } if self.frames.contains(pic) => {
                     let first = held.at.is_empty() && *pic == self.frames[0];
-                    held = Held { at: *at, hot: self.fade(*at, *pic == self.frames[1] || *pic == self.frames[3], step, &mut next), kept: *pic == self.frames[2] };
+                    // the paint lies over what was there before
+                    let painted = [self.frames[1], self.frames[3]].contains(pic);
+                    held = match painted {
+                        true => Held { at: *at, hot: tint[3] as f32 / 255.0, kept: held.at == *at && held.kept },
+                        false => Held { at: *at, hot: 0.0, kept: *pic == self.frames[2] },
+                    };
                     if first {
                         self.wall(&mut out, &cmds[n..], *at, k, &loads);
-                    }
-                }
-                Cmd::Nine { pic, at, edge, scale, tint } if self.plates.contains_key(pic) => {
-                    let (other, hot) = self.plates[pic];
-                    let t = self.fade(*at, hot, step, &mut next);
-                    let base = if hot { other } else { *pic };
-                    let of = |pic: Pic, t: f32| Cmd::Nine { pic, at: *at, edge: *edge, scale: *scale, tint: faded(*tint, t) };
-                    if t < 1.0 {
-                        let base = if base == self.stones[0] { self.stones[which(&cmds[n..], &out)] } else { base };
-                        out.cmds.push(of(base, 1.0));
-                    }
-                    if t > 0.0 {
-                        out.cmds.push(of(if hot { *pic } else { other }, t));
                     }
                 }
                 Cmd::Picture { pic, at, tint, .. } if self.what.contains_key(pic) => {
@@ -263,20 +232,14 @@ impl Chisel {
                 out.picture(pic, at.shift(0.0, by), 0.0, c);
                 out.cmds.push(Cmd::Picture { pic, at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius: 0.0, tint });
             }
+            // a small one is cut out of the stone, not pressed together
+            Cmd::Nine { pic, at, edge, scale, tint, tile } if self.plates.contains_key(&pic) => {
+                let (w, h) = self.plates[&pic];
+                let tile = Tile { x: at.w < 0.8 * w * scale, y: at.h < 0.8 * h * scale, from: (0.0, 0.0), ..tile };
+                out.cmds.push(Cmd::Nine { pic, at, edge, scale, tint, tile });
+            }
             c => out.cmds.push(c),
         }
-    }
-
-    fn fade(&mut self, at: Rect, hot: bool, step: f32, next: &mut f64) -> f32 {
-        let key = [at.x, at.y, at.w, at.h].map(|v| (v / 8.0).round() as i32);
-        let to = if hot { 1.0 } else { 0.0 };
-        let was = self.paint.get(&key).or(self.old.get(&key)).copied().unwrap_or(to);
-        let t = if was < to { (was + step).min(to) } else { (was - step).max(to) };
-        if t != to {
-            *next = 0.0;
-        }
-        self.paint.insert(key, t);
-        t
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -432,13 +395,6 @@ fn inside(r: Rect, x: Rect) -> bool {
     cx >= r.x && cx <= r.right() && cy >= r.y && cy <= r.bottom()
 }
 
-/// One of three stones: always the same for the same word.
-fn which(rest: &[Cmd], list: &List) -> usize {
-    let word = rest.iter().take(8).find_map(|c| if let Cmd::Text { glyphs, .. } = c { Some(glyphs.clone()) } else { None });
-    let word = word.and_then(|w| list.glyphs.get(w.start as usize..w.end as usize));
-    word.map_or(0, |w| w.iter().fold(w.len(), |n, g| n.wrapping_mul(31).wrapping_add(g.index as usize)) % 3)
-}
-
 /// A part of a file, as far as it is there.
 fn show(out: &mut List, loads: &Loads, s: &Spot, at: Rect, part: Rect, tint: Color) {
     for (pic, t) in loads.get(&s.file).into_iter().flatten() {
@@ -490,47 +446,14 @@ fn lip(c: Color, size: f32) -> (Color, f32) {
     }
 }
 
-/// How large letters have to be, in pixels, to show how they are made.
-const LARGE: u16 = 24;
-
-/// Cut letters are darker at their upper edge, gilded ones shine there.
+/// Small letters get their edge, too; the toolkit makes the large ones.
 fn letters(out: &mut List, glyphs: std::ops::Range<u32>, color: Color) {
-    let range = glyphs.start as usize..glyphs.end as usize;
-    let Some(size) = out.glyphs.get(range.clone()).and_then(|g| g.iter().map(|g| g.size).max()) else { return };
+    let Some(size) = out.glyphs.get(glyphs.start as usize..glyphs.end as usize).and_then(|g| g.iter().map(|g| g.size).max()) else { return };
     let (under, by) = lip(color, size as f32);
     if under[3] > 0 {
         out.push(State { dy: by, ..State::default() });
         out.cmds.push(Cmd::Text { glyphs: glyphs.clone(), color: under, outline: 0.0 });
         out.pop();
     }
-    let gold = light(color) > 0.42 && color[2] as f32 <= color[0] as f32 * 0.8;
-    let cut = light(color) < 0.06 && color[0] > color[2].saturating_add(24);
-    if size < LARGE || !(gold || cut) {
-        return out.cmds.push(Cmd::Text { glyphs, color, outline: 0.0 });
-    }
-    // line by line: from its upper edge to a little below the ground line
-    let mut from = range.start;
-    while from < range.end {
-        let y = out.glyphs[from].y;
-        let to = (from..range.end).find(|n| (out.glyphs[*n].y - y).abs() > 1.0).unwrap_or(range.end);
-        let (x0, x1) = (out.glyphs[from].x, out.glyphs[to - 1].x);
-        let (size_, a) = (size as f32, color[3]);
-        let with = |c: [u8; 3]| [c[0], c[1], c[2], a];
-        let (top, foot) = (y - size_ * 0.74, y + size_ * 0.06);
-        let bands: [(f32, Color); 6] = if gold {
-            let (l, d) = (mixed(color, with([255, 252, 226]), 0.75), mixed(color, with([206, 138, 44]), 0.5));
-            [(0.0, l), (0.22, mixed(l, color, 0.5)), (0.42, color), (0.60, mixed(color, d, 0.45)), (0.76, d), (0.90, mixed(color, d, 0.4))]
-        } else {
-            let (d, l) = (mixed(color, with([8, 2, 2]), 0.45), mixed(color, with([164, 60, 34]), 0.34));
-            [(0.0, d), (0.18, mixed(d, color, 0.6)), (0.34, color), (0.55, mixed(color, l, 0.4)), (0.72, mixed(color, l, 0.75)), (0.86, l)]
-        };
-        for n in 0..bands.len() {
-            let a = if n == 0 { top - size_ } else { (top + (foot - top) * bands[n].0).round() };
-            let b = if n + 1 == bands.len() { foot + size_ } else { (top + (foot - top) * bands[n + 1].0).round() };
-            out.clip(Rect::new(x0 - size_, a, x1 - x0 + 3.0 * size_, b - a));
-            out.cmds.push(Cmd::Text { glyphs: from as u32..to as u32, color: bands[n].1, outline: 0.0 });
-            out.pop();
-        }
-        from = to;
-    }
+    out.cmds.push(Cmd::Text { glyphs, color, outline: 0.0 });
 }

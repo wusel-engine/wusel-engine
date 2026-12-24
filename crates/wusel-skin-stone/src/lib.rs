@@ -34,7 +34,7 @@ pub mod sheet;
 
 use chisel::Chisel;
 use sheet::{FOLKS, Folk, Table};
-use std::{borrow::Cow, cell::RefCell};
+use std::borrow::Cow;
 use wusel_input::draw::Image;
 use wusel_ui::{
     draw::{List, Pic},
@@ -80,7 +80,7 @@ pub struct Stone {
     table: Table,
     theme: Theme,
     looks: looks::Medals,
-    chisel: RefCell<Chisel>,
+    chisel: Chisel,
     /// How wide letters of the text on buttons are, in parts of their size.
     letters: Vec<f32>,
 }
@@ -121,10 +121,10 @@ impl Stone {
             let l = &mut theme.looks[*plate as usize];
             let picture = if l.picture.is_empty() { &l.picture_focus } else { &l.picture };
             // (all shadows of the frames of one plate reach equally far)
-            let out = picture.strip_prefix("stone:").and_then(|p| table.spots.get(p)).map_or(0.0, |s| s.out);
+            let out = picture.strip_prefix("stone:").and_then(|p| table.spots.get(if p == "stone" { "stone.a" } else { p })).map_or(0.0, |s| s.out);
             (l.edge, l.edge_scale, l.shadow) = (edge * table.scale + out, 1.0 / table.scale, out / table.scale);
         }
-        let chisel = RefCell::new(Chisel::new(folk, &table));
+        let chisel = Chisel::new(folk, &table);
         Stone { folk, theme, looks: looks::Medals::new(), chisel, letters: advances(SMALL_CAPS), table }
     }
 
@@ -170,7 +170,7 @@ impl Skin for Stone {
     }
 
     fn alive(&self, list: &mut List, now: f64, calm: bool) -> f64 {
-        self.chisel.borrow_mut().pass(list, now, calm)
+        self.chisel.pass(list, now, calm)
     }
 
     /// Medals with the head of a settler, for games and campaigns.
@@ -208,7 +208,7 @@ mod tests {
             let made: Vec<String> = s.pictures().into_iter().map(|p| p.0).collect();
             for l in &s.theme.looks {
                 for p in [&l.picture, &l.picture_focus, &l.picture_chosen, &l.picture_down] {
-                    assert!(p.is_empty() || made.contains(p), "{}: no picture {p}", f.name);
+                    assert!(p.is_empty() || made.contains(p) || l.variants >= 1.0 && made.contains(&format!("{p}.1")), "{}: no picture {p}", f.name);
                 }
             }
         }

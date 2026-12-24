@@ -122,13 +122,19 @@ fn cut(sheet: &(u32, u32, Vec<u8>), at: Rect) -> Image {
     Image { w, h, rgba }
 }
 
+/// What the theme calls the picture of a plate; there are three rough stones.
+pub fn plate_name(piece: &str) -> String {
+    let n = ["stone.a", "stone.b", "stone.c"].iter().position(|s| *s == piece);
+    n.map_or_else(|| format!("stone:{piece}"), |n| format!("stone:stone.{}", n + 1))
+}
+
 /// The plates of this people and the signs, each a picture of its own.
 pub fn pictures(folk: &Folk, table: &Table) -> Vec<(String, Image)> {
     let mut out = Vec::new();
     match decode(folk.plates) {
         Ok(all) => {
             let of = id(&file_name(folk, "sheet"));
-            out.extend(table.spots.iter().filter(|s| s.1.file == of).map(|(name, s)| (format!("stone:{name}"), cut(&all, s.at))));
+            out.extend(table.spots.iter().filter(|s| s.1.file == of).map(|(name, s)| (plate_name(name), cut(&all, s.at))));
         }
         Err(e) => eprintln!("the stones of the menu cannot be read: {e}"),
     }

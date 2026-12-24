@@ -180,7 +180,7 @@ def gate(x0, x1):
     zc, rz = Z(mid, y), Z(top, y) - Z(mid, y)
     # the wall with its hole, on a foot of stone
     n = 96
-    zt, zl = Z(228, y), Z(low + 8, y)
+    zt, zl = Z(216, y), Z(low + 8, y)
     v, f = [], []
     for i in range(n + 1):
         a = 2 * math.pi * i / n
@@ -201,27 +201,27 @@ def gate(x0, x1):
         cloud(c + m * (R + 38), 292, y - 2, 27, "gold", m)
     for x in (x0 + 34, x1 - 34):
         block(x - 40, x + 40, Z(low + 24, y - 26), Z(low - 4, y - 26), y - 60, y + 20, "marble", 3, .5, 1.5)
-        column(x, 226, low - 4, 23, y - 26, "marble", 50)
+        column(x, 230, low - 4, 23, y - 26, "marble", 50)
     # the beam between the columns, painted
     ya = y - 48
-    block(x0 - 2, x1 + 2, Z(226, ya), Z(196, ya), ya, y + 60, "lacquer", 2, .2, .2)
+    block(x0 - 2, x1 + 2, Z(231, ya), Z(201, ya), ya, y + 60, "lacquer", 2, .2, .2)
     for i in range(9):
         q = x0 + 34 + i * (x1 - x0 - 68) / 8
         a, b = q - 25, q + 25
-        block(a, b, Z(220, ya - 2), Z(202, ya - 2), ya - 3, ya + 4, ("azure", "jade")[i % 2], 2, .1, .1, 9)
-        frame(a, b, Z(220, ya - 3), Z(202, ya - 3), [(-1, ya - 1), (-1, ya - 5), (1.6, ya - 5), (1.6, ya + 2)], "gold")
-        ball((q, ya - 4, Z(211, ya - 4)), (5, 2, 5), "gold", 9)
-    cornice(x0 - 16, x1 + 16, 158, 38, 34, ya, "marble")
+        block(a, b, Z(226, ya - 2), Z(209, ya - 2), ya - 3, ya + 4, ("azure", "jade")[i % 2], 2, .1, .1, 9)
+        frame(a, b, Z(226, ya - 3), Z(209, ya - 3), [(-1, ya - 1), (-1, ya - 5), (1.6, ya - 5), (1.6, ya + 2)], "gold")
+        ball((q, ya - 4, Z(217.5, ya - 4)), (5, 2, 5), "gold", 9)
+    cornice(x0 - 16, x1 + 16, 178, 31, 32, ya, "marble")
     yb = y - 26
     block(x0 + 16, x1 - 16, Z(168, yb), Z(66, yb), yb, yb + 50, "shaft", 2, .2, .2)
-    cornice(x0 - 4, x1 + 4, 30, 40, 32, yb, "marble")
+    cornice(x0 - 4, x1 + 4, 55, 32, 28, yb, "marble")
     a, b = x0 + 40, x1 - 40
-    z0, z1 = Z(166, yb - 6), Z(80, yb - 6)
+    z0, z1 = Z(166, yb - 6), Z(83, yb - 6)
     block(a, b, z0, z1, yb - 6, yb + 10, "blue", 2, .3, .4)
     frame(a, b, z0, z1, [(-7, yb - 5), (-7, yb - 9), (-3, yb - 14), (1, yb - 14), (3, yb - 9), (3, yb + 10)], "gold")
     for x in (x0 + 78, x1 - 78):
         lantern(x, 282, y - 74, 19)
-    RECTS["title"] = [a + 10, 86, b - 10, 160]
+    RECTS["title"] = [a + 10, 90, b - 10, 160]
     RECTS["saved"] = [c - R, top, c + R, low]
     block(x0 - 14, x1 + 14, Z(786, y - 34), Z(750, y - 34), y - 34, y + 60, "marble", 4, .7, 2)
 
