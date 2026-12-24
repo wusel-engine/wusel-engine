@@ -7,9 +7,9 @@ use wusel_input::TEXTS;
 use wusel_input::action::Actions;
 
 /// What only a match of The Settlers II can do: `wusel-play-s2` adds these.
-const S2: [&str; 11] =
+const S2: [&str; 12] =
     ["last_place", "main_menu", "names", "productivity", "speed", "keyboard", "music", "quit", "bar", "settings",
-     "read_me"];
+     "read_me", "skip_minute"];
 
 /// The same of The Settlers III, from `wusel-play-s3`.
 const S3: [&str; 28] = [
@@ -26,9 +26,17 @@ const S4: [&str; 37] = [
     "build_basic", "build_metal", "build_food", "build_others", "build_military", "population", "professions",
     "specialists", "find", "stock", "shares", "transport",
 ];
-const WL: [&str; 13] = [
+const WL: [&str; 14] = [
     "last_place", "main_menu", "names", "status", "levels", "wares", "buildings", "soldiers", "objectives", "players",
-    "help", "news_place", "quit",
+    "help", "news_place", "quit", "skip_minute",
+];
+
+/// What is called differently in other languages, by the names of keys in the player's file.
+const KEYS: [&str; 30] = [
+    "shift", "ctrl", "alt", "escape", "enter", "space", "tab", "backspace", "insert", "delete", "home", "end",
+    "page-up", "page-down", "arrow-up", "arrow-down", "arrow-left", "arrow-right", "print-screen", "pause",
+    "numpad-enter", "browser-back", "mouse-left", "mouse-right", "mouse-middle", "drag-left", "drag-right",
+    "drag-middle", "wheel-up", "wheel-down",
 ];
 
 /// Letters a name may have beside its keys. A Chinese one is as wide as two.
@@ -58,6 +66,7 @@ fn wanted() -> BTreeMap<String, String> {
             assert!(out.insert(key, format!("match {game}")).is_none(), "{id}");
         }
     }
+    out.extend(KEYS.map(|k| (format!("key-{k}"), "keys".to_string())));
     out
 }
 
