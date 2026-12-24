@@ -6,13 +6,13 @@
 use super::*;
 
 pub fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
-    let (mut main, mut people, mut hidden) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut main, mut party, mut hidden) = (Vec::new(), None, Vec::new());
     // with the part of the page they are from
     let (mut small, mut news): (Vec<Slotted>, Vec<Slotted>) = (Vec::new(), Vec::new());
     let mut help = None;
     for p in &page.parts {
         match &p.body {
-            Body::Items(l) if p.slot == "people" => people.extend(l.items.iter()),
+            Body::Party(x) => party = Some(x),
             Body::Items(l) if p.slot == "news" => news.extend(l.items.iter().map(|i| (p.slot, i))),
             Body::Items(l) => {
                 let large = |i: &&Item| i.rank == Rank::Main || (p.slot == "main" && i.rank == Rank::Normal);
@@ -26,7 +26,7 @@ pub fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     let map = room.w >= 1250.0 && room.h >= 640.0 && (1..=6).contains(&main.len());
     if !map {
-        return narrow(page, room, theme, (&main, &small, &people, &news, &hidden));
+        return narrow(page, room, theme, (&main, &small, party, &news, &hidden));
     }
     let low = room.h < 820.0;
     if low {
@@ -57,25 +57,29 @@ pub fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     // the name of the program, and who is there
     let mut corner = vec![head(&page.title).right()];
-    let few = people.len() <= 2;
-    if !people.is_empty() {
-        let mut all: Vec<Node> = people.iter().map(|i| person(i, few, theme)).collect();
-        if few && low {
+    // as large as it will ever be: the places on the map stay where they are
+    let (pw, ph) = if low { (440.0, 76.0) } else { (640.0, 146.0) };
+    if let Some(p) = party {
+        let area = party::area(p, pw, ph, theme).width(Len::Units(pw));
+        if low {
             // all of it in one line
-            all.append(&mut corner);
+            corner = vec![row(vec![area, column(corner)]).gap(14.0)];
+        } else {
+            corner.push(area);
         }
-        corner.push(if few { row(all).gap(6.0) } else { grid(100.0, 5, all).gap(2.0).width(Len::Units(530.0)) });
     }
     corner.extend(news.iter().map(|(_, i)| word(i)));
-    let corner = patch(column(corner).gap(2.0)).most(if low { 860.0 } else { 600.0 }, 0.0).anchor(1.0, 0.0);
+    let corner = patch(column(corner).gap(2.0)).most(if low { 940.0 } else { 720.0 }, 0.0).anchor(1.0, 0.0);
 
     // whatever would lie under that corner moves down
     let name = about(&page.title, 38.0) + 90.0;
-    let named = people.iter().map(|i| about(&i.name, 25.0) + 90.0).sum::<f32>() + 70.0;
     let wide = news.iter().map(|(_, i)| about(&i.name, 28.0) + 130.0).fold(name, f32::max);
-    let wide = if !few { wide.max(590.0) } else if low { name + named - 40.0 } else { wide.max(named) };
-    let rows = if people.is_empty() { 0.0 } else { people.len().div_ceil(if few { 2 } else { 5 }) as f32 };
-    let high = 66.0 + rows * finger + if few && low { 0.0 } else { 60.0 } + news.len() as f32 * finger;
+    let (wide, high) = match party {
+        None => (wide, 126.0),
+        Some(_) if low => (name + pw + 40.0, 66.0 + 40.0),
+        Some(_) => (wide.max(pw + 56.0), 126.0 + ph),
+    };
+    let high = high + news.len() as f32 * finger;
     let ground = room.h - 90.0 - lines as f32 * finger - says;
     let wishes = main.iter().enumerate().map(|(n, i)| (i.place.unwrap_or_else(|| spot(main.len(), n)), across(i)));
     let ways = clear(&wishes.collect::<Vec<_>>(), (room.w, ground), (wide, high));
@@ -209,44 +213,19 @@ fn place(i: &Item) -> Node {
     held(i, n.least(330.0, HIGH))
 }
 
-/// Somebody at this screen: number, device, and the name if there is room.
-fn person(i: &Item, named: bool, theme: &Theme) -> Node {
-    let mut kids = Vec::new();
-    if let Ok(n @ 1..=99) = i.badge.parse::<usize>() {
-        kids.push(disc(theme.seats[(n - 1) % 12], n).width(Len::Units(38.0)).height(Len::Units(38.0)));
-    } else if !i.badge.is_empty() {
-        kids.push(badge(&i.badge));
-    }
-    if let Some(s) = mark(i) {
-        kids.push(sign(s, 28.0));
-    }
-    if named || kids.is_empty() {
-        kids.push(label(&i.name).role(Role::Note).tone(DARK).wide());
-    }
-    let n = press(i.id, row(kids).gap(8.0)).plate(Plate::Quiet).also(|n| n.pad = Sides::of(-6.0, 0.0));
-    let n = held(i, n);
-    if named { n } else { n.help(&format!("{}. {}", i.name, i.help)) }
-}
-
 /// Where a map with places on it would be too crowded: the same as a list.
-fn narrow(page: &Page, room: &Room, theme: &Theme, all: (&[&Item], &[Slotted], &[&Item], &[Slotted], &[&Part])) -> Node {
-    let (main, small, people, news, hidden) = all;
+fn narrow(page: &Page, room: &Room, theme: &Theme, all: (&[&Item], &[Slotted], Option<&Party>, &[Slotted], &[&Part])) -> Node {
+    let (main, small, party, news, hidden) = all;
     let mut top = vec![title(&page.title).wide()];
     let mut kids = Vec::new();
-    if !people.is_empty() && room.w >= 900.0 {
-        let all: Vec<Node> = people.iter().map(|i| person(i, false, theme)).collect();
-        // beside the name, or in rows of their own if they are too many
-        if about(&page.title, 68.0) + all.len() as f32 * 96.0 + 80.0 < room.w {
-            top.push(row(all).gap(2.0));
-        } else {
-            kids.push(grid(96.0, 8, all).gap(2.0));
-        }
+    if let Some(p) = party {
+        let w = 420.0f32.min(room.w - 60.0);
+        let area = party::area(p, w, 76.0f32.max(room.finger), theme).width(Len::Units(w));
+        // beside the name, or in a row of its own
+        if about(&page.title, 68.0) + w + 80.0 < room.w { top.push(area) } else { kids.push(area) }
     }
     kids.push(grid(400.0, 2, main.iter().map(|i| general::way(i)).collect()));
     let mut words: Vec<Node> = small.iter().chain(news).map(|(_, i)| word(i)).collect();
-    if room.w < 900.0 {
-        words.extend(people.iter().map(|i| word(i)));
-    }
     words.extend(rest(hidden));
     if !words.is_empty() {
         kids.push(grid(210.0, 4, words).gap(6.0));

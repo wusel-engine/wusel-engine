@@ -38,6 +38,7 @@ pub mod cut;
 pub mod drawings;
 pub mod frames;
 pub mod land;
+mod party;
 pub mod pieces;
 pub mod scene;
 mod start;
@@ -168,6 +169,10 @@ fn draw(scale: f32) -> Vec<(String, Image)> {
         one("book.blank", move || world::plain(large, color::PALE)),
         one("book.flag", move || scene::flag(d, scale)),
         one("book.disc", move || scene::disc(scale)),
+        one("book.person.own", move || party::figure_own(scale)),
+        one("book.person", move || party::figure(scale)),
+        one("book.person.free", move || party::figure_free(scale)),
+        one("book.boat", move || party::boat(scale)),
         one("book.shield", move || scene::shield(scale, color::INK)),
         one("book.shield.light", move || scene::shield(scale, color::PAPER)),
     ];

@@ -5,79 +5,17 @@
 //! button of it does something for a stick, a mouse and a finger.
 
 mod desk;
+mod looks;
 
 use desk::{Desk, screens};
-use std::{borrow::Cow, rc::Rc, sync::OnceLock};
-use wusel_input::{device::PadButton as B, draw::Image};
-use wusel_menu::{Menu, sample, usual::Usual, words};
-use wusel_skin_living::Living;
-use wusel_skin_storybook::Storybook;
-use wusel_skin_toybox::Toybox;
-use wusel_ui::{
-    draw::Pic,
-    node::{Id, Node},
-    page::{Body, Page},
-    screen::{Room, Screen},
-    skin::Skin,
-    theme::Theme,
-    ui::What,
-};
-
-const LOOKS: [&str; 5] = ["paper", "night", "living", "storybook", "toybox"];
-const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
-
-type Sizes = Vec<(String, u32, u32)>;
-
-/// One of our looks. Nobody looks at its pictures here: only how large they are counts, and they
-/// are painted once for all threads.
-struct Blind(Box<dyn Skin>, &'static Sizes);
-
-impl Blind {
-    fn new(skin: impl Skin + 'static, sizes: &'static OnceLock<Sizes>) -> Rc<dyn Skin> {
-        let sizes = sizes.get_or_init(|| skin.pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect());
-        Rc::new(Usual(Rc::new(Blind(Box::new(skin), sizes))))
-    }
-}
-
-impl Skin for Blind {
-    fn theme(&self) -> &Theme {
-        self.0.theme()
-    }
-
-    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
-        self.0.arrange(page, room)
-    }
-
-    fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
-        self.0.emblem(of, there)
-    }
-
-    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
-        self.0.fonts()
-    }
-
-    fn pictures(&self) -> Vec<(String, Image)> {
-        self.1.iter().map(|(name, w, h)| (name.clone(), Image { w: *w, h: *h, rgba: Vec::new() })).collect()
-    }
-}
-
-static SIZES: [OnceLock<Sizes>; 3] = [const { OnceLock::new() }; 3];
-
-thread_local! {
-    static OURS: [Rc<dyn Skin>; 3] = [
-        Blind::new(Living::new(), &SIZES[0]),
-        Blind::new(Storybook::new(1.0), &SIZES[1]),
-        Blind::new(Toybox::new("Wusel Engine", 0.06), &SIZES[2]),
-    ];
-}
+use looks::{LANGUAGES, LOOKS, wear};
+use wusel_input::device::PadButton as B;
+use wusel_menu::{Menu, sample, words};
+use wusel_ui::{node::Id, page::Body, screen::Screen, ui::What};
 
 fn sit(look: &str, language: &str, screen: Screen, state: &str, root: bool) -> Desk {
     let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::first(state));
-    if let Some(n) = LOOKS[2..].iter().position(|l| *l == look) {
-        d.skin = OURS.with(|o| o[n].clone());
-        d.ui.wear(d.skin.clone());
-    }
-    d.ui.language = language.into();
+    wear(&mut d, look, language);
     let say = words::OTHERS.iter().find(|o| o.0 == language).map_or_else(|| sample::say(language), |o| words::of_file(o.1));
     if root {
         d.menu = Menu::new(sample::first(state), say);

@@ -376,6 +376,27 @@ fn sign(s: Sign, px: u32) -> Image {
             c.fill(&Shape::Poly([(6.0, 4.0), (6.0, 12.0), (1.4, 12.0)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
             line(&mut c, &[(10.4, 4.6), (10.4, 11.6), (14.0, 11.6), (10.4, 4.6)], 1.2);
         }
+        Sign::Wait => {
+            line(&mut c, &[(3.4, 2.4), (12.6, 2.4)], 1.8);
+            line(&mut c, &[(3.4, 13.6), (12.6, 13.6)], 1.8);
+            line(&mut c, &[(4.6, 2.6), (4.6, 4.6), (11.4, 11.4), (11.4, 13.4)], 1.4);
+            line(&mut c, &[(11.4, 2.6), (11.4, 4.6), (4.6, 11.4), (4.6, 13.4)], 1.4);
+            c.fill(&Shape::Poly([(8.0, 9.4), (10.6, 12.6), (5.4, 12.6)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+        }
+        Sign::Moon => {
+            // between two arcs
+            let arc = |x: f32, r: f32, from: f32, to: f32, n: usize| {
+                (0..=n).map(move |i| {
+                    let a = (from + (to - from) * i as f32 / n as f32).to_radians();
+                    (x + a.cos() * r, 8.0 + a.sin() * r)
+                })
+            };
+            let (outer, inner): (Vec<_>, Vec<_>) = (arc(8.0, 6.4, 50.0, 310.0, 24).collect(), arc(11.4, 5.0, 82.0, 278.0, 24).collect());
+            for (a, b) in outer.windows(2).zip(inner.windows(2)) {
+                let at = |p: (f32, f32)| (p.0 * k, p.1 * k);
+                c.fill(&Shape::Poly(vec![at(a[0]), at(a[1]), at(b[1]), at(b[0])]), ink);
+            }
+        }
         Sign::Turn => {
             let at = |i: usize| {
                 let (sin, cos) = (i as f32 * std::f32::consts::PI / 8.0).sin_cos();

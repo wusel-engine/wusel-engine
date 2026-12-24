@@ -7,6 +7,7 @@ mod campaign;
 mod campaigns;
 mod free;
 mod general;
+mod party;
 mod sheets;
 mod start;
 

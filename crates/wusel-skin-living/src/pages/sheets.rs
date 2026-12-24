@@ -54,6 +54,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
                 }
             }
             Body::People(t) => long = Some(table(t)),
+            b @ Body::Party(_) => says.push(wusel_ui::skin::part(b, room)),
             Body::Own(f) => says.push(f(room)),
         }
     }

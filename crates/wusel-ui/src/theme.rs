@@ -191,6 +191,37 @@ pub struct Marker {
     pub swings: bool,
 }
 
+/// With several people each has a small token with their colour and number at
+/// what they are on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    /// White where the person's colour shall be. A picture `<name>.rim` lies
+    /// over it as it is. Empty: a disc.
+    pub picture: String,
+    pub w: f32,
+    pub h: f32,
+    /// How much of it stands above the entry, 0 to 1. With 1 it stands on its
+    /// upper edge and a second row on the first; else the second row is at the
+    /// lower edge.
+    pub rise: f32,
+    /// Where the row is: 0 at the left end, 1 at the right end.
+    pub along: f32,
+    /// At most so many in a row. The last of two rows is a number if there are
+    /// still more people.
+    pub row: f32,
+    /// The middle of the number in the token, from 0 to 1.
+    pub number_x: f32,
+    pub number_y: f32,
+    /// A ring in their colours, too, around what up to three people are on.
+    pub rings: bool,
+}
+
+impl Default for Token {
+    fn default() -> Self {
+        Token { picture: String::new(), w: 34.0, h: 34.0, rise: 0.62, along: 1.0, row: 6.0, number_x: 0.5, number_y: 0.5, rings: true }
+    }
+}
+
 impl Default for Marker {
     fn default() -> Self {
         Marker {
@@ -267,6 +298,7 @@ pub struct Theme {
     /// in the colour of the text.
     pub signs: String,
     pub marker: Marker,
+    pub token: Token,
     /// The picture behind pages. Empty: the application's own, such as a
     /// running match.
     pub backdrop: String,
@@ -421,6 +453,7 @@ impl Default for Theme {
             seat_inks: std::array::from_fn(|i| ink_on(SEATS[i])),
             signs: "sign".into(),
             marker: Marker::default(),
+            token: Token::default(),
             backdrop: String::new(),
             veil: CLEAR,
             go: "slide".into(),
@@ -569,6 +602,19 @@ impl Theme {
             g("speed", F::Num(&mut m.speed));
             g("people", F::Num(&mut m.people));
             g("swings", F::Flag(&mut m.swings));
+        }
+        {
+            let t = &mut self.token;
+            let mut g = |k: &str, v: Field| f(&format!("token.{k}"), v);
+            g("picture", F::Word(&mut t.picture));
+            g("w", F::Num(&mut t.w));
+            g("h", F::Num(&mut t.h));
+            g("rise", F::Num(&mut t.rise));
+            g("along", F::Num(&mut t.along));
+            g("row", F::Num(&mut t.row));
+            g("number_x", F::Num(&mut t.number_x));
+            g("number_y", F::Num(&mut t.number_y));
+            g("rings", F::Flag(&mut t.rings));
         }
         f("signs", F::Word(&mut self.signs));
         f("backdrop", F::Word(&mut self.backdrop));

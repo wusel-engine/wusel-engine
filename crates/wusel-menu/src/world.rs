@@ -18,6 +18,7 @@ use wusel_match::{
     starts::Spots,
 };
 use wusel_stats::{Changes, Stat, Subject};
+pub use wusel_ui::page::Stand;
 
 #[derive(Default)]
 pub struct World {
@@ -242,6 +243,12 @@ pub struct Lobby {
     /// Name and line, the newest last.
     pub chat: Vec<(String, String)>,
     pub may_chat: bool,
+    /// How it is with the other machines, by their number in the setup;
+    /// whoever is missing is there.
+    pub stands: Vec<(u32, Stand)>,
+    /// The host has left the page of the match to look for something else to
+    /// play. The room stays open meanwhile.
+    pub chooses: bool,
 }
 
 /// How far something with a network behind it is.

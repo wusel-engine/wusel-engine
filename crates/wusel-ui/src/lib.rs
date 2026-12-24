@@ -46,6 +46,7 @@
 //! | [`theme`] | Colours, sizes, fonts, frames, sounds, as a struct and a text file |
 //! | [`scene`] | A page that is a picture, with places on it; a text file as well |
 //! | [`files`] | Large pictures, read when a page shows them |
+//! | [`party`] | Everybody at this screen and elsewhere, as one area of a page |
 //! | [`node`] | The widgets, for skins and pages of their own kind |
 //! | [`ui`] | Pages on top of each other, focus of everybody, input, events |
 //! | [`draw`], [`render`] | The list of things to draw, and wgpu drawing it |
@@ -133,6 +134,7 @@ pub mod node;
 pub mod page;
 pub mod paint;
 pub mod parts;
+pub mod party;
 pub mod pixels;
 #[cfg(feature = "gpu")]
 pub mod render;

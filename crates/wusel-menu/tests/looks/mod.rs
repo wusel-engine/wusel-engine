@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The looks of the menu at a [`Desk`], for tests of all of them.
+#![allow(dead_code)]
+
+use crate::desk::Desk;
+use std::{borrow::Cow, rc::Rc, sync::OnceLock};
+use wusel_input::draw::Image;
+use wusel_menu::{sample, usual::Usual};
+use wusel_skin_living::Living;
+use wusel_skin_storybook::Storybook;
+use wusel_skin_toybox::Toybox;
+use wusel_ui::{
+    draw::Pic,
+    node::{Id, Node},
+    page::Page,
+    screen::Room,
+    skin::Skin,
+    theme::Theme,
+};
+
+pub const LOOKS: [&str; 5] = ["paper", "night", "living", "storybook", "toybox"];
+pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+
+type Sizes = Vec<(String, u32, u32)>;
+
+/// One of our looks. Nobody looks at its pictures here: only how large they are counts, and they
+/// are painted once for all threads.
+struct Blind(Box<dyn Skin>, &'static Sizes);
+
+impl Blind {
+    fn new(skin: impl Skin + 'static, sizes: &'static OnceLock<Sizes>) -> Rc<dyn Skin> {
+        let sizes = sizes.get_or_init(|| skin.pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect());
+        Rc::new(Usual(Rc::new(Blind(Box::new(skin), sizes))))
+    }
+}
+
+impl Skin for Blind {
+    fn theme(&self) -> &Theme {
+        self.0.theme()
+    }
+
+    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        self.0.arrange(page, room)
+    }
+
+    fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
+        self.0.emblem(of, there)
+    }
+
+    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        self.0.fonts()
+    }
+
+    fn pictures(&self) -> Vec<(String, Image)> {
+        self.1.iter().map(|(name, w, h)| (name.clone(), Image { w: *w, h: *h, rgba: Vec::new() })).collect()
+    }
+}
+
+static SIZES: [OnceLock<Sizes>; 3] = [const { OnceLock::new() }; 3];
+
+thread_local! {
+    static OURS: [Rc<dyn Skin>; 3] = [
+        Blind::new(Living::new(), &SIZES[0]),
+        Blind::new(Storybook::new(1.0), &SIZES[1]),
+        Blind::new(Toybox::new("Wusel Engine", 0.06), &SIZES[2]),
+    ];
+}
+
+/// Puts on a look and speaks a language.
+pub fn wear(d: &mut Desk, look: &str, language: &str) {
+    if let Some(n) = LOOKS[2..].iter().position(|l| *l == look) {
+        d.skin = OURS.with(|o| o[n].clone());
+        d.ui.wear(d.skin.clone());
+    }
+    d.ui.language = language.into();
+    d.menu.speak(&mut d.ui, sample::say(language));
+}

@@ -398,7 +398,7 @@ impl Menu {
             state = self.state_cell(s, n);
         }
         let seat = own.map(usize::from);
-        Person { id: self.id(&format!("place:{n}")), seat, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
+        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
     }
 
     /// Ready, or what is missing: of people on other machines only the files
@@ -441,7 +441,7 @@ impl Menu {
         for p in s.people.iter().filter(|p| p.place.is_none()) {
             let id = self.id(&format!("watch:{}.{}", p.machine, p.local));
             let cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
-            rows.push(Person { id, seat: None, cells });
+            rows.push(Person { id, seat: None, who: Who::Here, cells });
         }
         People { id: self.id("places"), columns, rows }
     }
