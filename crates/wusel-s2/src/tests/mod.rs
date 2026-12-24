@@ -24,6 +24,7 @@ mod queries;
 mod roads;
 mod sea;
 mod sea_war;
+mod settlers;
 mod stock;
 mod trade;
 mod trades;

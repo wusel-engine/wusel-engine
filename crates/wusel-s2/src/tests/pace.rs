@@ -21,7 +21,7 @@ use crate::walking::on_a_hill;
 /// From now on with the rules of the original.
 pub(super) fn as_original(state: &mut State) {
     state.settings.options.pace = Pace::Original;
-    state.numbers = std::mem::take(&mut state.numbers).at_pace(Pace::Original);
+    state.take_pace();
 }
 
 fn original(typ: BuildingType) -> (State, ObjId) {

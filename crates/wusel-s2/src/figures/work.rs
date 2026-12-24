@@ -34,6 +34,9 @@ use crate::statistics::Stat;
 /// With [`MineBehavior::SlowExhaustion`]: so much in the ground is found every time.
 const PLENTY: u32 = 20;
 
+/// Frames a miner of the first game needs to go down and to come up again.
+const IN_AND_OUT: u32 = 274;
+
 /// Who goes about his work, by the building he belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Trade {
@@ -93,6 +96,9 @@ impl State {
             self.make_visible_around(p, self.numbers.lookout_sight, player);
             self.message(player, Message::TowerOccupied, Some(p));
         }
+        if self.building(building).typ.is_mine() && self.as_first_original(self.fig(id).player) {
+            self.miner_gets_hungry(id);
+        }
     }
 
     /// Are the goods there, and whatever else he needs?
@@ -110,6 +116,8 @@ impl State {
                 own.tools_ordered.iter().chain(&own.tools).any(|&n| n > 0)
             }
             BuildingType::Well => self.can_dig(building, ResourceKind::Water),
+            BuildingType::PigFarm if self.as_first_original(self.fig(id).player) => goods || self.worker(id).task.fed,
+            typ if typ.is_mine() && self.as_first_original(self.fig(id).player) => goods || self.worker(id).task.fed,
             typ => match mine(typ) {
                 Some((kind, i, _)) if goods => {
                     first || options.mines[i] == MineBehavior::WorksEverywhere || self.can_dig(building, kind)
@@ -282,6 +290,9 @@ impl State {
         let options = &self.settings.options;
         let half_cost = options.half_cost_weapons || first;
         let mut consume = true;
+        // Frames before and after the work itself.
+        let mut around = 0;
+        let original = self.as_first_original(self.fig(id).player);
         match self.building(building).typ {
             BuildingType::Well => {
                 let exhaustible = options.water == Water::Exhaustible;
@@ -301,12 +312,20 @@ impl State {
             BuildingType::Armory => consume = !(half_cost && self.worker(id).task.shield_next),
             typ if typ.is_mine() && first => {
                 let Some((kind, ..)) = mine(typ) else { return false };
-                let (tries, found) = self.dig_by_chance(building, kind);
+                let (tries, found) = self.dig_by_chance(building, kind, if original { 3 } else { 4 });
                 attempts = tries;
                 self.worker_mut(id).task.found = found;
-                // One time of eight he is not hungry.
-                consume = self.rng.rand(8) != 0;
+                consume = if original {
+                    around = IN_AND_OUT;
+                    let hungry = !self.worker(id).task.fed;
+                    self.miner_gets_hungry(id);
+                    hungry
+                } else {
+                    // One time of eight he is not hungry.
+                    self.rng.rand(8) != 0
+                };
             }
+            BuildingType::PigFarm if original => consume = !self.worker(id).task.fed,
             typ => {
                 if let Some((kind, i, _)) = mine(typ)
                     && options.mines[i] != MineBehavior::WorksEverywhere
@@ -323,7 +342,7 @@ impl State {
                 }
             }
         }
-        self.set_work_timer(id, self.house(building).time * attempts);
+        self.set_work_timer(id, self.house(building).time * attempts + around);
         self.worker_mut(id).state = WorkState::Working;
         self.usual_mut(building).working = true;
         if consume {
@@ -354,9 +373,17 @@ impl State {
             }),
             _ if typ.is_mine() && self.is_first(player) => {
                 let (_, _, good) = mine(typ)?;
-                self.worker(id).task.found.then_some(good)
+                let found = self.worker(id).task.found;
+                if self.as_first_original(player) {
+                    self.mine_was_dug(id, building, found);
+                }
+                found.then_some(good)
             }
             _ if typ.is_mine() => self.mine_product(building),
+            BuildingType::PigFarm if self.as_first_original(player) => {
+                self.pigs_grow(id);
+                self.pig_leaves(id).then_some(Good::Ham)
+            }
             BuildingType::PigFarm if self.is_first(player) => {
                 let (pigs, leaves) = self.pigs_breed(self.worker(id).task.pigs);
                 self.worker_mut(id).task.pigs = pigs;

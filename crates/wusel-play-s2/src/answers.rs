@@ -450,7 +450,7 @@ impl Game for Answers<'_> {
     }
 
     fn range(&self, of: wusel_formats_s2::content::Building) -> u16 {
-        self.state.reach(names::rules_building(of)) as u16
+        self.state.reach(self.player, names::rules_building(of)) as u16
     }
 
     fn build_order(&self) -> ui::BuildOrder {
@@ -531,13 +531,22 @@ impl Game for Answers<'_> {
         let attack = attackable(state, self.player, p)
             .then(|| {
                 let finder = &mut *self.finder.borrow_mut();
+                let groups = state.attackers_by_distance(finder, self.player, p).map(|n| n as u16);
                 ui::Attack {
-                    soldiers: state.attackers_for(finder, self.player, p) as u16,
+                    soldiers: groups.iter().sum(),
                     by_sea: state.sea_attackers_for(finder, self.player, p) as u16,
+                    groups,
+                    offer: match building_at(state, p).map(|(_, b)| b.typ) {
+                        Some(BuildingType::Headquarters) => 20,
+                        Some(BuildingType::Fortress) => 12,
+                        Some(BuildingType::Watchtower) => 6,
+                        _ => 3,
+                    },
                 }
             });
         ui::Node {
             site: names::site(quality).filter(|_| flag.is_none()),
+            instead: state.room_for_another(p, self.player).and_then(names::site),
             no_military: state.military_building_near(p, self.player),
             free_for_flag: quality != data::Quality::Nothing
                 && state.flag_at(p).is_none()
@@ -850,6 +859,12 @@ impl Game for Answers<'_> {
             owner: state.world.owner(p).checked_sub(1),
             house: state.building_at(p).is_some(),
             road: state.world.on_road(p),
+            kind: match state.object_at(p).and_then(|id| state.obj(id)).map(|o| &o.kind) {
+                Some(Kind::Building(b)) if b.node.player == self.player => names::building(b.typ),
+                Some(Kind::Site(s)) if s.node.player == self.player => names::building(s.typ),
+                _ => None,
+            },
+            jam: state.flag_at(p).is_some_and(|flag| state.node(flag).player == self.player && state.is_jammed(flag)),
         }
     }
 

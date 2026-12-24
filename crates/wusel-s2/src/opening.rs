@@ -28,7 +28,10 @@ pub fn build_near_headquarters(state: &mut State, player: u8, typ: BuildingType)
         places.sort_by_key(|&at| std::cmp::Reverse(state.mine_yield(typ, at)));
     }
     for at in places {
-        if state.command(player, &Command::Build { building: typ, at }).is_err() {
+        // (where a house stands already, the first game would put this one in its place)
+        if state.may_build(player, typ, at).is_err()
+            || state.command(player, &Command::Build { building: typ, at }).is_err()
+        {
             continue;
         }
         if connect(state, player, state.world.next(at, Dir::SE)) {

@@ -39,6 +39,9 @@ pub enum Way {
 pub enum Key {
     /// Presses the chosen control. Controller: lower button.
     Confirm,
+    /// The first game's special click on the chosen control. Controller:
+    /// upper button.
+    Special,
     /// Closes the topmost window. Escape; controller: right button.
     Back,
     /// The next or previous page or tab. Controller: shoulder buttons.

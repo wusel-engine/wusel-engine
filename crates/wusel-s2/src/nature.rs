@@ -12,6 +12,7 @@ use crate::data::BuildingType;
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
 use crate::ground::{Ground as _, Resource, ResourceKind};
+use crate::notes::Note;
 use crate::object::{Blocking, Kind};
 use crate::settings::Pace;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,8 @@ pub enum TreeState {
     AboutToFall,
     Falling,
     Fallen,
+    /// Planted by a forester of the [first game](crate::first): one day it is a tree, without anything between.
+    Sapling,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,9 +79,33 @@ pub struct Field {
     pub size: u8,
     pub state: FieldState,
     pub timer: Option<Timer>,
+    /// Of a field of the [first game](crate::first), which has more stages than sizes, from 1 to [`FIELD_STAGES`]. 0 for
+    /// all others.
+    pub stage: u8,
 }
 
 pub(crate) const FIELD_GROW: u32 = 16;
+
+// Every node of the original's worlds is looked at once in the same time, however large they are; then saplings may
+// become trees, stumps may go and fields change by one stage.
+/// One of so many saplings becomes a tree, one of so many stumps goes.
+const SAPLINGS: u32 = 4;
+/// The first stage of a field that can be mown, and the last. Every sheaf that is taken makes it a stage older.
+pub(crate) const FIELD_RIPE: u8 = 6;
+pub const FIELD_STAGES: u8 = 12;
+
+impl Field {
+    fn has_stage(&mut self, stage: u8) {
+        self.stage = stage;
+        self.size = stage.saturating_sub(1).min(5) * 3 / 5;
+        self.state = if stage < FIELD_RIPE { FieldState::Waiting } else { FieldState::Ripe };
+    }
+
+    /// Between two sizes: a field of the first game looks as if it was growing.
+    pub fn is_between(&self) -> bool {
+        matches!(self.stage, 2 | 3 | 5)
+    }
+}
 
 /// How a decoration of the map looks, as numbered by the map file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +239,13 @@ impl State {
         id
     }
 
+    /// Like a forester of the first game does it.
+    pub(crate) fn plant_sapling(&mut self, p: Pt, kind: u8) {
+        let id = self.place(p, Kind::Tree(Tree { kind, size: 0, state: TreeState::Sapling, timer: None, animals: None }));
+        let wait = 1 + self.rng.rand(self.first_numbers.tree_growth);
+        self.set_tree(id, TreeState::Sapling, wait);
+    }
+
     fn next_tree_animal(&mut self, id: ObjId) -> Timer {
         let least = self.numbers.animal_pause;
         let wait = least + self.rng.rand(least / 3);
@@ -243,6 +277,8 @@ impl State {
             }
             return;
         }
+        let sapling = self.tree_mut(id).is_some_and(|t| t.state == TreeState::Sapling);
+        let grows_up = sapling && self.rng.rand(SAPLINGS) == 0;
         let Some(tree) = self.tree_mut(id) else { return };
         tree.timer = None;
         match tree.state {
@@ -256,6 +292,8 @@ impl State {
                     self.set_tree(id, TreeState::Waiting, self.numbers.tree_growth);
                 }
             }
+            TreeState::Sapling if grows_up => (tree.size, tree.state) = (3, TreeState::Grown),
+            TreeState::Sapling => self.set_tree(id, TreeState::Sapling, self.first_numbers.tree_growth),
             TreeState::AboutToFall => self.set_tree(id, TreeState::Falling, FALLING),
             TreeState::Falling => self.set_tree(id, TreeState::Fallen, FALLEN),
             TreeState::Fallen => {
@@ -309,11 +347,39 @@ impl State {
     // Fields
 
     pub fn sow_field(&mut self, p: Pt, crop: Crop) -> ObjId {
-        let kind = self.rng.rand(2) as u8;
-        let id = self.place(p, Kind::Field(Field { crop, kind, size: 0, state: FieldState::Waiting, timer: None }));
+        let id = self.new_field(p, crop, 0);
         let wait = self.first_growth(self.numbers.crop_growth);
         self.set_field(id, FieldState::Waiting, wait);
         id
+    }
+
+    /// Like a farmer of the first game does it.
+    pub(crate) fn sow_first_field(&mut self, p: Pt) -> ObjId {
+        let id = self.new_field(p, Crop::Corn, 1);
+        let wait = 1 + self.rng.rand(self.first_numbers.crop_growth);
+        self.set_field(id, FieldState::Waiting, wait);
+        id
+    }
+
+    fn new_field(&mut self, p: Pt, crop: Crop, stage: u8) -> ObjId {
+        let kind = self.rng.rand(2) as u8;
+        self.place(p, Kind::Field(Field { crop, kind, size: 0, state: FieldState::Waiting, timer: None, stage }))
+    }
+
+    /// A field of the first game is older by one stage. After the last one there is only stubble left; `false` then.
+    pub(crate) fn field_ages(&mut self, id: ObjId) -> bool {
+        let Some(field) = self.field_mut(id) else { return false };
+        if field.stage < FIELD_STAGES {
+            field.has_stage(field.stage + 1);
+            return true;
+        }
+        let p = self.pos(id);
+        self.destroy_at(p);
+        let life = self.first_numbers.crop_growth;
+        self.fading(p, Trace::CutCorn, life, 1, None);
+        self.update_quality_near(p);
+        self.note(Note::NodeChanged { at: p });
+        false
     }
 
     /// Frames until something that was just planted grows for the first time. In the original
@@ -356,6 +422,12 @@ impl State {
     pub(crate) fn field_event(&mut self, id: ObjId) {
         let Some(field) = self.field_mut(id) else { return };
         field.timer = None;
+        if field.stage > 0 {
+            if self.field_ages(id) {
+                self.field_waits(id);
+            }
+            return;
+        }
         match field.state {
             FieldState::Waiting => self.set_field(id, FieldState::Growing, FIELD_GROW),
             FieldState::Growing => {
@@ -374,21 +446,44 @@ impl State {
         }
     }
 
+    /// Until the next stage of a field of the first game.
+    fn field_waits(&mut self, id: ObjId) {
+        let timer = Some(self.events.add(id, self.first_numbers.crop_growth, 0));
+        if let Some(field) = self.field_mut(id) {
+            field.timer = timer;
+        }
+    }
+
     /// While somebody works on it a field does not wither.
     pub fn begin_harvest(&mut self, id: ObjId) {
         let Some(field) = self.field_mut(id) else { return };
+        if field.stage > 0 {
+            return;
+        }
         field.state = FieldState::Ripe;
         let mut timer = field.timer.take();
         self.events.remove(&mut timer);
     }
 
     pub fn abort_harvest(&mut self, id: ObjId) {
+        if self.field_mut(id).is_none_or(|f| f.stage > 0) {
+            return;
+        }
         self.field_is_ripe(id);
     }
 
     // Things that fade away
 
     pub(crate) fn leave_trace(&mut self, p: Pt, trace: Trace) -> ObjId {
+        if trace == Trace::Stump && self.world.land.steep() && self.first_numbers.as_first_original() {
+            let pause = self.first_numbers.tree_growth;
+            // (the first time it is only cut off)
+            let mut life = pause;
+            while self.rng.rand(SAPLINGS) != 0 && life < 40 * pause {
+                life += pause;
+            }
+            return self.fading(p, trace, life, pause, None);
+        }
         self.fading(p, trace, 4000, 1000, None)
     }
 

@@ -120,6 +120,12 @@ impl Mind {
                     self.order(Command::DestroyRoad { flag: p, dir });
                 }
             } else {
+                if roads.len() == 2 && v.own().is_first() {
+                    // (else the two would become one)
+                    for &(dir, ..) in &roads {
+                        self.order(Command::DestroyRoad { flag: p, dir });
+                    }
+                }
                 self.order(Command::DestroyFlag { at: p });
                 self.wait_for(v, p, Awaited::Gone);
             }
