@@ -47,7 +47,10 @@ pub fn oak() -> Oak {
 /// Tells the pages how large the skin's pictures are.
 pub fn sizes(ui: &mut Ui) {
     static KEPT: std::sync::OnceLock<Vec<(String, u32, u32)>> = std::sync::OnceLock::new();
-    let known = KEPT.get_or_init(|| Oak::new().pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect());
+    let known = KEPT.get_or_init(|| {
+        let files = Oak::new().files().into_iter().filter_map(|(name, file)| wusel_ui::files::size(&file).map(|(w, h)| (name, w, h)));
+        Oak::new().pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).chain(files).collect()
+    });
     for (name, w, h) in known {
         ui.picture(id(name), *w as f32, *h as f32);
     }
@@ -78,6 +81,21 @@ impl Skin for Blind {
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
         self.0.fonts()
     }
+}
+
+/// Something for every size, on a few threads: each window needs memory.
+pub fn every_size(check: impl Fn(&'static str, Screen) -> Vec<String> + Sync) -> Vec<String> {
+    let (all, next, out) = (screens(), std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()));
+    std::thread::scope(|s| {
+        let work = || {
+            while let Some((name, screen)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                let found = check(name, *screen);
+                out.lock().unwrap().extend(found);
+            }
+        };
+        (0..3).for_each(|_| _ = s.spawn(work));
+    });
+    out.into_inner().unwrap()
 }
 
 /// Name, size, and what is special about it.

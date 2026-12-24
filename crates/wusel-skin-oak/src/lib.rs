@@ -42,7 +42,7 @@ use wusel_ui::{
     page::Page,
     screen::Room,
     skin::Skin,
-    theme::{PLATES, Theme},
+    theme::Theme,
 };
 
 /// The games on the page about them, and the sign each has.
@@ -70,8 +70,7 @@ impl Oak {
         if let Err(e) = theme.read(text) {
             eprintln!("oak.theme, {e}");
         }
-        for (plate, _) in PLATES {
-            let look = &mut theme.looks[plate as usize];
+        for look in theme.looks.iter_mut().chain(theme.named.iter_mut().map(|n| &mut n.1)) {
             let Some(p) = pieces::of(&look.picture) else { continue };
             // both ends of a board keep their nails; of a long one comes only a part
             (look.edges, look.edge_scale, look.shadow) = (Some(p.sides()), 1.0 / p.scale, p.room);
@@ -130,6 +129,14 @@ impl Skin for Oak {
     /// Reads them anew each time (a skin that is not worn needs no memory).
     fn pictures(&self) -> Vec<(String, Image)> {
         pieces::pictures()
+    }
+
+    fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
+        pieces::files()
+    }
+
+    fn first(&self, page: &Page, _room: &Room) -> Vec<String> {
+        pieces::first(&page.kind)
     }
 }
 

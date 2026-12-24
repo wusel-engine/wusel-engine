@@ -34,69 +34,118 @@ const CYRILLIC: [u8; 64] = [
     68, 49, 59, 58, 87, 61, 74, 64, 95, 98, 68, 95, 64, 50, 89, 61,
 ];
 
-/// About how wide a text is.
-pub fn wide(s: &str, size: f32) -> f32 {
-    let one = |c: char| match c as u32 {
-        n @ 0x20..0x7f => LATIN[n as usize - 0x20],
-        n @ 0x410..0x450 => CYRILLIC[n as usize - 0x410],
-        0..0x20 => 0,
-        // dots and dashes
-        0xa0..0xc0 | 0x2010..0x2020 => 40,
-        n if n < 0x1100 => if c.is_uppercase() { 76 } else { 64 },
-        _ => 100,
-    };
-    s.chars().map(|c| one(c) as f32).sum::<f32>() * size / 100.0
+/// The same for the smaller letters of texts and notes.
+const TEXT: [u8; 95] = [
+    15, 26, 35, 55, 45, 85, 71, 20, 30, 30, 38, 48, 23, 30, 23, 28,
+    52, 37, 50, 44, 50, 44, 48, 43, 49, 48, 23, 23, 48, 48, 48, 34,
+    84, 60, 58, 52, 66, 51, 46, 60, 70, 30, 34, 58, 43, 80, 70, 64,
+    55, 65, 59, 50, 50, 64, 59, 90, 62, 56, 55, 30, 28, 30, 44, 44,
+    39, 48, 52, 38, 53, 47, 33, 50, 53, 26, 28, 50, 26, 81, 53, 49,
+    52, 52, 35, 38, 34, 52, 44, 70, 46, 45, 42, 30, 31, 30, 48,
+];
+const TEXT_CYRILLIC: [u8; 64] = [
+    60, 60, 59, 46, 69, 54, 88, 53, 71, 71, 61, 62, 82, 71, 67, 67,
+    57, 55, 50, 59, 79, 62, 70, 61, 95, 97, 66, 80, 57, 58, 90, 60,
+    47, 51, 49, 37, 54, 47, 71, 41, 55, 55, 50, 50, 63, 55, 49, 54,
+    52, 40, 39, 45, 66, 47, 56, 49, 74, 77, 51, 69, 46, 44, 71, 48,
+];
+
+/// The letters a text is written with.
+#[derive(Clone, Copy)]
+pub enum Hand {
+    /// Names, titles, everything that is cut or burnt into wood.
+    Cut,
+    /// Texts and notes.
+    Told,
 }
 
-/// The widest piece of a text that cannot be put on two lines.
-pub fn word(s: &str, size: f32) -> f32 {
-    s.split([' ', '-', '–', '/']).map(|w| if w.chars().any(|c| c as u32 > 0x2e80) { wide(w, size).min(3.0 * size) } else { wide(w, size) }).fold(0.0, f32::max) + 0.4 * size
-}
+impl Hand {
+    /// About how wide a text is.
+    pub fn wide(self, s: &str, size: f32) -> f32 {
+        let (latin, cyrillic, more) = match self {
+            Hand::Cut => (&LATIN, &CYRILLIC, [40, 76, 64]),
+            Hand::Told => (&TEXT, &TEXT_CYRILLIC, [32, 62, 53]),
+        };
+        let one = |c: char| match c as u32 {
+            n @ 0x20..0x7f => latin[n as usize - 0x20],
+            n @ 0x410..0x450 => cyrillic[n as usize - 0x410],
+            0..0x20 => 0,
+            // dots and dashes
+            0xa0..0xc0 | 0x2010..0x2020 => more[0],
+            n if n < 0x1100 => if c.is_uppercase() { more[1] } else { more[2] },
+            _ => 100,
+        };
+        s.chars().map(|c| one(c) as f32).sum::<f32>() * size / 100.0
+    }
 
-/// Breaks a text as the toolkit will: how many lines, and where so many of
-/// them end.
-fn wrap(s: &str, size: f32, w: f32, most: u16) -> (u16, usize) {
-    let w = w / 1.05;
-    let (mut lines, mut x, mut end) = (1, 0.0, s.len());
-    let mut from = 0;
-    for (at, c) in s.char_indices() {
-        let next = at + c.len_utf8();
-        if !(matches!(c, ' ' | '-' | '–' | '/') || c as u32 > 0x2e80 || next == s.len()) {
-            continue;
-        }
-        let piece = &s[from..next];
-        if x > 0.0 && x + wide(piece.trim_end(), size) > w {
-            lines += 1;
-            x = 0.0;
-            if lines == most + 1 {
-                end = from;
+    /// The widest piece of a text that cannot be put on two lines.
+    fn word(self, s: &str, size: f32) -> f32 {
+        let han = |w: &str| w.chars().any(|c| c as u32 > 0x2e80);
+        s.split([' ', '-', '–', '/']).map(|w| if han(w) { self.wide(w, size).min(3.0 * size) } else { self.wide(w, size) }).fold(0.0, f32::max) + 0.4 * size
+    }
+
+    /// Breaks a text as the toolkit will: how many lines, and where so many of
+    /// them end.
+    fn wrap(self, s: &str, size: f32, w: f32, most: u16) -> (u16, usize) {
+        let w = w / 1.05;
+        let (mut lines, mut x, mut end) = (1, 0.0, s.len());
+        let mut from = 0;
+        for (at, c) in s.char_indices() {
+            let next = at + c.len_utf8();
+            if !(matches!(c, ' ' | '-' | '–' | '/') || c as u32 > 0x2e80 || next == s.len()) {
+                continue;
             }
+            let piece = &s[from..next];
+            if x > 0.0 && x + self.wide(piece.trim_end(), size) > w {
+                lines += 1;
+                x = 0.0;
+                if lines == most + 1 {
+                    end = from;
+                }
+            }
+            x += self.wide(piece, size);
+            from = next;
         }
-        x += wide(piece, size);
-        from = next;
+        (lines, end)
     }
-    (lines, end)
+
+    /// How many lines a text needs in this width.
+    pub fn lines_of(self, s: &str, size: f32, w: f32) -> u16 {
+        self.wrap(s, size, w, u16::MAX - 1).0
+    }
+
+    /// A text that is too long for so many lines, up to where they end. Only
+    /// for what can be read in full elsewhere.
+    pub fn short(self, s: &str, size: f32, w: f32, lines: u16) -> String {
+        if self.lines_of(s, size, w) <= lines && self.word(s, size) - 0.4 * size <= w {
+            return s.into();
+        }
+        let w = (w - size).max(size);
+        let mut out = s[..self.wrap(s, size, w, lines).1].to_string();
+        // one very long word
+        let last = |s: &str| self.wide(s.rsplit([' ', '-', '–', '/']).next().unwrap_or(s), size);
+        if !s.chars().any(|c| c as u32 > 0x2e80) {
+            while last(out.trim_end()) > w && out.pop().is_some() {}
+        }
+        format!("{}…", out.trim_end_matches([' ', ':', ',', '-', '.', '·']))
+    }
 }
 
-/// How many lines a text needs in this width.
+/// The same for names.
+pub fn wide(s: &str, size: f32) -> f32 {
+    Hand::Cut.wide(s, size)
+}
+
+pub fn word(s: &str, size: f32) -> f32 {
+    Hand::Cut.word(s, size)
+}
+
 pub fn lines_of(s: &str, size: f32, w: f32) -> u16 {
-    wrap(s, size, w, u16::MAX - 1).0
+    Hand::Cut.lines_of(s, size, w)
 }
 
-/// A text that is too long for so many lines, up to where they end. Only for
-/// what can be read in full elsewhere.
 pub fn short(s: &str, size: f32, w: f32, lines: u16) -> String {
-    if lines_of(s, size, w) <= lines && word(s, size) - 0.4 * size <= w {
-        return s.into();
-    }
-    let w = (w - size).max(size);
-    let mut out = s[..wrap(s, size, w, lines).1].to_string();
-    // one very long word
-    let last = |s: &str| wide(s.rsplit([' ', '-', '–', '/']).next().unwrap_or(s), size);
-    if !s.chars().any(|c| c as u32 > 0x2e80) {
-        while last(out.trim_end()) > w && out.pop().is_some() {}
-    }
-    format!("{}…", out.trim_end_matches([' ', ':', ',', '-', '.']))
+    Hand::Cut.short(s, size, w, lines)
 }
 
 /// A picture that fills its place.
@@ -153,7 +202,7 @@ pub fn sign_of(i: &Item) -> Option<Sign> {
 /// What a board `w` wide has for its words, and the size of its name.
 fn board_room(i: &Item, w: f32) -> (f32, f32) {
     let main = i.rank == Rank::Main;
-    let mut room = w - if main { 60.0 } else { 48.0 };
+    let mut room = w - if main { 68.0 } else { 60.0 };
     room -= if i.pic.is_some() { 110.0 } else { 0.0 };
     room -= if sign_of(i).is_some() { if main { 58.0 } else { 44.0 } } else { 0.0 };
     room -= if i.key.is_some() { 62.0 } else { 0.0 };
@@ -164,7 +213,7 @@ fn board_room(i: &Item, w: f32) -> (f32, f32) {
 pub fn board_h(i: &Item, w: f32) -> f32 {
     let (room, size) = board_room(i, w);
     let name = lines_of(&i.name, size, room).min(2) as f32 * size * 1.14;
-    let note = if i.note.is_empty() { 0.0 } else { lines_of(&i.note, 27.0, room).min(2) as f32 * 34.0 };
+    let note = if i.note.is_empty() { 0.0 } else { Hand::Told.lines_of(&i.note, 27.0, room).min(2) as f32 * 34.0 };
     let pic = if i.pic.is_some() { 64.0 } else { 0.0 };
     (name + note).max(pic) + 18.0
 }
@@ -183,7 +232,7 @@ pub fn board(i: &Item, w: f32) -> Node {
     let name = short(&i.name, size, room, 2);
     let mut names = vec![label(&name).lines(2).role(if main { Role::Head } else { Role::Label })];
     if !i.note.is_empty() {
-        names.push(note(&short(&i.note, 27.0, room, 2)).lines(2));
+        names.push(note(&Hand::Told.short(&i.note, 27.0, room, 2)).lines(2));
     }
     kids.push(column(names).gap(0.0).wide());
     let mut n = press(i.id, row(kids)).plate(if main { Plate::Main } else { Plate::Button });
@@ -200,11 +249,20 @@ fn below(i: &Item) -> bool {
 fn words_room(i: &Item, w: f32) -> f32 {
     let mut room = w - 78.0;
     room -= if i.badge.is_empty() { 0.0 } else { 56.0 };
-    room -= if i.progress.is_some() { 124.0 } else { 0.0 };
     room -= if sign_of(i).is_some() { 44.0 } else { 0.0 };
-    room -= if !below(i) && !i.note.is_empty() { wide(&i.note, 28.0) + 20.0 } else { 0.0 };
-    // the picture goes before the words do
-    if i.pic.is_some() && room > 330.0 { room - 90.0 } else { room }.max(80.0)
+    room -= if !below(i) && !i.note.is_empty() { Hand::Told.wide(&i.note, 28.0) + 20.0 } else { 0.0 };
+    // the bar goes before the words do, and before it the picture
+    room -= if bar(i, w) { 124.0 } else { 0.0 };
+    if pictured(i, w) { room - 90.0 } else { room }.max(80.0)
+}
+
+/// Whether a line of a list has room for how far it is.
+fn bar(i: &Item, w: f32) -> bool {
+    i.progress.is_some() && w > 520.0
+}
+
+fn pictured(i: &Item, w: f32) -> bool {
+    i.pic.is_some() && w - if bar(i, w) { 124.0 } else { 0.0 } > 440.0
 }
 
 /// One line of a long list, `w` wide. What is too long ends early: the page
@@ -215,16 +273,16 @@ pub fn line(i: &Item, chosen: bool, w: f32) -> Node {
     if !i.badge.is_empty() {
         kids.push(coin(&i.badge, 42.0));
     }
-    if let Some(p) = i.pic {
+    if let Some(p) = i.pic.filter(|_| pictured(i, w)) {
         kids.push(picture(p, 72.0, 46.0).spare());
     }
     let name = short(&i.name, 28.0, room, if below(i) { 1 } else { 2 });
     let mut names = vec![label(&name).lines(2)];
     if below(i) {
-        names.push(note(&short(&i.note, 27.0, room, 1)));
+        names.push(note(&Hand::Told.short(&i.note, 27.0, room, 1)));
     }
     kids.push(column(names).gap(0.0).wide());
-    if let Some(p) = i.progress {
+    if let Some(p) = i.progress.filter(|_| bar(i, w)) {
         kids.push(progress(p).width(Len::Units(110.0)).spare());
     }
     if !below(i) && !i.note.is_empty() {
@@ -330,7 +388,7 @@ pub fn pick(k: &Pick, above: bool) -> Node {
         kids.push(label(&k.name));
     }
     kids.push(control.wide());
-    Node { holds: true, ..if above { column(kids) } else { turning(kids) } }.plate(Plate::Quiet).gap(8.0).help(&k.help)
+    Node { holds: true, ..if above { column(kids) } else { turning(kids) } }.plate(Plate::Bubble).pad(0.0, -4.0).gap(8.0).help(&k.help)
 }
 
 /// What the control of a pick needs at least, and with its name beside it.
@@ -339,10 +397,11 @@ pub fn pick_w(k: &Pick, room: &Room) -> (f32, f32) {
     let hints = if k.tabs { 2.0 } else if k.key.is_some() { 1.0 } else { 0.0 } * 56.0;
     let names = || k.names.iter().map(|n| wide(n, 28.0) * 1.03);
     let beside = names().map(|n| (n + 40.0).max(finger)).sum::<f32>();
-    let one = names().fold(0.0, f32::max) * 0.98 + 2.0 * finger;
-    // the plate around both
-    let control = beside.min(one) + hints + 28.0;
-    (control, control + if k.name.is_empty() { 0.0 } else { wide(&k.name, 28.0) * 1.02 + 9.0 })
+    let longest = names().fold(0.0, f32::max);
+    // the plate around both; the arrows stand nearer to the word if they must
+    let around = hints + 64.0;
+    let (least, control) = (beside.min(longest * 0.95 + 2.0 * finger), beside.min(longest + 2.0 * finger + 26.0));
+    (least + around, control + around + if k.name.is_empty() { 0.0 } else { wide(&k.name, 28.0) * 1.03 + 10.0 })
 }
 
 /// Whether the name of a pick goes above it in this width, and how high it is.
@@ -359,7 +418,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Head => return 52.0,
         Value::Press(_) => return t,
         Value::Switch(_) => 84.0f32.max(room.finger),
-        Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03).fold(0.0, f32::max).max(400.0),
+        Value::Choice { .. } => control_w(e, room.finger),
         Value::Slider { unit, .. } => if unit.is_empty() { 170.0 } else { 280.0 },
         Value::Keys { .. } | Value::Text { .. } => 200.0,
     };
@@ -370,22 +429,28 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }
 }
 
-/// Room for the control of a setting.
+/// Room for the control of a setting, as wide as the longest of its words.
+fn control_w(e: &Entry, finger: f32) -> f32 {
+    let Value::Choice { names, .. } = &e.value else { return 0.0 };
+    (names.iter().map(|n| wide(n, 28.0) * 1.05).fold(0.0, f32::max) + 2.0 * finger.max(44.0) + 24.0).max(CONTROL)
+}
+
 const CONTROL: f32 = 400.0;
 
 /// The settings as planks, each with what it does below its name where there
 /// is room (`w`: of the board). `true`: everything is told there.
-pub fn settings(all: &[Entry], w: f32, roomy: bool) -> (Node, bool) {
-    let words = w - 52.0 - CONTROL - 24.0 - 46.0;
+pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool) {
+    let control = all.iter().map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
+    let words = w - 52.0 - control - 24.0 - 46.0;
     let roomy = roomy && words > 420.0;
-    let fits = |e: &Entry| e.help.is_empty() || lines_of(&e.help, 26.0, words) <= 2;
+    let fits = |e: &Entry| e.help.is_empty() || Hand::Told.lines_of(&e.help, 26.0, words) <= 2;
     let told = roomy && all.iter().all(fits);
     let plank = |e: &Entry| {
         if !roomy || e.help.is_empty() || matches!(e.value, Value::Head) {
             return skin::entry(e);
         }
         let name = label(&e.name).lines(2);
-        let help = note(&short(&e.help, 26.0, words, 2)).lines(2);
+        let help = note(&Hand::Told.short(&e.help, 26.0, words, 2)).lines(2);
         let mut kids = vec![column(vec![name, help]).gap(0.0).wide()];
         if e.changed {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
@@ -395,7 +460,7 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool) -> (Node, bool) {
             press(e.id, row(kids))
         } else {
             // all controls stand in line
-            kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(CONTROL)));
+            kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
             Node { holds: true, ..row(kids) }
         };
         n.plate(Plate::Row).gap(20.0).off(e.off).help(&e.help)
@@ -403,14 +468,9 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool) -> (Node, bool) {
     (scroll("options", column(all.iter().map(plank).collect()).gap(2.0)), told)
 }
 
-/// Something with dark letters, on dark wood.
-pub fn on_board(n: Node) -> Node {
-    stack(vec![space().plate(Plate::Bubble), n.wide()]).wide()
-}
-
 pub fn search(b: &Body) -> Option<Node> {
     let Body::Search { id, text, hint } = b else { return None };
-    let mut n = field(text, hint, 60).id(*id).plate(Plate::Quiet).wide();
+    let mut n = field(text, hint, 60).id(*id).plate(Plate::Bubble).pad(-10.0, -4.0).wide();
     if *id == wusel_ui::node::id("search") {
         n.key = Some(wusel_input::action::Action::Search);
     }
@@ -419,7 +479,7 @@ pub fn search(b: &Body) -> Option<Node> {
 
 /// How high a text is that may have paragraphs, in this width.
 pub fn text_h(text: &str, w: f32) -> f32 {
-    text.split('\n').map(|l| lines_of(l, 26.0, w)).sum::<u16>() as f32 * 37.0
+    text.split('\n').map(|l| Hand::Told.lines_of(l, 26.0, w)).sum::<u16>() as f32 * 37.0
 }
 
 /// How high a title is.
@@ -472,13 +532,13 @@ fn table(p: &People, w: f32) -> (Vec<f32>, f32) {
     // names can end early, everything else cannot
     let name = |c: &Cell| match c {
         Cell::Name(s) => wide(s, 28.0),
-        Cell::Press { name, .. } => wide(name, 28.0) + 30.0,
+        Cell::Press { name, .. } => wide(name, 28.0) + 42.0,
         _ => 0.0,
     };
-    let fixed = |c: &Cell| if let Cell::Note(s) | Cell::Number(s) = c { wide(s, 27.0) } else { 0.0 };
+    let fixed = |c: &Cell| if let Cell::Note(s) | Cell::Number(s) = c { Hand::Told.wide(s, 27.0) } else { 0.0 };
     let one = |(n, c): (usize, &Column)| {
         let most = |f: &dyn Fn(&Cell) -> f32| p.rows.iter().take(40).filter_map(|r| r.cells.get(n)).map(f).fold(0.0, f32::max) * 1.04 + 16.0;
-        let least = c.least.max(wide(&c.title, 27.0) * 1.04) + 16.0;
+        let least = c.least.max(Hand::Told.wide(&c.title, 27.0) * 1.04) + 16.0;
         match column_w(c.w) {
             Len::Units(w) => (least.max(w + 16.0), 0.0),
             _ => (least.max(most(&fixed)), most(&name)),

@@ -52,15 +52,14 @@ struct Studio {
     r: Renderer,
     out: PathBuf,
     /// The pictures of the skin are there.
-    worn: bool,
     /// Files to be taken in place of them.
     newer: Vec<PathBuf>,
 }
 
 impl Studio {
-    /// The skin; its pictures only when they are not there yet.
-    fn skin(&mut self) -> Rc<dyn Skin> {
-        if std::mem::replace(&mut self.worn, true) { Rc::new(Blind(oak())) } else { Rc::new(oak()) }
+    /// The skin without its pictures: they are all there.
+    fn skin(&self) -> Rc<dyn Skin> {
+        Rc::new(Blind(oak()))
     }
 
     /// A page of the menu, once everything on it is there.
@@ -121,14 +120,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     let r = Renderer::new(&gpu.device, FORMAT);
     let newer = std::env::var("PIECES").ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path());
     let newer = newer.filter(|f| f.extension().is_some_and(|e| e == "webp")).collect();
-    let mut s = Studio { gpu, r, out, worn: false, newer };
+    let mut s = Studio { gpu, r, out, newer };
     for (name, n) in desk::pictures_of_campaigns() {
         let i = desk::campaign_picture(n);
         s.r.set(&s.gpu.device, &s.gpu.queue, id(name), i.w, i.h, &i.rgba);
     }
+    // here everything is there from the beginning
+    for (name, i) in oak().pictures() {
+        s.r.set(&s.gpu.device, &s.gpu.queue, id(&name), i.w, i.h, &i.rgba);
+    }
+    for (name, file) in oak().files() {
+        let (w, h, rgba) = wusel_ui::files::decode(&file)?;
+        s.r.set(&s.gpu.device, &s.gpu.queue, id(&name), w, h, &rgba);
+    }
     let live = live()?;
     s.r.set(&s.gpu.device, &s.gpu.queue, id("live"), live.0, live.1, &live.2);
-    let wanted = |name: &str| filter.iter().all(|f| name.contains(f.as_str()));
+    let wanted = |name: &str| filter.iter().all(|f| f.split('+').any(|f| name.contains(f)));
     for (size, screen) in screens() {
         for language in LANGUAGES {
             for input in ["pad", "mouse"] {
@@ -190,6 +197,7 @@ fn why(node: Node, screen: Screen, ui: &mut Ui) {
     let m = Measures::new(&screen, skin.theme(), &mut fonts);
     let mut t = Tree::new(node);
     let mut lay = Lay { t: &mut t, fonts: &mut fonts, th: skin.theme(), m: &m };
+    lay.wanted((m.area.w, m.area.h));
     let (mut i, w) = (0, m.area.w);
     println!("    room for {}", m.area.h);
     loop {

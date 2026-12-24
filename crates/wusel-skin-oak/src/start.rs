@@ -57,6 +57,19 @@ impl Canvas {
         }
     }
 
+    /// Grass along the lower edge, so high, in as many lengths as it takes.
+    pub fn grass(&mut self, high: f32) {
+        let Some(p) = piece("ground") else { return };
+        let (w, h) = p.outer();
+        let (long, mut x) = (w * high / h, 0.0);
+        while x < self.w {
+            // (blades of the next one lie over the end)
+            let seen = long.min(self.w - x);
+            self.put(full("oak.ground").part(0.0, 0.0, seen / long, 1.0), x, self.h - high, seen, high);
+            x += long - 1.0;
+        }
+    }
+
     /// A board or sign of this width and height; `life` cuts it there.
     pub fn board(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
         let Some(p) = piece(name) else { return };
@@ -179,7 +192,7 @@ impl<'a> Maker<'a> {
             }
         }
         more.truncate(most.max(1) - 1);
-        more.push(Item { sign: Some(Sign::Down), ..Item::new("behind:more", "…") });
+        more.push(Item::new("behind:more", "…"));
     }
 
     /// The signs of the post, one below the other, turned to both sides.
@@ -200,6 +213,13 @@ impl<'a> Maker<'a> {
                 let at = if left { x - p.room * z } else { x + w - (tw - p.room) * z };
                 on.put(paint, at, ty - p.room * z, tw * z, th * z);
             }
+            // two nails hold it at the post, above and below the words
+            if let Some(p) = piece("nail") {
+                let size = 11.0 * z.min(1.5);
+                for at in [ty + 5.0 * z, ty + h - 5.0 * z - size] {
+                    on.piece("nail", pole - size / 2.0, at, size / p.w);
+                }
+            }
             on.put(Self::sign_words(i, w, z, left), x, ty, w, h);
         }
     }
@@ -207,6 +227,10 @@ impl<'a> Maker<'a> {
     /// What is written on a sign.
     fn sign_words(i: &Item, w: f32, z: f32, left: bool) -> Node {
         let mut words = Vec::new();
+        if i.id == id("behind:more") {
+            // the door to everything that has no sign here
+            return press(i.id, row(vec![head("…").tone(BURNT).centered().wide()])).look("burnt").pad(30.0, 0.0);
+        }
         let own = icon(i).map(|n| burnt(n, 32.0)).or_else(|| i.sign.map(|s| sign(s, 30.0).tone(BURNT)));
         let room = w - if own.is_some() { 114.0 } else { 78.0 };
         words.extend(own);
@@ -227,10 +251,14 @@ impl<'a> Maker<'a> {
         if let Some(p) = i.pic {
             inside.push(framed(p, pic_w, pic_h));
         }
-        let words = w - 200.0 - if i.pic.is_some() { pic_w + 30.0 } else { 0.0 };
-        let mut names = vec![title(&i.name).tone(BURNT).lines(1)];
+        let words = w - 152.0 - if i.pic.is_some() { pic_w + 30.0 } else { 0.0 };
+        // (the toolkit makes a title smaller, down to 40.) Another kind of letters where that is
+        // not enough, or where two lines stand below it
+        let below = if i.note.is_empty() { 0 } else { Hand::Told.lines_of(&i.note, 28.0, words).min(2) };
+        let large = wide(&i.name, 44.0) * 1.05 <= words && 80.0 + f32::from(below) * 35.0 + 34.0 <= h;
+        let mut names = vec![title(&i.name).role(if large { Role::Title } else { Role::Head }).tone(BURNT).lines(1)];
         if !i.note.is_empty() {
-            names.push(text(&short(&i.note, 28.0, words, 2)).tone(BURNT).lines(2));
+            names.push(text(&Hand::Told.short(&i.note, 28.0, words, 2)).tone(BURNT).lines(2));
         }
         inside.push(column(names).gap(2.0).wide());
         kids.push(row(inside).gap(30.0).pad(76.0, 16.0).fill());
@@ -283,12 +311,14 @@ impl<'a> Maker<'a> {
         // on a very wide screen everything stays together
         let wide_ = w.min(2060.0);
         let x0 = (w - wide_) / 2.0;
-        let post_w = 440.0f32.min(wide_ * 0.27);
+        // (the longest name has room on its sign)
+        let longest = t.more.iter().map(|i| wide(&i.name, 28.0) * 1.06 + 130.0).fold(0.0, f32::max);
+        let post_w = longest.clamp(440.0, 490.0).min(wide_ * 0.27);
         let right = x0 + wide_ - post_w - 34.0;
         let (p, inner) = (84.0 * z, 20.0);
         let (pl, pr) = (x0 + 50.0 * z, right - 34.0 * z - p);
         let grass = 190.0 * z;
-        on.put(full("oak.ground"), 0.0, h - grass, w, grass);
+        on.grass(grass);
         // from the lower edge up
         let rows = t.party.as_ref().map_or(0, |c| c.rows());
         let rack_h = match rows {
@@ -406,7 +436,7 @@ impl<'a> Maker<'a> {
         let sign_h = (58.0 * z).max(50.0).max(self.room.finger);
         if let Some(n) = &t.news {
             let mut line: Vec<Node> = n.sign.map(|s| sign(s, 26.0).tone(Tone::Good)).into_iter().collect();
-            line.push(note(&short(&n.name, 26.0, w - 90.0, 1)).tone(BURNT).wide());
+            line.push(note(&Hand::Told.short(&n.name, 26.0, w - 128.0, 1)).tone(BURNT).wide());
             let mut b = press(n.id, row(line).gap(10.0)).plate(Plate::Card).pad(8.0, -6.0).help(&n.help);
             (b.first, b.off) = (n.first, n.locked);
             let nh = 48.0f32.max(self.room.finger);
@@ -424,7 +454,6 @@ impl<'a> Maker<'a> {
                 let z = afar / 196.0;
                 on.piece("pile", pole - 190.0 * z, h - 146.0 * z, z);
                 on.piece("logs", pole + 34.0 * z, h - 112.0 * z, 0.9 * z);
-                on.piece("sleeper", pole - 150.0 * z, h - 186.0 * z, z);
             }
             None => {}
         }
@@ -438,7 +467,7 @@ impl<'a> Maker<'a> {
         let col = (w * 0.31).clamp(360.0, 560.0);
         let right = w - col - 26.0;
         let grass = 120.0;
-        on.put(full("oak.ground"), 0.0, h - grass, w, grass);
+        on.grass(grass);
         let (beam_y, beam_h) = (0.0, 100.0f32.min(h * 0.13));
         let bz = beam_h / 118.0;
         let p = 70.0;

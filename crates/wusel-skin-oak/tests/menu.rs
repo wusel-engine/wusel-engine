@@ -16,7 +16,7 @@ mod real;
 #[allow(dead_code)]
 mod words;
 
-use desk::screens;
+use desk::every_size;
 use real::Desk;
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
@@ -30,28 +30,21 @@ fn kinds(world: &str) -> Vec<&'static str> {
     KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people"].contains(k))).collect()
 }
 
-/// One thread per size, one page after the other.
+/// Every size, one page after the other.
 fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
-    let wrong: Vec<String> = std::thread::scope(|s| {
-        let check = &check;
-        let one = |(size, screen): (&'static str, Screen)| {
-            s.spawn(move || {
-                let mut out = Vec::new();
-                for (world, make) in WORLDS.iter().filter(|w| worlds.contains(&w.0)) {
-                    for language in languages {
-                        let mut d = Desk::new(None, language, screen, make());
-                        d.plug_pad(1);
-                        for kind in kinds(world) {
-                            d.show(kind);
-                            out.extend(check(&mut d, kind).into_iter().map(|p| format!("{kind} {world} {size} {language}: {p}")));
-                        }
-                    }
+    let wrong = every_size(|size, screen| {
+        let mut out = Vec::new();
+        for (world, make) in WORLDS.iter().filter(|w| worlds.contains(&w.0)) {
+            for language in languages {
+                let mut d = Desk::new(None, language, screen, make());
+                d.plug_pad(1);
+                for kind in kinds(world) {
+                    d.show(kind);
+                    out.extend(check(&mut d, kind).into_iter().map(|p| format!("{kind} {world} {size} {language}: {p}")));
                 }
-                out
-            })
-        };
-        let all: Vec<_> = screens().into_iter().map(one).collect();
-        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+            }
+        }
+        out
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 }).cloned().collect::<Vec<_>>().join("\n"));
 }

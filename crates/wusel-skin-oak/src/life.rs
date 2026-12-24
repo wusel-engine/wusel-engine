@@ -58,23 +58,86 @@ pub fn evening(name: &str) -> Color {
 }
 
 /// The toolkit cuts a part out of the wood of a board. One that is longer than
-/// its wood is stretched: there is no joint in it.
-fn stretch(list: &mut List) {
-    for c in &mut list.cmds {
-        if let Cmd::Nine { pic, at, edge, scale, tile, .. } = c && tile.x && let Some(w) = long().get(pic) {
-            tile.x = at.w - (edge.left + edge.right) * *scale <= (w - edge.left - edge.right) * *scale;
-        }
+/// its wood is stretched; of a shorter one comes the wood next to one of its
+/// ends, and next to the other end it goes over into what belongs there: there
+/// is no joint in any of them.
+fn join(list: &mut List) {
+    if !list.cmds.iter().any(|c| matches!(c, Cmd::Nine { tile, .. } if tile.x)) {
+        return;
     }
+    let mut out = Vec::with_capacity(list.cmds.len() * 3);
+    for mut c in std::mem::take(&mut list.cmds) {
+        let mut over = Vec::new();
+        if let Cmd::Nine { pic, at, edge, scale, tint, tile } = &mut c
+            && tile.x
+            && let Some((w, h)) = long().get(pic)
+        {
+            let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
+            let (a, b) = ((at.x + edge.left * k).round(), (at.right() - edge.right * k).round());
+            let wood = (w - edge.left - edge.right) * k;
+            tile.x = b - a <= wood;
+            if tile.x {
+                let left = tile.from.0 < 0.5;
+                tile.from.0 = if left { 0.0 } else { 1.0 };
+                let (t, u) = ((at.y + edge.top * k).round(), (at.bottom() - edge.bottom * k).round());
+                let rows = [((at.y, t), (0.0, edge.top / h)), ((t, u), (edge.top / h, 1.0 - edge.bottom / h)), ((u, at.bottom()), (1.0 - edge.bottom / h, 1.0))];
+                for (x, from, part) in overlay((a, b), wood, k * w, (edge.left / w, 1.0 - edge.right / w), left) {
+                    for (y, v) in rows {
+                        let (at, part_) = (Rect::new(x.0, y.0, x.1 - x.0, y.1 - y.0), Rect::new(from.0, v.0, from.1 - from.0, v.1 - v.0));
+                        if !at.is_empty() {
+                            over.push(Cmd::Picture { pic: *pic, at, part: part_, radius: 0.0, tint: thin(*tint, part) });
+                        }
+                    }
+                }
+            }
+        }
+        out.push(c);
+        out.extend(over);
+    }
+    list.cmds = out;
 }
 
-/// How wide the pictures are, in pixels.
-fn long() -> &'static HashMap<Pic, f32> {
-    static ALL: OnceLock<HashMap<Pic, f32>> = OnceLock::new();
-    ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), p.outer().0 * p.scale)).collect())
+fn thin(c: Color, part: f32) -> Color {
+    [c[0], c[1], c[2], (f32::from(c[3]) * part) as u8]
 }
 
-/// Over the running match in the evening.
-const NIGHT: Color = [10, 10, 34, 108];
+/// How long the way is from one wood into the other, in units of the picture,
+/// and in how many steps.
+const OVER: f32 = 90.0;
+const STEPS: usize = 7;
+
+/// The wood `long` pixels long is seen from `a` to `b` only: what is laid over
+/// its last part, so that it fits what follows. Where, which part of the
+/// picture (`all` pixels wide, its wood is `of`), and how strong.
+fn overlay((a, b): (f32, f32), long: f32, all: f32, of: (f32, f32), at_the_end: bool) -> Vec<((f32, f32), (f32, f32), f32)> {
+    let way = (OVER * 1.5).min((b - a) * 0.6);
+    if long - (b - a) < 2.0 || way < 8.0 {
+        return Vec::new();
+    }
+    let x = |n: usize| (way * n as f32 / STEPS as f32).round();
+    (0..STEPS)
+        .map(|n| {
+            // `n` counts from where it begins to be seen
+            let (from, to, part) = (x(n), x(n + 1), (n as f32 + 0.6) / STEPS as f32);
+            if at_the_end {
+                ((b - way.round() + from, b - way.round() + to), (of.1 - (way.round() - from) / all, of.1 - (way.round() - to) / all), part)
+            } else {
+                ((a + way.round() - to, a + way.round() - from), (of.0 + (way.round() - to) / all, of.0 + (way.round() - from) / all), part)
+            }
+        })
+        .filter(|s| s.0.1 > s.0.0)
+        .collect()
+}
+
+/// How large the pictures are, in pixels.
+fn long() -> &'static HashMap<Pic, (f32, f32)> {
+    static ALL: OnceLock<HashMap<Pic, (f32, f32)>> = OnceLock::new();
+    ALL.get_or_init(|| pieces::all().iter().map(|p| (id(&pieces::picture(p.name)), (p.outer().0 * p.scale, p.outer().1 * p.scale))).collect())
+}
+
+/// Over the running match behind the boards: by day, and in the evening.
+const DAY: Color = [18, 20, 8, 74];
+const NIGHT: Color = [10, 10, 34, 124];
 
 fn works() -> &'static HashMap<Pic, Work> {
     static ALL: OnceLock<HashMap<Pic, Work>> = OnceLock::new();
@@ -127,7 +190,6 @@ const SMALLER: f32 = 0.84;
 
 /// The answer: seconds until something changes.
 pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
-    stretch(list);
     let late = scene::dusk(list.hour);
     hang(list, late);
     if late > 0.0 {
@@ -137,8 +199,12 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
                 (0..3).for_each(|n| tint[n] = (u16::from(tint[n]) * u16::from(e[n]) / 255) as u8);
             }
         }
-        let night = [NIGHT[0], NIGHT[1], NIGHT[2], (f32::from(NIGHT[3]) * late) as u8];
-        list.cmds.insert(0, Cmd::Shape(Shape { at: Rect::new(-64.0, -64.0, 16000.0, 16000.0), fill: night, fill2: night, ..Shape::default() }));
+    }
+    // nobody works on the land where there are beams
+    let beams = [id("oak.beam"), id("oak.post")];
+    if late > 0.0 || list.cmds.iter().any(|c| matches!(c, Cmd::Picture { pic, .. } if beams.contains(pic))) {
+        let dark = mixed(DAY, NIGHT, late);
+        list.cmds.insert(0, Cmd::Shape(Shape { at: Rect::new(-64.0, -64.0, 16000.0, 16000.0), fill: dark, fill2: dark, ..Shape::default() }));
     }
     let (mut next, works) = (f64::INFINITY, works());
     let mut n = 0;
@@ -173,12 +239,14 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
             }
             Some(Work::Cut(p)) => {
                 let (pic, at, radius, tint) = (*pic, *at, *radius, *tint);
-                let pieces = cut(p, at).map(|(at, part)| Cmd::Picture { pic, at, part, radius, tint });
+                let pieces: Vec<Cmd> = cut(p, at).into_iter().map(|(at, part, strong)| Cmd::Picture { pic, at, part, radius, tint: thin(tint, strong) }).collect();
+                let more = pieces.len() - 1;
                 list.cmds.splice(n - 1..n, pieces);
-                n += 2;
+                n += more;
             }
         }
     }
+    join(list);
     next
 }
 
@@ -200,9 +268,9 @@ fn corners(p: &Piece, at: Rect, k: f32) -> Vec<(Rect, Rect)> {
     out
 }
 
-/// Left end, middle and right end of a board: where, and which part of the
-/// picture.
-fn cut(p: &Piece, at: Rect) -> [(Rect, Rect); 3] {
+/// Left end, middle and right end of a board, and what goes over from one into
+/// the other: where, which part of the picture, and how strong.
+fn cut(p: &Piece, at: Rect) -> Vec<(Rect, Rect, f32)> {
     let (w, h) = p.outer();
     let k = at.h / h;
     let ends = [p.room + p.edges[0], p.room + p.edges[2]];
@@ -212,13 +280,15 @@ fn cut(p: &Piece, at: Rect) -> [(Rect, Rect); 3] {
     // of a short board only a part of the wood is seen, it is not pressed together
     let (from, to) = (ends[0] / w, 1.0 - ends[1] / w);
     let seen = ((at.w - l - r) / (k * w)).min(to - from);
-    let u = from + (to - from - seen) * 0.35;
-    let v = u + seen;
-    [
-        (Rect { w: l, ..at }, Rect::new(0.0, 0.0, from, 1.0)),
-        (Rect { x: at.x + l, w: at.w - l - r, ..at }, Rect::new(u, 0.0, v - u, 1.0)),
-        (Rect { x: at.x + at.w - r, w: r, ..at }, Rect::new(to, 0.0, 1.0 - to, 1.0)),
-    ]
+    let (a, b) = (at.x + l, at.x + at.w - r);
+    let mut out = vec![
+        (Rect { w: l, ..at }, Rect::new(0.0, 0.0, from, 1.0), 1.0),
+        (Rect { x: a, w: b - a, ..at }, Rect::new(from, 0.0, seen, 1.0), 1.0),
+        (Rect { x: b, w: r, ..at }, Rect::new(to, 0.0, 1.0 - to, 1.0), 1.0),
+    ];
+    let over = overlay((a, b), (to - from) * k * w, k * w, (from, to), true);
+    out.extend(over.into_iter().map(|(x, u, strong)| (Rect { x: x.0, w: x.1 - x.0, ..at }, Rect::new(u.0, 0.0, u.1 - u.0, 1.0), strong)));
+    out
 }
 
 #[cfg(test)]
@@ -235,6 +305,10 @@ mod tests {
                 assert_eq!((all[0].0.x, all[2].0.right()), (at.x, at.right()), "{name}");
                 for n in 0..2 {
                     assert!((all[n].0.right() - all[n + 1].0.x).abs() < 0.01 && all[n].1.right() < all[n + 1].1.x + 1e-5, "{name} {w}");
+                }
+                // and it goes over into the right end without a joint
+                if let Some(last) = all.get(3..).and_then(|o| o.last()) {
+                    assert!((last.0.right() - all[2].0.x).abs() < 0.01 && (last.1.right() - all[2].1.x).abs() < 1e-5 && last.2 > 0.9, "{name} {w}");
                 }
                 // the wood of a short one keeps its size
                 let k = (all[1].0.w / (all[1].1.w * p.outer().0)) / (97.0 / p.outer().1);
@@ -270,10 +344,11 @@ mod tests {
         l.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
         l.hour = 12.0;
         go_on(&mut l, 0.0, true);
-        assert!(matches!(l.cmds[..], [Cmd::Picture { tint: WHITE, .. }]));
+        assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: DAY, .. }), Cmd::Picture { tint: WHITE, .. }]));
+        l.cmds.remove(0);
         l.hour = 22.0;
         go_on(&mut l, 0.0, true);
-        assert!(matches!(l.cmds[..], [Cmd::Shape(_), Cmd::Picture { tint: [150, 122, 124, 255], .. }]), "{:?}", l.cmds);
+        assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: NIGHT, .. }), Cmd::Picture { tint: [150, 122, 124, 255], .. }]), "{:?}", l.cmds);
     }
 
     #[test]

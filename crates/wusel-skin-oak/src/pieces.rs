@@ -5,7 +5,7 @@
 use crate::files::FILES;
 use std::sync::{Mutex, OnceLock, atomic::{AtomicUsize, Ordering}};
 use wusel_input::draw::Image;
-use wusel_ui::{files::decode, geom::Sides};
+use wusel_ui::{files::{Bytes, decode}, geom::Sides};
 
 /// One piece. Sizes are units.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,10 +103,33 @@ pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
     Some((picture(name), i))
 }
 
-/// Every picture, read on as many processors as there are.
+/// What only the first page and the one while a match is loaded show (toys
+/// also stand on empty boards): it needs memory only as long as it is seen.
+const NOW_AND_THEN: [&str; 13] = ["brace", "carry", "fetch", "gild", "ground", "hammer", "logs", "name", "pile", "pot", "raising", "saw", "toy"];
+
+fn now_and_then(name: &str) -> bool {
+    NOW_AND_THEN.contains(&name.split('-').next().unwrap_or(name))
+}
+
+/// Those that are read when a page shows them.
+pub fn files() -> Vec<(String, Bytes)> {
+    FILES.iter().filter(|f| now_and_then(f.0)).map(|(name, file)| (picture(name), Bytes::Borrowed(*file))).collect()
+}
+
+/// Of these the ones the first page needs, or that while a match is loaded.
+pub fn first(page: &str) -> Vec<String> {
+    let of = |name: &str| match page {
+        "start" => !name.starts_with("raising") && name != "hammer",
+        "loading" => ["ground", "hammer", "saw", "logs", "pile", "raising-1"].contains(&name),
+        _ => false,
+    };
+    FILES.iter().map(|f| f.0).filter(|n| now_and_then(n) && of(n)).map(picture).collect()
+}
+
+/// Every other picture, read on as many processors as there are.
 pub fn pictures() -> Vec<(String, Image)> {
     // the largest first
-    let mut order: Vec<&(&str, &[u8])> = FILES.iter().collect();
+    let mut order: Vec<&(&str, &[u8])> = FILES.iter().filter(|f| !now_and_then(f.0)).collect();
     order.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
     let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let work = || {

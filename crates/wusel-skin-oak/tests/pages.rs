@@ -12,7 +12,7 @@ mod desk;
 #[allow(dead_code)]
 mod words;
 
-use desk::{Blind, Desk, screens};
+use desk::{Blind, Desk, every_size};
 use std::{
     rc::Rc,
     time::{Duration, Instant},
@@ -32,25 +32,16 @@ fn desk(language: &str, screen: Screen) -> Desk {
     Desk::new(Rc::new(Blind(Oak::new())), language, screen)
 }
 
-/// One size per thread: every page and language.
+/// Every size: every page and language.
 fn everywhere(check: impl Fn(&str, &str, Screen) -> Vec<String> + Sync) {
-    let wrong: Vec<String> = std::thread::scope(|s| {
-        let check = &check;
-        let all: Vec<_> = screens()
-            .into_iter()
-            .map(|(name, screen)| {
-                s.spawn(move || {
-                    let mut out = Vec::new();
-                    for language in LANGUAGES {
-                        for kind in app::KINDS {
-                            out.extend(check(language, kind, screen).into_iter().map(|p| format!("{kind} {name} {language}: {p}")));
-                        }
-                    }
-                    out
-                })
-            })
-            .collect();
-        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    let wrong = every_size(|name, screen| {
+        let mut out = Vec::new();
+        for language in LANGUAGES {
+            for kind in app::KINDS {
+                out.extend(check(language, kind, screen).into_iter().map(|p| format!("{kind} {name} {language}: {p}")));
+            }
+        }
+        out
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 }).cloned().collect::<Vec<_>>().join("\n"));
 }

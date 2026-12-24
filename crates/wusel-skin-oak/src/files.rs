@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! All pictures. Written by `art/menu/oak/cut.py`.
 
-pub const FILES: [(&str, &[u8]); 141] = [
+pub const FILES: [(&str, &[u8]); 140] = [
     ("bar", include_bytes!("../assets/bar.webp")),
     ("beam", include_bytes!("../assets/beam.webp")),
     ("block", include_bytes!("../assets/block.webp")),

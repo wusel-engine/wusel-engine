@@ -24,9 +24,9 @@ pub struct Crowd<'a> {
 }
 
 /// "Ben +2" with as much of the name as there is room for.
-fn fitting(name: &str, more: usize, w: f32, size: f32) -> String {
+fn fitting(hand: Hand, name: &str, more: usize, w: f32, size: f32) -> String {
     let tail = plus("", more);
-    plus(&short(name, size, (w - wide(&tail, size)).max(size), 1), more)
+    plus(&hand.short(name, size, (w - hand.wide(&tail, size)).max(size), 1), more)
 }
 
 impl Crowd<'_> {
@@ -72,7 +72,7 @@ impl Crowd<'_> {
         let n = self.party.here.len().max(1) as f32;
         let mut kids = Vec::new();
         // as wide as the names need; the rest is for whoever joins
-        let most = (w - gap * (n - 1.0)) / n;
+        let most = (w - gap * (n - 1.0)) / n - 1.0;
         let mut left = w;
         for p in &self.party.here {
             let around = size + 34.0;
@@ -84,7 +84,7 @@ impl Crowd<'_> {
             kids.push(stack(vec![board_of(words, one, board_h, size), shield(p.seat, p.color(self.theme), size).anchor(0.0, 0.5)]).width(Len::Units(one)).height(Len::Units(h)));
             left -= one + gap;
         }
-        let need = wide(&self.party.press, 26.0) * 1.05 + 74.0;
+        let need = Hand::Told.wide(&self.party.press, 26.0) * 1.05 + 74.0;
         if !self.party.press.is_empty() && self.party.here.len() < self.party.places && need <= left {
             let words = row(vec![sign(Sign::Plus, 24.0), note(&self.party.press).tone(BURNT).lines(1).wide()]).gap(10.0).plate(Plate::Button).pad(-4.0, -6.0);
             kids.push(words.width(Len::Units(need)).height(Len::Units(board_h)));
@@ -104,7 +104,7 @@ impl Crowd<'_> {
             let Some(p) = self.party.here.iter().find(|p| p.seat == seat) else {
                 // a place nobody has: its board, and what to do
                 let mut words = Vec::new();
-                if self.party.here.iter().all(|p| p.seat < seat) && seat == self.party.here.len() && wide(&self.party.press, 24.0) < words_w + 20.0 {
+                if self.party.here.iter().all(|p| p.seat < seat) && seat == self.party.here.len() && Hand::Told.wide(&self.party.press, 26.0) * 1.03 < words_w + 14.0 {
                     words.push(note(&self.party.press).tone(BURNT).lines(1).wide());
                 } else {
                     words.push(space());
@@ -113,7 +113,7 @@ impl Crowd<'_> {
                 b.off = true;
                 return stack(vec![b, whole("oak.peg", 26.0, 26.0).anchor(0.12, 0.5)]).wide().height(Len::Units(row_h));
             };
-            let need = wide(&p.name, 26.0) * 1.05;
+            let need = Hand::Told.wide(&p.name, 26.0) * 1.05;
             let named = need <= words_w;
             let mut words = Vec::new();
             if named {
@@ -149,7 +149,7 @@ impl Crowd<'_> {
             let room = one - 118.0 * k;
             let state = a.stand.sign().filter(|_| room > 90.0);
             let left = room - if state.is_some() { 28.0 } else { 0.0 };
-            let mut line = vec![note(&fitting(&a.name, a.people.len().saturating_sub(1), left, 26.0)).tone(BURNT).lines(1).wide()];
+            let mut line = vec![note(&fitting(Hand::Told, &a.name, a.people.len().saturating_sub(1), left, 26.0)).tone(BURNT).lines(1).wide()];
             line.extend(state.map(|s| sign(s, 24.0).tone(a.stand.tone())));
             on.piece_in("trunk", tx, ty, one, row_h);
             words.push((row(line).gap(4.0), tx + (one - room) / 2.0 - x, ty + row_h * 0.16 - top, room, row_h * 0.72));
@@ -158,9 +158,9 @@ impl Crowd<'_> {
         let mut all = Canvas::new(w, y + h - top);
         words.into_iter().for_each(|(n, x, y, w, h)| all.put(n, x, y, w, h));
         let more = more.unwrap_or_default();
-        let tag_w = if more.is_empty() { 0.0 } else { wide(&more, 26.0) * 1.05 + 46.0 };
-        let says = short(self.says(), 26.0, w - tag_w - 54.0, 1);
-        let count_w = wide(&says, 26.0) * 1.05 + 50.0;
+        let tag_w = if more.is_empty() { 0.0 } else { Hand::Told.wide(&more, 26.0) * 1.05 + 46.0 };
+        let says = Hand::Told.short(self.says(), 26.0, w - tag_w - 54.0, 1);
+        let count_w = Hand::Told.wide(&says, 26.0) * 1.05 + 50.0;
         let mut x_ = (w - count_w - tag_w) / 2.0;
         for (words, w) in [(&*says, count_w), (&*more, tag_w)] {
             if w > 0.0 {
@@ -180,7 +180,7 @@ impl Crowd<'_> {
         let name = match self.party.here.first() {
             Some(p) => {
                 line.push(shield(p.seat, p.color(self.theme), size));
-                fitting(&p.name, self.party.here.len() - 1, room, 28.0)
+                fitting(Hand::Cut, &p.name, self.party.here.len() - 1, room, 28.0)
             }
             None => self.party.join.to_string(),
         };

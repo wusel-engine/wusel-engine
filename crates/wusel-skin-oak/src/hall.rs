@@ -69,6 +69,8 @@ pub struct Stand {
     pub spread: bool,
     /// Height of what is pressed.
     pub t: f32,
+    /// From the upper and lower edge of a board to what is on it.
+    rim: f32,
     /// The whole window.
     all: (f32, f32),
 }
@@ -89,10 +91,10 @@ const GAP: f32 = 22.0;
 const LEAST: f32 = 104.0;
 /// The size of a title on the beam, as in the theme.
 const TITLE: f32 = 76.0;
-/// A sign that points to the left.
-pub const BACKWARDS: Plate = Plate::Quiet;
 /// From the edge of a board to what is on it.
 const RIM: (f32, f32) = (46.0, 50.0);
+/// The second one where there is little height.
+const LOW_RIM: f32 = 34.0;
 
 impl Stand {
     pub fn of(room: &Room) -> Stand {
@@ -106,11 +108,12 @@ impl Stand {
         } else {
             let x = 40.0 + (room.w - 1600.0).max(0.0) * 0.16;
             let low = room.h < 900.0;
-            let beam = (if low { -4.0 } else { 44.0 }, t.max(72.0) + if low { 22.0 } else { 38.0 });
-            (x, x, beam.0 + beam.1 + if low { 14.0 } else { 34.0 }, if low { 10.0 } else { 30.0 }, beam)
+            let beam = (if low { -4.0 } else { 44.0 }, t.max(72.0) + if low { 18.0 } else { 38.0 });
+            (x, x, beam.0 + beam.1 + if low { 10.0 } else { 34.0 }, if low { 6.0 } else { 30.0 }, beam)
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
-        Stand { left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t, all: (room.w, room.h) }
+        let rim = if room.h < 830.0 { LOW_RIM } else { RIM.1 };
+        Stand { rim, left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t, all: (room.w, room.h) }
     }
 
     /// What there is inside a board of this width.
@@ -130,19 +133,19 @@ pub enum Ground {
 }
 
 /// A framed board on its chains.
-pub fn hung(ground: Ground, inside: Node) -> Node {
+pub fn hung(ground: Ground, inside: Node, rim: f32) -> Node {
     let (wood, plate) = match ground {
         // (these two plates have no picture, only the colours of what is written)
         Ground::Dark => ("oak.dark", Plate::Page),
         Ground::Light => ("oak.wall", Plate::Strip),
         Ground::None => return column(vec![inside.fill()]).pad(0.0, 8.0).fill(),
     };
-    let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, RIM.1 - 28.0).fill();
+    let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, rim - 28.0).fill();
     let mut frame = full("oak.frame");
     if let Kind::Picture { radius, .. } = &mut frame.kind {
         *radius = crate::life::UNITS;
     }
-    let front = column(vec![inside.fill()]).plate(plate).pad(RIM.0, RIM.1 - 2.0).fill();
+    let front = column(vec![inside.fill()]).plate(plate).pad(RIM.0, rim - 2.0).fill();
     stack(vec![under, frame, front])
 }
 
@@ -270,7 +273,9 @@ impl<'a> Maker<'a> {
         } else {
             row(vec![sign(Sign::Left, 24.0), label(word).wide()]).gap(12.0)
         };
-        Some(press(BACK, n).plate(if small { Plate::Tab } else { BACKWARDS }).key(Action::Back).help(word))
+        let n = press(BACK, n).key(Action::Back).help(word);
+        // there it is a sign that points to the left
+        Some(if small { n.plate(Plate::Tab) } else { n.look("sign") })
     }
 
     /// The parts of a page as boards of their own.
@@ -363,8 +368,8 @@ impl<'a> Maker<'a> {
     /// opens it; such buttons stand together in rows.
     fn fill(&self, mut pieces: Vec<Piece<'a>>, room: f32, w: f32, end: Option<(Node, f32)>, bare: bool) -> Node {
         let gap = 14.0;
-        // every size is rounded to whole pixels
-        let room = room + gap - end.as_ref().map_or(0.0, |e| e.1 + gap) - 4.0;
+        // every size is rounded to whole pixels, and the light boards have a rim
+        let room = room + gap - end.as_ref().map_or(0.0, |e| e.1 + gap) - 9.0;
         let mut out: Vec<bool> = vec![false; pieces.len()];
         let widest = (((w + 12.0) / 242.0) as usize).max(1);
         // where there is hardly room for the page itself there is one row of
@@ -457,7 +462,7 @@ impl<'a> Maker<'a> {
     fn need(i: &Item) -> f32 {
         let size = if i.rank == Rank::Main { 40.0 } else { 28.0 };
         let signs = if i.sign.is_some() || i.locked { size * 1.5 } else { 0.0 } + if i.key.is_some() { 62.0 } else { 0.0 };
-        (wide(&i.name, size) * 1.06).max((wide(&i.note, 27.0) * 1.06).min(260.0)) + 62.0 + signs + if i.pic.is_some() { 110.0 } else { 0.0 }
+        (wide(&i.name, size) * 1.06).max((Hand::Told.wide(&i.note, 27.0) * 1.06).min(260.0)) + 74.0 + signs + if i.pic.is_some() { 110.0 } else { 0.0 }
     }
 
     /// The buttons of a page: the first is the one it is about.
@@ -541,7 +546,7 @@ impl<'a> Maker<'a> {
     fn portrait(&self, i: &Item, w: f32) -> Node {
         let room = w - 40.0 - if i.badge.is_empty() { 0.0 } else { 56.0 };
         let mut below = vec![label(&short(&i.name, 28.0, room, 1)).wide()];
-        if !i.note.is_empty() && wide(&i.name, 28.0) + wide(&i.note, 28.0) + 40.0 < room {
+        if !i.note.is_empty() && wide(&i.name, 28.0) + Hand::Told.wide(&i.note, 28.0) + 40.0 < room {
             below.push(note(&i.note).right());
         }
         if !i.badge.is_empty() {
@@ -588,7 +593,7 @@ impl<'a> Maker<'a> {
         };
         // a pick cannot be narrower than its longest name
         let least = parts.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(pick_w(k, self.room).0) } else { None }).fold(0.0, f32::max);
-        let fold = if single { fold } else { fold.max(((least + 68.0) / s.w).min(0.5)) };
+        let fold = if single { fold } else { fold.max(((least + 2.0 * RIM.0 + GAP) / s.w).min(0.5)) };
         let gap = if single { 0.0 } else { GAP };
         let (wl, wr) = ((s.w - gap) * fold, (s.w - gap) * (1.0 - fold));
         let (beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() }, ladder);
@@ -635,7 +640,7 @@ impl<'a> Maker<'a> {
                     let here = p.slot == "difficulty" && story_right && !single;
                     let (above, h) = pick_h(k, s.inner(if single { s.w } else if here { wr } else { wl }), self.room);
                     let to = if here { &mut right } else { &mut left };
-                    to.push(piece(if here || single { pick(k, above) } else { on_board(pick(k, above)) }, h, 0.0, rank));
+                    to.push(piece(pick(k, above), h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
                 Body::Explain(_) if all_told => {}
@@ -660,7 +665,7 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0 });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (n, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0);
+                    let (n, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
                     all_told = told;
                     right.push(piece(n, low(4.0), 5.0, 0));
                 }
@@ -767,14 +772,14 @@ impl<'a> Maker<'a> {
         };
         left.sort_by_key(place);
         right.sort_by_key(|p| (p.grows == 0.0) as i32);
-        let h = s.h - 2.0 * (RIM.1 - 2.0);
+        let h = s.h - 2.0 * (s.rim - 2.0);
         if single {
             left.extend(right);
             left.sort_by_key(place);
             // here the main thing comes first
             let ground = if left.iter().any(|p| p.lines()) { Ground::Dark } else { Ground::Light };
             let hangs = self.chains(0.0, s.w);
-            return standing(&s, self.who(), &hangs, hung(ground, self.alone(left, h, act)), beam);
+            return standing(&s, self.who(), &hangs, hung(ground, self.alone(left, h, act), s.rim), beam);
         }
         // nothing for the right board: what is on the left goes there
         if right.is_empty() && act.is_some() {
@@ -786,8 +791,8 @@ impl<'a> Maker<'a> {
         let empty = right.is_empty() && act.is_none();
         let of = |all: &[Piece]| if all.iter().any(Piece::lines) { Ground::Dark } else { Ground::Light };
         let (gl, gr) = (if ladder { Ground::None } else { of(&left) }, of(&right));
-        let l = hung(gl, self.fill(left, h, s.inner(wl), None, empty)).width(Len::Units(wl)).tall();
-        let r = hung(gr, self.fill(right, h, s.inner(wr), act, false)).width(Len::Units(wr)).tall();
+        let l = hung(gl, self.fill(left, h, s.inner(wl), None, empty), s.rim).width(Len::Units(wl)).tall();
+        let r = hung(gr, self.fill(right, h, s.inner(wr), act, false), s.rim).width(Len::Units(wr)).tall();
         let mut hangs = self.chains(wl + GAP, wr).to_vec();
         if ladder {
             let steps = self.tabs().map_or(0, |t| t.1.names.len()) as f32;
@@ -821,7 +826,7 @@ impl<'a> Maker<'a> {
         let part = bar.progress.unwrap_or(0.0);
         let mut on = Canvas::new(w, h);
         let grass = 180.0f32.min(h * 0.2);
-        on.put(full("oak.ground"), 0.0, h - grass, w, grass);
+        on.grass(grass);
         let (top, foot) = (if s.side { 14.0 } else { s.top }, h - grass * 0.42);
         let z = ((foot - top) / 335.0).min(w * 0.47 / 460.0).min(1.75);
         on.piece(&format!("raising-{}", 1 + (part * 7.0).clamp(0.0, 6.0) as usize), w * 0.25 - 230.0 * z, foot - 330.0 * z, z);
@@ -839,12 +844,12 @@ impl<'a> Maker<'a> {
         let mut kids = Vec::new();
         let (last, last_h) = act.map(|l| self.acts(l, iw)).map_or((None, 0.0), |(n, h)| (Some(n), h + 14.0));
         let way = row(vec![progress(part).wide(), number(&format!("{:.0} %", part * 100.0)).right().width(Len::Units(110.0))]).gap(16.0).height(Len::Units(46.0)).id(bar.id);
-        let room = bh - 2.0 * (RIM.1 - 2.0) - 60.0 - last_h;
+        let room = bh - 2.0 * (s.rim - 2.0) - 60.0 - last_h;
         kids.push(story("story", title, text, pic.map(|p| mounted(p, true)), (iw, room)).height(Len::Units(room)));
         kids.push(way);
         kids.extend(last);
         let mut front = Canvas::new(w, h);
-        front.put(hung(Ground::Light, column(kids).gap(14.0)), bx, top, bw, bh);
+        front.put(hung(Ground::Light, column(kids).gap(14.0), s.rim), bx, top, bw, bh);
         let hangs = [bx + 110.0, bx + bw - 110.0].map(|x| Hang { x, rope: false, to: top + 16.0 });
         let mut layers = vec![on.done()];
         if !s.side {
@@ -918,7 +923,7 @@ pub fn sheet(page: &Page, room: &Room, theme: &Theme) -> Node {
     let others = page.parts.iter().filter(|p| !long(p) && !asks(p) && !matches!(p.body, Body::Explain(_))).count();
     let two = others > 1 && room.w >= 1100.0 && page.parts.iter().any(long);
     // the wood goes on around it
-    let most = room.w - 168.0;
+    let most = room.w - 192.0;
     let names = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { l.items.iter().take(40).map(|i| wide(&i.name, 28.0)).reduce(f32::max) } else { None }).fold(0.0, f32::max);
     let w = match &*page.kind {
         "choose" => (names + 250.0).clamp(460.0, 820.0),
@@ -990,5 +995,5 @@ pub fn sheet(page: &Page, room: &Room, theme: &Theme) -> Node {
         kids.extend(rest);
     }
     kids.extend(last);
-    column(kids).gap(16.0).width(Len::Units(w + 68.0))
+    column(kids).gap(16.0).width(Len::Units(w + 2.0 * RIM.0))
 }

@@ -540,7 +540,7 @@ def lawn(y, z=0.0):
 def hammer(i):
     """He stands on a beam, its upper edge is at 80, and hammers."""
     ledge(80)
-    settler("s3-roman-vehiclemaker", "work", i, at(34, 80, 12) + Vector((0, 0, 22)), 14, 2.15)
+    settler("s3-roman-vehiclemaker", "work", i, at(34, 80, 12) + Vector((0, 0, 5)), 14, 2.15)
 
 
 @piece(110, 124, room=8, wall=0, names=range(8), samples=1.4, strip=True)

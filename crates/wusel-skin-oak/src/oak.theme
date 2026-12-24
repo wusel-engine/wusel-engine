@@ -123,7 +123,7 @@ button.letters = burnt
 button.letters_chosen = gilded
 button.ink = 26120a
 button.note = 43280f
-button.pad_x = 24
+button.pad_x = 30
 main.picture = oak.painted-red
 main.letters = gilded
 main.ink = ffe6a6
@@ -149,12 +149,12 @@ row.ink = 26120a
 row.note = 4a2c16
 row.pad_x = 26
 row.pad_y = 8
-# the sign that points back
-quiet.picture = oak.sign-1-left
+quiet.picture = oak.old
+quiet.variants = 3
 quiet.letters = burnt
 quiet.ink = 26120a
 quiet.note = 4a2c16
-quiet.pad_x = 34
+quiet.pad_x = 28
 quiet.pad_y = 6
 strip.fill = 00000000
 strip.line = 0
@@ -187,6 +187,8 @@ field.note = d6b98c
 field.pad_x = 24
 bubble.picture = oak.new
 bubble.variants = 2
+bubble.pad_x = 30
+bubble.pad_y = 10
 bubble.letters = burnt
 bubble.ink = 26120a
 bubble.note = 4a2c16
@@ -219,6 +221,14 @@ sound.back = paper-back
 sound.key = paper-key
 sound.refused = paper-refused
 sound.note = paper-note
+
+# the way back: a sign that points there
+look.sign.picture = oak.sign-1-left
+look.sign.letters = burnt
+look.sign.ink = 26120a
+look.sign.note = 4a2c16
+look.sign.pad_x = 34
+look.sign.pad_y = 6
 
 # boxes of our own: words on wood that is drawn by itself
 look.gilded.letters = gilded

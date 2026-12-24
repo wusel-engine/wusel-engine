@@ -16,11 +16,11 @@ mod real;
 #[allow(dead_code)]
 mod words;
 
-use desk::screens;
+use desk::{every_size, screens};
 use real::Desk;
 use wusel_input::device::PadButton as B;
 use wusel_menu::sample::{self, PARTIES};
-use wusel_ui::{node::id, screen::Screen};
+use wusel_ui::node::id;
 
 const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
 
@@ -30,28 +30,21 @@ fn name(n: usize, long: bool) -> String {
     if long { format!("{c}ntoinette Winterberg") } else { c.to_string() }
 }
 
-/// One thread per size.
+/// Every size, every party.
 fn everybody(languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
-    let wrong: Vec<String> = std::thread::scope(|s| {
-        let check = &check;
-        let one = |(size, screen): (&'static str, Screen)| {
-            s.spawn(move || {
-                let mut out = Vec::new();
-                for language in languages {
-                    for (here, houses, long) in PARTIES.0.iter().flat_map(|p| PARTIES.1.iter().flat_map(move |h| [(*p, *h, false), (*p, *h, true)])) {
-                        let mut d = Desk::new(None, language, screen, sample::party(here, houses, |n| name(n, long)));
-                        for kind in ["start", "people"] {
-                            d.show(kind);
-                            let of = if long { "long names" } else { "short names" };
-                            out.extend(check(&mut d, kind).into_iter().map(|p| format!("{kind} {size} {language}, {here} here, {houses} elsewhere, {of}: {p}")));
-                        }
-                    }
+    let wrong = every_size(|size, screen| {
+        let mut out = Vec::new();
+        for language in languages {
+            for (here, houses, long) in PARTIES.0.iter().flat_map(|p| PARTIES.1.iter().flat_map(move |h| [(*p, *h, false), (*p, *h, true)])) {
+                let mut d = Desk::new(None, language, screen, sample::party(here, houses, |n| name(n, long)));
+                for kind in ["start", "people"] {
+                    d.show(kind);
+                    let of = if long { "long names" } else { "short names" };
+                    out.extend(check(&mut d, kind).into_iter().map(|p| format!("{kind} {size} {language}, {here} here, {houses} elsewhere, {of}: {p}")));
                 }
-                out
-            })
-        };
-        let all: Vec<_> = screens().into_iter().map(one).collect();
-        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+            }
+        }
+        out
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 }).cloned().collect::<Vec<_>>().join("\n"));
 }
@@ -90,8 +83,15 @@ fn one_press_opens_the_page_about_them() {
     for (size, screen) in screens() {
         let mut d = Desk::new(None, "de", screen, sample::party(5, 3, |n| name(n, false)));
         d.plug_pad(1);
-        d.show("start");
+        d.frame();
+        d.push(1, B::South);
+        while d.menu.page() != "start" {
+            d.push(1, B::East);
+            d.wait(0.5);
+        }
         d.ui.focus(0, id("people"), 0);
+        // the first push only shows where somebody is
+        d.push(1, B::Down);
         d.wait(0.2);
         d.push(1, B::South);
         d.wait(1.0);
