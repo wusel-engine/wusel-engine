@@ -404,6 +404,7 @@ impl Place {
                     Do::PreviousTab => Key::Previous,
                     Do::NextTab => Key::Next,
                     Do::Extra => Key::Erase,
+                    Do::Details => Key::Special,
                     _ => return,
                 };
                 if input.phase == Phase::Down {
@@ -438,7 +439,7 @@ impl Place {
                 self.move_pointer(a);
                 let taken = self.feed(a, Event::Pressed(Button::Right));
                 self.feed(a, Event::Released(Button::Right));
-                if !taken && a.shared.options.quick_orders {
+                if !taken && !self.special(a) && a.shared.options.quick_orders {
                     self.quick_order(a);
                 }
             }
@@ -666,6 +667,26 @@ impl Place {
         self.todo.extend(actions);
         self.jump(a);
         self.focus = true;
+    }
+
+    /// The first game's special click on the map, also a finger held there. `false`: it means nothing here, or the
+    /// place has a quick order, which comes first.
+    fn special(&mut self, a: Around) -> bool {
+        if a.shared.look.first.is_none() || (self.ui.paused && !self.ui.options.busy_pause) {
+            return false;
+        }
+        let at = self.node(a.shared);
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let builds = self.ui.road().is_some();
+        if a.shared.options.quick_orders && !builds && game.node(at).flag.is_some() {
+            return false;
+        }
+        let Some(actions) = self.ui.press_special(&game, at) else { return false };
+        self.chosen = Some(at);
+        self.todo.extend(actions);
+        self.jump(a);
+        self.focus = true;
+        true
     }
 
     /// A road from an own flag, or a new flag, without a window.
