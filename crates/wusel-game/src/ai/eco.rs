@@ -1245,7 +1245,8 @@ impl EcoAi {
             return false;
         }
         let mined = match good_ {
-            good::STONE if pa.sturdy(g) => Self::working(pa, b::STONEMINE) as i32 * prod(b::STONEMINE).map_or(0, |p| p.cap),
+            // (whose miners have nothing to eat do not count)
+            good::STONE if pa.sturdy(g) && pa.census.stock(good::STONE) >= super::steer::SCARCE => Self::working(pa, b::STONEMINE) as i32 * prod(b::STONEMINE).map_or(0, |p| p.cap),
             _ => 0,
         };
         if self.target(g, pa, tribe, good_) <= self.capacity(pa, tribe, good_) + mined {
@@ -1809,8 +1810,8 @@ impl EcoAi {
             || c.buildings
                 .iter()
                 .any(|x| !x.built && (40..=42).contains(&x.btype));
-        let busy = pa.sturdy(g) && Self::all_busy(g, player, pa);
-        if (busy || carriers < need_c + missing.min(10)) && !planning {
+        let more = if pa.sturdy(g) { Self::wants_people(g, player, pa) } else { carriers < need_c + missing.min(10) };
+        if more && !planning {
             let at = Self::mean_pos(pa, b::SAWMILL)
                 .or_else(|| Self::mean_pos(pa, b::SMALLTOWER))
                 .unwrap_or(pa.base);

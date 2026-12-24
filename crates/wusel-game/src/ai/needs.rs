@@ -41,7 +41,12 @@ const IDLE: usize = 8;
 /// brings the next house its material, and then nobody comes any more.
 const KEEPS: usize = 25;
 /// With fewer than this the next house comes before (almost) everything else.
-const FEW: u32 = 40;
+const FEW: u32 = 25;
+/// As long as so many carriers have nothing to do, besides those there are weapons for, it wants
+/// no other house: what that takes is worth more elsewhere.
+const SPARE: usize = 30;
+/// When it is short of stones after so many ticks it digs for them (in two places).
+const DIGS: [u32; 2] = [7000, 20_000];
 
 impl Game {
     /// A sturdy computer player makes no soldiers of its last carriers.
@@ -84,7 +89,9 @@ impl EcoAi {
         let enough = self.target(g, pa, g.tribe_of(player), good::STONE).max(0) as u32;
         let left = self.in_ground(g, player, ROCKS) + pa.census.stock(good::STONE);
         let few = usize::from(left < 2 * enough) + usize::from(left < enough);
-        few.max(usize::from(Self::working(pa, b::WEAPONSMITH) > 0))
+        let short = pa.census.stock(good::STONE) < SCARCE;
+        let digs = DIGS.iter().filter(|t| short && g.tick > **t).count();
+        few.max(digs).max(usize::from(Self::working(pa, b::WEAPONSMITH) > 0))
     }
 
     /// What it shall be able to make of a good: `v` at first, and more and more as long as the
@@ -104,13 +111,23 @@ impl EcoAi {
         }
     }
 
-    /// Goods lie about because nobody has time to carry them (whoever is about to leave a new
-    /// house counts, too).
-    pub(super) fn all_busy(g: &Game, player: u8, pa: &PlayerAi) -> bool {
+    /// Carriers without work, and those who are about to leave a new house; counted up to `most`.
+    fn idle(g: &Game, player: u8, pa: &PlayerAi, most: usize) -> usize {
         let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
         let coming: usize = homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum();
         let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle());
-        coming < IDLE && g.entities.iter().filter(|e| idle(e)).take(IDLE).count() + coming < IDLE
+        coming + g.entities.iter().filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
+    }
+
+    /// Goods lie about because nobody has time to carry them.
+    pub(super) fn all_busy(g: &Game, player: u8, pa: &PlayerAi) -> bool {
+        Self::idle(g, player, pa, IDLE) < IDLE
+    }
+
+    /// It could do with another house: soon nobody will be left for the weapons there are.
+    pub(super) fn wants_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
+        let weapons = (pa.census.stock(good::SWORD) + pa.census.stock(good::BOW)).min(50) as usize;
+        Self::idle(g, player, pa, SPARE + weapons) < SPARE + weapons
     }
 
     /// It has too few people to carry things, or to make soldiers of.

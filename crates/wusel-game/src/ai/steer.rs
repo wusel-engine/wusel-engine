@@ -465,7 +465,10 @@ impl EcoAi {
     /// It brings what all the other sites wait for: their number does not matter.
     pub(super) fn is_urgent(g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> bool {
         match btype {
-            b::STONECUTTER | b::STONEMINE => pa.census.stock(good::STONE) < SCARCE && pa.census.count(btype) == 0,
+            b::STONECUTTER | b::STONEMINE => {
+                let site = pa.census.buildings.iter().any(|x| !x.built && matches!(x.btype, b::STONECUTTER | b::STONEMINE));
+                pa.census.stock(good::STONE) < SCARCE && !site
+            }
             b::RES_MEDIUM | b::RES_BIG => Self::few_people(g, player, pa),
             _ => false,
         }
