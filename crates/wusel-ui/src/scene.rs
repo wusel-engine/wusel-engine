@@ -13,7 +13,9 @@
 //! let harbour = Scene::read("harbour", "
 //!     [layout wide]
 //!     picture = harbour            # a file of the skin (Skin::files)
-//!     evening = harbour-evening    # the same at 21 o'clock
+//!     evening = harbour-evening    # the same at 21 o'clock; or only a colour and the lamps:
+//!     # dusk = 6c70a4              # multiplied when it gets dark
+//!     # lamps = harbour-lamps      # their light alone, added; it may be a small file
 //!     near = harbour-near          # how near each pixel is: white is nearest
 //!     size = 1920 1080
 //!     keep = 200 100 1500 900      # x y w h: never cut off
@@ -77,6 +79,9 @@ pub struct Layout {
     pub picture: String,
     pub evening: String,
     pub dusk: [u8; 3],
+    /// What the lamps light up in the evening: of the same part of the world as `picture`, in
+    /// any size, and added to it.
+    pub lamps: String,
     /// How near each pixel is, for what moves behind things.
     pub near: String,
     pub size: (f32, f32),
@@ -510,7 +515,7 @@ impl Scene {
     pub fn pictures(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         for l in &self.layouts {
-            out.extend([&*l.picture, &l.evening, &l.near]);
+            out.extend([&*l.picture, &l.evening, &l.lamps, &l.near]);
             out.extend(l.places.iter().flat_map(|p| [&p.lit, &p.pressed, &p.locked]).flatten().map(|s| &*s.picture));
             out.extend(l.moving.iter().map(|m| &*m.picture));
         }
@@ -568,6 +573,7 @@ impl Scene {
         match (section, key) {
             ("layout", "picture") => l.picture = word(),
             ("layout", "evening") => l.evening = word(),
+            ("layout", "lamps") => l.lamps = word(),
             ("layout", "near") => l.near = word(),
             ("layout", "dusk") => {
                 let [r, g, b, _] = crate::theme::color(value).ok_or_else(bad)?;

@@ -32,6 +32,9 @@ impl Default for Names {
             defines::SETTLER_JOB_PARTS_ANIMATIONS,
             defines::GOODS,
             defines::ANIMAL_LAND_TYPES,
+            crate::own::GOODS,
+            crate::own::SETTLER_TYPES,
+            crate::own::BUILDING_TYPES,
         ] {
             for &(v, n) in table {
                 global.entry(n).or_insert(v);

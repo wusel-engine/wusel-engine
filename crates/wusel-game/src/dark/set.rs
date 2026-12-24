@@ -170,11 +170,14 @@ pub fn house(btype: u16) -> Option<&'static House> {
 }
 
 /// What a building looks like: tribe, building, colour. Everybody's own, but
-/// for those of the table above.
+/// for those of the table above and the tribes of our own ([`crate::folk`]).
 pub fn look(tribe: u8, btype: u16) -> Look {
     match house(btype) {
         Some(h) if tribe == DARK_TRIBE => h.look,
-        _ => Look { tribe, btype, tint: PLAIN },
+        _ => {
+            let (tribe, btype) = crate::folk::plan(tribe, btype);
+            Look { tribe, btype, tint: PLAIN }
+        }
     }
 }
 
