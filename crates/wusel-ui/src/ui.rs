@@ -2844,6 +2844,14 @@ impl Ui {
                 self.out.cmds.push(Cmd::Picture { pic, at: screen, part: of(screen), radius: 0.0, tint: faded(tint, t * over) });
             }
         }
+        // (nobody waits for them)
+        let lamps = Some(id(&l.lamps)).filter(|_| evening > 0.0 && !l.lamps.is_empty());
+        if let Some(seen) = lamps.and_then(|n| self.art.look(n, self.now, fade)) {
+            self.moves |= seen.moves();
+            for (pic, t) in seen.of {
+                self.out.cmds.push(Cmd::Sprite { pic, at: screen, part: of(screen), tint: faded(WHITE, t * evening), light: true, behind: None });
+            }
+        }
         if chosen.is_none() {
             // the usual arrangement lies over it
             let veil = self.th.veil;
