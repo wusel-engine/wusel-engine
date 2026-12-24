@@ -412,11 +412,22 @@ impl Home {
         Ok((Session::local(game, me), map.texture_set().into()))
     }
 
+    /// What the campaign goes on with after the mission played last: the one that follows it, else
+    /// one that is open and not won yet.
+    pub(super) fn mission_after(&self) -> Option<Mission> {
+        let m = self.mission.as_ref()?;
+        let (c, progress) = (self.menu.world.campaigns.iter().find(|c| c.id == m.campaign)?, &self.menu.world.progress);
+        let at = c.missions.iter().position(|x| x.id == m.id);
+        let follows = c.missions.iter().position(|x| x.after.iter().any(|n| Some(*n) == at));
+        let open = || progress.next_mission(c).filter(|&n| progress.win(&c.id, &c.missions[n].id).is_none());
+        let next = c.missions.get(follows.or_else(open)?).filter(|x| x.id != m.id)?;
+        Some(Mission { id: next.id.clone(), ..m.clone() })
+    }
+
     fn next_mission(&mut self) {
-        let Some(m) = self.mission.clone() else { return };
-        let Some(c) = self.menu.world.campaigns.iter().find(|c| c.id == m.campaign) else { return };
-        let Some(next) = self.menu.world.progress.next_mission(c).and_then(|n| c.missions.get(n)) else { return };
-        self.mission(Mission { id: next.id.clone(), ..m }, true);
+        if let Some(m) = self.mission_after() {
+            self.mission(m, true);
+        }
     }
 
     /// The same match once more.

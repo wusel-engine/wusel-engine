@@ -502,7 +502,8 @@ impl Home {
     pub fn result(&mut self, outcome: Outcome, mission: Option<Mission>) {
         self.menu.world.progress = progress();
         self.mission = mission;
-        self.menu.world.result = Some(outcome);
+        let next = outcome.won == Some(true) && self.mission_after().is_some();
+        self.menu.world.result = Some(Outcome { next, ..outcome });
         self.open("result");
     }
 

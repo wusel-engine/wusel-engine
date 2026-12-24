@@ -412,10 +412,12 @@ pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
         numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
     });
+    // a script names a text of the game
+    let said = res.message.as_deref().and_then(|name| Some(r.scene.as_ref()?.ui.texts_ref()?.by_name(name)?.to_owned()));
     Outcome {
         won: Some(res.won),
         title: res.title.clone(),
-        text: res.message.clone().unwrap_or_default(),
+        text: said.unwrap_or_default(),
         seconds: seconds.max(0) as u64,
         tables,
         courses,
