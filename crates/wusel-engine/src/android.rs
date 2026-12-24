@@ -515,21 +515,16 @@ pub fn cache_dir() -> Option<PathBuf> {
     })
 }
 
-/// Ask the system to install `name` from the cache's `updates` folder
-/// (`UpdateFiles.install` in the app's Java code; the player confirms).
+/// Ask the system to install `name` from the cache's `updates` folder (the player confirms).
+/// The activity does it: a thread of ours finds no classes of the app by their names.
 pub fn install_update(name: &str) {
-    with_activity(|env, activity| {
-        let pkg = package().replace('.', "/");
-        let class = env.find_class(jni::strings::JNIString::from(format!("{pkg}/UpdateFiles")))?;
+    let asked = with_activity(|env, activity| {
         let n = env.new_string(name)?;
-        env.call_static_method(
-            class,
-            jni::jni_str!("install"),
-            jni::jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"),
-            &[JValue::Object(activity), JValue::Object(&n)],
-        )?;
-        Ok(())
+        env.call_method(activity, jni::jni_str!("installUpdate"), jni::jni_sig!("(Ljava/lang/String;)Z"), &[JValue::Object(&n)])?.z()
     });
+    if asked != Some(true) {
+        log::warn!("update: the installer of the system did not open");
+    }
 }
 
 static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
