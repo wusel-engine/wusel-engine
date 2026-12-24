@@ -397,7 +397,7 @@ pub fn diplomacy(cx: &Ctx, state: &State) -> Layout {
     }
     if pages > 1 {
         super::post::turn_page(&mut l, cx, (16, 26 + 46 * ROWS as i32, 30), page, pages, None);
-        l.foot(130, 26 + 46 * ROWS as i32, 120, 26).add(text(rect(0, 7, 120, 14), format!("{} / {pages}", page + 1), Font::Medium));
+        l.foot(142, 26 + 46 * ROWS as i32, 108, 26).add(text(rect(0, 7, 108, 14), format!("{} / {pages}", page + 1), Font::Medium));
     }
     l
 }
