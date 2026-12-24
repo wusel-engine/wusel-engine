@@ -20,18 +20,22 @@ const BLOCKED: u8 = 1;
 const PROTECTED: u8 = 2;
 const MARKED: u8 = 4;
 
-/// Steps on one tile until it becomes a path, times [`TREAD`].
-const PATH_LIMIT: i8 = 20;
-const TREAD: i8 = 3;
-/// A path turns back into grass when its counter falls below this.
-const GROWN_OVER: i8 = -30;
+/// The fourth step makes a tile a path. In the original six carriers in a row left one that was
+/// there for about 21 minutes, and one that many more used for about 28 after the last of them.
+const PATH_LIMIT: i8 = 3 * TREAD;
+const TREAD: i8 = 15;
+const MOST_TRODDEN: i8 = 8 * TREAD;
+/// Levelled ground that is free again, and paths that a map has.
+const LEAST_BARE: i8 = 8;
+const BARE_SPREAD: u32 = 8;
+const WORN_ON_MAPS: i8 = 3;
 /// Marks a tile somebody levels: it does not grow over.
 const LEVELLED: i8 = i8::MAX;
 
 /// Milliseconds between two looks at the growing things.
 const GROWTH_PERIOD: u32 = 100;
 /// Milliseconds between two countdowns of the paths.
-const PATH_PERIOD: u32 = 1500;
+const PATH_PERIOD: u32 = 14_000;
 
 const MAX_STONES: u8 = 12;
 
@@ -259,6 +263,9 @@ impl S3Ground {
             news: Rows::default(),
         };
         land.paths = land.places().filter(|&p| land.landscape(p) == Landscape::Flattened).collect();
+        for tile in land.paths.iter().filter_map(|&p| land.index(p)).collect::<Vec<_>>() {
+            land.trodden[tile] = WORN_ON_MAPS;
+        }
         let passages: Vec<Passage> = tiles.iter().map(|t| t.landscape.passage()).collect();
         land.find_regions(&passages, Passage::Land);
         land.find_regions(&passages, Passage::Sea);
@@ -726,11 +733,11 @@ impl S3Ground {
         if self.is_protected(p) || self.trodden[tile] == LEVELLED {
             return true;
         }
-        self.trodden[tile] -= 1;
-        if self.trodden[tile] > GROWN_OVER {
+        // (it may be less than nothing in old savegames)
+        self.trodden[tile] = (self.trodden[tile] - 1).max(0);
+        if self.trodden[tile] > 0 {
             return false;
         }
-        self.trodden[tile] = 0;
         self.set_landscape(p, Landscape::Grass);
         true
     }
@@ -740,7 +747,7 @@ impl S3Ground {
         if let Some(tile) = self.index(p)
             && matches!(self.landscape(p), Landscape::Flattened | Landscape::FlattenedDesert)
         {
-            self.trodden[tile] = 40 + self.rng.below(80) as i8;
+            self.trodden[tile] = LEAST_BARE + self.rng.below(BARE_SPREAD) as i8;
             self.paths.push(p);
         }
     }
@@ -811,8 +818,8 @@ impl Ground for S3Ground {
 
     fn tread(&mut self, p: Pos) {
         let Some(tile) = self.index(p) else { return };
-        if self.trodden[tile] < 100 {
-            self.trodden[tile] += TREAD;
+        if self.trodden[tile] != LEVELLED {
+            self.trodden[tile] = self.trodden[tile].max(0).saturating_add(TREAD).min(MOST_TRODDEN);
             if self.trodden[tile] > PATH_LIMIT && self.is_area_of(p, 1, &[Landscape::Grass, Landscape::Flattened]) {
                 self.set_landscape(p, Landscape::Flattened);
             }
@@ -1190,13 +1197,17 @@ mod tests {
     fn feet_make_paths_that_grow_over() {
         let mut land = meadow();
         let p = at(5, 5);
-        for _ in 0..7 {
-            land.tread(p);
+        for (steps, minutes) in [(4, 14), (6, 21), (8, 28), (30, 28)] {
+            for step in 0..steps {
+                assert_eq!(land.landscape(p), if step < 4 { Grass } else { Flattened });
+                land.tread(p);
+            }
+            run(&mut land, (minutes - 1) * 60);
+            assert_eq!(land.landscape(p), Flattened, "{minutes}");
+            run(&mut land, 2 * 60);
+            assert_eq!(land.landscape(p), Grass, "{minutes}");
+            assert!(land.paths.is_empty());
         }
-        assert_eq!(land.landscape(p), Flattened);
-        run(&mut land, 90);
-        assert_eq!(land.landscape(p), Grass);
-        assert!(land.paths.is_empty());
     }
 
     #[test]

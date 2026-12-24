@@ -51,7 +51,7 @@ use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
 use crate::economy::settings::SITES;
 use crate::geo::{Circle, Dir, Pos, rings};
-use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
+use crate::kinds::{BuildingKind, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
 use crate::numbers::Numbers;
 use crate::objects::Effect;
@@ -323,11 +323,10 @@ impl<'a> Reader<'a> {
         (sum / data.area.len().max(1) as u32) as u8
     }
 
-    /// Whether a digger has something to do here.
+    /// Whether a digger has something to do here. (On even ground he has not: in the original the
+    /// bricklayers come at once, and the grass stays.)
     pub(crate) fn needs_levelling(self, p: Pos, height: u8) -> bool {
-        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
         self.g.height(p) != height
-            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
     }
 }
 
