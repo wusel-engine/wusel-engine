@@ -195,7 +195,7 @@ const TABLE: &[Line] = {
         (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
         (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
         (O(Own::Settings), "", "", "", ""),
-        (O(Own::Manual), "F1", "", "", ""),
+        (O(Own::Manual), "F1", "", "", "PadNorth+PadLeftTrigger"),
         (O(Own::DebugBuild), "", "", "", ""),
         (O(Own::Page(0, 0)), "KeyQ", "", "", ""),
         (O(Own::Page(0, 1)), "KeyW", "", "", ""),

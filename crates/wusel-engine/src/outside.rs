@@ -29,6 +29,11 @@ pub fn manual(game: &Path) -> bool {
     !cfg!(target_os = "android") && find_manual(game, &crate::tr::language()).is_some_and(|p| open(p.as_ref()))
 }
 
+/// Whether there is one that can be opened here.
+pub fn has_manual(game: &Path) -> bool {
+    !cfg!(target_os = "android") && find_manual(game, &crate::tr::language()).is_some()
+}
+
 fn find_manual(game: &Path, language: &str) -> Option<PathBuf> {
     // (the editions keep it in different folders)
     let own: &[&str] = match language {

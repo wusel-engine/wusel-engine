@@ -234,6 +234,7 @@ action-match-s3-quieter = Más bajo
 action-match-s3-skip-minute = Avanzar un minuto
 action-match-s3-settings = Ajustes
 action-match-s3-panel-small = Panel pequeño
+action-match-s3-help = Ayuda
 action-match-s3-panel-medium = Panel mediano
 action-match-s3-panel-large = Panel grande
 action-match-s3-build-resources = Edificios: materias primas

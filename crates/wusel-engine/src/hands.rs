@@ -318,6 +318,9 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::ScrollRight => sc.camera.center[0] += step,
         Action::ScrollUp => sc.camera.center[1] -= step,
         Action::ScrollDown => sc.camera.center[1] += step,
+        _ if known.own(action) == Some(crate::keys::Own::Manual) && options::may_ask_for_help() => {
+            ui_event(r, Some(crate::ui::UiEvent::Help));
+        }
         _ if known.own(action) == Some(crate::keys::Own::Manual) => {
             _ = install::find().is_some_and(|dir| outside::manual(&dir));
         }

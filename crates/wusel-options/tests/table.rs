@@ -130,6 +130,8 @@ fn shared_or_personal() {
         "soft_fog",
         "match_settings",
         "chains_button",
+        "help_button",
+        "explain_beside",
         "touch_buttons",
         "replays",
         "repeat_build",

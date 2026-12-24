@@ -17,6 +17,7 @@ mod generator;
 mod ground;
 pub(crate) mod leave;
 mod library;
+pub(crate) mod lookup;
 pub(crate) mod over;
 mod pictures;
 mod places;
@@ -546,9 +547,21 @@ impl Home {
         self.below = Some(self.menu.page());
         match what {
             over::Goal::Settings => {
-                // a mission has the options of its campaign
-                self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
+                self.fix_preset();
                 self.open("options");
+            }
+            over::Goal::Help(help) => {
+                self.fix_preset();
+                self.menu.world.chains = help.all;
+                let all = (0..).zip(help.pictures).filter_map(|(n, i)| Some((n, i?)));
+                for (n, i) in all {
+                    let Some(sight) = self.menu.world.lookup.as_mut().and_then(|l| l.seen.get_mut(n)) else { break };
+                    sight.pictured = true;
+                    let pic = Picture::Seen(n).id();
+                    self.ui.picture(pic, i.w as f32, i.h as f32);
+                    self.fresh.push_back((pic, i));
+                }
+                self.menu.open_help(&mut self.ui);
             }
             over::Goal::Chains { all, house, .. } => {
                 let tribe = all.tribes.first().copied();
@@ -556,6 +569,11 @@ impl Home {
                 self.menu.open_chains(&mut self.ui, tribe, house.as_deref());
             }
         }
+    }
+
+    /// A mission has the options of its campaign.
+    fn fix_preset(&mut self) {
+        self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
     }
 
     /// Whoever came for them has left them.

@@ -2320,6 +2320,11 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let goal = home::over::chains(t.session.running(), player, house, part);
             return home::over::open(r, goal);
         }
+        table::Out::Help(asked) => {
+            let part = home::over::share(asked.area, (r.config.width, r.config.height));
+            let goal = home::over::help(&t.session, *asked, part);
+            return home::over::open(r, goal);
+        }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
@@ -2392,6 +2397,14 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         table::Out::Chains { player, house, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             let goal = home::over::chains(sc.session.running(), player, house, part);
+            if !home::over::ask(r, goal) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Help(asked) => {
+            let part = home::over::share(asked.area, (r.config.width, r.config.height));
+            let goal = home::over::help(&sc.session, *asked, part);
             if !home::over::ask(r, goal) {
                 return;
             }
@@ -3598,6 +3611,12 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             let Some(sc) = r.scene.as_ref() else { return false };
             let house = house.and_then(ui::rule_name);
             let goal = home::over::chains(sc.session.running(), sc.player, house, r.part);
+            home::over::open(r, goal);
+        }
+        ui::UiEvent::Help => {
+            let Some(sc) = r.scene.as_ref() else { return false };
+            let asked = sc.ui.asked(sc.game(), [0, 0, r.config.width, r.config.height], r.scale);
+            let goal = home::over::help(&sc.session, asked, r.part);
             home::over::open(r, goal);
         }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),

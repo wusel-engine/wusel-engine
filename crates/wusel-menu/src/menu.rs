@@ -800,7 +800,7 @@ impl Menu {
         if !p.is_made() || p.game().is_some_and(|g| !self.world.installed(g)) {
             return None;
         }
-        let pic = id(&format!("{p:?}"));
+        let pic = p.id();
         self.pictures.borrow_mut().entry(pic).or_insert(p);
         Some(pic)
     }

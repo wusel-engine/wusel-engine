@@ -1,8 +1,69 @@
-//! Offscreen rendering to a PNG (screenshots, tests, notifications).
+//! Offscreen rendering: to a PNG (screenshots, tests, notifications), or to look at pieces of it.
 
 use crate::gpu::Gpu;
 use anyhow::Result;
 use std::path::Path;
+
+/// A picture as large as a window that nobody sees. What is drawn on it can be read.
+pub struct Sheet {
+    texture: wgpu::Texture,
+}
+
+impl Sheet {
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, (width, height): (u32, u32)) -> Self {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shot"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        Self { texture }
+    }
+
+    /// To draw on.
+    pub fn view(&self) -> wgpu::TextureView {
+        self.texture.create_view(&Default::default())
+    }
+
+    /// Red, green, blue and alpha of every pixel, line by line.
+    pub fn read(&self, gpu: &Gpu) -> Result<Vec<u8>> {
+        let (w, h) = (self.texture.width(), self.texture.height());
+        let row = (w * 4).div_ceil(256) * 256;
+        let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shot readback"),
+            size: u64::from(row) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            self.texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        gpu.queue.submit([enc.finish()]);
+        buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map readback buffer"));
+        gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+        let data = buf.slice(..).get_mapped_range()?;
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            let s = (y * row) as usize;
+            pixels.extend_from_slice(&data[s..s + (w * 4) as usize]);
+        }
+        // (windows often have blue first)
+        if self.texture.format().remove_srgb_suffix() == wgpu::TextureFormat::Bgra8Unorm {
+            pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        }
+        Ok(pixels)
+    }
+}
 
 pub fn render_to_png(
     gpu: &Gpu,
@@ -11,55 +72,9 @@ pub fn render_to_png(
     path: &Path,
     draw: impl FnOnce(&wgpu::TextureView, u32, u32),
 ) -> Result<()> {
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("shot"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    draw(&tex.create_view(&Default::default()), w, h);
-    let row = (w * 4).div_ceil(256) * 256;
-    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("shot readback"),
-        size: (row * h) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        tex.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    gpu.queue.submit([enc.finish()]);
-    buf.slice(..)
-        .map_async(wgpu::MapMode::Read, |r| r.expect("map readback buffer"));
-    gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
-    let data = buf.slice(..).get_mapped_range()?;
-    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        let s = (y * row) as usize;
-        pixels.extend_from_slice(&data[s..s + (w * 4) as usize]);
-    }
+    let sheet = Sheet::new(gpu, format, (w, h));
+    draw(&sheet.view(), w, h);
+    let pixels = sheet.read(gpu)?;
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut enc = png::Encoder::new(file, w, h);
     enc.set_color(png::ColorType::Rgba);

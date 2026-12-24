@@ -924,6 +924,11 @@ pub enum Picture {
 }
 
 impl Picture {
+    /// What a page calls it.
+    pub fn id(&self) -> wusel_ui::draw::Pic {
+        wusel_ui::node::id(&format!("{self:?}"))
+    }
+
     /// Nothing makes the others yet: pages leave their place out.
     pub fn is_made(&self) -> bool {
         use Picture::*;

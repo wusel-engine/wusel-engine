@@ -26,6 +26,7 @@
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `chains <file> [house] [n/of]` | the same with the chains of goods, at this house; in the nth part of a split screen for so many |
+//! | `help <file> [n/of]` | the same with the page of all help, about what is on the screen now |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
@@ -67,6 +68,31 @@ impl On {
             On::Scene(s) => &s.scene.session,
             On::Table(t) => &t.session,
         }
+    }
+
+    /// What F1 asks for, by whoever is the first at this screen.
+    fn help(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Result<Goal> {
+        let sheet = shot::Sheet::new(gpu, format, size);
+        let mut goal = match self {
+            On::Table(t) => {
+                hit::at_table(t, "F1", (size.0 as f32 / 2.0, size.1 as f32 / 2.0))?;
+                let wish = |o| if let table::Out::Help(asked) = o { Some(asked) } else { None };
+                let asked = (0..10).find_map(|_| t.frame(FRAME, size).into_iter().find_map(wish)).context("F1 opens no help")?;
+                t.finish(gpu);
+                t.render(gpu, &sheet.view(), size);
+                super::over::help(&t.session, *asked.clone(), super::over::share(asked.area, size))
+            }
+            On::Scene(s) => {
+                let [x, y, w, h] = crate::split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
+                s.render(gpu, &sheet.view(), size.0, size.1);
+                let asked = s.scene.ui.asked(s.scene.game(), [0, 0, w, h], crate::upscale::factor(h));
+                super::over::help(&s.scene.session, asked, super::over::share([x, y, w, h], size))
+            }
+        };
+        if let Goal::Help(help) = &mut goal {
+            help.look_at(&sheet.read(gpu)?, size);
+        }
+        Ok(goal)
     }
 
     /// As in a window, at its speed.
@@ -361,7 +387,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" | "chains" => {
+            "settings" | "chains" | "help" => {
                 let on = played.as_mut().context("no match was played")?;
                 let mut words = rest.split(' ');
                 let file = words.next().unwrap_or_default();
@@ -373,6 +399,12 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 if what == "chains" && asked {
                     let all = super::chains::of_match(on.session().running(), 1);
                     h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE });
+                } else if what == "help" && asked {
+                    let help = on.help(&gpu, format, size)?;
+                    h.menu.world.options = super::gather::options();
+                    let Goal::Help(mut help) = help else { bail!("no help") };
+                    h.menu.world.lookup = help.question.take().map(|q| Box::new(q.read()));
+                    h.over_match(Goal::Help(help));
                 } else if asked {
                     crate::signals::set_people(match on {
                         On::Table(t) => t.mates(),
