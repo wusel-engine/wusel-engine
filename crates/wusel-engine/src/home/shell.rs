@@ -50,6 +50,8 @@ const AT_LEAST: usize = 6;
 /// there is less to be seen.
 const GLIDE: f32 = 14.0;
 const GLIDE_FRAMED: f32 = 8.0;
+/// A building is so much higher than its place, about, in the same points.
+const ABOVE: f32 = 36.0;
 /// So many seconds after somebody has gone to where it is not to be seen it is
 /// given up: a match and the pictures of its game are two or three hundred MB.
 const REST: f32 = 30.0;
@@ -84,6 +86,11 @@ impl View {
         let part = points * zoom / high;
         (((wide * part).round() as u32, (high * part).round() as u32), zoom)
     }
+
+    /// Where on the screen it is seen best, if the look has said so. In a frame all of it is seen.
+    fn window(self, window: Option<(f32, f32)>) -> Option<(f32, f32)> {
+        window.filter(|_| !self.framed)
+    }
 }
 
 struct Ready {
@@ -110,6 +117,16 @@ struct Other {
     /// Milliseconds since the last tick, and seconds since the last picture.
     acc: f32,
     dt: f32,
+}
+
+impl Stage {
+    /// The game whose pictures are seen.
+    fn shown(&self) -> GameId {
+        match self {
+            Self::Four(_) => GameId::S4,
+            Self::Other(o) => o.shown(),
+        }
+    }
 }
 
 impl Other {
@@ -170,6 +187,8 @@ pub(super) struct Shell {
     only: Option<GameId>,
     failed: u32,
     dice: Dice,
+    /// Where on the screen it is seen best ([`Skin::window`](wusel_ui::skin::Skin::window)).
+    pub window: Option<(f32, f32)>,
     /// Seconds since nobody has seen it.
     unseen: f32,
 }
@@ -190,7 +209,7 @@ impl Drop for Shell {
 
 impl Shell {
     pub fn new(gpu: Gpu, format: TextureFormat) -> Self {
-        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, dice: Dice(online::seed() | 1) }
+        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, window: None, dice: Dice(online::seed() | 1) }
     }
 
     /// Time goes on. `maps`: what can be shown, once it is known (`done`).
@@ -239,7 +258,7 @@ impl Shell {
         if some && (now || self.unseen > REST) {
             // (the old one tells its thread to end)
             let mut empty = Self::new(self.gpu.clone(), self.format);
-            (empty.last, empty.only) = (self.last, self.only);
+            (empty.last, empty.only, empty.window) = (self.last, self.only, self.window);
             *self = empty;
             crate::memory::give_back();
         }
@@ -272,13 +291,13 @@ impl Shell {
         let all: Vec<&Path> = all.into_iter().filter_map(path).collect();
         let path = all[self.dice.roll(all.len())].to_path_buf();
         let (send, coming) = channel();
-        let (stop, gpu, format) = (self.stop.clone(), self.gpu.clone(), self.format);
+        let (stop, gpu, format, window) = (self.stop.clone(), self.gpu.clone(), self.format, view.window(self.window));
         let mut dice = Dice(online::seed() | 1);
         let work = move || {
             let begun = Instant::now();
             let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| {
                 log::info!("behind the pages: {} after {:.1} s", path.display(), begun.elapsed().as_secs_f32());
-                load(&gpu, format, view, game, ground, &mut dice, &stop)
+                load(&gpu, format, (view, window), game, ground, &mut dice, &stop)
             });
             log::info!("ready after {:.1} s", begun.elapsed().as_secs_f32());
             _ = send.send(ready.with_context(|| path.display().to_string()));
@@ -291,20 +310,17 @@ impl Shell {
 
     /// How large the picture has to be that [`Self::render`] draws on. `None`: there is no match yet.
     pub fn size(&self, view: View) -> Option<(u32, u32)> {
-        let game = match &self.show.as_ref()?.stage {
-            Stage::Four(_) => GameId::S4,
-            Stage::Other(o) => o.shown(),
-        };
-        Some(view.drawn(game).0)
+        Some(view.drawn(self.show.as_ref()?.stage.shown()).0)
     }
 
     /// Draw it. False: there is nothing yet.
     pub fn render(&mut self, target: &TextureView, view: View) -> bool {
         let Some(s) = &mut self.show else { return false };
-        let Some(center) = s.places.last().map(|p| p.after(s.seconds)) else { return false };
+        let (size, zoom) = view.drawn(s.stage.shown());
+        let window = view.window(self.window);
+        let Some(center) = s.places.last().map(|p| p.seen(s.seconds, window, size, zoom)) else { return false };
         match &mut s.stage {
             Stage::Four(scene) => {
-                let (size, zoom) = view.drawn(GameId::S4);
                 (scene.camera.center, scene.camera.zoom) = (center, zoom);
                 scene.render(&self.gpu, target, size.0, size.1);
             }
@@ -363,6 +379,16 @@ impl Place {
         Some(Self { at: [at[0] - way[0] * half, at[1] - way[1] * half], way })
     }
 
+    /// What is in the middle of the screen when the building is to be seen in this window.
+    /// There it stays longer, for it is smaller than the screen.
+    fn seen(&self, seconds: f64, window: Option<(f32, f32)>, size: (u32, u32), zoom: f32) -> [f32; 2] {
+        let Some((x, y)) = window else { return self.after(seconds) };
+        let half = PLACE / 2.0;
+        let at = self.after(half + (seconds - half) * 0.4);
+        // (a building stands above its place)
+        [at[0] - (x - 0.5) * size.0 as f32 / zoom, at[1] - (y - 0.5) * size.1 as f32 / zoom - ABOVE]
+    }
+
     fn after(&self, seconds: f64) -> [f32; 2] {
         [0, 1].map(|i| self.at[i] + self.way[i] * seconds as f32)
     }
@@ -376,7 +402,7 @@ fn homes(game: &Game) -> Vec<[f32; 2]> {
 
 /// Everything that takes time: the ground, the interface, and the pictures of
 /// all that is to be seen at the places the view will go to.
-fn load(gpu: &Gpu, format: TextureFormat, on: View, game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
+fn load(gpu: &Gpu, format: TextureFormat, (on, window): (View, Option<(f32, f32)>), game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
     let (size, zoom) = on.drawn(game.games().first().copied().unwrap_or_default());
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("match behind"),
@@ -399,7 +425,7 @@ fn load(gpu: &Gpu, format: TextureFormat, on: View, game: Match, ground: u32, di
         for p in places {
             for part in [0.0, 0.5, 1.0] {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "the pages are gone");
-                draw(p.after(PLACE * part));
+                draw(p.seen(PLACE * part, window, size, zoom));
             }
         }
         Ok(())

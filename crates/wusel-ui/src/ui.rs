@@ -2806,6 +2806,11 @@ impl Ui {
     fn help_of(&self, l: usize) -> Rc<str> {
         let none: Rc<str> = "".into();
         let seat = if self.layer_of(self.last) == Some(l) { self.last } else { return none };
+        let who = &self.seats[seat];
+        if who.mode == Mode::Mouse && !who.shown && who.edit.is_none() {
+            // the pointer is at nothing: it would be about something that nobody sees
+            return none;
+        }
         let Some(s) = self.layers[l].memory.here[seat] else { return none };
         let t = &self.layers[l].tree;
         let Some(i) = t.find(s.id) else { return none };

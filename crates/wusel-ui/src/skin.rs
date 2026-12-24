@@ -107,6 +107,16 @@ pub trait Skin {
         f64::INFINITY
     }
 
+    /// Where whatever goes on behind the pages is seen best, as parts of the screen, such as
+    /// the way through a gate: what is worth seeing goes there. `None`: the middle.
+    fn window(&self) -> Option<(f32, f32)> {
+        None
+    }
+
+    /// How much of a match behind the pages is to be seen now, 0 (there is none, or it is dark)
+    /// to 1: told before each [`Skin::alive`]. A look can hang a picture there for as long.
+    fn behind(&self, _seen: f32) {}
+
     /// Its own drawing for something on a page, such as a game (`folder:s1`).
     /// `there`: not something that is still missing.
     fn emblem(&self, _of: Id, _there: bool) -> Option<Pic> {
