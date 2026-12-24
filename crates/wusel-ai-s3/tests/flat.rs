@@ -135,6 +135,25 @@ fn finds_ore_without_the_cheat() {
     }
 }
 
+/// For the debug view: only words, and only where it thinks.
+#[test]
+fn they_tell_their_plans() {
+    let mut t = a_match(1, [People::Roman, People::Egyptian], [jsettlers(3, false), computer("monosettlers", 3, false)]);
+    assert_eq!(t.crew.plans(1, &t.m), None);
+    let (mut wants, mut sites) = ([0; 2], [0; 2]);
+    for _ in 0..60 {
+        t.play(MINUTE / 12);
+        for (i, player) in (0..).zip([1, 2]) {
+            let plans = t.crew.plans(player, &t.m).unwrap();
+            assert!(!plans.is_empty() && plans.iter().all(|l| !l.is_empty()), "{plans:?}");
+            wants[i] += usize::from(plans.iter().any(|l| l.starts_with("wants: ")));
+            sites[i] += t.m.sites(player).len();
+        }
+    }
+    assert!(wants.iter().chain(&sites).all(|n| *n > 0), "{wants:?} {sites:?}");
+    assert_eq!(t.m.own_plans(1), Vec::<String>::new());
+}
+
 #[test]
 fn same_seed_same_match() {
     is_repeated("jsettlers");

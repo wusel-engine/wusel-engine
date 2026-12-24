@@ -285,20 +285,22 @@ TIMES = 0, .07, .13, .2, .3, .42, .52, .62, .72, .82, .9, 1
 MORE = dict(cell=(140, 162), point=(70, 112), sharp=.4, crease=.4, reach=3)
 
 
-def shape(tribe, t=None):
-    s = Shape()
-    TRIBES[tribe](s, t)
-    return s
+def main(tribes_, looks, manner, more):
+    """Paints the machines whose tribes are in the arguments."""
+    import paint
+    a = sys.argv[sys.argv.index("--") + 1:]
+    out, names, which, draft = a[0], a[1].split(","), a[2].split(","), a[-1] == "draft"
+    os.makedirs(out, exist_ok=True)
+    for tribe in names:
+        for act in which:
+            shapes = []
+            for t in [None] if act == "walk" else TIMES[1::2] if draft else TIMES:
+                shapes.append(Shape())
+                tribes_[tribe](shapes[-1], t)
+            body, grey, fallen = paint.sheet(shapes, looks, manner, f"{out}/{manner}-{tribe}-catapult-{act}", 2 if draft else 4, headings=paint.HEADINGS[1:3] if draft and act == "fight" else paint.HEADINGS, **more)
+            np.savez_compressed(f"{out}/{manner}-{tribe}-catapult-{act}.npz", body=body, grey=grey, shadow=fallen, point=more["point"])
+            print("done", tribe, act, flush=True)
 
 
 if __name__ == "__main__":
-    import paint
-    a = sys.argv[sys.argv.index("--") + 1:]
-    out, tribes, which, draft = a[0], a[1].split(","), a[2].split(","), a[-1] == "draft"
-    os.makedirs(out, exist_ok=True)
-    for tribe in tribes:
-        for act in which:
-            shapes = [shape(tribe)] if act == "walk" else [shape(tribe, t) for t in (TIMES[1::2] if draft else TIMES)]
-            body, grey, fallen = paint.sheet(shapes, LOOKS, "s4", f"{out}/s4-{tribe}-catapult-{act}", 2 if draft else 4, headings=paint.HEADINGS[1:3] if draft and act == "fight" else paint.HEADINGS, **MORE)
-            np.savez_compressed(f"{out}/s4-{tribe}-catapult-{act}.npz", body=body, grey=grey, shadow=fallen, point=MORE["point"])
-            print("done", tribe, act, flush=True)
+    main(TRIBES, LOOKS, "s4", MORE)

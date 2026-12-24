@@ -2,14 +2,16 @@
 
 //! Buildings: construction, work, smoke, soldiers, flags and fire.
 
-use super::settler::direction;
-use super::{S3Look, SCALE, beside, fade, image, lay, on_node, tint_from};
+use super::{S3Look, SCALE, beside, fade, image, lay, on_node, put_own, tint_from};
 use super::{Original, Paint};
 use crate::equals::building_s3;
 use crate::look::*;
 use crate::picture;
-use crate::s3_for_s4::{drink, machine, own_door};
+use crate::s3_for_s4::{drink, figures, manner, own_door};
+use crate::s4::building::catapult;
+use crate::s4::figure::Figure;
 use crate::s4::place::Place;
+use wusel_drawings::people::{Job as Trade, Move};
 use wusel_formats_s2::content::Building;
 use wusel_formats_s3::contents::{Action, Building as Three, Direction as To, Good, People, Settler};
 use wusel_s3::data::{self as plans, BuildingData, Stand};
@@ -29,8 +31,8 @@ pub struct Model {
     places: BuildingPlaces,
     /// Where flags stand on the roof, in picture pixels.
     roof: [f32; 2],
-    /// Where the war machine stands.
-    yard: [f32; 2],
+    /// The machine of an emplacement and where it stands, in picture pixels.
+    machine: Option<(Figure, [f32; 2])>,
     /// The ground plan in the rules of Settlers III.
     plan: Option<&'static BuildingData>,
 }
@@ -40,7 +42,6 @@ fn house(kind: Building, people: People) -> Option<three::BuildingInfo> {
     let equal = building_s3(kind);
     let same = match kind {
         Building::Brewery | Building::Winery => Some(drink(people).0),
-        Building::Catapult => Some(Three::MachineHall),
         _ => equal.thing(),
     };
     let own = equal.own();
@@ -112,14 +113,16 @@ impl Model {
             None => own.and_then(|own| own_door(own, people)).unwrap_or([0.0, 12.0]),
         };
         let place = Place::fit(kind.size(), bounds, door, SCALE);
-        let [_, _, right, bottom] = bounds.map(|v| v as f32);
+        let art = house.own.and_then(|own| wusel_drawings::art(own, manner(people)));
+        let flag = art.and_then(|a| a.yard).map(|yard| yard.flag.map(f32::from));
+        let machine = art.and_then(|a| a.stand).map(|at| at.map(f32::from));
         Some(Self {
             house,
             door: place.door(door),
             place,
             places: original.places_of(&house).cloned().unwrap_or_default(),
-            roof: roof?,
-            yard: [right - 34.0, bottom - 18.0],
+            roof: flag.or(roof)?,
+            machine: Figure::among(figures::tribe(people), Trade::Catapult).zip(machine),
             plan,
         })
     }
@@ -199,10 +202,15 @@ impl S3Look {
         }
         self.yard(m, what, &mut scene);
         self.garrison(m, what, &mut scene);
-        if what.kind == Building::Catapult {
-            self.catapult(m, what.catapult, &mut scene);
-        }
         lay(&mut scene, &m.place, Paint::None, out);
+        if let Some((machine, stand)) = &m.machine {
+            let (direction, throw) = catapult(what.catapult);
+            let act = if throw.is_some() { Move::Fight } else { Move::Walk };
+            if let Some(strip) = machine.strip(act, direction) {
+                let place = Place { origin: m.place.at(stand[0], stand[1]), ..m.place };
+                put_own(strip.part(throw.unwrap_or(0.0)), &place, out);
+            }
+        }
         self.banners(m, people, what, at, out);
         if what.stopped {
             let [x, y] = m.door;
@@ -339,29 +347,6 @@ impl S3Look {
         }
     }
 
-    /// The people's machine of war in the yard of the hall where it is built.
-    fn catapult(&self, m: &Model, does: Catapult, scene: &mut three::Parts) {
-        let turned = |steps: i8, part: f32| (steps as f32 * part).round() as i32;
-        let (steps, shot) = match does {
-            Catapult::Resting => (0, None),
-            Catapult::Aiming { steps, progress } => (turned(steps, progress.fraction()), None),
-            Catapult::Returning { steps, progress } => {
-                // Fires in the first third, then turns back.
-                let part = progress.fraction();
-                (turned(steps, 1.0 - ((part - 0.4) / 0.6).max(0.0)), Some(part / 0.3))
-            }
-        };
-        let info = three::SettlerInfo {
-            kind: machine(m.house.people),
-            people: m.house.people,
-            action: if shot.is_some_and(|s| s < 1.0) { Action::Action1 } else { Action::NoAction },
-            direction: direction((RESTING + steps).rem_euclid(6) as u32),
-            good: Good::NoMaterial,
-            progress: shot.unwrap_or(0.0).min(0.999),
-        };
-        stand(scene, m.yard, 20.0, |o| self.source.original.settler(&info, o));
-    }
-
     pub(super) fn draw_fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> Option<()> {
         let size = if what.large { 1.0 } else { 0.7 };
         let part = what.progress.fraction();
@@ -409,6 +394,3 @@ pub(super) fn standing(kind: Settler, people: People, direction: To) -> three::S
         progress: 0.0,
     }
 }
-
-/// Direction in which the catapult looks when nothing happens.
-const RESTING: i32 = 1;

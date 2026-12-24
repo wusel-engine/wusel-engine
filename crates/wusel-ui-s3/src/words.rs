@@ -41,6 +41,7 @@ words! {
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
     Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
+    SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
     /// How much of a good shall lie in stock.
     Target = "Ziel|Target|Obiettivo|Objectif|Cel|Objetivo|목표|目標",
     NoTarget = "Kein Ziel: es wird immer weiter hergestellt|No target: work never pauses|Nessun obiettivo: si produce sempre|Aucun objectif : on produit toujours|Bez celu: produkcja trwa stale|Sin objetivo: se produce siempre|목표 없음: 계속 생산|目標なし：作り続ける",

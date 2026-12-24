@@ -566,6 +566,8 @@ mod tests {
                 let (wide, high) = match a.plan {
                     Some(_) if p.shadow => (360, 260),
                     Some(_) => (260, 280),
+                    // The largest house of all.
+                    None if a.kind == Kind::Headquarters => (230, 180),
                     None => (180, 160),
                 };
                 assert!(i.width > 5 && i.width < wide && i.height > 5 && i.height < high, "{what}");

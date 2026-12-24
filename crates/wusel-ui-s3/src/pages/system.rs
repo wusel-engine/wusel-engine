@@ -98,12 +98,17 @@ pub fn players(cx: &Ctx) -> Sheet {
 /// Players' colours that are too dark for the dark cloth are drawn lighter: blue needs more of it
 /// than red, which looks brighter to people.
 pub fn readable(c: Color) -> Color {
+    lighter(c, 0.22)
+}
+
+/// The colour, mixed with white until it is as light as `least` (0 to 1).
+pub fn lighter(c: Color, least: f32) -> Color {
     let light = |c: Color| {
         let part = |v: u8| (v as f32 / 255.0).powf(2.2);
         0.2126 * part(c[0]) + 0.7152 * part(c[1]) + 0.0722 * part(c[2])
     };
     let mixed = (0..=20u32).map(|white| c.map(|v| (v as u32 + (255 - v as u32) * white / 20) as u8));
-    mixed.into_iter().find(|c| light(*c) >= 0.22).unwrap_or(c)
+    mixed.into_iter().find(|c| light(*c) >= least).unwrap_or(c)
 }
 
 pub fn system(cx: &Ctx) -> Sheet {
@@ -124,15 +129,21 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.chains {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
+    // (there is a key for it, too)
+    if cx.touch && cx.options.touch_settings && status.alone {
+        all.push((cx.word(Word::SkipMinute), Act::All(vec![Act::Game(Action::SkipMinute), Act::Close]), false));
+    }
     if cx.small {
         all.push((cx.t(144), Act::Show(Page::Players), false));
     }
     all.push((cx.t(260), Act::Show(Page::Quit), false));
     // (closer together if they would not fit)
     let step = ((PAGE.1 - 4 - 32 - 30) / (all.len() as i32 - 1)).min(40);
+    // (on a small screen the groups find their places themselves)
+    let high = if cx.small { 32 } else { 32.min(step - 1) };
     for (i, (label, act, off)) in all.into_iter().enumerate() {
-        let g = s.group(6, 30 + step * i as i32, 144, 32);
-        g.add(words(rect(0, 0, 144, 32), label, act).off_if(off));
+        let g = s.group(6, 30 + step * i as i32, 144, high);
+        g.add(words(rect(0, 0, 144, high), label, act).off_if(off));
     }
     s
 }

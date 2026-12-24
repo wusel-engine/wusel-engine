@@ -80,17 +80,31 @@ impl Rules {
     }
 
     fn word_of(&self, parts: &[&str]) -> Option<String> {
-        let mut numbers = Vec::new();
-        for p in parts {
-            numbers.push(*self.0.get(*p)?);
-        }
-        let all = match numbers[..] {
-            [] => return None,
-            [one] => one,
-            _ => numbers.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, n| n.to_le_bytes().iter().fold(h, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))),
-        };
-        Some(format!("{}-{all:016x}", parts.join(".")))
+        wusel_rules::word(parts, |p| self.0.get(p).copied())
     }
+}
+
+/// A [`Rules::word`] together with the messages this release understands: what a service compares
+/// that brings people together (`wusel_rules::stamp`).
+pub fn stamp(word: &str) -> String {
+    wusel_rules::stamp(word, OLDEST)
+}
+
+/// All stamps of this release: one for every game and for every mix of games.
+pub fn stamps() -> Vec<String> {
+    wusel_rules::stamps(OLDEST)
+}
+
+/// The games a word or a stamp is about (Settlers I has the rules of II and counts as it).
+pub fn games_of(stamp: &str) -> Vec<GameId> {
+    let game = |p: &str| match p {
+        "s2" => Some(GameId::S2),
+        "s3" => Some(GameId::S3),
+        "s4" => Some(GameId::S4),
+        "wl" => Some(GameId::Wl),
+        _ => None,
+    };
+    stamp.split_once('-').map_or(Vec::new(), |(parts, _)| parts.split('.').filter_map(game).collect())
 }
 
 /// `s2=0123456789abcdef,s4=…`: for services that carry short texts.
@@ -252,5 +266,22 @@ mod tests {
         }
         assert!(!r.has("") && !r.has("s4") && !r.has("x-1") && !r.has("s4-3") && !r.has("-"));
         assert_eq!(r.of(&[GameId::S4]).to_string(), "s4=0000000000000003");
+    }
+
+    #[test]
+    fn a_service_is_told_everything_that_can_be_played() {
+        let (own, all) = (Rules::own(), stamps());
+        let mut seen = std::collections::BTreeSet::new();
+        for set in 1..1usize << GameId::ALL.len() {
+            let games: Vec<GameId> = GameId::ALL.into_iter().enumerate().filter(|(n, _)| set >> n & 1 == 1).map(|(_, g)| g).collect();
+            let word = own.word(&games).unwrap();
+            assert!(all.contains(&stamp(&word)), "{games:?}");
+            // (a mix is played on the ground of Settlers IV, so it names that as well)
+            let named = games_of(&stamp(&word));
+            assert!(games.iter().all(|g| named.contains(if *g == GameId::S1 { &GameId::S2 } else { g })), "{games:?} {named:?}");
+            seen.insert(stamp(&word));
+        }
+        assert_eq!(seen, all.into_iter().collect());
+        assert!(games_of("").is_empty() && games_of("4").is_empty() && games_of("x.y-1.2").is_empty());
     }
 }

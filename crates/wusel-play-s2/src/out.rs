@@ -13,6 +13,8 @@ pub enum Out {
     /// The player shows the allies a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
     Signal { player: u8, what: wusel_input::action::Action, at: (u16, u16) },
+    /// Only where the match allows them. `player` counts from 0.
+    Cheat { player: u8, cheat: crate::cheats::Cheat },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, team: bool },
     Pause(bool),
