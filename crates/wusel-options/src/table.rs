@@ -269,6 +269,37 @@ pub const OPTIONS: &[Opt] = &[
     rule("mono_economy", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("mono_military", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("fast_trails", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    // (ways to win a free match; a mission has its own)
+    rule(
+        "goal",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("usual", "opt-goal-usual"),
+            ("territorial-lord", "opt-goal-territorial-lord"),
+            ("territorial-time", "opt-goal-territorial-time"),
+            ("collectors", "opt-goal-collectors"),
+            ("most-settlers", "opt-goal-most-settlers"),
+            ("last-soldier", "opt-goal-last-soldier"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "goal_time",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("120", "opt-economy-match-120"),
+            ("30", "opt-economy-match-30"),
+            ("60", "opt-economy-match-60"),
+            ("90", "opt-economy-match-90"),
+            ("180", "opt-economy-match-180"),
+            ("240", "opt-economy-match-240"),
+            ("360", "opt-goal-time-360"),
+            ("480", "opt-economy-match-480"),
+        ]),
+        [0, 0, 0],
+    ),
     rule(
         "economy_match",
         C::Gameplay,

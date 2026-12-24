@@ -87,6 +87,8 @@ fn shared_or_personal() {
         "open_map",
         "peaceful",
         "economy_match",
+        "goal",
+        "goal_time",
         // hides what the others could see
         "statistics_of_others",
         "no_defeat",

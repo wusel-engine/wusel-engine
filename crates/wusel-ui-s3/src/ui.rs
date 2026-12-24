@@ -1377,6 +1377,21 @@ impl Ui {
         let cx = self.ctx(game);
         let line = self.look.height(Font::Text, p.size);
         let mut y = 6;
+        let mut below = y;
+        for (n, text) in game.goal().iter().enumerate() {
+            let text = self.look.shorten(Font::Text, p.size, text, free.w - 16);
+            let width = self.look.width(Font::Text, p.size, &text);
+            let at = rect(free.right() - 8 - width, below, width, line);
+            below += line;
+            if window.is_none_or(|w| !w.inset(-3).overlaps(at)) {
+                p.fill(at.inset(-2), [0, 0, 0, 110]);
+                p.text(Font::Text, &text, at.x, at.y, Align::Left, if n == 0 { GOLD } else { WHITE });
+            }
+        }
+        if self.small {
+            // (no room beside it)
+            y = below;
+        }
         let mode = self.state.mode.map(|m| match m {
             Mode::Build(house) => cx.house_name(house, game.people(), game.guest()),
             Mode::WorkArea(_) => cx.t(234),

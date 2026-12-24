@@ -68,6 +68,7 @@ mod tests {
         let mut t = new();
         t.trace_simple_type::<crate::GameId>().unwrap();
         t.trace_simple_type::<crate::ai::Cheat>().unwrap();
+        t.trace_simple_type::<crate::race::Goal>().unwrap();
         t.trace_simple_type::<crate::Beside>().unwrap();
         let beside = check::complete(check::part_of(BESIDE.root, t.registry_unchecked()));
         let mut t = new();

@@ -1147,6 +1147,11 @@ impl Setup {
         self.changes.get(&game).filter(|_| !self.campaign)
     }
 
+    /// Whether the time decides a match with these options ([`crate::race`]).
+    pub fn has_timed_goal(&self) -> bool {
+        crate::options::race(&self.options).is_some_and(|r| r.goal.is_timed())
+    }
+
     /// Begin the match. `path` is the map's file, `seed` the beginning of all
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
@@ -1178,6 +1183,9 @@ impl Setup {
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         s.check_guises();
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
+        if !s.campaign && matches!(map.game(), GameId::S3 | GameId::S4) {
+            m.set_goal(&s.options);
+        }
         // the missions of Settlers IV have their own
         if !(s.campaign && map.game() == GameId::S4) {
             for n in s.players() {

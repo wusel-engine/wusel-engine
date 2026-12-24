@@ -391,6 +391,9 @@ pub struct Tweaks {
     pub archers_retreat: bool,
     /// Players can say how much of a good they want in stock (`targets.rs`).
     pub stock_targets: bool,
+    /// Whoever has no tower left is not out yet: the match says when
+    /// (`wusel_match::race`).
+    pub towers_decide_later: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).

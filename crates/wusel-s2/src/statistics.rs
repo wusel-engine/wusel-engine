@@ -246,6 +246,14 @@ impl State {
         }
     }
 
+    /// These players win now, unless it is decided already: for a match that
+    /// has a goal of its own.
+    pub fn decide(&mut self, players: Players) {
+        if !self.decided {
+            self.win(players);
+        }
+    }
+
     pub(crate) fn win(&mut self, players: Players) {
         self.decided = true;
         self.winners.add(&players);

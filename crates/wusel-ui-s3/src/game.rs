@@ -51,6 +51,11 @@ pub trait Game {
     /// Everybody in the match, also computers and those who have lost.
     fn players(&self) -> Vec<Player>;
     fn status(&self) -> Status;
+    /// The goal of the match, if it has one of its own, and how far everybody is:
+    /// a few short lines.
+    fn goal(&self) -> Vec<String> {
+        Vec::new()
+    }
 
     // --- The map ---
 

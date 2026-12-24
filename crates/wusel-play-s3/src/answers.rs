@@ -112,11 +112,14 @@ pub struct ClientInfo {
     pub can_save: bool,
     /// Seconds until the match ends, if it has a limit.
     pub left: Option<u32>,
+    /// The lines about the goal of the match, by player; first those for
+    /// somebody who only watches.
+    pub goal: Vec<Vec<String>>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new() }
     }
 }
 
@@ -437,6 +440,11 @@ impl ui::Game for Answers<'_> {
             time: self.state.now / 1000,
             left: self.client.left,
         }
+    }
+
+    fn goal(&self) -> Vec<String> {
+        let at = self.player.map_or(0, |p| usize::from(p) + 1);
+        self.client.goal.get(at).cloned().unwrap_or_default()
     }
 
     fn map_size(&self) -> (u16, u16) {
