@@ -333,7 +333,7 @@ impl Menu {
             Some(g) => self.fits_game(o, tag(g)),
             None => o.games.is_empty() || have.is_empty() || o.games.iter().any(|g| have.contains(g)),
         };
-        let (mut all, mut preset) = (Vec::new(), self.preset_line());
+        let (mut all, mut preset) = (Vec::new(), self.preset_entries());
         for (part, keys) in &self.world.short {
             let known = keys.iter().filter_map(|k| self.world.options.iter().find(|o| o.key == *k));
             let mut of: Vec<Entry> = known.filter(here).map(|o| self.option_entry(o, self.option_value(o))).collect();
@@ -354,7 +354,7 @@ impl Menu {
     }
 
     /// The preset, and while it is a built-in one with changes the way back.
-    fn preset_line(&self) -> Vec<Entry> {
+    fn preset_entries(&self) -> Vec<Entry> {
         let Some(p) = self.world.presets.get(self.world.preset) else { return Vec::new() };
         let help = self.world.preset_fixed.clone().unwrap_or_else(|| self.t("options-preset-help"));
         let line = Entry::new(self.id("preset"), &self.t("preset-word"), &help, Value::Press(self.preset_name(p).into()));
