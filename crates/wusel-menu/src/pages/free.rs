@@ -482,6 +482,7 @@ impl Menu {
                 let name = s.person(*machine, *local).map_or("?", |p| p.name.as_str());
                 self.tw("problem-waiting", &[("name", name)])
             }
+            Problem::Memory { .. } => self.memory_words(s, "repeat-memory", problem)?,
         })
     }
 

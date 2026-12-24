@@ -23,7 +23,7 @@ mod seam;
 use crate::doc::{Document, Game, Info, Layer, Mode, Setup, Thing};
 use crate::grid::{DIRS, EAST, Grid, Hex, Rows, SOUTH_EAST, SOUTH_WEST, hex};
 use crate::names::ObjectKind;
-use crate::{Error, Result, light, s2, whole};
+use crate::{Error, Result, light, memory, s2, whole};
 
 /// How often a map is repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -332,6 +332,7 @@ pub fn document_for(doc: &Document, repeat: Repeat, players: usize) -> Result<Re
     let shore = ends.then(|| seam::Shore::of(doc));
     let cut = shore.as_ref().map_or([0; 4], |s| s.cut);
     let layout = Layout::new(doc.ground(), doc.w, doc.h, repeat, cut)?;
+    memory::check(doc.ground(), layout.new.len() as u64, 0)?;
     let mut out = Document::blank(doc.ground(), doc.landscape(), layout.new.w as u16, layout.new.h as u16);
     out.terrains = doc.terrains.clone();
     out.names = doc.names.clone();

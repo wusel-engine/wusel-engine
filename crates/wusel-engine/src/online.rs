@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use wusel_game::rules::Rules;
 use wusel_match::repeat::Repeat;
-use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish, is_campaign_map};
+use wusel_match::setup::{Device, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
@@ -284,6 +284,12 @@ pub fn set_repeat(how: &str) -> Result<()> {
     Ok(())
 }
 
+/// Why this device refuses land that is too large for it (in MB).
+pub fn no_memory(need: u32, have: u32) -> String {
+    use wusel_match::repeat::gigabytes;
+    tr!("page-repeat-memory", need = &gigabytes(need), name = &tr!("page-this-device"), have = &gigabytes(have))
+}
+
 pub fn is_repeated() -> bool {
     let (across, down, _) = *REPEAT.lock().unwrap_or_else(|e| e.into_inner());
     across.max(1) * down.max(1) > 1
@@ -403,7 +409,11 @@ impl HostMap {
             }
             _ => {
                 let mut setup = self.setup("")?;
-                anyhow::ensure!(once || setup.set_repeat(across, down, mirrored), "this map cannot be repeated {across} × {down}");
+                if !once && !setup.set_repeat(across, down, mirrored) {
+                    let large = Repeat { across, down, ..setup.repeat.clone() };
+                    let words = setup.too_large(&large).and_then(|p| if let Problem::Memory { need, have, .. } = p { Some(no_memory(need, have)) } else { None });
+                    anyhow::bail!("{across} × {down}: {}", words.unwrap_or_else(|| "this map cannot be repeated like that".into()));
+                }
                 for n in 0..setup.places.len() as u32 {
                     setup.add_machine(n, "");
                     setup.apply(n, Wish::Join { local: 0, name: String::new(), device: Device::Mouse });

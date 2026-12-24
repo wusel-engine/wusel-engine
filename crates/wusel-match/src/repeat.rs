@@ -8,7 +8,7 @@
 //! once ([`Setup::set_repeat`]), whoever only has the setup needs no map for it.
 
 use crate::ai::Computer;
-use crate::setup::{COLORS, MapData, Place, Setup, Tribe, s1_parties, usual_color};
+use crate::setup::{COLORS, MapData, Place, Problem, Setup, Tribe, s1_parties, usual_color};
 use crate::starts::{Kind, Node, Spots};
 use crate::{GameId, Rulebook, files};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use wusel_formats_s3::map::MapFile as S3Map;
 use wusel_formats_wl::map::{Immovable, Map as WlMap};
 use wusel_formats_wl::model::TerrainKind;
 use wusel_map::doc::{Document, Game};
-use wusel_map::formats;
+use wusel_map::{formats, memory};
 use wusel_map::repeat::isthmus::Isle;
 use wusel_map::repeat::{self, Layout, Repeat as Times};
 use wusel_map::terrain::Kind as Floor;
@@ -60,6 +60,10 @@ impl Repeat {
         usize::from(self.across) * usize::from(self.down)
     }
 
+    fn nodes(&self) -> u64 {
+        u64::from(self.size.0) * u64::from(self.size.1) * self.copies() as u64
+    }
+
     pub fn is_once(&self) -> bool {
         self.copies() <= 1
     }
@@ -87,6 +91,23 @@ impl Repeat {
     pub fn room(&self, game: GameId, copies: usize) -> usize {
         let of_map = self.places.len().max(1);
         copies.min((most_players(game) / of_map).max(1)) * of_map
+    }
+}
+
+/// What this machine can give to a match, in MB; 0: the system does not tell.
+pub fn memory_here() -> u32 {
+    memory::here()
+}
+
+pub use memory::gigabytes;
+
+fn ground(game: GameId) -> Game {
+    match game {
+        GameId::S1 => Game::S1,
+        GameId::S2 => Game::S2,
+        GameId::S3 => Game::S3,
+        GameId::S4 => Game::S4,
+        GameId::Wl => Game::Widelands,
     }
 }
 
@@ -136,6 +157,7 @@ impl MapData {
             drop(doc);
             formats::for_playing(&large.doc).map_err(|e| text(&e))
         };
+        memory::check(ground(self.game()), repeat.nodes(), 0).map_err(|e| text(&e))?;
         Ok(match self {
             MapData::S4(m) => MapData::S4(Box::new(wusel_formats::map::MapFile::parse(many(formats::read(m.data.clone()))?).map_err(|e| text(&e))?)),
             MapData::S3(m) => MapData::S3(Box::new(S3Map::parse(many(formats::read(m.bytes().to_vec()))?).map_err(|e| text(&e))?)),
@@ -319,17 +341,34 @@ pub struct Cost {
 impl Setup {
     /// With everybody who plays now, once they have towns.
     pub fn cost(&self) -> Cost {
-        let nodes = u64::from(self.repeat.size.0) * u64::from(self.repeat.size.1) * self.repeat.copies() as u64;
         let players = self.players().len() as u64;
-        // bytes for each node; for a million nodes and for each player: thousandths of a core
-        let (bytes, land, player) = match self.map.game {
-            GameId::S1 | GameId::S2 => (200, 20, 8),
-            GameId::Wl => (200, 20, 8),
-            GameId::S3 => (120, 20, 10),
-            GameId::S4 => (120, 20, 10),
+        // for a million nodes and for each player: thousandths of a core
+        let (land, player) = match self.map.game {
+            GameId::S1 | GameId::S2 => (20, 8),
+            GameId::Wl => (20, 8),
+            GameId::S3 => (20, 10),
+            GameId::S4 => (20, 10),
         };
-        let load = (nodes * land / 1_000_000 + players * player) / 10;
-        Cost { memory: (nodes * bytes >> 20).min(u32::MAX.into()) as u32 + 300, load: load.min(u32::MAX.into()) as u32 }
+        let load = (self.repeat.nodes() * land / 1_000_000 + players * player) / 10;
+        Cost { memory: self.memory_for(&self.repeat), load: load.min(u32::MAX.into()) as u32 }
+    }
+
+    /// What the match would take of memory if the map was repeated like this, in MB.
+    pub fn memory_for(&self, repeat: &Repeat) -> u32 {
+        memory::of_match(ground(self.map.game), repeat.nodes(), self.players().len() as u64)
+    }
+
+    /// The machine that has the least memory, if it is too little for a map repeated like this. A
+    /// map as it is never is refused.
+    pub fn too_large(&self, repeat: &Repeat) -> Option<Problem> {
+        let least = self.machines.iter().filter(|m| m.memory > 0).min_by_key(|m| m.memory)?;
+        let need = self.memory_for(repeat);
+        (!repeat.is_once() && need > least.memory).then(|| Problem::Memory { machine: least.number, need, have: least.memory })
+    }
+
+    /// Whether there are coordinates and memory for it.
+    pub fn can_be_repeated(&self, repeat: &Repeat) -> bool {
+        repeat.sides().is_some() && self.too_large(repeat).is_none()
     }
 
     /// Notes what the map itself has, for [`Setup::set_repeat`]. Belongs to
@@ -362,10 +401,12 @@ impl Setup {
     /// Host: the map so many times side by side and below each other. The
     /// places of the first copy keep their people, those of the others follow
     /// with the next numbers; whoever has none any more watches or gets
-    /// another one. False if there are no coordinates for a land that large.
+    /// another one. False if there are no coordinates for a land that large, or if a machine has
+    /// too little memory for it (then it still can be made smaller).
     pub fn set_repeat(&mut self, across: u16, down: u16, mirrored: bool) -> bool {
         let new = Repeat { across: across.max(1), down: down.max(1), mirrored: mirrored && Repeat::can_mirror(self.map.game), ..self.repeat.clone() };
-        if !self.can_repeat() || new.sides().is_none() || new == self.repeat {
+        let fits = new.sides().is_some() && (new.copies() <= self.repeat.copies() || self.too_large(&new).is_none());
+        if !self.can_repeat() || !fits || new == self.repeat {
             return false;
         }
         let whole = self.places.len() == self.repeat.room(self.map.game, self.repeat.copies());
@@ -524,6 +565,7 @@ mod tests {
 
     fn setup(places: usize) -> Setup {
         let mut s = Setup::new(Map { game: GameId::S4, name: "Isle".into(), checksum: 0 }, vec![None; places], "Host", vec![GameId::S4]);
+        s.machines[0].memory = 0;
         s.places.iter_mut().enumerate().for_each(|(i, p)| p.team = i as u8 % 2 + 1);
         let of_map = s.places.iter().map(|p| OfMap { tribe: None, team: p.team, closed: false }).collect();
         s.repeat = Repeat { size: (256, 256), places: of_map, ..Repeat::default() };
@@ -588,6 +630,31 @@ mod tests {
         }
         assert_eq!((s.repeat.across, s.repeat.down, s.places.len()), (2, 1, 4));
         assert_eq!(s.players(), [1, 2, 3]);
+    }
+
+    /// The machine with the least memory says how large the land gets.
+    #[test]
+    fn as_much_as_everybody_has_memory_for() {
+        let mut s = setup(4);
+        s.machines[0].memory = 16_000;
+        assert_eq!(join(&mut s, 0), Some(1));
+        let once = s.memory_for(&s.repeat);
+        assert!(s.set_repeat(6, 6, false) && s.problems().is_empty());
+        // somebody comes whose device has room for a few copies only
+        s.add_machine(1, "Phone");
+        s.apply(1, Wish::Memory { mb: once + 100 });
+        let need = s.memory_for(&s.repeat);
+        assert_eq!(s.problems(), [Problem::Files { machine: 1, game: GameId::S4 }, Problem::Memory { machine: 1, need, have: once + 100 }]);
+        // no larger, but smaller
+        assert!(!s.set_repeat(6, 7, false));
+        assert!(s.set_repeat(5, 6, false));
+        assert!(s.set_repeat(1, 1, false) && s.too_large(&s.repeat).is_none());
+        // the map as it is may be more than it has: that is only a hint
+        s.apply(1, Wish::Memory { mb: 100 });
+        assert!(s.too_large(&s.repeat).is_none());
+        assert!(!s.set_repeat(2, 1, false));
+        s.remove_machine(1);
+        assert!(s.set_repeat(2, 1, false));
     }
 
     /// There are only so many numbers for players: always whole copies.

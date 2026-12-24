@@ -287,6 +287,7 @@ map-tiles-mirrored-help = 每隔一份是镜像。
 map-enlarge = 重复 { $n } 份：{ $size }
 map-enlarge-help = 把整张地图反复铺在更大的土地上，每份都有自己的玩家。脚本和文字会被省略。可以撤销。
 map-enlarge-not = 地图不能这么大
+map-enlarge-memory = 更大的地图 { $n }：约需 { $need } GB 内存，本设备可提供 { $have } GB
 map-why-unequal = 地图无法分成这么多相等的部分。
 
 # Questions

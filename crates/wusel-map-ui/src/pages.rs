@@ -19,8 +19,7 @@ use wusel_map::{
     fair::Good,
     formats::{Loss, Lost},
     grid::{Symmetry, WhyNot},
-    repeat, whole,
-    names,
+    memory, names, repeat, whole,
 };
 use wusel_mapgen::sketch::{Close, Paint, Wrong};
 use wusel_ui::{
@@ -799,11 +798,16 @@ impl Desk {
         let (w, h) = self.ed.doc().size();
         let large = w.checked_mul(t.across).zip(h.checked_mul(t.down)).filter(|(w, h)| *w <= MAX_SIDE && *h <= MAX_SIDE);
         let e = self.line_to_press("enlarge", Do::Enlarge);
-        let name = match large {
-            Some(s) => self.words.fill("map-enlarge", &[("n", &times), ("size", &size(s))]),
-            None => self.words.say("map-enlarge-not"),
+        let room = large.map(|(w, h)| memory::check(game, u64::from(w) * u64::from(h), 0));
+        let name = match (large, &room) {
+            (_, Some(Err(wusel_map::Error::Memory { need, have }))) => {
+                let (need, have) = (memory::gigabytes(*need), memory::gigabytes(*have));
+                self.words.fill("map-enlarge-memory", &[("n", &times), ("need", &need), ("have", &have)])
+            }
+            (Some(s), _) => self.words.fill("map-enlarge", &[("n", &times), ("size", &size(s))]),
+            (None, _) => self.words.say("map-enlarge-not"),
         };
-        lines.push(Entry { off: large.is_none() || !several, ..named(e, name) });
+        lines.push(Entry { off: !matches!(room, Some(Ok(()))) || !several, ..named(e, name) });
         p.with("rules", Body::Options(lines.into()))
     }
 

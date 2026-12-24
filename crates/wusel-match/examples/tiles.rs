@@ -47,7 +47,11 @@ fn main() -> Result<(), String> {
     let path = Path::new(path);
     let map = MapData::open(game, path)?;
     let mut s = Setup::for_map(&map, path.file_stem().and_then(|n| n.to_str()).unwrap_or("?"), "Host", files::installed())?;
-    s.set_repeat(side(across)?, side(down)?, mirrored);
+    let once = across == "1" && down == "1";
+    if !s.set_repeat(side(across)?, side(down)?, mirrored) && !once {
+        let large = wusel_match::repeat::Repeat { across: side(across)?, down: side(down)?, ..s.repeat.clone() };
+        return Err(format!("not that often here: {:?}, {} MB", s.too_large(&large), s.memory_for(&large)));
+    }
     for p in s.places.iter_mut().filter(|p| !p.closed) {
         let tribe = p.tribe.filter(|_| p.fixed).unwrap_or(Tribe { game, number: game.tribes()[0] });
         (p.tribe, p.computer) = (Some(tribe), ai::stand_in(tribe));
@@ -56,13 +60,14 @@ fn main() -> Result<(), String> {
     let empty = memory().0;
     let clock = Instant::now();
     let large = map.repeated(&s.repeat)?;
-    let made = clock.elapsed();
+    let (made, land, most) = (clock.elapsed(), memory().0.saturating_sub(empty), memory().1.saturating_sub(empty));
     let mut m = s.begin(&large, Some(path), &book, 1)?;
     let (w, h) = large.sides();
     println!(
-        "{}: {w} × {h}, {} players; land {} ms, begun after {} ms, {} MB for the match",
+        "{}: {w} × {h}, {} players; land {} ms, {land} MB and at most {most} MB for it; begun after {} ms, {} MB with the match",
         s.title(), s.players().len(), made.as_millis(), clock.elapsed().as_millis(), memory().0.saturating_sub(empty)
     );
+    drop(large);
     let mut crew = Crew::default();
     let each = 1000 * 60 / m.tick_ms().max(1);
     let clock = Instant::now();

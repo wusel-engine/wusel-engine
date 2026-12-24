@@ -109,6 +109,8 @@ pub struct Machine {
     pub name: String,
     /// The games whose files it has.
     pub games: Vec<GameId>,
+    /// What it can give to a match, in MB; 0: not known.
+    pub memory: u32,
 }
 
 /// How somebody plays (shown next to the name).
@@ -308,6 +310,8 @@ pub enum Wish {
     /// This tribe with the pictures of another one ([`crate::guise`]). [`Wish::Tribe`] is the
     /// tribe as it is.
     Guise { local: u8, tribe: Option<Tribe>, guise: Option<Tribe> },
+    /// What the machine can give to a match, in MB; 0: it does not know.
+    Memory { mb: u32 },
 }
 
 /// Why the match cannot start.
@@ -321,6 +325,8 @@ pub enum Problem {
     Screens { machine: u32 },
     /// Somebody is not ready.
     Waiting { machine: u32, local: u8 },
+    /// The repeated map is more than this machine can bear. Both in MB.
+    Memory { machine: u32, need: u32, have: u32 },
 }
 
 /// The colour of a place as long as nobody chooses another: the game's own order.
@@ -345,7 +351,7 @@ impl Setup {
     /// A setup for `map` with a place for each start position (its tribe if
     /// the map decides about that), and the host's machine.
     pub fn new(map: Map, places: Vec<Option<Tribe>>, host: &str, games: Vec<GameId>) -> Setup {
-        let mut s = Setup { machines: vec![Machine { number: 0, name: name(host), games }], goods: 2, ..Default::default() };
+        let mut s = Setup { machines: vec![Machine { number: 0, name: name(host), games, memory: wusel_map::memory::here() }], goods: 2, ..Default::default() };
         s.set_map(map, places);
         s
     }
@@ -670,7 +676,7 @@ impl Setup {
     /// A machine arrives. Its people follow with [`Wish::Join`].
     pub fn add_machine(&mut self, number: u32, machine: &str) {
         if !self.machines.iter().any(|m| m.number == number) {
-            self.machines.push(Machine { number, name: name(machine), games: Vec::new() });
+            self.machines.push(Machine { number, name: name(machine), games: Vec::new(), memory: 0 });
         }
     }
 
@@ -771,6 +777,11 @@ impl Setup {
                 games.dedup();
                 if let Some(m) = self.machines.iter_mut().find(|m| m.number == machine) {
                     m.games = games;
+                }
+            }
+            Wish::Memory { mb } => {
+                if let Some(m) = self.machines.iter_mut().find(|m| m.number == machine) {
+                    m.memory = mb;
                 }
             }
         }
@@ -1001,6 +1012,7 @@ impl Setup {
         for m in &self.machines {
             v.extend(games.iter().filter(|g| !m.games.contains(g)).map(|&game| Problem::Files { machine: m.number, game }));
         }
+        v.extend(self.too_large(&self.repeat));
         for m in &self.machines {
             let game = |n: u8| self.place(n).and_then(|p| p.tribe).map_or(self.map.game, |t| t.game);
             let mut screens = self.people.iter().filter(|p| p.machine == m.number).filter_map(|p| p.place).map(game);
