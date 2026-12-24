@@ -28,7 +28,7 @@ pub fn data_candidates() -> Vec<PathBuf> {
 }
 
 /// Folders that may hold any of the games, or one folder for each.
-fn games_folders() -> Vec<PathBuf> {
+pub fn games_folders() -> Vec<PathBuf> {
     let shared = storage();
     let mut v: Vec<PathBuf> = std::env::var_os("WUSEL_EXTERNAL").map(PathBuf::from).into_iter().collect();
     v.extend(["WuselEngine", "Wusel Engine", "Download/WuselEngine"].map(|d| shared.join(d)));

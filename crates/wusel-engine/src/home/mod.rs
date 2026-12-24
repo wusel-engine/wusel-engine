@@ -182,6 +182,8 @@ pub struct Home {
     arriving: bool,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
+    /// The games are searched for again.
+    searching: Option<folders::Search>,
     /// The window is there, with sound and devices.
     awake: bool,
     places: Option<places::Places>,
@@ -404,6 +406,7 @@ impl Home {
             shown: None,
             arriving: false,
             asked: folders::left_open(),
+            searching: None,
             awake: false,
             places: places::Places::wanted(),
         };
@@ -706,6 +709,7 @@ impl Home {
         }
         self.ask_again();
         self.look_folder();
+        self.look_games();
         self.look_account();
         self.look_editor();
         if let Some(b) = &mut self.browser {
