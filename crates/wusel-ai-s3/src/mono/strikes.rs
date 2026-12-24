@@ -157,7 +157,10 @@ impl Mind {
         // they have won, or nobody is left
         let Some(group) = group.filter(|_| !members.is_empty()) else { return false };
         let range = self.character.strikes.range;
-        let is_too_strong = group.is_armed() && !group.invades && !are_all_in(group, beatable);
+        let is_too_strong = group.is_armed()
+            && !group.invades
+            && (!are_all_in(group, beatable)
+                || super::tried(8192) && !f.s.v.sees_all() && is_at_home(f, group));
         if is_too_strong || f.to_tower(group.center) > range + range / 2 {
             // whoever fights goes on with it
             let refuge = f.refuge(center_of(&members), group.center);
@@ -321,6 +324,11 @@ impl Mind {
         if targets.iter().any(|g| g.is_armed()) {
             let beatable = self.beatable(f);
             targets.retain(|g| !g.is_armed() || are_all_in(g, &beatable));
+        }
+        // Whoever does not see everything meets there many more than those at the border, and arrows.
+        // That is a matter for a whole army.
+        if super::tried(8192) && !f.s.v.sees_all() {
+            targets.retain(|g| !g.is_armed() || !is_at_home(f, g));
         }
         // on their own land all of them come to help
         if targets.iter().any(|g| is_at_home(f, g)) {
