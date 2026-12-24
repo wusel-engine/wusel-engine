@@ -16,6 +16,9 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 /// Whoever makes a folder of this name beside the program keeps everything there.
 pub const PORTABLE: &str = "portable";
 
+/// Written beside a program that was installed (`wusel-setup`).
+pub const INSTALLED: &str = "installed.json";
+
 /// What a launcher may have to say about it, before anybody asks for [`folder`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Rule {
@@ -178,10 +181,35 @@ pub fn lock(path: &Path) -> Lock {
 
 // ---- games beside the program ----
 
-/// Where games lie that somebody has put beside the program: these folders
-/// themselves, or folders directly in them.
+/// Where games lie that somebody has put beside the program, and our own copies
+/// ([`copies`]): these folders themselves, or folders directly in them.
 pub fn near() -> Vec<PathBuf> {
-    program_folder().map(|p| near_to(&p)).unwrap_or_default()
+    let mut all = program_folder().map(|p| near_to(&p)).unwrap_or_default();
+    for own in [copies(), usual_copies()] {
+        if !all.contains(&own) && own.is_dir() {
+            all.push(own);
+        }
+    }
+    all
+}
+
+/// Where copies of the games go if somebody wants them: beside a program that has a place of its
+/// own, else to our other data.
+pub fn copies() -> PathBuf {
+    let settled = |p: &PathBuf| variable("WUSEL_HOME").is_none() && (p.join(PORTABLE) == folder() || p.join(INSTALLED).is_file()) && can_write(p).is_ok();
+    program_folder().filter(settled).unwrap_or_else(|| large(folder())).join("games")
+}
+
+/// The same for a program without one, whatever [`folder`] is now.
+pub fn usual_copies() -> PathBuf {
+    large(usual()).join("games")
+}
+
+/// Windows may carry the usual folder from one computer to the next: that is nothing for
+/// gigabytes.
+fn large(all: PathBuf) -> PathBuf {
+    let local = variable("LOCALAPPDATA").filter(|_| cfg!(windows) && all == usual());
+    local.map_or(all, |l| l.join("wusel-engine"))
 }
 
 fn near_to(program: &Path) -> Vec<PathBuf> {

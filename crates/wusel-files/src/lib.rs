@@ -4,6 +4,8 @@
 //! everything that is written more than once: settings, progress, savegames,
 //! caches.
 
+pub mod carry;
+
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};

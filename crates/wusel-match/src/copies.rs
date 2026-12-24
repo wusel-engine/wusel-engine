@@ -104,6 +104,48 @@ fn lacks(game: GameId, folder: &Path) -> Vec<&'static str> {
     whole.iter().filter(|(_, places)| places.iter().all(|p| at(folder, p).is_none())).map(|w| w.0).collect()
 }
 
+/// What we read of each game, as names in its folder; `*` stands for anything at the beginning or
+/// the end. The rest is programs, films we cannot show, manuals and savegames of the original.
+fn read_of(game: GameId) -> &'static [&'static str] {
+    match game {
+        GameId::S1 => &["*.PA", "loca", "snd", "save"],
+        // (the last three: the CD with its music, as GOG has it)
+        GameId::S2 => &["DATA", "GFX", "LOCA", "WORLDS", "*.gog", "*.ins", "*.cue"],
+        GameId::S3 => &["GFX", "Map", "SND", "Theme", "DATA*.DAT", "S3/MIS_M", "S3MCD/MAP", "S3QOTA/MIS_M"],
+        GameId::S4 => &[
+            "Config", "GameData", "Gfx", "Map", "Menu", "Script", "Snd", "Txt", "Video", "VideoEN", "VideoFR", "game.lib", "gfx.lib",
+            "S4_Main.exe", "GfxEngine.dll", "Exe/S4_Main.exe", "Exe/GfxEngine.dll",
+        ],
+        GameId::Wl => &["*"],
+    }
+}
+
+/// By these one knows which edition it is.
+const MARKS: [&str; 3] = ["goggame-*.info", "uplay_install.manifest", "uplay_install.state"];
+
+/// The files and folders in this copy of a game that we read, as they are written there.
+pub fn needed(game: GameId, folder: &Path) -> Vec<PathBuf> {
+    let names: Vec<String> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    let mut out = Vec::new();
+    for wanted in read_of(game).iter().chain(&MARKS) {
+        if wanted.contains('/') {
+            out.extend(at(folder, wanted).and_then(|p| Some(p.strip_prefix(folder).ok()?.to_path_buf())));
+        } else {
+            // (where `DATA` and `data` are two folders, both may have something)
+            out.extend(names.iter().filter(|n| fits(n, wanted)).map(PathBuf::from));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn fits(name: &str, wanted: &str) -> bool {
+    let (name, wanted) = (name.to_lowercase(), wanted.to_lowercase());
+    let Some((first, last)) = wanted.split_once('*') else { return name == wanted };
+    name.len() >= first.len() + last.len() && name.starts_with(first) && name.ends_with(last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +173,14 @@ mod tests {
         let gog = of(GameId::S2, "gog");
         assert_eq!(gog.edition, Edition::Gog);
         assert!(gog.lacks.contains(&"DATA/MISSIONS") && !gog.lacks.contains(&"WORLDS"));
+        let read = |game, f: &str| needed(game, &dir.join(f)).iter().map(|p| p.display().to_string().replace('\\', "/")).collect::<Vec<_>>();
+        assert_eq!(read(GameId::S4, "he"), ["GameData", "Gfx", "Map", "S4_Main.exe", "Snd", "txt", "uplay_install.state"]);
+        assert_eq!(read(GameId::S4, "gold"), ["Exe/S4_Main.exe", "Gfx", "Map", "Snd", "game.lib"]);
+        if cfg!(target_os = "linux") {
+            // (written in two ways: Windows has one folder of it)
+            assert_eq!(read(GameId::S2, "gog"), ["DATA", "WORLDS", "data", "goggame-1.info"]);
+        }
+        assert!(fits("SETTLERS2.gog", "*.GOG") && fits("data_en.dat", "DATA*.DAT") && !fits("data.txt", "DATA*.DAT") && !fits("Map2", "Map"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

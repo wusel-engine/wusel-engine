@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use wusel_files::carry::{Plan, Watch};
 use wusel_formats::home;
 use wusel_setup::{Installed, Trouble, Wish, in_folder, install, installed, remove};
 
@@ -90,6 +91,28 @@ fn there_and_gone_again() {
     install(&wish, "0.5.2", &|_| {}).unwrap();
     remove(&installed().unwrap(), &anna, true).unwrap();
     assert!(anna.is_dir());
+
+    // copies of games are ours: they stay with the savegames and go with everything. What
+    // somebody has put beside them does not.
+    let original = anna.join("GOG Games/Siedler");
+    put(original.join("Gfx/1.gfx"));
+    let plan = Plan::new(&original, &["Gfx".into()]);
+    for (copies, all_of_it) in [(folder.join("games"), false), (folder.join("games"), true), (data.join("games"), true)] {
+        install(&wish, "0.5.2", &|_| {}).unwrap();
+        let copy = copies.join("The Settlers IV");
+        if !copy.exists() {
+            plan.carry(&copies, "IV", &copy, &Watch::default()).unwrap();
+        }
+        put(copies.join("unfinished/III/a"));
+        put(copies.join("mine/map.map"));
+        remove(&installed().unwrap(), &data, all_of_it).unwrap();
+        assert_eq!(copy.exists(), !all_of_it, "{}", copy.display());
+        assert!(!copies.join("unfinished").exists() && copies.join("mine/map.map").is_file());
+        assert_eq!(data.join("settings.cfg").exists(), !all_of_it);
+    }
+    fs::remove_dir_all(data.join("games")).unwrap();
+    assert!(original.join("Gfx/1.gfx").is_file());
+
     install(&wish, "0.5.2", &|_| {}).unwrap();
     remove(&installed().unwrap(), &data, true).unwrap();
     assert!(!data.exists());

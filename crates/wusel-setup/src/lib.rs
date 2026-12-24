@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use wusel_files::carry;
 use wusel_formats::home::{self, Lock};
 
 /// The name of the folder, wherever it goes.
@@ -30,7 +31,7 @@ pub const PROGRAM: &str = if cfg!(windows) { "wusel-engine.exe" } else { "wusel-
 /// What the installed program is started with to remove itself.
 pub const REMOVE: &str = "--uninstall";
 
-const MARK: &str = "installed.json";
+const MARK: &str = home::INSTALLED;
 
 /// What lies beside the program, as in the packages of a release.
 const PAPERS: [(&str, &str); 4] = [
@@ -227,6 +228,12 @@ pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble
         }
     }
     aside::sweep(&there.folder);
+    for copies in [there.folder.join("games"), home::usual_copies()] {
+        _ = carry::clear(&copies);
+        for (copy, _) in carry::all(&copies).iter().filter(|_| all) {
+            _ = carry::remove(&copies, copy);
+        }
+    }
     // (only if it is empty: what else is there is the player's)
     _ = std::fs::remove_dir(&there.folder);
     if all { remove_all(data)? } else { tidy(data) }
@@ -244,11 +251,16 @@ fn is_running(there: &Installed, data: &Path) -> bool {
     (1..=9).any(taken) || busy()
 }
 
-/// Everything of the player's. Only from the folder that has our name.
+/// Everything of the player's. Only from the folder that has our name, and no game that somebody
+/// has put there: our copies are gone already.
 fn remove_all(data: &Path) -> Result<(), Trouble> {
-    if data.is_dir() && data.file_name().is_some_and(|n| n == "wusel-engine") {
-        std::fs::remove_dir_all(data)?;
+    if data.file_name().is_none_or(|n| n != "wusel-engine") {
+        return Ok(());
     }
+    for path in std::fs::read_dir(data).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| !p.ends_with("games")) {
+        if path.is_dir() && !path.is_symlink() { std::fs::remove_dir_all(path)? } else { std::fs::remove_file(path)? }
+    }
+    _ = std::fs::remove_dir(data);
     Ok(())
 }
 
