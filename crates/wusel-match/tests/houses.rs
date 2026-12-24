@@ -18,7 +18,7 @@ use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
 use wusel_map::{formats, names};
 use wusel_match::houses::Rulers;
-use wusel_match::setup::{Device, MapData, Setup, Wish as Ask};
+use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish as Ask};
 use wusel_match::{GameId, Match, Rulebook, files};
 use wusel_s3::kinds::BuildingKind;
 
@@ -116,6 +116,14 @@ impl Bench {
             let who = n - 1;
             s.apply(0, Ask::Join { local: who, name: format!("Player {n}"), device: Device::Mouse });
             s.apply(0, Ask::Sit { local: who, place: Some(n) });
+            let named = &doc.info().players[usize::from(who)].tribe;
+            let number = names::tribe_number(self.game, named).unwrap() as u8;
+            let tribe = Tribe { game: id, number };
+            if s.places[usize::from(who)].fixed {
+                assert_eq!(s.places[usize::from(who)].tribe, Some(tribe), "{name}");
+            } else {
+                s.apply(0, Ask::Tribe { local: who, tribe: Some(tribe) });
+            }
         }
         s.begin(&map, Some(&path), &self.book, 5).unwrap()
     }
@@ -276,6 +284,10 @@ fn same_answers(game: Game, tribe: &str) {
     for id in 0..200u16 {
         let name = names::thing(game, ThingKind::Building, id);
         let Some(plan) = b.rulers.plan(game, tribe, &name) else { continue };
+        // (another tribe's number for the same building)
+        if houses::builder(&name).is_some_and(|of| of != tribe) {
+            continue;
+        }
         // every few points, others for every building
         for i in (usize::from(id * 7)..grid.len()).step_by(37) {
             let (x, y) = grid.xy(i);

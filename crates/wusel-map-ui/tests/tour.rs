@@ -86,7 +86,7 @@ fn land(game: Game) -> Document {
     let middle = grid.index(SIDE / 2, SIDE / 2).unwrap();
     let there = |a: i32, b: i32, r: i32| grid.around(grid.at(grid.hex(middle) + hex(a, b)).unwrap(), r);
     if game.has_rings() {
-        for (key, cells) in [("grass", there(0, 0, 54)), ("rock", there(26, 0, 11)), ("water", there(-26, 0, 9))] {
+        for (key, cells) in [("grass", there(0, 0, 54)), ("rock", there(26, 0, 11)), ("water_1", there(-26, 0, 9))] {
             e.fill(&Tool::Ground { mix: vec![(terrain(game, key), 1)], grow: Grow::Auto }, &cells, 100, 1).unwrap();
         }
     } else {
@@ -203,7 +203,13 @@ impl Tour {
     /// Takes the thing with this number from the page with all of them.
     fn take(&mut self, n: usize) {
         self.p.click(id("more"));
-        self.p.click(id(&format!("more:{n}")));
+        let row = format!("more:{n}");
+        if !self.p.has(&row) {
+            // farther down in a long list
+            self.p.desk.interface().focus(0, id("all"), n);
+            self.p.wait(0.4);
+        }
+        self.p.click(id(&row));
         self.p.wait(0.2);
         if self.p.has("search") {
             self.p.key(Key::Escape);
@@ -381,7 +387,7 @@ impl Tour {
             self.does(&format!("start of player {}, moved", n + 1), |t| t.p.drag(MouseButton::Left, at, to), move |a, b| b.info.players[n].start != a.info.players[n].start && b.info.players[n].start.is_some());
             self.does(&format!("start of player {}, away", n + 1), |t| t.against(at, at), move |_, b| b.info.players[n].start.is_none());
         }
-        self.does("one more player", |t| t.p.click(id("add-player")), |a, b| b.info.players.len() == a.info.players.len() + 1);
+        self.does("one more player", |t| t.p.click(id("kind:2")), |a, b| b.info.players.len() == a.info.players.len() + 1);
         // chosen without a tool
         self.kit("select");
         let at = self.at(12, 10);

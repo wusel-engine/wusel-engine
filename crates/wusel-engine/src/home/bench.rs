@@ -124,14 +124,19 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
             }
         };
         for n in 0..=u8::MAX {
-            add(ThingKind::Building, n, types::building(n).map(|b| format!("building:{}", b.name())));
+            let building = match n {
+                _ if types::MACHINE_HALLS.contains(&n) => Some("MACHINE_HALL"),
+                types::POWDER_WORKS => Some("POWDER_MAKER"),
+                _ => types::building(n).map(|b| b.name()),
+            };
+            add(ThingKind::Building, n, building.map(|b| format!("building:{b}")));
             add(ThingKind::Settler, n, types::settler(n).map(|s| format!("unit:{}", s.name())));
             add(ThingKind::Goods, n, types::good(n).map(|g| format!("good:{}", g.name())));
         }
     }
-    // (buildings that the files have once for every side of the shore)
-    for name in ["s4:port", "s4:shipyard"] {
-        if let Some(title) = houses::turned(name).iter().find_map(|n| out.get(n)).cloned() {
+    // (buildings that the maps have once for every side of the shore, or for every tribe)
+    for (name, all) in houses::FAMILIES {
+        if let Some(title) = all.iter().find_map(|n| out.get(*n)).cloned() {
             out.entry(name.into()).or_insert(title);
         }
     }

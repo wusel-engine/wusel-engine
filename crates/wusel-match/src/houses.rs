@@ -14,7 +14,7 @@ use wusel_game::world::{flag, ground};
 use wusel_game::{folk, grid::Pos as S4Pos};
 use wusel_map::doc::{Document, Game, ThingKind};
 use wusel_map::grid::{Hex, hex};
-use wusel_map::houses::{Houses, Obstacle, Plan, Wish, piece, tribes};
+use wusel_map::houses::{self, Houses, Obstacle, Plan, Wish, piece, tribes};
 use wusel_map::{formats, names};
 use wusel_s3::kinds::{BuildingKind, People, SoldierClass};
 use wusel_s3::{data, geo, load, state::State};
@@ -196,7 +196,15 @@ impl Houses for Rulers {
             // without the rules people have to know themselves
             return Ok(());
         }
-        tribes(doc, w.owner).into_iter().try_for_each(|t| self.ask(doc, state, w, t))
+        let all = tribes(doc, w.owner);
+        // a tribe with a number of its own for the building gets that one
+        if let [one] = all[..]
+            && houses::BUILDERS.contains(&one)
+            && houses::builder(w.name).is_some_and(|b| b != one)
+        {
+            return Err(Obstacle::Tribe);
+        }
+        all.into_iter().try_for_each(|t| self.ask(doc, state, w, t))
     }
 }
 
@@ -259,11 +267,11 @@ fn why_s4(g: &S4, player: u8, number: u16, at: S4Pos, plan: &Plan) -> Obstacle {
     } else if cells.iter().any(|&i| !folk::builds_on(tribe, w.ground[i] >> 4)) {
         return Obstacle::Ground;
     }
-    if cells.iter().any(|&i| w.flags[i] & flag::PLACEMENT != 0) {
-        return Obstacle::Taken;
-    }
     if cells.iter().any(|&i| w.owner[i] != player && w.owner[i] != 0) {
         return Obstacle::Foreign;
+    }
+    if cells.iter().any(|&i| w.flags[i] & flag::PLACEMENT != 0) {
+        return Obstacle::Taken;
     }
     if cells.iter().any(|&i| w.owner[i] != player) {
         return Obstacle::Nobody;
@@ -304,13 +312,13 @@ fn ask_s3(s: &State, player: u8, people: People, number: u16, at: (i32, i32)) ->
     if !area().all(fits) {
         return Err(if b.mine { Obstacle::Mountain } else { Obstacle::Ground });
     }
-    if area().any(|(_, p)| r.g.is_protected(p) || r.g.is_blocked(p) || r.stacks_at(p).next().is_some()) {
-        return Err(Obstacle::Taken);
-    }
     let owner = |p: geo::Pos| r.partition(r.partition_at(p)).and_then(|home| home.player);
     let owners: Vec<Option<u8>> = area().map(|(_, p)| owner(p)).collect();
     if owners.iter().any(|o| o.is_some_and(|o| o != player)) {
         return Err(Obstacle::Foreign);
+    }
+    if area().any(|(_, p)| r.g.is_protected(p) || r.g.is_blocked(p) || r.stacks_at(p).next().is_some()) {
+        return Err(Obstacle::Taken);
     }
     if !kind.is_military() && owners.iter().any(|o| o.is_none()) {
         return Err(Obstacle::Nobody);

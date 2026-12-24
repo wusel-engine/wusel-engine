@@ -237,7 +237,10 @@ impl Person {
     }
 
     pub fn place_of(&mut self, what: impl Into<Id>) -> Option<Rect> {
-        self.desk.interface().rect(what.into())
+        let what = what.into();
+        let ui = self.desk.interface();
+        // (the rows of a long list have their names only there)
+        ui.rect(what).or_else(|| ui.places().into_iter().find(|p| p.0 == what).map(|p| p.1))
     }
 
     /// Clicks on something of the interface; first moves the list it is in, if need be.

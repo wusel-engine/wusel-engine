@@ -13,6 +13,9 @@ use wusel_formats_wl::Files;
 use wusel_formats_wl::map::{self, Deposit, Immovable, Map};
 use wusel_formats_wl::save::{MapFiles, WRITTEN, zip};
 
+/// No map of the game has more.
+const MOST_PLAYERS: usize = 16;
+
 /// Its editor makes maps of these sizes only.
 const SIDES: std::ops::RangeInclusive<u16> = 64..=512;
 /// Where a map lies in the files.
@@ -266,7 +269,7 @@ fn map(doc: &Document, old: &MapFiles) -> Map {
     out.info.hint = text(info, TextKind::Tips);
     (out.info.width, out.info.height) = (w, h);
     let own = |name: &str| name.split_once(':').filter(|n| n.0 == Game::Widelands.prefix()).map(|n| n.1.to_owned());
-    let most = info.players.len().min(MAX_PLAYERS);
+    let most = info.players.len().min(MOST_PLAYERS);
     let old_players = std::mem::take(&mut out.info.players);
     out.info.players = (0..most)
         .map(|n| {
@@ -373,7 +376,7 @@ pub(super) fn losses(doc: &Document, out: &mut Losses) {
         // (it is read all the same)
         out.many(Lost::Size(w, h), 1);
     }
-    out.many(Lost::Players(MAX_PLAYERS), info.players.len().saturating_sub(MAX_PLAYERS));
+    out.many(Lost::Players(MOST_PLAYERS), info.players.len().saturating_sub(MOST_PLAYERS));
     let other = info.texts.iter().filter(|t| {
         let first = info.texts.iter().find(|o| o.kind == t.kind && o.language == "*");
         first.is_some_and(|f| f.language != t.language)

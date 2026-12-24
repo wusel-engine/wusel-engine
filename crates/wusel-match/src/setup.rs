@@ -474,12 +474,14 @@ impl Setup {
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
                 let info = m.info().map_err(|e| e.to_string())?;
-                let mission = info.single_player;
-                let people = |p: &wusel_formats_s3::map::Player| {
+                // hardly a building has the same ground plan with two peoples: a town stands
+                // only with those it was drawn for
+                let towns: Vec<u8> = m.buildings().map_err(|e| e.to_string())?.iter().map(|b| b.player).collect();
+                let people = |(n, p): (u8, &wusel_formats_s3::map::Player)| {
                     let number = s3_number(p)?;
-                    mission.then_some(Tribe { game: GameId::S3, number })
+                    (info.single_player || towns.contains(&n)).then_some(Tribe { game: GameId::S3, number })
                 };
-                let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
+                let mut s = Setup::new(about, (0..).zip(&players).map(people).collect(), host, games);
                 s.goods = match info.start_goods {
                     StartGoods::Low => 1,
                     StartGoods::Medium => 2,

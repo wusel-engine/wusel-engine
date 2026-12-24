@@ -105,24 +105,42 @@ pub fn soldiers(game: Game) -> Vec<(String, bool)> {
     }
 }
 
-/// Settlers IV has these once for every direction of the water; people ask for a port.
-const TURNED: [(&str, &[&str]); 2] = [
-    ("s4:port", &["porta", "portb", "portc", "portd", "porte", "portf", "portg", "porth"]),
-    ("s4:shipyard", &["shipyarda", "shipyardb", "shipyardc", "shipyardd", "shipyarde", "shipyardf", "shipyardg", "shipyardh"]),
+/// What people call by one name and the maps by several: Settlers IV has these once for every
+/// direction of the water, Settlers III once for every tribe that has them ([`BUILDERS`]).
+pub const FAMILIES: [(&str, &[&str]); 6] = [
+    ("s4:port", &["s4:porta", "s4:portb", "s4:portc", "s4:portd", "s4:porte", "s4:portf", "s4:portg", "s4:porth"]),
+    (
+        "s4:shipyard",
+        &["s4:shipyarda", "s4:shipyardb", "s4:shipyardc", "s4:shipyardd", "s4:shipyarde", "s4:shipyardf", "s4:shipyardg", "s4:shipyardh"],
+    ),
+    ("s3:temple", &["s3:temple_2", "s3:temple_1", "s3:temple_3", "s3:temple_4"]),
+    ("s3:big_temple", &["s3:big_temple_2", "s3:big_temple_1", "s3:big_temple_3", "s3:big_temple_4"]),
+    ("s3:machine_hall", &["s3:catapult_works", "s3:ballista_works", "s3:cannon_works", "s3:great_gong"]),
+    ("s3:sulfurmine", &["s3:sulfurmine", "s3:sulfurmine_2"]),
 ];
+
+/// Of those of Settlers III.
+pub const BUILDERS: [&str; 4] = ["s3:roman", "s3:egyptian", "s3:asian", "s3:amazon"];
 
 /// The names in the map for what people call by one name.
 pub fn turned(name: &str) -> Vec<String> {
-    match TURNED.iter().find(|t| t.0 == name) {
-        Some((_, all)) => all.iter().map(|n| format!("s4:{n}")).collect(),
+    match FAMILIES.iter().find(|t| t.0 == name) {
+        Some((_, all)) => all.iter().map(|n| n.to_string()).collect(),
         None => vec![name.into()],
     }
 }
 
 /// The other way round.
 pub fn family(name: &str) -> &str {
-    let bare = name.strip_prefix("s4:").unwrap_or("");
-    TURNED.iter().find(|t| t.1.contains(&bare)).map_or(name, |t| t.0)
+    FAMILIES.iter().find(|t| t.1.contains(&name)).map_or(name, |t| t.0)
+}
+
+/// The tribe whose number this is, if every tribe has another one for the same building.
+pub fn builder(name: &str) -> Option<&'static str> {
+    let (_, all) = FAMILIES.iter().find(|t| t.0.starts_with("s3:") && t.1.contains(&name))?;
+    let n = all.iter().position(|n| *n == name)?;
+    // (the first two do not dig for sulfur)
+    BUILDERS.get(n + BUILDERS.len() - all.len()).copied()
 }
 
 /// A square of the map with its corner at a place, for rules that only look nearby: the ground,
@@ -201,7 +219,7 @@ pub fn floor_of(doc: &Document, houses: &dyn Houses, t: &Thing) -> Vec<usize> {
 
 impl Editor {
     /// The name of the building that can stand there: of a port the one with the water on the
-    /// right side.
+    /// right side, of a temple that of the player's tribe.
     pub fn house_for(&self, houses: &dyn Houses, state: u64, wish: &Wish) -> Result<String, Obstacle> {
         if wish.owner == 0 {
             return Err(Obstacle::Nobody);
@@ -210,8 +228,8 @@ impl Editor {
         for name in turned(wish.name) {
             match houses.look(self.doc(), state, &Wish { name: &name, ..*wish }) {
                 Ok(()) => return Ok(name),
-                // a shore that lies the other way says the least
-                Err(e) if why == Obstacle::Tribe || e != Obstacle::Shore => why = e,
+                // a shore that lies the other way says little, and the number of another tribe nothing
+                Err(e) if why == Obstacle::Tribe || !matches!(e, Obstacle::Shore | Obstacle::Tribe) => why = e,
                 Err(_) => {}
             }
         }
@@ -414,7 +432,7 @@ pub fn troubles(doc: &Document, houses: &dyn Houses) -> Troubles {
             out.strange.push(n);
         }
         let floor = points(&grid, at, &plan.floor);
-        let shore = family(name) != name || ["s3:dockyard", "s3:harbor"].contains(&name);
+        let shore = ["s4:port", "s4:shipyard", "s3:dockyard", "s3:harbor"].contains(&family(name));
         let wet = !shore && floor.iter().any(|i| doc.is_water(*i));
         if wet || floor.iter().any(|i| floors.contains(i)) {
             out.misplaced.push(n);
@@ -458,5 +476,26 @@ impl Editor {
                 land.into_iter().filter(|i| !self.doc().is_water(*i)).collect::<Vec<_>>().into_iter().for_each(|i| self.set(Layer::Owner, i, t.owner.into()));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn families() {
+        for (name, all) in FAMILIES {
+            assert_eq!(turned(name), all);
+            for one in all {
+                assert_eq!(family(one), name);
+                let game = if name.starts_with("s4:") { Game::S4 } else { Game::S3 };
+                assert!(names::thing_number(game, ThingKind::Building, one).is_some(), "{one}");
+            }
+        }
+        assert_eq!((family("s4:bakery"), turned("s4:bakery")), ("s4:bakery", vec!["s4:bakery".to_string()]));
+        let of = ["s3:temple_1", "s3:big_temple_2", "s3:cannon_works", "s3:sulfurmine", "s3:sulfurmine_2", "s3:tower", "s4:porta"];
+        let whose = [Some("s3:egyptian"), Some("s3:roman"), Some("s3:asian"), Some("s3:asian"), Some("s3:amazon"), None, None];
+        assert_eq!(of.map(builder), whose);
     }
 }

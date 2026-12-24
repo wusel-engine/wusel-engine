@@ -300,7 +300,8 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
         let place = match format {
             Format::S4 => t.kind != ThingKind::Animal,
             Format::S2 => t.kind == ThingKind::Animal,
-            Format::S3 => !matches!(t.kind, ThingKind::Animal | ThingKind::Vehicle),
+            // (nobody has neither settlers nor buildings)
+            Format::S3 => t.kind == ThingKind::Goods || matches!(t.kind, ThingKind::Building | ThingKind::Settler) && t.owner > 0,
             // (things of a player are read as goods)
             Format::Widelands => matches!(t.kind, ThingKind::Animal | ThingKind::Goods),
             Format::Own => true,
@@ -311,6 +312,18 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
         };
         if !place || !is_known {
             out.add(Lost::Things(Game::of(name).unwrap_or(game), t.kind), Some((t.x, t.y)));
+        }
+        // who is inside
+        for (name, count) in &t.garrison {
+            let name = doc.names().get(*name);
+            let kept = match format {
+                Format::S4 => s4::is_soldier(name),
+                Format::S3 => s3::rank(name).is_some() && *count <= 15,
+                _ => true,
+            };
+            if !kept {
+                out.add(Lost::Things(Game::of(name).unwrap_or(game), ThingKind::Settler), Some((t.x, t.y)));
+            }
         }
     }
     // what lies in the ground
