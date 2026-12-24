@@ -370,10 +370,10 @@ impl Build<'_> {
         for p in rest.take(is_tabs) {
             let Body::Pick(k) = &p.body else { continue };
             let long = k.names.iter().any(|n| n.chars().count() > 4);
-            // (lower where there are many of them, if no name needs two lines)
-            let most = BLOCK.max(self.finger);
-            let least = if k.names.iter().any(|n| self.text_w(n) > 250.0) { most } else { most.min(self.finger.max(70.0)) };
-            let foot = if rest.0.iter().any(|p| matches!(&p.body, Body::Items(l) if only_buttons(l))) { most } else { 0.0 };
+            // (lower where there are many of them beside options, if no name needs two lines)
+            let (most, told) = (BLOCK.max(self.finger), self.page.told.is_some());
+            let least = if !told || k.names.iter().any(|n| self.text_w(n) > 250.0) { most } else { most.min(self.finger.max(70.0)) };
+            let foot = if told && rest.0.iter().any(|p| matches!(&p.body, Body::Items(l) if only_buttons(l))) { most } else { 0.0 };
             let each = (self.body_h(foot) / k.names.len().max(1) as f32 - 4.0).min(most);
             if self.w >= 1500.0 && long && !two && blocks.is_none() && each >= least {
                 blocks = Some(self.tab_blocks(k, each));
@@ -614,7 +614,10 @@ impl Build<'_> {
                 }
             }
         }
-        if let Some(p) = rest.slot("act") {
+        // (no row for them where help has a strip: the list is what matters)
+        if !(tiny && self.page.told.is_some())
+            && let Some(p) = rest.slot("act")
+        {
             if let Body::Items(l) = &p.body {
                 let first = l.items.first().map(|i| if tiny { Item { note: "".into(), ..i.clone() } } else { i.clone() });
                 foot.extend(first.map(|i| button(&i).wide()));

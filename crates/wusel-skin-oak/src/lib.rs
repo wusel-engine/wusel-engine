@@ -124,10 +124,11 @@ impl Skin for Oak {
     }
 
     fn ground(&self, room: &Room, high: f32) -> Option<Node> {
-        let posts = hall::Stand::of(room).below(high)?;
+        let posts = hall::Stand::of(room).below(high);
         // (the same land goes on)
-        let bare = self.seen.get() < 1.0;
-        Some(if bare { stack(vec![wares::full(life::LAND).bleed(), posts]).fill() } else { posts })
+        let land = (self.seen.get() < 1.0).then(|| wares::full(life::LAND).bleed());
+        let all: Vec<Node> = land.into_iter().chain(posts).collect();
+        (!all.is_empty()).then(|| stack(all).fill())
     }
 
     /// Whoever comes for the first time has no match yet: our own land.

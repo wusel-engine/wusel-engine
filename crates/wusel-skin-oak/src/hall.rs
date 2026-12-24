@@ -871,7 +871,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
                     if single && s.h < 440.0 {
-                        continue; // it is on the beam
+                        // it is on the beam, and several are behind a door
+                        if !self.on_top(l) {
+                            left.push(piece(door(p.slot, &p.body, (s.inner(s.w), s.t)), s.t, 0.0, 4));
+                        }
+                        continue;
                     }
                     let w = s.inner(if single { s.w } else { wr });
                     act = Some(if single { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
@@ -1148,12 +1152,17 @@ impl<'a> Maker<'a> {
         row(kids).gap(14.0)
     }
 
+    /// There is one button that the page is about; else none of them is more than the others.
+    fn on_top(&self, l: &Items) -> bool {
+        l.items.len() < 2 || l.items.iter().any(|i| i.rank == Rank::Main)
+    }
+
     /// On the smallest rooms the main button stands beside the title.
     fn corner(&self) -> Vec<Node> {
         if self.stand.h >= 440.0 {
             return Vec::new();
         }
-        let act = self.act().and_then(|a| a.1.items.first());
+        let act = self.act().filter(|a| self.on_top(a.1)).and_then(|a| a.1.items.first());
         act.map(|i| board(i, 320.0).width(Len::Units((wide(&i.name, 40.0) + 100.0).min(320.0)))).into_iter().collect()
     }
 
