@@ -10,7 +10,7 @@ use crate::text::{Align, TextRenderer};
 
 /// How a line of ours is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Look {
+pub(crate) enum Look {
     /// Words on a plate, which is sunk while it is held or chosen. Only the words if there is
     /// nothing to click.
     Plate,

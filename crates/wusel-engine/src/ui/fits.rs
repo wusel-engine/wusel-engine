@@ -136,7 +136,7 @@ fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
         }
     }
     let mut groups = Vec::new();
-    let mut man = |g: &mut Game, stype: u16, unit: bool| {
+    let man = |g: &mut Game, stype: u16, unit: bool| {
         let id = g.spawn_settler(1, stype, start.offset(3, 3))?;
         if unit {
             g.make_unit(id);
