@@ -191,7 +191,7 @@ fn flow(groups: &[Rect], columns: &[bool], room: (i32, i32)) -> (Vec<Spot>, usiz
 pub fn collisions(items: &[Item]) -> Vec<(usize, usize)> {
     let is_words = |i: &Item| matches!(i.kind, Kind::Text { .. } | Kind::Edit { .. } | Kind::Meter { .. });
     let counts = |i: &Item| {
-        is_words(i) || matches!(i.kind, Kind::Button(_) | Kind::Bar { .. } | Kind::List { .. } | Kind::Chart { .. })
+        is_words(i) || i.kind.is_button() || matches!(i.kind, Kind::Bar { .. } | Kind::List { .. } | Kind::Chart { .. })
     };
     let mut found = Vec::new();
     for (n, a) in items.iter().enumerate() {

@@ -24,4 +24,5 @@ shield 576 192 96 96
 keys 672 192 96 96
 anvil 0 288 96 96
 crown 96 288 96 96
-feather 192 288 96 96
+chain 192 288 96 96
+feather 288 288 96 96

@@ -65,6 +65,9 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// The words on buttons that lead to what is made of what ([`crate::Out::Chains`]). `None`:
+    /// there are none.
+    pub chains: Option<String>,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
@@ -104,6 +107,7 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            chains: None,
             keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),

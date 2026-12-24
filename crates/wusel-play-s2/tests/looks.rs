@@ -309,6 +309,36 @@ fn a_key_and_a_button() {
     assert_eq!(asked(&mut desk), 0);
 }
 
+/// The key for the production chains leads to the house whose window is open.
+#[test]
+fn the_production_chains() {
+    let with = |chains| {
+        let mut options = options();
+        options.ui.chains = chains;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], with(true)) else { return };
+    let asked = |desk: &mut Desk| -> Vec<Option<String>> {
+        std::mem::take(&mut desk.outs).into_iter().filter_map(|o| match o {
+            Out::Chains { house, .. } => Some(house),
+            Out::Load(_) => panic!("F1 alone was meant"),
+            _ => None,
+        }).collect()
+    };
+    asked(&mut desk);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [None]);
+    let state = desk.state.clone();
+    desk.table.open(&state, 0, Window::House(Point { x: HOMES[0].x, y: HOMES[0].y }));
+    desk.wait(0.5);
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), [Some("Headquarters".to_string())]);
+
+    desk.table.set_options(&desk.gpu, with(false));
+    desk.key_with(Key::ShiftLeft, Key::F1);
+    assert_eq!(asked(&mut desk), []);
+}
+
 /// Whoever plays alone can skip a minute, with the key that does it in every game.
 #[test]
 fn a_minute_ahead() {

@@ -5,7 +5,7 @@ use crate::{
     guest::Guest,
     input::Mods,
     kinds::Arm,
-    words::Language,
+    words::{Language, Word, good_name},
 };
 use std::collections::HashSet;
 
@@ -815,4 +815,119 @@ fn the_end() {
         ui.tick(&demo, 500);
         assert_ne!(ui.page(), Some(Page::End));
     }
+}
+
+/// A demo with a bar that counts two things.
+fn counting(view: (u32, u32, Seat)) -> (Demo, Ui) {
+    let mut demo = Demo::new(People::Roman, 12);
+    demo.counted = Some(vec![Counted::Carriers, Counted::Good(Good::Plank)]);
+    let mut ui = Ui::new(Arc::new(Look::plain()), Options::all(), view.0, view.1, view.2);
+    ui.tick(&demo, 1);
+    (demo, ui)
+}
+
+fn counted(demo: &Demo, ui: &Ui) -> Vec<u32> {
+    let items = ui.shown(demo).items;
+    items.iter().filter_map(|i| if let Kind::Count { n, on: None, .. } = i.kind { Some(n) } else { None }).collect()
+}
+
+/// The bar opens a list, there things are chosen, and a click beside it closes it.
+#[test]
+fn choosing_what_is_counted() {
+    for view in VIEWS {
+        let (mut demo, mut ui) = counting(view);
+        let what = format!("{view:?}");
+        let choose = Word::WhatToCount.get(ui.look.language);
+        assert_eq!(counted(&demo, &ui).len(), 2, "{what}");
+        check(&what, &demo, &ui, false);
+        press(&mut demo, &mut ui, choose);
+        check(&what, &demo, &ui, false);
+        let coal = good_name(Good::Coal, ui.look.language);
+        let done = press(&mut demo, &mut ui, coal);
+        assert_eq!(done, [Action::Count { what: Counted::Good(Good::Coal), shown: true }], "{what}");
+        assert_eq!(counted(&demo, &ui).len(), 3, "{what}");
+        assert!(ui.counting, "it stays open");
+        // beside it, on the land: nothing is selected
+        let at = (if ui.small { 12 } else { view.0 as i32 / 2 }, view.1 as i32 * 4 / 5);
+        assert_eq!(click(&mut demo, &mut ui, at, Button::Left), [], "{what}");
+        assert!(!ui.counting);
+        assert_eq!(click(&mut demo, &mut ui, at, Button::Left).len(), 1, "{what}: now it is");
+        press(&mut demo, &mut ui, choose);
+        send(&mut demo, &mut ui, Event::Key(Key::Back));
+        assert!(!ui.counting && ui.page() != Some(Page::Quit), "{what}");
+    }
+}
+
+/// The strength is a button to the soldiers by arm and rank, which have their place in all
+/// languages and views.
+#[test]
+fn soldiers_by_rank() {
+    for look in &looks() {
+        for view in VIEWS {
+            let (mut demo, mut ui) = open(look, People::Roman, "army", view, Options::all());
+            let recruits = ui.shown(&demo).items.len();
+            press(&mut demo, &mut ui, Word::Ranks.get(look.language));
+            let folds = ui.shown(&demo).folds;
+            assert!(folds == 1 || ui.small);
+            let mut texts = Vec::new();
+            for fold in 0..folds {
+                ui.fold = fold;
+                check(&format!("{view:?} {} fold {fold}", look.language as u8), &demo, &ui, false);
+                let items = ui.shown(&demo).items;
+                texts.extend(items.into_iter().filter_map(|i| if let Kind::Text { text, .. } = i.kind { Some(text) } else { None }));
+            }
+            for there in ["128", "12/140", "III"] {
+                assert!(texts.iter().any(|t| t == there), "{view:?}: no {there} in {texts:?}");
+            }
+            ui.fold = 0;
+            press(&mut demo, &mut ui, Word::Ranks.get(look.language));
+            assert_eq!(ui.shown(&demo).items.len(), recruits);
+        }
+    }
+    let (demo, ui) = open(&Arc::new(Look::plain()), People::Roman, "army", VIEWS[1], Options::vanilla());
+    assert!(!ui.shown(&demo).items.iter().any(|i| i.tip == Word::Ranks.get(ui.look.language)));
+}
+
+/// The right button leads there, in the bar and in the list.
+#[test]
+fn from_a_number_to_what_it_counts() {
+    for (view, open) in VIEWS.into_iter().flat_map(|v| [(v, false), (v, true)]) {
+        let (mut demo, mut ui) = counting(view);
+        ui.counting = open;
+        let items = ui.shown(&demo).items;
+        let of = |shown| items.iter().filter(move |i| matches!(i.kind, Kind::Count { on, .. } if on == shown)).map(|i| i.at);
+        let bar = of(None).zip([Counted::Carriers, Counted::Good(Good::Plank)]);
+        // (the first one in the list that is not in the bar)
+        let list = of(Some(false)).take(1).map(|at| (at, Counted::Diggers));
+        let all: Vec<_> = bar.chain(list).collect();
+        assert_eq!(all.len(), 2 + usize::from(open));
+        for (at, what) in all {
+            let at = middle(&ui, at);
+            assert_eq!(click(&mut demo, &mut ui, at, Button::Right), [Action::Find(what)], "{view:?}");
+        }
+        assert_eq!(ui.counting, open);
+    }
+}
+
+/// Every good has a name in files that stays the same.
+#[test]
+fn counted_by_name() {
+    let ids: HashSet<String> = Counted::all().map(Counted::id).collect();
+    assert_eq!(ids.len(), Counted::all().count());
+    assert!(Counted::all().all(|c| Counted::from_id(&c.id()) == Some(c)));
+    for id in ["carriers", "plank", "stone", "coal", "iron"] {
+        assert!(Counted::from_id(id).is_some(), "{id}");
+    }
+    assert_eq!(Counted::from_id("nothing"), None);
+}
+
+/// No bar while a window or the table at the end has the view, or without the option.
+#[test]
+fn no_bar() {
+    let (mut demo, mut ui) = counting((480, 270, Seat::Couch));
+    ui.show(Page::Stock);
+    assert_eq!(counted(&demo, &ui), []);
+    let (_, ui) = counting((800, 600, Seat::Desk));
+    demo.counted = None;
+    assert_eq!(counted(&demo, &ui), []);
 }

@@ -330,7 +330,7 @@ impl Build<'_> {
             return self.menu();
         }
         let mut rest = Rest::of(self.page);
-        let mut middle = rest.take(|p| ["list", "main", "people"].contains(&p.slot) || matches!(p.body, Body::Own(_)));
+        let mut middle = rest.take(|p| ["list", "main", "people"].contains(&p.slot) || matches!(p.body, Body::Own(_)) && p.slot != "story");
         if middle.is_empty() {
             // another application, or a page that only says something
             let large = |p: &Part| match &p.body {
@@ -452,6 +452,12 @@ impl Build<'_> {
             for p in rest.take(|p| !matches!(p.body, Body::Story { .. })) {
                 let (n, h) = match &p.body {
                     Body::Items(l) if only_buttons(l) => (self.buttons(l, 180.0), self.buttons_h(l, side_w) + 8.0),
+                    // a single choice needs no way to it, where the words beside the middle have room
+                    Body::Options(o) if o.len() == 1 && !low && tale.is_some_and(Part::opens_itself) && self.finger.max(60.0) + 60.0 < spare => {
+                        let mut n = self.whole_entries(p.slot, o);
+                        n.kids.iter_mut().for_each(|k| k.h = Len::Fit);
+                        (n, self.finger.max(60.0) + 60.0)
+                    }
                     _ => (opens(p), high),
                 };
                 if h < spare && tale.is_some() {
@@ -478,8 +484,13 @@ impl Build<'_> {
             }
         }
         dropped.extend(rest.0);
+        dropped.retain(|p| !p.opens_itself());
         if let Some(Part { body: Body::Story { title, text, pic }, slot, .. }) = tale {
             side.push(self.story(slot, title, text, *pic, (side_w, spare + least)).height(Len::Fill(1.0)));
+        } else if let Some(Part { body: Body::Own(f), .. }) = tale {
+            // all about what is chosen, ready made
+            let inner = Room { w: side_w - 44.0, h: spare + least, ..*self.room };
+            side.push(tray(vec![f(&inner).fill()]).height(Len::Fill(1.0)));
         }
         side.extend(below);
         // the way to the rest says what is there where a block has room for that
@@ -592,6 +603,7 @@ impl Build<'_> {
 
     /// Little room: the middle, the button of the page, and one for the rest.
     fn tight(&self, middle: Vec<&Part>, mut rest: Rest) -> Node {
+        rest.0.retain(|p| !p.opens_itself());
         let mut kids = Vec::new();
         let mut foot = Vec::new();
         // with very large letters a row less, and no notes on buttons
