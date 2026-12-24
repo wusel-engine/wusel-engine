@@ -4640,6 +4640,20 @@ dependencies = [
  "wusel-map",
  "wusel-match",
  "wusel-s2",
+ "wusel-s3",
+]
+
+[[package]]
+name = "wusel-chains"
+version = "0.5.0"
+dependencies = [
+ "wusel-formats",
+ "wusel-formats-wl",
+ "wusel-game",
+ "wusel-match",
+ "wusel-s2",
+ "wusel-s3",
+ "wusel-stats",
 ]
 
 [[package]]
@@ -4687,12 +4701,14 @@ dependencies = [
  "wusel-ai-s3",
  "wusel-ai-wl",
  "wusel-catalog",
+ "wusel-chains",
  "wusel-drawings",
  "wusel-files",
  "wusel-formats",
  "wusel-formats-hd",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-game",
  "wusel-gpu",
  "wusel-input",
@@ -5023,6 +5039,7 @@ dependencies = [
  "serde_json",
  "wgpu",
  "wusel-catalog",
+ "wusel-chains",
  "wusel-formats",
  "wusel-gpu",
  "wusel-input",
@@ -5194,6 +5211,7 @@ dependencies = [
  "wusel-s3",
  "wusel-view-s2",
  "wusel-view-s3",
+ "wusel-view-wl",
 ]
 
 [[package]]
@@ -5397,6 +5415,7 @@ dependencies = [
  "wgpu",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]

@@ -84,6 +84,10 @@ These are plain links: nobody pays us for them.
   One that cheats always says so.
 - **Rules of other remakes**: the pace of Return to the Roots for Settlers II,
   the balancing of monoSettlers for Settlers III, if you prefer them.
+- **Production chains**: a page for every tribe that shows who makes what of
+  what, with pictures: recipes, times, workers and costs, always as the rules
+  of your match have them. It opens from the menu, or in a match with
+  Shift+F1 or from a building, to see where it belongs.
 - **Your own rules**: change the numbers of every building and unit. Rules,
   generated maps and computer players can be shared as a short text.
 - **HD graphics.** If you have the HD patch of

@@ -5,7 +5,7 @@
 
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
-use crate::options::{may_switch_pictures, on, value};
+use crate::options::{may_open_chains, may_switch_pictures, on, value};
 use crate::savegame;
 use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
@@ -135,6 +135,7 @@ impl Screen {
                 Out::Load(path)
             }
             wl::Out::Settings => Out::Settings,
+            wl::Out::Chains { player, house, area } => Out::Chains { player, house, area },
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
@@ -425,6 +426,7 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        chains: may_open_chains().then(|| tr!("ui-chains")),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),

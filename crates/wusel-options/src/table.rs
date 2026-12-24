@@ -187,6 +187,7 @@ pub const OPTIONS: &[Opt] = &[
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -215,6 +216,13 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    local(
+        "place_colours",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[ORIGINAL, ("clear", "opt-place-colours-clear"), ("blind", "opt-place-colours-blind")]),
+        [0, 0, 0],
+    ),
     // (with the usual colours it begins at nine players)
     local(
         "player_numbers",
@@ -228,6 +236,30 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    local(
+        "house_signs",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("important", "opt-house-signs-important"),
+            ("all", "opt-house-signs-all"),
+        ]),
+        [0, 0, 1],
+    ),
+    local(
+        "ranges",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("towers", "opt-ranges-towers"),
+            ("soldiers", "opt-ranges-soldiers"),
+        ]),
+        [0, 0, 1],
+    ),
+    local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)
     local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
@@ -250,6 +282,7 @@ pub const OPTIONS: &[Opt] = &[
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -277,7 +310,7 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("signs_stay", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     // (network games: whoever plays alone can always use them, as in the originals)
     rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
     rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
@@ -370,7 +403,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // (nothing changes until somebody sets a number)
-    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only where somebody lives by the rules of Settlers III)
     rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
     // (only on maps of Settlers II)

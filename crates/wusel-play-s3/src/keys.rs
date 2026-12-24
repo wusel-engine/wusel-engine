@@ -106,6 +106,7 @@ const TABLE: &[Line] = {
         (A(ZoomReset), "", "NumpadDivide", None, "PadRightStick", "PadRightStick"),
         // (does nothing without its option)
         (A(SwitchLook), "F7", "", None, "PadLeftTrigger+PadRight", ""),
+        (A(Chains), "Shift+F1", "", None, "", ""),
         (A(Select), "MouseLeft", "", Some("Space"), "PadSouth", "PadSouth, PadRightTrigger"),
         (A(SelectMore), "Shift+MouseLeft", "", Some("Shift+Space"), "PadLeftTrigger+PadSouth", ""),
         (O(Own::SelectKind), "Alt+MouseLeft", "", Some("Alt+Space"), "PadRightTrigger+PadSouth", ""),
@@ -137,6 +138,8 @@ const TABLE: &[Line] = {
         (O(Own::NextPlace), "", "Shift+'b'", None, "", ""),
         (A(WorkArea), "", "'k'", None, "PadRightTrigger+PadUp", ""),
         (A(AllWorkAreas), "", "Shift+'k'", None, "", ""),
+        // (as the options for signs and ranges say)
+        (A(AllSigns), "", "Ctrl+'k'", None, "", ""),
         (A(StopWork), "", "'o'", None, "", ""),
         (A(StopWorkOfKind), "", "Shift+'o'", None, "", ""),
         (A(RepeatBuilding), "", "'u'", None, "", ""),

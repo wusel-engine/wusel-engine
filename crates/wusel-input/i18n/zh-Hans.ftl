@@ -58,6 +58,7 @@ action-match-zoom-in = 放大
 action-match-zoom-out = 缩小
 action-match-zoom-reset = 标准缩放
 action-match-switch-look = 切换到其他画面并返回
+action-match-chains = 生产链
 
 # Match: orders
 action-match-select = 选择，拖动框选
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = 同类全部停止或继续
 action-match-demolish = 拆除
 action-match-work-area = 设定工作范围
 action-match-all-work-areas = 显示所有工作范围
+action-match-all-signs = 显示所有标志和射程
 action-match-building-sites = 显示可建造的地点
 action-match-repeat-building = 再建一座同样的
 

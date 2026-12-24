@@ -40,6 +40,7 @@ words! {
     Letters = "Buchstaben|Letters|Lettere|Lettres|Litery|Letras|글자|文字",
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
+    Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
     SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
     /// How much of a good shall lie in stock.
     Target = "Ziel|Target|Obiettivo|Objectif|Cel|Objetivo|목표|目標",
@@ -64,6 +65,15 @@ words! {
     NobodyHurt = "Niemand ist verletzt|Nobody is hurt|Nessun ferito|Aucun blessé|Nikt nie jest ranny|Nadie está herido|다친 사람 없음|けが人なし",
     /// How the last pieces of work went; `{a}` and `{b}` are numbers.
     LastRuns = "Zuletzt: {a}-mal etwas, {b}-mal nichts gefunden|Last runs: {a} made, {b} nothing found|Ultimi turni: {a} riusciti, {b} a vuoto|Derniers essais : {a} réussis, {b} sans rien|Ostatnio: {a} udane, {b} bez skutku|Últimos intentos: {a} con éxito, {b} sin nada|최근: 성공 {a}, 허탕 {b}|直近：成功{a}、空振り{b}",
+    /// What the bar over the land can count.
+    IdleCarriers = "Träger ohne Arbeit|Idle carriers|Portatori inattivi|Porteurs inoccupés|Tragarze bez pracy|Porteadores sin trabajo|쉬는 운반꾼|手の空いた運搬人",
+    IdleDiggers = "Planierer ohne Arbeit|Idle diggers|Sterratori inattivi|Terrassiers inoccupés|Kopacze bez pracy|Niveladores sin trabajo|쉬는 땅파기꾼|手の空いた整地人",
+    IdleBuilders = "Baumeister ohne Arbeit|Idle builders|Costruttori inattivi|Bâtisseurs inoccupés|Budowniczowie bez pracy|Constructores sin trabajo|쉬는 건축가|手の空いた大工",
+    IdleWorkers = "Andere Berufe ohne Arbeitsplatz|Other trades without a workplace|Altri mestieri senza posto|Autres métiers sans atelier|Inne zawody bez miejsca pracy|Otros oficios sin puesto|일터 없는 다른 직업|職場のないその他の職業",
+    WhatToCount = "Was hier gezählt wird|What is counted here|Che cosa si conta qui|Ce qui est compté ici|Co jest tu liczone|Qué se cuenta aquí|여기서 셀 것|ここで数えるもの",
+    Ranks = "Stärke nach Rang|Strength by rank|Forza per grado|Force par grade|Siła według stopnia|Fuerza por rango|계급별 전투력|階級別の強さ",
+    RanksHelp = "Anzahl, darunter: Schaden eines Treffers in der Fremde / Gesundheit|Number, below: damage of a hit abroad / health|Numero, sotto: danno di un colpo all'estero / salute|Nombre, dessous : dégâts d'un coup à l'étranger / santé|Liczba, niżej: obrażenia ciosu na obcej ziemi / zdrowie|Número, debajo: daño de un golpe en tierra ajena / salud|수, 아래: 타지에서의 타격 피해 / 체력|人数、下は他国での一撃の威力／体力",
+    RanksBelow = "Darunter: Schaden / Gesundheit|Below: damage / health|Sotto: danno / salute|Dessous : dégâts / santé|Niżej: obrażenia / zdrowie|Debajo: daño / salud|아래: 타격 피해 / 체력|下は威力／体力",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 
