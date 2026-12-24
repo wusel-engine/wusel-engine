@@ -172,6 +172,8 @@ pub enum Act {
     Save,
     Load,
     Settings,
+    /// What is made of what, from this kind of building.
+    Chains(Option<BuildingId>),
     SwitchLook,
     Leave,
 }

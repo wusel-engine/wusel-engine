@@ -347,7 +347,7 @@ impl Setup {
     pub fn cost(&self) -> Cost {
         let players = self.players().len() as u64;
         // for a million nodes and for each player: thousandths of a core
-        let (land, player) = match self.map.game {
+        let (land, player) = match self.rules() {
             GameId::S1 => (4, 1),
             GameId::S2 => (4, 3),
             GameId::Wl => (4, 3),
@@ -359,7 +359,7 @@ impl Setup {
 
     /// What the match would take of memory if the map was repeated like this, in MB.
     pub fn memory_for(&self, repeat: &Repeat) -> u32 {
-        memory::of_match(ground(self.map.game), repeat.nodes(), self.players().len() as u64)
+        memory::of_match(ground(self.rules()), repeat.nodes(), self.players().len() as u64)
     }
 
     /// The machine that has the least memory, if it is too little for a map repeated like this. A

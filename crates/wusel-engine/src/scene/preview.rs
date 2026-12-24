@@ -2,6 +2,7 @@
 //! shows it where it can stand, solid as the finished house. The option
 //! `placement_preview` lets the land shine through, marks the working area, shows it
 //! where it cannot stand, too, and shows it to those who play with a finger.
+//! A port or shipyard is shown the way it turns to the shore there.
 
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
@@ -38,7 +39,10 @@ impl Scene {
             }
             self.pick(x, y, self.view.0, self.view.1)?
         };
-        let fits = self.session.game().check_build(self.player, btype, at).is_some();
+        let g = self.session.game();
+        let check = g.check_build(self.player, btype, at);
+        let fits = check.is_some();
+        let btype = check.map_or_else(|| g.facing(self.player, btype, at), |c| c.btype);
         let tint = match (fits, more) {
             (true, true) => [255, 255, 255, CLEAR],
             (true, false) => [255; 4],
