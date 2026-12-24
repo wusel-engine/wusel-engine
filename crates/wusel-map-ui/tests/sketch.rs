@@ -134,7 +134,7 @@ fn both_halves_of_the_sheet_and_the_land_twice() {
     for game in [Game::S2, Game::S4] {
         let mut p = at_the_sheet(&format!("mirror-{game:?}"), "storybook", 1, game, true);
         p.click(id("sketch-mirror"));
-        p.pick("symmetries", "Turned by half");
+        p.pick("symmetries", "Half a turn");
         assert!(!p.has("symmetries"), "the sheet again: {:?}", p.texts());
         let (a, b) = (p.land(0.2, 0.1), p.land(0.3, 0.1));
         p.drag(MouseButton::Left, a, b);
