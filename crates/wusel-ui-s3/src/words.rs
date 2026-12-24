@@ -71,6 +71,7 @@ words! {
     WhatToCount = "Was hier gezählt wird|What is counted here|Che cosa si conta qui|Ce qui est compté ici|Co jest tu liczone|Qué se cuenta aquí|여기서 셀 것|ここで数えるもの",
     Ranks = "Stärke nach Rang|Strength by rank|Forza per grado|Force par grade|Siła według stopnia|Fuerza por rango|계급별 전투력|階級別の強さ",
     RanksHelp = "Anzahl, darunter: Schaden eines Treffers in der Fremde / Gesundheit|Number, below: damage of a hit abroad / health|Numero, sotto: danno di un colpo all'estero / salute|Nombre, dessous : dégâts d'un coup à l'étranger / santé|Liczba, niżej: obrażenia ciosu na obcej ziemi / zdrowie|Número, debajo: daño de un golpe en tierra ajena / salud|수, 아래: 타지에서의 타격 피해 / 체력|人数、下は他国での一撃の威力／体力",
+    RanksBelow = "Darunter: Schaden / Gesundheit|Below: damage / health|Sotto: danno / salute|Dessous : dégâts / santé|Niżej: obrażenia / zdrowie|Debajo: daño / salud|아래: 타격 피해 / 체력|下は威力／体力",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 

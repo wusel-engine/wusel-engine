@@ -117,7 +117,7 @@ mod tests {
     /// It ends at the right edge, never begins before its room, and leaves out what does not fit.
     #[test]
     fn as_much_as_there_is_room_for() {
-        for width in [60, 100, 130, 200, 300, 900] {
+        for width in [60, 100, 130, 200, 357, 358, 900] {
             let room = Room { right: 1000, top: 0, width, height: 700 };
             let b = bar(room, S, &[16, 8, 24, 16, 16, 16, 8], 3, 48);
             assert_eq!(b.area[0] + b.area[2], 1000);
@@ -126,7 +126,8 @@ mod tests {
             let mut all = b.cells.clone();
             all.extend(b.time);
             assert!(apart(&all));
-            assert_eq!(b.cells.len() == 7, width >= 300, "{width}");
+            // (the sign 12, the time 54, the entries 292 with their gap)
+            assert_eq!(b.cells.len() == 7, width >= 358, "{width}");
         }
         let nothing = bar(Room { right: 100, top: 5, width: 100, height: 50 }, S, &[], 0, 0);
         assert_eq!((nothing.cells.len(), nothing.time), (0, None));

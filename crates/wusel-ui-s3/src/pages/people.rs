@@ -175,23 +175,24 @@ pub fn army(cx: &Ctx) -> Sheet {
 
 /// How many soldiers of each arm and level there are, and how strong they are.
 fn ranks(cx: &Ctx, a: &Army, s: &mut Sheet) {
-    s.group(0, 127, 157, 20).column().add(title(rect(0, 0, 157, 20), cx.word(Word::Ranks)));
+    s.group(0, 125, 157, 20).column().add(title(rect(0, 0, 157, 20), cx.word(Word::Ranks)));
+    let help = cx.word(Word::RanksHelp);
     let at = |level: usize| 31 + 41 * level as i32;
-    let g = s.group(0, 150, 157, 14);
+    let g = s.group(0, 146, 157, 14);
     for (level, name) in ["I", "II", "III"].into_iter().enumerate() {
         g.add(text(rect(at(level), 0, 41, 14), name));
     }
     for (i, arm) in Arm::ALL.into_iter().enumerate() {
-        let g = s.group(0, 166 + 32 * i as i32, 157, 30);
+        let g = s.group(0, 161 + 30 * i as i32, 157, 28);
         g.add(Item::new(rect(6, 2, 24, 24), Kind::Pic { pic: cx.good_pic(arm.weapon()) }).tip(cx.good_tip(arm.weapon())));
         for (level, troop) in a.troops[i].iter().enumerate() {
             let dim = |item: Item| if troop.count == 0 { item.color(DIM) } else { item };
-            g.add(dim(text(rect(at(level), 0, 41, 14), troop.count.to_string())));
+            g.add(dim(text(rect(at(level), 0, 41, 14), troop.count.to_string())).tip(help));
             let strength = format!("{}/{}", troop.hit, troop.health);
-            g.add(dim(text(rect(at(level), 15, 41, 13), strength).font(Font::Small)));
+            g.add(dim(text(rect(at(level), 15, 41, 13), strength).font(Font::Small)).tip(help));
         }
     }
-    s.group(6, 262, 146, 26).add(text(rect(0, 0, 146, 26), cx.word(Word::RanksHelp)).font(Font::Small).wrap());
+    s.group(6, 251, 146, 36).add(text(rect(0, 0, 146, 36), cx.word(Word::RanksBelow)).font(Font::Small).wrap());
 }
 
 /// The miracles a priest can do, and how far the manna goes for each.
