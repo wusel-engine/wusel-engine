@@ -83,6 +83,11 @@ pub struct Body {
 
 /// Buildings of Settlers IV behind a name; two for the drink of a tribe, farm and brewery.
 fn types(thing: &Thing, tribe: u8) -> Vec<u16> {
+    if thing.s4 == S4_DRINK
+        && let Some(f) = wusel_game::folk::get(tribe)
+    {
+        return f.brewing.clone();
+    }
     match (thing.s4, tribe) {
         (0, _) => Vec::new(),
         (S4_DRINK, 0) => vec![35],
