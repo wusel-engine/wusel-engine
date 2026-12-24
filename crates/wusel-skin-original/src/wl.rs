@@ -233,12 +233,12 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let wide = |name: &str| board::button_width(name, 1.15, theme).clamp(230.0, (right - left) * 0.45);
     let mut bottom = y + h - edge;
     if let Some(word) = &page.back {
-        b.put(button(BACK, word).plate(Plate::Button).key(Action::Back), left, below, wide(word), bar);
+        b.put(board::way_back(page, button(BACK, word).plate(Plate::Button).key(Action::Back)), left, below, wide(word), bar);
         bottom = below - 12.0;
     }
     if let Some(i) = board::main_act(page) {
         let w = wide(&i.name);
-        b.put(board::acts(i, button(i.id, &i.name).plate(Plate::Main)), right - w, below, w, bar);
+        b.put(board::way_on(page, board::acts(i, button(i.id, &i.name).plate(Plate::Main))), right - w, below, w, bar);
         bottom = below - 12.0;
     }
     let inner = Room { w: right - left, h: bottom.min(room.h) - top, ..*room };

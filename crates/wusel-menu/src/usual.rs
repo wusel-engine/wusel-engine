@@ -216,12 +216,18 @@ fn longest_note(l: &Items) -> usize {
 /// Things with pictures that are worth looking at.
 pub fn shelf(l: &Items, room: &Room) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    let long = items.iter().any(|i| i.name.chars().count() > 24);
+    let longest = items.iter().map(|i| i.name.chars().count()).max().unwrap_or(0);
+    // (lines of the names, how high they are, and the whole card)
+    let (most, names, high) = match longest {
+        0..=24 => (3, 72.0, 268.0),
+        25..=44 => (3, 104.0, 300.0),
+        _ => (4, 138.0, 334.0),
+    };
     let card = move |i: usize| {
         let mut n = skin::item_card(&items[i], chosen == Some(i));
         // names of campaigns can be long, and all pictures equally high
         if let Some(name) = n.kids.get_mut(1) {
-            *name = label(&items[i].name).lines(3).centered().height(Len::Units(if long { 104.0 } else { 72.0 }));
+            *name = label(&items[i].name).lines(most).centered().height(Len::Units(names));
         }
         // the card of the toolkit shows a lock only on what cannot be pressed
         if let (Some(s), false) = (items[i].sign, items[i].locked)
@@ -232,7 +238,7 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
         n
     };
     let w = if room.w < 1000.0 { 220.0 } else if longest_note(l) > 17 { 292.0 } else { 260.0 };
-    let mut n = cards(l.id, l.items.len(), w, if long { 300.0 } else { 268.0 }, card);
+    let mut n = cards(l.id, l.items.len(), w, high, card);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
         r.chosen = l.chosen;

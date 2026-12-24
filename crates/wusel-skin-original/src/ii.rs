@@ -316,11 +316,11 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
     let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
     let wide = |name: &str| board::button_width(name, 1.2, theme).clamp(200.0 * z.min(1.6), (room.w - 2.0 * edge) * 0.45);
     if let Some(word) = &page.back {
-        b.stage.put(button(BACK, word).look("back").key(Action::Back), edge, below, wide(word), bar);
+        b.stage.put(board::way_back(page, button(BACK, word).look("back").key(Action::Back)), edge, below, wide(word), bar);
     }
     if let Some(i) = board::main_act(page) {
         let w = wide(&i.name);
-        b.stage.put(board::acts(i, button(i.id, &i.name).plate(Plate::Main)), room.w - edge - w, below, w, bar);
+        b.stage.put(board::way_on(page, board::acts(i, button(i.id, &i.name).plate(Plate::Main))), room.w - edge - w, below, w, bar);
     }
 
     let inner = Room { w: room.w - 2.0 * edge, h: low - top, ..*room };

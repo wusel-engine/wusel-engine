@@ -5,7 +5,7 @@
 
 use crate::art::{self, Cut};
 use wusel_input::draw::Image;
-use wusel_ui::{node::*, page::*, screen::Room, theme::{Role, Theme}};
+use wusel_ui::{geom::Dir, node::*, page::*, screen::Room, theme::{Role, Theme}};
 
 /// Pictures by name, each made larger once.
 #[derive(Default)]
@@ -246,6 +246,20 @@ pub fn main_act(page: &Page) -> Option<&Item> {
         Body::Items(l) => l.items.first(),
         _ => None,
     }
+}
+
+/// The way back at the foot of a page: a stick leads from there to the button at the other end,
+/// however far that is.
+pub fn way_back(page: &Page, n: Node) -> Node {
+    match main_act(page) {
+        Some(i) => n.way(Dir::Right, i.id),
+        None => n,
+    }
+}
+
+/// … and from there to the way back.
+pub fn way_on(page: &Page, n: Node) -> Node {
+    if page.back.is_some() { n.way(Dir::Left, BACK) } else { n }
 }
 
 /// What an item is besides its looks.
