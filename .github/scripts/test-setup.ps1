@@ -132,6 +132,22 @@ Screen "remove"
 Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
 $null = Run $Setup "--uninstall --silent --all"
 
+"== unpacked among the downloads"
+$loads = "$env:USERPROFILE\Downloads\wusel-engine-0.5.0-windows"
+New-Item -ItemType Directory -Force $loads | Out-Null
+Copy-Item $Setup "$loads\wusel-engine.exe"; Set-Content "$loads\NOTICE.md" "as in the ZIP"
+$p = Start-Process "$loads\wusel-engine.exe" -PassThru -RedirectStandardError "$Pictures\downloads.txt"
+$null = Window $p; Start-Sleep 8
+Screen "downloads"
+Check "asks before it writes anything" (-not $p.HasExited -and -not (Test-Path $data) -and -not (Test-Path "$loads\portable"))
+$null = $shell.AppActivate($p.Id); Start-Sleep 1
+$shell.SendKeys("{ENTER}")
+Check "installs from there" ((Until { $p.HasExited } 60) -and (Until { Test-Path $key }))
+$null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
+Get-Process wusel-engine -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
+$null = Run $Setup "--uninstall --silent --all"
+Remove-Item -Recurse -Force $loads
+
 ""
 if ($script:bad) { "$($script:bad) mistakes"; exit 1 }
 "all is well"

@@ -109,8 +109,8 @@ fn lacks(game: GameId, folder: &Path) -> Vec<&'static str> {
 fn read_of(game: GameId) -> &'static [&'static str] {
     match game {
         GameId::S1 => &["*.PA", "loca", "snd", "save"],
-        // (the last three: the CD with its music, as GOG has it)
-        GameId::S2 => &["DATA", "GFX", "LOCA", "WORLDS", "*.gog", "*.ins", "*.cue"],
+        // ("Read me", and at the end the CD with its music, as GOG has it)
+        GameId::S2 => &["DATA", "GFX", "LOCA", "WORLDS", "*.TXT", "*.gog", "*.ins", "*.cue"],
         GameId::S3 => &["GFX", "Map", "SND", "Theme", "DATA*.DAT", "S3/MIS_M", "S3MCD/MAP", "S3QOTA/MIS_M"],
         GameId::S4 => &[
             "Config", "GameData", "Gfx", "Map", "Menu", "Script", "Snd", "Txt", "Video", "VideoEN", "VideoFR", "game.lib", "gfx.lib",
