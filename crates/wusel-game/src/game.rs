@@ -802,6 +802,12 @@ impl Game {
         let id = self.entities.create(player, tribe, pos, Kind::Settler(s))?;
         let i = self.world.idx(pos);
         self.world.map_obj[i] = id;
+        // enemy soldiers see specialists and donkeys at once
+        if matches!(crate::military::warrior_type(stype), crate::military::wt::MISC | crate::military::wt::DONKEY) {
+            if let Some(uid) = self.entities.get(id).map(|e| e.uid) {
+                self.mil.others.insert(id, uid);
+            }
+        }
         // soldiers are awake at once
         let d = if crate::military::class_of(stype).is_some_and(|c| c != crate::military::Class::S && c != crate::military::Class::Sab) { 1 } else { 1 + self.rng.modulo(4) };
         self.sched.register(id, d);
