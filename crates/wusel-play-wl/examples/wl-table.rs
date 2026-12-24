@@ -62,7 +62,9 @@ fn main() -> Result<()> {
     let who = (0..state.players.len() - 1).map(|n| Who { name: format!("Player {}", n + 1), color: wusel_view_wl::scene::color(n), computer: false });
     let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect() };
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
-    let mut table = Table::new(&gpu, format, &state, beside, people.collect(), Options::recommended())?;
+    // (so that its place in the windows can be seen)
+    let options = Options { chains: Some("Production chains".into()), ..Options::recommended() };
+    let mut table = Table::new(&gpu, format, &state, beside, people.collect(), options)?;
     table.patient(true);
     let mut diary = Diary::default();
     for n in 0..=60 {

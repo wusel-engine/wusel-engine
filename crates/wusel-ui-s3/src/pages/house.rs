@@ -111,6 +111,17 @@ fn buttons(cx: &Ctx, s: &mut Sheet, h: &HouseInfo) {
         let act = Act::Game(Action::NextBuilding(h.id));
         g.add(button(at(103), cx.gui(222), cx.word(crate::words::Word::NextBuilding), act));
     }
+    let chains = |at| words(at, "?", Act::Game(Action::Chains(Some(h.id)))).tip(cx.word(crate::words::Word::Chains));
+    if cx.options.chains {
+        // (trade has no room, soldiers have the name in the middle)
+        match h.inside {
+            Inside::Trade(_) => {}
+            Inside::Site { .. } if h.has_area => {}
+            Inside::Site { .. } => _ = g.add(chains(at(67))),
+            Inside::Soldiers(_) => _ = g.add(chains(at(3))),
+            _ => _ = g.add(chains(at(31))),
+        }
+    }
     g.add(button(at(131), cx.gui(198), cx.t(if site { 87 } else { 88 }), Act::Show(Page::Crush)));
 }
 

@@ -35,6 +35,8 @@ pub struct Options {
     pub all_settings: bool,
     /// The same for whoever plays with fingers.
     pub touch_settings: bool,
+    /// Buttons for what is made of what, in the game menu and on the pages of buildings.
+    pub chains: bool,
 }
 
 impl Options {
@@ -55,6 +57,7 @@ impl Options {
             look_switch: false,
             all_settings: false,
             touch_settings: false,
+            chains: false,
         }
     }
 
@@ -78,6 +81,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, ..Self::plus() }
     }
 }

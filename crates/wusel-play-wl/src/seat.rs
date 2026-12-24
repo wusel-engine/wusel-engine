@@ -582,6 +582,12 @@ impl Place {
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
             Act::Settings => self.out.push(Out::Settings),
+            Act::Chains(house) => {
+                let player = self.seat.player.unwrap_or(0);
+                let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
+                let area = [self.area.x, self.area.y, self.area.w, self.area.h];
+                self.out.push(Out::Chains { player, house, area });
+            }
             Act::Leave => self.out.push(Out::Leave),
         }
     }

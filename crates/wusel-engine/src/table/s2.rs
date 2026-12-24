@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -210,6 +210,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
+            s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
@@ -519,6 +520,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             look_switch: may_switch_pictures() && !state.world.land.steep(),
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
             ..ui
         },
         language: language(),

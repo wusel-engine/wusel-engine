@@ -91,6 +91,12 @@ fn feet(l: &mut Layout, cx: &Ctx, h: &House) {
     let demolish = Act::Open(Window::Demolish(h.at));
     l.foot(16, 147, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Building(h.kind)));
     l.foot(50, 147, 34, 32).add(icon(place(34), Grey, io::DEMOLISH, cx.t(503), demolish));
+    if cx.opt.chains {
+        // (soldiers can be sent home from the place above the other)
+        let y = if matches!(h.inside, Inside::Soldiers(_)) { 83 } else { 115 };
+        let act = game(Action::Chains(Some(h.kind)));
+        l.foot(16, y, 30, 32).add(icon(place(30), Grey, io::GOODS, cx.own(Word::Chains), act));
+    }
     let go = game(Action::GoTo(h.at));
     l.foot(179, 147, 30, 32).add(icon(place(30), Grey, io::GO_TO_PLACE, cx.t(460), go));
     if cx.opt.next_building && !matches!(h.inside, Inside::Site { .. }) {

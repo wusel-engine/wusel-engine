@@ -430,6 +430,7 @@ impl Ui {
                         self.set_text(34, k, t);
                     }
                     self.settings_button(34, 32.0);
+                    self.chains_button(34, 62.0);
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -458,6 +459,16 @@ impl Ui {
         }
         if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
             self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-all-settings"), Local::Settings));
+        }
+    }
+
+    /// The way to the chains of goods, below it.
+    fn chains_button(&mut self, c: usize, y: f32) {
+        if !crate::options::may_open_chains() {
+            return;
+        }
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-chains"), Local::Chains(None)));
         }
     }
 
@@ -744,7 +755,12 @@ impl Ui {
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
-                // always enabled in the original
+                // always enabled in the original; below it is room
+                if crate::options::may_open_chains() {
+                    let right = f32::from(cont.x) + f32::from(k.x) + f32::from(k.width);
+                    let y = f32::from(cont.y) + f32::from(k.y) + f32::from(k.height) + 6.0;
+                    self.extras.push(Extra::local([right - 26.0, y, 24.0, 22.0], "?", Local::Chains(Some(building::plain(b.btype)))));
+                }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_disabled(c, k.id, !wa);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
@@ -2161,6 +2177,7 @@ impl Ui {
                     self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
                 self.settings_button(36, 62.0);
+                self.chains_button(36, 92.0);
             }
             37 => {
                 let a = self.audio_cur;

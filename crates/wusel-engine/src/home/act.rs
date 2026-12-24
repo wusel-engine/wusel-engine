@@ -118,6 +118,7 @@ impl Home {
 
             // ---- maps ----
             Out::Describe(path) => self.describe(path),
+            Out::Economy(tribe) => self.cook(tribe),
             Out::Generate(r) => self.generate(&r),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
             Out::OtherGame(r, game) => self.other_game(&r, game),

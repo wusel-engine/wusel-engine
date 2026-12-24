@@ -922,6 +922,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     Settings,
+    /// What is made of what, from this kind of building.
+    Chains(Option<Building>),
     TogglePause,
     ToggleSpeed,
     ToggleEffects,

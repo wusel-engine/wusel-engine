@@ -5,7 +5,7 @@
 
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
-use crate::options::{on, value};
+use crate::options::{may_open_chains, on, value};
 use crate::savegame;
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
@@ -119,6 +119,7 @@ impl Screen {
                 Out::Load(path)
             }
             wl::Out::Settings => Out::Settings,
+            wl::Out::Chains { player, house, area } => Out::Chains { player, house, area },
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Leave => Out::Leave,
@@ -356,6 +357,7 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        chains: may_open_chains().then(|| tr!("ui-chains")),
         ..wl::Options::vanilla()
     }
 }

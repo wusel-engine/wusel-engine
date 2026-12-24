@@ -20,6 +20,7 @@ pub(crate) mod tables;
 mod units;
 mod vehicles;
 
+pub use dark::titles as dark_titles;
 pub use own_names::own_titles;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
@@ -93,6 +94,8 @@ pub(super) enum Local {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The chains of goods, from this kind of building.
+    Chains(Option<u16>),
 }
 
 impl Extra {
@@ -134,6 +137,13 @@ impl Extra {
     }
 }
 
+/// What the rules call a building of Settlers IV, `BUILDING_…`.
+pub fn rule_name(btype: u16) -> Option<String> {
+    use wusel_formats::{defines, own};
+    let plain = wusel_game::ids::building::plain(btype);
+    own::name(defines::BUILDING_TYPES, own::BUILDING_TYPES, plain.into()).map(str::to_owned)
+}
+
 struct Dialog {
     container: usize,
     ctl: HashMap<u16, Ctl>,
@@ -166,6 +176,8 @@ pub enum UiEvent {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The chains of goods, from this kind of building.
+    Chains(Option<u16>),
 }
 
 /// What the context panel shows.
@@ -873,8 +885,14 @@ impl Ui {
             .as_ref()
             .filter(|(_, k)| matches!(k.kind, 0..=3 | 5 | 7 | 8 | 13 | 17 | 18 | 19 | 20))
             .map(|(c, k)| (*c, k.id));
-        let on = hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
-        self.label.moved(on, (x, y));
+        let ours = self.extras.iter().find(|e| matches!(e.local, Some(Local::Chains(Some(_)))) && e.contains(x, y));
+        let on = hit.as_ref().filter(|_| ours.is_none()).map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
+        self.label.moved(on.or(ours.map(|_| u64::MAX)), (x, y));
+        if ours.is_some() {
+            (self.hover, self.about) = (None, None);
+            self.tip = Some((0xFFFF, 0xFFFF, Some(tr!("ui-chains-house"))));
+            return;
+        }
         self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
         self.tip = hit.and_then(|(c, k)| {
             let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(c, &k));
@@ -944,6 +962,7 @@ impl Ui {
                 }
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
                 None => {}
             }
             return Some(match e.goto {
@@ -1647,6 +1666,27 @@ mod tests {
             }
             assert!(ui.ask_to_quit().is_some() && ui.is_open(34), "tribe {tribe}");
             assert!(ui.show_players().is_some() && ui.is_open(58), "tribe {tribe}");
+        }
+    }
+
+    /// The page of what is made of what shows the houses that can be built, no more and no less,
+    /// also those of our own tribes (with the installed game only).
+    #[test]
+    fn the_chains_have_the_houses_of_the_build_menu() {
+        use wusel_match::{GameId, Rulebook, setup::Tribe};
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let book = Rulebook { s4: Some(rules.clone().into()), ..Rulebook::default() };
+        for number in GameId::S4.all_tribes() {
+            let word = |b: u16| {
+                let b = i32::from(wusel_game::ids::building::canonical(b));
+                wusel_formats::own::name(wusel_formats::defines::BUILDING_TYPES, wusel_formats::own::BUILDING_TYPES, b).unwrap_or("?").to_owned()
+            };
+            let menu: std::collections::BTreeSet<String> = Ui::new(&dir, number, rules.names()).unwrap().build_buttons.values().map(|b| word(*b)).collect();
+            let page = wusel_chains::usual(&book, Tribe { game: GameId::S4, number }).unwrap();
+            let page: std::collections::BTreeSet<String> = page.houses.iter().map(|h| h.name.clone()).collect();
+            let (more, less): (Vec<_>, Vec<_>) = (page.difference(&menu).collect(), menu.difference(&page).collect());
+            assert!(more.is_empty() && less.is_empty(), "tribe {number}: only on the page {more:?}, only in the menu {less:?}");
         }
     }
 

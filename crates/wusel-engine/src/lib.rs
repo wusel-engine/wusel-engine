@@ -847,6 +847,8 @@ pub struct Running {
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
     pub(crate) over: Option<home::over::Over>,
+    /// Whose event is being handled in a split screen: their part of the window.
+    pub(crate) part: home::over::Share,
     /// A match was left, and the menu is not there yet.
     pub(crate) leaving: Option<home::leave::Leaving>,
     /// For the menu that opens next.
@@ -1050,6 +1052,7 @@ impl App {
             menu,
             home: None,
             over: None,
+            part: home::over::WHOLE,
             leaving: None,
             prepared: None,
             finger: false,
@@ -1412,6 +1415,7 @@ impl App {
         r.config.width = rect[2];
         r.config.height = rect[3];
         r.scale = upscale::factor(rect[3]);
+        r.part = home::over::share(rect, (fw, fh));
         self.in_view = true;
         self.window_event(el, id, event);
         self.in_view = false;
@@ -1419,6 +1423,7 @@ impl App {
         r.config.width = fw;
         r.config.height = fh;
         r.scale = upscale::factor(fh);
+        r.part = home::over::WHOLE;
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
             r.views.clear();
@@ -2276,7 +2281,12 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             Some(text) => Ok(text),
             None => return,
         },
-        table::Out::Settings => return home::over::open(r),
+        table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Chains { player, house, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            let goal = home::over::chains(t.session.running(), player, house, part);
+            return home::over::open(r, goal);
+        }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
@@ -2350,7 +2360,15 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => {
-            if !home::over::ask(r) {
+            if !home::over::ask(r, home::over::Goal::Settings) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Chains { player, house, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            let goal = home::over::chains(sc.session.running(), player, house, part);
+            if !home::over::ask(r, goal) {
                 return;
             }
             tr!("settings-coming")
@@ -3476,7 +3494,13 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.ui.push_state(text);
             }
         }
-        ui::UiEvent::Settings => home::over::open(r),
+        ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Chains(house) => {
+            let Some(sc) = r.scene.as_ref() else { return false };
+            let house = house.and_then(ui::rule_name);
+            let goal = home::over::chains(sc.session.running(), sc.player, house, r.part);
+            home::over::open(r, goal);
+        }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {

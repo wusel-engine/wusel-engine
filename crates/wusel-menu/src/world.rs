@@ -9,6 +9,7 @@
 
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
+use wusel_chains::Economy;
 use wusel_catalog::{Campaign, Language, MapEntry, Progress};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
@@ -66,6 +67,7 @@ pub struct World {
     /// cannot be changed. The text says why.
     pub preset_fixed: Option<String>,
     pub numbers: Vec<Numbers>,
+    pub chains: Chains,
     pub controls: Vec<Control>,
     pub pad: PadKind,
     /// Control (id) that waits for a key.
@@ -400,6 +402,37 @@ impl Numbers {
         }
         self.on = on;
         true
+    }
+}
+
+/// For the page `chains`.
+#[derive(Clone, Debug, Default)]
+pub struct Chains {
+    /// Those of a running match, the player's own first. Empty: all tribes of the games that are
+    /// here.
+    pub tribes: Vec<Tribe>,
+    /// Each tribe once, see `Out::Economy`.
+    pub known: Vec<Known>,
+    /// What is played with the pictures of Settlers IV.
+    pub dressed: Vec<(GameId, Subject)>,
+}
+
+/// What a tribe makes of what.
+#[derive(Clone, Debug)]
+pub struct Known {
+    pub tribe: Tribe,
+    /// `None`: its files cannot be read.
+    pub economy: Option<Arc<Economy>>,
+    /// What things are called: `building:MILL`, `good:FLOUR`, `unit:MILLER`. Without one the
+    /// name itself is shown in a readable way.
+    pub names: Arc<HashMap<String, String>>,
+}
+
+impl Chains {
+    /// In the place of what was known before.
+    pub fn learn(&mut self, new: Known) {
+        self.known.retain(|k| k.tribe != new.tribe);
+        self.known.push(new);
     }
 }
 
@@ -747,6 +780,9 @@ pub enum Picture {
     /// Game (`s2`), its number for the tribe if one is chosen, what kind of thing, name in the
     /// rules ([`Stat::of`]).
     Subject(String, Option<u8>, Subject, String),
+    /// The same in the pictures of Settlers IV, for whoever plays the game with them; the number of
+    /// the tribe is known.
+    Dressed(String, u8, Subject, String),
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
@@ -765,7 +801,7 @@ impl Picture {
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) => true,
-            Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
+            Subject(_, _, kind, _) | Dressed(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) | Game(_) => false,
         }
     }
@@ -774,7 +810,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) => Some(game),
+            Picture::Subject(game, ..) | Picture::Dressed(game, ..) => Some(game),
             _ => None,
         }
     }

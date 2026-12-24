@@ -26,7 +26,7 @@ pub struct Shown {
 }
 
 /// `BUILDING_WOODCUTTERHUT` → `Woodcutterhut`: better than nothing.
-fn readable(of: &str) -> String {
+pub(super) fn readable(of: &str) -> String {
     let rest = ["BUILDING_", "SETTLER_", "VEHICLE_", "GOOD_", "SPELL_"].iter().find_map(|p| of.strip_prefix(p)).unwrap_or(of);
     let mut out = rest.replace(['_', '.', '-'], " ").to_lowercase();
     if let Some(c) = out.get_mut(0..1) {

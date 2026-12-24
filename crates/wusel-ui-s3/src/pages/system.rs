@@ -121,6 +121,9 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.all_settings || cx.touch && cx.options.touch_settings {
         all.push((cx.word(Word::AllSettings), Act::Game(Action::AllSettings), false));
     }
+    if cx.options.chains {
+        all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
+    }
     if cx.small {
         all.push((cx.t(144), Act::Show(Page::Players), false));
     }

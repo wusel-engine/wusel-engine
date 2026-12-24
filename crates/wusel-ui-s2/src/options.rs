@@ -66,6 +66,8 @@ pub struct Options {
     pub settings: bool,
     /// The same for whoever plays with fingers.
     pub touch_settings: bool,
+    /// Buttons for what is made of what, in the windows of buildings, too.
+    pub chains: bool,
 }
 
 impl Options {
@@ -100,6 +102,7 @@ impl Options {
             look_switch: false,
             settings: false,
             touch_settings: false,
+            chains: false,
         }
     }
 
@@ -142,6 +145,7 @@ impl Options {
             look_switch: true,
             settings: true,
             touch_settings: true,
+            chains: true,
             ..Self::plus()
         }
     }

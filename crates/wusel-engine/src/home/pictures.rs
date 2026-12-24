@@ -45,6 +45,8 @@ enum What {
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
+    /// In the pictures of Settlers IV, if that has some for it.
+    Dressed(Tribe, Thing),
 }
 
 pub struct Pictures {
@@ -96,8 +98,12 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                 }
                 open.as_ref().and_then(|m| land(m, &repeat))
             }
-            What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
-            What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
+            What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(|p| framed(&p, false)),
+            What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(|p| framed(&p, matches!(thing, Thing::Good(_)))),
+            What::Dressed(tribe, thing) => {
+                let found = portraits.dressed(tribe, &thing).or_else(|| portraits.find(tribe.game, Some(tribe.number), &thing));
+                found.map(|p| framed(&p, matches!(thing, Thing::Good(_))))
+            }
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()
@@ -107,8 +113,9 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
     }
 }
 
-fn framed(p: Portrait) -> Image {
-    let p = p.framed(THING.0, THING.1);
+/// `large`: as large as it can be, for things that are shown very small.
+fn framed(p: &Portrait, large: bool) -> Image {
+    let p = if large { p.framed_large(THING.0, THING.1) } else { p.framed(THING.0, THING.1) };
     Image { w: p.width, h: p.height, rgba: p.rgba }
 }
 
@@ -155,20 +162,24 @@ impl Pictures {
                 None => c.missions.iter().find_map(|m| m.path()),
             }
         };
+        let of = |game: &str, kind: &Subject, name: &str| {
+            let game = GameId::ALL.into_iter().find(|g| tag(*g) == game)?;
+            let thing = match kind {
+                Subject::Building => Thing::Building(name.into()),
+                Subject::Unit => Thing::Unit(name.into()),
+                Subject::Good => Thing::Good(name.into()),
+                Subject::Spell | Subject::General => return None,
+            };
+            Some((game, thing))
+        };
         let what = match what {
             Picture::Map(path) => Some(What::Preview(path.clone())),
             Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
             Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
             Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),
-            Picture::Subject(game, tribe, kind, name) => {
-                let game = GameId::ALL.into_iter().find(|g| tag(*g) == game);
-                let thing = match kind {
-                    Subject::Building => Some(Thing::Building(name.clone())),
-                    Subject::Unit => Some(Thing::Unit(name.clone())),
-                    Subject::Good => Some(Thing::Good(name.clone())),
-                    Subject::Spell | Subject::General => None,
-                };
-                game.zip(thing).map(|(game, thing)| What::Thing(game, *tribe, thing))
+            Picture::Subject(game, tribe, kind, name) => of(game, kind, name).map(|(game, thing)| What::Thing(game, *tribe, thing)),
+            Picture::Dressed(game, number, kind, name) => {
+                of(game, kind, name).map(|(game, thing)| What::Dressed(Tribe { game, number: *number }, thing))
             }
             _ => None,
         };

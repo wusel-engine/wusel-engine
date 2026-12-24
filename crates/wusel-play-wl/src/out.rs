@@ -20,6 +20,10 @@ pub enum Out {
     Load,
     /// Open the client's own settings.
     Settings,
+    /// Show what is made of what: for this player (counted from 1), and from this kind of
+    /// building, by its name in the data.
+    /// `area`: of the window (x, y, width and height), theirs who asked.
+    Chains { player: u8, house: Option<String>, area: [u32; 4] },
     Fullscreen,
     Screenshot,
     /// To be there when a later scenario asks for it.

@@ -64,9 +64,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 30] = [
+pub const KINDS: [&str; 31] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
 
@@ -293,6 +293,7 @@ impl Menu {
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
+            "chains" => self.ask_economy(),
             "online" => self.out(Out::Look(true)),
             "people" => {
                 self.first_map();
@@ -402,6 +403,7 @@ impl Menu {
             "options" => self.options(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
+            "chains" => self.chains(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -458,7 +460,7 @@ impl Menu {
                 let centre = ["list", "main", "people", "tabs", "help"];
                 let mut parts = all.parts;
                 if slot == "*" {
-                    parts.retain(|p| !centre.contains(&p.slot));
+                    parts.retain(|p| !centre.contains(&p.slot) && !p.opens_itself());
                 } else {
                     parts.retain(|p| p.slot == slot);
                 }
@@ -569,7 +571,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = slot == "search" || slot == "people" || slot == "list";
+                let stays = ["search", "people", "list"].contains(&&*slot) || name.starts_with("go:");
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);
@@ -622,7 +624,8 @@ impl Menu {
     fn on_page(&mut self, ui: &mut Ui, e: &Event, name: &str, seat: usize) {
         let kind = self.page();
         if e.what == What::Focus {
-            if self.look(kind, name) {
+            let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
+            if changed {
                 self.show(ui);
             }
             return;
@@ -652,6 +655,7 @@ impl Menu {
             "options" => self.on_options(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
+            "chains" => self.on_chains(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),

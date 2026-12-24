@@ -121,6 +121,7 @@ fn shared_or_personal() {
         "hd_memory",
         "soft_fog",
         "match_settings",
+        "chains_button",
         "touch_buttons",
         "replays",
         "repeat_build",

@@ -290,6 +290,11 @@ pub fn may_open_settings() -> bool {
     players_own("match_settings")
 }
 
+/// The windows of the games lead to the chains of goods.
+pub fn may_open_chains() -> bool {
+    players_own("chains_button")
+}
+
 /// Whoever plays with fingers has buttons for what is a key elsewhere.
 pub fn has_touch_buttons() -> bool {
     players_own("touch_buttons")
