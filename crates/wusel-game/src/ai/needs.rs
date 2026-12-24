@@ -173,9 +173,10 @@ impl EcoAi {
     }
 
     /// What there is of a kind of workshop is not ready, or does not have enough to work with: another one
-    /// would only cost stones, and fill its shelves with what the first one lacks.
+    /// would only cost stones, and fill its shelves with what the first one lacks. (Not so a sawmill:
+    /// boards are what everything waits for, and its logs hardly ever lie about.)
     fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
-        let workshop = matches!(btype, b::SAWMILL | b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
+        let workshop = matches!(btype, b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
         let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
         let (all, built) = (pa.census.count(btype), pa.census.built(btype));
         let enough = || all > built || prod(btype).is_some_and(|p| p.inputs.iter().any(lacks));
