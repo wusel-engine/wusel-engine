@@ -370,6 +370,10 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         // (the goal of the match, `race`)
         towers_decide_later: false,
         stone_mine: v("stone_mine") != 0,
+        blow_counts: v("blow_counts") != 0,
+        trade_both_ways: v("trade_both_ways") != 0,
+        // (matches from before format 9 only)
+        beaten_command: false,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -411,6 +415,8 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("signs_stay", t.signs_stay.into()),
         ("stock_targets", t.stock_targets.into()),
         ("stone_mine", t.stone_mine.into()),
+        ("blow_counts", t.blow_counts.into()),
+        ("trade_both_ways", t.trade_both_ways.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),

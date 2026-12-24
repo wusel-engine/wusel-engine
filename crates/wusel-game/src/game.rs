@@ -403,6 +403,14 @@ pub struct Tweaks {
     /// Guests with the economy of Settlers III may have mines for stones, and with them in
     /// the match the mountains of a map with few stones got some when it began (`granite.rs`).
     pub stone_mine: bool,
+    /// A blow a soldier has begun hurts even if he gets a new order before it is over. (In
+    /// the original it is played to its end and does nothing.)
+    pub blow_counts: bool,
+    /// Market places and ports call bearers for their own goods while others bring goods to
+    /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
+    pub trade_both_ways: bool,
+    /// No option: players who have lost still give orders, as in matches from before format 9.
+    pub beaten_command: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -859,6 +867,10 @@ impl Game {
 
     pub fn apply(&mut self, issuer: u8, cmd: &Command) {
         if issuer != 0 && cmd.player(self) != Some(issuer) {
+            return;
+        }
+        // whoever has lost gives no more orders
+        if issuer != 0 && self.defeated(issuer) && !self.tweaks.beaten_command {
             return;
         }
         // orders come from other machines: a place may be anywhere

@@ -72,6 +72,7 @@ enum Hover {
 }
 
 pub struct SettingsScreen {
+    /// Those at hand; all of them are in the menu.
     presets: Vec<Preset>,
     /// The categories that have options here.
     cats: Vec<Category>,
@@ -105,7 +106,7 @@ impl SettingsScreen {
         let games: Vec<Game> = wusel_match::files::installed().into_iter().map(Game::from).collect();
         let has_options = |c: &Category| wusel_options::list(&games, Some(*c)).any(options::offered);
         SettingsScreen {
-            presets: store.list(),
+            presets: options::at_hand(),
             cats: CATEGORIES.into_iter().filter(has_options).collect(),
             cat: 1,
             sel: 0,
@@ -218,7 +219,7 @@ impl SettingsScreen {
         if now.id != was {
             // a built-in preset was edited: its copy is active now
             self.status = tr!("settings-copied", name = title(&now).as_str());
-            self.presets = self.store.list();
+            self.presets = options::at_hand();
         }
         match o.key {
             "language" => Effect::Language,
@@ -256,7 +257,7 @@ impl SettingsScreen {
             Ok(p) => {
                 self.status = tr!("settings-copied", name = title(&p).as_str());
                 options::set_active(p);
-                self.presets = self.store.list();
+                self.presets = options::at_hand();
             }
             Err(e) => self.status = tr!("settings-save-failed", error = e.to_string().as_str()),
         }
@@ -280,7 +281,7 @@ impl SettingsScreen {
         match self.store.rename(&options::active().id, &name) {
             Ok(p) => {
                 options::set_active(p);
-                self.presets = self.store.list();
+                self.presets = options::at_hand();
                 self.status.clear();
             }
             Err(e) => self.status = tr!("settings-save-failed", error = e.to_string().as_str()),
@@ -293,7 +294,8 @@ impl SettingsScreen {
             self.status = tr!("settings-builtin-fixed");
             return Effect::None;
         }
-        if !self.confirm_delete {
+        // (what was only changed goes back to the built-in one, and can be brought back in the menu)
+        if !self.confirm_delete && wusel_options::working(&cur.id).is_none() {
             self.confirm_delete = true;
             self.status = tr!("settings-delete-confirm", name = cur.name.as_str());
             return Effect::None;
@@ -305,9 +307,9 @@ impl SettingsScreen {
         }
         // back to the built-in preset it came from
         let base = Preset::builtin(cur.base);
-        self.status = tr!("settings-deleted", name = cur.name.as_str(), base = title(&base).as_str());
+        self.status = tr!("settings-deleted", name = title(&cur).as_str(), base = title(&base).as_str());
         options::set_active(base);
-        self.presets = self.store.list();
+        self.presets = options::at_hand();
         Effect::Display
     }
 
@@ -519,7 +521,11 @@ impl SettingsScreen {
         } else {
             Self::button(p, COPY, &tr!("settings-copy"), inside(COPY, px, py), !forced);
             Self::button(p, RENAME, &tr!("settings-rename"), inside(RENAME, px, py), custom);
-            let del = if self.confirm_delete { tr!("settings-delete-really") } else { tr!("settings-delete") };
+            let del = match () {
+                _ if self.confirm_delete => tr!("settings-delete-really"),
+                _ if wusel_options::working(&active.id).is_some() => tr!("page-reset"),
+                _ => tr!("settings-delete"),
+            };
             Self::button(p, DELETE, &del, inside(DELETE, px, py), custom);
         }
 
@@ -673,6 +679,7 @@ impl FirstLaunch {
                 }
             }
             s.first_launch_done = true;
+            s.options_view = wusel_menu::world::VIEWS[0].into();
         });
         Effect::Back
     }

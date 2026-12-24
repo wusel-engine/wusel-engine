@@ -587,6 +587,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             look_switch: may_switch_pictures(),
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            pointer_size: crate::cursor::percent() as i32,
             ..ui
         },
         language: language(),

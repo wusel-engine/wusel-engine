@@ -157,11 +157,24 @@ impl Home {
                 }
                 self.preset_changed();
             }
-            Out::DeletePreset(id) => {
-                if let Err(e) = options::store().delete(&id) {
+            Out::DeletePreset { id, kept } => {
+                let store = options::store();
+                if let Err(e) = kept.map_or_else(|| store.forget(&id), |new| store.delete_as(&id, &new)) {
                     self.error(&e.to_string());
                 }
             }
+            Out::RestorePreset { id, new } => {
+                if let Err(e) = options::store().restore_as(&id, &new) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::KeepMarks(all) => {
+                if let Err(e) = options::store().save_marks(all.iter().map(|(id, m)| (id.as_str(), m))) {
+                    log::warn!("stars and groups of the presets are not saved: {e}");
+                }
+            }
+            Out::KeepView(view) => settings::update(|s| s.options_view = view.into()),
+            Out::SaveText { name, text } => self.save_text(&name, &text),
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
@@ -561,6 +574,21 @@ impl Home {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Something to share, as a file of the player's.
+    fn save_text(&mut self, name: &str, text: &str) {
+        let folder = crate::paths::user_dir().join("shared");
+        let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
+        let clean = clean.trim_matches(['.', ' ']);
+        let path = folder.join(format!("{}.txt", if clean.is_empty() { "presets" } else { clean }));
+        match std::fs::create_dir_all(&folder).and_then(|_| crate::paths::replace(&path, text)) {
+            Ok(()) => {
+                self.ui.notify(&tr!("text-saved", file = path.display().to_string().as_str()), 6.0);
+                outside::folder(&folder);
+            }
+            Err(e) => self.error(&e.to_string()),
         }
     }
 

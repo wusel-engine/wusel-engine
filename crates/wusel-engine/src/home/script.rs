@@ -153,6 +153,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "type" => {
                 event(first, What::Text(second.into()));
                 event(first, What::Done);
+                // (people are in the field they type in)
+                h.ui.focus(seat, first, 0);
+                h.ui.to_top();
             }
             "wait" => {
                 let end = Instant::now() + Duration::from_secs_f32(rest.parse()?);

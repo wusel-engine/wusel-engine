@@ -143,6 +143,10 @@ preset still match its description?
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
+6. The page with the options begins with the few that most people look for
+   (`EVERYDAY` in the same table, at most 25). A new one belongs there only if
+   somebody who has never opened the settings before would look for it;
+   everything else is found by the search and under "Everything".
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into
@@ -344,6 +348,15 @@ all values written out, unknown names kept and reported, and a setting that a co
 does not mention behaves as before that setting existed. The rules are in the
 documentation of the crate; the tests keep codes of old versions in lists that
 only grow (`crates/wusel-options/tests/codes.txt`).
+
+A text may hold several codes (a group of presets, with its name in a first line `# …` and
+the name of each above its code); whatever else stands around them is ignored. Older
+versions take the first one.
+
+People may have thousands of presets. Each is one file in `presets/` of the player's folder
+(`wusel_options::Store` says what else is there), and nothing on a page may take longer because
+there are many: `cargo test -p wusel-menu --test walks thousands` measures it, and
+`wusel_menu::sample::many` is a world like that for tests and pictures.
 
 ## Clean room
 

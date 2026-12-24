@@ -269,8 +269,7 @@ impl Scene {
                 self.ui.script.world_cursor = m.and_then(|(x, y)| self.cell_pos(x, y));
             }
             ScriptOutput::Zoom(z) => {
-                // z percent of the zoom range (0.5 … 2.0 here)
-                self.camera.zoom = 0.5 + 1.5 * (z.clamp(1, 99) as f32 / 100.0);
+                self.camera.zoom = crate::ui::zoom::of_slider(z.clamp(1, 99));
             }
             ScriptOutput::PressButton(d, c) => {
                 let _ = self.ui.press_control(d, c);

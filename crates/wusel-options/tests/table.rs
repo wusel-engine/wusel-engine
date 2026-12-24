@@ -84,6 +84,8 @@ fn shared_or_personal() {
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
+        "blow_counts",
+        "trade_both_ways",
         "first_fog",
         "more_tribes",
         "open_map",
@@ -173,6 +175,8 @@ fn shared_or_personal() {
         "clock",
         // allies could tell each other in the chat
         "signals",
+        "own_pointer",
+        "pointer_size",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",

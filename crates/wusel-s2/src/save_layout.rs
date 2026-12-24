@@ -23,7 +23,7 @@ pub static HISTORY: History = History {
     current: SAVE_FORMAT,
     layouts: &[
         layout!(5, "0.6.0 –", "5.json"),
-        layout!(4, "0.5 with network protocol 17", "4.json"),
+        layout!(4, "0.5 from network protocol 17 on", "4.json"),
         layout!(3, "0.5.0 – 0.5.1001", "3.json"),
         layout!(2, "0.4.350 – 0.4.357", "2.json"),
         layout!(1, "0.4.0 – 0.4.205", "1.json"),
