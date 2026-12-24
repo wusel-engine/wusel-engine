@@ -11,6 +11,7 @@ pub mod letters;
 pub mod layout;
 pub mod sharpen;
 pub mod pointer;
+pub mod rows;
 pub mod shot;
 pub mod sprite;
 pub mod text;

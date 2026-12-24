@@ -809,7 +809,7 @@ impl Ui {
                     // (pulled to another place)
                     Some(to) => {
                         let mut all = glance.map(|g| g.shown).unwrap_or_default();
-                        wusel_players::glance::put(&mut all, from, to);
+                        wusel_gpu::rows::put(&mut all, from, to);
                         out.push(Action::CountAll(all));
                     }
                     None => {}

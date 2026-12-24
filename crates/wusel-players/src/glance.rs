@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Numbers somebody wants to have an eye on (settlers without work, goods, soldiers): a bar in
-//! the upper right corner of a view that also shows the time, or a box of the side panel, and
-//! the list to choose from.
+//! A bar in the upper right corner of a view that counts what somebody wants to have an eye on
+//! (settlers without work, goods) and shows the time, and the list below it to choose from.
 //! Here is only where everything goes; every game draws it with its own pictures and letters.
 
 /// Left, top, width and height.
@@ -93,40 +92,6 @@ pub fn list(room: Room, s: Sizes, cell: (i32, i32), line: i32, people: usize, go
     List { area: [x, y, w, h], head: [x + s.gap, y + s.gap, w - 2 * s.gap, line], cells }
 }
 
-/// Places for entries of one width in rows, as many as there is room for. `number`: how wide the
-/// numbers may become.
-pub fn grid([x, y, w, h]: Area, s: Sizes, number: i32) -> Vec<Area> {
-    let height = s.pic + s.gap;
-    let columns = w / (s.pic + number + 2 * s.gap);
-    let place = |i: i32| [x + i % columns * (w / columns), y + i / columns * height, w / columns, height];
-    (0..columns * (h / height)).map(place).collect()
-}
-
-/// Buttons with words of these widths, `line` high, side by side and in as many rows as they need
-/// in a width; and how high all of them are.
-pub fn flow((x, y): (i32, i32), width: i32, words: &[i32], line: i32, gap: i32) -> (Vec<Area>, i32) {
-    let (mut left, mut top) = (0, 0);
-    let mut all = Vec::new();
-    for &word in words {
-        let word = word.min(width);
-        if left > 0 && left + word > width {
-            (left, top) = (0, top + line + gap);
-        }
-        all.push([x + left, y + top, word, line]);
-        left += word + gap;
-    }
-    let height = if all.is_empty() { 0 } else { top + line };
-    (all, height)
-}
-
-/// Puts one of them where another one stands.
-pub fn put<T>(all: &mut Vec<T>, from: usize, to: usize) {
-    if from < all.len() && to < all.len() {
-        let one = all.remove(from);
-        all.insert(to, one);
-    }
-}
-
 /// From one of those that were counted to the next: the first one after `last`, and after the
 /// end the first one again.
 pub fn next<T: Ord + Copy>(all: impl IntoIterator<Item = T>, last: Option<T>) -> Option<T> {
@@ -188,34 +153,6 @@ mod tests {
         let nothing = bar(Room { right: 100, top: 5, width: 100, height: 50 }, S, &[], 0, 0);
         assert_eq!((nothing.cells.len(), nothing.time), (0, None));
         assert_eq!(nothing.area, nothing.sign);
-    }
-
-    #[test]
-    fn a_box_full_of_numbers() {
-        for (w, h, columns, rows) in [(192, 112, 3, 4), (192, 40, 3, 1), (100, 22, 1, 0), (30, 200, 0, 0)] {
-            let room = [8, 900, w, h];
-            let cells = grid(room, S, 32);
-            assert_eq!(cells.len(), columns * rows, "{w} {h}");
-            assert!(apart(&cells) && cells.iter().all(|c| inside(*c, room)));
-        }
-    }
-
-    #[test]
-    fn buttons_begin_a_new_row() {
-        let (all, height) = flow((10, 5), 100, &[40, 50, 30, 200], 12, 4);
-        assert_eq!(all, [[10, 5, 40, 12], [54, 5, 50, 12], [10, 21, 30, 12], [10, 37, 100, 12]]);
-        assert_eq!(height, 44);
-        assert_eq!(flow((0, 0), 100, &[], 12, 4), (Vec::new(), 0));
-    }
-
-    #[test]
-    fn one_in_the_place_of_another() {
-        let moved = |from, to| {
-            let mut all = vec!['a', 'b', 'c', 'd'];
-            put(&mut all, from, to);
-            all.into_iter().collect::<String>()
-        };
-        assert_eq!([moved(0, 2), moved(3, 0), moved(1, 1), moved(1, 9)], ["bcad", "dabc", "abcd", "abcd"]);
     }
 
     #[test]

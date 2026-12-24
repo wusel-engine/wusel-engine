@@ -14,6 +14,7 @@ use crate::{
     paint::{Painter, WHITE},
     words::Word,
 };
+use wusel_gpu::rows;
 use wusel_players::glance::{self, Area, Room, Sizes};
 
 /// What there is of it in one picture.
@@ -144,7 +145,7 @@ impl Ui {
                 .collect();
             let widths: Vec<i32> = words.iter().map(|w| wide(Font::Title, &w.0) + 12).collect();
             let high = if self.small { 24 } else { line + 6 };
-            let foot = |width: i32| glance::flow((0, 0), width, &widths, high, 4);
+            let foot = |width: i32| rows::flow((0, 0), width, &widths, high, 4);
             let least = foot(free.w.min(size.px(200)) - 20).1;
             let below = Room { top: free.y + bar.area[3] + 4, height: free.h - bar.area[3] - 8 - least, right: free.right() - 4, width: free.w - 8 };
             let (people, goods): (Vec<&Counter>, Vec<&Counter>) = all.iter().partition(|c| c.what.is_person());

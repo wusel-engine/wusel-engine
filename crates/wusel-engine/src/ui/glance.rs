@@ -17,6 +17,7 @@ use wusel_game::entity::{Activity, Id, Kind, Settler};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::ids::{good, settler};
+use wusel_gpu::rows;
 use wusel_players::glance::{self as places, Area, Room, Sizes};
 
 /// The page with all goods.
@@ -316,7 +317,7 @@ impl Glance {
         let chosen = self.chosen.as_mut()?;
         let place = |what| chosen.iter().position(|c| *c == what);
         let (from, to) = (place(from)?, place(to)?);
-        places::put(chosen, from, to);
+        rows::put(chosen, from, to);
         self.keep();
         None
     }
@@ -528,7 +529,7 @@ impl Ui {
         let last = usize::from(clock.is_some());
         let below = room.and_then(|[x, y, w, h]| {
             let (inner, edge) = ([x + FRAME, y + FRAME, w - 2 * FRAME, h - 2 * FRAME], FRAME);
-            let cells = places::grid(inner, sizes, widest.max(time - pic));
+            let cells = rows::grid(inner, (sizes.pic, sizes.gap), widest.max(time - pic));
             let all = cells.len() >= shown.len() + last && !cells.is_empty();
             (all || self.glance.takes_window() && cells.len() > last).then_some(([x, y, w, h], cells, edge))
         });
@@ -618,7 +619,7 @@ impl Ui {
             let mut rows = Vec::new();
             for kind in &presses {
                 let words: Vec<i32> = kind.iter().map(|p| ui.text.line_width(&label(p), NUMBER).ceil() as i32 + 12).collect();
-                let (at, high) = places::flow((0, y), width, &words, BUTTON, 4);
+                let (at, high) = rows::flow((0, y), width, &words, BUTTON, 4);
                 rows.extend(at.into_iter().zip(kind.iter().cloned()));
                 y += high + 6;
             }
