@@ -115,7 +115,7 @@ fn main() -> Result<()> {
             "--player" => player = value()?.parse()?,
             "--seats" => seats = value()?.parse()?,
             "--bare" => bare = value()? == "1",
-            "--map" => map = Some(MapLook::of(&wusel_formats_s2::Map::read(&std::fs::read(value()?)?)?)?),
+            "--map" => map = Some(MapLook::of(&wusel_formats_s2::Map::open(value()?.as_ref())?)?),
             "--s2" => others.two = Some(value()?.into()),
             "--s3" => others.three = Some(value()?.into()),
             "--s4" => others.four = Some(value()?.into()),
