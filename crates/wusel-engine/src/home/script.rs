@@ -167,10 +167,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             }
             "check" => check(&mut h, size, &mut begun, rest)?,
             "memory" => {
-                let (m, (pages, large)) = (h.ui.memory(), h.paint.pages());
+                let (m, (letters, large)) = (h.ui.memory(), h.paint.pages());
                 let mb = |b: usize| b >> 20;
                 println!("{}", crate::memory::report(&gpu));
-                println!("the pages: {} MB drawn, {} packed, {} large ones, {} maps; {large} pictures and {pages} pages of letters; {} letters read", mb(m.drawn), mb(m.packed), mb(m.large), mb(m.lent), m.letters);
+                println!("the pages: {} MB drawn, {} packed, {} large ones, {} maps, {} letters and small ones; {large} pictures; {} letters read", mb(m.drawn), mb(m.packed), mb(m.large), mb(m.lent), mb(letters), m.letters);
             }
             "times" => times(&mut h, &gpu, format, size, rest.parse()?)?,
             "play" => {
