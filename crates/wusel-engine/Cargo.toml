@@ -15,6 +15,7 @@ log.workspace = true
 png.workspace = true
 pollster = "1.0.1"
 wusel-catalog = { path = "../wusel-catalog" }
+wusel-chains = { path = "../wusel-chains" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-hd = { path = "../wusel-formats-hd" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
@@ -38,6 +39,7 @@ wusel-mind = { path = "../wusel-mind" }
 wusel-mind-ui = { path = "../wusel-mind-ui" }
 wusel-play-s2 = { path = "../wusel-play-s2" }
 wusel-play-s3 = { path = "../wusel-play-s3" }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-play-wl = { path = "../wusel-play-wl" }
 wusel-portraits = { path = "../wusel-portraits" }
 wusel-s2 = { path = "../wusel-s2" }

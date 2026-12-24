@@ -13,6 +13,7 @@ use crate::{
     layout::Layout,
     look::Pic,
     window::{Ctx, Window, game},
+    windows::GOODS,
     words::Word,
 };
 use wusel_formats_s2::content::io::{self, ButtonColor::Grey};
@@ -29,6 +30,7 @@ pub fn main(cx: &Ctx) -> Layout {
         (cx.opt.thoughts, io::OBSERVE, Word::Thoughts, Act::Open(Window::Thoughts)),
         (cx.opt.look_switch, io::MAP, Word::OtherPictures, game(Action::SwitchLook)),
         (cx.has_settings(), wheels, Word::Settings, game(Action::Settings)),
+        (cx.opt.chains, GOODS, Word::Chains, game(Action::Chains(None))),
     ]
     .into_iter()
     .filter(|e| e.0)

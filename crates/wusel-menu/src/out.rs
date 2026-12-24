@@ -9,7 +9,7 @@ use wusel_mapkeys::MapKey;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
-    setup::{Setup, Wish},
+    setup::{Setup, Tribe, Wish},
 };
 
 /// What another release is needed for.
@@ -89,6 +89,9 @@ pub enum Out {
     // ---- maps ----
     /// Read the description of a map and answer with `Menu::described`.
     Describe(PathBuf),
+    /// What this tribe makes of what under the rules in force: put it into `World::chains` and
+    /// call `Menu::refresh`.
+    Economy(Tribe),
     ShowFolder(PathBuf),
     Download(String),
     StopDownload(String),

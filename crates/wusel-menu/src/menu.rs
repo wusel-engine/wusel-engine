@@ -67,9 +67,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 32] = [
+pub const KINDS: [&str; 33] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "preset", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
 
@@ -309,6 +309,7 @@ impl Menu {
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
+            "chains" => self.ask_economy(),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
             "people" => {
@@ -436,6 +437,7 @@ impl Menu {
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
+            "chains" => self.chains(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -509,7 +511,7 @@ impl Menu {
                 let centre = ["list", "main", "people", "tabs", "help"];
                 let mut parts = all.parts;
                 if slot == "*" {
-                    parts.retain(|p| !centre.contains(&p.slot));
+                    parts.retain(|p| !centre.contains(&p.slot) && !p.opens_itself());
                 } else {
                     parts.retain(|p| p.slot == slot);
                 }
@@ -620,7 +622,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = matches!(&*slot, "search" | "people" | "list") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);
@@ -676,7 +678,8 @@ impl Menu {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
-            if self.look(kind, name) || chosen {
+            let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
+            if changed || chosen {
                 if kind == "maps" {
                     self.describe();
                 }
@@ -711,6 +714,7 @@ impl Menu {
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
+            "chains" => self.on_chains(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),

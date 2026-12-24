@@ -48,7 +48,7 @@ fn sort(page: &Page) -> Sorted<'_> {
             (Body::Search { .. }, "say") => s.side.push(p),
             (Body::Pick(_) | Body::Search { .. }, _) => s.head.push(p),
             (Body::Explain(n), _) => s.help = Some(*n),
-            (Body::Story { .. }, _) => s.side.push(p),
+            (Body::Story { .. }, _) | (Body::Own(_), "story") => s.side.push(p),
             (Body::Options(_), "filter" | "rules" | "tribe") => s.filter.push(p),
             (Body::Items(l), "list") if !l.items.iter().any(|i| i.rank == Rank::Main) => s.centre.push(p),
             (Body::Items(l), "account" | "map") if l.items.len() == 1 => s.head.push(p),
@@ -84,6 +84,7 @@ pub fn general(page: &Page, room: &Room) -> Node {
     // a list and what is chosen in it: one of them is enough on a small screen
     let mut away = None;
     if !beside {
+        s.side.retain(|p| !p.opens_itself());
         hidden.append(&mut s.side);
         if s.centre.len() > 1
             && let Some(n) = s.centre.iter().position(|p| p.slot == "list")
@@ -466,6 +467,7 @@ fn story(key: Id, name: &str, text: &str, pic: Option<wusel_ui::draw::Pic>, page
 fn beside_it(page: &Page, p: &Part, room: (&Room, f32)) -> Node {
     match &p.body {
         Body::Search { id, text, hint } => field(text, hint, 120).id(*id).wide(),
+        Body::Own(f) => f(&Room { w: room.1, ..*room.0 }).fill(),
         _ => body(page, p, room, false),
     }
 }

@@ -186,7 +186,12 @@ pub fn book(ask: &Ask) -> Page {
     let body = match ask.window.subject.and_then(|s| help(ask, s)) {
         Some(node) => {
             let back = press("images/ui_basic/scrollbar_left.png").act(Act::NoSubject).tip(ask.t("Back"));
-            column(4.0, vec![scroll(400.0, node.least(WIDTH, 400.0)), row(0.0, vec![back]).wide()])
+            let mut feet = vec![back];
+            if let (Some(Subject::Building(b)), Some(words)) = (ask.window.subject, &ask.options.chains) {
+                let more = press("images/wui/stats/menu_tab_wares_production.png").act(Act::Chains(Some(b)));
+                feet.extend([spring(), more.tip(words.clone())]);
+            }
+            column(4.0, vec![scroll(400.0, node.least(WIDTH, 400.0)), row(0.0, feet).wide()])
         }
         None => {
             let line = |(s, icon, name): (Subject, Image, &str)| {

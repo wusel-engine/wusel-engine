@@ -183,6 +183,32 @@ fn no_board_is_squeezed() {
     });
 }
 
+/// Goods between two houses of a chain stand on narrow boards: none of them may be cut.
+#[test]
+fn goods_of_the_chains_are_whole() {
+    let goods = std::sync::atomic::AtomicUsize::new(0);
+    let wrong = every_size(|size, screen| {
+        let mut d = Desk::new(None, "de", screen, sample::full());
+        d.show("chains");
+        let now = d.now;
+        let mut out = Vec::new();
+        for c in &d.ui.paint(now).list.cmds {
+            let Cmd::Picture { pic, at, .. } = c else { continue };
+            let what = d.menu.picture(*pic).map(|p| format!("{p:?}")).unwrap_or_default();
+            if !what.contains(", Good, ") {
+                continue;
+            }
+            goods.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if at.w < at.h * 0.9 {
+                out.push(format!("{size}: {what} at {at:?}"));
+            }
+        }
+        out
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(goods.into_inner() > 0, "no goods are to be seen");
+}
+
 /// Whatever is pressed, on pages and sheets.
 #[test]
 fn a_walk_by_chance() {

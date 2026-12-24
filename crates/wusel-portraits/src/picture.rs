@@ -99,10 +99,26 @@ impl Portrait {
     /// that people who are not equally tall do not grow differently. Wide ones leave room at the
     /// sides, so that nothing is lost where only the middle is shown.
     pub fn framed(&self, width: u32, height: u32) -> Self {
-        let room = [(width as f32 * 0.94).min(height as f32 * 1.12), height as f32 * 0.94];
-        let most = (room[0] / self.width as f32).min(room[1] / self.height as f32);
+        let most = self.most(width, height);
         let grown = [8.0, 6.0, 4.0, 3.0].into_iter().find(|s| *s <= most * 0.66).unwrap_or(2.0);
-        let scale = most.min(grown);
+        self.amid(width, height, most.min(grown))
+    }
+
+    /// The same for something that is shown very small, a good for example: small ones grow as far
+    /// as whole pixels allow.
+    pub fn framed_large(&self, width: u32, height: u32) -> Self {
+        let most = self.most(width, height);
+        let grown = [6.0, 5.0, 4.0, 3.0, 2.0].into_iter().find(|s| *s <= most).unwrap_or(most);
+        self.amid(width, height, grown)
+    }
+
+    /// How much it can grow in a picture of this size.
+    fn most(&self, width: u32, height: u32) -> f32 {
+        let room = [(width as f32 * 0.94).min(height as f32 * 1.12), height as f32 * 0.94];
+        (room[0] / self.width as f32).min(room[1] / self.height as f32)
+    }
+
+    fn amid(&self, width: u32, height: u32, scale: f32) -> Self {
         let of = |v: u32| ((v as f32 * scale).round() as u32).max(1);
         let small = self.resized(of(self.width).min(width), of(self.height).min(height));
         let mut out = Self { width, height, rgba: vec![0; (width * height * 4) as usize] };
