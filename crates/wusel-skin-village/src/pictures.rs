@@ -15,7 +15,9 @@ macro_rules! files {
 pub static FRAMES: &[File] = files![
     "panel" "sheet" "slip" "slip-gold" "slip-red" "big" "big-red" "big-gold" "big-gold-red" "small" "small-red" "small-dark"
     "card" "card-gold" "card-red" "plank0" "plank1" "plank2" "plank3" "plank-gold" "plank-red" "groove" "frame" "bubble"
-    "seal" "plain" "knob" "post" "puff" "token" "token.rim" "place"
+    "stool"
+    "back0" "back1" "back2" "back3" "back4" "back5" "back6" "back7" "back8" "back9" "back10" "back11" "back12" "back13"
+    "back14" "back15" "back16" "back17" "back18" "back19" "seal" "plain" "knob" "post" "puff" "token" "token.rim" "place"
     "folk0" "folk1" "folk2" "folk3" "folk4" "folk5" "folk6" "folk7" "folk8" "folk9" "folk10" "folk11" "folk12" "folk13"
     "folk14" "folk15" "folk16" "folk17" "folk18" "folk19" "tent0" "tent1" "tent2" "tent3" "tent4" "tent5" "tent6" "tent7" "tent8" "tent9"
 ];

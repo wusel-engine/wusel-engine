@@ -47,7 +47,8 @@ fn everywhere(languages: &[&str], page: &str, check: impl Fn(&mut Desk) -> Vec<S
                         d.menu.world = world;
                         d.menu.refresh(&mut d.ui);
                         d.wait(0.4);
-                        out.extend(check(&mut d).into_iter().map(|p| format!("{size} {language}, {who}: {p}")));
+                        let found = check(&mut d);
+                        out.extend(found.into_iter().map(|p| format!("{} {size} {language}, {who}: {p}", d.menu.page())));
                     }
                 }
                 out
@@ -56,7 +57,7 @@ fn everywhere(languages: &[&str], page: &str, check: impl Fn(&mut Desk) -> Vec<S
         let all: Vec<_> = screens().into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(4000).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 fn whole(d: &mut Desk) -> Vec<String> {

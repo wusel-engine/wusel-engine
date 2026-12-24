@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|party|puff [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|party|guests|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
 import json
 import os
@@ -66,6 +66,20 @@ def party(src, out):
     print(f"{len(all_)} pictures, {total / 1024:.0f} kB, cell {C}x{D}")
 
 
+def guests(src, out):
+    """The two rows of guests.py (SRC-0.png, SRC-1.png): a picture for each colour, and the empty stool."""
+    total = 0
+    for row in (0, 1):
+        im = Image.open(f"{src}-{row}.png").convert("RGBA")
+        k = im.width / 2400
+        for i in range(11 if row == 0 else 10):
+            x = 454.0 + i * 124.3 - 75
+            to = os.path.join(out, "stool.webp" if i == 10 else f"back{row * 10 + i}.webp")
+            im.crop([round(q * k) for q in (x, 20, x + 150, 220)]).save(to, quality=86, alpha_quality=90, method=6)
+            total += os.path.getsize(to)
+    print(f"21 pictures, {total / 1024:.0f} kB")
+
+
 def start(src, out, name, scale, crops, quality):
     """One render with land around the page: a picture for each shape of window. crops: name -> x, y, w, h in pixels of it at
     100 percent."""
@@ -87,6 +101,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     if kind == "puff":
         return puff(out)
+    if kind == "guests":
+        return guests(src, out)
     if kind == "party":
         return party(src, out)
     if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY], a * in NAME: every shape

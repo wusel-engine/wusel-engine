@@ -101,7 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// So many people at this screen, so many other machines.
-const CROWDS: [(&str, usize, usize); 5] = [("four", 4, 0), ("seven", 7, 0), ("three-afar", 3, 1), ("nine-afar", 9, 3), ("all", 12, 30)];
+const CROWDS: [(&str, usize, u32); 5] = [("four", 4, 0), ("seven", 7, 0), ("three-afar", 3, 1), ("nine-afar", 9, 3), ("all", 12, 30)];
 
 fn name_of(n: usize) -> String {
     ["Anna", "Ben", "Clara", "David", "Emil", "Frieda", "Gustav", "Hannah", "Ida", "Jonas", "Klara", "Leo"].get(n % 12).copied().unwrap_or("Mia").into()

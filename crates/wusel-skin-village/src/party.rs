@@ -30,8 +30,11 @@ const CLOTH: (f32, f32) = (-27.0, -26.0);
 /// Of the pictures of whoever sits at the table, and where the number is.
 const SEATED: (f32, f32) = (150.0, 200.0);
 const SEATED_BACK: f32 = 112.0;
-/// Letters of what stands below somebody.
+/// Letters of what stands below somebody, how much narrower they are than
+/// [`wide`] says, and what is left free beside them.
 const NAME: f32 = 27.0;
+const NARROW: f32 = 0.98;
+const SIDE: f32 = 6.0;
 
 /// The figure of somebody: in the colour they have chosen, else that of their
 /// place (`seat.…` in the theme file has the same ones).
@@ -76,18 +79,19 @@ impl Ground {
 
     /// Words on a small dark board, their middle here; `most` wide.
     fn words(&mut self, text: &str, before: Option<(Sign, Color)>, x: f32, y: f32, most: f32) {
-        let extra = 16.0 + if before.is_some() { 30.0 } else { 0.0 };
-        let text = short(text, NAME, most - extra, 1);
-        let w = (wide(&text, NAME) * 1.04 + extra).min(most);
+        let extra = 2.0 * SIDE + if before.is_some() { 30.0 } else { 0.0 };
+        let text = short(text, NAME, (most - extra) / NARROW, 1);
+        let w = (wide(&text, NAME) * NARROW + extra).min(most);
         let mut kids: Vec<Node> = before.into_iter().map(|(s, c)| sign(s, 24.0).tone(Tone::Is(c))).collect();
         kids.push(note(&text).tone(Tone::Is(CREAM)).centered().lines(1).wide());
-        self.put(row(kids).gap(6.0).plate(Plate::Page), x - w / 2.0, y, w, 32.0);
+        self.put(row(kids).gap(6.0).plate(Plate::Page).pad(SIDE - 8.0, 0.0), x - w / 2.0, y, w, 32.0);
     }
 }
 
-/// The sign of what somebody plays with, small beside their feet.
-fn device(g: &Guest) -> Node {
-    row(vec![sign(g.sign, 18.0).tone(Tone::Is(CREAM))]).align(Align::Center, Align::Center).plate(Plate::Page)
+/// A small sign on a dark ground: what somebody plays with, below their
+/// banner, or how it is going at a tent.
+fn small(s: Sign, c: Color) -> Node {
+    row(vec![sign(s, 18.0).tone(Tone::Is(c))]).align(Align::Center, Align::Center).plate(Plate::Page).pad(-2.0, 0.0)
 }
 
 fn state(h: &House) -> Option<(Sign, Color)> {
@@ -103,7 +107,7 @@ fn state(h: &House) -> Option<(Sign, Color)> {
 /// The meeting place of the village, `w` by `h` units large.
 pub fn camp(p: &Party, w: f32, h: f32) -> Node {
     let mut g = Ground { w, h, kids: Vec::new() };
-    let k = h / 266.0;
+    let k = h / 280.0;
     if p.here.len() <= 4 && p.afar.is_empty() {
         few(p, &mut g, k);
     } else {
@@ -129,7 +133,7 @@ fn board(g: &mut Ground, text: &str, x: f32, y: f32, most: f32) {
 fn few(p: &Party, g: &mut Ground, k: f32) {
     // (the fire burns between the fourth and the fifth place)
     let step = 140.0 * k;
-    let at = |i: usize| (104.0 * k + i as f32 * step, (150.0 + (i % 2) as f32 * 30.0) * k);
+    let at = |i: usize| (104.0 * k + i as f32 * step, (164.0 + (i % 2) as f32 * 30.0) * k);
     let n = p.here.len();
     // whoever is in front is drawn last
     for even in [0, 1] {
@@ -154,7 +158,7 @@ fn few(p: &Party, g: &mut Ground, k: f32) {
 fn many(p: &Party, g: &mut Ground, k: f32) {
     let (step, line) = (92.0 * k, 107.0 * k);
     let half = p.places.div_ceil(2).max(1);
-    let at = |s: usize| ((48.0 * k) + (s % half) as f32 * step, 66.0 * k + (s / half) as f32 * line);
+    let at = |s: usize| ((48.0 * k) + (s % half) as f32 * step, 80.0 * k + (s / half) as f32 * line);
     for s in 0..p.places {
         let (x, y) = at(s);
         match p.at(s) {
@@ -165,22 +169,39 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
     for x in &p.here {
         let (cx, y) = at(x.seat);
         // all of a name or none of it: everybody has their number
-        if wide(&x.name, NAME) * 1.04 + 16.0 < step - 2.0 {
-            g.words(&x.name, None, cx, y + 13.0 * k, step - 2.0);
+        if wide(&x.name, NAME) * NARROW + 2.0 * SIDE <= step - 1.0 {
+            g.words(&x.name, None, cx, y + 13.0 * k, step - 1.0);
         }
-        g.put(device(x), cx - 40.0 * k, y - 12.0 * k, 24.0, 24.0);
+        g.put(small(x.sign, CREAM), cx + CLOTH.0 * k - 15.0, y - 10.0 * k, 30.0, 20.0);
     }
     let left = half as f32 * step;
     let (houses, more) = p.afar_shown(if p.afar.len() <= 4 { 4 } else { 3 });
-    let tents = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j): (f32, f32)| (g.w - (170.0 - 112.0 * i) * k, (62.0 + 107.0 * j) * k));
-    for (n, (x, at)) in houses.iter().zip(tents).enumerate() {
-        g.stand(&format!("tent{}", n % 10), at.0, at.1, k);
-        let plus = x.people.len().saturating_sub(1);
-        let name = if plus > 0 { format!("{} +{plus}", short(&x.name, NAME, 72.0 * k, 1)) } else { x.name.to_string() };
-        g.words(&name, state(x), at.0, at.1 + 18.0 * k, 112.0 * k);
+    let tents = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j): (f32, f32)| (g.w - (170.0 - 112.0 * i) * k, (76.0 + 107.0 * j) * k));
+    for (n, at) in tents.iter().enumerate().take(houses.len()) {
+        g.stand(&format!("tent{n}"), at.0, at.1, 0.9 * k);
+    }
+    let most = 113.0 * k;
+    for (x, at) in houses.iter().zip(tents) {
+        let plus = match x.people.len().saturating_sub(1) {
+            0 => String::new(),
+            n => format!(" +{n}"),
+        };
+        let name = short(&x.name, NAME, (most - 2.0 * SIDE) / NARROW - wide(&plus, NAME), 1);
+        g.words(&format!("{name}{plus}"), None, at.0, at.1 + 18.0 * k, most);
+        if let Some((s, c)) = state(x) {
+            g.put(small(s, c), at.0 - 48.0 * k, at.1 - 12.0 * k, 30.0, 20.0);
+        }
     }
     if let Some(more) = more {
-        g.words(&more, None, tents[3].0, tents[3].1 - 22.0 * k, 112.0 * k);
+        // on two lines if it is long
+        let (x, y) = (tents[3].0, tents[3].1 - 30.0 * k);
+        match more.split_once(' ') {
+            Some((n, word)) if wide(&more, NAME) * NARROW + 2.0 * SIDE > most => {
+                g.words(n, None, x, y, most);
+                g.words(word, None, x, y + 33.0, most);
+            }
+            _ => g.words(&more, None, x, y, most),
+        }
     }
     let y = g.h - 44.0;
     let says = match () {

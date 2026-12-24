@@ -4,6 +4,10 @@
 #
 # `desk` is what every screen of a table shows. The program makes two layouts
 # of it, with more land below (16:10) or at both sides (21:9): lib.rs.
+#
+# `small` and `touch` say only what is different from `desk` in small windows
+# and where boards have to be large enough for fingers. A place that has no
+# `at` there is behind the board `more`.
 
 [layout desk]
 picture = village.start
@@ -45,9 +49,9 @@ stand = 1330,730,148
 ways = left:continue right:ranked up:minds down:online
 
 [place ranked]
-at = 1672 704
+at = 1672 690
 pin = 0.5 0
-line = 1640 704 1700 704
+line = 1640 690 1700 690
 area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,704 1510,640
 stand = 1490,770,155
 ways = left:free up:editor down:people
@@ -101,15 +105,15 @@ stand = 1150,252,54
 ways = left:honours right:editor down:free
 
 [place editor]
-at = 1534 196
+at = 1524 196
 pin = 0.5 0
-line = 1500 196 1540 196
+line = 1490 196 1540 196
 area = 1470,150 1540,108 1604,150 1540,196
 stand = 1440,250,53
 ways = left:minds right:library down:ranked
 
 [place library]
-at = 1688 202
+at = 1695 202
 pin = 0.5 0
 line = 1650 202 1730 202
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
@@ -141,7 +145,7 @@ line = 150 1006 190 1006
 ways = right:saves
 
 [box people]
-at = 1060 806 844 266
+at = 1060 792 844 280
 
 [road campaigns continue]
 through = 640,706,143
@@ -198,6 +202,111 @@ size = 117.3 102
 pin = 0.4347 0.7794
 path = 1657,912,255
 pictures = 10
+
+[layout small]
+least = 1560 860
+
+[place free]
+at = 1320 566
+pin = 0.5 0
+line = 1290 566 1400 566
+
+[place ranked]
+at = 1690 672
+pin = 0.5 0
+line = 1640 672 1700 672
+
+[place options]
+at = 690 950
+pin = 0.5 0
+line = 660 950 706 950
+
+[place online]
+at = 920 950
+pin = 0.5 0
+line = 900 950 970 950
+
+[place credits]
+at = 1838 312
+pin = 0.5 0
+
+[place quit]
+at = 1838 366
+pin = 0.5 0
+
+[place news]
+at = 150 966
+pin = 0.5 0
+line = 150 966 190 966
+
+[layout touch]
+least = 1560 860
+
+[place free]
+at = 1320 556
+pin = 0.5 0
+line = 1290 556 1400 556
+
+[place ranked]
+at = 1690 648
+pin = 0.5 0
+line = 1640 648 1700 648
+
+[place replays]
+at = 628 160
+pin = 0.5 0
+line = 540 160 640 160
+
+[place honours]
+at = 812 160
+pin = 0.5 0
+line = 760 160 840 160
+
+[place minds]
+at = 1016 160
+pin = 0.5 0
+line = 970 160 1110 160
+
+[place editor]
+at = 1504 160
+pin = 0.5 0
+line = 1440 160 1540 160
+
+[place library]
+at = 1725 160
+pin = 0.5 0
+line = 1650 160 1760 160
+
+[place saves]
+at = 486 946
+pin = 0.5 0
+line = 400 946 500 946
+
+[place options]
+at = 690 946
+pin = 0.5 0
+line = 660 946 706 946
+
+[place online]
+at = 920 946
+pin = 0.5 0
+line = 900 946 970 946
+
+[place news]
+at = 150 946
+pin = 0.5 0
+line = 150 946 170 946
+
+[place extra]
+
+[place credits]
+
+[place quit]
+
+[place more]
+at = 1838 280
+pin = 0.5 0
+stand = 1740,300,63
 
 [layout phone]
 picture = village.start-phone

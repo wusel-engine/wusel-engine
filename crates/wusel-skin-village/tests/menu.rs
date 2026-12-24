@@ -41,7 +41,7 @@ fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &st
         let all: Vec<_> = screens().into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(4000).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 fn whole(d: &mut Desk) -> Vec<String> {

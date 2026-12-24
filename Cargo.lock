@@ -4703,6 +4703,7 @@ dependencies = [
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
+ "wusel-skin-village",
  "wusel-sound",
  "wusel-ui",
  "wusel-ui-s2",
@@ -4923,6 +4924,7 @@ dependencies = [
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
+ "wusel-skin-village",
  "wusel-ui",
  "wusel-view-s2",
  "wusel-view-s3",
@@ -4988,6 +4990,7 @@ dependencies = [
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
+ "wusel-skin-village",
  "wusel-stats",
  "wusel-ui",
 ]

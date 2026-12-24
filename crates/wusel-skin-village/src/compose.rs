@@ -129,7 +129,8 @@ impl<'a> Maker<'a> {
         let mut stand = Stand::of(room);
         if &*page.kind == "people" && stand.rack {
             // whoever is here is seen at the table below
-            stand.h = stand.h.min(crate::party::TABLE.top * scale(room) - 14.0 - stand.top);
+            let end = (crate::party::TABLE.top * scale(room) - 14.0).min(room.h - stand.bottom);
+            (stand.h, stand.bottom) = (end - stand.top, room.h - end);
             stand.low = stand.low.min(stand.h);
         }
         Maker { page, room, stand }
@@ -181,7 +182,8 @@ impl<'a> Maker<'a> {
     }
 
     fn signs_width(k: &Pick) -> f32 {
-        k.names.iter().map(|n| (wide(n, 28.0) + 52.0).max(74.0)).sum::<f32>() + 180.0
+        // (with the gap after each, and the two buttons that turn to the next)
+        k.names.iter().map(|n| (wide(n, 30.0) + 52.0).max(74.0) + 14.0).sum::<f32>() + 2.0 * 80.0
     }
 
     /// What hangs from the beam: the way back, the name of the page and its
@@ -483,10 +485,14 @@ impl<'a> Maker<'a> {
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
         let one_board = !s.spread || alone || broad;
         let list_left = (told && story_right) || settings || table;
+        // everybody on a large board, and what to do beside it
+        let crowd = !one_board && s.rack && &*self.page.kind == "people";
         let fold: f32 = if one_board {
             1.0
         } else if settings || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
+        } else if crowd {
+            0.66
         } else if table {
             0.4
         } else {
@@ -522,7 +528,7 @@ impl<'a> Maker<'a> {
             }
         }
         for p in parts {
-            let iw = s.inner(if one_board { s.w } else if list_left && !matches!(p.body, Body::People(_)) { wl } else { wr });
+            let iw = s.inner(if one_board { s.w } else if list_left && matches!(p.body, Body::People(_)) == crowd { wl } else { wr });
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, most: f32::MAX, rank };
             match &p.body {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
@@ -619,8 +625,9 @@ impl<'a> Maker<'a> {
                     let (n, h) = if p.slot == "main" { self.acts(l, w) } else { self.small(l, w) };
                     // more than there is room for can be moved
                     let least = if main { h.min(s.h * 0.55) } else { h };
+                    let soft = least < h || main && s.h < 500.0;
                     let make = Box::new(move |room| if room + 1.0 < h { scroll(id(p.slot).at(1), n.pad(4.0, 4.0)) } else { n });
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: if least < h { 3.0 } else { 0.0 }, most: h + 8.0, rank: if main { 0 } else { 4 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: if soft { 3.0 } else { 0.0 }, most: h + 8.0, rank: if main { 0 } else { 4 } };
                     if to_right { right.push(n) } else { left.push(n) }
                 }
             }
@@ -636,7 +643,7 @@ impl<'a> Maker<'a> {
             let w = wide(word, 27.0) * 1.05 + 124.0;
             if hints.is_empty() || w > free {
                 hints.push(Vec::new());
-                free = s.inner(if one_board { s.w } else { wl });
+                free = s.inner(if one_board { s.w } else if crowd { wr } else { wl });
             }
             free -= w;
             hints.last_mut().into_iter().for_each(|l| l.push(hint(*a, word)));
@@ -669,6 +676,9 @@ impl<'a> Maker<'a> {
             let pages = board(false, self.fill(left, h, s.inner(s.w), act), s.w, h);
             return standing(&s, row(vec![pages]).align(Align::Start, Align::Start), beam);
         }
+        if crowd {
+            std::mem::swap(&mut left, &mut right);
+        }
         // nothing for the right board: what is on the left goes there
         if right.is_empty() && act.is_some() {
             let n = left.iter().position(|p| p.grows > 0.0);
@@ -685,7 +695,9 @@ impl<'a> Maker<'a> {
         if !bare {
             boards.push(board(false, self.fill(left, h, s.inner(wl), None), wl, h));
         }
-        boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr, h));
+        if !right.is_empty() || act.is_some() {
+            boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr, h));
+        }
         standing(&s, row(boards).gap(GAP).align(Align::Start, Align::Start), beam)
     }
 

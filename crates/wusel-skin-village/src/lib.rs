@@ -38,7 +38,7 @@ pub mod pieces;
 pub mod rooms;
 pub mod start;
 
-use std::{borrow::Cow, rc::Rc};
+use std::{borrow::Cow, cell::Cell, rc::Rc};
 use wusel_input::draw::Image;
 use wusel_ui::{
     files::{self, Bytes},
@@ -53,7 +53,10 @@ use wusel_ui::{
 pub struct Village {
     theme: Theme,
     rooms: Vec<Rc<Scene>>,
-    village: Rc<Scene>,
+    /// The start page, and the one whose boards are large enough for fingers.
+    village: [Rc<Scene>; 2],
+    /// Which of them was arranged last.
+    touched: Cell<bool>,
 }
 
 impl Default for Village {
@@ -69,30 +72,51 @@ impl Village {
         if let Err(e) = theme.read(include_str!("village.theme")) {
             eprintln!("village.theme, {e}");
         }
-        Village { theme, rooms: rooms::scenes(), village: Rc::new(village()) }
+        Village { theme, rooms: rooms::scenes(), village: village().map(Rc::new), touched: Cell::new(false) }
+    }
+
+    fn start(&self) -> &Rc<Scene> {
+        &self.village[usize::from(self.touched.get())]
     }
 }
 
 /// The village for every shape of window. The file has what a table's screen
 /// of 16:9 shows; there is more land around it, of which 16:10 shows what is
-/// below and 21:9 what is at both sides.
-fn village() -> Scene {
+/// below and 21:9 what is at both sides. The second one is for fingers.
+fn village() -> [Scene; 2] {
     let mut s = Scene::read("village", include_str!("village.scene")).unwrap_or_else(|e| {
         eprintln!("village.scene, {e}");
         Scene::default()
     });
-    if let Some(n) = s.layouts.iter().position(|l| l.name == "desk") {
-        let desk = s.layouts.remove(n);
-        s.layouts.push(land_around(&desk, "tall", 0.0, (1920.0, 1200.0)));
-        s.layouts.push(land_around(&desk, "wide", 320.0, (2560.0, 1080.0)));
+    let mut take = |name: &str| {
+        let n = s.layouts.iter().position(|l| l.name == name);
+        n.map(|n| s.layouts.remove(n)).unwrap_or_default()
+    };
+    let (desk, small, touch) = (take("desk"), take("small"), take("touch"));
+    let around = |l: &Layout| [land_around(l, "tall", 0.0, (1920.0, 1200.0)), land_around(l, "wide", 320.0, (2560.0, 1080.0))];
+    [vec![desk.clone(), but(&desk, &small)], vec![but(&desk, &touch)]].map(|all| {
+        let mut s = s.clone();
+        s.layouts.extend(all.iter().flat_map(around));
+        // the cell of the settler reaches a little below his feet
+        for l in &mut s.layouts {
+            let below = if l.name == "phone" { 26.0 } else { 17.0 };
+            let on = l.places.iter_mut().filter_map(|p| p.stand.as_mut()).chain(l.roads.iter_mut().flat_map(|r| r.through.iter_mut()));
+            on.for_each(|p| p.1 += below);
+        }
+        s
+    })
+}
+
+/// A layout with the boards somewhere else.
+fn but(desk: &Layout, other: &Layout) -> Layout {
+    let mut l = Layout { least: other.least, ..desk.clone() };
+    for p in &other.places {
+        match l.places.iter_mut().find(|q| q.name == p.name) {
+            Some(q) => (q.at, q.pin, q.line) = (p.at, p.pin, p.line),
+            None => l.places.push(p.clone()),
+        }
     }
-    // the cell of the settler reaches a little below his feet
-    for l in &mut s.layouts {
-        let below = if l.name == "phone" { 26.0 } else { 17.0 };
-        let on = l.places.iter_mut().filter_map(|p| p.stand.as_mut()).chain(l.roads.iter_mut().flat_map(|r| r.through.iter_mut()));
-        on.for_each(|p| p.1 += below);
-    }
-    s
+    l
 }
 
 /// The same layout on a larger picture, of which it begins `x` to the right.
@@ -137,14 +161,19 @@ impl Skin for Village {
         if matches!(&*page.kind, "choose" | "seat" | "message" | "behind") {
             return Some(compose::sheet(page, room));
         }
-        let start = if &*page.kind == "start" { start::arrange(&self.village, page, room) } else { None };
+        let start = if &*page.kind == "start" {
+            self.touched.set(room.finger > 44.0);
+            start::arrange(self.start(), page, room)
+        } else {
+            None
+        };
         Some(start.unwrap_or_else(|| compose::Maker::new(page, room).compose()))
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
         match &*page.kind {
             "land" | "choosing" => Backdrop::Live,
-            "start" => Backdrop::Scene(self.village.clone()),
+            "start" => Backdrop::Scene(self.start().clone()),
             kind => self.rooms.get(rooms::of(kind)).map_or(Backdrop::Live, |s| Backdrop::Scene(s.clone())),
         }
     }
@@ -187,18 +216,21 @@ mod tests {
     fn the_data_has_no_mistakes() {
         assert_eq!(Theme::default().read(include_str!("village.theme")), Ok(()));
         assert!(Scene::read("village", include_str!("village.scene")).is_ok());
-        let s = village();
-        // (`files` stands where `continue` does if there is no game yet)
-        let wrong: Vec<String> = s.check().into_iter().filter(|w| !w.ends_with(" to files")).collect();
-        assert_eq!(wrong, Vec::<String>::new());
-        assert_eq!(s.layouts.iter().map(|l| &*l.name).collect::<Vec<_>>(), ["phone", "tall", "wide"]);
+        let all = village();
+        for s in &all {
+            // (`files` stands where `continue` does if there is no game yet)
+            let wrong: Vec<String> = s.check().into_iter().filter(|w| !w.ends_with(" to files")).collect();
+            assert_eq!(wrong, Vec::<String>::new());
+        }
+        let names = all.map(|s| s.layouts.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(" "));
+        assert_eq!(names, ["phone tall wide tall wide", "phone tall wide"]);
     }
 
     #[test]
     fn every_picture_that_is_named_is_there() {
         let v = Village::new();
         let (frames, large) = (frame_sizes(), v.files());
-        let mut named: Vec<String> = v.rooms.iter().chain([&v.village]).flat_map(|s| s.pictures().into_iter().map(String::from).collect::<Vec<_>>()).collect();
+        let mut named: Vec<String> = v.rooms.iter().chain(&v.village).flat_map(|s| s.pictures().into_iter().map(String::from).collect::<Vec<_>>()).collect();
         for l in &v.theme.looks {
             named.extend([&l.picture, &l.picture_focus, &l.picture_chosen, &l.picture_down].into_iter().filter(|p| !p.is_empty()).cloned());
         }

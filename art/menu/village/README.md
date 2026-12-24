@@ -9,14 +9,19 @@ Everything one sees in the look "village" of the menus (`crates/wusel-skin-villa
 | `base.py`, `houses.py`, `crowd.py` | building blocks: walls, roofs, people in poses |
 | `scene.py` | the village from above: `desktop()` and `phone()`, by day and in the evening |
 | `camp.py`, `party.py` | the meeting place: figures in the twenty colours of players, banners, tents, fire |
-| `sprites.py` | what moves: walkers, ship, smoke |
+| `guests.py` | whoever plays together, from behind at the long table of the inn |
+| `walker.py` | the settler who walks to what somebody points at: eight headings, his clothes apart |
+| `sprites.py`, `strips.py` | what moves (walkers, flags, ship), and from that sheet the strips and the `[moving …]` parts of `village.scene` |
+| `glow.py` | from the outlines of the houses (`scene.py … mask=HOUSE`) the light round what somebody points at, and the `lit = …` lines |
 | `shell.py`, `rooms.py` | the rooms: a house whose front wall is gone, one function for each room |
 | `signs.py` | boards, planks, paper: pictures that are cut in nine by the program |
 | `letters.py` | the fonts, cut down to what is used |
 | `batch.py`, `compose.py`, `mask.py`, `paste.py`, `dark.py` | several renders in one go, and what is done to them afterwards |
 | `pack.py` | from the renders to the WebP files in `crates/wusel-skin-village/assets` |
 
-    blender -b --python scene.py -- desktop day.png 100 14
+    blender -b --python scene.py -- desktop day.png 150 12 more=320,0,320,120       # with land for 16:10 and 21:9
+    blender -b --python scene.py -- phone phone.png 130 12 evening
+    python3 pack.py day.png ../../../crates/wusel-skin-village/assets start 'start-*' 150
     blender -b --python rooms.py -- inn inn.png 100 14        # `check` instead of a name builds all without a picture
     blender -b --python signs.py -- renders/ 24 [only=panel,slip]
     python3 pack.py renders ../../../crates/wusel-skin-village/assets signs
