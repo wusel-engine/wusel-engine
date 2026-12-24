@@ -15,12 +15,14 @@ use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{sample, usual::Usual};
 use wusel_skin_living::Living;
+use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
+use wusel_skin_village::Village;
 use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer, skin::Skin};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const LOOKS: [&str; 5] = ["paper", "night", "living", "storybook", "toybox"];
+const LOOKS: [&str; 7] = ["paper", "night", "living", "storybook", "toybox", "village", "stone"];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
@@ -77,6 +79,8 @@ fn wearing(look: &str, unit: f32) -> Rc<dyn Skin> {
         "living" => Rc::new(Usual(Rc::new(Living::new()), None)),
         "storybook" => Rc::new(Usual(Rc::new(Storybook::new(unit)), None)),
         "toybox" => Rc::new(Usual(Rc::new(Toybox::new("Wusel Engine", unit)), None)),
+        "village" => Rc::new(Usual(Rc::new(Village::new()), None)),
+        "stone" => Rc::new(Usual(Rc::new(Stone::new("")), None)),
         _ => desk::skin(look),
     }
 }

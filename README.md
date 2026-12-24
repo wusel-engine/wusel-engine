@@ -52,9 +52,9 @@ These are plain links: nobody pays us for them.
   *Recommended*. Every addition can be switched on or off on its own.
 - **Tribe against tribe across the games.** Settlers II, III and IV on one map,
   each with their own economy, rules and screen: on maps of Settlers IV and of
-  Settlers III. Or play one game with the graphics of another: Settlers II or III
-  with the buildings, people and land of Settlers IV, and switch back and forth
-  in the middle of a match.
+  Settlers III. Or play one game with the graphics of another: Settlers I or II
+  with those of II, III or IV, Settlers III with those of IV, and switch back and
+  forth in the middle of a match.
 - **More tribes for Settlers III and IV**: the Vikings, Mayans, Trojans and Romans
   of IV as tribes of their own in III, and the Egyptians, Asians, Amazons and
   Romans of III in IV. They live by the rules of the game they are guests in, but
@@ -64,8 +64,9 @@ These are plain links: nobody pays us for them.
 - **Choose where you begin**: set the start positions on the map, give every
   team an area of its own, or pick your place in the landscape together when
   the match starts.
-- **One menu for all games**, for mouse, touch and controller, with three
-  looks to choose from.
+- **One menu for all games**, for mouse, touch and controller: a village in
+  which every house is a part of the game. More looks are there to
+  choose from.
 - **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
   people and computer players as your computer and your line can take. Repeat any
   map side by side when you start a match: a map for 4 becomes one for 16 with

@@ -1104,6 +1104,21 @@ impl Ui {
         r
     }
 
+    /// Where the words of a page stand that are not on something of `others`.
+    fn words(&self, l: usize, others: &[Rect]) -> Vec<Rect> {
+        let mut out = Vec::new();
+        for (i, it) in self.layers[l].tree.items.iter().enumerate() {
+            if !it.gone && matches!(&it.node.kind, Kind::Text(t) if !t.text.is_empty()) {
+                let (dx, dy) = self.shift(l, i);
+                let r = it.rect.shift(dx, dy).cut(&self.seen_in(l, i));
+                if r.w > 0.0 && r.h > 0.0 && !others.iter().any(|o| o.cut(&r) == r) {
+                    out.push(r);
+                }
+            }
+        }
+        out
+    }
+
     fn allowed(&self, l: usize, i: usize, seat: usize) -> bool {
         let it = &self.layers[l].tree.items[i];
         it.can_focus() && it.owner.is_none_or(|o| o == seat)
@@ -2883,7 +2898,7 @@ impl Ui {
         } else {
             self.lit(s, l, c, page);
             let t = if self.calm { 10.0 } else { (self.now * scene::PICTURES).floor() / scene::PICTURES };
-            let mut all: Vec<(Drawn, Color)> = l.moving(t).into_iter().map(|d| (d, dusk)).collect();
+            let mut all: Vec<(Drawn, Color)> = l.moving(t).into_iter().map(|d| if d.light { (d, WHITE) } else { (d, dusk) }).collect();
             self.lively |= !l.moving.is_empty();
             if let Some(p) = page {
                 self.walkers(p, Some((s, n, c)), &mut all);
@@ -3199,25 +3214,39 @@ impl Ui {
                 r = Rect::new(r.x, r.y - up, r.w, r.h + up + down);
             }
             let node = column(vec![crate::node::text(&text)]).most(720.0, 0.0).plate(Plate::Bubble);
-            // on the side where it covers the least of what can be pressed
-            let others: Vec<Rect> = self.layer_of(self.last).map_or(Vec::new(), |l| self.candidates(l, self.last, NONE).into_iter().map(|c| c.1).collect());
+            // where it covers the least of what can be pressed or read
+            let (others, words) = self.layer_of(self.last).map_or_else(Default::default, |l| {
+                let others: Vec<Rect> = self.candidates(l, self.last, NONE).into_iter().map(|c| c.1).collect();
+                let words = self.words(l, &others);
+                (others, words)
+            });
             let at = move |w: f32, h: f32, area: Rect| {
                 let (cx, cy) = r.center();
-                let x = (cx - w / 2.0).min(area.right() - w).max(area.x);
-                let y = (cy - h / 2.0).min(area.bottom() - h).max(area.y);
-                let sides = [(x, r.bottom() + gap), (x, r.y - gap - h), (r.right() + gap, y), (r.x - gap - w, y)];
-                let covered = |p: &(f32, f32)| {
-                    let b = Rect::new(p.0, p.1, w, h);
-                    let out = (b.area() - b.cut(&area).area()).max(0.0);
-                    out * 100.0 + others.iter().chain([&r]).map(|o| b.cut(o).area()).sum::<f32>()
-                };
-                let mut best = sides[0];
-                for s in &sides[1..] {
-                    if covered(s) + 1.0 < covered(&best) {
-                        best = *s;
+                let across = |x: f32| x.min(area.right() - w).max(area.x);
+                let down = |y: f32| y.min(area.bottom() - h).max(area.y);
+                let (x, y) = (across(cx - w / 2.0), down(cy - h / 2.0));
+                let (below, above, right, left) = (r.bottom() + gap, r.y - gap - h, r.right() + gap, r.x - gap - w);
+                // place, and how much worse than the first ones
+                let mut places = vec![(x, below, 0.0), (x, above, 0.0), (right, y, 0.0), (left, y, 0.0)];
+                places.extend([r.y, r.bottom() - h].into_iter().flat_map(|y| [(right, down(y), 0.02), (left, down(y), 0.02)]));
+                for far in (0..5).map(|n| n as f32 * 0.5) {
+                    for x in [x, across(r.x), across(r.right() - w)] {
+                        places.extend([(x, below + far * h, 0.02 + far * 0.15), (x, above - far * h, 0.02 + far * 0.15)]);
                     }
                 }
-                Rect::new(best.0.min(area.right() - w).max(area.x), best.1.min(area.bottom() - h).max(area.y), w, h)
+                let cost = |p: &(f32, f32, f32)| {
+                    let b = Rect::new(p.0, p.1, w, h);
+                    let under = |o: &[Rect]| o.iter().map(|o| b.cut(o).area()).sum::<f32>();
+                    let out = (b.area() - b.cut(&area).area()).max(0.0);
+                    out * 100.0 + under(&others) + under(&words) * 0.6 + b.cut(&r).area() * 2.0 + b.area() * p.2
+                };
+                let mut best = places[0];
+                for p in &places[1..] {
+                    if cost(p) + 1.0 < cost(&best) {
+                        best = *p;
+                    }
+                }
+                Rect::new(across(best.0), down(best.1), w, h)
             };
             self.float(node, at, 1.0);
         }

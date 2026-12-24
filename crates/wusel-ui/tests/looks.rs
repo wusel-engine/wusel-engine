@@ -51,9 +51,9 @@ switch.picture = lever
 switch.frames = 5
 ";
 
-/// What is painted for these nodes at noon or in the evening; the first has
-/// the focus.
-fn painted(hour: f32, nodes: impl Fn() -> Vec<Node> + 'static) -> (List, Vec<String>, Rect) {
+/// A page with these nodes at noon or in the evening, seen for three seconds;
+/// the first has the focus.
+fn shown(hour: f32, nodes: impl Fn() -> Vec<Node> + 'static) -> Ui {
     let one = || Image { w: 200, h: 100, rgba: vec![255; 80000] };
     let names = ["plain", "green", "plank.1", "plank.2", "plank.3", "lit", "rim", "stone", "chain", "ring", "lever"];
     let skin = Plain::read(LOOKS, names.iter().map(|n| (n.to_string(), one())).collect()).unwrap();
@@ -76,6 +76,12 @@ fn painted(hour: f32, nodes: impl Fn() -> Vec<Node> + 'static) -> (List, Vec<Str
         ui.tick(n as f64 / 30.0);
         ui.paint(n as f64 / 30.0);
     }
+    ui
+}
+
+/// What is painted for them, what is wrong with it, and where the `last` is.
+fn painted(hour: f32, nodes: impl Fn() -> Vec<Node> + 'static) -> (List, Vec<String>, Rect) {
+    let mut ui = shown(hour, nodes);
     let at = ui.rect(id("last")).unwrap_or_default();
     let mut list = List::default();
     list.append(ui.paint(3.0).list);
@@ -153,5 +159,19 @@ fn a_lever_shows_where_it_is() {
         let (l, _, _) = painted(12.0, move || vec![switch(on).id("s")]);
         let part = l.cmds.iter().find_map(|c| if let Cmd::Picture { pic, part, .. } = c { (*pic == id("lever")).then_some(*part) } else { None }).unwrap();
         assert!((part.x - if on { 0.8 } else { 0.0 }).abs() < 0.001 && (part.w - 0.2).abs() < 0.001, "{part:?}");
+    }
+}
+
+#[test]
+fn the_help_covers_neither_words_nor_buttons() {
+    let help = "An empty land of the size you want.";
+    for wide in [400.0, 1880.0] {
+        let button = move |name: &str| press(name, row(vec![label("New map")]).width(Len::Units(wide)));
+        // on the narrow page beside the button, on the wide one below them all
+        let ui = shown(12.0, move || vec![title("Map editor").id(id("title")), button("first").help(help), button("second")]);
+        let at = ui.floating().iter().find(|t| &*t.text == help).expect("the help is shown").at;
+        for name in ["title", "first", "second"] {
+            assert_eq!(at.cut(&ui.rect(id(name)).unwrap()).area(), 0.0, "{name}, {wide} wide");
+        }
     }
 }

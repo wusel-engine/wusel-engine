@@ -176,6 +176,7 @@ pub struct Moving {
     pub life: f32,
     pub drift: (f32, f32),
     pub grows: f32,
+    /// It is light: added to what is there, and as bright in the evening as at day.
     pub light: bool,
 }
 

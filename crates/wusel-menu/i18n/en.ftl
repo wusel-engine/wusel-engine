@@ -82,6 +82,13 @@ page-welcome = Welcome
 page-welcome-title = Good to have you here
 page-welcome-text = A few questions first. You can change all of it later in the options.
 page-welcome-ok = Let's go
+page-manner = How would you like to play?
+page-manner-old = As I remember it
+page-manner-old-desc = As close to the old games as possible, with their own interfaces. Only this menu is new.
+page-manner-handy = The same, but handier
+page-manner-handy-desc = The old games with obvious conveniences and repaired mistakes.
+page-manner-modern = Modern
+page-manner-modern-desc = A little more: finer graphics, more keys and helpers. The rules of the games stay the same.
 
 # Campaigns
 
@@ -633,6 +640,8 @@ page-needs-restart = Counts from the next start.
 page-hint-reset = Details
 page-reset-options = Reset all
 page-ask-reset-options = All options of this preset go back to where it began.
+page-preset-word = Preset
+page-preset-word-help = The set of options that counts now.
 page-presets = Presets
 page-presets-help = Your sets of options: copy, share, delete.
 page-preset-own = { $name }, changed
@@ -708,7 +717,7 @@ page-files-which = Which games do you have?
 page-files-hello = Wusel Engine plays The Settlers I to IV from the files of your own copies. One game is enough. None at hand? Widelands is free.
 page-files-ready = Ready to play
 page-files-have = Found: { $games }
-page-files-more = Choose a game above to see where it is or to add it.
+page-files-more = Choose a game to see where it is or to add it.
 page-files-phone = Copy the folder of a game from your computer to this device, then choose it here.
 page-files-access = Allow access to files
 page-files-access-help = Opens the settings of this device.

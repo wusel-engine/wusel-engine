@@ -7,7 +7,11 @@ mod desk;
 use desk::{Desk, screens};
 use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
-use wusel_match::{ai::Cheat, setup::Wish};
+use wusel_match::{
+    GameId,
+    ai::Cheat,
+    setup::{Tribe, Wish},
+};
 use wusel_menu::{KINDS, Menu, Out, Question, sample, words, world::*};
 use wusel_ui::{
     page::{Body, Cell, Value},
@@ -267,6 +271,38 @@ fn an_option_belongs_to_a_preset() {
     d.say("opt:music", What::Slide(20.0));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 20 } if key == "music")), 1);
     assert_eq!(d.menu.world.presets.len(), 4);
+}
+
+/// Peoples are chosen from a list with their pictures.
+#[test]
+fn an_option_about_a_people() {
+    let mut w = sample::full();
+    w.preset = 0;
+    let like = w.options.iter().find(|o| o.key == "hd").cloned().unwrap();
+    let tribe = |game, number| Some(Tribe { game, number });
+    let look = Opt {
+        key: "look".into(),
+        kind: OptKind::Choice(["Whoever fits", "Dark Tribe (IV)", "Asians (III)"].map(|n| Named::is(n, n)).to_vec()),
+        presets: Some([0; 3]),
+        restart: false,
+        peoples: vec![None, tribe(GameId::S4, 3), tribe(GameId::S3, 2)],
+        ..like
+    };
+    w.options.insert(0, look);
+    let mut d = desk(w);
+    d.show("options");
+    assert!(d.reads("Whoever fits"));
+    let value = |d: &Desk| d.menu.world.presets[d.menu.world.preset].values.get("look").copied();
+    for n in [2, 1, 0] {
+        d.click("opt:look");
+        d.wait(0.3);
+        let page = d.menu.shown();
+        assert_eq!(page.kind.as_ref(), "options", "the list lies over the page");
+        d.click(&format!("choice:{n}"));
+        d.wait(0.3);
+        assert_eq!(value(&d), Some(n));
+    }
+    assert!(d.reads("Whoever fits") && !d.reads("Dark Tribe (IV)"));
 }
 
 #[test]
@@ -558,6 +594,38 @@ fn the_first_start_on_a_phone() {
     d.click("ok");
     assert_eq!(d.menu.page(), "start");
     assert!(d.menu.shown().back.is_none());
+}
+
+/// Whoever wants the old games back gets them, but keeps this menu and the buttons for fingers.
+#[test]
+fn the_first_start_asks_how_to_play() {
+    let started = || {
+        let mut d = first_start("found");
+        d.menu.world.preset = 2;
+        d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
+        d.menu.refresh(&mut d.ui);
+        d.click("go-on");
+        assert_eq!(d.menu.page(), "welcome");
+        d
+    };
+    for (n, preset) in [(0, "own-"), (1, "vanilla-plus"), (2, "recommended")] {
+        let mut d = started();
+        d.say("manner", What::Choose(n));
+        d.click("ok");
+        assert_eq!(d.menu.page(), "start");
+        let w = &d.menu.world;
+        let p = &w.presets[w.preset];
+        assert!(p.id.starts_with(preset), "{}", p.id);
+        assert_eq!((p.base, w.campaign_preset), (n, n));
+        let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
+        assert_eq!((value("touch_buttons"), value("repeat")), (i32::from(n != 1), i32::from(n != 0)));
+        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 1);
+        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
+    }
+    // whoever changes nothing keeps what there was
+    let mut d = started();
+    d.click("ok");
+    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_) | Out::CampaignPreset(_))), 0);
 }
 
 /// Somebody who only wants to look around gets to the menu without a game.

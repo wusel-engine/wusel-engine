@@ -11,6 +11,7 @@ use wusel_skin_living::Living;
 use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
+use wusel_skin_village::Village;
 use wusel_ui::{
     draw::Pic,
     node::{Id, Node},
@@ -20,7 +21,7 @@ use wusel_ui::{
     theme::Theme,
 };
 
-pub const LOOKS: [&str; 6] = ["paper", "night", "living", "storybook", "toybox", "stone"];
+pub const LOOKS: [&str; 7] = ["paper", "night", "living", "storybook", "toybox", "village", "stone"];
 pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 type Sizes = Vec<(String, u32, u32)>;
@@ -58,14 +59,15 @@ impl Skin for Blind {
     }
 }
 
-static SIZES: [OnceLock<Sizes>; 4] = [const { OnceLock::new() }; 4];
+static SIZES: [OnceLock<Sizes>; 5] = [const { OnceLock::new() }; 5];
 
 thread_local! {
-    static OURS: [Rc<dyn Skin>; 4] = [
+    static OURS: [Rc<dyn Skin>; 5] = [
         Blind::new(Living::new(), &SIZES[0]),
         Blind::new(Storybook::new(1.0), &SIZES[1]),
         Blind::new(Toybox::new("Wusel Engine", 0.06), &SIZES[2]),
-        Blind::new(Stone::new(""), &SIZES[3]),
+        Blind::new(Village::new(), &SIZES[3]),
+        Blind::new(Stone::new(""), &SIZES[4]),
     ];
 }
 

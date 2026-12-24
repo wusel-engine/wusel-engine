@@ -82,6 +82,13 @@ page-welcome = 欢迎
 page-welcome-title = 很高兴你来了
 page-welcome-text = 先问几个问题。以后都可以在选项中更改。
 page-welcome-ok = 出发
+page-manner = 你想怎么玩？
+page-manner-old = 和当年一样
+page-manner-old-desc = 尽可能接近老游戏，使用它们自己的界面。只有这个菜单是新的。
+page-manner-handy = 一样，但更方便
+page-manner-handy-desc = 老游戏加上明显的便利，并修正了错误。
+page-manner-modern = 现代
+page-manner-modern-desc = 再多一点：更精美的画面、更多按键和辅助。游戏规则保持不变。
 
 # Campaigns
 
@@ -630,6 +637,8 @@ page-needs-restart = 下次启动时生效。
 page-hint-reset = 详情
 page-reset-options = 全部重置
 page-ask-reset-options = 这个预设的所有选项都会恢复到最初的样子。
+page-preset-word = 预设
+page-preset-word-help = 现在生效的选项组合。
 page-presets = 预设
 page-presets-help = 你的选项组合：复制、分享、删除。
 page-preset-own = { $name }，已修改
@@ -704,7 +713,7 @@ page-files-which = 你有哪些游戏？
 page-files-hello = Wusel Engine 使用你自己拥有的工人物语一至四代的游戏文件。有一款就够了。一款都没有？Widelands 是免费的。
 page-files-ready = 可以开始了
 page-files-have = 已找到：{ $games }
-page-files-more = 在上方选择一款游戏，查看它的位置或添加它。
+page-files-more = 选择一款游戏，查看它的位置或添加它。
 page-files-phone = 把游戏文件夹从电脑复制到这台设备，然后在这里选择它。
 page-files-access = 允许访问文件
 page-files-access-help = 打开这台设备的设置。

@@ -76,6 +76,13 @@ in `art/menu/stone/`, with the settlers, ships and buildings of `art/people/` an
 Vollkorn Project Authors (its digits are the font's own lining figures here), and Literata,
 Copyright 2017 The Literata Project Authors; see `Vollkorn-OFL.txt` and `Literata-OFL.txt` there.
 
+## Alegreya, Alegreya Sans — SIL Open Font License 1.1
+
+`crates/wusel-skin-village/assets/Alegreya*.ttf` (one look of the menus) are parts of Alegreya and
+Alegreya Sans, Copyright 2011 and 2013 The Alegreya Project Authors, with their lining digits as the
+usual ones; see `Alegreya-OFL.txt` there. `art/menu/village/letters.py` makes them from the files in
+`art/menu/village/fonts/`.
+
 ## rttr-map-generator — GPL-2.0-or-later
 
 Parts of `crates/wusel-mapgen` (start places, exact shares of land and water, rivers, woods,

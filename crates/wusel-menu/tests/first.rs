@@ -115,17 +115,20 @@ fn a_mouse_and_a_finger_press_everything() {
         let finger = d.screen.touch;
         for part in d.menu.shown().parts {
             let Body::Items(l) = &part.body else { continue };
-            for i in l.items.iter() {
+            for (n, i) in l.items.iter().enumerate() {
                 let name = d.menu.name_of(i.id);
                 // what is further down in a list is scrolled to first
                 d.ui.focus(0, i.id, 0);
+                d.ui.focus(0, l.id, n);
                 d.wait(0.4);
-                let Some(at) = d.at(i.id).filter(|at| *at != (0.0, 0.0)) else {
+                // (a look may make a list of them: a row has only its place)
+                let row = d.ui.places().iter().find(|p| p.0 == i.id).map(|p| p.1.center());
+                let Some(at) = row.or_else(|| d.at(i.id)).filter(|at| *at != (0.0, 0.0)) else {
                     out.push(format!("{name} cannot be seen"));
                     continue;
                 };
                 let events = if finger { d.tap_at(at, 0.0) } else { d.click_at(at, 0.0) };
-                if !events.iter().any(|e| e.id == i.id && e.what == What::Press) {
+                if !events.iter().any(|e| (e.id == i.id || (e.id, e.index) == (l.id, n)) && e.what == What::Press) {
                     out.push(format!("{name} does nothing at {at:?}"));
                 }
             }

@@ -1,0 +1,745 @@
+# The village from above, by art/menu/village/scene.py. `at` is the middle of
+# the upper edge of a board; `stand` where the feet of the settler are, and how
+# near that is (0 to 255, see `near` in strips.py).
+#
+# `desk` is what every screen of a table shows. The program makes two layouts
+# of it, with more land below (16:10) or at both sides (21:9): lib.rs.
+#
+# `small` and `touch` say only what is different from `desk` in small windows
+# and where boards have to be large enough for fingers. A place that has no
+# `at` there is behind the board `more`.
+
+[layout desk]
+picture = village.start
+near = village.near
+size = 1920 1080
+keep = 14 8 1892 1064
+anchor = 0.5 0.5
+least = 1700 900
+dusk = 505690
+lamps = village.start-lamps
+fade = 0.12 0.25
+
+[place continue]
+at = 828 540
+pin = 0.5 0
+lit = village.desk-lit-easel 594 216 506 404 light
+area = 624,286 1000,286 1000,528 624,528
+shows = 643 302 338 201
+stand = 1084,790,159
+ways = left:campaigns right:free up:honours down:options
+
+[place files]
+at = 828 540
+pin = 0.5 0
+lit = village.desk-lit-easel 594 216 506 404 light
+area = 624,286 1000,286 1000,528 624,528
+stand = 1084,790,159
+ways = left:campaigns right:free up:honours down:options
+
+[place campaigns]
+at = 256 676
+pin = 0.5 0
+lit = village.desk-lit-harbour 116 240 514 440 light
+line = 230 676 300 676
+area = 150,300 340,262 610,540 480,630 240,480 150,470
+stand = 556,650,132
+ways = right:continue up:replays down:saves
+
+[place free]
+at = 1280 604
+pin = 0.5 0
+lit = village.desk-lit-hq 1068 72 498 602 light
+line = 1280 604 1352 604
+area = 1100,400 1240,170 1330,110 1420,170 1540,390 1480,560 1300,620 1100,520
+stand = 1330,730,148
+ways = left:continue right:ranked up:minds down:online
+
+[place ranked]
+at = 1672 702
+pin = 0.5 0
+lit = village.desk-lit-arena 1478 384 388 348 light
+line = 1640 702 1706 702
+area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,704 1510,640
+stand = 1490,770,155
+ways = left:free up:editor down:people
+
+[place saves]
+at = 486 946
+pin = 0.5 0
+lit = village.desk-lit-store 312 664 342 342 light
+line = 440 946 500 946
+area = 340,830 470,690 630,840 560,940 400,940
+stand = 600,1010,203
+ways = left:news right:options up:campaigns
+
+[place options]
+at = 690 964
+pin = 0.5 0
+lit = village.desk-lit-toolmaker 586 724 282 280 light
+line = 660 964 706 964
+area = 640,900 700,790 840,800 830,950 640,960
+stand = 800,1040,209
+ways = left:saves right:online up:continue
+
+[place online]
+at = 906 964
+pin = 0.5 0
+lit = village.desk-lit-inn 792 736 286 280 light
+line = 890 964 950 964
+area = 860,880 900,770 1050,860 1010,960 850,960
+stand = 1030,1040,209
+ways = left:options right:people up:free
+
+[place replays]
+at = 628 206
+pin = 0.5 0
+lit = village.desk-lit-lookout 550 4 146 238 light
+line = 560 206 640 206
+area = 575,30 670,30 665,200 585,200
+stand = 560,262,56
+ways = right:honours down:campaigns
+
+[place honours]
+at = 806 184
+pin = 0.5 0
+lit = village.desk-lit-monument 716 60 180 184 light
+line = 760 184 840 184
+area = 740,170 800,24 870,170 806,210
+stand = 740,262,56
+ways = left:replays right:minds down:continue
+
+[place minds]
+at = 1024 206
+pin = 0.5 0
+lit = village.desk-lit-lab 850 16 260 264 light
+line = 970 206 1110 206
+area = 890,110 1000,60 1080,130 1070,205 890,205
+stand = 1150,252,54
+ways = left:honours right:editor down:free
+
+[place editor]
+at = 1524 196
+pin = 0.5 0
+lit = village.desk-lit-table_land 1448 84 184 182 light
+line = 1464 196 1540 196
+area = 1470,150 1540,108 1604,150 1540,196
+stand = 1440,250,53
+ways = left:minds right:library down:ranked
+
+[place library]
+at = 1695 202
+pin = 0.5 0
+lit = village.desk-lit-map_stall 1588 52 200 184 light
+line = 1650 202 1748 202
+area = 1614,120 1700,76 1770,130 1760,200 1620,200
+stand = 1620,270,57
+ways = left:editor right:extra down:credits
+
+[place extra]
+at = 1836 262
+pin = 0.5 0
+stand = 1740,300,63
+ways = left:library down:credits
+
+[place credits]
+at = 1836 312
+pin = 0.5 0
+stand = 1650,380,79
+ways = left:library up:extra down:quit
+
+[place quit]
+at = 1836 362
+pin = 0.5 0
+stand = 1770,420,87
+ways = up:credits
+
+[place news]
+at = 150 992
+pin = 0.5 0
+line = 150 992 190 992
+ways = right:saves
+
+[box people]
+at = 1060 792 844 280
+
+[road campaigns continue]
+through = 640,706,143 1074,706,143
+
+[road saves campaigns]
+through = 596,900,181 590,716,145
+
+[road saves options]
+through = 700,1046,210
+
+[road options online]
+through = 900,1046,210
+
+[road online continue]
+through = 1070,960,193
+
+[road free continue]
+through = 1200,716,145 1074,706,143
+
+[road free ranked]
+through = 1420,760,154
+
+[road replays campaigns]
+through = 556,400,83 566,560,114
+
+[road replays honours]
+through = 650,256,54
+
+[road honours minds]
+through = 1000,258,55
+
+[road minds free]
+through = 1130,330,69 1090,560,114 1100,700,142
+
+[road editor minds]
+through = 1300,250,53
+
+[road editor library]
+through = 1530,262,56
+
+[road library extra]
+through = 1680,290,61
+
+[road extra credits]
+through = 1730,340,71
+
+[road credits quit]
+through = 1720,400,83
+
+[moving fire]
+picture = village.fire
+frames = 8
+size = 117.3 102
+pin = 0.4347 0.7794
+path = 1657,912,255
+pictures = 10
+[moving flames]
+picture = village.flames
+frames = 8
+size = 117.3 102
+pin = 0.4347 0.7794
+path = 1657,912,255
+pictures = 10
+light = true
+
+# (strips.py wrote these)
+[moving flag1]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 556,300,69
+
+[moving flag2]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1240,237,57
+
+[moving flag3]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 606,561,120
+
+[moving flag4]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1448,783,164
+
+[moving flag5]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 585,985,204
+
+[moving flag6]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1052,931,193
+
+[moving flag7]
+picture = village.mover0
+frames = 12
+size = 86.4 52.1
+pin = 0.129 0.852
+pictures = 8
+path = 1880,332,75
+
+[moving burner1]
+picture = village.mover4-5
+frames = 12
+size = 126.4 79.3
+pin = 0.264 0.822
+pictures = 12
+rows = 2
+path = 1130,250,53 1189,243,52
+speed = 67
+pause = 1.5
+back = true
+
+[moving burner2]
+picture = village.mover6-7
+frames = 12
+size = 108.6 89.3
+pin = 0.215 0.770
+pictures = 12
+rows = 2
+path = 600,541,111 570,429,88
+speed = 67
+pause = 1.5
+back = true
+
+[moving burner3]
+picture = village.mover8-9
+frames = 12
+size = 119.3 80.0
+pin = 0.261 0.823
+pictures = 12
+rows = 2
+path = 1230,739,149 1394,768,155
+speed = 67
+pause = 1.5
+back = true
+
+[moving burner4]
+picture = village.mover10-11
+frames = 12
+size = 115.0 77.9
+pin = 0.252 0.818
+pictures = 12
+rows = 2
+path = 840,996,200 670,996,200
+speed = 67
+pause = 1.5
+back = true
+
+[moving pikeman31]
+picture = village.mover1
+frames = 12
+size = 169.3 92.1
+pin = 0.306 0.831
+pictures = 12
+path = 1641,630,140
+
+[moving pikeman32]
+picture = village.mover2
+frames = 12
+size = 180.0 89.3
+pin = 0.320 0.874
+pictures = 12
+path = 1713,638,142
+
+[moving vehiclemaker1]
+picture = village.mover3
+frames = 12
+size = 134.3 81.4
+pin = 0.221 0.835
+pictures = 12
+path = 645,933,200
+
+[moving ship]
+picture = village.desk-ship
+size = 640 400
+pin = 0.34 0.72
+path = 196,612,132
+bob = 1.6 5.5
+
+[moving smoke1]
+picture = village.puff
+size = 22 22
+path = 940,780,255
+many = 7
+life = 6.5
+drift = 22 -64
+grows = 2.6
+
+[moving smoke2]
+picture = village.puff
+size = 22 22
+path = 739,788,255
+many = 7
+life = 6.5
+drift = 22 -64
+grows = 2.6
+
+[layout small]
+least = 1560 860
+
+[box people]
+at = 1060 776 844 304
+
+[place free]
+at = 1330 566
+pin = 0.5 0
+line = 1290 566 1410 566
+
+[place ranked]
+at = 1690 676
+pin = 0.5 0
+line = 1640 676 1700 676
+
+[place saves]
+at = 436 946
+pin = 0.5 0
+line = 400 946 500 946
+
+[place editor]
+at = 1480 196
+pin = 0.5 0
+line = 1400 196 1540 196
+
+[place library]
+at = 1716 202
+pin = 0.5 0
+line = 1650 202 1740 202
+
+[place options]
+at = 662 950
+pin = 0.5 0
+line = 630 950 706 950
+
+[place online]
+at = 926 950
+pin = 0.5 0
+line = 890 950 960 950
+
+[place extra]
+at = 1838 270
+pin = 0.5 0
+
+[place credits]
+at = 1838 323
+pin = 0.5 0
+
+[place quit]
+at = 1838 376
+pin = 0.5 0
+
+[place news]
+at = 150 966
+pin = 0.5 0
+line = 150 966 190 966
+
+[layout touch]
+least = 1560 860
+
+[box people]
+at = 1060 776 844 304
+
+[place free]
+at = 1330 498
+pin = 0.5 0
+line = 1290 498 1410 498
+
+[place ranked]
+at = 1690 640
+pin = 0.5 0
+line = 1640 640 1700 640
+
+[place replays]
+at = 628 160
+pin = 0.5 0
+line = 540 160 640 160
+
+[place honours]
+at = 812 160
+pin = 0.5 0
+line = 760 160 840 160
+
+[place minds]
+at = 1016 160
+pin = 0.5 0
+line = 970 160 1110 160
+
+[place editor]
+at = 1504 160
+pin = 0.5 0
+line = 1440 160 1540 160
+
+[place library]
+at = 1725 160
+pin = 0.5 0
+line = 1650 160 1760 160
+
+[place saves]
+at = 436 946
+pin = 0.5 0
+line = 400 946 500 946
+
+[place options]
+at = 662 946
+pin = 0.5 0
+line = 630 946 706 946
+
+[place online]
+at = 926 946
+pin = 0.5 0
+line = 890 946 960 946
+
+[place news]
+at = 150 946
+pin = 0.5 0
+line = 150 946 170 946
+
+[place extra]
+
+[place credits]
+
+[place quit]
+
+[place more]
+at = 1838 290
+pin = 0.5 0
+stand = 1740,300,63
+
+[layout phone]
+picture = village.start-phone
+near = village.near-phone
+size = 2400 1080
+keep = 60 0 2300 1070
+anchor = 0.5 0.5
+least = 1300 560
+dusk = 505690
+lamps = village.start-lamps-phone
+fade = 0.12 0.25
+
+[place continue]
+at = 905 478
+pin = 0.5 0
+lit = village.phone-lit-easel 624 64 610 518 light
+area = 660,150 1150,150 1150,470 660,470
+shows = 681 170 448 267
+stand = 690,772,143
+ways = left:campaigns right:free down:saves
+
+[place files]
+at = 905 478
+pin = 0.5 0
+lit = village.phone-lit-easel 624 64 610 518 light
+area = 660,150 1150,150 1150,470 660,470
+stand = 690,772,143
+ways = left:campaigns right:free down:saves
+
+[place campaigns]
+at = 268 706
+pin = 0.5 0
+lit = village.phone-lit-harbour 72 206 652 560 light
+area = 100,340 320,240 560,560 500,700 180,520 100,560
+stand = 555,805,148
+ways = right:continue down:news
+
+[place free]
+at = 1500 640
+pin = 0.5 0
+lit = village.phone-lit-hq 1194 0 642 752 light
+area = 1240,420 1420,60 1640,60 1810,400 1740,560 1500,640 1250,560
+stand = 1740,800,147
+ways = left:continue right:ranked down:options
+
+[place ranked]
+at = 2110 676
+pin = 0.5 0
+lit = village.phone-lit-arena 1870 278 480 430 light
+area = 1900,420 2030,340 2200,340 2320,420 2320,590 2120,690 1900,600
+stand = 1840,800,147
+ways = left:free up:people down:more
+
+[place online]
+at = 800 960
+pin = 0.5 0
+lit = village.phone-lit-inn 618 640 446 434 light
+area = 690,860 780,690 1010,820 950,960 680,960
+stand = 990,1050,182
+ways = left:news right:saves
+
+[place saves]
+at = 1240 960
+pin = 0.5 0
+lit = village.phone-lit-store 1008 634 480 446 light
+area = 1060,850 1230,670 1450,830 1330,960 1110,960
+stand = 1420,1054,182
+ways = left:online right:options up:continue
+
+[place options]
+at = 1650 960
+pin = 0.5 0
+lit = village.phone-lit-toolmaker 1476 628 436 432 light
+area = 1540,880 1640,740 1870,780 1820,950 1540,950
+stand = 1840,1050,182
+ways = left:saves right:more up:free
+
+[place more]
+at = 2070 960
+pin = 0.5 0
+lit = village.phone-lit-signpost 1934 758 260 278 light
+area = 1960,800 2170,790 2170,960 1960,960
+stand = 2240,1050,182
+ways = left:options up:ranked
+
+[place news]
+at = 280 972
+pin = 0.5 0
+ways = right:online up:campaigns
+
+[box people]
+at = 1940 20 450 320
+
+[road campaigns continue]
+
+[road continue free]
+through = 1500,770,143
+
+[road free ranked]
+through = 1790,810,148
+
+[road ranked more]
+through = 1880,900,161 1900,1040,180
+
+[road online saves]
+through = 1080,1052,182
+
+[road saves options]
+through = 1560,1054,182
+
+[road options more]
+through = 1960,1048,182
+
+[road online campaigns]
+through = 600,930,165
+
+# (strips.py wrote these)
+[moving flag1]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 560,774,149
+
+[moving flag2]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 1060,753,146
+
+[moving flag3]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 1890,1041,187
+
+[moving flag4]
+picture = village.mover0
+frames = 12
+size = 121.0 73.0
+pin = 0.129 0.852
+pictures = 8
+path = 1040,1054,189
+
+[moving burner1]
+picture = village.mover12-13
+frames = 12
+size = 175.0 110.0
+pin = 0.261 0.820
+pictures = 12
+rows = 2
+path = 590,770,143 759,760,141
+speed = 94
+pause = 1.5
+back = true
+
+[moving burner2]
+picture = village.mover14-15
+frames = 12
+size = 166.0 111.0
+pin = 0.251 0.822
+pictures = 12
+rows = 2
+path = 1830,809,148 2000,809,148
+speed = 94
+pause = 1.5
+back = true
+
+[moving burner4]
+picture = village.mover18-19
+frames = 12
+size = 169.0 111.0
+pin = 0.258 0.822
+pictures = 12
+rows = 2
+path = 2320,834,152 2153,814,149
+speed = 94
+pause = 1.5
+back = true
+
+[moving pikeman31]
+picture = village.mover1
+frames = 12
+size = 237.0 129.0
+pin = 0.306 0.831
+pictures = 12
+path = 2071,585,129
+
+[moving pikeman32]
+picture = village.mover2
+frames = 12
+size = 252.0 125.0
+pin = 0.320 0.874
+pictures = 12
+path = 2161,595,130
+
+[moving vehiclemaker1]
+picture = village.mover3
+frames = 12
+size = 188.0 114.0
+pin = 0.221 0.835
+pictures = 12
+path = 1559,958,181
+
+[moving ship]
+picture = village.phone-ship
+size = 896 560
+pin = 0.34 0.72
+path = 222,726,144
+bob = 1.6 5.5
+
+[moving smoke1]
+picture = village.puff
+size = 37 37
+path = 849,697,255
+many = 7
+life = 6.5
+drift = 37 -106
+grows = 2.6
+
+[moving smoke2]
+picture = village.puff
+size = 37 37
+path = 1714,717,255
+many = 7
+life = 6.5
+drift = 37 -106
+grows = 2.6

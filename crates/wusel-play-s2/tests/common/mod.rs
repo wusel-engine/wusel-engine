@@ -45,6 +45,12 @@ pub fn folder4() -> Option<PathBuf> {
     found
 }
 
+/// The folder with the files of Settlers III.
+pub fn folder3() -> Option<PathBuf> {
+    let list = std::env::var_os("WUSEL_DATA_S3").unwrap_or_default();
+    std::env::split_paths(&list).find(|p| p.is_dir())
+}
+
 /// A graphics card, or a program that acts as one.
 pub fn gpu() -> Option<Gpu> {
     Gpu::new(None, Gpu::instance(None)).inspect_err(|e| eprintln!("skipped: no graphics: {e:#}")).ok()
@@ -121,6 +127,8 @@ pub struct Desk {
     pub sounds: Vec<Heard>,
     /// Everything else.
     pub outs: Vec<Out>,
+    /// The milliseconds of [`Desk::milliseconds`] in which this program was at work, not others.
+    pub worked: f32,
     pictures: u32,
 }
 
@@ -131,7 +139,7 @@ impl Desk {
 
     /// A match of the first game, with nothing of the others.
     pub fn first(gpu: Gpu, s1: PathBuf, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
-        let files = Files { s2: PathBuf::new(), s4: None, s1: Some(s1) };
+        let files = Files { s2: PathBuf::new(), s3: None, s4: None, s1: Some(s1) };
         Self::of_files(gpu, files, state, seats, options, size)
     }
 
@@ -145,10 +153,10 @@ impl Desk {
         options: Options,
         size: (u32, u32),
     ) -> Self {
-        Self::of_files(gpu, Files { s2, s4, s1: None }, state, seats, options, size)
+        Self::of_files(gpu, Files { s2, s3: folder3(), s4, s1: None }, state, seats, options, size)
     }
 
-    fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
+    pub fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
         let terrain = Terrain::guess(&state, Landscape::Greenland);
         let colors = [[16, 96, 255], [230, 30, 30], [240, 220, 40], [40, 200, 100]];
         let who = |i: usize| Who { name: format!("P{i}"), color: colors[i % 4], ping: None };
@@ -157,7 +165,7 @@ impl Desk {
         let seats = seats.iter().enumerate().map(seat).collect();
         let table = Table::new(&gpu, FORMAT, &files, &state, beside, seats, options).unwrap();
         let (notes, orders, sounds, outs) = Default::default();
-        let mut desk = Self { gpu, state, table, size, notes, orders, sounds, outs, pictures: 0 };
+        let mut desk = Self { gpu, state, table, size, notes, orders, sounds, outs, worked: 0.0, pictures: 0 };
         desk.frame();
         desk
     }
@@ -223,10 +231,12 @@ impl Desk {
             view_formats: &[],
         });
         let target = texture.create_view(&Default::default());
-        let begun = std::time::Instant::now();
+        let (begun, before) = (std::time::Instant::now(), worked());
         self.table.render(&self.gpu, &target, self.size, &self.state);
         self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        begun.elapsed().as_secs_f32() * 1000.0
+        let all = begun.elapsed();
+        self.worked = worked().zip(before).map_or(all, |(now, before)| now - before).as_secs_f32() * 1000.0;
+        all.as_secs_f32() * 1000.0
     }
 
     // --- What people aim at ---
@@ -368,4 +378,29 @@ pub fn free_place(state: &State, player: u8, typ: BuildingType, from: u32) -> Pt
     let size = state.world.size();
     let mut near = size.around(home, 9).filter(|&p| size.distance(home, p) >= from);
     near.find(|&p| state.may_build(player, typ, p).is_ok()).expect("no place for the building")
+}
+
+/// A new match of the first game, before the castle stands, if its files are there.
+pub fn new_land() -> Option<(std::path::PathBuf, State)> {
+    use wusel_formats_s1::map::World;
+    use wusel_s2::first::Level;
+    let folder = std::env::var_os("WUSEL_DATA_S1").map(std::path::PathBuf::from).filter(|p| p.is_dir());
+    let Some(folder) = folder else {
+        eprintln!("skipped: WUSEL_DATA_S1 names no folder of The Settlers");
+        return None;
+    };
+    let world = World::from_path("8667715887436237-3.s1world".as_ref()).unwrap();
+    let level = Some(Level { supplies: 20, growth: 20 });
+    let party = PlayerSetup { first: level, ..PlayerSetup::human(Nation::Romans) };
+    let options = wusel_s2::settings::Options { influence: true, ..Default::default() };
+    let settings = Settings { exploration: wusel_s2::settings::Exploration::Disabled, options, ..Default::default() };
+    let (none, usual) = Default::default();
+    Some((folder, State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap()))
+}
+
+/// How long this thread has been at work, without the time in which other programs had its place
+/// (where the system tells).
+fn worked() -> Option<std::time::Duration> {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    Some(std::time::Duration::from_nanos(text.split(' ').next()?.parse().ok()?))
 }

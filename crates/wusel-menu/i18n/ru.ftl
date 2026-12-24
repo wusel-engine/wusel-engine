@@ -82,6 +82,13 @@ page-welcome = Добро пожаловать
 page-welcome-title = Хорошо, что ты здесь
 page-welcome-text = Сначала несколько вопросов. Потом всё можно изменить в настройках.
 page-welcome-ok = Поехали
+page-manner = Как вы хотите играть?
+page-manner-old = Как раньше
+page-manner-old-desc = Как можно ближе к старым играм, с их собственными интерфейсами. Новое здесь только это меню.
+page-manner-handy = Как раньше, но удобнее
+page-manner-handy-desc = Старые игры с очевидными удобствами и исправленными ошибками.
+page-manner-modern = Современно
+page-manner-modern-desc = Ещё немного: красивее графика, больше клавиш и подсказок. Правила игр остаются прежними.
 
 # Campaigns
 
@@ -636,6 +643,8 @@ page-needs-restart = Действует со следующего запуска
 page-hint-reset = Подробнее
 page-reset-options = Сбросить всё
 page-ask-reset-options = Все настройки этого профиля станут такими, как в начале.
+page-preset-word = Профиль
+page-preset-word-help = Набор настроек, который действует сейчас.
 page-presets = Профили
 page-presets-help = Твои наборы настроек: копируй, делись, удаляй.
 page-preset-own = { $name }, изменён
@@ -712,7 +721,7 @@ page-files-which = Какие игры у тебя есть?
 page-files-hello = Wusel Engine играет в The Settlers I–IV с файлами твоих собственных игр. Хватит и одной. Нет ни одной? Widelands бесплатна.
 page-files-ready = Можно играть
 page-files-have = Найдены: { $games }
-page-files-more = Выбери игру выше, чтобы увидеть, где она, или добавить её.
+page-files-more = Выбери игру, чтобы увидеть, где она, или добавить её.
 page-files-phone = Скопируй папку игры с компьютера на это устройство и выбери её здесь.
 page-files-access = Разрешить доступ
 page-files-access-help = Открывает настройки этого устройства.
