@@ -285,6 +285,8 @@ pub struct Ui {
     /// Who did something last, and whose buttons are shown.
     last: usize,
     hint_seat: usize,
+    /// Keys or a controller are in use here (see `has_buttons`).
+    buttons: bool,
     now: f64,
     painted_at: f64,
     out: List,
@@ -344,6 +346,7 @@ impl Ui {
             seats: (0..MAX_SEATS).map(|_| Seat::default()).collect(),
             last: 0,
             hint_seat: 0,
+            buttons: false,
             now: 0.0,
             painted_at: 0.0,
             out: List::default(),
@@ -776,7 +779,12 @@ impl Ui {
     fn arrange(&self, l: usize) -> Node {
         let (room, layer) = (self.room(), &self.layers[l]);
         let mut node = match &layer.source {
-            Source::Page(p) => self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th)),
+            Source::Page(p) => {
+                // (on a phone without a controller their place would stay empty)
+                let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
+                let p = bare.as_ref().unwrap_or(p);
+                self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th))
+            }
             Source::Made(f) => f(&room, &self.th),
         };
         if layer.sheet.is_some() && node.plate.is_none() {
@@ -2070,13 +2078,34 @@ impl Ui {
         }
         let set = HintSet::of(input, who);
         self.show_hints(who, set);
+        if input.devices.pads().next().is_some() {
+            self.has_buttons();
+        }
     }
 
     /// Button pictures for this person; `None`: none.
     pub fn show_hints(&mut self, seat: usize, set: Option<HintSet>) {
+        if set.is_some() {
+            self.has_buttons();
+        }
         if self.art.hints != set || self.hint_seat != seat {
             (self.art.hints, self.hint_seat) = (set, seat);
             self.stir();
+        }
+    }
+
+    /// There is a controller, or somebody has used keys: from now on their pictures have a place
+    /// on a touch screen as well, also while fingers are used. Nothing may move under a finger.
+    fn has_buttons(&mut self) {
+        if !std::mem::replace(&mut self.buttons, true) && self.screen.touch {
+            self.layers.iter_mut().for_each(|l| l.arranged = false);
+            self.settle_all();
+            // (the lists are a little shorter now)
+            for l in (0..self.layers.len()).filter(|l| self.is_seen(*l)).collect::<Vec<_>>() {
+                for spot in self.layers[l].memory.here.into_iter().flatten() {
+                    self.reveal(l, spot);
+                }
+            }
         }
     }
 
