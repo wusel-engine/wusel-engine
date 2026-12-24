@@ -24,6 +24,11 @@ impl Key {
         format!("{PREFIX}{self}.{ENDING}").into()
     }
 
+    /// `RD_LSGN5SF0`: what the original calls the map.
+    pub fn title(&self) -> String {
+        format!("{PREFIX}{self}")
+    }
+
     /// The key in the name of such a map.
     pub fn from_path(path: &Path) -> Option<Key> {
         if !path.extension()?.eq_ignore_ascii_case(ENDING) {

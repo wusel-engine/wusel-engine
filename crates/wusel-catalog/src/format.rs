@@ -49,7 +49,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 5] = [
+pub static FORMATS: [Format; 6] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -85,6 +85,15 @@ pub static FORMATS: [Format; 5] = [
         fits: <[u8]>::is_empty,
         head: crate::worlds::head,
         ground: crate::worlds::ground,
+    },
+    // (and the same for the random maps Settlers IV makes of a key)
+    Format {
+        game: GameId::S4,
+        source: "s4",
+        endings: &[wusel_mapkeys::ENDING],
+        fits: <[u8]>::is_empty,
+        head: key_head,
+        ground: s4_ground,
     },
 ];
 
@@ -390,6 +399,19 @@ fn skewed(w: usize, h: usize, cells: Vec<Cell>, starts: impl Iterator<Item = (u3
     let starts = starts.enumerate().filter(inside);
     let starts = starts.map(|(i, (x, y))| Start { player: i as u8, x: x as f32 + 0.5, y: y as f32 + 0.5 }).collect();
     Ok(Ground { width: w, cells, grid: Grid::Skewed, starts, shelf: 12, relief: 0.12 })
+}
+
+/// All of it is in the key.
+fn key_head(path: &Path) -> Result<Head, String> {
+    let key = wusel_mapkeys::Key::from_path(path).ok_or_else(|| text(wusel_mapkeys::NoKey))?;
+    Ok(Head {
+        name: Some(key.title()),
+        width: key.size.into(),
+        height: key.size.into(),
+        players: key.players,
+        single_player: key.players == 1,
+        ..Head::default()
+    })
 }
 
 fn s4_head(path: &Path) -> Result<Head, String> {

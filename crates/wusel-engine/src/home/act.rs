@@ -120,6 +120,7 @@ impl Home {
             // ---- maps ----
             Out::Describe(path) => self.describe(path),
             Out::Generate(r) => self.generate(&r),
+            Out::MakeKey(key) => self.make_key(key),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
             Out::OtherGame(r, game) => self.other_game(&r, game),
             Out::CopyRecipe(r) => self.copy_recipe(&r),

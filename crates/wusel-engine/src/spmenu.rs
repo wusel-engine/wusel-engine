@@ -1251,7 +1251,7 @@ impl SpMenu {
                 return None;
             }
             2006 if r2.key_ok => {
-                r2.preview = Some(PathBuf::from(wusel_game::randmap::name_of(&r2.p)));
+                r2.preview = Some(wusel_game::randmap::path_of(&r2.p));
                 changed = false;
             }
             _ => changed = false,
@@ -1269,7 +1269,7 @@ impl SpMenu {
         if !r.key_ok {
             return;
         }
-        let path = PathBuf::from(wusel_game::randmap::name_of(&r.p));
+        let path = wusel_game::randmap::path_of(&r.p);
         let (players, teams, mode, resources) = (r.p.players as usize, r.teams as usize, r.mode, r.resources);
         let i = match self.free.list.iter().position(|q| *q == path) {
             Some(i) => i,

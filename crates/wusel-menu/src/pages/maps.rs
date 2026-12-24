@@ -140,6 +140,9 @@ impl Menu {
         let mut more = Vec::new();
         if self.world.can.generator {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
+            if self.can_key() && !m.for_editor {
+                more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
+            }
         }
         if self.world.can.community {
             more.push(self.small("library", "library", None));

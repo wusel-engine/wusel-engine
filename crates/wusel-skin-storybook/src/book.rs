@@ -30,7 +30,7 @@ pub fn area(kind: &str) -> Area {
         "start" | "news" | "welcome" => (0, "castle"),
         "free" | "people" | "maps" => (1, "castle"),
         "library" => (1, "chest"),
-        "generator" => (1, "treehouse"),
+        "generator" | "map-key" => (1, "treehouse"),
         "ranked" => (2, "colosseum"),
         "online" => (2, "pagoda"),
         "honours" => (2, "temple"),

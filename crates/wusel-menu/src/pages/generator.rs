@@ -88,6 +88,8 @@ impl Menu {
             let seed = self.new_seed();
             self.at.generator.recipe = Recipe { game, seed, values: self.usual_values(), ..Recipe::default() };
             self.generate();
+        } else if self.at.keyed.shown {
+            self.generate();
         }
     }
 
@@ -101,6 +103,7 @@ impl Menu {
 
     fn generate(&mut self) {
         let r = self.at.generator.recipe.clone();
+        self.at.keyed.shown = false;
         self.out(Out::Generate(r));
     }
 
@@ -306,6 +309,10 @@ impl Menu {
         more.push(self.small("copy", "copy-text", None));
         more.push(self.small("paste", "paste-text", None));
         more.push(self.small("reset", "reset", None));
+        // (its maps are made anew from their key every time: nothing to work on)
+        if self.can_key() && !g.for_editor {
+            more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
+        }
         p.with("more", self.small_items("generator-more", more)).with("help", Body::Explain(2)).first("take")
     }
 
@@ -348,7 +355,7 @@ impl Menu {
                 let seed = self.new_seed();
                 self.change_recipe(|r| (r.seed, r.version) = (seed, 0));
             }
-            (What::Press, "symmetry") => self.open(ui, "symmetry"),
+            (What::Press, "symmetry" | "map-key") => _ = self.follow(ui, e, name),
             (What::Press, "locks") => {
                 self.at.generator.locking = true;
                 self.over(ui, None, Place::Center, Over::Behind("locks".into()));

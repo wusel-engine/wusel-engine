@@ -9,6 +9,7 @@ description = "Content and behaviour of every page outside a match, once for all
 wusel-catalog = { path = "../wusel-catalog" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-input = { path = "../wusel-input", default-features = false }
+wusel-mapkeys = { path = "../wusel-mapkeys" }
 wusel-match = { path = "../wusel-match" }
 wusel-share = { path = "../wusel-share" }
 wusel-stats = { path = "../wusel-stats" }

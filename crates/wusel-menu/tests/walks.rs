@@ -809,6 +809,68 @@ fn a_random_map() {
     assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
 }
 
+/// The maps Settlers IV itself makes: everything is in the key.
+#[test]
+fn a_map_from_a_key() {
+    let mut d = desk(sample::full());
+    d.show("generator");
+    d.click("map-key");
+    assert_eq!(d.menu.page(), "map-key");
+    let last = |d: &Desk| {
+        let key = |o: &Out| if let Out::MakeKey(k) = o { Some(*k) } else { None };
+        d.client.done.iter().rev().find_map(key).expect("there is a picture at once")
+    };
+    let first = last(&d);
+    assert_eq!(first, wusel_mapkeys::Key { seed: first.seed, ..Default::default() }, "begins as the original does");
+    assert!(d.reads(&first.title()));
+    d.say("key-size", What::Choose(12));
+    d.say("key-land", What::Choose(8));
+    d.say("key-minerals", What::Choose(2));
+    d.say("key-mirror", What::Choose(1));
+    d.say("key-players", What::Choose(5));
+    d.say("key-seed", What::Text("520375".into()));
+    assert_eq!(last(&d).to_string(), "LSGN5SF0");
+    d.click("copy");
+    assert_eq!(d.client.clipboard, "LSGN5SF0", "the original takes it, too");
+    // something else can be typed, but not be played on
+    d.say("key-text", What::Text("LSGN".into()));
+    assert!(d.reads("no key of a map"));
+    d.click("take");
+    assert_eq!(d.menu.page(), "map-key");
+    d.say("key-text", What::Text("rd_lsg0u650".into()));
+    assert_eq!((last(&d).seed, last(&d).players), (170_944, 6));
+    d.click("reseed");
+    assert_ne!(last(&d).seed, 170_944);
+    d.client.clipboard = "Try this: RD_LSGN5SF0!".into();
+    d.click("paste");
+    assert_eq!(last(&d).to_string(), "LSGN5SF0");
+    let asked = |d: &Desk| d.asked(|o| matches!(o, Out::Generate(_)));
+    let before = asked(&d);
+    d.push(1, B::East);
+    assert_eq!((d.menu.page(), asked(&d)), ("generator", before + 1), "our own map is seen again");
+    d.click("map-key");
+    assert_eq!(last(&d).to_string(), "LSGN5SF0", "and the other one, too");
+    d.click("take");
+    assert_eq!((d.menu.page(), asked(&d)), ("free", before + 1));
+    let path: PathBuf = "RD_LSGN5SF0.s4world".into();
+    assert_eq!(d.asked(|o| *o == Out::OpenMap { game: GameId::S4, path: path.clone(), name: "RD_LSGN5SF0".into() }), 1);
+    let setup = d.menu.world.setup.as_ref().unwrap();
+    assert_eq!((setup.map.name.as_str(), setup.places.len()), ("RD_LSGN5SF0", 6));
+    assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
+}
+
+/// A key is known wherever a text of ours is.
+#[test]
+fn a_key_is_pasted_anywhere() {
+    let mut d = desk(sample::full());
+    d.show("presets");
+    d.client.clipboard = " LSGN5SF0\n".into();
+    d.click("paste");
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "map-key");
+    assert!(d.reads("RD_LSGN5SF0"));
+}
+
 /// The page with the small pictures: one press changes the map, and the list of numbers grows.
 #[test]
 fn symmetry_and_copies() {

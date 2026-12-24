@@ -252,6 +252,27 @@ fn pictures(games: Vec<(GameId, PathBuf)>) {
     println!("{} start positions in the water", off_land.load(Ordering::Relaxed));
 }
 
+/// Maps that Settlers IV makes of a key: the list knows all about them without making them.
+#[test]
+fn maps_without_a_file() {
+    if !games().iter().any(|(g, _)| *g == GameId::S4) {
+        return;
+    }
+    each(&["RD_LSGN5SF0.s4world", "rd_90c70000.S4World"].map(PathBuf::from), |path| {
+        let format = format_of(path, &FORMATS).unwrap();
+        let head = (format.head)(path).unwrap();
+        let ground = (format.ground)(path, true).unwrap();
+        assert_eq!((format.game, format.source), (GameId::S4, "s4"));
+        assert_eq!((ground.width, ground.height()), (head.width as usize, head.height as usize));
+        assert_eq!(ground.starts.len(), usize::from(head.players));
+        assert_eq!(head.name.unwrap().len(), 11);
+        let p = whole(path, 480).unwrap();
+        assert_eq!((p.width, p.height, p.starts.len()), (480, 277, ground.starts.len()));
+    });
+    let nothing = Path::new("RD_LSGN5SF1.s4world");
+    assert!((format_of(nothing, &FORMATS).unwrap().head)(nothing).is_err());
+}
+
 #[test]
 fn descriptions() {
     for (game, folder) in games().into_iter().filter(|(g, _)| *g == GameId::S4) {

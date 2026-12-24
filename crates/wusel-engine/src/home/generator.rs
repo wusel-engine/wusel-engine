@@ -2,7 +2,8 @@
 
 //! Random maps. The page shows the settings of `wusel-mapgen`'s own table; a
 //! thread draws the map of the newest recipe while people still turn the
-//! dials.
+//! dials. The same thread makes the maps that Settlers IV itself makes of a
+//! key (`wusel-mapkeys`).
 
 use super::{Home, gather};
 use crate::tr;
@@ -14,6 +15,7 @@ use wusel_input::draw::Image;
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::{self, Kind, Value};
 use wusel_mapgen::{Generator, Map, Note, Recipe, Sketch, presets};
+use wusel_mapkeys::Key;
 use wusel_match::{GameId, files};
 use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
@@ -35,7 +37,14 @@ enum Made {
     Ready(Box<Map>),
     /// Settlers I makes its worlds itself: this is the name that stands for one.
     World(PathBuf),
+    /// The same for a random map of Settlers IV.
+    Keyed,
     Failed(String),
+}
+
+enum Wish {
+    Recipe(Recipe),
+    Key(Key),
 }
 
 enum Playable {
@@ -44,7 +53,7 @@ enum Playable {
 }
 
 pub struct Workshop {
-    ask: Sender<(u64, Recipe)>,
+    ask: Sender<(u64, Wish)>,
     made: Receiver<(u64, Made)>,
     /// Number of the newest recipe: answers to older ones come to nothing.
     newest: u64,
@@ -71,11 +80,29 @@ impl Default for Workshop {
 }
 
 /// Only the newest recipe counts: between two steps there may be another.
-fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
+fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
     let mut next = None;
-    while let Some((n, recipe)) = next.take().or_else(|| asked.recv().ok()) {
-        let slanted = recipe.game().has_rings();
+    while let Some((n, wish)) = next.take().or_else(|| asked.recv().ok()) {
         let answer = |m| _ = send.send((n, m));
+        let recipe = match wish {
+            Wish::Recipe(r) => r,
+            Wish::Key(key) => {
+                // (the whole map takes a second or two)
+                answer(Made::Drawn(leaning(&wusel_mapkeys::s4::preview(&key))));
+                next = asked.try_iter().last();
+                if next.is_none() {
+                    answer(match wusel_catalog::whole(&key.path(), SIDE as u32) {
+                        Ok(p) => {
+                            answer(Made::Drawn(spotted(p)));
+                            Made::Keyed
+                        }
+                        Err(e) => Made::Failed(e),
+                    });
+                }
+                continue;
+            }
+        };
+        let slanted = recipe.game().has_rings();
         let picture = |g: &Generator| {
             answer(Made::Drawn(image(&g.preview(SIDE, slanted, false).with_starts())));
         };
@@ -142,6 +169,32 @@ fn whole(m: &Map, slanted: bool) -> Image {
     };
     let starts = m.doc.info().players.iter().filter_map(|p| p.start).map(place).map(|(x, y)| (x, y, 0)).collect();
     image(&wusel_mapgen::Preview { picture: picture.clone(), starts }.with_starts())
+}
+
+/// The original's own small picture: it is a square and leans to the right like the map.
+fn leaning(p: &wusel_mapkeys::s4::Preview) -> Image {
+    // (as wide and as high as the large one will be)
+    let (side, w, h) = (p.side, SIDE, SIDE * 1000 / 1732);
+    let mut rgb = vec![0; w * h * 3];
+    for (i, dot) in rgb.chunks_exact_mut(3).enumerate() {
+        // (in halves of its pixels)
+        let (x, y) = (i % w * 3 * side / w, i / w * 2 * side / h);
+        let along = (x + y / 2).checked_sub(side).map(|x| x / 2).filter(|x| *x < side);
+        if let Some(x) = along {
+            dot.copy_from_slice(&p.rgb[(y / 2 * side + x) * 3..][..3]);
+        }
+    }
+    let place = |&(x, y): &(usize, usize)| ((2 * x + side - y) * w / (3 * side), y * h / side, 0);
+    let starts = p.starts.iter().map(place).collect();
+    image(&wusel_mapgen::Preview { picture: wusel_map::picture::Picture { width: w, height: h, rgb }, starts }.with_starts())
+}
+
+/// The land of a map with a spot for every player.
+fn spotted(p: wusel_catalog::Picture) -> Image {
+    let rgb = p.rgba.chunks_exact(4).flat_map(|c| if c[3] > 0 { [c[0], c[1], c[2]] } else { [0; 3] }).collect();
+    let starts = p.starts.iter().map(|s| (s.x as usize, s.y as usize, 0)).collect();
+    let picture = wusel_map::picture::Picture { width: p.width as usize, height: p.height as usize, rgb };
+    image(&wusel_mapgen::Preview { picture, starts }.with_starts())
 }
 
 /// Nothing is seen where a slanted map has no land.
@@ -333,7 +386,24 @@ impl Home {
         w.newest += 1;
         (w.ready, w.wanted) = (None, false);
         w.recipe = Some(new.clone());
-        self.menu.world.generator.state = match w.ask.send((w.newest, new)) {
+        self.ask_for(Wish::Recipe(new));
+    }
+
+    /// The same for the maps Settlers IV makes itself.
+    pub(super) fn make_key(&mut self, key: Key) {
+        let w = &mut self.workshop;
+        w.newest += 1;
+        // (the page's recipe stays, its map is made again)
+        (w.ready, w.wanted) = (None, false);
+        let g = &mut self.menu.world.generator;
+        g.fairness = None;
+        g.facts = vec![(tr!("gen-size-of"), format!("{0} × {0}", key.size)), (tr!("gen-players-on"), key.players.to_string())];
+        self.ask_for(Wish::Key(key));
+    }
+
+    fn ask_for(&mut self, wish: Wish) {
+        let w = &self.workshop;
+        self.menu.world.generator.state = match w.ask.send((w.newest, wish)) {
             Ok(()) => Net::Busy,
             Err(e) => Net::Failed(e.to_string()),
         };
@@ -467,6 +537,7 @@ impl Home {
                     self.workshop.ready = Some(Playable::World(path));
                     self.take_generated();
                 }
+                Made::Keyed => g.state = Net::Ready,
                 Made::Failed(why) => {
                     g.state = Net::Failed(why.clone());
                     if std::mem::take(&mut self.workshop.wanted) {

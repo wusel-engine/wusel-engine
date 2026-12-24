@@ -204,6 +204,7 @@ impl Menu {
         use wusel_share::{Error, Kind};
         let s = match wusel_share::find(text) {
             Ok(s) => s,
+            Err(Error::None) if self.pasted_key(ui, text) => return,
             Err(e) => {
                 let key = match e {
                     Error::None => "paste-none",

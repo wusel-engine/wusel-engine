@@ -283,7 +283,8 @@ impl MapData {
     pub fn open(game: GameId, path: &Path) -> Result<MapData, String> {
         let text = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         Ok(match game {
-            GameId::S4 => MapData::S4(Box::new(MapFile::open(path).map_err(|e| text(&e))?)),
+            // (also a random map, which has no file)
+            GameId::S4 => MapData::S4(Box::new(wusel_game::randmap::open_map(path).map_err(|e| text(&e))?)),
             GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
             GameId::S3 => MapData::S3(Box::new(S3Map::open(path).map_err(|e| text(&e))?)),
             GameId::Wl => {
