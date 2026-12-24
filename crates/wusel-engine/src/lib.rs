@@ -1716,7 +1716,7 @@ impl ApplicationHandler for App {
         // a tap on a text field: the keyboard comes up right away
         if let Some(r) = self.run.as_mut() {
             sync_ime(r);
-            update_cursor(r);
+            update_cursor(r, el);
         }
         if self.run.as_ref().is_some_and(is_away) {
             sleep = std::time::Duration::from_secs(1);
@@ -3019,11 +3019,16 @@ fn debug_building(sc: &Scene, i: usize) -> u16 {
 }
 
 /// The in-game mouse cursor for the current mode and selection.
-fn update_cursor(r: &mut Running) {
+fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
+    // the pages in the look of a game have its pointer
+    let of_pages = over.or(r.home.as_ref()).and_then(|h| h.pointer()).map(|g| match g {
+        wusel_match::GameId::S4 => cursor::Shown::Four(cursor::res::ARROW),
+        g => cursor::Shown::Of(g),
+    });
     let hidden = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
@@ -3044,7 +3049,7 @@ fn update_cursor(r: &mut Running) {
             },
         )
     });
-    r.cursors.show(&r.window, id);
+    r.cursors.show(&r.window, el, id.map(cursor::Shown::Four).or(of_pages));
 }
 
 /// The menu in the place of a match that another one follows at once: nothing

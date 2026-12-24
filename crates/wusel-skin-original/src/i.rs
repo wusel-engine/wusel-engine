@@ -185,6 +185,15 @@ fn with_accent(l: &Letter, rows: &[&str], below: bool) -> Letter {
     Letter { h: l.h + more, ink, at: (l.at.0, if below { l.at.1 } else { l.at.1 - more as i32 }), ..l.clone() }
 }
 
+/// Its pointer, twice as large, and the middle, which points.
+pub fn pointer(folder: &Path) -> Result<(Image, (i32, i32)), String> {
+    let all = open(folder, "en")?;
+    let colours = all.palette(content::palette::GAME).map_err(|e| e.to_string())?;
+    let cross = art::twice(&image(&all.picture(content::CURSOR).map_err(|e| e.to_string())?, &colours));
+    let middle = (cross.w as i32 / 2, cross.h as i32 / 2);
+    Ok((cross, middle))
+}
+
 /// All pieces, from the files of the game.
 pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, String> {
     let all = open(folder, language)?;

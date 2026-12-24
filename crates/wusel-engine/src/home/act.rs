@@ -530,7 +530,7 @@ impl Home {
         (w.maps, w.maps_done) = (Vec::new(), false);
         self.look.ask_again();
         if self.awake {
-            // (the music and the clicks are those of Settlers IV)
+            // (the music and the clicks are those of a game)
             self.wake();
         }
         self.maps = wusel_catalog::MapList::start(super::maps_to_read());
@@ -554,8 +554,8 @@ impl Home {
             "language" => self.speak(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" => {
-                if let Some(a) = &mut self.audio {
-                    a.set_settings(settings::get().audio(a.settings));
+                if let Some(n) = &mut self.noise {
+                    n.set_levels();
                 }
             }
             _ => {}

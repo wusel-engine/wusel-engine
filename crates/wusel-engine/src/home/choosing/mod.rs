@@ -1031,11 +1031,7 @@ impl Home {
                 Want::Fullscreen => self.acts.push(Act::Fullscreen),
                 Want::Screenshot => self.acts.push(Act::Screenshot),
                 Want::Pointer(x, y) => self.acts.push(Act::Pointer(x, y)),
-                Want::Click => {
-                    if let Some(a) = &mut self.audio {
-                        a.gui_click();
-                    }
-                }
+                Want::Click => self.click(),
             }
         }
         let back = wants.contains(&Want::Back);

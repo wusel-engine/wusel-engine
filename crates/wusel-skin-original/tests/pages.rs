@@ -133,12 +133,15 @@ fn every_picture_is_made() {
             let made: HashSet<Pic> = look.pictures().iter().map(|(name, _)| id(name)).collect();
             assert!(made.len() > 20, "{game:?}: {}", made.len());
             let missing = every_size(|size, screen| {
-                let mut out = Vec::new();
+                let (mut out, mut drawn) = (Vec::new(), HashSet::new());
                 let mut d = Desk::new(game, &folder, language, screen, world("full", game));
                 for kind in kinds("full") {
                     d.show(kind);
                     let now = d.now;
-                    let strange = d.ui.paint(now).list.pictures().filter(|p| !made.contains(p) && d.menu.picture(*p).is_none());
+                    let shown: Vec<Pic> = d.ui.paint(now).list.pictures().collect();
+                    // (signs and the like are drawn by the interface itself)
+                    drawn.extend(d.ui.take_pictures().into_iter().map(|(p, _)| p));
+                    let strange = shown.into_iter().filter(|p| !made.contains(p) && !drawn.contains(p) && d.menu.picture(*p).is_none());
                     out.extend(strange.map(|p| format!("{game:?} {kind} {size}: nobody makes {p:?}")));
                 }
                 out

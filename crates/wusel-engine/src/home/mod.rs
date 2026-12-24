@@ -24,6 +24,7 @@ mod platform;
 pub mod playback;
 mod hit;
 mod monkey;
+mod noise;
 pub mod script;
 pub mod minds;
 mod shell;
@@ -35,6 +36,7 @@ use crate::rooms::{News, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
 use crate::{audio, options, settings, table};
+use noise::Noise;
 use anyhow::Result;
 use look::{Look, Which};
 use std::path::PathBuf;
@@ -145,8 +147,8 @@ pub struct Home {
     fresh: std::collections::VecDeque<(Pic, Image)>,
     /// Until its first picture is on the screen.
     opened: Option<std::time::Instant>,
-    /// The menu music and clicks of Settlers IV.
-    audio: Option<audio::Audio>,
+    /// Its music and clicks.
+    noise: Option<Noise>,
     maps: MapList,
     pub rooms: Rooms,
     /// Rooms and friends, while somebody looks at them.
@@ -391,7 +393,7 @@ impl Home {
             changing: None,
             fresh: Default::default(),
             opened: Some(std::time::Instant::now()),
-            audio: None,
+            noise: None,
             maps: MapList::start(maps_to_read()),
             rooms: Rooms::default(),
             browser: None,
@@ -460,14 +462,15 @@ impl Home {
     pub fn wake(&mut self) {
         self.awake = true;
         self.input.devices.set_pads(settings::get().controller);
-        if self.audio.is_none()
-            && let Some(folder) = wusel_match::files::folder(GameId::S4)
-        {
-            let mut a = audio::Audio::new(&folder, 0);
-            a.set_settings(settings::get().audio(a.settings));
-            a.start();
-            a.menu_music();
-            self.audio = Some(a);
+        self.sound_like_the_look();
+    }
+
+    /// Another look may be that of another game.
+    fn sound_like_the_look(&mut self) {
+        if self.awake && !self.noise.as_ref().is_some_and(|n| n.fits(self.look.which)) {
+            // (the old one ends first: there is one device)
+            self.noise = None;
+            self.noise = Noise::of(self.look.which);
         }
     }
 
@@ -533,8 +536,9 @@ impl Home {
         self.connecting(begun);
     }
 
+    /// For the videos of Settlers IV, if it is that game that is heard.
     pub fn audio_mut(&mut self) -> Option<&mut audio::Audio> {
-        self.audio.as_mut()
+        self.noise.as_mut()?.four()
     }
 
     /// Others may be waiting for this device.
@@ -542,9 +546,23 @@ impl Home {
         self.rooms.room.is_some() || self.rooms.busy()
     }
 
+    fn click(&mut self) {
+        if let Some(n) = &mut self.noise {
+            n.click();
+        }
+    }
+
+    /// The game whose pointer the pages have.
+    pub fn pointer(&self) -> Option<GameId> {
+        match self.look.which {
+            Which::Original(g, _) => Some(g),
+            Which::Ours(_) => None,
+        }
+    }
+
     pub fn mute(&mut self, on: bool) {
-        if let Some(a) = &mut self.audio {
-            a.mute(on);
+        if let Some(n) = &mut self.noise {
+            n.mute(on);
         }
     }
 
@@ -578,8 +596,8 @@ impl Home {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Act> {
         self.clock += f64::from(dt);
         self.size = size;
-        if let Some(a) = &mut self.audio {
-            a.keep_up();
+        if let Some(n) = &mut self.noise {
+            n.keep_up();
         }
         self.ui.hour = hour();
         self.fit();
@@ -659,10 +677,8 @@ impl Home {
                 None => {}
             }
         }
-        if !self.ui.take_sounds().is_empty()
-            && let Some(a) = &mut self.audio
-        {
-            a.gui_click();
+        if !self.ui.take_sounds().is_empty() {
+            self.click();
         }
         std::mem::take(&mut self.acts)
     }
@@ -705,6 +721,7 @@ impl Home {
         };
         self.look = Look::of(*which, *for_unit);
         self.menu.world.only = self.look.which.only(self.of_match);
+        self.sound_like_the_look();
         (self.changing, self.later) = (None, drawn.later);
         self.ui.put_on(self.look.skin.clone(), drawn.now);
         for (name, large) in drawn.first {

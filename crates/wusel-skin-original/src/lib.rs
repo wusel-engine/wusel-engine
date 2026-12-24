@@ -106,6 +106,29 @@ pub fn preview(game: GameId, folder: &Path, language: &str) -> Option<Image> {
     made.inspect_err(|e| log::info!("no picture of the menu of {game:?}: {e}")).ok()
 }
 
+/// The pointer of a game, and the point of it that points.
+pub struct Pointer {
+    pub image: Image,
+    pub at: (u32, u32),
+}
+
+/// `None`: here is nothing to make one of. (That of Settlers IV is in its
+/// program.)
+pub fn pointer(game: GameId, folder: &Path) -> Option<Pointer> {
+    let made = match game {
+        GameId::S3 => iii::pointer(folder),
+        GameId::S2 => ii::pointer(folder),
+        GameId::S1 => i::pointer(folder),
+        _ => return None,
+    };
+    let (image, at) = made.inspect_err(|e| log::info!("no pointer of {game:?}: {e}")).ok()?;
+    if image.w == 0 || image.h == 0 {
+        return None;
+    }
+    let inside = |at: i32, size: u32| at.clamp(0, size as i32 - 1) as u32;
+    Some(Pointer { at: (inside(at.0, image.w), inside(at.1, image.h)), image })
+}
+
 fn stretched(game: GameId) -> &'static [&'static str] {
     match game {
         GameId::S4 => &iv::STRETCHED,

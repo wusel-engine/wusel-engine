@@ -1,9 +1,11 @@
 //! In-game mouse cursors: the cursor resources of the user's own
-//! `S4_Main.exe`, chosen from the mode and the selection.
+//! `S4_Main.exe`, chosen from the mode and the selection; and the pointers
+//! of the other games over their menus.
 
 use std::collections::HashMap;
 
 use wusel_game::entity::Kind;
+use wusel_match::GameId;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CustomCursor, Window};
 
@@ -47,7 +49,18 @@ pub struct Input {
 #[derive(Default)]
 pub struct Cursors {
     loaded: HashMap<u16, CustomCursor>,
-    shown: Option<u16>,
+    /// The one each of the other games has, once it was asked for.
+    of_games: HashMap<GameId, Option<CustomCursor>>,
+    shown: Option<Shown>,
+}
+
+/// What the pointer looks like.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shown {
+    /// One of Settlers IV, by its number in [`res`].
+    Four(u16),
+    /// That of another game.
+    Of(GameId),
 }
 
 impl Cursors {
@@ -94,13 +107,35 @@ impl Cursors {
         c
     }
 
-    /// Show cursor `id` (the system arrow when it is missing).
-    pub fn show(&mut self, window: &Window, id: Option<u16>) {
-        if self.shown == id {
+    /// Reads the pointer of this game, if nobody has yet. It is drawn twice as large on screens
+    /// with very small pixels.
+    fn read(&mut self, el: &ActiveEventLoop, game: GameId, fine: bool) {
+        self.of_games.entry(game).or_insert_with(|| {
+            let p = wusel_skin_original::pointer(game, &wusel_match::files::folder(game)?)?;
+            let by = if fine { 2 } else { 1 };
+            let image = if fine { wusel_skin_original::art::twice(&p.image) } else { p.image };
+            let small = |n: u32| n.try_into().unwrap_or(u16::MAX);
+            CustomCursor::from_rgba(image.rgba, small(image.w), small(image.h), small(p.at.0 * by), small(p.at.1 * by))
+                .inspect_err(|e| log::warn!("the pointer of {game:?}: {e}"))
+                .ok()
+                .map(|source| el.create_custom_cursor(source))
+        });
+    }
+
+    /// Show this one (the system's arrow when it is missing).
+    pub fn show(&mut self, window: &Window, el: &ActiveEventLoop, wanted: Option<Shown>) {
+        if self.shown == wanted {
             return;
         }
-        self.shown = id;
-        match id.and_then(|i| self.loaded.get(&i)) {
+        self.shown = wanted;
+        if let Some(Shown::Of(game)) = wanted {
+            self.read(el, game, window.inner_size().height >= 1600);
+        }
+        let there = wanted.and_then(|w| match w {
+            Shown::Four(id) => self.loaded.get(&id),
+            Shown::Of(game) => self.of_games.get(&game)?.as_ref(),
+        });
+        match there {
             Some(c) => window.set_cursor(c.clone()),
             None => window.set_cursor(winit::window::CursorIcon::Default),
         }

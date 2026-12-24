@@ -128,6 +128,15 @@ fn button(face: &Image, edge: &Image, down: bool) -> Image {
     out
 }
 
+/// Its pointer, and the point that points.
+pub fn pointer(folder: &Path) -> Result<(Image, (i32, i32)), String> {
+    let say = |e: wusel_formats_s2::Error| e.to_string();
+    let colours = Palette::open(&resolve(folder, content::PALETTE)).map_err(say)?;
+    let own = Archive::open(&resolve(folder, content::RESOURCE_ARCHIVE)).map_err(say)?;
+    let hand = own.picture_named(content::resource::CURSOR).ok_or("no picture of it")?;
+    Ok((image(hand, &colours), (hand.origin_x.into(), hand.origin_y.into())))
+}
+
 /// All pieces, from the files of the game.
 pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, String> {
     let say = |e: wusel_formats_s2::Error| e.to_string();

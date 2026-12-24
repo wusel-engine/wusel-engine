@@ -459,11 +459,7 @@ impl Home {
                 Out::Fullscreen => self.acts.push(Act::Fullscreen),
                 Out::Screenshot => self.acts.push(Act::Screenshot),
                 Out::Pointer { x, y } => self.acts.push(Act::Pointer(x, y)),
-                Out::Sound(_) => {
-                    if let Some(a) = &mut self.audio {
-                        a.gui_click();
-                    }
-                }
+                Out::Sound(_) => self.click(),
             }
         }
     }
