@@ -37,6 +37,7 @@ pub mod online;
 pub mod platform;
 pub mod input;
 mod hands;
+mod secret;
 mod signals;
 pub mod keys;
 pub mod netui;
@@ -2947,7 +2948,8 @@ pub fn run() -> Result<()> {
         // WUSEL_RECORD=1: record (and, hosting, serve spectators) like the window does
         let mut rec = (replay::recording() && !session.is_replay())
             .then(|| replay::Recorder::start(session.running(), session.is_multiplayer(), texture_set, "headless", &[], session.is_host()))
-            .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok());
+            .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok())
+            .map(|r| r.of(session.token()));
         // WUSEL_HASH_EVERY=<ticks>: print the state hash at those ticks (hosts,
         // guests and spectators compare)
         let hash_every: u32 = std::env::var("WUSEL_HASH_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(0);

@@ -153,7 +153,7 @@ impl Menu {
                 let key = if when.is_empty() { "replay-parent-lost" } else { "replay-parent" };
                 lines.push(self.tw(key, &[("when", when), ("time", &clock(*at))]));
             }
-            for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept")] {
+            for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept"), (r.still == Still::Left, "replay-left")] {
                 if on {
                     lines.push(self.t(key));
                 }
@@ -167,9 +167,13 @@ impl Menu {
         if let Some(r) = self.chosen_row(&items, l).and_then(|n| self.replay_named(&n)) {
             let mut act = vec![match &r.needs {
                 Some(n) => self.release_button("watch", n, "watch"),
-                None => Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) },
+                None => {
+                    let watch = Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) };
+                    let help = if r.still == Still::Here { self.t("replay-here") } else { String::new() };
+                    Item { locked: r.still == Still::Here, help: help.into(), ..watch }
+                }
             }];
-            if r.needs.is_none() && self.door_names().len() > 1 {
+            if r.needs.is_none() && r.still != Still::Here && self.door_names().len() > 1 {
                 act.push(self.small("together", "watch-together", Some(Sign::Person)));
             }
             act.extend([

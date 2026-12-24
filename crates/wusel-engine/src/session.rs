@@ -405,6 +405,15 @@ impl Session {
         }
     }
 
+    /// The number of the network match.
+    pub fn token(&self) -> Option<u64> {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Host(h) => Some(h.token),
+            Session::Guest(g) => g.roster.as_ref().map(|r| r.token),
+        }
+    }
+
     pub fn is_multiplayer(&self) -> bool {
         !matches!(self, Session::Local { .. } | Session::Replay(_))
     }

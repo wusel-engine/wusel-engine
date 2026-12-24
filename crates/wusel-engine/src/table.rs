@@ -476,7 +476,7 @@ impl Play {
         let seats: Vec<SeatInfo> = (1..=self.session.running().players()).map(seat).collect();
         let network = self.session.is_multiplayer();
         match Recorder::start(self.session.running(), network, self.texture_set, &self.title, &seats, stream) {
-            Ok(r) => self.replay = Some(r),
+            Ok(r) => self.replay = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
     }

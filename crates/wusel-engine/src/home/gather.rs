@@ -379,6 +379,11 @@ pub fn replays() -> Vec<Replay> {
         kept: replay::is_kept(&e.path),
         needs: e.needs.map(|v| releases::needs(&v, true)),
         parent: e.parent.map(|(began, at)| (if began > 0 { replay::date(began) } else { String::new() }, at)),
+        still: match crate::secret::own().still(&e.path) {
+            crate::secret::Still::Over => Still::Over,
+            crate::secret::Still::Here => Still::Here,
+            crate::secret::Still::Left(_) => Still::Left,
+        },
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };

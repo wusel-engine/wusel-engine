@@ -1192,7 +1192,7 @@ impl Scene {
             .unwrap_or_else(|| self.flow.info.title.clone());
         let network = self.session.is_multiplayer();
         match crate::replay::Recorder::start(self.session.running(), network, self.texture_set, &map, &seats, stream) {
-            Ok(r) => self.replay_rec = Some(r),
+            Ok(r) => self.replay_rec = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
     }

@@ -437,6 +437,11 @@ pub fn full() -> World {
         picture: (n % 3 > 0).then(|| Picture::Replay(format!("replay-{n}"))),
         needs: (n % 4 == 1).then(|| needs(n / 4)),
         parent: (n % 5 == 2).then(|| (when(n + 1), 754)),
+        still: match n % 12 {
+            4 => Still::Here,
+            8 => Still::Left,
+            _ => Still::Over,
+        },
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };

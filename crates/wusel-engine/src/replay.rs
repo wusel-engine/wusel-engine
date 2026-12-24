@@ -17,6 +17,7 @@
 //! people in a room, is in `wusel_net::show`.
 
 use crate::rooms::Room;
+use crate::secret::{self, Still};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -345,10 +346,26 @@ pub fn any() -> bool {
     store().any()
 }
 
+/// A recording that somebody here is to watch now, alone or with others. Also the number of its
+/// match if that may still go on elsewhere; this machine cannot go back into it from now on.
+pub(crate) fn read(path: &Path) -> Result<(Recording, Option<u64>)> {
+    let still = secret::own().still(path);
+    anyhow::ensure!(still != Still::Here, "{}", tr!("replay-still-here"));
+    let recording = store().open(path)?;
+    let version = recording.header.version.as_str();
+    anyhow::ensure!(recording.header.is_ours(), "{}", tr!("replay-other-release", version = version));
+    let Still::Left(token) = still else { return Ok((recording, None)) };
+    secret::own().remember(token);
+    Ok((recording, Some(token)))
+}
+
 /// Records a running game.
 pub struct Recorder {
     writer: Option<Box<dyn Writer>>,
     pub path: PathBuf,
+    /// Others take part, and nobody is to see what it shows before the match is over.
+    secret: Option<secret::Guard>,
+    over: bool,
 }
 
 impl Recorder {
@@ -378,7 +395,13 @@ impl Recorder {
         let writer = store.create(header, game, stream)?;
         let path = writer.path().to_path_buf();
         log::info!("recording the game to {}", path.display());
-        Ok(Recorder { writer: Some(writer), path })
+        Ok(Recorder { writer: Some(writer), path, secret: None, over: false })
+    }
+
+    /// It is of a network match with this number.
+    pub fn of(mut self, token: Option<u64>) -> Recorder {
+        self.secret = token.and_then(|t| secret::own().begin(&self.path, t));
+        self
     }
 
     /// One tick ran with `cmds`; `game` is the state after it.
@@ -387,6 +410,9 @@ impl Recorder {
         if let Err(e) = w.tick(cmds, game) {
             log::warn!("replay {}: {e:#}; recording stops", self.path.display());
             self.writer = None;
+        }
+        if self.secret.is_some() && game.tick() % TICK_RATE == 0 {
+            self.over |= secret::is_over(game);
         }
     }
 
@@ -397,6 +423,9 @@ impl Recorder {
 
     /// Close the file (also on drop).
     pub fn finish(&mut self) {
+        if let Some(s) = self.secret.take().filter(|_| self.over) {
+            s.over();
+        }
         if let Some(mut w) = self.writer.take() {
             match w.finish() {
                 Ok(t) => log::info!("replay saved: {} ({t} ticks)", self.path.display()),
@@ -773,10 +802,7 @@ const FRAME: Duration = Duration::from_millis(40);
 
 impl Viewer {
     pub fn open(path: &Path) -> Result<Viewer> {
-        let recording = store().open(path)?;
-        let header = &recording.header;
-        anyhow::ensure!(header.is_ours(), "{}", tr!("replay-other-release", version = header.version.as_str()));
-        Self::of(recording)
+        Self::of(read(path)?.0)
     }
 
     /// Watch a recording, alone at first.

@@ -201,6 +201,9 @@ pub struct Show {
     pub from: Option<u32>,
     /// By this number the room is found again when its host has gone away.
     pub token: u64,
+    /// The match that was recorded may still be going on, and this is its number: whoever plays it
+    /// must not see this. 0: it is over.
+    pub of: u64,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.

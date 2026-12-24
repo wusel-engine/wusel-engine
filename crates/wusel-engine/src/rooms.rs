@@ -6,6 +6,7 @@
 
 use crate::online::{self, HostMap, HostVis, RankedStatus, Target};
 use crate::replay::{self, Viewer};
+use crate::secret;
 use crate::session::Session;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
@@ -309,12 +310,11 @@ impl Room {
 
 /// Open a room for a replay.
 fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
-    let recording = replay::store().open(path)?;
-    let version = recording.header.version.as_str();
-    anyhow::ensure!(recording.header.is_ours(), "{}", tr!("replay-other-release", version = version));
+    let (recording, of) = replay::read(path)?;
     let (setup, tick_ms, games) = recording.set_up(&crate::platform::get().player_name())?;
     let mut lobby = online::provider().host_show(setup, vis)?;
     lobby.show(recording.film, recording.shelf, tick_ms, games);
+    lobby.change(|s| s.show.iter_mut().for_each(|s| s.of = of.unwrap_or(0)));
     people.into_iter().for_each(|p| lobby.wish(p));
     Ok(Room::Host { lobby: Box::new(lobby), map: None, code: None })
 }
@@ -640,9 +640,22 @@ impl Rooms {
                         return Some(News::Failed(why));
                     }
                     show.film.as_ref()?;
+                    // (it shows what a match that still goes on hides from its players)
+                    let of = g.lobby.as_ref().and_then(|s| s.show.as_ref()).map_or(0, |s| s.of);
+                    if of != 0 && secret::own().is_played(of) {
+                        self.room = None;
+                        return Some(News::Failed(tr!("replay-still-here")));
+                    }
+                    secret::own().remember(of);
                     return self.room.take().map(watching);
                 }
                 g.game.as_ref()?;
+                // (who takes part is told right after it)
+                let token = g.roster.as_ref()?.token;
+                if g.players.iter().any(|p| *p > 0) && secret::own().has_seen(token) {
+                    self.room = None;
+                    return Some(News::Failed(tr!("replay-was-watched")));
+                }
                 let ts = g.texture_set as u32;
                 let Some(Room::Guest(g)) = self.room.take() else { return None };
                 Some(News::Started(Session::Guest(g), ts))

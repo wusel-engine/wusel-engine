@@ -168,7 +168,7 @@ impl Store for KitStore {
                 .iter()
                 .filter_map(|(p, n, _)| n.as_ref().map(|n| ReplayParticipant { seat: *p as u32, account: None, name: Some(n.clone()) }))
                 .collect(),
-            parent: h.parent.map(|p| ReplayParent { replay: p.id, tick: p.tick }),
+            parent: h.parent.as_ref().map(|p| ReplayParent { replay: p.id.clone(), tick: p.tick }),
             ..Default::default()
         };
         let kind = kind(h.multiplayer, h.network_values());

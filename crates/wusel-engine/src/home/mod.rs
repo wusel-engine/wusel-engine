@@ -35,7 +35,7 @@ use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
-use crate::{audio, options, settings, table, whatsnew};
+use crate::{audio, options, settings, table};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::rc::Rc;
