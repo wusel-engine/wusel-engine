@@ -762,7 +762,9 @@ impl Build<'_> {
         }
         // options are measured only once they stand somewhere: a width of its own
         let options = p.parts.iter().any(|x| matches!(x.body, Body::Options(_)));
-        let (least, wide): (f32, f32) = if short { (420.0, 620.0) } else { (if options { 860.0 } else { 560.0 }, 1000.0) };
+        // (a picture beside the names, as tribes have it, needs room of its own)
+        let drawn = p.parts.iter().any(|x| matches!(&x.body, Body::Items(l) if l.items.iter().any(|i| i.pic.is_some() && !i.badge.is_empty())));
+        let (least, wide): (f32, f32) = if short { (if drawn { 560.0 } else { 420.0 }, 620.0) } else { (if options { 860.0 } else { 560.0 }, 1000.0) };
         let look = self.skin.theme.look(Plate::Sheet);
         let mut taken = 2.0 * look.pad_y + look.depth + 24.0;
         let inner = least.min(self.w - 80.0) - 2.0 * look.pad_x;
