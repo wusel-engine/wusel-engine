@@ -23,7 +23,7 @@ use crate::data::{
 };
 use crate::figures::STEP_FRAMES;
 use crate::nature::{FALLEN, FALLING};
-use crate::settings::{Pace, StartWares};
+use crate::settings::{FirstPace, Pace, StartWares};
 use crate::table::Table;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use wusel_stats::{Changes, Stat, Subject, Unit};
@@ -74,7 +74,7 @@ pub struct Start {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Numbers {
     /// Those of the [first game](crate::first), with its own usual values.
-    first: bool,
+    first: Option<FirstPace>,
     pace: Pace,
     changes: Changes,
     houses: [House; BUILDINGS],
@@ -150,14 +150,14 @@ impl Default for Numbers {
 /// settings of the match, see [`Numbers::at_pace`].
 impl Serialize for Numbers {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        (self.first, &self.changes).serialize(s)
+        (self.first.is_some(), &self.changes).serialize(s)
     }
 }
 
 impl<'de> Deserialize<'de> for Numbers {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (first, changes) = Deserialize::deserialize(d)?;
-        Ok(if first { Self::first(changes) } else { Self::new(Pace::default(), changes) })
+        Ok(if first { Self::first(FirstPace::default(), changes) } else { Self::new(Pace::default(), changes) })
     }
 }
 
@@ -167,15 +167,18 @@ impl Numbers {
         Self::usual(pace).changed(changes)
     }
 
-    /// The same changes on top of the usual numbers of another pace. Those of the first game
-    /// stay as they are.
-    pub(crate) fn at_pace(self, pace: Pace) -> Self {
-        if self.first || self.pace == pace { self } else { Self::new(pace, self.changes) }
+    /// The same changes on top of the usual numbers of another pace: the one that these numbers belong to.
+    pub(crate) fn at_pace(self, pace: Pace, first: FirstPace) -> Self {
+        match self.first {
+            Some(now) if now != first => Self::first(first, self.changes),
+            None if self.pace != pace => Self::new(pace, self.changes),
+            _ => self,
+        }
     }
 
     /// The usual numbers of the first game with these changes.
-    pub fn first(changes: Changes) -> Self {
-        Self::usual_first().changed(changes)
+    pub fn first(pace: FirstPace, changes: Changes) -> Self {
+        Self::usual_first(pace).changed(changes)
     }
 
     fn changed(mut self, changes: Changes) -> Self {
@@ -187,9 +190,9 @@ impl Numbers {
         self
     }
 
-    fn usual_first() -> Self {
-        let mut numbers = Self { first: true, ..Self::usual(Pace::Roots) };
-        crate::first::numbers(&mut numbers);
+    fn usual_first(pace: FirstPace) -> Self {
+        let mut numbers = Self { first: Some(pace), ..Self::usual(Pace::Roots) };
+        crate::first::numbers(&mut numbers, pace);
         numbers
     }
 
@@ -211,6 +214,12 @@ impl Numbers {
     #[inline]
     pub fn pace(&self) -> Pace {
         self.pace
+    }
+
+    /// Are these the numbers of the first game at its original's pace?
+    #[inline]
+    pub(crate) fn as_first_original(&self) -> bool {
+        self.first == Some(FirstPace::Original)
     }
 
     /// What was changed, unknown names included.
@@ -302,7 +311,7 @@ impl Numbers {
         });
 
         Self {
-            first: false,
+            first: None,
             pace: Pace::Roots,
             changes: Changes::default(),
             houses,
@@ -365,14 +374,16 @@ pub fn stats(pace: Pace) -> Vec<Stat> {
 }
 
 /// The same for the [first game](crate::first): what it has.
-pub fn first_stats() -> Vec<Stat> {
+pub fn first_stats(pace: FirstPace) -> Vec<Stat> {
     use crate::first::{BUILDINGS, TRANSPORT_ORDER};
     let buildings = BuildingType::ALL.into_iter().filter(|t| !BUILDINGS.contains(t)).map(|t| format!("{t:?}"));
     let goods = Good::ALL.into_iter().filter(|g| !TRANSPORT_ORDER.contains(g)).map(|g| format!("{g:?}"));
     // (people have the names of their buildings, or are these)
     let jobs = [Job::Brewer, Job::Scout, Job::PackDonkey].into_iter().chain(ADDED_JOBS).map(|j| format!("{j:?}"));
     let unknown: Vec<String> = buildings.chain(goods).chain(jobs).chain([SHIP.into()]).collect();
-    list(Numbers::usual_first(), |stat| !unknown.contains(&stat.of))
+    // (there corn has stages until the end and no time to stay ripe)
+    let gone = |stat: &Stat| pace == FirstPace::Original && stat.name == "crops.time";
+    list(Numbers::usual_first(pace), |stat| !unknown.contains(&stat.of) && !gone(stat))
 }
 
 fn list(mut numbers: Numbers, wanted: impl Fn(&Stat) -> bool) -> Vec<Stat> {

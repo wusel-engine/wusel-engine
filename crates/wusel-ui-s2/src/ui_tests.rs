@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::gpu::Pictures;
-use crate::look::Texts;
+use crate::look::{FirstTexts, Texts};
 use crate::words::Language;
 use crate::{
     demo::{Demo, place},
@@ -828,4 +828,131 @@ fn military_buildings_keep_their_distance() {
         }
         assert!(offered.contains(&Building::LookoutTower) && offered.contains(&Building::Catapult));
     }
+}
+
+/// The first game's interface; its pictures and texts are not there.
+fn first_ui() -> Ui {
+    let look = Look { first: Some(FirstTexts::default()), ..Look::plain() };
+    Ui::new(Arc::new(look), Options::vanilla(), 640, 480, Seat::Desk)
+}
+
+/// The special click with the pointer at a place of the view.
+fn special_at(ui: &mut Ui, game: &Demo, (x, y): (i32, i32)) -> Vec<Action> {
+    let k = ui.scale() as f32;
+    ui.event(game, Event::Moved { x: x as f32 * k, y: y as f32 * k });
+    let mut out = ui.event(game, Event::Pressed(Button::Right)).actions;
+    out.extend(ui.event(game, Event::Released(Button::Right)).actions);
+    out.retain(|a| !matches!(a, Action::Play(_)));
+    out
+}
+
+fn special(ui: &mut Ui, game: &Demo, which: impl Fn(&Item) -> bool) -> Vec<Action> {
+    let s = ui.shown(game).pop().expect("a window is open");
+    let i = s.placed.items.iter().find(|i| i.is_live() && which(i)).expect("the control is there");
+    special_at(ui, game, i.at.moved(s.at.x, s.at.y).center())
+}
+
+#[test]
+fn special_clicks_on_the_map() {
+    let game = Demo::new();
+    let mut ui = first_ui();
+    let places = [
+        (place::MINE, Some(Window::House(place::MINE))),
+        (place::HEADQUARTERS, Some(Window::House(place::HEADQUARTERS))),
+        (place::SITE, Some(Window::House(place::SITE))),
+        (place::FLAG, Some(Window::Node(place::FLAG))),
+        (place::STRONG_ENEMY, Some(Window::Node(place::STRONG_ENEMY))),
+        (place::FREE, None),
+    ];
+    for (at, window) in places {
+        ui.close_all();
+        assert_eq!(ui.press_special(&game, at), window.map(|_| Vec::new()), "{at:?}");
+        assert_eq!(ui.windows(), Vec::from_iter(window));
+    }
+    // The other games do not know it.
+    let mut other = self::ui(Options::vanilla(), (640, 480, Seat::Desk));
+    assert_eq!(other.press_special(&game, place::MINE), None);
+    // A road goes on and ends with a flag.
+    ui.close_all();
+    ui.start_road(place::FLAG, false);
+    let done = ui.press_special(&game, Point { x: 34, y: 70 }).expect("the road ends");
+    assert!(done.iter().any(|a| matches!(a, Action::BuildRoad(r) if r.route == [Direction::East; 4])), "{done:?}");
+    assert!(ui.road().is_none());
+}
+
+#[test]
+fn special_clicks_on_the_panel() {
+    let game = Demo::new();
+    let mut ui = first_ui();
+    let button = |ui: &Ui, n: usize| ui.bar_items(&game)[n].at.center();
+    let at = button(&ui, 0);
+    assert_eq!(special_at(&mut ui, &game, at), [Action::ToggleAid]);
+    // The map's button goes to the castle.
+    let at = button(&ui, 2);
+    assert_eq!(special_at(&mut ui, &game, at), [Action::GoTo(game.headquarters().unwrap())]);
+    assert!(ui.windows().is_empty());
+    // Demolition asks as after an ordinary click.
+    ui.press_point(&game, place::MINE);
+    ui.close_all();
+    let at = button(&ui, 1);
+    assert!(special_at(&mut ui, &game, at).is_empty());
+    assert_eq!(ui.windows(), [Window::Demolish(place::MINE)]);
+    ui.close_all();
+    ui.press_point(&game, place::ROAD);
+    ui.close_all();
+    assert_eq!(special_at(&mut ui, &game, at), [Action::DigUpRoad(place::ROAD)]);
+}
+
+#[test]
+fn a_special_click_builds_in_place_of_a_house() {
+    let game = Demo::new();
+    let build = Action::Build(place::BAKERY, Building::Woodcutter);
+    let want = |i: &Item| is_action(&i.special, &|a| *a == build);
+    let mut ui = first_ui();
+    ui.open(&game, Window::Node(place::BAKERY));
+    assert!(click(&mut ui, &game, want).is_empty());
+    assert_eq!(ui.windows(), [Window::Node(place::BAKERY)]);
+    assert_eq!(special(&mut ui, &game, want), std::slice::from_ref(&build));
+    assert!(ui.windows().is_empty());
+    // The same with a controller.
+    ui.open(&game, Window::Node(place::BAKERY));
+    assert!(choose(&mut ui, &game, want).is_empty());
+    let done = ui.event(&game, Event::Key(Key::Special)).actions;
+    assert!(done.contains(&build), "{done:?}");
+}
+
+#[test]
+fn attack_in_the_first_game() {
+    let game = Demo::new();
+    let mut ui = first_ui();
+    let go = |i: &Item| is_action(&i.act, &|a| matches!(a, Action::Attack { .. }));
+    let soldiers = |out: Vec<Action>| match out[..] {
+        [Action::Attack { soldiers, .. }] => soldiers,
+        _ => panic!("{out:?}"),
+    };
+    ui.press_special(&game, place::STRONG_ENEMY);
+    assert_eq!(soldiers(click(&mut ui, &game, go)), 12);
+    // Those near and far, then one less.
+    ui.press_special(&game, place::STRONG_ENEMY);
+    click(&mut ui, &game, |i| i.act == Act::Count(14));
+    click(&mut ui, &game, |i| i.act == Act::Count(13));
+    assert_eq!(soldiers(click(&mut ui, &game, go)), 13);
+}
+
+#[test]
+fn the_first_games_map_shows_one_kind_of_building() {
+    let game = Demo::new();
+    let mut ui = first_ui();
+    let seek = Act::Open(Window::First(crate::window::Leaf::Seek));
+    ui.open(&game, Window::Map);
+    special(&mut ui, &game, |i| i.special == seek);
+    let kind = Some(Sought::Kind(Building::Watchtower));
+    click(&mut ui, &game, |i| i.act == Act::Seek(kind));
+    assert_eq!((ui.windows(), ui.sought), (vec![Window::Map], kind));
+    // It stays when the map is closed, until the next ordinary click.
+    ui.close_all();
+    ui.open(&game, Window::Map);
+    assert_eq!(ui.sought, kind);
+    click(&mut ui, &game, |i| i.special == seek);
+    assert_eq!(ui.sought, None);
 }

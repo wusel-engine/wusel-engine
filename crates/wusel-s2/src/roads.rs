@@ -39,6 +39,8 @@ pub struct Road {
     pub route: Vec<Dir>,
     /// A person (or a boat) and a donkey.
     pub carriers: [Option<ObjId>; 2],
+    /// More people on a busy road of the first game.
+    pub extra: Vec<ObjId>,
     /// How much goes over it, for the rules of the original game, and when it was reckoned.
     traffic: u32,
     traffic_at: u32,
@@ -58,6 +60,11 @@ impl Road {
         if back { self.route[self.route.len() - 1 - i].opposite() } else { self.route[i] }
     }
 
+    /// All its carriers.
+    pub fn staff(&self) -> impl Iterator<Item = ObjId> {
+        self.carriers.into_iter().flatten().chain(self.extra.iter().copied())
+    }
+
     /// The direction in which the road leaves an end.
     pub fn dir_at(&self, second_end: bool) -> Dir {
         self.step(second_end, 0)
@@ -69,7 +76,7 @@ impl State {
     pub(crate) fn new_road(&mut self, kind: RoadKind, ends: [ObjId; 2], route: Vec<Dir>) -> ObjId {
         let (first, last) = (route[0], route[route.len() - 1]);
         let pos = self.pos(ends[0]);
-        let road = Road { kind, ends, route, carriers: [None; 2], traffic: 0, traffic_at: self.events.now() };
+        let road = Road { kind, ends, route, carriers: [None; 2], extra: Vec::new(), traffic: 0, traffic_at: self.events.now() };
         let id = self.add(pos, Kind::Road(Box::new(road)));
         self.node_mut(ends[0]).routes[first as usize] = Some(id);
         self.node_mut(ends[1]).routes[last.opposite() as usize] = Some(id);
@@ -133,12 +140,13 @@ impl State {
     /// Called by [`State::destroy`]: sends everybody away who used the road.
     pub(crate) fn end_road(&mut self, id: ObjId) {
         let road = self.road(id);
-        let (ends, route, carriers) = (road.ends, road.route.clone(), road.carriers);
+        let (ends, route) = (road.ends, road.route.clone());
+        let carriers: Vec<ObjId> = road.staff().collect();
         if self.is_flag(ends[1]) {
             let player = self.node(ends[0]).player;
             self.delete_road(player, id);
         }
-        for carrier in carriers.into_iter().flatten() {
+        for carrier in carriers {
             self.carrier_lost_road(carrier);
         }
         let mut p = self.pos(ends[0]);
@@ -200,12 +208,102 @@ impl State {
         }
         let player = self.node(first).player;
         self.add_road(player, second);
+        for carrier in std::mem::take(&mut self.road_mut(id).extra) {
+            let (own, _) = self.carrier_keeps_part(carrier, id, second);
+            self.road_mut(own).extra.push(carrier);
+        }
         for i in 0..2 {
             match self.road(id).carriers[i] {
                 Some(carrier) => self.carrier_road_split(carrier, id, second),
                 None if i == 0 => self.find_carrier_for_road(second),
                 None => {}
             }
+        }
+    }
+
+    /// Counts a road from its other end.
+    fn turn_road(&mut self, id: ObjId) {
+        let road = self.road_mut(id);
+        road.ends.reverse();
+        road.route = road.route.iter().rev().map(|d| d.opposite()).collect();
+        for figure in self.people_of_road(id) {
+            if self.fig(figure).road == Some(id) || self.carrier_in_building(figure) {
+                self.fig_mut(figure).road_back ^= true;
+            }
+        }
+    }
+
+    /// Those who walk on a road, and its carriers wherever they are.
+    fn people_of_road(&self, id: ObjId) -> Vec<ObjId> {
+        let road = self.road(id);
+        let mut p = self.pos(road.ends[0]);
+        let mut people: Vec<ObjId> = road.staff().collect();
+        for i in 0..=road.len() {
+            people.extend(self.world.figures(p).iter().copied().filter(|&f| self.is_figure_on_road(f, id)));
+            if let Some(&dir) = road.route.get(i) {
+                p = self.world.next(p, dir);
+            }
+        }
+        people.sort_unstable();
+        people.dedup();
+        people
+    }
+
+    /// Where a flag of the first game with nothing but two roads is taken away, these become one, with the
+    /// carriers of both.
+    pub(crate) fn join_roads_at(&mut self, flag: ObjId) {
+        let roads: Vec<ObjId> = self.node(flag).routes.iter().copied().flatten().collect();
+        let &[first, second] = &roads[..] else { return };
+        let ends = [first, second].map(|road| self.other_end(road, flag));
+        let same = self.road(first).kind == self.road(second).kind;
+        if ends[0] == ends[1] || !same || !ends.iter().all(|&end| self.is_flag(end)) {
+            return;
+        }
+        if self.road(first).ends[1] != flag {
+            self.turn_road(first);
+        }
+        if self.road(second).ends[0] != flag {
+            self.turn_road(second);
+        }
+        let lengths = [first, second].map(|road| self.road(road).len());
+        for (road, other_length, back) in [(first, lengths[1], true), (second, lengths[0], false)] {
+            for id in self.people_of_road(road) {
+                let figure = self.fig_mut(id);
+                if figure.road == Some(road) {
+                    figure.road = Some(first);
+                    if figure.road_back == back {
+                        figure.road_pos += other_length;
+                    }
+                }
+                // (who was on the way to his work at the flag goes to the end behind it)
+                if figure.goal == Some(flag) && self.is_carrier_of(id, road) {
+                    self.fig_mut(id).goal = Some(ends[usize::from(road == second)]);
+                }
+            }
+        }
+        let player = self.node(flag).player;
+        let rest = std::mem::take(&mut self.road_mut(second).route);
+        let mut people: Vec<ObjId> = self.road(first).staff().chain(self.road(second).staff()).collect();
+        (self.road_mut(second).carriers, self.road_mut(second).extra) = ([None; 2], Vec::new());
+        for &carrier in &people {
+            self.carrier_works_on(carrier, first);
+        }
+        let far = rest[rest.len() - 1].opposite();
+        self.node_mut(flag).routes = [None; 6];
+        self.node_mut(ends[1]).routes[far as usize] = Some(first);
+        let staff = people.split_off(people.len().min(1));
+        let road = self.road_mut(first);
+        road.route.extend(rest);
+        road.ends[1] = ends[1];
+        road.carriers[0] = people.pop();
+        road.extra = staff;
+        self.delete_road(player, second);
+        self.objects.remove(second);
+        for carrier in self.road(first).staff().collect::<Vec<_>>() {
+            self.carrier_road_joined(carrier);
+        }
+        if self.road(first).carriers[0].is_none() {
+            self.find_carrier_for_road(first);
         }
     }
 
@@ -255,13 +353,42 @@ impl State {
             if let Some(carrier) = self.road(id).carriers[(i + first) % 2]
                 && self.carrier_add_ware_job(carrier, from)
             {
-                break;
+                return;
             }
+        }
+        for carrier in self.road(id).extra.clone() {
+            if self.carrier_add_ware_job(carrier, from) {
+                return;
+            }
+        }
+        self.busy_road_gets_help(id, from);
+    }
+
+    /// On a road of the first game with three goods at one end there is work for another carrier, up to a number that
+    /// goes with its length.
+    fn busy_road_gets_help(&mut self, id: ObjId, from: ObjId) {
+        const BUSY: usize = 3;
+        /// Up to so many steps, and carriers.
+        const MOST: [(usize, usize); 8] =
+            [(3, 1), (5, 2), (6, 3), (9, 4), (12, 6), (17, 8), (23, 11), (usize::MAX, 15)];
+        let road = self.road(id);
+        if road.kind != RoadKind::Normal
+            || road.carriers[0].is_none()
+            || road.len() < 2
+            || !self.as_first_original(self.node(from).player)
+            || self.wares_for_road(from, road.dir_at(road.ends[1] == from)) < BUSY
+        {
+            return;
+        }
+        let most = MOST.iter().find(|&&(steps, _)| road.len() <= steps).map_or(1, |&(_, people)| people);
+        let one_comes = || road.staff().any(|c| self.carrier_state(c) == CarrierState::OnTheWay);
+        if road.staff().count() < most && !one_comes() {
+            self.find_carrier_for_road(id);
         }
     }
 
     pub(crate) fn ware_job_removed(&mut self, id: ObjId, except: Option<ObjId>) {
-        for carrier in self.road(id).carriers.into_iter().flatten() {
+        for carrier in self.road(id).staff().collect::<Vec<_>>() {
             if Some(carrier) != except {
                 self.carrier_remove_ware_job(carrier);
             }
@@ -324,14 +451,19 @@ impl State {
     }
 
     /// A carrier gives up his work.
-    pub(crate) fn carrier_quits_road(&mut self, id: ObjId, kind: CarrierKind) {
-        if kind == CarrierKind::Donkey {
+    pub(crate) fn carrier_quits_road(&mut self, id: ObjId, kind: CarrierKind, who: ObjId) {
+        if let Some(i) = self.road(id).extra.iter().position(|&c| c == who) {
+            self.road_mut(id).extra.remove(i);
+        } else if kind == CarrierKind::Donkey {
             self.road_mut(id).carriers[1] = None;
             let donkey = self.order_donkey(id);
             self.road_mut(id).carriers[1] = donkey;
         } else {
-            self.road_mut(id).carriers[0] = None;
-            self.find_carrier_for_road(id);
+            let next = self.road_mut(id).extra.pop();
+            self.road_mut(id).carriers[0] = next;
+            if next.is_none() {
+                self.find_carrier_for_road(id);
+            }
         }
     }
 

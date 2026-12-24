@@ -51,7 +51,7 @@ impl State {
         }
         let visible = settings.exploration == Exploration::Disabled;
         let settings = Settings { options: settings.options.checked(), ..settings };
-        let pace = settings.options.pace;
+        let (pace, first_pace) = (settings.options.pace, settings.options.first_pace);
         let mut state = Self {
             rng: Rng::new(settings.seed),
             world: World::new(land, players.len(), visible),
@@ -65,7 +65,7 @@ impl State {
             mission: None,
             contest: None,
             numbers: Numbers::new(pace, Changes::default()),
-            first_numbers: Numbers::first(Changes::default()),
+            first_numbers: Numbers::first(first_pace, Changes::default()),
             notes: Vec::new(),
             finder: Default::default(),
         };
@@ -88,7 +88,7 @@ impl State {
 
     /// The same for the players who run their towns like in the first game.
     pub fn set_first_numbers(&mut self, changes: &Changes) {
-        self.first_numbers = Numbers::first(changes.clone());
+        self.first_numbers = Numbers::first(self.settings.options.first_pace, changes.clone());
     }
 
     /// Puts up the headquarters, one place per player, and prepares the land. After this

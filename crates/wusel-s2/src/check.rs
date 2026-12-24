@@ -95,7 +95,7 @@ impl State {
                     faults.push(format!("road {id:?} does not end at {end:?} on {at:?}"));
                 }
             }
-            for carrier in road.carriers.into_iter().flatten() {
+            for carrier in road.staff() {
                 let works_here = matches!(self.obj(carrier).map(|o| &o.kind), Some(Kind::Figure(f))
                     if matches!(&f.role, Role::Carrier(c) if c.road == Some(id)));
                 if !works_here {

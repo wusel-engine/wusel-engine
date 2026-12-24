@@ -20,13 +20,16 @@ use crate::arena::ObjId;
 use crate::buildings::military::Border;
 use crate::commands::Refused;
 use crate::data::{BuildingType, Good, Job, Quality, Recruit, SOLDIERS, TOOLS};
+use crate::economy::MATERIAL;
+use crate::figures::worker::WorkState;
 use crate::geometry::{Dir, Pt};
 use crate::ground::{Ground, Resource, ResourceKind};
-use crate::notes::Note;
+use crate::notes::{Message, Note};
 use crate::numbers::{House, Numbers, Start};
 use crate::object::{Blocking, Kind};
 use crate::player::Player;
-use crate::settings::Pace;
+use crate::settings::{FirstPace, Pace};
+use crate::statistics::Stat;
 use crate::table::Table;
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +75,20 @@ pub struct First {
     pub castles: i8,
     /// Until this frame the houses are nearly empty, so that better knights can come.
     pub relief: u32,
+    /// So many of the next settlers become knights, as soon as there are weapons.
+    pub(crate) owed: u8,
+    pub(crate) help: Help,
+}
+
+/// What the castle puts aside for the first woodcutter, sawmill and stonecutter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Help {
+    /// Boards and stones: so many of those in the castle are only for them.
+    pub kept: [u8; 2],
+    /// Since when the castle has nothing else.
+    since: [Option<u32>; 2],
+    /// The three houses have what they need: this happens once.
+    done: bool,
 }
 
 impl First {
@@ -84,6 +101,8 @@ impl First {
             castle_knights: CASTLE_KNIGHTS,
             castles: 0,
             relief: 0,
+            owed: 0,
+            help: Help::default(),
         }
     }
 
@@ -177,7 +196,8 @@ pub(crate) fn places(order: &[Good; GOODS]) -> Table<u8, { crate::data::GOODS }>
 const GARRISON: [[u8; 5]; 3] = [[1, 1, 2, 2, 3], [1, 2, 3, 4, 6], [1, 3, 6, 9, 12]];
 const GARRISONS_DEFAULT: [[u8; 2]; 4] = [[1, 0], [2, 1], [3, 2], [4, 3]];
 const CASTLE_KNIGHTS: u8 = 3;
-/// How near an enemy is whose land does not touch the own one. (The distances are the engine's.)
+/// How near an enemy's house is whose land does not touch the own one, at the quick pace. (The distances are the
+/// engine's.)
 pub(crate) fn threat(distance: u32) -> Border {
     match distance {
         ..=22 => Border::Harbor,
@@ -185,6 +205,21 @@ pub(crate) fn threat(distance: u32) -> Border {
         _ => Border::Far,
     }
 }
+
+/// The same by the way to the nearest node an enemy owns.
+fn threat_by_land(distance: u32) -> Border {
+    match distance {
+        ..=9 => Border::Near,
+        ..=16 => Border::Harbor,
+        ..=NOTICED => Border::Mid,
+        _ => Border::Far,
+    }
+}
+
+/// Land of others is noticed so far from a house.
+const NOTICED: u32 = 25;
+/// Every house looks round once in so many frames.
+const LOOK_ROUND: u32 = 64;
 
 /// Frames that the houses wait for better knights.
 const RELIEF: u32 = 480;
@@ -273,7 +308,7 @@ pub const TOOLS_DEFAULT: [u8; TOOLS] = [1, 10, 4, 5, 7, 2, 0, 2, 2, 1, 0, 0];
 pub const MILITARY_DEFAULT: [u8; 8] = [3, 0, 4, 4, 1, 5, 8, 10];
 
 /// The usual numbers, on top of those of the second game.
-pub(crate) fn numbers(n: &mut Numbers) {
+pub(crate) fn numbers(n: &mut Numbers, pace: FirstPace) {
     use BuildingType as B;
     let costs: [(B, u8, u8); 23] = [
         (B::Fishery, 2, 0),
@@ -356,6 +391,24 @@ pub(crate) fn numbers(n: &mut Numbers) {
     n.builder_time = 108;
     n.planner_time = 77;
     (n.geologist_probes, n.geologist_radius, n.geologist_time) = (8, 4, 157);
+    if pace == FirstPace::Original {
+        original_numbers(n);
+    }
+}
+
+/// So many frames pass until every node of a world was looked at once: trees and fields grow then.
+const ROUND: u32 = 4096;
+
+/// What is different at the pace of the original.
+fn original_numbers(n: &mut Numbers) {
+    use BuildingType as B;
+    // (the time for mowing)
+    n.house_mut(B::Farm).time = 397;
+    n.house_mut(B::Farm).radius = 3;
+    // (the time until he looks whether a fish has bitten)
+    n.house_mut(B::Fishery).time = 179;
+    n.fishery_chance = 6;
+    (n.tree_growth, n.crop_growth) = (ROUND, ROUND);
 }
 
 // Goods and people at the start
@@ -446,8 +499,17 @@ pub(crate) const STEEP_STEPS: [u32; 9] = [102, 90, 77, 64, 51, 64, 102, 154, 205
 const LESSON: u32 = 1200;
 /// Chances of 65536 to reach the second to the fifth rank in a castle or store.
 const LESSONS: [u32; 4] = [4000, 2000, 1000, 500];
+/// The same for the knights who stay in the castle, always the weakest there.
+const GUARDS_LESSONS: [u32; 4] = [4000, 1000, 250, 62];
 /// Settlers of a world with 32 by 32 nodes; larger ones have room for as many more.
 const CROWD: u32 = 500;
+/// Boards and stones a castle puts aside: what a woodcutter, a sawmill and a stonecutter need.
+const KEPT: [u8; 2] = [7, 2];
+/// So long after the last board has left the castle (frames) what was put aside comes to light.
+const FOUND: u32 = 100;
+
+/// Houses without which there are soon no boards and stones, the most important ones first.
+const HELPERS: [BuildingType; 3] = [BuildingType::Woodcutter, BuildingType::Sawmill, BuildingType::Quarry];
 
 /// Up to how many pigs there is room for.
 const PIGS: u8 = 8;
@@ -469,6 +531,12 @@ impl State {
     #[inline]
     pub fn book(&self, player: u8) -> &Numbers {
         if self.is_first(player) { &self.first_numbers } else { &self.numbers }
+    }
+
+    /// Runs this player his town like in the first game, and at the original's pace?
+    #[inline]
+    pub(crate) fn as_first_original(&self, player: u8) -> bool {
+        self.book(player).as_first_original()
     }
 
     /// The numbers of the kind of building this one is, for its owner.
@@ -509,7 +577,11 @@ impl State {
                 continue;
             }
             if now.is_multiple_of(first.level.pause()) {
-                self.new_settler(player);
+                if self.as_first_original(player) {
+                    self.next_settler(player);
+                } else {
+                    self.new_settler(player);
+                }
             }
             if now.is_multiple_of(LESSON) {
                 self.train_knights(player);
@@ -517,19 +589,98 @@ impl State {
             if first.relief == now {
                 self.regulate_all_troops(player);
             }
+            if self.as_first_original(player) {
+                self.look_round(player);
+            }
+        }
+        if now % LESSON == 1 {
+            self.world.gold = self.world.gold_in_the_ground();
         }
     }
 
-    /// The most settlers one party can have.
-    pub fn crowd(&self) -> u32 {
-        let parties = self.players.iter().filter(|p| p.is_used()).count().max(1) as u32;
-        let cells = self.world.size().count() as u32;
-        (cells / 1024 * CROWD / parties).max(100)
+    /// Parties that began the match.
+    fn parties(&self) -> u32 {
+        self.players.iter().filter(|p| p.is_used()).count().max(1) as u32
+    }
+
+    /// The most settlers a party can have.
+    pub fn crowd(&self, player: u8) -> u32 {
+        let (parties, all) = (self.parties(), self.world.size().count() as u32 / 1024 * CROWD);
+        if !self.as_first_original(player) {
+            return (all / parties).max(100);
+        }
+        // An eighth of them is certain. (Among more parties than that game had half of all is shared out like this.)
+        // The rest goes by land.
+        let certain = (all / 8).min(all / (2 * parties));
+        let land = |p: &Player| p.statistics.current[Stat::Country].max(0) as u64;
+        let whole: u64 = self.players.iter().filter(|p| p.is_used()).map(land).sum();
+        let rest = u64::from(all - certain * parties);
+        certain + (rest * land(self.player(player))).checked_div(whole).unwrap_or(0) as u32
+    }
+
+    /// Everybody in the houses and on the roads of a party.
+    fn all_people(&self, player: u8) -> u32 {
+        Job::ALL.iter().map(|&j| self.player(player).stock.people[j]).sum()
+    }
+
+    /// Time for a new settler at the pace of the original: he comes to the store with the fewest free ones. Three of ten
+    /// are to be knights, up to two of them wait for weapons.
+    pub(crate) fn next_settler(&mut self, player: u8) {
+        let share = (u32::from(self.player(player).military_settings[0]) * 20_000).div_ceil(3);
+        let all = self.all_people(player);
+        let room = all < self.crowd(player);
+        let Some(first) = &mut self.player_mut(player).first else { return };
+        let sum = u32::from(first.knights) + share;
+        first.knights = sum as u16;
+        if sum > 0xffff {
+            first.owed = (first.owed + 1).min(2);
+        }
+        let owed = first.owed > 0;
+        if !room {
+            return;
+        }
+        let home = |s: &Self, armed: bool| {
+            let fits = |&w: &ObjId| {
+                let house = s.warehouse(w);
+                !armed || (house.goods(Good::Sword) > 0 && house.goods(Good::ShieldRomans) > 0)
+            };
+            let stores = &s.player(player).warehouses;
+            stores.iter().copied().filter(fits).min_by_key(|&w| s.warehouse(w).people(Job::Helper))
+        };
+        let armed = if owed { home(self, true) } else { None };
+        let Some(id) = armed.or_else(|| home(self, false)) else { return };
+        let none = self.warehouse(id).people(Job::Helper) == 0;
+        self.warehouse_mut(id).change_people(Job::Helper, 1);
+        self.player_mut(player).change_people(Job::Helper, 1);
+        if armed.is_some() {
+            if let Some(first) = &mut self.player_mut(player).first {
+                first.owed -= 1;
+            }
+            self.recruits_join(id, 1);
+        } else {
+            self.helper_came(id, none, all);
+        }
+    }
+
+    /// Work for a new settler; `first`: there was nobody free here.
+    fn helper_came(&mut self, id: ObjId, first: bool, all: u32) {
+        let player = self.node(id).player;
+        if first {
+            // Roads and trades take turns, else a town full of new roads never finishes a house.
+            if all % 2 == 0 {
+                self.find_people_for_jobs(player, None);
+                self.find_carrier_for_all_roads(player);
+            } else {
+                self.find_carrier_for_all_roads(player);
+                self.find_people_for_jobs(player, None);
+            }
+        }
+        self.send_if_ordered(id, crate::buildings::warehouse::Item::Job(Job::Helper));
     }
 
     fn new_settler(&mut self, player: u8) {
-        let all: u32 = Job::ALL.iter().map(|&j| self.player(player).stock.people[j]).sum();
-        if all >= self.crowd() {
+        let all = self.all_people(player);
+        if all >= self.crowd(player) {
             return;
         }
         let warehouses = &self.player(player).warehouses;
@@ -550,17 +701,7 @@ impl State {
             self.recruits_join(id, 1);
             return;
         }
-        if none {
-            // Roads and trades take turns, else a town full of new roads never finishes a house.
-            if all % 2 == 0 {
-                self.find_people_for_jobs(player, None);
-                self.find_carrier_for_all_roads(player);
-            } else {
-                self.find_carrier_for_all_roads(player);
-                self.find_people_for_jobs(player, None);
-            }
-        }
-        self.send_if_ordered(id, crate::buildings::warehouse::Item::Job(Job::Helper));
+        self.helper_came(id, none, all);
     }
 
     /// Knights at once, as many as there are weapons and free settlers for.
@@ -585,12 +726,21 @@ impl State {
     }
 
     /// A lesson for everybody: in castles and stores knights learn well, in huts hardly.
-    fn train_knights(&mut self, player: u8) {
+    pub(crate) fn train_knights(&mut self, player: u8) {
         for id in self.player(player).warehouses.clone() {
+            let mut guards = [0; LESSONS.len()];
+            if self.as_first_original(player) && self.building(id).typ == BuildingType::Headquarters {
+                let mut left = self.player(player).first.map_or(0, |f| u32::from(f.castle_knights));
+                for (rank, guards) in guards.iter_mut().enumerate() {
+                    *guards = left.min(self.warehouse(id).people(SOLDIERS[rank]));
+                    left -= *guards;
+                }
+            }
             for rank in (0..LESSONS.len()).rev() {
                 let jobs = [SOLDIERS[rank], SOLDIERS[rank + 1]];
                 let count = self.warehouse(id).people(jobs[0]);
-                let risen = (0..count).filter(|_| self.rng.rand(1 << 16) < LESSONS[rank]).count() as i32;
+                let chance = |i: u32| if i < guards[rank] { GUARDS_LESSONS[rank] } else { LESSONS[rank] };
+                let risen = (0..count).filter(|&i| self.rng.rand(1 << 16) < chance(i)).count() as i32;
                 if risen == 0 {
                     continue;
                 }
@@ -626,6 +776,9 @@ impl State {
     /// How bravely a party's knights fight away from home, in percent: a quarter, and more
     /// with its share of all gold that lies in stores and military houses.
     pub fn morale(&self, player: u8) -> u32 {
+        if self.as_first_original(player) {
+            return self.morale_by_gold(player);
+        }
         let all: u64 = (0..self.players.len() as u8).map(|p| u64::from(self.gold_of(p))).sum();
         // Whoever has as much as everybody else is as brave among many as among four, the most
         // that game had.
@@ -637,12 +790,169 @@ impl State {
         gold.saturating_add_signed(25 * castles).max(1)
     }
 
+    /// The same at the pace of the original, where all gold of the world counts, that in the ground too.
+    fn morale_by_gold(&self, player: u8) -> u32 {
+        let stock = |p: &Player| u64::from(p.stock.goods[Good::Gold] + p.stock.goods[Good::Coins]);
+        let all = u64::from(self.world.gold) + self.players.iter().map(stock).sum::<u64>();
+        let share = 250 * u64::from(self.gold_of(player)) * u64::from(self.parties());
+        let gold = share.checked_div(all).map_or(100, |more| 25 + more.min(1000) as u32);
+        let castles = self.player(player).first.map_or(0, |f| i32::from(f.castles));
+        gold.saturating_add_signed(25 * castles.max(-1)).max(1)
+    }
+
     /// Somebody of the first game has taken a castle, or lost his.
     pub(crate) fn castle_falls(&mut self, winner: u8, loser: u8) {
         for (player, change) in [(winner, 1), (loser, -1)] {
             if let Some(first) = &mut self.player_mut(player).first {
                 first.castles = first.castles.saturating_add(change);
             }
+        }
+    }
+
+    // Neighbours
+
+    /// How near to a house land of enemies is.
+    pub(crate) fn nearest_enemy(&self, id: ObjId) -> Border {
+        let (pos, player) = (self.pos(id), self.node(id).player);
+        let foreign = |p: Pt| {
+            let owner = self.world.owner(p);
+            owner != 0 && owner != player + 1 && self.can_attack(owner - 1, player)
+        };
+        let size = self.world.size();
+        // Without a house of others nearby there is no land of theirs.
+        let far = NOTICED + REACH + 1;
+        let near = self.world.military_near(pos, 2);
+        if !near.iter().any(|&b| foreign(self.pos(b)) && size.distance(pos, self.pos(b)) <= far) {
+            return Border::Far;
+        }
+        let found = size.around(pos, NOTICED).find(|&p| foreign(p));
+        found.map_or(Border::Far, |p| threat_by_land(size.distance(pos, p)))
+    }
+
+    /// Now and then every house looks how near the enemy is.
+    fn look_round(&mut self, player: u8) {
+        let now = self.events.now();
+        for id in self.player(player).military.clone() {
+            let p = self.pos(id);
+            if (now + u32::from(p.x) + 8 * u32::from(p.y)).is_multiple_of(LOOK_ROUND) && self.exists(id) {
+                self.threat_is(id, self.nearest_enemy(id));
+            }
+        }
+    }
+
+    // The castle helps
+
+    /// The new castle puts some boards and stones aside.
+    pub(crate) fn castle_keeps_some(&mut self, castle: ObjId) {
+        let player = self.node(castle).player;
+        if !self.as_first_original(player) {
+            return;
+        }
+        let there = MATERIAL.map(|good| self.warehouse(castle).goods(good));
+        if let Some(first) = &mut self.player_mut(player).first {
+            let kept = std::array::from_fn(|i| u32::from(KEPT[i]).min(there[i]) as u8);
+            first.help = Help { kept, ..Help::default() };
+        }
+    }
+
+    /// The castle of a party of the first game that keeps something.
+    fn castle_that_keeps(&self, player: u8) -> Option<ObjId> {
+        let own = self.player(player);
+        own.first.filter(|f| f.help.kept != [0; 2])?;
+        let castle = own.hq.and_then(|p| self.building_at(p)).filter(|&b| self.node(b).player == player)?;
+        (self.building(castle).typ == BuildingType::Headquarters).then_some(castle)
+    }
+
+    /// How much of a good this warehouse has put aside.
+    pub(crate) fn put_aside(&self, warehouse: ObjId, good: Good) -> u32 {
+        let player = self.node(warehouse).player;
+        let Some(i) = MATERIAL.iter().position(|&g| g == good) else { return 0 };
+        let Some(first) = self.player(player).first.filter(|f| f.help.kept[i] > 0) else { return 0 };
+        if self.castle_that_keeps(player) == Some(warehouse) { u32::from(first.help.kept[i]) } else { 0 }
+    }
+
+    /// The first site of a kind, as long as there is no such house.
+    fn first_site(&self, player: u8, typ: BuildingType) -> Option<ObjId> {
+        let own = self.player(player);
+        own.sites.iter().copied().find(|&s| self.site(s).typ == typ).filter(|_| own.usual[typ].is_empty())
+    }
+
+    /// Does this party have such a house, or everything that is needed to finish it?
+    fn is_provided(&self, player: u8, typ: BuildingType) -> bool {
+        let own = &self.player(player).usual;
+        let mine = || typ == BuildingType::Quarry && !own[BuildingType::GraniteMine].is_empty();
+        !own[typ].is_empty() || mine() || self.first_site(player, typ).is_some_and(|site| {
+            let (site, house) = (self.site(site), self.book(player).house(typ));
+            site.boards + site.used_boards >= house.boards && site.stones + site.used_stones >= house.stones
+        })
+    }
+
+    /// While boards or stones are short: may this one go there?
+    pub(crate) fn helps_out(&self, player: u8, good: Good, goal: ObjId) -> bool {
+        let Some(first) = self.player(player).first else { return true };
+        let [no_boards, no_stones] = first.help.since.map(|s| s.is_some());
+        let helpers = match good {
+            Good::Boards if no_boards => &HELPERS[..],
+            Good::Stones if no_stones => &HELPERS[..2],
+            _ => return true,
+        };
+        helpers.iter().any(|&typ| self.first_site(player, typ) == Some(goal))
+            || matches!(self.get(goal).kind, Kind::Building(ref b) if b.typ.is_warehouse())
+    }
+
+    /// While something is short only the houses that help get a builder.
+    pub(crate) fn builds_now(&self, player: u8, job: Job, place: ObjId) -> bool {
+        let Kind::Site(site) = &self.get(place).kind else { return true };
+        let helps = || match job {
+            Job::Planner => HELPERS.contains(&site.typ),
+            _ => HELPERS.iter().any(|&typ| self.first_site(player, typ) == Some(place)),
+        };
+        !self.player(player).emergency || !self.as_first_original(player) || helps()
+    }
+
+    /// The castle has run out of boards or stones, but for those put aside, before a woodcutter, a sawmill and a
+    /// stonecutter could be built: only they get some until each has what it needs, and what was put aside is for them.
+    pub(crate) fn test_help(&mut self, player: u8) {
+        let own = self.player(player);
+        let Some(first) = own.first.filter(|f| !f.help.done) else { return };
+        let castle = own.hq.and_then(|p| self.building_at(p)).filter(|&b| self.node(b).player == player);
+        let Some(castle) = castle.filter(|&b| self.building(b).typ == BuildingType::Headquarters) else { return };
+        let (now, mut help) = (self.events.now(), first.help);
+        let short = own.emergency;
+        if HELPERS.iter().all(|&typ| self.is_provided(player, typ)) {
+            help.done = true;
+        }
+        for (i, good) in MATERIAL.into_iter().enumerate() {
+            if help.since[i].is_none() && !help.done && self.warehouse(castle).goods(good) <= u32::from(help.kept[i]) {
+                help.since[i] = Some(now);
+            }
+            if help.done || help.since[i].is_some_and(|since| now - since >= FOUND) {
+                help.kept[i] = 0;
+            }
+        }
+        if help.done {
+            help.since = [None; 2];
+        }
+        let emergency = help.since.iter().any(Option::is_some);
+        let own = self.player_mut(player);
+        own.emergency = emergency;
+        let found = first.help.kept != help.kept;
+        if let Some(first) = &mut own.first {
+            first.help = help;
+        }
+        if emergency && !short {
+            self.message(player, Message::EmergencyStarted, None);
+        } else if short && !emergency {
+            self.message(player, Message::EmergencyOver, None);
+            self.find_people_for_jobs(player, None);
+        }
+        // (somebody may have torn down the site that was the first one)
+        let again = emergency && now.is_multiple_of(FOUND);
+        if again {
+            self.find_people_for_jobs(player, None);
+        }
+        if found || again || short != emergency {
+            self.find_material_for_sites(player);
         }
     }
 
@@ -780,6 +1090,7 @@ impl State {
             self.change_height(q, height);
         }
         self.new_headquarters(p, player, self.settings.start_wares);
+        self.world.gold = self.world.gold_in_the_ground();
         self.update_quality_around(p);
         self.note(Note::NodeChanged { at: p });
         Ok(())
@@ -819,7 +1130,7 @@ impl State {
         if uneven || ring().any(|q| self.large_house_at(q)) { Quality::Hut } else { Quality::Castle }
     }
 
-    fn large_house_at(&self, p: Pt) -> bool {
+    pub(crate) fn large_house_at(&self, p: Pt) -> bool {
         let typ = self.object_at(p).and_then(|id| match &self.get(id).kind {
             Kind::Building(b) => Some(b.typ),
             Kind::Site(s) => Some(s.typ),
@@ -830,13 +1141,13 @@ impl State {
 
     // Work
 
-    /// A mine of the first game: up to four attempts at one of the nearest 32 nodes each.
+    /// A mine of the first game: some attempts at one of the nearest 32 nodes each.
     /// Gives the number of attempts and whether the last one found something.
-    pub(crate) fn dig_by_chance(&mut self, building: ObjId, kind: ResourceKind) -> (u32, bool) {
+    pub(crate) fn dig_by_chance(&mut self, building: ObjId, kind: ResourceKind, most: u32) -> (u32, bool) {
         let at = self.pos(building);
         let mut near: Vec<Pt> = std::iter::once(at).chain(self.world.size().around(at, 3)).collect();
         near.truncate(32);
-        for attempt in 1..=4 {
+        for attempt in 1..=most {
             let p = near[self.rng.rand(near.len() as u32) as usize];
             let free = !matches!(self.blocking(p), Blocking::Flag | Blocking::Building) || p == at;
             if free && self.world.land.resource(p).has(kind) {
@@ -844,7 +1155,61 @@ impl State {
                 return (attempt, true);
             }
         }
-        (4, false)
+        (most, false)
+    }
+
+    /// Before the next round, one time of eight, a miner wants a meal, and does not work without one.
+    pub(crate) fn miner_gets_hungry(&mut self, id: ObjId) {
+        let fed = self.rng.rand(8) != 0;
+        self.worker_mut(id).task.fed = fed;
+    }
+
+    /// After so many rounds in vain a mine counts as empty, until something is found after all.
+    pub(crate) fn mine_was_dug(&mut self, id: ObjId, building: ObjId, found: bool) {
+        const ROUNDS: u8 = 15;
+        let task = &mut self.worker_mut(id).task;
+        task.misses = if found { 0 } else { task.misses.saturating_add(1) };
+        if task.misses == ROUNDS {
+            self.building_exhausted(building);
+        } else if found {
+            self.usual_mut(building).exhausted = false;
+        }
+    }
+
+    /// Three times in a round one more pig may be big enough.
+    pub(crate) fn pigs_grow(&mut self, id: ObjId) {
+        // Of 65536, by the pigs there are.
+        const CHANCES: [u32; PIGS as usize] = [0, 6000, 8000, 10_000, 11_000, 12_000, 13_000, 14_000];
+        let mut pigs = self.worker(id).task.pigs.max(1);
+        for _ in 0..3 {
+            if CHANCES.get(usize::from(pigs)).is_some_and(|&chance| self.rng.rand(1 << 16) < chance) {
+                pigs += 1;
+            }
+        }
+        self.worker_mut(id).task.pigs = pigs;
+    }
+
+    /// The end of a round in the pig farm. If no pig leaves, the others mostly go on without new grain.
+    pub(crate) fn pig_leaves(&mut self, id: ObjId) -> bool {
+        let pigs = self.worker(id).task.pigs;
+        let leaves = pigs >= PIGS || pigs > 3 && self.rng.rand(20) < u32::from(pigs);
+        let fed = !leaves && self.rng.rand(16) != 0;
+        let task = &mut self.worker_mut(id).task;
+        task.pigs -= u8::from(leaves);
+        task.fed = fed;
+        leaves
+    }
+
+    /// The breeder of the first game has brought a pig out. If the next one is big enough too, he goes again.
+    pub(crate) fn another_pig(&mut self, id: ObjId, building: ObjId) -> bool {
+        let breeds = self.building(building).typ == BuildingType::PigFarm && self.as_first_original(self.fig(id).player);
+        if !breeds || !self.pig_leaves(id) {
+            return false;
+        }
+        let worker = self.worker_mut(id);
+        (worker.ware, worker.state) = (Some(Good::Ham), WorkState::CarryOut);
+        self.start_walking(id, Dir::SE);
+        true
     }
 
     /// Three rounds in the pig farm. Is there one to bring out?
