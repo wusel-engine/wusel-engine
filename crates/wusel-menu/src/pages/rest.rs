@@ -134,18 +134,21 @@ impl Menu {
 
     pub(crate) fn welcome(&self) -> Page {
         let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
-        let mut entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
+        let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
         let mut text = self.t("welcome-text");
-        if let Some(at) = self.manner() {
-            let names = MANNERS.iter().map(|m| self.t(m.0).into()).collect();
-            let help = self.t(&format!("{}-desc", MANNERS[at].0));
-            entries.insert(0, Entry::new(self.id("manner"), &self.t("manner"), &help, Value::Choice { names, at }));
-            text = format!("{text}\n\n{}: {help}", self.t(MANNERS[at].0));
-        }
         let mut p = Page::new("welcome", "welcome", &self.t("welcome"));
+        // all answers can be seen at once; what the chosen one means stands in the text
+        let manner = self.manner();
+        if let Some(at) = manner {
+            let help = |m: &str| self.t(&format!("{m}-desc"));
+            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
+            let items = Items { chosen: Some(at), ..Items::new("manners", MANNERS.iter().enumerate().map(item).collect()) };
+            p = p.with("main", Body::Items(items));
+            text = format!("{text}\n\n{}\n\n{}: {}", self.t("manner"), self.t(MANNERS[at].0), help(MANNERS[at].0));
+        }
         p = p.with("story", Body::Story { title: self.t("welcome-title").into(), text: plain(&text).into(), pic: None });
         if !entries.is_empty() {
-            p = p.with("main", Body::Options(entries.into()));
+            p = p.with(if manner.is_some() { "rules" } else { "main" }, Body::Options(entries.into()));
         }
         p.with("act", Body::Items(Items::new("welcome-act", vec![self.main("ok", "welcome-ok", Some(Sign::Check))]))).with("help", Body::Explain(3)).first("ok")
     }
@@ -314,10 +317,6 @@ impl Menu {
             self.at.table = *n;
             return;
         }
-        if let (What::Choose(n), "manner") = (&e.what, name) {
-            self.at.manner = Some(*n);
-            return;
-        }
         if e.what != What::Press {
             return;
         }
@@ -340,6 +339,7 @@ impl Menu {
                 self.out(Out::NewsSeen);
                 self.back(ui);
             }
+            ("welcome", n) if MANNERS.iter().any(|m| m.0 == n) => self.at.manner = MANNERS.iter().position(|m| m.0 == n),
             ("welcome", "ok") => {
                 self.use_manner();
                 self.out(Out::Welcomed);
