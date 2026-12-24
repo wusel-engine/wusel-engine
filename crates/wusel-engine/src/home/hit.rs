@@ -13,6 +13,7 @@ use wusel_match::signals::Signal;
 
 use crate::keys::{Keys, Rules};
 use crate::scene::Scene;
+use crate::scene::hand::Pressed;
 use crate::table::Play;
 
 const HELD: [(Mods, Key); 3] = [(Mods::SHIFT, Key::ShiftLeft), (Mods::CTRL, Key::ControlLeft), (Mods::ALT, Key::AltLeft)];
@@ -54,7 +55,9 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     let actions = keys.pressed(&[input], c.mods, false);
     println!("{name}: {actions:?}");
     for a in actions {
-        sc.act(&keys, a);
+        if let Pressed::Event(e) = sc.act(&keys, a) {
+            crate::debug_ui_event(sc, Some(e));
+        }
     }
     Ok(())
 }
