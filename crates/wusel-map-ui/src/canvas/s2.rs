@@ -52,14 +52,7 @@ impl S2 {
     pub fn open(format: wgpu::TextureFormat, root: &Path, doc: &Document) -> Result<S2> {
         let landscape = Landscape::from_map(doc.landscape()).context("unknown landscape")?;
         let looks = Looks::new(vec![Box::new(S2Look::open(root, landscape)?)]);
-        let scene = Scene {
-            land: Land::new(landscape, 2, 2, 0),
-            players: Vec::new(),
-            things: Vec::new(),
-            shots: Vec::new(),
-            marks: Vec::new(),
-            time: 0,
-        };
+        let scene = Scene::new(Land::new(landscape, 2, 2, 0), Vec::new());
         Ok(S2 { format, looks: Some(looks), view: None, scene, nature: Vec::new(), animals: Vec::new(), rows: None })
     }
 

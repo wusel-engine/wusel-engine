@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What allies show each other. The client draws it on the land; here is where that is, the
+//! small maps and the lines of text.
+
+use super::Table;
+use crate::seat::Around;
+use wusel_players::marks::Mark;
+use wusel_s2::State;
+use wusel_view_s2::scene::Edges;
+use wusel_view_s2::view;
+
+impl Table {
+    /// On the small maps of a seat from the next picture on.
+    pub fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
+        let viewer = self.places.get(seat).and_then(|p| self.shared.viewers.get_mut(p.viewer));
+        if let Some(v) = viewer {
+            v.minis.marks = marks;
+        }
+    }
+
+    /// Somebody shows this seat a place: a line, and the key for the last message leads there.
+    pub fn signal(&mut self, seat: usize, text: &str, at: (u16, u16)) {
+        let clock = self.shared.clock;
+        if let Some(p) = self.places.get_mut(seat) {
+            p.say(clock, text);
+            p.signal = Some(at);
+        }
+    }
+
+    /// Where a node is for a seat, in pixels of the land: a map without edges shows it several
+    /// times, and the nearest one counts.
+    pub fn spot(&self, seat: usize, (x, y): (u16, u16)) -> Option<[f32; 2]> {
+        let place = self.places.get(seat)?;
+        let land = place.land(&self.shared);
+        let (hx, hy) = land.home(x, y);
+        let at = land.place(hx, hy);
+        if land.edges == Edges::Leaning {
+            return Some(at);
+        }
+        let ([w, h], shift) = (land.size(), (i32::from(land.shift) * land.grid.width) as f32);
+        let all = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (i as f32, j as f32)));
+        let all = all.map(|(i, j)| [at[0] + i * w - j * shift, at[1] + j * h]);
+        let far = |p: &[f32; 2]| (p[0] - place.eye.center[0]).hypot(p[1] - place.eye.center[1]);
+        all.min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// The node at a point of a seat's view (pixels of the window); none under a window.
+    pub fn node_at(&self, state: &State, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
+        let camera = p.eye.camera(p.ui.scale());
+        let at = [x - p.area.x as f32, y - p.area.y as f32];
+        if p.has_window_at(Around { shared: &self.shared, state, can_warp: false }, at) {
+            return None;
+        }
+        Some(view::pick_node(p.land(&self.shared), &camera, p.area.size(), at))
+    }
+    /// Somebody plays here with their fingers.
+    pub fn touched(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.touch)
+    }
+}

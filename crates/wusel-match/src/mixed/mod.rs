@@ -17,7 +17,7 @@ mod grid;
 mod ground;
 mod link;
 mod people;
-mod s3_ground;
+pub(crate) mod s3_ground;
 mod s3_link;
 #[cfg(test)]
 mod s3_tests;

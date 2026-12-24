@@ -4,7 +4,10 @@
 //! the three presets.
 
 pub use wusel_input::defaults::PadStyle;
+pub use wusel_looks::guise::Guise;
+pub use wusel_looks::wardrobe::{Folders, Style};
 pub use wusel_players::Show as Numbers;
+use wusel_view_s2::look::Group;
 
 /// When the places for buildings are marked before the player has asked for them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,6 +64,17 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// Whose pictures each group has, in the order of [`Group::ALL`].
+    pub styles: [Style; Group::ALL.len()],
+    /// Who shows a tribe (by its name, such as `barbarians`), whatever the styles say about its
+    /// houses, people and wares. All others look like whoever fits them.
+    pub guises: Vec<(String, Guise)>,
+    /// The words of the button for other pictures. Empty: neither the button nor the key is there.
+    pub look_switch: String,
+    /// Pictures of other games without visible pixels.
+    pub smooth: bool,
+    /// With the ground of another game the land fades out where nobody has been.
+    pub soft_fog: bool,
 }
 
 impl Options {
@@ -83,6 +97,11 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            styles: [Style::Original; Group::ALL.len()],
+            guises: Vec::new(),
+            look_switch: String::new(),
+            smooth: false,
+            soft_fog: true,
         }
     }
 
@@ -93,6 +112,12 @@ impl Options {
 
     pub fn recommended() -> Self {
         Self { edge_scroll: true, ..Self::vanilla_plus() }
+    }
+
+    /// All pictures in one style. (Marks belong to the interface.)
+    pub fn with_style(self, style: Style) -> Self {
+        let styles = Group::ALL.map(|g| if g == Group::Marks { Style::Original } else { style });
+        Self { styles, ..self }
     }
 }
 
