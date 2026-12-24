@@ -841,7 +841,7 @@ fn all_places_at_once() {
     d.menu.world.setup.as_mut().expect("a match").set_places(100);
     d.wait(0.1);
     d.click("everybody");
-    assert!(d.ui.is_open("seat"));
+    assert!(d.ui.is_open("everybody"));
     if !setup(&d).computer_places().is_empty() {
         d.click("all-empty");
     }

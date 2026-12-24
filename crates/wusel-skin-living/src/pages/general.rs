@@ -97,8 +97,9 @@ pub fn general(page: &Page, room: &Room) -> Node {
     if low || words > 3 && table && room.h < 1040.0 {
         hidden.append(&mut s.more);
     }
-    // with the largest letters a table and what can be done fill the page
-    if table && room.h < 600.0 {
+    // with the largest letters a table and what can be done fill the page (these
+    // get a button of their own, which there is only if nothing else is hidden)
+    if table && room.h < 600.0 && hidden.is_empty() {
         hidden.append(&mut s.tabs);
     }
     // to talk one needs room for more than what can be done
