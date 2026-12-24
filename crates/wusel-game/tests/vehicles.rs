@@ -1191,3 +1191,222 @@ fn cart_morph_needs_goods() {
     g.step(&[(1, Command::MorphFoundationCart { id: cart })]);
     assert!(!vehicle(&g, cart).foundation);
 }
+
+/// Makes land under water, or water land again.
+fn flood(g: &mut Game, cells: &[Pos], wet: bool) {
+    use wusel_game::world::{flag, ground};
+    for &c in cells {
+        let i = g.world.idx(c);
+        g.world.deco[i] = 0;
+        g.world.ground[i] = if wet { 0 } else { 0x10 };
+        if wet {
+            g.world.flags[i] |= flag::BLOCKED;
+        } else {
+            g.world.flags[i] &= !flag::BLOCKED;
+        }
+        assert_eq!(ground::is_water(g.world.ground[i]), wet);
+    }
+    g.world.ground_dirty = None;
+    g.world.ground_version += 1;
+    g.ensure_water();
+}
+
+/// Cells within `r` of the straight line from `a` to `b`.
+fn strip(g: &Game, a: Pos, b: Pos, r: usize) -> Vec<Pos> {
+    let n = a.dist(b).max(1);
+    let mut out = BTreeSet::new();
+    for i in 0..=n {
+        let c = Pos::new(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n);
+        let near = Spiral::get().up_to(r).iter().map(|e| c.offset(e.dx as i32, e.dy as i32));
+        out.extend(near.filter(|&c| g.world.inside(c)).map(|c| (c.y, c.x)));
+    }
+    out.into_iter().map(|(y, x)| Pos::new(x, y)).collect()
+}
+
+/// Two ports of player 1, each at its own pond, with somebody at work in them.
+struct Ponds {
+    g: Game,
+    ports: [Id; 2],
+    /// Between the ponds: under water they are one.
+    canal: Vec<Pos>,
+}
+
+fn two_ponds() -> Option<Ponds> {
+    let mut g = game("Map/Campaign/roman01.map")?;
+    let port = bt("PORTA");
+    let info = g.building_info(g.players[0].tribe, port).expect("a port");
+    // far from everybody: nobody minds the water
+    let (w, h) = (g.world.w as i32, g.world.h as i32);
+    let around: Vec<Pos> = g.players.iter().map(|p| p.start).collect();
+    let free = |p: Pos| {
+        Spiral::get().up_to(16).iter().map(|e| p.offset(e.dx as i32, e.dy as i32)).all(|c| {
+            g.world.inside(c) && g.world.map_obj[g.world.idx(c)] == 0 && !g.is_water(c)
+        })
+    };
+    let mut all = (20..h - 20).step_by(4).flat_map(|y| (20..w - 70).step_by(4).map(move |x| Pos::new(x, y)));
+    let a = all.find(|&p| free(p) && free(p.offset(40, 0)) && around.iter().all(|s| s.dist(p) > 30))?;
+    let at = [a, a.offset(40, 0)];
+    let ports = at.map(|p| g.place_finished_building(1, port, p).expect("a port"));
+    let water: Vec<Pos> = {
+        let cells: Vec<(i32, i32)> = info.water.cells(info.hotspot).collect();
+        let n = cells.len().max(1) as i32;
+        let (x, y) = cells.iter().fold((0, 0), |s, c| (s.0 + c.0, s.1 + c.1));
+        at.iter().map(|p| p.offset(x / n, y / n)).collect()
+    };
+    for &c in &water {
+        let pond = strip(&g, c, c, 9);
+        flood(&mut g, &pond, true);
+    }
+    let ponds: BTreeSet<(i32, i32)> = water.iter().flat_map(|&c| strip(&g, c, c, 9)).map(|c| (c.x, c.y)).collect();
+    let canal: Vec<Pos> = strip(&g, water[0], water[1], 5).into_iter().filter(|c| !ponds.contains(&(c.x, c.y))).collect();
+    for p in ports {
+        let b = g.entities.building_mut(p).unwrap();
+        (b.working, b.worker_inside) = (true, true);
+    }
+    Some(Ponds { g, ports, canal })
+}
+
+/// Stones in all piles and on all ships.
+fn stones(g: &Game) -> u32 {
+    (g.entities.iter())
+        .filter(|e| e.alive)
+        .map(|e| match &e.kind {
+            Kind::Pile(p) if p.good == gd("STONE") => u32::from(p.amount),
+            Kind::Vehicle(v) => v.goods.iter().filter(|x| x.0 == gd("STONE")).map(|x| u32::from(x.1)).sum(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Where the goods of a port or market place lie, and how many of `good`.
+fn lying(g: &Game, b: Id, good: u8) -> u32 {
+    let piles = &g.entities.building(b).unwrap().piles;
+    piles.iter().filter_map(|&p| g.entities.pile(p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
+}
+
+/// A port on another water cannot be chosen, and the game says why; with a way there it can.
+#[test]
+fn ports_on_two_waters() {
+    use wusel_game::trade::NoTrade;
+    let Some(Ponds { mut g, ports: [a, b], canal }) = two_ponds() else { return };
+    let (da, db) = (g.dock_of(a).unwrap(), g.dock_of(b).unwrap());
+    assert!(g.ship_nav(da) > 0 && g.ship_nav(db) > 0 && g.sea(da) != g.sea(db));
+    assert_eq!(g.no_trade(a, b), Some(NoTrade::Water));
+    assert_eq!(g.no_trade(a, a), Some(NoTrade::Building));
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    assert_eq!(g.trade_target(a), 0);
+    flood(&mut g, &canal, true);
+    assert_eq!(g.sea(da), g.sea(db));
+    assert_eq!(g.no_trade(a, b), None);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    assert_eq!(g.trade_target(a), b);
+}
+
+/// The way to a port chosen before is gone: a ship with goods turns back, the others are not
+/// even loaded. Nothing gets lost.
+#[test]
+fn a_port_that_ships_no_longer_reach() {
+    use wusel_game::trade::{ALWAYS, leg};
+    use wusel_game::vehicle::Order;
+    let Some(Ponds { mut g, ports: [a, b], canal }) = two_ponds() else { return };
+    flood(&mut g, &canal, true);
+    let stone = gd("STONE");
+    let dock = g.dock_of(a).unwrap();
+    let ship = g.add_vehicle(1, vt::TRANSPORT, dock, 0).expect("a ship");
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: stone, count: ALWAYS });
+    // (nobody carries anything there: what is to leave simply lies there)
+    let store = |g: &mut Game| {
+        let slot = g.entities.building(a).unwrap().piles.iter().copied().find(|&p| g.entities.pile(p).is_some_and(|s| s.good == 0));
+        let s = g.entities.pile_mut(slot.expect("a free slot")).unwrap();
+        (s.good, s.amount) = (stone, 8);
+    };
+    store(&mut g);
+    store(&mut g);
+    let phase = |g: &Game| match &vehicle(g, ship).order {
+        Order::Trade(r) => Some(r.phase),
+        _ => None,
+    };
+    run_until(&mut g, 4000, |g| phase(g) == Some(leg::TO_TARGET)).expect("it leaves with the stones");
+    let all = stones(&g);
+    assert!(all >= 16 && !vehicle(&g, ship).goods.is_empty());
+    run(&mut g, 30);
+    // the canal silts up before the ship is there
+    let at = g.entities.get(ship).unwrap().pos;
+    assert!(canal.iter().all(|c| c.dist(at) > 0), "still in the pond, {at:?}");
+    flood(&mut g, &canal, false);
+    run_until(&mut g, 6000, |g| vehicle(g, ship).goods.is_empty()).expect("it unloads somewhere");
+    assert_eq!((lying(&g, a, stone), stones(&g)), (16, all), "at home");
+    // new ones wait: nobody sets out with them again and again
+    store(&mut g);
+    for _ in 0..4000 {
+        g.step(&[]);
+        assert!(vehicle(&g, ship).goods.is_empty(), "nothing is loaded for a port nobody reaches");
+    }
+    assert_eq!((g.trade_target(a), lying(&g, a, stone), stones(&g)), (b, 24, all + 8));
+    // and leave when there is a way again
+    flood(&mut g, &canal, true);
+    run_until(&mut g, 12_000, |g| lying(g, b, stone) >= 8).expect("there they are");
+}
+
+/// Two market places that send to each other without end, with so many donkeys: how often
+/// goods came to the first and to the second, in the first and the second half of the time.
+fn both_ways(option: bool, donkeys: usize, goods: [&[&str]; 2]) -> Option<[[u32; 2]; 2]> {
+    use wusel_game::trade::ALWAYS;
+    use wusel_game::vehicle::VehEvent;
+    let mut g = game("Map/Campaign/roman01.map")?;
+    g.tweaks.trade_both_ways = option;
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(14, 10), 40).expect("market B");
+    for (from, to, goods) in [(a, b, goods[0]), (b, a, goods[1])] {
+        cmd(&mut g, 1, Command::SetTradeTarget { id: from, target: to });
+        for &good in goods {
+            give(&mut g, 1, ap, gd(good), 24);
+            cmd(&mut g, 1, Command::SetTradeOrder { id: from, good: gd(good), count: ALWAYS });
+        }
+    }
+    for _ in 0..donkeys {
+        let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+        g.spawn_settler(1, 60, p);
+    }
+    let mut came = [[0; 2]; 2];
+    for half in &mut came {
+        for _ in 0..12_000 {
+            g.step(&[]);
+            for e in &g.veh.events {
+                if let VehEvent::TradeArrived { building, .. } = *e {
+                    half[usize::from(building == b)] += 1;
+                }
+            }
+        }
+    }
+    Some(came)
+}
+
+/// In the original a place calls nobody while others bring it something, so one direction can
+/// stand still for ever. With the option both go on.
+#[test]
+fn two_market_places_send_to_each_other() {
+    let goods: [&[&str]; 2] = [&["BOARD"], &["STONE"]];
+    for donkeys in [1, 6] {
+        let (Some(original), Some(both)) = (both_ways(false, donkeys, goods), both_ways(true, donkeys, goods)) else { return };
+        eprintln!("{donkeys} donkeys, came to A and B: original {original:?}, both ways {both:?}");
+        for half in both {
+            assert!(half.iter().all(|&n| n > 0), "{donkeys} donkeys: {both:?}");
+            assert!(half[0] * 3 >= half[1] && half[1] * 3 >= half[0], "about as many: {both:?}");
+        }
+    }
+}
+
+/// Two places full of what is to leave have no room for what the other sends.
+#[test]
+fn full_market_places_do_not_block_each_other() {
+    let goods: [&[&str]; 2] = [&["BOARD", "LOG", "COAL"], &["STONE", "IRONORE", "GOLDORE"]];
+    let (Some(original), Some(both)) = (both_ways(false, 6, goods), both_ways(true, 6, goods)) else { return };
+    eprintln!("three goods each, came to A and B: original {original:?}, both ways {both:?}");
+    for half in both {
+        assert!(half.iter().all(|&n| n > 0), "{both:?}");
+    }
+}

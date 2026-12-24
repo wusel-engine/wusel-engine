@@ -1266,6 +1266,78 @@ fn a_stopped_site_lets_its_people_go() {
     run_until(&mut g, 9000, |g| site(g).is_none()).expect("it is finished after all");
 }
 
+/// A house is stopped while a carrier is on his way to it: he brings what he has, and no pile
+/// stays locked for him.
+#[test]
+fn stopping_a_house_locks_no_pile() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    let mill = place(&mut g, 1, "SAWMILL");
+    give(&mut g, 1, gd("LOG"), 24);
+    let promised = |g: &Game| -> (u32, u32) {
+        (g.entities.iter())
+            .filter(|e| e.alive && e.owner == 1)
+            .filter_map(|e| match &e.kind {
+                Kind::Pile(p) if p.good == gd("LOG") => Some((u32::from(p.leaving), u32::from(p.coming))),
+                _ => None,
+            })
+            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    };
+    for t in 0..2000 {
+        // one who has not fetched it yet, and one who has
+        if t > 0 && promised(&g).0 > 0 && promised(&g).1 > promised(&g).0 {
+            break;
+        }
+        assert!(t < 1999, "nobody is on his way");
+        run(&mut g, 1);
+    }
+    cmd(&mut g, Command::SetWorking { id: mill, on: false });
+    run(&mut g, 1500);
+    assert_eq!(promised(&g), (0, 0), "{}", describe(&g, mill));
+    assert!(g.requests[gd("LOG") as usize].iter().all(|&b| b != mill));
+    // somebody else gets all of it, also what lies in the stopped house
+    let before = produced(&g, 1, gd("BOARD"));
+    let other = place_where(&mut g, 1, "SAWMILL", 60, |_, _| true).expect("another sawmill");
+    let logs = |g: &Game| -> u32 {
+        (g.entities.iter())
+            .filter(|e| e.alive && e.owner == 1)
+            .filter_map(|e| match &e.kind {
+                Kind::Pile(p) if p.good == gd("LOG") => Some(u32::from(p.amount)),
+                _ => None,
+            })
+            .sum()
+    };
+    run_until(&mut g, 30_000, |g| logs(g) == 0).unwrap_or_else(|| panic!("{} logs left; {}", logs(&g), describe(&g, other)));
+    assert!(produced(&g, 1, gd("BOARD")) - before >= 20);
+}
+
+/// Sites that are torn down while their ground is levelled count no longer: the next one always
+/// has a place, however many there were.
+#[test]
+fn torn_down_sites_leave_their_place() {
+    let Some(mut g) = game("Map/Multiplayer/Arena.map") else { return };
+    let most = rules().numbers.levelling_sites as usize;
+    let (t, start) = (bt("SAWMILL"), g.players[0].start);
+    let mut levelled = 0;
+    for n in 0..=most {
+        let at = (Spiral::get().up_to(40).iter())
+            .map(|e| start.offset(e.dx as i32, e.dy as i32))
+            .find(|&p| g.check_build(1, t, p).is_some_and(|c| c.cost > 1))
+            .expect("ground to level");
+        cmd(&mut g, Command::Build { player: 1, btype: t, at });
+        let id = g.world.map_obj[g.world.idx(at)];
+        assert!(g.entities.building(id).is_some_and(|b| b.site.is_some()), "site {n} of {most}");
+        assert_eq!(g.players[0].levelling_sites, 1);
+        // some of them with people at work
+        if n % 8 == 0 {
+            run_until(&mut g, 2000, |g| g.entities.building(id).unwrap().site.as_ref().is_none_or(|s| !s.diggers.is_empty()));
+            levelled += 1;
+        }
+        cmd(&mut g, Command::Demolish { id });
+        assert_eq!(g.players[0].levelling_sites, 0, "site {n}");
+    }
+    assert!(levelled > 1);
+}
+
 /// Something near the players' goods that takes `n` pieces of a good away.
 fn take_away(g: &mut Game, eco: u32, good: u8, n: u32) {
     let left = g.free_stock(1, eco, good) - n;
