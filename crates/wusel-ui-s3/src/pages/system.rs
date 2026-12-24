@@ -8,7 +8,7 @@ use crate::{
     item::{Act, Item, Kind, button, text, title, visible_rows, words},
     layout::{PAGE, Sheet},
     look::{Look, fill},
-    paint::GREY,
+    paint::{GOLD, GREY},
     words::{Language, Word},
 };
 use wusel_formats_s3::contents::ui;
@@ -42,6 +42,24 @@ pub fn message(cx: &Ctx) -> Sheet {
     }
     let g = s.group(66, 250, 24, 24);
     g.add(button(rect(0, 0, 24, 24), cx.gui(225), cx.look.texts.menu(252), Act::Return));
+    s
+}
+
+/// What the match asks, and the answers below it.
+pub fn asked(cx: &Ctx) -> Sheet {
+    let Some(a) = cx.game.asked() else { return Sheet::new("") };
+    let mut s = Sheet::new(&a.who);
+    let (step, count) = (29, a.answers.len() as i32);
+    let time = if a.left.is_some() { 20 } else { 0 };
+    let high = PAGE.1 - 28 - step * count - time - 4;
+    s.group(4, 28, 149, high).add(text(rect(0, 0, 149, high), a.text).wrap());
+    if let Some(left) = a.left {
+        s.group(4, 28 + high, 149, time).add(text(rect(0, 0, 149, time), crate::ui::time(left)).color(GOLD));
+    }
+    for (n, label) in a.answers.iter().enumerate() {
+        let act = Act::Game(Action::Answer { question: a.id, choice: n as u8 });
+        s.group(6, PAGE.1 - step * (count - n as i32), 144, 27).add(words(rect(0, 0, 144, 27), label, act));
+    }
     s
 }
 

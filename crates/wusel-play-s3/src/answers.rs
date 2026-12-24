@@ -134,13 +134,15 @@ pub struct ClientInfo {
     /// The lines about the goal of the match, by player; first those for
     /// somebody who only watches.
     pub goal: Vec<Vec<String>>,
+    /// What each player is asked, in the same order.
+    pub asked: Vec<Option<ui::Asked>>,
     /// What a bar over the land counts for the people here; `None`: there is none.
     pub counters: Option<Vec<ui::Counted>>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), asked: Vec::new(), counters: None }
     }
 }
 
@@ -485,6 +487,10 @@ impl ui::Game for Answers<'_> {
     fn goal(&self) -> Vec<String> {
         let at = self.player.map_or(0, |p| usize::from(p) + 1);
         self.client.goal.get(at).cloned().unwrap_or_default()
+    }
+
+    fn asked(&self) -> Option<ui::Asked> {
+        self.client.asked.get(usize::from(self.player?) + 1).cloned()?
     }
 
     fn map_size(&self) -> (u16, u16) {

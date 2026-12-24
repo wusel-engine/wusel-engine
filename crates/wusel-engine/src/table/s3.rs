@@ -185,6 +185,7 @@ impl Screen {
                     None => Out::Say(text),
                 }
             }
+            s3::Out::Answer { player, question, choice } => Out::Order(player + 1, crate::told::answer(question, choice)),
             s3::Out::Pause(on) => Out::Pause(on),
             s3::Out::Speed(speed) => Out::Speed(speed),
             s3::Out::SkipMinute => Out::Skip(60_000.0),
@@ -367,7 +368,9 @@ impl Table for Screen {
             let who = self.table.who().iter().map(|w| w.name.clone());
             let names = (1..).zip(who).collect();
             let all = std::iter::once(None).chain((1..=m.players()).map(Some));
-            self.table.client().goal = all.map(|p| crate::goal::lines(m, p, &names)).collect();
+            let client = self.table.client();
+            client.goal = all.clone().map(|p| crate::goal::lines(m, p, &names)).collect();
+            client.asked = all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect();
         }
         let wanted = self.table.frame(state, m.s3_news(self.seen), dt, part, size);
         self.seen = m.tick();
@@ -568,6 +571,11 @@ fn options(treaties: bool) -> s3::Options {
         keys: crate::options::keys(),
         ..s3::Options::vanilla()
     }
+}
+
+/// As the interface of Settlers III has it.
+fn question(a: crate::told::Asked) -> wusel_ui_s3::game::Asked {
+    wusel_ui_s3::game::Asked { id: a.id, who: a.who, text: a.text, answers: a.answers, left: a.left }
 }
 
 #[cfg(test)]

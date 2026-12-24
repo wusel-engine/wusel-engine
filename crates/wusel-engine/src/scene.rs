@@ -1279,7 +1279,9 @@ impl Scene {
         let m = self.session.running();
         if m.race().is_some() || m.scripts().is_some() {
             let names = crate::table::names(&self.session, &crate::table::people(&self.session));
-            self.ui.script.goal = crate::goal::lines(m, (player > 0).then_some(player), &names);
+            let me = (player > 0).then_some(player);
+            self.ui.script.goal = crate::goal::lines(m, me, &names);
+            self.ui.ask(crate::told::asked(m, me.filter(|_| self.looked.is_none() && !self.session.is_replay()), &names));
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);

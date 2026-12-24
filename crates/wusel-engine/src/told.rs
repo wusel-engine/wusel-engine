@@ -6,7 +6,7 @@
 use crate::replay::clock;
 use crate::tr;
 use std::collections::BTreeMap;
-use wusel_match::Match;
+use wusel_match::{Match, Order};
 use wusel_match::script::state::{GoalState, Note};
 
 /// Something new for one view.
@@ -53,6 +53,40 @@ impl Ear {
         }
         all
     }
+}
+
+/// A question of a script that waits for an answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    /// For [`answer`].
+    pub id: u64,
+    pub who: String,
+    pub text: String,
+    pub answers: Vec<String>,
+    /// Seconds that are left.
+    pub left: Option<u32>,
+}
+
+/// What `me` is asked now; one after the other.
+pub fn asked(m: &Match, me: Option<u8>, names: &BTreeMap<u8, String>) -> Option<Asked> {
+    let (scripts, me) = m.scripts().zip(me)?;
+    let mut all = (0u64..).zip(scripts.all()).flat_map(|(n, s)| s.questions().map(move |(id, q)| (n << 32 | u64::from(id), q)));
+    let (id, q) = all.find(|(_, q)| q.player == me)?;
+    let language = tr::language();
+    let read = |text: &wusel_match::script::texts::Say| text.read(&language, &|p| crate::goal::name(m, names, p));
+    let left = |end: u64| u32::try_from(end.saturating_sub(m.script_time()).div_ceil(1000)).unwrap_or(u32::MAX);
+    Some(Asked {
+        id,
+        who: q.who.as_ref().map(read).unwrap_or_default(),
+        text: read(&q.text),
+        answers: q.answers.iter().map(|(word, text)| text.as_ref().map_or_else(|| word.clone(), read)).collect(),
+        left: q.ends.map(left),
+    })
+}
+
+/// The order that answers it.
+pub fn answer(question: u64, choice: u8) -> Order {
+    Order::Answer { script: (question >> 32) as u8, question: question as u32, choice }
 }
 
 /// Goals, clocks and points as short lines, for `me` or somebody who only watches.

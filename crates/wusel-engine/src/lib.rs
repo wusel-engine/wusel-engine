@@ -3579,6 +3579,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.tutorial_event(16, &[1711]);
             }
         }
+        ui::UiEvent::Answer { question, choice } => {
+            if let Some(sc) = r.scene.as_mut().filter(|sc| sc.looked.is_none()) {
+                sc.session.command(sc.player, told::answer(question, choice));
+            }
+        }
         ui::UiEvent::EndGame => {
             if let Some(sc) = r.scene.as_mut() {
                 if sc.flow.ended.is_some() {

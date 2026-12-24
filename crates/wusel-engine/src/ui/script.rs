@@ -44,6 +44,8 @@ pub struct ScriptUi {
     pub clock_off: bool,
     /// The goal of the match and how far everybody is.
     pub goal: Vec<String>,
+    /// What a script asks.
+    pub(super) asked: Option<super::asked::Shown>,
     /// The peace the players have agreed on.
     pub(super) peace: Option<wusel_match::agreed::Peace>,
     /// Win/loss banner text.
@@ -402,7 +404,7 @@ impl Ui {
     /// Tutorial window and its "next" line. The tutorial window
     /// (containers 66/68/70): right of the side bar at the bottom, 98 px
     /// high, its width by output width.
-    fn tutorial_rect(&self) -> [f32; 4] {
+    pub(super) fn tutorial_rect(&self) -> [f32; 4] {
         let w = match self.screen.0 {
             0..1024 => 295.0,
             1024..1280 => 519.0,
@@ -430,6 +432,7 @@ impl Ui {
         let inside = |r: [f32; 4]| x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
         (self.tutorial_shown() && inside(self.tutorial_rect()))
             || (self.script.banner.is_some() && inside(self.banner_rect()))
+            || self.question_hit(x, y)
     }
 
     pub(super) fn overlay_click(&mut self, x: f32, y: f32) -> Option<UiEvent> {
@@ -450,7 +453,7 @@ impl Ui {
             }
             return Some(UiEvent::Clicked);
         }
-        None
+        self.question_click(x, y)
     }
 
     /// Message window rows 958–961 (bottom row = newest shown): each
@@ -645,6 +648,8 @@ impl Ui {
                 false,
             );
         }
+        let bottom = if self.tutorial_shown() { self.tutorial_rect()[1] } else { self.screen.1 as f32 };
+        self.draw_question(device, queue, cache, batch, white, bottom);
         // tutorial window: a dither over the view, the main text (font 11)
         // in the top 68 px, the second line (font 14, light blue) below; red
         // (13) under the mouse; wrapped, cut at the bottom
