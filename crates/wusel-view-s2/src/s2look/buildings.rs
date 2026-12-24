@@ -53,6 +53,9 @@ fn mast(art: &Art) -> Option<(f32, f32)> {
         (Manner::S2Romans, Own::Barrier) => (26.0, -57.0),
         (Manner::S2Romans, Own::Citadel) => (-36.0, -70.0),
         (Manner::S2Vikings, Own::Citadel) => (-17.0, -68.0),
+        (Manner::S2Vikings, Own::Outpost) => (3.0, -51.0),
+        (Manner::S2Vikings, Own::HighTower) => (-12.0, -79.0),
+        (Manner::S2Vikings, Own::Sentry) => (-13.0, -72.0),
         (Manner::S2Nubians, Own::Citadel) => (-16.0, -90.0),
         _ => return None,
     })

@@ -471,7 +471,7 @@ fn our_own_buildings_are_drawn() {
                 assert_ne!(house, shown(&plain), "{own:?}");
                 assert_eq!(shown(&BuildingInfo { door_open: true, ..info }).len(), 3, "{own:?}");
                 // Each soldier has his flag on the mast, see `mast` in `s2look/buildings.rs`.
-                let military = matches!(own, Own::Outpost | Own::Barrier | Own::Citadel);
+                let military = matches!(own, Own::Outpost | Own::Barrier | Own::Citadel | Own::HighTower | Own::Sentry);
                 let flags = if military { 3 } else { 0 };
                 assert_eq!(shown(&BuildingInfo { soldiers: 3, ..info }).len(), 2 + flags, "{own:?}");
                 let site = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 50 };
