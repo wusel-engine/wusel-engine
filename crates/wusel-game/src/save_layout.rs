@@ -19,7 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(7, "0.5.0 –", "7.json"),
+        layout!(8, "0.6.0 –", "8.json"),
+        layout!(7, "0.5", "7.json"),
         layout!(6, "0.4.350 – 0.4.357", "6.json"),
         layout!(5, "0.4.0 – 0.4.205", "5.json"),
         layout!(4, "0.3.14 – 0.3.15", "4.json"),
@@ -72,6 +73,12 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     }
     if from < 7 {
         more_goods(g);
+    }
+    if from < 8 {
+        // nobody had set a target stock
+        for p in &mut g.players {
+            p.targets = vec![0; crate::ids::good::COUNT];
+        }
     }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players

@@ -697,7 +697,12 @@ impl Game {
 
     pub fn default_player_lost_check(&mut self, p: i32) {
         // (whether a guest has lost, his own game says)
-        if self.script.used(p) && !self.has_lost(p) && !self.is_guest(p as u8) && self.loss_rule(p) {
+        if !self.tweaks.towers_decide_later
+            && self.script.used(p)
+            && !self.has_lost(p)
+            && !self.is_guest(p as u8)
+            && self.loss_rule(p)
+        {
             self.mark_player_lost(p);
         }
     }

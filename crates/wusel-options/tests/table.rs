@@ -87,6 +87,8 @@ fn shared_or_personal() {
         "open_map",
         "peaceful",
         "economy_match",
+        "goal",
+        "goal_time",
         // hides what the others could see
         "statistics_of_others",
         "no_defeat",
@@ -163,6 +165,7 @@ fn shared_or_personal() {
         "site_houses",
         "placement_preview",
         "more_keys",
+        "workshop_reasons",
         "explain_refusals",
         "edge_scroll",
         "drag_land",
@@ -273,7 +276,7 @@ fn search_and_filter() {
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
     let of = |games: &[Game], cat| list(games, cat).map(|o| o.key).collect::<Vec<_>>();
-    assert!(of(&[Game::S4], Some(Category::Economy)).is_empty());
+    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine"]);
     assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_graphics"));
     assert_eq!(of(&[], None).len(), OPTIONS.len());
 }

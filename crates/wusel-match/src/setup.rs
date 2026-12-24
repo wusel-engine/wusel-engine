@@ -1147,6 +1147,11 @@ impl Setup {
         self.changes.get(&game).filter(|_| !self.campaign)
     }
 
+    /// Whether the time decides a match with these options ([`crate::race`]).
+    pub fn has_timed_goal(&self) -> bool {
+        crate::options::race(&self.options).is_some_and(|r| r.goal.is_timed())
+    }
+
     /// Begin the match. `path` is the map's file, `seed` the beginning of all
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
@@ -1178,6 +1183,9 @@ impl Setup {
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         s.check_guises();
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
+        if !s.campaign && matches!(map.game(), GameId::S3 | GameId::S4) {
+            m.set_goal(&s.options);
+        }
         // the missions of Settlers IV have their own
         if !(s.campaign && map.game() == GameId::S4) {
             for n in s.players() {
@@ -1419,6 +1427,11 @@ impl Setup {
         let starts: Vec<_> = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| S4Pos::new(x.into(), y.into()))).collect();
         let mut game = Game::from_map_at(map, rules, setup, &starts).map_err(|e| e.to_string())?;
         game.tweaks = options::s4(&self.options);
+        // (missions are as they are, and Settlers IV by itself has all it needs)
+        let stone_mine = game.tweaks.stone_mine && !self.campaign && others.contains(&GameId::S3);
+        if stone_mine {
+            game.enrich_rock(self.players().len() as u32);
+        }
         if mixed {
             let changes = |g| self.changes_for(g).cloned().unwrap_or_default();
             let s2 = || {
@@ -1431,7 +1444,7 @@ impl Setup {
             };
             let s3 = || PartS3 {
                 players: self.s3_players(),
-                options: self.s3_options(),
+                options: wusel_s3::state::Options { stone_mine, ..self.s3_options() },
                 seed,
                 goods: self.s3_goods(),
                 changes: changes(GameId::S3),
