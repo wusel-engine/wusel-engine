@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Lists what stands for Widelands' buildings, people and wares in the pictures of Settlers II:
-//! `stand-ins <data folder>`. Whoever draws something new finds here what is missing.
+//! `stand-ins <data folder>`. Whoever draws something new finds here what is missing. Where there is
+//! a drawing of ours, the rest is for looks without it, and for people at work outside.
 
 use anyhow::{Context, Result};
+use wusel_drawings::wares::Ware;
 use wusel_formats_wl::{Files, Options, load};
 use wusel_view_wl::second::equals::{self, Equal, Heap, Who};
 
@@ -16,7 +18,7 @@ fn main() -> Result<()> {
         let parts = name.split_once('_').filter(|(tribe, _)| data.tribes.iter().any(|t| t.name == *tribe));
         parts.map(|(a, b)| (a.to_string(), b.to_string()))
     };
-    let mut counts = [[0; 3]; 3];
+    let mut counts = [[0; 4]; 3];
     let mut count = |of: usize, how: usize| counts[of][how] += 1;
 
     println!("### Buildings\n\n| Tribe | Building | Size | Looks like | With | Our drawing | Why |\n|---|---|---|---|---|---|---|");
@@ -34,7 +36,7 @@ fn main() -> Result<()> {
                 count(0, 0);
                 continue;
             }
-            count(0, 1);
+            count(0, if house.own.is_some() { 3 } else { 1 });
             let heap = match house.heap {
                 Heap::Nothing => String::new(),
                 Heap::Ware(name) => name.replace('_', " "),
@@ -47,7 +49,7 @@ fn main() -> Result<()> {
         }
     }
 
-    println!("\n### People\n\n| Worker | Tribes | Looks like | Why |\n|---|---|---|---|");
+    println!("\n### People\n\n| Worker | Tribes | Looks like | Our drawing | Why |\n|---|---|---|---|---|");
     let mut done: Vec<String> = Vec::new();
     for w in &data.workers {
         let Some((_, name)) = split(&w.object.name) else { continue };
@@ -66,8 +68,9 @@ fn main() -> Result<()> {
         match equal {
             Equal::Same(_) => count(1, 0),
             _ => {
-                count(1, 1 + usize::from(who.starts_with("Widelands")));
-                println!("| {name} | {} | {who} | {} |", tribes.join(", "), equal.why());
+                let own = equals::clothes(&name).map(|c| format!("{c:?}"));
+                count(1, if own.is_some() { 3 } else { 1 + usize::from(who.starts_with("Widelands")) });
+                println!("| {name} | {} | {who} | {} | {} |", tribes.join(", "), own.unwrap_or_default(), equal.why());
             }
         }
     }
@@ -96,14 +99,18 @@ fn main() -> Result<()> {
                 count(2, 1);
                 println!("| {} | {good:?} | {} |", w.object.name, equal.why());
             }
+            (_, None) if Ware::of_widelands(&w.object.name).is_some() => {
+                count(2, 3);
+                println!("| {} | our drawing | {} |", w.object.name, equal.why());
+            }
             (_, None) => {
                 count(2, 2);
                 println!("| {} | Widelands' own picture | {} |", w.object.name, equal.why());
             }
         }
     }
-    for (what, [same, near, none]) in ["buildings", "people", "wares"].into_iter().zip(counts) {
-        println!("\n{what}: {same} the same, {near} with a stand-in, {none} with Widelands' own picture");
+    for (what, [same, near, none, drawn]) in ["buildings", "people", "wares"].into_iter().zip(counts) {
+        println!("\n{what}: {same} the same, {drawn} drawn by us, {near} with a stand-in, {none} with Widelands' own picture");
     }
     Ok(())
 }
