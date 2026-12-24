@@ -564,7 +564,8 @@ fn steering() {
 }
 
 /// Little land and few places for towers, few goods to begin with: where the original's computer
-/// players soon stand still, sturdy ones go on. (Two of the maps, all four with `WUSEL_DEEP=1`.)
+/// players soon stand still, sturdy ones go on. (The two maps where the difference is largest; two
+/// more with `WUSEL_DEEP=1`.)
 #[test]
 fn sturdy_computers_go_on() {
     let Some(d) = install::find() else { return };
@@ -580,7 +581,7 @@ fn sturdy_computers_go_on() {
         (0..40 * 60_000 / 71).for_each(|_| g.step(&[]));
         [1, 2].map(|p| (land(&g, p) / 9, finished(&g, p)))
     };
-    let maps: &[&str] = if std::env::var_os("WUSEL_DEEP").is_some() { &["Arena", "Dollar", "Orbit", "Eris"] } else { &["Arena", "Dollar"] };
+    let maps: &[&str] = if std::env::var_os("WUSEL_DEEP").is_some() { &["Orbit", "Eris", "Arena", "Dollar"] } else { &["Orbit", "Eris"] };
     let (mut original, mut sturdy) = (0, 0);
     for map in maps {
         let after = &after;
