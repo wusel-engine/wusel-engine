@@ -101,8 +101,12 @@ pub struct Shared {
     pub keys: Keys,
     pub look: Arc<wusel_ui_s2::look::Look>,
     pub mode: Mode,
+    /// One per player; players without an entry have none.
+    pub cheats: Vec<crate::cheats::Cheats>,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// Only the interface is drawn, for weak machines.
+    pub blind: bool,
     /// In a match with another game.
     pub among: Option<Among>,
     /// Seconds since the table was made.
@@ -146,7 +150,9 @@ impl Shared {
             keys,
             look,
             mode: Mode::default(),
+            cheats: Vec::new(),
             bare: false,
+            blind: false,
             among,
             clock: 0.0,
             buttons: RefCell::default(),
@@ -168,6 +174,10 @@ impl Shared {
         }
         self.viewers.push(Viewer { player, eyes, view, minis: Minis::default() });
         Ok(self.viewers.len() - 1)
+    }
+
+    pub fn cheats_of(&self, player: Option<u8>) -> crate::cheats::Cheats {
+        player.and_then(|p| self.cheats.get(usize::from(p))).copied().unwrap_or_default()
     }
 
     /// Whether everybody's number is to be seen beside their colour.
@@ -217,6 +227,7 @@ impl Shared {
             who: &self.who,
             numbers: self.numbers(),
             letters: player.map_or(&self.nobody, |p| &self.desks[p as usize].letters),
+            cheats: self.cheats_of(player),
             eyes: &viewer.eyes,
             ground: viewer.view.ground(),
             minis: &viewer.minis,

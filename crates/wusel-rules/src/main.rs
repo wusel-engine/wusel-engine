@@ -5,6 +5,8 @@
 //! ```text
 //! wusel-rules                    the numbers of this program
 //! wusel-rules --json             the same for other programs
+//! wusel-rules --stamps <oldest>  one per line, for services that are told what a release can play;
+//!                                `oldest`: the oldest protocol it understands
 //! wusel-rules <sources>          of another source tree
 //! wusel-rules <old> <new>        what differs, and because of which files
 //! ```
@@ -12,7 +14,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 use wusel_rules::read::{Part, read};
-use wusel_rules::{NUMBERS, short};
+use wusel_rules::{NUMBERS, short, stamps};
 
 fn title(tag: &str) -> &str {
     match tag {
@@ -38,9 +40,16 @@ fn main() -> ExitCode {
             println!("{{{}}}", all.join(","));
             Ok(())
         }
+        ["--stamps", oldest] => match oldest.parse() {
+            Ok(n) if n > 0 => {
+                stamps(n).iter().for_each(|s| println!("{s}"));
+                Ok(())
+            }
+            _ => Err(format!("{oldest:?} is no protocol")),
+        },
         [folder] => read(Path::new(folder)).map(|all| all.iter().for_each(|p| println!("{} {:016x}", p.tag, p.number()))),
         [old, new] => compare(old, new),
-        _ => Err("usage: wusel-rules [--json | <sources> | <old sources> <new sources>]".into()),
+        _ => Err("usage: wusel-rules [--json | --stamps <oldest> | <sources> | <old sources> <new sources>]".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

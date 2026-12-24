@@ -115,6 +115,9 @@ pub struct Player {
     pub tools_ordered: [u8; TOOLS],
     /// Kinds of buildings a map script has forbidden.
     pub forbidden: Vec<BuildingType>,
+    /// The match says so (its cheats), again after every loading: nothing is forbidden.
+    #[serde(skip)]
+    pub all_buildings: bool,
     pub(crate) pacts: Pacts,
 }
 
@@ -175,10 +178,15 @@ impl Player {
             tools: if is_first { first::TOOLS_DEFAULT } else { TOOLS_DEFAULT },
             tools_ordered: [0; TOOLS],
             forbidden: Vec::new(),
+            all_buildings: false,
             pacts: Vec::new(),
         };
         player.update_distribution();
         player
+    }
+
+    pub fn is_allowed(&self, typ: BuildingType) -> bool {
+        self.all_buildings || !self.forbidden.contains(&typ)
     }
 
     pub fn is_used(&self) -> bool {

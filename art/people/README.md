@@ -18,8 +18,9 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `cart.py` | Trade carts with their donkey |
 | `ship.py` | Warships |
 | `guests.py` | People only The Settlers II has, for the tribes of The Settlers IV: scouts and the officer, the fourth of five ranks |
-| `boats.py` | The carrier in his rowing boat for the same tribes, and he alone, to be drawn over a load |
-| `engines.py` | The machines of their catapults; they stand on the emplacements of `../buildings/cata4.py` |
+| `guests3.py` | The same scouts and officers for the peoples of The Settlers III |
+| `boats.py`, `boats3.py` | The carrier in his rowing boat, and he alone, to be drawn over a load; for the tribes of The Settlers IV and the peoples of The Settlers III |
+| `engines.py`, `engines3.py` | The machines of their catapults; they stand on the emplacements of `../buildings/cata4.py` and `cata3.py` |
 | `paint.py` | Camera, light, materials; makes the renderings as small as the games', splits off the player's colour and the shadow |
 | `people.py` | The program to call for people |
 | `pack.py` | Puts finished figures into the crate and writes its table; `--add` adds moves to figures that are there, `--new` new figures |
@@ -45,6 +46,7 @@ Needs Blender 4.5 (its Python has numpy) and, for `pack.py`, Pillow:
     blender -b --python ship.py -- OUT roman walk,fight,turn,build
     blender -b --python boats.py -- OUT roman,viking walk,over
     blender -b --python engines.py -- OUT roman,viking walk,fight
+    blender -b --python boats3.py -- OUT roman,asian walk,over         and engines3.py: egyptian, amazon
     python3 pack.py OUT                                               `--new OUT` keeps the figures that are there
 
 For the people, animals and wares of Widelands:
@@ -64,6 +66,10 @@ A new figure is one function with the decorator `@figure(name, manner, body, col
 The name says the game, the tribe and the trade; the names of the moves are those of `Move` in the crate (`pack.py`).
 The sheets have a row for each direction (east, south-east, south-west, west, north-west, north-east) and a column for each
 frame; frame 0 of a walk stands.
+
+The officers and scouts of `guests3.py`, cut out of the running game with ten others of their people, judged like the houses (twelve on a
+sheet, three judges, 1 is the best place): each of the four officers 1.0; scouts of the Romans and the Amazons 7.0, the Egyptians 5.3,
+the Asians 3.7. Two judges found the Asian officer more finely drawn than those beside him.
 
 How the trades, animals and wares were judged: ours and the game's own, mixed on a sheet without names, put in order by three judges, by one of
 two questions. "Best to worst by craft" (place 1 is the best, the question used for the houses too), and "most surely added later" (place 1
