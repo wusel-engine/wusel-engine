@@ -107,6 +107,11 @@ impl House {
         }
     }
 
+    /// Every kind that anybody can build, in the order of the menus.
+    pub fn all() -> impl Iterator<Item = House> {
+        MENUS.iter().flat_map(|menu| menu.iter().copied())
+    }
+
     /// Every kind the people can build, by building menu.
     pub fn menu(tab: usize, people: People, guest: Option<Guest>) -> Vec<House> {
         let all = MENUS.get(tab).copied().unwrap_or(&[]);

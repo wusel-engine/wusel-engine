@@ -471,6 +471,17 @@ impl Audio {
         self.play_raw(id, v, 64, false);
     }
 
+    /// Allies show something: a sound of our own.
+    pub fn signal(&mut self, kind: wusel_sound::signal::Kind) {
+        let gain = final_volume(self.settings.fx as i32, 100, 100) as f32 / 127.0 * 0.6;
+        if gain <= 0.0 || !self.sink.active() {
+            return;
+        }
+        let sample = Sample { rate: wusel_sound::signal::RATE, channels: 1, data: wusel_sound::signal::wave(kind) };
+        let id = self.sink.next_id();
+        self.sink.send(Cmd::Play { id, sample: Arc::new(sample), gain, pan: 0.5, looped: false });
+    }
+
     /// GUI sound table entry 0..5.
     pub fn gui_sound(&mut self, index: usize) {
         if let Some(&id) = GUI_SOUNDS.get(index) {

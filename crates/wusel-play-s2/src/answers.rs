@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::Nation;
+use wusel_players::marks::Mark;
 use wusel_s2::State;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::warehouse::{Item, Orders, Warehouse};
@@ -46,6 +47,8 @@ const FRAMES_PER_SECOND: u32 = 1000 / data::FRAME_MS;
 #[derive(Default)]
 pub struct Minis {
     list: RefCell<Vec<Mini>>,
+    /// What allies show.
+    pub marks: Vec<Mark>,
 }
 
 struct Mini {
@@ -84,6 +87,22 @@ impl Minis {
         let image = Arc::new(Image { width, height, origin_x: 0, origin_y: 0, rgba });
         list.push(Mini { layers, changes: eyes.changes, drawn: now, image: image.clone() });
         image
+    }
+
+    /// The same with what allies show now.
+    fn marked(&self, image: Arc<Image>, land: &wusel_view_s2::scene::Land, square: u32) -> Arc<Image> {
+        if self.marks.is_empty() {
+            return image;
+        }
+        let mut image = Image::clone(&image);
+        for m in &self.marks {
+            let at = match square {
+                0 => minimap::pixel(land, m.at).map(|v| v as f32),
+                side => [(m.at.0, land.width), (m.at.1, land.height)].map(|(v, all)| (u32::from(v) * side / u32::from(all.max(1))) as f32),
+            };
+            m.draw(&mut image.rgba, (image.width, image.height), at, land.edges == Edges::Joined, 1.0);
+        }
+        Arc::new(image)
     }
 }
 
@@ -680,7 +699,7 @@ impl Game for Answers<'_> {
     fn outline(&self, layers: ui::Layers) -> ui::Outline {
         let land = &self.eyes.scene.land;
         ui::Outline {
-            image: self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers),
+            image: self.minis.marked(self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers), land, layers.square as u32),
             width: land.width,
             height: land.height,
             center: self.center,

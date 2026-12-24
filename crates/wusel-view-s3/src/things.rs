@@ -472,6 +472,14 @@ impl Collector<'_> {
                 }
             }
         }
+        for &(x, y, radius) in &marks.work_areas {
+            let owner = scene.land.owner(x as i32, y as i32);
+            for (x, y) in grid::ring(x as i32, y as i32, radius) {
+                if scene.land.owner(x, y) == owner {
+                    mark(x, y, Layer::Standing, MarkInfo::WorkArea(1.0));
+                }
+            }
+        }
         for &(x, y, digging) in &marks.construction {
             mark(x as i32, y as i32, Layer::Top, MarkInfo::Construction(digging));
         }

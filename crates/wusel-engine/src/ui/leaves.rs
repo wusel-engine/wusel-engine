@@ -137,14 +137,14 @@ impl Ui {
     }
 
     /// The wheel over a page: over the chart of the statistics it makes the curves higher or
-    /// lower as their two buttons do, over the players it turns to the others. False if it does
-    /// nothing there (then it is for the map).
-    pub fn wheel(&mut self, (x, y): (f32, f32), up: bool) -> bool {
+    /// lower as their two buttons do, over the players it turns to the others, `steps` times.
+    /// False if it does nothing there (then it is for the map).
+    pub fn wheel(&mut self, (x, y): (f32, f32), up: bool, steps: u32) -> bool {
         for page in [28, 75, 76] {
             let Some(c) = self.container(page).filter(|_| self.is_open(page)) else { continue };
             let chart = c.controls.iter().find(|k| k.kind == 9);
             if chart.is_some_and(|k| inside(c, [k.x, k.y, k.width, k.height], (x, y))) {
-                self.zoom_statistics(up);
+                (0..steps).for_each(|_| self.zoom_statistics(up));
                 return true;
             }
         }
@@ -155,7 +155,7 @@ impl Ui {
         if !inside(c, [0, rows, c.width, c.height.saturating_sub(rows)], (x, y)) {
             return false;
         }
-        self.turn_leaf(!up);
+        (0..steps).for_each(|_| _ = self.turn_leaf(!up));
         true
     }
 }
@@ -205,7 +205,7 @@ mod tests {
                     let (x, y) = at(&ui, NEXT);
                     if n <= ROWS {
                         assert!(ui.control_at(x, y).is_none_or(|(_, k)| way(k.id).is_none()));
-                        assert!(!ui.wheel((x, y), false) && !ui.turn_leaf(true));
+                        assert!(!ui.wheel((x, y), false, 1) && !ui.turn_leaf(true));
                         continue;
                     }
                     for k in &ui.container(line.page).unwrap().controls {
@@ -228,9 +228,10 @@ mod tests {
                     ui.mouse_up(x, y);
                     assert_eq!(ui.leaf(line.page, n, rows), seen[seen.len() - 2]);
                     while ui.sel.leaf > 0 {
-                        assert!(ui.wheel((x, y), true));
+                        assert!(ui.wheel((x, y), true, 1));
                     }
-                    assert!(ui.wheel((x, y), false) && ui.sel.leaf == 1);
+                    assert!(ui.wheel((x, y), false, 0) && ui.sel.leaf == 0);
+                    assert!(ui.wheel((x, y), false, 1) && ui.sel.leaf == 1);
                 }
             }
         }

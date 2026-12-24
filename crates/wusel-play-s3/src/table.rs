@@ -2,6 +2,8 @@
 
 //! The table: everybody at this screen, playing one match.
 
+mod signals;
+
 use crate::answers::ClientInfo;
 use crate::census::Tally;
 use crate::eyes::{Frame, Now, Stranger, TICK};
@@ -873,7 +875,7 @@ impl Table {
             Action::SelectWounded => place.me.selection.choose_wounded(state),
             Action::SetGroup(n) => place.me.selection.set_group(n),
             Action::SelectGroup { number, center } => place.choose_group(a, number, center),
-            Action::NextBuilding(id) => next_building(state, place, id),
+            Action::NextBuilding(id) => place.next_building(state, orders::building_id(id), false),
             Action::Scroll { dx, dy } => place.me.eye.scroll([dx as f32, dy as f32]),
             Action::GoTo(spot) => {
                 // Holding the button on the small map is one jump, not many.
@@ -975,6 +977,7 @@ impl Table {
                 if site.is_none() {
                     return self.refuse(i, Word::NoRoomHere.get(language));
                 }
+                self.places[i].placed = Some(*house);
                 site
             }
             (PlaceDock { building, .. }, _) => {
@@ -1236,6 +1239,13 @@ impl Table {
         let over = !place.touch && x >= place.ui.panel_width() as i32;
         let pointed = place.point(&self.shared, Spot::View { x, y }).filter(|_| over);
         let radius = |people, kind| state.numbers().house_of(people, kind).radius as f32;
+        if place.areas {
+            // (of the kind that is selected, if there is one)
+            let only = place.me.selection.building().and_then(|id| state.buildings.get(id)).map(|b| b.kind);
+            let shown = state.buildings.iter().filter(|b| b.player == player && !b.kind.is_military() && only.is_none_or(|k| k == b.kind));
+            let areas = shown.map(|b| (names::point(b.work_center), radius(b.people, b.kind)));
+            marks.work_areas = areas.filter(|a| a.1 > 0.0).map(|(p, r)| (p.x, p.y, r)).collect();
+        }
         match place.ui.mode() {
             Some(Aim::Build(house)) => {
                 let people = state.players[player as usize].people;
@@ -1344,17 +1354,6 @@ impl Table {
 const TALLY: &str = "made ";
 
 /// The next building of the same kind, in the order they were built.
-fn next_building(state: &State, place: &mut Place, id: u64) {
-    let Some(b) = state.buildings.get(orders::building_id(id)) else { return };
-    let same = || state.buildings.iter().filter(|o| o.player == b.player && o.kind == b.kind);
-    let next = same().filter(|o| o.id > b.id).min_by_key(|o| o.id).or_else(|| same().min_by_key(|o| o.id));
-    if let Some(next) = next {
-        place.me.selection.choose_building(next.id);
-        let at = names::point(next.pos);
-        place.me.eye.jump((at.x, at.y));
-    }
-}
-
 fn pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,

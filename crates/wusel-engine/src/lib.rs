@@ -35,6 +35,9 @@ pub mod memory;
 pub mod online;
 pub mod platform;
 pub mod input;
+mod hands;
+mod signals;
+pub mod keys;
 pub mod netui;
 pub mod notice;
 pub mod options;
@@ -65,7 +68,7 @@ use anyhow::{Context, Result};
 use gpu::Gpu;
 use wusel_formats::install;
 use wusel_game::game::Command;
-use scene::hand::{Mods, Pressed};
+use scene::hand::Mods;
 use scene::Scene;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -881,6 +884,12 @@ pub struct Running {
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
+    /// Buttons, and keys in their place, that are down in the match.
+    pub(crate) begun: Vec<hands::Begun>,
+    /// What the player has bound to what.
+    pub(crate) known: hands::Known,
+    /// The part of a wheel's step that is left over.
+    pub(crate) turned: f32,
     /// In-game cursors.
     pub cursors: cursor::Cursors,
     /// Shown instead of the menu when the game data is missing.
@@ -922,6 +931,8 @@ pub struct Running {
 struct App {
     /// The event being handled came from a controller (pad.rs).
     from_pad: bool,
+    /// What the controller holds besides its button.
+    pad_mods: scene::hand::Mods,
     /// The event is being handled for one view of a split screen.
     in_view: bool,
     /// What comes in are the mouse events that a finger was made into.
@@ -1078,6 +1089,9 @@ impl App {
             shift: false,
             ctrl: false,
             alt: false,
+            begun: Vec::new(),
+            known: Default::default(),
+            turned: 0.0,
             cursors: cursor::Cursors::load(el),
             notice,
             touch,
@@ -1253,7 +1267,12 @@ impl App {
         }
         let k = if r.scene.is_some() { r.scale as f64 } else { 1.0 };
         r.pad.set_pos(r.cursor.0 * k, r.cursor.1 * k);
-        let actions = r.pad.poll((r.config.width, r.config.height));
+        if r.scene.is_some() {
+            hands::keys(r);
+        }
+        let known = std::mem::take(&mut r.known);
+        let actions = r.pad.poll((r.config.width, r.config.height), known.keys().filter(|_| r.scene.is_some()));
+        r.known = known;
         // controllers switched off: their input is read and dropped
         if actions.is_empty() || !settings::get().controller {
             return;
@@ -1296,6 +1315,14 @@ impl App {
                     self.window_event(el, id, ev);
                     self.from_pad = false;
                 }
+                pad::Action::Hand(button, down, mods) => {
+                    self.pad_mods = mods;
+                    self.from_pad = true;
+                    self.window_event(el, id, pad::button_event(button, down));
+                    self.from_pad = false;
+                    self.pad_mods = Default::default();
+                }
+                pad::Action::Do(action) => hands::act(r, el, action),
                 pad::Action::Pan(dx, dy) => {
                     if let Some(sc) = r.scene.as_mut() {
                         let k = r.scale;
@@ -1339,7 +1366,10 @@ impl App {
         let Some(r) = self.run.as_mut() else { return };
         let sizes: Vec<(u32, u32)> = r.layout().views.iter().map(|q| (q[2], q[3])).collect();
         let others = r.beside.as_ref().map_or(0, |b| b.play.seats.len());
-        let actions = r.pad.poll_split(&sizes, others);
+        hands::keys(r);
+        let known = std::mem::take(&mut r.known);
+        let actions = known.keys().map_or_else(Vec::new, |keys| r.pad.poll_split(&sizes, others, keys));
+        r.known = known;
         // a table reads its people's controllers itself, once it knows them
         for (seat, device) in r.pad.take_handed_out() {
             if let Some(b) = &mut r.beside {
@@ -1361,6 +1391,18 @@ impl App {
                     self.view_event(el, slot, ev, true);
                     self.from_pad = false;
                 }
+                pad::Action::Hand(button, down, mods) => {
+                    self.pad_mods = mods;
+                    self.from_pad = true;
+                    self.view_event(el, slot, pad::button_event(button, down), true);
+                    self.from_pad = false;
+                    self.pad_mods = Default::default();
+                }
+                pad::Action::Do(action) => self.as_view(el, slot, |app, el| {
+                    if let Some(r) = app.run.as_mut() {
+                        hands::act(r, el, action);
+                    }
+                }),
                 pad::Action::Pan(dx, dy) => {
                     let k = sizes.get(slot).map_or(1.0, |s| upscale::factor(s.1));
                     let cam = if slot == 0 {
@@ -1376,7 +1418,8 @@ impl App {
                 pad::Action::Escape => {
                     game_escape(r, el);
                 }
-                pad::Action::ToggleFullscreen => toggle_fullscreen(r),
+                pad::Action::ToggleFullscreen if options::on("fullscreen_key") => toggle_fullscreen(r),
+                pad::Action::ToggleFullscreen => {}
                 pad::Action::Button(..) | pad::Action::Nav(_) | pad::Action::NavX(_) => {}
             }
             if let Some(r) = self.run.as_mut() {
@@ -1393,7 +1436,6 @@ impl App {
     fn view_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent, local: bool) {
         let Some(r) = self.run.as_mut() else { return };
         let id = r.window.id();
-        let (fw, fh) = (r.config.width, r.config.height);
         let Some(rect) = r.layout().views.get(i).copied() else { return };
         let event = match event {
             WindowEvent::CursorMoved { device_id, position } if !local => WindowEvent::CursorMoved {
@@ -1402,8 +1444,16 @@ impl App {
             },
             e => e,
         };
+        self.as_view(el, i, |app, el| app.window_event(el, id, event));
+    }
+
+    /// Do something while view `i` has the window's place.
+    fn as_view(&mut self, el: &ActiveEventLoop, i: usize, what: impl FnOnce(&mut App, &ActiveEventLoop)) {
+        let Some(r) = self.run.as_mut() else { return };
+        let (fw, fh) = (r.config.width, r.config.height);
+        let Some(rect) = r.layout().views.get(i).copied() else { return };
         let swap = |r: &mut Running, v: usize| {
-            let Running { scene, views, drag, cursor, press, right, building, .. } = r;
+            let Running { scene, views, drag, cursor, press, right, building, begun, .. } = r;
             let (Some(sc), Some(view)) = (scene.as_mut(), views.get_mut(v)) else { return };
             std::mem::swap(sc, &mut view.scene);
             // the game's session stays in the active scene
@@ -1414,6 +1464,7 @@ impl App {
             std::mem::swap(press, &mut inp.press);
             std::mem::swap(right, &mut inp.right);
             std::mem::swap(building, &mut inp.building);
+            std::mem::swap(begun, &mut inp.begun);
         };
         if i > 0 {
             swap(r, i - 1);
@@ -1423,7 +1474,7 @@ impl App {
         r.config.height = rect[3];
         r.scale = upscale::factor(rect[3]);
         self.in_view = true;
-        self.window_event(el, id, event);
+        what(self, el);
         self.in_view = false;
         let Some(r) = self.run.as_mut() else { return };
         r.config.width = fw;
@@ -1904,144 +1955,19 @@ impl ApplicationHandler for App {
                     r.window.request_redraw();
                     return;
                 }
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    if code == KeyCode::Space && !event.repeat {
-                        // tutorial helper: SPACE event
-                        sc.tutorial_event(7, &[]);
-                    }
-                    // single-player game speed (`game_speed` option)
-                    let faster = match (code, event.text.as_deref()) {
-                        (KeyCode::NumpadAdd, _) | (_, Some("+")) => Some(true),
-                        (KeyCode::NumpadSubtract, _) | (_, Some("-")) => Some(false),
-                        _ => None,
-                    };
-                    let taken = faster.is_some_and(|f| sc.change_speed(f));
-                    let scrolls = options::on("wasd_scroll")
-                        && matches!(code, KeyCode::KeyW | KeyCode::KeyA | KeyCode::KeyS | KeyCode::KeyD);
-                    if !taken && !scrolls {
-                        match sc.key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
-                            Pressed::Nothing => {}
-                            Pressed::Done => {
-                                r.window.request_redraw();
-                                return;
-                            }
-                            Pressed::Event(ev) => {
-                                ui_event(r, Some(ev));
-                                r.window.request_redraw();
-                                return;
-                            }
-                        }
-                    }
-                }
-                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
-                    if game_escape(r, el) {
-                        r.window.request_redraw();
-                    }
-                    return;
-                }
-                let cam = &mut r.scene.as_mut().unwrap().camera;
-                let step = 200.0 / cam.zoom;
-                match event.physical_key {
-                    PhysicalKey::Code(KeyCode::F11) if options::on("fullscreen_key") => toggle_fullscreen(r),
-                    PhysicalKey::Code(KeyCode::F1) if !event.repeat => {
-                        _ = install::find().is_some_and(|dir| outside::manual(&dir));
-                    }
-                    PhysicalKey::Code(KeyCode::F5) => quick_save(r),
-                    PhysicalKey::Code(KeyCode::KeyS) if r.ctrl => quick_save(r),
-                    PhysicalKey::Code(KeyCode::F9) => {
-                        load_into(r, &savegame::latest("quicksave"));
-                        return;
-                    }
-                    PhysicalKey::Code(KeyCode::KeyB) if options::on("debug_build_key") => {
-                        let next = r.building.map_or(0, |i| (i + 1) % DEBUG_BUILDINGS.len());
-                        r.building = Some(next);
-                        r.window.set_title(&format!(
-                            "Wusel Engine — build: {} (click to place, Esc to cancel)",
-                            DEBUG_BUILDINGS[next]
-                        ));
-                    }
-                    PhysicalKey::Code(KeyCode::ArrowLeft) => cam.center[0] -= step,
-                    PhysicalKey::Code(KeyCode::ArrowRight) => cam.center[0] += step,
-                    PhysicalKey::Code(KeyCode::ArrowUp) => cam.center[1] -= step,
-                    PhysicalKey::Code(KeyCode::ArrowDown) => cam.center[1] += step,
-                    PhysicalKey::Code(key) if options::on("wasd_scroll") => match key {
-                        KeyCode::KeyA => cam.center[0] -= step,
-                        KeyCode::KeyD => cam.center[0] += step,
-                        KeyCode::KeyW => cam.center[1] -= step,
-                        KeyCode::KeyS => cam.center[1] += step,
-                        _ => {}
-                    },
-                    _ => {}
-                }
-                r.window.request_redraw();
+                hands::key_down(r, el, &event);
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => {
-                let (w, h) = r.view_size();
-                let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
-                if r.scene.as_mut().unwrap().replay_click(cx, cy) {
-                    r.window.request_redraw();
-                } else if r.scene.as_mut().unwrap().minimap_click(cx, cy) {
-                    // camera moved
-                } else if r.scene.as_mut().unwrap().ui.covers(cx, cy) {
-                    let ev = r.scene.as_mut().unwrap().ui.click(cx, cy);
-                    if ui_event(r, ev) {
-                        return;
-                    }
-                } else {
-                    // on the map: act on release (click or selection box)
-                    let _ = (w, h);
-                    r.press = Some(r.cursor);
-                }
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Left,
-                ..
-            } => {
-                let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
-                let (w, h) = r.view_size();
-                if r.press.take().is_some() {
-                    let held = Mods::new(r.shift, r.ctrl, r.alt);
-                    let sc = r.scene.as_mut().unwrap();
-                    match sc.mil.drag_box.take() {
-                        Some(b) => drop(sc.select_units_in(b, (w, h), held.ctrl)),
-                        None => sc.click(cx, cy, (w, h), held, r.building.map(|i| debug_building(sc, i))),
-                    }
-                } else {
-                    let ev = r.scene.as_mut().unwrap().ui.mouse_up(cx, cy);
-                    ui_event(r, ev);
-                }
+            WindowEvent::KeyboardInput { event, .. } => hands::key_up(r, el, &event),
+            WindowEvent::Focused(false) => hands::let_go(r),
+            WindowEvent::MouseInput { state, button, .. } => {
+                // (a finger and a controller say themselves what they mean)
+                let fixed = (self.from_pad || self.of_finger).then_some(self.pad_mods);
+                hands::mouse(r, el, state, button, fixed);
             }
             WindowEvent::ModifiersChanged(m) => {
                 r.shift = m.state().shift_key();
                 r.ctrl = m.state().control_key();
                 r.alt = m.state().alt_key();
-            }
-            WindowEvent::MouseInput {
-                state,
-                button: button @ (MouseButton::Right | MouseButton::Middle),
-                ..
-            } => {
-                let pressed = state == ElementState::Pressed;
-                r.drag = pressed.then_some(r.cursor);
-                if button == MouseButton::Right {
-                    if pressed {
-                        r.right = Some(r.cursor);
-                    } else if let Some((x, y)) = r.right.take() {
-                        // a click, not a drag
-                        let moved = (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs();
-                        if moved < 6.0 && r.building.take().is_none() {
-                            let size = r.view_size();
-                            let held = Mods::new(r.shift, r.ctrl, r.alt);
-                            r.scene.as_mut().unwrap().right_click(r.cursor.0 as f32, r.cursor.1 as f32, size, held);
-                            r.window.request_redraw();
-                        }
-                    }
-                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some((x, y)) = r.drag {
@@ -2067,32 +1993,7 @@ impl ApplicationHandler for App {
                     .ui
                     .mouse_move(position.x as f32, position.y as f32);
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let d = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
-                };
-                // (some pages of the interface have a use for the wheel)
-                let at = (r.cursor.0 as f32, r.cursor.1 as f32);
-                if d != 0.0 && r.drag.is_none() && r.scene.as_mut().unwrap().ui.wheel(at, d > 0.0) {
-                    r.window.request_redraw();
-                    return;
-                }
-                // zooming while dragging the map (a two-finger pinch on a
-                // touch screen): the point under the cursor stays put, so the
-                // fingers keep holding the same spots of the map
-                let (w, h) = r.view_size();
-                let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
-                let anchored = r.drag.is_some();
-                let cam = &mut r.scene.as_mut().unwrap().camera;
-                let z0 = cam.zoom;
-                cam.zoom = (z0 * 1.15f32.powf(d)).clamp(0.05, 8.0);
-                if anchored {
-                    cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
-                    cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
-                }
-                r.window.request_redraw();
-            }
+            WindowEvent::MouseWheel { delta, .. } => hands::wheel(r, el, delta, self.from_pad || self.of_finger),
             WindowEvent::RedrawRequested => {
                 home::over::look(r);
                 let Some(frame) = next_frame(r) else { return };
@@ -3072,6 +2973,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
     };
     let mut app = App {
         from_pad: false,
+        pad_mods: Default::default(),
         in_view: false,
         of_finger: false,
         session,
@@ -3132,15 +3034,17 @@ fn update_cursor(r: &mut Running) {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
     }
+    let raw = keys::held(r.shift, r.ctrl, r.alt);
+    let held = if r.scene.is_some() { hands::keys(r).would_mean(keys::Hand::Order, raw) } else { Mods::default() };
     let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
         let scrolling = r.drag.is_some()
             && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
         cursor::choose(
             sc,
             cursor::Input {
-                shift: r.shift,
-                ctrl: r.ctrl,
-                alt: r.alt,
+                shift: held.shift,
+                ctrl: held.ctrl,
+                alt: held.alt,
                 scrolling,
             },
         )
