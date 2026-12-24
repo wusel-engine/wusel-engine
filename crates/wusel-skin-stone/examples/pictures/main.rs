@@ -124,14 +124,18 @@ fn main() -> Result<(), Box<dyn Error>> {
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
                 }
-                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
+                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k))).chain(KINDS.iter().map(|k| ("empty", *k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
                     // that one opens only from within another page
                     if page == "mind" || !wanted(&name) {
                         continue;
                     }
-                    let mut content = if world == "menu" { sample::full() } else { sample::room_world() };
+                    let mut content = match world {
+                        "menu" => sample::full(),
+                        "empty" => sample::empty(),
+                        _ => sample::room_world(),
+                    };
                     if let Some((here, houses)) = std::env::var("PARTY").ok().and_then(|p| p.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
                         let party = sample::party(here, houses, |n| sample::PEOPLE[n % sample::PEOPLE.len()].into());
                         (content.people, content.setup, content.lobby, content.machine, content.can.people) = (party.people, party.setup, party.lobby, party.machine, 12);
