@@ -14,11 +14,12 @@ use crate::second::map::{Known, MapLook};
 use crate::second::own::OwnLook;
 use std::collections::HashMap;
 use std::sync::Arc;
+use wusel_drawings::folk;
 use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::{Good, Job, Nation};
 use wusel_formats_s2::terrain::Landscape;
-use wusel_formats_wl::model::{BuildingId, Data, ImmovableId, Item, ShipId, WareId};
-use wusel_formats_wl::program::{ImmovableAction, WorkerAction};
+use wusel_formats_wl::model::{BuildingId, Data, ImmovableId, Item, ShipId, WareId, Worker};
+use wusel_formats_wl::program::{ImmovableAction, Program, WorkerAction};
 use wusel_gpu::Camera;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_s2::look::{self, *};
@@ -359,8 +360,12 @@ impl Stage {
             self.push(p, 0, What::Nature(NatureInfo::Decoration(picture), None), Foreign::default());
         }
         if sees {
-            for id in &state.ground[p].bobs {
-                self.somebody(state, eyes, *id, now);
+            // (whoever lets an animal go stands before it)
+            let animal = |id: &Id| state.as_bob(*id).is_some_and(|b| matches!(b.job, bob::Job::Critter(_)));
+            for animals in [true, false] {
+                for id in state.ground[p].bobs.iter().filter(|id| animal(id) == animals) {
+                    self.somebody(state, eyes, *id, now);
+                }
             }
         }
         if let (true, Some(player)) = (eyes.show.places, eyes.player)
@@ -614,15 +619,7 @@ impl Stage {
     fn at_work(&self, state: &State, b: &Bob, now: u32) -> Option<(Work, Progress)> {
         let bob::Job::Worker(w) = &b.job else { return None };
         let Who::Worker(job) = self.tables.workers[w.kind.index()] else { return None };
-        if b.walking.is_some() {
-            return None;
-        }
-        let (program, line) = b.tasks.iter().rev().find_map(|t| match t {
-            Task::Program { program, line, .. } => Some((usize::from(*program), usize::from(*line))),
-            _ => None,
-        })?;
-        let data = &state.data.workers[w.kind.index()];
-        let program = data.programs.get(program)?;
+        let (data, program, line) = program_of(state, b)?;
         let step = |n: usize| match program.actions.get(n)? {
             WorkerAction::Animate { animation, duration } => {
                 let name = &data.object.animations.get(usize::from(*animation))?.name;
@@ -630,8 +627,6 @@ impl Stage {
             }
             _ => None,
         };
-        // (the line is already the next one)
-        let line = line.checked_sub(1)?;
         let (animation, _, work) = step(line).filter(|s| s.0 == b.animation)?;
         let sounds = |n: usize| matches!(program.actions.get(n), Some(WorkerAction::PlaySound(_)));
         let same = |n: &usize| sounds(*n) || step(*n).is_some_and(|s| s.2 == work);
@@ -763,6 +758,11 @@ impl Stage {
         if b.walking.is_some() {
             return;
         }
+        if let Some(Clothes::Trade { trade, .. }) = info.clothes
+            && let Some(busy) = busy(state, b, trade, now)
+        {
+            info.clothes = Some(busy);
+        }
         if let Some((work, progress)) = self.at_work(state, b, now) {
             info.pose = Pose::Work(work, paced(work, progress));
             if let Work::Fish { .. } = work {
@@ -803,6 +803,36 @@ impl Stage {
         };
         info.pose = Pose::Fight { left, act, progress: Progress::new(now.saturating_sub(b.since).min(999), 1000) };
     }
+}
+
+/// What a worker who stands still does, and the line of his program that he is at.
+fn program_of<'a>(state: &'a State, b: &Bob) -> Option<(&'a Worker, &'a Program<WorkerAction>, usize)> {
+    let bob::Job::Worker(w) = &b.job else { return None };
+    if b.walking.is_some() {
+        return None;
+    }
+    let (program, line) = b.tasks.iter().rev().find_map(|t| match t {
+        Task::Program { program, line, .. } => Some((usize::from(*program), usize::from(*line))),
+        _ => None,
+    })?;
+    let data = state.data.workers.get(w.kind.index())?;
+    // (the line is already the next one)
+    Some((data, data.programs.get(program)?, line.checked_sub(1)?))
+}
+
+/// Our drawing of what somebody of this trade does just now, if there is one.
+fn busy(state: &State, b: &Bob, trade: folk::Trade, now: u32) -> Option<Clothes> {
+    let (data, program, line) = program_of(state, b)?;
+    let Some(WorkerAction::Animate { animation, .. }) = program.actions.get(line) else { return None };
+    let shown = data.object.animations.get(usize::from(*animation)).filter(|_| *animation == b.animation)?;
+    let work = trade.work(&shown.name, &program.name)?;
+    let number = folk::Work::all().iter().position(|w| std::ptr::eq(w, work))?;
+    let step = now.saturating_sub(b.since) / work.step_ms.max(1) % work.pictures.len().max(1) as u32;
+    // Fish and stakes belong into the water, which is drawn on the left.
+    let wet = |d: &Dir| state.ground.swimmable(state.ground.next(b.at, *d));
+    let mirrored = (matches!(trade, folk::Trade::FishBreeder | folk::Trade::Diker) || work.program == "breed_fish")
+        && [Dir::W, Dir::E, Dir::SW, Dir::SE, Dir::NW, Dir::NE].iter().position(wet).is_some_and(|n| n % 2 == 1);
+    Some(Clothes::Busy { work: u8::try_from(number).ok()?, step: u8::try_from(step).ok()?, mirrored })
 }
 
 /// Settlers II's own pace: what takes longer in Widelands is done again and again, only the
