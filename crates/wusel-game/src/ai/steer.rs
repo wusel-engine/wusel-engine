@@ -93,6 +93,8 @@ const JAM: u32 = 14 * 8;
 /// time: many of them would share the little there is, and none gets ready.
 pub(super) const SCARCE: u32 = 12;
 const SCARCE_SITES: usize = 5;
+/// So little of a good is nothing: what is counted may lie where nobody gets it.
+const NOTHING: u32 = 3;
 /// What has to stand before anything else is worth its material.
 /// (Stones first: without them nothing can be built that brings new ones. The residence,
 /// because its people carry everything.)
@@ -388,14 +390,18 @@ impl EcoAi {
         self.wanted = Some((btype, self.request(Goal::Near { btype, at })));
     }
 
-    /// New land and the building it wants most get their material first, as a
-    /// person would order it; before that whatever everything else depends on.
-    /// Never a site that stands still: all others would wait for it.
+    /// When boards or stones are short, new land and the building it wants most get theirs
+    /// first, as a person would order it; before that whatever everything else depends on.
+    ///
+    /// As long as a site that comes first has not used up its material nobody else gets any: so
+    /// it is never one that stands still, is still being levelled or has got all it needs, and
+    /// there is none if there is enough for everybody.
     fn hurry(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
         self.look_at_hurried(g, player, pa);
         let sites = || pa.census.buildings.iter().filter(|x| !x.built);
         let stuck = |id: &Id| self.hurried.iter().any(|h| h.id == *id && h.since + STUCK < g.tick);
-        let working = |id: &Id| g.entities.building(*id).is_some_and(|x| x.site.is_some() && x.working) && !stuck(id);
+        let orders = |s: &Site| (s.stage >= 3 || s.digger_came) && Self::lacks(g, s, 0).max(Self::lacks(g, s, 1)) > 0;
+        let working = |id: &Id| g.entities.building(*id).is_some_and(|x| x.working && x.site.as_ref().is_some_and(orders)) && !stuck(id);
         let furthest = |t: u16| sites().filter(|x| x.btype == t && working(&x.id)).max_by_key(|x| (x.progress, std::cmp::Reverse(x.uid))).map(|x| x.id);
         let missing = FOUNDATION.iter().filter(|f| pa.census.built(f.0) < f.1);
         let source = Self::source_site(pa);
@@ -404,7 +410,9 @@ impl EcoAi {
             0 => g.tick,
             since => since,
         };
-        let first: Vec<Id> = if self.alert != 0 {
+        let first: Vec<Id> = if !is_scarce(pa) {
+            Vec::new()
+        } else if self.alert != 0 {
             furthest(self.alert).into_iter().collect()
         } else if let Some(t) = source {
             furthest(t).into_iter().collect()
@@ -429,6 +437,12 @@ impl EcoAi {
         }
     }
 
+    /// Boards (0), stones (1) or gold (2) that a site still needs and that nobody brings yet.
+    fn lacks(g: &Game, s: &Site, k: usize) -> u8 {
+        let (there, coming) = g.entities.pile(s.piles[k]).map_or((0, 0), |p| (p.amount, p.coming));
+        s.cost[k].saturating_sub(s.consumed[k].saturating_add(there).saturating_add(coming))
+    }
+
     /// Somebody who has learnt what a building needs, and has no work.
     pub(super) fn has_jobless(g: &Game, player: u8, btype: u16) -> bool {
         let who = info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
@@ -439,13 +453,13 @@ impl EcoAi {
     /// them: its type.
     fn source_site(pa: &PlayerAi) -> Option<u16> {
         let site = |t: &u16| pa.census.buildings.iter().any(|x| !x.built && x.btype == *t);
-        if pa.census.stock(good::STONE) == 0 && site(&b::STONECUTTER) {
+        if pa.census.stock(good::STONE) < NOTHING && site(&b::STONECUTTER) {
             return Some(b::STONECUTTER);
         }
         let wood = [b::SAWMILL, b::WOODCUTTER, b::FORESTER];
         let missing = || FOUNDATION.iter().filter(|f| wood.contains(&f.0) && pa.census.built(f.0) < f.1).map(|f| f.0);
         let next = if missing().next().is_some() { missing().find(site) } else { [b::FORESTER, b::WOODCUTTER].into_iter().find(site) };
-        next.filter(|_| pa.census.stock(good::BOARD) == 0 && pa.census.stock(good::LOG) == 0)
+        next.filter(|_| pa.census.stock(good::BOARD) < NOTHING && pa.census.stock(good::LOG) < NOTHING)
     }
 
     /// It brings what all the other sites wait for: their number does not matter.
@@ -489,7 +503,7 @@ impl EcoAi {
             let goods = [good::BOARD, good::STONE];
             let lacks = |k: usize| {
                 let (there, coming) = pile(s, k);
-                s.cost[k] > s.consumed[k].saturating_add(there) && coming == 0 && pa.census.stock(goods[k]) == 0
+                s.cost[k] > s.consumed[k].saturating_add(there) && coming == 0 && pa.census.stock(goods[k]) < NOTHING
             };
             (0..2).find(|&k| lacks(k)).map(|k| (x.id, k))
         });
@@ -519,7 +533,7 @@ impl EcoAi {
             let used = s.consumed.iter().map(|&c| u32::from(c)).sum();
             // waiting for something that nobody has is no reason
             let goods = [good::BOARD, good::STONE, good::GOLDBAR];
-            let waits = (0..3).any(|k| s.cost[k] > s.consumed[k].saturating_add(there(k)) && pa.census.stock(goods[k]) == 0);
+            let waits = (0..3).any(|k| s.cost[k] > s.consumed[k].saturating_add(there(k)) && pa.census.stock(goods[k]) < NOTHING);
             ((s.level_left, s.work_done, used, piles), waits)
         };
         self.hurried.retain_mut(|h| {
