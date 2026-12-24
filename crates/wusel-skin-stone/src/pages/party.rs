@@ -261,7 +261,7 @@ fn moved(parts: Vec<(Node, Box4)>, x: f32, y: f32) -> Vec<(Node, Box4)> {
 /// A cloth without a colour: there is room for one more.
 fn linen(says: &str, lines: u16, (w, high): (f32, f32)) -> Vec<(Node, Box4)> {
     let mut words = vec![label(says).lines(lines).centered()];
-    if high >= 88.0 {
+    if high >= 50.0 + 34.0 * lines as f32 + if lines > 1 { 8.0 } else { 0.0 } {
         words.insert(0, Mark::Own("people").node(28.0));
     }
     let words = column(words).gap(0.0).align(Align::Center, Align::Center).pad(8.0, 2.0);

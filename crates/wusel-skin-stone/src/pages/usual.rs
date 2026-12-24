@@ -83,7 +83,8 @@ pub(super) fn opens(p: &Part) -> Node {
 /// to do with the rest.
 pub(super) fn in_a_row(buttons: Vec<Node>) -> Node {
     let w: f32 = buttons.iter().map(|n| if let Len::Units(w) = n.w { w + 8.0 } else { 0.0 }).sum();
-    row(buttons).gap(8.0).width(Len::Units(w - 8.0)).least(w - 8.0, 0.0)
+    // (three more: each of them is rounded to whole pixels)
+    row(buttons).gap(8.0).width(Len::Units(w - 5.0)).least(w - 5.0, 0.0)
 }
 
 /// One button for all of them.
@@ -186,7 +187,7 @@ impl Build<'_> {
         // rather too much than a name that is cut
         let x = (x - 10.0).max(40.0);
         let name = if self.lines_of(&i.name, size, x) > 1 { 2.46 } else { 1.18 } * size;
-        let note = if i.note.is_empty() { 0.0 } else { self.lines_of(&i.note, 27.0, x).min(3) as f32 * 34.0 };
+        let note = if i.note.is_empty() { 0.0 } else { self.lines_of(&i.note, 27.0, x).min(4) as f32 * 34.0 };
         (pads + name + note).max(BLOCK).max(self.finger)
     }
 
@@ -503,20 +504,48 @@ impl Build<'_> {
         self.whole(top, kids, Vec::new(), 0.0)
     }
 
-    /// A page that only says something.
+    /// A page that only says something: the words get the height that the rest
+    /// leaves; what they need first goes behind one button.
     fn words(&self, mut rest: Rest) -> Node {
+        const GAP: f32 = 10.0;
         let act = rest.slot("act");
         let tale = rest.slot("story");
         let tabs = rest.take(is_tabs);
+        let bar = rest.slot("bar");
+        let wide = self.inner().min(1180.0);
+        let high = BLOCK.max(self.finger) + GAP;
+        let mut left = self.body_h(0.0) - tabs.len() as f32 * high;
+        if let Some(Part { body: Body::Items(l), .. }) = bar {
+            left -= l.items.len() as f32 * (if self.tiny() { 76.0 } else { 118.0 } + GAP);
+        }
+        if let Some(Part { body: Body::Items(l), .. }) = act {
+            let all: f32 = l.items.iter().map(|i| self.stands_w(i) + GAP).sum();
+            let one = l.items.iter().map(|i| self.button_h(i, self.stands_w(i))).fold(0.0, f32::max);
+            left -= (all / wide).ceil() * (one + GAP);
+        }
         let mut kids: Vec<Node> = Vec::new();
         for p in tabs {
             if let Body::Pick(k) = &p.body {
                 kids.push(pick(k));
             }
         }
-        let bar = rest.slot("bar");
+        // whatever fits below the words, the rest in the lintel
+        let mut below: Vec<Node> = Vec::new();
+        let mut dropped: Vec<&Part> = Vec::new();
+        for p in rest.0 {
+            let (n, h) = match &p.body {
+                Body::Items(l) => (self.buttons(l, 220.0), self.buttons_h(l, wide) + GAP),
+                _ => (opens(p), high),
+            };
+            if tale.is_none() || left - h > 270.0 {
+                left -= h;
+                below.push(n);
+            } else {
+                dropped.push(p);
+            }
+        }
         if let Some(Part { body: Body::Story { title, text, pic }, .. }) = tale {
-            kids.push(self.speech(title, text, *pic));
+            kids.push(self.speech(title, text, *pic, (left - GAP).clamp(130.0, 460.0)));
         }
         if let Some(Part { body: Body::Items(l), .. }) = bar {
             for i in l.items.iter() {
@@ -524,28 +553,24 @@ impl Build<'_> {
                 if !i.note.is_empty() {
                     words.push(note(&i.note));
                 }
-                if self.tiny() {
-                    words.clear();
+                let mut all = vec![progress(i.progress.unwrap_or(0.0)).id(i.id).wide()];
+                if !self.tiny() {
+                    all.insert(0, row(words));
                 }
-                let all = column(vec![row(words), progress(i.progress.unwrap_or(0.0)).id(i.id).wide()]).gap(8.0);
-                kids.push(all.plate(Plate::Panel));
+                kids.push(column(all).gap(8.0).plate(Plate::Panel));
             }
         }
-        kids.extend(rest.0.iter().map(|p| match &p.body {
-            Body::Items(l) => self.buttons(l, 220.0),
-            _ => opens(p),
-        }));
+        kids.extend(below);
         if let Some(Part { body: Body::Items(l), .. }) = act {
             kids.push(turning(l.items.iter().map(|i| self.stands(i)).collect()).align(Align::Center, Align::Center));
         }
-        let body = column(kids).gap(10.0).align(Align::Stretch, Align::Center).fill().most(1180.0, 0.0).own(Align::Center);
-        self.whole(Vec::new(), vec![body], Vec::new(), 0.0)
+        let body = column(kids).gap(GAP).align(Align::Stretch, Align::Center).fill().most(1180.0, 0.0).own(Align::Center);
+        self.whole(opens_all(&dropped).into_iter().collect(), vec![body], Vec::new(), 0.0)
     }
 
     /// What is to be said, by somebody.
-    fn speech(&self, name: &str, text: &str, pic: Option<Pic>) -> Node {
-        let high = (self.body_h(0.0) - BLOCK.max(self.finger) - 30.0).clamp(200.0, 460.0);
-        let tight = self.tiny();
+    fn speech(&self, name: &str, text: &str, pic: Option<Pic>, high: f32) -> Node {
+        let tight = self.tiny() || high < 260.0;
         let long = text.len() > 420 || tight;
         let words = if tight {
             vec![scroll("speech", column(vec![head(name).lines(3), rich(text)]))]
@@ -557,7 +582,7 @@ impl Build<'_> {
             let who = match pic {
                 Some(p) => framed(p, 1.0, 1.0).fill().width(Len::Units(high * 1.25)).tall(),
                 None => {
-                    let d = (high - 60.0).min(300.0);
+                    let d = (high - 60.0).clamp(70.0, 300.0);
                     let mut face = self.reads(&["medals"]);
                     face.push(sized("medal.smith.lit", d, d));
                     column(vec![stack(face)]).align(Align::Center, Align::Center).width(Len::Units(d + 30.0)).tall()

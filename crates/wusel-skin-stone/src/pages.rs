@@ -204,7 +204,7 @@ fn button(i: &Item) -> Node {
     kids.extend(mark_of(i).map(|m| m.node(if large { 38.0 } else { 32.0 })));
     let mut names = vec![label(&i.name).role(if large { Role::Head } else { Role::Label }).lines(2)];
     if !i.note.is_empty() {
-        names.push(note(&i.note).lines(3));
+        names.push(note(&i.note).lines(4));
     }
     // a little air, for names that shrink to fit are not measured exactly
     kids.push(column(names).gap(0.0).pad(0.0, 2.0).wide());
@@ -446,7 +446,9 @@ impl Build<'_> {
     /// Units the name of the page needs, with the way back.
     fn head_w(&self) -> f32 {
         let least = if self.small() { 0.0 } else { 300.0 };
-        (self.skin.wide(&self.page.title) * 62.0).max(least) + 190.0
+        // (letters the fine font lacks come from a wider one)
+        let one = |c: char| self.skin.wide(c.encode_utf8(&mut [0; 4])).max(if c > '\u{24f}' { 0.74 } else { 0.0 });
+        (self.page.title.chars().map(one).sum::<f32>() * 62.0).max(least) + 190.0
     }
 
     /// The name of the page on its field, the way back beside it.

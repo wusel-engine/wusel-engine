@@ -40,17 +40,19 @@ impl Build<'_> {
             foot_h = l.items.iter().map(|i| self.button_h(i, self.stands_w(i))).fold(foot_h, f32::max);
         }
         let body_h = self.body_h(foot_h);
-        let side = if map.is_none() { (self.inner() * 0.3).min(540.0) } else { (self.inner() * 0.32).clamp(400.0, 600.0) };
+        let side = if map.is_none() { (self.inner() * 0.3).min(540.0) } else { (self.inner() * 0.32).clamp(500.0f32.min(self.inner() * 0.38), 600.0) };
         let mut spare = body_h;
         // below the places, if there are only a few
         let mut rules = None;
-        if let Some(Part { body: Body::Items(l), .. }) = map {
-            left.extend(l.items.iter().map(|i| self.map_card(i)));
-            spare -= 270.0;
-        }
         let high = BLOCK.max(self.finger) + 8.0;
         // the most important first
         let talks = |slot: &str| rest.0.iter().any(|p| p.slot == slot) && !low;
+        if let Some(Part { body: Body::Items(l), .. }) = map {
+            // a small picture beside the names, where the others talk below it
+            let small = talks("chat") && body_h < 270.0 + 270.0 + high;
+            left.extend(l.items.iter().map(|i| self.map_card(i, small)));
+            spare -= if small { MAP_LOW + 8.0 } else { 270.0 };
+        }
         if talks("chat") {
             spare -= 330.0;
         }
@@ -116,19 +118,23 @@ impl Build<'_> {
         }).sum::<f32>();
         let strips_w = here.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.chunks(2).map(pair).fold(0.0, f32::max)).fold(258.0, f32::max);
         let mut cols = ((room / (strips_w + 34.0)) as usize).max(1);
-        while cols > 2 && most(cols) > 2 {
+        // a word of a name is never cut
+        let word = names.iter().flat_map(|n| n.split([' ', '\u{ad}'])).map(|t| self.skin.wide(t) * 27.5).fold(0.0, f32::max);
+        while cols > 2 && most(cols) > 2 || cols > 1 && word > (room / cols as f32 - 34.0) * SEAT_NAME - 98.0 {
             cols -= 1;
         }
         let strips = |some: &[Person]| some.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max();
         // what stands on the chairs nobody has taken needs its room too
         let w = (room / cols as f32 - 34.0) * FREE_NAME - 30.0;
         let words = |c: &Cell| match c {
-            Cell::Name(t) => 38.0 * self.lines_of(t, 30.0, w).min(2) as f32,
-            Cell::Note(t) => 34.0 * self.lines_of(t, 27.0, w).min(5) as f32,
+            Cell::Name(t) => 38.0 * self.lines_of(t, 30.0, w).min(2) as f32 + 8.0,
+            Cell::Note(t) => 34.0 * self.lines_of(t, 27.0, w).min(5) as f32 + 8.0,
+            Cell::Number(_) => 54.0,
+            Cell::Sign(_) => 46.0,
             _ => 0.0,
         };
         let free = here.iter().filter(|p| Seated::of(p, &table.columns).is_none());
-        let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 60.0).fold(0.0, f32::max);
+        let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 30.0).fold(0.0, f32::max);
         // rows in which nobody sits yet, or only somebody who watches, are lower: all twelve places on one screen
         let lines = most(cols).clamp(1, 3);
         let sizes: Vec<(SeatSize, f32)> = here.chunks(cols).map(|r| match strips(r) {
@@ -175,20 +181,32 @@ impl Build<'_> {
         Some(all)
     }
 
-    fn map_card(&self, i: &Item) -> Node {
-        let over = match i.pic {
+    /// The map, and what is played on it. `small`: with the names beside it.
+    fn map_card(&self, i: &Item, small: bool) -> Node {
+        let mut over = match i.pic {
             Some(p) => framed(p, 1.0, 1.0).fill(),
             None => column(vec![Mark::Own("maps").node(90.0)]).align(Align::Center, Align::Center).fill(),
         };
-        let mut names: Vec<Node> = coins_of(i, 56.0);
+        let mut names: Vec<Node> = Vec::new();
+        if small {
+            over = stack(vec![over, at_corner(row(coins_of(i, 48.0)).gap(2.0), 0.0)]).fill();
+        } else {
+            names = coins_of(i, 56.0);
+        }
         let mut words = vec![head(&i.name).lines(2)];
         if !i.note.is_empty() {
             words.push(note(&i.note).lines(2));
         }
         names.push(column(words).gap(0.0).wide());
         names.push(sign(Sign::Down, 30.0));
-        let inside = column(vec![over, row(names).gap(14.0).pad(8.0, 2.0)]).gap(6.0).fill();
-        let mut n = press(i.id, inside).plate(Plate::Card).width(Len::Fill(1.0)).height(Len::Fill(1.4)).least(0.0, 260.0);
+        let names = row(names).gap(14.0).pad(8.0, 2.0);
+        let n = if small {
+            let inside = row(vec![over.width(Len::Units(150.0)), names.wide()]).gap(6.0).align(Align::Stretch, Align::Start).fill();
+            press(i.id, inside).height(Len::Units(MAP_LOW))
+        } else {
+            press(i.id, column(vec![over, names]).gap(6.0).fill()).height(Len::Fill(1.4)).least(0.0, 260.0)
+        };
+        let mut n = n.plate(Plate::Card).width(Len::Fill(1.0));
         (n.first, n.off) = (i.first, i.locked);
         n.help(&i.help)
     }
@@ -322,6 +340,8 @@ impl Build<'_> {
     }
 }
 
+/// A map with its names beside it.
+const MAP_LOW: f32 = 180.0;
 /// How much of a place's card the name may take.
 const SEAT_NAME: f32 = 0.66;
 const FREE_NAME: f32 = 0.62;

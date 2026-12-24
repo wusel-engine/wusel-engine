@@ -40,7 +40,9 @@ impl Build<'_> {
         top.extend(opens_all(&dropped));
         let heads: Vec<&'static str> = l.items.iter().map(|i| self.skin.looks.of(i.id, &i.badge)).collect();
         let (items, chosen) = (l.items.clone(), l.chosen);
-        let wide = if self.w < 1000.0 { 200.0 } else { 236.0 };
+        // (no word of a name is cut, not even with the smallest letters)
+        let word = l.items.iter().flat_map(|i| i.name.split([' ', '\u{ad}'])).map(|w| self.skin.wide(w)).fold(0.0, f32::max);
+        let wide = if self.w < 1000.0 { 200.0f32 } else { 236.0 }.max(word * 24.0 + 44.0);
         let told = tale.is_some();
         let most = self.name_lines(l, wide - 40.0, told);
         let make = move |n: usize| tile(&items[n], chosen == Some(n), Some(heads[n]), told, most);
@@ -192,7 +194,7 @@ impl Build<'_> {
         let lanes = n.div_ceil(most);
         let cols = n.div_ceil(lanes).max(2);
         // room for whoever stands on the first row
-        let above = 96.0;
+        let above = 126.0;
         let wave = if lanes == 1 { ((h - above - STONE.1) / 2.0).clamp(0.0, 90.0) } else { 12.0 };
         let step_y = ((h - above - STONE.1 - 2.0 * wave) / (lanes.max(2) - 1) as f32).clamp(176.0, 230.0);
         let need = above + (lanes - 1) as f32 * step_y + STONE.1 + 2.0 * wave;

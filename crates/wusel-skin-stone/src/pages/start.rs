@@ -115,7 +115,7 @@ impl Build<'_> {
 
     fn works(&self, p: &Parts) -> Option<Node> {
         let (w, h) = (self.w, self.h);
-        let foot_least = if self.explains() { 84.0 } else { 60.0 };
+        let foot_least = if self.explains() { 96.0 } else { 60.0 };
         // as wide as the window, unless the courses need that height
         let mut s = (w / 1920.0).min(1.25);
         let fit = loop {
@@ -155,10 +155,9 @@ impl Build<'_> {
         // the plinth
         kids.push(at(at_walk(foot), (0.0, h - foot, w, foot), all));
         if self.explains() {
-            let lines = if foot > 104.0 { 2 } else { 1 };
             let bw = (w * 0.5).clamp(760.0, 1040.0);
-            let bh = foot.min(96.0) - 12.0;
-            let mut plate = row(vec![explain(lines).wide()]).plate(Plate::Bubble).align(Align::Center, Align::Center);
+            let bh = foot.min(104.0) - 10.0;
+            let mut plate = row(vec![explain(2).wide()]).plate(Plate::Bubble).align(Align::Center, Align::Center);
             plate.pad = Sides::of(0.0, -12.0);
             kids.push(at(plate, ((w - bw) / 2.0, h - foot + (foot - bh) / 2.0, bw, bh), all));
         }
@@ -189,7 +188,7 @@ impl Build<'_> {
         let seen = picture(&*name, 1.0, 1.0).part((l - x) / w, (t - y) / h, (r - l) / w, (b - t) / h);
         kids.push(at(seen.fill(), (l, t, r - l, b - t), all));
         let title = title(&self.page.title).centered();
-        kids.push(at(column(vec![title]).look("gold").align(Align::Stretch, Align::Center), g.of(112.0, 86.0, 560.0, 162.0), all));
+        kids.push(at(column(vec![title]).look("gold").align(Align::Stretch, Align::Center), g.of(112.0, 72.0, 560.0, 176.0), all));
         // the gate itself: arch and plate are one thing
         let a = g.of(62.0, 240.0, 612.0, 772.0);
         let plate = (a.0, g.y + 652.0 * g.s, a.2, 116.0 * g.s);
@@ -215,7 +214,8 @@ impl Build<'_> {
             let of = (r.0.min(t.0), r.1, r.2.max(t.2), t.1 + t.3 - r.1);
             let within = |b: Box4| (b.0 - of.0, b.1 - of.1, b.2, b.3);
             let size = (of.2, of.3);
-            let name = column(vec![label(&i.name).role(Role::Head).lines(if t.3 > 92.0 { 2 } else { 1 }).centered()]).align(Align::Stretch, Align::Center).fill().pad(18.0 * hall.s, 0.0);
+            let whole = self.skin.wide(&i.name) * LARGE * 1.03 < t.2 - 56.0;
+            let name = column(vec![label(&i.name).role(if whole { Role::Head } else { Role::Label }).lines(2).centered()]).align(Align::Stretch, Align::Center).fill().pad(18.0 * hall.s, 0.0);
             let inside = stack(vec![at(piece(&format!("bay.{relief}")), within(r), size), at(stack(vec![piece("board"), name]), within(t), size)]).fill();
             kids.push(at(painted(i, inside), of, all));
         }
@@ -321,7 +321,7 @@ impl Build<'_> {
     fn needs(&self, s: &Stone, two: bool) -> f32 {
         let Some(i) = s.item else { return s.need };
         let size = s.two;
-        let whole = self.skin.wide(&i.name) * size;
+        let whole = self.skin.wide(&i.name) * size * 1.03 + 3.0;
         let word = i.name.split([' ', '\u{ad}']).map(|w| self.skin.wide(w)).fold(0.0, f32::max) * size;
         let signs = if mark_of(i).is_some() { size * 1.5 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
         if two { whole.min(word.max(whole * 0.62)) } else { whole }.max(60.0) + signs + 52.0
@@ -456,7 +456,8 @@ impl Build<'_> {
         kids.push(at(at_walk(foot + 12.0), (0.0, h - foot - 12.0, w, foot + 12.0), all));
         // what it does stands in the plinth, not over the building
         if self.page.parts.iter().any(|p| matches!(p.body, Body::Explain(_))) {
-            let wide = (w * 0.5).clamp(620.0, 900.0);
+            // (it is only as wide as what it says)
+            let wide = (w * 0.8).clamp(620.0, 1400.0);
             let mut plate = row(vec![explain(1).wide()]).plate(Plate::Bubble).align(Align::Center, Align::Center);
             plate.pad = Sides::of(0.0, -14.0);
             kids.push(at(plate, ((w - wide) / 2.0, h - foot + 7.0, wide, foot - 11.0), all));
