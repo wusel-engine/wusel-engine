@@ -10,6 +10,7 @@ use crate::eyes::{Eyes, Stood, aside, place_sign};
 use crate::pictures::Sign;
 use crate::scene::{self as own_scene, LIFT, ROW, Sprite, WIDTH, road};
 use crate::second::equals::{self, Heap, House, Plant, Who};
+use crate::second::map::{Known, MapLook};
 use crate::second::own::OwnLook;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -65,6 +66,8 @@ pub struct Tables {
     /// Milliseconds that fires burn.
     burns: HashMap<ImmovableId, u32>,
     nations: Vec<Nation>,
+    /// On a map of Settlers II.
+    map: Option<Known>,
 }
 
 /// The tribe and what comes after it in a name, such as `barbarians_well`.
@@ -107,7 +110,13 @@ impl Tables {
             nations: data.tribes.iter().map(|t| equals::nation(&t.name)).collect(),
             houses,
             plants,
+            map: None,
         }
+    }
+
+    /// The match is on this map of Settlers II.
+    pub fn on_map(self, map: MapLook, data: &Data) -> Self {
+        Self { map: Some(Known::new(map, data)), ..self }
     }
 
     /// Which nation of Settlers II each tribe looks like by itself.
@@ -117,6 +126,9 @@ impl Tables {
 
     /// The landscape of Settlers II that most of the land belongs to.
     pub fn landscape(&self, state: &State) -> Landscape {
+        if let Some(map) = &self.map {
+            return map.landscape;
+        }
         let mut count = [0u32; 3];
         for p in state.ground.size.points() {
             for t in state.ground[p].terrains {
@@ -226,7 +238,11 @@ impl Stage {
                 land.heights[i] = node.height;
                 bent.push(p);
             }
-            let [right, below] = node.terrains.map(|t| self.tables.terrains[usize::from(u16::from_le_bytes(t))]);
+            let [right, below] = [0, 1].map(|t| {
+                let ground = u16::from_le_bytes(node.terrains[t]);
+                let on_map = self.tables.map.as_ref().and_then(|m| m.ground(i, t, ground));
+                on_map.unwrap_or_else(|| self.tables.terrains[usize::from(ground)])
+            });
             land.terrains[i] = [below, right];
             land.roads[i] = [0, 2, 4].map(|shift| match node.roads >> shift & 3 {
                 road::USUAL => Some(RoadKind::Normal),
@@ -335,6 +351,12 @@ impl Stage {
             eyes.whole(state, p, there, &mut sprites);
             self.standing(state, eyes, p, (owner, stood), there && sees, now, &sprites);
             self.sprites = sprites;
+        } else if let Some(map) = &self.tables.map
+            && let Some(picture) = map.only_there(eyes.land.size.index(p))
+            && state.ground[p].standing.is_none()
+            && eyes.knows(p)
+        {
+            self.push(p, 0, What::Nature(NatureInfo::Decoration(picture), None), Foreign::default());
         }
         if sees {
             for id in &state.ground[p].bobs {
@@ -543,7 +565,12 @@ impl Stage {
         let marked = thing.is_some_and(|i| eyes.player.is_some_and(|x| i.marked.contains(&x)));
         let (own, over) = sprites.split_at(sprites.len() - usize::from(marked && sprites.len() > 1));
         let other = Foreign { whole: self.parts(own), over: self.parts(over), ..Default::default() };
-        let what = match self.tables.plants[kind.index()] {
+        let mut plant = self.tables.plants[kind.index()];
+        if let (Some(map), None | Some(Plant::Nature(_))) = (&self.tables.map, plant) {
+            let nature = plant.and_then(|p| if let Plant::Nature(n) = p { Some(n) } else { None });
+            plant = map.as_on_map(eyes.land.size.index(p), kind, nature).map(Plant::Nature);
+        }
+        let what = match plant {
             Some(Plant::Nature(mut nature)) => {
                 if let NatureInfo::Tree { phase, .. } = &mut nature
                     && let Some(left) = live.and_then(|id| self.cuts(state, id, p, now))

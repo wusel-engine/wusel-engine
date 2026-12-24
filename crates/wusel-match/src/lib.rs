@@ -249,9 +249,10 @@ impl Scenery {
         Ok(Scenery { objects: Arc::new(objects.collect()), ..Scenery::of(map)? })
     }
 
-    /// By the number of the node: rocks, plants, ruins and so on where they were at the beginning.
-    pub fn objects(&self) -> impl Iterator<Item = (usize, wusel_formats_s2::map::Object)> {
-        self.objects.iter().filter_map(|(i, kind, index)| Some((*i as usize, wusel_formats_s2::map::Object::read(*kind, *index)?)))
+    /// Rocks, plants, ruins and so on where they were at the beginning: number of the node, type
+    /// and index of [`wusel_formats_s2::map::Object::read`]. Only for a match of Widelands.
+    pub fn objects(&self) -> impl Iterator<Item = (usize, u8, u8)> {
+        self.objects.iter().map(|(i, kind, index)| (*i as usize, *kind, *index))
     }
 
     pub fn landscape(&self) -> Landscape {

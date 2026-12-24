@@ -131,7 +131,7 @@ fn trees(landscape: Landscape, kind: u8) -> &'static [&'static str] {
 }
 
 /// Plants, stones and bones by their number in II's map, if Widelands has something like it.
-fn ornament(landscape: Landscape, index: u8) -> Option<&'static str> {
+pub fn ornament(landscape: Landscape, index: u8) -> Option<&'static str> {
     const STANDING: [[&str; 5]; 3] = [
         ["standing_stone1_summer", "standing_stone2_summer", "standing_stone3_summer", "standing_stone4_summer", "standing_stone5_summer"],
         ["standing_stone1_wasteland", "standing_stone2_wasteland", "standing_stone3_wasteland", "standing_stone4_wasteland", "standing_stone5_wasteland"],
