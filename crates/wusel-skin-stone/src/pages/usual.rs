@@ -168,7 +168,8 @@ impl Build<'_> {
             let words = self.text_w(&i.name) + 6.0;
             // on two lines if it is long, but no word is cut
             let least = i.name.split(' ').map(|w| self.text_w(w)).fold(0.0, f32::max) + 6.0;
-            return words.min(least.max(words * 0.65).max(200.0)) + 64.0 + signs;
+            // (a low lintel has no room for two)
+            return if self.low() { words } else { words.min(least.max(words * 0.65).max(200.0)) } + 64.0 + signs;
         }
         // a note has three lines, a short one only one
         let told = self.skin.wide(&i.note) * 27.0;

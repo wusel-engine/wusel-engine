@@ -4,7 +4,8 @@
 //! written; without a filter that is every page, size and language, with a
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
 //! `menu-…` those of the menu with its made-up world, `room-…` a match with
-//! guests. `LIVE=<file.png>` is shown behind the pages instead of a plain
+//! guests, `land-choosing-…` the choice of starts over a land, `first-…` the
+//! page of the files as somebody new sees it. `LIVE=<file.png>` is shown behind the pages instead of a plain
 //! colour, `FOLK=viking` is who played last, `TWELVE=1` puts twelve people on
 //! the toolkit's pages, `PARTY=5,3` so many people and other machines on those
 //! of the menu, `HOUR=21` is how late it is.
@@ -72,7 +73,7 @@ impl Studio {
         self.r.take_from(&self.gpu.device, &self.gpu.queue, ui);
         let now = now + 3.0;
         let mut list = List::default();
-        if ui.live() {
+        if ui.live() || name.starts_with("land") {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
         }
         ui.join(0);
@@ -121,6 +122,27 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if wanted(&name) {
                         let mut d = Desk::new(s.skin(), language, screen);
                         scene(&mut d, page, pad);
+                        s.take(&mut d.ui, d.now, &name, screen)?;
+                    }
+                }
+                let name = format!("land-choosing-{size}-{language}-{input}");
+                if wanted(&name) {
+                    let mut ui = Ui::new(s.skin(), desk::FONTS.with(|f| f.clone()), screen);
+                    ui.language = language.into();
+                    ui.open(sample::choosing().page(&real::say(language)));
+                    (1..20).for_each(|n| ui.tick(n as f64 * 0.1));
+                    s.take(&mut ui, 2.0, &name, screen)?;
+                }
+                for state in sample::FIRST {
+                    let name = format!("first-{state}-{size}-{language}-{input}");
+                    if wanted(&name) {
+                        let mut d = real::Desk::new(Some(s.skin()), language, screen, sample::first(state));
+                        d.plug_pad(1);
+                        d.show("files");
+                        if pad {
+                            d.push(1, PadButton::Down);
+                        }
+                        d.wait(1.0);
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
                 }
