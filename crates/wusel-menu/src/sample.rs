@@ -31,7 +31,7 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("optcat-sound", "Sound", "Ton"),
     ("optcat-play", "While playing", "Beim Spielen"),
     ("optcat-rules", "Rules", "Regeln"),
-    ("optcat-machine", "Program", "Programm"),
+    ("optcat-general", "Program", "Programm"),
     ("opt-hd", "Sharp pictures", "Scharfe Bilder"),
     ("opt-hd-desc", "Draws the HD graphics if they are installed.", "Zeichnet die HD-Grafik, wenn sie installiert ist."),
     ("opt-shadows", "Shadows", "Schatten"),
@@ -234,8 +234,8 @@ fn options() -> Vec<Opt> {
         starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
         starts("start_apart", amount(0, 200, 5, " "), [0, 0, 20]),
         starts("start_secret", OptKind::Switch, [0, 0, 0]),
-        option("updates", "optcat-machine", OptKind::Switch, None, 1),
-        Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-machine", OptKind::Switch, None, 1) },
+        option("updates", "optcat-general", OptKind::Switch, None, 1),
+        Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-general", OptKind::Switch, None, 1) },
     ]
 }
 

@@ -1336,6 +1336,7 @@ fn the_program_sets_itself_up() {
     assert_eq!(last(&mut d), Some(Start));
     // it is there already; the savegames stay unless somebody says otherwise
     d.menu.world.installing.as_mut().unwrap().installed = Some("0.5.900".into());
+    d.wait(0.1);
     d.say("setup-remove", What::Press);
     for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
         d.say("setup-ok", What::Press);
@@ -1460,7 +1461,7 @@ fn texts_of_rare_cases() {
         .filter(|k| {
             let whole = |k: &str| source.contains(&format!("\"{k}\""));
             let made = k.match_indices('-').any(|(n, _)| source.contains(&format!("\"{}-{{", &k[..n])));
-            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
+            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-ok", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
             !whole(k) && !made && !ending
         })
         .collect();

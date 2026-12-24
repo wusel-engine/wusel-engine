@@ -193,7 +193,7 @@ impl Menu {
         let mut more = vec![self.small("how", "files-way", None), self.small("rescan", "rescan", Some(Sign::Search))];
         if root && !nothing {
             // graphics, maps and campaigns for them
-            more.insert(0, self.small("sources", "sources", None));
+            more.insert(0, self.small("sources", "files-more", None));
         }
         if root && !on {
             more.push(self.small("go-on", if nothing { "later" } else { "files-go" }, Some(Sign::Right)));

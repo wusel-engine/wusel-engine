@@ -23,6 +23,17 @@ const THERE: [&str; 3] = ["setup-update", "setup-remove", "setup-start"];
 #[derive(Default)]
 pub struct At(usize);
 
+/// The end of a long path, which says more than its beginning.
+fn short(folder: &str) -> String {
+    const MOST: usize = 26;
+    if folder.chars().count() <= MOST {
+        return folder.into();
+    }
+    let at = |n: usize| folder.rmatch_indices(['/', '\\']).nth(n).map(|(at, _)| &folder[at..]);
+    let end = at(1).filter(|e| e.chars().count() < MOST).or(at(0)).unwrap_or(folder);
+    format!("…{end}")
+}
+
 impl Menu {
     /// The ways and which of them is chosen.
     fn setup_ways(&self, s: &Installing) -> (&'static [&'static str; 3], usize) {
@@ -53,11 +64,12 @@ impl Menu {
             text += &format!("\n\n{}", plain(&self.t("setup-text")));
         }
 
-        let entry = |name: &str, value| Entry { off: s.part.is_some(), ..Entry::new(self.id(name), &self.t(name), &self.t(&format!("{name}-desc")), value) };
+        let entry = |name: &str, value| Entry { off: s.part.is_some(), ..Entry::new(self.id(name), &self.t(name), &of(name, "desc"), value) };
         let language = self.world.options.iter().find(|o| o.key == "language");
         let mut rules: Vec<Entry> = language.map(|o| self.option_entry(o, self.option_value(o))).into_iter().collect();
         if ["setup-install", "setup-portable"].contains(&ways[at]) {
-            rules.push(entry("setup-folder", Value::Press(folder.as_str().into())));
+            // (the whole of it is in the explanation)
+            rules.push(entry("setup-folder", Value::Press(short(folder).into())));
         }
         if ways[at] == "setup-install" {
             rules.extend(s.in_menu.map(|on| entry("setup-in-menu", Value::Switch(on))));

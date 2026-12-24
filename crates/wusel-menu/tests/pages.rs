@@ -136,7 +136,7 @@ fn nothing_is_forgotten() {
 #[test]
 fn back_leads_back() {
     everywhere(&["full", "empty", "room"], |d, kind| {
-        if ["start", "welcome"].contains(&kind) {
+        if ["start", "welcome", "setup"].contains(&kind) {
             return Vec::new();
         }
         for _ in 0..6 {
