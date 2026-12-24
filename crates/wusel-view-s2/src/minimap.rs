@@ -84,6 +84,18 @@ pub fn size(land: &Land) -> (u32, u32) {
     ((land.width as usize * 2 + margin(land)) as u32, land.height as u32)
 }
 
+/// Where the left triangle of a node is in the picture of [`draw`].
+pub fn pixel(land: &Land, (x, y): (u16, u16)) -> [u32; 2] {
+    let column = match land.edges {
+        Edges::Joined => (u32::from(x) * 2 + u32::from(y & 1)) % (u32::from(land.width.max(1)) * 2),
+        Edges::Leaning => {
+            let (home, _) = land.home(x, y);
+            (home * 2 + (i32::from(y & 1) + margin(land) as i32)).max(0) as u32
+        }
+    };
+    [column, y.into()]
+}
+
 /// What every node looks like.
 struct Painter<'a> {
     scene: &'a Scene,

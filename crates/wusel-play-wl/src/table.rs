@@ -2,6 +2,8 @@
 
 //! The table: everybody at this screen, playing one match of Widelands.
 
+mod signals;
+
 use crate::act::{Act, Topic};
 use crate::art::Art;
 use crate::ask::{Mode, Who};
@@ -33,6 +35,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::key::Mods;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::wardrobe::Folders;
+use wusel_players::marks::Mark;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_wl::pictures::{Index, Sign};
 use wusel_view_wl::scene::{Scene, road};
@@ -45,6 +48,8 @@ use wusel_wl::{Note, STEP_MS, State};
 struct Viewer {
     player: Option<u8>,
     eyes: Eyes,
+    /// What allies show.
+    marks: Vec<Mark>,
     /// With the pictures of other games, once somebody has wanted them.
     dressed: Option<Dressed>,
 }
@@ -114,7 +119,7 @@ pub struct Table {
     bare: bool,
     clock: f64,
     /// When the small maps were made, by window.
-    maps: HashMap<u32, (u32, minimap::Layers)>,
+    maps: HashMap<u32, (u32, minimap::Layers, u32)>,
     out: Vec<Out>,
     /// The pictures drawn now may make noises, and when they did so last.
     listen: bool,
@@ -199,7 +204,7 @@ impl Table {
         if let Some(n) = self.viewers.iter().position(|v| v.player == player) {
             return n;
         }
-        self.viewers.push(Viewer { player, eyes: Eyes::new(state, self.index.clone(), player), dressed: None });
+        self.viewers.push(Viewer { player, eyes: Eyes::new(state, self.index.clone(), player), marks: Vec::new(), dressed: None });
         self.viewers.len() - 1
     }
 
@@ -556,7 +561,10 @@ impl Table {
         for place in &self.places {
             for w in place.windows.iter().filter(|w| w.topic == Topic::SmallMap && !w.minimal) {
                 open.push(w.id);
-                let now = (state.time / pace, place.shown.layers);
+                let marks = &self.viewers[place.viewer].marks;
+                // (rings grow: ten times a second)
+                let beat = if marks.is_empty() { 0 } else { 1 + (self.clock * 10.0) as u32 };
+                let now = (state.time / pace, place.shown.layers, beat);
                 if self.maps.insert(w.id, now) == Some(now) {
                     continue;
                 }
@@ -565,7 +573,10 @@ impl Table {
                 let dressed = self.viewers[place.viewer].dressed.as_ref().filter(|_| !self.closet.is_plain());
                 let other = dressed.and_then(Dressed::colors);
                 let colors = other.as_deref().unwrap_or(self.view.colors());
-                let rgba = minimap::draw(eyes, state, colors, minimap::Layers { numbers, ..place.shown.layers });
+                let mut rgba = minimap::draw(eyes, state, colors, minimap::Layers { numbers, ..place.shown.layers });
+                for m in marks {
+                    m.draw(&mut rgba, (width, height), [f32::from(m.at.0) * 2.0 + f32::from(m.at.1 & 1), m.at.1.into()], true, 1.0);
+                }
                 self.art.put(w.id, 0, Picture { width, height, rgba });
             }
         }

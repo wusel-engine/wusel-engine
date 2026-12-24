@@ -40,6 +40,8 @@ pub struct ScriptUi {
     pub tutorial: [String; 2],
     /// Clock: `Some(0)` elapsed time, `Some(s)` countdown to game second s.
     pub clock: Option<i32>,
+    /// Not now, although the settings want one all the time.
+    pub clock_off: bool,
     /// The goal of the match and how far everybody is.
     pub goal: Vec<String>,
     /// Win/loss banner text.
@@ -89,6 +91,13 @@ impl Ui {
     /// Add a normal message (expires) to the message store.
     pub fn push_message(&mut self, text: String, pos: Option<Pos>, error: bool) {
         self.push_msg(text, pos, if error { 168 } else { 165 }, false, false);
+    }
+
+    /// A player shows a place: the key for the last message leads there.
+    pub fn push_signal(&mut self, text: String, at: Pos, from: u8) {
+        self.script.messages.retain(|m| m.text != text);
+        let icon = 505 + self.worn.drawn(from.saturating_sub(1)) as u16;
+        self.push_msg(text, Some(at), icon, false, false);
     }
 
     /// How something is now: said anew, also if it was so before.
@@ -211,6 +220,11 @@ impl Ui {
     /// The open message window container, if any.
     pub(super) fn message_window(&self) -> Option<usize> {
         self.open.iter().map(|d| d.container).find(|c| (60..=71).contains(c))
+    }
+
+    /// Where the open message window begins.
+    pub fn messages_top(&self) -> Option<f32> {
+        self.container(self.message_window()?).map(|c| f32::from(c.y))
     }
 
     /// Message window container for the screen width and the extended
@@ -377,7 +391,9 @@ impl Ui {
         let (w, h) = self
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
-        [self.screen.0 as f32 - w, 0.0, w, h]
+        // (beside the buttons for fingers)
+        let right = if self.touch { crate::scene::Scene::touch_buttons(self.screen.0)[0][0] } else { self.screen.0 as f32 };
+        [right - w, 0.0, w, h]
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -567,7 +583,9 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        if let Some(target) = self.script.clock {
+        let always = !self.script.clock_off && crate::options::on("clock");
+        let clock = self.script.clock.or(always.then_some(0));
+        if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
             let (text, font) = if target == 0 {
@@ -595,7 +613,7 @@ impl Ui {
             );
         }
         // the goal of a match, in the same corner
-        let mut y = if self.script.clock.is_some() { self.clock_rect()[3] } else { 0.0 };
+        let mut y = if clock.is_some() { self.clock_rect()[3] } else { 0.0 };
         for (n, line) in self.script.goal.clone().into_iter().enumerate() {
             let font = if n == 0 { 6 } else { 9 };
             let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));

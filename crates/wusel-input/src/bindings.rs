@@ -151,6 +151,34 @@ impl Bindings {
             .flat_map(|r| r.chords.iter().map(move |chord| (r.action, r.usage, *chord)))
     }
 
+    /// What one of these inputs does in a context. If several chords fit, the
+    /// one that asks for the most of what is held wins; more than one action
+    /// can have it.
+    pub fn find(&self, c: Context, inputs: &[Input], mods: Mods, hold: &[PadButton]) -> Vec<(Action, Use, Chord)> {
+        let mut best: Vec<(Action, Use, Chord)> = Vec::new();
+        for (action, usage, chord) in self.in_context(c) {
+            let fits = inputs.contains(&chord.input)
+                && mods.has(chord.mods)
+                // the system's own shortcuts are not ours
+                && (!mods.has(Mods::SUPER) || chord.mods.has(Mods::SUPER) || chord.input.is_pad())
+                && chord.holds().all(|h| hold.contains(&h));
+            if !fits {
+                continue;
+            }
+            let weight = best.first().map_or(0, |b| b.2.weight());
+            if !best.is_empty() && chord.weight() < weight {
+                continue;
+            }
+            if chord.weight() > weight {
+                best.clear();
+            }
+            if !best.iter().any(|x| x.0 == action) {
+                best.push((action, usage, chord));
+            }
+        }
+        best
+    }
+
     /// The chord to show for an action: the first for controllers, or for
     /// keyboard and mouse.
     pub fn hint(&self, c: Context, a: Action, slot: Slot) -> Option<Chord> {

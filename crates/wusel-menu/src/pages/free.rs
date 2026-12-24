@@ -587,6 +587,20 @@ impl Menu {
         out
     }
 
+    /// How this match is won if that is not the usual way: nobody should have to open the rules to know.
+    fn other_goal(&self, s: &Setup) -> Option<String> {
+        if s.campaign {
+            return None;
+        }
+        if let Some(wl) = &s.wl {
+            let name = self.t(&format!("wl-goal-{}", wl.goal_name().replace('_', "-")));
+            return (Some(&wl.goal) != wl.goals().first()).then(|| format!("{}: {name}", self.t("wl-goal")));
+        }
+        let o = self.world.options.iter().find(|o| o.key == "goal" && self.fits_game(o, tag(s.map.game)))?;
+        let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
+        (value != 0).then(|| format!("{}: {}", self.option_name(o), self.value_name(o, value)))
+    }
+
     pub(crate) fn free(&self) -> Page {
         let w = &self.world;
         let title = self.t(if w.setup.as_ref().is_some_and(|s| s.campaign) { "free-mission" } else { "free" });
@@ -640,7 +654,8 @@ impl Menu {
                 p = p.with("say", self.search("say", &self.at.free.say, "chat-hint"));
             }
         }
-        if let Some(s) = self.state(&w.lobby.state, "room-opening").filter(|_| w.together()).or_else(|| self.host_chooses()) {
+        let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
+        if let Some(s) = state.or_else(|| self.host_chooses()).or_else(|| self.other_goal(w.setup.as_ref()?)) {
             p = p.note(&s);
         }
         let mut more = Vec::new();
