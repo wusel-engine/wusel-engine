@@ -21,8 +21,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wusel_game::ai::eco::Entry;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Kind, PileRole};
 use wusel_game::game::Game;
+use wusel_game::grid::{DIRS, Pos};
+use wusel_game::path::WalkerKind;
+use wusel_game::walk::{Ctx, WalkResult, Walker, wflag};
 use wusel_match::ai::{Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Match, Order, Rulebook, files};
@@ -115,6 +118,23 @@ fn list_s4(g: &Game, n: u8) {
             building.priority, s.diggers.iter().map(|&d| at(d)).collect::<Vec<_>>(), s.builders.iter().map(|&(_, b)| at(b)).collect::<Vec<_>>(),
         );
     }
+    // can what they lack be brought there?
+    for b in census.buildings.iter().filter(|b| !b.built) {
+        let Some(s) = g.entities.building(b.id).and_then(|x| x.site.as_ref()) else { continue };
+        for (k, good) in [7u8, 32].into_iter().enumerate() {
+            let Some((to, pile)) = g.entities.get(s.piles[k]).map(|e| e.pos).zip(g.entities.pile(s.piles[k])) else { continue };
+            if s.consumed[k] + pile.amount >= s.cost[k] {
+                continue;
+            }
+            let Some(from) = g.nearest_offered_pile(n, g.entity_eco(b.id), good, b.pos, s.piles[k]).and_then(|p| g.entities.get(p)) else { continue };
+            println!("{n}: site {} at {},{} lacks {good}: {}", b.btype, b.pos.x, b.pos.y, try_way(g, n, from.pos, to));
+        }
+    }
+    let lying = g.entities.of(n).filter_map(|e| match &e.kind {
+        Kind::Pile(p) if e.alive && p.role == PileRole::Anywhere && p.amount > 0 => Some(format!("{}x{} {},{}", p.amount, p.good, e.pos.x, e.pos.y)),
+        _ => None,
+    });
+    println!("{n}: lying about {}", lying.collect::<Vec<_>>().join(" | "));
     let Some(e) = &g.ai.players[usize::from(n) - 1].eco else { return };
     println!("{n}: alert {} job {:?} requests {:?}", e.alert, e.job.as_ref().map(|j| (&j.steps, j.step, j.kind)), e.requests);
     for (key, entry) in &e.entries {
@@ -124,6 +144,43 @@ fn list_s4(g: &Game, n: u8) {
             other => println!("{n}:   {key} {other:?}"),
         }
     }
+}
+
+/// Walks from one pile to another as if nobody else were there, and tells where it ends; with
+/// the land around if that is not at the pile.
+fn try_way(g: &Game, player: u8, from: Pos, to: Pos) -> String {
+    let (w, t) = (&g.world, g.tiling());
+    let Some(mut at) = DIRS.iter().map(|d| from.offset(d.0, d.1)).find(|&p| w.inside(p) && !w.blocked(p) && t.eco(w, p) != 0) else {
+        return format!("nobody gets to the pile at {},{}", from.x, from.y);
+    };
+    let ctx = Ctx { world: w, tiling: t, kind: WalkerKind::Worker { owner: player }, occ: &|_: Pos| None, next_of: &|_| None, swap: false };
+    let mut walker = Walker::default();
+    walker.go(to, wflag::TARGET_OBJECT);
+    let mut steps = 0;
+    let end = loop {
+        match walker.walk(at, &ctx) {
+            WalkResult::Step(d) if steps < 5000 => (at, steps) = (at.step(d), steps + 1),
+            end => break end,
+        }
+    };
+    let head = format!("from {},{} to {},{}: {end:?} at {},{} after {steps}, towards {:?}", from.x, from.y, to.x, to.y, at.x, at.y, walker.aim);
+    if end == WalkResult::Arrived {
+        return head;
+    }
+    let long = wusel_game::path::long_path(w, t, WalkerKind::Worker { owner: player }, at, walker.aim).map(|l| l.len());
+    let eco = t.eco(w, at);
+    let mark = |p: Pos| match () {
+        _ if !w.inside(p) => ' ',
+        _ if p == at => '@',
+        _ if p == to => 'T',
+        _ if p == from => 'S',
+        _ if w.pile[w.idx(p)] != 0 => 'p',
+        _ if t.eco(w, p) == eco => '.',
+        _ if w.blocked(p) => '#',
+        _ => '-',
+    };
+    let around = |c: Pos| (-14..=14).map(|y| (-22..=22).map(|x| mark(c.offset(x, y))).collect::<String>() + "\n").collect::<String>();
+    format!("{head}, over the whole land {long:?} steps\naround him\n{}around the pile\n{}", around(at), around(to))
 }
 
 /// The buildings, people and goods of somebody who plays Settlers III.

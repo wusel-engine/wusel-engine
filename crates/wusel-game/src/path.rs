@@ -291,6 +291,43 @@ fn trace(
     steps
 }
 
+/// The whole way to `target` over all the land there is, for whoever finds none with [`fine_path`]:
+/// that one looks only at the land close by and never turns sharply, so it misses ways round
+/// something long and through narrow bends.
+pub fn long_path(w: &World, t: &Tiling, kind: WalkerKind, start: Pos, target: Pos) -> Option<Vec<u8>> {
+    const NEW: u8 = 8;
+    let start_eco = t.eco(w, start);
+    let passable = |p: Pos| match kind {
+        WalkerKind::Normal => !w.blocked(p),
+        WalkerKind::Worker { .. } => start_eco != 0 && t.eco(w, p) == start_eco,
+    };
+    let mut came = vec![NEW; w.cells()];
+    came[w.idx(start)] = 0;
+    let mut open = std::collections::VecDeque::from([start]);
+    while let Some(p) = open.pop_front() {
+        for d in 0..6 {
+            let n = p.step(d);
+            if !w.inside(n) || came[w.idx(n)] != NEW || n != target && !passable(n) {
+                continue;
+            }
+            came[w.idx(n)] = d;
+            if n == target {
+                let mut steps = Vec::new();
+                let mut at = n;
+                while at != start {
+                    let d = came[w.idx(at)];
+                    steps.push(d);
+                    at = at.step(crate::grid::opposite(d));
+                }
+                steps.reverse();
+                return Some(steps);
+            }
+            open.push_back(n);
+        }
+    }
+    None
+}
+
 /// Coarse A* over tiles. Returns tile-centre waypoints (goal last), the
 /// ≤16 nearest to the start. `nearest`: if unreachable, go to the tile with
 /// the smallest heuristic (< 80) instead (its centre becomes the last waypoint).
@@ -386,4 +423,38 @@ fn waypoints(t: &Tiling, parent: &[u32], start: u32, end: u32, goal: Pos) -> Vec
     chain.reverse();
     chain.truncate(COARSE_WAYPOINTS);
     chain
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::tests::world;
+    use crate::world::{Edge, flag};
+
+    /// A wall much longer than the land the usual search looks at, with its only gap at the far end.
+    #[test]
+    fn a_long_path_leads_round_a_long_wall() {
+        let mut w = world(200, 60, Edge::End);
+        w.ground.fill(16);
+        for x in 0..190 {
+            let i = w.idx(Pos::new(x, 30));
+            w.flags[i] |= flag::BLOCKED;
+        }
+        let t = Tiling::new(&w);
+        let (from, to) = (Pos::new(20, 28), Pos::new(20, 32));
+        assert_eq!(fine_path(&w, &t, WalkerKind::Normal, &|_| None, from, to), None);
+        let way = long_path(&w, &t, WalkerKind::Normal, from, to).unwrap();
+        let mut at = from;
+        for d in way {
+            at = at.step(d);
+            assert!(!w.blocked(at));
+        }
+        assert_eq!(at, to);
+        // and none where there is none
+        for x in 190..200 {
+            let i = w.idx(Pos::new(x, 30));
+            w.flags[i] |= flag::BLOCKED;
+        }
+        assert_eq!(long_path(&w, &Tiling::new(&w), WalkerKind::Normal, from, to), None);
+    }
 }

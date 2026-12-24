@@ -376,7 +376,8 @@ pub struct Tweaks {
     /// Orders reach up to 2500 selected units instead of 100.
     pub big_selection: bool,
     /// People who walk in a ring and wait for each other change places after a
-    /// while. (In the original they stand there for ever.)
+    /// while. (In the original they stand there for ever.) And whoever finds no way close by looks
+    /// for one over the whole land, before he drops what he carries.
     pub make_way: bool,
     /// Computer players that are stuck do something about it (`PlayerAi::sturdy`). (The
     /// original's then stand still for the rest of the match.)

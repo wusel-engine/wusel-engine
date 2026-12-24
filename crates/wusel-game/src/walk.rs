@@ -2,7 +2,7 @@
 //! direction at a time and handles blocking.
 
 use crate::grid::Pos;
-use crate::path::{Occupancy, WalkerKind, coarse_path, fine_path};
+use crate::path::{Occupancy, WalkerKind, coarse_path, fine_path, long_path};
 use crate::tiling::Tiling;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
@@ -80,7 +80,8 @@ pub struct Ctx<'a> {
     pub occ: &'a dyn Occupancy,
     /// Next fine cell of the walker standing on a cell (head-on detection).
     pub next_of: &'a dyn Fn(Pos) -> Option<Pos>,
-    /// Two who walk towards each other may change places.
+    /// Two who walk towards each other may change places, and nobody gives up before he has looked
+    /// at the whole land for a way.
     pub swap: bool,
 }
 
@@ -205,7 +206,15 @@ impl Walker {
                         }
                         None => {
                             self.fine_failures += 1;
-                            if self.fine_failures >= 2 {
+                            // whoever makes way does not give up while there is one, however long
+                            let long = (ctx.swap && self.fine_failures >= 2).then(|| long_path(w, ctx.tiling, ctx.kind, pos, self.aim)).flatten();
+                            if let Some(steps) = long {
+                                self.fine_failures = 0;
+                                self.coarse = [self.aim].into();
+                                self.fine = steps.into();
+                                self.next = None;
+                                self.state = State::Stepping;
+                            } else if self.fine_failures >= 2 {
                                 self.state = State::Failed;
                             } else {
                                 self.state = State::PlanCoarse;
