@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 use wusel_catalog::Language;
 use wusel_library::widelands::{Origin, is_in};
-use wusel_library::{Error, Library, Preview, State, Versions, unpack};
+use wusel_library::{Error, Library, Order, Preview, State, Versions, unpack};
 use wusel_match::GameId;
 
 fn finished(library: &Library, id: &str) -> State {
@@ -27,15 +27,7 @@ fn download(library: &Library, id: &str) -> State {
 
 /// Adds a file and waits for the answer.
 fn add(library: &Library, path: &Path) -> Result<Vec<String>, Error> {
-    library.add_file(path.to_path_buf());
-    let mut answer = None;
-    until("the added file", || {
-        answer = library.take_added();
-        answer.is_some()
-    });
-    let answer = answer.unwrap();
-    assert_eq!(answer.path, path);
-    answer.result
+    hand_over(library, Order { path: path.into(), ..Order::default() }).map(|got| got.ids)
 }
 
 /// Nothing but finished folders: no parts, no work.
@@ -272,14 +264,14 @@ fn files_of_the_player() {
     for (name, data, right) in [
         ("a.exe", &b"MZ\x90"[..], Error::ForeignArchive(wusel_library::Foreign::Program)),
         ("a.map", b"MZ\x90", Error::SavedGame),
-        ("a.7z", b"7z\xbc\xaf\x27\x1c", Error::ForeignArchive(wusel_library::Foreign::SevenZip)),
         ("a.rar", b"Rar!\x1a\x07", Error::ForeignArchive(wusel_library::Foreign::Rar)),
-        ("a.png", b"\x89PNG", Error::NoMap),
-        ("a.zip", &zip(&[("x.txt", b"1")]), Error::NoMap),
+        ("a.png", b"\x89PNG", Error::Unknown),
+        ("a.zip", &zip(&[("x.txt", b"1")]), Error::Unknown),
         ("b.zip", &zip(&[("x.map", b"MZ\x90")]), Error::SavedGame),
     ] {
         assert_eq!(add(&library, &from.file(name, data)), Err(right), "{name}");
     }
+    assert!(matches!(add(&library, &from.file("a.7z", b"7z\xbc\xaf\x27\x1c")), Err(Error::BrokenArchive(_))));
     assert!(matches!(add(&library, &from.0.join("not there.map")), Err(Error::Disk(_))));
     assert!(from.0.join("some name.map").exists(), "the player's own files stay where they are");
     assert!(is_tidy(&folder), "{:?}", folder.files());
@@ -341,7 +333,8 @@ fn a_campaign_of_settlers_2() {
     let c = library.campaigns(Language::English, &[GameId::S2]).remove(0);
     assert_eq!((c.id, c.game, c.missions.len()), (format!("library:{id}"), GameId::S2, 2));
     assert_eq!(c.missions[0].title, wusel_catalog::Text::Game("The landing".into()));
-    assert_eq!(c.missions[1].after, [0]);
+    // (their scripts are not run, so nobody has to win one to see the next)
+    assert!(c.missions[1].after.is_empty() && c.missions[1].tips.is_some());
     // two maps without scripts are two maps
     let id = add(&library, &from.file("maps.zip", &zip(&[("MISS200.WLD", &one), ("other.wld", &two)]))).unwrap().remove(0);
     assert!(library.campaigns(Language::English, &[GameId::S2]).iter().all(|c| !c.id.contains(&id)));
