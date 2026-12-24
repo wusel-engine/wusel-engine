@@ -3604,8 +3604,9 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         }
         ui::UiEvent::SaveAs(name) => drop(save_as(r, &name)),
         ui::UiEvent::SelectGroup(n) => {
+            let make = r.ctrl;
             if let Some(sc) = r.scene.as_mut() {
-                sc.select_group(n);
+                sc.press_group(n, make);
             }
         }
         ui::UiEvent::FindSettler(t, m) => {
@@ -4334,6 +4335,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         }
         Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
+        Some(ui::UiEvent::SelectGroup(n)) => scene.press_group(n, false),
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),
         Some(ui::UiEvent::SaveAs(name)) => {
             let path = savegame::path_of(&name, scene.session.running());

@@ -18,6 +18,7 @@ mod panels;
 mod reasons;
 mod saves;
 pub mod script;
+mod settings_pages;
 mod sidebars;
 pub(crate) mod tables;
 mod targets;
@@ -92,6 +93,8 @@ pub(super) struct Extra {
     pub center: bool,
     /// In as many lines as it needs, in the middle.
     pub wrap: bool,
+    /// The text ends at the right.
+    pub right: bool,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -132,6 +135,7 @@ impl Extra {
             clear: false,
             center: false,
             wrap: false,
+            right: false,
         }
     }
 
@@ -371,6 +375,12 @@ pub struct Ui {
     pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
     pub shaman_cast: Option<u8>,
+    /// Columns beside the panel that the player has shut: they do not open by themselves.
+    shut: Vec<usize>,
+    /// The page of the selected units has just opened; they were selected by the number of their
+    /// group in its column.
+    units_opened: bool,
+    by_group: bool,
     /// The small second view of the map, and how much of the interface lies below it.
     pub window: crate::scene::window::Window,
     visited: keys::Visited,
@@ -411,6 +421,7 @@ impl Ui {
         };
         let (set, mut dat) = pages(folk::kin(tribe))?;
         leaves::add(&mut dat);
+        settings_pages::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -570,6 +581,9 @@ impl Ui {
             trade_pick: None,
             trade_refused: None,
             shaman_cast: None,
+            shut: Vec::new(),
+            units_opened: false,
+            by_group: false,
             window: Default::default(),
             visited: Default::default(),
             above_window: 0,
@@ -642,6 +656,10 @@ impl Ui {
             .get(&g)
             .map(|&t| self.text_id(t))
             .unwrap_or_else(|| format!("#{g}"))
+    }
+
+    pub fn name_of_good(&self, g: u8) -> String {
+        self.good_name(g)
     }
 
     fn dialog(&self, c: usize) -> Option<&Dialog> {
@@ -839,10 +857,15 @@ impl Ui {
     fn open_page(&mut self, page: usize) {
         self.close_slot(3);
         self.open_container(page);
+        if page == tables::TOWN {
+            self.offer_column(tables::ORNAMENTS);
+        }
         self.pages.insert(self.bar, page);
         if let Some(&(name, _)) = tables::SUB_TABS.iter().find(|t| t.1 == if page == 77 { 35 } else { page }) {
             let bar = self.bar;
             self.press_tooltip(bar, name);
+        } else if page == settings_pages::OWN {
+            self.press_settings_tab();
         }
     }
 
@@ -874,17 +897,18 @@ impl Ui {
     pub fn cancel_selection(&mut self) {
         self.selected_building = None;
         self.work_area = None;
-        if self.is_open(tables::ORNAMENTS) {
+        if self.is_open(tables::ORNAMENTS) && !self.keeps_ornaments() {
             self.close_slot(3);
         }
-        for c in 9..=13 {
-            let ids: Vec<u16> = self
-                .container(c)
-                .map(|k| k.controls.iter().map(|k| k.id).collect())
-                .unwrap_or_default();
-            for id in ids {
-                self.set_pressed(c, id, false);
-            }
+        for c in (9..=13).chain([tables::ORNAMENTS]) {
+            self.release_buttons(c);
+        }
+    }
+
+    /// No button of a page is pressed.
+    fn release_buttons(&mut self, c: usize) {
+        for k in self.open.iter_mut().filter(|d| d.container == c).flat_map(|d| d.ctl.values_mut()) {
+            k.pressed = false;
         }
     }
 
@@ -1548,24 +1572,18 @@ impl Ui {
                     }
                 }
             } else if e.clickable() || e.on {
-                let hover = e.clickable() && e.contains(px, py);
-                let c = if e.on {
-                    [90, 70, 30, 230]
-                } else if hover {
-                    [70, 60, 40, 230]
-                } else {
-                    [30, 26, 18, 200]
-                };
-                batch.push_rect(&white, e.rect, c);
-                batch.push_rect(
-                    &white,
-                    [e.rect[0], e.rect[1], e.rect[2], 1.0],
-                    [140, 120, 90, 255],
-                );
+                // the game's own blank button: bright if it is chosen
+                let bright = e.on || (e.clickable() && e.contains(px, py));
+                let button = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, BLANK + usize::from(!bright), 0));
+                match button {
+                    Some(s) => plate(batch, &s, e.rect),
+                    None => batch.push_rect(&white, e.rect, [90, 70, 30, 230]),
+                }
             }
             let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
             let fmt = match e {
                 Extra { wrap: true, .. } => 7,
+                Extra { right: true, .. } => 5,
                 _ if e.clickable() || e.center => 4,
                 _ => 3,
             };
@@ -1661,6 +1679,36 @@ impl Ui {
 }
 
 /// Labels (type 4) directly below a control, left to right.
+/// The game's blank golden button, bright; the dark one follows it.
+const BLANK: usize = 8;
+
+/// A plate as large as it has to be, made of a button: its edges stay as they are, and its middle
+/// is laid as often as it takes.
+fn plate(batch: &mut Batch, s: &SpriteRef, [x, y, w, h]: [f32; 4]) {
+    const EDGE: f32 = 3.0;
+    // pieces along one side: where, how long, and from where in the picture
+    let pieces = |room: f32, full: f32| {
+        let mut all = vec![(0.0, EDGE, 0.0)];
+        let mut at = EDGE;
+        while at < room - EDGE - 0.01 {
+            let long = (room - EDGE - at).min(full - 2.0 * EDGE).max(1.0);
+            all.push((at, long, EDGE));
+            at += long;
+        }
+        all.push((room - EDGE, EDGE, full - EDGE));
+        all
+    };
+    let [u0, v0, u1, v1] = s.uv;
+    let (du, dv) = ((u1 - u0) / s.size[0], (v1 - v0) / s.size[1]);
+    for (py, ph, sy) in pieces(h, s.size[1]) {
+        for (px, pw, sx) in pieces(w, s.size[0]) {
+            let uv = [u0 + sx * du, v0 + sy * dv, u0 + (sx + pw) * du, v0 + (sy + ph) * dv];
+            let part = SpriteRef { uv, size: [pw, ph], offset: [0.0; 2], fine: None, ..*s };
+            batch.push_rect(&part, [x + px, y + py, pw, ph], [255; 4]);
+        }
+    }
+}
+
 fn labels_below(c: &Container, k: &Control) -> Vec<Control> {
     let bottom = k.y as i32 + k.height as i32;
     let mut v: Vec<Control> = c

@@ -1,6 +1,7 @@
 //! Military panels: selected units (45), military buildings (16) and the
 //! barracks' recruitment bar (48).
 
+use super::sidebars::{Columns, GROUPS, SPELLS, columns};
 use super::{Context, Ui, UiEvent, guise::Shown, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::{Id, Kind};
@@ -49,6 +50,7 @@ impl Ui {
         self.close_slot(3);
         self.close_slot(6);
         self.open_container(45);
+        self.units_opened = true;
     }
 
     /// Soldier picture (30×47) for a settler type, from the unit panel.
@@ -72,7 +74,12 @@ impl Ui {
             self.close_slot(6);
             self.open_container(panel);
         }
+        let opened = std::mem::take(&mut self.units_opened);
         if panel != 45 {
+            self.snap.priest = false;
+            if opened {
+                self.offer_unit_column(g, false);
+            }
             self.update_selection(g, panel);
             return;
         }
@@ -97,6 +104,12 @@ impl Ui {
             if hp < max / 2 {
                 self.snap.wounded.push(id);
             }
+        }
+        // spells need a priest in the selection
+        let priest = [wusel_game::military::PRIEST, wusel_game::dark::SHAMAN].iter().any(|t| per.contains_key(t));
+        self.snap.priest = priest;
+        if opened {
+            self.offer_unit_column(g, priest);
         }
         // just the caption, like the original (GuiDlgSoldierContextProc)
         let title = self.text_by_name("GUI_ACP_CTX_MILITARY");
@@ -156,17 +169,18 @@ impl Ui {
             } else if n == "GUI_CT_PATROL_TT" {
                 self.set_pressed(45, k.id, self.patrol);
             } else if n == "GUI_CT_SBGROUP_TT" {
-                self.set_pressed(45, k.id, self.is_open(55));
+                self.set_pressed(45, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SBMAGIC_TT" {
-                // spells need a priest in the selection
-                let priest = per.contains_key(&wusel_game::military::PRIEST)
-                    || per.contains_key(&wusel_game::dark::SHAMAN);
-                self.set_disabled(45, k.id, !priest);
-                if !priest && self.is_open(56) {
-                    self.close_slot(3);
+                // (they can be read without him, if not all is to be as in the original)
+                let original = columns() == Columns::Original || self.dark;
+                self.set_disabled(45, k.id, !priest && original);
+                if !priest && self.is_open(SPELLS) {
                     self.spell = None;
+                    if original {
+                        self.close_slot(3);
+                    }
                 }
-                self.set_pressed(45, k.id, self.is_open(56));
+                self.set_pressed(45, k.id, self.is_open(SPELLS));
             }
         }
     }
@@ -183,8 +197,8 @@ impl Ui {
                 self.leave_modes();
                 self.patrol = on;
             }
-            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
-            "GUI_CT_SBMAGIC_TT" => self.toggle_sidebar(56),
+            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
+            "GUI_CT_SBMAGIC_TT" => self.toggle_sidebar(SPELLS),
             "GUI_CT_STAND_TT" => {
                 // hold position: guard where each unit stands (flag 8)
                 let player = self.player;

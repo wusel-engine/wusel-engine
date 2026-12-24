@@ -122,7 +122,7 @@ impl Ui {
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
     pub fn push_warning(&mut self, name: &str, at: Pos, kind: u32) {
-        if !crate::warnings::wanted(kind, crate::settings::get().msg_mask) {
+        if !crate::warnings::Wishes::now().lets(kind) {
             return;
         }
         let known = |name: &str| {
@@ -132,18 +132,23 @@ impl Ui {
         // (the Trojans' machine has no text in some languages)
         let text = known(name).or_else(|| known("GUI_MSG_CATAPULT").filter(|_| name == "AO_GUI_MSG_BALIST"));
         if let Some(text) = text {
-            self.push_msg(text, Some(at), crate::warnings::icon(kind), false, false);
-            if let Some(m) = self.script.messages.last_mut().filter(|m| m.pos == Some(at)) {
-                m.kind = kind;
-            }
+            self.push_kind(text, at, kind);
+        }
+    }
+
+    /// Words of our own, of one of the kinds of warnings.
+    pub fn push_kind(&mut self, text: String, at: Pos, kind: u32) {
+        self.push_msg(text, Some(at), crate::warnings::icon(kind), false, false);
+        if let Some(m) = self.script.messages.last_mut().filter(|m| m.pos == Some(at)) {
+            m.kind = kind;
         }
     }
 
     /// The settings changed: warnings they no longer let through go.
     pub(super) fn filter_messages(&mut self) {
-        let mask = crate::settings::get().msg_mask;
+        let wishes = crate::warnings::Wishes::now();
         let before = self.script.messages.len();
-        self.script.messages.retain(|m| crate::warnings::wanted(m.kind, mask));
+        self.script.messages.retain(|m| wishes.lets(m.kind));
         if self.script.messages.len() != before {
             self.messages_changed(false, false);
         }

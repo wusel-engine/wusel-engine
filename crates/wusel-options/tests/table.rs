@@ -200,6 +200,8 @@ fn shared_or_personal() {
         "edge_scroll",
         "drag_land",
         "drag_hides_pointer",
+        "side_columns",
+        "message_kinds",
         "pad_strategy",
         "button_hints",
         "rumble",

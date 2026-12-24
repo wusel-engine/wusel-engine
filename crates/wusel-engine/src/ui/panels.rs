@@ -90,6 +90,8 @@ pub(super) struct Snap {
     pub wheelers: Vec<Id>,
     /// The selection is a manakopter.
     pub kopter: bool,
+    /// A priest (or shaman) is selected.
+    pub priest: bool,
     /// Workshop: vehicle under construction, order counts.
     pub workshop_current: Option<Id>,
     pub workshop_orders: [u8; wusel_game::vehicle::vt::COUNT],
@@ -439,6 +441,11 @@ impl Ui {
         } else {
             self.fill_build_counts(g, player, &open);
         }
+        if super::sidebars::columns() == super::sidebars::Columns::Themselves
+            && let Some(k) = self.by_tip(tables::TOWN, "GUI_BB_EYECATCHERGENERAL_TT")
+        {
+            self.set_pressed(tables::TOWN, k.id, self.is_open(tables::ORNAMENTS));
+        }
         for id in [614, 616, 615, 617] {
             let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
             self.set_pressed(0, id, on);
@@ -455,6 +462,8 @@ impl Ui {
                 46 => self.fill_weapons(&ps.weapon_pct, ps.auto_weapons),
                 28 | 75 | 76 => self.fill_statistics(c, g, &stats),
                 36..=39 => self.fill_options(c),
+                super::settings_pages::OWN => self.fill_own_page(),
+                7 => self.fill_settings_bar(),
                 34 => {
                     let t = self.text_by_name("GUI_ACAP_EXTRAS_QUIT");
                     if let Some(k) = self
@@ -757,7 +766,8 @@ impl Ui {
             c => c,
         };
         let (tribe, btype) = (e.tribe, b.btype);
-        if !self.is_open(c) {
+        let opened = !self.is_open(c);
+        if opened {
             self.close_slot(6);
             self.close_slot(3);
             self.open_container(c);
@@ -790,6 +800,14 @@ impl Ui {
             17 => Some(53),
             _ => None,
         };
+        if let Some(column) = sidebar.filter(|_| opened) {
+            self.offer_column(column);
+            // (as in the original: what an empty storage takes is the first question)
+            let empty = || b.piles.iter().all(|&p| g.entities.pile(p).is_none_or(|p| p.amount == 0));
+            if c == 23 && empty() {
+                self.open_container(column);
+            }
+        }
         self.snap.ctx = CtxInfo {
             id,
             container: c,
@@ -1108,11 +1126,7 @@ impl Ui {
             self.leave_modes();
             self.work_area = on.then_some(ctx.id);
         } else if let Some(side) = ctx.sidebar.filter(|_| k.kind == 3) {
-            if self.is_open(side) {
-                self.close_slot(3);
-            } else {
-                self.open_container(side);
-            }
+            self.toggle_sidebar(side);
         } else {
             return None;
         }
@@ -2249,26 +2263,23 @@ impl Ui {
                         _ => self.set_disabled(37, t.id, true),
                     }
                 }
-                // captions: Sound FX, Music,
-                // Voice Chat, microphone / voice volume, own music
-                for (id, text) in [(1220, 921), (1221, 920), (1222, 923), (1231, 919), (1232, 924), (1230, 922)] {
+                // captions: Sound FX, Music
+                for (id, text) in [(1220, 921), (1221, 920)] {
                     let t = self.text_id(text);
                     self.set_text(37, id, t);
                 }
                 for (name, on) in [
                     ("GUI_SND_SNDONF_TT", a.fx > 0),
                     ("GUI_SND_MUSONF_TT", a.music > 0),
-                    ("GUI_SND_USERSONGS_TT", a.user_mp3),
                 ] {
                     if let Some(k) = self.by_tip(37, name) {
                         self.set_pressed(37, k.id, on);
                     }
                 }
-                if let Some(k) = self.by_tip(37, "GUI_SND_VCHONF_TT") {
-                    self.set_disabled(37, k.id, true);
-                }
+                self.tidy_sound_page();
             }
             38 => {
+                self.explain_game_page();
                 if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
                     self.set_pressed(38, k.id, self.ext_tips);
                 }
@@ -2299,21 +2310,7 @@ impl Ui {
                     }
                 }
             }
-            39 => {
-                // message filter (Init/UpdateGuiDlgSettingsMessages)
-                for (id, text) in [
-                    (1180, 910), (1181, 915), (1182, 913), (1183, 904), (1184, 918),
-                    (1185, 909), (1186, 908), (1188, 906), (1189, 911), (1190, 912),
-                    (1191, 914), (1192, 916), (1193, 781), (1187, 917),
-                ] {
-                    let t = self.text_id(text);
-                    self.set_text(39, id, t);
-                }
-                let mask = crate::settings::get().msg_mask;
-                for (id, m) in MSG_FILTER {
-                    self.set_pressed(39, id, mask & m != 0);
-                }
-            }
+            39 => self.fill_message_page(),
             _ => {}
         }
     }
@@ -2338,25 +2335,13 @@ impl Ui {
                     a.music = self.audio_saved.1.max(10);
                 }
             }
-            "GUI_SND_USERSONGS_TT" => a.user_mp3 = !a.user_mp3,
             "GUI_ETT_TT" => {
                 self.ext_tips = !self.ext_tips;
                 let on = self.ext_tips;
                 crate::settings::update(|s| s.ext_tips = on);
                 return Some(UiEvent::Clicked);
             }
-            _ if c == 39 && MSG_FILTER.iter().any(|f| f.0 == k.id) => {
-                let m = MSG_FILTER.iter().find(|f| f.0 == k.id).map_or(0, |f| f.1);
-                crate::settings::update(|s| {
-                    if s.msg_mask & m != 0 {
-                        s.msg_mask &= !m;
-                    } else {
-                        s.msg_mask |= m;
-                    }
-                });
-                self.filter_messages();
-                return Some(UiEvent::Clicked);
-            }
+            _ if c == 39 => return self.message_page_action(k.id),
             "GUI_SCROLLING_TT" if k.kind == 1 => {
                 crate::settings::update(|s| s.border_scroll = !s.border_scroll);
                 return Some(UiEvent::Clicked);
@@ -2478,6 +2463,9 @@ impl Ui {
             }
             return Some(UiEvent::Clicked);
         }
+        if self.settings_tab(k.id) {
+            return Some(UiEvent::Clicked);
+        }
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
             // an economic contest shows its goods there
             let page = if page == 35 && self.economy { 77 } else { page };
@@ -2493,16 +2481,22 @@ impl Ui {
             // opens and closes the bar with the ornamental buildings
             let open = self.is_open(tables::ORNAMENTS);
             self.cancel_selection();
-            if !open {
+            self.shut.retain(|&s| s != tables::ORNAMENTS);
+            if open {
+                self.close_slot(3);
+                self.shut.push(tables::ORNAMENTS);
+            } else {
                 self.press_radio(c, k.id);
                 self.open_container(tables::ORNAMENTS);
             }
             return Some(UiEvent::PlaceBuilding(None));
         }
         if let Some(&b) = self.build_buttons.get(&k.id) {
-            if c != tables::ORNAMENTS && self.is_open(tables::ORNAMENTS) {
+            if c != tables::ORNAMENTS && self.is_open(tables::ORNAMENTS) && !self.keeps_ornaments() {
                 self.close_slot(3);
             }
+            // (only one of the two shows something chosen)
+            self.release_buttons(if c == tables::ORNAMENTS { tables::TOWN } else { tables::ORNAMENTS });
             if self.pressed(c, k.id) {
                 self.set_pressed(c, k.id, false);
                 self.selected_building = None;
@@ -2547,6 +2541,7 @@ impl Ui {
             }
             28 | 75 | 76 => self.statistics_action(c, k),
             36..=39 => self.options_action(c, k),
+            super::settings_pages::OWN => self.own_page_action(k.id),
             34 => match name.as_str() {
                 "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),
                 "GUI_Q_NO_TT" => {
@@ -2605,20 +2600,3 @@ fn minimap_bit(id: u16) -> Option<u8> {
         _ => None,
     }
 }
-
-/// Message filter toggles (container 39) → `MsgLevelMask` bits.
-const MSG_FILTER: [(u16, u32); 13] = [
-    (1206, 0x3),
-    (1205, 0x5),
-    (1204, 0x300),
-    (1203, 0x500),
-    (1202, 0x900),
-    (1201, 0x1100),
-    (1199, 0x4100),
-    (1198, 0x30000),
-    (1197, 0x50000),
-    (1196, 0x90000),
-    (1195, 0x500_0000),
-    (1194, 0x900_0000),
-    (1200, 0x300_0000),
-];

@@ -26,6 +26,7 @@ mod house_signs;
 mod marks;
 mod preview;
 mod signals;
+mod stuck;
 pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
@@ -812,6 +813,7 @@ pub struct Scene {
     hand: hand::Hand,
     signs: signals::Signs,
     house_signs: house_signs::Signs,
+    stuck: stuck::Sites,
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
     land_refreshed: std::time::Instant,
@@ -1132,6 +1134,7 @@ impl Scene {
             hand: Default::default(),
             signs: Default::default(),
             house_signs: Default::default(),
+            stuck: Default::default(),
             site_dots: None,
             land_refreshed: std::time::Instant::now(),
             white: None,
@@ -2868,6 +2871,7 @@ impl Scene {
                 self.ui.push_warning(name, at, kind);
             }
         }
+        self.tell_stuck_sites();
         // sounds of vehicle / Dark Tribe events
         for (id, p) in std::mem::take(&mut self.mil.sounds) {
             let g = self.session.game();

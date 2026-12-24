@@ -571,7 +571,7 @@ impl Home {
         match key {
             "language" => self.speak(),
             "fullscreen" => self.acts.push(Act::Display),
-            "fx_volume" | "music_volume" => {
+            "fx_volume" | "music_volume" | "own_music" => {
                 if let Some(a) = &mut self.audio {
                     a.set_settings(settings::get().audio(a.settings));
                 }

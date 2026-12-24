@@ -14,6 +14,25 @@ pub mod kind {
     pub const TOOL: u32 = 0x5_0000;
     pub const HOUSE: u32 = 0x9_0000;
     pub const FOUND: u32 = 0x500_0000;
+    pub const SITE: u32 = 0x900_0000;
+}
+
+/// Kinds of ore (and stone) that a geologist finds.
+pub const ORES: usize = 5;
+/// Of [`Wishes::finds`]: places good for a mine, a bit for every kind, and traces.
+pub const MINES: u16 = 0x1f;
+pub const TRACES: u16 = MINES << ORES;
+
+/// What was found, in a bit that the classes of the original do not use: which kind (from 1) and
+/// whether there is enough of it for a mine.
+fn found(what: u8, mine: bool) -> u32 {
+    kind::FOUND | u32::from(what) << 28 | u32::from(mine) << 31
+}
+
+/// The bit of [`Wishes::finds`] for such a kind.
+fn find(kind: u32) -> Option<u16> {
+    let what = (kind >> 28 & 7).checked_sub(1)?;
+    (kind & kind::FOUND == kind::FOUND).then_some(1 << what << if kind >> 31 != 0 { 0 } else { ORES })
 }
 
 /// The bit of the group a kind belongs to.
@@ -24,9 +43,62 @@ fn group(kind: u32) -> u32 {
     }
 }
 
-/// The settings (`mask`) let messages of this kind through. Kind 0 is no warning.
-pub fn wanted(kind: u32, mask: u32) -> bool {
-    kind == 0 || (kind & mask != 0 && group(kind) & mask != 0)
+/// What the player wants to hear about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Wishes {
+    /// The classes of the original, a bit for each and one for its group.
+    mask: u32,
+    /// Option `message_kinds`: every switch stands for itself, and there is one for everything
+    /// that can be found. In the original each of them switches its whole group off as well.
+    finds: Option<u16>,
+}
+
+impl Wishes {
+    pub fn now() -> Self {
+        let s = crate::settings::get();
+        Wishes { mask: s.msg_mask, finds: crate::options::on("message_kinds").then_some(s.message_finds) }
+    }
+
+    pub fn keep(self) {
+        crate::settings::update(|s| {
+            s.msg_mask = self.mask;
+            s.message_finds = self.finds.unwrap_or(s.message_finds);
+        });
+    }
+
+    pub fn finds(self) -> Option<u16> {
+        self.finds
+    }
+
+    /// The settings let messages of this kind through. Kind 0 is no warning.
+    pub fn lets(self, kind: u32) -> bool {
+        match self.finds.and_then(|finds| Some(finds & find(kind)? != 0)) {
+            Some(found) => found,
+            None => kind == 0 || (self.is_on(kind) && (self.finds.is_some() || group(kind) & self.mask != 0)),
+        }
+    }
+
+    /// The switch of a class is on.
+    pub fn is_on(self, class: u32) -> bool {
+        let class = class & 0xfff_ffff;
+        let bits = if self.finds.is_some() { class & !group(class) } else { class };
+        self.mask & bits != 0
+    }
+
+    pub fn turn(&mut self, class: u32) {
+        match (self.is_on(class), self.finds.is_some()) {
+            (true, true) => self.mask &= !(class & !group(class)),
+            (true, false) => self.mask &= !class,
+            (false, _) => self.mask |= class,
+        }
+    }
+
+    /// These finds are all wanted, or none of them any more.
+    pub fn turn_finds(&mut self, bits: u16) {
+        if let Some(finds) = &mut self.finds {
+            *finds = if *finds & bits != 0 { *finds & !bits } else { *finds | bits };
+        }
+    }
 }
 
 /// Its picture in the message window.
@@ -86,7 +158,7 @@ pub fn line(what: Notice) -> Option<(&'static str, u32)> {
                 5 => "GUI_MSG_FINDSTONE",
                 _ => return None,
             },
-            kind::FOUND,
+            found(r, false),
         ),
         Notice::Mine(r) => (
             match r {
@@ -97,7 +169,7 @@ pub fn line(what: Notice) -> Option<(&'static str, u32)> {
                 5 => "GUI_MSG_MINESTONE",
                 _ => return None,
             },
-            kind::FOUND,
+            found(r, true),
         ),
         Notice::Vehicle { vtype, tribe } => (
             match (vtype, tribe) {
@@ -132,10 +204,45 @@ mod tests {
             (0, 165),
         ] {
             assert_eq!(icon(k), picture, "{k:#x}");
-            assert!(wanted(k, u32::MAX));
+            assert!(wishes(u32::MAX, None).lets(k));
         }
-        assert!(!wanted(kind::BATTLE, !kind::BATTLE));
-        assert!(wanted(kind::TOOL, !kind::BATTLE));
-        assert!(wanted(0, 0));
+        assert!(!wishes(!kind::BATTLE, None).lets(kind::BATTLE));
+        assert!(wishes(!kind::BATTLE, None).lets(kind::TOOL));
+        assert!(wishes(0, None).lets(0));
+        assert_eq!(icon(found(3, true)), 168);
+        assert_eq!(icon(kind::SITE), 168);
+    }
+
+    fn wishes(mask: u32, finds: Option<u16>) -> Wishes {
+        Wishes { mask, finds }
+    }
+
+    /// In the original a switch takes the rest of its group along; here only if all is to be so.
+    #[test]
+    fn a_switch_stands_for_itself() {
+        for finds in [None, Some(MINES)] {
+            let mut w = wishes(u32::MAX, finds);
+            w.turn(kind::BATTLE);
+            assert!(!w.is_on(kind::BATTLE) && !w.lets(kind::BATTLE));
+            assert!(w.is_on(kind::LOSS));
+            assert_eq!(w.lets(kind::LOSS), finds.is_some());
+            w.turn(kind::BATTLE);
+            assert_eq!(w, wishes(u32::MAX, finds));
+        }
+    }
+
+    #[test]
+    fn places_for_mines_and_traces() {
+        let kinds = |w: Wishes, mine| (1..=ORES as u8).map(|r| w.lets(found(r, mine))).collect::<Vec<_>>();
+        assert!([true, false].iter().all(|&mine| kinds(wishes(u32::MAX, None), mine) == [true; ORES]));
+        let mut w = wishes(u32::MAX, Some(MINES));
+        assert_eq!((kinds(w, true), kinds(w, false)), (vec![true; ORES], vec![false; ORES]));
+        w.turn_finds(1);
+        w.turn_finds(1 << (ORES + 4));
+        assert_eq!((kinds(w, true), kinds(w, false)), (vec![false, true, true, true, true], vec![false, false, false, false, true]));
+        w.turn_finds(MINES);
+        assert_eq!(kinds(w, true), [false; ORES]);
+        w.turn_finds(TRACES);
+        assert_eq!(w.finds(), Some(0));
     }
 }

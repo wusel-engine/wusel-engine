@@ -231,6 +231,19 @@ impl Scene {
         }
     }
 
+    /// The button of group `n` was clicked: its members are selected. If the key is held that
+    /// makes a group, or the button is there for the next new one, the selected become it.
+    pub fn press_group(&mut self, n: u8, make: bool) {
+        let free = self.group(n).is_empty() && crate::options::value("side_columns") != 0;
+        if !(make || free) {
+            self.select_group(n);
+            self.ui.came_by_group();
+        } else if !self.mil.selected.is_empty() {
+            self.assign_group(n);
+            self.ui.made_group();
+        }
+    }
+
     /// The next control group that has somebody in it, or the one before.
     fn next_group(&mut self, back: bool) -> bool {
         let mut groups: Vec<(u8, Vec<Id>)> = (1..=9).chain([0]).map(|n| (n, self.group(n))).filter(|g| !g.1.is_empty()).collect();

@@ -3,6 +3,8 @@
 //! `BUILDING_*`). The abbreviations are the ones the HE uses in its
 //! tooltip names, e.g. `GUI_GOODS_PLANKS_TT`.
 
+/// The page with houses to live in and what is beside them.
+pub const TOWN: usize = 12;
 /// The side bar with a tribe's twelve ornamental buildings.
 pub const ORNAMENTS: usize = 52;
 
