@@ -8,7 +8,7 @@
 //! ([`mark`]); by itself that picture is nothing. What is around it decides
 //! how it looks: the frame of the button it stands in is a mark, too.
 
-use crate::sheet::{Folk, Spot, Table, file_name};
+use crate::sheet::{Folk, Spot, Table, file_name, plate_name};
 use std::collections::HashMap;
 use wusel_ui::{
     draw::{Cmd, Color, List, Pic, State, Tile, WHITE, faded},
@@ -152,7 +152,8 @@ impl Chisel {
             files.insert(id(&format!("{name}.tiny")), id(&name));
         }
         files.insert(id("stone.medals"), id("stone.medals"));
-        let plates = table.spots.iter().map(|(name, s)| (id(&crate::sheet::plate_name(name)), (s.at.w, s.at.h))).collect();
+        let sheet = id(&file_name(folk, "sheet"));
+        let plates = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), (s.at.w, s.at.h))).collect();
         Chisel {
             what,
             files,
@@ -456,4 +457,53 @@ fn letters(out: &mut List, glyphs: std::ops::Range<u32>, color: Color) {
         out.pop();
     }
     out.cmds.push(Cmd::Text { glyphs, color, outline: 0.0 });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sheet::FOLKS;
+
+    fn plate(name: &str, at: Rect) -> Cmd {
+        Cmd::Nine { pic: id(name), at, edge: Sides::default(), scale: 0.75, tint: WHITE, tile: Tile::default() }
+    }
+
+    #[test]
+    fn small_plates_are_cut_and_large_ones_are_stretched() {
+        for f in &FOLKS {
+            let c = Chisel::new(f, &Table::read(f));
+            for name in ["stone:stone.1", "stone:stone.2", "stone:stone.3", "stone:main", "stone:row.hot"] {
+                let mut l = List::default();
+                l.cmds = vec![plate(name, Rect::new(0.0, 0.0, 120.0, 90.0)), plate(name, Rect::new(0.0, 0.0, 900.0, 300.0))];
+                c.pass(&mut l, 0.0, false);
+                let cut: Vec<bool> = l.cmds.iter().map(|c| matches!(c, Cmd::Nine { tile, .. } if tile.x)).collect();
+                assert_eq!(cut, [true, false], "{} {name}", f.name);
+            }
+        }
+    }
+
+    /// Each mark on a page becomes a piece of its file as soon as that is read.
+    #[test]
+    fn marks_become_pieces() {
+        for f in &FOLKS {
+            let c = Chisel::new(f, &Table::read(f));
+            let at = Rect::new(100.0, 100.0, 300.0, 200.0);
+            let picture = |name: String, at: Rect| Cmd::Picture { pic: id(&name), at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius: 0.0, tint: WHITE };
+            let of = |read: bool, what: &str| {
+                let mut l = List::default();
+                l.cmds.push(plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)));
+                if read {
+                    let all = ["things", "crew", "gate", "hall", "painted", "room"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into()]);
+                    l.cmds.extend(all.map(|n| picture(n, Rect::new(0.0, 0.0, 2.0, 2.0))));
+                }
+                l.cmds.extend([plate("stone:cool", at), plate("stone:hot", at), picture(format!("v:{what}"), at.inset(Sides::all(4.0)))]);
+                c.pass(&mut l, 1.0, false);
+                l.cmds.len()
+            };
+            for name in THINGS.iter().map(|t| t.0).filter(|n| NEEDED.contains(n)).chain(["hall", "bay.free", "medal.roman", "work"]) {
+                assert_eq!(of(false, name), 0, "{} {name} without its file", f.name);
+                assert!(of(true, name) > 0, "{} {name}", f.name);
+            }
+        }
+    }
 }

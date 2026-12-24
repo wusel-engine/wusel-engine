@@ -100,8 +100,12 @@ pub struct Desk {
 impl Desk {
     pub fn new(skin: Rc<dyn Skin>, language: &str, screen: Screen) -> Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
+        // (without files nobody looks: only the sizes count)
+        let blind = skin.files().is_empty();
         let mut ui = Ui::new(skin, FONTS.with(|f| f.clone()), screen);
-        sizes(&mut ui);
+        if blind {
+            sizes(&mut ui);
+        }
         ui.language = language.into();
         let app = App::new(language);
         ui.done_word = app.words.get("settings-ok").into();

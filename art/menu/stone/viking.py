@@ -26,7 +26,8 @@ def _(s, b, x):
     h, d = b.arms["R"][2], aim(b)
     end, Q = tool(s, h, d, 14.5, "handle" if "handle" in s.names else "shaft", .8, .3)
     for m in (1, -1):
-        s.plate([(-.9, m * .4), (.9, m * .4), (3.6, m * 4.6), (.2, m * 6.0), (-3.2, m * 4.6)][::m], 1.1, "blade", end, Q)
+        # (both reach over the handle: plates are round at their corners)
+        s.plate([(-1.9, -m * 1.8), (1.9, -m * 1.8), (3.9, m * 4.6), (.2, m * 6.0), (-3.5, m * 4.6)][::m], 1.3, "blade", end, Q)
     shield(s, b, "round", 1.55, "team", "iron", "iron", "white")
 
 

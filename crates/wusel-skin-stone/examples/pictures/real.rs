@@ -82,8 +82,12 @@ impl Desk {
     pub fn new(skin: Option<Rc<dyn Skin>>, language: &str, screen: Screen, world: World) -> Desk {
         let skin = skin.unwrap_or_else(|| Rc::new(Blind(Stone::new(""))));
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
+        // (without files nobody looks: only the sizes count)
+        let blind = skin.files().is_empty();
         let mut ui = Ui::new(Rc::new(Usual(skin.clone())), FONTS.with(|f| f.clone()), screen);
-        sizes(&mut ui);
+        if blind {
+            sizes(&mut ui);
+        }
         ui.language = language.into();
         ui.done_word = "OK".into();
         let menu = Menu::new(world, say(language)).seeded(7);
