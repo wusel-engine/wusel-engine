@@ -17,7 +17,7 @@
 //! | [`plan`] | `AiMapInformation`, `AiBuildingConstants` |
 //! | [`minister`] | `BuildingListEconomyMinister` |
 //! | [`build`] | `WhatToDoAi` |
-//! | [`shortage`] | new |
+//! | [`shortage`], [`iron`] | new |
 //! | [`sites`] | the `…ConstructionPositionFinder`s |
 //! | [`pioneers`] | `PioneerAi`, `PioneerGroup`, the `…TargetFinder`s |
 //! | [`explore`] | `WhatToDoAi.sendGeologists`; the rest is new |
@@ -48,6 +48,7 @@ pub mod build;
 pub mod explore;
 pub mod healing;
 pub mod home;
+pub mod iron;
 pub mod minister;
 pub mod pioneers;
 pub mod plan;
@@ -163,11 +164,56 @@ pub struct Fixes {
     /// Puts fishers where most fish are, tears down empty mines and fishers who catch nothing,
     /// and digs no mine where there is next to nothing.
     pub clear_used_up: bool,
+    /// Gives coal miners bread and iron miners meat, which last them five times as long as other
+    /// food, and has the first of both made as soon as there are mines. Fish is for whoever makes
+    /// what the smiths lack. The original gives everybody the same and has pigs late, see [`iron`].
+    pub right_food: bool,
+    /// Makes only tools somebody needs for food, wood or ore while there is little iron, not
+    /// more shovels and hammers for the sites.
+    pub saves_iron: bool,
+    /// Without coal or iron in its land it goes there first, before trees and more stones.
+    pub ore_first: bool,
+    /// Builds a tower beside mines that none holds, and sends pioneers first to land that is cut
+    /// off with buildings on it. Otherwise pioneers of an enemy take the way to the mines, and
+    /// whatever is dug there stays there.
+    pub holds_mines: bool,
+    /// Without any stonecutter nor stones in its land it sends pioneers for some, however few
+    /// carriers are left. The original always keeps ten of them, and may stand still for ever.
+    pub gets_stones: bool,
+    /// Builds houses as soon as all carriers are busy. The original waits for its eighth
+    /// lumberjack or its first weapon smith, and until then its goods may lie where they are made.
+    pub gets_carriers: bool,
 }
+
+/// Every switch by its name, for programs that compare them.
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 15] = [
+    ("mixed_army", |f| &mut f.mixed_army),
+    ("dry_marches", |f| &mut f.dry_marches),
+    ("keep_work_areas", |f| &mut f.keep_work_areas),
+    ("early_towers", |f| &mut f.early_towers),
+    ("measured_building", |f| &mut f.measured_building),
+    ("quick_start", |f| &mut f.quick_start),
+    ("nearest_first", |f| &mut f.nearest_first),
+    ("right_counts", |f| &mut f.right_counts),
+    ("clear_used_up", |f| &mut f.clear_used_up),
+    ("right_food", |f| &mut f.right_food),
+    ("saves_iron", |f| &mut f.saves_iron),
+    ("ore_first", |f| &mut f.ore_first),
+    ("holds_mines", |f| &mut f.holds_mines),
+    ("gets_stones", |f| &mut f.gets_stones),
+    ("gets_carriers", |f| &mut f.gets_carriers),
+];
 
 impl Fixes {
     pub const ALL: Self = Self::with(true);
     pub const NONE: Self = Self::with(false);
+
+    /// All but these.
+    pub fn without(names: &[&str]) -> Self {
+        let mut fixes = Self::ALL;
+        SWITCHES.iter().filter(|s| names.contains(&s.0)).for_each(|s| *s.1(&mut fixes) = false);
+        fixes
+    }
 
     const fn with(on: bool) -> Self {
         Self {
@@ -180,6 +226,12 @@ impl Fixes {
             nearest_first: on,
             right_counts: on,
             clear_used_up: on,
+            right_food: on,
+            saves_iron: on,
+            ore_first: on,
+            holds_mines: on,
+            gets_stones: on,
+            gets_carriers: on,
         }
     }
 }
@@ -419,13 +471,15 @@ impl Mind {
                 self.plan(s);
                 commands.extend(self.clear(s));
                 if self.fixes.measured_building {
-                    build::limit_builders(s, commands);
+                    build::limit_builders(s, self.spares_iron(s), commands);
                     build::hurry(s, commands);
                 }
-                if self.fixes.quick_start {
-                    shortage::order_tools(s, self.counts[Farm], commands);
-                }
                 self.share_alike(s, commands);
+                self.share_food(s, commands);
+                if self.fixes.quick_start {
+                    let first_farms = if self.fixes.saves_iron { iron::FIRST_FARMS } else { 0 };
+                    shortage::order_tools(s, first_farms, self.counts[Farm], commands);
+                }
                 Phase::Pioneers
             }
             Phase::Pioneers => {

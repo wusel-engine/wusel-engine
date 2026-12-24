@@ -480,10 +480,10 @@ impl Mind {
         };
         let command = self.give_back(s).or_else(|| self.tear_down(s));
         commands.extend(command);
-        build::limit_builders(s, commands);
+        build::limit_builders(s, false, commands);
         build::hurry(s, commands);
         let mut tools = Vec::new();
-        order_tools(s, most_farms(s.census), &mut tools);
+        order_tools(s, 0, most_farms(s.census), &mut tools);
         // a rod nobody waits for would be a sword less
         let fisher_waits = s.census.of(Fisher).any(waits_for_worker);
         let is_for_nobody = |c: &Command| matches!(c, Command::OrderGoods { good: Good::FishingRod, .. }) && !fisher_waits;

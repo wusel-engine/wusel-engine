@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
-use wusel_ai_s3::jsettlers::{Fixes, JSettlers};
+use wusel_ai_s3::jsettlers::{Fixes, JSettlers, SWITCHES};
 use wusel_match::ai::{self, Cheat, Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{Changes, GameId, Match, Order, Rulebook};
@@ -37,19 +37,6 @@ use wusel_s3::movable::units::Mode;
 /// Ticks of a minute.
 const MINUTE: u32 = 20 * 60;
 const PEOPLES: [&str; 8] = ["roman", "egypt", "asian", "amazon", "viking", "mayan", "trojan", "roman4"];
-
-type Switch = fn(&mut Fixes);
-const SWITCHES: [(&str, Switch); 9] = [
-    ("no-mixed_army", |f| f.mixed_army = false),
-    ("no-dry_marches", |f| f.dry_marches = false),
-    ("no-keep_work_areas", |f| f.keep_work_areas = false),
-    ("no-early_towers", |f| f.early_towers = false),
-    ("no-measured_building", |f| f.measured_building = false),
-    ("no-quick_start", |f| f.quick_start = false),
-    ("no-nearest_first", |f| f.nearest_first = false),
-    ("no-right_counts", |f| f.right_counts = false),
-    ("no-clear_used_up", |f| f.clear_used_up = false),
-];
 
 /// The words that are no options, and the options.
 fn args() -> (Vec<String>, BTreeMap<String, String>) {
@@ -341,10 +328,8 @@ fn short(order: &Order) -> String {
 fn main() -> ExitCode {
     wusel_ai_s3::register();
     ai::register(JSettlers::variant("original", Fixes::NONE));
-    for (id, switch) in SWITCHES {
-        let mut fixes = Fixes::ALL;
-        switch(&mut fixes);
-        ai::register(JSettlers::variant(id, fixes));
+    for (name, _) in SWITCHES {
+        ai::register(JSettlers::variant(&format!("no-{name}"), Fixes::without(&[name])));
     }
     match play() {
         Ok(()) => ExitCode::SUCCESS,

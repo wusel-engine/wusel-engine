@@ -25,6 +25,8 @@ use wusel_s3::kinds::{Arm, Good, MovableKind, People, Priority};
 
 /// With fewer carriers a house is urgent.
 const FEWEST_BEARERS: u32 = 10;
+/// With fewer of them without work goods lie around.
+const FEW_IDLE: u32 = 5;
 /// Goods of all kinds that fit into a store.
 const ROOM_OF_STOCK: u32 = 48;
 /// How long nobody looks again for a place that was not there.
@@ -77,6 +79,7 @@ impl Mind {
             finished: &c.finished,
             soldiers: c.soldiers(),
             quick_start: self.fixes.quick_start,
+            right_food: self.fixes.right_food,
             enemies: (!enemies.is_empty()).then_some((&of_enemies, enemies.len() as u32)),
         };
         minister::buildings(&situation)
@@ -89,6 +92,7 @@ impl Mind {
             || lumberjacks >= 8
             || lumberjacks >= self.level().industry.of(self.counts[Lumberjack])
             || c.finished[Weaponsmith] >= 1
+            || (self.fixes.gets_carriers && c.idle_bearers() < FEW_IDLE && c.finished[Sawmill] > 0)
     }
 
     /// What is of no use any more is torn down: one building at a time.
@@ -211,6 +215,7 @@ impl Mind {
         if self.fixes.quick_start {
             self.wishes.extend(self.producer(s).map(Wish::Build));
         }
+        self.wishes.extend(self.first_needs(s).into_iter().map(Wish::Build));
         let shortage = if self.fixes.quick_start { self.shortage(s) } else { Vec::new() };
         self.wishes.extend(shortage.iter().copied().map(Wish::Build));
         if self.fixes.early_towers && self.wants_land(s) {
@@ -268,7 +273,7 @@ impl Mind {
 
     /// An enemy is close to a border that no tower holds, and all towers so far are manned.
     fn needs_guard(&self, s: &Scene) -> bool {
-        s.census.of(Tower).all(|b| b.is_occupied()) && !threatened(s).is_empty()
+        s.census.of(Tower).all(|b| b.is_occupied()) && !self.unguarded(s).is_empty()
     }
 
     /// Towers for more land: not too many at once, and only when somebody can go in.
@@ -369,7 +374,7 @@ impl Mind {
         let finder = Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes };
         let place = match wish {
             Wish::Build(kind) => finder.find(kind),
-            Wish::Guard => finder.find_guard(&threatened(s)),
+            Wish::Guard => finder.find_guard(&self.unguarded(s)),
         };
         let Some(at) = place else {
             self.pauses.push((wish, now + PAUSE));
@@ -382,8 +387,9 @@ impl Mind {
 
 /// Bricklayers take all hammers there are. Without one there is no toolsmith, and without that
 /// no hammer. So there are fewer of them until the first smiths work, and never so many that
-/// all iron becomes hammers and blades.
-pub fn limit_builders(s: &Scene, commands: &mut Vec<Command>) {
+/// all iron becomes hammers and blades. `spares_iron`: there is little of it, so whoever has nothing
+/// to build is a carrier again.
+pub fn limit_builders(s: &Scene, spares_iron: bool, commands: &mut Vec<Command>) {
     /// Too many of them, and nobody carries anything.
     const MOST: u32 = 14;
     let c = s.census;
@@ -393,8 +399,15 @@ pub fn limit_builders(s: &Scene, commands: &mut Vec<Command>) {
     let now = &partition.settings.professions;
     let most = (now.workers.max(0) as u32 / 4).clamp(3, MOST);
     let bricklayers = if has_smiths { most } else { hammers.saturating_sub(4).clamp(3, most) };
+    let [bricklayers, diggers] = if spares_iron {
+        let blades = c.offered(Good::Blade) + c.movables(MovableKind::Digger);
+        let busy = 3 + 3 * (c.all.sum() - c.finished.sum());
+        [(bricklayers, hammers), (most, blades)].map(|(most, tools)| most.min(tools).min(busy).max(3))
+    } else {
+        [bricklayers, most]
+    };
     for (kind, limit, target) in
-        [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, most)]
+        [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, diggers)]
     {
         let target = target as i32;
         if limit.relative || limit.target != target {
@@ -424,7 +437,7 @@ pub fn hurry(s: &Scene, commands: &mut Vec<Command>) {
 }
 
 /// Places at the own border with an enemy close by that no tower holds. Every tenth is looked at.
-fn threatened(s: &Scene) -> Vec<Pos> {
+pub(super) fn threatened(s: &Scene) -> Vec<Pos> {
     let is_open = |p: &Pos| s.v.reader().tile(*p).is_some_and(|t| !s.v.state().economy.is_guarded(t));
     let radius = s.v.numbers().house(Tower).territory;
     let border = s.home.border.iter().step_by(10).filter(is_open);
