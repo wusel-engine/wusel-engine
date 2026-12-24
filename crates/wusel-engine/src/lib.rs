@@ -725,8 +725,14 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
         true => 1,
         false => std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64),
     };
+    // "4,5": the tribes of the players on a map of Settlers II, for tests of Widelands on it
+    if let Some(tribes) = std::env::var("WUSEL_WL_TRIBES").ok().filter(|_| setup.set_rules(wusel_match::GameId::Wl)) {
+        for (place, number) in setup.places.iter_mut().zip(tribes.split(',').filter_map(|t| t.trim().parse().ok())) {
+            place.tribe = Some(wusel_match::setup::Tribe { game: wusel_match::GameId::Wl, number });
+        }
+    }
     let me = setup.players().first().copied().unwrap_or(1);
-    setup.options = options::rules(&[game]);
+    setup.options = options::rules(&[setup.rules()]);
     invite_computers(&mut setup);
     let mut game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
     seat_computers(&mut game);
@@ -2601,6 +2607,8 @@ pub fn run() -> Result<()> {
             t.patient();
             let mut debug = debug_view::DebugView::for_picture();
             t.run_ticks(args.ticks);
+            // (else the land of The Settlers III would get its light only little by little)
+            t.jumped();
             if let Some(player) = looked_at() {
                 t.look_at(Some(player));
                 t.follow_view(&gpu);

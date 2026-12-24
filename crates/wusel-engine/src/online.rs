@@ -392,11 +392,11 @@ impl HostMap {
             }
         }
         if !setup.campaign {
-            for &game in self.game().guests() {
+            for game in played_on(self.game()) {
                 setup.set_changes(game, crate::options::numbers(game));
             }
             // (they also say which tribes there are to choose from)
-            setup.set_options(crate::options::rules(&[self.game()]));
+            setup.set_options(crate::options::rules(self.game().rules()));
             setup.repeat_as_optioned();
         }
         Ok(setup)
@@ -412,7 +412,7 @@ impl HostMap {
         // those of this match, else the preset's as they are now; campaigns
         // have one preset for all their missions
         if setup.options.is_empty() || setup.campaign {
-            setup.options = crate::options::rules(&[self.game()]);
+            setup.options = crate::options::rules(&[setup.rules()]);
         }
         let land = self.land(&setup.repeat)?;
         let begun = setup.begin(&*land, Some(&self.path), &rulebook(!setup.campaign)?, seed());
@@ -453,6 +453,14 @@ impl HostMap {
         crate::seat_computers(&mut m);
         Ok(m)
     }
+}
+
+/// All games whose tribes can play on a map of this one, in one way or another.
+pub fn played_on(map: GameId) -> Vec<GameId> {
+    let mut all: Vec<GameId> = map.rules().iter().flat_map(|g| g.guests()).copied().collect();
+    all.sort();
+    all.dedup();
+    all
 }
 
 /// What the rules need from the installed games. `multiplayer`: a co-op campaign

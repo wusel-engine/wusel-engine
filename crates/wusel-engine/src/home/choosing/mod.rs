@@ -935,7 +935,7 @@ impl Home {
     pub(super) fn prepare_land(&mut self, mut setup: Setup) -> Result<()> {
         let map = self.map.as_ref().context("no map")?;
         if setup.options.is_empty() {
-            setup.options = crate::options::rules(&[map.game()]);
+            setup.options = crate::options::rules(&[setup.rules()]);
         }
         let (map, ground, arranged) = (map.clone(), map.texture_set().into(), setup.clone());
         let land = move || -> Result<(Match, Spots)> {
