@@ -169,7 +169,7 @@ pub(super) fn most_farms(c: &Census) -> u32 {
 /// What is there in the beginning, and what the first miners bring along, lasts until there are
 /// weapons. Before that, whoever makes food would only take the material from the first smith.
 pub(super) fn needs_food(s: &Scene) -> bool {
-    mines(s.census) > 0 && (s.census.all[Barrack] > 0 || is_hungry(s))
+    mines(s.census) > 0 && (s.census.all[Barrack] > 0 || is_hungry(s) || super::tried(32768 + 65536))
 }
 
 /// Finished ones that nobody mans yet, or sites.

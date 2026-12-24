@@ -87,6 +87,15 @@ impl Mind {
             return kinds;
         }
         let fishers = (s.home.fish.len() / FISH_EACH).clamp(FISHERS, MOST_FISHERS) as u32;
+        // what a miner brings along lasts him some minutes only
+        if super::tried(65536) && s.home.fish.len() >= FISH_EACH {
+            let mines = c.all[CoalMine] + c.all[IronMine];
+            let is_missing = c.all[Fisher] < fishers.min(1 + mines) && coming(Fisher) < 2;
+            kinds.extend(is_missing.then_some(Fisher));
+            if !super::tried(32768) && c.all[Barrack] == 0 && !is_hungry(s) {
+                return kinds;
+            }
+        }
         // Farms, mills and all the others give nothing for ten minutes and cost as much as the first
         // smiths. Fishers do until there are some.
         let is_early = super::tried(1024) && c.finished[Barrack] == 0 && s.home.fish.len() >= FISH_EACH;
