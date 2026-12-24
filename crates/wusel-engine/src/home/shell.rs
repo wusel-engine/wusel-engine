@@ -48,6 +48,8 @@ const SMALLEST: usize = 4;
 const AT_LEAST: usize = 6;
 /// How fast the view glides, in points of the land's picture per second.
 const GLIDE: f32 = 14.0;
+/// A building is so much higher than its place, about, in the same points.
+const ABOVE: f32 = 36.0;
 /// So many seconds after somebody has gone to where it is not to be seen it is
 /// given up: a match and the pictures of its game are two or three hundred MB.
 const REST: f32 = 30.0;
@@ -83,6 +85,15 @@ struct Other {
     dt: f32,
 }
 
+impl Stage {
+    fn zoom(&self, size: (u32, u32)) -> f32 {
+        match self {
+            Self::Four(_) => zoom(GameId::S4, size),
+            Self::Other(o) => o.zoom(size),
+        }
+    }
+}
+
 impl Other {
     fn go_on(&mut self, dt: f32) {
         let tick = self.game.tick_ms() as f32;
@@ -96,9 +107,13 @@ impl Other {
         }
     }
 
+    fn zoom(&self, size: (u32, u32)) -> f32 {
+        zoom(self.game.games().first().copied().unwrap_or_default(), size)
+    }
+
     fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32), center: [f32; 2]) {
         let part = self.acc / self.game.tick_ms() as f32;
-        let zoom = zoom(self.game.games().first().copied().unwrap_or_default(), size);
+        let zoom = self.zoom(size);
         self.land.look(&self.game, &[(center, zoom)], std::mem::take(&mut self.dt), part, size);
         self.land.render(gpu, target, size, &self.game);
     }
@@ -137,6 +152,8 @@ pub(super) struct Shell {
     only: Option<GameId>,
     failed: u32,
     dice: Dice,
+    /// Where on the screen it is seen best ([`Skin::window`](wusel_ui::skin::Skin::window)).
+    pub window: Option<(f32, f32)>,
     /// Seconds since nobody has seen it.
     unseen: f32,
 }
@@ -157,7 +174,7 @@ impl Drop for Shell {
 
 impl Shell {
     pub fn new(gpu: Gpu, format: TextureFormat) -> Self {
-        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, dice: Dice(online::seed() | 1) }
+        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, window: None, dice: Dice(online::seed() | 1) }
     }
 
     /// Time goes on. `maps`: what can be shown on a screen of `size`, once it
@@ -207,7 +224,7 @@ impl Shell {
         if some && (now || self.unseen > REST) {
             // (the old one tells its thread to end)
             let mut empty = Self::new(self.gpu.clone(), self.format);
-            (empty.last, empty.only) = (self.last, self.only);
+            (empty.last, empty.only, empty.window) = (self.last, self.only, self.window);
             *self = empty;
             crate::memory::give_back();
         }
@@ -240,13 +257,13 @@ impl Shell {
         let all: Vec<&Path> = all.into_iter().filter_map(path).collect();
         let path = all[self.dice.roll(all.len())].to_path_buf();
         let (send, coming) = channel();
-        let (stop, gpu, format) = (self.stop.clone(), self.gpu.clone(), self.format);
+        let (stop, gpu, format, window) = (self.stop.clone(), self.gpu.clone(), self.format, self.window);
         let mut dice = Dice(online::seed() | 1);
         let work = move || {
             let begun = Instant::now();
             let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| {
                 log::info!("behind the pages: {} after {:.1} s", path.display(), begun.elapsed().as_secs_f32());
-                load(&gpu, format, size, game, ground, &mut dice, &stop)
+                load(&gpu, format, (size, window), game, ground, &mut dice, &stop)
             });
             log::info!("ready after {:.1} s", begun.elapsed().as_secs_f32());
             _ = send.send(ready.with_context(|| path.display().to_string()));
@@ -260,10 +277,11 @@ impl Shell {
     /// Draw it. False: there is nothing yet.
     pub fn render(&mut self, target: &TextureView, size: (u32, u32)) -> bool {
         let Some(s) = &mut self.show else { return false };
-        let Some(center) = s.places.last().map(|p| p.after(s.seconds)) else { return false };
+        let zoom = s.stage.zoom(size);
+        let Some(center) = s.places.last().map(|p| p.seen(s.seconds, self.window, size, zoom)) else { return false };
         match &mut s.stage {
             Stage::Four(scene) => {
-                (scene.camera.center, scene.camera.zoom) = (center, zoom(GameId::S4, size));
+                (scene.camera.center, scene.camera.zoom) = (center, zoom);
                 scene.render(&self.gpu, target, size.0, size.1);
             }
             Stage::Other(other) => other.render(&self.gpu, target, size, center),
@@ -322,6 +340,16 @@ impl Place {
         Some(Self { at: [at[0] - way[0] * half, at[1] - way[1] * half], way })
     }
 
+    /// What is in the middle of the screen when the building is to be seen in this window.
+    /// There it stays longer, for it is smaller than the screen.
+    fn seen(&self, seconds: f64, window: Option<(f32, f32)>, size: (u32, u32), zoom: f32) -> [f32; 2] {
+        let Some((x, y)) = window else { return self.after(seconds) };
+        let half = PLACE / 2.0;
+        let at = self.after(half + (seconds - half) * 0.4);
+        // (a building stands above its place)
+        [at[0] - (x - 0.5) * size.0 as f32 / zoom, at[1] - (y - 0.5) * size.1 as f32 / zoom - ABOVE]
+    }
+
     fn after(&self, seconds: f64) -> [f32; 2] {
         [0, 1].map(|i| self.at[i] + self.way[i] * seconds as f32)
     }
@@ -335,7 +363,7 @@ fn homes(game: &Game) -> Vec<[f32; 2]> {
 
 /// Everything that takes time: the ground, the interface, and the pictures of
 /// all that is to be seen at the places the view will go to.
-fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
+fn load(gpu: &Gpu, format: TextureFormat, (size, window): ((u32, u32), Option<(f32, f32)>), game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("match behind"),
         size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -352,11 +380,11 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         anyhow::ensure!(!places.is_empty(), "nothing to be seen");
         Ok(places)
     };
-    let tour = |places: &[Place], draw: &mut dyn FnMut([f32; 2])| -> Result<()> {
+    let tour = |places: &[Place], zoom: f32, draw: &mut dyn FnMut([f32; 2])| -> Result<()> {
         for p in places {
             for part in [0.0, 0.5, 1.0] {
                 anyhow::ensure!(!stop.load(Ordering::Relaxed), "the pages are gone");
-                draw(p.after(PLACE * part));
+                draw(p.seen(PLACE * part, window, size, zoom));
             }
         }
         Ok(())
@@ -365,7 +393,8 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         let land = open_land(gpu, format, &game, 1)?;
         let places = choose(land.sights(&game))?;
         let mut other = Other { game, crew: Crew::default(), land, acc: 0.0, dt: 0.0 };
-        tour(&places, &mut |center| {
+        let zoom = other.zoom(size);
+        tour(&places, zoom, &mut |center| {
             other.render(gpu, &view, size, center);
             other.go_on(0.4);
         })?;
@@ -376,7 +405,7 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
     parts.seen_at(zoom(GameId::S4, size));
     let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, size));
     scene.watch_only();
-    tour(&places, &mut |center| {
+    tour(&places, zoom(GameId::S4, size), &mut |center| {
         scene.camera.center = center;
         scene.render(gpu, &view, size.0, size.1);
         scene.go_on_alone(400.0);

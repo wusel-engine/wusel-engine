@@ -69,6 +69,10 @@ impl Skin for Usual {
         self.0.alive(list, now, calm)
     }
 
+    fn window(&self) -> Option<(f32, f32)> {
+        self.0.window()
+    }
+
     fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
         self.0.emblem(of, there)
     }
