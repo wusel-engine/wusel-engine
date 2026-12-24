@@ -188,6 +188,9 @@ pub trait Table {
     fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
+    /// A small sign at the top as long as there is something to say, `true`: as a warning.
+    fn sign(&mut self, _text: Option<(String, bool)>) {}
+
     /// Without the world: only the interface is drawn.
     fn blind(&mut self, on: bool);
     fn mute(&mut self, on: bool);
@@ -307,11 +310,12 @@ const NOBODY: Seat = Seat { player: None, name: String::new(), device: String::n
 pub struct Play {
     pub session: Session,
     pub seats: Vec<Seat>,
+    game: GameId,
     table: Box<dyn Table>,
     /// Settlers IV, if it is played on its land.
     backdrop: Option<Backdrop>,
     /// And the pictures of its ground.
-    texture_set: u32,
+    pub(crate) texture_set: u32,
     /// Milliseconds since the last tick.
     acc: f32,
     speed: f32,
@@ -325,7 +329,7 @@ pub struct Play {
     listened: Option<u32>,
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
-    title: String,
+    pub(crate) title: String,
     /// The minute, and the number of savegames, for which the table has a name for a new one.
     named: Option<(u64, u32)>,
     /// Campaign and mission, for savegames.
@@ -339,7 +343,7 @@ pub struct Play {
     options: u32,
     /// The bar of somebody who watches a replay or somebody else's match, or who goes back in
     /// their own.
-    playback: Option<Playback>,
+    pub(crate) playback: Option<Playback>,
     /// What the table shows: a player instead of the own ones, or those that the people here follow
     /// in a replay, and whether without fog ([`crate::look`]).
     view: (Vec<u8>, bool),
@@ -418,7 +422,7 @@ impl Play {
         let (title, replay, autosave) = (title.to_owned(), None, None);
         Ok(Self {
             session: crate::among::placeholder()?,
-            seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
+            seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
             said: session.chat().len(),
             listened: None,
             resyncs: session.resyncs(),
@@ -862,6 +866,8 @@ impl Play {
             self.table.banner(banner.as_deref());
             self.banner = banner;
         }
+        let peace = self.session.running().peace();
+        self.table.sign(peace.map(|p| (crate::ui::peace::text(p), p.warns())));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = Some((now.as_secs() / 60, savegame::written()));
         if self.named != now {
@@ -977,6 +983,18 @@ impl Play {
                 self.table.show_place(x, y);
             }
         }
+    }
+
+    /// The game whose table this is; that of Settlers II is the one of Settlers I, too.
+    pub fn game(&self) -> GameId {
+        self.game
+    }
+
+    /// It has the match of a replay again, and shows it as if somebody chose the view just now.
+    pub(crate) fn look_anew(&mut self) {
+        (self.view, self.panels) = ((Vec::new(), false), 0);
+        (self.mode, self.said, self.resyncs) = (None, self.session.chat().len(), self.session.resyncs());
+        self.jumped();
     }
 
     /// The first person looks at this player with the debug view; `None`: at their own again.

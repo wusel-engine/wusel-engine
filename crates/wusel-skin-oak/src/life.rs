@@ -295,12 +295,15 @@ const DUSK: Color = [112, 112, 168, 255];
 /// So much of the mist in front of a match it needs: it has its own.
 const LESS: f32 = 0.08;
 
-/// Takes it out of the pages: where it was.
+/// Takes it out of the pages: where it was. (Behind the help at the lower edge it goes on.)
 fn land(list: &mut List) -> Option<Rect> {
-    let mut found = None;
+    let mut found: Option<Rect> = None;
     list.cmds.retain(|c| match c {
         Cmd::Picture { pic, at, .. } if *pic == id(LAND) => {
-            found.get_or_insert(*at);
+            let r = found.get_or_insert(*at);
+            let low = r.bottom().max(at.bottom());
+            r.y = r.y.min(at.y);
+            r.h = low - r.y;
             false
         }
         _ => true,

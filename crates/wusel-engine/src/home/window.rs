@@ -185,8 +185,8 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             }
             Ok(())
         }
-        // (only over a match: `over::step`)
-        Act::Platform(_) | Act::ToReplay => Ok(()),
+        // (asked only on the pages over a running match, which see to it: `over`)
+        Act::Platform(_) | Act::GiveUp(_) | Act::ToReplay => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -205,6 +205,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
     (r.bar, r.behind, r.people) = (None, None, seats.clone());
+    r.waiting.clear();
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));

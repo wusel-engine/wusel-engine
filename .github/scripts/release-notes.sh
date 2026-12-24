@@ -7,8 +7,29 @@
 # same as another, with `Changelog-drop: ` and its text (or how it begins).
 # The first release of a new major.minor (0.4, …) has notes
 # written by hand, if there are any: .github/release-notes/<major.minor>.md
+#   release-notes.sh --missing [language …]
+# says instead which of these lines have no translation yet in
+# .github/release-notes/words/<language>.json (default: all languages there; history.sh says how
+# those files look). They are shown in English then: a hint, never an error.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = --missing ]; then
+  shift
+  words=$here/../release-notes/words
+  [ $# -gt 0 ] || set -- $(cd "$words" && ls -- *.json | sed 's/\.json$//')
+  lines=$("$0" | sed -E 's/^[ \t]*([-*#]+[ \t]+)?//; s/[ \t\r]+$//' | grep -vE '^(|<!--.*|_.*_)$' || true)
+  for l in "$@"; do
+    [ -f "$words/$l.json" ] || { echo "no translations into $l"; continue; }
+    missing=$(jq -rR --slurpfile w "$words/$l.json" 'select($w[0][.] == null)' <<< "$lines")
+    [ -n "$missing" ] || { echo "$l: complete"; continue; }
+    n=$(wc -l <<< "$missing")
+    # (in a workflow this is shown above its log)
+    [ -z "${GITHUB_ACTIONS:-}" ] || echo "::notice title=What is new, in $l::$n lines have no translation yet and will be in English"
+    printf '%s: %s missing\n' "$l" "$n"
+    sed 's/^/  /' <<< "$missing"
+  done
+  exit 0
+fi
 last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
 base=$("$here/version.sh"); base=${base%.*}
 if [ -f "$here/../release-notes/$base.md" ] && [[ "$last" != "v$base."* ]]; then
