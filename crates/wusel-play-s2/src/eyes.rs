@@ -82,8 +82,7 @@ impl Eyes {
         for (to, from) in land.terrains.iter_mut().zip(&terrain.triangles) {
             *to = *from;
         }
-        let scene =
-            Scene { land, players, things: Vec::new(), shots: Vec::new(), marks: Vec::new(), time: 0 };
+        let scene = Scene::new(land, players);
         let mut eyes = Self { player, scene, slice: 0, stones: Vec::new(), changes: 0, among: None };
         eyes.look_everywhere(state);
         eyes
@@ -257,7 +256,7 @@ impl Eyes {
             }
         }
         let (land, players) = (self.scene.land.clone(), self.scene.players.clone());
-        Scene { land, players, things, shots: Vec::new(), marks: Vec::new(), time: 0 }
+        Scene { things, ..Scene::new(land, players) }
     }
 
     fn things_at(&mut self, state: &State, now: Now, p: Pt) {
@@ -671,6 +670,8 @@ fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo
         direction: names::direction(look.dir),
         pose: Pose::Stand,
         armored: look.armored,
+        clothes: None,
+        load: None,
     };
     if let Some(t) = step(now, &f.walk) {
         if f.walk.moving {

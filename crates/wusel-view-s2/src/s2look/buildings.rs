@@ -46,6 +46,24 @@ const SOLDIERS: Points<5> = [
     [[-9, -49], [14, -59], [16, -63], [0, -44], [-19, -94]],
     [[24, -41], [19, -41], [31, -88], [35, -67], [-12, -102]],
 ];
+/// The same of our own drawings: at the top of the mast.
+fn mast(art: &Art) -> Option<(f32, f32)> {
+    Some(match (art.manner, art.kind) {
+        (Manner::S2Romans, Own::Outpost) => (5.0, -57.0),
+        (Manner::S2Romans, Own::Barrier) => (26.0, -57.0),
+        (Manner::S2Romans, Own::Citadel) => (-36.0, -70.0),
+        (Manner::S2Vikings, Own::Citadel) => (-17.0, -68.0),
+        (Manner::S2Vikings, Own::Outpost) => (3.0, -51.0),
+        (Manner::S2Vikings, Own::HighTower) => (-12.0, -79.0),
+        (Manner::S2Vikings, Own::Sentry) => (-13.0, -72.0),
+        (Manner::S2Nubians, Own::Citadel) => (-16.0, -90.0),
+        (Manner::S2Nubians, Own::HighTower) => (-1.0, -98.0),
+        (Manner::S2Nubians, Own::Sentry) => (-15.0, -70.0),
+        (Manner::S2Japanese, Own::Outpost) => (8.0, -75.0),
+        (Manner::S2Japanese, Own::HighTower) => (2.0, -107.0),
+        _ => return None,
+    })
+}
 /// Sign of the distance to the border, without headquarters.
 const BORDER: Points<4> = [
     [[28, -19], [29, -18], [-27, -12], [-49, -62]],
@@ -68,20 +86,22 @@ fn offset([x, y]: [i8; 2]) -> (f32, f32) {
 
 /// Our own drawing of a building that the game does not have.
 pub(super) fn own(what: &BuildingInfo) -> Option<&'static Art> {
-    match what.nation {
-        Nation::Romans => drawings::art(what.own?, Manner::S2Romans),
-        // Nobody has drawn them yet.
-        Nation::Vikings | Nation::Japanese | Nation::Africans => None,
-    }
+    let manner = match what.nation {
+        Nation::Romans => Manner::S2Romans,
+        Nation::Vikings => Manner::S2Vikings,
+        Nation::Africans => Manner::S2Nubians,
+        Nation::Japanese => Manner::S2Japanese,
+    };
+    drawings::art(what.own?, manner)
 }
 
-fn own_id(what: Own, picture: usize) -> PictureId {
-    id(OWN, what.number() << 4 | picture)
+fn own_id(art: &Art, picture: usize) -> PictureId {
+    id(OWN, art.manner.number() << 12 | art.kind.number() << 4 | picture)
 }
 
 pub(super) fn own_image(number: usize) -> Option<Image> {
-    let kind = *Own::ALL.get(number >> 4)?;
-    let picture = drawings::picture(kind, Manner::S2Romans, number & 15)?;
+    let (manner, kind) = (*Manner::ALL.get(number >> 12)?, *Own::ALL.get(number >> 4 & 255)?);
+    let picture = drawings::picture(kind, manner, number & 15)?;
     let p = picture.get();
     Some(Image {
         width: p.width,
@@ -97,8 +117,8 @@ fn drawn(look: &S2Look, art: &Art, what: &BuildingInfo, at: Moment, out: &mut Pa
     let snowy = look.landscape.is_winter() && art.snow;
     let house = if snowy { drawings::WINTER } else { drawings::HOUSE };
     let pair = |out: &mut Parts, shadow, picture, visible| {
-        out.shadow(own_id(art.kind, shadow)).visible(visible);
-        out.push(own_id(art.kind, picture)).visible(visible);
+        out.shadow(own_id(art, shadow)).visible(visible);
+        out.push(own_id(art, picture)).visible(visible);
     };
     if let Stage::Construction { boards, stones, frame, walls } = what.stage {
         site(what, art.door_y as f32, boards, stones, out);
@@ -113,10 +133,13 @@ fn drawn(look: &S2Look, art: &Art, what: &BuildingInfo, at: Moment, out: &mut Pa
     pair(out, drawings::SHADOW, house, 1.0);
     if what.door_open {
         let door = if snowy { drawings::WINTER_DOOR } else { drawings::DOOR };
-        out.push(own_id(art.kind, door));
+        out.push(own_id(art, door));
     }
     if let Some((kind, [x, y])) = art.smoke.filter(|_| what.work.is_some()) {
         smoke(kind as usize, (x, y), at, out);
+    }
+    if let Some(mast) = mast(art) {
+        soldiers(what, mast, at, out);
     }
     if what.stopped {
         // On the wall to the right of the door.
@@ -331,6 +354,14 @@ fn expedition(nation: Nation, what: Expedition, at: Moment, out: &mut Parts) {
     }
 }
 
+/// A flag for each soldier, one below the other.
+fn soldiers(what: &BuildingInfo, (x, y): (f32, f32), at: Moment, out: &mut Parts) {
+    for i in 0..what.soldiers.min(4) as u32 {
+        let step = at.frame(8, 2 * LOOP, at.x as u32 * at.y as u32 * i);
+        out.push(map(3162 + step as usize)).at(x, y + 3.0 * i as f32);
+    }
+}
+
 /// Flags for soldiers and border.
 fn military(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
     let size = match what.kind {
@@ -352,10 +383,7 @@ fn military(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
         }
         return;
     }
-    for i in 0..soldiers {
-        let step = at.frame(8, 2 * LOOP, place * i);
-        out.push(map(3162 + step as usize)).at(x, y + 3.0 * i as f32);
-    }
+    self::soldiers(what, (x, y), at, out);
     if let Some(border) = what.border {
         let kind = match border {
             BorderDistance::Far => 0,

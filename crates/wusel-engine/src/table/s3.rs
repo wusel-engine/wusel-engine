@@ -339,7 +339,7 @@ impl Table for Screen {
         }
     }
 
-    fn finish(&mut self, _gpu: &Gpu) {
+    fn finish(&mut self, _gpu: &Gpu, _: &Match) {
         self.table.finish_looks();
     }
 
