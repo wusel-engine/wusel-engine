@@ -165,8 +165,8 @@ impl Menu {
                     let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
                     // (the last game may have been another one)
                     if save.is_none_or(|s| s.games.iter().any(|g| self.shows(*g))) {
-                        let note = Menu::line(&[&last.title, &last.note]);
-                        main.push(Item { note: note.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..entry(what, word) });
+                        let all = Menu::line(&[&last.title, &last.note]);
+                        main.push(Item { note: last.title.as_str().into(), help: all.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..entry(what, word) });
                     }
                 }
                 "tutorial" if self.lessons(g).is_none() => {}

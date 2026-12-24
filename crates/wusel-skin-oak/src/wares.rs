@@ -472,7 +472,9 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 60.0 {
         return t;
     }
-    t + 58.0 + if e.changed { 46.0 } else { 0.0 }
+    // (a long name takes two lines there, too)
+    let more = if wide(&e.name, 28.0) * 1.03 > w - 60.0 { 36.0 } else { 0.0 };
+    t + 58.0 + more + if e.changed { 46.0 } else { 0.0 }
 }
 
 /// Room for the control of a setting, as wide as the longest of its words.
