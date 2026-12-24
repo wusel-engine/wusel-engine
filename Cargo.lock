@@ -4730,6 +4730,7 @@ dependencies = [
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
+ "wusel-skin-village",
  "wusel-sound",
  "wusel-ui",
  "wusel-ui-s2",
@@ -4896,6 +4897,7 @@ dependencies = [
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-s3",
  "wusel-view-s2",
  "wusel-view-s3",
 ]
@@ -4954,6 +4956,7 @@ dependencies = [
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
+ "wusel-skin-village",
  "wusel-ui",
  "wusel-view-s2",
  "wusel-view-s3",
@@ -5022,6 +5025,7 @@ dependencies = [
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
+ "wusel-skin-village",
  "wusel-stats",
  "wusel-ui",
 ]
@@ -5096,6 +5100,7 @@ dependencies = [
  "winit",
  "wusel-formats-s1",
  "wusel-formats-s2",
+ "wusel-formats-s3",
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",
@@ -5254,6 +5259,20 @@ dependencies = [
  "wgpu",
  "wusel-gpu",
  "wusel-input",
+ "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-village"
+version = "0.5.0"
+dependencies = [
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-map",
+ "wusel-mapgen",
  "wusel-menu",
  "wusel-ui",
 ]

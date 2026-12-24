@@ -2285,7 +2285,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let table = r.table.take();
             return home::leave::begin(r, home::leave::Old { table, ..Default::default() }, None, outcome);
         }
-        table::Out::SwitchLook => match pictures::switch_lands() {
+        table::Out::SwitchLook => match pictures::switch_lands(&t.session.running().games()) {
             Some(text) => Ok(text),
             None => return,
         },
@@ -2363,7 +2363,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Leave => return leave_match(r, None),
-        table::Out::SwitchLook => match pictures::switch_lands() {
+        table::Out::SwitchLook => match pictures::switch_lands(&sc.session.running().games()) {
             Some(text) => text,
             None => return,
         },

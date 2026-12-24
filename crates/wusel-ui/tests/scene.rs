@@ -273,7 +273,7 @@ fn the_evening_comes_over_the_picture() {
 
 #[test]
 fn the_lamps_are_lit_as_it_gets_dark() {
-    let scene = VILLAGE.replace("evening = night", "dusk = 808080\nlamps = lamps");
+    let scene = VILLAGE.replace("evening = night", "dusk = 808080\nlamps = lamps") + "\n[moving flames]\npicture = glow\nsize = 20 20\npath = 500,500\nlight = true\n";
     let mut ui = with(&scene, "Play", Screen::new(1600.0, 900.0), false);
     let shown = |ui: &mut Ui, now: f64| {
         let list = ui.paint(now).list;
@@ -287,6 +287,10 @@ fn the_lamps_are_lit_as_it_gets_dark() {
     assert_eq!(shown(&mut ui, 2.0).1, Some((all, 128, true)));
     ui.hour = 23.0;
     assert_eq!(shown(&mut ui, 3.0), ([128, 128, 128, 255], Some((all, 255, true))));
+    // who walks there is in the dark, what glows is not
+    let list = ui.paint(3.1).list;
+    let tint = |p: &str| list.cmds.iter().find_map(|c| if let Cmd::Sprite { pic, tint, .. } = c { (*pic == id(p)).then_some(*tint) } else { None });
+    assert_eq!((tint("carrier"), tint("glow")), (Some([128, 128, 128, 255]), Some([255; 4])));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use looks::{LANGUAGES, LOOKS, wear};
 use std::collections::BTreeMap;
 use wusel_input::device::PadButton as B;
 use wusel_menu::{sample, usual, world::World};
-use wusel_ui::{node::id, page::Body, screen::Screen, ui::What};
+use wusel_ui::{geom::Rect, node::id, page::Body, screen::Screen, ui::What};
 
 fn short(n: usize) -> String {
     char::from(b'A' + (n % 26) as u8).into()
@@ -192,7 +192,14 @@ fn twelve_people_on_one_button() {
             assert!(d.ui.problems().is_empty(), "{look} {size}: {:?}", d.ui.problems());
             // the help stands beside their tokens, not over them
             if ["desktop", "phone"].contains(&size) {
-                let entry = d.ui.rect(id(name)).unwrap().grow(30.0 * screen.unit());
+                let (r, k, token) = (d.ui.rect(id(name)).unwrap(), screen.unit(), d.skin.theme().token.clone());
+                let entry = if token.rise >= 0.9 {
+                    // both rows stand on its upper edge and stick out a third at the ends
+                    let side = 0.5 * token.w * k;
+                    Rect::new(r.x - side, r.y - 30.0 * k, r.w + 2.0 * side, r.h + 30.0 * k)
+                } else {
+                    r.grow(30.0 * k)
+                };
                 let over: Vec<_> = d.ui.floating().iter().filter(|t| t.at.overlaps(&entry, 0.0)).collect();
                 assert!(over.is_empty(), "{look} {size}: {entry:?} {over:?}");
             }
