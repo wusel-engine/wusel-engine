@@ -221,6 +221,9 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (the matches of the other games always do it themselves)
+    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -236,7 +239,7 @@ pub const OPTIONS: &[Opt] = &[
     local("soldier_health", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
-    local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
+    local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),

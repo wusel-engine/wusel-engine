@@ -19,6 +19,9 @@ pub const LEVELS: u32 = 3;
 /// Pictures lie on a grid of this, so that the smallest level too consists of
 /// whole blocks.
 pub const CELL: u32 = 4 << (LEVELS - 1);
+/// Of four layers so many may hold pictures one can do without: the large ones of things
+/// that are there in small, too. So there is always room for the small ones.
+const EXTRA: usize = 3;
 /// A layer drawn this recently is never emptied (milliseconds).
 const IN_USE: u64 = 1500;
 
@@ -121,6 +124,8 @@ struct Layer {
     bottom: u32,
     age: u32,
     used: u64,
+    /// For pictures one can do without.
+    extra: bool,
 }
 
 impl Layer {
@@ -148,45 +153,53 @@ impl Layer {
 struct Space {
     layers: Vec<Layer>,
     most: usize,
-    /// The layer that is being filled.
-    open: usize,
+    /// The layers that are being filled: with what is needed, and with the rest.
+    open: [usize; 2],
     now: u64,
 }
 
 impl Space {
     fn new(most: usize) -> Self {
-        Self { layers: Vec::new(), most: most.max(1), open: 0, now: 0 }
+        Self { layers: Vec::new(), most: most.max(1), open: [usize::MAX; 2], now: 0 }
     }
 
-    /// A place of its own for a picture; `None` when everything is in use.
-    fn place(&mut self, w: u32, h: u32) -> Option<Spot> {
+    /// A place of its own for a picture; `None` when everything is in use. `extra`: one can do
+    /// without it.
+    fn place(&mut self, w: u32, h: u32, extra: bool) -> Option<Spot> {
         if w == 0 || h == 0 || w > PAGE || h > PAGE {
             return None;
         }
         let (w, h) = (w.next_multiple_of(CELL), h.next_multiple_of(CELL));
-        let found = match self.layers.get_mut(self.open).and_then(|l| l.place(w, h)) {
-            Some(at) => at,
+        let open = self.open[usize::from(extra)];
+        // (it may have been emptied for the others)
+        let layer = self.layers.get_mut(open).filter(|l| l.extra == extra);
+        let (open, at) = match layer.and_then(|l| l.place(w, h)) {
+            Some(at) => (open, at),
             None => {
-                self.open = self.empty_layer()?;
-                self.layers[self.open].place(w, h)?
+                let new = self.empty_layer(extra)?;
+                self.open[usize::from(extra)] = new;
+                (new, self.layers[new].place(w, h)?)
             }
         };
-        let layer = &mut self.layers[self.open];
+        let layer = &mut self.layers[open];
         layer.used = self.now;
-        Some(Spot { layer: self.open as u32, age: layer.age, at: found })
+        Some(Spot { layer: open as u32, age: layer.age, at })
     }
 
-    fn empty_layer(&mut self) -> Option<usize> {
-        if self.layers.len() < self.most {
-            self.layers.push(Layer::default());
+    fn empty_layer(&mut self, extra: bool) -> Option<usize> {
+        let extras = self.layers.iter().filter(|l| l.extra).count();
+        let enough = extra && extras >= (self.most * EXTRA / 4).max(1);
+        if !enough && self.layers.len() < self.most {
+            self.layers.push(Layer { extra, ..Default::default() });
             return Some(self.layers.len() - 1);
         }
-        let oldest = (0..self.layers.len()).min_by_key(|&i| self.layers[i].used)?;
+        let all = (0..self.layers.len()).filter(|&i| !enough || self.layers[i].extra);
+        let oldest = all.min_by_key(|&i| self.layers[i].used)?;
         let l = &mut self.layers[oldest];
         if l.used + IN_USE > self.now {
             return None;
         }
-        *l = Layer { age: l.age.wrapping_add(1), ..Default::default() };
+        *l = Layer { age: l.age.wrapping_add(1), extra, ..Default::default() };
         Some(oldest)
     }
 }
@@ -314,13 +327,14 @@ impl FineStore {
         }
     }
 
-    /// Store a picture. `None`: everything there is in use, or it is too big.
-    pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Picture) -> Option<Spot> {
+    /// Store a picture. `None`: everything there is in use, or it is too big. `extra`: one can
+    /// do without it, and it leaves some room for the others.
+    pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Picture, extra: bool) -> Option<Spot> {
         let [w, h] = p.size;
         if p.levels.len() < LEVELS as usize || w % CELL != 0 || h % CELL != 0 {
             return None;
         }
-        let spot = self.space.place(w, h)?;
+        let spot = self.space.place(w, h, extra)?;
         if spot.layer >= self.arrays.layers {
             self.grow(device, queue);
         }
@@ -387,7 +401,7 @@ mod tests {
         for _ in 0..4000 {
             n = n.wrapping_mul(1103515245).wrapping_add(12345);
             let (w, h) = (16 + (n >> 8) % 300, 16 + (n >> 20) % 200);
-            let Some(s) = space.place(w, h) else {
+            let Some(s) = space.place(w, h, false) else {
                 full = true;
                 break;
             };
@@ -411,19 +425,37 @@ mod tests {
     #[test]
     fn the_layer_not_drawn_for_longest_goes_first() {
         let mut space = Space::new(2);
-        let a = space.place(PAGE, PAGE).unwrap();
+        let a = space.place(PAGE, PAGE, false).unwrap();
         space.now = 100;
-        let b = space.place(PAGE, PAGE).unwrap();
+        let b = space.place(PAGE, PAGE, false).unwrap();
         assert_eq!((a.layer, b.layer), (0, 1));
         space.now = 200;
-        assert!(space.place(16, 16).is_none());
+        assert!(space.place(16, 16, false).is_none());
         // the first one is drawn again, the second one is not
         space.now = 5000;
         space.layers[0].used = 5000;
-        let c = space.place(16, 16).unwrap();
+        let c = space.place(16, 16, false).unwrap();
         assert_eq!((c.layer, c.age), (1, 1));
         assert_eq!(space.layers[0].age, 0);
-        assert!(space.place(PAGE + 1, 1).is_none());
+        assert!(space.place(PAGE + 1, 1, false).is_none());
+    }
+
+    #[test]
+    fn large_pictures_leave_room_for_the_small_ones() {
+        let mut space = Space::new(4);
+        for n in 0..3 {
+            assert_eq!(space.place(PAGE, PAGE, true).map(|s| s.layer), Some(n));
+        }
+        assert!(space.place(16, 16, true).is_none(), "the last layer is not for them");
+        assert_eq!(space.place(16, 16, false).map(|s| s.layer), Some(3));
+        assert_eq!(space.place(PAGE - 16, 16, false).map(|s| s.at), Some([16, 0]));
+        // nothing large is seen any more: all of it may be filled with small ones
+        space.now = 5000;
+        for n in 0..3 {
+            assert_eq!(space.place(PAGE, PAGE, false).map(|s| (s.layer, s.age)), Some((n, 1)));
+        }
+        space.layers[3].used = 5000;
+        assert!(space.place(PAGE, PAGE, false).is_none() && space.place(16, 16, true).is_none());
     }
 
     #[test]

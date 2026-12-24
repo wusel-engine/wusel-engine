@@ -1293,8 +1293,7 @@ impl Ui {
             }
         }
         if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
-            let (x, y) = self.own(at);
-            p.pic(Pic::File(self.cursor()), x, y, [255; 4]);
+            p.pointer(Pic::File(self.cursor()), (0, 0), self.own(at), self.options.pointer_size);
         }
         p.out
     }

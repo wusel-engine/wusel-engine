@@ -372,6 +372,8 @@ pub struct Ui {
     pub pointers: bool,
     /// The same for whoever moves a pointer with a controller or with keys.
     pub pad_pointers: bool,
+    /// How large they are, times the usual.
+    pub pointer_size: f32,
     /// The system shows a keyboard for fingers.
     pub system_keyboard: bool,
     /// For the keyboard on the screen, as `de`; and the word on its last key.
@@ -439,6 +441,7 @@ impl Ui {
             hour: 12.0,
             pointers: false,
             pad_pointers: false,
+            pointer_size: 1.0,
             system_keyboard: false,
             language: "en".into(),
             done_word: "OK".into(),
@@ -3337,7 +3340,7 @@ impl Ui {
             y += used + self.m.gap;
         }
         if self.pointers || self.pad_pointers {
-            let d = self.m.px(44.0);
+            let d = self.m.px(44.0) * self.pointer_size;
             for seat in 0..MAX_SEATS {
                 let s = &self.seats[seat];
                 let own = match s.mode {
