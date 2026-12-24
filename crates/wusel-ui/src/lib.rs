@@ -191,6 +191,7 @@ pub mod focus;
 pub mod geom;
 pub mod letters;
 pub mod node;
+pub mod packed;
 pub mod page;
 pub mod paint;
 pub mod parts;

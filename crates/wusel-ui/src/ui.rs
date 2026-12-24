@@ -9,6 +9,7 @@ use crate::{
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
+    packed,
     page::Page,
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Held, Here, Painted, Painter, Typed, token_reach},
@@ -133,11 +134,13 @@ pub struct Work {
     pub painted: u32,
 }
 
-/// Bytes on the card, without the pages with letters.
+/// Bytes on the card and waiting for it, without the pages with letters.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnCard {
-    /// Pictures the skin draws itself: always there.
+    /// Pictures the skin draws itself: small ones, and others that were seen lately.
     pub drawn: usize,
+    /// All of the others, in the usual memory.
+    pub packed: usize,
     /// Its large ones from files.
     pub large: usize,
     /// What the application lent: small versions of maps, for example.
@@ -149,7 +152,7 @@ pub struct OnCard {
 
 impl OnCard {
     pub fn all(&self) -> usize {
-        self.drawn + self.large + self.lent
+        self.drawn + self.packed + self.large + self.lent
     }
 }
 
@@ -455,11 +458,23 @@ impl Ui {
             }
         }
         let tiny = self.art.files.put(skin.files());
-        self.art.drawn = pictures.iter().map(|(_, i)| art::on_the_card(i.w as f32, i.h as f32)).sum();
-        for (pic, image) in pictures.into_iter().map(|(name, i)| (id(&name), i)).chain(tiny) {
-            self.art.known.insert(pic, (image.w as f32, image.h as f32, f64::NEG_INFINITY));
-            self.art.fresh.push((pic, image));
+        let pictures: Vec<_> = pictures.into_iter().map(|(name, i)| (id(&name), i)).chain(tiny).collect();
+        // those of the skin before
+        let mut gone: Vec<_> = self.art.small.drain().map(|s| s.0).collect();
+        for (pic, i) in &pictures {
+            self.art.known.insert(*pic, (i.w as f32, i.h as f32, f64::NEG_INFINITY));
         }
+        let (small, large): (Vec<_>, Vec<_>) = pictures.into_iter().partition(|p| p.1.w.max(p.1.h) <= packed::SMALL);
+        self.art.small.extend(small.iter().map(|(pic, i)| (*pic, (i.w * i.h * 4) as usize)));
+        gone.extend(self.art.packed.put(large));
+        for pic in gone.into_iter().filter(|p| !self.art.small.contains_key(p)) {
+            self.art.files.change(files::Change::Remove(pic));
+            if !self.art.packed.has(pic) {
+                self.art.known.remove(&pic);
+            }
+        }
+        // (one without pixels is known to the renderer already)
+        self.art.fresh.extend(small.into_iter().filter(|s| !s.1.rgba.is_empty()));
         self.th = skin.theme().clone();
         self.skin = skin;
         self.before = None;
@@ -519,7 +534,10 @@ impl Ui {
 
     /// A picture of the application is there now, `w` by `h` pixels.
     pub fn picture(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
-        self.art.known.insert(pic.into(), (w, h, self.now));
+        let pic = pic.into();
+        self.art.packed.forget(pic);
+        self.art.small.remove(&pic);
+        self.art.known.insert(pic, (w, h, self.now));
         self.stir();
     }
 
@@ -559,7 +577,9 @@ impl Ui {
     /// What this interface has on the card.
     pub fn memory(&self) -> OnCard {
         let lent = self.art.lent.values().map(|l| l.0).sum();
-        OnCard { drawn: self.art.drawn, large: self.art.files.bytes(), lent, letters: self.fonts.letters() }
+        let (seen, packed) = self.art.packed.bytes();
+        let drawn = self.art.small.values().sum::<usize>() + seen;
+        OnCard { drawn, packed, large: self.art.files.bytes(), lent, letters: self.fonts.letters() }
     }
 
     /// Bytes of large pictures the renderer holds, and whether one is being read.
@@ -2549,6 +2569,9 @@ impl Ui {
         if self.art.files.pass(now, most) | self.art.tidy(now, most) {
             self.stir();
         }
+        for pic in self.art.packed.tidy(self.art.shown.iter(), now, self.screen.touch) {
+            self.art.files.change(files::Change::Remove(pic));
+        }
         self.ready_all();
         let mut again = false;
         for l in 0..self.layers.len() {
@@ -2596,6 +2619,9 @@ impl Ui {
             }
             self.art.shown.clear();
             self.art.shown.extend(self.out.pictures());
+            for (pic, large) in self.art.packed.show(self.art.shown.iter(), now) {
+                self.art.files.change(files::Change::Set(pic, large));
+            }
         }
         again |= moving || self.moves || self.art.files.busy() || !self.notes.is_empty() || self.tip_soon();
         self.fresh = false;

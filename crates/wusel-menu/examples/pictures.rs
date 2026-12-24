@@ -54,9 +54,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                     };
                     let mut d = Desk::new(skin, language, screen, make());
                     show(&mut d, scene);
-                    for (pic, i) in d.ui.take_pictures() {
-                        r.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
-                    }
                     for (pic, i) in std::mem::take(&mut d.plain) {
                         r.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
                     }
@@ -69,6 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
                     }
                     list.append(d.ui.paint(d.now).list);
+                    r.take_from(&gpu.device, &gpu.queue, &mut d.ui);
                     let size = (screen.w as u32, screen.h as u32);
                     r.prepare(&gpu.device, &gpu.queue, size, &list, d.ui.fonts());
                     render_to_png(&gpu, format, size, &out.join(format!("{name}.png")), |view, _, _| draw(&gpu, &r, view))?;

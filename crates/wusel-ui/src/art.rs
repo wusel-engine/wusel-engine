@@ -5,6 +5,7 @@ use crate::{
     draw::Pic,
     files::{Change, Files},
     node::{Sign, id},
+    packed::Packed,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use wusel_input::{
@@ -108,8 +109,9 @@ pub struct Art {
     pub lent: HashMap<Pic, (usize, f64)>,
     /// What the last picture of the interface shows.
     pub shown: HashSet<Pic>,
-    /// Bytes of the pictures the skin draws itself.
-    pub drawn: usize,
+    /// Those the skin draws itself: the small ones with their bytes, and the others.
+    pub small: HashMap<Pic, usize>,
+    pub packed: Packed,
     /// Large ones of the skin.
     pub files: Files,
     pub hints: Option<HintSet>,

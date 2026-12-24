@@ -8,6 +8,7 @@ use crate::{
     draw::{Cmd, Color, Flat, List, Made, Pic, WHITE},
     files::{Change, Large as Levels},
     geom::Rect,
+    packed::SMALL,
     pixels::{self, encode},
     text::Fonts,
     ui::Ui,
@@ -18,8 +19,6 @@ use wgpu::util::DeviceExt;
 const PAGE: u32 = 2048;
 /// Letters and small pictures are thrown away when so many pages are full.
 const PAGES: usize = 4;
-/// Pictures up to this size live in the atlas.
-const SMALL: u32 = 160;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -263,12 +262,17 @@ impl Renderer {
     /// The same for a picture that was made ready in another thread.
     pub fn set_large(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, l: &Levels) {
         self.remove(pic);
-        let tex = texture(device, l.w, l.h, l.levels.len() as u32);
-        for (n, pixels) in l.levels.iter().enumerate() {
-            write(queue, &tex, n as u32, (0, 0), ((l.w >> n).max(1), (l.h >> n).max(1)), pixels);
+        // begin with the first one the card can take
+        let limit = device.limits().max_texture_dimension_2d;
+        let size = |n: usize| ((l.w >> n).max(1), (l.h >> n).max(1));
+        let Some(first) = (0..l.levels.len()).find(|n| size(*n).0.max(size(*n).1) <= limit) else { return };
+        let (w, h) = size(first);
+        let tex = texture(device, w, h, (l.levels.len() - first) as u32);
+        for (n, pixels) in l.levels.iter().enumerate().skip(first) {
+            write(queue, &tex, (n - first) as u32, (0, 0), size(n), pixels);
         }
         let bind = self.bind(device, &tex.create_view(&Default::default()));
-        self.large.insert(pic, Large { bind, w: l.w, h: l.h });
+        self.large.insert(pic, Large { bind, w, h });
     }
 
     /// Every picture an interface has made or read since the last time, and
