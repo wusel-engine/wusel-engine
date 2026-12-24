@@ -81,7 +81,8 @@ fn many_teams_collect() {
     assert!(amounts[0].iter().zip(&amounts[1]).all(|(two, one)| *two == 2 * one));
 }
 
-/// With as much gold as everybody else, knights are as brave among many as among four.
+/// With as much gold as everybody else, knights are as brave among many as among four. (Of this gold 14 of 22 pieces are
+/// bars, the rest is still ore.)
 #[test]
 fn knights_among_many() {
     let party = PlayerSetup { first: Some(Level { supplies: 30, growth: 20 }), ..PlayerSetup::human(Nation::Romans) };
@@ -92,6 +93,6 @@ fn knights_among_many() {
     }
     let gold = |state: &State, player| state.morale(player);
     let usual = gold(&state, 0);
-    assert!((250..=300).contains(&usual), "{usual}");
+    assert!((170..=200).contains(&usual), "{usual}");
     assert!((0..COUNT as u8).all(|p| gold(&state, p) == usual));
 }

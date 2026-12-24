@@ -6,7 +6,7 @@
 
 //! Carriers: people and donkeys on roads, helpers with a boat on waterways.
 
-use super::Role;
+use super::{Phase, Role};
 use crate::State;
 use crate::arena::ObjId;
 use crate::data::Job;
@@ -45,7 +45,7 @@ impl CarrierKind {
 pub enum CarrierState {
     /// Has not reached his road yet, or has none.
     OnTheWay,
-    /// Stands in the middle of the road.
+    /// Stands in the middle of the road, in the first game at the pace of the original next to one of its ends.
     WaitForWare,
     ToMiddle,
     /// On the way to an end where something waits.
@@ -60,7 +60,8 @@ pub enum CarrierState {
     ComeBack,
     /// A boat without a waterway looks for land.
     Adrift,
-    /// New on his road: in the first game he goes to its middle before he does anything.
+    /// New on his road: in the first game he goes to its middle (at the pace of the original: to its other end) before he
+    /// does anything.
     Settle,
 }
 
@@ -81,6 +82,8 @@ pub struct Carrier {
     worked: u32,
     working_since: Option<u32>,
     shore: Vec<Dir>,
+    /// How often he has come to an end in vain while others work on his road too.
+    turns: u8,
 }
 
 impl State {
@@ -105,12 +108,13 @@ impl State {
             worked: 0,
             working_since: None,
             shore: Vec::new(),
+            turns: 0,
         };
         self.new_figure(kind.job(), pos, player, Some(goal), Role::Carrier(carrier))
     }
 
     #[track_caller]
-    fn carrier(&self, id: ObjId) -> &Carrier {
+    pub(crate) fn carrier(&self, id: ObjId) -> &Carrier {
         match &self.fig(id).role {
             Role::Carrier(carrier) => carrier,
             _ => panic!("{id:?} is not a carrier"),
@@ -248,7 +252,9 @@ impl State {
     fn carrier_settles(&mut self, id: ObjId) {
         let (kind, road) = self.work_road(id);
         let (pos, back) = (self.fig(id).road_pos, self.fig(id).road_back);
-        if pos < self.road(road).len() / 2 {
+        let length = self.road(road).len();
+        let far = if self.rests_at_end(id) { length - 1 } else { length / 2 };
+        if pos < far {
             self.walk_on(id);
         } else if self.are_ware_jobs(road, back, kind, false) || !self.are_ware_jobs(road, !back, kind, false) {
             self.set_carrier(id, CarrierState::ToMiddle);
@@ -256,6 +262,36 @@ impl State {
         } else {
             self.set_carrier(id, CarrierState::Fetch);
             self.carrier_walked(id);
+        }
+    }
+
+    /// Carriers of the first game do not go to the middle of their road when there is nothing to do, but to the end
+    /// they do not come from.
+    fn rests_at_end(&self, id: ObjId) -> bool {
+        self.as_first_original(self.fig(id).player)
+    }
+
+    /// He has come to the last node before a flag, and nothing waits there. Together with others he does not stand
+    /// about, but goes to and fro, and after four times away.
+    fn carrier_turns_in_vain(&mut self, id: ObjId, road: ObjId) {
+        const PATIENCE: u8 = 4;
+        let turns = &mut self.carrier_mut(id).turns;
+        *turns += 1;
+        if *turns < PATIENCE {
+            self.turn_round(id, self.road(road).len());
+            self.walk_on(id);
+            return;
+        }
+        let kind = self.carrier(id).kind;
+        self.carrier_quits_road(road, kind, id);
+        self.stop_productivity(id);
+        self.carrier_mut(id).road = None;
+        self.set_carrier(id, CarrierState::OnTheWay);
+        self.go_home(id, None);
+        if self.fig(id).phase == Phase::GoHome {
+            self.walk_to_goal(id);
+        } else {
+            self.wander(id);
         }
     }
 
@@ -268,7 +304,14 @@ impl State {
             self.turn_round(id, length);
             self.set_carrier(id, CarrierState::Fetch);
             self.walk_on(id);
-        } else if pos == length / 2 || pos == length / 2 + length % 2 {
+        } else if self.rests_at_end(id) && pos >= length {
+            self.turn_round(id, length);
+            self.walk_on(id);
+        } else if self.rests_at_end(id) && pos + 1 < length {
+            self.walk_on(id);
+        } else if self.rests_at_end(id) && !self.road(road).extra.is_empty() {
+            self.carrier_turns_in_vain(id, road);
+        } else if self.rests_at_end(id) || pos == length / 2 || pos == length / 2 + length % 2 {
             self.set_carrier(id, CarrierState::WaitForWare);
             let walk = self.walk_mut(id);
             // They wait with their face to the viewer.
@@ -385,6 +428,7 @@ impl State {
                 let carrier = self.carrier_mut(id);
                 carrier.ware = Some(ware);
                 carrier.state = CarrierState::Carry;
+                carrier.turns = 0;
                 self.road_is_used(road);
             }
             None => self.set_carrier(id, CarrierState::ToMiddle),
@@ -448,8 +492,8 @@ impl State {
         true
     }
 
-    /// His road was split into two; he keeps the one he is on.
-    pub(crate) fn carrier_road_split(&mut self, id: ObjId, first: ObjId, second: ObjId) {
+    /// His road was split into two; he keeps the one he is on. Answers with that and the other one.
+    pub(crate) fn carrier_keeps_part(&mut self, id: ObjId, first: ObjId, second: ObjId) -> (ObjId, ObjId) {
         let figure = self.fig(id);
         let on_first = match self.carrier_state(id) {
             CarrierState::OnTheWay => figure.goal == Some(self.road(first).ends[0]),
@@ -474,13 +518,22 @@ impl State {
             }
             _ => {}
         }
+        (own, other)
+    }
+
+    pub(crate) fn carrier_road_split(&mut self, id: ObjId, first: ObjId, second: ObjId) {
+        let (own, other) = self.carrier_keeps_part(id, first, second);
+        let kind = self.carrier(id).kind;
         let place = usize::from(kind == CarrierKind::Donkey);
         if self.road(own).carriers[place] != Some(id) {
             self.road_mut(own).carriers[place] = Some(id);
             self.road_mut(other).carriers[place] = None;
         }
         match kind {
-            CarrierKind::Normal => self.find_carrier_for_road(other),
+            CarrierKind::Normal => match self.road_mut(other).extra.pop() {
+                Some(helper) => self.road_mut(other).carriers[0] = Some(helper),
+                None => self.find_carrier_for_road(other),
+            },
             CarrierKind::Donkey => {
                 let donkey = self.order_donkey(other);
                 self.road_mut(other).carriers[1] = donkey;
@@ -489,7 +542,42 @@ impl State {
         }
     }
 
-    pub(super) fn carrier_ware_follows_road(&mut self, id: ObjId) {
+    pub(crate) fn is_carrier_of(&self, id: ObjId, road: ObjId) -> bool {
+        matches!(&self.fig(id).role, Role::Carrier(c) if c.road == Some(road))
+    }
+
+    /// He brings something in from the end of his road, or comes out again.
+    pub(crate) fn carrier_in_building(&self, id: ObjId) -> bool {
+        matches!(&self.fig(id).role, Role::Carrier(c) if matches!(c.state, CarrierState::CarryToBuilding | CarrierState::LeaveBuilding))
+    }
+
+    pub(crate) fn carrier_works_on(&mut self, id: ObjId, road: ObjId) {
+        self.carrier_mut(id).road = Some(road);
+    }
+
+    /// His road goes on behind the flag that was its end.
+    pub(crate) fn carrier_road_joined(&mut self, id: ObjId) {
+        self.carrier_ware_follows_road(id);
+        let (kind, road) = self.work_road(id);
+        match self.carrier_state(id) {
+            CarrierState::WaitForWare => {
+                self.carrier_works(id);
+                self.set_carrier(id, CarrierState::ToMiddle);
+                self.carrier_to_middle(id);
+            }
+            // (there was no room at the flag)
+            CarrierState::WaitForSpace => {
+                self.set_carrier(id, CarrierState::Carry);
+                self.carrier_carries(id);
+            }
+            CarrierState::Fetch if !self.are_ware_jobs(road, !self.fig(id).road_back, kind, false) => {
+                self.set_carrier(id, CarrierState::ToMiddle);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn carrier_ware_follows_road(&mut self, id: ObjId) {
         let figure = self.fig(id);
         if let Role::Carrier(Carrier { state: CarrierState::Carry, ware: Some(ware), .. }) = figure.role
             && let Some(road) = figure.road
@@ -578,7 +666,7 @@ impl State {
                 self.carrier_add_ware_job(other, self.road(road).ends[usize::from(end)]);
             }
         }
-        self.carrier_quits_road(road, kind);
+        self.carrier_quits_road(road, kind, id);
         self.carrier_mut(id).road = None;
         self.carrier_loses_ware(id);
         self.set_carrier(id, CarrierState::OnTheWay);

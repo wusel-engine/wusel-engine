@@ -27,7 +27,7 @@ const POINTS_FOR_TURN: u32 = 300;
 /// What a player needs to get boards.
 pub(crate) const MAKES_BOARDS: [BuildingType; 2] = [BuildingType::Woodcutter, BuildingType::Sawmill];
 /// What buildings are made of.
-const MATERIAL: [Good; 2] = [Good::Boards, Good::Stones];
+pub(crate) const MATERIAL: [Good; 2] = [Good::Boards, Good::Stones];
 
 impl State {
     /// The nearest warehouse that meets a condition, with the length of the way.
@@ -292,6 +292,9 @@ impl State {
         if matches!(self.get(place).kind, Kind::Building(_) | Kind::Site(_)) && !self.is_connected(place) {
             return false;
         }
+        if !self.builds_now(player, job, place) {
+            return false;
+        }
         let fits = |s: &Self, w: ObjId| s.warehouse(w).has_or_recruits(job);
         match self.find_warehouse(player, place, fits, false, false, None) {
             Some((warehouse, _)) => {
@@ -324,13 +327,17 @@ impl State {
 
     /// In an emergency boards and stones only go where they help.
     fn allowed_in_emergency(&self, good: Good, goal: ObjId) -> bool {
+        let player = self.node(goal).player;
+        if self.as_first_original(player) {
+            return self.helps_out(player, good, goal);
+        }
         !MATERIAL.contains(&good) || MAKES_BOARDS.contains(&self.building_type(goal))
     }
 
     /// Orders a good from the nearest warehouse, or redirects one that lies about without a
     /// goal.
     pub(crate) fn order_ware(&mut self, player: u8, good: Good, goal: ObjId) -> Option<ObjId> {
-        let fits = |s: &Self, w: ObjId| s.warehouse(w).goods(good) >= 1;
+        let fits = |s: &Self, w: ObjId| s.warehouse(w).goods(good) > s.put_aside(w, good);
         if let Some((warehouse, _)) = self.find_warehouse(player, goal, fits, false, true, None) {
             if self.saves_material(player) && !self.allowed_in_emergency(good, goal) {
                 return None;
@@ -386,10 +393,11 @@ impl State {
                 }
             }
         }
+        let first_saves = own.emergency && self.as_first_original(player);
         for &typ in &distribution.clients {
             let sites = typ == BuildingType::Headquarters;
             for &id in if sites { &own.sites } else { &own.usual[typ] } {
-                if !self.is_connected(id) {
+                if !self.is_connected(id) || (first_saves && !self.helps_out(player, good, id)) {
                     continue;
                 }
                 let mut points = self.distribution_points(id, good);
@@ -572,7 +580,7 @@ impl State {
 
     /// Are boards and stones kept for a woodcutter and a sawmill?
     pub(crate) fn saves_material(&self, player: u8) -> bool {
-        self.player(player).emergency && self.makes_no_boards(player)
+        self.player(player).emergency && (self.as_first_original(player) || self.makes_no_boards(player))
     }
 
     /// What the player still has to spend on a woodcutter and a sawmill: boards and stones for
@@ -602,6 +610,10 @@ impl State {
         const PLENTY: u32 = 10;
         let own = self.player(player);
         if own.defeated {
+            return;
+        }
+        if self.as_first_original(player) {
+            self.test_help(player);
             return;
         }
         let emergency = if self.is_first(player) {
