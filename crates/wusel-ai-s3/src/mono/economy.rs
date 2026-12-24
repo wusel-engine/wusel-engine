@@ -64,6 +64,8 @@ const MANY_FARMS: u32 = 4;
 /// Those who make building material: so many, and one more for so many buildings.
 const PRODUCERS: u32 = 3;
 const BUILDINGS_PER_PRODUCER: u32 = 8;
+/// With so much iron there is enough for tools and weapons.
+const MUCH_IRON: u32 = 6;
 /// So many trunks wait for another sawmill.
 const MANY_TRUNKS: u32 = 4;
 /// With so much coal or iron ore there are enough mines.
@@ -492,10 +494,12 @@ impl Mind {
         self.books.no_stones = self.stonecutters(s) == 0 && finder(s).find(Stonecutter).is_none();
         let command = self.give_back(s).or_else(|| self.tear_down(s));
         commands.extend(command);
-        build::limit_builders(s, false, commands);
+        let spares_iron = super::tried(1) && s.census.offered(Good::Iron) < MUCH_IRON;
+        build::limit_builders(s, spares_iron, commands);
         build::hurry(s, commands);
         let mut tools = Vec::new();
-        order_tools(s, 0, most_farms(s.census), &mut tools);
+        let first_farms = if super::tried(2) { FIRST_FARMS } else { 0 };
+        order_tools(s, first_farms, most_farms(s.census), &mut tools);
         // a rod nobody waits for would be a sword less
         let fisher_waits = s.census.of(Fisher).any(waits_for_worker);
         let is_for_nobody = |c: &Command| matches!(c, Command::OrderGoods { good: Good::FishingRod, .. }) && !fisher_waits;

@@ -64,6 +64,12 @@ pub(super) enum Need {
     Moor,
 }
 
+/// The mines for weapons that stand on land no tower holds.
+fn open_mines(s: &Scene) -> Vec<Pos> {
+    let is_open = |p: &Pos| s.v.reader().tile(*p).is_some_and(|t| !s.v.state().economy.is_guarded(t));
+    [CoalMine, IronMine].into_iter().flat_map(|mine| s.census.of(mine)).map(|b| b.pos).filter(is_open).collect()
+}
+
 impl Mind {
     pub(super) fn expand(&mut self, s: &Scene, commands: &mut Vec<Command>) {
         let c = s.census;
@@ -92,6 +98,14 @@ impl Mind {
         let has_much = (0..2).all(|i| spare[i] >= price[i] + MUCH_SPARE);
         let keep = self.put_aside(s, Tower);
         let keeps = (0..2).all(|i| spare[i] >= price[i] + keep[i]);
+        // pioneers of an enemy could take the way to a mine that no tower holds
+        if super::tried(4)
+            && keeps
+            && let Some(at) = finder(s).find_guard(&open_mines(s))
+        {
+            commands.push(Command::Build { kind: Tower, at });
+            return;
+        }
         let needs = self.needs(s, free >= MANY_SPARE && has_much);
         for need in needs {
             // what is left for a stonecutter is not touched, unless there would be nothing for one to cut
