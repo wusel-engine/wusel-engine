@@ -7,7 +7,7 @@
 use super::goods::{OfferPriority, Request};
 use super::settings::STORES;
 use crate::arena::{BuildingId, Key, MovableId, PartitionId};
-use crate::building::{Building, Phase};
+use crate::building::Building;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, Priority};
 use crate::movable::bearer;
@@ -66,15 +66,8 @@ impl World<'_> {
         }
         let Some(partition) = self.partition(home).filter(|p| !p.bearers.is_empty()) else { return };
         let ideas = ideas();
-        // the sites: first those with level ground, of these the one that lacks least, then the oldest
-        let mut sites: Vec<(bool, u32, BuildingId)> = Vec::new();
-        for r in partition.requests.iter().flat_map(|q| q.keys()).filter_map(|k| self.s.economy.requests.get(k)).filter(|r| r.missing.is_some()) {
-            let Some(b) = self.s.buildings.get(r.building) else { continue };
-            sites.push((b.phase == Phase::Levelling, self.missing(b), b.id));
-        }
-        sites.sort_unstable();
-        sites.dedup();
-        let ranks: BTreeMap<BuildingId, usize> = sites.iter().enumerate().map(|(i, s)| (s.2, i)).collect();
+        // the sites in the order in which they get level ground
+        let digs: BTreeMap<BuildingId, u32> = partition.digger_calls.iter().enumerate().map(|(i, c)| (c.building, i as u32 + 1)).collect();
         let (mut jobs, mut whose, mut sources, mut offers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         // who begins to wait, and who has all he wants
         let (mut waiting, mut full): (Vec<Key>, Vec<Key>) = (Vec::new(), Vec::new());
@@ -110,7 +103,7 @@ impl World<'_> {
                 let waited = if r.since == 0 { 0 } else { (self.s.now - r.since) / 1000 };
                 // (a workshop asks for one after the other, a site for all it lacks)
                 let count = if r.missing.is_some() { count as u32 } else { 1 };
-                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(ideas, r, ranks.get(&r.building).copied()), waited });
+                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(ideas, r, &digs), waited });
                 whose.push(Some(key));
             }
             // what nobody wants goes to a stock
@@ -151,18 +144,13 @@ impl World<'_> {
     }
 
     /// How badly the place needs one more, 1 to 160.
-    fn need_of(&self, ideas: &Ideas, r: &Request, rank: Option<usize>) -> u32 {
+    fn need_of(&self, ideas: &Ideas, r: &Request, digs: &BTreeMap<BuildingId, u32>) -> u32 {
         let there = u32::from(self.stack_size(r.at, r.good));
         let need = match r.missing {
             _ if r.stock.is_some() => 4,
-            Some(_) if ideas.n.sites > 0 && rank.is_some() => wusel_haul::site_need(&ideas.n, rank.unwrap_or(0)),
             Some(_) => {
-                // a house that lacks little is finished first
-                let b = self.s.buildings.get(r.building);
-                let missing = b.map_or(0, |b| self.missing(b));
-                let need = ideas.least + ideas.little / (missing + 2);
-                // nobody can use it before the ground is level
-                if b.is_some_and(|b| b.phase == Phase::Levelling) { (need / 2).max(1) } else { need }
+                let missing = self.s.buildings.get(r.building).map_or(0, |b| self.missing(b));
+                wusel_haul::site_need(&ideas.n, missing, digs.get(&r.building).copied().unwrap_or(0))
             }
             None => 16u32.saturating_sub(2 * there + u32::from(r.coming)).max(1),
         };

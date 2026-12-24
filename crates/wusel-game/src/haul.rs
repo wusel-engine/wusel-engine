@@ -26,9 +26,6 @@ struct Region {
     /// Piles whose goods could go to a storage.
     full: Vec<usize>,
     storages: Vec<Id>,
-    /// Building sites, those to be finished first at the front, and their ranks by number.
-    sites: Vec<(bool, bool, u32, Id)>,
-    ranks: BTreeMap<Id, usize>,
 }
 
 struct Pass<'a> {
@@ -93,10 +90,6 @@ impl Game {
             for (eco, region) in &mut regions {
                 // whoever became free last is taken first
                 region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
-                // first those the player wants first, then those with level ground, of these the one
-                // that lacks least, then the oldest
-                region.sites.sort_unstable();
-                region.ranks = region.sites.iter().enumerate().map(|(i, s)| (s.3, i)).collect();
                 let asked = asked.get(&(*eco, owner)).map_or(&[][..], |a| a);
                 self.balanced_region(ideas, owner, asked, region, &mut waits);
             }
@@ -121,7 +114,7 @@ impl Game {
             if weight == 0 {
                 continue;
             }
-            let Some((need, count)) = self.input_pile(b, g).and_then(|p| self.need_at(ideas, region, b, p, g)) else { continue };
+            let Some((need, count)) = self.input_pile(b, g).and_then(|p| self.need_at(ideas, b, p, g)) else { continue };
             let kind = building::canonical(x.btype);
             let trades = kind == building::MARKETPLACE || kind == building::PORTA;
             if trades && !x.working {
@@ -182,10 +175,7 @@ impl Game {
                     r.piles.push((source, e.id));
                 }
                 Kind::Building(b) => {
-                    if let Some(site) = b.site.as_ref().filter(|_| b.working) {
-                        let missing = self.missing(site).iter().sum();
-                        regions.entry(self.entity_eco(e.id)).or_default().sites.push((!b.priority, site.stage < 4, missing, e.id));
-                    } else if b.btype == building::STORAGEAREA && b.site.is_none() && b.working {
+                    if b.btype == building::STORAGEAREA && b.site.is_none() && b.working {
                         regions.entry(self.entity_eco(e.id)).or_default().storages.push(e.id);
                     }
                 }
@@ -201,7 +191,7 @@ impl Game {
 
     /// How badly a house or a site needs more of a good (1 to 48), and how many pieces it wants
     /// now. `None`: it has no room.
-    fn need_at(&self, ideas: &Ideas, region: &Region, b: Id, pile: Id, g: u8) -> Option<(u32, u32)> {
+    fn need_at(&self, ideas: &Ideas, b: Id, pile: Id, g: u8) -> Option<(u32, u32)> {
         let most = self.numbers().pile as u8;
         let p = self.entities.pile(pile).filter(|p| p.has_space(most))?;
         let has = u32::from(p.amount + p.coming);
@@ -213,11 +203,10 @@ impl Game {
         };
         let k = [good::BOARD, good::STONE, good::GOLDBAR].iter().position(|&x| x == g)?;
         let missing = self.missing(site);
-        let mut need = match region.ranks.get(&b) {
-            Some(&rank) if ideas.n.sites > 0 => wusel_haul::site_need(&ideas.n, rank),
-            // a house that lacks little is finished first; nobody can use it before the ground is level
-            _ => (ideas.least + ideas.little / (missing.iter().sum::<u32>() + 2)) / if site.stage < 4 { 2 } else { 1 },
-        };
+        // (nothing is asked for before a digger has come: no other site is before this one)
+        let mut need = wusel_haul::site_need(&ideas.n, missing.iter().sum(), if site.stage < 4 { ideas.n.dig } else { 0 });
+        // the player said: this one first
+        need = if x.priority { need * 4 } else { need };
         if ideas.next {
             // the builders take one kind after the other: not yet
             need = need * 16 / (16 + missing[..k].iter().sum::<u32>());
