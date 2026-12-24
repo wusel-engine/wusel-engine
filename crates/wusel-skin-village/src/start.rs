@@ -123,7 +123,8 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
     }
     // nothing to go on with: something hangs there all the same
     if !page.parts.iter().any(|p| matches!(&p.body, Body::Items(all) if all.items.iter().any(|i| l.place(i.id).is_some_and(|p| p.shows.is_some())))) {
-        kids.push((id("continue").at(1), full("village.painting")));
+        // the match that runs behind the pages of other looks; until it has begun, a painting
+        kids.push((id("continue").at(1), live(full("village.painting"))));
     }
     if !rest.is_empty() {
         // a post with many signs leads to them
