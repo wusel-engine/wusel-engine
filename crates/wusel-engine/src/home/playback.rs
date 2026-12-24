@@ -482,7 +482,8 @@ impl Playback {
     /// Before the frame of the match. Whether it is to go on with the chosen seats.
     pub fn frame(&mut self, v: &mut dyn Timeline, dt: f32, size: (u32, u32)) -> bool {
         self.clock += f64::from(dt);
-        if !v.is_shown() {
+        // (fingers have no key for it, and some games no button to pause either)
+        if !v.is_shown() && !self.ui.screen().touch {
             self.hide();
             return false;
         }
