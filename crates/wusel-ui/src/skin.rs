@@ -28,6 +28,7 @@ use crate::{
     geom::Rect,
     node::*,
     page::*,
+    scene::Scene,
     screen::Room,
     theme::{Plate, Role, Theme},
 };
@@ -70,6 +71,8 @@ pub enum Backdrop {
     Clear,
     /// A picture of the skin, or of the application.
     Picture(String),
+    /// A picture with places on it. Pages in the same one keep it.
+    Scene(Rc<Scene>),
 }
 
 pub trait Skin {
@@ -227,6 +230,65 @@ pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
     let all = column(kids).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
     column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
+}
+
+/// A page as a scene: every item that has a place there as a `board`, each part
+/// whose slot has a box in this box. More boxes: `head` (title, way back),
+/// `hints`, and `rest` for all other parts. `None`: no layout suits this window.
+///
+/// What finds neither place nor box is missing; the menu notices this
+/// (`usual::forgotten`) and takes the usual arrangement.
+pub fn scene(s: &Rc<Scene>, page: &Page, room: &Room, theme: &Theme, board: impl Fn(&Item) -> Node) -> Option<Node> {
+    let n = s.choose(room)?;
+    let l = &s.layouts[n];
+    let k = l.cover(room.screen).k;
+    let within = |r: Rect| Room { w: r.w * k, h: r.h * k, ..*room };
+    let mut kids = Vec::new();
+    let mut rest = Page { parts: Vec::new(), hints: Vec::new(), ..page.clone() };
+    for p in &page.parts {
+        if let Some(r) = l.room_for(id(p.slot)) {
+            kids.push((id(p.slot), part(&p.body, &within(r))));
+            continue;
+        }
+        let Body::Items(all) = &p.body else {
+            rest.parts.push(p.clone());
+            continue;
+        };
+        let (here, others): (Vec<&Item>, Vec<&Item>) = all.items.iter().partition(|i| l.place(i.id).is_some_and(|p| p.at.is_some()));
+        for i in here {
+            kids.push((i.id, led(board(i), l)));
+            if let (Some(pic), Some(_)) = (i.pic, l.place(i.id).and_then(|p| p.shows)) {
+                kids.push((i.id.at(1), picture(pic, 1.0, 1.0).fill()));
+            }
+        }
+        if !others.is_empty() {
+            let items = others.into_iter().cloned().collect();
+            rest.parts.push(Part { slot: p.slot, body: Body::Items(Items { items, ..all.clone() }) });
+        }
+    }
+    if l.room_for(id("head")).is_some() {
+        kids.push((id("head"), heading(page, Vec::new())));
+    }
+    if let (Some(_), Some(h)) = (l.room_for(id("hints")), hints(page)) {
+        kids.push((id("hints"), h));
+    }
+    if let (Some(r), false) = (l.room_for(id("rest")), rest.parts.is_empty()) {
+        let room = within(r);
+        let all = rest.parts.iter().map(|p| part(&p.body, &room)).collect();
+        kids.push((id("rest"), column(all).fill()));
+    }
+    let kids = kids.into_iter().map(|(at, n)| (at, if theme.panels && l.room_for(at).is_some() { n.plate(Plate::Panel) } else { n }));
+    Some(on_scene(s, n, kids.collect()))
+}
+
+/// A node with the ways its place in a layout names.
+pub fn led(mut n: Node, l: &crate::scene::Layout) -> Node {
+    if let Some(p) = l.place(n.id) {
+        for (way, to) in n.ways.iter_mut().zip(&p.ways).filter(|w| !w.1.is_empty()) {
+            *way = id(to);
+        }
+    }
+    n
 }
 
 /// Title, note and the way back on the left, and what is set for the whole

@@ -32,7 +32,12 @@ struct Quad {
     fill2: Color,
     rim: Color,
     kind: u32,
+    more: [f32; 4],
 }
+
+/// Added to a quad's kind, see the shader.
+const LIGHT: u32 = 16;
+const BEHIND: u32 = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
@@ -97,8 +102,11 @@ pub struct Renderer {
     small: HashMap<Pic, Small>,
     large: HashMap<Pic, Large>,
     quads: Vec<Quad>,
+    /// What hides the piece that is made now.
+    hidden: Option<Pic>,
     buffer: Option<wgpu::Buffer>,
-    batches: Vec<(With, u32, u32)>,
+    /// The texture, what hides it, and which quads.
+    batches: Vec<(With, Option<Pic>, u32, u32)>,
 }
 
 impl Renderer {
@@ -158,12 +166,13 @@ impl Renderer {
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui"),
-            bind_group_layouts: &[Some(&glayout), Some(&layout)],
+            bind_group_layouts: &[Some(&glayout), Some(&layout), Some(&layout)],
             ..Default::default()
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Uint32
+            4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Uint32,
+            8 => Float32x4
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
@@ -207,6 +216,7 @@ impl Renderer {
             small: HashMap::new(),
             large: HashMap::new(),
             quads: Vec::new(),
+            hidden: None,
             buffer: None,
             batches: Vec::new(),
         };
@@ -416,6 +426,24 @@ impl Renderer {
                 Cmd::Picture { pic, at, part, radius, tint } => {
                     self.piece(device, queue, *pic, s, clip, (*at, *part), *radius, *tint, &mut fits);
                 }
+                Cmd::Sprite { pic, at, part, tint, light, behind } => {
+                    // (what may be hidden waits for what hides it)
+                    let hidden = match behind {
+                        Some(b) if !self.large.contains_key(&b.pic) => return,
+                        Some(b) => Some((b.pic, b.near / 255.0, [b.part.x, b.part.y, b.part.w, b.part.h])),
+                        None => None,
+                    };
+                    let from = self.quads.len();
+                    self.hidden = hidden.map(|h| h.0);
+                    self.piece(device, queue, *pic, s, clip, (*at, *part), 0.0, *tint, &mut fits);
+                    self.hidden = None;
+                    for q in &mut self.quads[from..] {
+                        if let Some((_, near, more)) = hidden {
+                            (q.form[1], q.more, q.kind) = (near, more, q.kind | BEHIND);
+                        }
+                        q.kind |= if *light { LIGHT } else { 0 };
+                    }
+                }
                 Cmd::Nine { pic, at, edge, scale, tint } => {
                     let Some((w, h)) = self.size(*pic) else { return };
                     // never wider than half of what it frames
@@ -492,15 +520,16 @@ impl Renderer {
             c[3] = (c[3] as f32 * alpha).round() as u8;
         }
         self.quads.push(q);
-        let n = self.quads.len() as u32;
+        let (n, hidden) = (self.quads.len() as u32, self.hidden);
         match self.batches.last_mut() {
-            Some(b) if b.0 == with || with == With::Any || b.0 == With::Any => {
-                b.2 = n;
+            Some(b) if (b.0 == with || with == With::Any || b.0 == With::Any) && (hidden.is_none() || b.1.is_none() || b.1 == hidden) => {
+                b.3 = n;
+                b.1 = b.1.or(hidden);
                 if b.0 == With::Any {
                     b.0 = with;
                 }
             }
-            _ => self.batches.push((with, n - 1, n)),
+            _ => self.batches.push((with, hidden, n - 1, n)),
         }
     }
 
@@ -537,7 +566,12 @@ impl Renderer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bind, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
-        for (with, from, to) in &self.batches {
+        let none = &self.pages[0].bind;
+        pass.set_bind_group(2, none, &[]);
+        for (with, hidden, from, to) in &self.batches {
+            if let Some(l) = hidden.and_then(|p| self.large.get(&p)) {
+                pass.set_bind_group(2, &l.bind, &[]);
+            }
             let bind = match with {
                 With::Any => &self.pages[0].bind,
                 With::Page(n) => &self.pages[*n].bind,
@@ -569,6 +603,7 @@ fn quad(at: Rect, clip: Rect, s: &Flat) -> Quad {
         fill2: [0; 4],
         rim: [0; 4],
         kind: 0,
+        more: [0.0; 4],
     }
 }
 

@@ -705,7 +705,7 @@ impl<'a> Painter<'a> {
             }
             Kind::Rows(_) => self.rows(t, i, dx, dy, ink, offset.1),
             Kind::Carousel { .. } => self.carousel(t, i, inner, ink),
-            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } => self.kids(t, i, dx, dy, ink),
+            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
             Kind::Space => {}
         }
     }

@@ -94,6 +94,7 @@ pub mod parts;
 pub mod pixels;
 #[cfg(feature = "gpu")]
 pub mod render;
+pub mod scene;
 pub mod screen;
 pub mod scroll;
 pub mod skin;
