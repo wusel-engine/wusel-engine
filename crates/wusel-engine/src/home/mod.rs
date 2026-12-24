@@ -145,6 +145,8 @@ pub struct Home {
     /// The map being read, and descriptions of others.
     workshop: generator::Workshop,
     shelf: library::Shelf,
+    /// Texts of files somebody has dropped on the window.
+    dropped: String,
     shell: shell::Shell,
     minds: minds::Open,
     /// The map editor, if a map is open.
@@ -320,8 +322,7 @@ impl Home {
     /// What the pages with the options need. (The numbers of buildings and units belong to
     /// a match from its beginning.)
     fn settings() -> World {
-        let (presets, preset) = gather::presets();
-        World {
+        let mut world = World {
             version: online::VERSION.into(),
             language: gather::language(),
             can: gather::can(),
@@ -329,11 +330,13 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            presets,
-            preset,
+            everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
+            options_view: gather::options_view(),
             update: gather::update(),
             ..World::default()
-        }
+        };
+        gather::presets(&mut world);
+        world
     }
 
     fn world() -> World {
@@ -411,6 +414,7 @@ impl Home {
             mission: None,
             workshop: Default::default(),
             shelf: library::Shelf::open(),
+            dropped: String::new(),
             shell: shell::Shell::new(gpu.clone(), format),
             minds: None,
             bench: None,
@@ -778,6 +782,7 @@ impl Home {
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
+        self.look_dropped();
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();

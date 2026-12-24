@@ -57,6 +57,9 @@ pub struct Menu {
     pictures: RefCell<HashMap<Pic, Picture>>,
     /// Long lists, until something other than the focus changes.
     pub(crate) lists: RefCell<HashMap<&'static str, Items>>,
+    /// Grows with every new language: what was written in another one is out of date.
+    pub(crate) said: u32,
+    pub(crate) shelf: RefCell<crate::pages::shelf::Known>,
     insert: Option<Box<dyn Insert>>,
     colors: bool,
     /// Beginning of all chance here.
@@ -64,9 +67,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 30] = [
+pub const KINDS: [&str; 31] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "preset", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
 
@@ -146,8 +149,12 @@ pub(crate) enum Then {
     Apart(Vec<Out>),
     /// Kind of thing and its id.
     Rename(&'static str, String),
-    DeletePreset(String),
-    TakePreset(Box<Preset>),
+    /// Go to the page of all presets, to this one.
+    ShowPreset(String),
+    /// And the name of the group they come as.
+    TakePresets(Vec<Preset>, String),
+    /// What is typed is the new name of this group, or of a new one.
+    Group(String),
     TakeRecipe(Recipe),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
@@ -177,6 +184,8 @@ impl Menu {
             names: RefCell::default(),
             pictures: RefCell::default(),
             lists: RefCell::default(),
+            said: 1,
+            shelf: RefCell::default(),
             insert: None,
             colors: false,
             chance,
@@ -192,6 +201,7 @@ impl Menu {
     /// Another language.
     pub fn speak(&mut self, ui: &mut Ui, say: Say) {
         self.say = say;
+        self.said += 1;
         self.refresh(ui);
     }
 
@@ -407,6 +417,7 @@ impl Menu {
             "saves" => self.saves(),
             "replays" => self.replays(),
             "options" => self.options(),
+            "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
             "controls" => self.controls(),
@@ -479,7 +490,7 @@ impl Menu {
                 if parts.is_empty() {
                     return None;
                 }
-                Page { parts, ..Page::new("behind", "behind", &all.title) }
+                Page { parts, opens: all.opens, ..Page::new("behind", "behind", &all.title) }
             }
         };
         p.id = s.id;
@@ -664,6 +675,7 @@ impl Menu {
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
             "options" => self.on_options(ui, e, name),
+            "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
             "controls" => self.on_controls(ui, e, name),

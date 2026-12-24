@@ -39,10 +39,6 @@ fn key(o: &Opt) -> String {
 impl Menu {
     // ---- one option ----
 
-    pub(crate) fn preset_name(&self, p: &Preset) -> String {
-        if p.built_in { self.t(&format!("preset-{}", p.id)) } else { p.name.clone() }
-    }
-
     pub(crate) fn fits_game(&self, o: &Opt, game: &str) -> bool {
         game.is_empty() || o.games.is_empty() || o.games.iter().any(|g| tag(*g) == game)
     }
@@ -126,39 +122,6 @@ impl Menu {
         Some(o.kind.limit(v))
     }
 
-    /// The preset to change: a built-in one becomes a copy that belongs to the
-    /// player.
-    pub(crate) fn own_preset(&mut self, ui: &mut Ui) -> Option<usize> {
-        if self.world.preset_fixed.is_some() {
-            return None;
-        }
-        let now = self.world.presets.get(self.world.preset)?;
-        if !now.built_in {
-            return Some(self.world.preset);
-        }
-        let name = self.tw("preset-own", &[("name", &self.preset_name(now))]);
-        let n = self.copy_preset(self.world.preset, &name);
-        let (id, name) = (self.world.presets[n].id.clone(), self.world.presets[n].name.clone());
-        // nobody can use what is not saved yet
-        self.save_preset(n);
-        self.world.preset = n;
-        self.out(Out::UsePreset(id));
-        ui.notify(&self.tw("preset-now-own", &[("name", &name)]), 4.0);
-        Some(n)
-    }
-
-    pub(crate) fn save_preset(&mut self, n: usize) {
-        let p = Box::new(self.world.presets[n].clone());
-        // of the same preset only the newest counts, in the place of the older one: somebody may use it by then
-        match self.out.iter_mut().find_map(|o| if let Out::SavePreset(q) = o { (q.id == p.id).then_some(q) } else { None }) {
-            Some(old) => *old = p,
-            None => self.out(Out::SavePreset(p)),
-        }
-        if n == self.world.preset {
-            self.set_rules();
-        }
-    }
-
     pub(crate) fn set_option(&mut self, ui: &mut Ui, key: &str, value: i32) {
         let Some(n) = self.world.options.iter().position(|o| o.key == key) else { return };
         let o = &self.world.options[n];
@@ -170,7 +133,7 @@ impl Menu {
             return self.out(Out::Set { key: key.into(), value });
         }
         let Some(p) = self.own_preset(ui) else { return };
-        self.world.presets[p].values.insert(key.into(), value);
+        self.world.presets[p].set(&self.world.options[n], value);
         self.save_preset(p);
     }
 
@@ -180,7 +143,7 @@ impl Menu {
         let Some(p) = self.world.presets.get_mut(n).filter(|p| !p.built_in) else { return };
         for o in self.world.options.iter().filter(|o| key == "*" || o.key == key) {
             if let Some(all) = o.presets {
-                p.values.insert(o.key.clone(), all[p.base.min(2)]);
+                p.set(o, all[p.base.min(2)]);
             }
         }
         self.save_preset(n);
@@ -204,52 +167,116 @@ impl Menu {
         (Pick { tabs: false, name: self.t("options-game").into(), ..pick }, tags)
     }
 
-    pub(crate) fn preset_pick(&self) -> Pick {
-        let names = self.world.presets.iter().map(|p| self.preset_name(p)).collect();
-        let pick = self.pick("preset", "preset-word", names, self.world.preset);
-        match (&self.world.preset_fixed, self.world.presets.get(self.world.preset)) {
-            (Some(why), _) => Pick { help: why.as_str().into(), names: vec![pick.names[pick.at].clone()], at: 0, ..pick },
-            (_, Some(p)) => Pick { help: self.preset_text(p).into(), ..pick },
-            _ => pick,
+    /// The views there are, and which one is shown.
+    fn views(&self) -> (Vec<&'static str>, &'static str) {
+        let everyday = self.world.options.iter().any(|o| self.world.everyday.contains(&o.key));
+        let all: Vec<&str> = VIEWS.into_iter().filter(|v| *v != "everyday" || everyday).collect();
+        let at = all.iter().find(|v| **v == self.world.options_view).or(all.first()).copied().unwrap_or("everything");
+        (all, at)
+    }
+
+    fn head(&self, name: &str, title: &str) -> Entry {
+        Entry::new(self.id(&format!("head:{name}")), title, "", Value::Head)
+    }
+
+    /// Options under the names of their categories.
+    fn under_heads<'a>(&self, shown: impl Iterator<Item = &'a Opt>, more: impl Fn(&Opt, &mut Vec<Entry>)) -> Vec<Entry> {
+        let mut heads: Vec<(&str, Vec<Entry>)> = Vec::new();
+        for o in shown {
+            let n = heads.iter().position(|h| h.0 == o.category).unwrap_or_else(|| {
+                heads.push((&o.category, Vec::new()));
+                heads.len() - 1
+            });
+            heads[n].1.push(self.option_entry(o, self.option_value(o)));
+            more(o, &mut heads[n].1);
         }
+        let with_head = |(c, all): (&str, Vec<Entry>)| std::iter::once(self.head(c, &self.theirs(c))).chain(all).collect::<Vec<_>>();
+        heads.into_iter().flat_map(with_head).collect()
+    }
+
+    /// Everything a search finds, whatever is shown otherwise, and where it is: the category, and the
+    /// games if only another one than the chosen has it.
+    fn found_options(&self) -> Vec<Entry> {
+        let o = &self.at.options;
+        let game = if self.views().1 == "everything" { o.game.as_str() } else { "" };
+        let hit = |x: &&Opt| Menu::fits(&o.text, &[&self.option_name(x), &self.option_help(x), &self.theirs(&x.category)]);
+        let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(hit).partition(|x| self.fits_game(x, game));
+        let mut all = self.under_heads(here.into_iter(), |_, _| {});
+        let mut heads: Vec<(String, &str, Vec<Entry>)> = Vec::new();
+        for x in there {
+            let games = Menu::badges(&x.games);
+            let n = heads.iter().position(|h| h.0 == games && h.1 == x.category).unwrap_or_else(|| {
+                heads.push((games, &x.category, Vec::new()));
+                heads.len() - 1
+            });
+            heads[n].2.push(self.option_entry(x, self.option_value(x)));
+        }
+        for (games, c, of) in heads {
+            all.push(self.head(&format!("{c}:{games}"), &format!("{} ({games})", self.theirs(c))));
+            all.extend(of);
+        }
+        all
+    }
+
+    /// What the preset has made different, each with its way back.
+    fn changed_options(&self) -> Vec<Entry> {
+        let Some(p) = self.world.presets.get(self.world.preset) else { return Vec::new() };
+        let base = self.t(&format!("preset-{}", wusel_options::BUILTIN[p.base.min(2)]));
+        let usual = |o: &Opt| o.presets.map(|all| all[p.base.min(2)]);
+        let fixed = self.world.preset_fixed.is_some();
+        let changed = self.world.options.iter().filter(|o| usual(o).is_some_and(|v| v != p.value(o)));
+        let mut all = self.under_heads(changed, |o, of| {
+            let before = self.value_name(o, usual(o).unwrap_or(0));
+            let name = self.tw("option-before", &[("base", &base), ("value", &before)]);
+            let back = Entry::new(self.id(&format!("undo:{}", o.key)), &name, &self.option_help(o), Value::Press(self.t("option-back").into()));
+            of.push(Entry { off: fixed || o.off.is_some(), ..back });
+        });
+        let numbers = self.world.numbers.iter().filter_map(|n| Some((n, p.numbers.get(&n.tag)?.0.len())));
+        let mut numbers = numbers.peekable();
+        if numbers.peek().is_some() {
+            all.push(self.head("numbers", &self.t("numbers")));
+        }
+        for (n, count) in numbers {
+            let name = self.tw("preset-numbers", &[("n", &count.to_string()), ("game", badge(&n.tag))]);
+            all.push(Entry::new(self.id(&format!("numbers:{}", n.tag)), &name, "", Value::Press(self.t("option-show").into())));
+        }
+        all
     }
 
     pub(crate) fn options(&self) -> Page {
         let o = &self.at.options;
         let mut p = Page::new("options", "options", &self.t("options"));
-        let all = self.categories();
-        let at = all.iter().position(|c| *c == o.category).unwrap_or(0);
-        let mut entries = Vec::new();
-        for (n, c) in all.iter().enumerate() {
-            // a search goes through everything
-            if o.text.trim().is_empty() && n != at {
-                continue;
+        let finding = !o.text.trim().is_empty();
+        let (views, view) = self.views();
+        let categories = self.categories();
+        let at = categories.iter().position(|c| *c == o.category).unwrap_or(0);
+        let entries = match view {
+            _ if finding => self.found_options(),
+            "everyday" => self.under_heads(self.world.options.iter().filter(|x| self.world.everyday.contains(&x.key)), |_, _| {}),
+            "changed" => self.changed_options(),
+            _ => {
+                let here = |x: &&Opt| categories.get(at) == Some(&x.category.as_str()) && self.fits_game(x, &o.game);
+                self.world.options.iter().filter(here).map(|x| self.option_entry(x, self.option_value(x))).collect()
             }
-            let title = self.theirs(c);
-            let shown = |x: &&Opt| {
-                x.category == **c && self.fits_game(x, &o.game) && Menu::fits(&o.text, &[&self.option_name(x), &self.option_help(x), &title])
-            };
-            let of: Vec<Entry> = self.world.options.iter().filter(shown).map(|x| self.option_entry(x, self.option_value(x))).collect();
-            if !of.is_empty() && !o.text.trim().is_empty() {
-                entries.push(Entry::new(self.id(&format!("head:{c}")), &title, "", Value::Head));
-            }
-            entries.extend(of);
+        };
+        p = match entries.is_empty() {
+            true if view == "changed" && !finding => p.with("story", self.empty("options-unchanged", "options-unchanged-text")),
+            true => p.with("story", self.empty("no-hits", "no-hits-text")),
+            false => p.with("main", Body::Options(entries.into())),
+        };
+        if views.len() > 1 {
+            let names = views.iter().map(|v| self.t(&format!("options-{v}"))).collect();
+            let at = views.iter().position(|v| *v == view).unwrap_or(0);
+            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("view", "", names, at) }));
         }
-        if entries.is_empty() {
-            p = p.with("story", self.empty("no-hits", "no-hits-text"));
-        } else {
-            p = p.with("main", Body::Options(entries.into()));
-        }
-        if o.text.trim().is_empty() && all.len() > 1 {
-            let names = all.iter().map(|c| self.theirs(c)).collect();
-            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("category", "", names, at) }));
+        if view == "everything" && !finding && categories.len() > 1 {
+            let names = categories.iter().map(|c| self.theirs(c)).collect();
+            p = p.with("category", Body::Pick(self.pick("category", "options-category", names, at))).opening("category");
         }
         p = p.with("search", self.search("search", &o.text, "search"));
-        if !self.world.presets.is_empty() {
-            p = p.with("preset", Body::Pick(self.preset_pick()));
-        }
+        p = self.with_preset(p);
         let (game, tags) = self.option_games();
-        if tags.len() > 2 {
+        if tags.len() > 2 && view == "everything" {
             p = p.with("game", Body::Pick(game));
         }
         let mut more = vec![self.small("presets", "presets", None)];
@@ -274,13 +301,22 @@ impl Menu {
                 let (_, tags) = self.option_games();
                 self.at.options.game = tags.get(*n).copied().unwrap_or("").into();
             }
-            (What::Choose(n), "preset") => self.use_preset(*n),
+            (What::Choose(n), "view") => {
+                let view = self.views().0.get(*n).copied().unwrap_or("everything");
+                self.world.options_view = view.into();
+                self.out(Out::KeepView(view));
+            }
+            (What::Press, "category") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
+            (What::Choose(n), "preset") => self.step_preset(*n),
+            (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "reset") => {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
             }
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
+            (What::Press, _) if name.starts_with("undo:") => self.reset_option(&name[5..]),
+            (What::Press, _) if name.starts_with("numbers:") => self.show_changed_numbers(ui, &name[8..]),
             (What::Press, _) if self.world.options.iter().any(|o| name.strip_prefix("opt:") == Some(&o.key) && !o.peoples.is_empty()) => {
                 self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat));
             }

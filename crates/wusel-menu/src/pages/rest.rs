@@ -170,7 +170,11 @@ impl Menu {
             n
         } else {
             let n = self.copy_preset(n, &self.t(MANNERS[at].0));
-            self.world.presets[n].values.extend(kept);
+            for (key, v) in kept {
+                if let Some(o) = self.world.options.iter().find(|o| o.key == key) {
+                    self.world.presets[n].set(o, v);
+                }
+            }
             // (nobody can use what is not saved yet)
             self.save_preset(n);
             n

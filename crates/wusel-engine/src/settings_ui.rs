@@ -72,6 +72,7 @@ enum Hover {
 }
 
 pub struct SettingsScreen {
+    /// Those at hand; all of them are in the menu.
     presets: Vec<Preset>,
     /// The categories that have options here.
     cats: Vec<Category>,
@@ -105,7 +106,7 @@ impl SettingsScreen {
         let games: Vec<Game> = wusel_match::files::installed().into_iter().map(Game::from).collect();
         let has_options = |c: &Category| wusel_options::list(&games, Some(*c)).any(options::offered);
         SettingsScreen {
-            presets: store.list(),
+            presets: options::at_hand(),
             cats: CATEGORIES.into_iter().filter(has_options).collect(),
             cat: 1,
             sel: 0,
@@ -218,7 +219,7 @@ impl SettingsScreen {
         if now.id != was {
             // a built-in preset was edited: its copy is active now
             self.status = tr!("settings-copied", name = title(&now).as_str());
-            self.presets = self.store.list();
+            self.presets = options::at_hand();
         }
         match o.key {
             "language" => Effect::Language,
@@ -256,7 +257,7 @@ impl SettingsScreen {
             Ok(p) => {
                 self.status = tr!("settings-copied", name = title(&p).as_str());
                 options::set_active(p);
-                self.presets = self.store.list();
+                self.presets = options::at_hand();
             }
             Err(e) => self.status = tr!("settings-save-failed", error = e.to_string().as_str()),
         }
@@ -280,7 +281,7 @@ impl SettingsScreen {
         match self.store.rename(&options::active().id, &name) {
             Ok(p) => {
                 options::set_active(p);
-                self.presets = self.store.list();
+                self.presets = options::at_hand();
                 self.status.clear();
             }
             Err(e) => self.status = tr!("settings-save-failed", error = e.to_string().as_str()),
@@ -307,7 +308,7 @@ impl SettingsScreen {
         let base = Preset::builtin(cur.base);
         self.status = tr!("settings-deleted", name = cur.name.as_str(), base = title(&base).as_str());
         options::set_active(base);
-        self.presets = self.store.list();
+        self.presets = options::at_hand();
         Effect::Display
     }
 
@@ -673,6 +674,7 @@ impl FirstLaunch {
                 }
             }
             s.first_launch_done = true;
+            s.options_view = wusel_menu::world::VIEWS[0].into();
         });
         Effect::Back
     }
