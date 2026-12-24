@@ -48,6 +48,7 @@ use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::Resource;
 
 pub use wusel_drawings::Kind as Own;
+use wusel_drawings::folk;
 pub use wusel_formats_s2::bob::Direction;
 
 /// A picture of a look; the number means whatever the look wants.
@@ -464,6 +465,18 @@ pub struct SettlerInfo {
     pub pose: Pose,
     /// A soldier in armour (an addon) has a sign over his head.
     pub armored: bool,
+    /// We have drawn somebody like that for The Settlers II, which does not know this trade. Its
+    /// look shows him so while he walks and stands; at work, and in other looks, he is `person`.
+    pub clothes: Option<Clothes>,
+}
+
+/// See [`wusel_drawings::folk`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clothes {
+    /// `tool`: his hands are free for it.
+    Trade { trade: folk::Trade, tool: bool },
+    /// Another pack animal than the donkey.
+    Beast(folk::Beast),
 }
 
 /// Where a good is shown.

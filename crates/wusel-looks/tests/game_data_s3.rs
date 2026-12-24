@@ -112,7 +112,7 @@ fn people() {
                 for carrying in Good::ALL.into_iter().map(Some).chain([None]) {
                     let pose = Pose::Walk { cycle: 0.4 };
                     let info =
-                        SettlerInfo { person, nation: Nation::Vikings, carrying, direction, pose, armored: false };
+                        SettlerInfo { person, nation: Nation::Vikings, carrying, direction, pose, armored: false, clothes: None };
                     let what = format!("{people:?} {info:?}");
                     c.ask(&what, |l, o| l.settler(&info, Moment::default(), o));
                 }

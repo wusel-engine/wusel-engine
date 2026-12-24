@@ -51,6 +51,8 @@ pub struct Tables {
     /// For the goods before a stand-in.
     heaps: Vec<[Option<WareId>; 3]>,
     workers: Vec<Who>,
+    /// By kind of worker, too: whom we have drawn.
+    clothes: Vec<Option<Clothes>>,
     goods: Vec<Option<Good>>,
     stones: Vec<bool>,
     plants: Vec<Option<Plant>>,
@@ -91,6 +93,7 @@ impl Tables {
         Self {
             heaps: heaps.collect(),
             workers: data.workers.iter().map(|w| equals::worker(split(data, &w.object.name).1).thing().unwrap_or(Who::Carrier)).collect(),
+            clothes: data.workers.iter().map(|w| equals::clothes(split(data, &w.object.name).1)).collect(),
             goods: data.wares.iter().map(|w| equals::ware(&w.object.name).thing()).collect(),
             stones: data.wares.iter().map(|w| equals::is_stone(&w.object.name)).collect(),
             burns: burns.collect(),
@@ -513,7 +516,7 @@ impl Stage {
             (true, _) => Direction::SouthEast,
             (false, _) => Direction::SouthWest,
         };
-        let info = SettlerInfo { person: Person::Worker(Job::Builder), nation, carrying: None, direction, pose, armored: false };
+        let info = SettlerInfo { person: Person::Worker(Job::Builder), nation, carrying: None, direction, pose, armored: false, clothes: None };
         // (Widelands' own picture of him stays where it is)
         let closer = GRID.width as f32 / Grid::SECOND.width as f32;
         let mut scratch = std::mem::take(&mut self.scratch);
@@ -639,6 +642,10 @@ impl Stage {
                     direction: dir.unwrap_or(if fixed(id) & 2 == 0 { Direction::SouthEast } else { Direction::SouthWest }),
                     pose: if way.is_some() { Pose::Walk { cycle: 0.0 } } else { Pose::Stand },
                     armored: false,
+                    clothes: self.tables.clothes[w.kind.index()].map(|c| match c {
+                        Clothes::Trade { trade, .. } => Clothes::Trade { trade, tool: w.ware.is_none() },
+                        beast => beast,
+                    }),
                 };
                 if let Some(ware) = w.ware.and_then(|w| state.as_ware(w)) {
                     info.carrying = self.tables.goods[ware.kind.index()];

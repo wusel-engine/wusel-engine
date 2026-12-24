@@ -9,6 +9,7 @@
 
 use super::fights::{FIGHTERS, HIT};
 use super::*;
+use wusel_drawings::folk::{BEHIND, Beast, Part as Layer, Trade};
 use wusel_formats_s2::content::Job;
 
 /// The step of a walking figure that looks like standing.
@@ -149,6 +150,42 @@ fn shoulder(out: &mut Parts, good: Option<Good>, dir: Direction, step: usize, x:
     }
 }
 
+/// Among the numbers of the trades, where the pack animals begin.
+const BEASTS: usize = 64;
+
+/// `row`: of the sheet.
+fn clothes_id(who: usize, layer: usize, row: usize, step: usize) -> PictureId {
+    id(OWN_FOLK, who << 8 | layer << 7 | row << 3 | step)
+}
+
+/// `None`: there is nothing to see on this side of him.
+pub(super) fn clothes_image(number: usize) -> Option<Image> {
+    let (who, row, step) = (number >> 8, number >> 3 & 15, number & 7);
+    let sheet = match who.checked_sub(BEASTS) {
+        Some(beast) => Beast::ALL.get(beast)?.sheet(),
+        None => Trade::ALL.get(who)?.sheet([Layer::Dress, Layer::Tool][number >> 7 & 1]),
+    };
+    let cut = sheet.frame(row, step).body;
+    let p = cut.pixels;
+    (p.width > 0).then_some(Image { width: p.width, height: p.height, origin: cut.origin, rgba: p.rgba, player: None })
+}
+
+/// The plain helper in the player's colour, with what he wears and carries behind and before him.
+fn dressed(out: &mut Parts, trade: Trade, tool: bool, good: Option<Good>, dir: Direction, step: usize) {
+    let layer = |out: &mut Parts, layer: Layer, behind: usize| {
+        out.push(clothes_id(trade as usize, layer as usize, behind + dir as usize, step));
+    };
+    if tool {
+        layer(out, Layer::Tool, BEHIND);
+    }
+    layer(out, Layer::Dress, BEHIND);
+    carrier(out, good, false, dir, step, 0.0, 0.0);
+    layer(out, Layer::Dress, 0);
+    if tool {
+        layer(out, Layer::Tool, 0);
+    }
+}
+
 pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
     let dir = what.direction;
     let step = match what.pose {
@@ -161,6 +198,22 @@ pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
         Pose::Fight { left, act, progress } => return fighting(what, left, act, progress, out),
         Pose::Stand => STANDING,
     };
+    match what.clothes {
+        Some(Clothes::Trade { trade, tool }) => return dressed(out, trade, tool, what.carrying, dir, step),
+        Some(Clothes::Beast(beast)) => {
+            // (the donkey's shadow fits them all)
+            if let Some(shadow) = content::map::donkey(dir, step).shadow {
+                out.shadow(map(shadow));
+            }
+            out.push(clothes_id(BEASTS + beast as usize, 0, dir as usize, step));
+            if let Some(good) = what.carrying {
+                let [x, y] = beast.load(dir as usize, step);
+                ware(out, good, extra::Place::Donkey, x as f32, y as f32);
+            }
+            return;
+        }
+        None => {}
+    }
     match (what.person, what.carrying) {
         (Person::Donkey, good) => {
             sprite(out, MAP, content::map::donkey(dir, step), 0.0, 0.0);
@@ -364,6 +417,7 @@ mod tests {
             direction: Direction::East,
             pose: Pose::Stand,
             armored: false,
+            clothes: None,
         };
         let at = |what: &mut SettlerInfo, action, done| {
             what.pose = Pose::Work(action, Progress::new(done, 1000));
@@ -396,6 +450,7 @@ mod tests {
             direction: Direction::SouthWest,
             pose: Pose::Walk { cycle: 1.5 },
             armored: false,
+            clothes: None,
         };
         let shadow = (900 + 2 * 8 + 4, true);
         assert_eq!(
@@ -411,5 +466,41 @@ mod tests {
         );
         what.person = Person::Donkey;
         assert_eq!(pictures(what).len(), 3);
+    }
+
+    /// Everybody whom we have drawn is there from all sides, with a shadow; the tool only while
+    /// the hands are free, and at work he is one of the game's.
+    #[test]
+    fn clothes_of_our_own() {
+        let mut what = SettlerInfo {
+            person: Person::Worker(Job::Planer),
+            nation: Nation::Romans,
+            carrying: None,
+            direction: Direction::East,
+            pose: Pose::Stand,
+            armored: false,
+            clothes: None,
+        };
+        let ours = |what| pictures(what).into_iter().filter(|(p, _)| p >> 32 == OWN_FOLK.into()).map(|(p, _)| p as u32 as usize);
+        for (direction, step) in Direction::ALL.into_iter().flat_map(|d| (0..8).map(move |s| (d, s))) {
+            what.direction = direction;
+            what.pose = Pose::Walk { cycle: step as f32 / 8.0 };
+            for trade in Trade::ALL {
+                for tool in [true, false] {
+                    what.clothes = Some(Clothes::Trade { trade, tool });
+                    assert_eq!(ours(what).count(), if tool { 4 } else { 2 });
+                    assert!(ours(what).any(|p| clothes_image(p).is_some()), "{trade:?} {direction:?} {step}");
+                    assert_eq!(pictures(what).iter().filter(|p| p.1).count(), 1);
+                }
+            }
+            for beast in Beast::ALL {
+                what.clothes = Some(Clothes::Beast(beast));
+                assert!(ours(what).all(|p| clothes_image(p).is_some()));
+                assert_eq!(pictures(what).len(), 2);
+            }
+        }
+        what.clothes = Some(Clothes::Trade { trade: Trade::ClayDigger, tool: true });
+        what.pose = Pose::Work(Work::Level, Progress::new(1, 2));
+        assert_eq!(ours(what).count(), 0);
     }
 }

@@ -670,6 +670,7 @@ fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo
         direction: names::direction(look.dir),
         pose: Pose::Stand,
         armored: look.armored,
+        clothes: None,
     };
     if let Some(t) = step(now, &f.walk) {
         if f.walk.moving {

@@ -61,6 +61,8 @@ const EXTRA: u32 = 18;
 const OWN: u32 = 19;
 /// Our own drawings of what grows and lies on the land. The number is made by [`land_id`].
 const OWN_LAND: u32 = 20;
+/// And of people and pack animals. The number is made by [`people::clothes_id`].
+const OWN_FOLK: u32 = 21;
 
 /// Colours of the gateway that move.
 const GATEWAY_COLORS: PaletteAnim =
@@ -279,6 +281,7 @@ impl Look for S2Look {
             }
             OWN => buildings::own_image(n),
             OWN_LAND => land_image(n),
+            OWN_FOLK => people::clothes_image(n),
             _ => self.picture(source, n).map(|p| image(p, &self.palette)),
         }
     }

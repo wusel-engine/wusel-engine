@@ -7,12 +7,12 @@
 //! rule: no stand-in is larger than the ground its building has, and no two wares of a tribe look
 //! alike.
 
-use wusel_drawings::land;
+use wusel_drawings::{folk, land};
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation, map};
 use wusel_formats_s2::map::Resource;
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::model::TerrainKind;
-use wusel_view_s2::look::{NatureInfo, Own, PileInfo, Species, TreePhase, Work};
+use wusel_view_s2::look::{Clothes, NatureInfo, Own, PileInfo, Species, TreePhase, Work};
 
 /// How well a thing of Settlers II fits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -412,6 +412,12 @@ pub fn worker(name: &str) -> Equal<Who> {
         }
         _ => Near(Who::Worker(J::Helper), "not known"),
     }
+}
+
+/// Whom Settlers II does not have and we have drawn; [`worker`] says as whom he works.
+pub fn clothes(name: &str) -> Option<Clothes> {
+    let trade = folk::Trade::of_widelands(name).map(|trade| Clothes::Trade { trade, tool: true });
+    trade.or_else(|| folk::Beast::of_widelands(name).map(Clothes::Beast))
 }
 
 /// What a worker does out in the land, by the name of his animation and of the program it is in.
