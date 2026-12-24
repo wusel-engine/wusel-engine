@@ -12,6 +12,14 @@ struct Globals {
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var smp: sampler;
+// how near the things of a scene are, for what moves behind them
+@group(2) @binding(0) var nearness: texture_2d<f32>;
+@group(2) @binding(1) var nearness_smp: sampler;
+
+// added to `kind`: light, which is added to what is there; something that
+// nearer things hide, `form.y` is how near it is
+const LIGHT = 16u;
+const BEHIND = 32u;
 
 struct Quad {
     @location(0) at: vec4f,
@@ -25,6 +33,8 @@ struct Quad {
     // 0 shape, 1 picture, 2 letter, 3 line: half its width, 1 if it goes up,
     // 4 mist: the rim is the size of its billows, and it is soft only outside
     @location(7) kind: u32,
+    // the place on the picture of nearness
+    @location(8) more: vec4f,
 };
 
 struct Out {
@@ -38,6 +48,7 @@ struct Out {
     @location(6) @interpolate(flat) fill2: vec4f,
     @location(7) @interpolate(flat) rim: vec4f,
     @location(8) @interpolate(flat) kind: u32,
+    @location(9) more: vec2f,
 };
 
 @vertex
@@ -58,6 +69,7 @@ fn vs(@builtin(vertex_index) i: u32, q: Quad) -> Out {
     o.fill2 = q.fill2;
     o.rim = q.rim;
     o.kind = q.kind;
+    o.more = q.more.xy + t * q.more.zw;
     return o;
 }
 
@@ -127,26 +139,27 @@ fn mist(p: vec2f, t: f32, size: f32) -> f32 {
 @fragment
 fn fs(v: Out) -> @location(0) vec4f {
     let texel = textureSample(tex, smp, v.uv);
+    let kind = v.kind & 15u;
     var c: vec4f;
-    if v.kind == 2u {
+    if kind == 2u {
         // light letters on dark look bolder than dark ones on light
         let light = dot(v.fill.rgb, vec3f(0.3, 0.6, 0.1));
         let a = pow(texel.a, mix(0.68, 1.05, light)) * v.fill.a;
         c = vec4f(linear(v.fill.rgb) * a, a);
-    } else if v.kind == 3u {
+    } else if kind == 3u {
         let a = v.at.xy + vec2f(0.0, v.form.y * v.at.w);
         let ab = vec2f(v.at.z, (1.0 - 2.0 * v.form.y) * v.at.w);
         let on = clamp(dot(v.p - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
         let inside = clamp(v.form.x + 0.5 - length(v.p - a - on * ab), 0.0, 1.0) * v.fill.a;
         c = vec4f(linear(v.fill.rgb) * inside, inside);
-    } else if v.kind == 4u {
+    } else if kind == 4u {
         let t = edge(v.p, v.at, v.form.x) / max(v.form.z, 1.0);
         let a = mist(v.p, t, max(v.form.y, 1.0)) * v.fill.a;
         c = vec4f(linear(v.fill.rgb) * a, a);
     } else {
         let d = edge(v.p, v.at, v.form.x);
         let inside = select(clamp(0.5 - d, 0.0, 1.0), smoothstep(v.form.z, -v.form.z, d), v.form.z > 0.0);
-        if v.kind == 1u {
+        if kind == 1u {
             c = texel * vec4f(linear(v.fill.rgb) * v.fill.a, v.fill.a) * inside;
         } else {
             let t = clamp((v.p.y - v.at.y) / max(v.at.w, 1.0), 0.0, 1.0);
@@ -162,6 +175,13 @@ fn fs(v: Out) -> @location(0) vec4f {
     c *= clamp(0.5 - edge(v.p, v.clip, v.form.w), 0.0, 1.0);
     if g.srgb < 0.5 && c.a > 0.0 {
         c = vec4f(encoded(c.rgb / c.a) * c.a, c.a);
+    }
+    if (v.kind & BEHIND) != 0u {
+        let near = encoded(textureSampleLevel(nearness, nearness_smp, v.more, 0.0).rgb).r;
+        c *= clamp((v.form.y - near) * 90.0 + 1.0, 0.0, 1.0);
+    }
+    if (v.kind & LIGHT) != 0u {
+        c.a = 0.0;
     }
     return c;
 }

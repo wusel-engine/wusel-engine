@@ -160,6 +160,57 @@ pub struct Look {
     pub edge_scale: f32,
 }
 
+/// A picture that goes with whoever moves the focus: a settler, a lantern.
+/// Sizes in units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    /// `frames` pictures side by side, a row for each heading (the first to
+    /// the right, then clockwise). A picture `<name>.seat` of the same kind lies
+    /// over it in the person's colour. Empty: there is none.
+    pub picture: String,
+    pub frames: f32,
+    pub rows: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Light around it, added to what is there, and how wide.
+    pub glow: String,
+    pub glow_w: f32,
+    /// Where it hangs beside an entry: `left`, `right`, `above`, `below`, so
+    /// far away. On a scene it stands where the place says (`stand`) and walks
+    /// along the roads; what has no such place has it at this side, or with
+    /// `none` it stays where it was.
+    pub side: String,
+    pub gap: f32,
+    /// It is there after so many seconds at most, and no faster than this.
+    pub seconds: f32,
+    pub speed: f32,
+    /// With more people than this there is only one: of whoever moved last.
+    pub people: f32,
+    /// Its frames are no steps but how far it swings: all to the left, straight
+    /// in the middle, all to the right.
+    pub swings: bool,
+}
+
+impl Default for Marker {
+    fn default() -> Self {
+        Marker {
+            picture: String::new(),
+            frames: 1.0,
+            rows: 1.0,
+            w: 64.0,
+            h: 64.0,
+            glow: String::new(),
+            glow_w: 400.0,
+            side: "none".into(),
+            gap: 8.0,
+            seconds: 0.6,
+            speed: 900.0,
+            people: 4.0,
+            swings: false,
+        }
+    }
+}
+
 /// What changes about a box in a state; `None`: nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tint {
@@ -215,6 +266,7 @@ pub struct Theme {
     /// (`sign.check`), in their own colours; those that are missing are drawn
     /// in the colour of the text.
     pub signs: String,
+    pub marker: Marker,
     /// The picture behind pages. Empty: the application's own, such as a
     /// running match.
     pub backdrop: String,
@@ -368,6 +420,7 @@ impl Default for Theme {
             seats: SEATS,
             seat_inks: std::array::from_fn(|i| ink_on(SEATS[i])),
             signs: "sign".into(),
+            marker: Marker::default(),
             backdrop: String::new(),
             veil: CLEAR,
             go: "slide".into(),
@@ -500,6 +553,23 @@ impl Theme {
         for (i, c) in self.seat_inks.iter_mut().enumerate() {
             f(&format!("seat_ink.{}", i + 1), F::Color(c));
         }
+        {
+            let m = &mut self.marker;
+            let mut g = |k: &str, v: Field| f(&format!("marker.{k}"), v);
+            g("picture", F::Word(&mut m.picture));
+            g("glow", F::Word(&mut m.glow));
+            g("frames", F::Num(&mut m.frames));
+            g("rows", F::Num(&mut m.rows));
+            g("w", F::Num(&mut m.w));
+            g("h", F::Num(&mut m.h));
+            g("glow_w", F::Num(&mut m.glow_w));
+            g("side", F::Word(&mut m.side));
+            g("gap", F::Num(&mut m.gap));
+            g("seconds", F::Num(&mut m.seconds));
+            g("speed", F::Num(&mut m.speed));
+            g("people", F::Num(&mut m.people));
+            g("swings", F::Flag(&mut m.swings));
+        }
         f("signs", F::Word(&mut self.signs));
         f("backdrop", F::Word(&mut self.backdrop));
         f("veil", F::Color(&mut self.veil));
@@ -592,7 +662,7 @@ fn hex(c: Color) -> String {
     if c[3] == 255 { s[..6].into() } else { s }
 }
 
-fn color(s: &str) -> Option<Color> {
+pub(crate) fn color(s: &str) -> Option<Color> {
     if !s.is_ascii() || (s.len() != 6 && s.len() != 8) {
         return None;
     }

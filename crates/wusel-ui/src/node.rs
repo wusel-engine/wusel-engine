@@ -15,7 +15,8 @@
 
 use crate::{
     draw::{Color, Pic},
-    geom::Sides,
+    geom::{DIRS, Dir, Sides},
+    scene::Scene,
     theme::{Plate, Role},
 };
 use std::rc::Rc;
@@ -261,6 +262,16 @@ pub struct Places {
     pub spread: bool,
 }
 
+/// Things on a scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Set {
+    pub scene: Rc<Scene>,
+    pub layout: usize,
+    /// Of each child: the name of its place or box. `.at(1)` of a place: where
+    /// it `shows` a picture.
+    pub at: Vec<Id>,
+}
+
 /// Curves over the same time. Places are 0 to 1, to the right and up.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chart {
@@ -346,6 +357,8 @@ pub enum Kind {
     /// The first child is the row of titles, the others are rows.
     Table(Vec<Column>),
     Places(Places),
+    /// Places and boxes of a picture that lies behind the page (`scene`).
+    Scene(Set),
     /// The help of what the last person is at.
     Explain { lines: u16 },
     /// Pictures of keys or buttons that are bound to something. `waiting`:
@@ -379,6 +392,7 @@ impl std::fmt::Debug for Kind {
             Kind::Carousel { .. } => "Carousel",
             Kind::Table(_) => "Table",
             Kind::Places(_) => "Places",
+            Kind::Scene(_) => "Scene",
             Kind::Explain { .. } => "Explain",
             Kind::Keys { .. } => "Keys",
             Kind::Hint { .. } => "Hint",
@@ -446,6 +460,9 @@ pub struct Node {
     pub group: bool,
     /// At the end of a group: go on at its other end.
     pub wraps: bool,
+    /// Where a push in each direction leads from here, in the order of `DIRS`;
+    /// `NONE`: to what is nearest there.
+    pub ways: [Id; 4],
     pub help: Rc<str>,
     /// Its box reaches the edge of the screen, over the safe area.
     pub bleed: bool,
@@ -483,6 +500,7 @@ impl Node {
             spare: false,
             group: false,
             wraps: false,
+            ways: [Id::NONE; 4],
             help: "".into(),
             bleed: false,
             kids: Vec::new(),
@@ -618,6 +636,13 @@ impl Node {
 
     pub fn wraps(mut self) -> Node {
         (self.group, self.wraps) = (true, true);
+        self
+    }
+
+    /// A push in this direction leads to `to`. The other way has to be said
+    /// there; `Scene::check` finds what is missing.
+    pub fn way(mut self, dir: Dir, to: impl Into<Id>) -> Node {
+        self.ways[DIRS.iter().position(|d| *d == dir).unwrap_or(0)] = to.into();
         self
     }
 
@@ -868,6 +893,12 @@ pub fn places(id: impl Into<Id>, kids: Vec<((f32, f32), Node)>) -> Node {
     let (at, kids) = kids.into_iter().unzip();
     let p = Places { pic: None, size: None, at, pin: (0.5, 0.5), spread: true };
     Node { kids, ..Node::new(Kind::Places(p)).id(id).fill() }
+}
+
+/// Things at the places and in the boxes of a scene, by their names.
+pub fn on_scene(scene: &Rc<Scene>, layout: usize, kids: Vec<(Id, Node)>) -> Node {
+    let (at, kids) = kids.into_iter().unzip();
+    Node { kids, ..Node::new(Kind::Scene(Set { scene: scene.clone(), layout, at })).fill().bleed() }
 }
 
 pub fn explain(lines: u16) -> Node {

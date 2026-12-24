@@ -7,6 +7,7 @@
 use crate::{
     geom::{Rect, Sides},
     node::{Align, Id, Kind, Len, Node, Rows},
+    scene::{Board, part_boards},
     screen::Measures,
     text::{Fonts, Laid},
     theme::{Plate, Role, Theme},
@@ -36,6 +37,8 @@ pub struct Item {
     /// Of windows: the visible part and how large the whole is.
     pub view: Rect,
     pub size: (f32, f32),
+    /// On a scene: what else belongs to it, polygons on the screen.
+    pub area: Vec<(f32, f32)>,
     /// Of open choices: where each option begins, and the end.
     pub parts: Vec<f32>,
     /// Of `Rows`: next to each other, distance of rows, the rows in view.
@@ -142,6 +145,7 @@ impl Tree {
             laid: None,
             view: Rect::default(),
             size: (0.0, 0.0),
+            area: Vec::new(),
             parts: Vec::new(),
             cols: 1,
             step: (0.0, 0.0),
@@ -415,6 +419,7 @@ impl Lay<'_> {
             }
             Kind::Carousel { .. } => m.px(900.0),
             Kind::Places(_) => m.px(600.0),
+            Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
                 let cols = self.columns(i);
                 cols.iter().map(|c| c.1).sum::<f32>() + self.table_rim(i)
@@ -468,6 +473,7 @@ impl Lay<'_> {
             Kind::Rows(r) => m.px(if r.card_w > 0.0 { r.card_w } else { 240.0 }),
             Kind::Carousel { .. } => m.px(320.0),
             Kind::Places(_) => m.px(240.0),
+            Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
                 let cols = self.columns(i);
                 let Kind::Table(c) = &self.t.items[i].node.kind else { return 0.0 };
@@ -624,6 +630,7 @@ impl Lay<'_> {
             Kind::Rows(_) => self.rows_size(i, w).1,
             Kind::Carousel { .. } => m.px(320.0),
             Kind::Places(_) => m.px(260.0),
+            Kind::Scene(_) => m.area.h,
             Kind::Table(_) => {
                 let rows = kids.len().saturating_sub(1).min(2) as f32;
                 (rows + 1.0) * m.target
@@ -764,6 +771,7 @@ impl Lay<'_> {
             }
             Kind::Table(_) => self.place_table(i, inner),
             Kind::Places(_) => self.place_places(i, inner),
+            Kind::Scene(_) => self.place_scene(i, inner),
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
@@ -989,6 +997,44 @@ impl Lay<'_> {
         }
         let it = &mut self.t.items[i];
         (it.view, it.size) = (inner, size);
+    }
+}
+
+impl Lay<'_> {
+    fn place_scene(&mut self, i: usize, inner: Rect) {
+        let Kind::Scene(set) = &self.t.items[i].node.kind else { return };
+        let set = set.clone();
+        let Some(l) = set.scene.layouts.get(set.layout) else { return };
+        let c = l.cover(self.m.screen);
+        let (mut boards, mut whose, mut fixed) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, name) in self.kids(i).into_iter().zip(&set.at) {
+            let shown = l.places.iter().find(|p| crate::node::id(&p.name).at(1) == *name).and_then(|p| p.shows);
+            if let Some(r) = shown.or_else(|| l.room_for(*name)) {
+                let at = c.rect(r).cut(&inner).snapped();
+                if shown.is_none() {
+                    fixed.push(at);
+                }
+                self.place(k, at);
+                continue;
+            }
+            let Some((p, at)) = l.place(*name).and_then(|p| Some((p, p.at?))) else { continue };
+            let most = if p.most > 0.0 { self.m.px(p.most) } else { inner.w * 0.6 };
+            let w = self.natural(k).min(most).max(self.least(k).min(inner.w));
+            let h = self.height(k, w).min(inner.h);
+            let (x, y) = c.point(at);
+            let away = |e: usize| p.line.map_or((0.0, 0.0), |l| ((l[e].0 - at.0) * c.k, (l[e].1 - at.1) * c.k));
+            boards.push(Board { at: Rect::new(x - p.pin.0 * w, y - p.pin.1 * h, w, h), line: [away(0), away(1)] });
+            whose.push(k);
+            let shows = p.shows.filter(|_| p.area.is_empty()).map(|r| vec![(r.x, r.y), (r.right(), r.y), (r.right(), r.bottom()), (r.x, r.bottom())]);
+            let area = shows.unwrap_or_else(|| p.area.clone()).into_iter().map(|a| c.point(a)).collect();
+            if let Some(j) = self.t.inside(k).find(|j| self.t.items[*j].node.press || is_control(&self.t.items[*j].node.kind)) {
+                self.t.items[j].area = area;
+            }
+        }
+        part_boards(&mut boards, &fixed, inner, self.m.px(8.0));
+        for (k, b) in whose.into_iter().zip(boards) {
+            self.place(k, b.at);
+        }
     }
 }
 
