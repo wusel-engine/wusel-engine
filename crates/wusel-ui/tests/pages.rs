@@ -26,7 +26,7 @@ use wusel_ui::{
     ui::{Event, Grip, Place, What},
 };
 
-const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
+const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0, near: false };
 
 /// One size per thread: every page, skin and language.
 fn everywhere(check: impl Fn(&str, &str, &str, Screen) -> Vec<String> + Sync) {

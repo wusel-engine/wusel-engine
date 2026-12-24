@@ -175,6 +175,7 @@ impl Shop<'_> {
             needs: if short { Vec::new() } else { self.needs(h) },
             makes: if short { Vec::new() } else { self.makes(h) },
             short,
+            icon: h.facts.contains(&Fact::Ornament),
             chosen: self.is_chosen(&format!("house:{}", h.name)),
         }
     }
@@ -240,6 +241,7 @@ impl Shop<'_> {
                 name: title.clone(),
                 help: title,
                 short: true,
+                icon: true,
                 chosen: self.is_chosen(&name),
                 ..Card::default()
             }
@@ -286,22 +288,28 @@ impl Shop<'_> {
 
     fn need_lines(&self, n: &Need) -> Vec<Line> {
         let one = |(i, (t, lasts)): (usize, &(Thing, u32))| {
-            let name = self.name(t);
-            let text = if n.count > 1 { format!("{} × {name}", n.count) } else { name };
-            let or = if i > 0 { self.t("chain-or") } else { String::new() };
-            let lasts = if *lasts > 1 { self.n("chain-lasts", lasts) } else { String::new() };
-            self.line_of(t, text, Menu::line(&[&or, &lasts]))
+            let line = self.line_of(t, self.several(t, n.count, i > 0), String::new());
+            if *lasts < 2 {
+                return line;
+            }
+            let help = format!("{}: {}", self.name(t), self.n("chain-lasts", lasts));
+            Line { count: format!("×{lasts}").into(), help: help.into(), ..line }
         };
         n.any.iter().enumerate().map(one).collect()
     }
 
+    /// "3 × boards", "or fish".
+    fn several(&self, t: &Thing, count: u32, or: bool) -> String {
+        let name = self.name(t);
+        let text = if count > 1 { format!("{count} × {name}") } else { name };
+        if or { format!("{} {text}", self.t("chain-or")) } else { text }
+    }
+
     fn work(&self, r: &wusel_chains::Recipe) -> Bit {
         let made = |(i, y): (usize, &wusel_chains::Yield)| {
-            let name = self.name(&y.item);
-            let text = if y.count > 1 { format!("{} × {name}", y.count) } else { name };
-            let or = if i > 0 && r.choice { self.t("chain-or") } else { String::new() };
+            let line = self.line_of(&y.item, self.several(&y.item, y.count, i > 0 && r.choice), String::new());
             let chance = if y.chance < 100 { self.n("chain-chance", y.chance) } else { String::new() };
-            self.line_of(&y.item, text, Menu::line(&[&or, &chance]))
+            Line { count: chance.into(), ..line }
         };
         let how = match r.how {
             How::Inside => String::new(),
@@ -361,9 +369,6 @@ impl Shop<'_> {
             Size::Medium => "chain-medium",
             Size::Big => "chain-big",
         })));
-        if h.fields > 1 {
-            out.push(self.n("chain-size", h.fields));
-        }
         let house = |name: &str| self.named("building", name);
         for f in &h.facts {
             out.push(match f {
@@ -550,6 +555,8 @@ impl Menu {
                     };
                     let main = Body::Own(Rc::new(move |room: &Room| chain::sections(id("chains-all"), &all, room)));
                     p = p.with("main", main).with("story", Body::Own(Rc::new(move |room: &Room| chain::tale(&tale, room)))).first(first);
+                    // (what is pointed at says its name there and not over its neighbours)
+                    p = p.with("help", Body::Explain(2));
                 }
             }
         }
@@ -581,11 +588,14 @@ impl Menu {
         GameId::ALL.into_iter().filter(|g| all.iter().any(|t| t.game == *g)).collect()
     }
 
-    /// Somebody went to `name`: whoever points looks around, and comes back to what they have
-    /// chosen; with a controller what they are at is what they mean.
+    /// Somebody went to `name`: with a controller what they are at is what they mean. Whoever points
+    /// is only on their way: nothing changes before they choose something.
     pub(crate) fn look_at_chains(&mut self, points: bool, name: &str) -> bool {
+        if points {
+            return false;
+        }
         let l = &mut self.at.chains.list;
-        if !points && !name.starts_with("house:") && !name.starts_with("thing:") && !l.seen.is_empty() {
+        if !name.starts_with("house:") && !name.starts_with("thing:") && !l.seen.is_empty() {
             l.chosen = std::mem::take(&mut l.seen);
             return false;
         }

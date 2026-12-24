@@ -20,6 +20,9 @@ pub struct Screen {
     pub touch: bool,
     /// The player's own choice, 1 to 2.
     pub zoom: f32,
+    /// Somebody sits before it with a mouse and wants to see much at once: everything is half as
+    /// large, but no text smaller than [`NEAREST`].
+    pub near: bool,
 }
 
 /// A finger needs this much, in millimetres.
@@ -29,10 +32,12 @@ pub const FINGER: f32 = 9.0;
 const PHONE_TEXT: f32 = 2.2;
 /// No text is smaller than this at 720 lines, whatever the theme says.
 pub const SMALLEST: f32 = 18.0;
+/// The same for somebody near it, up to 1080 lines.
+pub const NEAREST: f32 = 12.0;
 
 impl Screen {
     pub fn new(w: f32, h: f32) -> Screen {
-        Screen { w, h, safe: Sides::default(), mm: 0.0, touch: false, zoom: 1.0 }
+        Screen { w, h, safe: Sides::default(), mm: 0.0, touch: false, zoom: 1.0, near: false }
     }
 
     /// A television: some cut off the picture's edge.
@@ -49,9 +54,21 @@ impl Screen {
         Screen { zoom: zoom.clamp(1.0, 2.0), ..self }
     }
 
+    /// As small as other programs on a desk ([`Screen::near`]). Where it is touched nothing changes.
+    pub fn nearby(self) -> Screen {
+        Screen { near: !self.touch, ..self }
+    }
+
     /// Pixels per unit. Large screens show the same larger; small ones show
     /// less instead of making it as small as themselves.
     pub fn unit(&self) -> f32 {
+        let k = self.usual_unit();
+        // (letters of 25 units are the small ones of most themes)
+        if self.near { (k * 0.5).max(NEAREST / 25.0).min(k) } else { k }
+    }
+
+    /// For somebody who does not sit near.
+    fn usual_unit(&self) -> f32 {
         let part = (self.w / 1920.0).min(self.h / 1080.0).max(0.1);
         let mut k = if part < 1.0 { part.powf(0.55) } else { part };
         if self.touch && self.mm > 0.0 {
@@ -72,7 +89,7 @@ impl Screen {
     pub fn room(&self, theme: &Theme) -> Room {
         let (a, k) = (self.area(), self.unit());
         let finger = if self.touch { (theme.target * k).round().max((FINGER * self.mm).ceil()) / k } else { 0.0 };
-        Room { w: a.w / k, h: a.h / k, touch: self.touch, finger, screen: Rect::new(-a.x / k, -a.y / k, self.w / k, self.h / k) }
+        Room { w: a.w / k, h: a.h / k, touch: self.touch, finger, fine: self.usual_unit() / k, screen: Rect::new(-a.x / k, -a.y / k, self.w / k, self.h / k) }
     }
 }
 
@@ -85,6 +102,8 @@ pub struct Room {
     pub touch: bool,
     /// What a finger needs, 0 without touch.
     pub finger: f32,
+    /// So many times as much as usual fits beside each other: more than 1 for somebody near it.
+    pub fine: f32,
     /// The whole screen in units; the safe area begins at 0, 0.
     pub screen: Rect,
 }
@@ -111,7 +130,11 @@ impl Measures {
     pub fn new(s: &Screen, t: &Theme, fonts: &mut Fonts) -> Measures {
         let k = s.unit();
         // also while the screen is small and nothing is enlarged
-        let least = (SMALLEST * (s.h / 720.0).min(s.w / 1280.0).max(1.0)).ceil();
+        let least = match s.near {
+            true => NEAREST * (s.h / 1080.0).min(s.w / 1920.0).max(1.0),
+            false => SMALLEST * (s.h / 720.0).min(s.w / 1280.0).max(1.0),
+        };
+        let least = least.ceil();
         let styles = std::array::from_fn(|i| {
             let x = &t.texts[i];
             let min = (x.min * k).round().max(least);
@@ -161,5 +184,20 @@ mod tests {
         let phone = Screen::new(2400.0, 1080.0).touched(15.5);
         assert!((1.3..1.5).contains(&phone.unit()), "{}", phone.unit());
         assert!(phone.zoomed(2.0).unit() > phone.unit() * 1.4);
+    }
+
+    #[test]
+    fn near_it_everything_is_half_as_large_and_can_still_be_read() {
+        let near = |w, h| Screen::new(w, h).nearby();
+        assert_eq!(near(3840.0, 2160.0).unit(), 1.0);
+        assert_eq!(near(1920.0, 1080.0).unit(), 0.5);
+        for (w, h) in [(1280.0, 720.0), (640.0, 360.0), (1024.0, 768.0)] {
+            let (k, usual) = (near(w, h).unit(), Screen::new(w, h).unit());
+            assert!(k <= usual && 25.0 * k >= NEAREST, "{w} x {h}: {k}");
+        }
+        let phone = Screen::new(2400.0, 1080.0).touched(15.5);
+        assert_eq!(phone.nearby(), phone);
+        let theme = Theme::default();
+        assert_eq!((near(1920.0, 1080.0).room(&theme).fine, phone.room(&theme).fine), (2.0, 1.0));
     }
 }

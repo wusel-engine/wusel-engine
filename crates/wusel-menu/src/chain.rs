@@ -46,6 +46,11 @@ impl Mini {
     }
 }
 
+/// Somebody sits near and wants to see much at once.
+fn is_fine(room: &Room) -> bool {
+    room.fine > 1.2
+}
+
 /// All of it, in the shape pictures of things have.
 fn whole(p: Pic, w: f32) -> Node {
     let mut n = picture(p, w, w / 1.5);
@@ -70,6 +75,8 @@ pub(crate) struct Card {
     pub makes: Vec<Mini>,
     /// It has been shown before.
     pub short: bool,
+    /// Its picture says enough.
+    pub icon: bool,
     pub chosen: bool,
 }
 
@@ -96,70 +103,74 @@ pub(crate) struct Section {
     pub alone: Vec<Card>,
 }
 
-/// Things beside each other, as many as have room in `w`: the others are in the tale.
-fn few(all: Vec<(Node, f32)>, w: f32) -> (Vec<Node>, f32) {
-    let whole: f32 = all.iter().map(|n| n.1 + GAP).sum();
-    if whole <= w {
-        return (all.into_iter().map(|n| n.0).collect(), whole);
+/// Things beside each other, and on below where `w` ends.
+fn in_lines(all: Vec<(Node, f32)>, w: f32) -> Node {
+    let mut lines = vec![Vec::new()];
+    let mut taken = 0.0;
+    for (n, wide) in all {
+        if taken > 0.0 && taken + wide > w {
+            lines.push(Vec::new());
+            taken = 0.0;
+        }
+        taken += wide + GAP;
+        lines.last_mut().expect("the first is there").push(n);
     }
-    let mut taken = 20.0;
-    let fits = |n: &(Node, f32)| {
-        taken += n.1 + GAP;
-        taken <= w
-    };
-    let mut some: Vec<Node> = all.into_iter().take_while(fits).map(|n| n.0).collect();
-    some.push(note("…"));
-    (some, w)
+    column(lines.into_iter().map(|l| row(l).gap(GAP).align(Align::Center, Align::Center)).collect()).gap(2.0)
 }
 
 /// "coal bread / fish → 2× iron", in a card of this width.
 fn recipe(c: &Card, w: f32) -> Node {
-    let mut needs = Vec::new();
+    // (what stands before a thing stays with it)
+    let after = |mark: Node, wide: f32, (n, w): (Node, f32)| (row(vec![mark, n]).gap(GAP).align(Align::Start, Align::Center), w + wide + GAP);
+    let mut all = Vec::new();
     for any in &c.needs {
         for (i, m) in any.iter().enumerate() {
-            needs.extend((i > 0).then(|| (note("/"), 9.0)));
-            needs.push(m.node(THING));
+            let n = m.node(THING);
+            all.push(if i > 0 { after(note("/"), 9.0, n) } else { n });
         }
     }
-    let mut makes = Vec::new();
-    if !c.makes.is_empty() {
-        makes.push((sign(Sign::Right, 20.0).tone(Tone::Accent), 20.0));
-        makes.extend(c.makes.iter().map(|m| m.node(THING)));
+    for (i, m) in c.makes.iter().enumerate() {
+        let n = m.node(THING);
+        all.push(if i > 0 { n } else { after(leads(20.0), 20.0, n) });
     }
-    let line = |all: Vec<Node>| row(all).gap(GAP).align(Align::Center, Align::Center);
-    let ((mut needs, a), (makes, b)) = (few(needs, w), few(makes, w));
-    if a + b <= w || needs.is_empty() || makes.is_empty() {
-        needs.extend(makes);
-        return line(needs);
-    }
-    column(vec![line(needs), line(makes)]).gap(2.0)
+    in_lines(all, w)
+}
+
+fn leads(size: f32) -> Node {
+    sign(Sign::Leads, size).tone(Tone::Accent)
 }
 
 /// Between words and the frame of the board they stand on: not every skin leaves room there.
 const EDGE: f32 = 10.0;
 
 /// Height of a thing on a card, and what is between two.
-const THING: f32 = 34.0;
+const THING: f32 = 32.0;
 const GAP: f32 = 4.0;
 
 /// `w`: at least so wide.
 fn card(c: &Card, w: f32, high: f32) -> Node {
     let mut kids = Vec::new();
     if let Some(p) = c.pic {
-        let high = if c.short { high * 0.7 } else { high };
+        let high = if c.short { high * 0.75 } else { high };
         kids.push(whole(p, high * 1.5).height(Len::Units(high)).wide());
     }
-    let name = note(&c.name).lines(2).centered();
+    let name = note(&c.name).lines(4).centered();
     kids.push(if c.short { name } else { name.tone(Tone::Ink) });
     if !(c.needs.is_empty() && c.makes.is_empty()) {
         kids.push(recipe(c, w - 32.0));
     }
-    let n = column(kids).gap(4.0).align(Align::Stretch, Align::Center);
+    let n = column(kids).gap(2.0).align(Align::Stretch, Align::Center);
     press(c.id, n).plate(if c.short { Plate::Quiet } else { Plate::Card }).chosen(c.chosen).help(&c.help)
 }
 
+/// So wide.
+fn icon(c: &Card, w: f32) -> Node {
+    let look = c.pic.map_or_else(|| note(&c.name).lines(2).centered(), |p| whole(p, w - 12.0).height(Len::Units(w * 0.62)).wide());
+    press(c.id, look).plate(Plate::Quiet).rim(Sides::of(6.0, 4.0)).chosen(c.chosen).help(&c.name)
+}
+
 fn hand(h: &Hand, w: f32) -> Node {
-    let n = column(vec![h.what.node(40.0).0, sign(Sign::Right, 28.0).tone(Tone::Accent)]).gap(2.0).align(Align::Center, Align::Center);
+    let n = column(vec![h.what.node(34.0).0, leads(24.0)]).gap(2.0).align(Align::Center, Align::Center);
     // so narrow that the room some plates leave at their ends would cut the picture
     press(h.id, n).plate(Plate::Quiet).rim(Sides::of(6.0, 6.0)).chosen(h.chosen).help(&h.what.name).width(Len::Units(w))
 }
@@ -172,29 +183,45 @@ fn longest(name: &str) -> f32 {
     name.split([' ', '-']).map(word).fold(0.0, f32::max)
 }
 
-/// Chains below each other, each of its strands from left to right and on below where the screen
-/// ends.
+/// Chains in columns like those of a newspaper, each strand of theirs from left to right and on
+/// below where the column ends. All places follow from the room and the tribe alone: they are the
+/// same whatever is chosen or pointed at.
 pub(crate) fn sections(id: Id, all: &[Section], room: &Room) -> Node {
-    let high = if room.h < 700.0 { 70.0 } else { 90.0 };
+    let high = match () {
+        _ if is_fine(room) => 66.0,
+        _ if room.h < 700.0 => 70.0,
+        _ => 90.0,
+    };
     // between two houses
-    let w = 62.0f32.max(room.finger);
-    let cards = || all.iter().flat_map(|s| s.strands.iter().flatten().map(|c| &c.card).chain(&s.alone));
-    let least = (cards().map(|c| longest(&c.name)).fold(0.0, f32::max) + 34.0).clamp(150.0, 236.0);
+    let w = (if is_fine(room) { 50.0f32 } else { 62.0 }).max(room.finger);
+    let cards = || all.iter().flat_map(|s| s.strands.iter().flatten().map(|c| &c.card).chain(&s.alone)).filter(|c| !c.icon);
+    let least = (cards().map(|c| longest(&c.name)).fold(0.0, f32::max) + 34.0).clamp(140.0, 260.0);
     let cell = |c: &Cell| {
         let beside = c.hand.as_ref().map_or_else(|| space().width(Len::Units(w)).height(Len::Units(1.0)), |h| hand(h, w));
         row(vec![card(&c.card, least, high).wide(), beside]).gap(4.0).align(Align::Stretch, Align::Start)
     };
     let mut kids = Vec::new();
     for s in all {
-        let strands = s.strands.iter().map(|s| even_grid(least + w + 4.0, 12, s.iter().map(cell).collect()).gap(10.0));
+        let strands = s.strands.iter().map(|s| even_grid(least + w + 4.0, 12, s.iter().map(cell).collect()).gap(BESIDE));
         let mut lines: Vec<Node> = strands.collect();
-        if !s.alone.is_empty() {
-            lines.push(even_grid(least, 12, s.alone.iter().map(|c| card(c, least, high)).collect()).gap(10.0));
+        let (icons, alone): (Vec<&Card>, Vec<&Card>) = s.alone.iter().partition(|c| c.icon);
+        if !alone.is_empty() {
+            lines.push(even_grid(least, 12, alone.into_iter().map(|c| card(c, least, high)).collect()).gap(BESIDE));
         }
-        kids.push(column(vec![head(&s.title), column(lines).gap(14.0)]).gap(8.0));
+        if !icons.is_empty() {
+            let w = (if is_fine(room) { 64.0f32 } else { 76.0 }).max(room.finger);
+            lines.push(even_grid(w, 60, icons.into_iter().map(|c| icon(c, w)).collect()).gap(4.0));
+        }
+        kids.push(column(vec![label(&s.title).lines(2).tone(Tone::Accent), column(lines).gap(8.0)]).gap(4.0));
     }
-    scroll(id, column(kids).gap(26.0).pad(EDGE, 0.0))
+    // (most strands are three houses long: they are not to be broken for one more column)
+    let long = all.iter().flat_map(|s| &s.strands).map(Vec::len).max().unwrap_or(3).clamp(1, 3) as f32;
+    let least = long * (least + w + 4.0) + (long - 1.0) * BESIDE + 6.0;
+    scroll(id, flow(least, 6, kids).gap(if is_fine(room) { 20.0 } else { 26.0 }).pad(EDGE, 0.0))
 }
+
+/// Between two cards.
+const BESIDE: f32 = 8.0;
 
 /// A line that leads to a house or a good.
 #[derive(Clone, Default)]
@@ -205,6 +232,9 @@ pub(crate) struct Line {
     /// Instead of its name.
     pub text: Rc<str>,
     pub note: Rc<str>,
+    /// A number behind it, and in words what it means.
+    pub count: Rc<str>,
+    pub help: Rc<str>,
 }
 
 /// A piece of a tale.
@@ -240,7 +270,7 @@ impl Tale {
     }
 }
 
-fn line(l: &Line) -> Node {
+fn line(l: &Line, high: f32) -> Node {
     let what = Mini { count: 0, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
     if !l.note.is_empty() {
@@ -248,9 +278,12 @@ fn line(l: &Line) -> Node {
     }
     let names = column(names).gap(0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
-    let kids = if has_look { vec![what.node(38.0).0, names] } else { vec![names] };
-    let n = row(kids).gap(10.0);
-    if l.id.is_none() { n } else { press(l.id, n).plate(Plate::Row).help(&l.what.name) }
+    let mut kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };
+    if !l.count.is_empty() {
+        kids.push(note(&l.count).lines(1));
+    }
+    let n = row(kids).gap(8.0);
+    if l.id.is_none() { n } else { press(l.id, n).plate(Plate::Row).help(&l.help) }
 }
 
 pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
@@ -262,7 +295,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         names.push(note(&t.note).lines(4));
     }
     let names = column(names).gap(0.0);
-    if room.h < 700.0 {
+    let fine = is_fine(room);
+    if fine || room.h < 700.0 {
         // every line counts: the picture beside the name, not above it
         let look = t.pic.map(|p| whole(p, 120.0).width(Len::Units(120.0)).height(Len::Units(80.0))).or(t.sign.map(|s| sign(s, 56.0)));
         kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
@@ -274,8 +308,9 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         }
         kids.push(names);
     }
-    let lines = |all: &[Line]| column(all.iter().map(line).collect()).gap(4.0);
-    let beside = |all: &[Line]| grid(230.0, 3, all.iter().map(line).collect()).gap(6.0);
+    let one = |l: &Line| line(l, if fine { 32.0 } else { 38.0 });
+    let lines = |all: &[Line]| column(all.iter().map(one).collect()).gap(4.0);
+    let beside = |all: &[Line]| grid(if fine { 200.0 } else { 230.0 }, 3, all.iter().map(one).collect()).gap(4.0);
     for b in &t.bits {
         kids.push(match b {
             Bit::Head(h) => note(h).tone(Tone::Accent),
@@ -288,7 +323,7 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
                     sides.push(lines(from));
                 }
                 if !to.is_empty() {
-                    sides.push(row(vec![sign(Sign::Right, 30.0).tone(Tone::Accent), lines(to).wide()]).gap(8.0));
+                    sides.push(row(vec![leads(26.0), lines(to).wide()]).gap(8.0));
                 }
                 // (below each other where it is narrow)
                 let work = grid(100.0, 2, sides).gap(8.0);
@@ -297,5 +332,5 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         });
     }
     // a window of its own for each of them: the next one begins at its top
-    scroll(id(&format!("chains-tale:{}", t.name)), column(kids).gap(10.0).pad(EDGE, 0.0).id(TALE))
+    scroll(id(&format!("chains-tale:{}", t.name)), column(kids).gap(if fine { 6.0 } else { 10.0 }).pad(EDGE, 0.0).id(TALE))
 }

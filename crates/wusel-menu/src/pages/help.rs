@@ -435,11 +435,13 @@ impl Menu {
         p.with("search", self.search("search", &shown.list.text, "help-search"))
     }
 
-    /// Whoever points looks around, and comes back to what they have chosen; with a controller what
-    /// they are at is what they mean.
+    /// With a controller what somebody is at is what they mean; whoever points has to choose it.
     pub(crate) fn look_at_help(&mut self, points: bool, name: &str) -> bool {
+        if points {
+            return false;
+        }
         let l = &mut self.at.help.list;
-        if !points && !name.starts_with("look:") && !l.seen.is_empty() {
+        if !name.starts_with("look:") && !l.seen.is_empty() {
             l.chosen = std::mem::take(&mut l.seen);
             return false;
         }

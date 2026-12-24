@@ -67,7 +67,7 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 34] = [
+pub const KINDS: [&str; 35] = [
     "start", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind", "help",
