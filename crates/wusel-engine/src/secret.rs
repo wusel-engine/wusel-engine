@@ -134,7 +134,7 @@ impl Secrets {
         let (old, new) = (crate::paths::text_of(&self.list()), format!("{token:016x}"));
         let lines: Vec<&str> = old.lines().chain([new.as_str()]).collect();
         let text = lines[lines.len().saturating_sub(SEEN)..].join("\n") + "\n";
-        if let Err(e) = std::fs::create_dir_all(&self.home).and_then(|()| crate::paths::replace(&self.list(), &text)) {
+        if let Err(e) = std::fs::create_dir_all(&self.home).and_then(|()| wusel_files::replace(&self.list(), text.as_bytes())) {
             log::warn!("{}: {e}", self.list().display());
         }
     }

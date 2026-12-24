@@ -2377,7 +2377,7 @@ fn beside_frame(r: &mut Running, dt: f32) {
 
 /// The scene runs the match, so it does what they ask for.
 fn beside_wish(r: &mut Running, wish: table::Out) {
-    let (Some(sc), Some(b)) = (r.scene.as_mut(), r.beside.as_mut()) else { return };
+    let Some(sc) = r.scene.as_mut() else { return };
     let alone = !sc.session.is_multiplayer();
     let text = match wish {
         table::Out::Pause(on) => {
