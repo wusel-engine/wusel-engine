@@ -247,6 +247,17 @@ Messages may grow without a new protocol:
 new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
 are still understood. Keep that as old as you can.
 
+What the newest release has written stays readable: `rules.sh kept` fails, in
+every branch and before every release, if a file in a `layouts/` folder is not
+what it is in that release, or if a line of `tests/messages.txt` is gone. So as
+soon as a release is out, a change to a stored state needs the next format
+number, also in branches that began before it.
+
+A service that brings strangers together compares one word for what a match is
+played by, a *stamp* (`wusel_net::release::stamp`: rules and `OLDEST`), and knows
+all those of a release (`stamps`, or `rules.sh stamps` when it is published).
+`Link::plays` tells it which games are in the match a host arranges.
+
 ## Any number of players
 
 No game has a limit of players of ours: what a computer and a line can take is
@@ -409,7 +420,8 @@ patch or a distribution package:
   whom"). The engine fetches it from the project's releases, puts it beside
   itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
   installs the game it only says in words which release is needed, unless the
-  platform can do it: `Platform::release_way` and `start_release`. The other
+  platform can do it: `Platform::release_way` and `start_release`, or knows
+  better words (`release_advice`). The other
   release is started with `--invite <address or code>` or `--replay <file>`, and
   `WUSEL_HOME` is the folder it may write to;
 - a service that lists rooms fills `RoomEntry::release`
@@ -430,7 +442,8 @@ spectators, and crash reports to Warpzone's feedback API. The Warpzone SDK
 crates come from github.com/warpzone-gg/warpzone at the tag pinned in
 `warpzone/Cargo.toml`; libwarpzone and `wz` of the same release are fetched
 by the release workflow. Its game id is `wusel-engine`, the descriptor
-`packaging/warpzone/wusel-engine.toml`; its texts are in `warpzone/i18n/`.
+`packaging/warpzone/wusel-engine.toml`; Warpzone's *rules numbers* are the
+stamps ("Who can play with whom"), all in `warpzone/src/release.rs`; its texts are in `warpzone/i18n/`.
 Keep engine features out of it: the layer only connects the engine to
 Warpzone, through the same seams any other launcher would use.
 
