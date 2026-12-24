@@ -356,6 +356,7 @@ struct Watch {
     /// Whoever lacks a good that is not even on its way while it lies somewhere, and how long.
     lacks: BTreeMap<(Id, u8), u32>,
     waits: Vec<u32>,
+    longest: BTreeMap<String, u32>,
     idle: u64,
     samples: u64,
 }
@@ -431,7 +432,11 @@ impl Watch {
                 continue;
             }
             let lies = there.contains(&(e.owner, g.entity_eco(k.0), k.1));
-            *self.lacks.entry(k).or_insert(0) += if lies { EVERY } else { 0 };
+            let waited = self.lacks.entry(k).or_insert(0);
+            *waited += if lies { EVERY } else { 0 };
+            let site = g.entities.building(k.0).is_some_and(|b| b.site.is_some());
+            let most = self.longest.entry(format!("{kind}{}/{}", if site { "*" } else { "" }, k.1)).or_default();
+            *most = (*most).max(*waited);
         }
     }
 }
@@ -534,6 +539,9 @@ fn run(mut g: Game, mut town: Option<Town>, villages: i32, minutes: u32, name: &
     let at = |per: usize| w.waits.get(w.waits.len().saturating_sub(1) * per / 100).copied().unwrap_or(0) / TICKS_PER_SECOND;
     let mean = w.waits.iter().map(|&x| u64::from(x)).sum::<u64>() / w.waits.len().max(1) as u64 / u64::from(TICKS_PER_SECOND);
     let trips = w.trips.max(1);
+    let mut longest: Vec<_> = w.longest.iter().map(|(k, w)| (w / TICKS_PER_SECOND, k)).collect();
+    longest.sort_by_key(|x| std::cmp::Reverse(x.0));
+    out += &format!(" longest={}", longest.iter().take(4).map(|(w, k)| format!("{k}:{w}")).collect::<Vec<_>>().join(","));
     let pass = g.prof.as_ref().map(|p| p[6]).unwrap_or_default().as_secs_f64() * 1000.0 / f64::from(ticks / 16);
     println!(
         "{out} waitmean={mean} wait95={} wait99={} waitmax={} trips={} topile={:.1} loaded={:.1} idle={:.0} pass={pass:.3} worst={:.2} tick={:.3} secs={:.0}",

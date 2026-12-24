@@ -98,6 +98,8 @@ pub struct Numbers {
     // --- only to compare ideas ---
     /// So many places down the list a good counts half as much, twice as many a third …; 0: `first`.
     pub half: u32,
+    /// The site after so many others is needed half as much as the first.
+    pub sites: u32,
     /// The way does not count.
     pub no_way: bool,
     /// Waiting counts linearly (1), squared (2) or doubles the worth each time (3).
@@ -106,7 +108,7 @@ pub struct Numbers {
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { first: 4, patience: 120, hands: 8, half: 8, no_way: false, age: 1 }
+        Numbers { first: 4, patience: 300, hands: 8, half: 8, sites: 8, no_way: false, age: 3 }
     }
 }
 
@@ -117,6 +119,12 @@ pub fn weight(n: &Numbers, place: usize, goods: usize) -> u32 {
     }
     let last = goods.saturating_sub(1).max(1) as u32;
     16 + 16 * (n.first - 1) * last.saturating_sub(place as u32) / last
+}
+
+/// How badly a building site needs what it lacks: `rank` others are finished before it. All goods
+/// follow the same row, so that boards and stones go to the same sites and these can be built.
+pub fn site_need(n: &Numbers, rank: usize) -> u32 {
+    4 + 44 * n.sites / (rank as u32 + n.sites)
 }
 
 /// Belongs to a job of the kind that has no shares.

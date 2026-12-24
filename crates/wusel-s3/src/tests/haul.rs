@@ -255,6 +255,7 @@ fn haul_bench() {
     let (mut trips, mut to_pile, mut loaded, mut idle, mut samples) = (0u64, 0u64, 0u64, 0u64, 0u64);
     let mut lacks: BTreeMap<(BuildingId, Good), u32> = BTreeMap::new();
     let mut waits: Vec<u32> = Vec::new();
+    let mut longest: BTreeMap<String, u32> = BTreeMap::new();
     let mut stand = 0;
     let (begin, mut worst) = (Instant::now(), Duration::ZERO);
     for tick in 1..=minutes * 60 * 40 {
@@ -302,6 +303,11 @@ fn haul_bench() {
                     }
                 }
             });
+            for (k, waited) in &lacks {
+                let who = t.s.buildings.get(k.0).map(|b| format!("{:?}{}", b.kind, if b.is_finished() { "" } else { "*" })).unwrap_or_default();
+                let most = longest.entry(format!("{who}/{:?}", k.1)).or_default();
+                *most = (*most).max(*waited);
+            }
             lacks.retain(|k, waited| {
                 let still = now.contains_key(k);
                 if !still {
@@ -339,6 +345,10 @@ fn haul_bench() {
         out += &format!(" t{m}={}", when.get(&m).map_or("-".into(), |t| (t / 40).to_string()));
     }
     let end = minutes * 2400;
+    let mut longest: Vec<_> = longest.into_iter().map(|(k, w)| (w / 40, k)).collect();
+    longest.sort_by_key(|x| std::cmp::Reverse(x.0));
+    longest.truncate(4);
+    out += &format!(" longest={}", longest.iter().map(|(w, k)| format!("{k}:{w}")).collect::<Vec<_>>().join(","));
     waits.extend(lacks.values().copied());
     waits.retain(|&t| t > 0);
     waits.sort_unstable();

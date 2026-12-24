@@ -30,6 +30,7 @@ pub fn ideas() -> &'static Ideas {
                 "patience" => i.n.patience = v as u32,
                 "hands" => i.n.hands = v as u32,
                 "age" => i.n.age = v as u32,
+                "sites" => i.n.sites = v as u32,
                 "way" => i.n.no_way = v == 0,
                 "next" => i.next = v != 0,
                 "least" => i.least = v as u32,
