@@ -35,7 +35,7 @@ struct Blind(Box<dyn Skin>, &'static Sizes);
 impl Blind {
     fn new(skin: impl Skin + 'static, sizes: &'static OnceLock<Sizes>) -> Rc<dyn Skin> {
         let sizes = sizes.get_or_init(|| skin.pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect());
-        Rc::new(Usual(Rc::new(Blind(Box::new(skin), sizes))))
+        Rc::new(Usual(Rc::new(Blind(Box::new(skin), sizes)), None))
     }
 }
 

@@ -1129,6 +1129,7 @@ impl Menu {
 
     /// Network housekeeping every frame; returns `Started` when a game begins.
     pub fn update(&mut self) -> Option<MenuAction> {
+        self.audio.keep_up();
         if let Some(news) = self.rooms.poll()
             && let Some(started) = self.news(news)
         {
