@@ -50,11 +50,24 @@ impl Ui {
             Idle::Hungry => "ui-why-no-food",
             Idle::NoRoom => "ui-why-full",
             Idle::Enough => "ui-why-target",
-            Idle::NothingFound => "ui-why-nothing",
+            Idle::NothingFound => nothing_for(self.snap.ctx.btype),
             Idle::Empty => "ui-why-empty",
             Idle::NoOrders => "ui-why-no-orders",
             Idle::NoPatients => "ui-why-no-patients",
         };
         tr!(key)
+    }
+}
+
+/// What is not there for whoever works in such a building.
+fn nothing_for(btype: u16) -> &'static str {
+    use wusel_game::ids::building;
+    match btype {
+        building::WOODCUTTERHUT => "ui-why-no-trees",
+        building::STONECUTTERHUT => "ui-why-no-stones",
+        building::WATERWORKHUT => "ui-why-no-water",
+        building::FISHERHUT => "ui-why-no-fish",
+        building::HUNTERHUT => "ui-why-no-game",
+        _ => "ui-why-nothing",
     }
 }

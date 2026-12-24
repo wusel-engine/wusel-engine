@@ -49,6 +49,7 @@ pub(super) struct Stats {
 #[derive(Default, Clone)]
 pub(super) struct CtxInfo {
     pub id: Id,
+    pub btype: u16,
     pub container: usize,
     pub working: bool,
     pub next: Option<Id>,
@@ -709,9 +710,6 @@ impl Ui {
         if btype == 24 {
             return 22; // barracks
         }
-        if btype == wusel_game::ids::building::TOOLSMITH {
-            return 21;
-        }
         if wusel_game::workshop::products(btype).len() > 0 {
             return 24; // vehicle hall, shipyard
         }
@@ -782,7 +780,8 @@ impl Ui {
             .copied()
             .filter(|&x| x != id);
         let sidebar = match c {
-            21 => Some(47),
+            // (the files have a page 21 for him, which the original does not use)
+            19 if b.btype == wusel_game::ids::building::TOOLSMITH => Some(47),
             19 if b.btype == wusel_game::ids::building::WEAPONSMITH => Some(46),
             23 => Some(50),
             22 => Some(48),
@@ -792,6 +791,7 @@ impl Ui {
         };
         self.snap.ctx = CtxInfo {
             id,
+            btype: b.btype,
             container: c,
             working: b.working,
             next,

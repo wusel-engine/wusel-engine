@@ -78,9 +78,12 @@ impl Game {
             .cloned()
     }
 
-    /// Where the middle of a new building's working area is, seen from the building.
+    /// Where the middle of a new building's working area is, seen from the building: at its
+    /// flag. Only who makes vehicles or trades has a place of his own for it.
     pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
-        let (x, y) = self.building_info(self.tribe_of(player), btype)?.working_pos;
+        let info = self.building_info(self.tribe_of(player), btype)?;
+        let own = !crate::workshop::products(btype).is_empty() || crate::trade::is_trade_building(btype);
+        let (x, y) = if own { info.working_pos } else { info.flag };
         // (the farms people play with have their mushrooms all around them)
         let around = btype == crate::dark::set::FARM && self.dark_playable(player);
         Some(if around { (0, 0) } else { (x as i32, y as i32) })

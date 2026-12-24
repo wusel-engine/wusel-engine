@@ -24,6 +24,7 @@ mod extra;
 pub mod hand;
 mod house_signs;
 mod marks;
+mod near_work;
 mod preview;
 mod signals;
 pub mod window;
@@ -1252,9 +1253,14 @@ impl Scene {
         best.map(|b| b.1)
     }
 
-    /// Open the context panel for building `id`.
+    /// Whether it is a building of the player's own.
+    pub(super) fn is_own_building(&self, id: Id) -> bool {
+        self.session.game().entities.get(id).is_some_and(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)))
+    }
+
+    /// Open the context panel for building `id`. Those of others have none.
     pub fn select(&mut self, id: Id) {
-        if self.session.game().entities.building(id).is_some() {
+        if self.is_own_building(id) {
             self.clear_selection();
             self.ui.show_building(id);
         }
@@ -1264,6 +1270,7 @@ impl Scene {
     /// and settings it produced.
     pub fn ui_frame(&mut self) {
         let player = self.player;
+        self.order_areas();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
         let sel = &self.mil.selected;

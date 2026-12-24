@@ -192,6 +192,7 @@ fn shared_or_personal() {
         "computer_thoughts",
         "site_houses",
         "placement_preview",
+        "near_work",
         "more_keys",
         "workshop_reasons",
         // everybody could count and multiply

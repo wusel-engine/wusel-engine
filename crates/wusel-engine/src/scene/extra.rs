@@ -151,6 +151,7 @@ impl Scene {
         if !self.hand.areas && planned.is_none() {
             return;
         }
+        let middle = planned.and_then(|p| self.planned_middle(p.btype, p.at));
         let g = self.session.game();
         let only = self.ui.building_shown().and_then(|id| Some(building::plain(g.entities.building(id)?.btype)));
         let mut rings: Vec<Ring> = Vec::new();
@@ -160,7 +161,7 @@ impl Scene {
         if let Some(p) = planned
             && let Some((centre, radius)) = super::preview::area(g, self.player, p)
         {
-            ring(centre, radius, p.btype);
+            ring(middle.unwrap_or(centre), radius, p.btype);
         }
         for e in g.entities.iter().filter(|e| self.hand.areas && e.alive && e.owner == self.player) {
             let Kind::Building(b) = &e.kind else { continue };

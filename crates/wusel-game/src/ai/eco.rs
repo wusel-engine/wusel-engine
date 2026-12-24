@@ -2896,7 +2896,8 @@ impl EcoAi {
                 let Some(info) = super::info(g, tribe, t) else {
                     return 0;
                 };
-                let c = pos.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
+                let (x, y) = g.first_work_center(g.world.owner_at(pos), t).unwrap_or_default();
+                let c = pos.offset(x, y);
                 let r = info.working_area_radius.clamp(4, 30);
                 let eco = self.eco;
                 20 * count_cells(g, c, r, |g, i| {

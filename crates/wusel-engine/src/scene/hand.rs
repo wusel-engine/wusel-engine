@@ -62,6 +62,9 @@ pub struct Hand {
     pub(super) areas: bool,
     /// Every sign over houses, and what all towers in view can hit.
     pub(super) signs: bool,
+    /// Working areas for buildings that were just ordered, and the last one that was looked for.
+    pub(super) wishes: Vec<super::near_work::Wish>,
+    pub(super) found: Option<super::near_work::Found>,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -326,7 +329,7 @@ impl Scene {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {
                 // selected
-            } else if let Some(id) = self.building_at(at) {
+            } else if let Some(id) = self.building_at(at).filter(|&id| self.is_own_building(id)) {
                 self.select(id);
             } else if !held.ctrl {
                 self.set_selection(Vec::new());
@@ -343,6 +346,7 @@ impl Scene {
             return;
         }
         self.player_command(Command::Build { player, btype, at });
+        self.wish_area(btype, at);
         self.hand.placed = Some(btype);
         let again = match crate::options::value("repeat_build") {
             1 => shift,
