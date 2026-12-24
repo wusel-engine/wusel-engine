@@ -15,10 +15,12 @@
 
 pub mod dark;
 pub mod eco;
+mod land;
 pub mod mil;
 mod needs;
 pub mod script_squads;
 pub mod steer;
+mod trial;
 pub mod tribe;
 
 use crate::entity::{Id, Kind, PileRole};

@@ -847,7 +847,7 @@ impl MilAi {
         if free > 0 && !under.is_empty() {
             let k = SQUAD_MAX_RECRUITS.min(need.max(free) / under.len()).max(1);
             for &i in &under {
-                self.recruit_into(g, player, i, k, &mut pool);
+                self.recruit_into(g, player, i, k, &mut pool, super::trial::trial(pa, "bows", 50) as usize);
             }
         }
         self.rebalance(g, player, &goals);
@@ -876,6 +876,7 @@ impl MilAi {
         i: usize,
         k: usize,
         pool: &mut Vec<(Id, u16, Pos)>,
+        bows: usize,
     ) {
         let Some(at) = Self::ensign(g, self.squads[i].tower) else {
             return;
@@ -890,7 +891,7 @@ impl MilAi {
         };
         let mut new: Vec<Id> = Vec::new();
         while taken < k {
-            let want_bow = bw * 2 < sw;
+            let want_bow = bw * 100 < sw * bows;
             let pick = if want_bow {
                 take(pool, &|t| warrior_type(t) == wt::BOW)
                     .or_else(|| take(pool, &|t| warrior_type(t) == wt::SWORD))
@@ -1016,7 +1017,8 @@ impl MilAi {
                 .unwrap_or_default();
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
-        let d = sw - 2 * bw;
+        // (so many bowmen for a hundred swordsmen)
+        let d = sw - bw * 100 / i64::from(super::trial::trial(pa, "bows", 50)).max(1);
         let (mut swords, bows) = match d {
             0..=6 => (12, 12),
             7..=12 => (4, 12),
@@ -1204,7 +1206,7 @@ impl MilAi {
                 if mode <= 0 {
                     return (0, 0);
                 }
-                if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 {
+                if now <= self.attack.next_check || now <= super::trial::trial(pa, "delay", pa.var(var::ATTACK_DELAY)) as u32 * 840 {
                     return (0, 0);
                 }
                 // in peace they gather their army and set out when it is nearly over (with an axis
@@ -1350,9 +1352,9 @@ impl MilAi {
             return false;
         }
         let threshold = if partial {
-            pa.var(var::ATTACK_THRESHOLD_PARTIAL)
+            super::trial::trial(pa, "partial", pa.var(var::ATTACK_THRESHOLD_PARTIAL))
         } else {
-            pa.var(var::ATTACK_THRESHOLD_TOTAL)
+            super::trial::trial(pa, "total", pa.var(var::ATTACK_THRESHOLD_TOTAL))
         }
         .max(1);
         let mut goals: Vec<(&Id, &OffGoal)> = self.off.iter().collect();
@@ -1400,7 +1402,7 @@ impl MilAi {
             .collect();
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let n = self.squads.iter().filter(|s| s.kind == sk::DEFENCE).count() as i32;
-        let home = pa.dial(super::steer::dial::HOME).unwrap_or(20);
+        let home = pa.dial(super::steer::dial::HOME).unwrap_or(super::trial::trial(pa, "home", 20));
         let mut count = n - n * home / 100 - 1;
         if limit > 0 {
             count = count.min(limit);
