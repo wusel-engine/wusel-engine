@@ -223,6 +223,10 @@ impl Place {
         Point { x, y }
     }
 
+    pub fn unsay(&mut self, text: &str) {
+        self.lines.retain(|l| l.text != text);
+    }
+
     pub fn say(&mut self, clock: f64, text: impl Into<String>) {
         let text = text.into();
         self.lines.retain(|l| l.text != text);
@@ -456,7 +460,9 @@ impl Place {
             }
             action if down => {
                 if a.shared.keys.own(action) == Some(crate::keys::Own::Settings) {
-                    self.out.push(Out::Settings);
+                    if a.shared.options.ui.settings {
+                        self.out.push(Out::Settings);
+                    }
                 } else if let Some(key) = a.shared.keys.ui_key(action) {
                     let taken = self.feed(a, Event::Key(key));
                     // Escape with nothing to close.

@@ -241,7 +241,7 @@ fn production_chain() {
         );
         sites.push((name, g.world.map_obj[g.world.idx(at)]));
     }
-    let produced = |g: &Game, b: u16| -> u32 {
+    let produced = |g: &Game, b: u32| -> u32 {
         g.entities.building(b).map_or(0, |bb| {
             bb.piles
                 .iter()

@@ -39,6 +39,7 @@ words! {
     KeepWatching = "Weiter zuschauen|Keep watching|Continua a guardare|Continuer à regarder|Oglądaj dalej|Seguir mirando|계속 보기|観戦を続ける",
     Letters = "Buchstaben|Letters|Lettere|Lettres|Litery|Letras|글자|文字",
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
+    AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 

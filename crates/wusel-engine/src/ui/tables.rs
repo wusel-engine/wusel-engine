@@ -309,7 +309,7 @@ pub const OPTION_CAPTIONS: &[(&str, &str)] = &[
     ("GUI_GRAPHICS_FILTERINGONOFF_TT", "GUI_ACP_GR_FILT"),
 ];
 
-/// Player colours for statistics bars.
+/// Player colours for statistics bars, those of the eight buttons on the page.
 pub const PLAYER_COLORS: [[u8; 3]; 8] = [
     [230, 40, 30],
     [40, 90, 230],

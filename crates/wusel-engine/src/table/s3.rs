@@ -7,13 +7,13 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
 use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order, Why, files};
@@ -359,6 +359,10 @@ impl Table for Screen {
         self.table.message(text);
     }
 
+    fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
+    }
+
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
     }
@@ -392,7 +396,7 @@ impl Table for Screen {
     }
 }
 
-/// The original's own colours for the engine's twenty, by their number there. Lilac (17) has no like here.
+/// The original's own colours for the first twenty of the engine, by their number there. Lilac (17) has no like here.
 #[rustfmt::skip]
 const OWN_COLORS: [Option<u8>; 20] = [
     Some(0), Some(1), Some(3), Some(2), Some(6), Some(4), Some(5), Some(8), Some(14), Some(10),
@@ -406,9 +410,9 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let n = m.color(player) as usize % PLAYER_COLORS.len();
-    let own = OWN_COLORS[n].filter(|_| m.mixed().is_none());
-    let color = own.map_or(PLAYER_COLORS[n], wusel_formats_s3::contents::ui::player_color);
+    let n = usize::from(m.color(player));
+    let own = OWN_COLORS.get(n).copied().flatten().filter(|_| m.mixed().is_none());
+    let color = own.map_or_else(|| player_color(n), wusel_formats_s3::contents::ui::player_color);
     Who { name, color, human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
 }
 
@@ -435,7 +439,13 @@ fn options(treaties: bool) -> s3::Options {
     let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersThree };
     let ui = if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() };
     s3::Options {
-        ui: wusel_ui_s3::Options { diplomacy: treaties, look_switch: may_switch_pictures(), ..ui },
+        ui: wusel_ui_s3::Options {
+            diplomacy: treaties,
+            look_switch: may_switch_pictures(),
+            all_settings: may_open_settings(),
+            touch_settings: has_touch_buttons(),
+            ..ui
+        },
         language: language(),
         // in the order of `wusel_view_s3::look::Group::ALL`; marks belong to the interface
         styles: [
@@ -455,6 +465,7 @@ fn options(treaties: bool) -> s3::Options {
         more_keys: on("more_keys"),
         site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
+        numbers: super::numbers(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

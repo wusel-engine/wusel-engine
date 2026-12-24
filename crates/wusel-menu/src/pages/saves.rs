@@ -103,12 +103,15 @@ impl Menu {
         let (l, items) = (&self.at.saves, self.save_items());
         let mut p = self.list_page("saves", l, &items, |t| self.world.saves.iter().any(|s| of_game(&s.games, t)), self.world.saves.len());
         if let Some(s) = self.seen_row(&items, l).and_then(|n| self.save_named(&n)) {
-            let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), self.tw("played", &[("time", &clock(s.seconds))])];
+            // (those of Settlers IV do not say how long)
+            let time = if s.seconds > 0 { self.tw("played", &[("time", &clock(s.seconds))]) } else { String::new() };
+            let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), time];
             for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere")] {
                 if on {
                     lines.push(self.t(key));
                 }
             }
+            lines.retain(|l| !l.is_empty());
             let broken = s.broken.as_ref().map_or(String::new(), |b| format!("*{}*\n\n", plain(b)));
             let pic = s.picture.clone().and_then(|p| self.pic(p));
             let text = format!("{broken}{}", plain(&lines.join("\n")));

@@ -95,6 +95,19 @@ impl Ui {
         self.push_message(text, None, false);
     }
 
+    /// It is no longer so. The window that opened for it alone closes.
+    pub fn take_state(&mut self, text: &str) {
+        let before = self.script.messages.len();
+        self.script.messages.retain(|m| m.text != text);
+        if self.script.messages.len() == before {
+            return;
+        }
+        self.messages_changed(false, false);
+        if self.script.messages.iter().all(|m| m.hidden) {
+            self.close_messages();
+        }
+    }
+
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
     pub fn push_warning(&mut self, name: &str, at: Pos, kind: u32) {
@@ -133,7 +146,7 @@ impl Ui {
     /// A script's own words (`dbg.stm`): permanent, with the player's colour
     /// as its picture like a line of chat.
     pub fn push_literal(&mut self, text: String) {
-        let icon = 505 + u16::from(self.player.saturating_sub(1)) % 8;
+        let icon = 505 + self.worn.drawn(self.player.saturating_sub(1)) as u16;
         self.push_msg(text, None, icon, true, false);
     }
 

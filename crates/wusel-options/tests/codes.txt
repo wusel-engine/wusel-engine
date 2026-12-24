@@ -38,3 +38,34 @@ ship_speed = 3
 replays = 1
 settler_limit = 0
 numbers s4 2/woodcutter.cost.boards = 3
+
+# Written by 0.4.357, the last one with the words of packing 2.
+
+WuselPreset2-ZAAAACp9F6Ht1r0NABAQBeBV5AYQhQWMQiMSFZXC7s5JJDqFQvFqcsX95H13hHM5K1/V+fYB6uTY53RlSgTu/cA9Tum0EoNbVPc2gIFgIBj4gIGcfaUFLgQJQoKQICT4RIIzH6N8J6OtNtQH
+name = All as recommended
+base = recommended
+unknown = nothing
+settler_limit = 0
+sign_duration = 300
+peaceful = 0
+
+WuselPreset2-ngAAALu3LSXtmEsKgCAQQK8SHsCkz6IDdJCKgmghqAQS3r0Zi4RWBX1czMaFiAMzw8zjXVRz9dwrm0wQDu+gXX3aFqYLPLM0ROGd1Ia3slE4NHPnIpF6fi5gI/iCsp90X06eb4dC2OXjtlcgOfpohdj8X4DCB2CxFKT9SPu9jYmwG5Vt4SMyf1Gbvzuc+JH4GxptSPqR9DsRY4UUB0H8KyZ4wQVzKw
+name = Every kind
+base = vanilla-plus
+unknown = nothing
+endless_fish = 1
+ship_speed = 3
+fire_duration = 50
+woodcutter_range = 9
+catapult_limit = 3
+replays = 1
+numbers s4 2/woodcutter.cost.boards = 3
+
+WuselPreset2-3QAAACQ0cnZtVksOgjAQvUvXioAa4zncocZIqUKCbZNCCDG9ibfxYr4ZfmLsctpMp515n8nCgWdztj0H81CpyVqxGGwdJiyTIAW2HKWpceoYLeIzKT76WdheC5NGFSedqAJvmPzf+5UqYoN7F8Ss858/hYuJ3lkC3IYC8WqqNpDGVUFqcDUOr6kRDaK5gg7gpftxDTvAgWUPyqzskXNLOeXVATldNp4aJPP+25LO7UGvjnOVj0ICCmZfX2ze/UmvXSPqhVYV6c/S6LL9h1hZ1bZU4gebN5QnqB50ndsmdkEYRMJ/AA
+name = Übermorgen
+endless_fish = 1
+fire_duration = 400
+ship_speed = 3
+replays = 1
+settler_limit = 0
+numbers s4 2/woodcutter.cost.boards = 3

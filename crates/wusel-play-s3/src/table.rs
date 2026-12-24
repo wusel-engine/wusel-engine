@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s3::contents::{Building, People as Shown};
+use wusel_gpu::ahead::Patience;
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
 use wusel_input::device::{KEYBOARD, MOUSE};
@@ -166,6 +167,8 @@ pub struct Table {
     coming: Option<Receiver<Tribes>>,
     /// They have been there or were tried in vain.
     has_four: bool,
+    /// Other pictures are being made ready.
+    rehearses: Option<Patience>,
 }
 
 impl Table {
@@ -213,6 +216,7 @@ impl Table {
             files: files.clone(),
             coming: None,
             has_four,
+            rehearses: None,
         };
         table.set_seats(state, seats)?;
         Ok(table)
@@ -232,8 +236,8 @@ impl Table {
 
     /// Other options while the match goes on: pages, views and what people are doing stay as
     /// they are. So does the language; the interface was made with it. The pictures of
-    /// Settlers IV are opened in a thread the first time they are wanted, and the others stay
-    /// until they are there (or [`Self::finish_looks`]).
+    /// Settlers IV are opened in a thread the first time they are wanted. The others stay until
+    /// those for the next picture are ready (or [`Self::finish_looks`]).
     pub fn set_options(&mut self, state: &State, options: Options) {
         let options = Options { language: self.shared.options.language, ..options };
         let old = std::mem::replace(&mut self.shared.options, options);
@@ -262,10 +266,39 @@ impl Table {
         if new.styles.contains(&Style::SettlersFour) && !std::mem::replace(&mut self.has_four, true) {
             self.open_four(state);
         }
-        self.dress();
+        self.rehearse();
+    }
+
+    /// The other pictures are made ready behind those that are shown.
+    fn rehearse(&mut self) {
+        // (until their files are there everything stays as it is)
+        let other = self.coming.is_none() && self.shared.rehearse((&self.device, &self.queue));
+        self.rehearses = other.then(Patience::default);
+    }
+
+    /// After every picture, until they can be shown.
+    fn go_on_rehearsing(&mut self, gpu: &Gpu, state: &State) {
+        let Some(patience) = &mut self.rehearses else { return };
+        let places = &self.places;
+        let draws = self.shared.in_next_dress(|shared| {
+            places.iter().flat_map(|p| p.ui.paint(&p.me.answers(shared, state))).collect::<Vec<_>>()
+        });
+        match self.renderer.look_ahead(&gpu.device, &gpu.queue, &draws) {
+            true => patience.missing(0),
+            false => patience.not_yet(),
+        }
+        let mut ready = patience.is_over();
+        let seen: std::collections::BTreeSet<usize> = places.iter().map(|p| p.me.viewer).collect();
+        for i in seen {
+            ready &= self.shared.viewers[i].view.is_rehearsed();
+        }
+        if ready {
+            self.dress();
+        }
     }
 
     fn dress(&mut self) {
+        self.rehearses = None;
         if let Err(error) = self.shared.dress((&self.device, &self.queue)) {
             log::warn!("other pictures: {error:#}");
         }
@@ -309,13 +342,21 @@ impl Table {
         if !tribes.is_empty() {
             self.shared.add_tribes(tribes);
             self.renderer.lend(lender(self.shared.looks()));
-            self.dress();
         }
+        self.rehearse();
+    }
+
+    /// The pictures of [`Self::set_options`] are not to be seen yet.
+    pub fn is_changing_looks(&self) -> bool {
+        self.coming.is_some() || self.rehearses.is_some()
     }
 
     /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
     pub fn finish_looks(&mut self) {
         self.take_looks(true);
+        if self.rehearses.is_some() {
+            self.dress();
+        }
     }
 
     /// The devices of this computer: `Devices::open(..)`. Until then only the
@@ -525,6 +566,12 @@ impl Table {
         self.chat(None, text, &[]);
     }
 
+    /// A message is no longer true.
+    pub fn take_back(&mut self, text: &str) {
+        let text = Words::Plain(text.to_string());
+        self.places.iter_mut().for_each(|p| p.unsay(&text));
+    }
+
     /// A line somebody wrote. `from`: the player, from 0. `to`: the seats that
     /// can read it, by the numbers of their players; empty: all.
     pub fn chat(&mut self, from: Option<u8>, text: &str, to: &[u8]) {
@@ -653,6 +700,7 @@ impl Table {
         for (i, (place, area)) in self.places.iter_mut().zip(areas).enumerate() {
             let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
             place.touch = self.input.is_touch(i);
+            place.ui.touch = place.touch;
             place.place(&self.shared, area, people);
         }
     }
@@ -736,6 +784,7 @@ impl Table {
 
     fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
         self.places[i].touch = self.input.is_touch(i);
+        self.places[i].ui.touch = self.places[i].touch;
         let a = around!(self, state);
         let place = &mut self.places[i];
         match out {
@@ -844,8 +893,11 @@ impl Table {
             }
             Action::SetHearers(to) => place.me.own.hears = to,
             Action::SetHears { player, on } => {
-                let bit = 1u32 << (player % 32);
-                place.me.own.marked = if on { place.me.own.marked | bit } else { place.me.own.marked & !bit };
+                if on {
+                    place.me.own.marked.insert(player);
+                } else {
+                    place.me.own.marked.remove(player);
+                }
                 place.me.own.hears = Hearers::Marked;
             }
             Action::ReadMessage(id) => {
@@ -858,6 +910,7 @@ impl Table {
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::AllSettings => self.out.push(Out::Settings),
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {
@@ -1100,7 +1153,7 @@ impl Table {
         self.take_looks(false);
         self.worlds(gpu, target, state, others);
         if self.shared.bare {
-            return;
+            return self.go_on_rehearsing(gpu, state);
         }
         self.renderer.begin();
         for i in 0..self.places.len() {
@@ -1110,6 +1163,7 @@ impl Table {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         self.renderer.draw(&mut pass(&mut encoder, target, wgpu::LoadOp::Load));
         gpu.queue.submit([encoder.finish()]);
+        self.go_on_rehearsing(gpu, state);
     }
 
     /// The worlds of all seats' views. A view on the graphics card can hold one
@@ -1223,7 +1277,10 @@ impl Table {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
         let place = &self.places[i];
-        let mut draws = place.ui.paint(&place.me.answers(a.shared, state));
+        let mut below = Painter::new(&a.shared.look, Size::Small);
+        overlay::numbers(place, a, &mut below);
+        let mut draws = below.out;
+        draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
         overlay::texts(place, a, self.banner.as_deref(), &mut above);

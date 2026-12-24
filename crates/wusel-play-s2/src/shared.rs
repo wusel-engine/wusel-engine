@@ -8,14 +8,13 @@ use crate::eyes::{Among, Eyes};
 use crate::keys::Keys;
 use crate::letters::Letters;
 use crate::mission::{Book, Texts};
-use crate::options::{Options, Style};
+use crate::options::Options;
 use crate::orders::Wishes;
 use crate::terrain::Terrain;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
-use wusel_formats_s2::content::{Building, Good, Nation};
 use wusel_gpu::Gpu;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
@@ -71,79 +70,6 @@ pub struct Viewer {
     pub minis: Minis,
 }
 
-/// A look that several views use.
-struct Lent(Arc<dyn Look>);
-
-impl Look for Lent {
-    fn name(&self) -> &str {
-        self.0.name()
-    }
-    fn image(&self, picture: PictureId) -> Option<wusel_view_s2::look::Image> {
-        self.0.image(picture)
-    }
-    fn native_zoom(&self) -> f32 {
-        self.0.native_zoom()
-    }
-    fn building(&self, what: &BuildingInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.building(what, at, out)
-    }
-    fn door(&self, kind: Building, nation: Nation) -> Door {
-        self.0.door(kind, nation)
-    }
-    fn door_of(&self, what: &BuildingInfo) -> Door {
-        self.0.door_of(what)
-    }
-    fn fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.fire(what, at, out)
-    }
-    fn flag(&self, kind: FlagKind, nation: Nation, at: Moment, out: &mut Parts) -> bool {
-        self.0.flag(kind, nation, at, out)
-    }
-    fn goods_at_flag(&self) -> [[f32; 2]; 8] {
-        self.0.goods_at_flag()
-    }
-    fn border_stone(&self, nation: Nation, out: &mut Parts) -> bool {
-        self.0.border_stone(nation, out)
-    }
-    fn border_post(&self, ground: u8, climb: i32, out: &mut Parts) -> bool {
-        self.0.border_post(ground, climb, out)
-    }
-    fn settler(&self, what: &SettlerInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.settler(what, at, out)
-    }
-    fn ship(&self, what: &ShipInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.ship(what, at, out)
-    }
-    fn ship_site(&self, percent: u8, out: &mut Parts) -> bool {
-        self.0.ship_site(percent, out)
-    }
-    fn good(&self, good: Good, place: GoodPlace, out: &mut Parts) -> bool {
-        self.0.good(good, place, out)
-    }
-    fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
-        self.0.nature(what, at, out)
-    }
-    fn shot(&self, what: &ShotInfo, out: &mut Parts) -> bool {
-        self.0.shot(what, out)
-    }
-    fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
-        self.0.mark(what, out)
-    }
-    fn ground(&self) -> Option<Ground> {
-        self.0.ground()
-    }
-}
-
-fn lent(look: &Arc<dyn Look>) -> Box<dyn Look> {
-    Box::new(Lent(look.clone()))
-}
-
-fn prefer(looks: &mut Looks, styles: [Style; Group::ALL.len()]) {
-    for (group, style) in Group::ALL.into_iter().zip(styles) {
-        looks.prefer(group, style as usize);
-    }
-}
-
 /// Whose question it is, and what part of the map is in view.
 #[derive(Clone, Copy, Debug)]
 pub struct Viewpoint {
@@ -164,6 +90,10 @@ pub struct Shared {
     pub viewers: Vec<Viewer>,
     /// The looks in the order Settlers II, Settlers IV.
     looks: Vec<Arc<dyn Look>>,
+    /// In the order in which they are asked now.
+    worn: Looks,
+    /// On the land of Settlers I.
+    steep: bool,
     colors: Vec<Player>,
     terrain: Terrain,
     format: wgpu::TextureFormat,
@@ -202,12 +132,14 @@ impl Shared {
         let Setup { who, looks, colors, terrain, format, options, keys, look, texts, among } = parts;
         let mut book = Book::new(texts, options.language);
         book.read(state);
-        Self {
+        let mut shared = Self {
             who,
             desks: state.players.iter().map(|_| Desk::default()).collect(),
             nobody: Letters::default(),
             viewers: Vec::new(),
             looks,
+            worn: Looks::new(Vec::new()),
+            steep: state.world.land.steep(),
             colors,
             terrain,
             format,
@@ -222,7 +154,22 @@ impl Shared {
             among,
             clock: 0.0,
             buttons: RefCell::default(),
+        };
+        shared.worn = shared.wanted();
+        shared
+    }
+
+    /// Which looks the options say.
+    fn wanted(&self) -> Looks {
+        let mut looks = Looks::new(Vec::new());
+        for look in &self.looks {
+            looks.share(look.clone());
         }
+        // (on the land of Settlers I its own look comes first)
+        for (group, style) in Group::ALL.into_iter().zip(self.options.styles).filter(|_| !self.steep) {
+            looks.prefer(group, style as usize);
+        }
+        looks
     }
 
     /// The eyes of a player, or of nobody, made when needed. Players' own ones
@@ -231,12 +178,7 @@ impl Shared {
         if let Some(i) = self.viewers.iter().position(|v| v.player == player) {
             return Ok(i);
         }
-        let mut looks = Looks::new(self.looks.iter().map(lent).collect());
-        // (on the land of Settlers I its own look comes first)
-        if !state.world.land.steep() {
-            prefer(&mut looks, self.options.styles);
-        }
-        let mut view = View::new(gpu, self.format, looks)?;
+        let mut view = View::new(gpu, self.format, self.worn.clone())?;
         view.smooth = self.options.smooth;
         view.soft_fog = self.options.soft_fog;
         let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
@@ -245,6 +187,11 @@ impl Shared {
         }
         self.viewers.push(Viewer { player, eyes, view, minis: Minis::default() });
         Ok(self.viewers.len() - 1)
+    }
+
+    /// Whether everybody's number is to be seen beside their colour.
+    pub fn numbers(&self) -> bool {
+        self.options.numbers.now(self.who.iter().map(|w| w.color))
     }
 
     pub fn landscape(&self) -> wusel_formats_s2::terrain::Landscape {
@@ -256,20 +203,27 @@ impl Shared {
         self.looks.push(look);
     }
 
-    /// The pictures that the options say, in all views that there are. (Not in a match of
-    /// Settlers I: it has its own.)
+    /// The pictures that the options say, in all views that there are.
     pub fn dress(&mut self, gpu: &Gpu) -> anyhow::Result<()> {
+        self.worn = self.wanted();
         for viewer in &mut self.viewers {
-            viewer.view.change_looks(gpu, |looks| {
-                for look in &self.looks[looks.len()..] {
-                    looks.add(lent(look));
-                }
-                prefer(looks, self.options.styles);
-            })?;
-            viewer.view.soft_fog = self.options.soft_fog;
+            viewer.view.change_looks(gpu, self.worn.clone())?;
             viewer.minis.forget();
         }
         Ok(())
+    }
+
+    /// All views make ready what the options say, for [`Self::dress`]. False: it is shown already.
+    pub fn rehearse(&mut self, gpu: &Gpu) -> bool {
+        let next = self.wanted();
+        let other = !next.is_like(&self.worn);
+        for viewer in &mut self.viewers {
+            match other {
+                true => viewer.view.rehearse(gpu, next.clone()),
+                false => viewer.view.stop_rehearsal(),
+            }
+        }
+        other
     }
 
     pub fn answers<'a>(&'a self, state: &'a State, at: Viewpoint) -> Answers<'a> {
@@ -280,6 +234,7 @@ impl Shared {
             player: player.unwrap_or(0),
             watches: player.is_none(),
             who: &self.who,
+            numbers: self.numbers(),
             letters: player.map_or(&self.nobody, |p| &self.desks[p as usize].letters),
             eyes: &viewer.eyes,
             ground: viewer.view.ground(),

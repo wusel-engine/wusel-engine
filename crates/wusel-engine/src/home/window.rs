@@ -190,7 +190,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         r.over = None;
     } else {
         let split::Screen { mut scene, views, mut beside } =
-            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?;
+            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
         }
@@ -410,12 +410,17 @@ pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
 }
 
 fn screenshot(r: &mut Running) {
-    let Some(h) = r.home.as_mut() else { return };
+    let Some(mut h) = r.home.take() else { return };
     let path = crate::paths::screenshot();
     let size = (r.config.width, r.config.height);
-    let done = crate::shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, x| h.render(&r.gpu, view, (w, x)));
+    let (gpu, format) = (r.gpu.clone(), r.format);
+    let done = crate::shot::render_to_png(&gpu, format, size, &path, |view, w, x| {
+        crate::draw_match(r, view);
+        h.render(&gpu, view, (w, x));
+    });
     h.notify(&match done {
         Ok(()) => tr!("screenshot-saved", file = path.display().to_string().as_str()),
         Err(e) => tr!("screenshot-failed", error = format!("{e:#}").as_str()),
     });
+    r.home = Some(h);
 }

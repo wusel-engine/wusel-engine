@@ -3,12 +3,14 @@
 //! The pictures the pages ask for, made on a thread of their own: people
 //! scroll through hundreds of maps.
 
+use crate::online::HostMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
-use wusel_catalog::Campaign;
+use wusel_catalog::{Campaign, Ground};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
+use wusel_match::repeat::Repeat;
 use wusel_match::setup::Tribe;
 use wusel_match::stats::Subject;
 use wusel_menu::world::{Picture, tag};
@@ -21,6 +23,10 @@ const MAP: (u32, u32) = (640, 480);
 /// Pixels of a land to point at.
 const LAND: u32 = 1024;
 
+/// Land with more points than this is drawn without making it: only what the
+/// picture shows of the map, again and again.
+const MADE: usize = 1 << 24;
+
 /// Pixels of a building or a good, with the air around it: enough for a line of a list on a
 /// phone, and in the shape lists have for pictures.
 const THING: (u32, u32) = (240, 160);
@@ -31,8 +37,10 @@ const KEEP: Duration = Duration::from_secs(2);
 enum What {
     /// Of a map.
     Preview(PathBuf),
-    /// All of a map and no more, to point at.
-    Whole(PathBuf),
+    /// All of the land that is open and no more, to point at.
+    Land(Box<HostMap>, Repeat),
+    /// The same for a map that is not open here.
+    Repeated(PathBuf, Repeat),
     /// The building of a tribe.
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
@@ -59,6 +67,8 @@ impl Default for Pictures {
 fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
     let mut portraits = Portraits::default();
     let mut waiting: Vec<(Pic, What)> = Vec::new();
+    // the map that was repeated last: often it is wanted again
+    let mut open: Option<HostMap> = None;
     loop {
         if waiting.is_empty() {
             let next = match portraits.is_open() {
@@ -77,11 +87,17 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         // what somebody looks at now was asked for last
         waiting.extend(asked.try_iter());
         let Some((pic, what)) = waiting.pop() else { continue };
-        let image = match &what {
-            What::Preview(path) => preview(path),
-            What::Whole(path) => drawn(path, wusel_catalog::whole(path, LAND)),
-            What::Tribe(tribe) => portraits.get(*tribe, &Thing::Tribe).map(framed),
-            What::Thing(game, tribe, thing) => portraits.find(*game, *tribe, thing).map(framed),
+        let image = match what {
+            What::Preview(path) => preview(&path),
+            What::Land(map, repeat) => land(&map, &repeat),
+            What::Repeated(path, repeat) => {
+                if open.as_ref().is_none_or(|m| m.path != path) {
+                    open = HostMap::open(&path).inspect_err(|e| log::info!("no picture of {}: {e:#}", path.display())).ok();
+                }
+                open.as_ref().and_then(|m| land(m, &repeat))
+            }
+            What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
+            What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()
@@ -100,14 +116,30 @@ fn preview(path: &Path) -> Option<Image> {
     if path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) {
         return super::bench::picture(path);
     }
-    drawn(path, wusel_catalog::preview(path, MAP.0, MAP.1))
-}
-
-fn drawn<E: std::fmt::Display>(path: &Path, made: Result<wusel_catalog::Picture, E>) -> Option<Image> {
-    match made {
+    match wusel_catalog::preview(path, MAP.0, MAP.1) {
         Ok(p) => Some(Image { w: p.width, h: p.height, rgba: p.rgba }),
         Err(e) => {
             log::info!("no picture of {}: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// The land as it is played on.
+fn land(map: &HostMap, repeat: &Repeat) -> Option<Image> {
+    let text = |e: anyhow::Error| format!("{e:#}");
+    let points = repeat.sides().map_or(usize::MAX, |(w, h)| usize::from(w) * usize::from(h));
+    let ground = match points > MADE && !repeat.is_once() {
+        true => Ground::of(&map.data).map(|g| g.moved(map.data.moved_for_mirrors(repeat)).repeated(repeat.across, repeat.down, repeat.mirrored, MADE)),
+        false => map.land(repeat).map_err(text).and_then(|land| Ground::of(&land)),
+    };
+    match ground {
+        Ok(g) => {
+            let p = g.whole(LAND);
+            Some(Image { w: p.width, h: p.height, rgba: p.rgba })
+        }
+        Err(e) => {
+            log::warn!("no picture of the land of {}: {e}", map.title);
             None
         }
     }
@@ -145,9 +177,14 @@ impl Pictures {
         }
     }
 
-    /// The land of a map as it is pointed at.
-    pub fn want_land(&self, pic: Pic, path: &Path) {
-        let _ = self.ask.send((pic, What::Whole(path.to_owned())));
+    /// The land of the open map as it is pointed at.
+    pub fn want_land(&self, pic: Pic, map: HostMap, repeat: Repeat) {
+        let _ = self.ask.send((pic, What::Land(map.into(), repeat)));
+    }
+
+    /// The same of a map a host has chosen.
+    pub fn want_repeated(&self, pic: Pic, path: PathBuf, repeat: Repeat) {
+        let _ = self.ask.send((pic, What::Repeated(path, repeat)));
     }
 
     pub fn take(&self) -> impl Iterator<Item = (Pic, Image)> + '_ {

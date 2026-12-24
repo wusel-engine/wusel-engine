@@ -25,6 +25,7 @@ pub struct World {
     /// Of the texts in the catalogue.
     pub language: Language,
     pub can: Can,
+    pub power: Power,
     pub games: Vec<GameFiles>,
 
     pub campaigns: Vec<Campaign>,
@@ -94,6 +95,21 @@ pub struct World {
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+}
+
+/// What this machine can bear, for warnings only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Power {
+    /// What it can give to a match, in MB; 0: not known.
+    pub memory: u32,
+    /// Of one core compared with a fast laptop, in per cent.
+    pub speed: u32,
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Power { memory: 0, speed: 100 }
+    }
 }
 
 /// What this build can do here. What it cannot is not shown.
@@ -683,7 +699,7 @@ pub struct Outcome {
 pub struct Score {
     pub name: String,
     pub columns: Vec<String>,
-    /// Player number, name, colour (`PLAYER_COLORS`), values.
+    /// Player number, name, colour (`gfx::player_color`), values.
     pub rows: Vec<(u8, String, u8, Vec<String>)>,
 }
 
@@ -696,7 +712,7 @@ pub struct Course {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
-    /// Player number, name, colour (`PLAYER_COLORS`).
+    /// Player number, name, colour (`gfx::player_color`).
     pub who: (u8, String, u8),
     /// Seconds since the start, number.
     pub points: Vec<(u32, u32)>,
@@ -710,6 +726,17 @@ pub enum Picture {
     /// Campaign, mission.
     Mission(String, String),
     Map(PathBuf),
+    /// The map of the match several times side by side, whole and without borders
+    /// (`wusel_catalog::Ground::whole`).
+    Repeated {
+        /// `Setup::map`
+        map: String,
+        /// Where this machine has it; `None`: it is the map that is open.
+        path: Option<PathBuf>,
+        across: u16,
+        down: u16,
+        mirrored: bool,
+    },
     /// The map that is open, whole and without borders (`wusel_catalog::whole`), as `Land::picture`
     /// counts them.
     Land(u64),
@@ -723,6 +750,9 @@ pub enum Picture {
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
+    /// How the parts of a map repeat: game (`s2`), and one of the choices of the generator's setting
+    /// `symmetry` (`wusel_map::pattern`).
+    Symmetry(String, String),
     Honour(String),
     /// `s2`
     Game(String),
@@ -733,7 +763,8 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Save(_) | Replay(_) | Generated(_) | Tribe(_) => true,
+            Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Save(_) | Replay(_) | Tribe(_) => true,
             Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) | Game(_) => false,
         }

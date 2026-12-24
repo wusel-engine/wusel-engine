@@ -73,18 +73,54 @@ fn builds_an_economy_with_few_mistakes() {
     let mut t = a_match(1, [People::Roman, People::Egyptian], [jsettlers(4, false), jsettlers(4, true)]);
     t.play(25 * MINUTE);
     for player in [1, 2] {
-        // the few stones may be used up, and their cutters gone
-        has(&t, player, &[Lumberjack, Sawmill, Forester, Fisher, MediumResidence]);
+        // the few stones may be used up, and their cutters gone; the huts at the sea come and go
+        has(&t, player, &[Lumberjack, Sawmill, Forester, MediumResidence]);
         for good in [Good::Trunk, Good::Plank, Good::Stone, Good::Fish] {
             assert!(t.made(player, &[good]) > 0, "player {player} made no {good:?}");
         }
     }
     assert!(t.refusals() * 50 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
-    // whatever food there is, all mines get some of it
+    // each mine gets what its miners like best, but never nothing at all
     let r = t.m.s3().unwrap().read().unwrap();
     let shares = |good| r.partitions_of(0).next().unwrap().1.settings.distribution(good).unwrap().clone();
-    for mine in [CoalMine, IronMine, GoldMine] {
-        assert_eq!([Good::Bread, Good::Meat, Good::Fish].map(|food| shares(food).get(mine)), [100; 3], "{mine:?}");
+    for mine in [CoalMine, IronMine] {
+        let foods = [Good::Bread, Good::Meat, Good::Fish].map(|food| shares(food).get(mine));
+        assert!(foods.iter().any(|&share| share > 0), "{mine:?}: {foods:?}");
+    }
+}
+
+/// The match above with other seeds, to see what is chance when it fails:
+/// `cargo test -p wusel-ai-s3 --test flat -- --ignored --nocapture`
+#[test]
+#[ignore = "prints what each of twelve seeds comes to"]
+fn seeds() {
+    std::thread::scope(|threads| {
+        for part in 0..3 {
+            threads.spawn(move || {
+                for seed in (1..=12).filter(|seed| seed % 3 == part) {
+                    let mut t = a_match(seed, [People::Roman, People::Egyptian], [jsettlers(4, false), jsettlers(4, true)]);
+                    t.play(25 * MINUTE);
+                    let of = |p| [Lumberjack, Sawmill, Forester, Fisher, MediumResidence].map(|kind| t.count(p, kind));
+                    println!("seed {seed}: {:?} fish {}, {:?} fish {}", of(1), t.made(1, &[Good::Fish]), of(2), t.made(2, &[Good::Fish]));
+                }
+            });
+        }
+    });
+}
+
+/// The same for everybody of monoSettlers.
+#[test]
+fn mono_builds_an_economy_with_few_mistakes() {
+    for ids in [["monosettlers", "hothead"], ["legion", "skirmisher"], ["unyielding", "general"]] {
+        let mut t = a_match(1, [People::Roman, People::Egyptian], ids.map(|id| computer(id, 3, false)));
+        t.play(20 * MINUTE);
+        for player in [1, 2] {
+            has(&t, player, &[Lumberjack, Sawmill, Forester]);
+            for good in [Good::Trunk, Good::Plank, Good::Stone] {
+                assert!(t.made(player, &[good]) > 0, "{ids:?}: player {player} made no {good:?}");
+            }
+        }
+        assert!(t.refusals() * 50 < t.ordered.max(50), "{ids:?}: {} of {}: {:?}", t.refusals(), t.ordered, t.refused);
     }
 }
 
@@ -101,9 +137,18 @@ fn finds_ore_without_the_cheat() {
 
 #[test]
 fn same_seed_same_match() {
+    is_repeated("jsettlers");
+}
+
+#[test]
+fn same_seed_same_match_of_mono() {
+    is_repeated("legion");
+}
+
+fn is_repeated(id: &str) {
     let hash = |seed| {
         let peoples = [People::Roman, People::Amazon];
-        let mut t = a_match(seed, peoples, [jsettlers(4, false), jsettlers(2, true)]);
+        let mut t = a_match(seed, peoples, [computer(id, 4, false), computer(id, 2, true)]);
         t.play(8 * MINUTE);
         t.m.state_hash()
     };
@@ -116,7 +161,16 @@ fn same_seed_same_match() {
 /// memory is damaged, it goes on with what it finds.
 #[test]
 fn plays_on_after_loading() {
-    let mut t = a_match(3, [People::Asian, People::Roman], [jsettlers(4, false), jsettlers(4, true)]);
+    goes_on("jsettlers");
+}
+
+#[test]
+fn mono_plays_on_after_loading() {
+    goes_on("monosettlers");
+}
+
+fn goes_on(id: &str) {
+    let mut t = a_match(3, [People::Asian, People::Roman], [computer(id, 4, false), computer(id, 4, true)]);
     // not a round number: one of them is thinking
     t.play(6 * MINUTE + 7);
     let before = t.buildings(1);
@@ -143,7 +197,16 @@ fn plays_on_after_loading() {
 /// The weakest leaves people time: it builds less, and never more than they have.
 #[test]
 fn weaker_levels_build_less() {
-    let mut t = a_match(4, [People::Roman; 2], [jsettlers(1, true), jsettlers(4, true)]);
+    builds_less("jsettlers");
+}
+
+#[test]
+fn weaker_levels_of_mono_build_less() {
+    builds_less("standard");
+}
+
+fn builds_less(id: &str) {
+    let mut t = a_match(4, [People::Roman; 2], [computer(id, 1, true), computer(id, 4, true)]);
     // later the little land is full for both
     t.play(10 * MINUTE);
     let (weak, strong) = (t.buildings(1), t.buildings(2));

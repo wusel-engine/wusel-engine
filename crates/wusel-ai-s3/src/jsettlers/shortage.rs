@@ -5,8 +5,11 @@
 //! The original goes through its list, whatever happens in the meantime. When its miners have
 //! nothing to eat, or when all picks are gone before the first mine, it never gets any weapons.
 
+use super::iron::best_food;
 use super::{EASY, Mind, Scene};
 use std::collections::BTreeMap;
+use wusel_ai::s3::Known;
+use wusel_s3::arena::BuildingId;
 use wusel_s3::building::Building;
 use wusel_s3::building::status::Idle;
 use wusel_s3::command::Command;
@@ -47,6 +50,7 @@ impl Mind {
             match r.why_idle(b.id) {
                 Some(Idle::NoGoods(goods)) => lacks.extend(goods),
                 // the slaughterhouse needs too much for being the first
+                Some(Idle::Hungry(_)) if self.fixes.right_food => lacks.extend(self.missing_food(s, kind)),
                 Some(Idle::Hungry(_)) => lacks.extend([Good::Fish, Good::Bread]),
                 // it makes enough, or it will soon
                 Some(Idle::NoRoom(_) | Idle::NoWorker { .. } | Idle::NoOrders) => return,
@@ -85,7 +89,8 @@ impl Mind {
         let is_short = c.finished[Weaponsmith] == 0 || !shortage.is_empty();
         // they would take the corn or the food others need more
         let is_waste = match kind {
-            PigFarm | Brewery => shortage.contains(&Farm) || self.is_hungry(s),
+            PigFarm if self.fixes.right_food => c.all[PigFarm] > 0 && shortage.contains(&Farm),
+            PigFarm | Brewery => shortage.contains(&Farm) || is_hungry(s),
             GoldMine | GemsMine => is_short,
             _ => false,
         };
@@ -100,13 +105,6 @@ impl Mind {
         let idle = s.census.of(kind).filter(|b| b.is_finished()).filter(waits).count() as u32;
         matches!(kind, Lumberjack | Sawmill | Stonecutter | Mill | Baker | IronMelt | Weaponsmith)
             && 2 * idle > s.census.finished[kind]
-    }
-
-    /// The miners of coal or iron have nothing to eat.
-    pub(super) fn is_hungry(&self, s: &Scene) -> bool {
-        let r = s.v.reader();
-        let is_hungry = |b: &Building| matches!(r.why_idle(b.id), Some(Idle::Hungry(_)));
-        [CoalMine, IronMine].iter().any(|&mine| s.census.of(mine).any(is_hungry))
     }
 
     /// Whoever cuts stones and can be done without, when a mine has no pick.
@@ -125,62 +123,77 @@ impl Mind {
     /// building sites are fine: they come first.
     pub(super) fn share_alike(&self, s: &Scene, commands: &mut Vec<Command>) {
         let Some(partition) = s.v.reader().partition(s.census.base) else { return };
-        for &good in Good::droppable().iter().filter(|g| !matches!(g, Good::Plank | Good::Stone | Good::Trunk)) {
+        let is_shared = |good: &&Good| match good {
+            Good::Plank | Good::Stone | Good::Trunk => false,
+            Good::Bread | Good::Meat | Good::Fish => !self.fixes.right_food,
+            _ => true,
+        };
+        for &good in Good::droppable().iter().filter(is_shared) {
             let shares = partition.settings.distribution(good).into_iter().flat_map(|shares| shares.iter());
             let set = |(building, _)| Command::SetShare { at: s.census.center, good, building, share: FULL };
             commands.extend(shares.filter(|s| s.1 != FULL).map(set));
         }
     }
+}
 
-    /// Without a word a smith makes the tools most people wait for. But the mines come first, for
-    /// without them there will be no iron for the next tool, and then what miners eat.
-    pub(super) fn order_tools(&self, s: &Scene, commands: &mut Vec<Command>) {
-        let (c, r) = (s.census, s.v.reader());
-        let Some(partition) = r.partition(c.base).filter(|_| self.fixes.quick_start) else { return };
-        let Some(smith) = c.of(Toolsmith).find(|b| b.is_occupied()) else { return };
-        let hungry = self.is_hungry(s);
-        let fishers = c.of(Fisher).filter(|b| waits_for_worker(b)).count() as u32;
-        let waits = |kind: BuildingKind| !has_worker(s, kind) && c.of(kind).any(waits_for_worker);
-        let is_first = |mine: BuildingKind| !has_worker(s, mine) && c.all[mine] == 0;
-        let wanted = [
-            (Good::Pick, [CoalMine, IronMine].into_iter().any(|mine| waits(mine) || is_first(mine))),
-            (Good::Hammer, waits(Weaponsmith)),
-            (Good::FishingRod, hungry && (fishers > 0 || s.home.fish.len() > 100)),
-            (Good::Scythe, hungry && c.all[Farm] < self.counts[Farm]),
-        ];
-        let production = &partition.settings.production;
-        let mut is_ordered = false;
-        for (good, _) in wanted.into_iter().filter(|w| w.1) {
-            if c.offered(good) == 0 && production.ordered(good) == 0 {
-                commands.push(Command::OrderGoods { at: c.center, good, amount: 1 });
-            }
-            is_ordered |= c.offered(good) == 0;
-        }
-        // before the iron becomes weapons
-        let priority = if is_ordered { Priority::High } else { Priority::Low };
-        if smith.priority != priority {
-            commands.push(Command::SetPriority { building: smith.id, priority });
+/// Notes what the own fishers catch, and what they do not. `catches`: when each of them had a fish
+/// the last time.
+pub fn watch_fishers(state: &State, me: u8, catches: &mut BTreeMap<BuildingId, u32>, known: &mut Known) {
+    let Some(r) = state.read() else { return };
+    let own = state.buildings.iter().filter(|b| b.player == me && b.kind == Fisher && b.is_occupied());
+    let mut new = BTreeMap::new();
+    for b in own {
+        let has_fish = b.data().gives.iter().any(|stack| r.stack_size(b.pos.plus(stack.at), Good::Fish) > 0);
+        let last = catches.get(&b.id).copied().filter(|_| !has_fish).unwrap_or(state.now);
+        new.insert(b.id, last);
+        if state.now > last + IN_VAIN {
+            known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
         }
     }
+    *catches = new;
+}
 
-    /// Notes what the own fishers catch, and what they do not.
-    pub(super) fn watch_fishers(&mut self, state: &State) {
-        let Some(r) = state.read() else { return };
-        let own = state.buildings.iter().filter(|b| b.player == self.me && b.kind == Fisher && b.is_occupied());
-        let mut catches = BTreeMap::new();
-        for b in own {
-            let has_fish = b.data().gives.iter().any(|stack| r.stack_size(b.pos.plus(stack.at), Good::Fish) > 0);
-            let last = self.catches.get(&b.id).copied().filter(|_| !has_fish).unwrap_or(state.now);
-            catches.insert(b.id, last);
-            if state.now > last + IN_VAIN {
-                self.known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
-            }
+pub fn fishes_in_vain(catches: &BTreeMap<BuildingId, u32>, b: &Building, now: u32) -> bool {
+    catches.get(&b.id).is_some_and(|last| now > last + IN_VAIN)
+}
+
+/// The miners of coal or iron have nothing to eat.
+pub fn is_hungry(s: &Scene) -> bool {
+    let r = s.v.reader();
+    let is_hungry = |b: &Building| matches!(r.why_idle(b.id), Some(Idle::Hungry(_)));
+    [CoalMine, IronMine].iter().any(|&mine| s.census.of(mine).any(is_hungry))
+}
+
+/// Without a word a smith makes the tools most people wait for. But the mines come first, for
+/// without them there will be no iron for the next tool, and then what miners eat. `first_farms`: so
+/// many come before all food, `farms`: so many there may be.
+pub fn order_tools(s: &Scene, first_farms: u32, farms: u32, commands: &mut Vec<Command>) {
+    let (c, r) = (s.census, s.v.reader());
+    let Some(partition) = r.partition(c.base) else { return };
+    let Some(smith) = c.of(Toolsmith).find(|b| b.is_occupied()) else { return };
+    let hungry = is_hungry(s);
+    let fishers = c.of(Fisher).filter(|b| waits_for_worker(b)).count() as u32;
+    let waits = |kind: BuildingKind| !has_worker(s, kind) && c.of(kind).any(waits_for_worker);
+    let is_first = |mine: BuildingKind| !has_worker(s, mine) && c.all[mine] == 0;
+    let wanted = [
+        (Good::Pick, [CoalMine, IronMine].into_iter().any(|mine| waits(mine) || is_first(mine))),
+        (Good::Hammer, waits(Weaponsmith)),
+        (Good::Scythe, c.all[Farm] < first_farms),
+        (Good::FishingRod, hungry && (fishers > 0 || s.home.fish.len() > 100)),
+        (Good::Scythe, hungry && c.all[Farm] < farms),
+    ];
+    let production = &partition.settings.production;
+    let mut is_ordered = false;
+    for (good, _) in wanted.into_iter().filter(|w| w.1) {
+        if c.offered(good) == 0 && production.ordered(good) == 0 {
+            commands.push(Command::OrderGoods { at: c.center, good, amount: 1 });
         }
-        self.catches = catches;
+        is_ordered |= c.offered(good) == 0;
     }
-
-    pub(super) fn fishes_in_vain(&self, b: &Building, now: u32) -> bool {
-        self.catches.get(&b.id).is_some_and(|last| now > last + IN_VAIN)
+    // before the iron becomes weapons
+    let priority = if is_ordered { Priority::High } else { Priority::Low };
+    if smith.priority != priority {
+        commands.push(Command::SetPriority { building: smith.id, priority });
     }
 }
 
@@ -189,7 +202,7 @@ fn waits_for_worker(b: &Building) -> bool {
 }
 
 /// Who makes it.
-fn maker(people: People, good: Good) -> Option<BuildingKind> {
+pub fn maker(people: People, good: Good) -> Option<BuildingKind> {
     let makes = |&kind: &BuildingKind| {
         data::building(people, kind).is_some_and(|d| d.gives.iter().any(|stack| stack.good == Some(good)))
     };
@@ -206,7 +219,7 @@ fn has_worker(s: &Scene, kind: BuildingKind) -> bool {
 }
 
 /// Those who have learnt it already, without those who are needed for the buildings there are.
-fn free_workers(s: &Scene, kind: BuildingKind) -> u32 {
+pub fn free_workers(s: &Scene, kind: BuildingKind) -> u32 {
     let worker = |kind| data::building(s.v.people(), kind).and_then(|d| d.worker);
     let Some(learnt) = worker(kind) else { return 1 };
     let places = s.census.buildings.iter().filter(|b| worker(b.kind) == Some(learnt)).count() as u32;

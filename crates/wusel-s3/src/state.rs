@@ -40,8 +40,8 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use wusel_stats::Changes;
 
-/// Largest width and height of a map.
-pub const MAX_SIZE: i32 = 2048;
+/// Largest width and height of a map: as far as numbers for places go ([`crate::geo::Pos`]).
+pub const MAX_SIZE: i32 = i16::MAX as i32;
 
 /// Rules that can be switched. The default is how JSettlers plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -19,6 +19,7 @@ wusel-formats-hd = { path = "../wusel-formats-hd" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
 wusel-game = { path = "../wusel-game" }
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-players = { path = "../wusel-players" }
 wusel-match = { path = "../wusel-match" }
 wusel-net = { path = "../wusel-net" }
 wusel-options = { path = "../wusel-options" }

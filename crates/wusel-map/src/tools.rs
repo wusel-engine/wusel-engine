@@ -453,7 +453,8 @@ impl Editor {
             for (i, n) in all {
                 let (x, y) = grid.xy(i);
                 let owner = match (thing.owner as usize).checked_sub(1) {
-                    Some(p) => (p / parts * parts + (p % parts + n) % parts + 1) as u8,
+                    // (there may be more images than numbers for players)
+                    Some(p) => Some(p / parts * parts + (p % parts + n) % parts + 1).filter(|n| *n <= crate::doc::MAX_PLAYERS).map_or(0, |n| n as u8),
                     None => 0,
                 };
                 e.add_thing(Thing { name, x, y, owner, ..thing.clone() })?;

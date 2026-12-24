@@ -43,6 +43,7 @@
 //!   view passes a [`Progress`] or a walking cycle, and the look spreads as many
 //!   frames over it as it has. An action never ends early or late.
 
+use std::sync::Arc;
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::Resource;
 
@@ -824,8 +825,9 @@ pub trait Look: Send + Sync {
 }
 
 /// The looks a view may use and in which order, for each [`Group`] separately.
+#[derive(Clone)]
 pub struct Looks {
-    looks: Vec<Box<dyn Look>>,
+    looks: Vec<Arc<dyn Look>>,
     order: [Vec<usize>; Group::ALL.len()],
 }
 
@@ -834,11 +836,17 @@ impl Looks {
     /// [`crate::s2look::S2Look`], which has an answer to every question.
     pub fn new(looks: Vec<Box<dyn Look>>) -> Self {
         let all: Vec<usize> = (0..looks.len()).collect();
+        let looks = looks.into_iter().map(Arc::from).collect();
         Self { looks, order: std::array::from_fn(|_| all.clone()) }
     }
 
     /// One more look, asked last. Its number is returned; those of the others stay.
     pub fn add(&mut self, look: Box<dyn Look>) -> usize {
+        self.share(look.into())
+    }
+
+    /// The same for one that others use, too.
+    pub fn share(&mut self, look: Arc<dyn Look>) -> usize {
         self.looks.push(look);
         let number = self.looks.len() - 1;
         self.order.iter_mut().for_each(|order| order.push(number));
@@ -855,6 +863,15 @@ impl Looks {
 
     pub fn get(&self, look: usize) -> &dyn Look {
         &*self.looks[look]
+    }
+
+    pub(crate) fn all(&self) -> &[Arc<dyn Look>] {
+        &self.looks
+    }
+
+    /// Everybody is asked in the same order.
+    pub fn is_like(&self, other: &Looks) -> bool {
+        self.order == other.order
     }
 
     /// Asks `look` first for things of this group, then the others as before.

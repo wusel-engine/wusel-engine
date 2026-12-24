@@ -6,7 +6,7 @@
 
 //! Curves for the statistics window, and who has won.
 
-use crate::State;
+use crate::{Players, State};
 use crate::data::{BuildingType, GOODS, Good, Product, SOLDIERS};
 use crate::notes::Note;
 use crate::settings::{Comparison, Objective, Task};
@@ -177,13 +177,13 @@ impl State {
     }
 
     /// Has the player with most land (or his team) the strongest army by far as well?
-    fn has_superiority(&self, best: usize, team: u32) -> bool {
+    fn has_superiority(&self, best: usize, team: &Players) -> bool {
         let strength = |p: usize| match self.players[p].defeated {
             true => 0,
             false if self.is_first(p as u8) => self.score(p as u8)[2].into(),
             false => u64::from(self.players[p].statistics.current[Stat::Military].max(0) as u32),
         };
-        let ours = |p: usize| p == best || team & 1 << p != 0;
+        let ours = |p: usize| p == best || team.contains(p);
         let (mut own, mut all) = (0, 0);
         for p in 0..self.players.len() {
             all += strength(p);
@@ -211,7 +211,7 @@ impl State {
             false => self.players[p].statistics.current[Stat::Country].max(0) as u32,
         };
         let count = self.players.len();
-        let (mut best, mut most, mut best_team, mut team_most, mut total) = (0, 0, 0u32, 0, 0);
+        let (mut best, mut most, mut best_team, mut team_most, mut total) = (0, 0, Players::new(), 0, 0);
         for i in (0..count).filter(|&i| !self.players[i].defeated) {
             let points = land(i);
             if points > most {
@@ -219,10 +219,10 @@ impl State {
             }
             total += points;
             if self.settings.locked_teams {
-                let mut team = 1 << i;
+                let mut team = Players::one(i);
                 let mut sum = points;
                 for j in (0..count).filter(|&j| j != i && self.is_ally(i as u8, j as u8)) {
-                    team |= 1 << j;
+                    team.insert(j);
                     sum += land(j);
                 }
                 if sum > team_most {
@@ -236,20 +236,19 @@ impl State {
         let needed = |points: u32| match self.settings.objective {
             Objective::ConquerThreeQuarters => points * 4 >= total * 3,
             Objective::Superiority => {
-                points * 100 > total * 74 && self.has_superiority(best, best_team) && self.is_settled()
+                points * 100 > total * 74 && self.has_superiority(best, &best_team) && self.is_settled()
             }
             _ => points == total,
         };
         if needed(most) || needed(team_most) {
-            let players = if best_team != 0 { best_team } else { 1 << best };
+            let players = if best_team.is_empty() { Players::one(best) } else { best_team.clone() };
             self.win(players);
         }
     }
 
-    /// `players`: a bit for each.
-    pub(crate) fn win(&mut self, players: u32) {
+    pub(crate) fn win(&mut self, players: Players) {
         self.decided = true;
-        self.winners |= players;
+        self.winners.add(&players);
         self.note(Note::Won { players });
     }
 
@@ -276,8 +275,8 @@ impl State {
                 }
             }
         };
-        let winners = (0..self.players.len()).filter(done).fold(0, |all, p| all | 1 << p);
-        if winners != 0 {
+        let winners = (0..self.players.len()).filter(done).collect::<Players>();
+        if !winners.is_empty() {
             self.win(winners);
         }
     }

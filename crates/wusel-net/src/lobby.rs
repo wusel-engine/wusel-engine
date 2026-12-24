@@ -11,7 +11,7 @@
 //!    with `Setup::begin` and starts it as usual.
 
 use crate::lockstep::Host;
-use crate::msg::{Joiner, Msg, PROTOCOL, compress, decompress, frames};
+use crate::msg::{Joiner, Msg, PROTOCOL, compress, decompress, frames, pack};
 use crate::transport::{NetEvent, PeerId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -89,6 +89,9 @@ pub struct HostLobby<T: Transport> {
     /// How Settlers IV draws the ground of the map, for guests who choose on it.
     pub texture_set: u8,
     choosing: Option<Choosing>,
+    /// The setup has changed since everybody was told, and when that was.
+    news: bool,
+    told: Option<Instant>,
     /// People at the host's machine who could not begin where they wanted,
     /// and why not.
     pub refused: Vec<(u8, No)>,
@@ -113,6 +116,8 @@ impl<T: Transport> HostLobby<T> {
             spots: None,
             texture_set: 2,
             choosing: None,
+            news: false,
+            told: None,
             refused: Vec::new(),
         }
     }
@@ -166,7 +171,7 @@ impl<T: Transport> HostLobby<T> {
         self.refused.clear();
         let land = Msg::Land(compress(&land));
         // (first the setup, which tells that this is going on)
-        self.publish();
+        self.tell();
         self.broadcast(&land);
         self.choosing = Some(Choosing { land, countdown, seed });
         Ok(())
@@ -190,7 +195,7 @@ impl<T: Transport> HostLobby<T> {
         self.setup.starts.now = None;
         let spots = self.spots.as_ref().ok_or("nobody has looked at the land")?;
         let settled = self.setup.settle(spots, c.seed);
-        self.publish();
+        self.tell();
         settled
     }
 
@@ -222,10 +227,38 @@ impl<T: Transport> HostLobby<T> {
         }
     }
 
-    /// Tell everybody the setup as it is now, except what is a secret.
+    /// Everybody has to know the setup as it is now. In a crowd that happens a few times a second
+    /// at most ([`HostLobby::poll`]): a hundred who come, sit down and choose at the same time
+    /// would else be told ten thousand times.
     pub fn publish(&mut self) {
+        self.news = true;
+        self.tell_if_due();
+    }
+
+    fn tell_if_due(&mut self) {
+        let wait = match self.guests.len() {
+            0..=8 => Duration::ZERO,
+            n => Duration::from_millis(10 * n.min(100) as u64),
+        };
+        if self.news && self.told.is_none_or(|t| t.elapsed() >= wait) {
+            self.tell();
+        }
+    }
+
+    /// Tell everybody the setup now, except what is a secret.
+    fn tell(&mut self) {
+        (self.news, self.told) = (false, Some(Instant::now()));
+        // (nearly always all may see the same)
+        let mut last: Option<(Setup, Vec<u8>)> = None;
         for (peer, machine) in self.guests.clone() {
-            self.send(peer, &Msg::Lobby { machine, setup: self.setup.seen_by(machine) });
+            let seen = self.setup.seen_by(machine);
+            if last.as_ref().is_none_or(|l| l.0 != seen) {
+                let packed = pack(&seen);
+                last = Some((seen, packed));
+            }
+            if let Some((_, setup)) = &last {
+                self.send(peer, &Msg::Lobby { machine, setup: setup.clone() });
+            }
         }
     }
 
@@ -259,6 +292,10 @@ impl<T: Transport> HostLobby<T> {
                     self.next_machine += 1;
                     self.guests.insert(peer, machine);
                     self.publish();
+                    // (whoever chooses at once has to know first that it is going on)
+                    if self.choosing.is_some() && self.news {
+                        self.tell();
+                    }
                     if let Some(land) = self.choosing.as_ref().map(|c| c.land.clone()) {
                         self.send(peer, &land);
                     }
@@ -291,6 +328,7 @@ impl<T: Transport> HostLobby<T> {
                 }
             }
         }
+        self.tell_if_due();
     }
 
     /// The first person of a machine has the name its connection gave it.
@@ -312,7 +350,10 @@ impl<T: Transport> HostLobby<T> {
 
     /// Start the match made from the setup: every machine gets its players'
     /// numbers and the initial state.
-    pub fn start(self, game: impl Into<Match>, texture_set: u8) -> Host<T> {
+    pub fn start(mut self, game: impl Into<Match>, texture_set: u8) -> Host<T> {
+        if self.news {
+            self.tell();
+        }
         let players = self.setup.players_of(HOST);
         let mut host = Host::with_players(self.transport, game, players, Vec::new());
         host.texture_set = texture_set;

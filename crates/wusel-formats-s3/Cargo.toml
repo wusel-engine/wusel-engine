@@ -13,6 +13,7 @@ inspect = ["dep:png"]
 [dependencies]
 thiserror.workspace = true
 png = { workspace = true, optional = true }
+wusel-players = { path = "../wusel-players" }
 
 [[bin]]
 name = "s3-inspect"

@@ -110,6 +110,10 @@ fn is_narrow(g: &dyn Ground, p: Pos) -> bool {
 /// people may be too narrow for it, and nothing tells that before.
 const MOST_TILES: u32 = 100_000;
 
+/// After so many tiles without a way the search asks whether the goal is shut in: else it would
+/// go over the whole continent, only to find that out.
+const DOUBT: u32 = 4096;
+
 /// Finds ways. Only holds working memory, nothing of the game's state.
 #[derive(Clone, Debug, Default)]
 pub struct PathFinder {
@@ -118,6 +122,11 @@ pub struct PathFinder {
     nodes: Vec<Node>,
     /// Open tiles by estimated length of the way, modulo 4: (tile, cost).
     buckets: [Vec<(u32, u32)>; 4],
+    /// Around the goal: tiles and marks of what is in there. Without marks between searches.
+    yard: Vec<Pos>,
+    in_yard: Vec<u64>,
+    /// Tiles looked at in the last search.
+    pub(crate) work: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -132,6 +141,12 @@ impl PathFinder {
     /// The way from `from` to `to`; `None` if there is none or it is empty.
     /// `walker.pos` is where the walker stands now, which may be elsewhere.
     pub fn find(&mut self, g: &dyn Ground, walker: Walker, from: Pos, to: Pos) -> Option<Path> {
+        self.find_within(g, walker, from, to, u32::MAX)
+    }
+
+    /// The same, but gives up after `most` tiles.
+    pub fn find_within(&mut self, g: &dyn Ground, walker: Walker, from: Pos, to: Pos, most: u32) -> Option<Path> {
+        self.work = 0;
         if from == to || !g.inside(from) || walker.is_blocked(g, to) || !g.connected(from, to, walker.ship) {
             return None;
         }
@@ -151,7 +166,7 @@ impl PathFinder {
         let (start, goal) = (index(from), index(to));
         // someone who stands in a blocked place may leave it over blocked tiles
         let start_blocked = walker.is_blocked(g, from);
-        let mut left = if walker.large { MOST_TILES } else { u32::MAX };
+        let most = if walker.large { most.min(MOST_TILES) } else { most };
         self.nodes[start as usize] = Node { turn: self.turn, closed: false, cost: 0, parent: start };
         let mut current = bucket(0, from);
         self.buckets[current].push((start, 0));
@@ -169,7 +184,10 @@ impl PathFinder {
             if tile == goal {
                 return Some(self.trace(goal, start, place));
             }
-            left = left.checked_sub(1)?;
+            if self.work == most || self.work == DOUBT && !start_blocked && self.is_shut_in(g, walker, from, to) {
+                return None;
+            }
+            self.work += 1;
             let here = place(tile);
             let here_blocked = start_blocked && walker.is_blocked(g, here);
             let near = grid_distance(here.x as i32 - walker.pos.x as i32, here.y as i32 - walker.pos.y as i32) <= NEAR;
@@ -193,6 +211,37 @@ impl PathFinder {
                 }
             }
         }
+    }
+
+    /// Whether the goal lies in a small place without a way out, and `from` elsewhere. Both are
+    /// places where the walker may be.
+    fn is_shut_in(&mut self, g: &dyn Ground, walker: Walker, from: Pos, goal: Pos) -> bool {
+        let width = g.size().0;
+        let bit = |p: Pos| {
+            let i = (p.x as i32 + p.y as i32 * width) as usize;
+            (i / 64, 1u64 << (i % 64))
+        };
+        self.in_yard.resize(self.nodes.len().div_ceil(64), 0);
+        self.yard.push(goal);
+        self.in_yard[bit(goal).0] |= bit(goal).1;
+        let (mut next, mut open) = (0, false);
+        while let Some(&here) = self.yard.get(next) {
+            next += 1;
+            if here == from || self.yard.len() > DOUBT as usize {
+                open = true;
+                break;
+            }
+            for p in here.neighbours() {
+                if g.inside(p) && self.in_yard[bit(p).0] & bit(p).1 == 0 && !walker.is_blocked(g, p) {
+                    self.in_yard[bit(p).0] |= bit(p).1;
+                    self.yard.push(p);
+                }
+            }
+        }
+        for p in self.yard.drain(..) {
+            self.in_yard[bit(p).0] = 0;
+        }
+        !open
     }
 
     fn trace(&self, goal: u32, start: u32, place: impl Fn(u32) -> Pos) -> Path {
@@ -254,6 +303,55 @@ mod tests {
         }
         assert_eq!(finder.find(&land, walker(a), a, b), None);
         assert_eq!(finder.find(&land, walker(a), a, a), None);
+    }
+
+    #[test]
+    fn a_goal_that_is_shut_in() {
+        let mut land = S3Ground::new(300, 300, 1, |_| Tile::default());
+        let (from, goal) = (at(20, 20), at(200, 200));
+        let fence = |land: &mut S3Ground, on: bool| {
+            crate::geo::rings(goal, 9, 10).for_each(|p| land.set_blocked(p, on, on));
+        };
+        fence(&mut land, true);
+        let mut finder = PathFinder::default();
+        assert_eq!(finder.find(&land, walker(from), from, goal), None);
+        assert_eq!(finder.work, DOUBT, "not the whole land");
+        // both in the same yard, and out of it
+        assert!(finder.find(&land, walker(goal), at(196, 200), goal).is_some());
+        assert_eq!(finder.find(&land, walker(goal), goal, from), None);
+        fence(&mut land, false);
+        assert!(finder.find(&land, walker(from), from, goal).is_some());
+        assert!(finder.in_yard.iter().all(|m| *m == 0) && finder.yard.is_empty());
+        // whoever gives up earlier
+        (0..300).filter(|y| *y != 290).for_each(|y| land.set_blocked(at(100, y), true, true));
+        let (a, b) = (at(95, 100), at(105, 100));
+        assert!(finder.find(&land, walker(a), a, b).is_some());
+        assert_eq!(finder.find_within(&land, walker(a), a, b, 2000), None);
+        assert_eq!(finder.work, 2000);
+    }
+
+    /// Asking whether the goal is shut in changes nothing about what is found.
+    #[test]
+    fn doubts_do_not_hide_a_way() {
+        let mut rng = crate::rng::Rng::new(3);
+        let mut finder = PathFinder::default();
+        for _ in 0..30 {
+            let mut land = S3Ground::new(140, 140, 1, |_| Tile::default());
+            for y in 0..140 {
+                for x in 0..140 {
+                    if rng.below(100) < 38 {
+                        land.set_blocked(at(x, y), true, true);
+                    }
+                }
+            }
+            let mut place = || (0..).map(|_| at(rng.below(140) as i32, rng.below(140) as i32)).find(|p| !land.is_blocked(*p)).unwrap();
+            let (a, b) = (place(), place());
+            let (mut reached, mut todo) = (std::collections::BTreeSet::from([(a.x, a.y)]), vec![a]);
+            while let Some(p) = todo.pop() {
+                todo.extend(p.neighbours().into_iter().filter(|q| land.inside(*q) && !land.is_blocked(*q) && reached.insert((q.x, q.y))));
+            }
+            assert_eq!(finder.find(&land, walker(a), a, b).is_some(), a != b && reached.contains(&(b.x, b.y)));
+        }
     }
 
     #[test]

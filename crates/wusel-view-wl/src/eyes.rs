@@ -426,7 +426,7 @@ impl Eyes {
     }
 
     /// What the player knows: whose land it is, and whether it can be seen now.
-    pub(crate) fn owner(&self, state: &State, p: Pt) -> Option<(u8, bool)> {
+    pub fn owner(&self, state: &State, p: Pt) -> Option<(u8, bool)> {
         if self.visible(self.land.size.index(p)) {
             return Some((state.ground[p].owner, true));
         }

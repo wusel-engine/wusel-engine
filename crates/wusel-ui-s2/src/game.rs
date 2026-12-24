@@ -920,6 +920,8 @@ pub enum Action {
     ToggleZoom,
     /// The pictures of another game, or the original's again.
     SwitchLook,
+    /// The settings of the program.
+    Settings,
     TogglePause,
     ToggleSpeed,
     ToggleEffects,

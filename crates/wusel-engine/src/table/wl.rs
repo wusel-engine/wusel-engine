@@ -10,7 +10,7 @@ use crate::savegame;
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, PadStyle, Places};
 use wusel_play_wl::table as play;
@@ -155,6 +155,10 @@ impl Table for Screen {
         Some(&mut self.table.input.devices)
     }
 
+    fn patient(&mut self) {
+        self.table.patient(true);
+    }
+
     fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
     }
@@ -259,6 +263,10 @@ impl Table for Screen {
         self.table.message(text);
     }
 
+    fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
+    }
+
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
     }
@@ -304,7 +312,7 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let color = PLAYER_COLORS[m.color(player) as usize % PLAYER_COLORS.len()];
+    let color = player_color(m.color(player).into());
     Who { name, color, computer: computer.is_some() }
 }
 
@@ -343,6 +351,7 @@ fn options() -> wl::Options {
             1 => Places::Touch,
             _ => Places::Always,
         },
+        numbers: super::numbers(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

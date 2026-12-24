@@ -77,6 +77,11 @@ pub fn can() -> Can {
     }
 }
 
+/// What this machine can bear, as far as the system tells.
+pub fn power() -> Power {
+    Power { memory: wusel_match::repeat::memory_here(), speed: wusel_match::load::speed() }
+}
+
 pub fn games() -> Vec<GameFiles> {
     // Widelands can be a download of ours
     files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));

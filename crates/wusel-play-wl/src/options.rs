@@ -4,6 +4,7 @@
 //! the three presets.
 
 pub use wusel_input::defaults::PadStyle;
+pub use wusel_players::Show as Numbers;
 
 /// When the places for buildings are marked before the player has asked for them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +51,8 @@ pub struct Options {
     pub quick_orders: bool,
     /// Where something can be built.
     pub places: Places,
+    /// Everybody's number on the small map and above military buildings.
+    pub numbers: Numbers,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only ignores it.
@@ -75,6 +78,7 @@ impl Options {
             road_steps: true,
             quick_orders: false,
             places: Places::Off,
+            numbers: Numbers::Never,
             button_hints: false,
             explain_refusals: false,
             rumble: false,
@@ -84,7 +88,7 @@ impl Options {
 
     /// The original with what is only easier to use.
     pub fn vanilla_plus() -> Self {
-        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
+        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, numbers: Numbers::Alike, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
     }
 
     pub fn recommended() -> Self {

@@ -11,9 +11,11 @@
 use crate::ground::GroundRenderer;
 use crate::look::*;
 use crate::scene::*;
-use crate::sprites::{Draw, Sprites};
+use crate::sprites::{Draw, Key, Ready, Sprites, ready};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s2::content::{Building, Nation};
 use wusel_formats_s2::palette::shades_of;
+use wusel_gpu::ahead::{Ahead, Patience, deadline};
 use wusel_gpu::{Camera, Gpu};
 
 /// Pictures reach this far (land pixels) around their node.
@@ -176,6 +178,29 @@ impl ByNode {
 /// Owner of pictures that cannot be clicked.
 const NOBODY: u32 = u32::MAX;
 
+/// Looks that are to come, see [`View::rehearse`].
+struct Rehearsal {
+    looks: Looks,
+    pictures: Ahead<Key, Option<Ready>>,
+    ground: NextGround,
+    patience: Patience,
+}
+
+enum NextGround {
+    /// No other one is needed.
+    Same,
+    /// A thread makes it.
+    Coming(Receiver<anyhow::Result<(usize, GroundRenderer)>>),
+    There(usize, GroundRenderer),
+}
+
+/// The ground of the first look that has one.
+fn first_ground(gpu: &Gpu, format: wgpu::TextureFormat, looks: &Looks) -> anyhow::Result<(usize, GroundRenderer)> {
+    let ground = looks.grounds().find_map(|i| Some((i, looks.get(i).ground()?)));
+    let (i, ground) = ground.ok_or_else(|| anyhow::anyhow!("no look has a ground"))?;
+    Ok((i, GroundRenderer::new(&gpu.device, &gpu.queue, format, ground)?))
+}
+
 /// Draws scenes. Keeps pictures and the land on the graphics card.
 pub struct View {
     looks: Looks,
@@ -184,6 +209,7 @@ pub struct View {
     ground_of: usize,
     /// The one that was shown before: people go to and fro between two.
     ground_before: Option<(usize, GroundRenderer)>,
+    rehearsal: Option<Rehearsal>,
     format: wgpu::TextureFormat,
     sprites: Sprites,
     /// Enlarged pictures: smooth, or with square pixels.
@@ -249,12 +275,12 @@ fn cycles(up: i32) -> f32 {
 impl View {
     /// `format` is that of the pictures it will draw on.
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, looks: Looks) -> anyhow::Result<Self> {
-        let ground = looks.grounds().find_map(|i| Some((i, looks.get(i).ground()?)));
-        let (ground_of, ground) = ground.ok_or_else(|| anyhow::anyhow!("no look has a ground"))?;
+        let (ground_of, ground) = first_ground(gpu, format, &looks)?;
         Ok(Self {
-            ground: GroundRenderer::new(&gpu.device, &gpu.queue, format, ground)?,
+            ground,
             ground_of,
             ground_before: None,
+            rehearsal: None,
             format,
             sprites: Sprites::new(&gpu.device, format),
             looks,
@@ -272,28 +298,73 @@ impl View {
         &self.looks
     }
 
-    /// For [`Looks::prefer`] and [`Looks::add`] while the match goes on. Pictures that are on
-    /// the graphics card stay there.
-    pub fn change_looks(&mut self, gpu: &Gpu, change: impl FnOnce(&mut Looks)) -> anyhow::Result<()> {
-        change(&mut self.looks);
-        for i in self.looks.grounds() {
+    /// Other looks while the match goes on: those there were with the same numbers, and
+    /// perhaps more. Pictures that are on the graphics card stay there. What was not made
+    /// ready before ([`Self::rehearse`]) is made with the next picture, which takes a moment.
+    pub fn change_looks(&mut self, gpu: &Gpu, looks: Looks) -> anyhow::Result<()> {
+        self.looks = looks;
+        let mut next = self.rehearsal.take().map(|r| r.ground);
+        let order: Vec<usize> = self.looks.grounds().collect();
+        for i in order {
             if i == self.ground_of {
                 break;
             }
-            let mut other = match self.ground_before.take_if(|b| b.0 == i) {
-                Some((_, ground)) => ground,
-                None => {
-                    let Some(ground) = self.looks.get(i).ground() else { continue };
-                    GroundRenderer::new(&gpu.device, &gpu.queue, self.format, ground)?
-                }
+            let other = match next.take() {
+                Some(NextGround::There(n, ground)) if n == i => ground,
+                _ => match self.used_ground(i) {
+                    Some(ground) => ground,
+                    None => {
+                        let Some(ground) = self.looks.get(i).ground() else { continue };
+                        GroundRenderer::new(&gpu.device, &gpu.queue, self.format, ground)?
+                    }
+                },
             };
-            // (it was not told what has changed since)
-            other.forget();
             let old = std::mem::replace(&mut self.ground, other);
             self.ground_before = Some((std::mem::replace(&mut self.ground_of, i), old));
             break;
         }
         Ok(())
+    }
+
+    /// That of the look `i`, if it was shown before.
+    fn used_ground(&mut self, i: usize) -> Option<GroundRenderer> {
+        let (_, mut ground) = self.ground_before.take_if(|b| b.0 == i)?;
+        // (it was not told what has changed since)
+        ground.forget();
+        Some(ground)
+    }
+
+    /// Threads make ready what the next pictures would need with other looks, until
+    /// [`Self::change_looks`]. Until then everything is shown as before.
+    pub fn rehearse(&mut self, gpu: &Gpu, looks: Looks) {
+        self.stop_rehearsal();
+        let first = looks.grounds().next().filter(|&i| i != self.ground_of);
+        let ground = match first.map(|i| (i, self.used_ground(i))) {
+            None => NextGround::Same,
+            Some((i, Some(ground))) => NextGround::There(i, ground),
+            Some((_, None)) => {
+                let (send, coming) = channel();
+                let (gpu, format, looks) = (gpu.clone(), self.format, looks.clone());
+                // (without the thread it is made when it is needed)
+                _ = std::thread::Builder::new().name("ground".into()).spawn(move || send.send(first_ground(&gpu, format, &looks)));
+                NextGround::Coming(coming)
+            }
+        };
+        let (pictures, patience) = (Ahead::default(), Patience::default());
+        self.rehearsal = Some(Rehearsal { looks, pictures, ground, patience });
+    }
+
+    /// It stays as it is.
+    pub fn stop_rehearsal(&mut self) {
+        if let Some(Rehearsal { ground: NextGround::There(i, ground), .. }) = self.rehearsal.take() {
+            self.ground_before = Some((i, ground));
+        }
+    }
+
+    /// Once after every picture: whether there is nothing left to make ready, or it takes too
+    /// long.
+    pub fn is_rehearsed(&mut self) -> bool {
+        self.rehearsal.as_mut().is_none_or(|r| r.patience.is_over())
     }
 
     /// The ground in use, for [`crate::minimap`].
@@ -351,16 +422,55 @@ impl View {
         self.sprites.clear();
         self.by_node.fill(scene);
         let canvas = Canvas { gpu, scene, lens };
+        self.everything(&canvas);
+        self.sprites.prepare(device, queue, size, self.smooth);
+        self.prepare_next(&canvas);
+    }
+
+    /// The same for the looks that are to come, as far as there is time.
+    fn prepare_next(&mut self, canvas: &Canvas) {
+        let Some(mut next) = self.rehearsal.take() else { return };
+        let (device, queue) = (&canvas.gpu.device, &canvas.gpu.queue);
+        for (key, ready) in next.pictures.made(deadline()) {
+            self.sprites.put(device, queue, key, ready);
+        }
+        if let NextGround::Coming(coming) = &next.ground {
+            match coming.try_recv() {
+                Ok(Ok((i, made))) if i != self.ground_of => next.ground = NextGround::There(i, made),
+                Err(TryRecvError::Empty) => next.patience.not_yet(),
+                _ => next.ground = NextGround::Same,
+            }
+        }
+        if let NextGround::There(_, ground) = &mut next.ground {
+            ground.update(device, queue, &canvas.scene.land, self.rows.as_deref());
+        }
+        let ends = std::mem::take(&mut self.row_ends);
+        std::mem::swap(&mut self.looks, &mut next.looks);
+        self.sprites.only_note();
+        self.everything(canvas);
+        let missing = self.sprites.missing();
+        std::mem::swap(&mut self.looks, &mut next.looks);
+        self.row_ends = ends;
+        next.patience.missing(missing.len());
+        let all = next.looks.all().to_vec();
+        next.pictures.ask(missing, move |(look, picture)| ready(&*all[look], picture));
+        self.rehearsal = Some(next);
+    }
+
+    /// All things in their order.
+    fn everything(&mut self, canvas: &Canvas) {
+        let Canvas { scene, lens, .. } = *canvas;
+        let land = &scene.land;
         let window = lens.window(land, [REACH_SIDE, REACH_DOWN, REACH_UP]);
         // Whoever is between two rows is drawn after the upper one.
         let mut later: Vec<(usize, [f32; 2])> = Vec::new();
         self.row_ends.clear();
         for y in window.y..window.y + window.rows as i32 {
             for x in window.x..window.x + window.columns as i32 {
-                self.node(&canvas, x, y, &mut later);
+                self.node(canvas, x, y, &mut later);
             }
             for (thing, place) in later.drain(..) {
-                self.thing(&canvas, thing, place);
+                self.thing(canvas, thing, place);
             }
             self.row_ends.push((y, self.sprites.len() as u32));
         }
@@ -371,13 +481,12 @@ impl View {
                     at = add(at, land.way(x, y, d).map(|v| (v / 2.0).trunc()));
                 }
                 let brush = Brush { at, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY };
-                self.ask(&canvas, Group::Marks, brush, |l, o| l.mark(mark.what, o));
+                self.ask(canvas, Group::Marks, brush, |l, o| l.mark(mark.what, o));
             }
         }
         for shot in &scene.shots {
-            self.shot(&canvas, window, shot);
+            self.shot(canvas, window, shot);
         }
-        self.sprites.prepare(device, queue, size, self.smooth);
     }
 
     /// The second half of [`Self::draw`]: draws into a pass of the size given
@@ -551,13 +660,7 @@ impl View {
         let who = self.looks.ask(group, &mut self.parts, question)?;
         let (look, zoom) = (self.looks.get(who), canvas.lens.zoom);
         for part in &self.parts.list {
-            let entry = self.sprites.entry(
-                &canvas.gpu.device,
-                &canvas.gpu.queue,
-                who,
-                part.picture,
-                || look.image(part.picture),
-            );
+            let entry = self.sprites.entry(&canvas.gpu.device, &canvas.gpu.queue, (who, part.picture), look);
             let Some(entry) = entry else { continue };
             let [r, g, b] =
                 part.tint.map(|c| (c as u32 * brush.light as u32 / 255) as u8);

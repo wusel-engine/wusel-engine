@@ -11,6 +11,7 @@ log.workspace = true
 encoding_rs = "0.8.42"
 roxmltree = "0.21.1"
 wusel-lzhl = { path = "../wusel-lzhl" }
+wusel-players = { path = "../wusel-players" }
 
 [target."cfg(windows)".dependencies]
 winreg = "0.56.0"

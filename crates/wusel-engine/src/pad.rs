@@ -340,6 +340,14 @@ impl Pad {
         }
     }
 
+    /// What people did with the controllers was not for the match.
+    pub fn drop_input(&mut self) {
+        self.last = Instant::now();
+        self.dpad = (0, 0);
+        self.slots.iter_mut().flatten().for_each(|s| s.2 = (0, 0));
+        while self.gilrs.as_mut().and_then(Gilrs::next_event).is_some() {}
+    }
+
     /// Read the controllers. `size` is the window in pixels.
     pub fn poll(&mut self, size: (u32, u32)) -> Vec<Action> {
         let now = Instant::now();
