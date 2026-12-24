@@ -111,10 +111,8 @@ impl Game {
         });
         u.dest = None;
         u.mode = Mode::Idle;
-        if let Some(s) = self.entities.settler_mut(priest) {
-            s.walker.stop();
-        }
-        self.sched.register(priest, 1);
+        self.sent_on(priest);
+        self.heed(priest);
     }
 
     /// Priest: walk into range, cast, execute 12 ticks later.

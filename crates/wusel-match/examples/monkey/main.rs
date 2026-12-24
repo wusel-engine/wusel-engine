@@ -6,7 +6,7 @@
 //! must lead to the same match again, also through a saved state in the middle.
 //!
 //! ```text
-//! monkey [from [to]] [--ticks n] [--seconds n] [--jobs n] [--total n] [--game s1|s2|s3|s4|mixed|wl]
+//! monkey [from [to]] [--ticks n] [--seconds n] [--jobs n] [--total n] [--game s1|s2|s3|s4|mixed|wl|wl-on-s2]
 //! monkey --net …                   the same over a bad network
 //! monkey --files …                 damaged maps, codes, savegames and messages
 //! monkey --one <seed> …            this one here, with everything it says (with --files: --case <n>)

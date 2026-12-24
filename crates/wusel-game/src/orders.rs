@@ -188,11 +188,9 @@ impl Game {
             if !more {
                 self.break_blow(u);
             }
-            if let Some(s) = self.entities.settler_mut(u) {
-                s.walker.stop();
-            }
+            self.sent_on(u);
             if !attacking {
-                self.sched.register(u, 1);
+                self.heed(u);
             }
         }
     }

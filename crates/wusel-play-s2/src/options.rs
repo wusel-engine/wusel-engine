@@ -57,6 +57,8 @@ pub struct Options {
     pub national_catapults: bool,
     /// Enlarged pictures without visible pixels.
     pub smooth: bool,
+    /// How much sharper the land is drawn, in percent.
+    pub sharpen: i32,
     /// The land fades out where nobody has been, instead of ending there.
     pub soft_fog: bool,
 
@@ -118,6 +120,7 @@ impl Options {
             first: None,
             national_catapults: false,
             smooth: false,
+            sharpen: 0,
             soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,
