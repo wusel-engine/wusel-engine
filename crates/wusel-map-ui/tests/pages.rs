@@ -92,6 +92,16 @@ fn village_east() {
 }
 
 #[test]
+fn oak_west() {
+    look("oak", 0..3);
+}
+
+#[test]
+fn oak_east() {
+    look("oak", 3..6);
+}
+
+#[test]
 fn stone_west() {
     look("stone", 0..3);
 }

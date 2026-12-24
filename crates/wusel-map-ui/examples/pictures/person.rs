@@ -25,6 +25,7 @@ use wusel_map_ui::{
 };
 use wusel_menu::usual::Usual;
 use wusel_skin_living::Living;
+use wusel_skin_oak::Oak;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_stone::Stone;
 use wusel_skin_toybox::Toybox;
@@ -38,7 +39,7 @@ use wusel_ui::{
 };
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-pub const SKINS: [&str; 5] = ["living", "storybook", "toybox", "village", "stone"];
+pub const SKINS: [&str; 6] = ["living", "storybook", "toybox", "village", "oak", "stone"];
 pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 thread_local! {
@@ -61,6 +62,7 @@ pub fn skin(name: &str, screen: Screen) -> Rc<dyn Skin> {
         "living" => Rc::new(Living::new()),
         "storybook" => Rc::new(Storybook::new(screen.unit())),
         "village" => Rc::new(Village::new()),
+        "oak" => Rc::new(Oak::new()),
         "stone" => Rc::new(Stone::new("")),
         _ => Rc::new(Toybox::new("toybox", screen.unit())),
     };

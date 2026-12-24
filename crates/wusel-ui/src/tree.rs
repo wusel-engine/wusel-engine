@@ -89,12 +89,12 @@ impl Tree {
         let mut t = Tree::default();
         t.add(root, NONE);
         for i in 0..t.items.len() {
-            // (why a control cannot be used is said by its row)
-            let says = !t.items[i].node.help.is_empty();
-            let belongs = |it: &Item| it.can_focus() || says && !it.gone && (it.node.press || is_control(&it.node.kind));
-            if t.items[i].node.holds
-                && let Some(j) = t.inside(i).find(|j| *j != i && belongs(&t.items[*j]))
-            {
+            if !t.items[i].node.holds {
+                continue;
+            }
+            let some = |t: &Tree, which: fn(&Item) -> bool| t.inside(i).find(|j| *j != i && which(&t.items[*j]));
+            // (one that is off belongs to its row as well, which says why)
+            if let Some(j) = some(&t, Item::can_focus).or_else(|| some(&t, |x| x.node.press || is_control(&x.node.kind))) {
                 t.items[j].target = i;
                 if t.items[j].node.help.is_empty() {
                     t.items[j].node.help = t.items[i].node.help.clone();
@@ -1149,15 +1149,17 @@ mod tests {
         assert_eq!([0, 1, 2].map(|n| cell(n, 3, 101.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 29.0)]);
     }
 
-    /// What cannot be used is pressed with its row as well, and its row says why.
+    /// A setting that is off is as high as the others, and whoever goes there can read why.
     #[test]
-    fn a_locked_switch_belongs_to_its_row() {
-        use crate::page::{Entry, Value};
-        for (off, help) in [(false, ""), (false, "why"), (true, "why")] {
-            let e = Entry { off, ..Entry::new(crate::node::id("crashes"), "Report crashes", help, Value::Switch(true)) };
-            let t = Tree::new(crate::skin::entry(&e));
-            let i = t.find(crate::node::id("crashes")).unwrap();
-            assert_eq!((t.items[i].target, &*t.items[i].node.help, t.items[i].can_focus()), (0, help, true));
+    fn what_is_off_says_why() {
+        use crate::node::{id, label, switch, turning};
+        for (off, help) in [(false, ""), (false, "Why"), (true, "Why"), (true, "")] {
+            let row = Node { holds: true, ..turning(vec![label("Name"), switch(true).id("one")]) }.off(off).help(help);
+            let t = Tree::new(row);
+            let i = t.find(id("one")).unwrap();
+            assert_eq!((t.items[i].target, t.items[0].mark), (0, i), "{off} {help:?}");
+            assert_eq!(&*t.items[i].node.help, help);
+            assert_eq!(t.items[i].can_focus(), !off || !help.is_empty(), "{off} {help:?}");
         }
     }
 
