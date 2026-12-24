@@ -15,9 +15,12 @@
 //! everything is as if this crate did not exist.
 //!
 //! Work inside of work ([`each`] called by an item) is done at once on that thread.
+//!
+//! [`later`] does one thing in the background, while whoever asked goes on with something else.
 
 use std::any::Any;
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -114,6 +117,64 @@ impl Drop for Busy {
     }
 }
 
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Something in the making, see [`later`].
+pub struct Later<T> {
+    /// Emptied by whoever begins with it.
+    job: Arc<Mutex<Option<Job>>>,
+    answer: Arc<(Mutex<Option<std::thread::Result<T>>>, Condvar)>,
+}
+
+/// Does `work` on another thread while this one goes on. With one thread it is done when somebody
+/// asks for the answer, and so it is if no other thread has come to it by then.
+pub fn later<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Later<T> {
+    let answer = Arc::new((Mutex::new(None), Condvar::new()));
+    let to = answer.clone();
+    let job: Job = Box::new(move || {
+        let made = catch_unwind(AssertUnwindSafe(work));
+        *lock(&to.0) = Some(made);
+        to.1.notify_all();
+    });
+    let job = Arc::new(Mutex::new(Some(job)));
+    let threads = count();
+    if threads > 1 {
+        let pool = pool();
+        let mut tasks = lock(&pool.tasks);
+        pool.grow(&mut tasks, threads - 1);
+        tasks.jobs.push_back(job.clone());
+        drop(tasks);
+        pool.news.notify_one();
+    }
+    Later { job, answer }
+}
+
+impl<T> Later<T> {
+    /// The answer, as soon as it is there. A panic in the work is passed on.
+    pub fn get(self) -> T {
+        let job = lock(&self.job).take();
+        if let Some(job) = job {
+            job();
+        }
+        let mut answer = lock(&self.answer.0);
+        loop {
+            match answer.take() {
+                Some(Ok(answer)) => return answer,
+                Some(Err(panic)) => {
+                    drop(answer);
+                    resume_unwind(panic)
+                }
+                None => answer = self.answer.1.wait(answer).unwrap_or_else(PoisonError::into_inner),
+            }
+        }
+    }
+
+    /// Nobody would have to wait for it.
+    pub fn is_ready(&self) -> bool {
+        lock(&self.answer.0).is_some()
+    }
+}
+
 type Work = dyn Fn(usize) + Sync;
 
 /// A piece of work for everybody.
@@ -158,9 +219,18 @@ impl Task {
 
 #[derive(Default)]
 struct Pool {
-    /// Work, and how many threads have been started.
-    tasks: Mutex<(Vec<Arc<Task>>, usize)>,
+    tasks: Mutex<Tasks>,
     news: Condvar,
+}
+
+#[derive(Default)]
+struct Tasks {
+    /// For several threads.
+    shared: Vec<Arc<Task>>,
+    /// For one each. (Those that somebody else has done already are empty.)
+    jobs: VecDeque<Arc<Mutex<Option<Job>>>>,
+    /// How many threads there are.
+    threads: usize,
 }
 
 fn pool() -> &'static Pool {
@@ -169,25 +239,45 @@ fn pool() -> &'static Pool {
 }
 
 impl Pool {
-    /// What a thread does all its life.
+    /// At least so many threads, if the system gives them.
+    fn grow(&'static self, tasks: &mut Tasks, threads: usize) {
+        while tasks.threads < threads {
+            // (as much room as the first thread of a program usually has)
+            let new = std::thread::Builder::new().name(format!("wusel {}", tasks.threads + 1)).stack_size(8 << 20);
+            if let Err(error) = new.spawn(|| self.serve()) {
+                log::warn!("no more than {} threads: {error}", tasks.threads + 1);
+                break;
+            }
+            tasks.threads += 1;
+        }
+    }
+
+    /// What a thread does all its life. Shared work comes first: somebody waits for it.
     fn serve(&self) {
         let mut tasks = lock(&self.tasks);
         loop {
             // (whoever takes a place is counted before the lock is given back: `all` can be sure
             // that nobody comes any more once it has taken the task out of the list)
             let free = |t: &&Arc<Task>| t.places.load(Ordering::Relaxed) > 0 && t.next.load(Ordering::Relaxed) < t.items;
-            let Some(task) = tasks.0.iter().find(free).cloned() else {
+            if let Some(task) = tasks.shared.iter().find(free).cloned() {
+                task.places.fetch_sub(1, Ordering::Relaxed);
+                lock(&task.state).0 += 1;
+                drop(tasks);
+                // SAFETY: this thread is counted, so `all` waits for it.
+                unsafe { task.run() };
+                lock(&task.state).0 -= 1;
+                task.left.notify_all();
+                drop(task);
+            } else if let Some(job) = tasks.jobs.pop_front() {
+                drop(tasks);
+                let job = lock(&job).take();
+                if let Some(job) = job {
+                    job();
+                }
+            } else {
                 tasks = self.news.wait(tasks).unwrap_or_else(PoisonError::into_inner);
                 continue;
-            };
-            task.places.fetch_sub(1, Ordering::Relaxed);
-            lock(&task.state).0 += 1;
-            drop(tasks);
-            // SAFETY: this thread is counted, so `all` waits for it.
-            unsafe { task.run() };
-            lock(&task.state).0 -= 1;
-            task.left.notify_all();
-            drop(task);
+            }
             tasks = lock(&self.tasks);
         }
     }
@@ -209,24 +299,15 @@ fn all(items: usize, threads: usize, work: &(dyn Fn(usize) + Sync)) {
         state: Mutex::default(),
         left: Condvar::new(),
     });
-    let pool: &'static Pool = pool();
-    {
-        let mut tasks = lock(&pool.tasks);
-        while tasks.1 < threads - 1 {
-            // (as much room as the first thread of a program usually has)
-            let new = std::thread::Builder::new().name(format!("wusel {}", tasks.1 + 1)).stack_size(8 << 20);
-            if let Err(error) = new.spawn(|| pool.serve()) {
-                log::warn!("no more than {} threads: {error}", tasks.1 + 1);
-                break;
-            }
-            tasks.1 += 1;
-        }
-        tasks.0.push(task.clone());
-    }
+    let pool = pool();
+    let mut tasks = lock(&pool.tasks);
+    pool.grow(&mut tasks, threads - 1);
+    tasks.shared.push(task.clone());
+    drop(tasks);
     if threads == 2 { pool.news.notify_one() } else { pool.news.notify_all() }
     // SAFETY: `work` is an argument of this function.
     unsafe { task.run() };
-    lock(&pool.tasks).0.retain(|t| !Arc::ptr_eq(t, &task));
+    lock(&pool.tasks).shared.retain(|t| !Arc::ptr_eq(t, &task));
     let mut state = lock(&task.state);
     while state.0 > 0 {
         state = task.left.wait(state).unwrap_or_else(PoisonError::into_inner);

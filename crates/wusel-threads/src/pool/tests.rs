@@ -92,3 +92,41 @@ fn as_many_as_somebody_wants() {
         assert_eq!(count(), 5);
     });
 }
+
+#[test]
+fn something_in_the_background() {
+    for threads in [1, 2, 8] {
+        with(threads, || {
+            let all: Vec<_> = (0..200usize).map(|i| later(move || map(5, |k| i * k).into_iter().sum::<usize>())).collect();
+            // (meanwhile something else)
+            assert_eq!(map(30, |i| i), (0..30).collect::<Vec<_>>());
+            for (i, l) in all.into_iter().enumerate() {
+                assert_eq!(l.get(), i * 10, "{threads} threads");
+            }
+        });
+    }
+}
+
+#[test]
+fn nobody_waits_for_a_thread_that_does_not_come() {
+    with(2, || {
+        // the only other thread is busy for a long time
+        let long = later(|| std::thread::sleep(Duration::from_secs(2)));
+        std::thread::sleep(Duration::from_millis(50));
+        let begun = std::time::Instant::now();
+        let short = later(|| 7);
+        assert_eq!(short.get(), 7);
+        assert!(begun.elapsed() < Duration::from_secs(1), "{:?}", begun.elapsed());
+        long.get();
+    });
+}
+
+#[test]
+fn a_panic_in_the_background_comes_with_the_answer() {
+    with(3, || {
+        let answer = later(|| if count() > 0 { std::panic::resume_unwind(Box::new("no")) } else { 1 });
+        let panic = catch_unwind(AssertUnwindSafe(|| answer.get())).unwrap_err();
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"no"));
+        assert_eq!(later(|| 3).get(), 3);
+    });
+}
