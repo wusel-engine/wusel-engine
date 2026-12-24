@@ -531,6 +531,7 @@ fn options(treaties: bool) -> s3::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
         ..s3::Options::vanilla()
     }
 }

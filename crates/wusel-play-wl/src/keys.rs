@@ -2,9 +2,12 @@
 
 //! Which keys and buttons do what. The keys are those of the original, with
 //! some more for what it did not have; controllers have one of two layouts.
+//! Whoever wants the same keys in every game gets them from
+//! [`wusel_input::alike`].
 
 use crate::options::PadStyle;
-use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::action::{Action, ActionInfo, Actions, Context, Use};
+use wusel_input::alike::{self, Layout};
 use wusel_input::bindings::{Bindings, Slot};
 use wusel_input::chord::Chord;
 use wusel_input::controls::Controls;
@@ -27,9 +30,10 @@ pub enum Own {
     Help,
     NewsPlace,
     Quit,
+    SkipMinute,
 }
 
-const OWN: [(Own, &str, &str); 13] = [
+const OWN: [(Own, &str, &str); 14] = [
     (Own::LastPlace, "wl_last_place", "Back to the last place"),
     (Own::MainMenu, "wl_main_menu", "Main menu"),
     (Own::Names, "wl_names", "Names of buildings"),
@@ -43,6 +47,7 @@ const OWN: [(Own, &str, &str); 13] = [
     (Own::Help, "wl_help", "Encyclopedia"),
     (Own::NewsPlace, "wl_news_place", "To the place of a message"),
     (Own::Quit, "wl_quit", "End the game"),
+    (Own::SkipMinute, "wl_skip_minute", "One minute ahead"),
 ];
 
 #[derive(Clone, Copy)]
@@ -113,6 +118,7 @@ const TABLE: &[Line] = {
         (O(Own::Help), "F1", "", None, "", ""),
         (O(Own::NewsPlace), "'g'", "", None, "", ""),
         (O(Own::Quit), "Ctrl+'q'", "", None, "", ""),
+        (O(Own::SkipMinute), "", "F9", None, "", ""),
     ]
 };
 
@@ -122,6 +128,8 @@ pub struct Keys {
     pub actions: Actions,
     /// What the player changed.
     pub changes: Controls,
+    /// Which keys it begins with.
+    pub layout: Layout,
     own: [Action; OWN.len()],
 }
 
@@ -129,7 +137,7 @@ impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label)| actions.add(Context::Match, "wl", id, label, Use::Press));
-        Self { actions, changes: Controls::default(), own }
+        Self { actions, changes: Controls::default(), layout: Layout::default(), own }
     }
 }
 
@@ -168,6 +176,11 @@ const NAMES: [(&str, Row); 26] = {
 };
 
 impl Keys {
+    /// With what somebody has changed.
+    pub fn new(layout: Layout, changes: Controls) -> Self {
+        Self { layout, changes, ..Self::default() }
+    }
+
     /// The key for something, by the original's name for it, as it is written
     /// on a keyboard.
     pub fn shown(&self, name: &str, bindings: &Bindings) -> String {
@@ -206,6 +219,13 @@ impl Keys {
     /// `extras`: also keys the original does not have. `alone`: for somebody
     /// who has only the keyboard.
     pub fn bindings(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
+        let off = |i: &ActionInfo| i.context == Context::Match && !self.has(i.action);
+        let own = |extras| self.originals(pad, extras, alone);
+        alike::bindings(own, extras, &self.actions, self.layout, &self.changes, &off)
+    }
+
+    /// The keys of the table above.
+    fn originals(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
         let profile = Profile { game: Game::Wl, extras, pad, keyboard_alone: alone };
         let mut bindings = Bindings::new(profile, &self.actions);
         let all: Vec<Action> = self.actions.list().iter().filter(|i| i.context == Context::Match).map(|i| i.action).collect();
@@ -231,8 +251,6 @@ impl Keys {
         set(Context::Global, Action::Fullscreen, if extras { "Ctrl+'f', Alt+Enter" } else { "Ctrl+'f'" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
-        let mut bindings = bindings.as_defaults();
-        self.changes.apply(&mut bindings, &self.actions);
         bindings
     }
 }
@@ -240,20 +258,55 @@ impl Keys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_input::key::Labels;
+    use wusel_input::key::{Key, Labels};
+
+    /// With the keys of the original, and with those that every game has.
+    fn all() -> impl Iterator<Item = Keys> {
+        let layouts = [(false, false), (false, true), (true, false), (true, true)];
+        layouts.into_iter().map(|(same, wasd)| Keys::new(Layout { same, wasd }, Controls::default()))
+    }
 
     #[test]
     fn no_key_does_two_things() {
-        let keys = Keys::default();
-        for pad in [PadStyle::Strategy, PadStyle::Mouse] {
-            for extras in [false, true] {
-                for alone in [false, true] {
-                    let bindings = keys.bindings(pad, extras, alone);
-                    // (menus and the editor are not at this table)
-                    let elsewhere = |c: Context| matches!(c, Context::Menu | Context::Editor);
-                    let mut clashes = bindings.conflicts(&Labels::default());
-                    clashes.retain(|c| !elsewhere(c.context) && !elsewhere(c.other.0));
-                    assert_eq!(clashes, [], "{pad:?} {extras} {alone}");
+        let mut french = Labels::default();
+        for (key, ch) in [(Key::KeyQ, 'a'), (Key::KeyA, 'q'), (Key::KeyW, 'z'), (Key::KeyZ, 'w'), (Key::Semicolon, 'm'), (Key::KeyM, ',')] {
+            french.learn(key, ch);
+        }
+        let mut german = Labels::default();
+        german.learn(Key::KeyY, 'z');
+        german.learn(Key::KeyZ, 'y');
+        for keys in all() {
+            for pad in [PadStyle::Strategy, PadStyle::Mouse] {
+                for extras in [false, true] {
+                    for alone in [false, true] {
+                        let bindings = keys.bindings(pad, extras, alone);
+                        // (what is under the left hand is meant by its place)
+                        let known = [Some(Labels::default()), Some(german.clone()), (!keys.layout.wasd && !alone).then(|| french.clone())];
+                        let mut clashes: Vec<_> = known.iter().flatten().flat_map(|l| bindings.conflicts(l)).collect();
+                        // (menus and the editor are not at this table)
+                        let elsewhere = |c: Context| matches!(c, Context::Menu | Context::Editor);
+                        clashes.retain(|c| !elsewhere(c.context) && !elsewhere(c.other.0));
+                        assert_eq!(clashes, [], "{:?} {pad:?} {extras} {alone}", keys.layout);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whatever has a key or a button in the original's layout has one in the others.
+    #[test]
+    fn everything_keeps_a_key() {
+        use wusel_input::bindings::Slot;
+        for keys in all() {
+            for (pad, alone) in [(PadStyle::Strategy, false), (PadStyle::Strategy, true), (PadStyle::Mouse, false)] {
+                let (now, before) = (keys.bindings(pad, true, alone), Keys::default().bindings(pad, true, alone));
+                for i in keys.actions.list().iter().filter(|i| i.context == Context::Match) {
+                    for slot in [Slot::KeysAndMouse, Slot::Pad] {
+                        // (whoever has only the keyboard does without the mouse)
+                        let counts = |c: &Chord| Slot::of(c) == slot && !(alone && c.input.is_mouse());
+                        let has = |b: &Bindings| b.chords(i.context, i.action).iter().any(counts);
+                        assert!(has(&now) || !has(&before), "{} {slot:?} {:?} {pad:?} {alone}", i.id, keys.layout);
+                    }
                 }
             }
         }

@@ -181,6 +181,8 @@ pub struct Ctx<'a> {
     pub look: &'a Look,
     pub game: &'a dyn Game,
     pub opt: &'a Options,
+    /// What the help for the keyboard says.
+    pub key_help: &'a str,
     /// A finger is used here.
     pub touch: bool,
     /// Size of the view when it is a small one.

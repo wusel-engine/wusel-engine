@@ -189,9 +189,17 @@ fn the_settings() {
         options
     };
     let state = desk.state.clone();
-    desk.table.set_options(&state, with(true, false));
+    // (with the keys of the original F11 is still free in this game)
+    let mut original = with(true, false);
+    original.keys = Default::default();
+    desk.table.set_options(&state, original);
     asked(&mut desk);
     desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.set_options(&state, with(true, false));
+    desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 0);
+    desk.key_with(Key::ShiftLeft, Key::F12);
     assert_eq!(asked(&mut desk), 1);
     desk.table.place_mut(0).show(Page::System);
     desk.wait(0.5);
@@ -218,7 +226,7 @@ fn the_settings() {
     desk.table.set_options(&state, with(false, true));
     desk.wait(0.1);
     assert!(!desk.has_control(0, button), "the mouse has no button of its own");
-    desk.key(Key::F11);
+    desk.key_with(Key::ShiftLeft, Key::F12);
     assert_eq!(asked(&mut desk), 0);
     desk.tap((800.0, 650.0));
     desk.table.place_mut(0).show(Page::System);

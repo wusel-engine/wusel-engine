@@ -182,15 +182,21 @@ impl Mapper {
     }
 
     /// The actions of the first context that has any for these inputs; there
-    /// the chord that asks for the most wins.
+    /// the chord that asks for the most wins. What counts everywhere goes before
+    /// that if it asks for more: Alt+Enter is not Enter.
     fn find(&self, b: &Bindings, device: DeviceId, inputs: &[Input], hold: &[PadButton]) -> Vec<Hit> {
+        let mut best: Vec<(Hit, Chord)> = Vec::new();
         for &c in &self.contexts {
+            if !best.is_empty() && c != Context::Global {
+                continue;
+            }
             let hits = self.find_in(b, c, device, inputs, hold);
-            if !hits.is_empty() {
-                return hits.into_iter().map(|h| h.0).collect();
+            let weight = |hits: &[(Hit, Chord)]| hits.first().map(|h| h.1.weight());
+            if best.is_empty() || weight(&hits) > weight(&best) {
+                best = hits;
             }
         }
-        Vec::new()
+        best.into_iter().map(|h| h.0).collect()
     }
 
     fn find_in(&self, b: &Bindings, c: Context, device: DeviceId, inputs: &[Input], hold: &[PadButton]) -> Vec<(Hit, Chord)> {

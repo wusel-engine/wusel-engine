@@ -3,6 +3,7 @@
 //! What a client lets people choose, apart from the rules, and the values of
 //! the three presets.
 
+pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_looks::guise::Guise;
 pub use wusel_looks::wardrobe::{Folders, Style};
@@ -64,6 +65,8 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// Which keys everybody begins with.
+    pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
     pub styles: [Style; Group::ALL.len()],
     /// Who shows a tribe (by its name, such as `barbarians`), whatever the styles say about its
@@ -101,6 +104,7 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),
             look_switch: String::new(),
@@ -113,7 +117,7 @@ impl Options {
 
     /// The original with what is only easier to use.
     pub fn vanilla_plus() -> Self {
-        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, numbers: Numbers::Alike, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
+        Self { zoom: (0.125, 4.0), free_zoom: true, places: Places::Touch, numbers: Numbers::Alike, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, keys: Layout { same: true, wasd: false }, ..Self::vanilla() }
     }
 
     pub fn recommended() -> Self {

@@ -3,6 +3,7 @@
 //! What a client lets people choose, apart from the rules, and the values of
 //! the three presets.
 
+pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
@@ -69,6 +70,8 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// Which keys everybody begins with.
+    pub keys: Layout,
     /// The whole view for the map and pages in a large window, for people far
     /// from the screen. Nothing: with several views, small ones, and for
     /// whoever uses a controller or a finger.
@@ -97,6 +100,7 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            keys: Layout::default(),
             couch: None,
         }
     }
@@ -114,6 +118,7 @@ impl Options {
             explain_refusals: true,
             rumble: true,
             pad: PadStyle::Strategy,
+            keys: Layout { same: true, wasd: false },
             ..Self::vanilla()
         }
     }

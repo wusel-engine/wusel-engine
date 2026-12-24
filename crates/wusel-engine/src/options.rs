@@ -421,6 +421,12 @@ pub fn choose<const N: usize>(values: [(&str, i32); N]) {
     }
 }
 
+/// Which keys a match begins with: those of each original, or the same in every game.
+/// (They stay in a campaign, whose missions may have a preset of their own.)
+pub fn keys() -> wusel_input::alike::Layout {
+    wusel_input::alike::Layout { same: players_own("keys"), wasd: players_own("wasd_scroll") }
+}
+
 /// Whoever plays with fingers has buttons for what is a key elsewhere.
 pub fn has_touch_buttons() -> bool {
     players_own("touch_buttons")

@@ -115,6 +115,7 @@ impl Screen {
             }
             wl::Out::Pause(on) => Out::Pause(on),
             wl::Out::Speed(speed) => Out::Speed(speed),
+            wl::Out::SkipMinute => Out::Skip(60_000.0),
             wl::Out::Save => Out::Save(String::new()),
             wl::Out::Load => {
                 let newest = savegame::list_matches().into_iter().find(|(_, head, _)| head.has(GameId::Wl));
@@ -411,6 +412,7 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
