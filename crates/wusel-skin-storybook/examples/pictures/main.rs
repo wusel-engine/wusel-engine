@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
                 }
-                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k))).chain(["free", "result", "everybody"].map(|k| ("crowd", k)));
+                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k))).chain(["free", "repeat", "result", "everybody"].map(|k| ("crowd", k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
                     // that one opens only from within another page

@@ -460,8 +460,19 @@ impl<'a> Maker<'a> {
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
         let one_leaf = !s.spread || alone || broad;
         let list_left = (told && story_right) || settings || table;
+        // a list and its conditions, and nothing else: a leaf for each
+        let halves = !one_leaf
+            && lists
+            && has(&|p| p.slot == "rules")
+            && parts.iter().all(|p| match &p.body {
+                Body::Items(l) => !buttons(l),
+                Body::Options(_) => p.slot == "rules",
+                _ => false,
+            });
         let fold: f32 = if one_leaf {
             1.0
+        } else if halves {
+            0.5
         } else if settings || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
         } else if table {
@@ -536,7 +547,7 @@ impl<'a> Maker<'a> {
                 Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0)),
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
-                    let to_right = table || (p.slot == "rules" && !one_leaf);
+                    let to_right = table || (p.slot == "rules" && !one_leaf && !halves);
                     let w = s.inner(if one_leaf { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);

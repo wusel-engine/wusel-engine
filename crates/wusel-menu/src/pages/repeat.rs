@@ -165,7 +165,8 @@ impl Menu {
         let mut done = false;
         self.change(|s| done = s.add_computer(None));
         if !done {
-            ui.notify(&self.t("computer-no-place"), 3.0);
+            let memory = self.world.setup.as_ref().and_then(|s| self.memory_words(s, "repeat-memory-end", &s.cannot_grow()?));
+            ui.notify(&memory.unwrap_or_else(|| self.t("computer-no-place")), 4.0);
         }
     }
 

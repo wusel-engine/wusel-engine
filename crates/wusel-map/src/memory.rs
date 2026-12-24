@@ -10,33 +10,33 @@ use crate::doc::Game;
 use crate::{Error, Result};
 use std::sync::OnceLock;
 
-/// What the program takes for one game before there is any land (pictures, sounds, the screen), for
-/// each point of the land, for each player and point, and for each player: MB, bytes, hundredths
-/// of a byte, and MB.
 struct Needs {
+    /// The program before there is any land: pictures, sounds, the screen. MB.
     alone: u64,
+    /// For each point of the land, with how it is drawn. Bytes.
     point: u64,
-    player: u64,
-    each: u64,
+    /// What each player knows of it. Bytes for each player and point.
+    known: u64,
+    /// A town. KB for each player.
+    town: u64,
 }
 
 /// Measured with the example `tiles` of `wusel-match` and with the whole program, after half an
 /// hour of a match with a computer player on every place.
 fn needs(game: Game) -> Needs {
     match game {
-        Game::S1 => Needs { alone: 400, point: 300, player: 100, each: 4 },
-        Game::S2 => Needs { alone: 400, point: 300, player: 100, each: 4 },
-        Game::S3 => Needs { alone: 500, point: 200, player: 100, each: 1 },
-        Game::S4 => Needs { alone: 700, point: 200, player: 100, each: 1 },
-        Game::Widelands => Needs { alone: 500, point: 300, player: 100, each: 2 },
+        Game::S1 | Game::S2 => Needs { alone: 350, point: 550, known: 4, town: 4000 },
+        Game::S3 => Needs { alone: 400, point: 150, known: 0, town: 500 },
+        Game::S4 => Needs { alone: 800, point: 80, known: 0, town: 200 },
+        Game::Widelands => Needs { alone: 350, point: 250, known: 4, town: 1000 },
     }
 }
 
 /// What a match on land with so many points takes, with its pictures, in MB.
 pub fn of_match(game: Game, points: u64, players: u64) -> u32 {
     let n = needs(game);
-    let bytes = points.saturating_mul(n.point + players * n.player / 100);
-    u32::try_from(n.alone + players * n.each + (bytes >> 20)).unwrap_or(u32::MAX)
+    let bytes = points.saturating_mul(n.point + players * n.known);
+    u32::try_from(n.alone + (bytes >> 20) + (players * n.town >> 10)).unwrap_or(u32::MAX)
 }
 
 /// What a match may take on this machine, in MB: half of what it has, the rest is for the system

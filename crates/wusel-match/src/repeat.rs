@@ -521,10 +521,20 @@ impl Setup {
         let last = self.players().last().map_or(0, |n| usize::from(*n));
         let free = self.places.iter().take(last.max(of_map)).enumerate().filter(|(i, p)| !p.closed && !self.taken(*i as u8 + 1)).count();
         let copies = last.div_ceil(of_map).max(1) + more.saturating_sub(free).div_ceil(open);
+        let new = self.for_copies(copies.min((most_players(self.map.game) / of_map).max(1)));
+        self.set_repeat(new.across, new.down, new.mirrored)
+    }
+
+    fn for_copies(&self, copies: usize) -> Repeat {
         let (w, h) = self.repeat.size;
-        let times = Times::for_copies(copies.min((most_players(self.map.game) / of_map).max(1)), w, h);
-        let mirrored = self.repeat.mirrored;
-        self.set_repeat(times.across, times.down, mirrored)
+        let times = Times::for_copies(copies, w, h);
+        Repeat { across: times.across, down: times.down, ..self.repeat.clone() }
+    }
+
+    /// With [`Repeat::as_needed`] and no free place: the machine whose memory is why the land
+    /// does not grow any more.
+    pub fn cannot_grow(&self) -> Option<Problem> {
+        self.too_large(&self.for_copies(self.repeat.copies() + 1)).filter(|_| self.repeat.as_needed)
     }
 
     /// Host: one computer player more, on the first free place. With
@@ -652,6 +662,10 @@ mod tests {
         s.apply(1, Wish::Memory { mb: once + 100 });
         let need = s.memory_for(&s.repeat);
         assert_eq!(s.problems(), [Problem::Files { machine: 1, game: GameId::S4 }, Problem::Memory { machine: 1, need, have: once + 100 }]);
+        s.repeat.as_needed = true;
+        assert!(matches!(s.cannot_grow(), Some(Problem::Memory { machine: 1, .. })));
+        s.repeat.as_needed = false;
+        assert!(s.cannot_grow().is_none());
         // no larger, but smaller
         assert!(!s.set_repeat(6, 7, false));
         assert!(s.set_repeat(5, 6, false));

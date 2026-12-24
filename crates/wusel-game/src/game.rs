@@ -543,13 +543,15 @@ impl Game {
         for b in map.buildings()?.iter().filter(|b| gone.left_out(b.player, Pos::new(b.x as i32, b.y as i32))) {
             g.clear_site(b.player, b.kind as u16, Pos::new(b.x as i32, b.y as i32));
         }
-        g.rebuild_tiling();
+        // (the tiles come after the buildings: cut anew for each of them, a map with very many
+        // players would take minutes to begin)
         for b in map.buildings()? {
             let at = Pos::new(b.x as i32, b.y as i32);
             if !gone.left_out(b.player, at) {
                 g.place_finished_building(b.player, b.kind as u16, at);
             }
         }
+        g.rebuild_tiling();
         for s in map.settlers()? {
             if gone.left_out(s.player, Pos::new(s.x as i32, s.y as i32)) {
                 continue;

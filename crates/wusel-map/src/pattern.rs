@@ -47,14 +47,15 @@ pub fn draw(ground: Game, symmetry: Symmetry, width: u32, height: u32) -> Option
     let images = grid.symmetry(symmetry).ok()?;
     let parts = images.parts();
     let of = |i: usize| images.of(&grid, i);
-    // the place that is farthest from its own images: there somebody paints
+    // the place that is farthest from its own images: there somebody paints (also where the
+    // land goes on beyond the edge of the picture, nobody recognizes what is cut in two there)
     let edge = |i: usize| {
         let (x, y) = (i as i32 % grid.w, i as i32 / grid.w);
-        if grid.wraps { i32::MAX } else { 2 * x.min(y).min(grid.w - 1 - x).min(grid.h - 1 - y) }
+        2 * x.min(y).min(grid.w - 1 - x).min(grid.h - 1 - y)
     };
     let room = |i: usize| of(i).iter().skip(1).map(|p| grid.distance(i, p.0)).min().unwrap_or(24).min(edge(i)).min(24);
     let whole = |i: &usize| of(*i).len() == parts;
-    let brush = (0..grid.len()).filter(whole).max_by_key(|&i| (room(i), usize::MAX - i))?;
+    let brush = if parts == 1 { grid.len() / 2 + grid.w as usize / 2 } else { (0..grid.len()).filter(whole).max_by_key(|&i| (room(i), usize::MAX - i))? };
     let r = room(brush) as f32 / 2.0;
     // a mountain, a lake at its right and a house below: no two sides alike
     let spots = [(ROCK, hex(0, 0), 0.62), (LAKE, hex(1, 0), 0.4), (HOUSE, hex(0, 1), 0.24)];
