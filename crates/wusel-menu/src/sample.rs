@@ -393,6 +393,7 @@ pub fn full() -> World {
         elsewhere: n % 11 == 5,
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: n % 4 > 0,
+        mission: (n % 3 == 0 || n == 1).then(|| ("s4:dark".into(), "8".into())),
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),

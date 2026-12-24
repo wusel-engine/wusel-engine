@@ -63,7 +63,8 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     let rim = if room.h < 640.0 { 6.0 } else { 14.0 };
     let mut layers = Vec::new();
 
-    let high = room.h - 2.0 * rim;
+    // every size is rounded to whole pixels
+    let high = room.h - 2.0 * rim - 3.0;
     let gap = 8.0 + reach(theme, Plate::Sheet);
     // how much of the lower edge is taken at the left and at the right
     let mut taken = (0.0, 0.0);

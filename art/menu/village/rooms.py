@@ -546,7 +546,7 @@ def store_room():
     flush(bpy.context.scene.collection)
     person_("s4-roman-grower", "read", READ, floor(446, 1046), 160, RED, 2.0)
     g = floor(446, 1046)
-    box("paper_", (g.x - 26, g.y - 12, Z0 + 29), (13, 2, 0), (2, -8, 5), (0, 0, .5), .1, 0, vary=0)
+    box("paper_", (g.x - 23.5, g.y - 9, Z0 + 53), (4, -5, 0), (-3.5, 0, 8), (.4, .3, .1), .1, 0, vary=0)
     person("s4-roman-burner", "walk_coal", 3, floor(180, 1052), 0, RED, 2.0)
     lantern(V((wall(560, 300, 60).x, 60, ZB0 + 1)), 30000)
     daylight()
@@ -981,7 +981,7 @@ def beach_room():
             rock("velvet_", (x, y - 1.4, 53), (2.8, 1, 2.8), 1, .1, vary=0)
     person_("s4-roman-burner", "letter", HOLD, floor(500, 1048), 175, RED, 2.05)
     g = floor(500, 1048)
-    box("paper_", (g.x - 26, g.y - 14, Z0 + 27), (15, 1, 0), (0, 1, 0), (0, 0, 17), .2, 0, vary=0)
+    box("paper_", (g.x - 20, g.y - 13, Z0 + 47), (15, 1, 0), (0, 1, 0), (0, 0, 17), .2, 0, vary=0)
     placed("boat", __import__("crowd").rowing_boat, floor(1600, 1010) + UP * 4, 172, 1.9)
     for px, py in ((820, 1050), (1010, 1036), (1250, 1056), (1380, 1030)):
         p = floor(px, py)

@@ -107,8 +107,9 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
                         continue;
                     }
                     kids.push((i.id, board(i, l, room.finger)));
-                    if let (Some(pic), Some(_)) = (i.pic, l.place(i.id).and_then(|p| p.shows)) {
-                        kids.push((i.id.at(1), full(pic)));
+                    if l.place(i.id).is_some_and(|p| p.shows.is_some()) {
+                        // a painting until there is something better
+                        kids.push((i.id.at(1), full(i.pic.unwrap_or(id("village.painting")))));
                     }
                 }
             }

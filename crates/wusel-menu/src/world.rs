@@ -206,6 +206,8 @@ pub struct Save {
     pub broken: Option<String>,
     /// There is a picture of it.
     pub picture: bool,
+    /// Campaign and mission, if it is one.
+    pub mission: Option<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

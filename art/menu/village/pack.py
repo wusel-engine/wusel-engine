@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|lamps|flames|party|guests|walker|puff [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|lamps|painting|flames|party|guests|walker|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
 import json
 import os
@@ -224,6 +224,26 @@ def start(src, out, name, scale, crops, quality, wide=0, gain=0, fire=None):
 AROUND = {"tall": (320, 0, 1920, 1200), "wide": (0, 0, 2560, 1080)}
 
 
+def painting(src, to, percent, x0, y0, x1, y1, w=560):
+    """A piece of the village as somebody painted it who stood before it: brush strokes, warm colours, canvas."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    k, h = percent / 100, round(w * (y1 - y0) / (x1 - x0))
+    im = Image.open(src).convert("RGB").crop([round(v * k) for v in (x0 + 320, y0, x1 + 320, y1)]).resize((w, h), Image.LANCZOS)
+    a, r = np.asarray(im, np.float32) / 255, 4
+    p = np.pad(a, ((r, r), (r, r), (0, 0)), "edge")
+    s = sliding_window_view(p, (r + 1, r + 1), axis=(0, 1))      # every point takes the calmest of the four squares around it
+    mean, var = s.mean((-1, -2)), s.var((-1, -2)).sum(-1)
+    ways = [(0, 0), (0, r), (r, 0), (r, r)]
+    best = np.argmin([var[y:y + h, x:x + w] for y, x in ways], 0)
+    a = np.choose(best[..., None], [mean[y:y + h, x:x + w] for y, x in ways])
+    a = a ** .86 * (1.06, 1.0, .86)
+    y, x = np.mgrid[:h, :w]
+    a *= (1 + .035 * np.sin(x * 2.1) * np.sin(y * 2.1))[..., None]      # the threads of the canvas
+    a *= (1.04 - .30 * (np.abs(x / w - .5) ** 3 + np.abs(y / h - .5) ** 3) * 4)[..., None]
+    Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).save(to, quality=82, method=6)
+    print(f"painting {w}x{h} {os.path.getsize(to) // 1000} kB")
+
+
 def main():
     src, out, kind, *names = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
@@ -238,6 +258,8 @@ def main():
     if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY [WIDTH]], a * in NAME: every shape
         name, percent, *q = names
         return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, int(q[0]) if q else QUALITY["start"], int(q[1]) if len(q) > 1 else 0)
+    if kind == "painting":                                 # for the easel: pack.py DAY.png OUT painting PERCENT X0 Y0 X1 Y1
+        return painting(src, os.path.join(out, "painting.webp"), *map(int, names))
     if kind == "flames":                                   # pack.py ASSETS/fire.webp ASSETS flames
         return flames(src, os.path.join(out, "flames.webp"))
     if kind == "lamps":                                    # for scene.py … lamps: pack.py RENDER.png OUT lamps NAME PERCENT [DAY.png PERCENT X Y, where a fire burns]

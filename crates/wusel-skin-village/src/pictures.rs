@@ -26,7 +26,7 @@ pub static LARGE: &[File] = files![
     "start-lamps-tall" "start-lamps-wide" "start-lamps-phone"
     "harbour" "harbour.tiny" "harbour-lamps" "hall" "hall.tiny" "hall-lamps" "armoury" "armoury.tiny" "armoury-lamps" "inn" "inn.tiny" "inn-lamps" "store" "store.tiny" "store-lamps"
     "tower" "tower.tiny" "tower-lamps" "terrace" "terrace.tiny" "terrace-lamps" "stall" "stall.tiny" "stall-lamps" "lab" "lab.tiny" "lab-lamps" "toolmaker" "toolmaker.tiny" "toolmaker-lamps"
-    "treasury" "treasury.tiny" "treasury-lamps" "garden" "garden.tiny" "garden-lamps" "beach" "beach.tiny" "beach-lamps" "gate" "gate.tiny" "gate-lamps" "road" "road.tiny" "road-lamps" "fire" "flames"
+    "treasury" "treasury.tiny" "treasury-lamps" "garden" "garden.tiny" "garden-lamps" "beach" "beach.tiny" "beach-lamps" "gate" "gate.tiny" "gate-lamps" "road" "road.tiny" "road-lamps" "fire" "flames" "painting"
     "stool"
     "back0" "back1" "back2" "back3" "back4" "back5" "back6" "back7" "back8" "back9" "back10" "back11" "back12" "back13"
     "back14" "back15" "back16" "back17" "back18" "back19"
