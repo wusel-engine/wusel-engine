@@ -137,6 +137,15 @@ pub fn pointer(folder: &Path) -> Result<(Image, (i32, i32)), String> {
     Ok((image(hand, &colours), (hand.origin_x.into(), hand.origin_y.into())))
 }
 
+/// The English and the French picture have no name on them.
+fn is_named(there: &Image) -> bool {
+    there.rgba.chunks_exact(4).any(|c| c[0] > 180 && c[2] < 90)
+}
+
+pub fn has_name(folder: &Path, language: &str) -> bool {
+    first_page(folder, language).is_ok_and(|l| is_named(&art::crop(&image(&l.picture, &l.palette), NAME)))
+}
+
 /// All pieces, from the files of the game.
 pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, String> {
     let say = |e: wusel_formats_s2::Error| e.to_string();
@@ -151,14 +160,11 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
     let first = image(&first.picture, &first.palette);
     let name = art::crop(&first, NAME);
     let mut sea = first;
-    // (the English and the French picture have none)
-    if name.rgba.chunks_exact(4).any(|c| c[0] > 180 && c[2] < 90) {
+    if is_named(&name) {
         // the sky goes on where the name was, as a mirror shows it
         let sky = art::mirrored(&art::crop(&sea, Cut(NAME.2 as i32 - 6, 0, NAME.2, NAME.3)));
         art::lay(&mut sea, &sky, Cut(0, 0, NAME.2, NAME.3), (-6, 0), Fade { bottom: 14, ..Fade::NONE });
         p.add("ii.name", art::faded(name, Fade { right: 12, bottom: 12, ..Fade::NONE }));
-    } else {
-        p.add("ii.name", art::empty(1, 1));
     }
     // its outermost column is a dark line
     let second = art::crop(&sea, Cut(2, 0, 1, H));
@@ -274,12 +280,13 @@ fn behind(b: &mut Ground, name: &str) {
     b.piece(&format!("ii.{name}"), x, y, pw, ph);
 }
 
-pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
+/// `named`: the name of the game is on its first picture ([`has_name`]).
+pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<Node> {
     if !board::has_a_ground(page) {
         return None;
     }
     if &*page.kind == "start" {
-        return Some(start(page, room));
+        return Some(start(page, room, named));
     }
     let mut b = Ground::of((450.0, H as f32), room, (4.0, 4.0));
     behind(&mut b, place(&page.kind));
@@ -330,7 +337,7 @@ fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
 }
 
 /// The ship at the right edge with the sea before it, the name above, the entries below it.
-fn start(page: &Page, room: &Room) -> Node {
+fn start(page: &Page, room: &Room, named: bool) -> Node {
     let mut b = Ground::of((450.0, H as f32), room, (0.0, 0.0));
     let (z, w, h) = (b.z, b.w, b.h);
     let s = Start::of(page);
@@ -343,7 +350,9 @@ fn start(page: &Page, room: &Room) -> Node {
     }
     b.piece("ii.ship", x, y, sw, sh);
     let first = if b.low { 0.8 } else { 1.0 };
-    b.piece("ii.name", 0.0, 0.0, NAME.2 as f32 * first, NAME.3 as f32 * first);
+    if named {
+        b.piece("ii.name", 0.0, 0.0, NAME.2 as f32 * first, NAME.3 as f32 * first);
+    }
 
     let high = (22.0 * z).max(room.finger).max(46.0);
     let gap = (7.0 * z).clamp(5.0, 16.0);
@@ -353,7 +362,7 @@ fn start(page: &Page, room: &Room) -> Node {
     let dress = |_: &Item, n: Node| n.plate(Plate::Main);
     // below the name of the game, or beside it where that is too low for all
     let under = (b.y + (NAME.3 as f32 - 6.0) * first * z).max(8.0);
-    let beside = ((b.x + NAME.2 as f32 * first * z).max(edge), if b.low { 8.0 } else { 16.0 * z });
+    let beside = (if named { (b.x + NAME.2 as f32 * first * z).max(edge) } else { edge }, if b.low { 8.0 } else { 16.0 * z });
     let ask = |at: (f32, f32)| s.entries(page.id.at(1), (broad, high), (gap, 9.0 * z), ((room.w - at.0 - edge).max(broad), bottom - at.1), dress);
     let mut at = (edge, under);
     let mut all = ask(at);

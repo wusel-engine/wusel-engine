@@ -351,9 +351,9 @@ fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
     let most = right - (b.x + SIDE * z).max(0.0);
     let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
     let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (most, to - from), dress);
-    // the heroes are there if nothing would lie over them
+    // the heroes are there if nothing would lie over them (a little does in the game, too)
     let free = (right - wide - b.x) / z;
-    if free > 560.0 {
+    if free > 520.0 {
         stand(&mut b, "iv.heroes");
     }
     let logo = if b.low { 0.9 } else { 1.0 };
@@ -371,7 +371,7 @@ fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
         below.push(board::acts(i, press(i.id, label(&i.name).lines(1)).look("version")).own(Align::Start));
     }
     if !below.is_empty() {
-        let h = if s.party.is_some() { 170.0 } else { 0.0 } + if s.news.is_some() { high } else { 0.0 };
+        let h = if s.party.is_some() { 170.0 } else { 0.0 } + if s.news.is_some() { high.max(64.0) } else { 0.0 };
         b.stage.put(column(below).gap(8.0).align(Align::Start, Align::End), (b.x + SIDE * z).max(0.0), to - h, room_there, h);
     }
     b.stage.done()

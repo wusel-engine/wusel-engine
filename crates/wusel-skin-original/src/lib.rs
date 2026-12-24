@@ -51,6 +51,8 @@ pub struct Original {
     folder: PathBuf,
     language: String,
     theme: Theme,
+    /// See [`ii::arrange`].
+    named: bool,
 }
 
 impl Original {
@@ -80,7 +82,8 @@ impl Original {
                 log::error!("the theme of {game:?}, {e}");
             }
         }
-        Original { game, folder: folder.into(), language: language.into(), theme }
+        let named = game == GameId::S2 && ii::has_name(folder, language);
+        Original { game, folder: folder.into(), language: language.into(), theme, named }
     }
 }
 
@@ -148,7 +151,7 @@ impl Skin for Original {
         match self.game {
             GameId::S4 => iv::arrange(page, room, &self.theme),
             GameId::S3 => iii::arrange(page, room, &self.theme),
-            GameId::S2 => ii::arrange(page, room, &self.theme),
+            GameId::S2 => ii::arrange(page, room, &self.theme, self.named),
             GameId::S1 => i::arrange(page, room, &self.theme),
             _ => None,
         }

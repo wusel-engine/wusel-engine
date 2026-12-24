@@ -256,7 +256,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         return None;
     }
     if &*page.kind == "start" {
-        return Some(start(page, room));
+        return Some(start(page, room, theme));
     }
     // the buttons below: as high as in the game, or as a finger needs
     let bar = (36.0 * room.screen.h / 600.0).clamp(50.0, 68.0).max(room.finger);
@@ -319,7 +319,7 @@ fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
 
 /// The colour of the edition with a border of keys at both sides, the entries on the left, the
 /// helmets on the right.
-fn start(page: &Page, room: &Room) -> Node {
+fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let mut b = Ground::new(room, (0.0, 0.0));
     let (z, w, h) = (b.z, b.w, b.h);
     let s = Start::of(page);
@@ -346,13 +346,21 @@ fn start(page: &Page, room: &Room) -> Node {
     }
     b.piece("iii.first-left", 0.0, 0.0, 30.0, h);
     b.piece("iii.first-right", w - 30.0, 0.0, 30.0, h);
-    b.stage.put(list, left, from.max((room.h - needed) / 2.0), wide, needed);
-
-    // where the game writes its version: what is new; and above it who else is here
+    // below them what is new, if there is room; else in the corner where the game writes its version
+    let line = high.max(64.0);
+    let news = if s.news.is_some() { line + gap } else { 0.0 };
+    let below = needed + news <= to - from;
+    let top = from.max((room.h - needed - if below { news } else { 0.0 }) / 2.0);
+    b.stage.put(list, left, top, wide, needed);
     if let Some(i) = s.news {
         let n = board::acts(i, press(i.id, label(&i.name).lines(1)).look("version"));
-        let width = (board::wide(&i.name, Role::Label, &Theme::default()) + 60.0).min(room.w * 0.4);
-        b.stage.put(n, (b.x + (w - 60.0) * z).min(room.w) - width, room.h - high - 6.0, width, high);
+        let width = (board::wide(&i.name, Role::Label, theme) + 60.0).clamp(broad, room.w * 0.45);
+        if below {
+            b.stage.put(column(vec![n]).align(Align::Center, Align::Center), left + (broad - width) / 2.0, top + needed + gap, width, line);
+        } else {
+            let n = column(vec![n]).align(Align::Center, Align::Center).plate(Plate::Bubble);
+            b.stage.put(n, (b.x + (w - 40.0) * z).min(room.w) - width, room.h - line - 6.0, width, line);
+        }
     }
     if let Some(p) = s.party {
         let width = (room.w * 0.36).clamp(280.0, 560.0);

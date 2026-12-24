@@ -174,13 +174,16 @@ impl<'a> Start<'a> {
     /// takes. `gap`: between them, and more of it between groups ([`starts_a_group`]). The answer: how large
     /// all of that is.
     pub fn entries(&self, id: Id, (broad, high): (f32, f32), gap: (f32, f32), room: (f32, f32), dress: impl Fn(&Item, Node) -> Node) -> (Node, f32, f32) {
+        // (on the screen each of them becomes a whole number of pixels)
+        let (high, gap) = (high.ceil(), (gap.0.ceil(), gap.1.ceil()));
+        let each = high + gap.0 + 1.0;
         let tall = |all: &[&Item], group: f32| {
             let groups = all.iter().skip(1).filter(|i| starts_a_group(i)).count();
-            (high + gap.0) * all.len() as f32 - gap.0 + groups as f32 * group
+            each * all.len() as f32 - gap.0 + groups as f32 * group
         };
         // the gaps between groups are the first that go
         let group = if tall(&self.all, gap.1) <= room.1 { gap.1 } else { 0.0 };
-        let fit = (((room.1 + gap.0) / (high + gap.0)).floor() as usize).max(1);
+        let fit = (((room.1 + gap.0) / each).floor() as usize).max(1);
         let columns = if group > 0.0 { 1 } else { self.all.len().div_ceil(fit).max(1) };
         let columns = columns.min(((room.0 + gap.0) / (broad + gap.0)).floor().max(1.0) as usize);
         let rows = self.all.len().div_ceil(columns).max(1);
@@ -198,7 +201,7 @@ impl<'a> Start<'a> {
             lines.push(column(kids).gap(gap.0).wide());
         }
         let w = (broad + gap.0) * columns as f32 - gap.0;
-        let h = if columns == 1 { tall(&self.all, group) } else { (high + gap.0) * rows as f32 - gap.0 };
+        let h = if columns == 1 { tall(&self.all, group) } else { each * rows as f32 - gap.0 };
         let list = row(lines).gap(gap.0).align(Align::Start, Align::Start);
         (if h > room.1 + 0.5 { scroll(id, list) } else { list }, w, h.min(room.1))
     }
