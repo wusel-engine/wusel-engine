@@ -855,12 +855,6 @@ impl Viewer {
         self.left = Some((why, 8000.0));
     }
 
-    /// The replay itself, for others.
-    pub(crate) fn film(&self) -> Option<(Arc<Film>, Shelf)> {
-        let Way::Film { screen, .. } = &self.way else { return None };
-        Some((screen.film().clone(), screen.shelf().clone()))
-    }
-
     /// The match as it is shown.
     pub fn game(&self) -> &Match {
         match &self.way {
