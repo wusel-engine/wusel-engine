@@ -8,7 +8,11 @@ mod common;
 use common::*;
 use std::time::Instant;
 use wusel_input::device::PadButton;
+use wusel_formats_s2::content::Nation;
+use wusel_formats_s3::contents::People;
 use wusel_input::key::Key;
+use wusel_looks::equals::Tribe;
+use wusel_looks::guise::Guise;
 use wusel_play_s2::options::Options;
 use wusel_play_s2::{Out, Style};
 use wusel_s2::State;
@@ -47,12 +51,15 @@ fn options() -> Options {
     options
 }
 
-/// Everything from Settlers IV.
-fn all_four() -> Options {
-    use Style::*;
+/// Everything from another game.
+fn all_from(style: Style) -> Options {
     let mut options = options();
-    options.styles = [SettlersFour, SettlersFour, SettlersFour, SettlersFour, SettlersFour, SettlersTwo];
+    options.styles = [style, style, style, style, style, Style::Original];
     options
+}
+
+fn all_four() -> Options {
+    all_from(Style::SettlersFour)
 }
 
 /// How much of the picture is another one, in percent.
@@ -61,7 +68,7 @@ fn change(a: &[u8], b: &[u8]) -> usize {
 }
 
 #[test]
-fn to_settlers_four_and_back() {
+fn to_other_games_and_back() {
     let Some(mut desk) = desk(options()) else { return };
     // Windows are open, and a road is being built.
     let state = desk.state.clone();
@@ -75,31 +82,75 @@ fn to_settlers_four_and_back() {
         format!("{:?} {:?} {:?}", place.eye, place.ui.windows(), desk.table.place(1).eye)
     };
     let (before, there) = (desk.draw("looks-before"), known(&desk));
-    let state = desk.state.clone();
-    let mut last = Vec::new();
+    let mut games = vec![("looks-four", all_four())];
+    if folder3().is_some() {
+        games.push(("looks-three", all_from(Style::SettlersThree)));
+    }
+    let mut last: Vec<Vec<u8>> = Vec::new();
     for round in 0..3 {
+        for (n, (name, options)) in games.iter().enumerate() {
+            let begun = Instant::now();
+            desk.table.set_options(&desk.gpu, options.clone());
+            let asked = begun.elapsed();
+            desk.table.finish_looks(&desk.gpu);
+            let opened = begun.elapsed();
+            let (first, second) = (desk.milliseconds(), desk.milliseconds());
+            eprintln!("{name}, time {}: {asked:.1?} to ask, all there after {opened:.1?}, picture {first:.1} ms, the next {second:.1} ms", round + 1);
+            let other = desk.draw(name);
+            assert!(change(&before, &other) > 50, "{name}: only {} % is different", change(&before, &other));
+            assert!(last.iter().take(n).all(|l| change(l, &other) > 50), "{name}: like the one before");
+            match last.get(n) {
+                Some(last) => assert!(*last == other, "{name}: the second time it looks different"),
+                None => last.push(other),
+            }
+            assert!(known(&desk) == there, "a view or a window is not where it was");
+        }
         let begun = Instant::now();
-        desk.table.set_options(&desk.gpu, &state, all_four());
-        let asked = begun.elapsed();
-        desk.table.finish_looks(&desk.gpu);
-        let opened = begun.elapsed();
-        let (first, second) = (desk.milliseconds(), desk.milliseconds());
-        eprintln!("to Settlers IV, time {}: {asked:.1?} to ask, all there after {opened:.1?}, picture {first:.1} ms, the next {second:.1} ms", round + 1);
-        let four = desk.draw("looks-four");
-        assert!(change(&before, &four) > 50, "only {} % is different", change(&before, &four));
-        assert!(last.is_empty() || last == four, "the second time it looks different");
-        last = four;
-        assert!(known(&desk) == there, "a view or a window is not where it was");
-        let begun = Instant::now();
-        desk.table.set_options(&desk.gpu, &state, options());
+        desk.table.set_options(&desk.gpu, options());
         let asked = begun.elapsed();
         desk.table.finish_looks(&desk.gpu);
         eprintln!("and back: {asked:.1?} to ask, picture {:.1} ms", desk.milliseconds());
         assert!(desk.draw("looks-back") == before, "the way back leads elsewhere");
     }
     // The match goes on, and the old pictures are to be seen until the others are there.
-    desk.table.set_options(&desk.gpu, &state, all_four());
+    desk.table.set_options(&desk.gpu, all_four());
     desk.wait(0.5);
+}
+
+/// Each people can look like another one, of any game, among the pictures of any other.
+#[test]
+fn peoples() {
+    let Some(mut desk) = desk(options()) else { return };
+    if folder3().is_none() {
+        return;
+    }
+    let mut show = |options: Options, name: &str| {
+        desk.table.set_options(&desk.gpu, options);
+        desk.table.finish_looks(&desk.gpu);
+        desk.draw(name)
+    };
+    let choices = [
+        Guise::Four(Tribe::Dark),
+        Guise::Four(Tribe::Trojan),
+        Guise::Three(People::Amazon),
+        Guise::Three(People::Egyptian),
+        Guise::Two(Nation::Japanese),
+    ];
+    for style in [Style::Original, Style::SettlersFour, Style::SettlersThree] {
+        let before = show(all_from(style), "peoples-before");
+        let mut seen = vec![before.clone()];
+        for guise in choices {
+            let mut options = all_from(style);
+            options.guises = [Some(guise); 4];
+            let now = show(options, &format!("peoples-{style:?}-{guise:?}").replace(['(', ')'], "-"));
+            for other in &seen {
+                let part = change(other, &now);
+                assert!((1..60).contains(&part), "{style:?}, {guise:?}: {part} % is different");
+            }
+            seen.push(now);
+        }
+        assert!(show(all_from(style), "peoples-again") == before);
+    }
 }
 
 /// Only what belongs to it changes; a mixture is possible.
@@ -109,13 +160,12 @@ fn a_mixture() {
     let before = desk.draw("looks-one");
     let mut mixed = options();
     mixed.styles[0] = Style::SettlersFour;
-    let state = desk.state.clone();
-    desk.table.set_options(&desk.gpu, &state, mixed);
+    desk.table.set_options(&desk.gpu, mixed);
     desk.table.finish_looks(&desk.gpu);
     let houses = desk.draw("looks-houses");
     let part = change(&before, &houses);
     assert!((1..40).contains(&part), "{part} % for the houses alone");
-    desk.table.set_options(&desk.gpu, &state, options());
+    desk.table.set_options(&desk.gpu, options());
     desk.table.finish_looks(&desk.gpu);
     assert!(desk.draw("looks-one") == before);
 }
@@ -127,9 +177,12 @@ fn nothing_stands_still() {
     let Some(mut desk) = desk(options()) else { return };
     let quiet = (0..20).map(|_| desk.milliseconds()).fold(0.0, f32::max);
     let before = desk.draw("smooth-before");
-    let state = desk.state.clone();
-    for (way, options) in [("there", all_four()), ("back", options()), ("there again", all_four())] {
-        desk.table.set_options(&desk.gpu, &state, options);
+    let mut ways = vec![("there", all_four()), ("back", options()), ("there again", all_four())];
+    if folder3().is_some() {
+        ways.push(("on to the third", all_from(Style::SettlersThree)));
+    }
+    for (way, options) in ways {
+        desk.table.set_options(&desk.gpu, options);
         let begun = Instant::now();
         let mut longest = (0.0, 0);
         let mut pictures = 0;
@@ -170,7 +223,7 @@ fn a_key_and_a_button() {
 
     let mut without = options();
     without.ui.look_switch = false;
-    desk.table.set_options(&desk.gpu, &state, without);
+    desk.table.set_options(&desk.gpu, without);
     desk.wait(0.1);
     assert!(desk.find_control(0, button).is_none());
     desk.key(Key::F7);
@@ -189,7 +242,7 @@ fn the_settings() {
         options
     };
     let state = desk.state.clone();
-    desk.table.set_options(&desk.gpu, &state, with(true, false));
+    desk.table.set_options(&desk.gpu, with(true, false));
     desk.table.open(&state, 0, Window::MainMenu);
     desk.wait(0.5);
     let at = desk.at_control(0, button);
@@ -213,7 +266,7 @@ fn the_settings() {
     (0..4).for_each(|_| desk.press(1, PadButton::East));
     desk.unplug(1);
 
-    desk.table.set_options(&desk.gpu, &state, with(false, true));
+    desk.table.set_options(&desk.gpu, with(false, true));
     desk.wait(0.1);
     assert!(desk.find_control(0, button).is_none(), "the mouse has no button of its own");
     desk.tap((800.0, 650.0));
@@ -223,7 +276,7 @@ fn the_settings() {
     desk.tap(at);
     assert_eq!(asked(&mut desk), 1);
 
-    desk.table.set_options(&desk.gpu, &state, with(false, false));
+    desk.table.set_options(&desk.gpu, with(false, false));
     desk.wait(0.1);
     assert!(desk.find_control(0, button).is_none());
 }
@@ -232,9 +285,8 @@ fn the_settings() {
 #[test]
 fn everything_else() {
     let Some(mut desk) = desk(options()) else { return };
-    let state = desk.state.clone();
     desk.table.place_mut(0).eye.zoom = 0.4;
-    desk.table.set_options(&desk.gpu, &state, Options::vanilla());
+    desk.table.set_options(&desk.gpu, Options::vanilla());
     desk.table.finish_looks(&desk.gpu);
     desk.wait(0.1);
     assert_eq!(desk.table.place(0).eye.zoom, 1.0, "the original knows two sizes");
@@ -242,7 +294,7 @@ fn everything_else() {
     let fresh = Desk::with(gpu().unwrap(), folders().remove(0), None, desk.state.clone(), &[Some(0), None], Options::vanilla(), desk.size);
     let (own, new) = (desk.table.shared(), fresh.table.shared());
     assert!(own.options == new.options);
-    desk.table.set_options(&desk.gpu, &state, options());
+    desk.table.set_options(&desk.gpu, options());
     desk.table.finish_looks(&desk.gpu);
     assert!(desk.draw("looks-again") != vanilla);
 }

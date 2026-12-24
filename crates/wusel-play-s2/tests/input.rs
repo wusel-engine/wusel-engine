@@ -387,7 +387,7 @@ fn settings_in_the_first_game() {
         let mut options = Options::recommended();
         (options.ui.settings, options.ui.touch_settings) = (all, touch);
         let state = desk.state.clone();
-        desk.table.set_options(&desk.gpu, &state, options);
+        desk.table.set_options(&desk.gpu, options);
         if finger {
             desk.finger(1, TouchPhase::Down, (5.0, 5.0));
             desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));

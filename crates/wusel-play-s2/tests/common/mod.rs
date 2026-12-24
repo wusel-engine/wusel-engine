@@ -45,6 +45,12 @@ pub fn folder4() -> Option<PathBuf> {
     found
 }
 
+/// The folder with the files of Settlers III.
+pub fn folder3() -> Option<PathBuf> {
+    let list = std::env::var_os("WUSEL_DATA_S3").unwrap_or_default();
+    std::env::split_paths(&list).find(|p| p.is_dir())
+}
+
 /// A graphics card, or a program that acts as one.
 pub fn gpu() -> Option<Gpu> {
     Gpu::new(None, Gpu::instance(None)).inspect_err(|e| eprintln!("skipped: no graphics: {e:#}")).ok()
@@ -131,7 +137,7 @@ impl Desk {
 
     /// A match of the first game, with nothing of the others.
     pub fn first(gpu: Gpu, s1: PathBuf, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
-        let files = Files { s2: PathBuf::new(), s4: None, s1: Some(s1) };
+        let files = Files { s2: PathBuf::new(), s3: None, s4: None, s1: Some(s1) };
         Self::of_files(gpu, files, state, seats, options, size)
     }
 
@@ -145,7 +151,7 @@ impl Desk {
         options: Options,
         size: (u32, u32),
     ) -> Self {
-        Self::of_files(gpu, Files { s2, s4, s1: None }, state, seats, options, size)
+        Self::of_files(gpu, Files { s2, s3: folder3(), s4, s1: None }, state, seats, options, size)
     }
 
     fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {

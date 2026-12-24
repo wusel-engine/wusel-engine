@@ -11,6 +11,7 @@ use crate::mission::{Book, Texts};
 use crate::options::Options;
 use crate::orders::Wishes;
 use crate::terrain::Terrain;
+use crate::wardrobe::Wardrobe;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -88,12 +89,9 @@ pub struct Shared {
     /// The letters of somebody who watches.
     pub nobody: Letters,
     pub viewers: Vec<Viewer>,
-    /// The looks in the order Settlers II, Settlers IV.
-    looks: Vec<Arc<dyn Look>>,
-    /// In the order in which they are asked now.
+    pub(crate) wardrobe: Wardrobe,
+    /// The looks in the order in which they are asked now.
     worn: Looks,
-    /// On the land of Settlers I.
-    steep: bool,
     colors: Vec<Player>,
     terrain: Terrain,
     format: wgpu::TextureFormat,
@@ -116,7 +114,7 @@ pub struct Shared {
 
 pub struct Setup {
     pub who: Vec<Who>,
-    pub looks: Vec<Arc<dyn Look>>,
+    pub wardrobe: Wardrobe,
     pub colors: Vec<Player>,
     pub terrain: Terrain,
     pub format: wgpu::TextureFormat,
@@ -129,17 +127,16 @@ pub struct Setup {
 
 impl Shared {
     pub fn new(state: &State, parts: Setup) -> Self {
-        let Setup { who, looks, colors, terrain, format, options, keys, look, texts, among } = parts;
+        let Setup { who, wardrobe, colors, terrain, format, options, keys, look, texts, among } = parts;
         let mut book = Book::new(texts, options.language);
         book.read(state);
-        let mut shared = Self {
+        Self {
             who,
             desks: state.players.iter().map(|_| Desk::default()).collect(),
             nobody: Letters::default(),
             viewers: Vec::new(),
-            looks,
-            worn: Looks::new(Vec::new()),
-            steep: state.world.land.steep(),
+            worn: wardrobe.looks(&options),
+            wardrobe,
             colors,
             terrain,
             format,
@@ -154,22 +151,7 @@ impl Shared {
             among,
             clock: 0.0,
             buttons: RefCell::default(),
-        };
-        shared.worn = shared.wanted();
-        shared
-    }
-
-    /// Which looks the options say.
-    fn wanted(&self) -> Looks {
-        let mut looks = Looks::new(Vec::new());
-        for look in &self.looks {
-            looks.share(look.clone());
         }
-        // (on the land of Settlers I its own look comes first)
-        for (group, style) in Group::ALL.into_iter().zip(self.options.styles).filter(|_| !self.steep) {
-            looks.prefer(group, style as usize);
-        }
-        looks
     }
 
     /// The eyes of a player, or of nobody, made when needed. Players' own ones
@@ -198,14 +180,9 @@ impl Shared {
         self.terrain.landscape
     }
 
-    /// One more look for everybody, asked last.
-    pub fn add_look(&mut self, look: Arc<dyn Look>) {
-        self.looks.push(look);
-    }
-
     /// The pictures that the options say, in all views that there are.
     pub fn dress(&mut self, gpu: &Gpu) -> anyhow::Result<()> {
-        self.worn = self.wanted();
+        self.worn = self.wardrobe.looks(&self.options);
         for viewer in &mut self.viewers {
             viewer.view.change_looks(gpu, self.worn.clone())?;
             viewer.minis.forget();
@@ -215,7 +192,7 @@ impl Shared {
 
     /// All views make ready what the options say, for [`Self::dress`]. False: it is shown already.
     pub fn rehearse(&mut self, gpu: &Gpu) -> bool {
-        let next = self.wanted();
+        let next = self.wardrobe.looks(&self.options);
         let other = !next.is_like(&self.worn);
         for viewer in &mut self.viewers {
             match other {
