@@ -103,6 +103,11 @@ impl Menu {
                     self.out(Out::Intro(g));
                 }
             }
+            "manual" => {
+                if let Some(g) = self.world.only {
+                    self.out(Out::Manual(g));
+                }
+            }
             "guests" => {
                 let on = self.world.has_guests();
                 self.set_option(ui, "guests", (!on).into());
@@ -112,6 +117,8 @@ impl Menu {
             }
             "tutorial" => self.open_lessons(ui),
             "quit" => self.back(ui),
+            "campaigns" => self.open_campaigns(ui),
+            _ if name.starts_with("pack:") => self.open_pack(ui, name["pack:".len()..].parse().unwrap_or(0)),
             _ if name.starts_with("campaign:") => self.open_campaign(ui, &name["campaign:".len()..]),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),
             _ => _ = self.follow(ui, e, name),

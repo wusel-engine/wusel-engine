@@ -97,7 +97,8 @@ pub fn games() -> Vec<GameFiles> {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
-        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem, intro }
+        let manual = folder.as_deref().is_some_and(crate::outside::has_manual);
+        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem, intro, manual }
     };
     TAGS.map(of).into()
 }

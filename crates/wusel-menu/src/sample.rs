@@ -38,6 +38,8 @@ const TEXTS: [(&str, &str, &str); 63] = [
     ("opt-shadows-desc", "Softer shadows under buildings and people.", "Weichere Schatten unter Gebäuden und Menschen."),
     ("opt-zoom", "Largest zoom", "Größter Zoom"),
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
+    ("opt-menus-tidy", "Tidy original menus", "Aufgeräumte Originalmenüs"),
+    ("opt-menus-tidy-desc", "All campaigns behind one button and all maps in one list.", "Alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
     ("opt-guests", "Guests from the other games", "Gäste aus den anderen Spielen"),
     ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),
@@ -576,7 +578,7 @@ pub fn original(game: GameId) -> World {
     let mut w = World { only: Some(game), ..full() };
     let tag = tag(game);
     w.games.iter_mut().filter(|g| g.tag == tag && g.folder.is_none()).for_each(|g| g.folder = Some("/games/settlers".into()));
-    w.games.iter_mut().filter(|g| g.tag == tag).for_each(|g| g.intro = true);
+    w.games.iter_mut().filter(|g| g.tag == tag).for_each(|g| (g.intro, g.manual) = (true, true));
     let lessons = Campaign { kind: Kind::Tutorial, ..campaign(&format!("{tag}:tutorial"), game, "Tutorial", None, 6, false) };
     w.campaigns.insert(0, lessons);
     // (and somebody played it last)
@@ -584,6 +586,13 @@ pub fn original(game: GameId) -> World {
     if let Some(l) = &mut w.last {
         l.save = own;
     }
+    w
+}
+
+/// The same with every entry and every folder of maps where that game had them.
+pub fn untidy(game: GameId) -> World {
+    let mut w = original(game);
+    w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
     w
 }
 

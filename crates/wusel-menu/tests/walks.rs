@@ -1139,6 +1139,71 @@ fn the_menu_of_an_original_game() {
     assert_eq!(names(&d, "main").len(), 5);
 }
 
+/// Where nothing is to be tidied, the entries and the folders of maps are those that game had.
+#[test]
+fn an_original_menu_as_it_was() {
+    let mut d = desk(sample::untidy(GameId::S4));
+    let names = |d: &Desk, slot: &str| match d.menu.shown().part(slot) {
+        Some(Body::Items(i)) => i.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let pack = "The Trojans and the Elixir of Power";
+    let all = ["Tutorial", pack, "Single player", "Multiplayer", "Manual", "Options", "Load game", "Credits", "More", "Quit"];
+    assert_eq!(names(&d, "main"), all);
+    d.click("behind:single");
+    assert!(d.ui.is_open("behind") && names(&d, "single") == ["The Romans", "The Vikings", "The Dark Tribe", "Map"]);
+    d.click("campaign:s4:viking");
+    assert_eq!(d.menu.page(), "campaign");
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
+    // (it has one campaign only)
+    d.click("pack:0");
+    assert_eq!((d.menu.page(), &*d.menu.shown().title), ("campaign", &*format!("{pack}: Trojan campaign")));
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
+    d.click("manual");
+    assert_eq!(d.asked(|o| *o == Out::Manual(GameId::S4)), 1);
+
+    let tabs = |d: &Desk, slot: &str| match d.menu.shown().part(slot) {
+        Some(Body::Pick(p)) => (p.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), p.at),
+        _ => panic!("no {slot}"),
+    };
+    d.show("maps");
+    let folders = ["Single player", "Multiplayer", "Random map", "Own maps"];
+    assert_eq!(tabs(&d, "tabs"), (folders.map(String::from).to_vec(), 0));
+    let single = names(&d, "list");
+    d.say("folders", What::Choose(1));
+    let several = names(&d, "list");
+    assert!(!single.is_empty() && !several.is_empty() && !several.iter().any(|n| single.contains(n)));
+    d.say("folders", What::Choose(2));
+    assert_eq!(d.menu.page(), "generator");
+    assert_eq!(tabs(&d, "folders").1, 2);
+    d.say("folders", What::Choose(3));
+    assert_eq!((d.menu.page(), tabs(&d, "tabs").1), ("maps", 3));
+    let own = names(&d, "list");
+
+    // the same maps in one list, and what they are for is a small choice
+    let mut d = desk(sample::original(GameId::S4));
+    d.show("maps");
+    assert_eq!(tabs(&d, "tabs"), (vec!["Maps".to_string(), "Random map".into()], 0));
+    assert_eq!(tabs(&d, "kind").0, ["All", "Single player", "Multiplayer", "Own maps"]);
+    assert_eq!(names(&d, "list").len(), single.len() + several.len() + own.len());
+    d.say("map-kind", What::Choose(3));
+    assert_eq!(names(&d, "list"), own);
+    d.say("folders", What::Choose(1));
+    d.say("folders", What::Choose(0));
+    assert_eq!((d.menu.page(), names(&d, "list")), ("maps", own));
+
+    // Settlers II has an entry for each campaign, or one for all
+    let start = |world: World| {
+        let d = desk(world);
+        names(&d, "main")
+    };
+    let (old, new) = (start(sample::untidy(GameId::S2)), start(sample::original(GameId::S2)));
+    assert!(old[..2] == ["Roman campaign", "World campaign"] && !old.contains(&"Campaigns".into()), "{old:?}");
+    assert!(new.contains(&"Campaigns".into()) && !new.contains(&"World campaign".into()), "{new:?}");
+}
+
 /// The menu of one game can have the others as guests, and send them home again.
 #[test]
 fn guests_from_the_other_games() {
@@ -1430,7 +1495,8 @@ fn every_text_is_there() {
         }
         let of_iv: fn() -> World = || sample::original(GameId::S4);
         let of_ii: fn() -> World = || sample::original(GameId::S2);
-        for world in [sample::full, sample::empty, sample::room_world, of_iv, of_ii] {
+        let as_it_was: fn() -> World = || sample::untidy(GameId::S4);
+        for world in [sample::full, sample::empty, sample::room_world, of_iv, of_ii, as_it_was] {
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {
                 let mut d = Desk::new("night", language, screens()[2].1, world());
                 d.menu = Menu::new(world(), say.clone());

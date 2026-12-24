@@ -148,6 +148,8 @@ pub enum Out {
     Original(GameId),
     /// Show the film this game begins with ([`GameFiles::intro`](crate::world::GameFiles::intro)).
     Intro(GameId),
+    /// Open the manual that came with this game ([`GameFiles::manual`](crate::world::GameFiles::manual)).
+    Manual(GameId),
     /// Wait for a key or button and bind it to this control; put its id into
     /// `World::listening` meanwhile.
     Listen { id: String, pad: bool },

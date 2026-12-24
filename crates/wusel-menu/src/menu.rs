@@ -247,6 +247,11 @@ impl Menu {
         self.stack.first() == Some(&kind)
     }
 
+    /// `page` is open and was opened from the page `from`.
+    pub(crate) fn comes_from(&self, page: &str, from: &str) -> bool {
+        self.stack.windows(2).any(|s| s[0] == from && s[1] == page)
+    }
+
     /// What an event has to name to reach what lies on top: a sheet, or else the page.
     pub fn top(&self) -> Id {
         self.sheets.last().map_or_else(|| id(self.page()), |s| s.id)

@@ -215,6 +215,7 @@ impl Menu {
                         }
                         None => {
                             self.at.campaigns.game = i.tag.clone();
+                            self.at.pack = None;
                             self.open(ui, "campaigns");
                         }
                     },

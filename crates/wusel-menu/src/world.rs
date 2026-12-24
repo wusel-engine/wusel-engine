@@ -195,6 +195,8 @@ pub struct GameFiles {
     pub problem: Option<String>,
     /// The film it begins with is there and can be shown.
     pub intro: bool,
+    /// So is its manual.
+    pub manual: bool,
 }
 
 /// The land of the map that is open.

@@ -45,6 +45,8 @@ pub struct Pages {
     /// Machines whose people are not shown one by one.
     pub folded: std::collections::BTreeSet<u32>,
     pub campaigns: List,
+    /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
+    pub pack: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,

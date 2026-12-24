@@ -58,7 +58,7 @@ pub fn offered(o: &Opt) -> bool {
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
         // only the menu of one game leaves the others out
-        "guests" => value("menu") == 0,
+        "guests" | "menus_tidy" => value("menu") == 0,
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
         "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => !cfg!(target_os = "android"),

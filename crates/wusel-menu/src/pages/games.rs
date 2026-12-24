@@ -15,9 +15,75 @@ use wusel_ui::{
     ui::{Event, Ui, What},
 };
 
-/// The entries of a game's main menu: what they open, and the word on them. `each`: one for every
-/// campaign.
-fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
+/// The entries of a game's main menu: what they open, and the word on them.
+type Entries = &'static [(&'static str, &'static str)];
+
+/// As the games had them. `each`: one for every campaign; `packs`: one for every add-on and mission
+/// CD; `behind:single`: what one can play alone ([`alone`]).
+fn of_the_original(g: GameId) -> Entries {
+    match g {
+        GameId::S4 => &[
+            ("tutorial", "original-tutorial"),
+            ("packs", ""),
+            ("behind:single", "original-alone"),
+            ("online", "original-multi"),
+            ("manual", "manual"),
+            ("options", "options"),
+            ("saves", "original-load"),
+            ("credits", "original-credits"),
+        ],
+        GameId::S3 => &[
+            ("tutorial", "original-tutorial"),
+            ("campaigns", "campaigns"),
+            ("packs", ""),
+            ("free", "original-scenario"),
+            ("online", "original-multi"),
+            ("saves", "original-load"),
+            ("options", "options"),
+            ("credits", "original-credits"),
+        ],
+        GameId::S2 => &[
+            ("each", ""),
+            ("continue", "original-resume"),
+            ("saves", "original-load"),
+            ("free", "original-unlimited"),
+            ("online", "original-multi"),
+            ("options", "options"),
+            ("editor", "editor"),
+            ("credits", "original-credits"),
+        ],
+        GameId::Wl => &[
+            ("tutorial", "original-tutorial"),
+            ("behind:single", "original-alone"),
+            ("online", "original-multi"),
+            ("replays", "replays"),
+            ("editor", "editor"),
+            ("options", "options"),
+            ("credits", "original-credits"),
+        ],
+        GameId::S1 => &[
+            ("tutorial", "original-tutorial"),
+            ("campaigns", "campaigns"),
+            ("free", "original-free"),
+            ("online", "original-multi"),
+            ("saves", "original-load"),
+            ("options", "options"),
+            ("credits", "original-credits"),
+        ],
+    }
+}
+
+/// What is behind "Single player".
+fn alone(g: GameId) -> Entries {
+    match g {
+        GameId::S4 => &[("each", ""), ("free", "original-map")],
+        GameId::Wl => &[("continue", "continue"), ("free", "original-new"), ("campaigns", "campaigns"), ("saves", "original-load")],
+        _ => &[],
+    }
+}
+
+/// The same with one entry for all campaigns.
+fn tidied(g: GameId) -> Entries {
     match g {
         GameId::S4 => &[
             ("continue", "continue"),
@@ -40,16 +106,15 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("credits", "original-credits"),
         ],
         GameId::S2 => &[
-            ("each", ""),
             ("continue", "original-resume"),
-            ("saves", "original-load"),
+            ("campaigns", "campaigns"),
             ("free", "original-unlimited"),
+            ("saves", "original-load"),
             ("online", "original-multi"),
             ("options", "options"),
             ("editor", "editor"),
             ("credits", "original-credits"),
         ],
-        // (its single player and multiplayer open lists of these)
         GameId::Wl => &[
             ("continue", "continue"),
             ("tutorial", "original-tutorial"),
@@ -114,6 +179,7 @@ impl Menu {
         if !self.others() && !self.world.together() {
             self.world.setup = None;
             self.at.free.failed = None;
+            self.at.pack = None;
             self.forget_land();
         }
     }
@@ -135,6 +201,7 @@ impl Menu {
             self.guests_changed();
             // its lists begin where they begin, not at a row of the game before
             (self.at.campaigns, self.at.saves, self.at.replays, self.at.maps.list) = Default::default();
+            self.at.pack = None;
         }
         self.out(Out::Original(g));
         self.open(ui, "start");
@@ -145,37 +212,61 @@ impl Menu {
         self.world.campaigns.iter().find(|c| c.source == tag(g) && c.kind == Kind::Tutorial)
     }
 
-    /// The start page of the menu of one game.
-    pub(crate) fn start_of(&self, g: GameId) -> Page {
-        let (w, can) = (&self.world, &self.world.can);
-        let entry = |t: &str, word: &str| Item { rank: Rank::Normal, ..self.small(t, word, None) };
-        let has_editor = can.editor && g != GameId::S1;
-        let mut main = Vec::new();
-        for (what, word) in entries(g) {
-            match *what {
-                "each" => {
-                    let all = w.campaigns.iter().filter(|c| c.source == tag(g) && c.kind != Kind::Tutorial);
-                    main.extend(all.map(|c| named(entry(&format!("campaign:{}", c.id), "campaigns"), &self.cat(&c.title))));
-                    if w.has_guests() {
-                        main.push(entry("campaigns", "campaigns"));
-                    }
+    /// In the menu of an original game: all campaigns behind one button and all maps in one list. If
+    /// not, both are where that game had them.
+    pub(crate) fn tidy(&self) -> bool {
+        self.world.options.iter().find(|o| o.key == "menus_tidy").is_none_or(|o| o.value != 0)
+    }
+
+    /// The add-ons and mission CDs of a game that have campaigns here, in their order.
+    fn packs(&self, g: GameId) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for c in self.world.campaigns.iter().filter(|c| c.source == tag(g) && c.installed) {
+            if let Some(p) = &c.pack {
+                let name = self.cat(p);
+                if !all.contains(&name) {
+                    all.push(name);
                 }
-                "continue" => {
-                    let Some(last) = &w.last else { continue };
-                    let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
-                    // (the last game may have been another one)
-                    if save.is_none_or(|s| s.games.iter().any(|g| self.shows(*g))) {
-                        let all = Menu::line(&[&last.title, &last.note]);
-                        main.push(Item { note: last.title.as_str().into(), help: all.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..entry(what, word) });
-                    }
-                }
-                "tutorial" if self.lessons(g).is_none() => {}
-                "online" if !(can.lan || can.public || can.code) => {}
-                "editor" if !has_editor => {}
-                _ => main.push(entry(what, word)),
             }
         }
-        let in_main = |name: &str| entries(g).iter().any(|e| e.0 == name);
+        all
+    }
+
+    /// The campaigns of one add-on, or those of the game itself (`""`).
+    pub(crate) fn in_pack<'a>(&'a self, g: GameId, pack: &'a str) -> impl Iterator<Item = &'a wusel_catalog::Campaign> {
+        let of = move |c: &&wusel_catalog::Campaign| c.pack.as_ref().map_or(String::new(), |p| self.cat(p)) == pack;
+        self.world.campaigns.iter().filter(move |c| c.source == tag(g) && c.kind != Kind::Tutorial).filter(of)
+    }
+
+    /// "Campaigns": all of them, or where the add-ons have their own entries those of the game.
+    pub(crate) fn open_campaigns(&mut self, ui: &mut Ui) {
+        let apart = self.world.alone().filter(|g| !self.tidy() && !self.packs(*g).is_empty() && of_the_original(*g).iter().any(|e| e.0 == "packs"));
+        self.at.pack = apart.map(|_| String::new());
+        self.open(ui, "campaigns");
+    }
+
+    /// An add-on: its campaigns, or the one it has.
+    pub(crate) fn open_pack(&mut self, ui: &mut Ui, number: usize) {
+        let Some(g) = self.world.only else { return };
+        let Some(pack) = self.packs(g).get(number).cloned() else { return };
+        let ids: Vec<String> = self.in_pack(g, &pack).filter(|c| c.ready()).map(|c| c.id.clone()).collect();
+        if let [id] = &ids[..] {
+            return self.open_campaign(ui, id);
+        }
+        self.at.pack = Some(pack);
+        self.at.campaigns = Default::default();
+        self.open(ui, "campaigns");
+    }
+
+    /// The start page of the menu of one game.
+    pub(crate) fn start_of(&self, g: GameId) -> Page {
+        let (w, can, tidy) = (&self.world, &self.world.can, self.tidy());
+        let entry = |t: &str, word: &str| Item { rank: Rank::Normal, ..self.small(t, word, None) };
+        let has_editor = can.editor && g != GameId::S1;
+        let single: Vec<Item> = if tidy { Vec::new() } else { alone(g).iter().flat_map(|e| self.start_entry(g, *e)).collect() };
+        let entries = if tidy { tidied(g) } else { of_the_original(g) };
+        let mut main: Vec<Item> = entries.iter().flat_map(|e| self.start_entry(g, *e)).collect();
+        let in_main = |name: &str| entries.iter().any(|e| e.0 == name);
         let mut more = Vec::new();
         let mut add = |on: bool, name: &str, sign: Option<Sign>| {
             if on {
@@ -192,6 +283,7 @@ impl Menu {
         let alone = w.people.len() < 2 && !w.together();
         add(alone, "people", Some(Sign::Person));
         add(w.games.iter().any(|x| x.tag == tag(g) && x.intro), "intro", None);
+        add(!in_main("manual") && w.games.iter().any(|x| x.tag == tag(g) && x.manual), "manual", None);
         if let Some(o) = self.guests() {
             let on = o.value != 0;
             let note = self.t(if on { "on" } else { "off" });
@@ -201,7 +293,8 @@ impl Menu {
         if let Some((name, help)) = &w.extra {
             more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", None), name) });
         }
-        main.push(entry("behind:more", "original-more"));
+        // (the original had no such entry: where it is as it was, a look can put it aside)
+        main.push(Item { rank: if tidy { Rank::Normal } else { Rank::Small }, ..entry("behind:more", "original-more") });
         if can.quit {
             main.push(entry("quit", "quit"));
         }
@@ -217,7 +310,42 @@ impl Menu {
         if let Some(n) = self.start_news() {
             p = p.with("news", self.small_items("start-news", vec![n]));
         }
+        if !single.is_empty() {
+            p = p.with("single", self.small_items("start-single", single));
+        }
         p.with("more", self.small_items("start-more", more)).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// An entry of the main menu, or several, or none.
+    fn start_entry(&self, g: GameId, (what, word): (&str, &str)) -> Vec<Item> {
+        let (w, can) = (&self.world, &self.world.can);
+        let entry = |t: &str| Item { rank: Rank::Normal, ..self.small(t, word, None) };
+        let called = |t: String, name: &str| Item { rank: Rank::Normal, ..named(self.small(&t, "campaigns", None), name) };
+        let more = || w.has_guests().then(|| Item { rank: Rank::Normal, ..self.small("campaigns", "campaigns", None) });
+        match what {
+            "each" => {
+                // (those of an add-on have its button, if there is one)
+                let packs = of_the_original(g).iter().any(|e| e.0 == "packs");
+                let all = w.campaigns.iter().filter(|c| c.source == tag(g) && c.kind != Kind::Tutorial && !(packs && c.pack.is_some()));
+                all.map(|c| called(format!("campaign:{}", c.id), &self.cat(&c.title))).chain(more()).collect()
+            }
+            "packs" => self.packs(g).iter().enumerate().map(|(n, name)| called(format!("pack:{n}"), name)).collect(),
+            "continue" => {
+                let Some(last) = &w.last else { return Vec::new() };
+                let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
+                // (the last game may have been another one)
+                if save.is_some_and(|s| !s.games.iter().any(|g| self.shows(*g))) {
+                    return Vec::new();
+                }
+                let all = Menu::line(&[&last.title, &last.note]);
+                vec![Item { note: last.title.as_str().into(), help: all.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..entry(what) }]
+            }
+            "tutorial" if self.lessons(g).is_none() => Vec::new(),
+            "online" if !(can.lan || can.public || can.code) => Vec::new(),
+            "editor" if !can.editor => Vec::new(),
+            "manual" if !w.games.iter().any(|x| x.tag == tag(g) && x.manual) => Vec::new(),
+            _ => vec![entry(what)],
+        }
     }
 
     /// "Tutorial": straight to the lessons.
