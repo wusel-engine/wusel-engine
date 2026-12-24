@@ -118,7 +118,8 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
     // where somebody is drawn, in thousandths of a field
     let drawn = |m: &Movable, now: u32| {
         let (from, part) = (m.comes_from(), m.progress(now) as i32);
-        [from.x * 1000 + (m.pos.x - from.x) * part, from.y * 1000 + (m.pos.y - from.y) * part]
+        let between = |a: i16, b: i16| i32::from(a) * 1000 + i32::from(b - a) * part;
+        [between(from.x, m.pos.x), between(from.y, m.pos.y)]
     };
     let left = |every: u32| {
         let mut s = meadow(|_| Tile::default());
@@ -133,7 +134,7 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
         let mut was: Vec<[i32; 2]> = ids.iter().map(|&id| place(&s, id)).collect();
         for t in 0..400u32 {
             if t == 0 || every > 0 && t.is_multiple_of(every) {
-                let to = at(120 + (t / every.max(1) % 2) as i32, 60);
+                let to = at(120 + (t / every.max(1) % 2) as i16, 60);
                 s.apply(0, &Command::Move { movables: ids.clone(), to }).unwrap();
             }
             s.step();
