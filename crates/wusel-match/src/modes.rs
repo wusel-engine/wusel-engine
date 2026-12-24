@@ -90,7 +90,12 @@ impl Mode {
 impl Setup {
     /// Those that take part, the map's first.
     pub fn scripts(&self) -> impl Iterator<Item = &Mode> {
-        self.script.iter().chain(&self.modes).filter(|_| !self.campaign)
+        self.map_script().into_iter().chain(self.modes.iter().filter(|_| !self.campaign))
+    }
+
+    /// That of the map, which knows its places: on a map that is repeated it takes no part.
+    pub fn map_script(&self) -> Option<&Mode> {
+        self.script.as_ref().filter(|_| !self.campaign && self.repeat.is_once())
     }
 
     /// Everybody needs the same rules for scripts, too.
@@ -150,7 +155,7 @@ impl Setup {
         }
     }
 
-    fn scripts_changed(&mut self) {
+    pub(crate) fn scripts_changed(&mut self) {
         self.set_options(self.options.clone());
         self.keep_seats();
         self.people.iter_mut().for_each(|p| p.ready = false);
@@ -217,7 +222,7 @@ impl Setup {
         if let Some(m) = self.scripts().find(|m| m.text.is_empty()) {
             return Err(format!("the script \"{}\" is not here", m.id));
         }
-        let scripts = self.script.iter().map(|m| m.source(Kind::Map)).chain(self.modes.iter().map(|m| m.source(Kind::Mode))).collect();
+        let scripts = self.map_script().into_iter().map(|m| m.source(Kind::Map)).chain(self.modes.iter().map(|m| m.source(Kind::Mode))).collect();
         let computer = |n: u8| self.place(n).and_then(|p| p.computer.as_ref());
         let players = self.players();
         let seats = players.iter().filter_map(|&n| computer(n).filter(|c| c.ai == ai::SCRIPT).map(|c| (c.recipe.clone(), n))).collect();

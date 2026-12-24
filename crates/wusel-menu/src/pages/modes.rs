@@ -43,14 +43,14 @@ impl Menu {
 
     /// The line of the rules that opens the page: what takes part.
     pub(crate) fn modes_line(&self, s: &Setup) -> String {
-        let all: Vec<String> = s.scripts().map(|m| if s.script.as_ref() == Some(m) { self.t("mode-of-map") } else { self.name_of_mode(m) }).collect();
+        let all: Vec<String> = s.scripts().map(|m| if s.map_script() == Some(m) { self.t("mode-of-map") } else { self.name_of_mode(m) }).collect();
         if all.is_empty() { self.t("modes-none") } else { all.join(", ") }
     }
 
     fn mode_items(&self, s: &Setup) -> Items {
         self.kept("mode-list", &self.at.modes, || {
             let mut out = Vec::new();
-            if let Some(m) = &s.script {
+            if let Some(m) = s.map_script() {
                 out.push(Item { sign: Some(Sign::Check), note: self.name_of_mode(m).into(), ..Item::new(self.id(OF_MAP), &self.t("mode-of-map")) });
             }
             let there = |m: &&Mode| !self.world.host() || !self.world.modes.iter().any(|f| f.id == m.id);
@@ -71,7 +71,7 @@ impl Menu {
 
     fn mode_row<'a>(&'a self, s: &'a Setup, name: &str) -> Option<Row<'a>> {
         if name == OF_MAP {
-            return s.script.as_ref().map(Row::Map);
+            return s.map_script().map(Row::Map);
         }
         let id = name.strip_prefix("mode:")?;
         let taken = s.modes.iter().find(|m| m.id == id).map(Row::Taken);
@@ -123,7 +123,7 @@ impl Menu {
     /// Whose script does not let people change an option of the match.
     pub(crate) fn fixed_by(&self, s: &Setup, key: &str) -> Option<String> {
         let m = s.scripts().find(|m| m.head.options.iter().any(|o| o.0 == key))?;
-        let name = if s.script.as_ref() == Some(m) { self.t("mode-of-map") } else { self.name_of_mode(m) };
+        let name = if s.map_script() == Some(m) { self.t("mode-of-map") } else { self.name_of_mode(m) };
         Some(self.tw("mode-fixed", &[("name", &name)]))
     }
 
@@ -212,7 +212,7 @@ impl Menu {
         let id = chosen.strip_prefix("mode:").unwrap_or_default().to_owned();
         if let Some(key) = name.strip_prefix("set:") {
             let of_map = &*chosen == OF_MAP;
-            let mode = if of_map { s.script.as_ref() } else { s.modes.iter().find(|m| m.id == id) };
+            let mode = if of_map { s.map_script() } else { s.modes.iter().find(|m| m.id == id) };
             let Some(c) = mode.and_then(|m| m.head.settings.iter().find(|c| c.key == key)) else { return };
             let value = match &e.what {
                 What::Switch(on) => Setting::Switch(*on),

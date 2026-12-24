@@ -9,7 +9,7 @@ use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
 use wusel_match::setup::{Device, Tribe, Wish};
-use wusel_match::{GameId, Match, Order, ai, files};
+use wusel_match::{GameId, Match, Order, ai, files, modes};
 
 /// Whose rules the two players play by.
 const MATCHES: [(GameId, GameId); 3] = [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3)];
@@ -297,6 +297,37 @@ fn cup() {
         assert!(!has_won(&m, 1) && !has_won(&m, 2), "{games:?}: {:?}", log(&m));
         assert!(until(&mut m, 300, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: {:?}", log(&m));
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
+    });
+}
+
+/// The modes that come along, chosen as in a lobby, with the least of everything.
+#[test]
+fn our_own_modes_can_be_played() {
+    in_all(|games, mut c| {
+        let before = c.setup.clone();
+        for found in modes::all(None) {
+            let (id, mode) = (found.id, found.mode.unwrap());
+            c.setup = before.clone();
+            let numbers: Vec<(String, i64)> = mode.head.settings.iter().filter(|s| matches!(s.usual, Setting::Number(_))).map(|s| (s.key.clone(), s.from)).collect();
+            let has_seat = !mode.head.seat.is_empty();
+            assert!(c.setup.add_mode(mode));
+            for (key, least) in numbers {
+                assert!(c.setup.choose(Some(&id), &key, Setting::Number(least)), "{id}: {key}");
+            }
+            assert_eq!(c.setup.problems(), [], "{games:?}, {id}");
+            // (its player sits where a computer player was)
+            assert_eq!(c.setup.places[1].computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT), has_seat, "{games:?}, {id}");
+            let mut m = c.begin(3);
+            let mut said = Vec::new();
+            until(&mut m, 150, |m| {
+                said.extend(m.script_news(m.tick() - 1).filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|p| format!("P{p}"))) } else { None }));
+                false
+            });
+            println!("{games:?}, {id}: {said:?} {:?}", log(&m));
+            assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}, {id}: {:?}", log(&m));
+            assert_eq!(said.is_empty(), id == "only-bows", "{games:?}, {id}");
+            assert!(Match::from_bytes(&m.to_bytes(), &c.book).unwrap().state_hash() == m.state_hash());
+        }
     });
 }
 

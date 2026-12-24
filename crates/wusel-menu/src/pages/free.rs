@@ -248,6 +248,7 @@ impl Menu {
                             }
                         }
                         old.repeat_as_before(&new, &before);
+                        old.set_script(new.script);
                         old
                     }
                     Some(old) => {
