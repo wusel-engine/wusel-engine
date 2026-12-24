@@ -35,6 +35,7 @@ macro_rules! folk {
                 ("hall", include_bytes!(concat!("../assets/", $name, "-hall.webp"))),
                 ("painted", include_bytes!(concat!("../assets/", $name, "-painted.webp"))),
                 ("room", include_bytes!(concat!("../assets/", $name, "-room.webp"))),
+                ("foot", include_bytes!(concat!("../assets/", $name, "-foot.webp"))),
             ],
         }
     };
@@ -178,7 +179,7 @@ mod tests {
             for name in crate::chisel::NEEDED {
                 assert!(t.spots.contains_key(name), "{} has no {name}", f.name);
             }
-            for name in ["gate.saved", "gate.title", "hall.campaigns", "hall.free", "hall.ranked", "gate.at", "hall.at", "painted.free.at"] {
+            for name in ["gate.saved", "gate.title", "hall.campaigns", "hall.free", "hall.ranked", "gate.at", "hall.at", "room.at", "foot.at", "painted.free.at"] {
                 assert!(t.places.contains_key(name), "{} has no place {name}", f.name);
             }
         }

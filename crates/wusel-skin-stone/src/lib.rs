@@ -197,8 +197,11 @@ impl Skin for Stone {
     }
 
     /// The building stands there with the first picture of the program.
-    fn first(&self, _page: &Page, _room: &Room) -> Vec<String> {
-        ["gate", "hall", "painted", "room", "things", "crew"].map(|f| sheet::file_name(self.folk, f)).into()
+    fn first(&self, page: &Page, _room: &Room) -> Vec<String> {
+        let start = ["gate", "hall", "painted", "foot", "things", "crew"];
+        let other = ["room", "foot", "things", "crew"];
+        let all = if &*page.kind == "start" { &start[..] } else { &other[..] };
+        all.iter().map(|f| sheet::file_name(self.folk, f)).collect()
     }
 }
 

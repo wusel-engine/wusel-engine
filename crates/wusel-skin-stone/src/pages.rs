@@ -496,7 +496,11 @@ impl Build<'_> {
             kids.push(self.foot(foot, plinth));
         }
         let page = column(kids).gap(0.0).fill();
-        let mut all = self.reads(&["room", "things", "crew"]);
+        let mut all = self.reads(&["room", "foot", "things"]);
+        if !self.low() {
+            // (whoever walks there)
+            all.extend(self.reads(&["crew"]));
+        }
         if !self.low() && !self.small() {
             // where much of the wall stays free, a relief hangs
             let of = match &*self.page.kind {

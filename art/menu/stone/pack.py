@@ -202,6 +202,16 @@ def scene(folder, tribe, kind, lines, quality=86):
     return d
 
 
+def room(folder, tribe, lines, quality=86):
+    """The wall of a page and the plinth below it: two pictures, for the start page has only the plinth."""
+    im, d = load(f"{folder}/{tribe}-room")
+    k = d["scale"]
+    for name, y0, y1 in (("room", 30, 970), ("foot", 950, 1080)):
+        part = im.crop((0, round(y0 * k), im.width, min(im.height, round(y1 * k))))
+        save(part, f"{tribe}-{name}", quality)
+        lines.append(f"{name} {name} 0 0 {part.width} {part.height} 0 0.00 {round(y0 * k) / k:.2f}")
+
+
 def painted(folder, tribe, lines):
     """The three reliefs beside each other."""
     with open(f"{folder}/{tribe}-painted.json") as f:
@@ -230,9 +240,10 @@ def main():
         else:
             k = sheet(folder, t, ["sheet", "cloths"], lines)
             sheet(folder, t, ["crew"], lines, 82)
-            for kind in ("gate", "hall", "room"):
+            for kind in ("gate", "hall"):
                 if os.path.exists(f"{folder}/{t}-{kind}.png"):
                     scene(folder, t, kind, lines)
+            room(folder, t, lines)
             if os.path.exists(f"{folder}/{t}-painted-ranked.png"):
                 painted(folder, t, lines)
         with open(f"{OUT}/{t}.txt", "w") as f:

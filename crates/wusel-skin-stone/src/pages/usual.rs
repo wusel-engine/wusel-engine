@@ -206,9 +206,15 @@ impl Build<'_> {
     fn half(&self, some: &[&Item], least: f32) -> f32 {
         let need = |i: &&Item| {
             let word = i.name.split([' ', '\u{ad}']).map(|w| self.skin.wide(w)).fold(0.0, f32::max) * 28.0;
-            word + 65.0 + if mark_of(i).is_some() { 48.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 }
+            word.max(self.in_two_lines(&i.name) * 28.0) + 65.0 + if mark_of(i).is_some() { 48.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 }
         };
         some.iter().map(need).fold(least, f32::max)
+    }
+
+    /// How wide a name is, in ems, when it is broken at its best place.
+    fn in_two_lines(&self, name: &str) -> f32 {
+        let whole = self.skin.wide(name);
+        name.match_indices(' ').map(|(n, _)| self.skin.wide(&name[..n]).max(self.skin.wide(&name[n + 1..]))).fold(whole, f32::min)
     }
 
     /// The buttons of a slot: the important ones wide, the others side by

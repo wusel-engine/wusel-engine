@@ -52,8 +52,8 @@ pub const HEADS: [&str; 10] = ["roman", "viking", "mayan", "trojan", "roman3", "
 const WALKERS: [(&str, usize); 3] = [("stone", 8), ("wood", 8), ("smith", 6)];
 
 /// For the test of the tables.
-pub const NEEDED: [&str; 29] = [
-    "board", "board.hot", "back", "back.hot", "coin", "cloth", "hang", "hang.first", "hang.name", "hang.wide", "pole", "rack", "token", "laid", "laid.hot", "laurel", "gate", "hall", "room",
+pub const NEEDED: [&str; 30] = [
+    "board", "board.hot", "back", "back.hot", "coin", "cloth", "hang", "hang.first", "hang.name", "hang.wide", "pole", "rack", "token", "laid", "laid.hot", "laurel", "gate", "hall", "room", "foot",
     "linen", "linen.hot", "hang.name.hot", "hang.wide.hot", "tuft.0", "painted.free", "stone.0", "smith.0", "medal.roman", "crane",
 ];
 
@@ -103,7 +103,10 @@ pub struct Chisel {
     /// Frames and plates of what can be pressed: bare, painted or chosen.
     states: HashMap<Pic, Mood>,
     scale: f32,
-    room: Option<Spot>,
+    /// The wall of a page and the plinth below it, and where they lie on
+    /// the drawing, in units.
+    room: Option<(Spot, Rect)>,
+    foot: Option<(Spot, Rect)>,
     hall: Option<Spot>,
     /// Around a relief that hangs, for a people whose reliefs have no corners.
     rim: Option<Spot>,
@@ -141,6 +144,7 @@ type Loads = HashMap<Pic, Vec<(Pic, f32)>>;
 impl Chisel {
     pub fn new(folk: &Folk, table: &Table) -> Chisel {
         let spot = |name: &str| table.spots.get(name).copied();
+        let placed = |name: &str| Some((spot(name)?, *table.places.get(&format!("{name}.at"))?));
         let mut what = HashMap::new();
         for (name, w) in [("lintel", What::Lintel), ("foot", What::Foot), ("hall", What::Hall), ("walk", What::Walk)] {
             what.insert(mark(name), w);
@@ -167,7 +171,7 @@ impl Chisel {
             what.extend(s.map(|s| (mark(n), What::Still(s))));
         }
         let mut files = HashMap::new();
-        for f in ["things", "crew", "gate", "hall", "painted", "room"] {
+        for f in ["things", "crew", "gate", "hall", "painted", "room", "foot"] {
             let name = file_name(folk, f);
             files.insert(id(&name), id(&name));
             files.insert(id(&format!("{name}.tiny")), id(&name));
@@ -204,7 +208,8 @@ impl Chisel {
             states,
             scale: table.scale,
             rim: spot("frame").filter(|_| folk.name == "viking"),
-            room: spot("room"),
+            room: placed("room"),
+            foot: placed("foot"),
             hall: spot("hall"),
             reliefs: BAYS.iter().filter_map(relief).collect(),
             solid,
@@ -389,7 +394,9 @@ impl Chisel {
     /// above, the plinth below. As high as the page says, from one picture.
     fn wall(&self, out: &mut List, rest: &[Cmd], all: Rect, k: f32, loads: &Loads) {
         let find = |what: &str| rest.iter().find_map(|c| if let Cmd::Picture { pic, at, .. } = c && *pic == mark(what) { Some(*at) } else { None });
-        let Some(s) = self.room else { return };
+        let Some(plinth) = self.foot else { return };
+        // (a page without a wall reads only the plinth)
+        let room = self.room.unwrap_or(plinth);
         let (lintel, foot) = (find("lintel"), find("foot"));
         // to the lower edge of the screen, over its safe area
         let foot = foot.map(|f| if all.bottom() - f.bottom() < 60.0 * k { Rect { h: all.bottom() - f.y, ..f } } else { f });
@@ -397,12 +404,12 @@ impl Chisel {
         let wide = (WALL_WIDE * k).min(all.w);
         let left = (all.x + (all.w - wide) / 2.0).round();
         let right = left + wide;
-        // the picture is 1920 x 1080 units
-        let of = |x: (f32, f32), y: (f32, f32)| s.part((x.0 / 1920.0, x.1 / 1920.0), (y.0 / 1080.0, y.1 / 1080.0));
         let put = |out: &mut List, x: (f32, f32), y: (f32, f32), from_x: (f32, f32), from_y: (f32, f32), tint: Color| {
             if x.1 - x.0 > 0.5 && y.1 - y.0 > 0.5 {
                 let (x0, x1, y0, y1) = (x.0.round(), x.1.round(), y.0.round(), y.1.round());
-                show(out, loads, &s, Rect::new(x0, y0, x1 - x0, y1 - y0), of(from_x, from_y), tint);
+                let (s, at) = if from_y.0 >= plinth.1.y { &plinth } else { &room };
+                let of = s.part(((from_x.0 - at.x) / at.w, (from_x.1 - at.x) / at.w), ((from_y.0 - at.y) / at.h, (from_y.1 - at.y) / at.h));
+                show(out, loads, s, Rect::new(x0, y0, x1 - x0, y1 - y0), of, tint);
             }
         };
         // two halves, so that both ends are ends; in the middle one goes over into the other
@@ -801,7 +808,7 @@ mod tests {
             let hung = |panel: Rect| {
                 let mut l = List::default();
                 l.cmds.push(Cmd::Nine { pic: id("stone:cool"), at: Rect::new(0.0, 0.0, 1920.0, 1080.0), edge: Sides::all(0.0), scale: 1.0, tint: WHITE, tile: Default::default() });
-                l.cmds.extend(["room", "hall"].map(|n| picture(file_name(f, n), dot)));
+                l.cmds.extend(["room", "foot", "hall"].map(|n| picture(file_name(f, n), dot)));
                 l.cmds.extend([picture("v:hung.ranked".into(), dot), picture("v:lintel".into(), Rect::new(0.0, 88.0, 1920.0, 110.0)), plate("stone:panel", panel)]);
                 l.cmds.push(picture("v:foot".into(), Rect::new(0.0, 960.0, 1920.0, 120.0)));
                 c.pass(&mut l, 0.0, false);
@@ -845,7 +852,7 @@ mod tests {
                 let mut l = List::default();
                 l.cmds.push(plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)));
                 if read {
-                    let all = ["things", "crew", "gate", "hall", "painted", "room"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into()]);
+                    let all = ["things", "crew", "gate", "hall", "painted", "room", "foot"].map(|n| file_name(f, n)).into_iter().chain(["stone.medals".into()]);
                     l.cmds.extend(all.map(|n| picture(n, Rect::new(0.0, 0.0, 2.0, 2.0))));
                 }
                 l.cmds.extend([plate("stone:cool", at), plate("stone:hot", at), picture(format!("v:{what}"), at.inset(Sides::all(4.0)))]);

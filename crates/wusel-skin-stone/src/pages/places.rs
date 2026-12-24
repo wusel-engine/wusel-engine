@@ -95,9 +95,24 @@ impl Build<'_> {
             }
         }
         left.extend(talk);
-        foot.extend(opens_all(&dropped));
-        if let Some(Part { body: Body::Items(l), .. }) = act {
-            foot.extend(l.items.iter().map(|i| self.stands(i)));
+        if let Some(p @ Part { body: Body::Items(l), .. }) = act {
+            // as many as stand beside the help
+            let mut acts: Vec<&Item> = l.items.iter().collect();
+            let room = self.inner() - if self.explains() { 330.0 } else { 0.0 };
+            let taken: f32 = foot.iter().map(|n| if let Len::Units(w) = n.w { w + 8.0 } else { 0.0 }).sum();
+            let wide = |acts: &[&Item], more: bool| taken + acts.iter().map(|i| self.stands_w(i) + 8.0).sum::<f32>() + if more { 118.0 } else { 0.0 };
+            while wide(&acts, !dropped.is_empty()) > room
+                && let Some(n) = acts.iter().rposition(|i| i.rank != Rank::Main)
+            {
+                acts.remove(n);
+                if !dropped.iter().any(|d| std::ptr::eq(*d, p)) {
+                    dropped.push(p);
+                }
+            }
+            foot.extend(opens_all(&dropped));
+            foot.extend(acts.into_iter().map(|i| self.stands(i)));
+        } else {
+            foot.extend(opens_all(&dropped));
         }
         let room = self.inner() - if left.is_empty() { 0.0 } else { side + 20.0 };
         // wide enough for the longest name

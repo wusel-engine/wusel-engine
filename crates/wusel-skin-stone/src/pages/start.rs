@@ -138,7 +138,7 @@ impl Build<'_> {
         let sky = h - foot - high - 6.0 - BASE * s;
         let g = Plan { x: (w - 1936.0 * s) / 2.0, y: sky, s };
         let all = (w, h);
-        let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "room"]);
+        let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "foot"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
         // what holds the stones together: the land does not shine through their joints
         let top = g.y + BASE * s;
@@ -446,7 +446,7 @@ impl Build<'_> {
         let stones_y = h - foot - high;
         let hall = Plan { x: hall_x - 620.0 * s, y: stones_y - JOINT - plate + 2.0 - 652.0 * s, s };
         let g = Plan { x: x - 52.0 * gate, y: h - foot + 8.0 - 784.0 * gate, s: gate };
-        let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "room"]);
+        let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "foot"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
         kids.push(at(mortar(), (hall_x + 8.0, stones_y - 10.0, row_w - 16.0, h - foot - stones_y + 16.0), all));
         kids.extend(self.building(p, g, hall, all, Some(plate)));
