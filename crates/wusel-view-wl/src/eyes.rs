@@ -12,12 +12,12 @@ use crate::scene::{Bar, LIFT, Land, Node, ROW, Scene, Sprite, WIDTH, Window, roa
 use std::collections::HashMap;
 use std::sync::Arc;
 use wusel_formats_wl::model::{BuildingId, Data, ImmovableId};
-use wusel_formats_wl::program::AnimationId;
+use wusel_formats_wl::program::{AnimationId, ImmovableAction};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::bob::Job;
 use wusel_wl::building::{Building, Former, Use};
 use wusel_wl::ground::caps;
-use wusel_wl::immovable::{NO_ANIMATION, animation};
+use wusel_wl::immovable::{Immovable, NO_ANIMATION, animation};
 use wusel_wl::soldier::{Side, Soldier};
 use wusel_wl::state::What;
 use wusel_wl::{Id, State, site};
@@ -279,6 +279,22 @@ impl Eyes {
         self.index.immovable(kind, main_animation(&self.data.immovables[kind.index()].object))
     }
 
+    /// How far something is that is made of wares where it lies, a ship: of 65 536. `None`: it
+    /// just stands there.
+    pub(crate) fn built(&self, state: &State, i: &Immovable) -> Option<u32> {
+        let sum = |all: &[(wusel_formats_wl::model::WareId, u32)]| all.iter().map(|w| w.1).sum::<u32>();
+        let have = sum(i.delivered.as_ref()?);
+        let kind = &self.data.immovables[i.kind.index()];
+        let each = kind.programs.iter().flat_map(|p| &p.actions).find_map(|a| match a {
+            ImmovableAction::Construct { duration, .. } => Some((*duration).max(1)),
+            _ => None,
+        })?;
+        // the last one is being built in
+        let done = have.saturating_sub(1) * each + if have > 0 { state.time.saturating_sub(i.since).min(each) } else { 0 };
+        let all = sum(kind.buildcost.as_deref().unwrap_or_default()).max(1) * each;
+        Some(((u64::from(done) << 16) / u64::from(all)).min(65_536) as u32)
+    }
+
     /// A building with nobody in it.
     fn empty(&self, kind: BuildingId) -> u32 {
         let o = &self.data.buildings[kind.index()].object;
@@ -293,7 +309,17 @@ impl Eyes {
         let since = |t: u32| if old { 0 } else { state.time.saturating_sub(t) };
         match &t.what {
             What::Immovable(i) if i.at == p => {
-                out.push(self.object(s.id, p, t.owner, self.index.immovable(i.kind, i.animation), since(i.since)));
+                let sprite = |time| self.object(s.id, p, t.owner, self.index.immovable(i.kind, i.animation), time);
+                match self.built(state, i).filter(|_| sprite(0).animation != NONE) {
+                    Some(done) => {
+                        let n = sprite(0).animation as usize;
+                        let (frame, part) = picture_of(done, self.index.frames[n]);
+                        let long = self.index.animations[n].frame_time;
+                        out.extend((frame > 0).then(|| sprite((frame - 1) * long)));
+                        out.push(Sprite { part, ..sprite(frame * long) });
+                    }
+                    None => out.push(sprite(since(i.since))),
+                }
                 if self.player.is_some_and(|x| i.marked.contains(&x)) {
                     out.push(self.object(s.id, p, 0, self.index.sign(Sign::Target), 0));
                 }
@@ -422,8 +448,7 @@ impl Eyes {
         stages.push(build(s.becomes));
         let total: u32 = stages.iter().map(|s| s.1).sum();
         let done = s.progress(state.time, site::BUILD);
-        let mut frame = (done * total >> 16).min(total - 1);
-        let part = ((u64::from(done) * 100 * u64::from(total)) >> 16) as u32 - 100 * frame;
+        let (mut frame, part) = picture_of(done, total);
         let mut stage = 0;
         while frame >= stages[stage].1 {
             frame -= stages[stage].1;
@@ -441,7 +466,7 @@ impl Eyes {
             out.push(sprite(n, time));
         }
         let (n, time) = at(stages[stage], frame);
-        out.push(Sprite { part: part.min(100) as u8, ..sprite(n, time) });
+        out.push(Sprite { part, ..sprite(n, time) });
     }
 
     fn bob(&self, state: &State, id: Id, now: u32, scene: &mut Scene, [x, y]: [f32; 2]) {
@@ -644,6 +669,15 @@ pub(crate) fn aside(s: &Soldier, now: u32) -> f32 {
     }
 }
 
+/// The picture that is growing when so much of 65 536 is done, and how many percent of it are
+/// there. (The one before is behind it.)
+fn picture_of(done: u32, pictures: u32) -> (u32, u8) {
+    let pictures = pictures.max(1);
+    let percent = (u64::from(done) * 100 * u64::from(pictures) >> 16) as u32;
+    let picture = (percent / 100).min(pictures - 1);
+    (picture, (percent - 100 * picture).min(100) as u8)
+}
+
 fn with_plan(roads: u8, plan: u8) -> u8 {
     [0, 2, 4].into_iter().fold(0, |out, s| out | if plan >> s & 3 != 0 { plan & (3 << s) } else { roads & (3 << s) })
 }
@@ -660,6 +694,12 @@ mod tests {
         let falls_west = slope_light([2, -2, 1, -1, 1, -1]);
         assert_ne!(falls_east, falls_west);
         assert!(falls_east.min(falls_west) < 229 && falls_east.max(falls_west) > 229);
+    }
+
+    #[test]
+    fn pictures_of_the_work() {
+        assert_eq!([0, 32_768, 65_536].map(|done| picture_of(done, 7)), [(0, 0), (3, 50), (6, 100)]);
+        assert_eq!(picture_of(16_384, 1), (0, 25));
     }
 
     #[test]

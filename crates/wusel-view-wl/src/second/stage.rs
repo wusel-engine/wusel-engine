@@ -526,10 +526,8 @@ impl Stage {
                 What::Nature(nature, None)
             }
             Some(Plant::Ship) => {
-                let cost = state.data.immovables[kind.index()].buildcost.as_ref();
-                let sum = |all: Option<&Vec<(WareId, u32)>>| all.map_or(0, |w| w.iter().map(|w| w.1).sum::<u32>());
-                let done = sum(thing.and_then(|i| i.delivered.as_ref()));
-                What::ShipSite((done * 100 / sum(cost).max(1)).clamp(3, 100) as u8)
+                let done = thing.and_then(|i| eyes.built(state, i)).unwrap_or(0);
+                What::ShipSite((done * 100 >> 16).clamp(3, 100) as u8)
             }
             Some(Plant::Fire) => match thing {
                 Some(i) => {
