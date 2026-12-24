@@ -92,7 +92,11 @@ fn every_subject(game: GameId) {
         tribes.retain(|n| files::folder(Tribe { game, number: *n }.home().game).is_some());
         for tribe in std::iter::once(None).chain(tribes.iter().copied().map(Some)) {
             match portraits.find(game, tribe, thing) {
-                Some(p) => assert!(p.width >= 5 && p.height >= 5 && p.framed(240, 160).filled() > 0, "{name:?}: {}x{}", p.width, p.height),
+                Some(p) => {
+                    // (a spear is thin)
+                    let seen = p.framed(240, 160).rgba.chunks_exact(4).filter(|p| p[3] > 127).count();
+                    assert!(p.width >= 5 && p.height >= 5 && seen >= 200, "{name:?}: {}x{}, {seen} pixels", p.width, p.height);
+                }
                 None => none.push((name.clone(), tribe)),
             }
         }
