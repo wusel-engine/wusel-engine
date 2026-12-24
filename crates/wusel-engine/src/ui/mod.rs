@@ -203,6 +203,8 @@ pub enum UiEvent {
     Visit(wusel_game::grid::Pos, Option<Id>),
     /// A line for the others.
     Write,
+    /// Whom it is for: the next ones.
+    Hearers,
     /// Tutorial window: "next" (script event COMMAND 1712).
     TutorialNext,
     /// Tutorial window's main text: "reset" (script event COMMAND 1711).

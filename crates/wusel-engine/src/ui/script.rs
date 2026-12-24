@@ -369,7 +369,7 @@ impl Ui {
     }
 
     /// A click on a message: it goes, and the view goes where it tells of.
-    fn follow_message(&mut self, idx: usize) -> UiEvent {
+    pub(super) fn follow_message(&mut self, idx: usize) -> UiEvent {
         let apart = self.has_chat();
         let m = &mut self.script.messages[idx];
         if apart {

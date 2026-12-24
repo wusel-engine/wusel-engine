@@ -22,9 +22,12 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
+
+/// The first protocol with [`Msg::Talk`].
+pub const TALK: u32 = 20;
 
 /// How the people at a machine of a room are doing.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -155,6 +158,14 @@ pub enum Msg {
     },
     /// Host → guest, first of all: what the host is (since 19).
     Release(Release),
+    /// Either way, in a match: a chat line of player `by` that only the players `to` are to read (since
+    /// 20; [`TALK`]). The host hands it on to nobody else.
+    Talk {
+        by: u8,
+        from: String,
+        to: Vec<u8>,
+        text: String,
+    },
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -478,6 +489,7 @@ mod forms {
             ("stand", Msg::Stand(Stand::Away)),
             ("stands", Msg::Stands { chooses: true, stands: vec![(0, Stand::There), (1, Stand::Lost)] }),
             ("release", Msg::Release(release)),
+            ("talk", Msg::Talk { by: 1, from: text("a"), to: vec![2, 5], text: text("b") }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),

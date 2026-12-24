@@ -472,6 +472,7 @@ impl<T: Transport> HostLobby<T> {
             let players = self.setup.players_of(machine);
             if players.iter().any(|&p| p > 0) {
                 host.add_guest(peer, players);
+                host.speaks(peer, self.releases.get(&machine).map_or(0, |r| r.protocol));
             } else {
                 host.refuse(peer, "no place in the match");
             }

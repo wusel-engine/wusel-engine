@@ -93,6 +93,8 @@ enum Press {
     /// All of the open ones.
     AllAway,
     Write,
+    /// Whom the line is for: the next ones.
+    Hearers,
 }
 
 /// A line as it is drawn, and what it says in full if it had to be cut.
@@ -109,6 +111,8 @@ pub struct News {
     talk: Option<Instant>,
     typing: Option<String>,
     may_chat: bool,
+    /// Whom the lines are for, if there is a choice.
+    to: Option<String>,
     /// When the reasons were looked at last.
     looked: u32,
     drawn: Vec<([f32; 4], Press, Option<String>)>,
@@ -194,21 +198,28 @@ impl News {
 }
 
 impl Ui {
-    /// What people have said so far, who writes now, and whether that is possible at all.
-    /// `writer`: which player has a name.
-    pub fn hear(&mut self, lines: &[(String, String)], writer: impl Fn(&str) -> Option<u8>, typing: Option<&str>, may_chat: bool) {
+    /// How many lines of the chat are known.
+    pub fn heard(&self) -> usize {
+        self.news.chat.len()
+    }
+
+    /// What people have said (there are `all` lines, `new` are those not known yet: who, which
+    /// player that is, what) and who writes now. `chat`: that is possible, and whom it is for if
+    /// there is a choice.
+    pub fn hear(&mut self, all: usize, new: Vec<(String, Option<u8>, String)>, typing: Option<&str>, chat: Option<Option<String>>) {
         let tick = self.script.tick;
         let news = &mut self.news;
-        news.chat.truncate(lines.len());
-        for (who, text) in &lines[news.chat.len()..] {
-            news.chat.push(Said { tick, who: who.clone(), by: writer(who), text: text.clone() });
+        news.chat.truncate(all);
+        for (who, by, text) in new {
+            news.chat.push(Said { tick, who, by, text });
             news.talk = Some(Instant::now());
         }
         if typing.is_some() && news.typing.is_none() {
             news.back[1] = 0;
         }
         news.typing = typing.map(str::to_string);
-        news.may_chat = may_chat;
+        news.may_chat = chat.is_some();
+        news.to = chat.flatten();
     }
 
     /// The chat is not drawn over the land, but here.
@@ -288,6 +299,7 @@ impl Ui {
             }
             Some(Press::AllAway) => self.script.messages.iter_mut().for_each(|m| m.done = true),
             Some(Press::Write) => return Some(UiEvent::Write),
+            Some(Press::Hearers) => return Some(UiEvent::Hearers),
             None => {}
         }
         Some(UiEvent::Clicked)
@@ -511,7 +523,15 @@ impl Ui {
             self.text.draw(device, queue, &mut cache.atlas, batch, text, LINE, [x + left, top, w, line], Align::Left, true, false);
         }
         if write {
-            let at = [x, y + room as f32 * line, w - 29.0, line];
+            let mut at = [x, y + room as f32 * line, w - 29.0, line];
+            if let Some(to) = self.news.to.clone() {
+                let wide = (self.text.line_width(&to, NAME).ceil() + 14.0).min(at[2] / 2.0);
+                let button = [at[0], at[1], wide, line];
+                super::glance::outline(batch, white, button, super::glance::UNDER);
+                self.text.draw(device, queue, &mut cache.atlas, batch, &to, NAME, [button[0] + 5.0, button[1], wide - 8.0, line], Align::Left, true, false);
+                self.news.drawn.push((button, Press::Hearers, Some(tr!("chat-to-hint"))));
+                (at[0], at[2]) = (at[0] + wide + 4.0, at[2] - wide - 4.0);
+            }
             super::glance::outline(batch, white, at, if self.news.typing.is_some() { super::glance::CHOSEN } else { super::glance::UNDER });
             let (text, font) = match &self.news.typing {
                 Some(typed) => (tail(&mut self.text, &format!("{typed}_"), at[2] - 10.0), LINE),

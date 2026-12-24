@@ -184,6 +184,7 @@ const TABLE: &[Line] = {
         (A(Slower), "NumpadSubtract, '-'", "", "", "PadNorth+PadLeftBumper"),
         (A(NormalSpeed), "", "NumpadMultiply", "", ""),
         (A(Chat), "Enter, NumpadEnter", "", "", ""),
+        (A(TeamChat), "", "Shift+Enter", "", ""),
         (A(Ping), "", "KeyJ", "", "PadNorth+PadSouth"),
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),

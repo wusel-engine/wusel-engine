@@ -4,10 +4,11 @@
 //! put together with the client's match, settings, savegames and sound.
 //! Players count from 1 in a match, from 0 there.
 
-use super::{Land, Mode, Out, Seat, Table, Volumes};
+use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result};
@@ -99,7 +100,7 @@ fn count(table: &mut s3::Table) {
     let client = table.client();
     client.counters = on.then(|| known(glance::chosen("s3")));
     client.counter_sets = if on { sets.collect() } else { Vec::new() };
-    client.counter_keeper = glance::keeper().filter(|_| on).map(|name| tr!("counters-keep", name = name));
+    client.counter_keeper = glance::keeper().filter(|_| on).map(|name| tr!("counters-keep", name = name.as_str()));
 }
 
 impl Land for s3::Table {
@@ -181,16 +182,17 @@ impl Screen {
             s3::Out::Order { player, command } => Out::Order(player + 1, Order::S3(command)),
             s3::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
             s3::Out::Say { seat, text, to } => {
-                if to != Hearers::All {
-                    // everybody would read it
-                    self.table.message(&tr!("chat-no-team"));
-                    return None;
-                }
                 // several people at one screen have one line to the others
-                match self.people.get(seat).filter(|_| self.people.len() > 1) {
-                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
-                    None => Out::Say(text),
-                }
+                let text = match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => format!("{}: {text}", who.name),
+                    None => text,
+                };
+                let to = match to {
+                    Hearers::All => return Some(Out::Say(text)),
+                    Hearers::Allies => To::Allies,
+                    Hearers::Marked => To::These(self.table.place(seat).marked().iter().map(|p| p as u8 + 1).collect()),
+                };
+                Out::Tell(player_at(&self.people, seat), to, text)
             }
             s3::Out::Pause(on) => Out::Pause(on),
             s3::Out::Speed(speed) => Out::Speed(speed),

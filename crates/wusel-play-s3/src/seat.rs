@@ -202,6 +202,11 @@ fn start_of(state: &State, player: u8) -> Option<Pos> {
 }
 
 impl Place {
+    /// The players marked as those who are to read a line.
+    pub fn marked(&self) -> &wusel_s3::Players {
+        &self.me.own.marked
+    }
+
     pub fn new(shared: &Shared, state: &State, seat: Seat, viewer: usize, index: usize) -> Self {
         let (width, height) = state.size();
         let first = seat.player.and_then(|p| start_of(state, p));

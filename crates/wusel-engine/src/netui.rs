@@ -1,7 +1,7 @@
 //! In-game chat and pause (multiplayer; pause also in single player).
 
 use crate::replay::Control;
-use crate::session::Session;
+use crate::session::{Hearers, Session};
 use crate::text::{Align, TextRenderer};
 use std::time::{Duration, Instant};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -17,6 +17,10 @@ const LINES: usize = 6;
 pub struct NetUi {
     /// Chat line being typed (Enter opens, Enter sends, Esc cancels).
     pub input: Option<String>,
+    /// Whom the lines are for.
+    pub to: Hearers,
+    /// Why the last line was not sent, until the player has been told.
+    pub refused: Option<String>,
     /// When each chat line arrived.
     times: Vec<Instant>,
     /// Single player pause.
@@ -85,9 +89,10 @@ impl NetUi {
                     let line = std::mem::take(line);
                     self.input = None;
                     if !line.trim().is_empty() {
-                        session.say(line.trim());
+                        self.refused = session.say_to(session.player(), self.to.clone(), line.trim()).err();
                     }
                 }
+                PhysicalKey::Code(KeyCode::Tab) => self.next_hearers(session),
                 PhysicalKey::Code(KeyCode::Escape) => self.input = None,
                 PhysicalKey::Code(KeyCode::Backspace) => {
                     line.pop();
@@ -110,6 +115,26 @@ impl NetUi {
         if session.chat_allowed() && !matches!(session, Session::Replay(_)) {
             self.input = Some(String::new());
         }
+    }
+
+    /// The same, and only allies are to read it (if there are any).
+    pub fn open_team_chat(&mut self, session: &Session) {
+        self.open_chat(session);
+        if self.input.is_some() && session.hearers(session.player()).contains(&Hearers::Allies) {
+            self.to = Hearers::Allies;
+        }
+    }
+
+    /// The lines are for the next ones of those one can write to.
+    pub fn next_hearers(&mut self, session: &Session) {
+        let all = session.hearers(session.player());
+        let at = all.iter().position(|h| *h == self.to).map_or(0, |i| i + 1);
+        self.to = all[at % all.len()].clone();
+    }
+
+    /// Whom the lines are for, in words, if there is a choice.
+    pub fn hearers(&self, session: &Session) -> Option<String> {
+        (self.to != Hearers::All || session.hearers(session.player()).len() > 1).then(|| session.hearers_name(&self.to))
     }
 
     /// (The viewer of a replay has keys of its own.)
@@ -182,7 +207,8 @@ impl NetUi {
     ) {
         let (x, mut y) = CHAT;
         for (n, time) in heard.into_iter().flatten() {
-            let Some((from, said)) = session.chat().get(*n) else { continue };
+            let Some(line) = session.chat().get(*n) else { continue };
+            let (from, said) = (session.sender(line), &line.text);
             let time = time.as_ref().map(|t| format!("{t}  ")).unwrap_or_default();
             text.draw(
                 device,
@@ -199,7 +225,10 @@ impl NetUi {
             y += LINE;
         }
         if let Some(line) = self.input.as_ref().filter(|_| heard.is_some()) {
-            let s = tr!("chat-say", line = line.as_str()) + "_";
+            let s = match &self.to {
+                Hearers::All => tr!("chat-say", line = line.as_str()),
+                to => format!("{}: {line}", session.hearers_name(to)),
+            } + "_";
             text.draw(
                 device,
                 queue,

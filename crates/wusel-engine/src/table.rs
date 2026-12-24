@@ -16,7 +16,7 @@ use crate::options::{on, value};
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
-use crate::session::Session;
+use crate::session::{Hearers, Session};
 use crate::signals::{self, Button, Eye, Finger, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
@@ -87,6 +87,8 @@ pub enum Out {
     /// An order of a player (counted from 1).
     Order(u8, Order),
     Say(String),
+    /// … that is for some only, from this player (counted from 1).
+    Tell(u8, Hearers, String),
     Pause(bool),
     /// Times normal.
     Speed(f32),
@@ -778,8 +780,8 @@ impl Play {
     }
 
     fn show(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
-        for (who, text) in &self.session.chat()[self.said.min(self.session.chat().len())..] {
-            self.table.message(&format!("{who}: {text}"));
+        for line in &self.session.chat()[self.said.min(self.session.chat().len())..] {
+            self.table.message(&format!("{}: {}", self.session.sender(line), line.text));
         }
         self.said = self.session.chat().len();
         let banner = self.session.banner();
@@ -815,6 +817,11 @@ impl Play {
                     }
                 }
                 Out::Say(text) => self.session.say(&text),
+                Out::Tell(player, to, text) => {
+                    if let Err(why) = self.session.say_to(player, to, &text) {
+                        self.table.message(&why);
+                    }
+                }
                 other => left.push(other),
             }
         }
@@ -1064,6 +1071,11 @@ impl Play {
         self.record();
         true
     }
+}
+
+/// The player of somebody at the screen, counted from 1; 0: watches.
+fn player_at(people: &[Seat], seat: usize) -> u8 {
+    people.get(seat).and_then(|s| s.player).unwrap_or(0)
 }
 
 /// The people of the match by player, as far as they are known.

@@ -3124,7 +3124,14 @@ impl Scene {
             others.find(|(_, name)| name == who).map(|(p, _)| p).or_else(|| (crate::platform::get().player_name() == who).then_some(me))
         };
         let may_chat = session.is_multiplayer() && session.chat_allowed();
-        self.ui.hear(session.chat(), writer, self.net.input.as_deref(), may_chat);
+        let line = |l: &wusel_net::lockstep::Line| (session.sender(l), writer(&l.from), l.text.clone());
+        let to = self.net.hearers(session).filter(|_| may_chat);
+        let known = self.ui.heard();
+        let new: Vec<_> = session.chat().iter().skip(known).map(line).collect();
+        self.ui.hear(session.chat().len(), new, self.net.input.as_deref(), may_chat.then_some(to));
+        if let Some(why) = self.net.refused.take() {
+            self.ui.push_state(why);
+        }
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
