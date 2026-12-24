@@ -118,7 +118,7 @@ impl Finder<'_> {
             Beekeeping => self.find_fields(data, Crop::Hive, radius),
             AgaveFarm => self.find_fields(data, Crop::Agave, radius),
             SunflowerFarm => self.find_fields(data, Crop::Sunflower, radius),
-            CoalMine | IronMine | GoldMine | GemsMine | SulfurMine => {
+            CoalMine | IronMine | GoldMine | GemsMine | SulfurMine | StoneMine => {
                 let (resource, _) = kind.mined()?;
                 let least = if self.fixes.clear_used_up { 40 } else { 1 };
                 // hardly anything ever gets to a mine at the other end of the land
