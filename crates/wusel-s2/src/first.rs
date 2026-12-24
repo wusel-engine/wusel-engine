@@ -609,6 +609,10 @@ impl State {
             };
             let troops = self.military(id).troops.clone();
             for knight in troops {
+                // (one who has risen may have sent this one home)
+                if !self.exists(id) || !self.military(id).troops.contains(&knight) {
+                    continue;
+                }
                 let rank = self.soldier_rank(knight);
                 if rank < LESSONS.len() && self.rng.rand(1 << 16) < LESSONS[rank] / slower {
                     self.promote_in_house(id, knight);
