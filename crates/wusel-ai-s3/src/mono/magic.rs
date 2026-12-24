@@ -85,7 +85,7 @@ impl Mind {
         let mut left = mana.amount;
         if !free.is_empty() {
             let price = mana.price(spell, numbers);
-            for to in self.targets(f, spell) {
+            for to in self.targets(f, spell).into_iter().filter(|&to| !v.reader().breaks_peace(v.me(), spell, to)) {
                 let apart = 2 * numbers.spell(spell).radius;
                 if left < price || self.magic.casts.iter().any(|c| c.0.distance(to) <= apart) {
                     continue;

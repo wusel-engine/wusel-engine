@@ -51,6 +51,10 @@ impl Skin for Blind {
         self.0.backdrop(page)
     }
 
+    fn ground(&self, room: &Room, high: f32) -> Option<Node> {
+        self.0.ground(room, high)
+    }
+
     fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
         self.0.emblem(of, there)
     }

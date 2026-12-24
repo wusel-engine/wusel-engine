@@ -101,6 +101,9 @@ These are plain links: nobody pays us for them.
   shall lie in stock before the workshops pause.
 - **More ways to win** a free match of Settlers III and IV: hold most of the land,
   collect goods, have most settlers or be the last one standing, alone or as a team.
+- **What you agree on before a match is a rule of it**: peace until a minute with a
+  clock, mines that never fail, the same tribe for a team, hidden statistics, allies
+  who share ferries, and giving up while the others play on.
 - **Signals to your allies** in every game: look here, attack here, help here. They
   see it on the land, on the small map and at the edge of the screen.
 - **Network games without a server**: on your local network, or directly
@@ -205,6 +208,9 @@ This engine stands on years of work by people who love these games.
   the first Settlers works.
 - **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
   and IV alive with fixes, a lobby and the HD graphics our engine can draw.
+- **[The players' wiki of Settlers IV](https://docs.settlers-united.com/siedler-iv-wiki-de)**
+  — years of counting and timing, by people who wanted to know exactly; we
+  hold our rules against their numbers.
 - **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
 
 **We build with** [Rust](https://www.rust-lang.org/),

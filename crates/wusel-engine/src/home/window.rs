@@ -185,8 +185,8 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             }
             Ok(())
         }
-        // (only over a match: `over::step`)
-        Act::Platform(_) | Act::ToReplay => Ok(()),
+        // (asked only on the pages over a running match, which see to it: `over`)
+        Act::Platform(_) | Act::GiveUp(_) | Act::ToReplay => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());

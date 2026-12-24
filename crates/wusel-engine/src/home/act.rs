@@ -181,7 +181,6 @@ impl Home {
                     log::warn!("stars and groups of the presets are not saved: {e}");
                 }
             }
-            Out::KeepView(view) => settings::update(|s| s.options_view = view.into()),
             Out::SaveText { name, text } => self.save_text(&name, &text),
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
@@ -237,6 +236,7 @@ impl Home {
             }
             Out::Next => self.next_mission(),
             Out::Again => self.again(),
+            Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -619,6 +619,10 @@ impl Home {
         crate::tr::sync_language();
         self.ui.language = crate::tr::language();
         self.ui.done_word = tr!("page-ok");
+        // (dates and what is new are words, too)
+        let w = &mut self.menu.world;
+        (w.replays, w.recent, w.news) = (gather::replays(), super::bench::recent(), gather::news(&w.update));
+        self.saves_changed();
         self.menu.speak(&mut self.ui, say());
         self.games_changed();
     }

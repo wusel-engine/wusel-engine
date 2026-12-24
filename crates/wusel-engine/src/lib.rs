@@ -23,6 +23,7 @@ pub mod crash;
 pub mod critters;
 pub mod cursor;
 mod debug_view;
+pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
@@ -818,6 +819,10 @@ pub fn launch_game(
     let is_free = !is_mission && !setup.tutorial && matches!(l.mode, None | Some(1));
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
+    if is_mission {
+        // (nobody has agreed on anything there)
+        game.tweaks.agreed = Default::default();
+    }
     let mut m: wusel_match::Match = game.into();
     if is_free {
         m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
@@ -3589,6 +3594,10 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             if let (Some(text), Some(sc)) = (pictures::switch_four(), r.scene.as_mut()) {
                 sc.ui.push_state(text);
             }
+        }
+        ui::UiEvent::GiveUp => {
+            let player = r.scene.as_ref().map_or(0, |sc| sc.player);
+            home::over::ask_give_up(r, player);
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
         ui::UiEvent::Chains(house) => {
