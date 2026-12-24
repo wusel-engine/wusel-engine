@@ -859,7 +859,7 @@ mod tests {
     /// How many pixels of the picture lie on one of the screen, at most.
     fn pressed(c: &Chisel, name: &str, at: Rect) -> (f32, usize) {
         let mut l = List { cmds: vec![plate(name, at)], ..Default::default() };
-        c.pass(&mut l, 0.0, false);
+        c.pass(&mut l, 0.0, false, 0.0, None);
         let w = c.plates[&id(name)].0.0;
         let of = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, part, .. } = c { Some(part.w * w * 0.75 / at.w) } else { None });
         (of.fold(0.0, f32::max), l.cmds.len())
@@ -944,7 +944,7 @@ mod tests {
                 l.cmds.extend(["room", "foot", "hall"].map(|n| picture(file_name(f, n), dot)));
                 l.cmds.extend([picture("v:hung.ranked".into(), dot), picture("v:lintel".into(), Rect::new(0.0, 88.0, 1920.0, 110.0)), plate("stone:panel", panel)]);
                 l.cmds.push(picture("v:foot".into(), Rect::new(0.0, 960.0, 1920.0, 120.0)));
-                c.pass(&mut l, 0.0, false);
+                c.pass(&mut l, 0.0, false, 0.0, None);
                 let hall = id(&file_name(f, "hall"));
                 l.cmds.iter().filter_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == hall).then_some(*at) } else { None }).collect::<Vec<_>>()
             };
@@ -964,7 +964,7 @@ mod tests {
             let mut l = List::default();
             l.cmds.extend([plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)), plate("stone:bubble", at)]);
             l.cmds.extend(sign.map(|at| plate("stone:key", at)));
-            c.pass(&mut l, 0.0, false);
+            c.pass(&mut l, 0.0, false, 0.0, None);
             let bubble = id("stone:bubble");
             let all = l.cmds.iter().filter_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == bubble).then_some((at.x, at.right())) } else { None });
             all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
@@ -983,7 +983,7 @@ mod tests {
         let made = |name: &str| {
             let mut l = List::default();
             l.cmds.extend([plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)), plate(name, at), plate("stone:stone.2", at.shift(310.0, 0.0))]);
-            c.pass(&mut l, 0.0, false);
+            c.pass(&mut l, 0.0, false, 0.0, None);
             let rim = l.cmds.iter().position(|c| matches!(c, Cmd::Shape(s) if s.line > 0.0 && s.at.overlaps(&at, 0.5)));
             let last = l.cmds.iter().rposition(|c| matches!(c, Cmd::Picture { .. }));
             rim.map(|r| Some(r) > last)
@@ -1009,7 +1009,7 @@ mod tests {
                     l.cmds.extend(all.map(|n| picture(n, Rect::new(0.0, 0.0, 2.0, 2.0))));
                 }
                 l.cmds.extend([plate("stone:cool", at), plate("stone:hot", at), picture(format!("v:{what}"), at.inset(Sides::all(4.0)))]);
-                c.pass(&mut l, 1.0, false);
+                c.pass(&mut l, 1.0, false, 0.0, None);
                 // (without the light around what is in focus)
                 l.cmds.iter().filter(|c| !matches!(c, Cmd::Shape(_))).count()
             };

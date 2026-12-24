@@ -244,6 +244,24 @@ look.gold.ink = ffdf94
 look.gold.note = f6ead2
 look.gold.letters = gilded
 
+# the way back: it shines like all stones when somebody is at it
+look.back.fill = 00000000
+look.back.line = 0
+look.back.radius = 0
+look.back.picture = stone:cool
+look.back.picture_focus = stone:hot
+look.back.picture_chosen = stone:kept
+look.back.picture_down = stone:down
+look.back.edge = 0
+look.back.edge_scale = 1
+look.back.pad_x = 0
+look.back.pad_y = 0
+look.back.ink = ffdf94
+look.back.note = f6ead2
+look.back.letters = gilded
+look.back.letters_focus = gilded
+look.back.letters_down = gilded
+
 look.mortar.fill = 3a2d20
 look.mortar.line = 0
 look.mortar.radius = 6

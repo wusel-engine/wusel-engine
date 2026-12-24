@@ -414,6 +414,10 @@ impl Build<'_> {
             _ => 0.0,
         };
         let body_h = self.body_h(foot_h) - if tools.is_empty() { 0.0 } else { high + 12.0 };
+        // a picture gets more than the words need, if what goes for it has a block below the tabs
+        let step = BLOCK.max(self.finger) + 24.0;
+        let seen = matches!(tale, Some(Part { body: Body::Story { pic: Some(_), .. }, .. })) && blocks.is_some() && blocks_h + 2.0 * step + 26.0 < body_h;
+        let least = self.story_least() + if seen { 190.0 } else { 0.0 };
         // as much of it as there is room for, the rest behind the last button
         let mut acts = act.and_then(|p| if let Body::Items(l) = &p.body { Some(l.clone()) } else { None });
         if let (Some(p), Some(l), Some(_)) = (act, &mut acts, tale) {
@@ -427,7 +431,7 @@ impl Build<'_> {
             }
             loop {
                 l.items = some.iter().map(|s| s.1.clone()).collect();
-                if self.buttons_h(l, side_w) + 8.0 + self.story_least() <= body_h {
+                if self.buttons_h(l, side_w) + 8.0 + least <= body_h {
                     break;
                 }
                 let Some(n) = some.iter().rposition(|s| s.1.rank != Rank::Main) else { break };
@@ -441,7 +445,7 @@ impl Build<'_> {
             Some(l) => self.buttons_h(l, side_w) + 8.0,
             None => act.map_or(0.0, |_| high),
         };
-        let mut spare = body_h - act_h - self.story_least();
+        let mut spare = body_h - act_h - least;
         let mut below: Vec<Node> = Vec::new();
         if tale.is_some() || two {
             for p in rest.take(|p| !matches!(p.body, Body::Story { .. })) {
@@ -474,12 +478,11 @@ impl Build<'_> {
         }
         dropped.extend(rest.0);
         if let Some(Part { body: Body::Story { title, text, pic }, slot, .. }) = tale {
-            side.push(self.story(slot, title, text, *pic, (side_w, spare + self.story_least())).height(Len::Fill(1.0)));
+            side.push(self.story(slot, title, text, *pic, (side_w, spare + least)).height(Len::Fill(1.0)));
         }
         side.extend(below);
         // the way to the rest says what is there where a block has room for that
         // (with a name on two lines)
-        let step = BLOCK.max(self.finger) + 24.0;
         let more = match &mut blocks {
             Some(b) if !dropped.is_empty() && blocks_h + step + 26.0 < body_h => {
                 b.kids.push(space().height(Len::Units(18.0)));
