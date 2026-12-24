@@ -879,6 +879,10 @@ impl Ui {
                 out.push(Action::KeepWatching);
                 self.close_all();
             }
+            Act::Game(a @ Action::Load(_)) => {
+                out.push(a);
+                self.close_all();
+            }
             Act::Game(a) => out.push(a),
             Act::All(all) => all.into_iter().for_each(|a| self.run(game, a, out)),
             Act::Show(page) => {

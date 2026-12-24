@@ -111,7 +111,8 @@ fn no_change_changes_nothing() {
     let again = other.with_changes(&other.changes);
     assert_eq!(again.hash, other.hash);
     // one for all tribes is the same as one for each
-    let each = changed(&rules, &[("0/woodcutter.cost.boards", 9), ("1/woodcutter.cost.boards", 9), ("2/woodcutter.cost.boards", 9), ("4/woodcutter.cost.boards", 9)]);
+    let tribes: Vec<String> = (0..9).filter(|&t| t != 3).map(|t| format!("{t}/woodcutter.cost.boards")).collect();
+    let each = changed(&rules, &tribes.iter().map(|t| (t.as_str(), 9)).collect::<Vec<_>>());
     assert_eq!(each.hash, other.hash);
     assert_ne!(changed(&rules, &[("0/woodcutter.cost.boards", 9)]).hash, other.hash);
 }

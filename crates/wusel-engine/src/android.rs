@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use winit::platform::android::EventLoopBuilderExtAndroid;
-use winit::platform::android::activity::AndroidApp;
+use winit::platform::android::activity::{AndroidApp, WindowManagerFlags};
 use wusel_match::{GameId, files, folders};
 
 /// Where the game data may be (first match wins).
@@ -28,7 +28,7 @@ pub fn data_candidates() -> Vec<PathBuf> {
 }
 
 /// Folders that may hold any of the games, or one folder for each.
-fn games_folders() -> Vec<PathBuf> {
+pub fn games_folders() -> Vec<PathBuf> {
     let shared = storage();
     let mut v: Vec<PathBuf> = std::env::var_os("WUSEL_EXTERNAL").map(PathBuf::from).into_iter().collect();
     v.extend(["WuselEngine", "Wusel Engine", "Download/WuselEngine"].map(|d| shared.join(d)));
@@ -515,21 +515,16 @@ pub fn cache_dir() -> Option<PathBuf> {
     })
 }
 
-/// Ask the system to install `name` from the cache's `updates` folder
-/// (`UpdateFiles.install` in the app's Java code; the player confirms).
+/// Ask the system to install `name` from the cache's `updates` folder (the player confirms).
+/// The activity does it: a thread of ours finds no classes of the app by their names.
 pub fn install_update(name: &str) {
-    with_activity(|env, activity| {
-        let pkg = package().replace('.', "/");
-        let class = env.find_class(jni::strings::JNIString::from(format!("{pkg}/UpdateFiles")))?;
+    let asked = with_activity(|env, activity| {
         let n = env.new_string(name)?;
-        env.call_static_method(
-            class,
-            jni::jni_str!("install"),
-            jni::jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"),
-            &[JValue::Object(activity), JValue::Object(&n)],
-        )?;
-        Ok(())
+        env.call_method(activity, jni::jni_str!("installUpdate"), jni::jni_sig!("(Ljava/lang/String;)Z"), &[JValue::Object(&n)])?.z()
     });
+    if asked != Some(true) {
+        log::warn!("update: the installer of the system did not open");
+    }
 }
 
 static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
@@ -543,6 +538,28 @@ pub fn soft_keyboard(show: bool) {
         app.show_soft_input(false);
     } else {
         app.hide_soft_input(false);
+    }
+}
+
+/// For work that lets the window wait, such as opening a match: until this is dropped, no finger
+/// reaches the window. Android ends an app that leaves one unanswered for five seconds, and a slow
+/// phone opens a large map for longer than that while its player presses the button once more.
+pub struct Busy(());
+
+impl Busy {
+    pub fn new() -> Self {
+        if let Some(app) = APP.get() {
+            app.set_window_flags(WindowManagerFlags::NOT_TOUCHABLE, WindowManagerFlags::empty());
+        }
+        Self(())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(app) = APP.get() {
+            app.set_window_flags(WindowManagerFlags::empty(), WindowManagerFlags::NOT_TOUCHABLE);
+        }
     }
 }
 

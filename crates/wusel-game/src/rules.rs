@@ -7,6 +7,7 @@ use wusel_formats::gamedata::{GameData, Names};
 use wusel_formats::gfx::GfxFile;
 use std::path::Path;
 
+/// The tribes of the game's files; those of [`crate::folk`] follow.
 pub const TRIBES: usize = 5;
 /// Settler animation job parts per tribe (SIV_MAX_JOB).
 pub const JOB_PARTS: usize = 367;
@@ -204,7 +205,7 @@ impl Rules {
         if let Some(b) = &start_resources_script {
             fnv(&mut hash, b);
         }
-        Ok(Rules {
+        let mut rules = Rules {
             multiplayer,
             data,
             config,
@@ -216,7 +217,10 @@ impl Rules {
             numbers: Default::default(),
             changes: Default::default(),
             original: None,
-        })
+        };
+        // (tables of ours, not part of the hash of the game's files)
+        crate::folk::extend(&mut rules);
+        Ok(rules)
     }
 
     pub fn names(&self) -> &Names {

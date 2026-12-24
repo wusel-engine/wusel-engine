@@ -231,31 +231,30 @@ impl Renderer {
 
     /// The pixels of a picture, straight sRGB with alpha.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, w: u32, h: u32, rgba: &[u8]) {
+        self.put(device, queue, pic, Ready::new(w, h, rgba));
+    }
+
+    /// The same with a picture that another thread has got ready.
+    pub fn put(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, ready: Ready) {
         self.remove(pic);
-        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
+        let Ready { mut w, mut h, mut levels } = ready;
+        if levels.is_empty() {
             return;
         }
-        let mut pixels = premultiplied(&rgba[..(w * h * 4) as usize]);
         if w <= SMALL && h <= SMALL {
-            self.small.insert(pic, Small { w, h, rgba: pixels, spot: None });
+            self.small.insert(pic, Small { w, h, rgba: levels.swap_remove(0), spot: None });
             return;
         }
         let limit = device.limits().max_texture_dimension_2d;
-        let (mut w, mut h) = (w, h);
-        while w > limit || h > limit {
-            (pixels, w, h) = halved(&pixels, w, h);
-        }
-        let (iw, ih) = (w, h);
-        let levels = 32 - w.max(h).leading_zeros();
-        let tex = texture(device, w, h, levels);
-        for level in 0..levels {
-            write(queue, &tex, level, (0, 0), (w, h), &pixels);
-            if level + 1 < levels {
-                (pixels, w, h) = halved(&pixels, w, h);
-            }
+        let skipped = levels.iter().enumerate().take_while(|(n, _)| (w.max(h) >> n) > limit).count();
+        levels.drain(..skipped);
+        (w, h) = ((w >> skipped).max(1), (h >> skipped).max(1));
+        let tex = texture(device, w, h, levels.len() as u32);
+        for (level, pixels) in levels.iter().enumerate() {
+            write(queue, &tex, level as u32, (0, 0), ((w >> level).max(1), (h >> level).max(1)), pixels);
         }
         let bind = self.bind(device, &tex.create_view(&Default::default()));
-        self.large.insert(pic, Large { bind, w: iw, h: ih });
+        self.large.insert(pic, Large { bind, w, h });
     }
 
     /// A texture the application draws itself, such as a live map. Not
@@ -554,6 +553,37 @@ fn quad(at: Rect, clip: Rect, s: &Flat) -> Quad {
     }
 }
 
+/// A picture as the card gets it: multiplied with its alpha, and a large one with all its smaller
+/// versions. For a picture as large as the screen that takes long, but any thread can do it.
+pub struct Ready {
+    w: u32,
+    h: u32,
+    /// Each half as wide and high as the one before, the last one is a single point.
+    levels: Vec<Vec<u8>>,
+}
+
+impl Ready {
+    /// The pixels in straight sRGB with alpha.
+    pub fn new(w: u32, h: u32, rgba: &[u8]) -> Self {
+        let mut levels = Vec::new();
+        let long = w as usize * h as usize * 4;
+        if long > 0 && rgba.len() >= long {
+            levels.push(premultiplied(&rgba[..long]));
+            let (mut nw, mut nh) = (w, h);
+            while w.max(h) > SMALL && nw.max(nh) > 1 {
+                let half = halved(&levels[levels.len() - 1], nw, nh);
+                levels.push(half.0);
+                (nw, nh) = (half.1, half.2);
+            }
+        }
+        Self { w, h, levels }
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.w, self.h)
+    }
+}
+
 fn part(s: &Spot, of: Rect) -> [f32; 4] {
     let (w, h, k) = (s.w as f32, s.h as f32, 1.0 / PAGE as f32);
     [(s.x as f32 + of.x * w) * k, (s.y as f32 + of.y * h) * k, of.w * w * k, of.h * h * k]
@@ -682,6 +712,16 @@ mod tests {
         let all: Vec<u8> = (0..=1000).map(|n| encode(n as f32 / 1000.0)).collect();
         assert!(all.is_sorted());
         assert_eq!((encode(-0.1), encode(1.1)), (0, 255));
+    }
+
+    #[test]
+    fn a_large_picture_brings_its_smaller_versions() {
+        let of = |w: u32, h: u32| Ready::new(w, h, &vec![255; (w * h * 4) as usize]);
+        let sizes: Vec<_> = of(400, 3).levels.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [4800, 800, 400, 200, 100, 48, 24, 12, 4]);
+        assert_eq!(of(SMALL, SMALL).levels.len(), 1);
+        // nothing to show, and fewer points than it says
+        assert!(of(0, 5).levels.is_empty() && Ready::new(9, 9, &[0; 9]).levels.is_empty());
     }
 
     #[test]
