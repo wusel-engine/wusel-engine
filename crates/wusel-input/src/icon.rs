@@ -446,26 +446,15 @@ fn stick(s: Stick, d: Option<Dir>, h: u32, g: &Grid, c: &Colors) -> Canvas {
 fn mouse(b: Option<MouseButton>, wheel: Option<Dir>, h: u32, g: &Grid, c: &Colors) -> Canvas {
     let mut to = Canvas::new(h, h);
     if let Some(d) = wheel {
-        // the arrow needs the room of the buttons
-        let whole = g.rect(2.0, 0.0, 14.0, 16.0, 5.5);
-        to.fill(&whole, c.face);
-        to.outline(&whole, g.thin(), c.edge);
-        let bar = g.len(2.0);
-        let mid = h as f32 / 2.0;
-        let (at, shaft) = match d {
-            Dir::Up => ((8.0, 5.6), (g.at(6.0), g.at(12.0))),
-            Dir::Down => ((8.0, 10.4), (g.at(4.0), g.at(10.0))),
-            Dir::Left => ((5.8, 8.0), (g.at(6.0), g.at(12.0))),
-            Dir::Right => ((10.2, 8.0), (g.at(4.0), g.at(10.0))),
+        body(&mut to, Some(MouseButton::Middle), 4.0, 12.0, g, c);
+        let (size, sides): (f32, &[f32]) = match d {
+            Dir::Up | Dir::Down => (1.6, &[2.0, 14.0]),
+            Dir::Left => (1.9, &[1.8]),
+            Dir::Right => (1.9, &[14.2]),
         };
-        let (from, to_) = shaft;
-        let s = if matches!(d, Dir::Up | Dir::Down) {
-            Shape::Box { x: mid - bar / 2.0, y: from, w: bar, h: to_ - from, r: 0.0 }
-        } else {
-            Shape::Box { x: from, y: mid - bar / 2.0, w: to_ - from, h: bar, r: 0.0 }
-        };
-        to.fill(&s, c.sign);
-        to.fill(&g.arrow(at, 2.8, d), c.sign);
+        for x in sides {
+            to.fill_rimmed(&g.arrow((*x, 5.5), size, d), c.sign, g.thin() * 0.8, c.face);
+        }
     } else {
         body(&mut to, b, 2.0, 14.0, g, c);
     }
