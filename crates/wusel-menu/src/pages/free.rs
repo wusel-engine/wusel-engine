@@ -39,6 +39,8 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    /// The place whose handicap somebody sets number by number.
+    pub own_handicap: Option<u8>,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -338,6 +340,11 @@ impl Menu {
     /// "Anna (hard, cheats)": whoever cheats is marked, also where only the
     /// host has that computer player.
     pub(crate) fn computer_name(&self, c: &Computer) -> String {
+        self.marked_name(c, "")
+    }
+
+    /// The same with `mark` at the level: "Anna (hard+, cheats)".
+    fn marked_name(&self, c: &Computer, mark: &str) -> String {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let name = about.map_or_else(|| c.name.clone(), |a| self.ai_title(a));
@@ -346,6 +353,7 @@ impl Menu {
             Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| self.level_name(l)),
             None => Some(c.level.to_string()),
         };
+        let level = if mark.is_empty() { level } else { Some(format!("{}{mark}", level.unwrap_or_default())) };
         let more: Vec<String> = level.into_iter().chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
@@ -394,10 +402,14 @@ impl Menu {
         let cell = |name: String, text: String, help: &str| Cell::Press { id: self.id(&name), name: text.into(), help: self.t(help).into() };
         let (host, own) = (self.world.host(), self.own_at(s, n));
         let names: Vec<&str> = s.at(n).map(|p| p.name.as_str()).collect();
+        // everybody sees who plays with an advantage or a burden; computer players have no room for
+        // the word
+        let (handicap, mark) = (s.handicap(n), self.handicap_name(s.handicap(n)));
         let who = if !names.is_empty() {
-            names.join(" + ")
+            let names = names.join(" + ");
+            if mark.is_empty() { names } else { format!("{names} ({mark})") }
         } else if let Some(c) = &p.computer {
-            self.computer_name(c)
+            self.marked_name(c, handicap.sign())
         } else {
             self.t(if p.closed { "place-closed" } else { "place-open" })
         };

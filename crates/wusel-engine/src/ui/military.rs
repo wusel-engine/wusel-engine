@@ -88,7 +88,7 @@ impl Ui {
                 continue;
             };
             let Kind::Settler(s) = &e.kind else { continue };
-            let max = g.max_hp(e.tribe, s.stype).max(1) as i64;
+            let max = g.full_hp(e.owner, e.tribe, s.stype).max(1) as i64;
             let hp = (e.health.max(0) as i64).min(max);
             let x = per.entry(s.stype).or_default();
             x.0 += 1;
@@ -213,7 +213,7 @@ impl Ui {
                 let kind = usize::from(t.top.get(i).copied().unwrap_or(false));
                 if let Some(e) = g.entities.get(sid) {
                     if let Kind::Settler(s) = &e.kind {
-                        let max = g.max_hp(e.tribe, s.stype);
+                        let max = g.full_hp(e.owner, e.tribe, s.stype);
                         let hp = if max <= 0 || e.health >= max {
                             100
                         } else {

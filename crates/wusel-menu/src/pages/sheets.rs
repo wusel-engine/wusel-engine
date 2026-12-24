@@ -11,6 +11,7 @@ use crate::{
 };
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
+    Handicap,
     ai::{self, Cheat, Computer},
     setup::{Setup, Tribe, Wish},
 };
@@ -244,7 +245,13 @@ impl Menu {
             page = page.with("main", Body::Items(Items { chosen, ..Items::new("seat-who", main) }));
         }
         if let Some(c) = &p.computer {
-            page = page.with("story", self.computer_story(c));
+            page = page.with("story", self.computer_story(c, s.handicap(n)));
+        } else if !s.handicap(n).is_none() {
+            let names: Vec<&str> = s.at(n).map(|p| p.name.as_str()).collect();
+            page = page.with("story", Body::Story { title: names.join(" + ").into(), text: self.handicap_text(s.handicap(n)).into(), pic: None });
+        }
+        if let Some(body) = self.handicap_options(s, n) {
+            page = page.with("handicap", body);
         }
         if let (Some(c), true) = (&p.computer, host)
             && let Some(ai) = ai::find(c)
@@ -289,7 +296,7 @@ impl Menu {
 
     /// Who the computer player of a place is and how it cheats: from the place
     /// itself, guests may not have that one.
-    fn computer_story(&self, c: &Computer) -> Body {
+    fn computer_story(&self, c: &Computer, handicap: Handicap) -> Body {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let mut text = Vec::new();
@@ -300,12 +307,16 @@ impl Menu {
             text.push(plain(&self.ai_text(a)));
         }
         text.push(self.cheat_text(&c.cheats));
+        text.push(self.handicap_text(handicap));
         text.retain(|t| !t.is_empty());
         Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
     }
 
     /// True: that was all, the sheet can go.
     pub(crate) fn on_place(&mut self, n: u8, e: &Event, name: &str) -> bool {
+        if self.on_handicap(n, &e.what, name) {
+            return false;
+        }
         let Some(s) = &self.world.setup else { return true };
         let own = self.own_at(s, n);
         match (&e.what, name) {

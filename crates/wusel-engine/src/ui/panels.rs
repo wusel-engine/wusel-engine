@@ -522,7 +522,7 @@ impl Ui {
                 if b.site.is_none() {
                     if let Some(i) = g.building_info(e.tribe, b.btype) {
                         if i.house_kind == wusel_game::ids::house::RESIDENCE {
-                            extra += i.dummy.max(0) as u32;
+                            extra += u32::from(g.residents(player, &i));
                         }
                     }
                 }

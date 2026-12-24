@@ -379,6 +379,19 @@ page-cheat-mines = 它的矿山永不枯竭
 page-cheat-strength = 它的士兵更善战
 page-cheat-goods = 免费获得货物
 page-cheat-soldiers = 免费获得士兵
+page-handicap = 让子
+page-handicap-help = 给这名玩家的优势或负担，让水平不同的玩家也能势均力敌。所有人都能看到。
+page-handicap-none = 无
+page-handicap-hardcore = 硬核
+page-handicap-own = 自定数值
+page-handicap-mark = 让子
+page-handicap-strength = 士兵战力
+page-handicap-strength-help = 为这名玩家所有士兵的战力增加的百分比。
+page-handicap-health = 士兵生命
+page-handicap-health-help = 这名玩家的士兵能多承受或少承受多少伤害。
+page-handicap-settlers = 每屋居民
+page-handicap-settlers-help = 新建的住宅会多出或少出多少居民。
+page-all-handicap-pick-help = 一次设定所有电脑玩家。硬核：士兵战力高 10%，生命多 20%，每座住宅多住 30% 的居民。
 
 # People at one screen
 

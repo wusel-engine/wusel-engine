@@ -38,6 +38,7 @@ use wusel_game::ai::steer::dial;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_game::rules::Rules;
+pub use wusel_players::Handicap;
 use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
 use wusel_formats_wl::model::Data as WlData;
 use wusel_wl::diary::Diary;
@@ -543,6 +544,32 @@ impl Match {
     /// In the order of the players.
     pub fn set_guises(&mut self, guises: Vec<Option<Tribe>>) {
         self.guises = guises;
+    }
+
+    /// An advantage or a burden for a player, before the match begins. With tribes of several games
+    /// on one map their rules all know it: each shows the soldiers of the others.
+    pub fn set_handicap(&mut self, player: u8, handicap: Handicap) {
+        let (s4, s3) = match &mut self.part {
+            Part::S4(g) => (Some(&mut **g), None),
+            Part::S3(g) => (None, Some(&mut **g)),
+            Part::Mixed(m) => (Some(&mut m.s4), m.s3.as_mut().map(|(g, _)| g)),
+            Part::S2(_) | Part::Wl(_) => (None, None),
+        };
+        if let Some(g) = s4 {
+            g.set_handicap(player, handicap);
+        }
+        if let (Some(g), Some(n)) = (s3, player.checked_sub(1)) {
+            g.set_handicap(n, handicap);
+        }
+    }
+
+    /// What this player has got, see [`Match::set_handicap`].
+    pub fn handicap(&self, player: u8) -> Handicap {
+        match (self.s4(), self.s3()) {
+            (Some(g), _) => g.handicap(player),
+            (_, Some(g)) => g.players.get(usize::from(player).wrapping_sub(1)).map_or(Handicap::NONE, |p| p.handicap()),
+            _ => Handicap::NONE,
+        }
     }
 
     /// The numbers of a game that are changed in this match, for its whole

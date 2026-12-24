@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     r.set(&gpu.device, &gpu.queue, id("live"), live.w, live.h, &live.rgba);
     // pages, and sheets over them; `mind` comes from outside
     let scenes = KINDS.into_iter().filter(|k| !["mind"].contains(k));
-    let scenes: Vec<&str> = scenes.chain(["seat", "tribe", "everybody", "curves", "question", "typing"]).collect();
+    let scenes: Vec<&str> = scenes.chain(["seat", "handicap", "tribe", "everybody", "curves", "question", "typing"]).collect();
     for (size, screen) in screens() {
         for (skin, language) in SKINS.iter().flat_map(|s| LANGUAGES.map(|l| (*s, l))) {
             let name = format!("choosing-land-{skin}-{size}-{language}");
@@ -105,6 +105,12 @@ fn show(d: &mut Desk, scene: &str) {
         "seat" | "tribe" => {
             d.show("free");
             d.click(if scene == "seat" { "who:2" } else { "tribe:2" });
+        }
+        "handicap" => {
+            d.show("free");
+            d.click("who:2");
+            // (their numbers one by one)
+            d.say_on("seat", "handicap", What::Choose(2));
         }
         "everybody" => {
             d.show("free");

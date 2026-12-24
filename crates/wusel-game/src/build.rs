@@ -894,6 +894,7 @@ impl Game {
             .of(owner)
             .filter(|e| e.owner == owner && matches!(&e.kind, Kind::Settler(s) if s.strike))
             .count() as u16;
+        let residents = self.residents(owner, &info);
         let rules = self.rules();
         let b = self.entities.building_mut(id).unwrap();
         b.piles = piles;
@@ -910,7 +911,7 @@ impl Game {
         match info.house_kind {
             house::RESIDENCE => {
                 // strikers count as already released
-                let cap = info.dummy.max(0) as u16;
+                let cap = residents;
                 b.to_release = cap.saturating_sub(strikers);
                 beds = cap as u32;
             }
@@ -1025,8 +1026,9 @@ impl Game {
             ]
         };
         if b.site.is_none() && info.house_kind == house::RESIDENCE {
+            let residents = self.residents(owner, &info);
             if let Some(p) = self.player_mut(owner) {
-                p.beds = p.beds.saturating_sub(info.dummy.max(0) as u32);
+                p.beds = p.beds.saturating_sub(residents.into());
             }
         }
         if let Some(site) = &b.site {

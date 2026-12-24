@@ -130,7 +130,7 @@ impl Mind {
             }
         }
         // houses everybody has moved out of
-        let room = |kind| s.v.numbers().house_of(s.v.people(), kind).residents;
+        let room = |kind| s.v.state().residents(s.v.me(), s.v.people(), kind);
         let is_empty = |b: &&Building| matches!(&b.part, Part::Residence(r) if r.settlers >= room(b.kind));
         if self.builds_houses(c) {
             for kind in [SmallResidence, MediumResidence, BigResidence] {
@@ -466,7 +466,7 @@ pub fn missing(s: &Scene, site: &Building) -> [u32; 2] {
 
 /// Three carriers for every building, more for smiths.
 fn house(c: &Census) -> Option<BuildingKind> {
-    let room = |kind| u32::from(c.v.numbers().house_of(c.v.people(), kind).residents);
+    let room = |kind| u32::from(c.v.state().residents(c.v.me(), c.v.people(), kind));
     let open = |kind: BuildingKind| (c.all[kind] - c.finished[kind]) * room(kind);
     let bearers = c.movables(MovableKind::Bearer)
         + [SmallResidence, MediumResidence, BigResidence].map(open).into_iter().sum::<u32>();

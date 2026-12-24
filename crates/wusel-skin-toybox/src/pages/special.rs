@@ -631,10 +631,8 @@ impl Build<'_> {
         // wide enough for the longest name
         let name = |p: &Person| Seated::of(p, &table.columns).and_then(|s| if let Some(Cell::Press { name, .. } | Cell::Name(name) | Cell::Note(name)) = s.who { Some(name.clone()) } else { None });
         let names: Vec<Rc<str>> = table.rows.iter().filter_map(name).collect();
-        let most = |cols: usize| {
-            let w = (room / cols as f32 - 34.0) * SEAT_NAME - 98.0;
-            names.iter().map(|n| self.lines_of(n, 27.5, w)).max().unwrap_or(1)
-        };
+        let name_w = |cols: usize| (room / cols as f32 - 34.0) * SEAT_NAME - 98.0;
+        let most = |cols: usize| names.iter().map(|n| self.lines_of(n, 27.5, name_w(cols))).max().unwrap_or(1);
         let mut cols = ((room / 292.0) as usize).max(1);
         while cols > 2 && most(cols) > 2 {
             cols -= 1;
@@ -649,7 +647,10 @@ impl Build<'_> {
         };
         let free = table.rows.iter().filter(|p| Seated::of(p, &table.columns).is_none());
         let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 60.0).fold(0.0, f32::max);
-        let size = SeatSize { lines: most(cols).clamp(1, 3), strips, least };
+        // three lines are enough for nearly every name; one that would be cut even with the smallest
+        // letters gets a fourth (the 98 units are generous, it has about 30 more)
+        let cut = names.iter().any(|n| self.lines_of(n, 23.0, name_w(cols) + 30.0) > 3);
+        let size = SeatSize { lines: if cut { 4 } else { most(cols).clamp(1, 3) }, strips, least };
         let cards = table.rows.iter().map(|p| self.seat(p, &table.columns, size, table_there)).collect();
         let mut inside = grid(270.0, cols, cards).gap(4.0);
         if !afar.is_empty() {

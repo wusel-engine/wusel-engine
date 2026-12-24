@@ -22,6 +22,7 @@ use wusel_formats_wl::map::Map as WlMap;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos as S4Pos;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_players::Handicap;
 use wusel_s2::first::Level;
 use wusel_s2::geometry::Pt;
 use wusel_s2::settings as s2;
@@ -102,6 +103,8 @@ pub struct Place {
     pub at: Option<Node>,
     /// Whose pictures it has; `None`: those of its own tribe ([`crate::guise`]).
     pub guise: Option<Tribe>,
+    /// As the host wants it; what counts is [`Setup::handicap`].
+    pub handicap: Handicap,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -560,6 +563,7 @@ impl Setup {
                 closed: false,
                 at: None,
                 guise: None,
+                handicap: Handicap::NONE,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.map.game;
@@ -608,7 +612,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, handicap: Handicap::NONE });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -725,8 +729,9 @@ impl Setup {
                     // (while the land is being chosen everybody keeps his team and its land)
                     && (!choosing || p.place.is_none() || place.is_none())
                 {
-                    p.place = place;
+                    let left = std::mem::replace(&mut p.place, place);
                     p.ready = false;
+                    self.take_handicap_along(left, place);
                 }
             }
             Wish::Ready { local, on } => {
@@ -871,6 +876,10 @@ impl Setup {
             self.clear(player);
         }
         if let Some(p) = self.place_mut(player) {
+            if computer.is_none() {
+                // (for whoever was here, not for whoever comes)
+                p.handicap = Handicap::NONE;
+            }
             (p.computer, p.tribe, p.closed) = (computer, tribe, false);
         }
         self.check_guises();
@@ -1036,9 +1045,42 @@ impl Setup {
         if let Some(p) = self.place_mut(player) {
             p.closed = closed;
             p.computer = None;
+            p.handicap = Handicap::NONE;
         }
         if closed {
             self.clear(player);
+        }
+    }
+
+    /// Whether this player can have a handicap: the option allows it, and the rules of the game
+    /// they play by know it.
+    pub fn can_have_handicap(&self, player: u8) -> bool {
+        let game = self.place(player).and_then(|p| p.tribe).map_or(self.map.game, |t| t.game);
+        let knows = matches!(game, GameId::S3 | GameId::S4);
+        knows && !self.campaign && self.taken(player) && wusel_options::value_in(&self.options, "handicap") != 0
+    }
+
+    /// The advantage or burden this player begins with.
+    pub fn handicap(&self, player: u8) -> Handicap {
+        self.place(player).filter(|_| self.can_have_handicap(player)).map_or(Handicap::NONE, |p| p.handicap.limited())
+    }
+
+    /// Host: an advantage or a burden, for people and computer players.
+    pub fn set_handicap(&mut self, player: u8, handicap: Handicap) -> bool {
+        let can = self.can_have_handicap(player);
+        self.place_mut(player).filter(|_| can).map(|p| p.handicap = handicap.limited()).is_some()
+    }
+
+    /// Whoever changes their place keeps what the host has given them. (Not if others stay at the
+    /// old place or are at the new one already: theirs stays theirs.)
+    fn take_handicap_along(&mut self, from: Option<u8>, to: Option<u8>) {
+        let (Some(from), Some(to)) = (from, to) else { return };
+        if self.at(from).next().is_some() || self.at(to).count() != 1 {
+            return;
+        }
+        let kept = self.place_mut(from).map(|p| std::mem::take(&mut p.handicap)).unwrap_or_default();
+        if let Some(p) = self.place_mut(to) {
+            p.handicap = kept;
         }
     }
 
@@ -1185,6 +1227,12 @@ impl Setup {
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
         if !s.campaign && matches!(map.game(), GameId::S3 | GameId::S4) {
             m.set_goal(&s.options);
+        }
+        for n in s.players() {
+            let handicap = s.handicap(n);
+            if !handicap.is_none() {
+                m.set_handicap(n, handicap);
+            }
         }
         // the missions of Settlers IV have their own
         if !(s.campaign && map.game() == GameId::S4) {

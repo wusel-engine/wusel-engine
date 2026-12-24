@@ -380,6 +380,19 @@ page-cheat-mines = sus minas nunca se agotan
 page-cheat-strength = sus soldados luchan mejor
 page-cheat-goods = recibe mercancías gratis
 page-cheat-soldiers = recibe soldados gratis
+page-handicap = Hándicap
+page-handicap-help = Una ventaja o una carga para este jugador, para que la partida sea justa entre jugadores de distinto nivel. Todos lo ven.
+page-handicap-none = Ninguno
+page-handicap-hardcore = Hardcore
+page-handicap-own = Valores propios
+page-handicap-mark = hándicap
+page-handicap-strength = Fuerza de los soldados
+page-handicap-strength-help = Porcentaje que se suma a la fuerza de todos los soldados de este jugador.
+page-handicap-health = Salud de los soldados
+page-handicap-health-help = Cuánto más o menos aguantan los soldados de este jugador.
+page-handicap-settlers = Colonos por casa
+page-handicap-settlers-help = Cuántos colonos más o menos salen de una casa nueva.
+page-all-handicap-pick-help = Para todos los jugadores IA a la vez. Hardcore: sus soldados tienen un 10 % más de fuerza y un 20 % más de salud, y en cada casa vive un 30 % más de colonos.
 
 # People at one screen
 

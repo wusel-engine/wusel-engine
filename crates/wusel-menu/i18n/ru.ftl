@@ -381,6 +381,19 @@ page-cheat-mines = его шахты никогда не истощаются
 page-cheat-strength = его солдаты сражаются лучше
 page-cheat-goods = получает товары даром
 page-cheat-soldiers = получает солдат даром
+page-handicap = Гандикап
+page-handicap-help = Преимущество или помеха для этого игрока, чтобы игроки разной силы сражались на равных. Это видят все.
+page-handicap-none = Нет
+page-handicap-hardcore = Хардкор
+page-handicap-own = Свои значения
+page-handicap-mark = гандикап
+page-handicap-strength = Сила солдат
+page-handicap-strength-help = Столько процентов прибавляется к силе всех солдат этого игрока.
+page-handicap-health = Здоровье солдат
+page-handicap-health-help = Насколько больше или меньше выдерживают солдаты этого игрока.
+page-handicap-settlers = Поселенцев в доме
+page-handicap-settlers-help = Насколько больше или меньше поселенцев выходит из нового дома.
+page-all-handicap-pick-help = Для всех компьютерных игроков сразу. Хардкор: их солдаты на 10 % сильнее, здоровья у них на 20 % больше, а в доме живёт на 30 % больше поселенцев.
 
 # People at one screen
 

@@ -380,6 +380,19 @@ page-cheat-mines = its mines never run dry
 page-cheat-strength = its soldiers fight better
 page-cheat-goods = gets goods for nothing
 page-cheat-soldiers = gets soldiers for nothing
+page-handicap = Handicap
+page-handicap-help = An advantage or a burden for this player, so that people of different skill have an even match. Everybody sees it.
+page-handicap-none = None
+page-handicap-hardcore = Hardcore
+page-handicap-own = Own numbers
+page-handicap-mark = handicap
+page-handicap-strength = Strength of soldiers
+page-handicap-strength-help = Percent added to the strength every soldier of this player has.
+page-handicap-health = Health of soldiers
+page-handicap-health-help = How much more, or less, the soldiers of this player can take.
+page-handicap-settlers = Settlers per house
+page-handicap-settlers-help = How many more, or fewer, settlers come out of a new house.
+page-all-handicap-pick-help = For all computer players at once. Hardcore: their soldiers are 10 % stronger and have 20 % more health, and 30 % more settlers live in a house.
 
 # People at one screen
 

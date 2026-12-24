@@ -490,6 +490,7 @@ impl Setup {
             closed: p.closed,
             at: None,
             guise: None,
+            handicap: Default::default(),
         }
     }
 

@@ -150,7 +150,7 @@ impl Ui {
                 continue;
             };
             let Kind::Settler(s) = &e.kind else { continue };
-            let max = g.max_hp(e.tribe, s.stype).max(1) as i64;
+            let max = g.full_hp(e.owner, e.tribe, s.stype).max(1) as i64;
             let hp = if e.health <= 0 {
                 max
             } else {

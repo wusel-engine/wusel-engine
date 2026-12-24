@@ -8,9 +8,11 @@
 //! is a byte in all stored states, orders and cells of the maps ([`MOST`]).
 
 pub mod color;
+mod handicap;
 mod numbers;
 mod set;
 
+pub use handicap::Handicap;
 pub use numbers::{Numbers, Show};
 pub use set::Players;
 

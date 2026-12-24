@@ -14,6 +14,7 @@ use crate::grid::Pos;
 use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
+use wusel_players::Handicap;
 
 /// Warrior types.
 pub mod wt {
@@ -453,6 +454,8 @@ pub struct MilPlayer {
     pub towers_captured: u32,
     pub towers_lost: u32,
     pub soldiers_produced: u32,
+    /// An advantage or a burden, see [`Game::set_handicap`].
+    pub handicap: Handicap,
 }
 
 /// Cosmetic events for the client (missiles, deaths, warnings); cleared
@@ -586,7 +589,7 @@ impl Game {
             Kind::Settler(s) => (e.tribe, s.stype),
             _ => return,
         };
-        let max = self.max_hp(tribe, stype);
+        let max = self.full_hp(e.owner, tribe, stype);
         let tick = self.tick;
         if let Some(e) = self.entities.get_mut(id) {
             if e.health <= 0 || e.health > max {
@@ -630,6 +633,59 @@ impl Game {
         }
         self.settler_values(tribe, stype)
             .map_or(100, |s| s.health.clamp(1, 2000))
+    }
+
+    /// The same for somebody of this player.
+    pub fn full_hp(&self, owner: u8, tribe: u8, stype: u16) -> i32 {
+        let usual = self.max_hp(tribe, stype);
+        if stype == DOOR_TYPE || !is_unit(stype) { usual } else { self.handicap(owner).health(usual, 1) }
+    }
+
+    pub fn handicap(&self, player: u8) -> Handicap {
+        self.mil.players.get(player.wrapping_sub(1) as usize).map_or(Handicap::NONE, |p| p.handicap)
+    }
+
+    /// People who live in a house of this player.
+    pub fn residents(&self, owner: u8, info: &wusel_formats::gamedata::BuildingInfo) -> u16 {
+        self.handicap(owner).settlers(info.dummy.clamp(0, 200) as u32) as u16
+    }
+
+    /// An advantage or a burden for a player, from the beginning of the match. (What is there
+    /// already gets what goes with it.)
+    pub fn set_handicap(&mut self, player: u8, handicap: Handicap) {
+        let units: Vec<(Id, i32)> = (self.mil.units.keys())
+            .filter_map(|&id| self.entities.get(id).filter(|e| e.owner == player).map(|e| (id, e.tribe)))
+            .map(|(id, tribe)| (id, self.full_hp(player, tribe, self.entities.settler(id).map_or(0, |s| s.stype))))
+            .collect();
+        let houses: Vec<(Id, u16)> = (self.entities.of(player))
+            .filter(|e| e.owner == player && e.alive)
+            .filter_map(|e| if let Kind::Building(b) = &e.kind { Some((e.id, b)) } else { None })
+            .filter(|(_, b)| b.to_release > 0 && b.site.is_none())
+            .filter_map(|(id, b)| Some((id, self.building_info(self.tribe_of(player), b.btype)?)))
+            .filter(|(_, info)| info.house_kind == crate::ids::house::RESIDENCE)
+            .map(|(id, info)| (id, self.residents(player, &info)))
+            .collect();
+        let Some(p) = self.mil_player(player) else { return };
+        p.handicap = handicap.limited();
+        for (id, before) in units {
+            let (tribe, stype) = (self.entities.get(id).map_or(0, |e| e.tribe), self.entities.settler(id).map_or(0, |s| s.stype));
+            let full = self.full_hp(player, tribe, stype);
+            if let Some(e) = self.entities.get_mut(id) {
+                e.health = if e.health >= before { full } else { e.health.min(full) };
+            }
+        }
+        for (id, before) in houses {
+            let kind = self.entities.building(id).map_or(0, |b| b.btype);
+            let Some(info) = self.building_info(self.tribe_of(player), kind) else { continue };
+            let now = self.residents(player, &info);
+            if let Some(b) = self.entities.building_mut(id) {
+                b.to_release = (b.to_release + now).saturating_sub(before);
+            }
+            if let Some(p) = self.player_mut(player) {
+                p.beds = (p.beds + u32::from(now)).saturating_sub(before.into());
+            }
+        }
+        self.recompute_strength();
     }
 
     pub fn door_max_hp(&self) -> i32 {
@@ -763,12 +819,9 @@ impl Game {
             }
             let off = t.max(1) as i32;
             let mp = &mut self.mil.players[p - 1];
-            mp.offence = off;
-            mp.defence = if off <= 256 {
-                256
-            } else {
-                256 + (off - 256) / 2
-            };
+            let def = if off <= 256 { 256 } else { 256 + (off - 256) / 2 };
+            mp.offence = mp.handicap.strength(off, 256);
+            mp.defence = mp.handicap.strength(def, 256);
         }
     }
 

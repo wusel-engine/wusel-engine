@@ -379,7 +379,7 @@ impl Game {
     /// Health of a soldier in thousandths, `None` if he is gone. Whoever lives has at least one.
     pub fn health_share(&self, id: Id) -> Option<u32> {
         let e = self.entities.get(id).filter(|e| e.alive)?;
-        let full = self.max_hp(e.tribe, self.entities.settler(id)?.stype).max(1);
+        let full = self.full_hp(e.owner, e.tribe, self.entities.settler(id)?.stype).max(1);
         Some((e.health.max(1) * 1000 / full).clamp(1, 1000) as u32)
     }
 
@@ -388,7 +388,7 @@ impl Game {
         let Some((owner, tribe, at)) = self.entities.get(id).filter(|e| e.alive).map(|e| (e.owner, e.tribe, e.pos)) else { return };
         let Some(stype) = self.entities.settler(id).map(|s| s.stype) else { return };
         // (upwards, so that nobody dies of rounding)
-        let health = (share as i32 * self.max_hp(tribe, stype) + 999) / 1000;
+        let health = (share as i32 * self.full_hp(owner, tribe, stype) + 999) / 1000;
         if let Some(e) = self.entities.get_mut(id) {
             e.health = health;
         }

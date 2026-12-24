@@ -380,6 +380,19 @@ page-cheat-mines = ses mines ne s’épuisent jamais
 page-cheat-strength = ses soldats se battent mieux
 page-cheat-goods = reçoit des marchandises gratuites
 page-cheat-soldiers = reçoit des soldats gratuits
+page-handicap = Handicap
+page-handicap-help = Un avantage ou un fardeau pour ce joueur, pour une partie équitable entre joueurs de niveaux différents. Tout le monde le voit.
+page-handicap-none = Aucun
+page-handicap-hardcore = Hardcore
+page-handicap-own = Valeurs propres
+page-handicap-mark = handicap
+page-handicap-strength = Force des soldats
+page-handicap-strength-help = Pourcentage ajouté à la force de tous les soldats de ce joueur.
+page-handicap-health = Santé des soldats
+page-handicap-health-help = Ce que les soldats de ce joueur supportent en plus ou en moins.
+page-handicap-settlers = Colons par maison
+page-handicap-settlers-help = Combien de colons en plus ou en moins sortent d’une nouvelle maison.
+page-all-handicap-pick-help = Pour tous les joueurs ordinateur à la fois. Hardcore : leurs soldats ont 10 % de force et 20 % de santé en plus, et 30 % de colons en plus vivent dans une maison.
 
 # People at one screen
 

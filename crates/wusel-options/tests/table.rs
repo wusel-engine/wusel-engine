@@ -84,6 +84,7 @@ fn shared_or_personal() {
         "archers_retreat",
         "first_fog",
         "more_tribes",
+        "handicap",
         "open_map",
         "peaceful",
         "economy_match",

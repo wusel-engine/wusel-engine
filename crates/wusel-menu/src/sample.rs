@@ -229,6 +229,7 @@ fn options() -> Vec<Opt> {
         Opt { rule: true, lobby: true, ..s4(option("carriers", "optcat-rules", OptKind::Switch, Some([0, 1, 1]), 1)) },
         Opt { rule: true, lobby: true, ..option("settlers", "optcat-rules", amount(1000, 20000, 1000, " "), Some([4000, 4000, 8000]), 4000) },
         Opt { rule: true, games: vec![GameId::S2], ..option("swamp", "optcat-rules", OptKind::Switch, Some([1, 1, 0]), 0) },
+        Opt { rule: true, games: vec![GameId::S3, GameId::S4], ..option("handicap", "optcat-rules", OptKind::Switch, Some([0, 0, 1]), 1) },
         starts("start_kind", choice(&["map", "free", "areas"], "opt-start-kind-"), [0, 0, 0]),
         starts("start_choose", OptKind::Switch, [0, 0, 1]),
         starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
@@ -649,7 +650,9 @@ pub fn room_world() -> World {
     s.starts.kind = starts::Kind::Areas;
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
-    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0)];
+    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0), ("handicap".into(), 1)];
+    s.set_handicap(1, wusel_match::Handicap { strength: -20, health: -10, settlers: 0 });
+    s.set_handicap(4, wusel_match::Handicap::HARDCORE);
     w.land = Some(land(GameId::S4));
     w.lobby = Lobby {
         door: Door::Public,

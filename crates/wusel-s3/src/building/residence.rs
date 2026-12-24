@@ -40,8 +40,7 @@ pub(super) fn finished(w: &World<'_>, id: BuildingId) -> Option<u32> {
 pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     let b = w.s.buildings.get(id)?;
     let (door, player) = (b.door(), b.player);
-    let house = w.s.numbers.house_of(b.people, b.kind);
-    let (room, pause) = (house.residents, house.pause);
+    let (room, pause) = (w.s.residents(player, b.people, b.kind), w.s.numbers.house_of(b.people, b.kind).pause);
     let Part::Residence(residence) = &b.part else { return None };
     if residence.settlers >= room {
         return None;

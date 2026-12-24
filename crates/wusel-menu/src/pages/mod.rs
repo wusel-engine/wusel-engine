@@ -8,6 +8,7 @@ mod everybody;
 mod files;
 pub(crate) mod free;
 mod generator;
+mod handicap;
 mod library;
 pub(crate) mod maps;
 mod minds;

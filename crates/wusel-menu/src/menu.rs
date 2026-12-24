@@ -568,7 +568,7 @@ impl Menu {
                     self.close(ui, sheet);
                     return self.open(ui, "minds");
                 }
-                if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_)) && self.on_place(place, e, name) {
+                if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_) | What::Slide(_)) && self.on_place(place, e, name) {
                     self.close(ui, sheet);
                 }
                 self.refresh(ui);

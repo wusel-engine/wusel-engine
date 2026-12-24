@@ -2468,7 +2468,7 @@ impl Scene {
                 (_, 3) => 93,
                 _ => 1,
             };
-            let max = g.max_hp(e.tribe, s.stype);
+            let max = g.full_hp(e.owner, e.tribe, s.stype);
             let health = (max > 0).then(|| {
                 let hp = e.health.clamp(0, max);
                 (9 - (7 * hp / max)) as usize

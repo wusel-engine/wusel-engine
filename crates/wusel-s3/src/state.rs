@@ -22,7 +22,7 @@ use crate::geo::Pos;
 use crate::goals::{self, Goals};
 use crate::ground::Ground;
 use crate::history::History;
-use crate::kinds::{MovableKind, People};
+use crate::kinds::{BuildingKind, MovableKind, People};
 use crate::land::S3Ground;
 use crate::mono;
 use crate::movable::{self, Movable};
@@ -38,6 +38,7 @@ use crate::war::War;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
+use wusel_players::Handicap;
 use wusel_stats::Changes;
 
 /// Largest width and height of a map: as far as numbers for places go ([`crate::geo::Pos`]).
@@ -150,7 +151,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 4;
+pub const SAVE_VERSION: u16 = 5;
 
 impl State {
     /// A game with a land of its own.
@@ -215,8 +216,34 @@ impl State {
     /// The health somebody of this player begins with, in
     /// [`HEALTH_UNIT`](crate::kinds::HEALTH_UNIT)s.
     pub fn full_health(&self, player: u8, kind: MovableKind) -> i32 {
-        let people = self.players.get(player as usize).map_or(People::Roman, |p| p.people);
-        self.numbers.health(people, kind)
+        let who = self.players.get(player as usize);
+        let usual = self.numbers.health(who.map_or(People::Roman, |p| p.people), kind);
+        match who {
+            Some(p) if kind.is_soldier() => p.handicap.health(usual, crate::kinds::HEALTH_UNIT),
+            _ => usual,
+        }
+    }
+
+    /// People who live in a residence of this player.
+    pub fn residents(&self, player: u8, people: People, kind: BuildingKind) -> u8 {
+        let usual = self.numbers.house_of(people, kind).residents;
+        let handicap = self.players.get(player as usize).map_or(Handicap::NONE, |p| p.handicap);
+        handicap.settlers(usual.into()).min(u8::MAX.into()) as u8
+    }
+
+    /// An advantage or a burden for a player, from the beginning of the match. (Soldiers who are
+    /// there already get the health that goes with it.)
+    pub fn set_handicap(&mut self, player: u8, handicap: Handicap) {
+        let own: Vec<_> = self.movables.iter().filter(|m| m.player == player && m.kind.is_soldier()).map(|m| (m.id, m.kind)).collect();
+        let before: Vec<i32> = own.iter().map(|&(_, kind)| self.full_health(player, kind)).collect();
+        let Some(p) = self.players.get_mut(usize::from(player)) else { return };
+        p.handicap = handicap.limited();
+        for ((id, kind), before) in own.into_iter().zip(before) {
+            let full = self.full_health(player, kind);
+            if let Some(m) = self.movables.get_mut(id) {
+                m.health = if m.health >= before { full } else { m.health.min(full) };
+            }
+        }
     }
 
     /// Changes the numbers. Only for a game that has not begun: before anybody

@@ -379,6 +379,19 @@ page-cheat-mines = seine Minen werden nie leer
 page-cheat-strength = seine Soldaten kämpfen besser
 page-cheat-goods = bekommt Waren geschenkt
 page-cheat-soldiers = bekommt Soldaten geschenkt
+page-handicap = Handicap
+page-handicap-help = Ein Vorteil oder eine Last für diesen Spieler, damit auch ungleich gute Spieler ein faires Spiel haben. Alle sehen es.
+page-handicap-none = Keins
+page-handicap-hardcore = Hardcore
+page-handicap-own = Eigene Werte
+page-handicap-mark = Handicap
+page-handicap-strength = Kampfkraft der Soldaten
+page-handicap-strength-help = So viel Prozent kommen zur Kampfkraft aller Soldaten dieses Spielers dazu.
+page-handicap-health = Gesundheit der Soldaten
+page-handicap-health-help = So viel mehr oder weniger halten die Soldaten dieses Spielers aus.
+page-handicap-settlers = Siedler je Wohnhaus
+page-handicap-settlers-help = So viel mehr oder weniger Siedler kommen aus einem neuen Wohnhaus.
+page-all-handicap-pick-help = Für alle Computerspieler auf einmal. Hardcore: Ihre Soldaten sind 10 % stärker und haben 20 % mehr Gesundheit, und in einem Haus wohnen 30 % mehr Siedler.
 
 # People at one screen
 

@@ -182,6 +182,68 @@ fn a_tribe_of_another_game() {
     assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
 }
 
+/// The host gives a computer player and themself a handicap; the option decides whether anybody has one.
+#[test]
+fn a_handicap_for_somebody() {
+    use wusel_match::{GameId, Handicap};
+    let mut world = sample::full();
+    world.preset = 2; // (Recommended)
+    let mut d = desk(world);
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S3 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    d.wait(0.5);
+    let setup = |d: &Desk| d.menu.world.setup.clone().unwrap();
+    let own = setup(&d).person(0, 0).and_then(|p| p.place).expect("a place");
+    let other = setup(&d).computer_places()[0];
+    // one step for a computer player
+    d.click(&format!("who:{other}"));
+    d.wait(0.4);
+    assert_eq!((setup(&d).handicap(other), d.reads("Settlers per house")), (Handicap::NONE, false));
+    d.say_on("seat", "handicap", What::Choose(1));
+    assert_eq!(setup(&d).handicap(other), Handicap::HARDCORE);
+    assert!(who(&d, other.into()).contains("+"), "{}", who(&d, other.into()));
+    // then its own numbers, beginning with those
+    d.say_on("seat", "handicap", What::Choose(2));
+    assert_eq!(setup(&d).handicap(other), Handicap::HARDCORE);
+    d.say_on("seat", "handicap:settlers", What::Slide(-20.0));
+    d.say_on("seat", "handicap:strength", What::Slide(10_000.0));
+    assert_eq!(setup(&d).handicap(other), Handicap { strength: 100, health: 20, settlers: -20 });
+    assert!(who(&d, other.into()).contains("+-"), "{}", who(&d, other.into()));
+    d.push(1, B::East);
+    // people have one as well, until nobody plays there
+    d.click(&format!("who:{own}"));
+    d.wait(0.4);
+    d.say_on("seat", "handicap", What::Choose(1));
+    assert_eq!(setup(&d).handicap(own), Handicap::HARDCORE);
+    d.push(1, B::East);
+    d.click(&format!("who:{other}"));
+    d.wait(0.4);
+    d.say_on("seat", "nobody", What::Press);
+    assert_eq!(setup(&d).place(other).unwrap().handicap, Handicap::NONE);
+    // without the option there is none
+    let mut s = setup(&d);
+    s.set_options(vec![("handicap".into(), 0)]);
+    assert_eq!((s.handicap(own), s.set_handicap(own, Handicap::HARDCORE)), (Handicap::NONE, false));
+}
+
+/// Guests see who has one, and cannot change it.
+#[test]
+fn guests_see_the_handicap() {
+    let mut w = sample::room_world();
+    w.machine = 1;
+    let mut d = desk(w);
+    d.show("free");
+    assert_eq!([1, 4].map(|n| who(&d, n)), ["Anna (handicap)", "Gudrun the Quick (hard+, cheats)"]);
+    d.click("who:4");
+    d.wait(0.4);
+    assert!(d.reads("Strength of soldiers +10 %, Health of soldiers +20 %"));
+    d.say_on("seat", "handicap", What::Choose(0));
+    assert!(!d.menu.world.setup.as_ref().unwrap().handicap(4).is_none());
+}
+
 #[test]
 fn another_computer_player_and_its_tribes() {
     let mut d = desk(sample::full());
