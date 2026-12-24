@@ -820,7 +820,7 @@ impl Ui {
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
                 if crate::options::may_open_chains() {
-                    self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::plain(b.btype)))));
+                    self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype)))));
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_disabled(c, k.id, !wa);
