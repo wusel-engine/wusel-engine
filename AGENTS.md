@@ -224,6 +224,12 @@ Messages may grow without a new protocol:
 new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
 are still understood. Keep that as old as you can.
 
+What the newest release has written stays readable: `rules.sh kept` fails, in
+every branch and before every release, if a file in a `layouts/` folder is not
+what it is in that release, or if a line of `tests/messages.txt` is gone. So as
+soon as a release is out, a change to a stored state needs the next format
+number, also in branches that began before it.
+
 A service that brings strangers together compares one word for what a match is
 played by, a *stamp* (`wusel_net::release::stamp`: rules and `OLDEST`), and knows
 all those of a release (`stamps`, or `rules.sh stamps` when it is published).

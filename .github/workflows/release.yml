@@ -37,6 +37,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
+      - name: Savegames and messages of the last release stay readable
+        run: .github/scripts/rules.sh kept
       - uses: dtolnay/rust-toolchain@stable
       - name: The rules
         run: |
