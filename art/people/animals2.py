@@ -17,13 +17,12 @@ from people2 import H, NIGHT, OX, OY, R, W, WHITE, Figure
 FORWARD = [(1, 0), (.74, .67), (-.74, .67), (-1, 0), (-.74, -.67), (.74, -.67)]     # a little more from the side than the people
 BROWN = [(0, 0, 0), (55, 7, 0), (91, 47, 19), (111, 47, 31), (135, 71, 51), (159, 99, 71), (183, 131, 99)]
 TAPIR = [(0, 0, 0), (47, 39, 35), (67, 47, 15), (103, 71, 55), (127, 91, 71), (159, 123, 99), (179, 143, 115)]
-PALE = [(0, 0, 0), (91, 67, 31), (119, 91, 51), (167, 131, 83), (195, 159, 67)]      # baskets, black inside
 HORN = [(91, 67, 31), (143, 111, 91), (183, 159, 123), (199, 171, 135), (223, 199, 175)]
-DARK = [(0, 0, 0), (55, 39, 11), (91, 47, 19), (91, 67, 31), (139, 99, 55)]
+WICKER = [(0, 0, 0), (55, 39, 11), (91, 67, 31), (119, 91, 51), (143, 115, 75)]        # black inside
 # for each leg where it is joined and when it is lifted
 LEGS = ((1, 1, 0), (-1, 1, .75), (1, -1, .5), (-1, -1, .25))
 
-SHADES = sorted({tuple(c) for ramp in R.values() for c in ramp if c != (75, 67, 59)} | {*NIGHT, *BROWN, *TAPIR, *HORN, *PALE, *DARK})
+SHADES = sorted({tuple(c) for ramp in R.values() for c in ramp if c != (75, 67, 59)} | {*NIGHT, *BROWN, *TAPIR, *HORN, *WICKER})
 
 
 class Animal(Figure):
@@ -69,15 +68,15 @@ class Animal(Figure):
             x, y, d = self.spot("ground", (f0 + swing, r0, lift))
             self.put(0, x, y, hoof, d + .2)
 
-    def pack(self, ramp=PALE, f=0.0, wide=3.4, high=8.6, size=1.0):
+    def pack(self, ramp=WICKER, f=0.0, wide=3.4, high=8.6, size=1.0):
         """A basket at its right side, held by a rope across the back."""
-        r, u = wide + 1.2, high + 2
+        r, u = wide + 2.2, high + 1.8
         self.load = f, r, u + 1.6                    # a ware stands in it
-        self.ball("body", (f, r, u), (3 * size, 1.9, 5.4 * size), ramp, .06, behind=0, keep=lambda a, b, c: c < 1,
+        self.ball("body", (f, r, u), (3.4 * size, 2.7, 6 * size), ramp, .1, behind=0, keep=lambda a, b, c: c < 1.6,
                   look=lambda a, b, c: np.where((np.floor(c) + np.floor(a)) % 2 > 0, .1, -.1))
         for n in range(20):                          # its rim
             t = n * math.pi / 10
-            self.dot("body", (f + 3 * size * math.cos(t), r + 1.8 * math.sin(t), u + 1.4), ramp[2 + (math.sin(t) + math.cos(t) * .5 < .3)], near=.6)
+            self.dot("body", (f + 3.2 * size * math.cos(t), r + 2.5 * math.sin(t), u + 2.2), ramp[2 + (math.sin(t) + math.cos(t) * .5 < .3)], near=1.2)
         for n in range(7):
             t = n * math.pi / 6
             self.dot("body", (f + .4, math.cos(t) * (wide + .4), high + 1.6 + 2.6 * math.sin(t)), ramp[1], near=.3)
@@ -110,7 +109,7 @@ def horse(a):
     a.dot("body", (11, 0, 16.8), WHITE[3], near=1.4), a.dot("body", (10.2, 0, 17.8), WHITE[3], near=1.4)
     for n in range(8):
         a.dot("body", (-7.4 - math.sin(n * .35) * 1.6, 0, 11.6 - n), mane[1 + n % 2]), a.dot("body", (-8.2 - math.sin(n * .35) * 1.6, 0, 11 - n), mane[1])
-    a.pack(DARK, high=9.4)
+    a.pack(WICKER, high=9.4)
 
 
 def reindeer(a):
@@ -121,14 +120,13 @@ def reindeer(a):
     for n in range(4):                               # a white mane at its throat
         a.ball("body", (5.6 + n * .8, 0, 11 + n * .7), (1.9, 1.5, 2.2), pale, .05)
     a.ball("body", (9, 0, 14), (1.9, 1.4, 1.6), hide, .08), a.ball("body", (10.9, 0, 12.8), (1.6, 1.1, 1.2), hide, .08), a.dot("body", (12.3, 0, 12.4), NIGHT[1])
-    horn = R["copper"][3:]
     for s in (-1, 1):
         a.dot("body", (9.4, s * 1.4, 14.4), NIGHT[0], near=1.2)
         beam = ((8, .8, 16), (7.2, 1.6, 17), (6.4, 2.4, 18), (6, 3, 19), (6, 3.4, 20), (6.6, 3.6, 21), (7.4, 3.4, 22), (8.4, 3, 22.6),
                 (7.6, 2.6, 18.6), (8.6, 2.8, 19.2), (5, 3.4, 20.6), (9, 1.2, 16.8), (10, 1.2, 17.2))
         for n, (f, r, u) in enumerate(beam):
-            a.dot("body", (f, s * r, u), horn[(3 if s < 0 else 2) - (n > 7)], near=1)
-    a.pack(DARK, high=9.0)
+            a.dot("body", (f, s * r, u), HORN[(3 if s < 0 else 2) - (n > 7)], near=1)
+    a.pack(WICKER, high=9.0)
 
 
 def tapir(a):
@@ -142,7 +140,7 @@ def tapir(a):
         a.dot("body", (2 + n * .9, 0, 12.2 + n * .06), hide[1], near=1)
     for s in (-1, 1):
         a.dot("body", (5.6, s * 1.7, 12.6), WHITE[3], near=1), a.dot("body", (5.6, s * 1.7, 11.6), hide[1], near=1), a.dot("body", (8, s * 1.7, 10.4), NIGHT[0], near=1.4)
-    a.pack(PALE, f=-.8, high=7.8, size=.9)
+    a.pack(WICKER, f=-.8, high=7.8, size=.9)
 
 
 ANIMALS = dict(ox=ox, horse=horse, reindeer=reindeer, tapir=tapir)

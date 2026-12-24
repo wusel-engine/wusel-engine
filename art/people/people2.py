@@ -341,9 +341,9 @@ def wilderness_keeper(f, tool):
         for r, rgb in ((-1.4, WHITE), (0, ORANGE), (1.4, GREEN[1:])):
             f.line("head", (-2.2, r * 1.5, 8.4 - abs(r)), (-2.6, r, 2.2), rgb)
         return None
-    rows = ("h.h....", "h.hh...", "ahh....", "ehhh...", "hhhhhg.", ".whhhhg", ".wwhhgW", "..wwgg.")       # he takes a hare out into the wild
-    f.drawing("hand", f.out() * 2, -3, rows if f.out() < 0 else tuple(r[::-1] for r in rows),
-              dict(h=GREY[4], a=GREY[5], g=GREY[2], w=WHITE[1], W=WHITE[4], e=NIGHT[0]))
+    rows = (".h.g...", ".h.g...", ".ahg...", ".ahg...", "ahhh...", "hehhg..", "phhhg..", ".wwhhg.", ".whhhhg", ".whahhg", ".wwhhgW", "..ggdd.")       # he takes a hare out into the wild
+    f.drawing("hand", f.out() * 2, -5, rows if f.out() < 0 else tuple(r[::-1] for r in rows),
+              dict(h=BRICK[4], a=BRICK[6], g=BRICK[2], d=BRICK[1], p=RED[5], w=WHITE[1], W=WHITE[4], e=NIGHT[0]))
     f.mark("hand", 0, 0, SKIN[2]), f.mark("hand", f.out(), 0, SKIN[1])
 
 
@@ -402,8 +402,8 @@ def trainer(f, tool):
 def weaver(f, tool):
     if not tool:
         return f.cap(R["linen"][1:], 2.2)
-    f.drawing("hand", f.out(), -6, ("..t..", ".aab.", "aabbc", "abbcd", "aabcd", "abbcd", ".bcd.", ".cd..", "..t..", "..T..", "..t..", "..T..", "..t.."),      # a distaff full of purple yarn
-              dict(a=PURPLE[4], b=PURPLE[3], c=PURPLE[2], d=PURPLE[1], t=BRICK[3], T=BRICK[5]))
+    f.drawing("hand", f.out() * 2, -4, ("T.....t", "TtTtTtt", "T.w.w.t", "Tw.w.wt", "TabcabT", "TbcabcT", "TcabcaT", "TtTtTtt", "T.....t"),       # a small loom with cloth
+              dict(a=PURPLE[4], b=PURPLE[3], c=RED[4], w=WHITE[3], t=R["wood"][2], T=BRICK[5]))
     f.mark("hand", 0, 0, SKIN[2])
 
 
@@ -429,7 +429,7 @@ def dressmaker(f, tool):
         f.kerchief(PURPLE)
         return f.apron(CLOTH[1:])
     f.drawing("hand", f.out(), -5, ("...W...", "..WWs..", "..WWs..", "..WSs..", "..WSs..", "..wSs..", "...k...", ".RR.rr.", "R..R..d", "R.rrd.d", ".rr.dd."),        # big shears
-              dict(W=STEEL[6], w=STEEL[5], S=STEEL[4], s=STEEL[2], k=IRON[1], r=RED[4], R=RED[5], d=RED[2]))
+              dict(W=STEEL[6], w=STEEL[5], S=STEEL[4], s=STEEL[2], k=IRON[1], r=IRON[2], R=IRON[4], d=IRON[0]))
     f.mark("hand", 0, 0, SKIN[2])
 
 
