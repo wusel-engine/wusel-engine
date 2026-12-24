@@ -80,7 +80,9 @@ impl Menu {
         let free = s.places.iter().filter(|p| !p.closed).count() - s.players().len();
         let count = [("places", s.places.len()), ("people", people), ("computers", computers), ("free", free)].map(|(k, n)| (k, n.to_string()));
         let count: Vec<(&str, &str)> = count.iter().map(|(k, n)| (*k, n.as_str())).collect();
-        let mut page = Page::new("seat", "seat", &self.t("all-places")).note(&self.tw("all-count", &count));
+        let count = self.tw("all-count", &count);
+        let count = self.load_hint(s).map_or(count.clone(), |hint| format!("{count}. {hint}"));
+        let mut page = Page::new("seat", "seat", &self.t("all-places")).note(&count);
         page = page.with("main", Body::Items(Items { chosen, ..Items::new("all-who", items) }));
         if let Some(c) = &now
             && let Some(ai) = ai::find(c)

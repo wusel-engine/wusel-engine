@@ -15,6 +15,7 @@ pub mod chronicle;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod load;
 pub mod mixed;
 pub mod options;
 pub mod save_layout;

@@ -15,6 +15,7 @@ use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEv
 use wusel_match::{
     GameId,
     ai::{self, Computer},
+    load,
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
 };
 use wusel_ui::{
@@ -475,6 +476,16 @@ impl Menu {
         })
     }
 
+    /// Whether the match will be much for this device, in words: nothing that is in the way.
+    pub(crate) fn load_hint(&self, s: &Setup) -> Option<String> {
+        let words = match load::pace(s) {
+            p if p < 1.2 => "load-slow",
+            p if p < 3.0 => "load-busy",
+            _ => return None,
+        };
+        Some(self.tw(words, &[("n", &s.players().len().to_string())]))
+    }
+
     fn map_item(&self) -> Item {
         let f = &self.at.free;
         let help = if self.world.host() { "free-map-help" } else { "host-decides" };
@@ -561,14 +572,17 @@ impl Menu {
         p = p.with("map", Body::Items(Items::new("free-map", vec![self.map_item()])));
         // the button is always there and says what is in the way
         let way = self.in_the_way();
+        let hint = way.clone().or_else(|| self.load_hint(w.setup.as_ref()?)).unwrap_or_default();
         let begin = if w.host() {
             let item = self.main("begin", "begin", Some(Sign::Flag));
             // not by accident where several people wait
             let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
-            Item { hold, note: way.clone().unwrap_or_default().into(), ..item }
+            Item { hold, note: hint.into(), ..item }
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
-            self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check))
+            let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
+            // (what is in the way is the host's business)
+            Item { note: if way.is_none() { hint.into() } else { Default::default() }, ..item }
         };
         p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
         if let Some(s) = &w.setup {
