@@ -836,6 +836,10 @@ pub fn launch_game(
     if is_free {
         m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
     }
+    if let Some(file) = wusel_match::script::beside(wusel_match::GameId::S4, &l.map).filter(|_| !is_mission) {
+        let start = wusel_match::script::of_map(&file).map_err(anyhow::Error::msg)?;
+        m.begin_scripts(wusel_match::script::Start { people: vec![1], difficulty: l.difficulty, seed: 1, ..start }).map_err(anyhow::Error::msg)?;
+    }
     Ok((session::Session::local(m, 1), texture_set))
 }
 

@@ -68,6 +68,17 @@ pub fn beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf>
     (matches!(game, GameId::S4 | GameId::S3) && file.is_file()).then_some(file)
 }
 
+/// What a match begins with that has only this script of its map.
+pub fn of_map(file: &std::path::Path) -> Result<Start, String> {
+    let text = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    if text.len() > LONGEST {
+        return Err(format!("{}: a script cannot be longer than {} KB", file.display(), LONGEST >> 10));
+    }
+    let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let map = Source { kind: Kind::Map, name, text: String::from_utf8_lossy(&text).into_owned(), settings: Default::default() };
+    Ok(Start { scripts: vec![map], ..Start::default() })
+}
+
 /// Most scripts of a match: that of the map and eight modes.
 pub const MOST: usize = 9;
 

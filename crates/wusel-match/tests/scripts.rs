@@ -140,6 +140,63 @@ fn only_bows() {
     }
 }
 
+/// What is forbidden can neither be ordered nor comes by itself; the rest does as always.
+#[test]
+fn only_what_is_allowed_is_built_and_trained() {
+    use wusel_game::game::Command;
+    use wusel_game::military::bt;
+    use wusel_match::Order;
+    use wusel_s3::geo::Pos as Pos3;
+    use wusel_s3::kinds::BuildingKind;
+    const TEXT: &str = r#"
+players:forbid({ "castle", "soldiers" })
+players:allow("bowman")
+local a = player(1)
+local bows, swords = a:count("bowman"), a:count("swordsman")
+local hall = a:build("barracks", a.start)
+a:give("sword", 4, hall.place)
+a:give("bow", 4, hall.place)
+a:create("carrier", 20, hall.place)
+wait_until(function() return a:count("bowman") >= bows + 4 end, 400)
+wait(20)
+print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
+players:allow({ "castle", "soldiers" })
+wait_until(function() return a:count("swordsman") >= swords + 4 end, 400)
+print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
+"#;
+    // where the first player could put a castle now
+    let castles = |m: &Match| {
+        let (x, y) = common::first_house(m, 1).unwrap();
+        let around = (0..41 * 41).map(|n| (n % 41 - 20, n / 41 - 20));
+        match (m.s4(), m.s3().and_then(|s| s.read())) {
+            (Some(g), _) => around.filter(|d| g.check_build(1, bt::CASTLE, wusel_game::grid::Pos::new(i32::from(x) + d.0, i32::from(y) + d.1)).is_some()).count(),
+            (_, Some(r)) => around.filter(|d| r.can_build(0, BuildingKind::Castle, Pos3::new(i32::from(x) + d.0, i32::from(y) + d.1))).count(),
+            _ => 0,
+        }
+    };
+    for games in MATCHES {
+        let Some(c) = two(games) else { continue };
+        let mut m = c.begin(3);
+        assert!(castles(&m) > 0, "{games:?}");
+        m.begin_scripts(start(vec![mode("forbidden", TEXT)])).unwrap();
+        assert_eq!(castles(&m), 0, "{games:?}");
+        for _ in 0..900 {
+            // (in Settlers IV somebody has to order them, all kinds again and again)
+            let halls = m.s4().into_iter().flat_map(|g| g.entities.of(1).map(|e| e.id).filter(|&id| g.entities.building(id).is_some_and(|b| b.btype == bt::BARRACKS)));
+            let orders: Vec<Order> = halls.flat_map(|id| (0..9).map(move |slot| Command::RecruitOrder { id, slot, delta: 1 }.into())).collect();
+            m.step(&orders);
+            run(&mut m, 1);
+            if log(&m).len() == 2 {
+                break;
+            }
+        }
+        let log = log(&m);
+        assert_eq!(log.len(), 2, "{games:?}: {log:?}");
+        assert!(log[0].ends_with("trained\t4\t0") && log[1].ends_with("trained\t4\t4"), "{games:?}: {log:?}");
+        assert!(castles(&m) > 0, "{games:?}: castles are allowed again");
+    }
+}
+
 #[test]
 fn king_of_the_hill() {
     for games in MATCHES {

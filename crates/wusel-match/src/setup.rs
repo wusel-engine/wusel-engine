@@ -1314,22 +1314,10 @@ impl Setup {
             }
         }
         if let Some(file) = path.filter(|_| !s.campaign).and_then(|p| crate::script::beside(map.game(), p)) {
-            m.begin_scripts(s.scripts(&file, seed)?)?;
+            let people = s.players().into_iter().filter(|&n| s.place(n).is_some_and(|p| p.computer.is_none())).collect();
+            m.begin_scripts(crate::script::Start { people, difficulty: s.difficulty, seed, ..crate::script::of_map(&file)? })?;
         }
         Ok(m)
-    }
-
-    /// What the script of the map begins with.
-    fn scripts(&self, file: &Path, seed: u64) -> Result<crate::script::Start, String> {
-        use crate::script::{Source, Start, state::Kind};
-        let text = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        if text.len() > crate::script::LONGEST {
-            return Err(format!("{}: a script cannot be longer than {} KB", file.display(), crate::script::LONGEST >> 10));
-        }
-        let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let map = Source { kind: Kind::Map, name, text: String::from_utf8_lossy(&text).into_owned(), settings: Default::default() };
-        let people = self.players().into_iter().filter(|&n| self.place(n).is_some_and(|p| p.computer.is_none())).collect();
-        Ok(Start { scripts: vec![map], people, difficulty: self.difficulty, seed, ..Start::default() })
     }
 
     /// Does anybody play another game than this one?
