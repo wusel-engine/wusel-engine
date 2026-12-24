@@ -125,22 +125,7 @@ impl S4Look {
 
     pub(super) fn draw_shot(&self, what: &ShotInfo, out: &mut Parts) -> Option<()> {
         match what {
-            ShotInfo::Flying { shadow, flight } => {
-                // The machine needs a moment to swing (its picture still has the stone), and it stands high.
-                const SWINGS: u32 = 100;
-                const HIGH: f32 = 36.0;
-                if flight.done < SWINGS && flight.length > SWINGS {
-                    return Some(());
-                }
-                let (sheet, _) = small::find(Small::Boulder)?;
-                out.scale = SCALE;
-                if *shadow {
-                    out.shadow(own_small(sheet, 1, 0).shadow());
-                } else {
-                    let stone = own_small(sheet, 0, flight.done / 70 % 8);
-                    out.push(stone.id()).at = [0.0, HIGH * (flight.fraction() - 1.0)];
-                }
-            }
+            ShotInfo::Flying { .. } => boulder(what, out)?,
             ShotInfo::Bursting(progress) => {
                 let job = super::number(wusel_formats::defines::EFFECTS, "EFFECT_IMPACT_GROUND")?;
                 let f = self.files().set(set::EFFECTS)?.frames(job, 0)?;
@@ -150,4 +135,24 @@ impl S4Look {
         }
         Some(())
     }
+}
+
+/// The stone of a catapult in flight, or its shadow. Nothing of anything else.
+pub(crate) fn boulder(what: &ShotInfo, out: &mut Parts) -> Option<()> {
+    // The machine needs a moment to swing (its picture still has the stone), and it stands high.
+    const SWINGS: u32 = 100;
+    const HIGH: f32 = 36.0;
+    let ShotInfo::Flying { shadow, flight } = what else { return Some(()) };
+    if flight.done < SWINGS && flight.length > SWINGS {
+        return Some(());
+    }
+    let (sheet, _) = small::find(Small::Boulder)?;
+    out.scale = SCALE;
+    if *shadow {
+        out.shadow(own_small(sheet, 1, 0).shadow());
+    } else {
+        let stone = own_small(sheet, 0, flight.done / 70 % 8);
+        out.push(stone.id()).at = [0.0, HIGH * (flight.fraction() - 1.0)];
+    }
+    Some(())
 }
