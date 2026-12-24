@@ -90,6 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]);
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
+                    let kinds = kinds.chain(["options", "preset", "presets"].map(|k| ("many", k)));
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
                         // that one opens only from within another page
@@ -120,6 +121,7 @@ fn world_of(name: &str, game: GameId) -> wusel_menu::world::World {
         "empty" => sample::empty(),
         "first" => sample::first("found"),
         "room" => sample::room_world(),
+        "many" => sample::many(),
         "guests" => desk::with_guests(game),
         _ => sample::original(game),
     };
