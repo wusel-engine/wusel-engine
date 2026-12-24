@@ -208,10 +208,9 @@ impl Build<'_> {
             ("", _) => (&p.count, "ship"),
             _ => (&p.says, "ship"),
         };
-        let mut words = vec![Mark::Own(mark).node(28.0), label(says).lines(1).brief()];
-        if self.skin.wide(says) * 31.0 > w - 90.0 {
-            words[1] = std::mem::take(&mut words[1]).wide();
-        }
+        let line = label(says).lines(1).brief();
+        let line = if self.skin.wide(says) * 31.0 > w - 90.0 { line.wide() } else { line };
+        let words = vec![Mark::Own(mark).node(28.0), line];
         kids.push(at(row(words).gap(10.0).align(Align::Center, Align::Center).fill().pad(16.0, 0.0), (0.0, y + high - strip, w, strip), all));
         stack(kids)
     }

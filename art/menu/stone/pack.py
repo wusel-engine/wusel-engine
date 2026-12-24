@@ -11,7 +11,7 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter, ImageMath
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METHOD = int(os.environ.get("METHOD", "6"))      # 2: fast, for a try
@@ -25,9 +25,23 @@ HANDS = ThreadPoolExecutor(3)
 def save(im, name, quality):
     def write():
         # what cannot be seen has no colour: smaller files and clean edges
-        im.save(f"{OUT}/{name}.webp", quality=quality, method=METHOD, alpha_quality=70, exact=False)
+        im.save(f"{OUT}/{name}.webp", quality=quality, method=METHOD, exact=False)
         print(f"{name}: {im.width} x {im.height}, {os.path.getsize(f'{OUT}/{name}.webp') // 1024} KB")
     HANDS.submit(write)
+
+
+def soft(im, r=2.0, step=6):
+    """Shadows without the grain of the wall they fell on, which would be most of the file. Edges of pieces stay as they are."""
+    a = im.getchannel("A").point(lambda v: 255 if v >= 246 else 0 if v < 3 else v)
+    near = a.point(lambda v: 255 if v > 225 else 0).filter(ImageFilter.MaxFilter(5))
+    far = ImageChops.invert(near)
+    # the mean of what is around, without the pieces
+    all_, m = ImageChops.multiply(a, far).filter(ImageFilter.GaussianBlur(r)).convert("I"), far.filter(ImageFilter.GaussianBlur(r)).convert("I")
+    b = ImageMath.unsafe_eval("convert(min(a * 255 / max(m, 1), 255), 'L')", a=all_, m=m) if hasattr(ImageMath, "unsafe_eval") else ImageMath.eval("convert(min(a * 255 / max(m, 1), 255), 'L')", a=all_, m=m)
+    b = b.point(lambda v: 0 if v < 13 else min(255, (v + step // 2) // step * step))
+    out = im.copy()
+    out.putalpha(Image.composite(a, b, near))
+    return out
 
 
 def load(path):
@@ -61,7 +75,7 @@ def sheet(folder, tribe, kinds, lines, quality=80):
         out_ = Image.new("RGBA", (wide, y + row))
         for x, y, r, im in spots:
             out_.paste(im.crop(r), (x, y))
-        save(out_, f"{tribe}-{to}", quality)
+        save(soft(out_), f"{tribe}-{to}", quality)
     return k
 
 
