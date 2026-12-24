@@ -175,6 +175,11 @@ impl std::ops::IndexMut<Pt> for Ground {
     }
 }
 
+/// For the order of nodes.
+fn row(p: &Pt) -> (u16, u16) {
+    (p.y, p.x)
+}
+
 impl Ground {
     /// Land where every node has its height and terrains. The nodes' caps are
     /// there after [`Ground::recalc_all`].
@@ -279,8 +284,8 @@ impl Ground {
     }
 
     /// Then which buildings fit; `alone` is from the first function.
-    /// `ports`: the places for ports in order, where there are many nodes to go through.
-    fn caps_full(&self, p: Pt, real: bool, alone: u8, ports: Option<&[Pt]>) -> u8 {
+    /// `ports`: the places for ports that are asked for, in order of [`row`].
+    fn caps_full(&self, p: Pt, real: bool, alone: u8, ports: &[Pt]) -> u8 {
         let door = self.next(p, Dir::SE);
         let door_fine = if real {
             self[door].caps & caps::FLAG != 0 || self.flag(door).is_some()
@@ -316,8 +321,7 @@ impl Ground {
         if slope >= 3 || (fits >= caps::MEDIUM && self.size.rings(p, 2).any(|(q, r)| r == 2 && up(q).abs() >= 3)) {
             fits = caps::SMALL;
         }
-        let space = || ports.map_or_else(|| self.port_spaces.contains(&p), |all| all.binary_search_by_key(&(p.y, p.x), |q| (q.y, q.x)).is_ok());
-        let port = fits == caps::BIG && space() && !self.docks(p, !real).is_empty();
+        let port = fits == caps::BIG && ports.binary_search_by_key(&row(&p), row).is_ok() && !self.docks(p, !real).is_empty();
         alone | fits | if port { caps::PORT } else { 0 }
     }
 
@@ -383,15 +387,19 @@ impl Ground {
     /// After something was put up, taken away or changed within `radius`.
     pub fn recalc(&mut self, center: Pt, radius: u32) {
         let all: Vec<Pt> = self.region(center, radius).collect();
-        self.recalc_nodes(&all);
+        // (a large land repeated many times has thousands of them: not one search for every node)
+        let ports = self.port_spaces.iter().copied().filter(|p| self.distance(center, *p) <= radius).collect();
+        self.recalc_nodes(&all, ports);
     }
 
     pub fn recalc_all(&mut self) {
         let all: Vec<Pt> = self.size.points().collect();
-        self.recalc_nodes(&all);
+        self.recalc_nodes(&all, self.port_spaces.clone());
     }
 
-    fn recalc_nodes(&mut self, all: &[Pt]) {
+    /// `ports`: which of `all` are places for ports.
+    fn recalc_nodes(&mut self, all: &[Pt], mut ports: Vec<Pt>) {
+        ports.sort_unstable_by_key(row);
         let mut alone = Vec::with_capacity(all.len());
         for &p in all {
             let owner = self[p].owner;
@@ -402,15 +410,9 @@ impl Ground {
             (n.border, n.caps, n.max_caps) = (border, real, max);
             alone.push(max);
         }
-        // (a large land repeated many times has thousands of places for ports)
-        let ports = (all.len() > 1000).then(|| {
-            let mut all = self.port_spaces.clone();
-            all.sort_unstable_by_key(|q| (q.y, q.x));
-            all
-        });
         for (&p, alone) in all.iter().zip(alone) {
-            let real = self.caps_full(p, true, self[p].caps, ports.as_deref());
-            let max = self.caps_full(p, false, alone, ports.as_deref());
+            let real = self.caps_full(p, true, self[p].caps, &ports);
+            let max = self.caps_full(p, false, alone, &ports);
             let n = &mut self[p];
             (n.caps, n.max_caps) = (real, max);
         }

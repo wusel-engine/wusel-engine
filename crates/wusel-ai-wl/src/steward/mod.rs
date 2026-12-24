@@ -193,6 +193,10 @@ impl Mind {
         let tick = s.time / STEP_MS + u32::from(self.seat.player) * 7;
         let now = s.time / 1000;
         if !self.looked {
+            // (the first time it is the whole map: with hundreds of players not all in one tick)
+            if s.time / STEP_MS < u32::from(self.seat.player) / 4 {
+                return Vec::new();
+            }
             self.looked = true;
             self.town = Town::look(s, self.seat.player, &mut self.memory, None);
             return Vec::new();
