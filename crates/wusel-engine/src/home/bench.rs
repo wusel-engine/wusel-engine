@@ -12,15 +12,18 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 use wusel_input::defaults::{self, Profile};
 use wusel_map::doc::{Document, Game, Player, ThingKind};
 use wusel_map::edit::Editor;
 use wusel_map::rings::Grow;
 use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
+use wusel_map::houses::{self, Houses};
 use wusel_map::{file, formats, names, wl};
 use wusel_map_ui::{Desk, Out, Trial, With, canvas, keep};
 use wusel_mapgen::{Recipe, recipe::words as seed_words};
+use wusel_match::houses::Rulers;
 use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Numbers, Picture, Recent};
@@ -126,6 +129,12 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
             add(ThingKind::Goods, n, types::good(n).map(|g| format!("good:{}", g.name())));
         }
     }
+    // (buildings that the files have once for every side of the shore)
+    for name in ["s4:port", "s4:shipyard"] {
+        if let Some(title) = houses::turned(name).iter().find_map(|n| out.get(n)).cloned() {
+            out.entry(name.into()).or_insert(title);
+        }
+    }
     out
 }
 
@@ -142,12 +151,31 @@ fn all_words(numbers: &[Numbers]) -> wusel_map_ui::Names {
     })
 }
 
-/// Reading the files of Widelands takes a moment: better now than when the editor opens.
+/// Reading the files of some games takes a moment: better now than when the editor opens.
 fn with_files(doc: Document) -> Document {
-    if doc.ground() == Game::Widelands {
-        _ = files::widelands();
+    match doc.ground() {
+        Game::Widelands => _ = files::widelands(),
+        Game::S4 => _ = rulers().knows(Game::S4),
+        _ => {}
     }
     doc
+}
+
+/// What the matches say about buildings, with the files of The Settlers IV in use now.
+fn rulers() -> Arc<Rulers> {
+    static KEPT: Mutex<Option<(Option<PathBuf>, Arc<Rulers>)>> = Mutex::new(None);
+    let folder = files::folder(GameId::S4);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    match &*kept {
+        Some((of, r)) if *of == folder => r.clone(),
+        _ => {
+            let from = folder.clone();
+            let load = move || wusel_game::rules::Rules::load(&from?, true).map_err(|e| log::warn!("no rules for buildings: {e:#}")).ok();
+            let r = Arc::new(Rulers::new(move || load().map(Arc::new)));
+            *kept = Some((folder, r.clone()));
+            r
+        }
+    }
 }
 
 /// A new map: land of the wanted kind, in the sea if the game has one.
@@ -276,6 +304,8 @@ impl Home {
         if let Some(b) = &mut self.bench {
             b.aside = false;
             b.desk.set_devices(std::mem::take(&mut self.input.devices));
+            // (people may have been to the settings)
+            b.desk.set_controls(controls::read(), !options::on("editor_mouse"));
             b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
             b.desk.wear(self.look.skin.clone());
         }
@@ -401,7 +431,8 @@ impl Home {
             autosaves: Some(copies()),
             author: platform::get().player_name(),
             controls: controls::read(),
-            profile: Profile::new(defaults::Game::S4),
+            profile: Profile { paints: !options::on("editor_mouse"), ..Profile::new(defaults::Game::S4) },
+            houses: Some(rulers()),
             ..With::new(self.look.skin.clone(), format, land)
         };
         Desk::new(d.doc, d.file, with)

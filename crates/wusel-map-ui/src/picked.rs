@@ -441,7 +441,7 @@ impl Desk {
         let players = self.ed.doc().info().players.len();
         let slider = |v: i32, from: i32, to: i32| Value::Slider { v: v as f32, from: from as f32, to: to as f32, step: 1.0, unit: " ".into() };
         let (mut lines, mut acts) = (Vec::new(), Vec::new());
-        let mut place = None;
+        let place;
         match &picked {
             Picked::Thing(_, t) => {
                 let name = houses::family(self.ed.doc().names().get(t.name)).to_string();

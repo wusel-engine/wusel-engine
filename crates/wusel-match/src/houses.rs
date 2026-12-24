@@ -5,7 +5,7 @@
 //! player could build there.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use wusel_formats_s3::map::types;
 use wusel_game::game::Game as S4;
 use wusel_game::military::bt;
@@ -16,7 +16,7 @@ use wusel_map::doc::{Document, Game, ThingKind};
 use wusel_map::grid::{Hex, hex};
 use wusel_map::houses::{Houses, Obstacle, Plan, Wish, piece, tribes};
 use wusel_map::{formats, names};
-use wusel_s3::kinds::{BuildingKind, Landscape, People, SoldierClass};
+use wusel_s3::kinds::{BuildingKind, People, SoldierClass};
 use wusel_s3::{data, geo, load, state::State};
 
 /// So many steps from one piece of the map to the next: the same small match answers for all
@@ -32,10 +32,12 @@ const EDGE_S4: i32 = 16;
 const KEPT: usize = 8;
 
 type Plans = HashMap<(Game, String, String), Option<Arc<Plan>>>;
+type Load = Box<dyn FnOnce() -> Option<Arc<Rules>> + Send>;
 
-/// The rules of both games. Those of Settlers IV come from its files.
+/// The rules of both games. Those of Settlers IV come from its files, which are read when somebody
+/// first asks.
 pub struct Rulers {
-    s4: Option<Arc<Rules>>,
+    s4: LazyLock<Option<Arc<Rules>>, Load>,
     plans: Mutex<Plans>,
     /// The newest last.
     rooms: Mutex<Vec<Room>>,
@@ -62,8 +64,8 @@ enum Land {
 }
 
 impl Rulers {
-    pub fn new(s4: Option<Arc<Rules>>) -> Rulers {
-        Rulers { s4, plans: Mutex::default(), rooms: Mutex::default() }
+    pub fn new(s4: impl FnOnce() -> Option<Arc<Rules>> + Send + 'static) -> Rulers {
+        Rulers { s4: LazyLock::new(Box::new(s4)), plans: Mutex::default(), rooms: Mutex::default() }
     }
 
     fn make_plan(&self, game: Game, tribe: &str, name: &str) -> Option<Plan> {
@@ -315,7 +317,7 @@ fn ask_s3(s: &State, player: u8, people: People, number: u16, at: (i32, i32)) ->
     }
     let around = |o: &(i32, i32)| {
         let p = at.plus(*o);
-        !r.g.inside(p) || b.ground.contains(&r.g.landscape(p)) || r.g.landscape(p) == Landscape::Flattened
+        !r.g.inside(p) || b.ground.contains(&r.g.landscape(p))
     };
     if !b.border.iter().all(around) {
         return Err(if b.mine { Obstacle::Mountain } else { Obstacle::Ground });

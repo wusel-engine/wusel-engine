@@ -544,7 +544,11 @@ impl Desk {
         self.ed.is_saved()
     }
 
-    pub fn set_controls(&mut self, controls: Controls) {
+    /// `paints`: the left button works at once, see [`Profile::paints`].
+    pub fn set_controls(&mut self, controls: Controls, paints: bool) {
+        self.profile.paints = paints;
+        self.ui.mouse_hints = !paints;
+        self.hand.rest = if paints { Kit::Ground } else { Kit::Select };
         self.input.player_mut(0).bindings = controls.bindings(self.profile, &Actions::new());
         self.controls = controls;
     }
