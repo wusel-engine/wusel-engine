@@ -16,7 +16,8 @@ size = 1920 1080
 keep = 14 8 1892 1064
 anchor = 0.5 0.5
 least = 1700 900
-dusk = 6c70a4
+dusk = 505690
+lamps = village.start-lamps
 fade = 0.12 0.25
 
 [place continue]
@@ -217,6 +218,14 @@ size = 117.3 102
 pin = 0.4347 0.7794
 path = 1657,912,255
 pictures = 10
+[moving flames]
+picture = village.flames
+frames = 8
+size = 117.3 102
+pin = 0.4347 0.7794
+path = 1657,912,255
+pictures = 10
+light = true
 
 # (strips.py wrote these)
 [moving flag1]
@@ -509,7 +518,8 @@ size = 2400 1080
 keep = 60 0 2300 1070
 anchor = 0.5 0.5
 least = 1300 560
-dusk = 6c70a4
+dusk = 505690
+lamps = village.start-lamps-phone
 fade = 0.12 0.25
 
 [place continue]

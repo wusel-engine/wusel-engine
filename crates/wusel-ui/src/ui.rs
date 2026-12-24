@@ -2844,7 +2844,7 @@ impl Ui {
         } else {
             self.lit(s, l, c, page);
             let t = if self.calm { 10.0 } else { (self.now * scene::PICTURES).floor() / scene::PICTURES };
-            let mut all: Vec<(Drawn, Color)> = l.moving(t).into_iter().map(|d| (d, dusk)).collect();
+            let mut all: Vec<(Drawn, Color)> = l.moving(t).into_iter().map(|d| if d.light { (d, WHITE) } else { (d, dusk) }).collect();
             self.lively |= !l.moving.is_empty();
             if let Some(p) = page {
                 self.walkers(p, Some((s, n, c)), &mut all);

@@ -23,9 +23,10 @@ pub static FRAMES: &[File] = files![
 /// The rooms, read when a page shows them. `.tiny`: shown until then.
 pub static LARGE: &[File] = files![
     "start-tall" "start-tall.tiny" "start-wide" "start-wide.tiny" "start-phone" "start-phone.tiny"
+    "start-lamps-tall" "start-lamps-wide" "start-lamps-phone"
     "harbour" "harbour.tiny" "hall" "hall.tiny" "armoury" "armoury.tiny" "inn" "inn.tiny" "store" "store.tiny"
     "tower" "tower.tiny" "terrace" "terrace.tiny" "stall" "stall.tiny" "lab" "lab.tiny" "toolmaker" "toolmaker.tiny"
-    "treasury" "treasury.tiny" "garden" "garden.tiny" "beach" "beach.tiny" "gate" "gate.tiny" "road" "road.tiny" "fire"
+    "treasury" "treasury.tiny" "garden" "garden.tiny" "beach" "beach.tiny" "gate" "gate.tiny" "road" "road.tiny" "fire" "flames"
     "stool"
     "back0" "back1" "back2" "back3" "back4" "back5" "back6" "back7" "back8" "back9" "back10" "back11" "back12" "back13"
     "back14" "back15" "back16" "back17" "back18" "back19"

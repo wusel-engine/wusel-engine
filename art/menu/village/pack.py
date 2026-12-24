@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|party|guests|walker|puff [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|lamps|flames|party|guests|walker|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
 import json
 import os
@@ -123,18 +123,56 @@ def walker(src, out, cell=160, first=3):
         print(f"{n:12} {turned.width}x{turned.height} {os.path.getsize(to) / 1024:.0f} kB")
 
 
-def start(src, out, name, scale, crops, quality, wide=0):
+def flames(strip, to, n=8):
+    """What glows of the fire, and its shine on the stones: light alone, for the evening. strip: its n pictures."""
+    im = Image.open(strip).convert("RGBA")
+    w, h = im.width // n, im.height
+    out = Image.new("RGB", (w * n, h))
+    for i in range(n):
+        r, g, b, a = im.crop((i * w, 0, i * w + w, h)).split()
+        warm = ImageChops.subtract(r, b).point(lambda v: max(0, min(255, (v - 60) * 4)))
+        warm = ImageChops.multiply(ImageChops.multiply(warm, r.point(lambda v: max(0, min(255, (v - 150) * 4)))), a)
+        hearth = Image.new("L", (w, h), 0)                 # not the tops of the poles
+        ImageDraw.Draw(hearth).ellipse((w * .28, h * .5, w * .62, h * .97), fill=255)
+        warm = ImageChops.multiply(warm, hearth.filter(ImageFilter.GaussianBlur(3)))
+        c = Image.composite(Image.merge("RGB", (r, g, b)), Image.new("RGB", (w, h)), warm)
+        shine = ImageChops.multiply(c.filter(ImageFilter.GaussianBlur(h / 11)), Image.new("RGB", (w, h), (255, 190, 110)))
+        edge = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(edge).rectangle((10, 10, w - 10, h - 10), fill=255)
+        shine = Image.composite(shine, Image.new("RGB", (w, h)), edge.filter(ImageFilter.GaussianBlur(5)))
+        out.paste(ImageChops.add(c.point(lambda v: round(v * .8)), shine), (i * w, 0))
+    out.save(to, quality=85, method=6)
+
+
+def shine(im, scale, day, day_scale, x, y):
+    """The light of the fire at x, y on the land round it, which `day` shows."""
+    land = Image.open(day).convert("RGB")
+    land = land.resize((round(land.width * scale / day_scale), round(land.height * scale / day_scale)), Image.LANCZOS)
+    near = Image.new("L", land.size, 0)
+    for k in range(40):                                    # weaker with the distance
+        r = (1 - k / 40) * 330 * scale
+        ImageDraw.Draw(near).ellipse((x * scale - r, y * scale - r * .62, x * scale + r, y * scale + r * .62), fill=round(250 * (k / 39) ** 1.7))
+    land = ImageChops.multiply(land, Image.new("RGB", land.size, (255, 176, 96)))
+    land = Image.composite(land, Image.new("RGB", land.size), near.filter(ImageFilter.GaussianBlur(6 * scale)))
+    return ImageChops.add(im, land.crop((0, 0, *im.size)))
+
+
+def start(src, out, name, scale, crops, quality, wide=0, gain=0, fire=None):
     """One render with land around the page: a picture for each shape of window. crops: name -> x, y, w, h in pixels of it at
     100 percent."""
     im = Image.open(src).convert("RGB")
+    im = im.point([min(255, round(v * gain)) for v in range(256)] * 3) if gain else im
+    im = shine(im, scale, *fire) if fire else im
     for n, box in crops.items():
         c = im.crop([round(q * scale) for q in (box[0], box[1], box[0] + box[2], box[1] + box[3])])
         if wide:                                           # no larger than that
             c = c.resize((wide, round(wide * c.height / c.width)), Image.LANCZOS)
         to = os.path.join(out, name.replace("*", n))
         c.save(to + ".webp", quality=quality, method=6)
-        c.resize((48, round(48 * c.height / c.width)), Image.LANCZOS).save(to + ".tiny.webp", quality=70, method=6)
         print(f"{os.path.basename(to):20} {c.width}x{c.height} {os.path.getsize(to + '.webp') / 1024:7.0f} kB")
+        if gain:                                           # light that comes when it is there
+            continue
+        c.resize((48, round(48 * c.height / c.width)), Image.LANCZOS).save(to + ".tiny.webp", quality=70, method=6)
 
 
 # the land around the 1920 x 1080 of the page: scene.py desktop … more=320,0,320,120
@@ -155,6 +193,12 @@ def main():
     if kind == "start":                                    # pack.py RENDER.png OUT start NAME PERCENT [QUALITY [WIDTH]], a * in NAME: every shape
         name, percent, *q = names
         return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, int(q[0]) if q else QUALITY["start"], int(q[1]) if len(q) > 1 else 0)
+    if kind == "flames":                                   # pack.py ASSETS/fire.webp ASSETS flames
+        return flames(src, os.path.join(out, "flames.webp"))
+    if kind == "lamps":                                    # for scene.py … lamps: pack.py RENDER.png OUT lamps NAME PERCENT [DAY.png PERCENT X Y, where a fire burns]
+        name, percent, *fire = names
+        fire = (fire[0], int(fire[1]) / 100, int(fire[2]), int(fire[3])) if fire else None
+        return start(src, out, name, int(percent) / 100, AROUND if "*" in name else {"": (0, 0, 2400, 1080)}, 82, gain=1.2, fire=fire)
     total = 0
     for f in sorted(os.listdir(src)):
         n, e = os.path.splitext(f)

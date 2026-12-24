@@ -126,7 +126,7 @@ fn but(desk: &Layout, other: &Layout) -> Layout {
 /// The same layout on a larger picture, of which it begins `x` to the right.
 fn land_around(desk: &Layout, name: &str, x: f32, size: (f32, f32)) -> Layout {
     let mut l = Layout { name: name.into(), size, picture: format!("{}-{name}", desk.picture), ..desk.clone() };
-    for file in [&mut l.evening, &mut l.near].into_iter().filter(|f| !f.is_empty()) {
+    for file in [&mut l.evening, &mut l.lamps, &mut l.near].into_iter().filter(|f| !f.is_empty()) {
         *file = format!("{file}-{name}");
     }
     l.anchor.1 = 0.0;
@@ -160,6 +160,10 @@ impl Skin for Village {
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         // bars over a land that is worked on: the usual ones, in this look
         if matches!(&*page.kind, "land" | "choosing") {
+            return None;
+        }
+        // the first page of all has to be seen whole: on a small screen the usual one is best at that
+        if &*page.kind == "files" && !compose::Stand::of(room).rack {
             return None;
         }
         if matches!(&*page.kind, "choose" | "seat" | "message" | "behind") {
