@@ -233,10 +233,11 @@ fn run() -> Result<(), String> {
     let mut setup = Setup::for_map(&data, map, "arena", games)?;
     setup.goods = number("goods", setup.goods.into()) as u8;
     if number("vanilla", 0) == 0 {
-        // whoever is stuck does something about it, see `Tweaks::sturdy_computers`
+        // as people play it: whoever is stuck does something about it, see `Tweaks`
+        let usual = ["make_way", "sturdy_computers"];
         let mut options = setup.options.clone();
-        options.retain(|o| o.0 != "sturdy_computers");
-        options.push(("sturdy_computers".into(), 1));
+        options.retain(|o| !usual.contains(&o.0.as_str()));
+        options.extend(usual.map(|key| (key.to_owned(), 1)));
         setup.set_options(options);
     }
     let mut seats = seats.into_iter();
