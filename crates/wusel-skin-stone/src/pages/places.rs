@@ -160,7 +160,8 @@ impl Build<'_> {
         let strips = |some: &[Person]| some.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max();
         // rows in which nobody sits yet, or only somebody who watches, are lower: all twelve places on one screen
         let sizes = |cols: usize, less: (f32, f32)| -> Vec<(SeatSize, f32)> {
-            let (lines, least) = (most(cols).clamp(1, 3), least(cols));
+            // (four in a narrow window, for a computer player that cheats and has a handicap)
+            let (lines, least) = (most(cols).clamp(1, 4), least(cols));
             let size = |strips: usize| SeatSize { lines, strips, less, head: 0.0 };
             here.chunks(cols).map(|r| strips(r).map_or((size(0), least), |n| (size(n), self.seat_h(size(n)).max(least)))).collect()
         };
