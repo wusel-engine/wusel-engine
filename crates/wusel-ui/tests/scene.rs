@@ -88,7 +88,7 @@ impl Skin for Village {
     }
     fn pictures(&self) -> Vec<(String, Image)> {
         let one = |w: u32, h: u32| Image { w, h, rgba: vec![255; (w * h * 4) as usize] };
-        let names = ["village", "night", "near", "painted", "push", "glow", "closed", "carrier", "smoke", "settler", "settler.seat"];
+        let names = ["village", "night", "lamps", "near", "painted", "push", "glow", "closed", "carrier", "smoke", "settler", "settler.seat"];
         names.iter().map(|n| (n.to_string(), if *n == "near" { one(200, 112) } else { one(16, 9) })).collect()
     }
 }
@@ -101,7 +101,11 @@ fn page(play: &str) -> Page {
 }
 
 fn village(play: &str, screen: Screen, marker: bool) -> Ui {
-    let scene = Scene::read("village", VILLAGE).unwrap();
+    with(VILLAGE, play, screen, marker)
+}
+
+fn with(scene: &str, play: &str, screen: Screen, marker: bool) -> Ui {
+    let scene = Scene::read("village", scene).unwrap();
     assert_eq!(scene.check(), [""; 0]);
     let mut theme = Theme::default();
     theme.quick = 0.0;
@@ -265,6 +269,24 @@ fn the_evening_comes_over_the_picture() {
     assert_eq!(shown(&mut ui, 2.0), (Some(255), Some(128)));
     ui.hour = 23.0;
     assert_eq!(shown(&mut ui, 3.0), (None, Some(255)));
+}
+
+#[test]
+fn the_lamps_are_lit_as_it_gets_dark() {
+    let scene = VILLAGE.replace("evening = night", "dusk = 808080\nlamps = lamps");
+    let mut ui = with(&scene, "Play", Screen::new(1600.0, 900.0), false);
+    let shown = |ui: &mut Ui, now: f64| {
+        let list = ui.paint(now).list;
+        let land = list.cmds.iter().find_map(|c| if let Cmd::Picture { pic, tint, .. } = c { (*pic == id("village")).then_some(*tint) } else { None });
+        let lamps = list.cmds.iter().find_map(|c| if let Cmd::Sprite { pic, at, tint, light, .. } = c { (*pic == id("lamps")).then_some((*at, tint[3], *light)) } else { None });
+        (land.unwrap(), lamps)
+    };
+    let all = Rect::new(0.0, 0.0, 1600.0, 900.0);
+    assert_eq!(shown(&mut ui, 1.0), ([255; 4], None));
+    ui.hour = 18.75;
+    assert_eq!(shown(&mut ui, 2.0).1, Some((all, 128, true)));
+    ui.hour = 23.0;
+    assert_eq!(shown(&mut ui, 3.0), ([128, 128, 128, 255], Some((all, 255, true))));
 }
 
 #[test]
