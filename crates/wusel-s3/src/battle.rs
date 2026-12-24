@@ -9,7 +9,7 @@ use crate::command::Command;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{Arm, MovableKind};
-use crate::movable::{machine, units};
+use crate::movable::machine;
 use crate::player::Player;
 use crate::state::{State, World};
 
@@ -63,14 +63,15 @@ pub fn besiege(state: &mut State, count: usize) {
     }
 }
 
-/// Sends all free soldiers of every player to the nearest tower of an enemy.
+/// Sends all soldiers of every player to the nearest tower of an enemy, but
+/// those who fight or are on their way already: an order would stop them.
 pub fn march(state: &mut State) {
     let mut orders: Vec<(u8, Command)> = Vec::new();
     for player in 0..state.players.len() as u8 {
-        let soldiers = state.movables.iter().filter(|m| m.player == player && m.kind.is_soldier() && units::obeys(m));
-        let movables: Vec<MovableId> = soldiers.map(|m| m.id).collect();
+        let Some(r) = state.read() else { return };
+        let movables: Vec<MovableId> = r.idle_soldiers(player).map(|m| m.id).collect();
         let start = state.players[player as usize].start;
-        let nearest = state.read().and_then(|r| r.enemy_towers(player, start).first().map(|b| b.door()));
+        let nearest = r.enemy_towers(player, start).first().map(|b| b.door());
         if let (Some(to), false) = (nearest, movables.is_empty()) {
             orders.push((player, Command::Move { movables, to }));
         }

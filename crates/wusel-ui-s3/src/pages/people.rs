@@ -124,9 +124,10 @@ pub fn army(cx: &Ctx) -> Sheet {
     }
     let g = s.group(7, 84, 144, 32);
     for (i, arm) in Arm::ALL.into_iter().enumerate() {
-        let level = a.levels[i].min(2) as usize;
-        let pics = [ui::PROMOTE_SWORDSMEN, ui::PROMOTE_BOWMEN, ui::PROMOTE_PIKEMEN][i][level.min(1)];
-        let can = a.can_promote[i] && a.promoting.is_none() && level < 2;
+        let level = a.levels[i] as usize;
+        // in the original there is nothing left of an arm that cannot get better
+        let Some(pics) = [ui::PROMOTE_SWORDSMEN, ui::PROMOTE_BOWMEN, ui::PROMOTE_PIKEMEN][i].get(level) else { continue };
+        let can = a.can_promote[i] && a.promoting.is_none();
         let pic = cx.pic(if can || a.promoting == Some(arm) { pics.active } else { pics.normal });
         let tip = cx.arm_tip(arm, [169, 170, 171][i] + if women { 217 } else { 0 });
         let act = if can { Act::Game(Action::Promote(arm)) } else { Act::Nothing };

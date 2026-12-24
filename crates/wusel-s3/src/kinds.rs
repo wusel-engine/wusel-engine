@@ -244,7 +244,7 @@ impl Good {
     /// Goods whose distribution between buildings the player can set.
     pub fn has_distribution(self) -> bool {
         use Good::*;
-        matches!(self, Bread | Coal | Crop | Fish | Iron | Meat | Water | Honey)
+        matches!(self, Bread | Coal | Crop | Fish | Iron | Meat | Water | Honey | Rice | Plank | Stone | Trunk)
     }
 
     /// The order in which goods are carried when nothing else is set.
@@ -517,30 +517,33 @@ impl MovableKind {
 
     /// Time for one step, in milliseconds.
     pub fn step_time(self) -> u32 {
-        // three quarters of JSettlers' step length in seconds
+        // measured in the original: 7, 8, 9 and 11 beats of 64 ms, here in
+        // whole slices of time
         match self.arm() {
-            Some(_) if self.is_special_fighter() => if self.is_backpack_catapultist() { 420 } else { 375 },
-            Some(Arm::Swordsman) => 337,
-            Some(Arm::Pikeman) => 375,
-            Some(Arm::Bowman) => 450,
-            None if self == Self::Mage => 525,
-            None if self.is_machine() => 600,
-            None => 450,
+            // (those of the peoples from The Settlers IV like pikemen, or a little slower)
+            Some(_) if self.is_backpack_catapultist() => 600,
+            Some(Arm::Swordsman) => 450,
+            Some(Arm::Pikeman) => 525,
+            Some(Arm::Bowman) => 575,
+            None if self == Self::Mage || self.is_machine() => 700,
+            None => 575,
         }
     }
 
-    /// Full health in [`HEALTH_UNIT`]s.
+    /// Full health in [`HEALTH_UNIT`]s. The soldiers of the Amazons have
+    /// [`AMAZONS_LESS`].
     pub fn health(self) -> i32 {
         let level = self.level() as usize;
-        let points = match self.arm() {
-            Some(_) if self.is_axe_warrior() => [120, 140, 170][level],
-            Some(_) if self.is_blowgunner() => [105, 110, 115][level],
-            Some(_) if self.is_backpack_catapultist() => [70, 85, 110][level],
-            Some(_) if self.is_medic() => [100, 120, 140][level],
-            Some(Arm::Swordsman | Arm::Bowman) => [100, 120, 150][self.level() as usize],
-            Some(Arm::Pikeman) => [200, 240, 300][self.level() as usize],
-            None if self.is_machine() => 300,
-            None => 100,
+        let points = match self {
+            _ if self.is_axe_warrior() => [121, 141, 171][level],
+            _ if self.is_blowgunner() => [106, 111, 116][level],
+            _ if self.is_backpack_catapultist() => [71, 86, 111][level],
+            _ if self.is_medic() => [101, 121, 141][level],
+            _ if self.is_soldier() => [101, 121, 151][level],
+            _ if self.is_machine() => 501,
+            Self::Mage => 81,
+            Self::Pioneer | Self::Geologist | Self::Thief => 21,
+            _ => 100,
         };
         points * HEALTH_UNIT
     }
@@ -549,9 +552,9 @@ impl MovableKind {
     pub fn strength(self) -> i32 {
         let level = self.level() as usize;
         match self.arm() {
-            Some(_) if self.is_axe_warrior() => [22, 28, 36][level],
-            Some(_) if self.is_blowgunner() => [3, 4, 5][level],
-            Some(_) if self.is_backpack_catapultist() => [8, 9, 11][level],
+            Some(_) if self.is_axe_warrior() => [19, 26, 33][level],
+            Some(_) if self.is_blowgunner() => [5, 6, 7][level],
+            Some(_) if self.is_backpack_catapultist() => [10, 13, 17][level],
             Some(_) if self.is_medic() => [4, 5, 6][level],
             Some(Arm::Swordsman) => [10, 14, 20][self.level() as usize],
             Some(Arm::Pikeman) => [4, 5, 6][self.level() as usize],
@@ -572,6 +575,8 @@ impl MovableKind {
 
 /// Health is stored in thousandths of a health point.
 pub const HEALTH_UNIT: i32 = 1000;
+/// So much less than others the soldiers of the Amazons have.
+pub const AMAZONS_LESS: i32 = 20 * HEALTH_UNIT;
 
 named! {
     /// Every kind of building of all peoples.

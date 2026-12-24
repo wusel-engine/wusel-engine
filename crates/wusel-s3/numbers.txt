@@ -368,6 +368,8 @@ charcoalburner.input.boards
 charcoalburner.input.wood
 charcoalburner.output
 charcoalburner.pause
+charcoalburner.share.boards
+charcoalburner.share.wood
 charcoalburner.step
 charcoalburner.time
 coal.start.high
@@ -419,12 +421,14 @@ distillery.input.rice
 distillery.output
 distillery.pause
 distillery.share.coal
+distillery.share.rice
 distillery.time
 dockworker.step
 dockyard.cost.boards
 dockyard.cost.stone
 dockyard.health
 dockyard.pause
+dockyard.share.boards
 dockyard.share.iron
 dockyard.time
 donkey.load
@@ -685,8 +689,11 @@ machinehall.cost.boards
 machinehall.cost.stone
 machinehall.health
 machinehall.pause
+machinehall.share.boards
 machinehall.share.coal
 machinehall.share.iron
+machinehall.share.stone
+machinehall.share.wood
 mage.health
 mage.range
 mage.sight
@@ -925,6 +932,7 @@ sawmill.health
 sawmill.input.wood
 sawmill.output
 sawmill.pause
+sawmill.share.wood
 sawmill.time
 sawmiller.step
 scythe.start.high
@@ -1022,6 +1030,7 @@ sulfurmine.share.bread
 sulfurmine.share.fish
 sulfurmine.share.honey
 sulfurmine.share.meat
+sulfurmine.share.rice
 summonfish.fish
 summonfish.mana
 summonfish.radius
