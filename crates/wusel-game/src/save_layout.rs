@@ -81,6 +81,11 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
             p.targets = vec![0; crate::ids::good::COUNT];
         }
     }
+    if from < 9 {
+        // as it always was in these matches: the original does neither
+        g.tweaks.blow_counts = true;
+        g.tweaks.beaten_command = true;
+    }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players
         let cursor = g.ai.res.cursor;

@@ -276,6 +276,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),

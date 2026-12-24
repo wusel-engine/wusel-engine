@@ -83,6 +83,8 @@ fn shared_or_personal() {
         "dark_tribe",
         "archers_retreat",
         "signs_stay",
+        "blow_counts",
+        "trade_both_ways",
         "first_fog",
         "more_tribes",
         "handicap",

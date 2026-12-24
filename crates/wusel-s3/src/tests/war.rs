@@ -812,3 +812,37 @@ fn a_handicap() {
     s.set_handicap(0, wusel_players::Handicap::NONE);
     assert_eq!(of(&s), before);
 }
+
+/// A tower that was emptied and torn down protects its land no longer: pioneers take it.
+#[test]
+fn a_demolished_tower_protects_nothing() {
+    for demolish in [false, true] {
+        let (mut s, [_, tower]) = two_towers();
+        s.with(|w| {
+            tower::station(w, tower, Bowman1).unwrap();
+        });
+        let there = at(104, 60);
+        assert_eq!(s.with(|w| w.owner(there)), Some(Some(1)));
+        s.apply(1, &Command::EmptyTower { building: tower }).unwrap();
+        run(&mut s, 10);
+        if demolish {
+            s.apply(1, &Command::DestroyBuilding { building: tower }).unwrap();
+            run(&mut s, 5);
+            check_garrisons(&s);
+        }
+        // (whoever came out of it would fight)
+        let out: Vec<_> = s.movables.iter().filter(|m| m.player == 1 && m.visible).map(|m| m.id).collect();
+        assert_eq!(out.len(), if demolish { 2 } else { 1 });
+        let ids = s
+            .with(|w| {
+                out.into_iter().for_each(|id| w.vanish(id));
+                people(w, 0, MovableKind::Pioneer, 2, at(90, 60))
+            })
+            .unwrap();
+        s.apply(0, &Command::Work { movables: ids, at: Some(there) }).unwrap();
+        run(&mut s, 60);
+        let taken = s.with(|w| crate::geo::rings(there, 0, 2).filter(|&p| w.owner(p) == Some(0)).count()).unwrap();
+        assert_eq!(taken > 0, demolish, "{taken}");
+        check(&mut s);
+    }
+}

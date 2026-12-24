@@ -175,6 +175,7 @@ impl Game {
             u.target = 0;
             u.chasing = false;
             u.next_full = tick;
+            self.break_blow(m);
             if let Some(s) = self.entities.settler_mut(m) {
                 s.walker.stop();
             }

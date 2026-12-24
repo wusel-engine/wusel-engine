@@ -31,6 +31,7 @@ impl Ui {
         let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.window.choosing);
         any |= self.work_area.take().is_some();
         any |= self.trade_pick.take().is_some();
+        self.trade_refused = None;
         any
     }
 
