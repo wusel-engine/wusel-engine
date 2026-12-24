@@ -2,7 +2,7 @@
 //! they do. The application gives pages and gets events.
 
 use crate::{
-    art::{Art, HintSet},
+    art::{self, Art, HintSet},
     board::{self, Do},
     draw::{Behind, Cmd, Color, List, Pic, State, WHITE, faded, mixed},
     files::{self, Large},
@@ -131,6 +131,26 @@ pub struct Work {
     pub arranged: u32,
     pub laid: u32,
     pub painted: u32,
+}
+
+/// Bytes on the card, without the pages with letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnCard {
+    /// Pictures the skin draws itself: always there.
+    pub drawn: usize,
+    /// Its large ones from files.
+    pub large: usize,
+    /// What the application lent: small versions of maps, for example.
+    pub lent: usize,
+    /// How many letters have been read from the fonts (in the usual memory, a
+    /// few hundred bytes to some thousand each).
+    pub letters: usize,
+}
+
+impl OnCard {
+    pub fn all(&self) -> usize {
+        self.drawn + self.large + self.lent
+    }
 }
 
 /// A picture of the interface.
@@ -303,6 +323,8 @@ pub struct Ui {
     /// Who did something last, and whose buttons are shown.
     last: usize,
     hint_seat: usize,
+    /// Keys or a controller are in use here (see `has_buttons`).
+    buttons: bool,
     now: f64,
     painted_at: f64,
     out: List,
@@ -383,6 +405,7 @@ impl Ui {
             seats: (0..MAX_SEATS).map(|_| Seat::default()).collect(),
             last: 0,
             hint_seat: 0,
+            buttons: false,
             now: 0.0,
             painted_at: 0.0,
             out: List::default(),
@@ -432,6 +455,7 @@ impl Ui {
             }
         }
         let tiny = self.art.files.put(skin.files());
+        self.art.drawn = pictures.iter().map(|(_, i)| art::on_the_card(i.w as f32, i.h as f32)).sum();
         for (pic, image) in pictures.into_iter().map(|(name, i)| (id(&name), i)).chain(tiny) {
             self.art.known.insert(pic, (image.w as f32, image.h as f32, f64::NEG_INFINITY));
             self.art.fresh.push((pic, image));
@@ -499,6 +523,16 @@ impl Ui {
         self.stir();
     }
 
+    /// The same for one that the application can make again, such as the small
+    /// version of a map: people scroll through hundreds of them. When nobody has
+    /// seen it for a while and there are many it is taken away (`take_large`), and
+    /// asked for once more when somebody comes back to it (`take_wanted`).
+    pub fn lend(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
+        let pic = pic.into();
+        self.art.lent.insert(pic, (art::on_the_card(w, h), self.now));
+        self.picture(pic, w, h);
+    }
+
     /// Pictures that are visible and missing, each named once. Until they
     /// come their place is kept.
     pub fn take_wanted(&mut self) -> Vec<Pic> {
@@ -520,6 +554,12 @@ impl Ui {
     /// another thread while the program starts.
     pub fn give(&mut self, name: &str, picture: Large) {
         self.art.files.give(id(name), picture);
+    }
+
+    /// What this interface has on the card.
+    pub fn memory(&self) -> OnCard {
+        let lent = self.art.lent.values().map(|l| l.0).sum();
+        OnCard { drawn: self.art.drawn, large: self.art.files.bytes(), lent, letters: self.fonts.letters() }
     }
 
     /// Bytes of large pictures the renderer holds, and whether one is being read.
@@ -784,6 +824,31 @@ impl Ui {
         (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.target(l, self.layers[l].tree.find(id)?)))
     }
 
+    /// Everything in view that can be pressed on what lies uppermost, and where. Rows of a list
+    /// by their own names.
+    pub fn places(&self) -> Vec<(Id, Rect)> {
+        let Some(l) = (0..self.layers.len()).rev().find(|l| self.is_seen(*l)) else { return Vec::new() };
+        let t = &self.layers[l].tree;
+        let mut out = Vec::new();
+        for (i, it) in t.items.iter().enumerate().filter(|(_, it)| it.can_focus()) {
+            let view = self.seen_in(l, i);
+            let mut take = |id: Id, r: Rect| {
+                let (x, y) = r.center();
+                if view.contains(x, y) {
+                    out.push((id, r));
+                }
+            };
+            match &it.node.kind {
+                Kind::Rows(r) => {
+                    let row = |n: usize| Some((*r.ids.get(n)?, self.spot_rect(l, Spot { id: it.node.id, index: n })?));
+                    (0..r.count).filter_map(row).for_each(|(id, r)| take(id, r));
+                }
+                _ => take(it.node.id, self.target(l, i)),
+            }
+        }
+        out
+    }
+
     /// Where something of the interface is: plates and whatever can be used, the outermost only.
     /// Beside them lies what the application draws there (`Backdrop::Clear`). A sheet for
     /// everybody covers everything.
@@ -837,7 +902,12 @@ impl Ui {
     fn arrange(&self, l: usize) -> Node {
         let (room, layer) = (self.room(), &self.layers[l]);
         let mut node = match &layer.source {
-            Source::Page(p) => self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th)),
+            Source::Page(p) => {
+                // (on a phone without a controller their place would stay empty)
+                let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
+                let p = bare.as_ref().unwrap_or(p);
+                self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th))
+            }
             Source::Made(f) => f(&room, &self.th),
         };
         if layer.sheet.is_some() && node.plate.is_none() {
@@ -1628,8 +1698,8 @@ impl Ui {
         }
         // on a scene the house belongs to its board
         let house = || (0..t.items.len()).rev().find(|i| scene::inside(&t.items[*i].area, (x, y)) && self.allowed(l, *i, seat));
-        if near.is_none()
-            && let Some(i) = house()
+        if near.is_none_or(|n| n.0 > 0.0)
+            && let Some(i) = self.meant(l, seat, x, y).or_else(|| near.is_none().then(house)?)
         {
             return Some((Spot { id: t.items[i].node.id, index: 0 }, Part::Whole));
         }
@@ -1649,6 +1719,17 @@ impl Ui {
             return (index < r.count && self.spot_rect(l, spot)?.contains(x, y)).then_some((spot, Part::Whole));
         }
         Some((Spot { id, index: 0 }, parts::under(it, &self.th, &self.m, x - dx, y - dy)))
+    }
+
+    /// What the thing under a pointer belongs to (`Node::means`).
+    fn meant(&self, l: usize, seat: usize, x: f32, y: f32) -> Option<usize> {
+        let t = &self.layers[l].tree;
+        let here = |i: &usize| {
+            let (it, (dx, dy)) = (&t.items[*i], self.shift(l, *i));
+            !it.node.means.is_none() && !it.gone && it.rect.shift(dx, dy).contains(x, y) && self.seen_in(l, *i).contains(x, y)
+        };
+        let i = t.find(t.items[(0..t.items.len()).rev().find(here)?].node.means)?;
+        self.allowed(l, i, seat).then_some(i)
     }
 
     /// The innermost window here that can be moved.
@@ -2160,13 +2241,34 @@ impl Ui {
         }
         let set = HintSet::of(input, who);
         self.show_hints(who, set);
+        if input.devices.pads().next().is_some() {
+            self.has_buttons();
+        }
     }
 
     /// Button pictures for this person; `None`: none.
     pub fn show_hints(&mut self, seat: usize, set: Option<HintSet>) {
+        if set.is_some() {
+            self.has_buttons();
+        }
         if self.art.hints != set || self.hint_seat != seat {
             (self.art.hints, self.hint_seat) = (set, seat);
             self.stir();
+        }
+    }
+
+    /// There is a controller, or somebody has used keys: from now on their pictures have a place
+    /// on a touch screen as well, also while fingers are used. Nothing may move under a finger.
+    fn has_buttons(&mut self) {
+        if !std::mem::replace(&mut self.buttons, true) && self.screen.touch {
+            self.layers.iter_mut().for_each(|l| l.arranged = false);
+            self.settle_all();
+            // (the lists are a little shorter now)
+            for l in (0..self.layers.len()).filter(|l| self.is_seen(*l)).collect::<Vec<_>>() {
+                for spot in self.layers[l].memory.here.into_iter().flatten() {
+                    self.reveal(l, spot);
+                }
+            }
         }
     }
 
@@ -2443,7 +2545,8 @@ impl Ui {
         let dt = (now - self.painted_at).clamp(0.0, 0.1) as f32;
         self.painted_at = now;
         self.dt = if self.rested { dt.min(1.0 / 60.0) } else { dt };
-        if self.art.files.pass(now) {
+        let most = files::kept(&self.screen);
+        if self.art.files.pass(now, most) | self.art.tidy(now, most) {
             self.stir();
         }
         self.ready_all();
@@ -2491,6 +2594,8 @@ impl Ui {
             if !self.art.files.is_empty() {
                 self.art.files.seen(self.out.pictures());
             }
+            self.art.shown.clear();
+            self.art.shown.extend(self.out.pictures());
         }
         again |= moving || self.moves || self.art.files.busy() || !self.notes.is_empty() || self.tip_soon();
         self.fresh = false;

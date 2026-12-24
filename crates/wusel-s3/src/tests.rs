@@ -325,7 +325,7 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
 fn land_changes_hands() {
     let mut s = village();
     let (home, count) = s.with(|w| (w.partition_at(at(50, 50)), w.partition(w.partition_at(at(50, 50))).unwrap().tiles)).unwrap();
-    assert_eq!(count, 3505, "the original has 3500");
+    assert_eq!(count, 3500);
     s.with(|w| {
         people(w, 0, MovableKind::Bearer, 1, at(80, 60));
         people(w, 1, MovableKind::Bearer, 3, at(100, 60));

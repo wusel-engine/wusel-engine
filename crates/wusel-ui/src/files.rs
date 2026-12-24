@@ -153,8 +153,15 @@ pub enum Change {
 }
 
 /// Pictures nobody sees stay while all together are not larger than this: the
-/// way back to the page before is a short one.
+/// way back to the page before is a short one. The same for those of the
+/// application.
 const KEPT: usize = 48 << 20;
+/// On a phone, where everything shares one memory.
+const KEPT_PHONE: usize = 16 << 20;
+
+pub fn kept(screen: &Screen) -> usize {
+    if screen.touch { KEPT_PHONE } else { KEPT }
+}
 
 /// All large pictures of a skin.
 #[derive(Default)]
@@ -173,9 +180,9 @@ impl Files {
     /// Those of a new skin. What was there before is removed. The answer: the
     /// tiny ones, which are there at once.
     pub fn put(&mut self, files: Vec<(String, Bytes)>) -> Vec<(Pic, wusel_input::draw::Image)> {
-        for (pic, f) in self.all.drain() {
+        for (pic, f) in std::mem::take(&mut self.all) {
             if matches!(f.at, At::There { .. }) {
-                self.changes.push(Change::Remove(pic));
+                self.change(Change::Remove(pic));
             }
         }
         (self.reader, self.awaited) = (Reader::default(), 0);
@@ -194,6 +201,16 @@ impl Files {
             self.all.insert(Pic::from(&*name), file);
         }
         tiny
+    }
+
+    /// Only the last change of each picture counts. Where nobody draws (in tests,
+    /// for example) they would pile up, twenty megabytes for every page.
+    pub(crate) fn change(&mut self, c: Change) {
+        let of = |c: &Change| match c {
+            Change::Set(pic, _) | Change::Remove(pic) => *pic,
+        };
+        self.changes.retain(|o| of(o) != of(&c));
+        self.changes.push(c);
     }
 
     pub fn has(&self, pic: Pic) -> bool {
@@ -258,7 +275,7 @@ impl Files {
     pub fn give(&mut self, pic: Pic, large: Large) {
         if let Some(f) = self.all.get_mut(&pic) {
             f.at = At::There { since: f64::NEG_INFINITY, seen: 0.0, bytes: large.bytes() };
-            self.changes.push(Change::Set(pic, large));
+            self.change(Change::Set(pic, large));
         }
     }
 
@@ -272,8 +289,9 @@ impl Files {
     }
 
     /// Take what has been read, and give back what nobody has looked at for the
-    /// longest time. Whether something new is there.
-    pub fn pass(&mut self, now: f64) -> bool {
+    /// longest time while all is more than `most` bytes. Whether anything is
+    /// new or gone.
+    pub fn pass(&mut self, now: f64, most: usize) -> bool {
         let mut new = false;
         while let Some((pic, large)) = self.reader.lines.as_ref().and_then(|l| l.1.try_recv().ok()) {
             self.awaited = self.awaited.saturating_sub(1);
@@ -283,7 +301,7 @@ impl Files {
                     // (it may only be another size of what is there)
                     let since = if let At::There { since, .. } = f.at { since } else { now };
                     f.at = At::There { since, seen: now, bytes: large.bytes() };
-                    self.changes.push(Change::Set(pic, large));
+                    self.change(Change::Set(pic, large));
                 }
                 Err(e) => {
                     eprintln!("a picture of the menu cannot be read: {e}");
@@ -299,14 +317,15 @@ impl Files {
         }
         let there = |f: &File| if let At::There { seen, bytes, .. } = f.at { Some((seen, bytes)) } else { None };
         let mut all: usize = self.all.values().filter_map(there).map(|t| t.1).sum();
-        while all > KEPT {
+        while all > most {
             let old = self.all.iter().filter_map(|(p, f)| Some((there(f)?, *p))).filter(|((seen, _), _)| now - seen > 1.0);
             let Some(((_, bytes), pic)) = old.min_by(|a, b| a.0.0.total_cmp(&b.0.0)) else { break };
             if let Some(f) = self.all.get_mut(&pic) {
                 f.at = At::Rest;
             }
-            self.changes.push(Change::Remove(pic));
+            self.change(Change::Remove(pic));
             all -= bytes;
+            new = true;
         }
         new
     }
@@ -335,7 +354,7 @@ mod tests {
 
     fn wait(f: &mut Files, now: f64) {
         while f.busy() {
-            f.pass(now);
+            f.pass(now, KEPT);
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
@@ -357,11 +376,12 @@ mod tests {
             wait(&mut f, now);
             assert_eq!(f.see(pic(name), now), Some(now));
         }
-        f.pass(60.0);
+        f.pass(60.0, KEPT);
         let changes = f.take();
-        let set = changes.iter().filter(|c| matches!(c, Change::Set(..))).count();
-        // more than there is room for: the oldest went
-        assert_eq!(set, 6);
+        // more than there is room for: the oldest went, and nobody has taken anything until now:
+        // what waits is no more than that either
+        let set: usize = changes.iter().map(|c| if let Change::Set(_, l) = c { l.bytes() } else { 0 }).sum();
+        assert!(set > KEPT / 2 && set <= KEPT, "{set}");
         assert!(changes.contains(&Change::Remove(pic("a"))) && !changes.contains(&Change::Remove(pic("f"))));
         assert!(f.bytes() <= KEPT);
         assert_eq!(f.see(pic("a"), 61.0), None);

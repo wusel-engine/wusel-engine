@@ -230,12 +230,12 @@ fn machines() {
     for &id in &army[..2] {
         state.movables.get_mut(id).unwrap().kind = MovableKind::Catapult;
     }
-    let Some(mut desk) = desk(state, &[Some(0)], Options::recommended(), (1024, 768)) else { return };
     for (n, is_own) in [(2, true), (3, false)] {
-        let state = desk.state.clone();
+        // The rules must not go on, as they would for the third picture: these
+        // two still think like soldiers.
+        let Some(mut desk) = desk(state.clone(), &[Some(0)], Options::recommended(), (1024, 768)) else { return };
         desk.table.place_mut(0).me.selection.choose(&state, army[..n].to_vec(), false);
         desk.table.place_mut(0).show(Page::Selected);
-        // The rules must not go on: these two still think like soldiers.
         desk.frame();
         let selection = desk.table.place(0).me.answers(desk.table.shared(), &desk.state).selection();
         assert_eq!(matches!(selection, Selection::Machines { count: 2, ammo: 0 }), is_own, "{selection:?}");

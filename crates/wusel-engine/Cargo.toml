@@ -78,6 +78,10 @@ ndk-context = "0.1.1"
 gilrs = "0.11"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 
+# to give freed memory back to the system (`memory.rs`)
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
+
 # the system's window to choose a folder: on Linux through the desktop portal, no library to
 # install for it (macOS: see `outside.rs`)
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]

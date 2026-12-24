@@ -403,7 +403,7 @@ impl Play {
     /// Every few minutes, as the player has set it, when playing alone.
     fn autosave(&mut self) {
         let minutes = crate::settings::get().autosave_minutes;
-        if minutes == 0 || crate::replay::is_trial() || !matches!(self.session, Session::Local { .. }) {
+        if minutes == 0 || !self.is_kept() {
             self.autosave = None;
             return;
         }
@@ -414,17 +414,36 @@ impl Play {
             return;
         }
         self.autosave = Some(m.tick() + period);
-        let (m, crew) = (m.clone(), self.session.crew_memory());
+        self.autosave_now(false);
+    }
+
+    /// A match of one's own, not a replay or a map that is only tried.
+    fn is_kept(&self) -> bool {
+        !crate::replay::is_trial() && matches!(self.session, Session::Local { .. })
+    }
+
+    /// Also when a phone shows another app: the system may end this one at any time then, so
+    /// that one has to `wait` until it is written.
+    pub fn autosave_now(&mut self, wait: bool) {
+        if !self.is_kept() {
+            return;
+        }
+        let (m, crew) = (self.session.running().clone(), self.session.crew_memory());
         let desk = self.desk();
         let ground = self.texture_set;
         let path = savegame::path_of("autosave", &m);
-        std::thread::spawn(move || {
+        let write = move || {
             let done = savegame::save_with(&path, &m, &crew, ground, &desk);
             savegame::autosaved(&path, &done);
             if done.is_ok() {
                 crate::platform::get().saved(&path);
             }
-        });
+        };
+        if wait {
+            write();
+        } else {
+            std::thread::spawn(write);
+        }
     }
 
     pub fn show_place(&mut self, x: u16, y: u16) {

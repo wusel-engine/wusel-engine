@@ -187,6 +187,7 @@ ask_reader! {
     is_target(m: &Movable) -> bool;
     combat_strength(player: u8, on_own_land: bool) -> i32;
     hit_strength(m: &Movable) -> i32;
+    blow(m: &Movable) -> (i32, i32);
     count_buildings(player: u8, kind: BuildingKind) -> usize;
     count_movables(player: u8, kind: MovableKind) -> usize;
     goals() -> Vec<Aim>;

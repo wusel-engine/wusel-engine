@@ -424,26 +424,43 @@ pub fn advances(font: &[u8]) -> Vec<f32> {
     (0..0x530).map(|c| if c == 0xad { 0.0 } else { one(c).unwrap_or(1.0) }).collect()
 }
 
+/// Between the letters of the logo, between its words, and at both ends.
+const LOGO_GAPS: (f32, f32, f32, f32) = (3.0, 26.0, 24.0, 22.0);
+const LOGO_SIZE: f32 = 100.0;
+
+/// How many pixels wide `logo` is.
+pub fn logo_wide(font: &[u8], name: &str, d: f32) -> Option<usize> {
+    let font = ttf_parser::Face::parse(font, 0).ok()?;
+    let (gap, space, from, to) = LOGO_GAPS;
+    let mut x = from;
+    for ch in name.chars() {
+        x += if ch == ' ' { space } else { letter(&font, ch, LOGO_SIZE, Turn::NONE)?.1 + gap };
+    }
+    Some(((x + to) * d) as usize)
+}
+
 /// The name of the game in dancing letters: the first word yellow, the
 /// others white. `None` if the font has not all of them.
 pub fn logo(font: &[u8], name: &str, d: f32) -> Option<Image> {
+    let wide = logo_wide(font, name, d)?;
     let font = ttf_parser::Face::parse(font, 0).ok()?;
-    const SIZE: f32 = 100.0;
+    const SIZE: f32 = LOGO_SIZE;
+    let (gap, space, from, _) = LOGO_GAPS;
     let hop = [0.0, -5.0, 4.0, -3.0, 5.0, 0.0, 3.0, -4.0, 4.0, -2.0, 5.0, -3.0];
     let lean = [-4.0, 3.0, -3.0, 4.0, -2.0, 0.0, 3.0, -4.0, 3.0, -3.0, 3.0, -4.0];
     let mut all = Vec::new();
-    let (mut x, mut first) = (24.0, true);
+    let (mut x, mut first) = (from, true);
     for (n, ch) in name.chars().enumerate() {
         if ch == ' ' {
-            (x, first) = (x + 26.0, false);
+            (x, first) = (x + space, false);
             continue;
         }
         let w = letter(&font, ch, SIZE, Turn::NONE)?.1;
         let t = Turn::scale(d, d).moved(x, 104.0 + hop[n % 12]).turned(lean[n % 12], (w / 2.0, -30.0));
         all.push((letter(&font, ch, SIZE, t)?.0, letter(&font, ch, SIZE, t.moved(0.0, 7.0))?.0, first));
-        x += w + 3.0;
+        x += w + gap;
     }
-    let mut c = Canvas::new(((x + 22.0) * d) as usize, (LOGO_H * d) as usize);
+    let mut c = Canvas::new(wide, (LOGO_H * d) as usize);
     for (p, low, _) in &all {
         c.stroke(&closed(low), 26.0 * d, LINE);
         c.stroke(&closed(p), 24.0 * d, LINE);

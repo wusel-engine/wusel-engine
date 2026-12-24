@@ -289,6 +289,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.mono_economy = value_in(values, "mono_economy") != 0;
     options.mono_military = value_in(values, "mono_military") != 0;
     options.fast_trails = value_in(values, "fast_trails") != 0;
+    options.quick_steps = value_in(values, "quick_steps") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -297,6 +298,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("open_map", (!o.fog).into()),
         ("no_defeat", (!o.players_lose).into()),
         ("treaties", o.treaties.into()),
+        ("quick_steps", o.quick_steps.into()),
         ("mono_economy", o.mono_economy.into()),
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
@@ -345,9 +347,9 @@ mod tests {
     }
 
     fn s3(values: &[(String, i32)]) -> S3Options {
-        let mut o = S3Options::default();
-        apply_s3(values, &mut o);
-        o
+        let mut s = S3Options::default();
+        apply_s3(values, &mut s);
+        s
     }
 
     /// Every value of every shared option comes out of the rules' types as it
@@ -408,7 +410,7 @@ mod tests {
     fn vanilla_is_the_original() {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
         assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
-        assert_eq!(s3(&vanilla), S3Options::default());
+        assert_eq!(s3(&vanilla), Default::default());
         assert_eq!(s4(&vanilla), Tweaks::default());
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;
         assert!(recommended.idle_metalworks && recommended.tool_ordering && recommended.sign_durability == 3);

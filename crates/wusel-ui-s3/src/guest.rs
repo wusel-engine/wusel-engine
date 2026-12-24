@@ -54,7 +54,7 @@ static VIKING: Data = Data {
     fighters: "Axtkrieger|Axe warriors|Guerrieri con l'ascia|Guerriers à la hache|Topornicy|Guerreros con hacha|도끼 전사|斧戦士",
     machine: "Thors Hammer|Thor's hammer|Martello di Thor|Marteau de Thor|Młot Thora|Martillo de Thor|토르의 망치|トールの鎚",
     ammunition: false,
-    miracles: ["MELT_SNOW", "MELT_STONE", "SUMMON_FISH", "FREEZE_FOES", "GIFTS", "BLOODLUST", "FEAR", "WRATH_OF_THOR"],
+    miracles: ["MELT_SNOW", "SUMMON_FISH", "GIFTS", "FREEZE_FOES", "BLOODLUST", "FEAR", "MELT_STONE", "WRATH_OF_THOR"],
 };
 
 static MAYAN: Data = Data {
@@ -74,7 +74,7 @@ static MAYAN: Data = Data {
     fighters: "Blasrohrkrieger|Blowgunners|Guerrieri con cerbottana|Guerriers à la sarbacane|Wojownicy z dmuchawkami|Guerreros con cerbatana|바람총 전사|吹き矢の戦士",
     machine: "Pulverwerfer|Powder thrower|Lanciapolvere|Lance-poudre|Miotacz prochu|Lanzapólvora|화약 투척기|火薬投擲機",
     ammunition: true,
-    miracles: ["DESERTIFICATION", "SUMMON_STONE", "GREEN_THUMB", "GIFTS", "GILDING", "SEND_FOES", "PUNISH_BOWMEN", "RAISE_RANK"],
+    miracles: ["GREEN_THUMB", "GIFTS", "SUMMON_STONE", "GILDING", "DESERTIFICATION", "SEND_FOES", "PUNISH_BOWMEN", "RAISE_RANK"],
 };
 
 static TROJAN: Data = Data {
@@ -94,7 +94,7 @@ static TROJAN: Data = Data {
     fighters: "Rucksackkatapult-Krieger|Backpack catapultists|Catapultieri|Porteurs de catapulte|Wojownicy z katapultami|Guerreros con catapulta|배낭 투석병|背負い投石兵",
     machine: "Pfeilschleuder|Arrow thrower|Lanciafrecce|Lance-flèches|Miotacz strzał|Lanzaflechas|화살 발사기|矢投げ機",
     ammunition: true,
-    miracles: ["ROMAN_EYE", "DRAIN_MOOR", "CONVERT_FOOD", "GIFTS", "RESTOCK_MINES", "FORTIFY_DOORS", "INVISIBILITY", "PACIFY"],
+    miracles: ["ROMAN_EYE", "CONVERT_FOOD", "GIFTS", "DRAIN_MOOR", "RESTOCK_MINES", "FORTIFY_DOORS", "INVISIBILITY", "PACIFY"],
 };
 
 static ROMAN: Data = Data {
@@ -113,17 +113,17 @@ static ROMAN: Data = Data {
 /// The miracles that no people of The Settlers III has: price in manna, the one whose button they
 /// have, and their name.
 static MIRACLES: [(&str, u16, &str, Name); 11] = [
-    ("BLOODLUST", 25, "INCREASE_MORALE", "Blutrausch|Bloodlust|Furia di sangue|Soif de sang|Żądza krwi|Sed de sangre|피의 광란|血の渇望"),
-    ("FEAR", 25, "DEFEATISM", "Furcht|Fear|Paura|Peur|Strach|Miedo|공포|恐怖"),
-    ("WRATH_OF_THOR", 40, "CURSE_MOUNTAIN", "Zorn des Thor|Wrath of Thor|Ira di Thor|Colère de Thor|Gniew Thora|Ira de Thor|토르의 분노|トールの怒り"),
-    ("PUNISH_BOWMEN", 35, "CURSE_BOWMAN", "Bogenschützen strafen|Punish bowmen|Punisci gli arcieri|Punir les archers|Ukarz łuczników|Castigar arqueros|궁수 징벌|弓兵を罰する"),
-    ("RAISE_RANK", 40, "MOTIVATE_SWORDSMAN", "Soldaten befördern|Promote soldiers|Promuovi i soldati|Promouvoir les soldats|Awansuj żołnierzy|Ascender soldados|병사 진급|兵士の昇進"),
-    ("RESTOCK_MINES", 20, "CURSE_MOUNTAIN", "Minen versorgen|Supply the mines|Rifornisci le miniere|Ravitailler les mines|Zaopatrz kopalnie|Abastecer las minas|광산 보급|鉱山への補給"),
-    ("FORTIFY_DOORS", 20, "SHIELD", "Tore verstärken|Strengthen the gates|Rinforza le porte|Renforcer les portes|Wzmocnij bramy|Reforzar las puertas|성문 강화|門の強化"),
-    ("INVISIBILITY", 30, "DESTROY_ARROWS", "Unsichtbarkeit|Invisibility|Invisibilità|Invisibilité|Niewidzialność|Invisibilidad|투명화|透明化"),
+    ("BLOODLUST", 20, "INCREASE_MORALE", "Blutrausch|Bloodlust|Furia di sangue|Soif de sang|Żądza krwi|Sed de sangre|피의 광란|血の渇望"),
+    ("FEAR", 20, "DEFEATISM", "Furcht|Fear|Paura|Peur|Strach|Miedo|공포|恐怖"),
+    ("WRATH_OF_THOR", 30, "CURSE_MOUNTAIN", "Zorn des Thor|Wrath of Thor|Ira di Thor|Colère de Thor|Gniew Thora|Ira de Thor|토르의 분노|トールの怒り"),
+    ("PUNISH_BOWMEN", 20, "CURSE_BOWMAN", "Bogenschützen strafen|Punish bowmen|Punisci gli arcieri|Punir les archers|Ukarz łuczników|Castigar arqueros|궁수 징벌|弓兵を罰する"),
+    ("RAISE_RANK", 30, "MOTIVATE_SWORDSMAN", "Soldaten befördern|Promote soldiers|Promuovi i soldati|Promouvoir les soldats|Awansuj żołnierzy|Ascender soldados|병사 진급|兵士の昇進"),
+    ("RESTOCK_MINES", 15, "CURSE_MOUNTAIN", "Minen versorgen|Supply the mines|Rifornisci le miniere|Ravitailler les mines|Zaopatrz kopalnie|Abastecer las minas|광산 보급|鉱山への補給"),
+    ("FORTIFY_DOORS", 15, "SHIELD", "Tore verstärken|Strengthen the gates|Rinforza le porte|Renforcer les portes|Wzmocnij bramy|Reforzar las puertas|성문 강화|門の強化"),
+    ("INVISIBILITY", 20, "DESTROY_ARROWS", "Unsichtbarkeit|Invisibility|Invisibilità|Invisibilité|Niewidzialność|Invisibilidad|투명화|透明化"),
     ("PACIFY", 40, "DEFECT", "Friedfertigkeit|Peacefulness|Pacificazione|Pacification|Pokojowość|Pacificación|평화|平和"),
-    ("LIGHTNING", 30, "CURSE_BOWMAN", "Blitzschlag|Lightning|Fulmine|Foudre|Piorun|Rayo|번개|稲妻"),
-    ("MORE_RESOURCES", 25, "SUMMON_STONE", "Bodenschätze mehren|Richer mountains|Monti più ricchi|Montagnes plus riches|Bogatsze góry|Montañas más ricas|풍부한 산|豊かな山"),
+    ("LIGHTNING", 25, "CURSE_BOWMAN", "Blitzschlag|Lightning|Fulmine|Foudre|Piorun|Rayo|번개|稲妻"),
+    ("MORE_RESOURCES", 20, "SUMMON_STONE", "Bodenschätze mehren|Richer mountains|Monti più ricchi|Montagnes plus riches|Bogatsze góry|Montañas más ricas|풍부한 산|豊かな山"),
 ];
 
 /// The same in the language.
