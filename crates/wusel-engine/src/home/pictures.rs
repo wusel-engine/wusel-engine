@@ -100,7 +100,15 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
             What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
-            What::Game(game, language) => wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language)),
+            What::Game(game, language) => {
+                // (all of them are to be seen at once, and nobody waits for the slowest)
+                let send = send.clone();
+                std::thread::spawn(move || {
+                    let made = wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language));
+                    made.map(|i| send.send((pic, i)))
+                });
+                None
+            }
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()

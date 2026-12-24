@@ -336,7 +336,9 @@ pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
     }
     let (w, h, top) = (256, 341, 50);
     let mut out = art::tiled(&rock, w, h);
-    art::lay(&mut out, &get(1153)?, Cut(38, 0, 244, 40), (6, 5), Fade { left: 4, right: 4, ..Fade::NONE });
+    // (the rock of its picture is ours, so nobody sees where it ends)
+    let name = art::sized(&art::crop(&get(1153)?, Cut(38, 0, 244, 40)), 228, 38);
+    art::lay(&mut out, &name, Cut(0, 0, 228, 38), ((w as i32 - 228) / 2, 6), Fade { left: 6, right: 6, ..Fade::NONE });
     let knight = get(KNIGHT)?;
     art::put(&mut out, &art::sized(&knight, w - 8, h - top - 4), (4, top as i32));
     Ok(art::twice(&out))

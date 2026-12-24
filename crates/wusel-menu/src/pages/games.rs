@@ -133,6 +133,8 @@ impl Menu {
         if self.world.only != Some(g) {
             self.world.only = Some(g);
             self.guests_changed();
+            // its lists begin where they begin, not at a row of the game before
+            (self.at.campaigns, self.at.saves, self.at.replays, self.at.maps.list) = Default::default();
         }
         self.out(Out::Original(g));
         self.open(ui, "start");
