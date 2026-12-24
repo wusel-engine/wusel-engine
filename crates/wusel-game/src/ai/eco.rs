@@ -734,8 +734,9 @@ struct Group {
 impl Group {
     /// `types` and `twin`: the places in the production tree, and which two of them are the same
     /// type; what such a type makes is shared out by what the two places it is needed for can do.
-    fn new(types: &[u16; 7], twin: &[Option<usize>; 7], all: &[(u16, Pos)]) -> Group {
-        let sum = |i: usize| all.iter().filter(|b| b.0 == types[i]).count() as i32 * prod(types[i]).map_or(0, |p| p.cap);
+    /// `makes`: what a building of a type can make.
+    fn new(types: &[u16; 7], twin: &[Option<usize>; 7], all: &[(u16, Pos)], makes: impl Fn(u16) -> i32) -> Group {
+        let sum = |i: usize| all.iter().filter(|b| b.0 == types[i]).count() as i32 * makes(types[i]);
         let mut able = [0i32; 7];
         let (mut weak, mut worst, mut lacks) = (0, 0, 0);
         let mut capacity = 0;
@@ -1158,7 +1159,7 @@ impl EcoAi {
     /// The groups of buildings that make a good: buildings of its production tree (the one that
     /// makes it, those that make what it needs, and what those need) of which each is near
     /// another one of the group. Every group has a weakest link.
-    fn groups(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> Vec<Group> {
+    fn groups(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> Vec<Group> {
         // place 0 is the last building, 1 and 2 make its two inputs, 3 to 6 the inputs of those
         let mut types = [0u16; 7];
         types[0] = match producer(good_, tribe) {
@@ -1198,13 +1199,13 @@ impl EcoAi {
             while let Some(k) = rest.iter().position(|b| group.iter().any(|m| m.1.dist(b.1) < reach)) {
                 group.push(rest.remove(k));
             }
-            groups.push(Group::new(&types, &twin, &group));
+            groups.push(Group::new(&types, &twin, &group, |t| Self::makes(g, pa, t)));
         }
         groups
     }
 
-    fn capacity(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
-        self.groups(pa, tribe, good_).iter().map(|x| x.capacity).sum()
+    fn capacity(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
+        self.groups(g, pa, tribe, good_).iter().map(|x| x.capacity).sum()
     }
 
     /// Material manager; returns "yielded".
@@ -1246,10 +1247,10 @@ impl EcoAi {
         }
         let mined = match good_ {
             // (whose miners have nothing to eat do not count)
-            good::STONE if pa.sturdy(g) && pa.census.stock(good::STONE) >= super::steer::SCARCE => Self::working(pa, b::STONEMINE) as i32 * prod(b::STONEMINE).map_or(0, |p| p.cap),
+            good::STONE if pa.sturdy(g) && pa.census.stock(good::STONE) >= super::steer::SCARCE => Self::working(pa, b::STONEMINE) as i32 * Self::makes(g, pa, b::STONEMINE),
             _ => 0,
         };
-        if self.target(g, pa, tribe, good_) <= self.capacity(pa, tribe, good_) + mined {
+        if self.target(g, pa, tribe, good_) <= self.capacity(g, pa, tribe, good_) + mined {
             return false;
         }
         let single = matches!(good_, good::FISH | good::STONE | gd::WINE);
@@ -1264,7 +1265,7 @@ impl EcoAi {
         }
         match *state {
             // (as long as nothing of it stands or is planned only the whole chain helps)
-            1 if self.groups(pa, tribe, good_).is_empty() => *state = 2,
+            1 if self.groups(g, pa, tribe, good_).is_empty() => *state = 2,
             1 => *pending = Some(self.request(Goal::Weakest { good: good_ })),
             2 => {
                 let key_type = match good_ {
@@ -2450,7 +2451,7 @@ impl EcoAi {
                     }
                 }
                 Goal::Weakest { good: gd_ } => {
-                    let links: Vec<(u16, Pos)> = self.groups(pa, tribe, gd_).iter().map(|x| x.weakest).collect();
+                    let links: Vec<(u16, Pos)> = self.groups(g, pa, tribe, gd_).iter().map(|x| x.weakest).collect();
                     PlanJob {
                         id: req.id,
                         steps: links.iter().map(|x| x.0).collect(),
@@ -2951,6 +2952,7 @@ impl EcoAi {
                 }
                 s
             }
+            t if is_mine(t) && s.sturdy => self.digs_up(g, t, (code >> 4) as u8, pos),
             t if is_mine(t) => {
                 let kind = (code >> 4) as u8;
                 Spiral::get()

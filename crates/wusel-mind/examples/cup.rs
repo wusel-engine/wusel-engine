@@ -25,7 +25,7 @@ use wusel_game::entity::Kind;
 use wusel_game::folk;
 use wusel_game::game::Game;
 use wusel_game::ids::{good, settler};
-use wusel_game::military::{level, warrior_type, wt};
+use wusel_game::military::{PRIEST, level, warrior_type, wt};
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
@@ -138,7 +138,7 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let mut houses: BTreeMap<u16, u32> = BTreeMap::new();
                 c.buildings.iter().filter(|b| b.built).for_each(|b| *houses.entry(b.btype).or_default() += 1);
                 let houses: Vec<String> = houses.iter().map(|(t, n)| format!("{t}:{n}")).collect();
-                let stock = [("log", good::LOG), ("board", good::BOARD), ("stone", good::STONE), ("coal", good::COAL), ("ore", good::IRONORE), ("iron", good::IRONBAR), ("fish", good::FISH), ("meat", good::MEAT), ("bread", good::BREAD), ("grain", good::GRAIN)];
+                let stock = [("log", good::LOG), ("board", good::BOARD), ("stone", good::STONE), ("coal", good::COAL), ("ore", good::IRONORE), ("iron", good::IRONBAR), ("fish", good::FISH), ("meat", good::MEAT), ("bread", good::BREAD), ("grain", good::GRAIN), ("gold", good::GOLDBAR), ("sword", good::SWORD), ("bow", good::BOW)];
                 let stock: Vec<String> = stock.iter().map(|(name, good)| format!("{name} {}/{}", c.stock(*good), g.players[usize::from(p) - 1].produced[usize::from(*good)])).collect();
                 // (what a site waits for: `off`, it was told to rest, the ground, boards or stones; `!`, it comes first)
                 let waits = |id: u32| {
@@ -165,7 +165,15 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                     let all = || g.entities.iter().filter(|e| e.alive && e.owner == p).filter_map(|e| if let Kind::Settler(s) = &e.kind { Some(s) } else { None }).filter(|s| s.stype == t);
                     format!("{name} {}/{}", all().filter(|s| s.is_idle()).count(), all().count())
                 });
-                println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), people.join(" "), ores.join(" "));
+                // (of a hundred digs so many bring something, and the food that is there)
+                let mines: Vec<String> = c.buildings.iter().filter(|b| b.built && (14..=18).contains(&b.btype)).filter_map(|b| {
+                    let piles = &g.entities.building(b.id)?.piles;
+                    let food: u32 = piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| [good::FISH, good::MEAT, good::BREAD].contains(&p.good)).map(|p| u32::from(p.amount)).sum();
+                    Some(format!("{}:{}%{food}", b.btype, g.mine_productivity(b.id)))
+                }).collect();
+                let priests = g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if s.stype == PRIEST)).count();
+                let folk = format!("{} mines {} priests {priests} mana {}", people.join(" "), mines.join(" "), g.players[usize::from(p) - 1].mana);
+                println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));
             }
         }
         if g.loss_rule(1) != g.loss_rule(2) {

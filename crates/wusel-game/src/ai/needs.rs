@@ -4,11 +4,12 @@
 //! original's stands still sooner or later on most maps.
 
 use super::PlayerAi;
-use super::eco::{EXPAND_CODES, EcoAi, b, sq_amount};
+use super::eco::{EXPAND_CODES, EcoAi, b, prod, sq_amount};
 use super::steer::{SCARCE, begins, dial};
 use crate::entity::{Entity, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
+use crate::grid::{Pos, Spiral};
 use crate::ids::{good, settler};
 use crate::production::mine_kind;
 
@@ -45,6 +46,13 @@ const FEW: u32 = 25;
 /// As long as so many carriers have nothing to do, besides those there are weapons for, it wants
 /// no other house: what that takes is worth more elsewhere.
 const SPARE: usize = 30;
+/// Digs in a hundred that bring something at a usual place, as long as nobody has dug.
+const USUALLY_FOUND: i32 = 55;
+/// Cells around a mine where its people dig, and how far away the last of them is.
+const DUG: usize = 64;
+const REACHES: i32 = 4;
+/// Cells in which another mine is looked for that digs there, too.
+const MINES_NEAR: usize = 217;
 /// When it is short of stones after so many ticks it digs for them (in two places).
 const DIGS: [u32; 2] = [7000, 20_000];
 
@@ -135,11 +143,58 @@ impl EcoAi {
         pa.census.settlers(settler::CARRIER) < FEW || Self::all_busy(g, player, pa)
     }
 
+    /// What a building of a type can make. The people of a computer player without the
+    /// advantages of the original's dig in vain where little lies: their mines count as much as
+    /// they have found lately.
+    pub(super) fn makes(g: &Game, pa: &PlayerAi, btype: u16) -> i32 {
+        let usual = prod(btype).map_or(0, |p| p.cap);
+        if mine_kind(btype).is_none() || !pa.sturdy(g) || !Self::digs_like_people(pa) {
+            return usual;
+        }
+        let found = |id| match g.entities.building(id) {
+            Some(m) if m.history_len >= 15 => g.mine_productivity(id) as i32,
+            _ => USUALLY_FOUND,
+        };
+        let (sum, n) = pa.census.buildings.iter().filter(|x| x.btype == btype).fold((0, 0), |(sum, n), x| (sum + found(x.id), n + 1));
+        usual * (if n > 0 { sum / n } else { USUALLY_FOUND }).max(10) / 100
+    }
+
+    /// Its miners find no more than those of people, and only when they have eaten.
+    fn digs_like_people(pa: &PlayerAi) -> bool {
+        pa.level < 2 || pa.fair(dial::FAIR_MINES)
+    }
+
+    /// What a mine at a place would dig up, and for how long: where the miners look
+    /// (`production.rs`), without what another mine of the kind takes away already.
+    pub(super) fn digs_up(&self, g: &Game, btype: u16, kind: u8, at: Pos) -> i64 {
+        let around = |n: usize| Spiral::get().entries.iter().take(n).map(|e| at.offset(e.dx.into(), e.dy.into())).filter(|c| g.world.inside(*c));
+        let mut others: Vec<Pos> = Vec::new();
+        for c in around(MINES_NEAR) {
+            let id = g.world.map_obj[g.world.idx(c)];
+            if id != 0
+                && let Some(e) = g.entities.get(id).filter(|e| matches!(&e.kind, Kind::Building(x) if x.btype == btype))
+                && !others.contains(&e.pos)
+            {
+                others.push(e.pos);
+            }
+        }
+        let cells = around(DUG);
+        let sum: i64 = cells
+            .filter_map(|c| {
+                let r = g.world.resource[g.world.idx(c)];
+                let n = i64::from(r & 15);
+                let taken = others.iter().any(|o| o.dist(c) <= REACHES);
+                (r >> 4 == kind).then_some(if taken { n / 4 } else { 8 * n.min(4) + n })
+            })
+            .sum();
+        sum / 4
+    }
+
     /// Food its mines want: how much more of one its buildings should be able to make.
     pub(super) fn food_for_mines(pa: &PlayerAi, food: u8) -> i32 {
         let has = |t: u16| Self::working(pa, t) as i32;
         // (with the advantages of the original's they work without any food)
-        let must_eat = pa.level < 2 || pa.fair(dial::FAIR_MINES);
+        let must_eat = Self::digs_like_people(pa);
         match food {
             good::BREAD => BREAD_EACH * (has(b::COALMINE) + has(b::STONEMINE)),
             good::MEAT => MEAT_EACH * has(b::IRONMINE),

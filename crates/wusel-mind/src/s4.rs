@@ -26,7 +26,7 @@ use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::settler::CARRIER;
 use wusel_game::folk;
 use wusel_game::grid::Pos;
-use wusel_game::ids::building;
+use wusel_game::ids::{building, good};
 use wusel_game::military::{DARK_TRIBE, bt};
 use wusel_game::vehicle::shoots_with_mana;
 use wusel_match::Order;
@@ -38,6 +38,8 @@ const LATELY: u32 = 10 * 60;
 /// Counting everybody in sight takes a while.
 const LOOK_SECONDS: u32 = 6;
 const EXPAND_SECONDS: u32 = 8 * 60;
+const SMALL_TEMPLE: u16 = 43;
+const BIG_TEMPLE: u16 = 44;
 /// Coal and iron in the squares of the land; with less of one of them it looks for more.
 const COAL: usize = 1;
 const IRON: usize = 2;
@@ -477,6 +479,18 @@ impl Body {
         }
     }
 
+    /// Whoever wants a big temple needs gold for it first, whether the plan says so or not: as
+    /// long as there is none a site would only be in the way.
+    fn want_gold(&self, g: &Game, wants: &mut Vec<(u16, u16)>) {
+        let Some(c) = self.own(g).map(|p| &p.census) else { return };
+        let Some(i) = wants.iter().position(|w| w.0 == BIG_TEMPLE) else { return };
+        let costs = g.building_info(g.tribe_of(self.player), BIG_TEMPLE).map_or(0, |x| x.gold.max(0) as u32);
+        if c.count(BIG_TEMPLE) > 0 || c.stock(good::GOLDBAR) >= costs {
+            return;
+        }
+        wants.splice(i..=i, [(building::GOLDMINE, 1), (building::SMELTGOLD, 1)]);
+    }
+
     /// Character, wishes and the like as numbers for the computer player of the rules.
     fn steer(&self, g: &Game, aims: &Aims) -> Steer {
         let level = usize::from(self.level.clamp(1, 3)) - 1;
@@ -539,12 +553,13 @@ impl Body {
             wants.extend(types(g, thing, tribe).into_iter().map(|t| (t, *n)));
         }
         if magic >= 60 {
-            for t in [43, 44] {
+            for t in [SMALL_TEMPLE, BIG_TEMPLE] {
                 if !wants.iter().any(|w| w.0 == t) {
                     wants.push((t, 1));
                 }
             }
         }
+        self.want_gold(g, &mut wants);
         Steer { vars: vars.into_iter().map(|(i, v)| (i as u8, v)).collect(), dials, wants }
     }
 }
