@@ -53,6 +53,7 @@ fn mast(art: &Art) -> Option<(f32, f32)> {
         (Manner::S2Romans, Own::Barrier) => (26.0, -57.0),
         (Manner::S2Romans, Own::Citadel) => (-36.0, -70.0),
         (Manner::S2Vikings, Own::Citadel) => (-17.0, -68.0),
+        (Manner::S2Nubians, Own::Citadel) => (-16.0, -90.0),
         _ => return None,
     })
 }
@@ -81,8 +82,8 @@ pub(super) fn own(what: &BuildingInfo) -> Option<&'static Art> {
     let manner = match what.nation {
         Nation::Romans => Manner::S2Romans,
         Nation::Vikings => Manner::S2Vikings,
-        // Nobody has drawn any yet.
-        Nation::Japanese | Nation::Africans => return None,
+        Nation::Africans => Manner::S2Nubians,
+        Nation::Japanese => Manner::S2Japanese,
     };
     drawings::art(what.own?, manner)
 }

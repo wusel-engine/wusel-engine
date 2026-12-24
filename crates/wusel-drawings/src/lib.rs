@@ -108,11 +108,30 @@ pub enum Kind {
     Outpost,
     /// A gate between two towers.
     Barrier,
+    /// Grows young trees and beds for other houses.
+    GardeningCentre,
+    /// Sews clothes and light armour.
+    Tailor,
+    /// Grows what else is eaten: the cassava of the Amazons, the black roots of the Atlanteans.
+    SecondCrop,
+    /// Smokes fish and meat.
+    Smokery,
+    /// Cuts lianas from tall trees.
+    LianaCutter,
+    /// Plants trees with precious wood.
+    RareTrees,
+    RareTreeCutter,
+    /// Keeps fish in a basin and sets them out.
+    FishBreeder,
+    /// Keeps spiders for their silk.
+    SpiderFarm,
+    /// Spins gold into thread.
+    GoldSpinner,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 51] = [
+    pub const ALL: [Self; 61] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -164,6 +183,16 @@ impl Kind {
         Self::Colosseum,
         Self::Outpost,
         Self::Barrier,
+        Self::GardeningCentre,
+        Self::Tailor,
+        Self::SecondCrop,
+        Self::Smokery,
+        Self::LianaCutter,
+        Self::RareTrees,
+        Self::RareTreeCutter,
+        Self::FishBreeder,
+        Self::SpiderFarm,
+        Self::GoldSpinner,
     ];
 
     /// Its place in [`Self::ALL`].
@@ -186,6 +215,8 @@ impl Kind {
 pub enum Manner {
     S2Romans,
     S2Vikings,
+    S2Nubians,
+    S2Japanese,
     S3Romans,
     S3Egyptians,
     S3Asians,
@@ -197,9 +228,11 @@ pub enum Manner {
 }
 
 impl Manner {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::S2Romans,
         Self::S2Vikings,
+        Self::S2Nubians,
+        Self::S2Japanese,
         Self::S3Romans,
         Self::S3Egyptians,
         Self::S3Asians,
@@ -218,7 +251,7 @@ impl Manner {
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
-            Self::S2Romans | Self::S2Vikings => 64,
+            Self::S2Romans | Self::S2Vikings | Self::S2Nubians | Self::S2Japanese => 64,
             Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
             Self::S4Romans | Self::S4Vikings | Self::S4Mayans | Self::S4Trojans => 128,
         }
