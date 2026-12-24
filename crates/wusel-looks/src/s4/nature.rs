@@ -64,7 +64,8 @@ impl S4Look {
             | NatureInfo::VineWithering { .. }
             | NatureInfo::CutVine { .. }
             | NatureInfo::Pile(_)
-            | NatureInfo::Ashes => None,
+            | NatureInfo::Ashes
+            | NatureInfo::Drawn(..) => None,
         }
     }
 

@@ -19,6 +19,7 @@ use crate::look::*;
 use crate::scene::Player;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use wusel_drawings::land;
 use wusel_formats_s2::archive::Archive;
 use wusel_formats_s2::bob::Bob;
 use wusel_formats_s2::content::{self, AnimalPictures, Building, Good, MapPicture, Nation, Sprite};
@@ -58,6 +59,8 @@ const CARRIER: u32 = 17;
 const EXTRA: u32 = 18;
 /// Our own drawings of buildings. The number is made by [`buildings::own_id`].
 const OWN: u32 = 19;
+/// Our own drawings of what grows and lies on the land. The number is made by [`land_id`].
+const OWN_LAND: u32 = 20;
 
 /// Colours of the gateway that move.
 const GATEWAY_COLORS: PaletteAnim =
@@ -65,6 +68,18 @@ const GATEWAY_COLORS: PaletteAnim =
 
 fn id(source: u32, number: usize) -> PictureId {
     PictureId((source as u64) << 32 | number as u64)
+}
+
+/// `picture`: 0 the thing, 1 its shadow.
+fn land_id(thing: land::Thing, stage: u8, picture: usize) -> PictureId {
+    id(OWN_LAND, (thing as usize) << 8 | usize::from(stage & 127) << 1 | picture)
+}
+
+fn land_image(number: usize) -> Option<Image> {
+    let (it, shadow) = land::find(*land::Thing::ALL.get(number >> 8)?, (number >> 1 & 127) as u8);
+    let picture = if number & 1 == 0 { it } else { shadow };
+    let p = picture.get();
+    Some(Image { width: p.width, height: p.height, origin: picture.origin, rgba: p.rgba.clone(), player: None })
 }
 
 fn map(number: usize) -> PictureId {
@@ -263,6 +278,7 @@ impl Look for S2Look {
                 Some(image(self.picture(MAP, content::map::GATEWAY.picture)?, &palette))
             }
             OWN => buildings::own_image(n),
+            OWN_LAND => land_image(n),
             _ => self.picture(source, n).map(|p| image(p, &self.palette)),
         }
     }
@@ -435,6 +451,10 @@ impl Look for S2Look {
             NatureInfo::Skeleton { kind } => {
                 let n = 547 + kind.min(1) as usize;
                 sprite(out, MAP, Sprite { picture: n, shadow: Some(n + 100) }, 0.0, 0.0);
+            }
+            NatureInfo::Drawn(thing, stage) => {
+                out.shadow(land_id(thing, stage, 1));
+                out.push(land_id(thing, stage, 0));
             }
         }
         true

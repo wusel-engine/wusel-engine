@@ -559,6 +559,9 @@ pub enum NatureInfo {
     Animal { species: Species, direction: Direction, pose: AnimalPose, fading: Option<Progress> },
     /// Bones of a soldier or an animal, `kind` 0-1.
     Skeleton { kind: u8 },
+    /// Something of another game that we have drawn in the manner of this one, and how far it has
+    /// grown. Only the look of The Settlers II shows it.
+    Drawn(wusel_drawings::land::Thing, u8),
 }
 
 /// How far a charburner's pile is.

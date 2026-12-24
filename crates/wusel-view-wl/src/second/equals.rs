@@ -7,6 +7,7 @@
 //! rule: no stand-in is larger than the ground its building has, and no two wares of a tribe look
 //! alike.
 
+use wusel_drawings::land;
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation, map};
 use wusel_formats_s2::map::Resource;
 use wusel_formats_s2::terrain::Landscape;
@@ -542,6 +543,9 @@ fn last_number(name: &str) -> usize {
 pub fn immovable(name: &str) -> Equal<Plant> {
     let nature = |n| Same(Plant::Nature(n));
     let nth = |list: &[usize]| lies(list[last_number(name).saturating_sub(1) % list.len()]);
+    if let Some((thing, stage)) = land::of_widelands(name) {
+        return nature(NatureInfo::Drawn(thing, stage));
+    }
     if let Some((species, age)) = name.rsplit_once('_') {
         let phase = match age {
             "sapling" => Some(TreePhase::Young { size: 0, growing: None }),
@@ -555,8 +559,6 @@ pub fn immovable(name: &str) -> Equal<Plant> {
             return match tree(species) {
                 Same(kind) => Same(plant(kind)),
                 Near(kind, why) => Near(plant(kind), why),
-                // (cocoa trees are bushes with pods)
-                Equal::None(_) if species == "cocoa_tree" => Equal::None("the bush with the cocoa beans"),
                 Equal::None(_) => Equal::None(ONLY_THERE),
             };
         }
@@ -696,6 +698,7 @@ pub fn is_stone(ware: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_drawings::land::Thing;
 
     #[test]
     fn numbers_at_the_end() {
@@ -711,6 +714,13 @@ mod tests {
         assert_eq!(tree("oak_summer_old"), Some((2, TreePhase::Grown)));
         assert_eq!(tree("oak_summer_pole"), Some((2, TreePhase::Young { size: 1, growing: None })));
         assert_eq!(tree("cocoa_tree_old"), None);
+        let drawn = |name| match immovable(name).thing() {
+            Some(Plant::Nature(NatureInfo::Drawn(thing, stage))) => Some((thing, stage)),
+            _ => None,
+        };
+        assert_eq!(drawn("cocoa_tree_old"), Some((Thing::Cocoa, 3)));
+        assert_eq!(drawn("blackrootfield_harvested"), Some((Thing::Blackroot, 4)));
+        assert_eq!(["pond_dry", "pond_burning", "wheatfield_ripe"].map(drawn), [Some((Thing::Pond, 0)), None, None]);
         let sign = |name| match immovable(name).thing() {
             Some(Plant::Nature(NatureInfo::Sign { found, .. })) => found,
             _ => panic!("{name}"),

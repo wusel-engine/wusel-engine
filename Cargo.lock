@@ -5375,6 +5375,7 @@ dependencies = [
  "log",
  "png",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats-s2",
  "wusel-formats-wl",
  "wusel-gpu",

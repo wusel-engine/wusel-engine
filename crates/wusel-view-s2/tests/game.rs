@@ -5,7 +5,7 @@
 //! tests do nothing. The last one also needs a graphics card.
 
 use std::path::PathBuf;
-use wusel_drawings::{Art, Manner};
+use wusel_drawings::{Art, Manner, land};
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::{Layer, Map, Resource};
 use wusel_formats_s2::resolve;
@@ -495,4 +495,22 @@ fn our_own_buildings_are_drawn() {
             assert_eq!(shown(&hunter), shown(&plain));
         }
     }
+}
+
+/// What we have drawn for the land has a picture and a shadow in every size, each another one.
+#[test]
+fn our_own_plants_are_drawn() {
+    let Some(root) = roots().into_iter().next() else { return };
+    let look = S2Look::open(&root, Landscape::Greenland).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for (thing, stage) in land::Thing::ALL.into_iter().flat_map(|t| (0..t.stages()).map(move |stage| (t, stage))) {
+        let mut out = Parts::default();
+        assert!(look.nature(&NatureInfo::Drawn(thing, stage), Moment::default(), &mut out));
+        assert_eq!(out.list.iter().map(|p| p.shadow).collect::<Vec<_>>(), [true, false], "{thing:?} {stage}");
+        for part in &out.list {
+            assert!(look.image(part.picture).is_some_and(|i| i.width > 0), "{thing:?} {stage}");
+        }
+        assert!(seen.insert(look.image(out.list[1].picture).unwrap().rgba), "{thing:?} {stage}");
+    }
+    assert!(seen.len() > 50);
 }
