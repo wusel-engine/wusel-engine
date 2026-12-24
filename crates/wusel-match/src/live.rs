@@ -16,6 +16,7 @@
 use crate::ai::{Crew, Thought};
 use crate::{Match, Order};
 use std::ops::Deref;
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_game::script::ScriptOutput;
@@ -233,6 +234,27 @@ impl Live {
     /// See [`Crew::to_bytes`].
     pub fn crew_memory(&self) -> Vec<u8> {
         self.thinkers().back().here.to_bytes()
+    }
+
+    /// [`Live::crew_memory`] of now for another thread, which gets it when it is written down: with
+    /// many computer players that takes longer than a picture. They do not think meanwhile.
+    pub fn crew_memory_later(&self) -> Receiver<Vec<u8>> {
+        let (to, memory) = channel();
+        let mut thinkers = self.thinkers();
+        let (here, away) = (std::mem::take(&mut thinkers.here), thinkers.away.take());
+        // (they may still think about the state that is shown)
+        let write = move || {
+            let (crew, orders) = away.map_or_else(|| (here, Orders::new()), Later::get);
+            // (whoever has asked may have gone)
+            let _ = to.send(crew.to_bytes());
+            (crew, orders)
+        };
+        thinkers.away = Some(pool::later(write));
+        if pool::count() == 1 {
+            // (nobody else does it, and whoever waits would wait for the next tick)
+            thinkers.back();
+        }
+        memory
     }
 
     fn thinkers(&self) -> MutexGuard<'_, Thinkers> {

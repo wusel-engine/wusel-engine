@@ -8,7 +8,9 @@ use wusel_match::live::Live;
 use wusel_match::{Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{DynLink, LinkEvent};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 /// See [`set_watched`].
@@ -45,6 +47,24 @@ impl Pace {
             _ if !self.watched => true,
             0 => !(self.calm && game.is_busy()),
             _ => self.begun.elapsed() < LIMIT,
+        }
+    }
+}
+
+/// A match as it was at one moment, see [`Session::kept`].
+pub struct Kept {
+    pub game: Arc<Match>,
+    /// Nothing if no computer players run here.
+    crew: Option<Receiver<Vec<u8>>>,
+}
+
+impl Kept {
+    /// What the computer players remembered ([`Crew::to_bytes`]); waits until they have written it
+    /// down.
+    pub fn crew(&self) -> anyhow::Result<Vec<u8>> {
+        match &self.crew {
+            Some(memory) => Ok(memory.recv()?),
+            None => Ok(Crew::default().to_bytes()),
         }
     }
 }
@@ -115,6 +135,18 @@ impl Session {
             Session::Host(h) => h.game.crew_memory(),
             Session::Guest(_) | Session::Replay(_) => Crew::default().to_bytes(),
         }
+    }
+
+    /// The match and what [`Session::crew_memory`] gives, as they are now, for a savegame that
+    /// another thread writes.
+    pub fn kept(&self) -> Kept {
+        let (game, crew) = match self {
+            Session::Local { game, .. } => (game.shared(), Some(game.crew_memory_later())),
+            Session::Host(h) => (h.game.shared(), Some(h.game.crew_memory_later())),
+            Session::Guest(g) => (g.game.as_ref().expect("guest has a game").shared(), None),
+            Session::Replay(v) => (v.sim.game.shared(), None),
+        };
+        Kept { game, crew }
     }
 
     /// What the computer players have on their minds. Only where nobody else could be given away.

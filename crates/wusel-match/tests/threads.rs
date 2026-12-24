@@ -65,6 +65,11 @@ fn turn(m: &mut Live, tick: u32) -> Vec<(u8, Order)> {
     if let Some((kept, hash)) = kept {
         assert_eq!(kept.quick_hash(), hash, "nobody changes what is shown");
     }
+    // (what the computer players remember, for a savegame: maybe they still think)
+    if tick % 200 == 7 {
+        let memory = m.crew_memory_later().recv().unwrap();
+        assert!(memory == m.crew_memory(), "tick {tick}: nothing is added to it");
+    }
     orders
 }
 

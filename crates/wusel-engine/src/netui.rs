@@ -129,10 +129,10 @@ impl NetUi {
             return;
         }
         self.last_autosave = Some(Instant::now());
-        let (game, crew) = (session.running().clone(), session.crew_memory());
+        let kept = session.kept();
         self.saving = Some(std::thread::spawn(move || {
             let path = crate::savegame::network_dir().join("autosave.s4mp");
-            match crate::savegame::save_network(&path, &game, &crew, texture_set, &roster) {
+            match kept.crew().and_then(|crew| crate::savegame::save_network(&path, &kept.game, &crew, texture_set, &roster)) {
                 Ok(()) => log::info!("autosaved {}", path.display()),
                 Err(e) => log::warn!("autosave failed: {e:#}"),
             }

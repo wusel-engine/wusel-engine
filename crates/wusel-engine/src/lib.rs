@@ -3272,13 +3272,13 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return false;
     };
     if sc.autosave_due() {
-        // written in the background (compressing takes a moment)
+        // written in the background (that takes a moment)
         let path = savegame::path_of("autosave", sc.session.running());
-        let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
+        let (kept, ts) = (sc.session.kept(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
         std::thread::spawn(move || {
-            let done = savegame::save_with(&path, &game, &crew, ts, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ts, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() && local {
                 platform::get().saved(&path);
