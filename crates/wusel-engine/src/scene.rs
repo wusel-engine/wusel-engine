@@ -1374,6 +1374,8 @@ impl Scene {
             self.session.serve_spectators(r);
         }
         self.after_advance();
+        // (heard also while the window is not drawn)
+        self.look_for_signals();
         self.net.autosave(&self.session, self.texture_set);
     }
 
