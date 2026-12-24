@@ -547,6 +547,7 @@ pub fn empty() -> World {
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         presets: built_in(),
         preset: 2,
+        welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
         ..World::default()
     }
@@ -586,7 +587,6 @@ pub fn first(name: &str) -> World {
         },
         library: library.collect(),
         library_state: Net::Ready,
-        welcome: vec!["updates".into(), "crashes".into()],
         ..empty()
     }
 }

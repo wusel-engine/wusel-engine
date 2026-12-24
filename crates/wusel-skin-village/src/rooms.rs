@@ -3,7 +3,9 @@
 //! if both are in the same room.
 
 use std::rc::Rc;
-use wusel_ui::scene::Scene;
+use std::sync::LazyLock;
+use wusel_ui::scene::{Cover, Scene};
+use wusel_ui::screen::Room;
 
 /// Name of the picture, and the pages.
 const ROOMS: [(&str, &[&str]); 15] = [
@@ -34,18 +36,30 @@ pub fn of(kind: &str) -> usize {
     ROOMS.iter().position(|r| r.1.contains(&kind)).unwrap_or(ROOMS.len() - 1)
 }
 
+/// Windows with fewer units than this from top to bottom have the names and signs beside the boards
+/// and not on the beam above them.
+pub const LOW: f32 = 830.0;
+
 /// The room as a picture behind its pages: 2400 x 1080, of which narrower
 /// windows show the left part. In the evening it is dark, but for what its
 /// lamps light up.
+/// The room itself ends at 1960, and the land begins. Low windows do not see that: their boards go
+/// up to the edge, so the room does, too, and what is too much goes at the top (the beam).
 fn scene(name: &str) -> Scene {
-    let text = format!(
-        "[layout all]\npicture = village.{name}\ndusk = 4a5088\nlamps = village.{name}-lamps\nsize = 2400 1080\nanchor = 0 0\nkeep = 0 0 1 1\nleast = 0 0\nfade = 0.15 0.3"
-    );
+    let same = format!("picture = village.{name}\ndusk = 4a5088\nlamps = village.{name}-lamps\nfade = 0.15 0.3");
+    let text = format!("[layout all]\n{same}\nsize = 2400 1080\nanchor = 0 0\nkeep = 0 0 1 1\nleast = 0 {LOW}\n[layout low]\n{same}\npart = 0 0 1960 1080\nanchor = 0 1\nkeep = 0 1079 1 1\nmost = 0 {LOW}");
     // the text belongs to the program: a mistake shows in the tests
     Scene::read(name, &text).unwrap_or_else(|e| {
         eprintln!("room {name}: {e}");
         Scene::default()
     })
+}
+
+/// Where the picture of a room lies in this window.
+pub fn cover(room: &Room) -> Cover {
+    static ANY: LazyLock<Scene> = LazyLock::new(|| scene("road"));
+    let n = ANY.choose(room).unwrap_or_else(|| ANY.nearest(room.screen));
+    ANY.layouts[n].cover(room.screen)
 }
 
 pub fn scenes() -> Vec<Rc<Scene>> {
@@ -59,7 +73,7 @@ mod tests {
     #[test]
     fn every_room_has_one_picture() {
         for (s, r) in scenes().iter().zip(ROOMS) {
-            assert_eq!(s.layouts.len(), 1, "{}", r.0);
+            assert_eq!(s.layouts.len(), 2, "{}", r.0);
             assert_eq!(s.check(), Vec::<String>::new());
             assert_eq!(s.pictures(), [format!("village.{}", r.0), format!("village.{}-lamps", r.0)]);
         }

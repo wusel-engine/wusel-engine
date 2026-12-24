@@ -175,3 +175,36 @@ fn the_help_covers_neither_words_nor_buttons() {
         }
     }
 }
+
+/// The match in a frame: the page keeps a place for it, and what is there instead stays below it
+/// until it can be seen.
+#[test]
+fn a_page_has_the_match_in_a_frame() {
+    let seen = |ui: &mut Ui, now: f64| -> Vec<(Pic, u8)> {
+        let of = |c: &Cmd| if let Cmd::Picture { pic, tint, .. } = c { Some((*pic, tint[3])) } else { None };
+        ui.paint(now).list.cmds.iter().filter_map(of).collect()
+    };
+    let instead = id("plain");
+    let mut ui = shown(12.0, || vec![board("first"), live(picture("plain", 1.0, 1.0).fill()).width(Len::Units(400.0)).height(Len::Units(200.0))]);
+    let at = ui.live_at().expect("a place for it");
+    assert_eq!((at.w, at.h), (400.0, 200.0));
+    assert_eq!(seen(&mut ui, 3.0), [(instead, 255)]);
+    assert!(!ui.take_wanted().contains(&LIVE), "nobody can be asked for it");
+    // it comes out of the picture, and the page is only painted anew while it does
+    ui.set_live(Some((400, 200)), 0.5);
+    assert_eq!(ui.due(), 0.0);
+    assert_eq!(seen(&mut ui, 3.1), [(instead, 255), (LIVE, 128)]);
+    ui.set_live(Some((400, 200)), 1.0);
+    assert_eq!(seen(&mut ui, 3.2), [(instead, 255), (LIVE, 255)]);
+    ui.set_live(Some((400, 200)), 1.0);
+    assert!(ui.due() > 0.0);
+    // nobody needs it below a question
+    ui.open_sheet("sure", Page::new("sure", "message", "Sure?"), None, wusel_ui::ui::Place::Center);
+    ui.tick(3.3);
+    assert_eq!(ui.live_at(), None);
+    ui.close("sure");
+    ui.tick(3.4);
+    assert!(ui.live_at().is_some());
+    ui.set_live(None, 1.0);
+    assert_eq!(seen(&mut ui, 3.5), [(instead, 255)]);
+}

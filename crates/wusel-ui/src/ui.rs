@@ -203,6 +203,8 @@ struct Layer {
     again: bool,
     list: List,
     texts: Vec<Painted>,
+    /// Where it shows the match (`node::live`).
+    live: Option<Rect>,
     /// The page shows no help itself, or not this one.
     unexplained: bool,
     memory: Memory,
@@ -664,6 +666,7 @@ impl Ui {
             again: false,
             list: List::default(),
             texts: Vec::new(),
+            live: None,
             unexplained: true,
             memory: self.kept.get(&id).cloned().unwrap_or_default(),
             enter: None,
@@ -792,6 +795,29 @@ impl Ui {
     pub fn live(&self) -> bool {
         let live = |l: &Layer| matches!(self.backdrop(l), Backdrop::Live | Backdrop::Clear);
         self.layers.iter().rev().find(|l| l.sheet.is_none()).is_none_or(live) || self.leaving.as_ref().is_some_and(|l| live(&l.0))
+    }
+
+    /// Where the page shows the match in a frame (`node::live`): the application draws it in this
+    /// size and says so with [`Ui::set_live`]. `None`: not on this page, or something lies over it.
+    pub fn live_at(&self) -> Option<Rect> {
+        self.layers.last().filter(|l| l.sheet.is_none())?.live
+    }
+
+    /// The renderer has the match under the name `node::LIVE`, of this size, and so much of it can
+    /// be seen, 0 to 1. `None`: there is none any more. (Another picture of the same match needs
+    /// no call.)
+    pub fn set_live(&mut self, size: Option<(u32, u32)>, light: f32) {
+        let size = size.map(|(w, h)| (w as f32, h as f32, f64::NEG_INFINITY));
+        let light = if size.is_some() { light.clamp(0.0, 1.0) } else { 0.0 };
+        if size == self.art.known.get(&LIVE).copied() && light == self.art.light {
+            return;
+        }
+        match size {
+            Some(s) => _ = self.art.known.insert(LIVE, s),
+            None => _ = self.art.known.remove(&LIVE),
+        }
+        self.art.light = light;
+        self.layers.iter_mut().filter(|l| l.live.is_some()).for_each(|l| l.painted = false);
     }
 
     fn backdrop(&self, l: &Layer) -> Backdrop {
@@ -1009,6 +1035,7 @@ impl Ui {
         layer.tree = tree;
         layer.at = at;
         (layer.laid, layer.painted) = (true, false);
+        layer.live = layer.tree.items.iter().find(|i| matches!(i.node.kind, Kind::Picture { pic: LIVE, .. })).map(|i| i.rect);
         self.work.laid += 1;
         self.fresh = true;
         let layer = &mut self.layers[l];

@@ -4,7 +4,7 @@
 //! what is told lies on paper beside it. A page nobody has thought of yet is
 //! laid out by the same rules.
 
-use crate::{measure::*, pieces::*};
+use crate::{measure::*, pieces::*, rooms::LOW, rooms::cover};
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::Plate};
@@ -49,7 +49,7 @@ const BEAM: (f32, f32) = (30.0, 136.0);
 impl Stand {
     pub fn of(room: &Room) -> Stand {
         let t = room.finger.max(64.0);
-        let side = room.h < 830.0 && room.w >= 1400.0;
+        let side = room.h < LOW && room.w >= 1400.0;
         let small = room.w < 1100.0 || room.h < 600.0;
         let rack = !side && !small && room.w >= 1680.0 && room.h >= 860.0;
         let (left, right, top, bottom) = if side {
@@ -58,8 +58,9 @@ impl Stand {
             (16.0, 16.0, t + 18.0, 16.0)
         } else if rack {
             let left = (room.w * 0.27).clamp(470.0, 560.0);
-            // on very wide windows the land outside is seen
-            (left, (room.w - left - 1560.0).max(36.0), room.h * BEAM.1 / 1080.0 + 18.0, 40.0)
+            // on very wide windows the land outside is seen: the boards end in the room
+            let end = cover(room).point((1925.0, 0.0)).0;
+            (left, (room.w - end).max(36.0), room.h * BEAM.1 / 1080.0 + 18.0, 40.0)
         } else {
             let x = 36.0 + (room.w - 1600.0).max(0.0) * 0.31;
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
@@ -78,12 +79,6 @@ impl Stand {
     fn inner(&self, w: f32) -> f32 {
         w - 68.0
     }
-}
-
-/// How large the picture of a room is drawn: from the upper left corner on it
-/// covers all of the window.
-fn scale(room: &Room) -> f32 {
-    (room.screen.w / 2400.0).max(room.screen.h / 1080.0)
 }
 
 /// The boards in the room, and what hangs from the beam in front of them.
@@ -133,7 +128,7 @@ impl<'a> Maker<'a> {
         let mut stand = Stand::of(room);
         if &*page.kind == "people" && stand.rack {
             // whoever is here is seen at the table below
-            let end = (room.screen.y + crate::party::TABLE.top * scale(room) - 14.0).min(room.h - stand.bottom);
+            let end = (cover(room).point((0.0, crate::party::TABLE.top)).1 - 14.0).min(room.h - stand.bottom);
             (stand.h, stand.bottom) = (end - stand.top, room.h - end);
             stand.low = stand.low.min(stand.h);
         }
@@ -148,7 +143,7 @@ impl<'a> Maker<'a> {
             let color = p.cells.iter().find_map(|c| if let Cell::Place { color, .. } = c { Some(*color) } else { None });
             Some((p.seat.filter(|_| p.who == Who::Here)?, color?))
         };
-        Some(crate::party::table(&all.rows.iter().filter_map(of).collect::<Vec<_>>(), self.room, scale(self.room)))
+        Some(crate::party::table(&all.rows.iter().filter_map(of).collect::<Vec<_>>(), self.room, cover(self.room).k))
     }
 
     /// The tabs that decide what the page shows.
@@ -269,7 +264,12 @@ impl<'a> Maker<'a> {
     /// Whether something this wide has room on the beam, right of the name.
     fn above_all(&self, w: f32) -> bool {
         let names = 36.0 + 350.0 + (wide(&self.page.title, 40.0) + 80.0).min(620.0) + 28.0;
-        self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 90.0 < self.room.w
+        self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 6.0 + self.bolts() < self.room.w
+    }
+
+    /// From the bolts of the beam to the right edge. (In a very wide window the landscape goes on beyond them.)
+    fn bolts(&self) -> f32 {
+        (self.room.w - cover(self.room).point((1836.0, 0.0)).0).max(84.0)
     }
 
     /// Words at the right end of the beam, light on the dark wood.
@@ -282,7 +282,7 @@ impl<'a> Maker<'a> {
         let k = self.room.h / 1080.0;
         let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units((BEAM.1 - BEAM.0) * k));
         // (left of the bolts)
-        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: 84.0, top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
+        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: self.bolts(), top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
     }
 
     /// On a phone: under each other at the left edge.
@@ -365,8 +365,11 @@ impl<'a> Maker<'a> {
             }
         }
         // too little for a space of its own
-        let rest = free > gap + 1.0;
-        if !rest && let Some(i) = (0..pieces.len()).rfind(|i| !out[*i] && pieces[*i].grows > 0.0) {
+        let grown = |i: &usize| !out[*i] && pieces[*i].grows > 0.0;
+        // (a text with nothing below it has all of it: its height is only estimated)
+        let told = (0..pieces.len()).rfind(|i| !matches!(pieces[*i].slot, "help" | "hints")).filter(|i| pieces[*i].slot == "story" && grown(i) && !out.contains(&true));
+        let rest = free > gap + 1.0 && told.is_none();
+        if !rest && let Some(i) = told.or_else(|| (0..pieces.len()).rfind(grown)) {
             highs[i] += free;
         }
         let mut gone: Vec<usize> = (0..pieces.len()).filter(|i| out[*i] && pieces[*i].body.is_some() && pieces[*i].slot != "help").collect();
@@ -531,6 +534,7 @@ impl<'a> Maker<'a> {
         let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
+        let act_less = self.act().is_none();
         // what is told is told on the right, unless something large is there
         let story_right = !(table || settings || own);
         // a page of its own kind gets both leaves
@@ -579,11 +583,12 @@ impl<'a> Maker<'a> {
             Body::Items(l) => l.items.is_empty() || p.slot == "bar" || self.act().is_some_and(|a| a.0 == p.slot),
             _ => false,
         });
+        let below = if one_board || table { None } else { self.below(s.inner(wl)) };
         // on paper, which has no frame, they need no distance from it
         let words = Rc::new(std::cell::Cell::new(WORDS));
         if s.side || !self.page.note.is_empty() {
             let mut names = Vec::new();
-            if s.side && !self.page.title.is_empty() {
+            if s.side && !self.page.title.is_empty() && below.is_none_or(|b| b.1) {
                 names.push(head(&self.page.title).wide());
             }
             let mut high = 46.0;
@@ -634,7 +639,14 @@ impl<'a> Maker<'a> {
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
                 // a list takes all there is: what is to be said about something
                 // on this board stands beside it when somebody waits there
-                Body::Explain(_) if lists && told && story_right && !one_board => {}
+                Body::Explain(n) if lists && told && story_right && !one_board => {
+                    // (or below what is told, if that is only a few words)
+                    let w = s.inner(wr);
+                    let few = |p: &Part| matches!(&p.body, Body::Story { title, text, pic: None } if title_h(title, w) + text_h(text, w) < s.h * 0.45);
+                    if act_less && parts.iter().any(|p| p.slot == "story" && few(p)) {
+                        right.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
+                    }
+                }
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_board { &mut right } else { &mut left };
@@ -663,10 +675,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
-                    let to_right = table || (p.slot == "rules" && !one_board);
+                    let gap = below.map_or(6.0, |b| b.0);
+                    let to_right = table || (p.slot == "rules" && !one_board && below.is_none());
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
-                    let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
-                    let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    let h = o.iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>() - gap + if below.is_some() { uneven(o.len()) } else { 0.0 };
+                    let n = column(o.iter().map(skin::entry).collect()).gap(gap);
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
                 }
@@ -687,7 +700,7 @@ impl<'a> Maker<'a> {
                     let need = text_h(text, w);
                     let few = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
                     // on the left something may stand below it
-                    let all = title_h(title, w) + need + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
+                    let all = title_h(title, w) + text_h(text, w * 0.94) + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
                     let least = few + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)).pad(by, 0.0));
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else if shown { 3 } else { 5 } };
@@ -702,6 +715,10 @@ impl<'a> Maker<'a> {
                 }
                 Body::Items(l) if l.items.len() == 1 && !matches!(p.slot, "main" | "list") && l.items[0].pic.is_some() && l.items[0].progress.is_none() => {
                     left.push(piece(self.portrait(&l.items[0], s.inner(if one_board { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2).most(wl * 0.84));
+                }
+                Body::Items(l) if p.slot == "main" && !buttons(l) && below.is_some() => {
+                    let (n, h) = answers(l, s.inner(wl), self.room.finger, below.map_or(6.0, |b| b.0));
+                    left.push(piece(n, h, 1.0, 0).most(h));
                 }
                 Body::Items(l) if !buttons(l) => {
                     let w = if list_left { s.inner(wl) } else { iw };
@@ -824,6 +841,29 @@ impl<'a> Maker<'a> {
             boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr, h));
         }
         standing(&s, row(boards).gap(GAP).align(Align::Start, Align::Start), beam)
+    }
+
+    /// A few answers and a few switches that go with them, all of them on a board `w` wide: the
+    /// space between their lines, and whether the name of the page has room above them. A page
+    /// nobody goes back from, which greets with a title of its own, does without it.
+    fn below(&self, w: f32) -> Option<(f32, bool)> {
+        let parts = &self.page.parts;
+        let l = parts.iter().find_map(|p| match &p.body {
+            Body::Items(l) if p.slot == "main" && l.items.iter().any(|i| i.rank == Rank::Normal) && !has_pictures(l) => Some(l),
+            _ => None,
+        })?;
+        let o = parts.iter().find_map(|p| if let (Body::Options(o), "rules") = (&p.body, p.slot) { Some(o) } else { None })?;
+        let titled = parts.iter().any(|p| p.slot == "story" && matches!(&p.body, Body::Story { title, .. } if !title.is_empty()));
+        // (`fill` keeps 14 between two pieces, and 4 for sizes that are rounded)
+        let all = answers_h(l, w, self.room.finger, 0.0) + 14.0 + o.iter().map(|e| entry_h(e, w, self.room)).sum::<f32>() + uneven(o.len()) + 4.0;
+        let hints = if self.page.hints.is_empty() { 0.0 } else { 58.0 };
+        let name = if self.stand.side && !self.page.title.is_empty() || !self.page.note.is_empty() { 60.0 } else { 0.0 };
+        let free = self.stand.h - EDGE - all - hints;
+        let named = free >= name;
+        let left = if named { free - name } else { free };
+        let bare = titled && self.page.back.is_none() && self.page.note.is_empty();
+        let gaps = (l.items.len() + o.len()).saturating_sub(2).max(1) as f32;
+        (left >= 0.0 && (named || bare)).then(|| ((left / gaps).min(6.0), named))
     }
 
     /// The first button of a page on a single board, and how wide and high it
