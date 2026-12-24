@@ -72,6 +72,9 @@ pub enum News {
     AllianceMade { name: String },
     AllianceEnded { name: String },
     MachineReady,
+    GaveUp { name: String },
+    PeaceEnds,
+    PeaceOver,
 }
 
 impl News {
@@ -80,11 +83,11 @@ impl News {
     fn about(&self) -> (Topic, u8) {
         use News::*;
         match self {
-            Lost | Won => (Topic::General, 9),
+            Lost | Won | PeaceEnds | PeaceOver => (Topic::General, 9),
             AllianceOffered { .. } | AllianceMade { .. } | AllianceEnded { .. } => (Topic::General, 9),
             MachineReady => (Topic::Battle, 5),
             Attacked | BuildingAttacked | BuildingCaptured | BuildingDestroyed => (Topic::Battle, 9),
-            LandLost { .. } | Captured | PlayerLost { .. } => (Topic::Battle, 8),
+            LandLost { .. } | Captured | PlayerLost { .. } | GaveUp { .. } => (Topic::Battle, 8),
             ShipAttacked | DonkeyAttacked | ShipLost => (Topic::Trade, 8),
             Promoted => (Topic::Battle, 6),
             NewPriest | CastFailed => (Topic::General, 6),
@@ -142,6 +145,9 @@ impl News {
             News::NewPriest => return plain(Word::NewPriest),
             News::CastFailed => return plain(Word::CastFailed),
             News::MachineReady => return plain(Word::MachineReady),
+            News::PeaceEnds => return plain(Word::PeaceEnds),
+            News::PeaceOver => return plain(Word::PeaceOver),
+            News::GaveUp { name } => return about(Word::GaveUp, name),
             News::AllianceOffered { name } => return about(Word::AllianceOffered, name),
             News::AllianceMade { name } => return about(Word::AllianceMade, name),
             News::AllianceEnded { name } => return about(Word::AllianceEnded, name),
@@ -323,7 +329,10 @@ impl Letters {
             Notice::NewPriest { player, at, .. } if player == me => (News::NewPriest, Some(at)),
             Notice::CastFailed { player, at, .. } if player == me => (News::CastFailed, Some(at)),
             Notice::PlayerWon { player } if player == me => (News::Won, None),
-            Notice::PlayerLost { player } if player == me => (News::Lost, None),
+            Notice::PlayerLost { player } | Notice::GaveUp { player } if player == me => (News::Lost, None),
+            Notice::GaveUp { player } => (News::GaveUp { name: name(player) }, None),
+            Notice::PeaceEnds => (News::PeaceEnds, None),
+            Notice::PeaceOver => (News::PeaceOver, None),
             Notice::PlayerLost { player } => {
                 (News::PlayerLost { name: name(player) }, None)
             }

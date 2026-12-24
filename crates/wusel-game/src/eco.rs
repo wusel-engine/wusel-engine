@@ -808,11 +808,7 @@ impl Game {
                 self.start_activity(worker, Activity::Job(run));
             }
             RoleState::Rest { counter } => {
-                let pd = if info.house_kind == house::MINE {
-                    info.production_delay.max(4)
-                } else {
-                    info.production_delay
-                } as u16;
+                let pd = crate::production::rest_rounds(&info);
                 let b = self.entities.building_mut(id).unwrap();
                 if counter > pd {
                     b.role = RoleState::WorkCheck;

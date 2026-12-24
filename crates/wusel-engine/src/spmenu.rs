@@ -688,7 +688,7 @@ pub fn list_saves() -> Vec<SaveEntry> {
 
 /// "YYYY-MM-DD HH:MM", as the clock of the player shows it.
 pub fn format_time(t: std::time::SystemTime) -> String {
-    crate::replay::date(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64)
+    crate::dates::moment(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64)
 }
 
 /// Race icon of the game settings screen.
