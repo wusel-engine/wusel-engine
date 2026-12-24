@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wusel_match::ai::{self, About, Ai, Brain, Seat};
 use wusel_match::setup::{Device, Keeper, Map, Setup, Tribe, Wish};
 use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order, Rulebook};
@@ -19,6 +20,34 @@ use wusel_net::show::{Ask, Did, Eye, Film, Point, SPEEDS, Screen, Shelf, Who};
 use wusel_net::transport::{Link, Transport};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 use wusel_net::udp::{UdpGuest, UdpHost, UdpTransport};
+
+/// A computer player who does nothing: the real ones are in crates that this one does not know.
+struct Idle(About);
+struct IdleBrain;
+
+impl Idle {
+    fn new() -> Self {
+        let text = |s: &str| s.to_string();
+        let tribes = ai::tribes_of(&[GameId::S2]);
+        let levels = vec![text("normal")];
+        Self(About { id: text("idle"), name: text("Idle"), author: text("Test"), text: text(""), tribes, levels, cheats: vec![], choices: vec![], original: false })
+    }
+}
+
+impl Ai for Idle {
+    fn about(&self) -> &About {
+        &self.0
+    }
+    fn begin(&self, _: Seat, _: &Match, _: Option<&[u8]>) -> Box<dyn Brain> {
+        Box::new(IdleBrain)
+    }
+}
+
+impl Brain for IdleBrain {
+    fn think(&mut self, _: &Match) -> Vec<Order> {
+        Vec::new()
+    }
+}
 
 /// A match of four on a green map in which somebody does something now and then.
 fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
@@ -52,6 +81,7 @@ fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
 
 /// The room of a replay on its host's machine.
 fn room<T: Transport>(link: T, film: &Arc<Film>, shelf: &Shelf) -> HostLobby<T> {
+    ai::register(Idle::new());
     let map = Map { game: GameId::S2, name: "green".into(), checksum: 0 };
     let tribes = (0..4).map(|number| Some(Tribe { game: GameId::S2, number })).collect();
     let mut lobby = HostLobby::new(link, Setup::new(map, tribes, "Host", GameId::ALL.to_vec()));
