@@ -61,6 +61,8 @@ pub struct ScriptUi {
     /// row's message, and per row the visible message index shown there.
     pub bottom: usize,
     rows: [Option<usize>; 4],
+    /// The windows as they are in the files, as those on the screen are made wider.
+    pub(super) windows: std::collections::HashMap<usize, wusel_formats::guidat::Container>,
     /// The icon blinks (new messages).
     pub blink: bool,
     /// Frame counter for blinking and time-outs.
@@ -295,6 +297,7 @@ impl Ui {
             }
         }
         self.show_message_icon();
+        self.fit_messages();
         let on = self.script.blink && (self.script.frame / 5) % 2 == 1;
         if let Some(k) = self.ctl(59, 891) {
             k.image = on.then_some((330, 331));
@@ -586,7 +589,7 @@ impl Ui {
         // clock
         let always = !self.script.clock_off && crate::options::on("clock");
         // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || self.glance.height() == 0.0);
+        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || !self.glance.has_clock());
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);

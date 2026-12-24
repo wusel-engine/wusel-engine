@@ -234,6 +234,14 @@ pub fn hides_world() -> bool {
 /// Choose the active preset (kept in settings.cfg).
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
+    // another preset brings the numbers it has for the matches along
+    if p.id != active().id {
+        for game in PINNED {
+            if let Some(all) = p.pinned(game) {
+                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+            }
+        }
+    }
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
     let new = Active { preset: p, session: None, campaign: None, shown: Default::default() };
     *w = Some(match w.take() {
@@ -247,6 +255,28 @@ pub fn set_active(p: Preset) {
     });
     drop(w);
     changed();
+}
+
+/// The games whose interface shows chosen numbers all the time ([`crate::glance`]).
+const PINNED: [&str; 2] = ["s3", "s4"];
+
+/// The player's presets with such numbers for a game: their names, and the numbers.
+pub fn pinned(game: &str) -> Vec<(String, String)> {
+    let all = store().list();
+    all.iter().filter(|p| p.custom).filter_map(|p| Some((title(p), p.pinned(game)?.to_owned()))).collect()
+}
+
+/// The active preset, if it is one of the player's own, keeps these numbers. Its name then.
+pub fn pin(game: &str, all: &str) -> Option<String> {
+    let mut p = Some(active()).filter(|p| p.custom)?;
+    p.set_pinned(game, all);
+    store().save(&p).ok()?;
+    let name = title(&p);
+    with_active(|_| ());
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.preset = p;
+    }
+    Some(name)
 }
 
 /// What one key changes, to other pictures and back.

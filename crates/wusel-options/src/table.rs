@@ -229,6 +229,8 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("ware_pages", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         "house_signs",
         C::Interface,

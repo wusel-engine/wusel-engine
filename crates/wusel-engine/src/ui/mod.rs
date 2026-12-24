@@ -7,6 +7,7 @@
 //! game symbols.
 
 mod dark;
+mod edges;
 pub mod glance;
 pub mod guise;
 mod history;
@@ -23,6 +24,7 @@ pub(crate) mod tables;
 mod targets;
 mod units;
 mod vehicles;
+mod wares;
 pub mod zoom;
 
 pub use own_names::own_titles;
@@ -91,6 +93,8 @@ pub(super) struct Extra {
     pub center: bool,
     /// In as many lines as it needs, in the middle.
     pub wrap: bool,
+    /// A picture of the interface instead of a frame and ground.
+    pub image: Option<u16>,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -108,8 +112,12 @@ pub(super) enum Local {
     Settings,
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
-    /// The good that the page with the goods in stock sets this for.
-    TargetGood(u8),
+    /// The line that says it opens or closes.
+    Targets,
+    /// The page about a good (`wares.rs`).
+    Ware(u8),
+    /// What is free stands beside every number, or no more.
+    Free,
 }
 
 impl Extra {
@@ -125,6 +133,7 @@ impl Extra {
             clear: false,
             center: false,
             wrap: false,
+            image: None,
         }
     }
 
@@ -221,7 +230,6 @@ struct Sel {
     tool: u8,
     weapon: u8,
     stat_good: u8,
-    target_good: u8,
     land_mode: u8,
     war_mode: u8,
     /// Players hidden in the statistics charts, from 0.
@@ -335,8 +343,10 @@ pub struct Ui {
     pointer: (f32, f32),
     /// Script messages, tutorial window, clock, banner, briefing.
     pub script: script::ScriptUi,
-    /// What is counted in the corner.
+    /// What is counted below the panel or in the corner.
     glance: glance::Glance,
+    /// What is free of the goods.
+    wares: wares::Wares,
     /// Load/save page.
     saves: saves::SavePage,
     /// Name of the map or mission, for a new save.
@@ -545,6 +555,7 @@ impl Ui {
             pointer: (0.0, 0.0),
             script: Default::default(),
             glance: Default::default(),
+            wares: Default::default(),
             saves: Default::default(),
             spell: None,
             history: Default::default(),
@@ -787,7 +798,8 @@ impl Ui {
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
-            if bottom <= i64::from(self.screen.1) {
+            let taken = c == tables::WINDOW && self.glance.takes_window();
+            if bottom <= i64::from(self.screen.1) && !taken {
                 self.open_container(c);
             } else if self.is_open(c) {
                 self.close_slot(slot);
@@ -910,7 +922,8 @@ impl Ui {
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
         let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
-        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.hit(x, y).is_some() || extra()
+        let rest = || self.rest().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
+        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -920,6 +933,7 @@ impl Ui {
 
     pub fn mouse_move(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
+        self.glance.pulled(x, y);
         if let Some(Held::Slider(c, id)) = self.held {
             let v = self.slider_pos(c, id, x);
             if let Some(k) = self.ctl(c, id) {
@@ -1006,7 +1020,9 @@ impl Ui {
                     self.trade_pick = on.then_some(id);
                 }
                 Some(Local::Target { good, amount }) => self.set_target(good, amount),
-                Some(Local::TargetGood(good)) => self.sel.target_good = good,
+                Some(Local::Targets) => self.wares.target = !self.wares.target,
+                Some(Local::Ware(good)) => self.open_ware(good),
+                Some(Local::Free) => self.turn_free(),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 None => {}
@@ -1059,6 +1075,11 @@ impl Ui {
 
     /// Mouse button released.
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
+        match self.glance.let_go(x, y) {
+            Some(glance::What::Good(good)) if crate::options::on("ware_pages") => self.open_ware(good),
+            Some(_) => self.glance.turn_list(),
+            None => {}
+        }
         match self.held.take()? {
             Held::Button(c, id) => {
                 self.set_pressed(c, id, false);
@@ -1455,6 +1476,11 @@ impl Ui {
                 }
             }
         }
+        self.draw_rest((device, queue), cache, sets, batch);
+        if let Some(beside) = self.wares.beside {
+            self.draw_box((device, queue), cache, sets, batch, beside);
+            pics.extend(self.wares.houses.iter().map(|&(house, at)| (house, at, false)));
+        }
         // building pictures, scaled into their frames
         if !pics.is_empty() {
             for (b, r, grey) in pics {
@@ -1507,34 +1533,24 @@ impl Ui {
         // owner-drawn lines
         let (px, py) = self.pointer;
         for e in self.extras.clone() {
-            if e.clear {
-                let [x, y, w, h] = e.rect;
-                let color = if e.on { [230, 190, 90, 255] } else { [140, 120, 90, 255] };
+            if let Some(image) = e.image {
+                let lit = u8::from(e.contains(px, py));
+                let gfx = sets.get(self.set).unwrap();
+                if let Some(s) = self.image(device, queue, cache, gfx, image, lit) {
+                    batch.push(&s, [e.rect[0], e.rect[1]], [255; 4]);
+                }
+            } else if e.clear {
                 if e.on || e.contains(px, py) {
-                    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
-                        batch.push_rect(&white, side, color);
-                    }
+                    glance::outline(batch, &white, e.rect, if e.on { glance::CHOSEN } else { glance::UNDER });
                 }
             } else if e.clickable() || e.on {
                 let hover = e.clickable() && e.contains(px, py);
-                let c = if e.on {
-                    [90, 70, 30, 230]
-                } else if hover {
-                    [70, 60, 40, 230]
-                } else {
-                    [30, 26, 18, 200]
-                };
-                batch.push_rect(&white, e.rect, c);
-                batch.push_rect(
-                    &white,
-                    [e.rect[0], e.rect[1], e.rect[2], 1.0],
-                    [140, 120, 90, 255],
-                );
+                self.draw_button((device, queue), cache, sets, batch, &white, e.rect, e.on, hover);
             }
             let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
             let fmt = match e {
                 Extra { wrap: true, .. } => 7,
-                _ if e.clickable() || e.center => 4,
+                _ if e.clickable() && !e.clear || e.center => 4,
                 _ => 3,
             };
             self.draw_text(device, queue, cache, batch, &e.text, e.font, r, fmt, false);

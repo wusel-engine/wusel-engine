@@ -3,7 +3,7 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
-use super::tables;
+use super::{tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
@@ -379,7 +379,8 @@ impl Ui {
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         let full = open.iter().any(|c| matches!(c, 28 | 75 | 76));
         let stats = self.stats(g, full);
-        self.fill_glance(&stats);
+        self.count_free(g);
+        self.fill_glance(g, &stats);
         // count labels
         let binds: Vec<(usize, u16, String)> = self
             .bindings
@@ -432,7 +433,7 @@ impl Ui {
                 tables::OVERVIEW => self.fill_overview(g, &stats, player),
                 30 => self.fill_specialists(g, &stats, player),
                 32 => self.fill_basic(g, player),
-                27 => self.fill_targets(g),
+                wares::PAGE => self.fill_wares(g),
                 25 => self.fill_priority(g, &ps.transport),
                 26 => self.fill_distribution(g, &ps.supply),
                 47 => self.fill_tools(),
@@ -1005,7 +1006,6 @@ impl Ui {
         if g.dark_playable(self.player) {
             self.update_dark_house(g, id, c);
         } else {
-            self.update_target(g, id, c);
             self.update_reason(g, id, c);
         }
     }
@@ -2023,7 +2023,11 @@ impl Ui {
         self.set_text(c, ids.times[0], "0".into());
         // chart
         let cursor = self.sel.stat_cursor.min(15) as usize;
-        if let Some((graph, at, biggest)) = self.graph(c, mode, &shown, self.sel.stat_max, cursor) {
+        let own = c == wares::HISTORY && self.fill_ware(g);
+        if own {
+            // (it says all numbers itself)
+            self.set_text(c, ids.value, String::new());
+        } else if let Some((graph, at, biggest)) = self.graph(c, mode, &shown, self.sel.stat_max, cursor) {
             if self.sel.stat_rescale {
                 self.sel.stat_rescale = false;
                 self.sel.stat_max = (biggest as f32).max(10.0);
