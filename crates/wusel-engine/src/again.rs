@@ -168,11 +168,13 @@ impl Viewer {
             Some(Room::Host { lobby, .. }) => lobby.take_over(m),
             Some(Room::Guest(_)) => return,
             None => {
-                let mut names = self.names.iter().filter(|n| !n.trim().is_empty());
-                let first = names.next().cloned().unwrap_or_else(|| crate::platform::get().player_name());
-                let mut setup = replay::room_for(m, &self.map, &first);
-                for (local, name) in (1..).zip(names) {
-                    setup.apply(HOST, Wish::Join { local, name: name.clone(), device: Device::default() });
+                let mut names: Vec<String> = self.names.iter().filter(|n| !n.trim().is_empty()).cloned().collect();
+                if names.is_empty() {
+                    names.push(crate::platform::get().player_name());
+                }
+                let mut setup = replay::room_for(m, &self.map, &names[0]);
+                for (local, name) in (0..).zip(names) {
+                    setup.apply(HOST, Wish::Join { local, name, device: Device::default() });
                 }
                 setup.show = Some(Show { games: m.games(), ..Show::default() });
                 setup.take_over(m, self.choice.last.as_deref());
