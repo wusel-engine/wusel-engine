@@ -248,6 +248,23 @@ impl Game {
             .collect()
     }
 
+    /// Carriers of a player who are not about to learn a trade, those at work included: as many
+    /// as this more than the least number may be taken for something else.
+    pub(crate) fn carriers_left(&self, player: u8, eco: Option<u32>) -> usize {
+        let stays = |e: &crate::entity::Entity| match &e.kind {
+            Kind::Settler(s) => s.stype == settler::CARRIER && !matches!(s.activity, Activity::Convert { .. } | Activity::Military),
+            _ => false,
+        };
+        let there = |e: &crate::entity::Entity| eco.is_none_or(|eco| self.eco_of(e.pos) == eco);
+        self.entities.iter().filter(|e| e.alive && e.owner == player && stays(e) && there(e)).count()
+    }
+
+    /// Whether carriers of a player may be taken for something else.
+    pub(crate) fn may_take_carriers(&self, player: u8, eco: Option<u32>) -> bool {
+        let least = self.players.get(usize::from(player).wrapping_sub(1)).map_or(5, |p| usize::from(p.min_carriers));
+        self.carriers_left(player, eco) > least
+    }
+
     /// Carrier `c` carries one unit of `good` from pile `src` to pile `dest`.
     pub fn start_transport(&mut self, c: Id, src: Id, dest: Id, good: u8) {
         if let Some(p) = self.entities.pile_mut(src) {
@@ -532,11 +549,10 @@ impl Game {
                     // the head of the carrier offer list: the most
                     // recently freed carrier (at game start the last one
                     // the map placed)
-                    let carriers = self.free_carriers(player);
-                    if carriers.len() <= self.players[pi].min_carriers as usize {
+                    if !self.may_take_carriers(player, None) {
                         continue;
                     }
-                    let Some(&(_, c, cpos)) = carriers.iter().max_by_key(|x| x.0)
+                    let Some((_, c, cpos)) = self.free_carriers(player).into_iter().max_by_key(|x| x.0)
                     else {
                         continue;
                     };
@@ -820,12 +836,7 @@ impl Game {
             self.assign_worker(id, s, door);
             return true;
         }
-        let carriers = self.free_carriers(owner).len();
-        let min = self
-            .players
-            .get(owner as usize - 1)
-            .map_or(5, |p| p.min_carriers as usize);
-        if carriers <= min {
+        if !self.may_take_carriers(owner, None) {
             self.notice(owner, at, Notice::NoSettler);
             return false;
         }
