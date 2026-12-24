@@ -624,21 +624,59 @@ mod tests {
 
     /// States written by older releases (`<version>[-f<format>]-<map>.bin` in
     /// `WUSEL_SAVE_FIXTURES`, default `.state/save-fixtures`: uncompressed
-    /// bincode made by that release's own code) load and run on.
-    #[test]
-    fn old_releases_load() {
-        let Some(d) = wusel_formats::install::find() else {
-            return;
-        };
+    /// bincode made by that release's own code), and the rules.
+    fn states_of_releases() -> Option<(Arc<Rules>, Vec<std::path::PathBuf>)> {
+        let d = wusel_formats::install::find()?;
         let dir = std::env::var_os("WUSEL_SAVE_FIXTURES").map(std::path::PathBuf::from).unwrap_or_else(|| {
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.state/save-fixtures")
         });
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            return;
-        };
-        let rules = Arc::new(Rules::load(&d, false).unwrap());
-        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        let mut files: Vec<_> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).collect();
         files.sort();
+        Some((Arc::new(Rules::load(&d, false).unwrap()), files))
+    }
+
+    /// The files 0.5.0 wrote do not say what map they are of. They load as before, and the
+    /// lists show them without it.
+    #[test]
+    fn savegames_that_do_not_name_their_map_load() {
+        let Some((rules, files)) = states_of_releases() else { return };
+        let of_it = |f: &&std::path::PathBuf| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("0.5.0-f7-"));
+        let path = std::env::temp_dir().join(format!("wusel-{}-unnamed.s4save", std::process::id()));
+        for f in files.iter().filter(of_it) {
+            let body = wusel_net::msg::compress(&std::fs::read(f).unwrap());
+            let mut state = wusel_net::lockstep::game_from_save(&body, 7, rules.clone()).unwrap().0;
+            state.script_loaded_from_save();
+            let mut g = Match::from(state);
+            let guest = Some(Computer::new("somebody's", 3));
+            g.set_computer(2, guest.clone());
+            let mut file = MAGIC.to_vec();
+            file.extend_from_slice(&rules.hash.to_le_bytes());
+            file.extend_from_slice(&2u32.to_le_bytes());
+            file.extend_from_slice(&7u32.to_le_bytes());
+            file.extend_from_slice(b"\x050.5.0");
+            let players = bincode::serialize(&(g.extras(), Crew::default().to_bytes())).unwrap();
+            file.extend_from_slice(&(players.len() as u32).to_le_bytes());
+            file.extend_from_slice(&players);
+            file.extend_from_slice(&body);
+            seal(&mut file);
+            std::fs::write(&path, &file).unwrap();
+            assert_eq!(head_of_s4(&path), None, "{}", f.display());
+            let mut h = load(&path, rules.clone()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
+            assert_eq!((h.texture_set, h.game.computer(2), &h.desk), (2, guest, &Desk::default()));
+            for _ in 0..100 {
+                g.step(&[]);
+                h.game.step(&[]);
+            }
+            assert_eq!(h.game.state_hash(), g.state_hash(), "{}", f.display());
+            eprintln!("{}: ok", f.display());
+        }
+        _ = std::fs::remove_file(&path);
+    }
+
+    /// They load and run on.
+    #[test]
+    fn old_releases_load() {
+        let Some((rules, files)) = states_of_releases() else { return };
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         std::fs::create_dir_all(&out).unwrap();
         for f in files {
