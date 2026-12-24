@@ -384,6 +384,9 @@ pub struct Tweaks {
     /// Archers and other shooters run away from an enemy who came too close. (The original's
     /// always run to the left, wherever he stands.)
     pub archers_retreat: bool,
+    /// The signs of the geologists stay until somebody builds there. (The original's vanish
+    /// after a while.)
+    pub signs_stay: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -1162,7 +1165,7 @@ impl Game {
             let r = self.rng.next();
             if self.world.deco[i] != 0 {
                 if crate::specialists::is_sign(self.world.deco[i]) {
-                    if r < sign {
+                    if r < sign && !self.tweaks.signs_stay {
                         self.remove_sign(i);
                     }
                 } else if r < rot {

@@ -212,6 +212,7 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
@@ -255,6 +256,7 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),

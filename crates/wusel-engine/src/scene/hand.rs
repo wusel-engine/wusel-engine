@@ -532,7 +532,12 @@ impl Scene {
                 Some(Own::NextPlace) => return done(self.last_place(false)),
                 Some(Own::Clock) => {
                     // (a countdown stays)
-                    let clock = &mut self.ui.script.clock;
+                    let script = &mut self.ui.script;
+                    let clock = &mut script.clock;
+                    if clock.is_none_or(|c| c == 0) && crate::options::on("clock") {
+                        (*clock, script.clock_off) = (None, !script.clock_off);
+                        return Pressed::Done;
+                    }
                     *clock = match *clock {
                         None => Some(0),
                         Some(0) => None,

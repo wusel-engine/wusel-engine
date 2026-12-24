@@ -40,6 +40,8 @@ pub struct ScriptUi {
     pub tutorial: [String; 2],
     /// Clock: `Some(0)` elapsed time, `Some(s)` countdown to game second s.
     pub clock: Option<i32>,
+    /// Not now, although the settings want one all the time.
+    pub clock_off: bool,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -382,7 +384,9 @@ impl Ui {
         let (w, h) = self
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
-        [self.screen.0 as f32 - w, 0.0, w, h]
+        // (beside the buttons for fingers)
+        let right = if self.touch { crate::scene::Scene::touch_buttons(self.screen.0)[0][0] } else { self.screen.0 as f32 };
+        [right - w, 0.0, w, h]
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -562,7 +566,8 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        if let Some(target) = self.script.clock {
+        let always = !self.script.clock_off && crate::options::on("clock");
+        if let Some(target) = self.script.clock.or(always.then_some(0)) {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
             let (text, font) = if target == 0 {

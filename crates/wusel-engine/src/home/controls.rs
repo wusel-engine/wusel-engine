@@ -7,6 +7,7 @@
 use super::Home;
 use crate::{options, tr};
 use std::path::PathBuf;
+use std::sync::Mutex;
 use wusel_input::action::{Action, ActionInfo, Actions, Context};
 use wusel_input::bindings::{Bindings, Heard, Listener, Slot};
 use wusel_input::controls::Controls;
@@ -98,6 +99,14 @@ impl Set {
         if info.group == "s4-place" { "keys-s4-place" } else { self.group }
     }
 
+    /// The key of an action in words.
+    fn label(&self, id: &str) -> Option<String> {
+        let info = self.actions.list().iter().find(|i| i.id.rsplit('.').next() == Some(id))?;
+        let all = self.bindings.chords(info.context, info.action);
+        let key = all.iter().find(|c| Slot::of(c) == Slot::KeysAndMouse)?;
+        Some(key.label(&Labels::default(), PadKind::default()))
+    }
+
     fn control(&self, info: &ActionInfo, titles: &Titles, labels: &Labels, pad: PadKind) -> Control {
         let all = self.bindings.chords(info.context, info.action);
         let of = |slot| all.iter().filter(|c| Slot::of(c) == slot).map(|c| icon::icons(c, labels, &|_| None)).collect();
@@ -131,6 +140,35 @@ fn name(info: &ActionInfo, titles: &Titles) -> String {
     }
     let key = info.text_key();
     if tr::has(&key) { tr::text(&key) } else { info.label.clone() }
+}
+
+/// Texts of options with the names of keys in them.
+pub(super) fn speaks_of_keys(key: &str) -> bool {
+    ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc"].contains(&key)
+}
+
+/// The names of these keys as they are set now.
+pub(super) fn labels() -> Vec<(&'static str, String)> {
+    static KNOWN: Mutex<Option<(u32, Vec<(&'static str, String)>)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let now = options::version();
+    if let Some((_, all)) = known.as_ref().filter(|k| k.0 == now) {
+        return all.clone();
+    }
+    let changes = read();
+    let (s2, s3, s4) = (Set::s2(&changes), Set::s3(&changes), Set::s4(&changes));
+    // (while the option is off, the key it would have)
+    let all = [
+        ("full", &s4, "fullscreen", "F11"),
+        ("look", &s2, "switch_look", "F7"),
+        ("lookiv", &s4, "switch_look", "Shift+F7"),
+        ("clock", &s4, "s4_clock", "F7"),
+        ("settings", &s4, "s4_settings", "Shift+F12"),
+        ("settingsiii", &s3, "s3_settings", "F11"),
+    ];
+    let all: Vec<_> = all.map(|(name, set, id, usual)| (name, set.label(id).unwrap_or_else(|| usual.into()))).into();
+    *known = Some((now, all.clone()));
+    all
 }
 
 pub(super) struct Keys {

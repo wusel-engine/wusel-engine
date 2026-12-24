@@ -209,7 +209,10 @@ fn say() -> Say {
             let who = crate::signals::person(&format!("{}{n}", crate::signals::SWITCH))?;
             return Some(crate::tr::format(text, &[("who", who.as_str().into())]));
         }
-        let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        // (some options speak of keys, which the player may have changed)
+        let keys = if controls::speaks_of_keys(key) { controls::labels() } else { Vec::new() };
+        let mut args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        args.extend(keys.iter().map(|(k, v)| (*k, crate::tr::Arg::from(v))));
         let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
         let key = form.as_deref().unwrap_or(key);
         crate::tr::has(key).then(|| crate::tr::format(key, &args))
