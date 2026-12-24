@@ -480,6 +480,10 @@ impl Table for Screen {
         self.table.banner(text);
     }
 
+    fn sign(&mut self, text: Option<(String, bool)>) {
+        self.table.sign(text);
+    }
+
     fn blind(&mut self, on: bool) {
         self.table.blind(on);
     }

@@ -10,6 +10,7 @@
 //!
 //! Adding a computer player: see [`ai`].
 
+pub mod agreed;
 pub mod adopted;
 pub mod ai;
 pub mod cheats;
@@ -24,6 +25,7 @@ pub mod options;
 pub mod plans;
 pub mod race;
 pub mod repeat;
+pub mod same_tribes;
 pub mod sandbox;
 pub mod save_layout;
 pub mod setup;

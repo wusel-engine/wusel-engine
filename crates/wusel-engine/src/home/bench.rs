@@ -6,7 +6,7 @@
 use super::{Act, Begin, Home, controls, fonts, ground, maps_to_read, screen};
 use crate::online::HostMap;
 use crate::session::Session;
-use crate::{options, platform, replay, table};
+use crate::{options, platform, table};
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -86,7 +86,7 @@ pub(super) fn recent() -> Vec<Recent> {
                 ("", Some(f)) => f.to_string_lossy().split('~').next().unwrap_or_default().to_owned(),
                 (t, _) => t.to_owned(),
             };
-            Some((changed, Recent { name, game: game_id(head.ground)?, when: replay::date(changed), is_copy: left.contains(&path), path }))
+            Some((changed, Recent { name, game: game_id(head.ground)?, when: crate::dates::moment(changed), is_copy: left.contains(&path), path }))
         })
         .collect();
     all.sort_by_key(|r| std::cmp::Reverse(r.0));

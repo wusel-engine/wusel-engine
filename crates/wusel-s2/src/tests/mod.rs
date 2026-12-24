@@ -19,6 +19,7 @@ mod guests;
 mod mistakes;
 mod pace;
 mod paths;
+mod peace;
 mod quality;
 mod queries;
 mod roads;

@@ -6,8 +6,10 @@ use crate::game::Game;
 use crate::grid::{Pos, direction_of};
 use crate::ids::{settler, task};
 use crate::path::WalkerKind;
+use crate::rules::Rules;
 use crate::walk::{Ctx, WalkResult, wflag};
 use crate::world::{cost, flag};
+use wusel_formats::gamedata::JobNode;
 
 /// Outcome of a walk tick.
 pub(crate) enum Walked {
@@ -15,6 +17,44 @@ pub(crate) enum Walked {
     Waiting,
     Arrived,
     Failed,
+}
+
+/// Ticks of a way inside the house, which nobody sees.
+fn way_ticks(dx: i32, dy: i32) -> u32 {
+    (9 * dy.abs().max((dx - dy).abs())).max(1) as u32
+}
+
+/// Ticks of a node in which somebody stays where he is; its animation has `frames`.
+fn standing_ticks(node: &JobNode, frames: u32) -> u32 {
+    let wanted = if node.duration == 0 { frames as i32 } else { node.duration }.max(1) as u32;
+    match node.task {
+        task::WAIT_VIRTUAL | task::WAIT => wanted,
+        // both halves of the movement, one tick less except for taking something in the house
+        task::GET_GOOD_VIRTUAL => 2 * (frames / 2).max(1),
+        task::PUT_GOOD_VIRTUAL | task::GET_GOOD | task::PUT_GOOD => (2 * (frames / 2)).saturating_sub(1).max(1),
+        task::CHECKIN => 0,
+        // the whole animation, as often as it takes
+        _ => (wanted.div_ceil(frames).max(1) * frames).saturating_sub(1).max(1),
+    }
+}
+
+/// Ticks of a job list for somebody who begins at `from` (counted from his house) and never
+/// leaves it. None: there are real ways in it, or no such list.
+pub fn list_ticks(rules: &Rules, tribe: u8, list: i32, from: (i32, i32)) -> Option<u32> {
+    let mut at = from;
+    let mut ticks = 0;
+    for node in rules.data.job(tribe.into(), list)? {
+        ticks += match node.task {
+            task::GO_TO_SOURCE_PILE | task::GO_TO_DESTINATION_PILE | task::GO_TO_TARGET | task::GO_TO_POS | task::GO_HOME => return None,
+            task::GO_VIRTUAL => {
+                let way = way_ticks(node.x - at.0, node.y - at.1);
+                at = (node.x, node.y);
+                way
+            }
+            _ => standing_ticks(node, rules.frames(tribe, node.job_part, node.dir)),
+        };
+    }
+    Some(ticks)
 }
 
 impl Game {
@@ -221,7 +261,7 @@ impl Game {
                     .entities
                     .settler(id)
                     .is_some_and(|s| s.carrying != 0 || !s.is_idle());
-                if carrier && loaded {
+                if carrier && loaded && self.tweaks.agreed.ground < 2 {
                     self.world.increase_walk_count(to);
                 }
                 let tick = self.tick;
@@ -968,11 +1008,6 @@ impl Game {
         }
         // timed tasks
         let f = frames(node.job_part, node.dir);
-        let d = if node.duration == 0 {
-            f as i32
-        } else {
-            node.duration
-        };
         if run.until == 0 {
             let dur = match node.task {
                 task::GO_VIRTUAL => {
@@ -983,18 +1018,13 @@ impl Game {
                     s.from = from;
                     s.vpos = Some(to);
                     s.step_start = tick;
-                    let n = (9 * dy.abs().max((dx - dy).abs())).max(1) as u32;
+                    let n = way_ticks(dx, dy);
                     s.step_ticks = n.min(255) as u8;
                     if dx != 0 || dy != 0 {
                         s.dir = direction_of(dx, dy);
                     }
                     n
                 }
-                task::WAIT_VIRTUAL | task::WAIT => d.max(1) as u32,
-                task::GET_GOOD_VIRTUAL
-                | task::PUT_GOOD_VIRTUAL
-                | task::GET_GOOD
-                | task::PUT_GOOD => f.saturating_sub(1).max(1),
                 task::CHECKIN => {
                     let b = run.building;
                     if let (Some(t), true) = (run.target, run.reserved) {
@@ -1013,16 +1043,18 @@ impl Game {
                     }
                     return;
                 }
-                _ => {
-                    let k = ((d.max(1) as u32).div_ceil(f)).max(1);
-                    (k * f).saturating_sub(1).max(1)
-                }
+                _ => standing_ticks(&node, f),
             };
             run.started = tick;
             run.until = tick + dur;
         }
         // half-way actions
-        let half = run.started + (run.until - run.started) / 2;
+        let half = run.started
+            + match node.task {
+                task::GET_GOOD_VIRTUAL | task::PUT_GOOD_VIRTUAL | task::PUT_GOOD => (f / 2).min(run.until - run.started),
+                task::GET_GOOD => (f / 2).saturating_sub(1).min(run.until - run.started),
+                _ => (run.until - run.started) / 2,
+            };
         if !run.half_done && tick >= half {
             run.half_done = true;
             match node.task {

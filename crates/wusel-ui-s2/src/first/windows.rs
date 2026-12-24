@@ -1573,7 +1573,16 @@ fn load(s: &mut Sheet, state: &State) -> usize {
     let pick = state.pick.and_then(|i| s.cx.game.saves().into_iter().nth(i));
     if let Some(g) = &pick {
         s.write(0, 98, &g.map);
-        s.write(0, 110, &g.date);
+        // (a line has room for sixteen letters: a longer date has the time below it)
+        match g.date.rsplit_once(' ').filter(|_| g.date.chars().count() > 16) {
+            Some((day, time)) => {
+                s.write(0, 108, day);
+                s.write(0, 118, time);
+            }
+            None => {
+                s.write(0, 110, &g.date);
+            }
+        }
     }
     let act = pick.map_or(Act::Nothing, |g| Act::All(vec![Act::Close, game(Action::Load(g.name))]));
     let off = act == Act::Nothing;

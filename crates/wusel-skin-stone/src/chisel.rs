@@ -143,7 +143,7 @@ pub fn marks() -> Vec<String> {
         all.extend([format!("v:medal.{n}"), format!("v:medal.{n}.lit"), format!("v:face.{n}")]);
     }
     all.extend(THINGS.iter().map(|t| format!("v:{}", t.0)));
-    all.push("v:board.main".into());
+    all.extend(["v:board.main", "v:told"].map(String::from));
     all.extend(["cool", "hot", "kept", "down"].map(|n| format!("stone:{n}")));
     all
 }
@@ -291,6 +291,8 @@ impl Chisel {
         // where somebody is, until all that belongs beside it is drawn
         let mut lit: Vec<(usize, Rect, f32)> = Vec::new();
         let mut deep = 0;
+        // the next plate with help is a strip, always as wide
+        let mut strip = false;
         // the stones of the first page lie deeper and deeper in the shade of the building
         let shade = shade(&cmds);
         for n in 0..cmds.len() {
@@ -339,6 +341,8 @@ impl Chisel {
                     let here = if inside(held.at, *at) { held } else { Held::default() };
                     self.piece(&mut out, &self.what[pic], *at, *tint, here, k, &loads, if calm { None } else { Some(now) }, &mut next);
                 }
+                Cmd::Picture { pic, .. } if *pic == mark("told") => strip = true,
+                c @ Cmd::Nine { pic, .. } if *pic == self.bubble && std::mem::take(&mut strip) => self.plain(&mut out, c.clone()),
                 // the help has a plate as wide as what it says, and none if it says nothing
                 Cmd::Nine { pic, at, edge, scale, tint, tile } if *pic == self.bubble => {
                     if let Some((from, to)) = written(&cmds[n + 1..], &out, *at) {

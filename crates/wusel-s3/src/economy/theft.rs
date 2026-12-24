@@ -17,7 +17,8 @@ impl<'a> Reader<'a> {
     /// Whether `player` would steal here. Goods of allies are safe; in
     /// JSettlers only the own ones are.
     pub fn can_steal(self, p: Pos, player: u8) -> bool {
-        !self.g.owner(p).is_some_and(|owner| self.same_team(owner, player)) && self.stacks_at(p).next().is_some()
+        let is_safe = self.spared(player, p) || self.g.owner(p).is_some_and(|owner| self.same_team(owner, player));
+        !is_safe && self.stacks_at(p).next().is_some()
     }
 }
 

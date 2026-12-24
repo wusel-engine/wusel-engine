@@ -201,3 +201,47 @@ fn changes_by_hand() {
     assert_eq!(mixed.pairs().len(), pairs - 2, "the guardhouse and the tower");
     assert!(mixed.s2().unwrap().building_at(node(hut)).is_none());
 }
+
+/// Soldiers of Settlers IV at a headquarters of Settlers II, in peace and after it.
+#[test]
+fn peace_holds_between_the_games() {
+    let Some((mut m, _)) = begin() else { return };
+    let mixed = parts(&mut m);
+    mixed.s4.tweaks.agreed.peace = 1;
+    mixed.s2.as_mut().unwrap().settings.options.peace = 1;
+    run(&mut m, 20);
+    let mixed = parts(&mut m);
+    let pair = *mixed.pairs().iter().find(|p| p.real_in_s2).unwrap();
+    let door = mixed.s4.entities.get(pair.s4).unwrap().pos;
+    let mut army = Vec::new();
+    for _ in 0..20 {
+        let at = mixed.s4.free_cell_near(door.offset(6, 12)).unwrap();
+        let id = mixed.s4.spawn_settler(2, 31, at).unwrap();
+        mixed.s4.make_unit(id);
+        army.push(id);
+    }
+    let march = [(2, Order::from(wusel_game::game::Command::MoveUnits { player: 2, ids: army, to: door.offset(1, 4), flags: 0 }))];
+    let troops = |m: &mut Match| parts(m).s2.as_ref().unwrap().troops_by_rank(pair.s2).iter().sum::<u32>();
+    // (they get recruits, so there may be more of them, but nobody falls)
+    let mut last = troops(&mut m);
+    assert!(last > 0);
+    m.step(&march);
+    while parts(&mut m).s4.peace_left() > 1 {
+        run(&mut m, 1);
+        let now = troops(&mut m);
+        assert!(now >= last, "somebody falls in tick {}: {last} → {now}", m.tick());
+        last = now;
+    }
+    run(&mut m, 2);
+    m.step(&march);
+    for _ in 0..4000 {
+        run(&mut m, 1);
+        let is_taken = !parts(&mut m).pairs().iter().any(|p| p.s2 == pair.s2 && p.owner == 1);
+        let now = troops(&mut m);
+        if is_taken || now < last {
+            return;
+        }
+        last = now;
+    }
+    panic!("they still do not fight");
+}

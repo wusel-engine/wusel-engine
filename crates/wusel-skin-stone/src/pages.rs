@@ -647,7 +647,7 @@ impl Build<'_> {
             // where much of the wall stays free, a relief hangs
             let of = match &*self.page.kind {
                 "ranked" | "duel" | "online" | "minds" | "mind" | "result" | "people" | "honours" => "ranked",
-                "campaigns" | "campaign" | "options" | "preset" | "presets" | "saves" | "replays" | "news" => "campaigns",
+                "campaigns" | "campaign" | "options" | "advanced" | "preset" | "presets" | "saves" | "replays" | "news" => "campaigns",
                 _ => "free",
             };
             all.extend(self.reads(&["hall"]));

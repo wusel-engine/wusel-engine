@@ -55,11 +55,13 @@ pub const ASIDE: &[Aside] = &[
     // (`race`: the host reads the goal of the match from the options once, before it begins; from then on it is in the state)
     aside(SHARED, "options", &["race"], HOST),
     aside(SHARED, "repeat", &[], HOST),
+    aside(SHARED, "same_tribes", &[], HOST),
     aside(SHARED, "starts", &[], HOST),
     aside(SHARED, "load", &[], HOST),
     aside(SHARED, "folders", &[], "Where the games are installed."),
     aside(SHARED, "adopted", &[], "Which tribes the host may offer."),
     aside(SHARED, "guise", &[], "Whose pictures somebody has."),
+    aside(SHARED, "agreed", &[], "What the clock and the menu ask; the rules are in the crates of the games."),
     aside(SHARED, "spot", &[], "What the debug view tells about a place."),
     aside(SHARED, "plans", &[], "What the debug view tells about a player."),
     aside(SHARED, "stats", &[], "Lists the numbers that can be changed, for the menu."),

@@ -239,12 +239,13 @@ fn options() -> Vec<Opt> {
     ]
 }
 
-fn everyday() -> Vec<String> {
-    ["hd", "zoom", "music", "effects", "repeat", "speed", "updates"].map(String::from).to_vec()
+fn short() -> Vec<(String, Vec<String>)> {
+    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
+    all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
 }
 
 fn news() -> Vec<News> {
-    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "2026-12-24".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
     let mut all = vec![
         of("0.3.0", true, &["One menu for all games.", "Campaigns of all games next to each other."]),
@@ -515,7 +516,7 @@ pub fn full() -> World {
         saves: (0..120).map(save).collect(),
         replays: (0..45).map(replay).collect(),
         options: options(),
-        everyday: everyday(),
+        short: short(),
         presets,
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
@@ -619,7 +620,6 @@ pub fn many() -> World {
     w.presets.truncate(3);
     w.presets.push(working);
     w.presets.extend(all);
-    w.options_view = "everything".into();
     w
 }
 
@@ -632,7 +632,7 @@ pub fn empty() -> World {
         campaigns: Vec::new(),
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
-        everyday: everyday(),
+        short: short(),
         presets: built_in(),
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
