@@ -8,10 +8,11 @@ use common::*;
 use wusel_input::device::PadButton;
 use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
-use wusel_players::{signs, sites::Palette};
 use wusel_play_s3::{Files, Guise, Mode, Out, Seat, trial};
+use wusel_players::{signs, sites::Palette};
+use wusel_s3::battle;
 use wusel_s3::command::Command;
-use wusel_s3::geo::Pos;
+use wusel_s3::geo::{Pos, rings};
 use wusel_s3::ground::Ground;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People, Priority};
 use wusel_s3::state::{Options as Rules, State};
@@ -448,9 +449,15 @@ fn told_over_the_land() {
     let mut state = settlement(8, 0);
     let houses: Vec<_> = state.buildings.iter().filter(|b| b.player == 0 && b.is_finished()).map(|b| (b.id, b.kind)).collect();
     let work: Vec<_> = houses.iter().filter(|h| !h.1.is_military()).map(|h| h.0).collect();
-    for (building, priority) in work.iter().copied().zip([Priority::Stopped, Priority::High]) {
-        state.apply(0, &Command::SetPriority { building, priority }).unwrap();
+    // (not every house takes orders of this kind)
+    let mut wanted = vec![Priority::High, Priority::Stopped];
+    for &building in &work {
+        let Some(&priority) = wanted.last() else { break };
+        if state.apply(0, &Command::SetPriority { building, priority }).is_ok() {
+            wanted.pop();
+        }
     }
+    assert!(wanted.is_empty());
     let plain = Options { house_signs: signs::Which::None, ranges: false, ..Options::recommended() };
     let all = Options { house_signs: signs::Which::All, ranges: true, ..Options::recommended() };
     let Some(mut desk) = desk(state.clone(), &[Some(0)], plain.clone(), (1280, 800)) else { return };
@@ -505,7 +512,10 @@ fn told_over_the_land() {
 #[test]
 fn told_of_an_army() {
     let mut state = settlement(2, 60);
-    trial::train(&mut state, 0, MovableKind::Mage, 2);
+    let near = rings(state.players[0].start, 9, 14).filter(|&p| !state.land().unwrap().is_blocked(p)).step_by(7).take(2);
+    for at in near.collect::<Vec<_>>() {
+        battle::enlist(&mut state, 0, MovableKind::Mage, at).unwrap();
+    }
     state.players[0].mana.amount = 5000;
     for size in [(1280, 800), (720, 540)] {
         let Some(mut desk) = desk(state.clone(), &[Some(0)], Options::recommended(), size) else { return };
