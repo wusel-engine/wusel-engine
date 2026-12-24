@@ -227,7 +227,8 @@ impl Home {
             Out::Installing(SetupStep::Start) => {
                 crate::setup::only_start();
                 self.menu.world.installing = None;
-                let first = self.first_page();
+                // (after the setup everybody sees which of the games are found)
+                let first = if self.menu.world.first { "files" } else { self.first_page() };
                 self.open(first);
             }
             Out::Installing(step) => log::warn!("{step:?}: still to come"),

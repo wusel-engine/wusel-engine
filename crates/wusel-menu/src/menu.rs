@@ -261,7 +261,7 @@ impl Menu {
             ui.close(s.id);
         }
         // what was waited for is there; the first questions are answered
-        if self.stack.len() > 1 && ["loading", "welcome"].contains(&self.page()) && self.page() != kind {
+        if self.stack.len() > 1 && ["loading", "welcome", "setup"].contains(&self.page()) && self.page() != kind {
             self.leave(ui);
         }
         if self.stack.contains(&kind) {
@@ -277,7 +277,7 @@ impl Menu {
         }
         self.stack.push(kind);
         // nobody goes back to those, also when nothing was before them, and nowhere from the start
-        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
+        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome", "setup"].contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
             let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
             before.into_iter().for_each(|k| self.gone(k));
