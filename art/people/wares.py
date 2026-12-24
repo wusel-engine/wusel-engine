@@ -247,12 +247,14 @@ def bolts(s, at, R, k=1.0):
 # --- how they lie
 
 ROUND = [(0, 0, 0), (1, .1, 0), (.45, -.95, 0), (-.6, -.85, 0), (1.5, -.9, 0), (.35, -.15, 1), (-.15, -1.0, 1), (1.0, -.65, 1)]
+# (for squat things: on top of five they would hide in the outline)
+WIDE = ROUND[:5] + [(-1.05, .05, 0), (0, -.45, 1.4), (1, -.4, 1.4)]
 YARD = [(0, 0), (.95, .45), (-.95, .35), (-.5, -.75), (.55, -.70), (1.5, -.45), (.05, 1.0), (-1.45, -.45)]
 
 
-def pyramid(f, step, high, k=1.0, turned=0):
+def pyramid(f, step, high, k=1.0, turned=0, places=ROUND):
     def lay(s, n):
-        for i, (x, y, z) in enumerate(ROUND[:n]):
+        for i, (x, y, z) in enumerate(places[:n]):
             f(s, V((x - .45) * step, (y + .4) * step, z * high), turn(turned + 47 * i), k)
     return lay
 
@@ -338,9 +340,9 @@ W = dict(
     # ware: (game, pile, on a carrier, his body, picture for a panel, its scale)
     sling=("s3", loose(sling), on_back(hank, 1.0, -6.0, -8.0), MAN, shown(sling, turn(18), at=(0, -1, 0)), 1.75),
     lance=("s3", upright(lance), over_shoulder(lance, .86, 13, long=22.0), MAN, tilted(lance, 26, long=15.0), 1.25),
-    net=("s3", pyramid(netting, 12.0, 7.0, .92), on_back(netting, .9, -7.8, -8.0), WOMAN, shown(netting, turn(10), at=(0, 0, -5)), 1.75),
+    net=("s3", pyramid(netting, 12.0, 7.0, .92, places=WIDE), on_back(netting, .9, -7.8, -8.0), WOMAN, shown(netting, turn(10), at=(0, 0, -5)), 1.75),
     standard=("s3", upright(standard, step=6.4, lean=4), over_shoulder(standard, .82, 14, long=24.0), MAN, tilted(standard, 26, lean=30, long=23.0), 1.15),
-    pot=("s3", pyramid(firepot, 8.8, 7.4, .92), on_back(firepot, 1.05, -7.4, -7.6), WOMAN, shown(firepot, turn(10), at=(0, 0, -6), burns=True), 1.9),
+    pot=("s3", pyramid(firepot, 8.8, 7.4, .92, places=WIDE), on_back(firepot, 1.05, -7.4, -7.6), WOMAN, shown(firepot, turn(10), at=(0, 0, -6), burns=True), 1.9),
     grapes=("s3", yard(grapes, 9.6), on_back(grapes), MAN, shown(grapes, turn(-60), at=(0, 0, -6)), 1.8),
     shots=("s3", None, on_back(shots), MAN, balls, 1.8),
     bolts=("s3", None, lengthwise(bolts, .95), MAN, lambda s: crossed(bolts, .82, 5.0, 4.4)(s, 3), 1.3),
