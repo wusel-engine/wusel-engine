@@ -91,7 +91,7 @@ page-manner-old-desc = Chaque jeu a l’aspect et le maniement d’autrefois : s
 page-manner-old-note = souris et clavier, comme avant
 page-manner-new = La nôtre
 page-manner-new-desc = Mieux pour l’écran tactile et la manette, et pour combiner les jeux : peuples, cartes et graphismes de tous. Avec des corrections et du confort ; les règles restent.
-page-manner-new-note = tactile, manette, jeux combinés
+page-manner-new-note = tactile, manette, mélanges
 
 # Campaigns
 

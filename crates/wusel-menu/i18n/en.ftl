@@ -91,7 +91,7 @@ page-manner-old-desc = Every game looks and plays as it did: its own panels, key
 page-manner-old-note = mouse and keyboard, as it was
 page-manner-new = Ours
 page-manner-new-desc = Better for touch screens and controllers, and for combining games: tribes, maps and graphics of all of them. With repairs and conveniences; the rules stay.
-page-manner-new-note = touch, controllers, combining games
+page-manner-new-note = touch, gamepad, mixed games
 
 # Campaigns
 
