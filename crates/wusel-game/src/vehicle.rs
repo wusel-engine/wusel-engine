@@ -557,7 +557,7 @@ impl Game {
                 if self.world.inside(c) {
                     let j = self.world.idx(c);
                     if self.world.map_obj[j] == 0 {
-                        self.world.map_obj[j] = d as u16 + 1;
+                        self.world.map_obj[j] = Id::from(d) + 1;
                     }
                 }
             }
@@ -577,7 +577,7 @@ impl Game {
                 let c = pos.step(d);
                 if self.world.inside(c) {
                     let j = self.world.idx(c);
-                    if self.world.map_obj[j] == d as u16 + 1 {
+                    if self.world.map_obj[j] == Id::from(d) + 1 {
                         self.world.map_obj[j] = 0;
                     }
                 }

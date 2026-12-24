@@ -3,7 +3,8 @@
 //! serde-reflection). A save in an older layout is decoded with its schema
 //! and encoded again in the current one, matching struct fields and enum
 //! variants by name: fields that are new get their zero value (0, false,
-//! empty, None, the first variant), fields that are gone are dropped. What was
+//! empty, None, the first variant), fields that are gone are dropped. A number in
+//! whose place there is a list of numbers now becomes the only one in it. What was
 //! renamed is listed in [`History::renames`]; anything that needs more than
 //! that is corrected afterwards by the crate with the rules.
 //!
@@ -434,6 +435,11 @@ fn encode(to: To, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &str) -> R
                 out.extend_from_slice(&(b.len() as u64).to_le_bytes());
                 out.extend_from_slice(b);
             }
+            // a set of players that had a bit for each of 32: the first word of one of any size
+            Some(V::UInt(bits)) if number_width(inner).is_some() => {
+                out.extend_from_slice(&1u64.to_le_bytes());
+                encode(to, inner, Some(&V::UInt(*bits)), out, path)?;
+            }
             _ => return bad("expected a list"),
         },
         Format::Map { key, value } => match v {
@@ -569,6 +575,10 @@ mod tests {
         for cut in 0..body.len() {
             assert!(WORLD.convert(&body[..cut], &old, &new).is_err(), "cut at {cut}");
         }
+        // a set of up to 32 players is the first word of one of any number
+        let (old, new) = (game(&[("a", Format::U32)]), game(&[("a", list(Format::U64))]));
+        let body = 0x8000_0001u32.to_le_bytes();
+        assert_eq!(WORLD.convert(&body, &old, &new).unwrap(), bincode::serialize(&vec![0x8000_0001u64]).unwrap());
     }
 
     /// A renamed field is found under its old name in old states and under

@@ -287,7 +287,7 @@ struct War {
     /// By player.
     captured: [u32; 2],
     defeated: Option<u8>,
-    won: u32,
+    won: wusel_s2::Players,
     frames: u32,
 }
 
@@ -308,7 +308,7 @@ fn war(map: &Map, reload: bool) -> War {
     let mut war = War::default();
     let mut known = std::collections::BTreeSet::new();
     let mut in_fights = 0;
-    while war.won == 0 && state.now() < 100_000 {
+    while war.won.is_empty() && state.now() < 100_000 {
         state.step();
         let frame = state.now();
         for note in state.take_notes() {
@@ -351,7 +351,7 @@ fn a_war_has_a_winner() {
     });
     assert_eq!(first, second, "two runs");
     assert_eq!(first, reloaded, "saved and loaded on the way");
-    assert_eq!((first.defeated, first.won), (Some(1), 1), "{first:?}");
+    assert_eq!((first.defeated, first.won.iter().collect::<Vec<_>>()), (Some(1), vec![0]), "{first:?}");
     assert!(first.fights >= 20 && first.captured[0] >= 2, "{first:?}");
 }
 

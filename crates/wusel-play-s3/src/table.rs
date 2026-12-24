@@ -714,8 +714,11 @@ impl Table {
             }
             Action::SetHearers(to) => place.me.own.hears = to,
             Action::SetHears { player, on } => {
-                let bit = 1u32 << (player % 32);
-                place.me.own.marked = if on { place.me.own.marked | bit } else { place.me.own.marked & !bit };
+                if on {
+                    place.me.own.marked.insert(player);
+                } else {
+                    place.me.own.marked.remove(player);
+                }
                 place.me.own.hears = Hearers::Marked;
             }
             Action::ReadMessage(id) => {

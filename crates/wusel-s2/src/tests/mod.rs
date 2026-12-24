@@ -12,6 +12,7 @@ mod addons;
 mod borders;
 mod campaign;
 mod colony;
+mod crowd;
 mod guests;
 mod paths;
 mod quality;
@@ -25,7 +26,7 @@ mod trades;
 mod troops;
 mod war;
 
-use crate::State;
+use crate::{Players, State};
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
 use crate::data::{BuildingType, Nation, Quality};

@@ -185,7 +185,7 @@ fn tasks_of_the_training_games() {
     let made = |state: &mut State, goods: &[Good], n: u32| {
         goods.iter().for_each(|&g| state.players[0].statistics.made_of[g] = n);
         steps(state, 40);
-        state.winners
+        state.winners.len()
     };
     let cases: [(Task, &[Good], u32); 4] = [
         (Task::BoardsAndStones, &[Good::Boards, Good::Stones], 5),

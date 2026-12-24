@@ -679,8 +679,9 @@ impl Game {
 
     /// Settlers a player can have.
     pub(crate) fn settler_limit(&self) -> usize {
-        // for more than four players the sum of four
-        let limit = self.numbers().settler_limit as usize * 4 / self.players.len().max(4);
+        // For more than four players the sum of four; for more than the eight of the original
+        // everybody has as many as with eight.
+        let limit = self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8);
         limit << self.tweaks.settler_limit.min(2)
     }
 
@@ -696,7 +697,7 @@ impl Game {
                 // (`counter`: the rest of a wait that is longer than one step of the schedule)
                 let mut wait = b.counter;
                 if wait == 0 {
-                    wait = self.numbers().residence_ticks as u16;
+                    wait = self.numbers().residence_ticks as u32;
                     if self.settler_total(owner) < self.settler_limit() {
                         let door = at.offset(info.door.0, info.door.1);
                         if let Some(p) = self.free_cell_near(door) {

@@ -481,12 +481,12 @@ impl Game for Answers<'_> {
         let over = self.state.decided;
         // This player's own team first.
         let mut order: Vec<usize> = (0..contest.teams.len()).collect();
-        order.sort_by_key(|&t| contest.teams[t].players & 1 << self.player == 0);
+        order.sort_by_key(|&t| !contest.teams[t].players.contains(self.player));
         let team = |(n, t): (usize, usize)| {
             let known = over || self.watches || n == 0;
-            let players = contest.teams[t].players;
+            let players = &contest.teams[t].players;
             ui::Collected {
-                colors: (0..self.who.len()).filter(|i| players & 1 << i != 0).map(|i| self.who[i].color).collect(),
+                colors: (0..self.who.len()).filter(|&i| players.contains(i)).map(|i| self.who[i].color).collect(),
                 amounts: known.then(|| amounts[t].clone()),
                 leads: leads[t].iter().map(|&l| l && (over || self.watches)).collect(),
             }

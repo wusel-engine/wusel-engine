@@ -8,7 +8,7 @@
 //! Return to the Roots: seven kinds are drawn at the start, and when the time is up the team
 //! with most of the largest stores wins.
 
-use crate::State;
+use crate::{Players, State};
 use crate::data::{Good, Job, SOLDIERS, Tool};
 use crate::settings::{Exploration, Objective};
 use crate::visibility::Fog;
@@ -26,8 +26,7 @@ pub struct Contest {
 /// Allies at the start stay together, whatever treaties come later.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
-    /// A bit for each.
-    pub players: u32,
+    pub players: Players,
     /// Of each good, when the match ended; empty before.
     pub result: Vec<u32>,
 }
@@ -84,7 +83,7 @@ impl State {
 
         let mut teams: Vec<Team> = Vec::new();
         for player in 0..self.players.len() as u8 {
-            let known = teams.iter().any(|t| t.players & 1 << player != 0);
+            let known = teams.iter().any(|t| t.players.contains(player));
             if known || !self.player(player).is_used() || self.is_guest(player) {
                 continue;
             }
@@ -92,7 +91,7 @@ impl State {
                 other == player
                     || self.player(other).is_used() && !self.is_guest(other) && self.is_ally(player, other)
             };
-            let players = (player..self.players.len() as u8).filter(together).fold(0, |all, p| all | 1 << p);
+            let players = (player..self.players.len() as u8).filter(together).collect();
             teams.push(Team { players, result: Vec::new() });
         }
         let end = (minutes > 0).then(|| u32::from(minutes) * MINUTE);
@@ -115,7 +114,7 @@ impl State {
     pub fn contest_amounts(&self) -> Vec<Vec<u32>> {
         let Some(contest) = &self.contest else { return Vec::new() };
         let sum = |team: &Team, good: Good| {
-            let players = (0..self.players.len() as u8).filter(|p| team.players & 1 << p != 0);
+            let players = (0..self.players.len() as u8).filter(|&p| team.players.contains(p));
             players.map(|p| self.collected(p, good)).sum()
         };
         let of = |team: &Team| match team.result.is_empty() {
@@ -135,11 +134,13 @@ impl State {
         let amounts = self.contest_amounts();
         let wins = leads(&amounts).into_iter().map(|l| l.into_iter().filter(|&l| l).count()).collect::<Vec<_>>();
         let most = wins.iter().copied().max().unwrap_or(0);
-        let mut winners = 0;
+        let mut winners = Players::new();
         if let Some(contest) = &mut self.contest {
             for ((team, result), wins) in contest.teams.iter_mut().zip(amounts).zip(wins) {
                 team.result = result;
-                winners |= if wins == most { team.players } else { 0 };
+                if wins == most {
+                    winners.add(&team.players);
+                }
             }
         }
         self.win(winners);

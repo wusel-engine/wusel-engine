@@ -181,7 +181,7 @@ fn vehicle_hall_builds_war_machine_and_cart() {
     let p = g.entities.get(wm).unwrap().pos;
     assert_eq!(g.world.map_obj[g.world.idx(p)], wm);
     for d in 0..6u8 {
-        assert_eq!(g.world.map_obj[g.world.idx(p.step(d))], d as u16 + 1);
+        assert_eq!(g.world.map_obj[g.world.idx(p.step(d))], d as u32 + 1);
     }
     let hp = g.entities.get(wm).unwrap().health;
     assert_eq!(hp, 125, "Roman war machine: 250 (file) / 2");

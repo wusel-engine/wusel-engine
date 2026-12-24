@@ -325,7 +325,7 @@ fn goods_of_a_contest() {
         let state = contest(30, options, seed);
         let contest = state.contest.as_ref().unwrap();
         assert_eq!((contest.goods.len(), contest.end), (7, Some(30 * 60 * 20)));
-        assert_eq!(contest.teams.iter().map(|t| t.players).collect::<Vec<_>>(), [0b101, 0b010]);
+        assert_eq!(contest.teams.iter().map(|t| t.players.iter().collect()).collect::<Vec<Vec<_>>>(), [vec![0, 2], vec![1]]);
         let mut different = contest.goods.clone();
         different.sort_by_key(|&g| g as usize);
         different.dedup();
@@ -376,8 +376,8 @@ fn the_end_of_a_contest() {
     assert!(!state.decided);
     state.step();
     assert!(state.decided);
-    assert_eq!(state.winners, 0b010);
-    assert!(state.take_notes().contains(&Note::Won { players: 0b010 }));
+    assert_eq!(state.winners, Players::one(1u8));
+    assert!(state.take_notes().contains(&Note::Won { players: Players::one(1u8) }));
     assert!(state.world.size().points().all(|p| state.sees(p, 0)));
     // What they have later no longer counts.
     let result = state.contest_amounts();
@@ -386,7 +386,7 @@ fn the_end_of_a_contest() {
     for _ in 0..100 {
         state.step();
     }
-    assert_eq!(state.winners, 0b010);
+    assert_eq!(state.winners, Players::one(1u8));
 
     let mut endless = contest(0, Options::default(), 3);
     for _ in 0..end + 100 {

@@ -938,7 +938,7 @@ impl Table {
                 // A page of the diary tells it.
                 Note::Won { .. } if state.mission.is_some() => {}
                 Note::Won { players } => {
-                    let won = (0..names.len()).filter(|p| players >> p & 1 != 0).map(name);
+                    let won = (0..names.len()).filter(|&p| players.contains(p)).map(name);
                     let text = format!("{} {}", Word::Won.get(language), won.collect::<Vec<_>>().join(", "));
                     self.places.iter_mut().for_each(|p| p.say(clock, text.clone()));
                 }

@@ -6,7 +6,7 @@
 use super::tables;
 use super::{Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
-use wusel_game::entity::{Activity, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
 use std::collections::HashMap;
@@ -44,10 +44,10 @@ pub(super) struct Stats {
 /// What the open context panel is about (kept for the click handlers).
 #[derive(Default, Clone)]
 pub(super) struct CtxInfo {
-    pub id: u16,
+    pub id: Id,
     pub container: usize,
     pub working: bool,
-    pub next: Option<u16>,
+    pub next: Option<Id>,
     pub sidebar: Option<usize>,
     pub accept: u64,
 }
@@ -75,17 +75,17 @@ pub(super) struct Snap {
     pub pending: Vec<(Pend, i32, u32)>,
     pub tick: u32,
     /// Selected units: positions, and the wounded ones.
-    pub units_pos: Vec<(u16, wusel_game::grid::Pos)>,
-    pub wounded: Vec<u16>,
+    pub units_pos: Vec<(Id, wusel_game::grid::Pos)>,
+    pub wounded: Vec<Id>,
     /// Tower menu: (control, kind 0 sword / 1 bow, index), wishes.
     pub tower_slots: Vec<(u16, u8, u8)>,
     pub tower_wish: [u8; 2],
     /// Selected wheeled vehicles (crush button).
-    pub wheelers: Vec<u16>,
+    pub wheelers: Vec<Id>,
     /// The selection is a manakopter.
     pub kopter: bool,
     /// Workshop: vehicle under construction, order counts.
-    pub workshop_current: Option<u16>,
+    pub workshop_current: Option<Id>,
     pub workshop_orders: [u8; wusel_game::vehicle::vt::COUNT],
     /// Vehicle bar rows (radio id, vehicle type); trade bar goods (radio id, good).
     pub bar_rows: Vec<(u16, u8)>,
@@ -636,7 +636,7 @@ impl Ui {
         };
         let info = g.building_info(e.tribe, b.btype);
         // next building of the same type
-        let mut same: Vec<u16> = g
+        let mut same: Vec<Id> = g
             .entities
             .iter()
             .filter(|x| x.alive && x.owner == self.player)

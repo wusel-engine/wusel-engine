@@ -579,14 +579,10 @@ impl Setup {
     /// Host: more places than the map has, or fewer again. Only where people
     /// choose where to begin; before that is over again, the host has to set the
     /// number of the map ([`Spots::own`](crate::starts::Spots::own)). At most
-    /// what the rules of the game can do.
+    /// [`MOST_PLAYERS`](crate::MOST_PLAYERS): what the land and the machine can bear is for the
+    /// host to say.
     pub fn set_places(&mut self, count: usize) {
-        let most = match self.map.game {
-            GameId::S1 | GameId::S2 | GameId::Wl => wusel_s2::loader::MAX_PLAYERS,
-            GameId::S3 => wusel_s3::player::MAX_PLAYERS,
-            GameId::S4 => wusel_game::MAX_PLAYERS,
-        };
-        let count = count.clamp(1, most);
+        let count = count.clamp(1, crate::MOST_PLAYERS);
         self.places.truncate(count);
         while self.places.len() < count {
             let used = |c: u8| self.places.iter().any(|p| p.color == c);

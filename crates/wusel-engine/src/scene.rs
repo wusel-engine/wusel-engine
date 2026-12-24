@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use wusel_formats::install;
 use wusel_formats::map::{Landscape, Tile};
 use wusel_game::dark::set::look;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
@@ -20,7 +20,7 @@ use wusel_match::{GameId, Match};
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
-    building: wusel_game::entity::Id,
+    building: Id,
     /// Index in the draw list (before the building's later overlays).
     index: usize,
     order: (u32, u32),
@@ -252,9 +252,9 @@ fn pile_patch(g: &Game, pos: Pos, p: &wusel_game::entity::Pile) -> Option<(i32, 
 /// is at a virtual position relative to the building.
 fn worker_patch(
     g: &Game,
-    id: wusel_game::entity::Id,
+    id: Id,
     s: &wusel_game::entity::Settler,
-) -> Option<wusel_game::entity::Id> {
+) -> Option<Id> {
     s.vpos?;
     let wusel_game::entity::Activity::Job(run) = &s.activity else {
         return None;
@@ -765,7 +765,7 @@ pub struct Scene {
     pub cursor: (f32, f32),
     /// Placement markers for the selected building: cell → level (1..8).
     markers: std::collections::HashMap<Pos, u8>,
-    marker_scan: (Option<u16>, u32, usize),
+    marker_scan: (Option<Id>, u32, usize),
     /// Way of the goods of the market place or port in the panel: (building,
     /// destination, tick block), cells.
     trade_route: ((u32, u32, u32), Vec<Pos>),
@@ -789,7 +789,7 @@ pub struct Scene {
     pub select_mode: bool,
     /// The player's carriers on their way to become specialists (they are
     /// selected when done, game_flow.rs).
-    pub converting: std::collections::BTreeSet<u16>,
+    pub converting: std::collections::BTreeSet<Id>,
     /// Script output, end of game, autosave (game_flow.rs).
     pub flow: crate::game_flow::Flow,
     /// A menu of the platform's over the game (`Overlay`).
@@ -1162,9 +1162,9 @@ impl Scene {
     }
 
     /// Building whose footprint covers `p` (nearest hotspot within 6 cells).
-    pub fn building_at(&self, p: Pos) -> Option<u16> {
+    pub fn building_at(&self, p: Pos) -> Option<Id> {
         let g = self.session.game();
-        let mut best: Option<(i32, u16)> = None;
+        let mut best: Option<(i32, Id)> = None;
         for e in g.entities.iter() {
             let Kind::Building(b) = &e.kind else { continue };
             let d = e.pos.dist(p);
@@ -1186,7 +1186,7 @@ impl Scene {
     }
 
     /// Open the context panel for building `id`.
-    pub fn select(&mut self, id: u16) {
+    pub fn select(&mut self, id: Id) {
         if self.session.game().entities.building(id).is_some() {
             self.clear_selection();
             self.ui.show_building(id);
@@ -1586,7 +1586,7 @@ impl Scene {
             crate::ui::Context::Building { id } => Some(id),
             _ => None,
         };
-        let mut workers: Vec<(wusel_game::entity::Id, Draw)> = Vec::new();
+        let mut workers: Vec<(Id, Draw)> = Vec::new();
         let mut worker_slots: Vec<WorkerSlot> = Vec::new();
         // only what can reach into the view: a late game has thousands of
         // settlers off screen (on a phone that was ~5 ms a frame)
@@ -2373,7 +2373,7 @@ impl Scene {
     }
 
     /// Screen position of an entity's body (window pixels).
-    fn unit_screen(&self, id: u16, w: u32, h: u32) -> Option<[f32; 2]> {
+    fn unit_screen(&self, id: Id, w: u32, h: u32) -> Option<[f32; 2]> {
         let g = self.session.game();
         let e = g.entities.get(id)?;
         let world = &g.world;
@@ -2396,10 +2396,10 @@ impl Scene {
     }
 
     /// Own selectable units, specialists and vehicles with their kind.
-    fn own_units(&self) -> Vec<(u16, crate::mil_view::SelKind)> {
+    fn own_units(&self) -> Vec<(Id, crate::mil_view::SelKind)> {
         let g = self.session.game();
         let p = self.player;
-        let mut v: Vec<(u16, crate::mil_view::SelKind)> = g
+        let mut v: Vec<(Id, crate::mil_view::SelKind)> = g
             .mil
             .units
             .keys()
@@ -2427,7 +2427,7 @@ impl Scene {
     pub fn select_group(&mut self, n: u8) {
         let player = self.player;
         let g = self.session.game();
-        let ids: Vec<u16> = g
+        let ids: Vec<Id> = g
             .mil
             .players
             .get(player.saturating_sub(1) as usize)
@@ -2456,8 +2456,8 @@ impl Scene {
         let player = self.player;
         let g = self.session.game();
         // the local player's settlers of a type with a warrior type, newest first
-        let list = |t: u16| -> Vec<u16> {
-            let mut v: Vec<(u32, u16)> = g
+        let list = |t: u16| -> Vec<Id> {
+            let mut v: Vec<(u32, Id)> = g
                 .entities
                 .iter()
                 .filter(|e| e.alive && e.owner == player)
@@ -2475,7 +2475,7 @@ impl Scene {
                 _ => vec![t],
             }
         };
-        let mut found: Vec<u16> = Vec::new();
+        let mut found: Vec<Id> = Vec::new();
         let limit = g.max_group();
         let mut centre = false;
         match (t, mode) {
@@ -2571,7 +2571,7 @@ impl Scene {
     }
 
     /// Selected shamans (Dark Tribe casts).
-    pub fn selected_shamans(&self) -> Vec<u16> {
+    pub fn selected_shamans(&self) -> Vec<Id> {
         let g = self.session.game();
         self.mil
             .selected
@@ -2586,7 +2586,7 @@ impl Scene {
     }
 
     /// A selected priest (for spells).
-    pub fn selected_priest(&self) -> Option<u16> {
+    pub fn selected_priest(&self) -> Option<Id> {
         let g = self.session.game();
         self.mil.selected.iter().copied().find(|&id| {
             g.entities
@@ -2602,7 +2602,7 @@ impl Scene {
         use crate::mil_view::SelKind;
         let (x0, x1) = (r[0].min(r[2]), r[0].max(r[2]));
         let (y0, y1) = (r[1].min(r[3]), r[1].max(r[3]));
-        let inside: Vec<(u16, SelKind)> = self
+        let inside: Vec<(Id, SelKind)> = self
             .own_units()
             .into_iter()
             .filter(|&(id, _)| {
@@ -2690,7 +2690,7 @@ impl Scene {
         at: Pos,
         r: usize,
         f: impl Fn(&wusel_game::entity::Entity) -> bool,
-    ) -> Option<u16> {
+    ) -> Option<Id> {
         let g = self.session.game();
         let w = &g.world;
         wusel_game::grid::Spiral::get()
@@ -2718,7 +2718,7 @@ impl Scene {
             .iter()
             .find_map(|&id| crate::mil_view::sel_kind(g, player, id))
             .unwrap_or(SelKind::Units);
-        let is_vehicle = |id: u16| g.entities.vehicle(id);
+        let is_vehicle = |id: Id| g.entities.vehicle(id);
         let any_ship = ids
             .iter()
             .any(|&id| is_vehicle(id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype)));
@@ -2760,7 +2760,7 @@ impl Scene {
                         && fog(e.pos) < 3
                         && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
                 });
-                let (armed, other): (Vec<u16>, Vec<u16>) = ids.iter().partition(|&&id| {
+                let (armed, other): (Vec<Id>, Vec<Id>) = ids.iter().partition(|&&id| {
                     is_vehicle(id).is_some_and(|v| wusel_game::vehicle::is_armed(v.vtype))
                 });
                 if enemy.is_some() && !armed.is_empty() {
@@ -2782,7 +2782,7 @@ impl Scene {
             }
             SelKind::Specialists => {
                 // dark gardeners take Dark Tribe work orders
-                let (dark, ids): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(|&id| {
+                let (dark, ids): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(|&id| {
                     g.entities
                         .settler(id)
                         .is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER)
@@ -2826,7 +2826,7 @@ impl Scene {
     pub fn stop_vehicles(&mut self) {
         let player = self.player;
         let g = self.session.game();
-        let ids: Vec<u16> = self
+        let ids: Vec<Id> = self
             .mil
             .selected
             .iter()

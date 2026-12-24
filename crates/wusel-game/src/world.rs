@@ -1,5 +1,6 @@
 //! Per-cell world state.
 
+use crate::entity::Id;
 use crate::grid::Pos;
 use wusel_formats::map::MapFile;
 
@@ -80,13 +81,13 @@ pub struct World {
     pub shade: Vec<u8>,
     pub flags: Vec<u8>,
     /// Moving entity standing on the cell (or building at its hotspot).
-    pub map_obj: Vec<u16>,
+    pub map_obj: Vec<Id>,
     /// Decoration object type on the cell (0 = none).
     pub deco: Vec<u16>,
     /// Stage of the cell's object (trees: 0..2 growing, 3 grown, 4+ felled).
     pub deco_stage: Vec<u8>,
     /// Pile entity on the cell (0 = none).
-    pub pile: Vec<u16>,
+    pub pile: Vec<Id>,
     /// High nibble kind, low nibble amount.
     pub resource: Vec<u8>,
     /// Bits 0–2 move-cost class, bits 3–7 walk count.

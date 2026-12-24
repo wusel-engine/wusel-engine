@@ -38,6 +38,8 @@ use wusel_formats_wl::model::Data as WlData;
 use wusel_wl::diary::Diary;
 use wusel_wl::{Note as WlNote, Order as WlOrder, State as Wl};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
+/// As many players as a match can have, see there.
+pub use wusel_players::MOST as MOST_PLAYERS;
 pub use wusel_stats::Changes;
 
 /// The games, by the number that files and network messages use for them.
@@ -813,7 +815,7 @@ impl Match {
         let at = usize::from(player).wrapping_sub(1);
         match &self.part {
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.won),
-            Part::S2(g) => at < 32 && g.winners & 1 << at != 0,
+            Part::S2(g) => g.winners.contains(at),
             Part::Wl(g) => {
                 // (a scenario goes on after it is won)
                 let solved = |s: &wusel_wl::script::Script| s.campaign && s.player == player && !s.solved.is_empty();

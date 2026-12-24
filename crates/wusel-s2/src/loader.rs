@@ -23,7 +23,8 @@ use thiserror::Error;
 use wusel_formats_s2::map::{Animal, Layer, Map, Object as MapObject, Resource as MapResource};
 use wusel_stats::Changes;
 
-pub const MAX_PLAYERS: usize = 8;
+/// As many as a byte can tell apart: there is no limit of the rules.
+pub const MAX_PLAYERS: usize = wusel_players::MOST;
 
 #[derive(Debug, Error)]
 pub enum LoadError {
@@ -60,7 +61,7 @@ impl State {
             objects: Default::default(),
             harbor_sites_from_sea: Vec::new(),
             decided: false,
-            winners: 0,
+            winners: Default::default(),
             mission: None,
             contest: None,
             numbers: Numbers::default(),

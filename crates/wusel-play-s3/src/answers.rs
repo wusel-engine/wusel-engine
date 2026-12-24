@@ -118,7 +118,7 @@ impl Default for ClientInfo {
 }
 
 /// What a person has set in the game's own settings.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Own {
     /// 0 to 9: 9 only shows the most important messages.
     pub messages: u8,
@@ -126,8 +126,8 @@ pub struct Own {
     pub scroll_speed: u8,
     pub edge_scroll: bool,
     pub hears: ui::Hearers,
-    /// Bits: whom the person writes to with "individual setup".
-    pub marked: u32,
+    /// Whom the person writes to with "individual setup".
+    pub marked: wusel_s3::Players,
 }
 
 /// One seat's view of the running match.
@@ -362,7 +362,7 @@ impl ui::Game for Answers<'_> {
                 team: p.team,
                 human: who.human,
                 gone: p.lost || who.gone,
-                hears: self.own.marked >> (i as u32 % 32) & 1 != 0,
+                hears: self.own.marked.contains(i),
                 ally: self.is_ally(i as u8),
                 offers: self.reader().is_some_and(|r| r.offers_alliance(i as u8, self.me_or_first())),
             }

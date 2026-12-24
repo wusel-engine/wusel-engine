@@ -306,7 +306,7 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
         game.players.iter().map(|p| p.tribe).collect::<Vec<_>>()
     );
     let mut first = None;
-    let mut spawned: Vec<u16> = Vec::new();
+    let mut spawned: Vec<wusel_game::entity::Id> = Vec::new();
     for item in list.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let mut parts = item.split(':');
         let head = parts.next().unwrap_or("");
@@ -2987,7 +2987,7 @@ fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w:
     }
     if let Some(spell) = sc.ui.shaman_cast.take() {
         // shaman cast chosen in the side bar
-        let shamans: Vec<u16> = sc.selected_shamans();
+        let shamans: Vec<wusel_game::entity::Id> = sc.selected_shamans();
         for shaman in shamans {
             sc.player_command(Command::DarkShamanCast { shaman, spell, at });
         }

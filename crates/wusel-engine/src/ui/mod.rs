@@ -22,6 +22,7 @@ use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::{Container, Control, GuiDat};
+use wusel_game::entity::Id;
 use wusel_game::game::Command;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -224,12 +225,12 @@ pub struct Ui {
     /// Whose pages are those of the Dark Tribe (`dark.rs`).
     dark: bool,
     pub text: TextRenderer,
-    pub selected_building: Option<u16>,
+    pub selected_building: Option<Id>,
     pub context: Context,
     /// Set-working-area mode: the next map click moves this building's area.
-    pub work_area: Option<u16>,
+    pub work_area: Option<Id>,
     /// Selected own units (kept in sync with the scene's selection).
-    pub units: Vec<u16>,
+    pub units: Vec<Id>,
     /// Minimap filter mask: 1 buildings, 2 military, 4 civilians, 8
     /// territory fill; 7 at game start.
     pub minimap_mask: u8,
@@ -298,7 +299,7 @@ pub struct Ui {
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
     /// Trade building waiting for a map click on its destination.
-    pub trade_pick: Option<u16>,
+    pub trade_pick: Option<Id>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
     pub shaman_cast: Option<u8>,
     /// Vehicle panels: 0 = list (40), 1 = cargo (41/42).

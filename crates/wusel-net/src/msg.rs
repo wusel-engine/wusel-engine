@@ -280,7 +280,7 @@ mod part_tests {
 
     #[test]
     fn large_messages_travel_in_parts() {
-        let ids: Vec<u16> = (0..2500).collect();
+        let ids: Vec<u32> = (0..2500).collect();
         let m = Msg::Commands {
             cmds: vec![(1, Order::S4(wusel_game::game::Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 }))],
         };

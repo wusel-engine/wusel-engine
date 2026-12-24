@@ -18,6 +18,7 @@ use crate::player::Player;
 use crate::state::{LoadError, Options, State, World};
 use wusel_stats::Changes;
 
+mod crowd;
 mod goals;
 mod looks;
 mod magic;

@@ -1793,7 +1793,7 @@ fn tut_rwm(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 fn ai_set_player_var(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let p = a.i(0);
     let Some(name) = a.s(1) else { return none() };
-    if !(0..=8).contains(&p) {
+    if !(0..=g.players.len().max(8) as i32).contains(&p) {
         return none();
     }
     // missing values repeat the previous one; negative or non-numbers → ignored

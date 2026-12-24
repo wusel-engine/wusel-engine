@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Matches with as many players as somebody wants, for the test `crowd` and the
+//! example `crowd`.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Once};
+use wusel_map::doc::Game;
+use wusel_mapgen::Recipe;
+use wusel_match::setup::{MapData, Setup, Tribe};
+use wusel_match::starts::{Kind, Node};
+use wusel_match::{GameId, Match, Rulebook, ai, files};
+
+pub struct Crowd {
+    pub map: MapData,
+    pub setup: Setup,
+    pub book: Rulebook,
+}
+
+fn computers() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        wusel_ai_s2::register();
+        wusel_ai_s3::register();
+        wusel_ai_wl::register();
+    });
+}
+
+/// The largest map of Widelands there is (this engine cannot make any yet).
+fn largest(folder: &Path) -> Option<MapData> {
+    let (mut best, mut folders) = (None::<(u64, MapData)>, vec![folder.join("maps")]);
+    while let Some(f) = folders.pop() {
+        for p in std::fs::read_dir(&f).ok()?.flatten().map(|e| e.path()) {
+            if p.extension().is_some_and(|e| e == "wmf") {
+                let Ok(map) = MapData::open(GameId::Wl, &p) else { continue };
+                let MapData::Wl(m) = &map else { continue };
+                let size = u64::from(m.width) * u64::from(m.height);
+                if best.as_ref().is_none_or(|b| b.0 < size) {
+                    best = Some((size, map));
+                }
+            } else if p.is_dir() {
+                folders.push(p);
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Land with as much room as `size` says (nodes along a side), from the generator where it
+/// can make some.
+fn land(game: GameId, size: u16) -> Option<MapData> {
+    let of = match game {
+        GameId::S1 => {
+            // (4, 6 and 8 are 128, 256 and 512 wide)
+            let world = (4..8).find(|n| 32 << (n / 2) >= size).unwrap_or(8);
+            return MapData::open(game, &PathBuf::from(format!("8667715887436237-{world}.s1world"))).ok();
+        }
+        GameId::Wl => return largest(&files::folder(game)?),
+        GameId::S2 => Game::S2,
+        GameId::S3 => Game::S3,
+        GameId::S4 => Game::S4,
+    };
+    let mut recipe = Recipe::new(of, "quiet otter 7");
+    recipe.set("size", i32::from(size)).unwrap();
+    recipe.set("style", "continent").unwrap();
+    let map = wusel_mapgen::generate(&recipe).unwrap();
+    let bytes = wusel_map::formats::for_playing(&map.doc).unwrap();
+    let path = PathBuf::from(std::env::var_os("CARGO_TARGET_TMPDIR").unwrap_or_else(|| std::env::temp_dir().into()))
+        .join(format!("wusel-crowd-{}-{of:?}-{size}", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
+    let map = MapData::open(game, &path);
+    let _ = std::fs::remove_file(&path);
+    Some(map.unwrap())
+}
+
+/// `players` computer players of `game` on large land; `None` if the game is not installed.
+pub fn crowd(game: GameId, players: usize, size: u16) -> Option<Crowd> {
+    computers();
+    let folder = files::folder(game);
+    if game != GameId::S1 && folder.is_none() {
+        eprintln!("skipped: no {}", game.title());
+        return None;
+    }
+    let s4 = (game == GameId::S4).then(|| Arc::new(wusel_game::rules::Rules::load(folder.as_ref().unwrap(), true).unwrap()));
+    let map = land(game, size)?;
+    let mut setup = Setup::for_map(&map, "Crowd", "Host", files::installed()).unwrap();
+    setup.starts.kind = Kind::Free;
+    setup.set_places(players);
+    let count = game.tribes().len();
+    for (i, p) in setup.places.iter_mut().enumerate() {
+        p.tribe = Some(Tribe { game, number: game.tribes()[i % count] });
+        p.computer = p.tribe.and_then(ai::stand_in);
+        assert!(p.computer.is_some(), "nobody plays {:?}", p.tribe);
+    }
+    Some(Crowd { map, setup, book: Rulebook { s4, wl: None } })
+}
+
+impl Crowd {
+    pub fn begin(&self, seed: u64) -> Match {
+        self.setup.begin(&self.map, None, &self.book, seed).unwrap_or_else(|e| panic!("{e}"))
+    }
+}
+
+/// Where the first building of the player stands.
+#[allow(dead_code)]
+pub fn first_house(m: &Match, player: u8) -> Option<Node> {
+    if let Some(g) = m.s2() {
+        return g.players[usize::from(player) - 1].hq.map(|p| (p.x, p.y));
+    }
+    if let Some(g) = m.wl() {
+        let (id, _) = g.things().find(|(id, t)| t.owner == player && g.as_building(*id).is_some())?;
+        return g.as_building(id).map(|b| (b.at.x, b.at.y));
+    }
+    if let Some(g) = m.s3() {
+        let (x, y) = g.buildings.iter().find(|b| b.player == player - 1)?.pos.xy();
+        return Some((x as u16, y as u16));
+    }
+    let b = m.s4()?.entities.iter().find(|e| e.alive && e.owner == player && matches!(e.kind, wusel_game::entity::Kind::Building(_)))?;
+    Some((b.pos.x as u16, b.pos.y as u16))
+}

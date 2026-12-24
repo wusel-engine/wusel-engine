@@ -1604,7 +1604,7 @@ impl MilAi {
                     .then_some((id, e.pos, e.owner, s.stype))
             })
             .collect();
-        let foes: Vec<bool> = (0..=8u8).map(|o| g.enemies(player, o)).collect();
+        let foes: Vec<bool> = (0..=g.players.len() as u8).map(|o| g.enemies(player, o)).collect();
         let enemy = |o: u8| foes.get(o as usize).copied().unwrap_or(false);
         let enemies = units.iter().filter(|u| enemy(u.2)).count() as i64;
         let allies = units.iter().filter(|u| !enemy(u.2)).count() as i64;
@@ -1774,10 +1774,10 @@ fn territory_scores(g: &Game, player: u8, at: Pos) -> (i64, i64) {
                 1 => 4,
                 _ => 1,
             };
-            if s.owner[player as usize] > 0 {
+            if s.owned_by(player) > 0 {
                 o += w;
             }
-            if (1..s.owner.len()).any(|p| s.owner[p] > 0 && g.enemies(player, p as u8)) {
+            if s.owners().any(|p| g.enemies(player, p)) {
                 e += w;
             }
         }

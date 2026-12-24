@@ -97,7 +97,7 @@ impl Person {
             minis: &viewer.minis,
             client: &shared.client,
             mode: shared.mode,
-            own: self.own,
+            own: self.own.clone(),
             selection: &self.selection,
             home: self.home,
             area: self.eye.area(),
@@ -197,7 +197,7 @@ impl Place {
             scroll_speed: options.scroll_speed,
             edge_scroll: options.edge_scroll,
             hears: Hearers::All,
-            marked: 0,
+            marked: Default::default(),
         };
         Self {
             me: Person {

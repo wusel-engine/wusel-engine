@@ -70,4 +70,10 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
             g.sched.register(id, crate::eco::PILE_TICKS);
         }
     }
+    if from < 7 && !g.ai.res.sq.is_empty() {
+        // whose land the squares are was a table with a place for each of twenty players
+        let cursor = g.ai.res.cursor;
+        g.ai_resmap_full();
+        g.ai.res.cursor = cursor;
+    }
 }

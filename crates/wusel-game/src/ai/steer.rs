@@ -233,7 +233,7 @@ impl Game {
         let (w, h) = (self.ai.res.w, self.ai.res.h);
         for y in 0..h {
             for x in 0..w {
-                if self.ai.res.sq[(y * w + x) as usize].owner[usize::from(player)] > 0 {
+                if self.ai.res.sq[(y * w + x) as usize].owned_by(player) > 0 {
                     f(x, y);
                 }
             }

@@ -14,7 +14,7 @@
 //! — scripts and the default victory check are the only writers — and the
 //! `outbox` of messages/effects for the client.
 
-use crate::entity::Kind;
+use crate::entity::{Id, Kind};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::house;
@@ -800,7 +800,7 @@ impl Game {
 
     /// `AddBuilding(Ex)`: first suitable site in spiral entries
     /// 0..Last(ring)−1; finished building; military buildings claim land.
-    pub fn script_add_building(&mut self, x: i32, y: i32, p: u8, btype: u16, ring: usize) -> u16 {
+    pub fn script_add_building(&mut self, x: i32, y: i32, p: u8, btype: u16, ring: usize) -> Id {
         let tribe = self.tribe_of(p);
         let military = self.is_military_type(tribe, btype);
         let sp = Spiral::get();

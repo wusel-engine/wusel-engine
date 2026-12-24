@@ -1,11 +1,15 @@
-//! Entities: one id space (1..65535, ids 1..6 reserved), lowest free
-//! id first, ids reusable 31 ticks after death.
+//! Entities: one id space (from 1, ids 1..6 reserved), lowest free id first,
+//! ids reusable 31 ticks after death. The original has 65535 of them, which
+//! is enough for eight players; here the list grows when it is full.
 
 use crate::grid::Pos;
 use crate::walk::Walker;
 use serde::{Deserialize, Serialize};
 
-pub type Id = u16;
+pub type Id = u32;
+
+/// Places that every match has from the beginning.
+const USUAL: usize = 65536;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Entity {
@@ -252,8 +256,8 @@ pub struct Building {
     pub warned: bool,
     /// Residence: carriers still to release.
     pub to_release: u16,
-    /// Ranch herd, charcoal counter etc.
-    pub counter: u16,
+    /// Ranch herd, charcoal counter, the patient of a healer's hut etc.
+    pub counter: u32,
     /// Storage area: accepted goods, bit per good id.
     pub accept: u64,
     /// Smiths: product of the running job, and the last selected product.
@@ -324,7 +328,7 @@ pub struct Entities {
 impl Default for Entities {
     fn default() -> Self {
         Self {
-            slots: vec![None; 65536],
+            slots: vec![None; USUAL],
             lowest_free: 7,
             next_uid: 1,
             high: 7,
@@ -334,7 +338,11 @@ impl Default for Entities {
 
 impl Entities {
     pub fn create(&mut self, owner: u8, tribe: u8, pos: Pos, kind: Kind) -> Option<Id> {
-        let id = (self.lowest_free..65536).find(|&i| self.slots[i].is_none())?;
+        let free = (self.lowest_free..self.slots.len()).find(|&i| self.slots[i].is_none());
+        let id = free.unwrap_or(self.slots.len());
+        if id == self.slots.len() {
+            self.slots.resize_with(id + USUAL / 4, || None);
+        }
         self.lowest_free = id + 1;
         self.high = self.high.max(id + 1);
         let uid = self.next_uid;

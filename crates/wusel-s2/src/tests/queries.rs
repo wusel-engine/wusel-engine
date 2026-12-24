@@ -59,7 +59,7 @@ fn notes_of_roads_and_buildings() {
 
     let finished = Note::BuildingFinished { player: 0, at, building: BuildingType::Woodcutter };
     let destroyed = Note::BuildingDestroyed { player: 0, at, building: BuildingType::Woodcutter };
-    assert_eq!((finished.player(), Note::Won { players: 1 }.player()), (Some(0), None));
+    assert_eq!((finished.player(), Note::Won { players: Players::one(0u8) }.player()), (Some(0), None));
     while state.building_at(at).is_none() {
         assert!(!state.take_notes().contains(&finished));
         run(&mut state, 1);

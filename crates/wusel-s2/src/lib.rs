@@ -198,6 +198,7 @@ use crate::statistics::STATISTICS_INTERVAL;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+pub use wusel_players::Players;
 
 /// A whole match.
 #[derive(Clone, Serialize, Deserialize)]
@@ -212,8 +213,8 @@ pub struct State {
     pub(crate) harbor_sites_from_sea: Vec<ObjId>,
     /// The objective is reached.
     pub decided: bool,
-    /// A bit for each player who has reached it.
-    pub winners: u32,
+    /// Who has reached it.
+    pub winners: Players,
     /// Only in a campaign.
     pub mission: Option<campaign::Progress>,
     /// Only with [`Objective::Economy`](settings::Objective::Economy).

@@ -8,7 +8,7 @@ use crate::geo::{Circle, Pos};
 use crate::read::Reader;
 use crate::rows::Rows;
 use crate::state::World;
-use crate::timer::Task;
+use crate::timer::{SLICE, Task};
 use serde::{Deserialize, Serialize};
 
 /// Every player's view is brought up to date once in this time.
@@ -135,16 +135,21 @@ impl<'a> Reader<'a> {
 impl World<'_> {
     pub(crate) fn fog_turn(&mut self) {
         let count = self.s.players.len().max(1) as u32;
-        let (player, now) = (self.s.fog.next, self.s.now);
+        let now = self.s.now;
         self.s.fog.eyes.retain(|e| e.until > now);
-        self.s.fog.next = (player + 1) % count as u8;
-        self.look_around(player);
-        if let (Some(e), Some(v)) =
-            (self.s.fog.explored.get_mut(player as usize), self.s.fog.visible.get(player as usize))
-        {
-            e.add(v);
+        // Everybody has a turn once in a period: with more players than slices several at a time.
+        let at_once = count.div_ceil(PERIOD / SLICE);
+        for _ in 0..at_once {
+            let player = self.s.fog.next;
+            self.s.fog.next = ((u32::from(player) + 1) % count) as u8;
+            self.look_around(player);
+            if let (Some(e), Some(v)) =
+                (self.s.fog.explored.get_mut(player as usize), self.s.fog.visible.get(player as usize))
+            {
+                e.add(v);
+            }
         }
-        self.s.timer.add(Task::Fog, PERIOD / count);
+        self.s.timer.add(Task::Fog, PERIOD * at_once / count);
     }
 
     /// Finds out anew what a player and the allies see.
@@ -153,14 +158,16 @@ impl World<'_> {
             return;
         }
         let mut circles: Vec<Circle> = Vec::new();
+        let friends: Vec<bool> = (0..self.s.players.len() as u8).map(|p| self.same_team(p, player)).collect();
+        let is_friend = |p: u8| friends.get(p as usize).is_some_and(|&f| f);
         for id in self.s.buildings.ids::<BuildingId>() {
-            let Some(b) = self.s.buildings.get(id).filter(|b| self.same_team(b.player, player)) else { continue };
+            let Some(b) = self.s.buildings.get(id).filter(|b| is_friend(b.player)) else { continue };
             circles.push(Circle::new(b.pos, b.view_distance(&self.s.numbers)));
         }
         let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
-        let movables = on_map.filter(|m| self.same_team(m.player, player));
+        let movables = on_map.filter(|m| is_friend(m.player));
         circles.extend(movables.map(|m| Circle::new(m.pos, self.s.numbers.person(m.kind).sight)));
-        let eyes = || self.s.fog.eyes.iter().filter(|e| self.same_team(e.player, player));
+        let eyes = || self.s.fog.eyes.iter().filter(|e| is_friend(e.player));
         circles.extend(eyes().filter_map(|e| e.circle));
         let sees_all = eyes().any(|e| e.circle.is_none());
         circles.retain(|c| c.radius > 0);
