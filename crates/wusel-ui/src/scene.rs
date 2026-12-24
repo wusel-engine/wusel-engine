@@ -21,6 +21,7 @@
 //!     keep = 200 100 1500 900      # x y w h: never cut off
 //!     anchor = 0.5 1               # what may be cut off goes at the top
 //!     least = 1200 800             # units of the window this needs
+//!     # most = 0 830               # it is only for windows smaller than this (0: any)
 //!     fade = 0.15 0.3              # seconds until a thing is lit, and until it is not
 //!
 //!     [place play]                 # an entry of the page, by the name of its id
@@ -92,6 +93,8 @@ pub struct Layout {
     pub anchor: (f32, f32),
     /// Units the window must have at least.
     pub least: (f32, f32),
+    /// It is only for windows with fewer units than these; 0: for all.
+    pub most: (f32, f32),
     pub fade: (f32, f32),
     pub places: Vec<Place>,
     pub boxes: Vec<(String, Rect)>,
@@ -287,7 +290,9 @@ impl Layout {
         let (s, c) = (room.screen, self.cover(room.screen));
         let kept = s.holds(&c.rect(self.keep), 1.5);
         let large = room.w + 1.0 >= self.least.0 && room.h + 1.0 >= self.least.1;
-        (kept && large).then(|| s.area() / (self.size.0 * self.size.1 * c.k * c.k).max(1.0))
+        let small = |all: f32, most: f32| most <= 0.0 || all < most;
+        let small = small(room.w, self.most.0) && small(room.h, self.most.1);
+        (kept && large && small).then(|| s.area() / (self.size.0 * self.size.1 * c.k * c.k).max(1.0))
     }
 
     pub fn place(&self, name: Id) -> Option<&Place> {
@@ -592,6 +597,7 @@ impl Scene {
             ("layout", "keep") => l.keep = rect(value).ok_or_else(bad)?,
             ("layout", "anchor") => l.anchor = pair(value).ok_or_else(bad)?,
             ("layout", "least") => l.least = pair(value).ok_or_else(bad)?,
+            ("layout", "most") => l.most = pair(value).ok_or_else(bad)?,
             ("layout", "fade") => l.fade = pair(value).ok_or_else(bad)?,
             ("box", "at") => {
                 let r = rect(value).ok_or_else(bad)?;
@@ -837,6 +843,17 @@ mod tests {
         assert_eq!(s.layouts[0].keep, Rect::new(0.0, 0.0, 1920.0, 1080.0));
         // without a part the picture may be larger or smaller in its file
         assert_eq!(s.layouts[1].part_of(r, file), Rect::new(0.0, 0.0, 0.5, 0.5));
+    }
+
+    #[test]
+    fn a_layout_for_low_windows_only() {
+        let s = Scene::read("x", "[layout a]\npicture = p\nsize = 2400 1080\nkeep = 0 0 1 1\nleast = 0 830\n[layout b]\npicture = p\npart = 0 0 1960 1080\nkeep = 0 1079 1 1\nanchor = 0 1\nmost = 0 830").unwrap();
+        assert_eq!(s.check(), [""; 0]);
+        let seen = |w, h| s.choose(&room(w, h)).map(|n| s.layouts[n].name.as_str());
+        assert_eq!([seen(2400.0, 1080.0), seen(1920.0, 1080.0), seen(1800.0, 810.0), seen(1000.0, 829.9)], [Some("a"), Some("a"), Some("b"), Some("b")]);
+        // up to its edge, and what is too much goes at the top
+        let c = s.layouts[1].cover(room(1800.0, 810.0).screen);
+        assert!((c.point((1960.0, 1080.0)).0 - 1800.0).abs() < 0.1 && (c.point((0.0, 1080.0)).1 - 810.0).abs() < 0.1, "{c:?}");
     }
 
     #[test]

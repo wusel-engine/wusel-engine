@@ -46,8 +46,10 @@ const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 1 };
 /// some houses are ever seen, while all of the land and everybody's pictures are in memory.
 const SMALLEST: usize = 4;
 const AT_LEAST: usize = 6;
-/// How fast the view glides, in points of the land's picture per second.
+/// How fast the view glides, in points of the land's picture per second, and in a frame, where
+/// there is less to be seen.
 const GLIDE: f32 = 14.0;
+const GLIDE_FRAMED: f32 = 8.0;
 /// So many seconds after somebody has gone to where it is not to be seen it is
 /// given up: a match and the pictures of its game are two or three hundred MB.
 const REST: f32 = 30.0;
@@ -56,6 +58,33 @@ const KEPT: usize = 9;
 const TRIES: u32 = 3;
 /// Whose tribe the scene is made for.
 const PLAYER: u8 = 1;
+
+/// Where the match is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct View {
+    pub size: (u32, u32),
+    /// In a frame on the page, not behind all of it.
+    pub framed: bool,
+}
+
+impl View {
+    /// How large the picture is that is drawn of this game, and its zoom. The older games' pictures
+    /// are smaller.
+    fn drawn(self, game: GameId) -> ((u32, u32), f32) {
+        let (wide, high) = (self.size.0.max(1) as f32, self.size.1.max(1) as f32);
+        let four = game == GameId::S4;
+        if !self.framed {
+            // as much of the land on every screen
+            return (self.size, (high / if four { 900.0 } else { 700.0 }).clamp(0.75, 3.0));
+        }
+        // some houses, always as whole pixels of the game: the page makes the picture smaller, and
+        // more smoothly than the game's own pictures can be made so small. Never below its half.
+        let points = if four { 270.0 } else { 215.0_f32 }.min(2.0 * high);
+        let zoom = (high / points).ceil().max(1.0);
+        let part = points * zoom / high;
+        (((wide * part).round() as u32, (high * part).round() as u32), zoom)
+    }
+}
 
 struct Ready {
     what: Made,
@@ -96,11 +125,15 @@ impl Other {
         }
     }
 
-    fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32), center: [f32; 2]) {
+    fn render(&mut self, gpu: &Gpu, target: &TextureView, view: View, center: [f32; 2]) {
         let part = self.acc / self.game.tick_ms() as f32;
-        let zoom = zoom(self.game.games().first().copied().unwrap_or_default(), size);
+        let (size, zoom) = view.drawn(self.shown());
         self.land.look(&self.game, &[(center, zoom)], std::mem::take(&mut self.dt), part, size);
         self.land.render(gpu, target, size, &self.game);
+    }
+
+    fn shown(&self) -> GameId {
+        self.game.games().first().copied().unwrap_or_default()
     }
 }
 
@@ -160,9 +193,8 @@ impl Shell {
         Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, dice: Dice(online::seed() | 1) }
     }
 
-    /// Time goes on. `maps`: what can be shown on a screen of `size`, once it
-    /// is known.
-    pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, size: (u32, u32)) {
+    /// Time goes on. `maps`: what can be shown, once it is known (`done`).
+    pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, view: View) {
         self.unseen = 0.0;
         if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
             self.coming = None;
@@ -196,7 +228,7 @@ impl Shell {
         }
         let left = self.show.as_ref().map_or(0, |s| s.places.len());
         if left <= AHEAD && self.next.is_none() && self.coming.is_none() && done && self.failed < TRIES {
-            self.prepare(maps, size);
+            self.prepare(maps, view);
         }
     }
 
@@ -214,7 +246,7 @@ impl Shell {
     }
 
     /// Another map, in the background.
-    fn prepare(&mut self, maps: &[MapEntry], size: (u32, u32)) {
+    fn prepare(&mut self, maps: &[MapEntry], view: View) {
         // every game in turn, as far as there is somebody who can play it
         let played: Vec<GameId> = ai::all().iter().flat_map(|a| a.about().tribes.iter().map(|t| t.game).collect::<Vec<_>>()).collect();
         let good = |m: &&MapEntry| {
@@ -246,7 +278,7 @@ impl Shell {
             let begun = Instant::now();
             let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| {
                 log::info!("behind the pages: {} after {:.1} s", path.display(), begun.elapsed().as_secs_f32());
-                load(&gpu, format, size, game, ground, &mut dice, &stop)
+                load(&gpu, format, view, game, ground, &mut dice, &stop)
             });
             log::info!("ready after {:.1} s", begun.elapsed().as_secs_f32());
             _ = send.send(ready.with_context(|| path.display().to_string()));
@@ -257,16 +289,26 @@ impl Shell {
         }
     }
 
+    /// How large the picture has to be that [`Self::render`] draws on. `None`: there is no match yet.
+    pub fn size(&self, view: View) -> Option<(u32, u32)> {
+        let game = match &self.show.as_ref()?.stage {
+            Stage::Four(_) => GameId::S4,
+            Stage::Other(o) => o.shown(),
+        };
+        Some(view.drawn(game).0)
+    }
+
     /// Draw it. False: there is nothing yet.
-    pub fn render(&mut self, target: &TextureView, size: (u32, u32)) -> bool {
+    pub fn render(&mut self, target: &TextureView, view: View) -> bool {
         let Some(s) = &mut self.show else { return false };
         let Some(center) = s.places.last().map(|p| p.after(s.seconds)) else { return false };
         match &mut s.stage {
             Stage::Four(scene) => {
-                (scene.camera.center, scene.camera.zoom) = (center, zoom(GameId::S4, size));
+                let (size, zoom) = view.drawn(GameId::S4);
+                (scene.camera.center, scene.camera.zoom) = (center, zoom);
                 scene.render(&self.gpu, target, size.0, size.1);
             }
-            Stage::Other(other) => other.render(&self.gpu, target, size, center),
+            Stage::Other(other) => other.render(&self.gpu, target, view, center),
         }
         true
     }
@@ -276,6 +318,11 @@ impl Shell {
         // (the old one tells its thread to end)
         *self = Self::new(self.gpu.clone(), self.format);
         self.only = Some(game);
+    }
+
+    /// There is a match to be drawn.
+    pub fn is_there(&self) -> bool {
+        self.show.is_some()
     }
 
     /// Something is to be seen, neither fading in nor out.
@@ -305,18 +352,12 @@ impl Show {
     }
 }
 
-/// As much of the land on every screen. The older games' pictures are smaller.
-fn zoom(game: GameId, size: (u32, u32)) -> f32 {
-    let height = if game == GameId::S4 { 900.0 } else { 700.0 };
-    (size.1 as f32 / height).clamp(0.75, 3.0)
-}
-
 impl Place {
     /// Over some building.
-    fn of(homes: &[[f32; 2]], dice: &mut Dice) -> Option<Self> {
+    fn of(homes: &[[f32; 2]], glide: f32, dice: &mut Dice) -> Option<Self> {
         let &at = homes.get(dice.roll(homes.len()))?;
         let turn = dice.roll(6) as f32 * std::f32::consts::TAU / 6.0 + 0.4;
-        let way = [turn.cos() * GLIDE, turn.sin() * GLIDE * 0.6];
+        let way = [turn.cos() * glide, turn.sin() * glide * 0.6];
         // the building is in the middle halfway
         let half = PLACE as f32 / 2.0;
         Some(Self { at: [at[0] - way[0] * half, at[1] - way[1] * half], way })
@@ -335,7 +376,8 @@ fn homes(game: &Game) -> Vec<[f32; 2]> {
 
 /// Everything that takes time: the ground, the interface, and the pictures of
 /// all that is to be seen at the places the view will go to.
-fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
+fn load(gpu: &Gpu, format: TextureFormat, on: View, game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
+    let (size, zoom) = on.drawn(game.games().first().copied().unwrap_or_default());
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("match behind"),
         size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -347,8 +389,9 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         view_formats: &[],
     });
     let view = target.create_view(&Default::default());
+    let glide = if on.framed { GLIDE_FRAMED } else { GLIDE };
     let mut choose = |homes: Vec<[f32; 2]>| -> Result<Vec<Place>> {
-        let places: Vec<Place> = (0..PLACES).filter_map(|_| Place::of(&homes, dice)).collect();
+        let places: Vec<Place> = (0..PLACES).filter_map(|_| Place::of(&homes, glide, dice)).collect();
         anyhow::ensure!(!places.is_empty(), "nothing to be seen");
         Ok(places)
     };
@@ -366,15 +409,15 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         let places = choose(land.sights(&game))?;
         let mut other = Other { game, crew: Crew::default(), land, acc: 0.0, dt: 0.0 };
         tour(&places, &mut |center| {
-            other.render(gpu, &view, size, center);
+            other.render(gpu, &view, on, center);
             other.go_on(0.4);
         })?;
         return Ok(Ready { what: Made::Other(Box::new(other)), places });
     };
     let places = choose(homes(s4))?;
     let mut parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
-    parts.seen_at(zoom(GameId::S4, size));
-    let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, size));
+    parts.seen_at(zoom);
+    let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom);
     scene.watch_only();
     tour(&places, &mut |center| {
         scene.camera.center = center;
@@ -474,5 +517,25 @@ fn keep(file: &Path, m: &Match) {
     };
     if let Err(e) = write() {
         log::info!("{}: {e}", file.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_match_in_a_frame_is_drawn_in_whole_pixels() {
+        for size in [(338, 201), (449, 267), (676, 402), (225, 134), (90, 60), (1, 1), (0, 0)] {
+            for game in [GameId::S2, GameId::S3, GameId::S4] {
+                let ((w, h), zoom) = View { size, framed: true }.drawn(game);
+                let part = h as f32 / size.1.max(1) as f32;
+                assert_eq!(zoom.fract(), 0.0, "{size:?}");
+                assert!((0.99..2.01).contains(&part), "{size:?}: drawn {w}x{h}");
+                assert!((w as f32 / part - size.0.max(1) as f32).abs() <= 1.0, "{size:?}: drawn {w}x{h}");
+            }
+        }
+        // behind the pages it is as large as the window
+        assert_eq!(View { size: (1920, 1080), framed: false }.drawn(GameId::S4), ((1920, 1080), 1.2));
     }
 }
