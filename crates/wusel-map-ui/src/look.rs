@@ -25,6 +25,11 @@ pub fn owner_color(owner: u8) -> [u8; 3] {
     }
 }
 
+/// Dark numbers can be read better on it than light ones.
+pub fn is_light([r, g, b]: [u8; 3]) -> bool {
+    u32::from(r) * 3 + u32::from(g) * 6 + u32::from(b) > 1300
+}
+
 /// By number of the terrain.
 pub fn terrain_colors(doc: &Document) -> Vec<[u8; 3]> {
     picture::colours(doc)
@@ -375,6 +380,34 @@ pub fn coin(color: [u8; 3]) -> Image {
         let d = (x - cx).hypot(y - cy);
         let rim = over([0; 4], [30, 26, 20], soft(cy - 2.0 - d));
         over(rim, color, soft(cy - 5.0 - d))
+    })
+}
+
+/// The flag of a player (from 0) with its number; pale if it does not stand anywhere yet.
+pub fn flag(player: usize, stands: bool) -> Image {
+    let (w, h) = (PICTURE.0 as f32, PICTURE.1 as f32);
+    let own = owner_color(player as u8 + 1);
+    let pale = |c: [u8; 3]| c.map(|v| ((u16::from(v) + 2 * 214) / 3) as u8);
+    let (color, dark) = if stands { (own, [30, 26, 20]) } else { (pale(own), [120, 114, 104]) };
+    let ink = if is_light(color) { [20, 16, 12] } else { [255; 3] };
+    let digits = crate::marks::squares(&(player + 1).to_string());
+    let columns = digits.iter().map(|d| d.0 + 1.0).fold(1.0, f32::max);
+    let side = 5.0f32.min((w - 22.0) / columns);
+    let wide = columns * side;
+    // the pole at the left, the cloth as wide as there is room for
+    let (pole, right, low) = (8.0, w - 4.0, h - 14.0);
+    let left = (pole + right - wide) / 2.0 + 1.0;
+    let within = |v: f32, a: f32, b: f32| soft((v - a).min(b - v));
+    image(|x, y| {
+        let cloth = |by: f32| within(x, pole - by, right + by).min(within(y, 4.0 - by, low + by));
+        let mut out = over([0; 4], dark, within(x, pole - 4.0, pole + 1.0).min(within(y, 2.0, h - 2.0)).max(cloth(2.0)));
+        out = over(out, color, cloth(0.0));
+        let top = (4.0 + low - 5.0 * side) / 2.0;
+        for (a, b) in &digits {
+            let on = within(x, left + a * side - 0.3, left + (a + 1.0) * side + 0.3).min(within(y, top + b * side - 0.3, top + (b + 1.0) * side + 0.3));
+            out = over(out, ink, on);
+        }
+        out
     })
 }
 

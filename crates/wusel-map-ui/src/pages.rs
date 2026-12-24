@@ -1204,6 +1204,16 @@ impl Desk {
         self.words.fill(key, &with.iter().map(|(name, n)| (*name, n.as_str())).collect::<Vec<_>>())
     }
 
+    /// For how many players a map of the sketch can be: the least and the most.
+    pub(crate) fn sketch_players(&self) -> (usize, usize) {
+        use wusel_mapgen::settings::{Kind, about};
+        let s = self.recipe.as_ref().and_then(|r| about(r.game()).into_iter().find(|s| s.id == "players"));
+        match s.map(|s| s.kind) {
+            Some(Kind::Amount { min, max, .. }) => (min.max(1) as usize, max.max(1) as usize),
+            _ => (1, 1),
+        }
+    }
+
     /// The sheet with its pens: over it the same bars as over the land.
     fn paper_page(&mut self) -> Page {
         let small = self.small();
@@ -1211,10 +1221,18 @@ impl Desk {
         let (pen, paint, wide, player, players) = (paper.pen, paper.paint, paper.wide, paper.player, paper.players);
         let (mirror, close) = (paper.mirror, paper.sketch.close);
         let (undo, redo, blank) = (paper.can_undo(), paper.can_redo(), paper.sketch.is_blank());
-        // what cannot work comes first
+        let stands: Vec<bool> = (0..players).map(|n| paper.sketch.start(n).is_some()).collect();
+        let placed = paper.placed();
+        // what cannot work comes first, and there is room for two things
         let mut wrong: Vec<Wrong> = paper.troubles.iter().map(|t| t.what).collect();
         wrong.sort_by_key(|w| !w.is_fatal());
-        let wrong = wrong.first().map(|w| (w.is_fatal(), self.trouble(*w)));
+        let is_fatal = wrong.first().is_some_and(|w| w.is_fatal());
+        let texts: Vec<String> = wrong.iter().take(if is_fatal || small { 1 } else { 2 }).map(|w| self.trouble(*w)).collect();
+        let wrong = (!texts.is_empty()).then(|| (is_fatal, texts.join(" ")));
+        let (least, most) = self.sketch_players();
+        let of = self.words.fill("map-sketch-placed", &[("n", &placed.to_string()), ("all", &players.to_string())]);
+
+        let amount = |n: usize| Value::Slider { v: n as f32, from: least as f32, to: most as f32, step: 1.0, unit: "".into() };
 
         let mut p = Page::new("land", "land", &self.words.say("map-sketch"));
         let mut pens = Vec::new();
@@ -1253,17 +1271,18 @@ impl Desk {
         // the colours belong to the pens: on a small screen both are behind the first button
         if drawer || settings && !small {
             let mut all = Vec::new();
-            if pen == Pen::Start && !small {
-                for n in 0..players {
-                    let mut i = self.owner_item(n as u8 + 1);
-                    i.id = self.does(&format!("kind:{n}"), Do::SketchPlayer(n));
-                    i.first = n == player;
-                    all.push(i);
+            if pen == Pen::Start {
+                for (n, stands) in stands.iter().enumerate() {
+                    let pic = self.small_picture(&format!("flag {n} {stands}"), Small::Flag(n, *stands));
+                    let id = self.does(&format!("kind:{n}"), Do::SketchPlayer(n));
+                    all.push(Item { pic: Some(pic), first: n == player, ..Item::new(id, &self.player_name(n as u8 + 1)) });
                 }
+                all.push(Item { locked: players >= most, ..self.sign("sketch-more", Sign::Plus, Do::SketchMore) });
+                all.push(Item { locked: !stands[player], ..self.sign("sketch-take", Sign::Delete, Do::SketchTake) });
             } else {
                 for k in self.paints() {
                     let mut i = self.paint_item(k);
-                    i.first = k == paint && pen != Pen::Start;
+                    i.first = k == paint;
                     all.push(i);
                 }
             }
@@ -1284,6 +1303,12 @@ impl Desk {
                 let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: "".into() };
                 lines.push(self.entry("size", Do::SketchSet("wide"), v));
             }
+            if pen != Pen::Start {
+                // (the pens are signs without names: nobody would look for it there)
+                let e = self.entry("pen-start", Do::Pen(Pen::Start), Value::Press(of.clone().into()));
+                self.acts.insert(e.id.at(1), Do::Pen(Pen::Start));
+                lines.push(Entry { id: e.id.at(1), ..e });
+            }
             let at = Close::ALL.iter().position(|c| *c == close).unwrap_or(1);
             let v = self.choice("sketch-close", &Close::ALL.map(|c| c.key()), at);
             lines.push(self.entry("sketch-close", Do::SketchSet("close"), v));
@@ -1291,14 +1316,7 @@ impl Desk {
             let (word, times) = (self.words.say(&format!("gen-symmetry-{}", mirror.replace('_', "-"))), self.sketch_times());
             let now = if times == (1, 1) { word } else { format!("{word} · {} × {}", times.0, times.1) };
             lines.push(self.entry("sketch-mirror", Do::Symmetry, Value::Press(now.into())));
-            if let Some((most, least)) = self.recipe.as_ref().and_then(|r| {
-                use wusel_mapgen::settings::{Kind, about};
-                let s = about(r.game()).into_iter().find(|s| s.id == "players")?;
-                if let Kind::Amount { min, max, .. } = s.kind { Some((max, min)) } else { None }
-            }) {
-                let v = Value::Slider { v: players as f32, from: least as f32, to: most as f32, step: 1.0, unit: "".into() };
-                lines.push(self.entry("sketch-players", Do::SketchSet("players"), v));
-            }
+            lines.push(self.entry("sketch-players", Do::SketchSet("players"), amount(players)));
             p = p.with("set", Body::Options(lines.into()));
             let mut acts = vec![Item { locked: blank, ..self.item("sketch-make", Some(Sign::Check), Do::Four) }];
             acts.push(self.item("sketch-dials", Some(Sign::Gear), Do::Random));
@@ -1338,9 +1356,22 @@ impl Desk {
             let e = self.entry("size", Do::SketchSet("wide"), v);
             p = p.with("size", Body::Options(vec![e].into()));
         }
+        if small && self.drawer.is_none() && self.wheel.is_none() && pen == Pen::Start {
+            let e = self.entry("sketch-players", Do::SketchSet("players"), amount(players));
+            p = p.with("size", Body::Options(vec![e].into()));
+        }
         let say = match wrong {
             _ if self.wheel.is_some() || small && self.drawer.is_some() => None,
             Some((is_fatal, text)) => Some((if is_fatal { self.words.say("map-sketch-wrong") } else { String::new() }, text)),
+            None if pen == Pen::Start => {
+                let key = if placed < players { "map-sketch-now-set" } else { "map-sketch-all-set" };
+                let mut text = self.words.fill(key, &[("n", &(player + 1).to_string())]);
+                // (a controller has its hints below)
+                if placed > 0 && !self.uses_pad() {
+                    text = format!("{text} {}", self.words.say(if self.uses_fingers() { "map-sketch-rub" } else { "map-sketch-right" }));
+                }
+                Some((of, text))
+            }
             None if blank => Some((String::new(), self.words.say("map-sketch-how"))),
             None if !self.made.why.is_empty() => Some((self.words.say("map-random-failed"), self.made.why.clone())),
             None if self.made.waits && !small => Some((String::new(), self.words.say("map-random-waits"))),

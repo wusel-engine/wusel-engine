@@ -137,6 +137,10 @@ pub(crate) enum Do {
     /// A symmetry this map cannot have.
     NotHere(WhyNot),
     SketchPlayer(usize),
+    /// More players for the map of the sketch.
+    SketchMore,
+    /// The place of the player whose turn it is goes from the sheet.
+    SketchTake,
     SketchClear,
     SketchClose,
     SketchCode,
@@ -562,10 +566,13 @@ impl Desk {
             }
             Do::Pen(pen) => {
                 self.finish();
+                // whoever has set the flags wants a colour next
+                let mut colours = false;
                 if let Some(p) = &mut self.paper {
+                    colours = p.pen == Pen::Start && pen != Pen::Start;
                     p.pen = pen;
                 }
-                self.drawer = None;
+                self.drawer = self.drawer.filter(|_| colours);
             }
             Do::Paint(paint) => {
                 self.finish();
@@ -581,6 +588,20 @@ impl Desk {
             Do::SketchPlayer(n) => {
                 if let Some(p) = &mut self.paper {
                     p.player = n;
+                }
+                self.drawer = None;
+            }
+            Do::SketchMore => {
+                self.finish();
+                let most = self.sketch_players().1;
+                if let Some(n) = self.paper.as_ref().map(|p| p.more_players(most)) {
+                    self.set_paper("players", n);
+                }
+            }
+            Do::SketchTake => {
+                self.finish();
+                if self.paper.as_mut().is_some_and(|p| p.take_place()) {
+                    self.drew();
                 }
             }
             Do::SketchClear => {

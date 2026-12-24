@@ -8,7 +8,7 @@ use crate::{
     eye::Sight,
     hand::Hand,
     keep::Study,
-    look::{owner_color, resource_color},
+    look::{is_light, owner_color, resource_color},
 };
 use wusel_map::{
     brush::Brush,
@@ -16,6 +16,30 @@ use wusel_map::{
     grid::{Grid, Images, Rows, hex},
     sites::{Rules, site},
 };
+
+/// The squares digits are made of, by column and row: every digit is three wide and five high, with
+/// one free between them.
+pub fn squares(text: &str) -> Vec<(f32, f32)> {
+    const DIGITS: [[u8; 5]; 10] = [
+        [7, 5, 5, 5, 7],
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 3, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 2, 2, 2],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 1, 7],
+    ];
+    let mut out = Vec::new();
+    for (n, d) in text.chars().filter_map(|c| c.to_digit(10)).enumerate() {
+        for (y, line) in DIGITS[d as usize].iter().enumerate() {
+            out.extend((0..3).filter(|x| line >> (2 - x) & 1 != 0).map(|x| ((n * 4 + x) as f32, y as f32)));
+        }
+    }
+    out
+}
 
 /// What can be shown over the ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,34 +303,17 @@ impl Pencil<'_> {
         self.out.push(Dot::new(Form::Square, flag, (wide + k * 0.6, k * 5.6), dark));
         self.out.push(Dot::new(Form::Square, flag, (wide, k * 5.0), color));
         // light numbers on dark flags
-        let light = r as u32 * 3 + g as u32 * 6 + b as u32 > 1300;
-        let ink = if light { [20, 16, 12, alpha] } else { [255, 255, 255, alpha] };
+        let ink = if is_light([r, g, b]) { [20, 16, 12, alpha] } else { [255, 255, 255, alpha] };
         self.digits(&text, flag, k * 1.3, ink);
     }
 
     /// Numbers of small squares, `side` large, around a middle.
     pub fn digits(&mut self, text: &str, middle: (f32, f32), side: f32, color: [u8; 4]) {
-        const DIGITS: [[u8; 5]; 10] = [
-            [7, 5, 5, 5, 7],
-            [2, 6, 2, 2, 7],
-            [7, 1, 7, 4, 7],
-            [7, 1, 3, 1, 7],
-            [5, 5, 7, 1, 1],
-            [7, 4, 7, 1, 7],
-            [7, 4, 7, 5, 7],
-            [7, 1, 2, 2, 2],
-            [7, 5, 7, 5, 7],
-            [7, 5, 7, 1, 7],
-        ];
-        let digits: Vec<usize> = text.chars().filter_map(|c| c.to_digit(10)).map(|d| d as usize).collect();
-        let left = middle.0 - (digits.len() as f32 * 4.0 - 1.0) * side / 2.0;
-        for (n, d) in digits.into_iter().enumerate() {
-            for (y, line) in DIGITS[d].iter().enumerate() {
-                for x in (0..3).filter(|x| line >> (2 - x) & 1 != 0) {
-                    let at = (left + (n as f32 * 4.0 + x as f32 + 0.5) * side, middle.1 + (y as f32 - 2.0) * side);
-                    self.out.push(Dot::new(Form::Square, at, (side / 2.0 + 0.2, side / 2.0 + 0.2), color));
-                }
-            }
+        let all = squares(text);
+        let left = middle.0 - all.iter().map(|d| d.0 + 1.0).fold(0.0, f32::max) * side / 2.0;
+        for (x, y) in all {
+            let at = (left + (x + 0.5) * side, middle.1 + (y - 2.0) * side);
+            self.out.push(Dot::new(Form::Square, at, (side / 2.0 + 0.2, side / 2.0 + 0.2), color));
         }
     }
 

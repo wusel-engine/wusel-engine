@@ -32,7 +32,14 @@ fn draw(sketch: &Sketch, game: Game, side: usize) -> Picture {
             }
         }
     }
-    Picture { width: side, height, rgb }
+    // where the flags stand, in the colours the map has for them
+    let mut starts: Vec<(usize, usize, u8)> = Vec::new();
+    for (_, i) in sketch.starts() {
+        let (x, y) = sketch.place(&grid, i);
+        let x = (x + if lean { i32::from(h) * CELL / 2 } else { 0 }) as usize;
+        starts.push((x * side / full as usize, y.max(0) as usize * side / full as usize, 0));
+    }
+    Preview { picture: Picture { width: side, height, rgb }, starts }.with_starts()
 }
 
 /// As large as the sheet beside it.

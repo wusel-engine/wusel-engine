@@ -314,6 +314,8 @@ pub(crate) enum Small {
     /// Ground with a name the canvas may have a picture for.
     Ground(String, [u8; 3]),
     Coin([u8; 3]),
+    /// The flag of a player (from 0), and whether it stands somewhere.
+    Flag(usize, bool),
     /// Natural things: name of the picture, and what kind it is.
     Growth(String, wusel_map::names::ObjectKind),
     Thing(String),
@@ -1593,12 +1595,19 @@ impl Desk {
         }
         let spot = paper.at(&eye, self.pointer);
         let color = if self.erasing { [200, 60, 40, 255] } else { [40, 34, 26, 255] };
+        if paper.pen == Pen::Start {
+            // the flag that would be taken, or where the next ones would stand
+            if let Some(i) = paper.flag_at(spot).and_then(|n| paper.sketch.start(n)) {
+                let (at, r) = (paper.screen(&eye, i), thin * 16.0);
+                p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, 255]));
+                p.out.push(Dot::new(Form::Ring, at, (r, r), color));
+            } else if !busy && !self.erasing {
+                paper.would_begin(spot).into_iter().for_each(|(n, i)| p.start(paper.screen(&eye, i), n, true));
+            }
+            return p.out;
+        }
         for (n, i) in paper.images_of(spot).into_iter().enumerate() {
             let at = if n == 0 { self.pointer } else { paper.screen(&eye, i) };
-            if paper.pen == Pen::Start {
-                p.start(at, (paper.player + n).min(paper.players - 1), true);
-                continue;
-            }
             let r = if paper.pen == Pen::Fill { thin * 5.0 } else { paper.reach(&eye) };
             let faded = [color[0], color[1], color[2], if n == 0 { 255 } else { 120 }];
             p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, faded[3]]));
@@ -1767,6 +1776,7 @@ impl Desk {
                 Small::Patch(c) => look::patch(c),
                 Small::Ground(name, c) => self.canvas.picture(&name).map_or_else(|| look::patch(c), |i| look::cloth(&i)),
                 Small::Coin(c) => look::coin(c),
+                Small::Flag(player, stands) => look::flag(player, stands),
                 Small::Growth(name, kind) => self.canvas.picture(&name).map_or_else(|| look::growth(&name, kind), look::framed),
                 Small::Pattern(game, s) => match wusel_map::pattern::draw(game, s, look::PATTERN.0, look::PATTERN.1) {
                     Some(p) => Image { w: p.width, h: p.height, rgba: p.rgba },
