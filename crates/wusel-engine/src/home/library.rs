@@ -26,6 +26,8 @@ pub struct Shelf {
     looked: Instant,
     /// Something has changed since then.
     stale: bool,
+    /// What was on the disk when the menu opened has been seen here, too.
+    known: bool,
 }
 
 impl Shelf {
@@ -39,6 +41,7 @@ impl Shelf {
             drawing: Vec::new(),
             looked: Instant::now(),
             stale: false,
+            known: false,
         }
     }
 
@@ -172,6 +175,13 @@ impl Home {
         let other_list = !Arc::ptr_eq(&index, &shelf.index);
         let other_files = !Arc::ptr_eq(&installed, &shelf.installed);
         (shelf.index, shelf.installed) = (index, installed);
+        let known = shelf.known;
+        shelf.known |= status.ready;
+        if !known {
+            // the games, their campaigns and the maps have just been read with these files
+            self.library_campaigns();
+            return true;
+        }
         if other_files {
             wusel_match::files::forget();
             if gather::games() != w.games {
@@ -203,7 +213,9 @@ impl Home {
     /// The campaigns that are downloaded, after the others were read again.
     pub(super) fn library_campaigns(&mut self) {
         let more = self.shelf.library.campaigns(gather::language(), &wusel_match::files::installed());
-        self.menu.world.campaigns.extend(more);
+        let w = &mut self.menu.world;
+        let new = more.into_iter().filter(|m| w.campaigns.iter().all(|c| c.id != m.id)).collect::<Vec<_>>();
+        w.campaigns.extend(new);
         self.menu.world.library = self.shelf.offers();
     }
 

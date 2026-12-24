@@ -142,21 +142,27 @@ impl Storybook {
         marks.extend(GAMES.map(|(name, mark)| (id(name), mark)));
         Storybook { theme, scale, marks }
     }
+
+    /// Only the pictures whose name is wanted, drawn on so many processors: whoever shows one
+    /// page first need not wait for all. (A landmark comes with its pale one, by its own name.)
+    pub fn some(&self, wanted: impl Fn(&str) -> bool, threads: usize) -> Vec<(String, Image)> {
+        draw(self.scale, wanted, threads)
+    }
 }
 
 type Job<'a> = Box<dyn Fn() -> Vec<(String, Image)> + Send + Sync + 'a>;
 
-/// Draws everything, on as many processors as there are.
-fn draw(scale: f32) -> Vec<(String, Image)> {
+/// Draws all pictures whose name is wanted, on so many processors.
+fn draw(scale: f32, wanted: impl Fn(&str) -> bool, threads: usize) -> Vec<(String, Image)> {
     let d = &drawings::Drawings::new();
     // what is large is a little softer on very large screens
     let large = scale.min(1.35);
-    fn one<'a>(name: &str, f: impl Fn() -> Image + Send + Sync + 'a) -> Job<'a> {
-        let name = name.to_string();
-        Box::new(move || vec![(name.clone(), f())])
+    fn one<'a>(name: &str, f: impl Fn() -> Image + Send + Sync + 'a) -> (String, Job<'a>) {
+        let own = name.to_string();
+        (name.to_string(), Box::new(move || vec![(own.clone(), f())]))
     }
     // the slowest first
-    let mut jobs: Vec<Job> = vec![
+    let mut jobs: Vec<(String, Job)> = vec![
         one("book.world.left", move || world::page(d, false, large)),
         one("book.world.right", move || world::page(d, true, large)),
         one("book.scene", move || scene::scenery(d, large)),
@@ -181,23 +187,24 @@ fn draw(scale: f32) -> Vec<(String, Image)> {
     }
     jobs.extend(frames::frames().into_iter().map(|(name, f)| one(name, move || f(scale))));
     for m in world::marks() {
-        jobs.push(Box::new(move || {
+        let both = move || {
             let [bright, pale] = world::mark(d, m, large);
             vec![(format!("book.mark.{m}"), bright), (format!("book.mark.{m}.pale"), pale)]
-        }));
+        };
+        jobs.push((format!("book.mark.{m}"), Box::new(both)));
     }
+    jobs.retain(|j| wanted(&j.0));
     let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let work = || {
-        while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+        while let Some((_, job)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
             let made = job();
             if let Ok(mut d) = done.lock() {
                 d.extend(made);
             }
         }
     };
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(12);
     std::thread::scope(|s| {
-        for _ in 1..threads {
+        for _ in 1..threads.min(12) {
             s.spawn(work);
         }
         work();
@@ -259,7 +266,7 @@ impl Skin for Storybook {
 
     /// Draws them anew each time (a skin that is not worn needs no memory).
     fn pictures(&self) -> Vec<(String, Image)> {
-        draw(self.scale)
+        self.some(|_| true, std::thread::available_parallelism().map_or(2, |n| n.get()))
     }
 }
 

@@ -142,6 +142,23 @@ pub fn installed() -> Vec<GameId> {
     GameId::ALL.into_iter().filter(|&g| folder(g).is_some()).collect()
 }
 
+/// Searches again, in `folders` too. What was found before is there until this has an answer,
+/// so that a thread of its own can do it.
+pub fn look_again(folders: impl IntoIterator<Item = PathBuf>) {
+    let mut given = SEARCH.lock().unwrap().given.clone();
+    given.extend(folders);
+    let found = search(&given);
+    let mut s = SEARCH.lock().unwrap();
+    // (somebody may have told of another folder meanwhile: then it is not all yet)
+    let all = s.given.iter().all(|g| given.contains(g));
+    for g in given {
+        if !s.given.contains(&g) {
+            s.given.push(g);
+        }
+    }
+    s.found = all.then_some(found);
+}
+
 /// Search again (after an installation).
 pub fn forget() {
     SEARCH.lock().unwrap().found = None;

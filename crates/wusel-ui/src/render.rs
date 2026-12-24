@@ -247,21 +247,20 @@ impl Renderer {
     /// The pixels of a picture, straight sRGB with alpha.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, w: u32, h: u32, rgba: &[u8]) {
         self.remove(pic);
-        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
-            return;
+        let Some(rgba) = rgba.get(..w as usize * h as usize * 4).filter(|p| !p.is_empty()) else { return };
+        match w.max(h) <= SMALL {
+            true => self.set_ready(device, queue, pic, Levels { w, h, levels: vec![pixels::premultiplied(rgba)] }),
+            false => self.set_ready(device, queue, pic, pixels::levels(w, h, rgba, |_, _| false)),
         }
-        let rgba = &rgba[..(w * h * 4) as usize];
-        if w <= SMALL && h <= SMALL {
-            self.small.insert(pic, Small { w, h, rgba: pixels::premultiplied(rgba), spot: None });
-            return;
-        }
-        let limit = device.limits().max_texture_dimension_2d;
-        self.set_large(device, queue, pic, &pixels::levels(w, h, rgba, |w, h| w > limit || h > limit));
     }
 
-    /// The same for a picture that was made ready in another thread.
-    pub fn set_large(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, l: &Levels) {
+    /// The same for a picture that was made ready before, as in another thread.
+    pub fn set_ready(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pic: Pic, mut l: Levels) {
         self.remove(pic);
+        if l.w.max(l.h) <= SMALL && !l.levels.is_empty() {
+            self.small.insert(pic, Small { w: l.w, h: l.h, rgba: l.levels.swap_remove(0), spot: None });
+            return;
+        }
         // begin with the first one the card can take
         let limit = device.limits().max_texture_dimension_2d;
         let size = |n: usize| ((l.w >> n).max(1), (l.h >> n).max(1));
@@ -286,7 +285,7 @@ impl Renderer {
         }
         for c in ui.take_large() {
             match c {
-                Change::Set(pic, l) => self.set_large(device, queue, pic, &l),
+                Change::Set(pic, l) => self.set_ready(device, queue, pic, l),
                 Change::Remove(pic) => self.remove(pic),
             }
             new = true;

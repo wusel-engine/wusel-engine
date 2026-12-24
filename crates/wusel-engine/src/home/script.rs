@@ -119,6 +119,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 frames(&mut h, size, &mut begun, |h| h.menu.world.setup.as_ref().is_some_and(|s| s.machines.len() > n))?;
             }
             "shot" => {
+                if h.is_drawing() {
+                    frames(&mut h, size, &mut begun, |h| !h.is_drawing())?;
+                }
                 h.take_fresh(&gpu, PATIENCE);
                 // (the desk's small pictures come when they are asked for, and fade in)
                 for _ in 0..if h.at_bench() || h.is_choosing() { 4 } else { 0 } {

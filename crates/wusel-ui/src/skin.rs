@@ -27,6 +27,7 @@ use crate::{
     files::Bytes,
     geom::Rect,
     node::*,
+    packed::{self, Picture},
     page::*,
     scene::Scene,
     screen::Room,
@@ -120,6 +121,11 @@ pub trait Skin {
     /// Frames, signs and backgrounds by name.
     fn pictures(&self) -> Vec<(String, Image)> {
         Vec::new()
+    }
+
+    /// The same as the interface takes them. Only for whoever keeps them somewhere.
+    fn packed(&self) -> Vec<(Pic, Picture)> {
+        packed::all(&self.pictures(), 4)
     }
 
     /// Large pictures by name, as WebP files. Each is read in another thread
