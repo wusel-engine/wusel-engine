@@ -72,6 +72,49 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// With a controller the button beside a list takes what is shown there; a mouse on its way to
+/// the button changes nothing.
+#[test]
+fn what_is_shown_is_taken() {
+    use wusel_ui::page::Body;
+    let named = |d: &Desk| {
+        let page = d.menu.shown();
+        let text = |slot: &str| {
+            page.parts.iter().find(|p| p.slot == slot).map_or(String::new(), |p| match &p.body {
+                Body::Story { title, .. } => title.to_string(),
+                Body::Items(l) => l.items[0].note.to_string(),
+                _ => String::new(),
+            })
+        };
+        (text("story"), text("act"))
+    };
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let first = named(&d).1;
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    let (shown, taken) = named(&d);
+    assert_eq!(shown, taken);
+    assert_ne!(first, taken, "another map");
+    d.push(1, B::West);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert!(d.reads(&taken), "{taken}");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let ids = d.menu.shown().parts.iter().find_map(|p| if let (Body::Items(l), "list") = (&p.body, p.slot) { Some(l.items[1].id) } else { None });
+    let first = named(&d).1;
+    let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(named(&d).1, first);
+    assert_ne!(named(&d).0, first, "it is only looked at");
+}
+
 /// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
 /// as long as the option allows it.
 #[test]
