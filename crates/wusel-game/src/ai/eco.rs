@@ -3,6 +3,7 @@
 //! turns "produce good G" / "build T near P" into reserved building sites
 //! (site search spread over many ticks).
 
+use super::desk::Desk;
 use super::steer::dial;
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Id, Kind};
@@ -785,7 +786,7 @@ fn mean(v: &[Pos]) -> Option<Pos> {
 }
 
 impl EcoAi {
-    pub fn new(g: &mut Game, player: u8, pa: &PlayerAi) -> Self {
+    pub fn new(g: &mut Desk, player: u8, pa: &PlayerAi) -> Self {
         let tribe = g.tribe_of(player);
         let mut ai = EcoAi {
             entries: Vec::new(),
@@ -945,7 +946,7 @@ impl EcoAi {
         mean(&all.take(2).map(|x| x.pos).collect::<Vec<_>>())
     }
 
-    pub fn execute(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) {
+    pub fn execute(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) {
         let eco = g.eco_of(pa.base);
         if eco == 0 {
             if let Some(b) = g.ai_pick_base(player) {
@@ -1026,7 +1027,7 @@ impl EcoAi {
     /// Run one entry; returns (yielded, dead).
     fn run_entry(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         key: u32,
@@ -1208,7 +1209,7 @@ impl EcoAi {
     #[allow(clippy::too_many_arguments)]
     fn material(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         key: u32,
@@ -1328,7 +1329,7 @@ impl EcoAi {
     /// Resource manager; returns "yielded".
     fn resource_manager(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         code: i32,
@@ -1482,7 +1483,7 @@ impl EcoAi {
     }
 
     /// Building manager.
-    fn building_manager(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) {
+    fn building_manager(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) {
         let tribe = g.tribe_of(player);
         let census = &pa.census;
         // tools for upcoming workers
@@ -1673,7 +1674,7 @@ impl EcoAi {
     /// event.
     fn permission(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &PlayerAi,
         s: &SiteEv,
@@ -1723,7 +1724,7 @@ impl EcoAi {
     #[allow(clippy::too_many_arguments)]
     fn people(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         key: u32,
@@ -1833,7 +1834,7 @@ impl EcoAi {
     #[allow(clippy::too_many_arguments)]
     fn expansion_manager(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         key: u32,
@@ -1890,7 +1891,7 @@ impl EcoAi {
     /// Expansion event; returns (yielded, dead).
     fn expand_event(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         x: &mut ExpEv,
@@ -2073,7 +2074,7 @@ impl EcoAi {
     /// Building event; returns (yielded, dead).
     fn site_event(
         &mut self,
-        g: &mut Game,
+        g: &mut Desk,
         player: u8,
         pa: &mut PlayerAi,
         s: &mut SiteEv,
@@ -2161,7 +2162,7 @@ impl EcoAi {
 
     /// A building that runs low gets a larger share of what it uses; a mine
     /// short of the food it looks for takes a share of every food there is.
-    fn supplies(g: &mut Game, player: u8, pa: &PlayerAi, c: &Ctrl) {
+    fn supplies(g: &mut Desk, player: u8, pa: &PlayerAi, c: &Ctrl) {
         const SHARED: [u8; 8] = [good::BOARD, good::BREAD, good::COAL, good::FISH, good::GRAIN, good::IRONBAR, good::MEAT, good::WATER];
         const FEW: u32 = 3;
         let holds = |good: u8| -> u32 {
@@ -2207,7 +2208,7 @@ impl EcoAi {
 
     /// The work area goes to the square around the building with the most in it, if that is more
     /// than in the present one. True if it was moved.
-    fn best_work_area(&self, g: &mut Game, player: u8, c: &Ctrl, now: Pos) -> bool {
+    fn best_work_area(&self, g: &mut Desk, player: u8, c: &Ctrl, now: Pos) -> bool {
         let eco = g.entity_eco(c.id);
         let (x, y) = sq_of(now);
         let mut most = Self::content(g, c.btype, x, y, eco);
@@ -2231,7 +2232,7 @@ impl EcoAi {
     }
 
     /// Productivity controller; returns "dead".
-    fn controller(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi, c: &mut Ctrl) -> bool {
+    fn controller(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi, c: &mut Ctrl) -> bool {
         let Some(e) = g
             .entities
             .get(c.id)
@@ -2395,7 +2396,7 @@ impl EcoAi {
 
     /// One planner step: start the next request or continue the
     /// current site search.
-    fn plan_step(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) {
+    fn plan_step(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) {
         let tribe = g.tribe_of(player);
         if self.job.is_none() {
             let Some(req) = self.requests.pop_front() else {

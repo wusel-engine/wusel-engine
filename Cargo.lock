@@ -4575,7 +4575,15 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "wusel-ai"
 version = "0.5.0"
 dependencies = [
+ "bincode",
  "serde",
+ "wusel-ai-s2",
+ "wusel-ai-s3",
+ "wusel-ai-wl",
+ "wusel-game",
+ "wusel-map",
+ "wusel-mapgen",
+ "wusel-match",
  "wusel-s2",
  "wusel-s3",
 ]
@@ -4813,6 +4821,7 @@ dependencies = [
  "wusel-players",
  "wusel-script",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -4992,6 +5001,7 @@ dependencies = [
  "wusel-s3",
  "wusel-share",
  "wusel-stats",
+ "wusel-threads",
  "wusel-wl",
 ]
 
@@ -5323,6 +5333,13 @@ version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "wusel-threads"
+version = "0.5.0"
+dependencies = [
+ "log",
 ]
 
 [[package]]

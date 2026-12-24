@@ -23,6 +23,7 @@ wusel-layout = { path = "../wusel-layout" }
 wusel-map = { path = "../wusel-map" }
 wusel-players = { path = "../wusel-players" }
 wusel-stats = { path = "../wusel-stats" }
+wusel-threads = { path = "../wusel-threads" }
 
 # (most of them for the example `monkey`, which plays everything there is)
 [dev-dependencies]

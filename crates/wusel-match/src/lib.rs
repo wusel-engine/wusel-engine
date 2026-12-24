@@ -13,6 +13,7 @@
 pub mod adopted;
 pub mod ai;
 pub mod chronicle;
+pub mod crew;
 pub mod files;
 pub mod folders;
 pub mod guise;

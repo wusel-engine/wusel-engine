@@ -5,6 +5,7 @@
 //!
 //! Without such an order nothing here has any effect.
 
+use super::desk::Desk;
 use super::eco::{EcoAi, Goal, b};
 use super::{PlayerAi, SQ, info, sq_of, var};
 use crate::entity::{Id, Kind, Site};
@@ -223,12 +224,16 @@ impl Game {
 
     /// Mark the squares that a player's people see now.
     pub(crate) fn ai_look_around(&mut self, player: u8) {
-        let (w, h) = (self.ai.res.w, self.ai.res.h);
         let i = usize::from(player) - 1;
         let mut seen = std::mem::take(&mut self.ai.players[i].seen);
+        self.ai_see(player, &mut seen);
+        self.ai.players[i].seen = seen;
+    }
+
+    pub(super) fn ai_see(&self, player: u8, seen: &mut Vec<bool>) {
+        let (w, h) = (self.ai.res.w, self.ai.res.h);
         seen.resize((w * h).max(0) as usize, false);
         self.ai_squares_in_sight(player, |x, y| seen[(y * w + x) as usize] = true);
-        self.ai.players[i].seen = seen;
     }
 
     /// Every square within sight of a player's people, some more than once:
@@ -309,7 +314,7 @@ impl PlayerAi {
 
 impl EcoAi {
     /// Ask the planner for the next building that is wanted, one at a time.
-    pub(super) fn want_buildings(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    pub(super) fn want_buildings(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         self.hurry(g, player, pa);
         self.give_back(g, player, pa);
         if let Some((btype, id)) = self.wanted {
@@ -358,7 +363,7 @@ impl EcoAi {
     /// New land and the building it wants most get their material first, as a
     /// person would order it; before that whatever everything else depends on.
     /// Never a site that stands still: all others would wait for it.
-    fn hurry(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn hurry(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         self.look_at_hurried(g, player, pa);
         let sites = || pa.census.buildings.iter().filter(|x| !x.built);
         let stuck = |id: &Id| self.hurried.iter().any(|h| h.id == *id && h.since + STUCK < g.tick);
@@ -386,7 +391,7 @@ impl EcoAi {
         let ids: Vec<Id> = sites().map(|x| x.id).filter(differs).collect();
         for id in ids {
             // (the order switches it over: never twice in a tick)
-            if !g.ai.queue.iter().any(|q| matches!(q.1, Command::SitePriority { id: other } if other == id)) {
+            if !g.ordered().any(|c| matches!(c, Command::SitePriority { id: other } if *other == id)) {
                 g.ai_cmd(player, Command::SitePriority { id });
             }
         }
@@ -426,7 +431,7 @@ impl EcoAi {
     /// The building against an emergency lacks something that lies in other buildings only: the
     /// one that has most of it is given up, a site if there is one, or else one of many that
     /// bring wood. (Half of what is built in comes back.)
-    fn give_back(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+    fn give_back(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let what = match () {
             _ if self.alert != 0 && self.alert_since + STUCK <= g.tick => self.alert,
             _ if self.starved != 0 && self.starved + 2 * STUCK <= g.tick => match Self::source_site(pa) {
