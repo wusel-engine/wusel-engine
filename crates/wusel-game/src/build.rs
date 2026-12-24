@@ -112,7 +112,7 @@ impl Game {
         if matches!(btype, 31 | 32) {
             let btype = self.shore_direction(player, btype, at)?;
             let info = self.building_info(tribe, btype)?;
-            return self.levelling(player, &info, at);
+            return self.levelled(player, &info, at);
         }
         let info = self.building_info(tribe, btype)?;
         let hot = w.idx(at);
@@ -155,10 +155,15 @@ impl Game {
                 dig: Vec::new(),
             });
         }
-        let check = self.levelling(player, &info, at)?;
-        // (where it could be levelled it can be built without as well)
+        self.levelled(player, &info, at)
+    }
+
+    /// What there is to level, if the match wants that at all. (Where it could be levelled it can
+    /// be built without as well.)
+    fn levelled(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
+        let check = self.levelling(player, info, at)?;
         let as_it_is = self.tweaks.agreed.ground > 0;
-        Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new() } } else { check })
+        Some(if as_it_is { BuildCheck { btype: check.btype, level: 1, cost: 1, dig: Vec::new() } } else { check })
     }
 
     /// The levelling simulation in a 31×31 window.

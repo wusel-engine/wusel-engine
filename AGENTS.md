@@ -23,7 +23,7 @@ game from the player's own installation.
 | `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window. The tribes of Settlers IV are further peoples here: their buildings are the tables `data/buildings-{viking,mayan,trojan,roman-iv}.txt`, their numbers are in `numbers.rs` (with monoSettlers' balancing: `mono.rs`), what else is their own in `kinds.rs` and `magic.rs`. `examples/duel.rs` compares the armies of all peoples, `wusel-ai-s3`'s example `arena` lets computer players do it. (*Guests* are something else: players of another game on the same map, `guests.rs`) |
 | `crates/wusel-wl` | The rules of Widelands, ported from the original in the same way: one `State` with everything in it, stepped every 50 ms, players counted from 1. It knows no tribe by name: everything comes from the data files. `src/sweep.rs` tries every building of every tribe, `src/fights.rs` the soldiers (both with `WUSEL_DATA_WL`). `src/from_s2.rs` makes a map of Settlers II one of Widelands, `src/stone.rs` puts stone into mountains that have none (an option); `tests/s2_maps.rs` compares all maps |
 | `crates/wusel-script` | The Lua dialect of the map scripts of Settlers IV |
-| `crates/wusel-lua` | Lua 5.3 for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
+| `crates/wusel-lua` | Lua 5.3 for scripts of maps and modes, and for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `adopted.rs` lists the tribes of one game that are full tribes of another. On maps of Settlers II the host chooses whose tribes and rules a match has (`GameId::rules`, `Setup::set_rules`): those of the map or those of Widelands, for which `Setup::converted` makes the map one of its own; `Scenery` keeps what the map looked like |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds everywhere (`src/worlds.rs`; `cargo run --release -p wusel-match --example worlds` looks for good ones) |
 | `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release; at the moment it has only the data of Widelands (`Can::community` shows the page of maps). Nothing of another site is in this repository except small sketches of maps whose authors allow it |
@@ -372,6 +372,26 @@ panic. All names in it are for ever; one that has to change goes into
 - `cargo run --release -p wusel-mind --example watch -- rusher 30 own` shows minute by
   minute what a mind does, `--example tournament -- s4` lets all styles play each other.
   Change a style only with its numbers from there.
+
+## Scripts of maps and modes
+
+A map can bring a script (`<map>.lua` beside it), written in one language for all games:
+`crates/wusel-match/src/script`. It stands above the games, so a match of several games has one script, too. It runs on
+every machine at the end of a tick and is saved with the match, with all lines that wait. `tests/scripts/*.lua` in that
+crate are good examples to begin with. For now maps of Settlers III and IV can have one.
+
+- **Everything a script can call is a row in `api.rs`**: name, what goes in and comes out, a sentence and an example. The
+  functions, the check before the match and the help come from it. Names and rows are for ever: saved matches find
+  their functions by name, and people have written scripts with them.
+- **Words for things** (`board`, `woodcutter`, `soldiers`) are in `words.rs`, the same in every game. A wrong word is an error
+  before the match; a right word that a game lacks does nothing, and says so in the script's log.
+- **An event is told where it happens** (`Happened` in `wusel-game`, `Notice` in `wusel-s3`) and gets its name in
+  `events.rs`. What a script does itself comes back to it in the next tick.
+- **Nothing in there may look at this machine**: no clock, language, view or order of a hash map. Texts go to the screens in
+  all languages (`Note`), and the client reads them (`crates/wusel-engine/src/told.rs`).
+- **Work is counted in steps, not in time** (`lines.rs`). Whatever goes through many things costs steps
+  (`Lua::charge`); `cargo run --release -p wusel-match --example script_speed` shows whether that is enough.
+- Changes there have a rules number of their own (`script`), which counts only for matches with a script.
 
 ## Texts to share
 

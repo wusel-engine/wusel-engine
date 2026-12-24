@@ -80,12 +80,18 @@ impl Game {
         }
         self.building_info(self.tribe_of(player), btype)?;
         let forbidden = std::mem::take(&mut self.forbidden);
-        let made = if finished {
-            Some(self.script_add_building(at.x, at.y, player, btype, ring)).filter(|&id| id != 0)
+        let sp = Spiral::get();
+        let mut around = sp.entries[..sp.last(ring)].iter().map(|e| at.offset(e.dx.into(), e.dy.into())).filter(|c| !self.world.near_edge(*c, 16));
+        let made = if !finished {
+            let around: Vec<Pos> = around.collect();
+            around.into_iter().find_map(|c| self.place_site(player, btype, c))
+        } else if crate::shore::at_shore(btype) {
+            // (the water says which way it faces)
+            let there = around.find_map(|c| self.check_build(player, crate::ids::building::plain(btype), c).map(|b| (c, b.btype)));
+            there.and_then(|(c, btype)| self.place_finished_building(player, btype, c))
         } else {
-            let sp = Spiral::get();
-            let mut around = sp.entries[..sp.last(ring)].iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
-            around.find_map(|c| if self.world.near_edge(c, 16) { None } else { self.place_site(player, btype, c) })
+            drop(around);
+            Some(self.script_add_building(at.x, at.y, player, btype, ring)).filter(|&id| id != 0)
         };
         self.forbidden = forbidden;
         made
