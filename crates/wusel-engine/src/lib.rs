@@ -1527,6 +1527,7 @@ impl ApplicationHandler for App {
         }
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
+            t.autosave_now(true);
             if !t.session.is_multiplayer() && !t.paused() {
                 t.pause(true);
                 r.paused_by_suspend = true;
