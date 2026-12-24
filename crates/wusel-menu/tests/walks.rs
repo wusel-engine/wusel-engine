@@ -713,7 +713,8 @@ fn the_first_start_asks_whose_interface() {
         d.click(manner);
         assert_eq!(d.menu.page(), "welcome");
         d.click("ok");
-        assert_eq!(d.menu.page(), "start");
+        // (whoever wants the original menus says of which game)
+        assert_eq!(d.menu.page(), if n == 0 { "games" } else { "start" });
         let w = &d.menu.world;
         let p = &w.presets[w.preset];
         assert!(p.id.starts_with(preset), "{}", p.id);
@@ -727,6 +728,47 @@ fn the_first_start_asks_whose_interface() {
     let mut d = started();
     d.click("ok");
     assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_) | Out::CampaignPreset(_))), 0);
+}
+
+/// The menu of an original game is chosen among those that are here; the others lead to their
+/// files. Then there is only this game, and the way to another one.
+#[test]
+fn the_menu_of_an_original_game() {
+    let mut d = desk(sample::full());
+    d.show("games");
+    // Settlers I is not installed
+    d.click("look:s1");
+    assert_eq!(d.menu.page(), "files");
+    assert!(d.menu.shown().part("act").is_some() && d.asked(|o| matches!(o, Out::Original(_))) == 0);
+    d.menu.open(&mut d.ui, "games");
+    d.wait(0.3);
+    d.click("look:s4");
+    assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S4)));
+    assert_eq!(d.asked(|o| *o == Out::Original(GameId::S4)), 1);
+
+    let mut d = desk(sample::original(GameId::S4));
+    let names = |d: &Desk, slot: &str| match d.menu.shown().part(slot) {
+        Some(Body::Items(i)) => i.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let all = ["Continue", "Tutorial", "Campaigns", "Single game", "Multiplayer", "Load game", "Options", "Thanks", "More", "Quit"];
+    assert_eq!(names(&d, "main"), all);
+    d.click("tutorial");
+    assert_eq!(d.menu.page(), "campaign");
+    d.menu.open(&mut d.ui, "campaigns");
+    d.wait(0.3);
+    let listed = names(&d, "main");
+    assert!(listed.len() == 4 && !listed.iter().any(|n| n == "Tutorial" || n == "World campaign"), "{listed:?}");
+    for page in ["maps", "saves", "replays", "options"] {
+        d.menu.open(&mut d.ui, page);
+        assert!(d.menu.shown().part("game").is_none(), "{page}");
+    }
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
+    d.click("behind:more");
+    d.click("games");
+    assert_eq!(d.menu.page(), "games");
+    assert_eq!(names(&d, "main").len(), 4);
 }
 
 /// Somebody who only wants to look around gets to the menu without a game.
