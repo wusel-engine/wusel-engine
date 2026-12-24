@@ -353,3 +353,35 @@ fn miners_like_their_favourite_food() {
         });
     }
 }
+
+/// What a thief takes right behind the border lies on the first own land he comes to, for
+/// everybody there. He takes it no second time.
+#[test]
+fn a_theft_at_the_own_border() {
+    let (mut s, _) = two_villages();
+    let (x, id) = s
+        .with(|w| {
+            let y = 45;
+            let x = (50..114).find(|&x| w.owner(at(x, y)) == Some(1)).expect("a border");
+            goods(w, at(x + 2, y), Good::Gold, 1);
+            let own = (50..x).rev().find(|&x| w.owner(at(x, y)) == Some(0)).unwrap();
+            (x, people(w, 0, MovableKind::Thief, 1, at(own - 6, y))[0])
+        })
+        .unwrap();
+    s.apply(0, &work(&[id], at(x + 2, 45))).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries == Some(Good::Gold)));
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries.is_none()));
+    let lies = |s: &mut State| {
+        s.with(|w| {
+            let near = crate::geo::rings(at(x, 45), 0, 40).filter(|&p| w.stack_size(p, Good::Gold) > 0);
+            near.map(|p| (p, w.owner(p))).collect::<Vec<_>>()
+        })
+        .unwrap()
+    };
+    let [(place, Some(0))] = lies(&mut s)[..] else { panic!("{:?}", lies(&mut s)) };
+    // at the border, not carried farther
+    let foreign = s.with(|w| crate::geo::rings(place, 0, 3).any(|p| w.owner(p) != Some(0)));
+    assert_eq!(foreign, Some(true), "{place:?}");
+    go_on(&mut s, 60);
+    assert_eq!(lies(&mut s), [(place, Some(0))]);
+}
