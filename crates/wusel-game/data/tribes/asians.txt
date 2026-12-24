@@ -21,13 +21,12 @@ drink LIQUOR RICEFARM DISTILLERY
 transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG RICE WATER SWORD BOW FIRELANCE ARMOR GUNPOWDER
 transport SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE LIQUOR SULFUR
 
-# The woodcutter, small tower and weapon smith cost one board, the small and medium
-# residence two and the sawmill a board and a stone more than the prices at home
-# give: computer players won too many matches.
+# The sawmill costs one stone, the small residence one board more than the prices
+# at home give: computer players won too many matches.
 #        building            boards stones gold
-building WOODCUTTERHUT       3 0
+building WOODCUTTERHUT       2 0
 building FORESTERHUT         2 0
-building SAWMILL             5 2
+building SAWMILL             4 2
 building STONECUTTERHUT      3 0
 building WATERWORKHUT        5 1
 building FISHERHUT           4 1
@@ -46,19 +45,19 @@ building SULFURMINE          5 1
 building SMELTGOLD           5 4
 building SMELTIRON           6 4
 building TOOLSMITH           5 3
-building WEAPONSMITH         8 6
+building WEAPONSMITH         7 6
 building VEHICLEHALL         7 2
 building BARRACKS            5 4
 building HEALERHUT           3 2
 building MARKETPLACE         1 3
 building STORAGEAREA         2 2
-building RESIDENCESMALL      4 1
-building RESIDENCEMEDIUM     8 3
+building RESIDENCESMALL      3 1
+building RESIDENCEMEDIUM     6 3
 building RESIDENCEBIG        12 6
 building SMALLTEMPLE         7 3
 building BIGTEMPLE           6 3 2
 building LOOKOUTTOWER        4 2
-building GUARDTOWERSMALL     4 2
+building GUARDTOWERSMALL     3 2
 building GUARDTOWERBIG       9 6
 building CASTLE              12 9
 building SHIPYARDA           6 4
