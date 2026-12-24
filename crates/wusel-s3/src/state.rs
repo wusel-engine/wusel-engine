@@ -319,9 +319,23 @@ impl State {
             save_layout::upgrade(&mut state, from.format);
         }
         state.numbers = Numbers::new(&state.base, state.numbers.changes().clone());
+        if from.is_some() {
+            state.limit_health();
+        }
         state.check().map_err(|e| LoadError::Damaged(e.into()))?;
         state.with(|w| w.restore());
         Ok(state)
+    }
+
+    /// Nobody has more health than there is, as pikemen and thieves of older versions had. (Only
+    /// for their games: whoever changed sides may have more than the new people's soldiers.)
+    fn limit_health(&mut self) {
+        for id in self.movables.ids::<MovableId>() {
+            let Some(full) = self.movables.get(id).map(|m| self.full_health(m.player, m.kind)) else { continue };
+            if let Some(m) = self.movables.get_mut(id) {
+                m.health = m.health.min(full);
+            }
+        }
     }
 
     /// Completes a loaded game that uses a shared land.
@@ -511,14 +525,6 @@ impl World<'_> {
             let area: Vec<Pos> = b.data().area_at(b.pos).collect();
             for p in area {
                 self.set_building_at(p, Some(id));
-            }
-        }
-        // nobody has more health than there is, as pikemen and thieves of
-        // older versions had
-        for id in self.s.movables.ids::<MovableId>() {
-            let Some(full) = self.s.movables.get(id).map(|m| self.s.full_health(m.player, m.kind)) else { continue };
-            if let Some(m) = self.s.movables.get_mut(id) {
-                m.health = m.health.min(full);
             }
         }
         let saved = std::mem::replace(&mut self.s.trees, movable::tree_shapes());
