@@ -63,6 +63,7 @@ fn all_maps() {
     let Some(data) = data() else { return };
     let mut chances: BTreeMap<(u8, u8), (u64, u64)> = BTreeMap::new();
     let mut wrong: Vec<String> = Vec::new();
+    let mut begun = (0, 0);
     for (name, from) in maps() {
         let mut check = |fine: bool, what: String| if !fine { wrong.push(format!("{name}: {what}")) };
         let map = from_s2::convert(&from, &data, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -130,8 +131,13 @@ fn all_maps() {
             let (Some(old), Some(new)) = (old, new) else { continue };
             let (old, new) = (Pt::new(old.0, old.1), Pt::new(new.0, new.1));
             check(g.distance(old, new) <= 3, format!("player {} is far away", n + 1));
-            // (some maps have them where II would not let anybody build either)
-            check(g[new].max_caps & caps::SIZE == caps::BIG || !second.house_fits(old), format!("no room for player {} at {old:?}", n + 1));
+            check(s.things().any(|(id, t)| s.as_building(id).is_some_and(|b| b.at == new) && usize::from(t.owner) == n + 1), format!("player {} has no house at {new:?}", n + 1));
+            // (as in II it stands even where nobody could build it; few maps have such places)
+            begun.0 += 1;
+            if g[new].max_caps & caps::SIZE != caps::BIG {
+                begun.1 += 1;
+                println!("{name}: player {} begins on a slope at {old:?}", n + 1);
+            }
             if old != new {
                 moved.push((n + 1, g.distance(old, new)));
             }
@@ -167,6 +173,10 @@ fn all_maps() {
     }
     for ((landscape, kind), (sum, n)) in chances {
         println!("{:?}: tree {kind}: {n}, grow with {} %", Landscape::ALL[usize::from(landscape)], sum * 100 / n / 1024);
+    }
+    println!("{} places to begin, {} on slopes", begun.0, begun.1);
+    if begun.1 * 20 > begun.0 {
+        wrong.push(format!("{begun:?}: too many places without room"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
