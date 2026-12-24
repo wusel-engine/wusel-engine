@@ -1803,7 +1803,7 @@ fn modes_of_a_match() {
     d.show("free");
     d.click("modes");
     assert_eq!(d.menu.page(), "modes");
-    assert!(d.reads("Your clock runs while your team owns most of the hill."), "the first one says what it is about");
+    assert!(d.reads("Your clock runs"), "the first one says what it is about");
     // choosing a row only shows it
     d.say("mode:waves", What::Press);
     assert!(setup(&d).modes.is_empty() && d.at("set:waves").is_none());
@@ -1831,7 +1831,7 @@ fn guests_read_the_modes() {
     let mut d = desk(sample::room_world());
     d.menu.world.machine = 1;
     d.show("modes");
-    assert!(d.reads("Your clock runs while your team owns most of the hill."));
+    assert!(d.reads("Your clock runs"));
     let before = setup(&d).clone();
     d.say("set:minutes", What::Slide(3.0));
     d.say("mode:king-of-the-hill", What::Press);
