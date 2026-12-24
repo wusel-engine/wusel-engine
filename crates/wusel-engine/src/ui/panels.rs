@@ -2167,7 +2167,7 @@ impl Ui {
                 if c == 76 && k.kind == 2 {
                     if let Some(&g) = self.tip_good.get(&k.tooltip) {
                         self.sel.stat_good = g;
-                        self.sel.stat_rescale = g != wusel_game::ids::good::LOG;
+                        self.sel.stat_rescale = g != wusel_game::ids::good::LOG || crate::options::on("ware_pages");
                     }
                 } else if let Some([_, toggle0, _]) = rows {
                     if (toggle0..toggle0 + 8).contains(&k.id) {
