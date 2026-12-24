@@ -207,6 +207,7 @@ impl Screen {
             }
             s2::Out::Pause(on) => Out::Pause(on),
             s2::Out::Speed(speed) => Out::Speed(speed),
+            s2::Out::SkipMinute => Out::Skip(60_000.0),
             s2::Out::Save(name) => Out::Save(name),
             s2::Out::Load(name) => {
                 let list = &self.table.client().saves;
@@ -616,6 +617,8 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
+        key_help: crate::home::controls::help_of_s2(),
         ..s2::Options::vanilla()
     }
 }
