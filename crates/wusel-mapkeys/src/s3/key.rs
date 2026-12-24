@@ -103,7 +103,8 @@ mod tests {
                 }
             }
         }
-        for s in ["", "RD_", "LSGN5SF0", "00000", "000000", "V00000", "7S0000"] {
+        // (one player, 32 of them, six in four equal parts, a size there is not)
+        for s in ["", "RD_", "LSGN5SF0", "00000", "000000", "V00000", "5O0000", "770000"] {
             assert_eq!(s.parse::<Key>(), Err(NoKey), "{s}");
         }
     }
