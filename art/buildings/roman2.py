@@ -73,7 +73,7 @@ def chimney(m, x, y, z0, z1, w=7, d=5, mat="masonry"):
 
 def sign(c, x, y, emblem, colors):
     """A board under a wooden arm, as the trades of this tribe have them."""
-    p = dict(WOOD, x=(35, 39, 35), y=(55, 63, 55), g=(107, 111, 107), W=(211, 215, 211), O=(187, 99, 19), **colors)
+    p = {**WOOD, **dict(x=(35, 39, 35), y=(55, 63, 55), g=(107, 111, 107), W=(211, 215, 211), O=(187, 99, 19)), **colors}
     c.stamp(x, y, ["..........aa", ".....aababbc", "OaababbccO..", ".bcO........"], p)
     for j, row in enumerate(emblem):
         c.stamp(x + 1, y + 3 + j, ["Wg" + row], p)
@@ -262,7 +262,7 @@ HOUSES = dict(burner=(burner, 13, (2, None)), residence=(residence, 13, None), h
 
 def door_open(c, rgb):
     """The house with its door open, cut out around the door: (picture, left, top, threshold)."""
-    wood = np.isin(c.what.astype(str), ("door", "door2", "shaft"))
+    wood = np.isin(c.what.astype(str), ("door", "door2", "shaft", "grate"))
     ys, xs = np.nonzero(wood)
     x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
     pic = rgb.copy()

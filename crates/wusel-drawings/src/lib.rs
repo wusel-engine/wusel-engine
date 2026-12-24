@@ -96,11 +96,23 @@ pub enum Kind {
     Market,
     /// The largest castle, a fortress enlarged.
     Citadel,
+    /// Grows grapes; its own house, whatever else may be grown for a drink is [`Self::DrinkFarm`].
+    Vineyard,
+    Winery,
+    SheepFarm,
+    /// Hews marble into columns.
+    Stonemason,
+    /// The arena enlarged.
+    Colosseum,
+    /// A small military building with two floors.
+    Outpost,
+    /// A gate between two towers.
+    Barrier,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 51] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -145,6 +157,13 @@ impl Kind {
         Self::FerryYard,
         Self::Market,
         Self::Citadel,
+        Self::Vineyard,
+        Self::Winery,
+        Self::SheepFarm,
+        Self::Stonemason,
+        Self::Colosseum,
+        Self::Outpost,
+        Self::Barrier,
     ];
 
     /// Its place in [`Self::ALL`].
