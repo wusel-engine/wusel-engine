@@ -5,7 +5,7 @@
 //! about it on light planks. A page nobody has thought of yet is laid out by
 //! the same rules.
 
-use crate::wares::*;
+use crate::{start::Canvas, wares::*};
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role}};
 
@@ -69,6 +69,18 @@ pub struct Stand {
     pub spread: bool,
     /// Height of what is pressed.
     pub t: f32,
+    /// The whole window.
+    all: (f32, f32),
+}
+
+/// What a board hangs from the beam on.
+#[derive(Clone, Copy)]
+struct Hang {
+    /// Its middle.
+    x: f32,
+    rope: bool,
+    /// How far down it goes.
+    to: f32,
 }
 
 /// Between two boards.
@@ -92,11 +104,11 @@ impl Stand {
         } else {
             let x = 40.0 + (room.w - 1600.0).max(0.0) * 0.16;
             let low = room.h < 900.0;
-            let beam = (if low { -4.0 } else { 26.0 }, t.max(72.0) + if low { 22.0 } else { 40.0 });
+            let beam = (if low { -4.0 } else { 44.0 }, t.max(72.0) + if low { 22.0 } else { 38.0 });
             (x, x, beam.0 + beam.1 + if low { 14.0 } else { 34.0 }, if low { 10.0 } else { 30.0 }, beam)
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
-        Stand { left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t }
+        Stand { left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t, all: (room.w, room.h) }
     }
 
     /// What there is inside a board of this width.
@@ -127,11 +139,55 @@ pub fn hung(ground: Ground, inside: Node) -> Node {
     stack(vec![under, front])
 }
 
+impl Stand {
+    /// Posts, ropes and chains: behind the boards.
+    fn behind(&self, hangs: &[Hang]) -> Node {
+        let mut on = Canvas::new(self.all.0, self.all.1);
+        let (y, high) = self.beam;
+        if !self.side && self.left >= 84.0 {
+            let z = 0.86;
+            for x in [0.0, self.all.0 - 84.0 * z] {
+                on.long("post", x, (y + 10.0).max(0.0), self.all.1 - y - 10.0, z);
+            }
+        }
+        for h in hangs {
+            let (name, w) = if h.rope { ("rope", 20.0) } else { ("chain", 26.0) };
+            let from = y + high - 30.0;
+            on.long(name, h.x - w / 2.0, from, h.to - from, 1.0);
+        }
+        on.done()
+    }
+
+    /// The beam itself, and who sits on it today.
+    fn wood(&self, who: usize) -> Node {
+        let mut on = Canvas::new(self.all.0, self.all.1);
+        let (y, high) = self.beam;
+        let z = high / 118.0;
+        on.long("beam", 0.0, y, self.all.0, z);
+        if !self.side && self.all.0 >= 1100.0 {
+            for x in [18.0, self.all.0 - 60.0] {
+                on.piece("peg", x, y + 34.0 * z, z);
+                on.piece("peg", x + 26.0, y + 70.0 * z, z);
+            }
+        }
+        if y >= 40.0 {
+            let z = 0.78;
+            on.piece(&format!("sit-{}", 1 + who % 8), self.all.0 * (0.58 + 0.05 * (who % 3) as f32), y - 47.0 * z, z);
+        }
+        on.done()
+    }
+}
+
 /// The boards in the room and the beam above them, which lies in front.
-pub fn standing(s: &Stand, boards: Node, beam: Node) -> Node {
+fn standing(s: &Stand, who: usize, hangs: &[Hang], boards: Node, beam: Node) -> Node {
     let all = column(vec![boards.fill()]).fill();
     let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
-    stack(vec![all, beam]).fill()
+    let mut layers = vec![s.behind(hangs), all];
+    if !s.side {
+        layers.push(s.wood(who));
+    }
+    layers.push(beam);
+    stack(layers).fill()
 }
 
 pub struct Maker<'a> {
@@ -170,6 +226,17 @@ impl Piece<'_> {
 impl<'a> Maker<'a> {
     pub fn new(page: &'a Page, room: &'a Room) -> Maker<'a> {
         Maker { page, room, stand: Stand::of(room), trade: trade(&page.kind) }
+    }
+
+    /// Another settler for every page.
+    fn who(&self) -> usize {
+        self.page.kind.bytes().map(usize::from).sum()
+    }
+
+    /// The chains of a board from `x` on.
+    fn chains(&self, x: f32, w: f32) -> [Hang; 2] {
+        let far = (w * 0.12).clamp(60.0, 150.0);
+        [x + far, x + w - far].map(|x| Hang { x: x + self.stand.left, rope: false, to: self.stand.top + 16.0 })
     }
 
     /// The tabs that decide what the page shows.
@@ -260,17 +327,9 @@ impl<'a> Maker<'a> {
         }
         // a group: a stick goes along the beam, not to what hangs under it
         let all = row(kids).align(Align::Center, Align::Start).gap(if tiny { 8.0 } else { 18.0 }).height(Len::Units(high)).wide().pad(s.left + 20.0, 0.0).group();
-        let mut layers = Vec::new();
-        if !tiny && s.left >= 40.0 {
-            for x in [0.0, 1.0] {
-                layers.push(full("oak.post").width(Len::Units(84.0)).tall().anchor(x, 0.0));
-            }
-        }
-        let wood = full("oak.beam").height(Len::Units(high + 8.0)).wide();
-        layers.push(column(vec![space().height(Len::Units((y - 4.0).max(0.0))), wood]).gap(0.0).wide().anchor(0.0, 0.0));
         // boards stand out from it
-        layers.push(column(vec![space().height(Len::Units(y.max(0.0))), all]).gap(0.0).wide().anchor(0.0, 0.0));
-        (stack(layers).plate(Plate::Page).fill(), shown)
+        let all = column(vec![space().height(Len::Units(y.max(0.0))), all]).gap(0.0).wide().anchor(0.0, 0.0);
+        (stack(vec![all]).plate(Plate::Page).fill(), shown)
     }
 
     /// On a phone: under each other at the left edge.
@@ -678,7 +737,8 @@ impl<'a> Maker<'a> {
             left.sort_by_key(place);
             // here the main thing comes first
             let ground = if left.iter().any(|p| p.lines()) { Ground::Dark } else { Ground::Light };
-            return standing(&s, hung(ground, self.alone(left, h, act)), beam);
+            let hangs = self.chains(0.0, s.w);
+            return standing(&s, self.who(), &hangs, hung(ground, self.alone(left, h, act)), beam);
         }
         // nothing for the right board: what is on the left goes there
         if right.is_empty() && act.is_some() {
@@ -692,7 +752,15 @@ impl<'a> Maker<'a> {
         let (gl, gr) = (if ladder { Ground::None } else { of(&left) }, of(&right));
         let l = hung(gl, self.fill(left, h, s.inner(wl), None, empty)).width(Len::Units(wl)).tall();
         let r = hung(gr, self.fill(right, h, s.inner(wr), act, false)).width(Len::Units(wr)).tall();
-        standing(&s, row(vec![l, r]).gap(GAP), beam)
+        let mut hangs = self.chains(wl + GAP, wr).to_vec();
+        if ladder {
+            let steps = self.tabs().map_or(0, |t| t.1.names.len()) as f32;
+            let to = (s.top + 16.0 + steps * (s.t + 14.0) - 40.0).min(s.all.1 - s.bottom - 30.0);
+            hangs.extend([36.0, wl - 36.0].map(|x| Hang { x: s.left + x, rope: true, to }));
+        } else {
+            hangs.extend(self.chains(0.0, wl));
+        }
+        standing(&s, self.who(), &hangs, row(vec![l, r]).gap(GAP), beam)
     }
 
     /// The first button of a page on a single board, and how wide and high it

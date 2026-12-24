@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The pictures of this skin: pieces of wood, iron and rope that were rendered
+//! one by one (`art/menu/oak`), and how large each of them is.
+
+use crate::files::FILES;
+use std::sync::{Mutex, OnceLock, atomic::{AtomicUsize, Ordering}};
+use wusel_input::draw::Image;
+use wusel_ui::files::decode;
+
+/// One piece. Sizes are units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    pub name: &'static str,
+    pub w: f32,
+    pub h: f32,
+    /// Around it, for its shadow; `high`: more above.
+    pub room: f32,
+    pub high: f32,
+    /// Pixels per unit.
+    pub scale: f32,
+    /// Left, top, right, bottom: what keeps its size when the piece is stretched.
+    pub edges: [f32; 4],
+    /// Its end is its beginning, along x or y.
+    pub endless: Option<char>,
+    /// Steps of a movement side by side.
+    pub steps: usize,
+}
+
+impl Piece {
+    /// With its shadow.
+    pub fn outer(&self) -> (f32, f32) {
+        (self.w + 2.0 * self.room, self.h + 2.0 * self.room + self.high)
+    }
+}
+
+/// An endless piece is repeated until it has so many pixels: longer than any
+/// screen, and no more than every graphics card can hold.
+const LONG: u32 = 4096;
+
+fn table() -> &'static [Piece] {
+    static ALL: OnceLock<Vec<Piece>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let read = |line: &'static str| {
+            let mut w = line.split_whitespace();
+            let name = w.next()?;
+            let mut n = || w.next()?.parse::<f32>().ok();
+            let (pw, ph, room, high, scale) = (n()?, n()?, n()?, n()?, n()?);
+            let edges = [n()?, n()?, n()?, n()?];
+            let endless = w.next()?.chars().next().filter(|c| *c != '-');
+            Some(Piece { name, w: pw, h: ph, room, high, scale, edges, endless, steps: w.next()?.parse().ok()? })
+        };
+        include_str!("../assets/pieces.txt").lines().filter(|l| !l.starts_with('#')).filter_map(read).collect()
+    })
+}
+
+/// The piece with this name (without `oak.`).
+pub fn piece(name: &str) -> Option<&'static Piece> {
+    let all = table();
+    all.binary_search_by(|p| p.name.cmp(name)).ok().and_then(|n| all.get(n))
+}
+
+/// Side by side, or under each other, until it is long enough.
+fn repeated(i: Image, p: &Piece) -> Image {
+    let (w, h) = (i.w as usize * 4, i.h as usize);
+    match p.endless {
+        Some('x') => {
+            let line = |l: &[u8]| l.iter().copied().cycle().take(LONG as usize * 4).collect::<Vec<u8>>();
+            Image { w: LONG, h: i.h, rgba: i.rgba.chunks_exact(w).flat_map(line).collect() }
+        }
+        Some(_) => Image { w: i.w, h: LONG, rgba: (0..LONG as usize).flat_map(|y| &i.rgba[y % h * w..][..w]).copied().collect() },
+        None => i,
+    }
+}
+
+/// Every picture, read on as many processors as there are.
+pub fn pictures() -> Vec<(String, Image)> {
+    // the largest first
+    let mut order: Vec<&(&str, &[u8])> = FILES.iter().collect();
+    order.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
+    let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+    let work = || {
+        while let Some((name, file)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let Ok((w, h, rgba)) = decode(file) else { continue };
+            let mut i = Image { w, h, rgba };
+            if let Some(p) = piece(name) {
+                i = repeated(i, p);
+            }
+            if let Ok(mut d) = done.lock() {
+                d.push((format!("oak.{name}"), i));
+            }
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(12);
+    std::thread::scope(|s| {
+        for _ in 1..threads {
+            s.spawn(work);
+        }
+        work();
+    });
+    done.into_inner().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_file_can_be_read_and_has_its_measures() {
+        for (name, file) in FILES {
+            let (w, h) = wusel_ui::files::size(file).unwrap_or_else(|| panic!("{name}"));
+            let p = piece(name).unwrap_or_else(|| panic!("no measures of {name}"));
+            let (ow, oh) = p.outer();
+            if p.endless.is_none() {
+                assert!((w as f32 - ow * p.steps as f32 * p.scale).abs() < 2.0 * p.steps as f32 && (h as f32 - oh * p.scale).abs() < 2.0, "{name}: {w} x {h}, {p:?}");
+            }
+        }
+        assert_eq!(table().len(), FILES.len());
+    }
+
+    #[test]
+    fn all_pictures_together_are_small() {
+        let all: usize = FILES.iter().map(|f| f.1.len()).sum();
+        assert!(all < 6_000_000, "{all} bytes");
+    }
+}

@@ -7,10 +7,10 @@ page_width = 1500
 target = 64
 gap = 14
 bar = 14
-ring = 0
-ring_gap = 3
+ring = 5
+ring_gap = 0
 ring_color = ffcf5a
-ring_edge = 1a0f08d0
+ring_edge = 3a1c08d8
 lift = 0
 off = 0.5
 accent = 8a2a18
@@ -23,6 +23,20 @@ confirm_badge = false
 go = slide
 travel = 0.22
 quick = 0.09
+
+# the lantern that hangs beside what is in focus
+marker.picture = oak.lantern
+marker.frames = 9
+marker.w = 122
+marker.h = 144
+marker.glow = oak.glow
+marker.glow_w = 440
+marker.side = right
+marker.gap = -36
+marker.seconds = 0.25
+marker.speed = 3200
+marker.people = 1
+marker.swings = true
 
 # titles and names: Vollkorn; texts: Alegreya Sans
 text.title.fonts = vollkorn, bold, chinese!

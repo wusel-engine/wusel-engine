@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The start page: a frame of beams on the grass before the running match.
+//! The last game hangs in it on chains, a toy stands on the shelf for each
+//! way into a game, and everything else is on a signpost beside it. Phones
+//! and small windows have a layout of their own.
+
+use crate::{hall::Maker, party::Crowd, pieces::piece, wares::*};
+use wusel_ui::{
+    node::*,
+    page::*,
+    theme::{Plate, Role},
+};
+
+/// A stack in which everything has its place, in units from the upper left
+/// corner.
+pub struct Canvas {
+    pub w: f32,
+    pub h: f32,
+    pub kids: Vec<Node>,
+}
+
+impl Canvas {
+    pub fn new(w: f32, h: f32) -> Canvas {
+        Canvas { w, h, kids: Vec::new() }
+    }
+
+    pub fn put(&mut self, n: Node, x: f32, y: f32, w: f32, h: f32) {
+        let part = |at: f32, size: f32, all: f32| if all - size > 0.5 { (at / (all - size)).clamp(0.0, 1.0) } else { 0.0 };
+        let (w, h) = (w.min(self.w), h.min(self.h));
+        let (ax, ay) = (part(x, w, self.w), part(y, h, self.h));
+        self.kids.push(n.width(Len::Units(w)).height(Len::Units(h)).anchor(ax, ay));
+    }
+
+    /// A piece `z` times as large as it is, its upper left corner at a place.
+    pub fn piece(&mut self, name: &str, x: f32, y: f32, z: f32) {
+        let Some(p) = piece(name) else { return };
+        let (w, h) = p.outer();
+        self.put(full(&*format!("oak.{name}")), x - p.room * z, y - (p.room + p.high) * z, w * z, h * z);
+    }
+
+    /// The same, as large as it can be in this rectangle.
+    pub fn piece_in(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
+        let Some(p) = piece(name) else { return };
+        let z = (w / p.w).min(h / p.h);
+        self.piece(name, x + (w - p.w * z) / 2.0, y + (h - p.h * z) / 2.0, z);
+    }
+
+    /// An endless piece, so long, `z` times as thick as it is.
+    pub fn long(&mut self, name: &str, x: f32, y: f32, long: f32, z: f32) {
+        let Some(p) = piece(name) else { return };
+        let (w, h) = p.outer();
+        let n = full(&*format!("oak.{name}"));
+        if p.endless == Some('y') {
+            self.put(n, x - p.room * z, y, w * z, long);
+        } else {
+            self.put(n, x, y - p.room * z, long, h * z);
+        }
+    }
+
+    /// A board or sign of this width and height; `life` cuts it there.
+    pub fn board(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
+        let Some(p) = piece(name) else { return };
+        let z = h / p.h;
+        let room = p.room * z;
+        self.put(full(&*format!("oak.{name}")), x - room, y - room, w + 2.0 * room, h + 2.0 * room);
+    }
+
+    pub fn done(self) -> Node {
+        stack(self.kids).fill()
+    }
+}
+
+/// What the page has.
+struct Things {
+    /// The last game, or the way to the first.
+    going: Option<Item>,
+    /// The ways into a game: at most three on the large boards.
+    ways: Vec<Item>,
+    news: Option<Item>,
+    /// Everything else, for the signpost.
+    more: Vec<Item>,
+    party: Option<Crowd>,
+}
+
+/// Toy, and how large it is, for a way into a game.
+fn toy(i: &Item) -> &'static str {
+    match i.id {
+        n if n == id("campaigns") => "toy-ship",
+        n if n == id("ranked") => "toy-arms",
+        _ => "toy-house",
+    }
+}
+
+/// The colour of the tip of a sign: play, make, everything else.
+fn tip(i: &Item) -> Option<Tone> {
+    let is = |names: &[&str]| names.iter().any(|n| id(n) == i.id);
+    match () {
+        _ if is(&["online", "saves", "replays"]) => Some(Tone::Is([0xb4, 0x30, 0x26, 255])),
+        _ if is(&["editor", "library", "minds"]) => Some(Tone::Is([0x4c, 0x7c, 0x4a, 255])),
+        _ if is(&["quit", "behind:more"]) => None,
+        _ => Some(Tone::Is([0x3c, 0x6c, 0x98, 255])),
+    }
+}
+
+/// Which of the signs may go behind a door first.
+const SELDOM: [&str; 10] = ["credits", "extra", "honours", "minds", "replays", "library", "quit", "editor", "saves", "online"];
+
+impl Maker<'_> {
+    /// `None`: there is no room for it, or something on it is unknown.
+    pub fn start(&self) -> Option<Node> {
+        let t = self.things()?;
+        let (w, h) = (self.room.w, self.room.h);
+        if w >= 1400.0 && h >= 800.0 && self.room.finger < 100.0 {
+            Some(self.yard(t))
+        } else if w >= 1100.0 && h >= 600.0 {
+            Some(self.porch(t))
+        } else {
+            None
+        }
+    }
+
+    fn things(&self) -> Option<Things> {
+        let page = self.page;
+        let known = |p: &Part| matches!((p.slot, &p.body), ("main" | "people" | "news" | "more", Body::Items(_)) | ("help", Body::Explain(_)));
+        if !page.parts.iter().all(known) {
+            return None;
+        }
+        let items = |slot: &str| match page.part(slot) {
+            Some(Body::Items(l)) => l.items.to_vec(),
+            _ => Vec::new(),
+        };
+        let (main, mut more): (Vec<Item>, Vec<Item>) = items("main").into_iter().partition(|i| i.rank != Rank::Small);
+        more.extend(items("more"));
+        let (mut going, mut ways): (Vec<Item>, Vec<Item>) = main.into_iter().partition(|i| ["continue", "go-on", "files"].iter().any(|n| i.id == id(n)));
+        if ways.is_empty() {
+            return None;
+        }
+        if ways.len() > 3 {
+            more.splice(0..0, ways.split_off(3));
+        }
+        if going.len() > 1 {
+            more.splice(0..0, going.split_off(1));
+        }
+        let mut news = items("news");
+        more.splice(0..0, news.drain(1.min(news.len())..));
+        Some(Things { going: going.pop(), ways, news: news.pop(), more, party: Crowd::of(page) })
+    }
+
+    /// The door to signs that have no room.
+    fn choose_signs(more: &mut Vec<Item>, most: usize) {
+        if more.len() <= most {
+            return;
+        }
+        let mut left_out = more.len() + 1 - most.max(1);
+        for seldom in SELDOM {
+            if left_out > 0 && let Some(n) = more.iter().position(|i| i.id == id(seldom)) {
+                more.remove(n);
+                left_out -= 1;
+            }
+        }
+        more.truncate(most.max(1) - 1);
+        more.push(Item { sign: Some(Sign::Down), ..Item::new("behind:more", "…") });
+    }
+
+    /// The signs of the post, one below the other, turned to both sides.
+    #[allow(clippy::too_many_arguments)]
+    fn signs(on: &mut Canvas, all: &[Item], pole: f32, y: f32, h: f32, step: f32, most: f32) {
+        for (n, i) in all.iter().enumerate() {
+            let left = [false, true, false, true, false, true][n % 6];
+            let icon = i.sign.is_some();
+            let need = wide(&i.name, 30.0) * 1.05 + if icon { 118.0 } else { 80.0 };
+            let w = need.clamp(most * 0.72, most);
+            // the short end is always at the same side of the post
+            let x = if left { pole + most * 0.44 - w } else { pole - most * 0.44 };
+            let (ty, z) = (y + n as f32 * step, h / 60.0);
+            on.board(&format!("sign-{}{}", 1 + n * 2 % 3, if left { "-left" } else { "" }), x, ty, w, h);
+            if let (Some(tone), Some(p)) = (tip(i), piece("tip")) {
+                let (tw, th) = p.outer();
+                let paint = full(if left { "oak.tip-left" } else { "oak.tip" }).tone(tone);
+                let at = if left { x - p.room * z } else { x + w - (tw - p.room) * z };
+                on.put(paint, at, ty - p.room * z, tw * z, th * z);
+            }
+            on.put(Self::sign_words(i, w, z, left), x, ty, w, h);
+        }
+    }
+
+    /// What is written on a sign.
+    fn sign_words(i: &Item, w: f32, z: f32, left: bool) -> Node {
+        let mut words = Vec::new();
+        let room = w - if i.sign.is_some() { 114.0 } else { 78.0 };
+        words.extend(i.sign.map(|s| sign(s, 30.0).tone(BURNT)));
+        words.push(label(&short(&i.name, 28.0, room, 2)).lines(2).tone(BURNT).wide());
+        let mut n = press(i.id, row(words).gap(12.0)).help(&i.help);
+        (n.pad.left, n.pad.right) = if left { (40.0 * z, 16.0) } else { (22.0, 40.0 * z) };
+        (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
+        n
+    }
+
+    /// The board with the last game.
+    fn hanging(&self, i: &Item, w: f32, h: f32) -> Node {
+        let plank = || space().plate(Plate::Card).wide().tall();
+        let mut kids = vec![column(vec![plank(), plank()]).gap(0.0).fill()];
+        let pic_h = h - 44.0;
+        let pic_w = (pic_h * 1.72).min(w * 0.36);
+        let mut inside = Vec::new();
+        if let Some(p) = i.pic {
+            inside.push(framed(p, pic_w, pic_h));
+        }
+        let words = w - 200.0 - if i.pic.is_some() { pic_w + 30.0 } else { 0.0 };
+        let mut names = vec![title(&i.name).tone(BURNT).lines(1)];
+        if !i.note.is_empty() {
+            names.push(text(&short(&i.note, 28.0, words, 2)).tone(BURNT).lines(2));
+        }
+        inside.push(column(names).gap(2.0).wide());
+        kids.push(row(inside).gap(30.0).pad(76.0, 16.0).fill());
+        let mut n = press(i.id, stack(kids)).help(&i.help);
+        (n.key, n.first, n.off) = (i.key, i.first, i.locked);
+        n
+    }
+
+    /// The large boards, from `x` on.
+    #[allow(clippy::too_many_arguments)]
+    fn ways(on: &mut Canvas, ways: &[Item], widths: &[f32], mut x: f32, y: f32, h: f32, gap: f32) {
+        for (n, (i, w)) in ways.iter().zip(widths).enumerate() {
+            let paint = match i.id {
+                x if x == id("campaigns") => "blue",
+                x if x == id("free") => "green",
+                x if x == id("ranked") => "red",
+                _ => ["blue", "green", "red"][n % 3],
+            };
+            on.board(&format!("painted-{paint}"), x, y, *w, h);
+            let name = label(&i.name).role(Role::Head).tone(GILDED).centered().lines(2).wide();
+            let mut b = press(i.id, row(vec![name])).pad(18.0, 4.0).help(&i.help);
+            (b.key, b.first, b.off) = (i.key, i.first, i.locked);
+            on.put(b, x, y, *w, h);
+            x += w + gap;
+        }
+    }
+
+    /// How wide each of the ways is: as their names need.
+    fn ways_w(ways: &[Item], room: f32, gap: f32) -> Vec<f32> {
+        let need: Vec<f32> = ways.iter().map(|i| wide(&i.name, 44.0) * 1.06 + 96.0).collect();
+        let (all, room) = (need.iter().sum::<f32>(), room - gap * (ways.len() as f32 - 1.0));
+        let k = (room / all).min(1.25);
+        need.iter().map(|w| w * k).collect()
+    }
+
+    fn name(&self, on: &mut Canvas, x: f32, y: f32, w: f32, h: f32) {
+        // the name of the engine is a work of its own
+        if *self.page.title == *"Wusel Engine" && piece("name").is_some() {
+            return on.piece_in("name", x, y, w, h);
+        }
+        on.put(title(&self.page.title).centered().tone(GILDED), x, y, w, h);
+    }
+
+    /// Room for everything.
+    fn yard(&self, mut t: Things) -> Node {
+        let (w, h) = (self.room.w, self.room.h);
+        let mut on = Canvas::new(w, h);
+        // art is a little smaller in a low window
+        let z = ((h - 400.0) / 680.0).clamp(0.72, 1.0);
+        // on a very wide screen everything stays together
+        let wide_ = w.min(2060.0);
+        let x0 = (w - wide_) / 2.0;
+        let post_w = 440.0f32.min(wide_ * 0.27);
+        let right = x0 + wide_ - post_w - 34.0;
+        let (p, inner) = (84.0 * z, 20.0);
+        let (pl, pr) = (x0 + 50.0 * z, right - 34.0 * z - p);
+        let grass = 190.0 * z;
+        on.put(full("oak.ground"), 0.0, h - grass, w, grass);
+        // from the lower edge up
+        let rows = t.party.as_ref().map_or(0, Crowd::rows);
+        let rack_h = match rows {
+            0 => 0.0,
+            1 => 88.0f32.max(self.room.finger),
+            _ => (130.0 * z.max(0.9)).max(self.room.finger),
+        };
+        let rack_y = h - 12.0 - rack_h;
+        let help_h = 44.0;
+        let help_y = rack_y - 12.0 - help_h;
+        let way_h = (90.0 * z).max(74.0).max(self.room.finger);
+        let way_y = help_y - 12.0 - way_h;
+        let shelf_y = way_y - 14.0 * z - 70.0 * z;
+        let beam_y = 72.0 * z;
+        let beam_h = 118.0 * z;
+        // people cross the yard behind everything
+        on.piece("fetch", x0 + 60.0, h - 118.0 * z - 60.0, 1.0);
+        on.piece("carry", right - 120.0, h - 104.0 * z - 62.0, 1.0);
+        for x in [pl, pr] {
+            on.long("post", x, beam_y + 20.0, h - 34.0 * z - beam_y - 20.0, z);
+        }
+        on.piece("stones-1", pl - 40.0 * z, h - 62.0 * z, z);
+        on.piece("stones-2", pr - 30.0 * z, h - 62.0 * z, z);
+        let brace = 170.0 * z / 200.0;
+        on.piece("brace", pl + p - 8.0, beam_y + beam_h - 14.0, brace);
+        on.piece("brace-left", pr - 200.0 * brace + 8.0, beam_y + beam_h - 14.0, brace);
+        // the shelf and what stands on it
+        on.long("shelf", pl - 24.0, shelf_y, pr + p + 24.0 - (pl - 24.0), z);
+        let (from, to) = (pl + p + inner, pr - inner);
+        let widths = Self::ways_w(&t.ways, to - from + 2.0 * p * 0.7, 26.0);
+        let total = widths.iter().sum::<f32>() + 26.0 * (widths.len() as f32 - 1.0);
+        let mut x = (from + to - total) / 2.0;
+        // what hangs in the middle
+        let top = beam_y + beam_h + 34.0 * z;
+        let hang_h = if t.going.is_some() { (h * 0.182).clamp(140.0, 200.0) } else { 0.0 };
+        let sky = shelf_y + 20.0 * z - (top + hang_h + if hang_h > 0.0 { 18.0 } else { 0.0 });
+        let toy_z = (sky / 284.0).min((to - from - 30.0) / 1040.0).min(1.05);
+        for (n, i) in t.ways.iter().enumerate() {
+            let mid = x + widths[n] / 2.0;
+            let name = toy(i);
+            if let Some(p) = piece(name).filter(|_| toy_z > 0.4) {
+                let tx = (mid - p.w * toy_z / 2.0).clamp(from - 10.0, to + 10.0 - p.w * toy_z);
+                on.piece(name, tx, shelf_y + 26.0 * z - p.h * toy_z, toy_z);
+            }
+            x += widths[n] + 26.0;
+        }
+        for (cx, link) in [(pl + p * 0.35, "peg"), (pr + p * 0.35, "peg")] {
+            on.piece(link, cx, shelf_y + 30.0 * z, z);
+        }
+        if let Some(i) = &t.going {
+            let hw = ((to - from) * 0.78).clamp(560.0, 900.0);
+            let hx = (from + to - hw) / 2.0;
+            for cx in [hx + 48.0, hx + hw - 48.0] {
+                on.long("chain", cx - 13.0, beam_y + beam_h - 40.0, top - (beam_y + beam_h - 40.0) + 8.0, 1.0);
+            }
+            on.put(self.hanging(i, hw, hang_h), hx, top, hw, hang_h);
+            for cx in [hx + 48.0, hx + hw - 48.0] {
+                on.piece("strap-top", cx - 17.0, top - 10.0, 0.9);
+                on.piece("strap-bottom", cx - 17.0, top + hang_h - 66.0, 0.9);
+            }
+        }
+        // the beam lies before the chains
+        on.long("beam", 0.0, beam_y, right, z);
+        for x in [pl, pr] {
+            on.piece("post-top", x - 8.0 * z, beam_y - 22.0 * z, z);
+            on.piece("peg", x + 24.0 * z, beam_y + 46.0 * z, z);
+            on.piece("peg", x + 58.0 * z, beam_y + 74.0 * z, z);
+        }
+        let name_w = ((pr - pl - p) * 0.62).min(700.0 * z);
+        let name_x = (pl + p + pr - name_w) / 2.0;
+        self.name(&mut on, name_x, beam_y + 8.0 * z, name_w, beam_h - 14.0 * z);
+        on.piece("sit-1", pl + p + 60.0 * z, beam_y - 46.0 * z, z);
+        on.piece("sit-2", pr - 160.0 * z, beam_y - 46.0 * z, z);
+        // the ways into a game hang below the shelf
+        let mut x = (from + to - total) / 2.0;
+        for n in 0..t.ways.len() {
+            for cx in [x + 34.0, x + widths[n] - 34.0 - 26.0] {
+                on.long("chain", cx, shelf_y + 56.0 * z, way_y - shelf_y - 56.0 * z + 10.0, 0.8);
+            }
+            x += widths[n] + 26.0;
+        }
+        Self::ways(&mut on, &t.ways, &widths, (from + to - total) / 2.0, way_y, way_h, 26.0);
+        // what it is about
+        on.put(row(vec![explain(1).wide()]).plate(Plate::Bubble).pad(4.0, -4.0), from - p * 0.6, help_y, to - from + p * 1.2, help_h);
+        if let Some(p) = &t.party {
+            let (x, w) = (x0 + 60.0, right - x0 - 90.0);
+            on.put(p.rack(w, rack_h), x, rack_y, w, rack_h);
+        }
+        self.signpost(&mut on, &mut t, x0 + wide_ - post_w - 6.0, post_w, h, z);
+        on.done()
+    }
+
+    /// Everything else, and at its foot the luggage of those from afar.
+    fn signpost(&self, on: &mut Canvas, t: &mut Things, x: f32, w: f32, h: f32, z: f32) {
+        let pole = x + w / 2.0;
+        let guests = t.party.take().filter(|p| !p.afar.is_empty());
+        let afar = if guests.is_none() { 0.0 } else { 196.0f32.min(h * 0.2) };
+        let foot = h - 40.0 * z;
+        on.long("post", pole - 34.0 * z, 40.0, foot - 40.0, 0.8 * z);
+        on.piece("cap", pole - 34.0 * z, 4.0, 0.9 * z);
+        on.piece("stones-1", pole - 70.0 * z, h - 60.0 * z, z);
+        let mut y = 58.0;
+        let sign_h = (58.0 * z).max(50.0).max(self.room.finger);
+        if let Some(n) = &t.news {
+            let mut line: Vec<Node> = n.sign.map(|s| sign(s, 26.0).tone(Tone::Good)).into_iter().collect();
+            line.push(note(&short(&n.name, 26.0, w - 90.0, 1)).tone(BURNT).wide());
+            let mut b = press(n.id, row(line).gap(10.0)).plate(Plate::Card).pad(8.0, -6.0).help(&n.help);
+            (b.first, b.off) = (n.first, n.locked);
+            let nh = 48.0f32.max(self.room.finger);
+            on.put(b, x + 24.0, y, w - 48.0, nh);
+            on.piece("dove", x + 40.0, y - 34.0, 1.0);
+            y += nh + 12.0;
+        }
+        let end = h - if afar > 0.0 { afar + 20.0 } else { 70.0 * z };
+        let step = (sign_h + 5.0).max(((end - y) / t.more.len().max(1) as f32).min(sign_h + 14.0));
+        Self::choose_signs(&mut t.more, ((end - y) / step) as usize);
+        Self::signs(on, &t.more, pole, y, sign_h, step, w - 16.0);
+        if let Some(p) = guests {
+            p.trunks(on, x + 4.0, h - afar - 8.0, w - 8.0, afar);
+        }
+    }
+
+    /// A phone, or a small window: less art, and boards for thumbs.
+    fn porch(&self, mut t: Things) -> Node {
+        let (w, h) = (self.room.w, self.room.h);
+        let mut on = Canvas::new(w, h);
+        let f = self.room.finger.max(72.0);
+        let col = (w * 0.31).clamp(360.0, 560.0);
+        let right = w - col - 26.0;
+        let grass = 120.0;
+        on.put(full("oak.ground"), 0.0, h - grass, w, grass);
+        let (beam_y, beam_h) = (0.0, 100.0f32.min(h * 0.13));
+        let bz = beam_h / 118.0;
+        let p = 70.0;
+        for x in [16.0, right - p - 10.0] {
+            on.long("post", x, 40.0, h - 60.0, p / 84.0);
+        }
+        // from the lower edge up
+        let way_h = (h * 0.165).clamp(f, 140.0);
+        let way_y = h - 16.0 - way_h;
+        let shelf_y = way_y - 62.0;
+        let top = beam_y + beam_h + 22.0;
+        let hang_h = if t.going.is_some() { ((shelf_y - top) * 0.56).clamp(130.0, 270.0) } else { 0.0 };
+        on.long("shelf", 0.0, shelf_y, right, 0.72);
+        let (from, to) = (16.0 + p + 14.0, right - p - 24.0);
+        let widths = Self::ways_w(&t.ways, right - 40.0, 16.0);
+        let total = widths.iter().sum::<f32>() + 16.0 * (widths.len() as f32 - 1.0);
+        let sky = shelf_y + 18.0 - (top + hang_h + 10.0);
+        let toy_z = (sky / 284.0).min((to - from - 20.0) / 1040.0).min(1.0);
+        let mut x = (right - total) / 2.0;
+        for (n, i) in t.ways.iter().enumerate() {
+            let mid = x + widths[n] / 2.0;
+            let name = toy(i);
+            if let Some(p) = piece(name).filter(|_| toy_z > 0.32) {
+                on.piece(name, (mid - p.w * toy_z / 2.0).clamp(from, to - p.w * toy_z), shelf_y + 20.0 - p.h * toy_z, toy_z);
+            }
+            x += widths[n] + 16.0;
+        }
+        if let Some(i) = &t.going {
+            let hw = (to - from).min(1120.0);
+            let hx = (from + to - hw) / 2.0;
+            for cx in [hx + 48.0, hx + hw - 48.0] {
+                on.long("chain", cx - 13.0, beam_y + beam_h - 30.0, top - (beam_y + beam_h - 30.0) + 8.0, 1.0);
+            }
+            on.put(self.hanging(i, hw, hang_h), hx, top, hw, hang_h);
+            for cx in [hx + 48.0, hx + hw - 48.0] {
+                on.piece("strap-top", cx - 17.0, top - 10.0, 0.9);
+                on.piece("strap-bottom", cx - 17.0, top + hang_h - 66.0, 0.9);
+            }
+        }
+        on.long("beam", 0.0, beam_y, right, bz);
+        self.name(&mut on, right * 0.18, beam_y + 6.0, right * 0.64, beam_h - 10.0);
+        Self::ways(&mut on, &t.ways, &widths, (right - total) / 2.0, way_y, way_h, 16.0);
+        // the signpost
+        let x = w - col - 6.0;
+        let pole = x + col / 2.0;
+        on.long("post", pole - 34.0, 30.0, h - 50.0, 0.8);
+        let mut y = 6.0;
+        if let Some(p) = &t.party {
+            let ph = (f + 8.0).min(118.0);
+            on.put(p.board(col, ph), x, y, col, ph);
+            y += ph + 10.0;
+        }
+        t.more.splice(0..0, t.news.take());
+        let sign_h = f.min(116.0);
+        let end = h - 8.0;
+        let most = ((end - y + 6.0) / (sign_h + 6.0)) as usize;
+        Self::choose_signs(&mut t.more, most);
+        let step = ((end - y) / t.more.len().max(1) as f32).clamp(sign_h + 5.0, sign_h + 24.0);
+        Self::signs(&mut on, &t.more, pole, y, sign_h, step, col);
+        on.done()
+    }
+}
+
+/// A picture in its frame of dark wood.
+fn framed(pic: wusel_ui::draw::Pic, w: f32, h: f32) -> Node {
+    mounted(pic, true).width(Len::Units(w)).height(Len::Units(h))
+}

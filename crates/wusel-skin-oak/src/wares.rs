@@ -14,6 +14,9 @@ use wusel_ui::{
 /// Burnt into light wood.
 pub const BURNT: Tone = Tone::Is([0x26, 0x12, 0x08, 255]);
 
+/// Gold on painted wood.
+pub const GILDED: Tone = Tone::Is([0xff, 0xdc, 0x8c, 255]);
+
 /// Widths of our letters in hundredths of their size: from the space on, and
 /// from the Cyrillic А on.
 const LATIN: [u8; 95] = [

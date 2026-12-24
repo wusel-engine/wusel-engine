@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """Makes the files of the skin out of the renderings of pieces.py: python3 cut.py RENDERINGS ASSETS [QUALITY] [NAME …]
 Beams become seamless, signs get their left halves, shadows end before the edge of the picture; writes the measures of all
-pieces into ASSETS/pieces.txt. Needs numpy and Pillow."""
+pieces into ASSETS/pieces.txt. Needs numpy, scipy and Pillow."""
 import json
 import os
 import sys
 import numpy as np
 from PIL import Image
+from scipy.ndimage import gaussian_filter
 
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
@@ -30,6 +31,24 @@ def save(a, path, quality):
     im.save(path, "WEBP", quality=quality, method=6, alpha_quality=88)
 
 
+def shadow(a, wall, s):
+    """What a wall behind it, so far away, gets: the light comes from the upper left. Close to the piece it is darkest."""
+    if not wall:
+        return a
+    al = a[..., 3]
+    dark = np.zeros_like(al)
+    for far, much in ((.16, .34), (.52, .42)):
+        dx, dy = round(wall * far * .72 * s), round(wall * far * s)
+        moved = np.zeros_like(al)
+        moved[dy:, dx:] = al[:al.shape[0] - dy, :al.shape[1] - dx]
+        dark = np.maximum(dark, gaussian_filter(moved, max(.8, wall * far * .42 * s)) * much)
+    out = a.copy()
+    out[..., 3] = al + dark * (1 - al)
+    # not black: light comes from everywhere
+    out[..., :3] += np.array((.055, .035, .02), np.float32) * (dark * (1 - al))[..., None]
+    return out
+
+
 def soft_edge(a, n, x=True, y=True):
     """Shadows end at the edge of the picture."""
     h, w = a.shape[:2]
@@ -51,15 +70,28 @@ def seamless(a, over):
     return out
 
 
+def strip(name, folder, out, quality):
+    """The steps of a movement side by side."""
+    q = json.load(open(os.path.join(folder, name + "-0.json")))
+    room = round(q["room"] * q["scale"])
+    all_ = [soft_edge(shadow(load(os.path.join(folder, f"{name}-{i}.png")), q.get("wall", 0), q["scale"]), max(2, room * .45)) for i in range(q["strip"])]
+    save(np.concatenate(all_, 1), os.path.join(out, name + ".webp"), quality)
+    yield f"{name} {q['w']:g} {q['h']:g} {q['room']} {q.get('high', 0)} {q['scale']:g} 0 0 0 0 - {q['strip']}"
+
+
 def cut(name, folder, out, quality):
     q = json.load(open(os.path.join(folder, name + ".json")))
-    a, s, room = load(os.path.join(folder, name + ".png")), q["scale"], round(q["room"] * q["scale"])
+    s, room = q["scale"], round(q["room"] * q["scale"])
+    a = load(os.path.join(folder, name + ".png"))
+    if not q["tile"]:
+        a = shadow(a, q.get("wall", 0), s)
     w, h, tile = q["w"], q["h"], q["tile"]
     if tile:
         x = tile in "xX"
         if not x:
             a = a.transpose(1, 0, 2)
-        a = a[:, room:a.shape[1] - room]
+        # the light comes from the left: of a turned one from above
+        a = shadow(a, q.get("wall", 0), s)[:, room:a.shape[1] - room]
         if tile.islower():
             a = seamless(a, round(SEAM * s))
         if room:
@@ -78,7 +110,7 @@ def cut(name, folder, out, quality):
         e = q["edges"] or (0, 0, 0, 0)
         if turned:
             e = (e[2], e[1], e[0], e[3])
-        yield f"{n} {w:g} {h:g} {q['room']} {q.get('high', 0)} {s:g} {' '.join('%g' % v for v in e)} {tile.lower() or '-'}"
+        yield f"{n} {w:g} {h:g} {q['room']} {q.get('high', 0)} {s:g} {' '.join('%g' % v for v in e)} {tile.lower() or '-'} 1"
 
 
 def soft(out):
@@ -91,12 +123,12 @@ def soft(out):
     a[..., 3] = f
     a[..., :3] = np.array((1, .74, .38)) * f[..., None]
     save(a, os.path.join(out, "glow.webp"), 90)
-    yield f"glow {n} {n} 0 0 1 0 0 0 0 -"
+    yield f"glow {n} {n} 0 0 1 0 0 0 0 - 1"
     a = np.zeros((n, n, 4), np.float32)
     a[..., 3] = f = np.clip(1 - r ** 1.6, 0, 1)
     a[..., :3] = np.array((.05, .025, .01)) * f[..., None]
     save(a, os.path.join(out, "shade.webp"), 90)
-    yield f"shade {n} {n} 0 0 1 0 0 0 0 -"
+    yield f"shade {n} {n} 0 0 1 0 0 0 0 - 1"
 
 
 def main():
@@ -109,14 +141,24 @@ def main():
         table = {l.split()[0]: l.rstrip("\n") for l in open(path) if l.strip() and l[0] != "#"}
     for f in sorted(os.listdir(folder)):
         n = f[:-5]
-        if f.endswith(".json") and os.path.exists(os.path.join(folder, n + ".png")) and (not more or n in more):
-            for line in cut(n, folder, out, quality):
+        if f.endswith(".json") and os.path.exists(os.path.join(folder, n + ".png")) and (not more or any(n == m or m.endswith("*") and n.startswith(m[:-1]) for m in more)):
+            q = json.load(open(os.path.join(folder, f)))
+            if q.get("strip"):
+                n = n.rstrip("0123456789").rstrip("-")
+                if not f.endswith("-0.json") or not os.path.exists(os.path.join(folder, f"{n}-{q['strip'] - 1}.png")):
+                    continue
+            for line in (strip if q.get("strip") else cut)(n, folder, out, quality):
                 table[line.split()[0]] = line
     for line in soft(out):
         table[line.split()[0]] = line
     with open(path, "w") as f:
-        f.write("# name, width and height in units, room around it, more room above, pixels per unit, edges left top right bottom, seamless along\n")
+        f.write("# name, width and height in units, room around it, more room above, pixels per unit, edges left top right bottom, seamless along, steps of a movement\n")
         f.writelines(table[k] + "\n" for k in sorted(table))
+    names = sorted(x[:-5] for x in os.listdir(out) if x.endswith(".webp"))
+    with open(os.path.join(out, "..", "src", "files.rs"), "w") as f:
+        f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n//! All pictures. Written by `art/menu/oak/cut.py`.\n\npub const FILES: [(&str, &[u8]); %d] = [\n" % len(names))
+        f.writelines(f'    ("{n}", include_bytes!("../assets/{n}.webp")),\n' for n in names)
+        f.write("];\n")
     print(len(table), "pieces,", sum(os.path.getsize(os.path.join(out, x)) for x in os.listdir(out)) // 1024, "KiB")
 
 

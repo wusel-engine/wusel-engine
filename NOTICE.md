@@ -64,6 +64,13 @@ the licence.
 Vollkorn Project Authors (its digits are the font's own lining figures here), and Literata,
 Copyright 2017 The Literata Project Authors; see `Vollkorn-OFL.txt` and `Literata-OFL.txt` there.
 
+## Alegreya Sans — SIL Open Font License 1.1
+
+`crates/wusel-skin-oak/assets/AlegreyaSans-*.ttf` (one look of the menus) is Alegreya Sans,
+Copyright 2013 The Alegreya Sans Project Authors, with fewer letters and lining figures; see
+`AlegreyaSans-OFL.txt` there. The wood in that look's pictures was made with textures from
+Poly Haven (https://polyhaven.com, CC0).
+
 ## rttr-map-generator — GPL-2.0-or-later
 
 Parts of `crates/wusel-mapgen` (start places, exact shares of land and water, rivers, woods,

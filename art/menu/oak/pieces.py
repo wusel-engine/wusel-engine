@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """All pictures of the skin, one after the other: blender -b --python pieces.py -- OUT [SAMPLES] [NAME …]
-(a name may end in *). Every piece is a function with its size in units; around it is room for its shadow. One unit is one
+(a name may end in *); those that are there already are left as they are. Every piece is a function with its size in units; around it is room for its shadow. One unit is one
 pixel of a screen with 1080 lines. `cut.py` makes the files of the skin out of the renderings."""
 import json
 import os
@@ -14,14 +14,15 @@ from things import *
 PIECES = {}
 
 
-def piece(w, h, room=16, edges=None, wall=24, scale=1.5, tile="", names=None, samples=1.0, high=0, slope=None, hour=None):
+def piece(w, h, room=16, edges=None, wall=24, scale=1.5, tile="", names=None, samples=1.0, high=0, strip=False):
     """w, h: how large it is; room: around it (high: more above); edges: left, top, right, bottom that keep their size when it is
-    stretched; wall: how far behind it the wall is that takes its shadow (0: none); tile: `x` or `y`, to be made
-    seamless in this direction (`X`, `Y`: it is by itself); names: it is several pictures, the function gets the number; slope: the shadow falls on ground instead."""
+    stretched; wall: how far behind it the wall is on which `cut.py` lets its shadow fall (0: none); tile: `x` or `y`, to be made
+    seamless in this direction (`X`, `Y`: it is by itself); names: it is several pictures, the function gets the number; strip: `cut.py`
+    puts them side by side, they are the steps of a movement."""
     def keep(f):
         name = f.__name__.rstrip("_").replace("_", "-")
         for i, n in enumerate(names or [None]):
-            PIECES[f"{name}-{n}" if n is not None else name] = dict(make=(lambda f=f, i=i: f(i)) if names else f, w=w, h=h, room=room, high=high, edges=edges, wall=wall, scale=scale, tile=tile, samples=samples, slope=slope, seed=1 + len(PIECES))
+            PIECES[f"{name}-{n}" if n is not None else name] = dict(make=(lambda f=f, i=i: f(i)) if names else f, w=w, h=h, room=room, high=high, edges=edges, wall=wall, scale=scale, tile=tile, samples=samples, strip=len(names) if strip else 0, seed=1 + len(PIECES))
         return f
     return keep
 
@@ -89,12 +90,12 @@ def sign(i):
     plank(M.old(), 480, 60, jit=1.3, outline=arrow(480, 60, False, 32, 11))
 
 
-@piece(480, 60, edges=(26, 12, 46, 12), wall=0)
+@piece(60, 60, wall=0)
 def tip():
-    """The paint on the tip of a sign, white: it gets its colour from the page."""
+    """The paint on the tip of a sign, white: it gets its colour from the page. Its right end is that of the sign."""
     c = plain("tip", (232, 232, 232), .7, 0, .16, .12, .4, edge=(255, 255, 255), dirt=.5)
     k = 30 / CT
-    slab([(240 - 32, -k + .6), (240.6, 0), (240 - 32, k - .6), (240 - 24, k * .3), (240 - 27, 0), (240 - 23, -k * .4)], 2, c, mid(-1), jit=0, bevel=.8)
+    slab([(30 - 32, -k + .6), (30.6, 0), (30 - 32, k - .6), (30 - 24, k * .3), (30 - 27, 0), (30 - 23, -k * .4)], 2, c, mid(-1), jit=0, bevel=.8)
 
 
 @piece(1000, 900, edges=(12, 12, 12, 12), wall=0, room=0, scale=1.25)
@@ -249,9 +250,11 @@ def nail_():
     nail(mid(0), 4.6)
 
 
-@piece(64, 132, room=14, wall=30, samples=1.5)
-def lantern_():
-    lantern(at(32, 10, 0), 1.12, power=0, glow=5)
+@piece(110, 132, room=6, wall=30, samples=1.5, names=range(9), strip=True)
+def lantern_(i):
+    """It hangs beside what is in focus and swings: all to the left, straight in the middle, all to the right."""
+    g = lantern(at(55, 10, 0), 1.12, power=0, glow=5)
+    g.rotation_euler = (0, D(20 * (1 - i / 4)), 0)
 
 
 # --- controls
@@ -391,6 +394,48 @@ def emblem(i):
     relief(name, 62, M.gold(), mid(-9))
 
 
+# --- the name on the beam
+
+@piece(700, 112, room=10, wall=9, samples=1.6)
+def name():
+    """Turned gold; the last letter is only half done."""
+    font = bpy.data.fonts.load(os.path.join(kit.HERE, "..", "..", "..", "crates", "wusel-skin-storybook", "assets", "Vollkorn-Black.ttf"))
+
+    def word(text, x, mat):
+        c = bpy.data.curves.new("word", "FONT")
+        c.body, c.font, c.size, c.extrude, c.bevel_depth, c.bevel_resolution, c.offset = text, font, 116, 4, 2.6, 3, -1.6
+        c.space_character = 1.03
+        c.materials.append(mat)
+        o = link(bpy.data.objects.new("word", c))
+        o.location, o.rotation_euler = at(x, 84, -5), TOFRONT
+        bpy.context.view_layer.update()
+        return o
+    a, b = word("Wusel Engin", 0, M.gold()), word("e", 0, half_gilded())
+    gap = 3
+    x = (700 - a.dimensions.x - gap - b.dimensions.x) / 2
+    a.location = at(x, 84, -5)
+    b.location = at(x + a.dimensions.x + gap, 84, -5)
+
+
+def half_gilded():
+    """Gold that ends where the painter is now; below it is the ground for it."""
+    q = Nodes("half")
+    co, sep = q.add("TexCoord"), q.add("SeparateXYZ")
+    q.link(co.outputs["Object"], sep.inputs[0])
+    ns = q.add("TexNoise")
+    ns.inputs["Scale"].default_value = .12
+    q.link(co.outputs["Object"], ns.inputs["Vector"])
+    # from the lower left to the upper right
+    t = q.math("ADD", q.math("ADD", sep.outputs[0], q.math("MULTIPLY", sep.outputs[1], .8)), q.math("MULTIPLY", ns.outputs["Fac"], 26))
+    done = q.range(t, 62, 74, 1, 0)
+    q.link(q.mix(done, lin((176, 150, 122)), lin((255, 196, 84))), q.b.inputs["Base Color"])
+    q.link(q.math("MULTIPLY", done, .82), q.b.inputs["Metallic"])
+    q.b.inputs["Roughness"].default_value = .34
+    q.b.inputs["Emission Color"].default_value = lin((255, 196, 84))
+    q.link(q.math("MULTIPLY", done, .16), q.b.inputs["Emission Strength"])
+    return q.m
+
+
 # --- toys
 
 @piece(380, 280, room=14, wall=0, samples=1.6)
@@ -479,14 +524,14 @@ def dove():
     pigeon(at(20, 34, 8), 1.3, 20)
 
 
-@piece(76, 96, room=12, wall=0, names=range(12), samples=1.4)
+@piece(76, 96, room=12, wall=0, names=range(12), samples=1.4, strip=True)
 def carry(i):
     """One who carries boards to the left, twelve steps; his feet are at 88."""
     lawn(88)
     settler("s4-roman-burner", "walk_plank", i + 1, at(38, 88), 184, 2.6, team=RED)
 
 
-@piece(76, 96, room=12, wall=0, names=range(12), samples=1.4)
+@piece(76, 96, room=12, wall=0, names=range(12), samples=1.4, strip=True)
 def fetch(i):
     """One who goes to the right with a good."""
     lawn(88)
@@ -500,14 +545,14 @@ def lawn(y, z=0.0):
     return link(o)
 
 
-@piece(80, 92, room=8, wall=0, names=range(12), samples=1.4)
+@piece(80, 92, room=8, wall=0, names=range(12), samples=1.4, strip=True)
 def hammer(i):
     """He stands on a beam, its upper edge is at 80, and hammers."""
     ledge(80)
     settler("s3-roman-vehiclemaker", "work", i, at(34, 80, 12), 14, 2.15)
 
 
-@piece(110, 124, room=8, wall=0, names=range(8), samples=1.4)
+@piece(110, 124, room=8, wall=0, names=range(8), samples=1.4, strip=True)
 def gild(i):
     """The painter stands on a board (its upper edge is at 114) and gilds the last letter at the left above."""
     t = i / 8
@@ -530,7 +575,7 @@ def pot():
     lathe([(11.4, 14), (.2, 14.5)], M.gold(), p, 16)
 
 
-@piece(230, 180, room=10, wall=0, names=range(12), samples=1.2)
+@piece(230, 180, room=10, wall=0, names=range(12), samples=1.2, strip=True)
 def saw(i):
     """Two at a log; they stand 156 below."""
     t = i / 12
@@ -615,14 +660,9 @@ def shoot(name, q, out, samples):
     cam.matrix_world = k
     rnd.seed(q["seed"])
     light()
-    if q["wall"]:
-        a = P(-600, h + 600, q["wall"])
-        o = mesh("wall", [a, a + Vector((w + 1200, 0, 0)), a + Vector((w + 1200, 0, (h + 1200) / CT)), a + Vector((0, 0, (h + 1200) / CT))], [(0, 1, 2, 3)], plain("c", (128, 128, 128)))
-        o.is_shadow_catcher = True
-        link(o)
     q["make"]()
     render(os.path.join(out, name + ".png"))
-    keep = {k: q[k] for k in ("w", "h", "room", "high", "edges", "scale", "tile")}
+    keep = {k: q[k] for k in ("w", "h", "room", "high", "edges", "scale", "tile", "strip", "wall")}
     json.dump(keep, open(os.path.join(out, name + ".json"), "w"))
 
 
@@ -630,8 +670,10 @@ def main():
     a = sys.argv[sys.argv.index("--") + 1:]
     out, samples, want = a[0], int(a[1]) if len(a) > 1 else 24, a[2:]
     os.makedirs(out, exist_ok=True)
-    for n, q in PIECES.items():
-        if want and not any(n == x or x.endswith("*") and n.startswith(x[:-1]) for x in want):
+    order = [n for x in want or ["*"] for n in PIECES if n == x or x.endswith("*") and n.startswith(x[:-1])]
+    for n in dict.fromkeys(order):
+        q = PIECES[n]
+        if os.path.exists(os.path.join(out, n + ".json")):
             continue
         t = time.time()
         shoot(n, q, out, samples)
