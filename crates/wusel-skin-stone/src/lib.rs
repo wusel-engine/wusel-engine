@@ -253,7 +253,7 @@ mod tests {
             let mut list = ui.paint(now + 3.0).list.clone();
             Stone::new(f.name).alive(&mut list, 5.0, false);
             let hall = id(&format!("{}.hall", f.name));
-            assert_eq!(list.cmds.iter().filter(|c| matches!(c, wusel_ui::draw::Cmd::Picture { pic, .. } if *pic == hall)).count(), 3, "{}", f.name);
+            assert_eq!(list.cmds.iter().filter(|c| matches!(c, wusel_ui::draw::Cmd::Picture { pic, .. } if *pic == hall)).count(), 1, "{}", f.name);
         }
     }
 }

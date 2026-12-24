@@ -52,7 +52,7 @@ impl Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         // (without files nobody looks: only the sizes count)
         let blind = skin.files().is_empty();
-        let mut ui = Ui::new(Rc::new(Usual(skin.clone())), FONTS.with(|f| f.clone()), screen);
+        let mut ui = Ui::new(Rc::new(Usual(skin.clone(), None)), FONTS.with(|f| f.clone()), screen);
         if blind {
             sizes(&mut ui);
         }

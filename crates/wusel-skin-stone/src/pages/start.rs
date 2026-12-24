@@ -48,6 +48,11 @@ struct Parts<'a> {
     more: Option<&'a Part>,
 }
 
+/// How large the round with the sign is beside letters of this size.
+fn round_of(size: f32) -> f32 {
+    (size * 1.5).round()
+}
+
 fn mortar() -> Node {
     column(Vec::new()).look("mortar").fill()
 }
@@ -326,7 +331,7 @@ impl Build<'_> {
         let size = s.two;
         let whole = self.skin.wide(&i.name) * size * 1.03 + 3.0;
         let word = i.name.split([' ', '\u{ad}']).map(|w| self.skin.wide(w)).fold(0.0, f32::max) * size;
-        let signs = if mark_of(i).is_some() { size * 1.5 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
+        let signs = if mark_of(i).is_some() { round_of(size) + 14.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
         if two { whole.min(word.max(whole * 0.62)) } else { whole }.max(60.0) + signs + 52.0
     }
 
@@ -335,10 +340,10 @@ impl Build<'_> {
         let Some(i) = s.item else {
             return s.more.map_or_else(space, |p| opens_all(&[p]).unwrap_or_else(space));
         };
-        let size = if role == Role::Head { 38.0 } else { 30.0 };
-        let mut kids: Vec<Node> = mark_of(i).map(|m| m.node(size)).into_iter().collect();
+        let size = if role == Role::Head { LARGE } else { SMALL };
+        let mut kids: Vec<Node> = mark_of(i).map(|m| glazed(m, round_of(size))).into_iter().collect();
         kids.push(label(&i.name).role(role).lines(2));
-        let inside = row(kids).gap(size * 0.42).align(Align::Center, Align::Center);
+        let inside = row(kids).gap(14.0).align(Align::Center, Align::Center);
         let mut n = press(i.id, inside).plate(Plate::Button);
         n.pad = Sides::of(-6.0, -8.0);
         (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);

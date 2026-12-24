@@ -326,6 +326,28 @@ fn seal(s: Sign, c: Color) -> Node {
     stack(vec![tinted(sized("coin", 46.0, 46.0), c), sign(s, 26.0).tone(Tone::Is(WHITE)).anchor(0.5, 0.5)]).width(Len::Units(46.0)).height(Len::Units(46.0))
 }
 
+/// The sign of an entry on a round of glazed clay, each in its own colour.
+fn glazed(m: Mark, d: f32) -> Node {
+    const COLORS: [(&str, Color); 12] = [
+        ("join", [0x2c, 0x62, 0xa8, 255]),
+        ("load", [0x9a, 0x5a, 0x12, 255]),
+        ("options", [0x2a, 0x72, 0x70, 255]),
+        ("quit", [0x54, 0x42, 0x3a, 255]),
+        ("replays", [0x74, 0x44, 0x86, 255]),
+        ("editor", [0x4c, 0x7c, 0x26, 255]),
+        ("library", [0x5c, 0x4a, 0x98, 255]),
+        ("maps", [0x2c, 0x62, 0xa8, 255]),
+        ("minds", [0xa8, 0x4a, 0x1c, 255]),
+        ("honours", [0xa8, 0x7a, 0x14, 255]),
+        ("people", [0x2a, 0x72, 0x70, 255]),
+        ("thanks", [0xa8, 0x2c, 0x2c, 255]),
+    ];
+    let c = if let Mark::Own(n) = &m { COLORS.iter().find(|c| c.0 == *n).map(|c| c.1) } else { None };
+    let c = c.unwrap_or([0x62, 0x50, 0x46, 255]);
+    let on = m.node(d * 0.62).tone(Tone::Is([255, 246, 224, 255])).anchor(0.5, 0.5);
+    stack(vec![tinted(sized("coin", d, d), c), on]).width(Len::Units(d)).height(Len::Units(d))
+}
+
 fn at_corner(n: Node, side: f32) -> Node {
     let mut c = column(vec![n]).width(Len::Fit).anchor(side, 0.0);
     c.h = Len::Fit;

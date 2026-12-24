@@ -41,7 +41,7 @@ macro_rules! folk {
     };
 }
 
-pub const FOLKS: [Folk; 2] = [folk!("roman"), folk!("viking")];
+pub const FOLKS: [Folk; 3] = [folk!("roman"), folk!("viking"), folk!("mayan")];
 
 /// Heads of settlers of all peoples, shared.
 const MEDALS: (&str, &[u8]) = (include_str!("../assets/medals.txt"), include_bytes!("../assets/roman-medals.webp"));
@@ -204,7 +204,7 @@ pub fn pictures(folk: &Folk, table: &Table) -> Vec<(String, Image)> {
         Ok(all) => {
             let of = id(&file_name(folk, "sheet"));
             out.extend(table.spots.iter().filter(|s| s.1.file == of).map(|(name, s)| (plate_name(name), cut(&all, s.at))));
-            if let Some(field) = out.iter().find(|p| p.0 == "stone:tab.hot").map(|p| narrower(&p.1, SWITCH)) {
+            if let Some(field) = out.iter().find(|p| p.0 == "stone:tab.kept").map(|p| narrower(&p.1, SWITCH)) {
                 out.push(("stone:switch".into(), field));
             }
             let find = |name: &str| out.iter().position(|p| p.0 == name);

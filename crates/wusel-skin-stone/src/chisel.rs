@@ -115,6 +115,9 @@ pub struct Chisel {
     reliefs: Vec<Spot>,
     /// Plates that take room on a wall, and the one of the help.
     solid: Vec<Pic>,
+    /// Painted lines, which have a rim of their own; a sheet over a page.
+    lines: [Pic; 2],
+    leaf: Pic,
     bubble: Pic,
     walkers: Vec<Vec<Spot>>,
 }
@@ -199,7 +202,7 @@ impl Chisel {
         let solid = ["panel", "field"].map(|n| id(&format!("stone:{n}"))).into_iter().chain(states.keys().copied()).collect();
         let sheet = id(&file_name(folk, "sheet"));
         let mut plates: HashMap<_, _> = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), ((s.at.w, s.at.h), s.out))).collect();
-        if let Some(t) = spot("tab.hot") {
+        if let Some(t) = spot("tab.kept") {
             if let Some(s) = plates.get_mut(&id("stone:field")) {
                 s.0.1 = crate::sheet::STRIP as f32;
             }
@@ -209,7 +212,7 @@ impl Chisel {
             what,
             files,
             plates,
-            level: (id("stone:level"), (id("stone:switch"), Sides::all(18.0 * table.scale + spot("tab.hot").map_or(0.0, |s| s.out)))),
+            level: (id("stone:level"), (id("stone:switch"), Sides::all(18.0 * table.scale + spot("tab.kept").map_or(0.0, |s| s.out)))),
             signs: crate::sheet::marks().map(|m| id(&format!("mark:{}", m.0))).collect(),
             frames: ["stone:cool", "stone:hot", "stone:kept", "stone:down"].map(id),
             states,
@@ -220,6 +223,8 @@ impl Chisel {
             hall: spot("hall"),
             reliefs: BAYS.iter().filter_map(relief).collect(),
             solid,
+            lines: ["row", "tab"].map(|n| id(&format!("stone:{n}.hot"))),
+            leaf: id("stone:leaf"),
             bubble: id("stone:bubble"),
             walkers: walkers.into_iter().take(2).collect(),
         }
@@ -257,7 +262,27 @@ impl Chisel {
         let mut held = Held::default();
         let mut next = f64::INFINITY;
         let mut first = true;
+        // where somebody is, until all that belongs beside it is drawn
+        let mut lit: Vec<(usize, Rect, f32)> = Vec::new();
+        let mut deep = 0;
+        // the stones of the first page lie deeper and deeper in the shade of the building
+        let shade = shade(&cmds);
         for n in 0..cmds.len() {
+            let ends = match &cmds[n] {
+                Cmd::Pop => true,
+                Cmd::Nine { pic, .. } => *pic == self.leaf,
+                _ => false,
+            };
+            if ends {
+                while let Some((_, at, hot)) = lit.pop_if(|l| l.0 >= deep) {
+                    halo(&mut out, at, hot, k);
+                }
+            }
+            match &cmds[n] {
+                Cmd::Push(_) => deep += 1,
+                Cmd::Pop => deep = deep.max(1) - 1,
+                _ => {}
+            }
             if let Cmd::Nine { pic, at, tint, .. } = &cmds[n]
                 && let Some(s) = self.states.get(pic)
             {
@@ -266,6 +291,12 @@ impl Chisel {
                     Mood::Painted => Held { at: *at, hot: tint[3] as f32 / 255.0, kept: held.at == *at && held.kept },
                     s => Held { at: *at, hot: 0.0, kept: *s == Mood::Chosen },
                 };
+                // (a line of a list has its rim, and others close to it)
+                if held.hot > 0.0 && *s == Mood::Painted && !self.lines.contains(pic) {
+                    // without the shadow of the plate
+                    let less = if let (Some(p), Cmd::Nine { scale, .. }) = (self.plates.get(pic), &cmds[n]) { p.1 * scale } else { 0.0 };
+                    lit.push((deep, at.grow(-less), held.hot));
+                }
             }
             match &cmds[n] {
                 Cmd::Nine { pic, at, .. } if self.frames.contains(pic) => {
@@ -286,8 +317,15 @@ impl Chisel {
                 }
                 // it is only there so that it is read
                 Cmd::Picture { pic, at, .. } if self.files.contains_key(pic) && at.w <= 4.0 * k => {}
+                Cmd::Nine { pic, at, edge, scale, tint, tile } if self.states.get(pic).is_some_and(|s| *s != Mood::Painted) && shade.is_some() => {
+                    let tint = shade.map_or(*tint, |s| s.on(*tint, at.center().1));
+                    self.plain(&mut out, Cmd::Nine { pic: *pic, at: *at, edge: *edge, scale: *scale, tint, tile: *tile });
+                }
                 c => self.plain(&mut out, c.clone()),
             }
+        }
+        while let Some((_, at, hot)) = lit.pop() {
+            halo(&mut out, at, hot, k);
         }
         // (the plates have their evening from the theme)
         let dusk = dusk(out.hour);
@@ -334,11 +372,8 @@ impl Chisel {
                 let h = (at.h * s.at.w / at.w / s.at.h).min(1.0);
                 show(out, loads, &s, at, s.part((0.0, 1.0), (0.0, h)), tint);
             }
-            What::Bay(s) => {
-                if held.hot > 0.0 {
-                    show(out, loads, s, at, s.part((0.0, 1.0), (0.0, 1.0)), faded(tint, held.hot));
-                }
-            }
+            // its old paint has not all gone, and is fresh where somebody is
+            What::Bay(s) => show(out, loads, s, at, s.part((0.0, 1.0), (0.0, 1.0)), faded(tint, WORN + (1.0 - WORN) * held.hot)),
             What::Medal(bare, lit) => {
                 let t = if held.kept { 1.0 } else { held.hot };
                 let grown = |s: &Spot| at.grow(s.out * at.w / (s.at.w - 2.0 * s.out).max(1.0));
@@ -463,48 +498,87 @@ impl Chisel {
             }
         }
         if let Some(f) = foot {
-            band(out, (f.y, f.bottom()), (956.0, 1080.0), WHITE);
+            // (below a building it is in the shade)
+            let tint = if lintel.is_some() { WHITE } else { Shade::DEEP };
+            band(out, (f.y, f.bottom()), (956.0, 1080.0), tint);
             if left > all.x + 1.0 {
                 let more = ((left - all.x) / k).min(1900.0);
-                put(out, (all.x, left), (f.y, f.bottom()), (1920.0 - more, 1920.0), (956.0, 1080.0), WHITE);
-                put(out, (right, all.right()), (f.y, f.bottom()), (0.0, more), (956.0, 1080.0), WHITE);
+                put(out, (all.x, left), (f.y, f.bottom()), (1920.0 - more, 1920.0), (956.0, 1080.0), tint);
+                put(out, (right, all.right()), (f.y, f.bottom()), (0.0, more), (956.0, 1080.0), tint);
             }
         }
     }
 
-    /// A relief on the largest free part of a wall, or all three side by side.
-    fn hang(&self, out: &mut List, covered: Vec<Rect>, wall: Rect, first: usize, k: f32, loads: &Loads) {
-        let Some(one) = self.reliefs.get(first) else { return };
-        let (w, h) = (one.at.w / self.scale * k, one.at.h / self.scale * k);
+    /// A relief on the largest free part of a wall, in the shade of the lintel:
+    /// it is no button.
+    fn hang(&self, out: &mut List, covered: Vec<Rect>, wall: Rect, which: usize, k: f32, loads: &Loads) {
+        let Some(s) = self.reliefs.get(which) else { return };
+        let (w, h) = (s.at.w / self.scale * k, s.at.h / self.scale * k);
         let air = 34.0 * k;
         let covered: Vec<Rect> = covered.into_iter().map(|r| r.grow(air)).collect();
-        // (a wide one is worth more if it takes all three)
         let Some(free) = largest(wall.inset(Sides::all(air)), &covered, (w, h)) else { return };
-        let gap = 0.24;
-        let size = |n: f32| (free.w / (w * (n + gap * (n - 1.0)))).min(free.h / h).min(1.25);
-        let (all, t) = if self.reliefs.len() == 3 && size(3.0) > 0.72 * size(1.0) { (3, size(3.0)) } else { (1, size(1.0)) };
+        let t = (free.w / w).min(free.h / h).min(1.1);
         if t < 0.62 {
             return;
         }
         let (w, h) = ((w * t).round(), (h * t).round());
-        let long = w * (all as f32 + gap * (all as f32 - 1.0));
-        let (x, y) = ((free.x + (free.w - long) / 2.0).round(), (free.y + (free.h - h) / 2.0).round());
-        for n in 0..all {
-            let s = if all == 1 { one } else { &self.reliefs[n] };
-            let at = Rect::new((x + n as f32 * w * (1.0 + gap)).round(), y, w, h);
-            // (its shadow comes with it: if it is not read yet, there is none)
-            for (_, there) in loads.get(&s.file).into_iter().flatten() {
-                for (by, dark) in [(22.0, 0.34), (9.0, 0.4)] {
-                    let color = faded([20, 2, 0, 255], dark * there);
-                    out.shape(Shape { at: at.shift(by * 0.8 * k, by * k), fill: color, fill2: color, soft: by * 0.7 * k, ..Shape::default() });
-                }
-            }
-            show(out, loads, s, at, s.part((0.0, 1.0), (0.0, 1.0)), WHITE);
-            if let Some(rim) = &self.rim {
-                nine(out, loads, rim, at.grow(9.0 * k), [26.0 * self.scale; 4], k / self.scale, WHITE);
+        let at = Rect::new((free.x + (free.w - w) / 2.0).round(), (free.y + (free.h - h) / 2.0).round(), w, h);
+        // (its shadow comes with it: if it is not read yet, there is none)
+        for (_, there) in loads.get(&s.file).into_iter().flatten() {
+            for (by, dark) in [(22.0, 0.34), (9.0, 0.4)] {
+                let color = faded([20, 2, 0, 255], dark * there);
+                out.shape(Shape { at: at.shift(by * 0.8 * k, by * k), fill: color, fill2: color, soft: by * 0.7 * k, ..Shape::default() });
             }
         }
+        show(out, loads, s, at, s.part((0.0, 1.0), (0.0, 1.0)), HUNG);
+        if let Some(rim) = &self.rim {
+            nine(out, loads, rim, at.grow(9.0 * k), [26.0 * self.scale; 4], k / self.scale, HUNG);
+        }
     }
+}
+
+/// How much is left of the old paint on the reliefs of the first page.
+const WORN: f32 = 0.62;
+/// What hangs on a wall is in the shade.
+const HUNG: Color = [214, 204, 198, 255];
+
+/// The stones below a building get darker from its lower edge to the bottom
+/// of the page.
+#[derive(Clone, Copy)]
+struct Shade {
+    from: f32,
+    to: f32,
+}
+
+impl Shade {
+    const DEEP: Color = [204, 192, 180, 255];
+
+    fn on(&self, c: Color, y: f32) -> Color {
+        let t = ((y - self.from) / (self.to - self.from).max(1.0)).clamp(0.0, 1.0);
+        let by = mixed(WHITE, Self::DEEP, t);
+        std::array::from_fn(|i| (c[i] as u32 * by[i] as u32 / 255) as u8)
+    }
+}
+
+fn shade(page: &[Cmd]) -> Option<Shade> {
+    let (hall, foot) = (mark("hall"), mark("foot"));
+    let find = |what: Pic| page.iter().find_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == what).then_some(*at) } else { None });
+    // (its middle course is half as dark)
+    find(hall).zip(find(foot)).map(|(h, f)| Shade { from: h.bottom(), to: f.y })
+}
+
+/// A rim of gold and its shine around what somebody is on.
+fn halo(out: &mut List, at: Rect, hot: f32, k: f32) {
+    let ring = |out: &mut List, far: f32, line: f32, c: Color| {
+        out.shape(Shape { at: at.grow(far * k), radius: (far + 4.0) * k, line: line * k, line_color: faded(c, hot), ..Shape::default() });
+    };
+    const STEPS: i32 = 7;
+    for n in (1..=STEPS).rev() {
+        let t = 1.0 - n as f32 / (STEPS + 1) as f32;
+        ring(out, 6.0 + 2.6 * n as f32, 2.8, [255, 196, 74, (190.0 * t * t) as u8]);
+    }
+    ring(out, 6.0, 7.2, [44, 14, 4, 235]);
+    ring(out, 4.6, 4.6, [255, 216, 108, 255]);
 }
 
 /// What lies on the wall, without what is only open over it for a while.
@@ -828,7 +902,7 @@ mod tests {
                 l.cmds.iter().filter_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == hall).then_some(*at) } else { None }).collect::<Vec<_>>()
             };
             // a short list above, a narrow place beside a list, no place
-            assert_eq!(hung(Rect::new(84.0, 214.0, 1750.0, 380.0)).len(), 3);
+            assert_eq!(hung(Rect::new(84.0, 214.0, 1750.0, 380.0)).len(), 1);
             let one = hung(Rect::new(84.0, 214.0, 1140.0, 730.0));
             assert!(one.len() == 1 && one[0].x > 1224.0, "{one:?}");
             assert_eq!(hung(Rect::new(84.0, 214.0, 1750.0, 640.0)), []);
@@ -853,6 +927,26 @@ mod tests {
         assert!(from > 1200.0 && from < 1290.0 && to > 1350.0 && to < 1400.0, "{from} {to}");
     }
 
+    /// A rim of light around what somebody is on, over everything that is
+    /// beside it, but not around a line of a list.
+    #[test]
+    fn what_somebody_is_on_shines() {
+        let c = Chisel::new(&FOLKS[0], &Table::read(&FOLKS[0]));
+        let at = Rect::new(100.0, 100.0, 300.0, 200.0);
+        let made = |name: &str| {
+            let mut l = List::default();
+            l.cmds.extend([plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)), plate(name, at), plate("stone:stone.2", at.shift(310.0, 0.0))]);
+            c.pass(&mut l, 0.0, false);
+            let rim = l.cmds.iter().position(|c| matches!(c, Cmd::Shape(s) if s.line > 0.0 && s.at.overlaps(&at, 0.5)));
+            let last = l.cmds.iter().rposition(|c| matches!(c, Cmd::Picture { .. }));
+            rim.map(|r| Some(r) > last)
+        };
+        assert_eq!(made("stone:stone.hot"), Some(true));
+        assert_eq!(made("stone:hot"), Some(true));
+        assert_eq!(made("stone:row.hot"), None);
+        assert_eq!(made("stone:stone.1"), None);
+    }
+
     /// Each mark on a page becomes a piece of its file as soon as that is read.
     #[test]
     fn marks_become_pieces() {
@@ -869,7 +963,8 @@ mod tests {
                 }
                 l.cmds.extend([plate("stone:cool", at), plate("stone:hot", at), picture(format!("v:{what}"), at.inset(Sides::all(4.0)))]);
                 c.pass(&mut l, 1.0, false);
-                l.cmds.len()
+                // (without the light around what is in focus)
+                l.cmds.iter().filter(|c| !matches!(c, Cmd::Shape(_))).count()
             };
             for name in THINGS.iter().map(|t| t.0).filter(|n| NEEDED.contains(n)).chain(["hall", "bay.free", "medal.roman", "work"]) {
                 assert_eq!(of(false, name), 0, "{} {name} without its file", f.name);

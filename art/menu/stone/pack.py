@@ -11,7 +11,7 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageMath
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METHOD = int(os.environ.get("METHOD", "6"))      # 2: fast, for a try
@@ -131,6 +131,33 @@ def calm(im, much, lift):
 CALM = {"viking": (("panel", "leaf", "card", "field", "main", "bubble", "strip"), .72, 1.07)}
 
 
+def polished(im, much):
+    """The bright specks of porphyry, where letters of gold will stand on it: this much of them goes."""
+    a = im.getchannel("A")
+    rgb = im.convert("RGB")
+    dull = rgb.filter(ImageFilter.MedianFilter(7))
+    hue, sat, _ = rgb.convert("HSV").split()
+    # (only the red stone, not its gilded rim)
+    red = ImageChops.multiply(hue.point([255 if v < 10 or v > 236 else 0 for v in range(256)]), sat.point([255 if v > 70 else 0 for v in range(256)]))
+    grey = sat.point([255 if v <= 110 else 0 for v in range(256)])
+    stone = ImageChops.lighter(red, grey).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(5))
+    x0, y0, x1, y1 = a.point(lambda v: 255 if v >= 246 else 0).getbbox()
+    inner = Image.new("L", im.size)
+    inner.paste(255, (x0 + 10, y0 + 10, x1 - 10, y1 - 10))
+    mask = ImageChops.multiply(stone, inner).filter(ImageFilter.GaussianBlur(1)).point(lambda v: round(v * much))
+    out = Image.composite(dull, rgb, mask)
+    out.putalpha(a)
+    return out
+
+
+def fresh(im):
+    """A painted head is small on the pages: more light, and less orange."""
+    a = im.getchannel("A")
+    rgb = ImageEnhance.Color(im.convert("RGB")).enhance(.86).point([round(255 * (v / 255) ** .74) for v in range(256)] * 3)
+    rgb.putalpha(a)
+    return rgb
+
+
 def load(path):
     with open(path + ".json") as f:
         return Image.open(path + ".png").convert("RGBA"), json.load(f)
@@ -172,6 +199,10 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             words, much, lift = CALM.get(tribe, ((), 0, 1))
             if name in words:
                 piece = calm(piece, much, lift)
+            if name.endswith(".hot") and tribe == "roman":
+                piece = polished(piece, .85)
+            if kind_of[name] == "medals" and name.endswith(".lit"):
+                piece = fresh(piece)
             if name.split(".")[0] in PLATES and name != "row":
                 piece = cast(piece, spare[name])
             out_.paste(piece, (x, y))

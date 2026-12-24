@@ -127,7 +127,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 let name = format!("land-choosing-{size}-{language}-{input}");
                 if wanted(&name) {
-                    let mut ui = Ui::new(Rc::new(Usual(s.skin())), desk::FONTS.with(|f| f.clone()), screen);
+                    let mut ui = Ui::new(Rc::new(Usual(s.skin(), None)), desk::FONTS.with(|f| f.clone()), screen);
                     ui.language = language.into();
                     ui.open(sample::choosing().page(&real::say(language)));
                     (1..20).for_each(|n| drop(ui.tick(n as f64 * 0.1)));

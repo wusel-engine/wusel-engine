@@ -312,13 +312,15 @@ impl Build<'_> {
         let mut begins = |n: Node| if n.press { n.begins(mine.take()) } else { n };
         // the head of a settler and the number, beside it the name, below that the signs
         let head = crate::chisel::HEADS[p.seat.unwrap_or(s.number.max(1) - 1) % crate::chisel::HEADS.len()];
-        let d = (cloth_h - 24.0).min(112.0);
+        // (long names need the room more)
+        let d = (cloth_h - 8.0).min(if size.lines > 1 { 110.0 } else { 124.0 });
         let mut face = Vec::new();
         if s.taken {
             face.push(sized(&format!("medal.{head}.lit"), d, d).anchor(0.5, 0.5));
         }
-        face.push(coin(&s.number.to_string(), s.color, 44.0).anchor(0.0, 0.0));
-        let face = stack(face).width(Len::Units(d + 12.0)).tall();
+        // (its number at the shoulder, not over the face)
+        face.push(coin(&s.number.to_string(), s.color, 42.0).anchor(0.0, 1.0));
+        let face = stack(face).width(Len::Units(d + 14.0)).tall();
         let mut right: Vec<Node> = Vec::new();
         match s.who {
             Some(Cell::Press { id, name, help }) => {
@@ -336,7 +338,7 @@ impl Build<'_> {
         if s.taken {
             banner.push(tinted(piece("cloth.wide"), s.color));
         }
-        banner.push(row(vec![face, right]).align(Align::Stretch, Align::Start).gap(6.0).pad(10.0, 8.0).fill());
+        banner.push(row(vec![face, right]).align(Align::Stretch, Align::Start).gap(6.0).pad(8.0, 0.0).fill());
         let banner = stack(banner).width(Len::Fill(1.0)).height(Len::Units(cloth_h));
         let below: Vec<Node> = s.below.iter().map(|(c, share)| {
             let n = match c {
@@ -344,7 +346,7 @@ impl Build<'_> {
                     let n = press(*id, row(vec![label(name).wide(), sign(Sign::Down, 18.0).spare()]).gap(4.0)).plate(Plate::Quiet).help(help);
                     begins(n)
                 }
-                Cell::Name(t) | Cell::Note(t) | Cell::Number(t) => row(vec![note(t)]).pad(14.0, 0.0).least(0.0, line_h),
+                Cell::Name(t) | Cell::Note(t) | Cell::Number(t) => row(vec![note(t).tone(Tone::Ink)]).pad(14.0, 0.0).least(0.0, line_h),
                 _ => space().height(Len::Fit),
             };
             n.width(Len::Fill(*share))
