@@ -320,7 +320,7 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
         let shut = i.sign == Some(Sign::Lock) || i.locked;
         over.push(inside(if shut { full(p).tone(Tone::Is([255, 255, 255, 90])) } else { full(p) }));
     }
-    over.push(decor(Plate::Field));
+    // (no frame of its own: the board has one, and so has the large picture)
     if !i.badge.is_empty() {
         over.push(coin(&i.badge, 44.0).anchor(0.0, 0.0));
     }
@@ -472,9 +472,9 @@ fn control_w(e: &Entry, finger: f32) -> f32 {
 const CONTROL: f32 = 400.0;
 
 /// The settings as planks, each with what it does below its name where there
-/// is room (`w`: of the board). `true`: everything is told there. And how high
-/// all of them are, if that is known.
-pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool, f32) {
+/// is room (`w`: of the board), and how high each of them is, if that is known.
+/// `true`: everything is told there.
+pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, bool) {
     let control = all.iter().map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
     let words = w - 52.0 - control - 24.0 - 46.0;
     let roomy = roomy && words > 420.0;
@@ -490,9 +490,9 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool,
         let (help, rest) = match e.help.rsplit_once(" (") {
             _ if fits(e) => (e.help.to_string(), ""),
             Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
-            _ => (Hand::Told.short(&e.help, 26.0, words, 2), &*e.help),
+            _ => (begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
-        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 53.0 + 33.0 * f32::from(lines(&help).min(2)) };
+        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 52.0 + 33.0 * f32::from(lines(&help).min(2)) };
         let mut kids = vec![column(vec![label(&e.name).lines(2), note(&help).lines(2)]).gap(0.0).wide()];
         if e.changed {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
@@ -507,8 +507,31 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool,
         };
         (n.plate(Plate::Row).gap(20.0).off(e.off).help(rest), high.max(finger + 20.0))
     };
-    let (planks, highs): (Vec<Node>, Vec<f32>) = all.iter().map(plank).unzip();
-    (scroll("options", column(planks).gap(2.0)), told, highs.iter().map(|h| h + 2.0).sum())
+    (all.iter().map(plank).collect(), told)
+}
+
+/// The whole sentences at the beginning of a text, as many as fit; else what
+/// stands before a colon. `None`: not even that.
+fn begun(text: &str, fits: impl Fn(&str) -> bool) -> Option<&str> {
+    let ends = |marks: &'static [char]| text.char_indices().filter(move |c| marks.contains(&c.1)).map(|c| (c.0, c.0 + c.1.len_utf8()));
+    // (a point between two digits or in a name is no end)
+    let whole = |at: &(usize, usize)| text[at.1..].is_empty() || text[at.1..].starts_with(' ') || !text[..at.1].ends_with('.');
+    let told = ends(&['.', '!', '?', '。', '！', '？']).filter(whole).map(|e| &text[..e.1]).take_while(|t| fits(t)).last();
+    told.or_else(|| ends(&[':', ';', '：', '；']).map(|e| &text[..e.0]).take_while(|t| fits(t)).last())
+}
+
+/// These planks in a place `h` high, where none is cut in two at its lower end.
+pub fn planks(all: Vec<(Node, f32)>, h: f32) -> Node {
+    let (mut seen, mut used) = (0, 0.0);
+    while seen < all.len() && used + all[seen].1 <= h {
+        used += all[seen].1 + 2.0;
+        seen += 1;
+    }
+    // what is left over goes to those that are seen
+    let more = if seen > 0 && seen < all.len() { ((h + 2.0 - used) / seen as f32).floor() } else { 0.0 };
+    let known = all.iter().all(|p| p.1 < f32::MAX);
+    let one = |(n, high): (Node, f32)| if known { n.height(Len::Units(high + more)) } else { n };
+    scroll("options", column(all.into_iter().map(one).collect()).gap(2.0))
 }
 
 pub fn search(b: &Body) -> Option<Node> {
@@ -533,6 +556,16 @@ pub fn title_h(title: &str, w: f32) -> f32 {
 /// Words that stand on the board itself do not touch its frame.
 pub const INSET: f32 = 16.0;
 
+/// How much of the width a picture has that stands beside its words.
+const BESIDE: f32 = 0.42;
+
+/// How high a story is with its picture beside the words, below
+/// its title.
+pub fn beside_h(title: &str, text: &str, w: f32) -> f32 {
+    // (in a narrow column a word more or less counts)
+    title_h(title, w) + text_h(text.trim(), (w * (1.0 - BESIDE) - 20.0) * 0.92).max(w * BESIDE * 0.6)
+}
+
 /// Title and text in this size; the text can be longer than its place. The
 /// picture takes what they leave, or goes if that is not enough for one.
 pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f32, f32)) -> Node {
@@ -543,6 +576,15 @@ pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f3
     let need = text_h(text, w) + 8.0;
     // of a long text at least some lines
     let room = left - need.min((left * 0.42).max(120.0)) - 8.0;
+    if room <= 130.0
+        && beside_h(title, text, w) <= h + 1.0
+        && let Some(n) = pic
+    {
+        let (above, small) = (title_h(title, w), w * BESIDE);
+        let both = row(vec![n.width(Len::Units(small)).height(Len::Units((small * 0.8).min(h - above))), rich(text).wide()]).gap(20.0);
+        let name = head(title).lines(2).height(Len::Units((above - 8.0).max(0.0)));
+        return column(if title.is_empty() { vec![both] } else { vec![name, both] }).gap(8.0).pad(INSET, 0.0).wide();
+    }
     if let Some(n) = pic.filter(|_| room > 130.0) {
         let high = (left - need - 8.0).clamp((w * 0.44).min(room), (w * 0.6).min(room));
         kids.push(n.wide().height(Len::Units(high)));
@@ -658,4 +700,21 @@ pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
     }
     kids.push(sign(Sign::Down, 22.0));
     press(id(&format!("behind:{slot}")), row(kids).gap(10.0)).plate(Plate::Button).wide().height(Len::Units(h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::begun;
+
+    #[test]
+    fn only_whole_sentences_are_told() {
+        let short = |n: usize| move |t: &str| t.chars().count() <= n;
+        let all = "Up to 2.5 times as large. Only on this computer: phones keep theirs.";
+        assert_eq!(begun(all, short(100)), Some(all));
+        assert_eq!(begun(all, short(60)), Some("Up to 2.5 times as large."));
+        // (the point in "2.5" is no end, and there is nothing shorter)
+        assert_eq!(begun(all, short(20)), None);
+        assert_eq!(begun("Who builds: the carpenter, the smith and the mason", short(30)), Some("Who builds"));
+        assert_eq!(begun("先画图。再盖房子。", short(5)), Some("先画图。"));
+    }
 }

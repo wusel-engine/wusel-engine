@@ -145,12 +145,16 @@ pub fn hung(ground: Ground, inside: Node, rim: f32) -> Node {
         Ground::None => return column(vec![inside.fill()]).pad(0.0, 8.0).fill(),
     };
     let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, (rim - 28.0).max(16.0)).fill();
-    let mut frame = full(if rim < RIM.1 { crate::life::LOW_FRAME } else { "oak.frame" });
+    let mut frame = full("oak.frame");
     if let Kind::Picture { radius, .. } = &mut frame.kind {
         *radius = crate::life::UNITS;
     }
     let front = column(vec![inside.fill()]).plate(plate).pad(RIM.0, rim - 2.0).fill();
-    stack(vec![under, frame, front])
+    let mut layers = vec![under, frame, front];
+    if rim < RIM.1 {
+        layers.insert(1, full(crate::life::LOW));
+    }
+    stack(layers)
 }
 
 impl Stand {
@@ -212,6 +216,9 @@ pub struct Maker<'a> {
     pub stand: Stand,
     pub trade: Trade,
 }
+
+/// The search on the beam of a page.
+const SEARCH: f32 = 500.0;
 
 /// Something that wants a place on a board.
 struct Piece<'a> {
@@ -311,7 +318,7 @@ impl<'a> Maker<'a> {
         let tiny = self.room.w < 1100.0;
         let (y, high) = s.beam;
         let mut kids = Vec::new();
-        let mut free = self.room.w - 2.0 * s.left - 40.0 - extra.len() as f32 * (s.t + 80.0);
+        let mut free = self.room.w - 2.0 * s.left - 40.0 - extra.iter().map(|n| if let Len::Units(w) = n.w { w.max(s.t + 80.0) } else { s.t + 80.0 }).sum::<f32>();
         let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 28.0) + 172.0).clamp(180.0, 360.0) };
         if let Some(b) = self.back(w) {
             kids.push(b.width(Len::Units(w)).height(Len::Units(s.t)));
@@ -421,7 +428,7 @@ impl<'a> Maker<'a> {
             let plain = l.items.iter().all(|i| i.pic.is_none() && i.progress.is_none() && board_h(i, one) <= self.stand.t);
             let rows = (l.items.len() + gone.len()).div_ceil(across);
             let saved = p.least + gap + rows_h(gone.len().div_ceil(widest)) - rows_h(rows);
-            (plain && saved > 1.0).then_some((i, l, across, one, saved))
+            (plain && saved > 0.5 * self.stand.t).then_some((i, l, across, one, saved))
         });
         let many = shared.map_or(gone.len().clamp(1, widest), |s| s.2);
         let taken = used(&out) - shared.map_or(0.0, |s| s.4);
@@ -631,7 +638,20 @@ impl<'a> Maker<'a> {
         let fold = if single { fold } else { fold.max(((least + 2.0 * RIM.0 + GAP) / s.w).min(0.5)) };
         let gap = if single { 0.0 } else { GAP };
         let (wl, wr) = ((s.w - gap) * fold, (s.w - gap) * (1.0 - fold));
-        let (beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() }, ladder);
+        // beside such a ladder there is little room, but much on the beam
+        let above = parts.iter().filter(|_| ladder && self.room.w >= 1400.0).find_map(|p| match &p.body {
+            b @ Body::Search { .. } if p.slot == "search" => Some((p.slot, search(b)?.width(Len::Units(SEARCH.min(self.room.w * 0.28))))),
+            // (a choice between games, say)
+            Body::Pick(k) if k.tabs && self.tabs().is_some_and(|t| t.0 != p.slot) && pick_w(k, self.room).1 < self.room.w * 0.4 => {
+                Some((p.slot, pick(k, false).width(Len::Units(pick_w(k, self.room).1))))
+            }
+            _ => None,
+        });
+        let (above, extra) = match above {
+            Some((slot, n)) => (Some(slot), vec![n]),
+            None => (None, if s.spread { Vec::new() } else { self.corner() }),
+        };
+        let (beam, shown) = self.beam(extra, ladder);
         let tiny = s.h < 500.0;
         let (mut left, mut right, mut act): (Vec<Piece>, Vec<Piece>, Option<(Node, f32)>) = Default::default();
         let line = s.t + 12.0;
@@ -670,12 +690,20 @@ impl<'a> Maker<'a> {
             let iw = s.inner(if single { s.w } else if list_left && !matches!(p.body, Body::People(_)) { wl } else { wr });
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, rank, most: f32::MAX };
             match &p.body {
+                _ if above == Some(p.slot) => {}
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
                 Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
                     // many parts: a ladder of boards
-                    let steps: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(s.t))).collect();
-                    let n = steps.len() as f32;
-                    left.push(piece(scroll(p.slot, column(steps).gap(14.0).pad(9.0, 8.0)), (n * (s.t + 14.0) + 16.0).min(4.5 * s.t), 3.0, 1));
+                    let (n, t) = (k.names.len() as f32, s.t);
+                    let make = move |h: f32| {
+                        // none of them is cut in two at the lower end
+                        let seen = ((h - 2.0) / (t + 14.0)).floor().max(1.0);
+                        let high = if seen < n { ((h - 2.0) / seen - 14.0).floor().clamp(t, t * 1.25) } else { t };
+                        let steps = skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(high))).collect();
+                        let all = scroll(p.slot, column(steps).gap(14.0).pad(9.0, 8.0));
+                        if seen < n { column(vec![all.height(Len::Units(seen * (high + 14.0) + 2.0)), space()]).gap(0.0) } else { all }
+                    };
+                    left.push(Piece { make: Box::new(make), ..piece(space(), (n * (t + 14.0) + 16.0).min(4.5 * t), 3.0, 1) });
                 }
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
@@ -713,9 +741,10 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (n, told, high) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
+                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
                     all_told = told;
-                    right.push(Piece { most: high, ..piece(n, low(4.0), 5.0, 0) });
+                    let high = all.iter().map(|p| p.1 + 2.0).sum();
+                    right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), low(4.0), 5.0, 0) });
                 }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
@@ -745,8 +774,15 @@ impl<'a> Maker<'a> {
                     // on the left the toy of the board stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
+                    // below a ladder there is hardly room: the picture beside the
+                    // words, and buttons go first
+                    let (least, rank) = match () {
+                        _ if right_here => (least, 0),
+                        _ if ladder && pic.is_some() => (least.min(beside_h(title, text, w - 2.0 * INSET)), 2),
+                        _ => (least, 5),
+                    };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else { 5 }, most: f32::MAX };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank, most: f32::MAX };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
@@ -812,14 +848,6 @@ impl<'a> Maker<'a> {
             // (what hangs on ropes has no board behind it)
             if ladder { &mut right } else { &mut left }.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9, most: f32::MAX });
         }
-        // what hangs on ropes has no board behind it: words get one of their own
-        if ladder {
-            for p in left.iter_mut().filter(|p| p.slot.is_empty() || matches!(p.body, Some(Body::Story { .. }))) {
-                let make = std::mem::replace(&mut p.make, Box::new(|_| space()));
-                p.make = Box::new(move |h| column(vec![make(h - 12.0)]).align(Align::Stretch, Align::Center).plate(Plate::Bubble).pad(-18.0, -4.0));
-                p.least += 12.0;
-            }
-        }
         // tools stand above the list they belong to, everything else below
         let place = |p: &Piece| match (p.slot, p.body) {
             ("", _) => 0,
@@ -853,7 +881,7 @@ impl<'a> Maker<'a> {
         // One picture is enough
         let empty = right.is_empty() && act.is_none();
         let of = |all: &[Piece]| if all.iter().any(Piece::lines) { Ground::Dark } else { Ground::Light };
-        let (gl, gr) = (if ladder { Ground::None } else { of(&left) }, of(&right));
+        let (gl, gr) = (of(&left), of(&right));
         // a board is only as high as what is on it, if that can be said
         let shorter = |all: &[Piece], act: f32| {
             let need = all.iter().map(|p| if p.grows > 0.0 { p.most.max(p.least) } else { p.least } + 14.0).sum::<f32>() - 14.0 + act + 12.0;
@@ -865,12 +893,49 @@ impl<'a> Maker<'a> {
             let n = n.width(Len::Units(w));
             if high < h { column(vec![n.height(Len::Units(high + 2.0 * (s.rim - 2.0)))]).width(Len::Units(w)).tall() } else { n.tall() }
         };
-        let l = if ladder { hung(gl, self.fill(left, s.h - 16.0, s.inner(wl), None, empty), s.rim).width(Len::Units(wl)).tall() } else { board(hung(gl, self.fill(left, hl, s.inner(wl), None, empty), s.rim), wl, hl) };
+        let mut foot = None;
+        let l = if ladder {
+            // the ladder on its ropes, and what does not belong to it on a board below
+            let rail = self.tabs().map(|t| t.0);
+            let (mut steps, rest): (Vec<_>, Vec<_>) = left.into_iter().partition(|p| Some(p.slot) == rail);
+            // (`fill` keeps this much at the lower end)
+            let (over, rims) = (26.0, 2.0 * (s.rim - 2.0));
+            let whole = self.tabs().map_or(0, |t| t.1.names.len()) as f32 * (s.t + 14.0) + over;
+            // what has no room below the whole ladder goes behind a door, the
+            // least important first (as `fill` does it)
+            let mut out = vec![false; rest.len()];
+            let across = (((s.inner(wl) + 12.0) / 242.0) as usize).max(1);
+            let doors = loop {
+                let rows = out.iter().filter(|o| **o).count().div_ceil(across) as f32;
+                let need = rest.iter().zip(&out).filter(|p| !p.1).map(|p| p.0.least + 14.0).sum::<f32>() + rows * (s.t + 12.0) + 11.0 + rims;
+                match (0..rest.len()).filter(|i| !out[*i] && rest[*i].body.is_some() && rest[*i].rank > 0).max_by_key(|i| rest[*i].rank) {
+                    Some(i) if whole + 14.0 + need > s.h => out[i] = true,
+                    _ => break need,
+                }
+            };
+            // where there is little of it the ladder gives way: it can be moved
+            for p in &mut steps {
+                (p.least, p.rank) = (p.least.min(s.h - doors - 14.0 - over).max(2.0 * (s.t + 14.0)), 0);
+            }
+            let least = steps.iter().map(|p| p.least).sum::<f32>() + over;
+            let high = if rest.is_empty() { 0.0 } else { doors.min(s.h - least - 14.0) };
+            // (two units less: every height is rounded to whole pixels, and one
+            // pixel too much puts a scroll bar beside the whole page)
+            let up = s.h - if high > 0.0 { high + 16.0 } else { 0.0 };
+            let mut kids = vec![hung(Ground::None, self.fill(steps, up - 16.0, wl, None, true), s.rim).height(Len::Units(up))];
+            if high > 0.0 {
+                foot = Some(s.top + up + 14.0 + 20.0);
+                kids.push(hung(Ground::Dark, self.fill(rest, high - 2.0 * (s.rim - 2.0), s.inner(wl), None, true), s.rim).height(Len::Units(high)));
+            }
+            column(kids).gap(14.0).width(Len::Units(wl)).tall()
+        } else {
+            board(hung(gl, self.fill(left, hl, s.inner(wl), None, empty), s.rim), wl, hl)
+        };
         let r = board(hung(gr, self.fill(right, hr, s.inner(wr), act, false), s.rim), wr, hr);
         let mut hangs = self.chains(wl + GAP, wr).to_vec();
         if ladder {
             let steps = self.tabs().map_or(0, |t| t.1.names.len()) as f32;
-            let to = (s.top + 16.0 + steps * (s.t + 14.0) - 40.0).min(s.all.1 - s.bottom - 30.0);
+            let to = foot.unwrap_or((s.top + 16.0 + steps * (s.t + 14.0) - 40.0).min(s.all.1 - s.bottom - 30.0));
             hangs.extend([36.0, wl - 36.0].map(|x| Hang { x: s.left + x, rope: true, to }));
         } else {
             hangs.extend(self.chains(0.0, wl));

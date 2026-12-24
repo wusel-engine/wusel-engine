@@ -28,9 +28,10 @@ const BOARDS: [&str; 7] = ["sign-1", "sign-2", "sign-3", "sign-1-left", "painted
 /// gives them a radius of [`UNITS`], so that it is known how large a unit is.
 const FRAMES: [&str; 1] = ["frame"];
 pub const UNITS: f32 = 100.0;
-/// The name of a frame in a low window: a picture of nothing, `go_on` draws the
-/// real one there.
-pub const LOW_FRAME: &str = "oak.frame.low";
+/// A picture of nothing right before a frame in a low window, see [`grown`].
+/// (The frame itself has to be on the page: what only `go_on` names is never
+/// brought to the card.)
+pub const LOW: &str = "oak.low";
 
 enum Work {
     Frame(&'static Piece),
@@ -140,10 +141,10 @@ fn long() -> &'static HashMap<Pic, (f32, f32)> {
 }
 
 /// Over the running match behind the boards: by day, and in the evening.
-const DAY: Color = [18, 20, 8, 116];
+const DAY: Color = [18, 20, 8, 138];
 const NIGHT: Color = [10, 10, 34, 124];
 /// So much more behind boards full of words: there the land is calm.
-const CALM: u8 = 46;
+const CALM: u8 = 30;
 
 fn works() -> &'static HashMap<Pic, Work> {
     static ALL: OnceLock<HashMap<Pic, Work>> = OnceLock::new();
@@ -204,16 +205,36 @@ const SMALLER: f32 = 0.84;
 /// Where there is little height the shadow around a frame lies outside of its
 /// place: its timber begins where its place does.
 fn grown(list: &mut List) {
-    let (low, frame) = (id(LOW_FRAME), id("oak.frame"));
+    let (low, frame) = (id(LOW), id("oak.frame"));
     let Some(p) = piece("frame") else { return };
+    let mut next = false;
     for c in &mut list.cmds {
-        if let Cmd::Picture { pic, at, radius, .. } = c && *pic == low {
-            *pic = frame;
-            let more = (p.room * *radius / UNITS).round();
-            (at.y, at.h) = (at.y - more, at.h + 2.0 * more);
+        if let Cmd::Picture { pic, at, radius, .. } = c {
+            if next && *pic == frame {
+                let more = (p.room * *radius / UNITS).round();
+                (at.y, at.h) = (at.y - more, at.h + 2.0 * more);
+            }
+            next = *pic == low;
         }
     }
+    list.cmds.retain(|c| !matches!(c, Cmd::Picture { pic, .. } if *pic == low));
 }
+
+/// In the frame of the start page, between its beam and its shelf, the land lies
+/// in the shade: the toys on the shelf stand out from trees and houses.
+fn shade(list: &List, late: f32) -> Option<Shape> {
+    let of = |name: &str| list.cmds.iter().find_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == id(name)).then_some(*at) } else { None });
+    let (beam, shelf, p) = (of("oak.beam")?, of("oak.shelf")?, piece("shelf")?);
+    let k = shelf.h / p.outer().1;
+    // (its sides end behind the posts, above and below behind the wood)
+    let (top, bottom) = (beam.y + beam.h / 2.0, shelf.y + shelf.h / 2.0);
+    let at = Rect::new(shelf.x + 44.0 * k, top, shelf.w - 88.0 * k, bottom - top);
+    let dark = |a: f32| [16, 18, 8, (a * (1.0 - 0.5 * late)) as u8];
+    Some(Shape { at, fill: dark(SHADE.0), fill2: dark(SHADE.1), ..Shape::default() })
+}
+
+/// How dark it is there, above and below.
+const SHADE: (f32, f32) = (70.0, 130.0);
 
 /// The answer: seconds until something changes.
 pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
@@ -228,8 +249,11 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
             }
         }
     }
-    // nobody works on the land where there are beams
-    let beams = [id("oak.beam"), id("oak.post")];
+    if let Some(s) = shade(list, late) {
+        list.cmds.insert(0, Cmd::Shape(s));
+    }
+    // nobody works on the land where there are beams or boards
+    let beams = [id("oak.beam"), id("oak.post"), id("oak.frame")];
     if late > 0.0 || list.cmds.iter().any(|c| matches!(c, Cmd::Picture { pic, .. } if beams.contains(pic))) {
         let mut dark = mixed(DAY, NIGHT, late);
         if list.cmds.iter().any(|c| matches!(c, Cmd::Picture { pic, .. } if *pic == id("oak.frame"))) {
@@ -409,7 +433,9 @@ mod tests {
     #[test]
     fn a_frame_in_a_low_window_begins_with_its_timber() {
         let at = Rect::new(100.0, 40.0, 900.0, 700.0);
-        let mut l = List { cmds: vec![Cmd::Picture { pic: id(LOW_FRAME).into(), at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius: 2.0 * UNITS, tint: WHITE }], ..List::default() };
+        let mut l = List { hour: 12.0, ..List::default() };
+        l.picture(id(LOW), at, 0.0, WHITE);
+        l.picture(id("oak.frame"), at, 2.0 * UNITS, WHITE);
         go_on(&mut l, 0.0, true);
         let room = 2.0 * piece("frame").unwrap().room;
         let top = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, .. } = c { Some(at.y) } else { None }).fold(f32::MAX, f32::min);

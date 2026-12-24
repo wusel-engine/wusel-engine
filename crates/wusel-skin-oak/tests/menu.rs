@@ -18,10 +18,13 @@ mod words;
 
 use desk::every_size;
 use real::Desk;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
-use wusel_ui::{node::id, screen::Screen};
+use wusel_ui::{draw::Pic, node::id, screen::Screen};
 
 const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
@@ -97,6 +100,26 @@ fn nothing_is_forgotten() {
         let all = d.menu.shown();
         let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
+    });
+}
+
+/// Only what the toolkit has painted comes to the card: nothing may be seen that
+/// only `alive` names.
+#[test]
+fn what_moves_is_on_the_page() {
+    everywhere(&["full"], &["en"], |d, _| {
+        let now = d.now;
+        let page = d.ui.paint(now).list.clone();
+        let there: HashSet<Pic> = page.pictures().collect();
+        let mut out = Vec::new();
+        for hour in [12.0, 22.0] {
+            let mut l = page.clone();
+            l.hour = hour;
+            d.skin.alive(&mut l, now, false);
+            out.extend(l.pictures().filter(|p| !there.contains(p)).map(|p| format!("{p:?} is not on the card at {hour}")));
+        }
+        out.dedup();
+        out
     });
 }
 

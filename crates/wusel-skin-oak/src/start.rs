@@ -201,13 +201,17 @@ impl<'a> Maker<'a> {
     }
 
     /// The signs of the post, one below the other: all as long as the longest
-    /// one needs, their tips in the colour of what they are about.
-    fn signs(on: &mut Canvas, all: &[Item], pole: f32, y: f32, h: f32, step: f32, most: f32) {
+    /// one needs, their tips in the colour of what they are about; `apart`: so
+    /// much more room between two colours.
+    fn signs(on: &mut Canvas, all: &[Item], pole: f32, mut y: f32, (h, step, apart): (f32, f32, f32), most: f32) {
         let z = h / 60.0;
         let need = |i: &Item| wide(&i.name, 30.0) * 1.05 + if icon(i).is_some() || i.sign.is_some() { 118.0 } else { 80.0 } + 28.0 * z;
         let w = all.iter().map(need).fold(most * 0.76, f32::max).min(most);
         let x = pole - w * 0.48;
         for (n, i) in all.iter().enumerate() {
+            if n > 0 && tip(i) != tip(&all[n - 1]) {
+                y += apart;
+            }
             let ty = y + n as f32 * step;
             on.board(&format!("sign-{}", 1 + n * 2 % 3), x, ty, w, h);
             if let (Some(tone), Some(p)) = (tip(i), piece("tip")) {
@@ -341,8 +345,8 @@ impl<'a> Maker<'a> {
             on.piece("saw", right - 330.0 * z - p, h - 190.0 * z, z);
         }
         // people cross the yard behind everything
-        on.piece("fetch", x0 + 60.0, h - 118.0 * z - 60.0, 1.0);
-        on.piece("carry", right - 120.0, h - 104.0 * z - 62.0, 1.0);
+        on.piece("fetch", x0 + 60.0, help_y + help_h + 2.0, 1.0);
+        on.piece("carry", right - 120.0, help_y + help_h + 12.0, 1.0);
         for x in [pl, pr] {
             on.long("post", x, beam_y + 20.0, h - 34.0 * z - beam_y - 20.0, z);
         }
@@ -452,7 +456,11 @@ impl<'a> Maker<'a> {
         let end = h - if afar > 0.0 { afar + 20.0 } else { 70.0 * z };
         let step = (sign_h + 5.0).max(((end - y) / t.more.len().max(1) as f32).min(sign_h + 14.0));
         Self::choose_signs(&mut t.more, ((end - y) / step) as usize);
-        Self::signs(on, &t.more, pole, y, sign_h, step, w - 16.0);
+        // what belongs together stands together, if there is room for that
+        let (n, groups) = (t.more.len().max(1) as f32, t.more.windows(2).filter(|w| tip(&w[0]) != tip(&w[1])).count() as f32);
+        let step = step.min((end - y - groups * 26.0) / n).max(sign_h + 5.0);
+        let apart = if groups > 0.0 { ((end - y - n * step) / groups).clamp(0.0, 26.0) } else { 0.0 };
+        Self::signs(on, &t.more, pole, y, (sign_h, step, apart), w - 16.0);
         match guests {
             Some(p) if !p.party.afar.is_empty() => p.trunks(on, x + 4.0, h - afar - 8.0, w - 8.0, afar),
             Some(_) => {
@@ -532,7 +540,7 @@ impl<'a> Maker<'a> {
         let most = ((end - y + 6.0) / (sign_h + 6.0)) as usize;
         Self::choose_signs(&mut t.more, most);
         let step = ((end - y) / t.more.len().max(1) as f32).clamp(sign_h + 5.0, sign_h + 24.0);
-        Self::signs(&mut on, &t.more, pole, y, sign_h, step, col);
+        Self::signs(&mut on, &t.more, pole, y, (sign_h, step, 0.0), col);
         on.done()
     }
 }
