@@ -183,6 +183,17 @@ impl World {
 
 /// Counts what is in a square.
 fn look_at(v: View, (left, top): (i32, i32)) -> Square {
+    // One of many players on a large map knows nothing of most squares.
+    let (w, h) = v.size();
+    if left + SIDE <= w && top + SIDE <= h && !(0..SIDE).any(|y| v.knows_some(at(left, top + y), SIDE as u32)) {
+        let mut square = Square::default();
+        square.things[Thing::Unknown as usize] = Found { count: (SIDE * SIDE) as u8, tile: 0 };
+        return square;
+    }
+    look_closely(v, (left, top))
+}
+
+fn look_closely(v: View, (left, top): (i32, i32)) -> Square {
     let (r, land) = (v.reader(), v.land());
     let mut square = Square::default();
     for tile in 0..(SIDE * SIDE) as u8 {
@@ -237,8 +248,10 @@ fn look_at(v: View, (left, top): (i32, i32)) -> Square {
 mod tests {
     use super::*;
     use wusel_ai::s3::Known;
+    use wusel_formats_s3::map::StartGoods;
     use wusel_s3::kinds::{Landscape, People};
     use wusel_s3::land::{S3Ground, Tile};
+    use wusel_s3::load;
     use wusel_s3::player::Player;
     use wusel_s3::state::{Options, State};
 
@@ -272,5 +285,27 @@ mod tests {
         let fair = look(false, &state);
         assert_eq!(fair.riches(), Riches::default());
         assert!(fair.nearest(Thing::Unknown, 1, at(0, 25), 100, |_| true).is_some());
+    }
+
+    /// Squares nobody has seen are passed over, and nothing comes out differently.
+    #[test]
+    fn unknown_land_is_only_counted() {
+        let (w, h) = (205, 131);
+        let mut player = Player::new(People::Roman, 0);
+        player.start = at(70, 60);
+        let mut state = State::new(S3Ground::new(w, h, 1, |_| Tile::default()), vec![player], Options { players_lose: false, ..Default::default() }, 7);
+        state.with(|w| load::start_with_tower(w, 0, StartGoods::Low));
+        (0..45).for_each(|_| state.step());
+        let known = Known::default();
+        for sees_all in [false, true] {
+            let v = View::new(&state, 0, sees_all, &known).unwrap();
+            let mut unknown = 0;
+            for corner in (0..h).step_by(SIDE as usize).flat_map(|y| (0..w).step_by(SIDE as usize).map(move |x| (x, y))) {
+                let square = look_at(v, corner);
+                assert_eq!(square, look_closely(v, corner), "{corner:?}");
+                unknown += usize::from(square.things[Thing::Unknown as usize].count == 64);
+            }
+            assert_eq!(unknown > 100, !sees_all, "{unknown} squares nobody has seen");
+        }
     }
 }

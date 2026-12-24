@@ -35,6 +35,14 @@ impl Bits {
         self.0.get(tile / 64).is_some_and(|w| w >> (tile % 64) & 1 == 1)
     }
 
+    /// Is any of the `count` tiles from `from` on set? 1 to 64.
+    fn any(&self, from: usize, count: usize) -> bool {
+        let (word, bit) = (from / 64, from % 64);
+        let part = |w: usize| self.0.get(w).copied().unwrap_or(0);
+        let bits = part(word) >> bit | if bit > 0 { part(word + 1) << (64 - bit) } else { 0 };
+        bits & (u64::MAX >> (64 - count.clamp(1, 64))) != 0
+    }
+
     fn set(&mut self, tile: usize) {
         if let Some(w) = self.0.get_mut(tile / 64) {
             *w |= 1 << (tile % 64);
@@ -129,6 +137,15 @@ impl<'a> Reader<'a> {
             Some(_) if self.s.players.get(player as usize).is_some_and(|p| p.sees_all) => View::Visible,
             Some(tile) => self.s.fog.view(player, tile),
         }
+    }
+
+    /// Has `player` seen any of the `count` tiles to the right from `p` on, `p` included? All of
+    /// them are on the map, and at most 64.
+    pub fn knows_some(self, player: u8, p: Pos, count: u32) -> bool {
+        let sees = !self.s.options.fog || self.s.players.get(player as usize).is_some_and(|p| p.sees_all);
+        let any = |bits: &[Bits], tile| bits.get(player as usize).is_some_and(|b| b.any(tile, count as usize));
+        let fog = &self.s.fog;
+        self.tile(p).is_some_and(|tile| sees || any(&fog.explored, tile) || any(&fog.visible, tile))
     }
 }
 
@@ -236,6 +253,9 @@ mod tests {
             (from..=to).for_each(|i| b.set(i));
             assert_eq!(a, b, "{from} {to}");
             assert!(a.get(from) && a.get(to) && (to == 255 || !a.get(to + 1)));
+            for (first, count) in (0..256).flat_map(|i| [1, 8, 13, 64].map(|n| (i, n))) {
+                assert_eq!(a.any(first, count), (first..256.min(first + count)).any(|i| a.get(i)), "{first} {count}");
+            }
         }
     }
 }
