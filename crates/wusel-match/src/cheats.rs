@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(c.read(GameId::S4, 1, "!win"), Said::Nothing);
         assert_eq!(c.read(GameId::S3, 1, "!incubation2"), Said::Chat);
         assert_eq!(c.read(GameId::S4, 1, "!incubation2"), Said::Cheat(Trick::Switch(true)));
-        c.on.insert(1);
+        c.on.insert(1u8);
         assert_eq!(c.read(GameId::S4, 1, "!incubation2"), Said::Cheat(Trick::Switch(false)));
         assert_eq!(c.read(GameId::S4, 1, "!win "), Said::Cheat(Trick::Win));
         let line = "Goods.AddPileEx(100, 100, Goods.BOARD, 8)";
