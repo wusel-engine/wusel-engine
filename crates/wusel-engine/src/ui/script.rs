@@ -89,6 +89,12 @@ impl Ui {
         self.push_msg(text, pos, if error { 168 } else { 165 }, false, false);
     }
 
+    /// How something is now: said anew, also if it was so before.
+    pub fn push_state(&mut self, text: String) {
+        self.script.messages.retain(|m| m.text != text);
+        self.push_message(text, None, false);
+    }
+
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
     pub fn push_warning(&mut self, name: &str, at: Pos, kind: u32) {

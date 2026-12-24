@@ -153,6 +153,15 @@ impl Eye {
         self.zoom_to((self.zoom * by).clamp(low, high), at);
     }
 
+    /// The size of the land is one that the options allow.
+    pub fn fit_zoom(&mut self, options: &Options) {
+        let middle = [self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0];
+        match options.free_zoom {
+            true => self.zoom_by(options, 1.0, middle),
+            false => self.zoom_to(1.0, middle),
+        }
+    }
+
     /// The point in the middle, as if the land were flat.
     pub fn middle(&self) -> (u16, u16) {
         let [x, y] = self.rows.to_point(self.center, 0.0);

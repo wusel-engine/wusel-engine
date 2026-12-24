@@ -11,7 +11,7 @@ use crate::layout;
 use crate::letters::{self, Words};
 use crate::mission;
 use crate::names;
-use crate::options::{Language, Options};
+use crate::options::{Language, Options, Style};
 use crate::orders;
 use crate::out::{Heard, Out};
 use crate::overlay;
@@ -23,6 +23,7 @@ use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
 use wusel_formats_s2::lbm::Lbm;
@@ -110,8 +111,13 @@ pub struct Table {
     /// Seconds of the clock when the next bird sings.
     bird: f64,
     out: Vec<Out>,
-    /// The folder of Settlers II.
-    home: PathBuf,
+    files: Files,
+    /// The look of Settlers II.
+    own_look: Option<Arc<S2Look>>,
+    /// That of Settlers IV, which a thread opens while the match goes on.
+    coming: Option<Receiver<Option<Arc<dyn Look>>>>,
+    /// It has been there or was tried in vain.
+    has_four: bool,
     /// A chapter is over: a picture and the words below it, until somebody presses something.
     closing: Option<(Arc<Image>, String)>,
 }
@@ -176,20 +182,24 @@ impl Table {
                 }
             }
         }
+        let mut own_look = None;
         match S2Look::open(&files.s2, landscape).context("graphics of Settlers II") {
-            Ok(mut s2look) => {
-                s2look.national_catapults = options.national_catapults;
+            Ok(s2look) => {
+                s2look.national_catapults(options.national_catapults);
                 if first.is_none() {
                     let own = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color));
                     colors = own.collect();
                 }
-                looks.push(Arc::new(s2look));
+                let s2look = Arc::new(s2look);
+                own_look = Some(s2look.clone());
+                looks.push(s2look);
             }
             // The first game has everything its matches need.
             Err(error) if first.is_some() => log::info!("without Settlers II: {error:#}"),
             Err(error) => return Err(error),
         }
-        if let Some(root) = &files.s4 {
+        let has_four = options.styles.contains(&Style::SettlersFour);
+        if let Some(root) = files.s4.as_ref().filter(|_| has_four) {
             match S4Look::open(root, landscape, None) {
                 Ok(look) => looks.push(Arc::new(look)),
                 Err(error) => log::warn!("no graphics of Settlers IV: {error:#}"),
@@ -238,7 +248,10 @@ impl Table {
             dice: 1,
             bird: 0.0,
             out: Vec::new(),
-            home: files.s2.clone(),
+            files: files.clone(),
+            own_look,
+            coming: None,
+            has_four,
             closing: None,
         };
         table.set_seats(gpu, state, seats)?;
@@ -255,6 +268,88 @@ impl Table {
             let bindings = self.shared.keys.bindings(options.pad, options.quick_orders, place.alone);
             self.input.player_mut(i).bindings = bindings;
         }
+    }
+
+    /// Other options while the match goes on: windows, views and what people are doing stay as
+    /// they are. So does the language; the interface was made with it. The pictures of
+    /// Settlers IV are opened in a thread the first time they are wanted, and the others stay
+    /// until they are there (or [`Self::finish_looks`]).
+    pub fn set_options(&mut self, gpu: &Gpu, state: &State, options: Options) {
+        let options = Options { language: self.shared.options.language, ..options };
+        let old = std::mem::replace(&mut self.shared.options, options);
+        let new = &self.shared.options;
+        if old == *new {
+            return;
+        }
+        for (i, place) in self.places.iter_mut().enumerate() {
+            if (old.pad, old.quick_orders) != (new.pad, new.quick_orders) {
+                let bindings = self.shared.keys.bindings(new.pad, new.quick_orders, place.alone);
+                self.input.player_mut(i).bindings = bindings;
+            }
+            place.ui.options = new.ui;
+            place.ui.border = new.border;
+            if old.free_zoom && !new.free_zoom {
+                let land = &self.shared.viewers[place.viewer].eyes.scene.land;
+                place.eye.settle_zoom(land, place.ui.scale());
+            }
+        }
+        if let Some(look) = &self.own_look {
+            look.national_catapults(new.national_catapults);
+        }
+        if state.world.land.steep() {
+            self.shared.viewers.iter_mut().for_each(|v| v.view.soft_fog = new.soft_fog);
+            return;
+        }
+        if new.styles.contains(&Style::SettlersFour) && !std::mem::replace(&mut self.has_four, true) {
+            self.open_four(state);
+        }
+        self.dress(gpu);
+    }
+
+    fn dress(&mut self, gpu: &Gpu) {
+        if let Err(error) = self.shared.dress(gpu) {
+            log::warn!("other pictures: {error:#}");
+        }
+    }
+
+    /// The look of Settlers IV, in a thread.
+    fn open_four(&mut self, state: &State) {
+        let Some(root) = self.files.s4.clone() else { return };
+        let landscape = self.shared.landscape();
+        let mut nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
+        nations.sort_by_key(|n| *n as usize);
+        nations.dedup();
+        let (send, coming) = channel();
+        let open = move || {
+            let look = S4Look::open(&root, landscape, None).inspect(|look| look.warm(&nations, true));
+            let look = look.inspect_err(|error| log::warn!("no graphics of Settlers IV: {error:#}"));
+            // (nobody waits any more if the match is over)
+            let _ = send.send(look.ok().map(|look| Arc::new(look) as Arc<dyn Look>));
+        };
+        match std::thread::Builder::new().name("looks".into()).spawn(open) {
+            Ok(_) => self.coming = Some(coming),
+            Err(error) => log::warn!("no graphics of Settlers IV: {error}"),
+        }
+    }
+
+    /// What a thread has opened since the last picture.
+    fn take_looks(&mut self, gpu: &Gpu, wait: bool) {
+        let Some(coming) = &self.coming else { return };
+        let look = match coming.try_recv() {
+            Err(TryRecvError::Empty) if wait => coming.recv().ok().flatten(),
+            Err(TryRecvError::Empty) => return,
+            other => other.ok().flatten(),
+        };
+        self.coming = None;
+        if let Some(look) = look {
+            self.shared.add_look(look);
+            self.dress(gpu);
+        }
+    }
+
+    /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
+    pub fn finish_looks(&mut self, gpu: &Gpu) {
+        self.take_looks(gpu, true);
     }
 
     /// The devices of this computer: `Devices::open(..)`. Until then only the
@@ -716,6 +811,7 @@ impl Table {
             Action::ToggleNames => place.names = !place.names,
             Action::ToggleProductivity => place.productivity = !place.productivity,
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
+            Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
                 let now = self.shared.mode.speed;
@@ -863,7 +959,7 @@ impl Table {
     /// What the end of a chapter shows.
     fn behind_the_gate(&self) -> Option<(Arc<Image>, String)> {
         let (file, words, chapter) = self.shared.book.behind_the_gate()?;
-        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.home, file)).ok()?;
+        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.files.s2, file)).ok()?;
         let words = words.map_or(String::new(), |n| self.shared.look.texts.game(n).replace("%d", &chapter.to_string()));
         Some((Arc::new(picture.picture.rgba(&picture.palette)), words))
     }
@@ -1074,6 +1170,7 @@ impl Table {
             self.size = (size.0.max(1), size.1.max(1));
             self.arrange();
         }
+        self.take_looks(gpu, false);
         let now = Now::new(state, self.part);
         self.worlds(gpu, target, state, now, others);
         if self.shared.bare {

@@ -525,6 +525,7 @@ impl Place {
             Do::Faster | Do::Slower if !a.shared.mode.network => {
                 self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
             }
+            Do::SwitchLook if a.shared.options.ui.look_switch => self.out.push(Out::SwitchLook),
             Do::QuickSave if a.shared.client.can_save => self.out.push(Out::Save(None)),
             Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}
             Do::Cancel if self.touch || matches!(self.hints, Hints::Pad(_)) => self.leave_one(a),

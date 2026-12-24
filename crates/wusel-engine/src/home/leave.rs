@@ -41,6 +41,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
     if let Some(t) = &mut old.table {
         t.mute(true);
     }
+    r.over = None;
     let pages = window::wanted().then(|| {
         let (to, from) = channel();
         let size = (r.config.width, r.config.height);

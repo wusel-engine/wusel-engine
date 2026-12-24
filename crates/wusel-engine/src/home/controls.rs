@@ -161,7 +161,10 @@ impl Keys {
         }
         let new = path.with_extension("new");
         std::fs::write(&new, self.changes.text())?;
-        std::fs::rename(new, path)
+        std::fs::rename(new, path)?;
+        // (a match may be running behind the pages)
+        crate::options::changed();
+        Ok(())
     }
 }
 

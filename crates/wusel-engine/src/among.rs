@@ -121,6 +121,8 @@ pub struct Guests {
     clock: f64,
     /// For what is heard of them.
     speaker: Option<Speaker>,
+    /// The options the tables know, see [`crate::options::version`].
+    options: u32,
 }
 
 /// Some pictures of one game.
@@ -136,13 +138,14 @@ impl Guests {
     pub fn of(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, but: Option<GameId>) -> Result<Option<Self>> {
         let Some(mixed) = m.mixed() else { return Ok(None) };
         let nobody = [Seat::default()];
+        let options = crate::options::version();
         let s2 = (mixed.s2().is_some() && but != Some(GameId::S2)).then(|| own2::open(gpu, format, m, &nobody, &BTreeMap::new()));
         let s3 = (mixed.s3().is_some() && but != Some(GameId::S3)).then(|| own3::open(gpu, format, m, &nobody, &BTreeMap::new()));
         let (s2, s3) = (s2.transpose()?, s3.transpose()?);
         if s2.is_none() && s3.is_none() {
             return Ok(None);
         }
-        Ok(Some(Self { s2, s3, rows: Vec::new(), known: None, clock: 0.0, speaker: None }))
+        Ok(Some(Self { s2, s3, rows: Vec::new(), known: None, clock: 0.0, speaker: None, options }))
     }
 
     /// As loud as Settlers IV; `None`: silent.
@@ -183,6 +186,15 @@ impl Guests {
         let jump = !(0.0..5.0).contains(&dt);
         let (dt, part) = (dt.clamp(0.0, 0.1) as f32, acc_ms / m.tick_ms() as f32);
         self.rows.clear();
+        let options = crate::options::version();
+        if std::mem::replace(&mut self.options, options) != options {
+            if let (Some(table), Some(state)) = (&mut self.s2, mixed.s2()) {
+                own2::refresh(table, gpu, state);
+            }
+            if let (Some(table), Some(state)) = (&mut self.s3, mixed.s3()) {
+                own3::refresh(table, state);
+            }
+        }
         if let (Some(table), Some(state)) = (&mut self.s2, mixed.s2()) {
             if is_new {
                 let sees = |fog: &Fog| state.world.size().points().map(|p| fog.visible(mixed.grid().cell(p))).collect();

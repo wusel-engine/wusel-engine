@@ -63,6 +63,9 @@ pub enum Out {
     Load(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// Other pictures instead of the original's, or those again
+    /// ([`crate::pictures`]).
+    SwitchLook,
     /// The player changed them in the game's own window.
     Volumes(Volumes),
     Fullscreen,
@@ -113,6 +116,12 @@ pub trait Table {
     /// last one; `part`: how much of the next tick has passed, 0 to 1.
     fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out>;
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
+    /// Options or keys may have changed ([`crate::options::version`]): they
+    /// apply from the next picture on, and nothing of the match is lost.
+    fn refresh(&mut self, _gpu: &Gpu, _m: &Match) {}
+    /// Waits for pictures that are still being read: for screenshots without a
+    /// window, and tests.
+    fn finish(&mut self, _gpu: &Gpu) {}
     /// The views of the world in this picture, if another game's part of the match is to be
     /// drawn in them.
     fn views(&self) -> Vec<WorldView> {
@@ -237,6 +246,8 @@ pub struct Play {
     autosave: Option<u32>,
     /// What the table was told last.
     mode: Option<Mode>,
+    /// The options it knows, see [`crate::options::version`].
+    options: u32,
     /// The bar of somebody who watches a replay or somebody else's match.
     playback: Option<Playback>,
     /// Whose view they chose last.
@@ -286,6 +297,7 @@ impl Play {
     /// saves: it only has the session while it is lent to it.
     pub fn beside(gpu: &Gpu, format: wgpu::TextureFormat, session: &Session, texture_set: u32, title: &str, seats: Vec<Seat>) -> Result<Self> {
         let names = names(session, &seats);
+        let options = crate::options::version();
         let table = open(gpu, format, session.running(), &seats, &names)?;
         let game = game_at(session.running(), &seats).unwrap_or_default();
         let backdrop = Backdrop::of(format, session.running(), texture_set, game);
@@ -298,6 +310,7 @@ impl Play {
             resyncs: session.resyncs(),
             banner: None, title, named: None, mission: None, replay, autosave,
             mode: None,
+            options,
             playback: None,
             view: 0,
             play_on: false,
@@ -602,6 +615,10 @@ impl Play {
 
     /// `owner`: the scene in the same window, which has begun the picture.
     pub fn render_with(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), owner: Option<&mut Scene>) {
+        let options = crate::options::version();
+        if std::mem::replace(&mut self.options, options) != options {
+            self.table.refresh(gpu, self.session.running());
+        }
         if let Session::Replay(v) = &self.session
             && v.view != self.view
         {
@@ -632,6 +649,13 @@ impl Play {
             }
         }
         self.table.render(gpu, target, size, self.session.running());
+    }
+
+    /// The next picture has everything the options say, however long it takes.
+    pub fn finish(&mut self, gpu: &Gpu) {
+        self.options = crate::options::version();
+        self.table.refresh(gpu, self.session.running());
+        self.table.finish(gpu);
     }
 
     /// The name of the map or mission.

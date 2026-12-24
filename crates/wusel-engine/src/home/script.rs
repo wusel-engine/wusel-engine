@@ -24,6 +24,8 @@
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `save <name>` | what `play` has shown |
+//! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
+//! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
@@ -215,6 +217,40 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     Some(On::Scene(s)) => monkey::scene(s, &gpu, format, size, seed, steps, file)?,
                     None => monkey::home(&mut h, &gpu, format, size, seed, steps, file)?,
                 }
+            }
+            "switch" => {
+                let started = Instant::now();
+                let text = match played.as_mut().context("no match was played")? {
+                    On::Table(t) => {
+                        let text = crate::pictures::switch_lands().unwrap_or_default();
+                        t.finish(&gpu);
+                        t.message(&text);
+                        t.frame(FRAME, size);
+                        shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| t.render(&gpu, view, (w, x)))?;
+                        text
+                    }
+                    On::Scene(s) => {
+                        let text = crate::pictures::switch_four().unwrap_or_default();
+                        s.scene.ui.push_state(text.clone());
+                        s.frame(FRAME, size);
+                        shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| s.render(&gpu, view, w, x))?;
+                        text
+                    }
+                };
+                println!("{text:?} after {:.0?}", started.elapsed());
+            }
+            "settings" => {
+                let Some(On::Table(t)) = played.as_mut() else { bail!("no match at a table was played") };
+                if h.is_done() || h.below.is_none() {
+                    h.over_match();
+                }
+                frames(&mut h, size, &mut begun, |_| true)?;
+                h.take_fresh(&gpu, PATIENCE);
+                t.finish(&gpu);
+                shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| {
+                    t.render(&gpu, view, (w, x));
+                    h.render(&gpu, view, (w, x));
+                })?;
             }
             "save" => {
                 let path = match played.as_mut().context("no match was played")? {
