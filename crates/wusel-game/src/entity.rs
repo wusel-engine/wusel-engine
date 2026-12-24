@@ -15,7 +15,7 @@ const USUAL: usize = 65536;
 pub struct Entity {
     pub id: Id,
     pub uid: u32,
-    /// Player 1..8 (0 = nobody).
+    /// Player from 1 on (0 = nobody).
     pub owner: u8,
     pub tribe: u8,
     pub pos: Pos,

@@ -92,7 +92,7 @@ pub struct World {
     pub resource: Vec<u8>,
     /// Bits 0–2 move-cost class, bits 3–7 walk count.
     pub walk: Vec<u8>,
-    /// Owner player 1..8, 0 = nobody.
+    /// Owner: player from 1 on, 0 = nobody.
     pub owner: Vec<u8>,
     /// Bumped whenever ground types/heights change (renderer refresh).
     pub ground_version: u64,
