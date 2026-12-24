@@ -338,7 +338,10 @@ impl Menu {
             return Tale { name: t.title.as_str().into(), bits: std::iter::once(text).chain(pairs(t.lines.clone())).collect(), ..Tale::default() };
         }
         if let Some((at, text)) = of(LOG).and_then(|n| l.log.get(n.parse::<usize>().ok()?)) {
-            return Tale { note: at.map_or(String::new(), |s| clock(s.into())).into(), ..words(short(text), text) };
+            // (one sentence is all there is to say)
+            let name = short(text);
+            let more = if text.trim().trim_end_matches('.') == name { "" } else { text };
+            return Tale { note: at.map_or(String::new(), |s| clock(s.into())).into(), ..words(name, more) };
         }
         Tale::default()
     }

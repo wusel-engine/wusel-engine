@@ -27,6 +27,9 @@ pub struct Question {
     soldiers: Option<Soldiers>,
 }
 
+/// How places were chosen before the match: nothing of it matters while it runs.
+const CHOOSING: [&str; 4] = ["start_choose", "start_time", "start_apart", "start_secret"];
+
 impl Question {
     pub fn of(session: &Session, mut asked: Asked) -> Self {
         let m = session.running();
@@ -36,6 +39,9 @@ impl Question {
         asked.goal = goals(session, std::mem::take(&mut asked.goal), asked.player);
         let of_game = |g: GameId| (g, tribes.iter().filter(|t| t.game == g).map(|t| t.number).collect(), m.changes(g).clone());
         let differs = |(key, v): (String, i32)| {
+            if CHOOSING.contains(&&*key) {
+                return None;
+            }
             let o = options::find(&key).filter(|o| o.presets[options::VANILLA] != v)?;
             Some((key, gather::shown(o, v)))
         };

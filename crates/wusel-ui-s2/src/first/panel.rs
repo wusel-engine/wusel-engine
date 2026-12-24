@@ -31,6 +31,8 @@ pub struct Panel<'a> {
     pub aid: Option<bool>,
     /// A button for everything one can look up.
     pub help: bool,
+    /// There are boards beside the panel ([`super::border`]).
+    pub boards: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,18 +153,18 @@ impl Panel<'_> {
         out.push(button(rect(at.x + 40, at.y + 4, 8, 12), paper, act));
         let back = if self.away { (1784, Act::Game(Action::GoBack)) } else { (1785, Act::Nothing) };
         out.push(button(rect(at.x + 40, at.y + 28, 8, 10), back.0, back.1));
+        // our own stand on the boards as the others do
+        let face = if self.boards && at.x >= 40 { Face::Bare } else { Face::Raised(ButtonColor::Grey) };
         if let Some(on) = self.aid {
             // beside the panel, in a narrow view above it
             let at = if at.x >= 40 { rect(at.x - 38, at.y + 4, 32, 32) } else { rect(at.x.max(2), at.y - 36, 32, 32) };
             let show = Show::Pic(entry(pointer::LARGE_HOUSE));
-            let face = Face::Raised(ButtonColor::Grey);
             out.push(Item::new(at, Kind::Button { face, show, on }).act(Act::Game(Action::ToggleAid)));
         }
         if self.help {
-            // at the other end
+            // at the other end, on the boards, in a narrow view above it
             let right = at.x + at.w;
             let at = if at.x >= 40 { rect(right + 6, at.y + 4, 32, 32) } else { rect(right - 34, at.y - 36, 32, 32) };
-            let face = Face::Raised(ButtonColor::Grey);
             let show = Show::Pic(entry(icon(super::windows::sign::UNKNOWN)));
             out.push(Item::new(at, Kind::Button { face, show, on: false }).act(Act::Game(Action::Help)));
         }

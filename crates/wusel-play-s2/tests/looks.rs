@@ -359,6 +359,8 @@ fn all_help() {
     let (names, bar) = (all[0].seen.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), all[0].seen.len());
     assert!((4..12).contains(&bar) && all[0].house.is_none(), "{names:?}");
     assert_eq!(all[0].player, Some(1));
+    // each of the four says what it is for
+    assert!(all[0].seen.iter().filter(|s| !s.note.is_empty()).count() >= 4, "{:?}", all[0].seen);
     // the button says the same, and with a window there is more
     let state = desk.state.clone();
     desk.table.open(&state, 0, Window::House(Point { x: HOMES[0].x, y: HOMES[0].y }));

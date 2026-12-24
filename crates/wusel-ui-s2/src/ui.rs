@@ -455,6 +455,7 @@ impl Ui {
                 lit: self.now / 600 % 2 == 0,
                 aid: self.aid,
                 help: self.options.help,
+                boards: self.border,
             };
             return state.items(self.panel());
         }

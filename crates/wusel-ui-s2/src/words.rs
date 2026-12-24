@@ -90,6 +90,16 @@ pub enum Word {
     MessageButton,
     BackButton,
     PlacesButton,
+    // What the buttons are for.
+    PlaceNote,
+    PullDownNote,
+    StatisticsNote,
+    SettingsNote,
+    BackNote,
+    MapNote,
+    MainMenuNote,
+    PlacesNote,
+    PostNote,
 }
 
 impl Word {
@@ -157,26 +167,59 @@ impl Word {
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
             Help => ["Help", "Hilfe", "Aide"],
-            PlaceButton => [
-                "What can be done at the chosen place: build a house, set a flag, begin a road",
-                "Was am gewählten Ort geht: ein Haus bauen, eine Fahne setzen, einen Weg beginnen",
-                "Ce qui est possible à l'endroit choisi : bâtir, poser un drapeau, commencer un chemin",
+            PlaceButton => ["Build", "Bauen", "Bâtir"],
+            PlaceNote => [
+                "What can be done at the chosen place: build a house, set a flag, begin a road. The picture shows what fits there.",
+                "Was am gewählten Ort geht: ein Haus bauen, eine Fahne setzen, einen Weg beginnen. Das Bild zeigt, was dort passt.",
+                "Ce qui est possible à l'endroit choisi : bâtir, poser un drapeau, commencer un chemin. L'image montre ce qui y tient.",
             ],
-            PullDownButton => [
-                "Pull down what stands at the chosen place: a house, a flag, a road",
-                "Abreißen, was am gewählten Ort steht: ein Haus, eine Fahne, einen Weg",
-                "Démolir ce qui se trouve à l'endroit choisi : bâtiment, drapeau, chemin",
+            PullDownButton => ["Pull down", "Abreißen", "Démolir"],
+            PullDownNote => [
+                "Pulls down what stands at the chosen place: a house, a flag, a road.",
+                "Reißt ab, was am gewählten Ort steht: ein Haus, eine Fahne, einen Weg.",
+                "Démolit ce qui se trouve à l'endroit choisi : bâtiment, drapeau, chemin.",
             ],
             MapButton => ["Map", "Karte", "Carte"],
             StatisticsButton => ["Statistics", "Statistik", "Statistiques"],
-            SettingsButton => [
-                "Who gets which goods, knights, and the menu of the game",
-                "Wer welche Waren bekommt, Ritter, und das Menü des Spiels",
-                "Qui reçoit quelles marchandises, chevaliers, et menu du jeu",
+            StatisticsNote => [
+                "What is there and what is made: goods, buildings, settlers, and how you stand against the others.",
+                "Was da ist und was gemacht wird: Waren, Gebäude, Siedler, und wie du gegen die anderen stehst.",
+                "Ce qu'il y a et ce qui est produit : marchandises, bâtiments, habitants, et votre place face aux autres.",
             ],
-            MessageButton => ["Read the message", "Die Nachricht lesen", "Lire le message"],
-            BackButton => ["Back to where the view was", "Zurück an den Ort von vorher", "Revenir à l'endroit précédent"],
+            SettingsButton => ["Settings", "Einstellungen", "Paramètres"],
+            SettingsNote => [
+                "Who gets which goods, what is carried first, knights, and the menu of the game.",
+                "Wer welche Waren bekommt, was zuerst getragen wird, Ritter, und das Menü des Spiels.",
+                "Qui reçoit quelles marchandises, ce qui est porté d'abord, chevaliers, et menu du jeu.",
+            ],
+            MessageButton => ["Message", "Nachricht", "Message"],
+            BackButton => ["Back", "Zurück", "Retour"],
+            BackNote => [
+                "Leads back to where the view was before the message.",
+                "Führt dorthin zurück, wo die Ansicht vor der Nachricht war.",
+                "Ramène là où était la vue avant le message.",
+            ],
             PlacesButton => ["Show where houses can stand", "Bauplätze zeigen", "Montrer où l'on peut bâtir"],
+            MapNote => [
+                "The whole land as a small picture. A click there takes the view to that place.",
+                "Das ganze Land als kleines Bild. Ein Klick darauf führt die Ansicht dorthin.",
+                "Tout le pays en petit. Un clic y amène la vue à cet endroit.",
+            ],
+            MainMenuNote => [
+                "Everything about the whole settlement: who gets which goods, what is carried first, tools, soldiers, statistics, stocks, buildings, ships and the menu of the game.",
+                "Alles, was die ganze Siedlung angeht: wer welche Waren bekommt, was zuerst getragen wird, Werkzeuge, Soldaten, Statistiken, Vorräte, Gebäude, Schiffe und das Menü des Spiels.",
+                "Tout ce qui concerne la colonie entière : qui reçoit quoi, ce qui est porté d'abord, outils, soldats, statistiques, réserves, bâtiments, navires et menu du jeu.",
+            ],
+            PlacesNote => [
+                "Shows on the land what can stand where: a flag, a small, middle-sized or large house, a mine or a harbour.",
+                "Zeigt auf dem Land, was wo stehen kann: eine Fahne, ein kleines, mittleres oder großes Haus, ein Bergwerk oder ein Hafen.",
+                "Montre sur le terrain ce qui peut se dresser où : un drapeau, un bâtiment petit, moyen ou grand, une mine ou un port.",
+            ],
+            PostNote => [
+                "What was reported from the land: finds of the geologists, finished houses, attacks. Each letter leads to its place.",
+                "Was aus dem Land gemeldet wurde: Funde der Geologen, fertige Häuser, Angriffe. Jeder Brief führt an seinen Ort.",
+                "Les nouvelles du pays : trouvailles des géologues, bâtiments achevés, attaques. Chaque lettre mène à son endroit.",
+            ],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

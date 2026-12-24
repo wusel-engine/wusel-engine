@@ -43,7 +43,7 @@ pub fn asked(place: &Place, a: Around) -> Asked {
     let mut asked = Asked { player: place.seat.player, area, ..Asked::default() };
     let mut see = |s: &Seen| {
         let frame = Frame { at: s.inner, k: s.k };
-        for i in s.items.iter().filter(|i| !matches!(i.act, Some(Act::Help))) {
+        for i in s.items.iter().filter(|i| !matches!(i.act, Some(Act::Help | Act::Open(Topic::HelpMenu)))) {
             if let Some((name, note)) = named(s, i) {
                 asked.see(frame.rect(i.rect), place.k, &name, &note);
             }

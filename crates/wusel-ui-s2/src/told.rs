@@ -53,18 +53,25 @@ pub fn told(ui: &Ui, game: &dyn Game) -> (String, Vec<Told>) {
     }
     for (n, i) in ui.bar(game).iter().enumerate() {
         // (the first game's buttons have no names)
-        let nameless = match (n, &i.act) {
+        let about = match (n, &i.act) {
             (_, Act::Game(Action::Help)) => continue,
-            (_, Act::Game(Action::ToggleAid)) => Word::PlacesButton,
-            (0, _) => Word::PlaceButton,
-            (1, _) => Word::PullDownButton,
-            (2, _) => Word::MapButton,
-            (3, _) => Word::StatisticsButton,
-            (4, _) => Word::SettingsButton,
-            (5, _) => Word::MessageButton,
-            _ => Word::BackButton,
+            (_, Act::Game(Action::ToggleAid)) => (Word::PlacesButton, Word::PlacesNote),
+            _ if !i.tip.is_empty() => match &i.act {
+                Act::Open(Window::Map) => (Word::MapButton, Word::MapNote),
+                Act::Open(Window::MainMenu) => (Word::SettingsButton, Word::MainMenuNote),
+                _ => (Word::MessageButton, Word::PostNote),
+            },
+            // nothing has come, and there is no way back: only wood is seen there
+            (5.., Act::Nothing) => continue,
+            (0, _) => (Word::PlaceButton, Word::PlaceNote),
+            (1, _) => (Word::PullDownButton, Word::PullDownNote),
+            (2, _) => (Word::MapButton, Word::MapNote),
+            (3, _) => (Word::StatisticsButton, Word::StatisticsNote),
+            (4, _) => (Word::SettingsButton, Word::SettingsNote),
+            (5, _) => (Word::MessageButton, Word::PostNote),
+            _ => (Word::BackButton, Word::BackNote),
         };
-        add(i.at, if i.tip.is_empty() { cx.own(nameless) } else { &i.tip }, "");
+        add(i.at, if i.tip.is_empty() { cx.own(about.0) } else { &i.tip }, cx.own(about.1));
     }
     (title, out)
 }
