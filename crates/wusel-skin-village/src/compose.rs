@@ -5,6 +5,7 @@
 //! laid out by the same rules.
 
 use crate::{measure::*, pieces::*};
+use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::Plate};
 
@@ -522,6 +523,8 @@ impl<'a> Maker<'a> {
             Body::Items(l) => l.items.is_empty() || p.slot == "bar" || self.act().is_some_and(|a| a.0 == p.slot),
             _ => false,
         });
+        // on paper, which has no frame, they need no distance from it
+        let words = Rc::new(std::cell::Cell::new(WORDS));
         if s.side || !self.page.note.is_empty() {
             let mut names = Vec::new();
             if s.side && !self.page.title.is_empty() {
@@ -540,7 +543,8 @@ impl<'a> Maker<'a> {
                 names.push(n.width(if s.side { Len::Fit } else { Len::Fill(1.0) }));
             }
             if !names.is_empty() {
-                let make = Box::new(|_| row(names).gap(20.0).pad(WORDS, 0.0));
+                let by = words.clone();
+                let make = Box::new(move |_| row(names).gap(20.0).pad(by.get(), 0.0));
                 left.push(Piece { slot: "", body: None, make, least: high, grows: 0.0, most: high, rank: if tiny { 7 } else { 0 } });
             }
         }
@@ -608,10 +612,10 @@ impl<'a> Maker<'a> {
                     }
                     let pic = pic.map(|x| mounted(x, cut));
                     let need = text_h(text, w);
-                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
+                    let few = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
                     // on the left something may stand below it
                     let all = title_h(title, w) + need + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
-                    let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
+                    let least = few + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)).pad(by, 0.0));
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else { 5 } };
                     if right_here { right.push(n) } else { left.push(n) }
@@ -709,6 +713,9 @@ impl<'a> Maker<'a> {
             left.append(&mut right);
             left.sort_by_key(place);
             std::mem::swap(&mut left, &mut right);
+            if !settings && !own {
+                words.set(0.0);
+            }
         }
         let mut boards = Vec::new();
         if !bare {
