@@ -417,7 +417,7 @@ fn fight(kind: MovableKind, stype: u16, number: u64) -> Option<(usize, usize, u3
 }
 
 /// How often a tower falls, and how many of the attackers are left: soldiers of one game against
-/// the tower the other one begins with, with some more inside. `S3_FIGHTS=12` tries more.
+/// the tower the other one begins with, with some bowmen more inside. `S3_FIGHTS=12` tries more.
 #[test]
 #[ignore = "a measurement"]
 fn how_even_sieges_are() {
@@ -447,6 +447,15 @@ fn siege(of_s3: bool, level: u8, army: usize, inside: usize, number: u64) -> Opt
     run(&mut m, 20 + number as u32);
     let pair = *m.mixed().unwrap().s3_pairs().iter().find(|p| p.real_in_s3 != of_s3).unwrap();
     let (s3, s4) = parts(&mut m);
+    // Those everybody begins with would help.
+    for id in s3.field_soldiers().map(|m| m.id).collect::<Vec<_>>() {
+        s3.set_health_share(id, 0, None);
+    }
+    for id in s4.field_soldiers().map(|(e, _)| e.id).collect::<Vec<_>>() {
+        s4.set_health_share(id, 0, None);
+    }
+    run(&mut m, 20);
+    let (s3, s4) = parts(&mut m);
     let door = s3.buildings.get(pair.s3).unwrap().door();
     let at = door.plus((6, 14));
     let swordsmen = MovableKind::soldier(Arm::Swordsman, level - 1);
@@ -458,12 +467,12 @@ fn siege(of_s3: bool, level: u8, army: usize, inside: usize, number: u64) -> Opt
     };
     if of_s3 {
         for _ in 1..inside {
-            s4.add_soldier_to_start_tower(pair.s4, stype);
+            s4.add_soldier_to_start_tower(pair.s4, stype + 3);
         }
     } else if inside > 1 {
-        s3.spawn_for_test(0, swordsmen, inside - 1, door);
+        s3.spawn_for_test(0, MovableKind::soldier(Arm::Bowman, level - 1), inside - 1, door);
         for _ in 1..inside {
-            m.step(&[(1, S3Command::CallSoldier { building: pair.s3, arm: Arm::Swordsman }.into())]);
+            m.step(&[(1, S3Command::CallSoldier { building: pair.s3, arm: Arm::Bowman }.into())]);
         }
         run(&mut m, 200);
     }

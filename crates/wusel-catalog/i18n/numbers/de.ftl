@@ -394,3 +394,5 @@ stat-doors-mend-help = Bis eine beschädigte Turmtür wieder ganz ist. 0: wie im
 stat-buildings-mend = Zeit, um ein Gebäude zu reparieren, je Punkt
 stat-buildings-mend-help = Für einen Lebenspunkt von dem, was Kriegsmaschinen zerstört haben. 0: nie.
 stat-cost-gunpowder = Kostet Schießpulver
+stat-cost-wood = Kostet Baumstämme
+stat-cost-sulfur = Kostet Schwefel
