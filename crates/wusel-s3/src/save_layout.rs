@@ -44,6 +44,10 @@ pub fn upgrade(state: &mut State, from: u32) {
             }
         }
     }
+    if from < 4 {
+        // nobody had set a target stock
+        state.economy.add_goods();
+    }
 }
 
 #[cfg(test)]

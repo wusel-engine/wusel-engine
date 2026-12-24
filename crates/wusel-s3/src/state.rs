@@ -65,6 +65,12 @@ pub struct Options {
     /// Everybody walks as in the first versions of these rules, a third faster
     /// than in the original.
     pub quick_steps: bool,
+    /// Players can say how much of a good they want in stock, see
+    /// [`crate::economy::targets`].
+    pub stock_targets: bool,
+    /// The peoples of the game itself may build a mine for stones. Only for land with
+    /// granite in its mountains. Has to be set before the game begins.
+    pub stone_mine: bool,
     /// What the players agreed on before the match.
     pub agreed: Agreed,
 }
@@ -78,7 +84,7 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, agreed: Agreed::default() }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, agreed: Agreed::default() }
     }
 }
 
@@ -170,7 +176,7 @@ impl State {
         }
         let base = mono::base(&options);
         let numbers = Numbers::new(&base, Changes::default());
-        let settings = |people| Settings::new(people, &numbers, mono::transport(&options));
+        let settings = |people| Settings::new(people, &numbers, mono::transport(&options), options.stone_mine);
         State {
             options,
             size,
@@ -238,7 +244,7 @@ impl State {
 
     /// The settings a people begins with on new land.
     pub(crate) fn first_settings(&self, people: People) -> Settings {
-        Settings::new(people, &self.numbers, mono::transport(&self.options))
+        Settings::new(people, &self.numbers, mono::transport(&self.options), self.options.stone_mine)
     }
 
     /// The land, if the state has its own.

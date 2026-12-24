@@ -102,6 +102,9 @@ pub enum Command {
     SetHall { building: BuildingId, machine: bool, ammunition: bool },
     /// Machines of war go to a hall for ammunition.
     LoadMachines { movables: Vec<MovableId> },
+    /// So much of a good shall lie in stock, 0 to 200; 0: whatever comes. See
+    /// [`crate::economy::targets`].
+    SetTarget { at: Pos, good: Good, amount: u8 },
     /// The player gives up and has lost.
     GiveUp,
 }
@@ -345,6 +348,7 @@ impl World<'_> {
                 let sent = units.into_iter().filter(|&id| machine::send_for_ammo(self, id)).count();
                 if sent == 0 { Err(E::NoMovable) } else { Ok(()) }
             }
+            &Command::SetTarget { at, good, amount } => self.set_target(player, at, good, amount),
             Command::GiveUp => {
                 self.give_up(player);
                 Ok(())

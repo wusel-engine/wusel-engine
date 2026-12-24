@@ -74,6 +74,12 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     if from < 7 {
         more_goods(g);
     }
+    if from < 8 {
+        // nobody had set a target stock
+        for p in &mut g.players {
+            p.targets = vec![0; crate::ids::good::COUNT];
+        }
+    }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players
         let cursor = g.ai.res.cursor;

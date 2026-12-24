@@ -7,12 +7,13 @@
 
 use super::{CHOSEN, Ctx, Page};
 use crate::{
-    game::{Action, Good, Setting},
+    game::{Action, Good, Id, Setting},
     geom::rect,
     item::{Act, Item, Kind, button, text, title},
     kinds::{GOODS, House, SHARED, TOOLS, WEAPONS, is_made_by, select_text},
     layout::Sheet,
     look::Font,
+    words::Word,
 };
 use wusel_formats_s3::contents::Building;
 
@@ -21,15 +22,53 @@ const BUILDING_SITE: u16 = 0;
 
 pub fn stock(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(254));
+    let chosen = cx.state.good(Page::Stock).unwrap_or(GOODS[0]);
     for (r, row) in GOODS.chunks(6).enumerate() {
         let g = s.group(7, 39 + 36 * r as i32, 144, 36);
         for (i, &good) in row.iter().enumerate() {
-            let x = 24 * i as i32;
-            g.add(Item::new(rect(x, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good)));
-            g.add(text(rect(x, 24, 24, 12), cx.game.stock(good).to_string()));
+            let at = rect(24 * i as i32, 0, 24, 24);
+            let there = cx.game.stock(good);
+            match cx.game.target(None, good) {
+                None => g.add(Item::new(at, Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good))),
+                Some(target) => {
+                    let target = cx.now(Setting::Target(None, good), target);
+                    let b = button(at, cx.good_pic(good), &target_tip(cx, good, target), Act::Good(good));
+                    let dot = if target == 0 { None } else { cx.dot(there >= target.into()) };
+                    g.add(b.plain().mark_if(good == chosen, cx.gui(CHOSEN)).dot(dot))
+                }
+            };
+            g.add(text(rect(at.x, 24, 24, 12), there.to_string()));
         }
     }
+    target_row(cx, &mut s, 258, None, chosen);
     s
+}
+
+fn target_tip(cx: &Ctx, good: Good, target: u16) -> String {
+    let name = cx.good_tip(good);
+    match target {
+        0 => name.to_string(),
+        n if name.is_empty() => format!("{}: {n}", cx.word(Word::Target)),
+        n => format!("{name} – {}: {n}", cx.word(Word::Target)),
+    }
+}
+
+/// How much of a good shall lie in stock, with arrows, and a button for no
+/// matter how much.
+pub(super) fn target_row(cx: &Ctx, s: &mut Sheet, y: i32, building: Option<Id>, good: Good) {
+    let Some(target) = cx.game.target(building, good) else { return };
+    let setting = Setting::Target(building, good);
+    let target = cx.now(setting, target);
+    let g = s.group(3, y, 154, 24);
+    g.add(Item::new(rect(0, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good)));
+    let help = cx.word(Word::TargetHelp);
+    g.add(text(rect(26, 4, 46, 16), format!("{}:", cx.word(Word::Target))).left().tip(help));
+    let number = if target == 0 { "–".to_string() } else { target.to_string() };
+    g.add(text(rect(72, 4, 28, 16), number).number(setting, target).tip(help));
+    cx.arrows(&mut g.items, (102, 0), help, setting, target, 1);
+    if !cx.small {
+        g.add(cx.set(rect(126, 0, 24, 24), 192, 0, setting, target, 0).tip(cx.word(Word::NoTarget)));
+    }
 }
 
 /// Tools and weapons: how many are wanted at once, and how often each is made

@@ -199,6 +199,7 @@ pub fn own_for_s3(kind: s3::Building) -> Option<Kind> {
         T::Laboratory => K::Laboratory,
         T::Gemsmine => K::GemsMine,
         T::Sulfurmine => K::SulfurMine,
+        T::Stonemine => K::Stonemine,
         T::PowderMaker => K::AmmoMaker,
         _ => return None,
     })
@@ -964,7 +965,7 @@ mod tests {
         let has = |m: &Manner| matches!(m, Manner::S3Romans | Manner::S4Vikings);
         assert!(Manner::ALL.iter().all(|m| art(Kind::Charburner, *m).is_none() == has(m)));
         let lent: Vec<_> = s3::Building::ALL.iter().filter_map(|&b| own_for_s3(b)).collect();
-        assert_eq!(lent.len(), 7);
+        assert_eq!(lent.len(), 8);
         let romans = lent.iter().filter(|&&k| art(k, Manner::S2Romans).is_some());
         assert_eq!(romans.count(), 4);
         // Every people of Settlers III has all of them, from its game or from us.

@@ -306,7 +306,7 @@ impl Game {
         let n = self
             .mil
             .players
-            .get(owner as usize - 1)
+            .get((owner as usize).wrapping_sub(1))
             .map_or(0, |p| p.groups.len());
         for g in 0..n {
             self.remove_from_group(owner, g, id);

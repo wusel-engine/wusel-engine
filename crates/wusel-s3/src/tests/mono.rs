@@ -25,6 +25,8 @@ const OFF: Options = Options {
     mono_military: false,
     fast_trails: false,
     quick_steps: false,
+    stock_targets: false,
+    stone_mine: false,
     agreed: Agreed { peace: 0, axis: false, mines: 0, endless_fish: false, allied_ferries: false, statistics: 0, given_up: 0 },
 };
 

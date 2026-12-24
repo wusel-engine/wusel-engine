@@ -53,7 +53,20 @@ impl Match {
         Peace::at(s.settings.options.peace, u64::from(s.now()) * u64::from(wusel_s2::data::FRAME_MS)).filter(|_| !s.decided)
     }
 
-    /// With this order `player` gives up. `None`: he cannot, or no longer.
+    /// `viewer` may look at the numbers of `other` now (option `statistics_of_others`). Players
+    /// are counted from 1.
+    pub fn shows_statistics(&self, viewer: u8, other: u8) -> bool {
+        if let Some(g) = self.s4() {
+            return g.shows_statistics(viewer, other);
+        }
+        let (viewer, other) = (viewer.saturating_sub(1), other.saturating_sub(1));
+        if let Some(r) = self.s3().and_then(|s| s.read()) {
+            return r.shows_statistics(viewer, other);
+        }
+        self.s2().is_none_or(|s| s.shows_statistics(viewer, other))
+    }
+
+    /// With this order `player` gives up. `None`: they cannot, or no longer.
     pub fn giving_up(&self, player: u8) -> Option<Order> {
         if !self.plays(player) || self.computer(player).is_some() || self.defeated(player) || self.won(player) {
             return None;
