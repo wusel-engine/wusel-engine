@@ -200,6 +200,10 @@ impl Game {
                         if !self.world.blocked(to) && self.ai_in_a_jam(id, other) {
                             return self.swap_step(id, other, pos, to, d);
                         }
+                        if self.step_left(other).is_some() && self.may_be_pushed(other) {
+                            // (he goes as soon as he is there: that is no reason for a detour)
+                            self.entities.settler_mut(id).unwrap().walker.not_in_vain();
+                        }
                         return Walked::Waiting;
                     }
                 }
@@ -416,6 +420,11 @@ impl Game {
         }
     }
 
+    /// Somebody who only stands about.
+    fn may_be_pushed(&self, id: Id) -> bool {
+        self.entities.settler(id).is_some_and(|s| (s.is_idle() || self.unit_pushable(id)) && !s.wander)
+    }
+
     /// Move an idle settler one cell out of the way (not onto `avoid`). Whoever is still on
     /// his way to his cell gets there first, or he would jump: ask again in the next tick.
     pub fn push_aside(&mut self, id: Id, avoid: Pos) -> bool {
@@ -424,16 +433,10 @@ impl Game {
 
     /// The same for a place that is needed now, also in the middle of a step.
     pub(crate) fn push_at_once(&mut self, id: Id, avoid: Pos) -> bool {
-        let Some(e) = self.entities.get(id) else {
-            return false;
-        };
-        let Kind::Settler(s) = &e.kind else {
-            return false;
-        };
-        if !(s.is_idle() || self.unit_pushable(id)) || s.wander {
+        if !self.may_be_pushed(id) {
             return false;
         }
-        let pos = e.pos;
+        let pos = self.entity_pos(id);
         let start = self.rng.modulo(6) as u8;
         // prefer normal cells; in a crowd also step onto repelled ones
         for k in 0..12u8 {

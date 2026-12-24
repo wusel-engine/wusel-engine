@@ -107,6 +107,11 @@ impl Walker {
         *self = Walker { retry, ..Walker::default() };
     }
 
+    /// Whoever is in the way is about to go: this attempt does not count.
+    pub fn not_in_vain(&mut self) {
+        self.retry = self.retry.saturating_sub(1);
+    }
+
     fn arrived_at(&self, pos: Pos) -> bool {
         if self.flags & wflag::TARGET_OBJECT != 0 {
             pos.dist(self.target) <= 1

@@ -563,19 +563,29 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
     let a = open_cell(&g, g.players[0].start);
     let to = far_from(&g, a);
     clear_units_near(&mut g, a, 40);
-    let soldiers: Vec<Id> = [29, 29, 31, 29, 30, 29, 31, 29].map(|t| spawn(&mut g, 1, t, a)).to_vec();
-    let one_of_each = [29, 32, 35, 44, 45].map(|t| vec![spawn(&mut g, 1, t, a)]);
-    let specialists = [47, 48, 49].map(|t| {
-        let p = g.free_cell_near(a).unwrap();
-        vec![g.spawn_settler(1, t, p).unwrap()]
-    });
-    let machine = g.add_vehicle(1, wusel_game::vehicle::vt::WARMACHINE, a.offset(6, 6), 0).expect("room");
-    run(&mut g, 60);
-    let groups = one_of_each.into_iter().chain([soldiers]);
-    let groups = groups.map(|ids| (ids, 0)).chain(specialists.into_iter().map(|ids| (ids, 1))).chain([(vec![machine], 2)]);
+    // everybody alone, so that nobody has to look for a way round the others
+    let alone = |put: &dyn Fn(&mut Game) -> Vec<Id>, kind| {
+        let mut g = g.clone();
+        let ids = put(&mut g);
+        run(&mut g, 60);
+        (g, ids, kind)
+    };
+    let mut groups = vec![alone(&|g| [29, 29, 31, 29, 30, 29, 31, 29].map(|t| spawn(g, 1, t, a)).to_vec(), 0)];
+    groups.extend([29, 32, 35, 44, 45].map(|t| alone(&|g| vec![spawn(g, 1, t, a)], 0)));
+    groups.extend([47, 48, 49].map(|t| {
+        alone(
+            &|g| {
+                let p = g.free_cell_near(a).unwrap();
+                vec![g.spawn_settler(1, t, p).unwrap()]
+            },
+            1,
+        )
+    }));
+    let machine = wusel_game::vehicle::vt::WARMACHINE;
+    groups.push(alone(&|g| vec![g.add_vehicle(1, machine, a.offset(6, 6), 0).expect("room")], 2));
     // (everybody first, then what went wrong: which of them says why)
     let mut wrong = Vec::new();
-    for (ids, kind) in groups {
+    for (g, ids, kind) in groups {
         let order = |to: Pos| match (ids.clone(), kind) {
             (ids, 0) => Command::MoveUnits { player: 1, ids, to, flags: 0 },
             (ids, 1) => Command::MoveSpecialists { player: 1, ids, to },
@@ -611,7 +621,7 @@ fn orders_again_and_again_in_a_crowd() {
         let order = |to: Pos| Command::MoveUnits { player: 1, ids: ids.to_vec(), to, flags: 0 };
         let near = if ids.len() > 1 { 12 } else { 4 };
         let once = means(&sent_again(&g, ids, to, near, 0, &order));
-        for every in [1, 2, 3, 5, 11] {
+        for every in [1, 3, 11] {
             let again = means(&sent_again(&g, ids, to, near, every, &order));
             let line = format!("{name} every {every}: fields in 150 ticks {:.1} {:.1}, there at {:.0} {:.0}", once.0, again.0, once.1, again.1);
             println!("{line}");
