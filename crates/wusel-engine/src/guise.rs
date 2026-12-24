@@ -839,6 +839,24 @@ fn work(g: &Game, b: &House, tick: f32) -> Work {
     Work { inhabited, busy: run.is_some(), metal }
 }
 
+/// The finished building of a tribe at a place where it has still to be built, with nobody in it.
+pub fn planned(
+    brush: &mut Brush,
+    g: &Game,
+    (tribe, btype): (u8, u16),
+    people: People,
+    spot: Spot,
+    gfx: &GfxFile,
+    at: Pos,
+) -> bool {
+    let (Some(house), Some(plan)) = (same::building(btype, people), g.building_info(tribe, btype)) else {
+        return false;
+    };
+    let what = BuildingInfo { kind: house.kind, own: house.own, people, stage: Stage::Finished, working: false, metal: None };
+    let Some(fit) = brush.faces.fit(&what, tribe, btype, &plan, gfx) else { return false };
+    brush.building(spot, &Site { what, fit, at: there(at, 0.0), soldiers: Vec::new() })
+}
+
 /// Draws a building of a player who looks like `people`, all of it but its goods and its worker:
 /// those are the scene's. `false`: Settlers III has none like it. `gfx`: the pictures of the
 /// building that it stands for.

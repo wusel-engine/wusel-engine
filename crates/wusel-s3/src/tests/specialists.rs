@@ -353,3 +353,56 @@ fn miners_like_their_favourite_food() {
         });
     }
 }
+
+/// What a thief takes right behind the border lies on the first own land he comes to, for
+/// everybody there. He takes it no second time.
+#[test]
+fn a_theft_at_the_own_border() {
+    let (mut s, _) = two_villages();
+    let (x, id, home) = s
+        .with(|w| {
+            let y = 45;
+            let x = (50..114).find(|&x| w.owner(at(x, y)) == Some(1)).expect("a border");
+            goods(w, at(x + 2, y), Good::Gold, 1);
+            let own = (50..x).rev().find(|&x| w.owner(at(x, y)) == Some(0)).unwrap();
+            let id = people(w, 0, MovableKind::Thief, 1, at(own - 6, y))[0];
+            (x, id, w.s.movables.get(id).unwrap().pos)
+        })
+        .unwrap();
+    s.apply(0, &work(&[id], at(x + 2, 45))).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries == Some(Good::Gold)));
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries.is_none()));
+    let lies = |s: &mut State| {
+        s.with(|w| {
+            let near = crate::geo::rings(at(x, 45), 0, 40).filter(|&p| w.stack_size(p, Good::Gold) > 0);
+            near.map(|p| (p, w.owner(p))).collect::<Vec<_>>()
+        })
+        .unwrap()
+    };
+    // he carries it over the border to where he was when he was sent, and lets go of it at once
+    let [(place, Some(0))] = lies(&mut s)[..] else { panic!("{:?}", lies(&mut s)) };
+    assert!(place.distance(home) <= 2, "{place:?}, sent from {home:?}");
+    go_on(&mut s, 60);
+    assert_eq!(lies(&mut s), [(place, Some(0))]);
+}
+
+/// Another order on the way home: the loot goes where he goes, and is free there.
+#[test]
+fn a_thief_carries_his_loot_where_he_is_sent() {
+    let (mut s, _) = two_villages();
+    let (loot, id, goal) = s
+        .with(|w| {
+            let x = (50..114).find(|&x| w.owner(at(x, 45)) == Some(1)).expect("a border");
+            let own = (50..x).rev().find(|&x| w.owner(at(x, 45)) == Some(0)).unwrap();
+            goods(w, at(x + 2, 45), Good::Gold, 1);
+            let id = people(w, 0, MovableKind::Thief, 1, at(own - 3, 45))[0];
+            (at(x + 2, 45), id, at(own - 10, 45))
+        })
+        .unwrap();
+    s.apply(0, &work(&[id], loot)).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries == Some(Good::Gold)));
+    s.apply(0, &work(&[id], goal)).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(id).unwrap().carries.is_none()));
+    let place = s.movables.get(id).unwrap().pos;
+    assert!(place.distance(goal) <= 2, "{place:?}, sent to {goal:?}");
+}

@@ -357,6 +357,11 @@ pub struct Instance {
     team: [u8; 4],
 }
 
+/// A tooth on the edge of a growing house: how wide and how high, in pixels of the original's
+/// picture; and the height of the strips it is made of.
+const TOOTH: [f32; 2] = [12.0, 6.0];
+const TOOTH_ROW: f32 = 0.5;
+
 /// Sprites queued for one frame, drawn in submission order.
 #[derive(Default)]
 pub struct Batch {
@@ -421,7 +426,8 @@ impl Batch {
         self.items.push(d.instance(pos, [d.size[0] * k, d.size[1] * k], d.uv, tint));
     }
 
-    /// Queue only the bottom `fraction` (0..1) of `s` (construction progress).
+    /// Queue only the bottom `fraction` (0..1) of `s` (construction progress). Its upper edge
+    /// has teeth, like the original's: a house does not grow with a straight cut.
     pub fn push_bottom(&mut self, s: &SpriteRef, at: [f32; 2], fraction: f32, tint: [u8; 4]) {
         let f = fraction.clamp(0.0, 1.0);
         if f <= 0.0 {
@@ -429,18 +435,28 @@ impl Batch {
         }
         let d = s.drawn();
         // the original's height decides, a finer picture may lack its border
-        let from = (s.offset[1] + s.size[1] * (1.0 - f)).max(d.offset[1]);
-        let left = d.offset[1] + d.size[1] - from;
-        if left <= 0.0 {
-            return;
+        let hidden = (s.size[1] * (1.0 - f)).floor();
+        let edge = s.offset[1] + hidden;
+        let mut part = |[x0, y0, x1, y1]: [f32; 4]| {
+            let (x0, y0) = (x0.max(d.offset[0]), y0.max(d.offset[1]));
+            let (x1, y1) = (x1.min(d.offset[0] + d.size[0]), y1.min(d.offset[1] + d.size[1]));
+            if x1 <= x0 || y1 <= y0 {
+                return;
+            }
+            let u = |x: f32| d.uv[0] + (d.uv[2] - d.uv[0]) * (x - d.offset[0]) / d.size[0];
+            let v = |y: f32| d.uv[1] + (d.uv[3] - d.uv[1]) * (y - d.offset[1]) / d.size[1];
+            self.items.push(d.instance([at[0] + x0, at[1] + y0], [x1 - x0, y1 - y0], [u(x0), v(y0), u(x1), v(y1)], tint));
+        };
+        part([f32::NEG_INFINITY, edge, f32::INFINITY, f32::INFINITY]);
+        let high = TOOTH[1].min(hidden);
+        for tooth in 0..(s.size[0] / TOOTH[0]) as u32 {
+            let middle = s.offset[0] + TOOTH[0] * (tooth as f32 + 0.5);
+            for row in 0..(high / TOOTH_ROW) as u32 {
+                let y = row as f32 * TOOTH_ROW;
+                let half = TOOTH[0] / 2.0 * (1.0 - (y + TOOTH_ROW / 2.0) / high);
+                part([middle - half, edge - y - TOOTH_ROW, middle + half, edge - y]);
+            }
         }
-        let v0 = d.uv[3] - (d.uv[3] - d.uv[1]) * left / d.size[1];
-        self.items.push(d.instance(
-            [at[0] + d.offset[0], at[1] + from],
-            [d.size[0], left],
-            [d.uv[0], v0, d.uv[2], d.uv[3]],
-            tint,
-        ));
     }
 
     /// Like [`Self::push_scaled`], only what lies below a line: `from` is its height in the
@@ -652,16 +668,24 @@ mod tests {
         let mut s = SpriteRef { page: 0, uv: [0.0, 0.0, 1.0, 1.0], size: [40.0, 100.0], offset: [-20.0, -90.0], fine: None };
         let mut b = Batch::default();
         b.push_bottom(&s, [0.0, 0.0], 0.5, [255; 4]);
+        let i: Vec<Instance> = b.items.drain(..).map(|i| i.1).collect();
+        assert_eq!((i[0].pos, i[0].size, i[0].uv), ([-20.0, -40.0], [40.0, 50.0], [0.0, 0.5, 1.0, 1.0]));
+        // three teeth from the left edge, each 12 wide at its foot and 6 high
+        assert_eq!(i.len(), 1 + 3 * 12);
+        let (foot, tip) = (i[1], i[12]);
+        assert_eq!((foot.pos, foot.size), ([-19.75, -40.5], [11.5, 0.5]));
+        assert_eq!((tip.pos, tip.size), ([-14.25, -46.0], [0.5, 0.5]));
+        assert!((foot.uv[1] - 0.495).abs() < 1e-6 && (foot.uv[0] - 0.00625).abs() < 1e-6, "{:?}", foot.uv);
         // the finer picture lacks 20 empty rows at the top and 10 at the bottom
         s.fine = Some(Fine { layer: 3, uv: [0.0, 0.0, 0.5, 0.7], size: [30.0, 70.0], offset: [-15.0, -70.0], team: [0; 4] });
         b.push_bottom(&s, [0.0, 0.0], 0.5, [255; 4]);
-        b.push_bottom(&s, [0.0, 0.0], 0.05, [255; 4]);
+        let i: Vec<Instance> = b.items.drain(..).map(|i| i.1).collect();
+        assert_eq!((i[0].pos, i[0].size), ([-15.0, -40.0], [30.0, 40.0]));
+        assert!((i[0].uv[1] - 0.3).abs() < 1e-6 && (i[0].uv[3] - 0.7).abs() < 1e-6);
+        assert!(i.iter().all(|i| i.pos[0] >= -15.0 && i.pos[0] + i.size[0] <= 15.0));
+        b.push_bottom(&s, [0.0, 0.0], 0.04, [255; 4]);
+        assert!(b.items.is_empty(), "nothing is visible of the lowest rows");
         b.push_bottom(&s, [0.0, 0.0], 0.95, [255; 4]);
-        let i: Vec<Instance> = b.items.iter().map(|i| i.1).collect();
-        assert_eq!(i.len(), 3, "nothing is visible of the lowest rows");
-        assert_eq!((i[0].pos, i[0].size, i[0].uv), ([-20.0, -40.0], [40.0, 50.0], [0.0, 0.5, 1.0, 1.0]));
-        assert_eq!((i[1].pos, i[1].size), ([-15.0, -40.0], [30.0, 40.0]));
-        assert!((i[1].uv[1] - 0.3).abs() < 1e-6 && i[1].uv[3] == 0.7);
-        assert_eq!((i[2].pos, i[2].size), ([-15.0, -70.0], [30.0, 70.0]));
+        assert_eq!((b.items.len(), b.items[0].1.pos, b.items[0].1.size), (1, [-15.0, -70.0], [30.0, 70.0]));
     }
 }

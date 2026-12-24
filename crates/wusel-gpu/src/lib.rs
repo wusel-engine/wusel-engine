@@ -9,6 +9,7 @@ pub mod fine;
 pub mod gpu;
 pub mod letters;
 pub mod layout;
+pub mod pointer;
 pub mod shot;
 pub mod sprite;
 pub mod text;

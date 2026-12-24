@@ -25,9 +25,15 @@ jobs:
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev linux-tools-common linux-tools-$(uname -r)
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p wusel-match --example crowd --test threads
+      # (the same without the rules that came from elsewhere since: its states must be those of the program before)
+      - run: |
+          mkdir -p out; git worktree add -q ../pair 6df94e89
+          (cd ../pair && cargo build --release -p wusel-match --example crowd --target-dir ../pair-target)
+          cp ../pair-target/release/examples/crowd out/crowd-pair; zstd -q -9 --rm out/crowd-pair
       - run: |
           mkdir -p out; sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           cp target/release/examples/crowd out/; zstd -q -9 --rm out/crowd

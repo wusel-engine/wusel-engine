@@ -268,6 +268,9 @@ pub enum VehEvent {
 #[derive(Clone, Default)]
 pub struct WaterMap {
     pub nav: Vec<u8>,
+    /// Which water a navigable cell belongs to, from 1 on; 0 = not navigable. Ships get from
+    /// one cell to another only within the same.
+    sea: Vec<u32>,
     /// `is_water_cell` of every cell when `nav` was computed.
     wet: Vec<bool>,
 }
@@ -449,7 +452,7 @@ impl Game {
                 }
             }
         }
-        let nav = dist
+        let nav: Vec<u8> = dist
             .iter()
             .map(|&d| match d {
                 0..=2 => 0,
@@ -457,8 +460,28 @@ impl Game {
                 _ => 1,
             })
             .collect();
+        let mut sea = vec![0u32; cells];
+        let mut seas = 0;
+        for i in 0..cells {
+            if nav[i] == 0 || sea[i] != 0 {
+                continue;
+            }
+            seas += 1;
+            sea[i] = seas;
+            queue.push_back(i);
+            while let Some(i) = queue.pop_front() {
+                let p = self.world.pos(i);
+                for q in DIRS.iter().map(|&(dx, dy)| p.offset(dx, dy)).filter(|&q| self.world.inside(q)) {
+                    let j = self.world.idx(q);
+                    if nav[j] != 0 && sea[j] == 0 {
+                        sea[j] = seas;
+                        queue.push_back(j);
+                    }
+                }
+            }
+        }
         let wet = (0..cells).map(|i| is_water_cell(self, i)).collect();
-        self.veh.water = Some(Arc::new(WaterMap { nav, wet }));
+        self.veh.water = Some(Arc::new(WaterMap { nav, sea, wet }));
         self.world.ground_dirty = Some(Vec::new());
     }
 
@@ -471,6 +494,20 @@ impl Game {
             .water
             .as_ref()
             .and_then(|w| w.nav.get(self.world.idx(c)).copied())
+            .unwrap_or(0)
+    }
+
+    /// The water a ship on `c` sails: the number of the navigable one there or right beside
+    /// it. 0 = none (or not known yet, see [`Game::ensure_water`]).
+    pub fn sea(&self, c: Pos) -> u32 {
+        let Some(w) = &self.veh.water else {
+            return 0;
+        };
+        (Spiral::get().up_to(3).iter())
+            .map(|e| c.offset(e.dx as i32, e.dy as i32))
+            .filter(|&c| self.world.inside(c))
+            .map(|c| w.sea[self.world.idx(c)])
+            .find(|&s| s != 0)
             .unwrap_or(0)
     }
 

@@ -17,6 +17,8 @@ use wusel_match::{
     setup::{Device, Setup, Tribe},
     starts::Spots,
 };
+pub use crate::pages::shelf::Kept;
+pub use wusel_options::Mark;
 use wusel_stats::{Changes, Stat, Subject};
 pub use wusel_ui::page::Stand;
 
@@ -65,9 +67,15 @@ pub struct World {
     pub replays: Vec<Replay>,
 
     pub options: Vec<Opt>,
-    /// The three built in come first.
+    /// Keys of those that most people look for: the page `options` begins with them.
+    pub everyday: Vec<String>,
+    /// How that page was left, see [`VIEWS`]; empty: as a new player sees it.
+    pub options_view: String,
+    /// The three built in come first. There may be thousands.
     pub presets: Vec<Preset>,
     pub preset: usize,
+    /// Those that were deleted lately and can be brought back, the newest first.
+    pub deleted: Vec<Preset>,
     /// Somebody else decides (a launcher, a running network game): the preset
     /// cannot be changed. The text says why.
     pub preset_fixed: Option<String>,
@@ -361,26 +369,52 @@ impl Named {
     }
 }
 
+/// The ways to look at the options ([`World::options_view`]): what most people look for, all of
+/// them, and what the preset changes.
+pub const VIEWS: [&str; 3] = ["everyday", "everything", "changed"];
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preset {
-    /// `vanilla`, `vanilla-plus`, `recommended`, or anything unique.
+    /// `vanilla`, `vanilla-plus`, `recommended`, `wusel_options::working_id`, or anything unique.
     pub id: String,
     /// Built-in ones have the texts `preset-<id>` and `preset-<id>-desc`.
     pub name: String,
+    pub author: String,
+    pub description: String,
     pub built_in: bool,
     /// 0 to 2: what counts for options it does not name.
     pub base: usize,
+    /// What is not as in its base; see [`set`](Preset::set).
     pub values: BTreeMap<String, i32>,
-    /// By game (`s2`).
+    /// By game (`s2`), or as a game of a later version is called.
     pub numbers: BTreeMap<String, Changes>,
-    /// From a pasted text of another version: kept and passed on.
+    /// What this version does not know, from a text or a file: kept and passed on.
     pub unknown: Map<String, Value>,
+    /// What people here did with it: [`Out::KeepMarks`](crate::Out::KeepMarks).
+    pub mark: Mark,
+    /// What the pages have worked out about it.
+    pub facts: Kept,
 }
 
 impl Preset {
+    fn usual(&self, o: &Opt) -> i32 {
+        o.presets.map_or(o.value, |p| p[self.base.min(2)])
+    }
+
     pub fn value(&self, o: &Opt) -> i32 {
-        let base = o.presets.map_or(o.value, |p| p[self.base.min(2)]);
-        self.values.get(&o.key).map_or(base, |v| o.kind.limit(*v))
+        self.values.get(&o.key).map_or_else(|| self.usual(o), |v| o.kind.limit(*v))
+    }
+
+    pub fn set(&mut self, o: &Opt, value: i32) {
+        if value == self.usual(o) {
+            self.values.remove(&o.key);
+        } else {
+            self.values.insert(o.key.clone(), value);
+        }
+        // the player's own word is stronger than one this version did not understand
+        if let Some(Value::Object(unknown)) = self.unknown.get_mut("values") {
+            unknown.remove(&o.key);
+        }
     }
 }
 
