@@ -518,7 +518,7 @@ while building it again costs as much as all its other questions together.
   the games. Never put these into it: savegames of released versions load, the same match on all
   machines, the network, stored layouts and numbers, nothing of the originals in our drawings.
 - **On GitHub** a commit is built once (`programs.yml`), optimized but with checks for overflows
-  and `debug_assert`, and all tests run from that, on two machines. `ci.yml` takes the answer over
+  and `debug_assert`, and all tests run from that, on one machine (a second one saves less than it waits for its turn). `ci.yml` takes the answer over
   if the same commit has been through it on a working branch (`wip/…`). A test that is slow
   without optimization asks `cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none()`.
 - **No tests in programs.** `src/main.rs` and `src/bin/*.rs` are marked `test = false`: put what is

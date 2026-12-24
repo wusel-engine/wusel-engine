@@ -67,54 +67,50 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/wip/') }}
-    outputs: { tests: "${{ steps.pack.outputs.tests }}" }
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true, save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - id: pack
-        run: |
+      - run: |
           cargo build --release $OURS $CHECKED --lib --bins --tests --examples --keep-going --message-format json-render-diagnostics |
             python3 .github/scripts/programs.py programs || touch not-all
           [ "${PIPESTATUS[0]}" = 0 ] || touch not-all
+          echo "built after $SECONDS s"
           # each program for itself: whoever fetches them takes only those that changed
           mkdir -p pack/z pack/small; mv programs/list pack/list
           (cd programs && find . -type f -size +199999c -perm -100 -printf '%P\0' |
             xargs -0 -P 4 -I{} sh -c 'strip -s "$1" 2>/dev/null; zstd -q -6 --rm "$1" -o "../pack/z/$1.zst"' _ {})
           find programs -type f -exec mv -t pack/small {} +
           (cd pack && for f in z/* small/*; do if [ -f "$f" ]; then echo "$(sha256sum < "$f" | cut -c1-64) $(stat -c '%s %a' "$f") $f"; fi; done > sums)
-          du -sh pack; wc -l pack/sums; echo "tests=$(grep -c '|test$' pack/list)" >> "$GITHUB_OUTPUT"
+          du -sh pack; wc -l pack/sums; echo "packed after $SECONDS s"
       - uses: actions/upload-artifact@v7
         with: { name: programs, path: pack, retention-days: 2, compression-level: 0 }
       - name: Everything was built
         run: test ! -e not-all
 
-  # All tests, on two machines. Those that need a game say so and end at once.
-  run:
+  # All tests, on one machine: a second one is worth less than the time it waits for its turn.
+  # Those that need a game say so and end at once.
+  tests:
     needs: build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/wip/') }}
-    strategy:
-      fail-fast: false
-      matrix: { part: [0, 1] }
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2t64 libudev1
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: programs, path: got }
-      - env: { DEEP: "${{ inputs.deep && '1' || '' }}", PART: "${{ matrix.part }}", PARTS: 2 }
+      - env: { DEEP: "${{ inputs.deep && '1' || '' }}" }
         run: |
           [ -z "$DEEP" ] || export WUSEL_DEEP=1
           mkdir -p programs tests target/tmp; export top=$PWD
-          # those that take long begin, so that both machines end at the same time
-          long='wusel-(menu|mapgen|map-ui|skin-[a-z]+|s2|s3|ui|ai-s3)[|](pages|menu|party|first|maps|walks|numbers|flat|wusel_s[23])[|]'
-          { grep '|test$' got/list | grep -E "$long"; grep '|test$' got/list | grep -vE "$long"; } |
-            awk -v p="$PART" -v n="$PARTS" 'NR % n == p' > mine
-          cut -d'|' -f3 mine | sort -u | while read -r p; do
+          grep '|test$' got/list | cut -d'|' -f3 | sort -u | while read -r p; do
             if [ -f "got/z/$p.zst" ]; then zstd -dq "got/z/$p.zst" -o "programs/$p"; else mv "got/small/$p" programs/; fi; chmod +x "programs/$p"; done
+          # those that take long begin
+          long='wusel-(menu|mapgen|map-ui|skin-[a-z]+|s2|s3|ui|ai-s3)[|](pages|menu|party|first|maps|walks|numbers|flat|wusel_s[23])[|]'
+          { grep '|test$' got/list | grep -E "$long"; grep '|test$' got/list | grep -vE "$long"; } > all
           rm -r got
           one() {
             IFS='|' read -r dir n exe kind <<<"$1"; log=$top/tests/$(basename "$dir")-$n.log; t=$SECONDS; only=()
@@ -127,29 +123,15 @@ jobs:
             echo "$r $((SECONDS-t))s $(basename "$dir")/$n: $(grep '^test result' "$log" | sed 's/test result: //;s/; [0-9]* measured.*//'), $(tail -1 "programs/$$.time" | awk '{printf "%.0f", $1+$2}') s of work"
           }
           export -f one
-          xargs -a mine -d '\n' -P 3 -I{} bash -c 'one "$1"' _ {} | tee "tests/summary-$PART"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: "tests-${{ matrix.part }}", path: tests, retention-days: 2 }
-
-  # What the machines say, together: every test program has a result, and all of them are good.
-  tests:
-    needs: [build, run]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/wip/') }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with: { pattern: 'tests-*', path: tests, merge-multiple: true }
-      - run: |
-          cd tests; cat summary-* > summary; rm summary-*
-          sort -t' ' -k2,2 -rV summary | head -40; echo; echo "The longest tests:"
+          xargs -a all -d '\n' -P 3 -I{} bash -c 'one "$1"' _ {} | tee tests/summary
+          sort -t' ' -k2,2 -rV tests/summary | head -40; echo; echo "The longest tests:"; cd tests
           grep -E '^test .* <[0-9.]+s>' ./*.log | sed -E 's/^\.\/(.*)\.log:test (.*) \.\.\. .*<([0-9.]+)s>/\3 \1 \2/' | sort -rn | head -40
       - uses: actions/upload-artifact@v7
+        if: always()
         with: { name: tests, path: tests, retention-days: 2 }
-      - env: { WANT: "${{ needs.build.outputs.tests }}" }
-        run: |
+      # every test program has a result, and all of them are good
+      - run: |
           cd tests; grep -H 'panicked at\|^test .*FAILED' ./*.log | head -80 || true
-          got=$(grep -cE '^(ok|FAILED) ' summary)
-          [ "$WANT" = "$got" ] || { echo "$got of $WANT test programs have a result"; exit 1; }
+          want=$(wc -l < ../all); got=$(grep -cE '^(ok|FAILED) ' summary)
+          [ "$want" = "$got" ] || { echo "$got of $want test programs have a result"; exit 1; }
           ! grep '^FAILED' summary
