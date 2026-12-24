@@ -46,19 +46,19 @@ impl Widelands {
 
 impl Source for Widelands {
     /// `barbarians_well`: `tribes/buildings/productionsites/barbarians/well/init.lua`.
-    fn building(&self, _who: Who, name: &str) -> Option<Portrait> {
+    fn building(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         let (tribe, own) = parts(name)?;
         let kinds = self.files.list(BUILDINGS).into_iter().filter(|e| e.folder);
         let mut scripts = kinds.map(|kind| format!("{BUILDINGS}/{}/{tribe}/{own}/init.lua", kind.name));
         scripts.find_map(|script| self.idle(&script, name))
     }
 
-    fn unit(&self, _who: Who, name: &str) -> Option<Portrait> {
+    fn unit(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         let (tribe, own) = parts(name)?;
         self.idle(&format!("{WORKERS}/{tribe}/{own}/init.lua"), name)
     }
 
-    fn good(&self, _who: Who, name: &str) -> Option<Portrait> {
+    fn good(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         self.idle(&format!("{WARES}/{name}/init.lua"), name)
     }
 

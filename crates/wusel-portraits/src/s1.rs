@@ -28,21 +28,21 @@ impl First {
 }
 
 impl Source for First {
-    fn building(&self, _who: Who, name: &str) -> Option<Portrait> {
+    fn building(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         let info = BuildingInfo::new(s2::building(name)?, Nation::Romans);
         let mut parts = Parts::default();
         self.look.building(&info, Moment::default(), &mut parts).then_some(())?;
         Portrait::of(&layers!(self.look, parts, self.color))
     }
 
-    fn unit(&self, _who: Who, name: &str) -> Option<Portrait> {
+    fn unit(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         let info = s2::standing(s2::person(name)?, Nation::Romans);
         let mut parts = Parts::default();
         self.look.settler(&info, Moment::default(), &mut parts).then_some(())?;
         Portrait::of(&layers!(self.look, parts, self.color))
     }
 
-    fn good(&self, _who: Who, name: &str) -> Option<Portrait> {
+    fn good(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         let mut parts = Parts::default();
         self.look.good(s2::good(name)?, GoodPlace::Icon, &mut parts).then_some(())?;
         Portrait::of(&layers!(self.look, parts, self.color))

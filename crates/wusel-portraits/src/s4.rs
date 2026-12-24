@@ -26,15 +26,20 @@ const LEFT: u32 = 3;
 const HALL_LAYER: u32 = 287;
 const ROTORS: (u8, u32) = (37, 11);
 
+/// So many sets of settlers stay open; they are large.
+const OPEN: usize = 2;
+
 pub struct Fourth {
     files: Files,
     color: [u8; 3],
+    /// The sets of settlers that are open, the last one used comes last.
+    settlers: Vec<u8>,
 }
 
 impl Fourth {
     pub fn open(folder: &Path, color: [u8; 3]) -> Result<Self, String> {
         let files = Files::open(folder).map_err(|e| e.to_string())?;
-        Ok(Self { files, color })
+        Ok(Self { files, color, settlers: Vec::new() })
     }
 
     /// A picture without its shadow, its point at 0, 0.
@@ -67,8 +72,23 @@ impl Fourth {
         Portrait::of(&all)
     }
 
+    /// The number of the set with the settlers of a tribe.
+    fn settlers(&mut self, tribe: u8) -> Option<u8> {
+        let number = set::SETTLERS.checked_add(tribe)?;
+        self.settlers.retain(|s| *s != number);
+        self.settlers.push(number);
+        if self.settlers.len() > OPEN {
+            self.files.close(self.settlers.remove(0));
+        }
+        Some(number)
+    }
+
     /// `SETTLER_MILLER`, `VEHICLE_FERRY`.
-    fn moving(&self, tribe: u8, name: &str) -> Option<Portrait> {
+    fn moving(&mut self, tribe: u8, name: &str) -> Option<Portrait> {
+        // (nobody else's file has to be opened for this)
+        if guests::only_in_four(name).is_some_and(|t| t != tribe) {
+            return None;
+        }
         if let Some(id) = defines::value(defines::VEHICLE_TYPES, name) {
             // the first animation of each, as `VEHICLE_FERRY_MOVE`
             let job = defines::VEHICLE_GFX_JOBS.iter().find(|j| id > 0 && j.1.starts_with(name))?.0;
@@ -81,7 +101,7 @@ impl Fourth {
             return self.kopter(tribe);
         }
         let id = defines::value(defines::SETTLER_TYPES, name)?;
-        let number = set::SETTLERS.checked_add(tribe)?;
+        let number = self.settlers(tribe)?;
         let gfx = self.files.set(number)?;
         let side = if name == "SETTLER_DONKEY" { LEFT } else { FRONT };
         let job = first_job(gfx, usize::try_from(id).ok()?, side)?;
@@ -104,10 +124,10 @@ impl Fourth {
     }
 
     /// One of the settlers of the rules of Settlers III, by the beginning of his animations.
-    fn walking(&self, tribe: u8, name: &str) -> Option<Portrait> {
+    fn walking(&mut self, tribe: u8, name: &str) -> Option<Portrait> {
         let walk = format!("{name}_WALK");
         let job = defines::value(defines::SETTLER_JOB_PARTS_ANIMATIONS, &walk)?;
-        let number = set::SETTLERS.checked_add(tribe)?;
+        let number = self.settlers(tribe)?;
         let side = if name == "DONKEY" { LEFT } else { FRONT };
         let frames = self.files.set(number)?.frames(u32::try_from(job).ok()?, side)?;
         self.single(Picture::new(number, frames.first))
@@ -136,7 +156,7 @@ fn people(who: Who) -> Option<People> {
 }
 
 impl Source for Fourth {
-    fn building(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
         if !who.is_guest() {
             return self.house(who.home, name);
         }
@@ -150,7 +170,7 @@ impl Source for Fourth {
         drawing.or_else(|| self.house(found.tribe as u8, found.name))
     }
 
-    fn unit(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn unit(&mut self, who: Who, name: &str) -> Option<Portrait> {
         if !who.is_guest() {
             return self.moving(who.home, name);
         }
@@ -168,14 +188,13 @@ impl Source for Fourth {
         let figure = drawings::figure(found.wanted, tribe).and_then(|(_, who)| {
             drawn::figure(who.tribe, who.walk(None)?, drawn::FRONT, 0, self.color)
         });
-        let theirs = || match found.name.starts_with("VEHICLE_") {
+        figure.or_else(|| match found.name.starts_with("VEHICLE_") {
             true => self.moving(found.tribe as u8, found.name),
             false => self.walking(found.tribe as u8, found.name),
-        };
-        figure.or_else(theirs)
+        })
     }
 
-    fn good(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn good(&mut self, who: Who, name: &str) -> Option<Portrait> {
         if !who.is_guest() {
             return self.ware(name, Paint::None);
         }

@@ -71,6 +71,31 @@ const FIGHTERS: [&str; 8] = [
     "SLINGER", "FIRELANCER", "NETTHROWER", "STANDARDBEARER",
 ];
 
+/// Settlers that only one of the tribes of Settlers IV has at home, by its number.
+const ALONE: [(&str, u8); 16] = [
+    ("SETTLER_VINTNER", 0),
+    ("SETTLER_MEDIC_", 0),
+    ("SETTLER_BEEKEEPER", 1),
+    ("SETTLER_MEADMAKER", 1),
+    ("SETTLER_AXEWARRIOR_", 1),
+    ("SETTLER_AGAVEFARMER", 2),
+    ("SETTLER_TEQUILAMAKER", 2),
+    ("SETTLER_BLOWGUNWARRIOR_", 2),
+    ("SETTLER_DARKGARDENER", 3),
+    ("SETTLER_MUSHROOMFARMER", 3),
+    ("SETTLER_SHAMAN", 3),
+    ("SETTLER_SLAVED_SETTLER", 3),
+    ("SETTLER_MANACOPTERMASTER", 3),
+    ("SETTLER_SUNFLOWERFARMER", 4),
+    ("SETTLER_SUNFLOWEROILMAKER", 4),
+    ("SETTLER_BACKPACKCATAPULTIST_", 4),
+];
+
+/// The only tribe of Settlers IV with such settlers, if there is only one.
+pub fn only_in_four(name: &str) -> Option<u8> {
+    ALONE.iter().find(|a| name.starts_with(a.0)).map(|a| a.1)
+}
+
 /// The number of a building in Settlers IV, if this tribe of Settlers III has it there.
 pub fn building_in_four(name: &str, tribe: u8) -> Option<u16> {
     let id = number(BUILDING_TYPES, own::BUILDING_TYPES, name)?;
@@ -117,6 +142,9 @@ mod tests {
             assert!(is_known, "{three}");
             let tables = [BUILDING_TYPES, SETTLER_TYPES, VEHICLE_TYPES, GOODS];
             assert!(tables.iter().any(|t| t.iter().any(|e| e.1 == four)), "{four}");
+        }
+        for (name, _) in ALONE {
+            assert!(SETTLER_TYPES.iter().any(|t| t.1.starts_with(name)), "{name}");
         }
         for (who, place) in CRAFTS {
             assert!(number(SETTLER_TYPES, own::SETTLER_TYPES, who).is_some(), "{who}");

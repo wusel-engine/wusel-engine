@@ -69,9 +69,9 @@ impl Who {
 /// The pictures of one game. `None`: the tribe does not have such a thing, or nobody has a
 /// picture of it.
 trait Source: Send {
-    fn building(&self, who: Who, name: &str) -> Option<Portrait>;
-    fn unit(&self, who: Who, name: &str) -> Option<Portrait>;
-    fn good(&self, who: Who, name: &str) -> Option<Portrait>;
+    fn building(&mut self, who: Who, name: &str) -> Option<Portrait>;
+    fn unit(&mut self, who: Who, name: &str) -> Option<Portrait>;
+    fn good(&mut self, who: Who, name: &str) -> Option<Portrait>;
 
     /// The building that is typical of a tribe of this game.
     fn typical(&self, tribe: u8) -> String;
@@ -100,7 +100,10 @@ impl Portraits {
         let source = self.source(home.game, folder)?;
         let who = Who { tribe, home: home.number };
         match thing {
-            Thing::Tribe => source.building(Who { tribe: home, ..who }, &source.typical(home.number)),
+            Thing::Tribe => {
+                let name = source.typical(home.number);
+                source.building(Who { tribe: home, ..who }, &name)
+            }
             Thing::Building(name) => source.building(who, name),
             Thing::Unit(name) => source.unit(who, name),
             Thing::Good(name) => source.good(who, name),
@@ -128,7 +131,7 @@ impl Portraits {
         self.open.clear();
     }
 
-    fn source(&mut self, game: GameId, folder: PathBuf) -> Option<&dyn Source> {
+    fn source(&mut self, game: GameId, folder: PathBuf) -> Option<&mut (dyn Source + 'static)> {
         // (the player may have chosen another folder since)
         let at = match self.open.iter().position(|o| o.0 == game && o.1 == folder) {
             Some(at) => at,
@@ -140,7 +143,7 @@ impl Portraits {
                 self.open.len() - 1
             }
         };
-        self.open[at].2.as_deref()
+        self.open[at].2.as_deref_mut()
     }
 }
 

@@ -56,7 +56,7 @@ fn nation(who: Who) -> Option<Nation> {
 }
 
 impl Source for Second {
-    fn building(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let own = (name == "Charburner").then_some(Own::Charburner);
         let info = BuildingInfo { own, ..BuildingInfo::new(building(name)?, nation(who)?) };
         let mut parts = Parts::default();
@@ -64,7 +64,7 @@ impl Source for Second {
         Portrait::of(&layers!(self.look, parts, self.color))
     }
 
-    fn unit(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn unit(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let nation = nation(who)?;
         let mut parts = Parts::default();
         let is_there = if name == SHIP {
@@ -77,7 +77,7 @@ impl Source for Second {
         Portrait::of(&layers!(self.look, parts, self.color))
     }
 
-    fn good(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn good(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let good = match (good(name)?, nation(who)?) {
             (content::Good::ShieldRomans, Nation::Vikings) => content::Good::ShieldVikings,
             (content::Good::ShieldRomans, Nation::Japanese) => content::Good::ShieldJapanese,

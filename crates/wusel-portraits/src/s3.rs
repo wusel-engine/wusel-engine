@@ -70,7 +70,7 @@ fn has(people: People, kind: Settler) -> bool {
 }
 
 impl Source for Third {
-    fn building(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let people = people(who)?;
         let House { kind, own } = if who.is_guest() {
             s3_for_s4::building(guests::building_in_four(name, who.tribe.number)?, people)?
@@ -83,7 +83,7 @@ impl Source for Third {
         Portrait::of(&layers!(self.look, parts, self.color))
     }
 
-    fn unit(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn unit(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let people = people(who)?;
         if !who.is_guest() {
             return self.settler(Settler::from_name(name).filter(|s| has(people, *s))?, people);
@@ -100,7 +100,7 @@ impl Source for Third {
         self.figure(name, people).or_else(|| self.settler(s3_for_s4::settler(id, people)?, people))
     }
 
-    fn good(&self, who: Who, name: &str) -> Option<Portrait> {
+    fn good(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let good = if who.is_guest() {
             let id = guests::number(defines::GOODS, own::GOODS, name)?;
             s3_for_s4::good(u8::try_from(id).ok()?, people(who)?)?
