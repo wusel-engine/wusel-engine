@@ -4960,6 +4960,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-mapkeys"
+version = "0.5.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "wusel-formats",
+]
+
+[[package]]
 name = "wusel-match"
 version = "0.5.0"
 dependencies = [

@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The key of a random map of Settlers IV: eight letters and digits that hold
+//! all its settings.
+
+use std::fmt;
+use std::str::FromStr;
+
+/// Everything a random map of Settlers IV is made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Key {
+    /// 0 … 999 999
+    pub seed: u32,
+    /// 256 … 1024 in steps of 64
+    pub size: u16,
+    /// Land in percent, 10 … 90 in steps of 10
+    pub land: u8,
+    /// 5 few, 10 usual, 15 many; 20 only in keys that somebody made up
+    pub minerals: u8,
+    pub mirror: Mirror,
+    /// 1 … 8
+    pub players: u8,
+}
+
+/// The lines a map is mirrored at. The picture of a map leans, so one is
+/// short and one is long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Mirror {
+    #[default]
+    None,
+    Short,
+    Long,
+    Both,
+}
+
+impl Mirror {
+    pub const ALL: [Mirror; 4] = [Mirror::None, Mirror::Short, Mirror::Long, Mirror::Both];
+
+    pub fn short(self) -> bool {
+        matches!(self, Mirror::Short | Mirror::Both)
+    }
+
+    pub fn long(self) -> bool {
+        matches!(self, Mirror::Long | Mirror::Both)
+    }
+}
+
+impl Default for Key {
+    /// What the original's page shows at first (with a random seed).
+    fn default() -> Self {
+        Key { seed: 0, size: 512, land: 70, minerals: 10, mirror: Mirror::None, players: 2 }
+    }
+}
+
+const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
+
+impl Key {
+    pub const LETTERS: usize = 8;
+    pub const SEEDS: u32 = 1_000_000;
+
+    /// Would the original take these settings?
+    pub fn valid(&self) -> bool {
+        self.seed < Self::SEEDS
+            && (256..=1024).contains(&self.size)
+            && self.size % 64 == 0
+            && (10..=90).contains(&self.land)
+            && self.land % 10 == 0
+            && matches!(self.minerals, 5 | 10 | 15 | 20)
+            && (1..=8).contains(&self.players)
+    }
+
+    fn number(&self) -> u64 {
+        u64::from(self.players - 1)
+            | u64::from(self.minerals / 5 - 1) << 3
+            | u64::from(self.size / 64 - 4) << 5
+            | (self.mirror as u64) << 9
+            | u64::from(self.land / 10 - 1) << 11
+            | u64::from(self.seed) << 15
+    }
+}
+
+/// `LSGN5SF0`
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let n = self.number();
+        // the smallest digit comes first
+        (0..Self::LETTERS).try_for_each(|i| write!(f, "{}", DIGITS[(n >> (5 * i) & 31) as usize] as char))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("this is no key of a map")]
+pub struct NoKey;
+
+impl FromStr for Key {
+    type Err = NoKey;
+
+    /// Also takes small letters, and what the original writes before a key
+    /// (`RD_`) or around it (`[…]`, `<…>`).
+    fn from_str(s: &str) -> Result<Key, NoKey> {
+        let s = s.trim();
+        let s = s.get(..3).filter(|p| p.eq_ignore_ascii_case("RD_")).map_or(s, |_| &s[3..]);
+        let s = s.trim_start_matches(['[', '<']).trim_end_matches([']', '>']);
+        if s.len() != Self::LETTERS {
+            return Err(NoKey);
+        }
+        let digit = |c: u8| DIGITS.iter().position(|d| *d == c.to_ascii_uppercase()).ok_or(NoKey);
+        let n = s.bytes().rev().try_fold(0u64, |n, c| Ok(n << 5 | digit(c)? as u64))?;
+        let part = |from: u32, digits: u32| (n >> from & ((1 << digits) - 1)) as u32;
+        let key = Key {
+            players: part(0, 3) as u8 + 1,
+            minerals: (part(3, 2) as u8 + 1) * 5,
+            size: (part(5, 4) as u16 + 4) * 64,
+            mirror: Mirror::ALL[part(9, 2) as usize],
+            land: (part(11, 4) as u8 + 1) * 10,
+            seed: part(15, 20),
+        };
+        if part(35, 5) == 0 && key.valid() { Ok(key) } else { Err(NoKey) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_as_the_original_writes_them() {
+        let key: Key = "LSGN5SF0".parse().unwrap();
+        assert_eq!(key, Key { seed: 520_375, size: 1024, land: 90, minerals: 15, mirror: Mirror::Short, players: 6 });
+        let other: Key = "LSG0U650".parse().unwrap();
+        assert_eq!(other, Key { seed: 170_944, ..key });
+        for s in ["RD_LSGN5SF0", "rd_lsgn5sf0", " [LSGN5SF0]", "<LSGN5SF0>", "lsgn5sf0\n"] {
+            assert_eq!(s.parse(), Ok(key), "{s}");
+        }
+        for s in ["", "RD_", "LSGN5SF", "LSGN5SF00", "LSGN5SF1", "LSGN5SW0", "VVVVVVV0", "LSGN5Sß0", "ß", "RDß"] {
+            assert_eq!(s.parse::<Key>(), Err(NoKey), "{s}");
+        }
+    }
+
+    #[test]
+    fn there_and_back() {
+        let mut n = 0;
+        for size in (256..=1024).step_by(64) {
+            for land in (10..=90).step_by(10) {
+                for (minerals, mirror) in [5, 10, 15, 20].into_iter().flat_map(|m| Mirror::ALL.map(|a| (m, a))) {
+                    for players in 1..=8 {
+                        n += 1;
+                        let key = Key { seed: n * 7919 % Key::SEEDS, size, land, minerals, mirror, players };
+                        assert!(key.valid());
+                        assert_eq!(key.to_string().parse(), Ok(key));
+                    }
+                }
+            }
+        }
+        assert_eq!(Key { seed: 999_999, ..Key::default() }.to_string().len(), 8);
+    }
+}
