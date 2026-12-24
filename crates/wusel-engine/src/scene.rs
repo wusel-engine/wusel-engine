@@ -18,6 +18,7 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
+mod area;
 mod extra;
 pub mod hand;
 mod marks;
@@ -40,6 +41,10 @@ pub(crate) struct Draw {
     pub fraction: f32,
     pub tint: [u8; 4],
 }
+
+/// The order of the pearls that mark places: above people, trees and houses, below the ships and
+/// what else the original draws after the land.
+const PEARLS: (u32, u32) = (u32::MAX, 1);
 
 /// Sprite tint for a fog value; None = not drawn.
 fn fog_tint(v: u8) -> Option<[u8; 4]> {
@@ -2030,7 +2035,7 @@ impl Scene {
                     out.push(Draw {
                         sprite,
                         at,
-                        order: (p.y as u32 * 4, p.x as u32),
+                        order: PEARLS,
                         fraction: 1.0,
                         tint: [255; 4],
                     });
@@ -2855,6 +2860,7 @@ impl Scene {
         }
         self.border_stones(gpu, rows, &xmin, cols, &mut draws);
         self.effects(gpu, &mut draws);
+        self.work_area_rings(gpu, &mut draws);
         crate::fps::lap(2);
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;

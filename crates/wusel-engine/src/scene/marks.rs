@@ -22,9 +22,14 @@ pub(super) fn left(now: i32, max: i32, steps: i32) -> usize {
     (steps - steps * now.clamp(0, max) / max) as usize
 }
 
-/// Brackets, ammunition and health of a vehicle. Carts have only the brackets.
+/// Brackets, ammunition and health of a vehicle. Carts, which nobody orders about, have only
+/// the brackets, in blue.
 pub(super) fn vehicle(vtype: u8, (hp, max): (i32, i32), ammo: Option<(i32, i32)>) -> (usize, Option<usize>, Option<usize>) {
-    let (frame, shots, health) = if is_ship(vtype) { (27, 76, 81) } else { (73, 60, 65) };
+    let (frame, shots, health) = match vtype {
+        _ if is_ship(vtype) => (27, 76, 81),
+        vt::WARMACHINE => (73, 60, 65),
+        _ => (90, 60, 65),
+    };
     let shown = is_ship(vtype) || vtype == vt::WARMACHINE;
     (frame, ammo.map(|(n, full)| shots + left(n, full, 4)), shown.then(|| health + left(hp, max, 7)))
 }
@@ -47,6 +52,6 @@ mod tests {
         assert_eq!(vehicle(vt::WARMACHINE, (100, 100), Some((0, 20))), (73, Some(64), Some(65)));
         assert_eq!(vehicle(vt::WARSHIP, (125, 250), Some((20, 20))), (27, Some(76), Some(85)));
         assert_eq!(vehicle(vt::FERRY, (75, 75), None), (27, None, Some(81)));
-        assert_eq!(vehicle(vt::CART, (1, 75), None), (73, None, None));
+        assert_eq!(vehicle(vt::CART, (1, 75), None), (90, None, None));
     }
 }
