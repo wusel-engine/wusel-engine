@@ -266,8 +266,10 @@ impl Scene {
             }
         } else if let Some(id) = self.ui.trade_pick {
             if let Some(target) = self.trade_target_at(id, at) {
-                self.ui.trade_pick = None;
+                self.ui.leave_modes();
                 self.player_command(Command::SetTradeTarget { id, target });
+            } else {
+                self.ui.trade_refused = self.building_at(at).and_then(|b| self.session.game().no_trade(id, b));
             }
         } else if self.ui.patrol_pending() {
             self.order_units(at, Mods { ctrl: true, ..Mods::default() });

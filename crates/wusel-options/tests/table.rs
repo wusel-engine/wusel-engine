@@ -82,6 +82,8 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
+        "blow_counts",
+        "trade_both_ways",
         "first_fog",
         "more_tribes",
         "open_map",

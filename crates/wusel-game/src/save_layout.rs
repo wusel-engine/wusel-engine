@@ -19,7 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(8, "0.6.0 –", "8.json"),
+        layout!(9, "0.6.0 –", "9.json"),
+        layout!(8, "0.5 with network protocol 17", "8.json"),
         layout!(7, "0.5", "7.json"),
         layout!(6, "0.4.350 – 0.4.357", "6.json"),
         layout!(5, "0.4.0 – 0.4.205", "5.json"),
@@ -79,6 +80,11 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
         for p in &mut g.players {
             p.targets = vec![0; crate::ids::good::COUNT];
         }
+    }
+    if from < 9 {
+        // as it always was in these matches: the original does neither
+        g.tweaks.blow_counts = true;
+        g.tweaks.beaten_command = true;
     }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players
