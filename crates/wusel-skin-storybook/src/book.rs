@@ -551,6 +551,15 @@ impl<'a> Maker<'a> {
                     let w = s.inner(if one_leaf { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    if halves {
+                        // the leaf has nothing else: more than there is room for can be moved
+                        // (rather too much room than a line that is cut)
+                        let h = o.iter().map(|e| entry_h(e, w - 60.0, self.room) * 1.06 + 6.0).sum::<f32>();
+                        let least = h.min(s.h * 0.55);
+                        let n = scroll(id(p.slot).at(1), n);
+                        left.push(piece(n, least, if least < h { 3.0 } else { 0.0 }, 6));
+                        continue;
+                    }
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
                 }
