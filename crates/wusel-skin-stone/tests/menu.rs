@@ -156,6 +156,30 @@ fn everybody_has_a_place() {
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
 }
 
+/// The first push of a stick shows the gate, also where the games were only
+/// found while the page was there; the next goes to its neighbour.
+#[test]
+fn people_begin_at_the_gate() {
+    let screen = Screen::new(1920.0, 1080.0);
+    for (make, gate, right) in [(sample::full as fn() -> World, "continue", "campaigns"), (sample::empty, "files", "campaigns")] {
+        let mut d = Desk::new(None, "en", screen, make());
+        d.plug_pad(1);
+        d.wait(0.5);
+        for (button, name) in [(B::Right, gate), (B::Right, right), (B::Left, gate)] {
+            d.push(1, button);
+            d.wait(0.3);
+            assert_eq!(d.ui.focused(0).map(|s| s.id), Some(id(name)), "{button:?}");
+        }
+        if gate == "files" {
+            // now they are there
+            d.menu.world.games = sample::full().games;
+            d.menu.refresh(&mut d.ui);
+            d.wait(0.3);
+            assert_eq!(d.ui.focused(0).map(|s| s.id), Some(id("free")), "the games are found");
+        }
+    }
+}
+
 /// Whatever is pressed, on pages and sheets.
 #[test]
 fn a_walk_by_chance() {
