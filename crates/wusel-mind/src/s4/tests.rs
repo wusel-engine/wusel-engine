@@ -8,7 +8,6 @@ use std::sync::{Arc, OnceLock};
 use wusel_game::entity::Kind;
 use wusel_game::grid::Spiral;
 use wusel_game::ids::{good, settler};
-use wusel_game::military::bt;
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
@@ -47,8 +46,8 @@ fn spawn(g: &mut Game, stype: u16, n: usize) {
 
 fn build(g: &mut Game, btype: u16) -> Id {
     let start = g.players[0].start;
-    let near = Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx.into(), e.dy.into()));
-    let at = near.into_iter().find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some()).expect("no place");
+    let mut near = Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx.into(), e.dy.into()));
+    let at = near.find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some()).expect("no place");
     g.place_finished_building(1, btype, at).unwrap()
 }
 
@@ -120,11 +119,11 @@ fn war_machines_are_ordered_and_sent() {
     assert_eq!(orders(&play(&mut g, &mut body, 20, |b, g| b.machines(g, &warlike))), 1);
 
     let tower = build(&mut g, bt::SMALL_TOWER);
-    let far = g.entities.get(tower).unwrap().pos;
-    let near = |g: &Game| g.entities.get(tower).map(|e| e.pos).unwrap_or(far);
+    let tower = g.entities.get(tower).unwrap().pos;
     let start = g.players[0].start;
-    let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into()));
-    let machine = at.into_iter().filter(|p| g.world.inside(*p) && p.dist(near(&g)) > 12).find_map(|p| g.add_vehicle(1, vt::WARMACHINE, p, -1)).unwrap();
+    let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into()));
+    let places: Vec<Pos> = near.filter(|p| g.world.inside(*p) && p.dist(tower) > 12).collect();
+    let machine = places.into_iter().find_map(|p| g.add_vehicle(1, vt::WARMACHINE, p, -1)).unwrap();
     let told = play(&mut g, &mut body, 30, |b, g| b.machines(g, &warlike));
     assert!(told.iter().any(|c| matches!(c, Command::MoveVehicles { ids, .. } if ids.contains(&machine))), "{told:?}");
 }
