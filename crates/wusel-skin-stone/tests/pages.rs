@@ -18,10 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wusel_input::device::PadButton as B;
-use wusel_skin_storybook::{
-    Storybook,
-    land::{Ground, Look, relief},
-};
+use wusel_skin_stone::Stone;
 use wusel_ui::{
     node::id,
     page::{Body, Item, Items, Page, Part, Rank},
@@ -32,7 +29,7 @@ use wusel_ui::{
 const LANGUAGES: [&str; 4] = ["de", "en", "ru", "zh-Hans"];
 
 fn desk(language: &str, screen: Screen) -> Desk {
-    Desk::new(Rc::new(Blind(Storybook::new(screen.unit()))), language, screen)
+    Desk::new(Rc::new(Blind(Stone::new(""))), language, screen)
 }
 
 /// One size per thread: every page and language.
@@ -213,7 +210,7 @@ fn a_page_takes_less_than_a_millisecond() {
         best
     };
     for kind in app::KINDS {
-        let (plain, best) = (time(Rc::new(Plain::default()), kind), time(Rc::new(Blind(Storybook::new(1.0))), kind));
+        let (plain, best) = (time(Rc::new(Plain::default()), kind), time(Rc::new(Blind(Stone::new(""))), kind));
         println!("{kind}: {best:.0?}, {plain:.0?} in a skin without anything");
         assert!(best < Duration::from_millis(1).max(plain * 3 / 2), "{kind}: {best:?}");
     }
@@ -226,59 +223,11 @@ fn loading_is_quick() {
     let best = (0..4)
         .map(|_| {
             let t = Instant::now();
-            let s = Storybook::new(1.0);
+            let s = Stone::new("");
             let (n, bytes) = (s.pictures(), s.fonts().len());
             println!("{} pictures, {:.1} MB, {bytes} fonts: {:.0?}", n.len(), n.iter().map(|p| p.1.rgba.len()).sum::<usize>() as f32 / 1e6, t.elapsed());
             t.elapsed()
         })
         .min();
     assert!(best < Some(Duration::from_millis(300)), "{best:?}");
-}
-
-/// A map of 256 x 256 places as a paper picture, on one thread.
-#[test]
-#[ignore = "a measurement: --release, on a machine with nothing else to do"]
-fn a_map_is_cut_quickly() {
-    let n = 256usize;
-    let (mut height, mut soil) = (vec![0u8; n * n], vec![0u8; n * n]);
-    for i in 0..n * n {
-        let (x, y) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32);
-        let z = 0.45 + 0.3 * (x * 17.0 + (y * 9.0).sin()).sin() + 0.3 * (y * 13.0 + (x * 21.0).cos()).cos();
-        height[i] = (z.clamp(0.0, 1.0) * 255.0) as u8;
-        // every kind of ground there is
-        soil[i] = if z < 0.2 { 0 } else { 3 + ((x * 6.0) as u8 + (y * 5.0) as u8 * 2) % 12 };
-    }
-    let ground = Ground::new(n, n, &height, &soil).unwrap();
-    for (w, h) in [(256, 256), (512, 400), (900, 700)] {
-        let cut = || {
-            let t = Instant::now();
-            let r = relief(&ground, &Look::new(w, h));
-            assert_eq!(r.image.rgba.len(), w * h * 4);
-            t.elapsed()
-        };
-        let best = (0..6).map(|_| cut()).min().unwrap();
-        println!("{w}x{h}: {best:.1?}");
-        assert!(w > 256 || best < Duration::from_millis(50), "{best:?}");
-    }
-}
-
-/// Every picture the pages ask for exists, and none is empty.
-#[test]
-fn all_pictures_are_there() {
-    let s = Storybook::new(1.0);
-    let made = s.pictures();
-    for (name, i) in &made {
-        assert_eq!(i.rgba.len(), (i.w * i.h * 4) as usize, "{name}");
-        assert!(i.rgba.chunks(4).any(|p| p[3] > 0), "{name} is empty");
-    }
-    let have: Vec<_> = made.iter().map(|m| id(&m.0)).collect();
-    let mut asked = Vec::new();
-    for line in include_str!("../src/storybook.theme").lines() {
-        let line = line.split('#').next().unwrap_or("");
-        asked.extend(line.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '-')).filter(|w| w.starts_with("book.") && !w.ends_with("sign")));
-    }
-    assert!(asked.len() > 20);
-    for a in asked {
-        assert!(have.contains(&id(a)), "{a} is missing");
-    }
 }

@@ -14,7 +14,7 @@ use wusel_input::{
     key::Key,
     draw::Image,
 };
-use wusel_skin_storybook::Storybook;
+use wusel_skin_stone::Stone;
 use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
@@ -80,10 +80,10 @@ pub struct Desk {
 impl Desk {
     /// `skin`: to be seen; without one nobody looks.
     pub fn new(skin: Option<Rc<dyn Skin>>, language: &str, screen: Screen, world: World) -> Desk {
-        let skin = skin.unwrap_or_else(|| Rc::new(Blind(Storybook::new(screen.unit()))));
+        let skin = skin.unwrap_or_else(|| Rc::new(Blind(Stone::new(""))));
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         let mut ui = Ui::new(Rc::new(Usual(skin.clone())), FONTS.with(|f| f.clone()), screen);
-        sizes(&mut ui, screen);
+        sizes(&mut ui);
         ui.language = language.into();
         ui.done_word = "OK".into();
         let menu = Menu::new(world, say(language)).seeded(7);

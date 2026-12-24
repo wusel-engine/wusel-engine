@@ -429,7 +429,7 @@ impl Build<'_> {
 
     /// The plinth, with buttons as high as this in it.
     fn plinth(&self, high: f32) -> f32 {
-        let least = if self.explains() { 116.0 } else if self.low() { 0.0 } else { 58.0 };
+        let least: f32 = if self.explains() { 116.0 } else if self.low() { 0.0 } else { 58.0 };
         if high > 0.0 { least.max(high + if self.low() { 14.0 } else { 30.0 }) } else { least }
     }
 

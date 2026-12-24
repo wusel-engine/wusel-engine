@@ -4,8 +4,9 @@
 //! written; without a filter that is every page, size and language, with a
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
 //! `menu-…` those of the menu with its made-up world, `room-…` a match with
-//! guests. `LIVE=<file.png>` is shown behind the book instead of a plain
-//! colour; `TWELVE=1` puts twelve people on the toolkit's pages.
+//! guests. `LIVE=<file.png>` is shown behind the pages instead of a plain
+//! colour, `FOLK=viking` is who played last, `TWELVE=1` puts twelve people on
+//! the toolkit's pages, `PEOPLE=5` so many on those of the menu.
 
 #[path = "../../../wusel-ui/examples/pages/app.rs"]
 #[allow(dead_code)]
@@ -23,7 +24,7 @@ use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
 use wusel_menu::{KINDS, sample};
-use wusel_skin_storybook::Storybook;
+use wusel_skin_stone::Stone;
 use wusel_ui::{
     draw::List,
     geom::Rect,
@@ -44,38 +45,47 @@ struct Studio {
     gpu: Gpu,
     r: Renderer,
     out: PathBuf,
-    /// Size of the units the skin's pictures were drawn for.
-    worn: f32,
+    worn: Rc<dyn Skin>,
+}
+
+fn new_skin() -> Rc<dyn Skin> {
+    Rc::new(Stone::new(&std::env::var("FOLK").unwrap_or_default()))
 }
 
 impl Studio {
-    /// The skin; its pictures only when they are not there yet.
-    fn skin(&mut self, screen: Screen) -> Rc<dyn Skin> {
-        let skin = Storybook::new(screen.unit());
-        if self.worn == screen.unit() {
-            return Rc::new(Blind(skin));
-        }
-        self.worn = screen.unit();
-        Rc::new(skin)
+    fn skin(&mut self) -> Rc<dyn Skin> {
+        self.worn = new_skin();
+        self.worn.clone()
     }
 
     fn take(&mut self, ui: &mut Ui, now: f64, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
-        for (pic, i) in ui.take_pictures() {
-            self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
+        // the large ones are read in another thread
+        let start = Instant::now();
+        ui.paint(now);
+        while ui.large().1 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            ui.paint(now);
         }
+        let read = start.elapsed();
+        self.r.take_from(&self.gpu.device, &self.gpu.queue, ui);
+        let now = now + 3.0;
         let mut list = List::default();
         if ui.live() {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
         }
         ui.join(0);
         let start = Instant::now();
+        ui.paint(now - 1.0);
         list.append(ui.paint(now).list);
+        // as in the engine: the paint is there at once, whoever walks is on the way
+        self.worn.alive(&mut list.clone(), now - 0.5, false);
+        self.worn.alive(&mut list, now, false);
         let painted = start.elapsed();
         let size = (screen.w as u32, screen.h as u32);
         self.r.prepare(&self.gpu.device, &self.gpu.queue, size, &list, ui.fonts());
         render_to_png(&self.gpu, FORMAT, size, &self.out.join(format!("{name}.png")), |view, _, _| draw(&self.gpu, &self.r, view))?;
         let (quads, batches) = self.r.count();
-        println!("{name}: {quads} quads, {batches} batches, painted in {painted:.0?}");
+        println!("{name}: {quads} quads, {batches} batches, painted in {painted:.0?}, large pictures read in {read:.0?}");
         if ui.rect(id("all of it")).is_some() {
             println!("    {name}: higher than the screen");
         }
@@ -91,7 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&out)?;
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let r = Renderer::new(&gpu.device, FORMAT);
-    let mut s = Studio { gpu, r, out, worn: 0.0 };
+    let mut s = Studio { gpu, r, out, worn: new_skin() };
     for (name, n) in desk::pictures_of_campaigns() {
         let i = desk::campaign_picture(n);
         s.r.set(&s.gpu.device, &s.gpu.queue, id(name), i.w, i.h, &i.rgba);
@@ -106,7 +116,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 for page in TOOLKIT {
                     let name = format!("toolkit-{page}-{size}-{language}-{input}");
                     if wanted(&name) {
-                        let mut d = Desk::new(s.skin(screen), language, screen);
+                        let mut d = Desk::new(s.skin(), language, screen);
                         scene(&mut d, page, pad);
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
@@ -119,7 +129,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         continue;
                     }
                     let content = if world == "menu" { sample::full() } else { sample::room_world() };
-                    let skin = s.skin(screen);
+                    let skin = s.skin();
                     let mut d = real::Desk::new(Some(skin), language, screen, content);
                     d.plug_pad(1);
                     if world == "sheet" {

@@ -4,7 +4,7 @@
 
 use super::{app::App, words};
 use std::{borrow::Cow, rc::Rc};
-use wusel_skin_storybook::{Storybook, land};
+use wusel_skin_stone::Stone;
 use wusel_input::{
     action::Actions,
     bindings::Bindings,
@@ -38,24 +38,22 @@ fn load_fonts() -> Fonts {
     f
 }
 
-/// Tells the pages how large the skin's pictures are. They are drawn once for
-/// every size of screen.
-pub fn sizes(ui: &mut Ui, screen: Screen) {
-    type Sizes = std::collections::HashMap<u32, std::sync::Arc<Vec<(String, u32, u32)>>>;
-    static KEPT: std::sync::Mutex<Option<Sizes>> = std::sync::Mutex::new(None);
-    let key = screen.unit().to_bits();
-    let known = KEPT.lock().unwrap().get_or_insert_default().get(&key).cloned();
-    let known = known.unwrap_or_else(|| {
-        let made = Storybook::new(screen.unit()).pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect();
-        KEPT.lock().unwrap().get_or_insert_default().entry(key).or_insert_with(|| std::sync::Arc::new(made)).clone()
+/// Tells the pages how large the skin's pictures are.
+pub fn sizes(ui: &mut Ui) {
+    static KNOWN: std::sync::OnceLock<Vec<(String, f32, f32)>> = std::sync::OnceLock::new();
+    let known = KNOWN.get_or_init(|| {
+        let s = Stone::new("");
+        let mut all: Vec<_> = s.pictures().into_iter().map(|(name, i)| (name, i.w as f32, i.h as f32)).collect();
+        all.extend(s.files().into_iter().filter_map(|(name, b)| wusel_ui::files::size(&b).map(|(w, h)| (name, w as f32, h as f32))));
+        all
     });
-    for (name, w, h) in known.iter() {
-        ui.picture(id(name), *w as f32, *h as f32);
+    for (name, w, h) in known {
+        ui.picture(id(name), *w, *h);
     }
 }
 
-/// The skin without the work of drawing its pictures: nobody looks.
-pub struct Blind(pub Storybook);
+/// The skin without the work of cutting its pictures: nobody looks.
+pub struct Blind(pub Stone);
 
 impl Skin for Blind {
     fn theme(&self) -> &wusel_ui::theme::Theme {
@@ -67,11 +65,11 @@ impl Skin for Blind {
     fn go(&self, from: &str, to: &str) -> wusel_ui::skin::Go {
         self.0.go(from, to)
     }
-    fn motion(&self, go: wusel_ui::skin::Go, t: f32, leaving: bool, back: bool, screen: wusel_ui::geom::Rect) -> wusel_ui::draw::State {
-        self.0.motion(go, t, leaving, back, screen)
-    }
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
         self.0.fonts()
+    }
+    fn emblem(&self, of: Id, there: bool) -> Option<wusel_ui::draw::Pic> {
+        self.0.emblem(of, there)
     }
 }
 
@@ -103,7 +101,7 @@ impl Desk {
     pub fn new(skin: Rc<dyn Skin>, language: &str, screen: Screen) -> Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         let mut ui = Ui::new(skin, FONTS.with(|f| f.clone()), screen);
-        sizes(&mut ui, screen);
+        sizes(&mut ui);
         ui.language = language.into();
         let app = App::new(language);
         ui.done_word = app.words.get("settings-ok").into();
@@ -217,33 +215,34 @@ pub fn pictures_of_campaigns() -> impl Iterator<Item = (&'static str, u32)> {
     super::app::CAMPAIGNS.iter().enumerate().map(|(n, c)| (c.0, n as u32))
 }
 
-/// An invented map, cut from paper.
+/// An invented map from above.
 pub fn campaign_picture(n: u32) -> Image {
     map_picture(n, 320, 200)
 }
 
 pub fn map_picture(n: u32, w: u32, h: u32) -> Image {
-    let (mw, mh) = (96usize, 60usize);
-    let mut height = vec![0u8; mw * mh];
-    let mut soil = vec![0u8; mw * mh];
     let wave = |a: f32, b: f32, c: f32| ((a * b + c + n as f32 * 1.7).sin() + (a * b * 2.3 + n as f32).cos() * 0.5) / 1.5;
-    for y in 0..mh {
-        for x in 0..mw {
-            let (u, v) = (x as f32 / mw as f32, y as f32 / mh as f32);
-            let z = 0.3 + wave(u, 7.0, v * 5.0) * 0.32 + wave(v, 6.0, u * 4.0) * 0.32;
-            let i = y * mw + x;
-            height[i] = (z.max(0.0) * 200.0) as u8;
-            soil[i] = match z {
-                z if z < 0.12 => land::Soil::Water,
-                z if z < 0.18 => land::Soil::Beach,
-                z if z > 0.72 => land::Soil::Rock,
-                _ if wave(u, 13.0, v * 9.0) > 0.45 => land::Soil::Forest,
-                _ => land::Soil::Grass,
-            } as u8;
+    let height = |x: u32, y: u32| {
+        let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+        0.3 + wave(u, 7.0, v * 5.0) * 0.32 + wave(v, 6.0, u * 4.0) * 0.32 + 0.03 * wave(u, 47.0, v * 39.0)
+    };
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let z = height(x, y);
+            let wood = wave(x as f32 / w as f32, 13.0, y as f32 / h as f32 * 9.0) > 0.45;
+            let c: [f32; 3] = match z {
+                z if z < 0.05 => [34.0, 84.0, 158.0],
+                z if z < 0.12 => [52.0, 116.0, 184.0],
+                z if z < 0.17 => [206.0, 184.0, 122.0],
+                z if z > 0.72 => [132.0, 124.0, 114.0],
+                _ if wood => [44.0, 92.0, 30.0],
+                _ => [86.0, 138.0, 44.0],
+            };
+            let light = 1.0 + ((z - height(x + 2, y + 2)) * 9.0).clamp(-0.4, 0.4);
+            rgba.extend(c.map(|c| (c * light).clamp(0.0, 255.0) as u8));
+            rgba.push(255);
         }
     }
-    match land::Ground::new(mw, mh, &height, &soil) {
-        Some(g) => land::relief(&g, &land::Look::new(w as usize, h as usize)).image,
-        None => Image { w: 1, h: 1, rgba: vec![128, 128, 128, 255] },
-    }
+    Image { w, h, rgba }
 }

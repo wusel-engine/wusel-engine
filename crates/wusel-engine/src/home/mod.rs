@@ -47,6 +47,7 @@ use wusel_menu::usual::Usual;
 use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
 use wusel_menu::{Menu, words::Say};
 use wusel_skin_living::Living;
+use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_ui::draw::{List, Pic};
@@ -205,7 +206,14 @@ fn fonts() -> Fonts {
 struct Look {
     chosen: i32,
     unit: f32,
+    /// Whose masons built it, for the look that follows the tribe.
+    folk: &'static str,
     skin: Rc<dyn Skin>,
+}
+
+/// The people whose style the menu has: that of the tribe somebody played last.
+fn folk() -> &'static str {
+    wusel_skin_stone::folk_of(&settings::get().last_tribe)
 }
 
 impl Look {
@@ -214,6 +222,7 @@ impl Look {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
+            4 => Rc::new(Stone::new(&settings::get().last_tribe)),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -234,13 +243,13 @@ impl Look {
 
     fn new(unit: f32) -> Self {
         let chosen = options::value("menu");
-        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit))) }
+        Self { chosen, unit, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
         let chosen = options::value("menu");
-        (chosen != self.chosen && chosen != 0) || !(0.8..1.25).contains(&(unit / self.unit))
+        (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
 }
 
@@ -770,6 +779,14 @@ impl Home {
         let people = setup.iter().flat_map(|s| &s.people).filter(|p| p.machine == machine);
         let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);
         let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
+        // the tribe of whoever sits here first: the menu may follow it
+        let first = setup.iter().flat_map(|s| s.people.iter().filter(|p| p.machine == machine).map(move |p| (s, p.place))).find_map(|(s, place)| place.and_then(|n| s.places.get(usize::from(n).checked_sub(1)?)?.tribe));
+        if let Some(t) = first {
+            let tribe = format!("{}-{}", wusel_menu::world::tag(t.game), t.number);
+            if settings::get().last_tribe != tribe {
+                settings::update(|s| s.last_tribe = tribe.clone());
+            }
+        }
         let mission = self.mission.take();
         (self.choosing, self.preparing) = (None, None);
         if machine == 0 {

@@ -27,4 +27,5 @@ png.workspace = true
 wusel-menu = { path = "../wusel-menu" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
+wusel-skin-stone = { path = "../wusel-skin-stone" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }

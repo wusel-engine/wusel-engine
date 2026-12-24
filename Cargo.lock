@@ -4701,6 +4701,7 @@ dependencies = [
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
+ "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-sound",
@@ -4921,6 +4922,7 @@ dependencies = [
  "wusel-mapgen",
  "wusel-menu",
  "wusel-skin-living",
+ "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-ui",
@@ -4986,6 +4988,7 @@ dependencies = [
  "wusel-match",
  "wusel-share",
  "wusel-skin-living",
+ "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-stats",
@@ -5160,6 +5163,19 @@ dependencies = [
  "png",
  "wgpu",
  "wusel-catalog",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-stone"
+version = "0.4.0"
+dependencies = [
+ "png",
+ "ttf-parser",
+ "wgpu",
  "wusel-gpu",
  "wusel-input",
  "wusel-menu",

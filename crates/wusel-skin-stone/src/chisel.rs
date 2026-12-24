@@ -18,7 +18,12 @@ use wusel_ui::{
 
 /// Pieces a page can ask for, and how much of their edges is not stretched,
 /// in units: left, top, right, bottom. None: all of it is.
-const THINGS: [(&str, [f32; 4]); 18] = [
+const THINGS: [(&str, [f32; 4]); 23] = [
+    ("linen", [16.0, 22.0, 16.0, 12.0]),
+    ("tuft.0", [0.0; 4]),
+    ("tuft.1", [0.0; 4]),
+    ("tuft.2", [0.0; 4]),
+    ("tuft.3", [0.0; 4]),
     ("board", [34.0, 34.0, 34.0, 34.0]),
     ("back", [22.0, 22.0, 22.0, 22.0]),
     ("frame", [26.0, 26.0, 26.0, 26.0]),
@@ -46,9 +51,9 @@ pub const HEADS: [&str; 10] = ["roman", "viking", "mayan", "trojan", "roman3", "
 const WALKERS: [(&str, usize); 3] = [("stone", 8), ("wood", 8), ("smith", 6)];
 
 /// For the test of the tables.
-pub const NEEDED: [&str; 24] = [
+pub const NEEDED: [&str; 29] = [
     "board", "board.hot", "back", "back.hot", "coin", "cloth", "hang", "hang.first", "hang.name", "hang.wide", "pole", "rack", "token", "laid", "laid.hot", "laurel", "gate", "hall", "room",
-    "painted.free", "stone.0", "smith.0", "medal.roman", "crane",
+    "linen", "linen.hot", "hang.name.hot", "hang.wide.hot", "tuft.0", "painted.free", "stone.0", "smith.0", "medal.roman", "crane",
 ];
 
 #[derive(Clone, Debug)]
@@ -352,8 +357,10 @@ impl Chisel {
     /// above, the plinth below. As high as the page says, from one picture.
     fn wall(&self, out: &mut List, rest: &[Cmd], all: Rect, k: f32, loads: &Loads) {
         let find = |what: &str| rest.iter().find_map(|c| if let Cmd::Picture { pic, at, .. } = c && *pic == mark(what) { Some(*at) } else { None });
-        let (Some(s), Some(lintel)) = (self.room, find("lintel")) else { return };
-        let foot = find("foot");
+        let Some(s) = self.room else { return };
+        let (lintel, foot) = (find("lintel"), find("foot"));
+        // to the lower edge of the screen, over its safe area
+        let foot = foot.map(|f| if all.bottom() - f.bottom() < 60.0 * k { Rect { h: all.bottom() - f.y, ..f } } else { f });
         // a very wide window: the building in its middle, the foundation goes on
         let wide = (WALL_WIDE * k).min(all.w);
         let left = (all.x + (all.w - wide) / 2.0).round();
@@ -367,37 +374,37 @@ impl Chisel {
             }
         };
         // two halves that meet in the middle, so that both ends are ends
-        let mut band = |y: (f32, f32), from: (f32, f32), wide_k: f32| {
-            let half = (wide / 2.0 / (k * wide_k)).min(960.0);
-            put((left, left + wide / 2.0), y, (0.0, half), from);
-            put((left + wide / 2.0, right), y, (1920.0 - half, 1920.0), from);
-        };
-        let column = column_of(all.w / k);
-        let base = foot.map_or(all.bottom() + 40.0 * k, |f| f.y + 14.0 * k);
-        // plaster, with the shadow of the lintel on it
-        let edge = lintel.bottom();
-        band((edge - 20.0 * k, edge + 40.0 * k), (204.0, 264.0), 1.0);
-        band((edge + 40.0 * k, base), (264.0, 950.0), 1.0);
-        let c = 84.0 * k * column;
-        let (cap, foot_h) = (76.0 * k * column, 56.0 * k * column);
-        for (x, from) in [((left, left + c), (0.0, 84.0)), ((right - c, right), (1836.0, 1920.0))] {
-            put(x, (edge - 10.0 * k * column, edge + cap), from, (212.0, 298.0));
-            put(x, (edge + cap, base - foot_h), from, (298.0, 908.0));
-            put(x, (base - foot_h, base), from, (908.0, 964.0));
-        }
-        let mut band = |y: (f32, f32), from: (f32, f32)| {
-            let half = (wide / 2.0 / k).min(960.0);
-            put((left, left + wide / 2.0), y, (0.0, half), from);
-            put((left + wide / 2.0, right), y, (1920.0 - half, 1920.0), from);
-        };
-        band((lintel.y, lintel.bottom()), (98.0, 224.0));
-        let above = ((lintel.y - all.y) / k).min(62.0);
-        if above > 4.0 {
+        let half = (wide / 2.0 / k).min(960.0);
+        let halves = [((left, left + wide / 2.0), (0.0, half)), ((left + wide / 2.0, right), (1920.0 - half, 1920.0))];
+        if let Some(lintel) = lintel {
+            let column = column_of(all.w / k);
+            let base = foot.map_or(all.bottom() + 40.0 * k, |f| f.y + 14.0 * k);
+            // plaster, with the shadow of the lintel on it
+            let edge = lintel.bottom();
+            for (x, from) in halves {
+                put(x, (edge - 20.0 * k, edge + 40.0 * k), from, (204.0, 264.0));
+                put(x, (edge + 40.0 * k, base), from, (264.0, 950.0));
+            }
+            let c = 84.0 * k * column;
+            let (cap, foot_h) = (76.0 * k * column, 56.0 * k * column);
+            for (x, from) in [((left, left + c), (0.0, 84.0)), ((right - c, right), (1836.0, 1920.0))] {
+                put(x, (edge - 10.0 * k * column, edge + cap), from, (212.0, 298.0));
+                put(x, (edge + cap, base - foot_h), from, (298.0, 908.0));
+                put(x, (base - foot_h, base), from, (908.0, 964.0));
+            }
             // rather without its upper edge than pressed
-            band((lintel.y - above * k, lintel.y), (98.0 - above, 98.0));
+            let above = ((lintel.y - all.y) / k).min(62.0);
+            for (x, from) in halves {
+                put(x, (lintel.y, lintel.bottom()), from, (98.0, 224.0));
+                if above > 4.0 {
+                    put(x, (lintel.y - above * k, lintel.y), from, (98.0 - above, 98.0));
+                }
+            }
         }
         if let Some(f) = foot {
-            band((f.y, f.bottom()), (956.0, 1080.0));
+            for (x, from) in halves {
+                put(x, (f.y, f.bottom()), from, (956.0, 1080.0));
+            }
             if left > all.x + 1.0 {
                 let more = ((left - all.x) / k).min(1900.0);
                 put((all.x, left), (f.y, f.bottom()), (1920.0 - more, 1920.0), (956.0, 1080.0));

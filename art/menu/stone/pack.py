@@ -3,7 +3,7 @@
 
     python3 pack.py FOLDER TRIBE… [medals]
 
-FOLDER has TRIBE-gate.png, TRIBE-hall.png, TRIBE-painted-*.png, TRIBE-room.png, TRIBE-crew.png and TRIBE-sheet.png with their
+FOLDER has TRIBE-gate.png, TRIBE-hall.png, TRIBE-painted-*.png, TRIBE-room.png, TRIBE-crew.png, TRIBE-sheet.png and TRIBE-cloths.png with their
 json files, and roman-medals.png for `medals`.
 The table has one line for each piece: file, name, x, y, width, height, how far its shadow reaches beyond (all in pixels of
 the file) and, for parts of a large picture, where they lie on it in units."""
@@ -28,29 +28,30 @@ def load(path):
 
 
 # What the program puts on the page itself, and never as a plate of the toolkit.
-THINGS = ("board", "back", "coin", "cloth", "hang", "pole", "rack", "token", "laid", "laurel", "frame")
+THINGS = ("linen", "tuft", "board", "back", "coin", "cloth", "hang", "pole", "rack", "token", "laid", "laurel", "frame")
 
 
-def sheet(folder, tribe, kind, lines, quality=88):
+def sheet(folder, tribe, kinds, lines, quality=88):
     """Pieces beside each other; the plates and the other things of a people in two files."""
-    im, d = load(f"{folder}/{tribe}-{kind}")
-    k = d["scale"]
     files = {}
-    for name, p in d["at"].items():
-        (x0, y0, x1, y1), out = p["at"], p["out"]
-        r = round((x0 - out) * k), round((y0 - out) * k), round((x1 + out) * k), round((y1 + out) * k)
-        to = "things" if kind == "sheet" and name.split(".")[0] in THINGS else kind
-        files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out))
+    for kind in kinds:
+        im, d = load(f"{folder}/{tribe}-{kind}")
+        k = d["scale"]
+        for name, p in d["at"].items():
+            (x0, y0, x1, y1), out = p["at"], p["out"]
+            r = round((x0 - out) * k), round((y0 - out) * k), round((x1 + out) * k), round((y1 + out) * k)
+            to = "things" if kind in ("sheet", "cloths") and name.split(".")[0] in THINGS else kind
+            files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out, im))
     for to, all_ in files.items():
-        wide, x, y, row, spots = 1480 if kind != "sheet" else 1400, 0, 0, 0, []
-        for h, w, name, r, out in sorted(all_, reverse=True):
+        wide, x, y, row, spots = 1480 if to in ("crew", "medals") else 1400, 0, 0, 0, []
+        for h, w, name, r, out, im in sorted(all_, key=lambda p: p[:3], reverse=True):
             if x + w > wide:
                 x, y, row = 0, y + row, 0
-            spots.append((x, y, r))
+            spots.append((x, y, r, im))
             lines.append(f"{to} {name} {x} {y} {w} {h} {out * k:.2f}")
             x, row = x + w + 2, max(row, h + 2)
         out_ = Image.new("RGBA", (wide, y + row))
-        for x, y, r in spots:
+        for x, y, r, im in spots:
             out_.paste(im.crop(r), (x, y))
         save(out_, f"{tribe}-{to}", quality)
     return k
@@ -95,10 +96,10 @@ def main():
     for t in tribes:
         lines = []
         if t == "medals":
-            k = sheet(folder, "roman", "medals", lines, 84)
+            k = sheet(folder, "roman", ["medals"], lines, 84)
         else:
-            k = sheet(folder, t, "sheet", lines)
-            sheet(folder, t, "crew", lines, 86)
+            k = sheet(folder, t, ["sheet", "cloths"], lines)
+            sheet(folder, t, ["crew"], lines, 86)
             for kind in ("gate", "hall", "room"):
                 if os.path.exists(f"{folder}/{t}-{kind}.png"):
                     scene(folder, t, kind, lines)

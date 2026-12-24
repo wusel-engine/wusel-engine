@@ -252,11 +252,14 @@ def ranked(x0, x1, sy0, sy1, y):
         carve(a, b, (c + m * 82 * k, sy1 - 11), 5.0 * k, y, 38, 30 if m < 0 else 150, 8, 14)
 
 
+PORTERS = ["s3-roman-vehiclemaker", "s4-roman-burner", "s3-roman-servant", "s3-roman-gardener", "s3-roman-ammoman", "s3-roman-grower", "s4-roman-alchemist", "s3-roman-hunter"]
+
+
 def frieze(x0, x1, sy, h, y, t=None):
     """Carriers bring goods from flag to flag. t: seconds since the start, for the film."""
     if t is None or t == 0:
         block(x0, x1, Z(sy + h, y), Z(sy, y), y, y + 20, "blue", 1, .3, 0, 12)
-    who = ["s3-roman-vehiclemaker", "s4-roman-burner", "s3-roman-servant", "s3-roman-gardener", "s3-roman-ammoman", "s3-roman-grower", "s4-roman-alchemist", "s3-roman-hunter"]
+    who = PORTERS
     import people
     n = int((x1 - x0) / 47)
     size = (h - 9) / 41

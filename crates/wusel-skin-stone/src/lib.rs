@@ -10,7 +10,7 @@
 //! use wusel_skin_stone::Stone;
 //! use wusel_ui::{screen::Screen, skin::Skin, text::Fonts, ui::Ui};
 //! # let fonts = Fonts::default();
-//! let skin: Rc<dyn Skin> = Rc::new(Stone::new("s4:viking"));
+//! let skin: Rc<dyn Skin> = Rc::new(Stone::new("s4-1"));
 //! let mut ui = Ui::new(skin, fonts, Screen::new(1920.0, 1080.0));
 //! ```
 //!
@@ -85,13 +85,13 @@ pub struct Stone {
     letters: Vec<f32>,
 }
 
-/// The people whose masons build for whoever last played this one, by the
-/// names `s4:viking`, `wl:barbarians` … Without pictures of their own the
+/// The people whose masons build for whoever last played this tribe: its game
+/// and number (`s4-1`) or a name (`viking`). Without pictures of their own the
 /// nearest ones.
 pub fn folk_of(played: &str) -> &'static str {
-    let name = played.rsplit(':').next().unwrap_or(played).to_lowercase();
-    let north = ["viking", "nubian", "japan", "barbar", "frisian"];
-    if north.iter().any(|n| name.contains(n)) { "viking" } else { "roman" }
+    // the Vikings of both games, Barbarians and Frisians
+    const NORTH: [&str; 5] = ["s4-1", "s2-1", "wl-0", "wl-3", "viking"];
+    if NORTH.contains(&played) { "viking" } else { "roman" }
 }
 
 impl Stone {
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn every_people_finds_its_masons() {
-        for (played, folk) in [("s4:viking", "viking"), ("s4:roman", "roman"), ("wl:barbarians", "viking"), ("s2:nubian", "viking"), ("", "roman")] {
+        for (played, folk) in [("viking", "viking"), ("s4-1", "viking"), ("s4-0", "roman"), ("s3-2", "roman"), ("", "roman")] {
             assert_eq!(folk_of(played), folk, "{played}");
         }
     }

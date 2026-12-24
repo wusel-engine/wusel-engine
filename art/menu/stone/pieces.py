@@ -4,7 +4,7 @@
     blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]
 
 KIND is `gate`, `hall`, `painted` (the three reliefs with their colours), `room` (the wall of the other pages), `sheet` (stones,
-plates, frames, cloths …), `crew` (a crane, and who works and walks around the building) or `medals` (heads of settlers of all
+plates, frames …), `cloths` (more cloths, grass), `crew` (a crane, and who works and walks around the building) or `medals` (heads of settlers of all
 peoples). Beside the picture a json file says where each piece
 lies on it: [x0, y0, x1, y1] of the piece itself and how far its shadow reaches beyond."""
 import json
@@ -126,13 +126,13 @@ def pole(x0, x1, s0, s1):
     ball((x, y, Z(s0 + 6, y)), 5.2, W["gold"], 12)
 
 
-def hanging(first, band):
+def hanging(first, band, dye="linen"):
     """The bar, the loops, the fringe and the linen strip for the name: all but the coloured cloth."""
     def make(x0, x1, s0, s1):
         m = W["gold"] if first else W["rim"]
         bar(x0, x1, s0, 0, W["gold"] if first else W["pole"][:-1] if W["pole"].endswith("z") else W["pole"], m)
         if band:
-            cloth(x0, x1, s1 - band, s1, "linen", 15, 9, -1.5)
+            cloth(x0, x1, s1 - band, s1, dye, 15, max(9, band // 7), -1.5)
             tube([(x0 + 1, -6, Z(s1 - band, 0)), (x1 - 1, -6, Z(s1 - band, 0))], [1.2] * 2, m if first else "rope", 6, 1)
         if first:
             fringe(x0, x1, s1, 0, W["gold"])
@@ -266,6 +266,18 @@ def medal(who, how, more):
     return make
 
 
+def cloths():
+    """What was added to the sheet later: cloths somebody is at, and tufts of grass for the courses."""
+    s = Sheet(760)
+    for n, w, h, band in (("linen", 150, 92, 92), ("hang.name", 150, 92, 38), ("hang.wide", 506, 146, 60)):
+        if n == "linen":
+            s.put(n, w, h, 22, hanging(False, band))
+        s.put(n + ".hot", w, h, 22, hanging(True, band, "wine"))
+    for i in range(4):
+        s.put(f"tuft.{i}", 84, 40, 4, lambda x0, x1, s0, s1, i=i: tufts([(x0 + 26 + 8 * i, s1 - 3, -4), (x1 - 34 + 5 * i, s1 - 2, -7)][: 1 + (i % 3 > 0)], high=22 + 2 * i, count=13 + 3 * i, spread=14 + 4 * i))
+    s.build()
+
+
 def medals():
     s = Sheet(1120)
     for how, end in (("paint", ""), ("stone", ".bare")):
@@ -313,9 +325,10 @@ if __name__ == "__main__":
     T.materials()
     T.relief_paints()
     plain("white", (232, 232, 232), .7, .10, .3, .25, dirty=.35)
+    plain("wine", (116, 12, 20), .75, .14, .3, .25, dirty=.4)
     stone("clay", (170, 98, 62), (208, 134, 92), (228, 166, 122), scale=.03, rough=.75, bump=.3, dirt=(70, 28, 12), dirty=.8, worn=.5, reach=6)
     border = None
-    if KIND in ("sheet", "medals", "crew"):
+    if KIND in ("sheet", "cloths", "medals", "crew"):
         globals()[KIND]()
         if KIND != "crew":
             wall_behind()

@@ -1,0 +1,35 @@
+# The masons' work: pictures of a menu look
+
+Everything the look "Carved in stone" (`crates/wusel-skin-stone`) shows is made here by programs:
+no pictures from elsewhere, no textures from files. Own work, GPL-3.0-or-later or CC-BY-SA-4.0.
+
+| File | What |
+|---|---|
+| `mason.py` | the kit: stones with chipped edges, mouldings, columns, carving a settler or a building into a relief, materials, light, camera |
+| `roman.py`, `viking.py`, `egyptian.py` | one people each: materials, gate, hall, reliefs, the wall of the other pages. The ground plan is the same for all of them, so that every name lies at the same place |
+| `pieces.py` | puts together what is rendered: `blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]`. Kinds: `gate`, `hall`, `painted`, `room`, `sheet`, `cloths`, `crew`, `medals` |
+| `pack.py` | trims the finished pictures, writes the WebP files of the crate and a table of places: `python3 pack.py FOLDER TRIBE… medals` (Python with Pillow) |
+| `marks.py` | the signs on the stones (`marks.webp`), drawn without Blender |
+
+Settlers, ships and houses come from `art/people/` and `art/buildings/`.
+
+## Making all of it again
+
+Blender 4.5, only its processor renderer (three threads: 2 to 25 minutes a picture). For each
+people the kinds `gate hall painted room` with 8 samples, `sheet cloths crew` with 6, all at a
+scale of 133 %; for the Romans also `medals`. The pictures go to one folder as
+`TRIBE-KIND.png` (`painted` makes three), then `pack.py` reads that folder. Finally run
+`cargo test -p wusel-skin-stone`: it finds missing pieces.
+
+## The drawing
+
+One unit is one pixel of a picture 1920 wide. The camera looks straight ahead and down by 14
+degrees without perspective, so a piece looks the same wherever it stands; `Z(sy, y)` is the
+height at which something in the depth `y` appears at the line `sy` of the picture. Shadows lie
+on an invisible wall behind the pieces and are part of the pictures.
+
+## Another people
+
+Write a module like `egyptian.py`: `materials()` with the names of `roman.py`, then whatever is
+different. `WALLS` says which material a plate, a rim or a stone has, `CREW` who works. Then add
+it to `FOLKS` in `crates/wusel-skin-stone/src/sheet.rs` and to `folk_of` in `src/lib.rs`.
