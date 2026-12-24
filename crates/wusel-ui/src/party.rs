@@ -10,6 +10,7 @@ use crate::{
     draw::Color,
     geom::Sides,
     node::*,
+    page::{Cell, Person, Who},
     theme::{Plate, Role, Theme},
 };
 use std::rc::Rc;
@@ -344,4 +345,13 @@ fn afar(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
         None => {}
     }
     column(kids).gap(0.0).align(Align::Stretch, Align::Center)
+}
+
+/// For [`skin::people_with`](crate::skin::people_with): a household's picture in the first column
+/// of its row, with colour and number of whoever is alone there.
+pub fn house_cell(p: &Person, picture: Node) -> Option<Node> {
+    let Who::House(_) = p.who else { return None };
+    let alone = p.cells.iter().find_map(|c| if let Cell::Place { number, color } = c { Some(disc(*color, *number)) } else { None });
+    let small = alone.map(|d| d.width(Len::Units(28.0)).height(Len::Units(28.0)).anchor(1.0, 1.0));
+    Some(stack(std::iter::once(picture).chain(small).collect()).width(Len::Units(54.0)).height(Len::Units(42.0)))
 }

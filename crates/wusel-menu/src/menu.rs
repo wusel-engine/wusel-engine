@@ -136,7 +136,10 @@ pub(crate) enum Then {
     Nothing,
     /// The last answer is "yes": do this.
     Do(Vec<Out>),
+    /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
+    /// Leave the room, and then do these.
+    Apart(Vec<Out>),
     /// Kind of thing and its id.
     Rename(&'static str, String),
     DeletePreset(String),
@@ -332,8 +335,11 @@ impl Menu {
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
-            let q = self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-yes"]);
-            return self.over(ui, None, Place::Center, Over::Ask(q, Then::Leave));
+            if !self.world.host() {
+                let q = self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-keep", "ask-leave-yes"]);
+                return self.over(ui, None, Place::Center, Over::Ask(q, Then::Leave));
+            }
+            // the host looks for something else: the room stays open, and the start page says so
         }
         if self.stack.len() < 2 {
             if ["start", "files"].contains(&self.page()) && self.world.can.quit {

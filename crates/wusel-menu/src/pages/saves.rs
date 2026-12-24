@@ -203,10 +203,10 @@ impl Menu {
         match what {
             "" | "load" if !s.elsewhere => match s.broken {
                 Some(why) => self.error(ui, &why),
-                None => self.out(Out::Load(s.id)),
+                None => self.out_alone(ui, Out::Load(s.id)),
             },
             "" | "download" if s.elsewhere => self.out(Out::FetchSave(s.id)),
-            "host" => self.out(Out::HostSave(s.id)),
+            "host" => self.out_alone(ui, Out::HostSave(s.id)),
             "rename" => self.rename(ui, "save", &s.id, &s.name),
             "delete" => self.ask_delete(ui, &s.name, Then::Do(vec![Out::DeleteSave(s.id)])),
             _ => {}
@@ -216,7 +216,7 @@ impl Menu {
     fn with_replay(&mut self, ui: &mut Ui, items: &Items, what: &str) {
         let Some(r) = self.chosen_row(items, &self.at.replays).and_then(|n| self.replay_named(&n)).cloned() else { return };
         match what {
-            "" | "watch" => self.out(Out::WatchReplay(r.id)),
+            "" | "watch" => self.out_alone(ui, Out::WatchReplay(r.id)),
             "keep" => {
                 if let Some(x) = self.world.replays.iter_mut().find(|x| x.id == r.id) {
                     x.kept = !r.kept;

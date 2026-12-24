@@ -46,6 +46,7 @@ use wusel_match::setup::{Device, Setup};
 use wusel_menu::usual::Usual;
 use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
 use wusel_menu::{Menu, words::Say};
+use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
@@ -178,6 +179,8 @@ pub struct Home {
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
     lively: f64,
+    /// When somebody touched something last.
+    touched: f64,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -397,6 +400,7 @@ impl Home {
             asked: folders::left_open(),
             awake: false,
             lively: 0.0,
+            touched: 0.0,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -500,6 +504,9 @@ impl Home {
         if let (WindowEvent::CursorLeft { .. }, Some(c)) = (event, &mut self.choosing) {
             c.left_window();
         }
+        if matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_)) {
+            self.touched = self.clock;
+        }
         match self.desk() {
             Some(desk) => desk.window_event(event),
             None => self.input.devices.window_event(event),
@@ -539,6 +546,8 @@ impl Home {
             return std::mem::take(&mut self.acts);
         }
         for e in self.ui.run(&mut self.input, self.clock) {
+            // (whoever has a controller is known by what it does)
+            self.touched = self.clock;
             self.menu.event(&mut self.ui, &e);
         }
         for (seat, heard) in self.ui.take_heard() {
@@ -652,6 +661,15 @@ impl Home {
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();
+        let stand = match () {
+            _ if self.menu.page() == "loading" => Stand::Loading,
+            _ if self.clock - self.touched > AWAY => Stand::Away,
+            _ => Stand::There,
+        };
+        let chooses = self.menu.is_choosing();
+        if let Some(room) = &mut self.rooms.room {
+            room.stand(stand, chooses);
+        }
         while let Some(news) = self.rooms.poll() {
             self.news(news);
             changed = true;
@@ -693,6 +711,10 @@ impl Home {
         let code = room.code().map(str::to_owned);
         let known = self.shown.as_ref().is_some_and(|(s, n)| s == setup && *n == room.chat().len());
         let w = &mut self.menu.world;
+        let (stands, chooses) = room.stands();
+        let stands: Vec<_> = stands.into_iter().map(|(n, s)| (n, shown_as(s))).collect();
+        let known = known && w.lobby.stands == stands && w.lobby.chooses == chooses;
+        (w.lobby.stands, w.lobby.chooses) = (stands, chooses);
         if known && (w.lobby.code == code || w.lobby.address == code) {
             return false;
         }
@@ -838,6 +860,20 @@ impl Home {
         self.paint.draw(&mut pass);
         drop(pass);
         gpu.queue.submit([enc.finish()]);
+    }
+}
+
+/// Seconds without a touch after which people count as gone for a while.
+const AWAY: f64 = 180.0;
+
+/// How a machine is doing, for the pages.
+fn shown_as(s: Stand) -> wusel_menu::world::Stand {
+    use wusel_menu::world::Stand as To;
+    match s {
+        Stand::There => To::There,
+        Stand::Loading => To::Loading,
+        Stand::Away => To::Away,
+        Stand::Lost => To::Lost,
     }
 }
 
