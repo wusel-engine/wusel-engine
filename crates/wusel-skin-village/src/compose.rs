@@ -4,7 +4,7 @@
 //! what is told lies on paper beside it. A page nobody has thought of yet is
 //! laid out by the same rules.
 
-use crate::{measure::*, pieces::*};
+use crate::{measure::*, pieces::*, rooms::LOW, rooms::cover};
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::Plate};
@@ -49,7 +49,7 @@ const BEAM: (f32, f32) = (30.0, 136.0);
 impl Stand {
     pub fn of(room: &Room) -> Stand {
         let t = room.finger.max(64.0);
-        let side = room.h < 830.0 && room.w >= 1400.0;
+        let side = room.h < LOW && room.w >= 1400.0;
         let small = room.w < 1100.0 || room.h < 600.0;
         let rack = !side && !small && room.w >= 1680.0 && room.h >= 860.0;
         let (left, right, top, bottom) = if side {
@@ -58,8 +58,9 @@ impl Stand {
             (16.0, 16.0, t + 18.0, 16.0)
         } else if rack {
             let left = (room.w * 0.27).clamp(470.0, 560.0);
-            // on very wide windows the land outside is seen
-            (left, (room.w - left - 1560.0).max(36.0), room.h * BEAM.1 / 1080.0 + 18.0, 40.0)
+            // on very wide windows the land outside is seen: the boards end in the room
+            let end = cover(room).point((1925.0, 0.0)).0;
+            (left, (room.w - end).max(36.0), room.h * BEAM.1 / 1080.0 + 18.0, 40.0)
         } else {
             let x = 36.0 + (room.w - 1600.0).max(0.0) * 0.31;
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
@@ -78,12 +79,6 @@ impl Stand {
     fn inner(&self, w: f32) -> f32 {
         w - 68.0
     }
-}
-
-/// How large the picture of a room is drawn: from the upper left corner on it
-/// covers all of the window.
-fn scale(room: &Room) -> f32 {
-    (room.screen.w / 2400.0).max(room.screen.h / 1080.0)
 }
 
 /// The boards in the room, and what hangs from the beam in front of them.
@@ -133,7 +128,7 @@ impl<'a> Maker<'a> {
         let mut stand = Stand::of(room);
         if &*page.kind == "people" && stand.rack {
             // whoever is here is seen at the table below
-            let end = (room.screen.y + crate::party::TABLE.top * scale(room) - 14.0).min(room.h - stand.bottom);
+            let end = (cover(room).point((0.0, crate::party::TABLE.top)).1 - 14.0).min(room.h - stand.bottom);
             (stand.h, stand.bottom) = (end - stand.top, room.h - end);
             stand.low = stand.low.min(stand.h);
         }
@@ -148,7 +143,7 @@ impl<'a> Maker<'a> {
             let color = p.cells.iter().find_map(|c| if let Cell::Place { color, .. } = c { Some(*color) } else { None });
             Some((p.seat.filter(|_| p.who == Who::Here)?, color?))
         };
-        Some(crate::party::table(&all.rows.iter().filter_map(of).collect::<Vec<_>>(), self.room, scale(self.room)))
+        Some(crate::party::table(&all.rows.iter().filter_map(of).collect::<Vec<_>>(), self.room, cover(self.room).k))
     }
 
     /// The tabs that decide what the page shows.
@@ -665,9 +660,17 @@ impl<'a> Maker<'a> {
                 }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
-                    let to_right = table || (p.slot == "rules" && !one_board);
+                    let high = |w: f32| o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
+                    // below a few answers that leave room for them (with the page's name and the
+                    // signs of the buttons), else on the right
+                    let answers = parts.iter().find_map(|q| match &q.body {
+                        Body::Items(l) if q.slot == "main" && !buttons(l) && !has_pictures(l) => Some(lines_h(l, s.inner(wl), self.room.finger)),
+                        _ => None,
+                    });
+                    let below = answers.is_some_and(|a| a + high(s.inner(wl)) + 130.0 < s.h - EDGE);
+                    let to_right = table || (p.slot == "rules" && !one_board && !below);
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
-                    let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
+                    let h = high(w);
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
