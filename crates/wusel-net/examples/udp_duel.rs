@@ -1,12 +1,17 @@
 //! Two-process multiplayer test over plain UDP, headless.
-//!   udp_duel host <map> [ticks] [port]      # prints PORT <n>
-//!   udp_duel join <addr:port> [ticks]
+//!   udp_duel host <map> [ticks] [port] [option=choice ...]      # prints PORT <n>
+//!   udp_duel join <addr:port> [ticks] [war]
 //! Both sides run the game to tick `ticks` (default 400) and print the
 //! state hash every 32 ticks and at the end; the hashes must match.
+//! With options of the match (as `peace_time=1 peace_axis=1`) both send their
+//! soldiers to each other's start every half minute; the guest does with the
+//! word `war`, and gives up 200 ticks before the end.
 
 use std::time::{Duration, Instant};
 use wusel_formats::map::MapFile;
+use wusel_game::entity::{Entity, Kind};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_game::military::warrior_type;
 use wusel_net::lockstep::{GuestSession, HASH_INTERVAL, Host};
 use wusel_net::transport::Link;
 use wusel_net::udp::{Advert, UdpGuest, UdpHost};
@@ -14,6 +19,16 @@ use wusel_net::udp::{Advert, UdpGuest, UdpHost};
 fn rules() -> anyhow::Result<std::sync::Arc<wusel_game::rules::Rules>> {
     let dir = wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("no game data found"))?;
     Ok(std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, true)?))
+}
+
+/// All soldiers of the player go to where the next one began.
+fn to_war(g: &Game, player: u8) -> Command {
+    let soldier = |e: &&Entity| {
+        e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if warrior_type(s.stype) != 0)
+    };
+    let ids = g.entities.iter().filter(soldier).map(|e| e.id).collect();
+    let other = g.players.get(usize::from(player)).unwrap_or(&g.players[0]);
+    Command::MoveUnits { player, ids, to: other.start, flags: 0 }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -36,7 +51,17 @@ fn main() -> anyhow::Result<()> {
                 eprintln!("{e:?}");
             }
             let map = MapFile::open(std::path::Path::new(&args[2]))?;
-            let game = Game::from_map(&map, rules()?)?;
+            let mut game = Game::from_map(&map, rules()?)?;
+            let mut values = Vec::new();
+            for option in args.iter().skip(5) {
+                let (name, choice) = option.split_once('=').ok_or_else(|| anyhow::anyhow!("{option}?"))?;
+                values.push((name.to_owned(), choice.parse()?));
+            }
+            let war = !values.is_empty();
+            if war {
+                game.tweaks = wusel_match::options::s4(&values);
+                println!("{:?}", game.tweaks.agreed);
+            }
             let mut host = Host::new(t, game, 1, vec![2, 3, 4]);
             let mut acc = 0u32;
             let mut last = Instant::now();
@@ -59,6 +84,10 @@ fn main() -> anyhow::Result<()> {
                 last = Instant::now();
                 while acc >= MS_PER_TICK && host.can_tick() && host.game.tick() < ticks {
                     acc -= MS_PER_TICK;
+                    if war && host.game.tick() % 420 == 100 {
+                        let order = to_war(host.game.s4().expect("this game"), 1);
+                        host.command(order);
+                    }
                     host.tick();
                     if host.game.tick() % HASH_INTERVAL == 0 {
                         println!(
@@ -98,6 +127,7 @@ fn main() -> anyhow::Result<()> {
             let host_peer = t.host_peer().expect("connected");
             let mut g = GuestSession::new(t, host_peer, "udp_duel", rules()?);
             let mut asked = false;
+            let war = args.get(4).is_some_and(|a| a == "war");
             let deadline = Instant::now() + Duration::from_secs(ticks as u64 * MS_PER_TICK as u64 / 1000 + 60);
             while g.game.as_ref().is_none_or(|gm| gm.tick() < ticks) && Instant::now() < deadline {
                 g.poll();
@@ -114,6 +144,14 @@ fn main() -> anyhow::Result<()> {
                 }
                 while g.game.as_ref().is_some_and(|gm| gm.tick() < ticks) && g.try_tick() {
                     let gm = g.game.as_ref().unwrap();
+                    let (tick, player) = (gm.tick(), g.player);
+                    if war && tick + 200 == ticks {
+                        g.command(Command::GiveUp { player });
+                    } else if war && tick % 420 == 100 {
+                        let order = to_war(gm.s4().expect("this game"), player);
+                        g.command(order);
+                    }
+                    let gm = g.game.as_ref().unwrap();
                     if gm.tick() % HASH_INTERVAL == 0 {
                         println!(
                             "tick {} hash {:016x} (player {})",
@@ -127,13 +165,14 @@ fn main() -> anyhow::Result<()> {
             }
             let gm = g.game.as_ref().expect("got a game");
             println!(
-                "final tick {} hash {:016x} resyncs {}",
+                "final tick {} hash {:016x} resyncs {} lost {}",
                 gm.tick(),
                 gm.state_hash(),
-                g.resyncs
+                g.resyncs,
+                gm.defeated(g.player)
             );
         }
-        _ => anyhow::bail!("usage: udp_duel host <map> [ticks] [port] | udp_duel join <addr:port> [ticks]"),
+        _ => anyhow::bail!("usage: udp_duel host <map> [ticks] [port] [option=choice ...] | udp_duel join <addr:port> [ticks] [war]"),
     }
     Ok(())
 }
