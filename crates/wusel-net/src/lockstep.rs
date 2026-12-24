@@ -703,7 +703,7 @@ impl<T: Transport> Host<T> {
                         Msg::Hello { protocol, game_version, oldest, rules } => {
                             let guest = Release { version: game_version, protocol, oldest, rules };
                             let games = self.game.games();
-                            if let Some(why) = self.release.apart(&guest, &games) {
+                            if let Some(why) = self.release.apart(&guest, &games, self.game.scripts().is_some()) {
                                 log::info!("a guest with release {} cannot play here: {why:?}", guest.version);
                                 let other = Other { release: self.release.clone(), why, games };
                                 self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
