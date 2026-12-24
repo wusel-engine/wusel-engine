@@ -14,8 +14,8 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `roman2.py` | Charcoal burner, big residence, healer and laboratory of the Romans |
 | `viking2.py` | What the Barbarians of Widelands need, among the Vikings of The Settlers II: reed yard, lime kiln, tavern, two inns, charcoal burner, barracks, scout's hut, deep mine, arena, training camp, helm smithy, war mill, micro brewery, weaving mill, gamekeeper, ferry yard, market, citadel |
 | `empire2.py` | What the Empire of Widelands needs, among the Romans of The Settlers II: tavern, inn, weaving mill, stonemason, winery, vineyard, sheep farm, market, ferry yard, barracks, arena, colosseum, training camp, deep mine, armour smithy, scout's house, outpost, barrier, castle |
-| `amazon2.py` | What the Amazons of Widelands need, among the Nubians of The Settlers II: charcoal kilns, gardening centre, training camp, gathering hall, tailor, rope weaver, fortress, market, initiation site, cocoa farm, scout's tower, cassava farm, smokery, liana cutter, garden of rare trees, their cutter, ferry yard, gamekeeper |
-| `atlantean2.py` | What the Atlanteans of Widelands need, among the Japanese of The Settlers II: market, barracks, blackroot farm, charcoal kiln, ferry yard, fish breeder, gold spinning mill, scout's house, smokery, spider farm, weaving mill, armour smithy, labyrinth and dungeon, the two training sites. Roofs that hang through come from `roof`, walls with posts and a roof from `house` |
+| `amazon2.py` | What the Amazons of Widelands need, among the Nubians of The Settlers II: charcoal kilns, gardening centre, training camp, gathering hall, tailor, rope weaver, fortress, market, initiation site, cocoa farm, scout's tower, cassava farm, smokery, liana cutter, garden of rare trees, their cutter, ferry yard, gamekeeper, cook, chocolate brewery, gold furnace, stone workshop, observation tower and treetop sentry |
+| `atlantean2.py` | What the Atlanteans of Widelands need, among the Japanese of The Settlers II: market, barracks, blackroot farm, charcoal kiln, ferry yard, fish breeder, gold spinning mill, scout's house, smokery, spider farm, weaving mill, armour smithy, labyrinth and dungeon, the two training sites, guard hall and high tower. Roofs that hang through come from `roof`, walls with posts and a roof from `house` |
 | `frisian2.py` | What the Frisians of Widelands need, among the Vikings of The Settlers II, with walls of brick: outpost, clay pit, smokery, beekeeper, charcoal burner, sewing room, aqua farm, berry farm, collector, dike builder, honey bread bakery, recycling centre, tailor, tower and wooden tower. Gables with steps come from `steps` |
 | `stage.py`, `hunter3.py`, `finish.py` | The hunter's hut for the Romans of The Settlers III: modelled and rendered with Blender, then made small |
 | `large.py` | The houses of `roman2.py` large, with Blender |
@@ -112,11 +112,11 @@ smithy 3.3, outpost 3.7.
 
 Those of `amazon2.py` among the Nubians' houses: market, training camp and gamekeeper 1.0, tailor, gathering hall, cassava farm and garden
 of rare trees 1.3, gardening centre, fortress, initiation site, scout's tower and cutter of rare trees 1.7, ferry yard 2.0, liana cutter 2.3,
-charcoal kilns 2.7, cocoa farm 3.0, smokery and rope weaver 3.3. Shown all 18 pictures and all 18 names, a judge put every name to the right
-picture.
+charcoal kilns 2.7, cocoa farm 3.0, smokery and rope weaver 3.3; later gold furnace, stone workshop and observation tower 1.0, cook 2.0,
+chocolate brewery 2.3, treetop sentry 3.0. Shown all pictures and all names, a judge put every name to the right picture.
 
 Those of `atlantean2.py` among the Japanese houses: market, barracks, gold spinning mill, smokery, weaving mill, armour smithy, labyrinth
-and dungeon 1.0, blackroot farm, ferry yard, fish breeder, scout's house and spider farm 1.3, charcoal kiln 2.0. Shown all 14 pictures and
+and dungeon 1.0, blackroot farm, ferry yard, fish breeder, scout's house and spider farm 1.3, charcoal kiln 2.0, and later guard hall and high tower 1.0. Shown all 14 pictures and
 all 14 names, a judge put every name to the right picture.
 
 Those of `frisian2.py` among the Vikings' houses: tower, tailor, charcoal burner, berry farm and honey bread bakery 1.0, wooden tower,

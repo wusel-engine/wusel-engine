@@ -724,6 +724,70 @@ def dungeon():
     return c, {}
 
 
+def pole(c, x, y, z, high):
+    """The ringed pole of their soldiers."""
+    u, v = at(c, x, y, z)
+    c.stamp(u, v - high, ["fF", "yZ"] + [("rD", "RD", "kk")[(i // 2) % 3 if i % 2 else (i // 2) % 2] for i in range(high - 2)], P)
+
+
+def guardhall():
+    """A hall for guards on a leaning foot of stones: plaster and slits, a porch with a roof of its own over the gate, on the hall a second room under
+    a roof with gables; the ringed pole, shields on the wall, a lamp of stone."""
+    m = Model()
+    lean(m, 0, 0, 50, 30, 0, 9, 1.4, "bigstone", "bigstone")
+    house(m, 2, 2, 48, 28, 26, 10, "slate", "lime", z0=9, over=4.4)
+    house(m, 13, 8, 37, 24, 45, 12, "slate", "lime", z0=26, over=4)
+    m.on_wall(False, 8, 17, 36, 15, 6, "bars"), m.on_wall(True, 13, 11, 36, 9, 6, "bars")
+    for k in (7, 14, 21):
+        m.on_wall(True, 2, k, 15, 2.2, 6, "black")
+    for k in (34, 40):
+        m.on_wall(False, 2, k, 15, 2.2, 6, "black")
+    m.box(8, -6, 0, 27, 2, 21, "lime", "lime", None), m.on_wall(False, -6, 14, 0, 7.4, 15, "door")
+    for k in (8, 25.4):
+        m.on_wall(False, -6, k, 0, 1.6, 21, "beam", .15, 1.6)
+    m.on_wall(False, -6, 12.4, 0, 1.4, 17, "beam", .3, 1.6), m.on_wall(False, -6, 21.6, 0, 1.4, 17, "beam", .3, 1.6), m.on_wall(False, -6, 10.4, 16.6, 14.4, 1.8, "beam", .5, 1.6)
+    roof(m, 8, -6, 27, 12, 21, 10, "slate", "lime", over=3, turn=True)
+    m.frame_box(0, 0, 50, 30, 9), m.frame_box(8, -6, 27, 2, 21)
+    for x, y in ((2, 2), (48, 2), (2, 28), (48, 28)):
+        m.beam((x, y, 9), (x, y, 26))
+    m.beam((2, 28, 26), (2, 2, 26), (48, 2, 26))
+    c = draw(m, 114, 112, (42, 96))
+    pole(c, 33, 16, 53, 19)
+    for x, y, z in ((38.6, 1.4, 11.4), (1.2, 11, 11.4)):
+        u, v = at(c, x, y, z)
+        c.stamp(u - 1, v - 1, [".rR.", "rfyR", "RyZD", ".RD."], P)
+    u, v = at(c, 34, -7)
+    c.stamp(u - 3, v - 11, STONELAMP, P)
+    grass(c, (at(c, 0, 26), at(c, 50, 0), at(c, 6, 0)))
+    ivy(c, *at(c, 0, 25), 4, 6, 3, 4)
+    return c, {}
+
+
+def hightower():
+    """A tower of four floors on a high leaning foot of great stones, each with a small roof all round, the last with gables; slits, a gallery for the
+    watch at the top, the ringed pole, a flag."""
+    m = Model()
+    lean(m, 0, 0, 38, 32, 0, 23, 3.4, "bigstone", "bigstone")
+    m.box(11, -1, 0, 25, 5, 19, "jstone", "jstone", "jstone"), m.on_wall(False, -1, 14.4, 0, 7.4, 15, "door")
+    floors = ((3.4, 3.4, 34.6, 28.6, 23, 40, 7), (6.4, 5.8, 31.6, 26.2, 40, 56, 7), (9.4, 8.2, 28.6, 23.8, 56, 71, 6.4), (11.4, 9.8, 26.6, 22.2, 71, 85, 11))
+    for n, (x0, y0, x1, y1, z0, z1, h) in enumerate(floors):
+        house(m, x0, y0, x1, y1, z1, h, "wine", "lime", z0=z0, over=4 - n * .15, top="redridge", **({} if n == 3 else dict(hip=.92, tips=False)))
+        for k in ((10, 19, 27), (12, 24), (14, 22), ())[n]:
+            m.on_wall(False, y0, k, z0 + 7, 2, 6, "black")
+        for k in ((9, 16, 22), (11, 19), (14,), ())[n]:
+            m.on_wall(True, x0, k, z0 + 7, 1.9, 6, "black")
+    m.on_wall(False, 9.8, 14, 76, 10, 6, "bars"), m.on_wall(True, 11.4, 12, 76, 8, 6, "bars")
+    m.frame_box(0, 0, 38, 32, 23)
+    c = draw(m, 100, 150, (44, 132))
+    pole(c, 23, 16, 94, 16)
+    banner(c, *at(c, 34, -5), 30, "RrR", top="k", signs=("...", "w.w", ".w.", "www", "...", ".w.", "www", ".w.", "..."))
+    u, v = at(c, 7, -3)
+    c.stamp(u - 3, v - 11, STONELAMP, P)
+    ivy(c, *at(c, 0, 22), 4, 7, 3, 8)
+    grass(c, (at(c, 0, 30), at(c, 38, 0)))
+    return c, {}
+
+
 def raked(p):
     """Bright sand with the lines of a rake."""
     n = dice(p.x, p.y, 5)
@@ -795,7 +859,7 @@ pixels.ROOFS.add("thatch")
 HOUSES = dict(jmarket=(market, 13, None), jbarracks=(barracks, 13, None), jblackroot=(blackroot, 13, None), jcharcoal=(charcoal, 13, (2, None)),
               jferry=(ferryyard, 13, None), jfish=(fishbreeder, 13, None), jgold=(goldspinner, 13, None), jscout=(scouthouse, 13, None),
               jsmoke=(smokery, 13, (1, None)), jspider=(spiderfarm, 13, None), jweaving=(weavingmill, 13, None), jarmor=(armorsmithy, 13, None),
-              jlabyrinth=(labyrinth, 13, None), jdungeon=(dungeon, 13, None))
+              jlabyrinth=(labyrinth, 13, None), jdungeon=(dungeon, 13, None), jguard=(guardhall, 13, None), jtower=(hightower, 13, None))
 
 if __name__ == "__main__":
     os.makedirs(sys.argv[1], exist_ok=True)

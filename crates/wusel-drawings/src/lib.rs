@@ -149,11 +149,17 @@ pub enum Kind {
     HighTower,
     /// A small lookout for one or two soldiers.
     Sentry,
+    /// Cooks for the whole tribe in the open.
+    Cook,
+    /// Melts gold, where iron has a furnace of its own.
+    GoldSmelter,
+    /// Makes tools and weapons of stone.
+    StoneWorkshop,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 75] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -226,6 +232,9 @@ impl Kind {
         Self::RecyclingCentre,
         Self::HighTower,
         Self::Sentry,
+        Self::Cook,
+        Self::GoldSmelter,
+        Self::StoneWorkshop,
     ];
 
     /// Its place in [`Self::ALL`].

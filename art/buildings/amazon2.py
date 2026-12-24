@@ -11,7 +11,7 @@ import pixels
 import roman2
 from model import Model
 from pixels import Canvas, R, dice, pick, soft
-from viking2 import OAK, UMBER, at, ivy
+from viking2 import OAK, UMBER, at, crag, ivy
 
 TAN = [(55, 7, 0), (91, 47, 19), (115, 71, 35), (139, 99, 55), (167, 131, 83), (191, 163, 115), (219, 199, 151)]
 GOLD = [(55, 7, 0), (91, 47, 19), (123, 59, 19), (135, 71, 23), (147, 87, 31), (171, 119, 47), (183, 139, 55), (195, 159, 67), (207, 175, 75), (219, 195, 87), (231, 215, 99), (243, 235, 111)]
@@ -358,6 +358,30 @@ def sooty(p):
     if k <= 0:
         return a
     return pick([(35, 39, 35), (55, 47, 43), (75, 67, 59), (99, 87, 75), (115, 103, 87), (135, 123, 107), (159, 147, 131), (179, 167, 151)], sum(a) / 3 / 31 * (1 - min(.62, k * .5)))
+
+
+def burnt(p):
+    """Mud that a fire inside has blackened from the middle up."""
+    a = adobe(p)
+    k = (p.Z - 26) / 20 + (soft(p.x, p.y, 3, 6, 4) - .5) * .6
+    return a if k <= 0 else pick([(35, 39, 35), (55, 47, 43), (75, 67, 59), (99, 87, 75), (115, 103, 87), (135, 123, 107), (159, 147, 131), (179, 167, 151)], sum(a) / 3 / 31 * (1 - min(.66, k * .62)))
+
+
+def granite(p):
+    """Grey stone with a light upper edge."""
+    i = {"L": 5.4, "R": 2.6, "T": 7}.get(p.side, .4 + p.tone * 7.4) + (soft(p.x, p.y, 2.4, 2, p.seed) - .5) * 2 + (dice(p.x, p.y, 3) - .5) * 1.2
+    i += (1.4 if p.up < 1 or p.left < 1 else 0) - (1.6 if p.right < 1 or p.down < 1 else 0) - (1.4 if p.shade else 0)
+    return pick([(51, 51, 59), (71, 75, 83), (83, 87, 95), (107, 111, 107), (131, 139, 131), (147, 155, 163), (171, 179, 187), (199, 207, 215)], i)
+
+
+def chips(p):
+    """Trodden ground with splinters of stone."""
+    e = min(p.left, p.right, (p.up + 1) * 2, (p.down + 1) * 2)
+    if dice(p.x // 2, p.y, 5) > .22 + e * .1:
+        return None
+    if dice(p.x, p.y, 8) > .9:
+        return (171, 179, 187)
+    return pick([(83, 87, 95), (107, 111, 107), (115, 103, 87), (135, 123, 107), (159, 147, 131)], soft(p.x, p.y, 6, 2, 2) * 2.6 + dice(p.x, p.y, 2) * 2 - (1 if p.shade else 0))
 
 
 def leaf(ramp):
@@ -1149,10 +1173,204 @@ def trellis(p):
     return pick(TAN, 2.4 + p.tone * 3 - ((p.x - p.y) % 4 == 0) * 1.6 + dice(p.x, p.y) * .8)
 
 
+ROOTS = [["..p.p..", ".pPpPp.", "pPEpPEp", "abababD", "bababdD", ".babdK."], ["...a...", ".pWpwP.", "PpPwPpE", "abababD", "bababdD", ".babdK."]]
+PODS = [["..o.r..", ".oOrRy.", "rRyoOrR", "abababD", "bababdD", ".babdK."], ["..y.o..", ".yYoOr.", "oOrRyYo", "abababD", "bababdD", ".babdK."]]
+SHIELD = [".rrrRR.", "rrYYYRq", "rYkYkRq", "rrYYYRq", "rYkYkRq", "rrYYYRq", ".rRRqq."]
+
+
+def cook():
+    """A kitchen in the open: two black pots on a hearth of mud with a fire below each, roots of cassava in baskets below a roof of straw, the house
+    of the cook behind."""
+    m = Model()
+    m.face(m.ring(20, 2, .05, 44, 48), "yard")
+    block(m, 14, 14, 52, 38, 0, 23)
+    drum_house(m, (40, 28), 10, 23, 32, 5, 46, "tan", seed=4)
+    m.on_wall(False, 14, 18, 0, 7, 14, "door"), slots(m, False, 14, (31, 42), 12), slots(m, True, 14, (21,), 12)
+    horn(m, 15, 15, 0, 32), horn(m, 51, 15, 0, 32)
+    lean(m, 28, -12, 58, -1, 0, 8, .6), m.frame_box(28, -12, 58, -1, 8)
+    for x in (31, 46):
+        m.arch(False, -12, x, 0, 7.4, 6.6, "dark", .5, 1.4)
+    for x in (35.6, 50):
+        m.lathe(x, -6.4, [(4.6, 8), (8, 11.6), (8.8, 15.4), (7.8, 19), (6.6, 20.4), (8, 22)], "ebony", 28, 1.2), m.face(m.ring(x, -6.4, 21.2, 6.6, 20), "mash", 1.4)
+    awning(m, (-4, 16), None, 17, 17, 31, ((-12, 9), (4, 9), (-12, 23), (4, 23)), "gold", 2)
+    c = Canvas(m, 122, 90, (50, 72)).paint()
+    pins(c, True, 14.6, 17, 37, (19, 8), 6), pins(c, False, 14.6, 17, 50, (19,), 6)
+    fires(c, ((34.8, -12.6, 1), (49.6, -12.6, 1)))
+    for i, (x, y) in enumerate(((-7, 16), (1, 13), (-3, 6))):
+        u, v = at(c, x, y)
+        c.stamp(u - 3, v - 6, ROOTS[i % 2], P)
+    u, v = at(c, 43, -6.4, 22)                       # a ladle
+    c.stamp(u - 6, v - 9, ["b....", "bb...", ".bD..", "..bD.", "..bD.", "...bD"], P)
+    u, v = at(c, 20, -8)
+    c.stamp(u - 5, v - 4, ["..pP......", "pPEpPpP...", ".PEpPEpPp.", "....pPE..."], P)
+    return finish(c), dict(smoke=tuple(at(c, 42, -6, 24)))
+
+
+def chocolate():
+    """The brewer of chocolate: a round tower of mud under a dark roof on the house, a wide vat of brown brew above a fire, tall jars at the wall, beans
+    drying on a mat, baskets full of pods."""
+    m = Model()
+    block(m, 10, 14, 54, 38, 0, 23)
+    drum_house(m, (24, 27), 12, 23, 36, 5.6, 55, "plum", seed=6)
+    on_round(m, (24, 27), 11.6, .73, 27, 3.4, 6, "black"), on_round(m, (24, 27), 11.6, .55, 27, 3, 6, "black")
+    m.on_wall(False, 14, 17, 0, 7, 14, "door"), slots(m, False, 14, (46,), 13), slots(m, True, 10, (20, 29), 12)
+    horn(m, 11, 15, 0, 32), horn(m, 53, 15, 0, 32)
+    for i in range(4):
+        x = 29.4 + i * 6.6
+        m.lathe(x, 9, [(2, 0), (3.7, 4), (3.9, 8), (2.6, 11.4), (1.9, 12.6), (2.6, 14)], ("pot", "jar")[i % 2], 16, 1.3), m.face(m.ring(x, 9, 13.8, 1.8, 12), "beans", 1.4)
+    m.lathe(-6, 9, [(14.6, 0), (14.4, 8), (13, 11.4)], "adobe", 40)
+    m.lathe(-6, 9, [(11, 11), (14, 15), (15, 19.4), (13.6, 19.8)], "pot", 40, 1.2), m.face(m.ring(-6, 9, 18.6, 13.8, 36), "brew", 1.3)
+    m.arch(False, 9 - 9.2, -9, 0, 8, 7.4, "dark", .4, 1.4), m.arch(True, -6 - 11.3, 5, 0, 8, 7.4, "dark", .4, 1.4)
+    m.frame_box(-15, 0, 3, 18, 12)
+    for x0, y0, x1, y1, mat in ((23, -13, 49, 0, "band"), (24.6, -11.4, 47.4, -1.6, "beans")):
+        m.face([(x0, y0, .1 if mat == "band" else .3), (x1, y0, .1 if mat == "band" else .3), (x1, y1, .1 if mat == "band" else .3), (x0, y1, .1 if mat == "band" else .3)], mat)
+    c = Canvas(m, 122, 98, (52, 80)).paint()
+    pins(c, True, 10.6, 17, 37, (19, 8), 6), pins(c, False, 14.6, 13, 52, (19,), 6), ring_pins(c, (24, 27), 11.4, [.5 + .055 * i for i in range(10)], (35,))
+    fires(c, ((-5, -1, 1.4), (-18, 9, 1.4)))
+    u, v = at(c, 0, 6, 19)                           # a paddle in the brew
+    c.stamp(u - 1, v - 14, ["......b", ".....bD", ".....b.", "....bD.", "....b..", "...bD..", "...b...", "..bD...", "..b....", ".bD....", ".b.....", "bD.....", "b......"], P)
+    for i, (x, y) in enumerate(((13, 1), (55, 4))):
+        u, v = at(c, x, y)
+        c.stamp(u - 3, v - 6, PODS[i], P)
+    grass(c, (at(c, 8, -4), at(c, 58, 8)))
+    return finish(c), dict(smoke=tuple(at(c, -6, 9, 20)))
+
+
+def furnace():
+    """The gold smelter: a tall furnace of mud, black at its top where flames come out, gold runs from its mouth into a mould; bars of gold, coal, a pair
+    of bellows, the house with soft battlements behind."""
+    m = Model()
+    block(m, 22, 14, 56, 38, 0, 23)
+    m.on_wall(False, 14, 39, 0, 7, 14, "door"), slots(m, False, 14, (50,), 12), slots(m, True, 22, (28,), 13)
+    horn(m, 55, 15, 0, 32), horn(m, 23, 37, 0, 32)
+    m.lathe(6, 16, [(20, 0), (19.6, 8), (17, 20), (12.6, 31), (9.4, 40), (8.4, 46), (9.4, 49)], "burnt", 44)
+    m.face(m.ring(6, 16, 48.4, 8, 24), "glow", 1.4)
+    for z, r in ((14, 19.4), (30, 13.8)):
+        m.lathe(6, 16, [(r - 1.2, z - 1.4), (r + .4, z), (r - 1, z + 1.4)], "burnt", 44, 1.1)
+    m.arch(False, 16 - 12.6, 1, 0, 10, 13, "dark", .4, 1.4), m.arch(False, 16 - 12.9, 2.6, 0, 7, 9.6, "glow", .4, 1.7)
+    m.arch(True, 6 - 15.4, 11, 0, 8, 9, "dark", .4, 1.4)
+    m.frame_box(-6, 6, 18, 26, 34, 16)
+    m.box(2, -14, 0, 22, -7, 3, "stones", "stones", "stones"), m.frame_box(2, -14, 22, -7, 0)
+    for i in range(4):
+        m.face([(3.6 + i * 4.6, -12.8, 3.1), (6.8 + i * 4.6, -12.8, 3.1), (6.8 + i * 4.6, -8.2, 3.1), (3.6 + i * 4.6, -8.2, 3.1)], "molten", 1.4)
+    m.face([(5, -7, .2), (7.4, -7, .2), (7.4, 3, .2), (5, 3, .2)], "molten", 1.3)
+    c = Canvas(m, 120, 100, (54, 80)).paint()
+    pins(c, True, 22.6, 24, 37, (19, 8), 6), pins(c, False, 14.6, 28, 54, (19,), 6)
+    ring_pins(c, (6, 16), 14.6, [.46 + .05 * i for i in range(10)], (24,))
+    u, v = at(c, 6, 16, 50)                          # flames
+    c.stamp(u - 5, v - 7, ["....e......", "...eO...e..", "..eOo..eO..", "..OyO.eOoe.", ".eOyyOOyOe.", ".OyWyyyyyO.", "eOyyWyyyOe."], P, "fire")
+    fires(c, ((-10, 14.6, 1.4),))
+    u, v = at(c, 33, 0)                              # bars of gold
+    c.stamp(u - 9, v - 8, [".....WyyyY........", "....yYYYYZ........", "..WyyyYWyyyY......", ".yYYYYZyYYYYZ.....", "WyyyYWyyyYWyyyY...", "yYYYYZyYYYYZyYYYZ.", ".ZZZZ..ZZZZ..ZZZ.."], P)
+    u, v = at(c, 50, 4)                              # coal
+    c.stamp(u - 4, v - 8, ["...n.G..", "..GnnGn.", ".nGnhnnG", "abababbD", "bababadD", "abababdD", ".babdDK."], P)
+    u, v = at(c, 24, 4)                              # bellows
+    c.stamp(u - 8, v - 7, [".......bb.b", "....EPPb.b.", "HhEPpPPbb..", "..EEPPPb...", "....EEEbD..", "......D..D."], P)
+    return finish(c), dict(smoke=tuple(at(c, 6, 16, 52)))
+
+
+def stoneworkshop():
+    """Makes tools of stone: grey blocks and boulders before a wide gate, a bench with axes and tips of spears, a round grindstone, a cloth for shade."""
+    m = Model()
+    m.face(m.ring(24, -2, .05, 42, 48), "chips")
+    block(m, 8, 14, 52, 38, 0, 23), block(m, 9, 20, 28, 37, 23, 40)
+    slots(m, False, 20, (15,), 30), slots(m, True, 9, (26,), 30), slots(m, True, 8, (19, 29), 11)
+    m.on_wall(False, 14, 12, 0, 7, 14, "door"), m.arch(False, 14, 25, 0, 21, 16.4, "dark", .4, 1.4)
+    horn(m, 9, 15, 0, 31), horn(m, 51, 15, 0, 32)
+    m.face([(23, 14, 21.6), (48, 14, 21.6), (48, 3, 15.6), (23, 3, 15.6)], "ochre2")
+    for k in (23.6, 47.4):
+        m.tube([(k, 3.4, 0), (k, 3.4, 16)], 1.0, "timber", 6, 1.8)
+    for x0, y0, x1, y1, h in ((-14, 0, -2, 9, 8), (-12, 10, -1, 19, 7), (-12, 3, -3, 12, 14)):   # hewn blocks
+        z = 0 if h < 10 else 8
+        m.box(x0, y0, z, x1, y1, h, "granite2", "granite2", "granite2")
+    crag(m, 6, -10, 8, 10, 3, mat="granite2"), crag(m, 15, -13, 5.4, 6, 8, mat="granite2")
+    m.box(28, -10, 0, 48, -3, 8, None, None, "timber")
+    for x in (28, 46):
+        for y in (-10, -5):
+            m.box(x, y, 0, x + 2, y + 2, 7, "timber", "timber", None)
+    m.box(28, -10, 7, 48, -3, 8.4, "timber", "timber", "planks")
+    c = Canvas(m, 120, 94, (56, 76)).paint()
+    pins(c, True, 8.6, 17, 37, (19, 6), 6), pins(c, False, 14.6, 11, 50, (20,), 6), pins(c, True, 9.6, 22, 36, (37, 27), 5), pins(c, False, 20.6, 11, 27, (37, 27), 5)
+    for i, tool in enumerate((["hHH.", "HhgH", "gg.b", "...b", "...D", "...b"], [".H..", "Hhg.", ".b..", ".b..", ".D..", ".b.."], ["HhHh", "hghg", ".bD.", ".b..", ".b..", ".D.."])):
+        u, v = at(c, 31 + i * 6, -7, 8.4)
+        c.stamp(u - 2, v - 5, tool, P)
+    u, v = at(c, 58, 2)                              # the grindstone in its frame
+    c.stamp(u - 6, v - 13, ["....hHHh.....", "..hHHhhhg....", ".HHhhggghg...", ".HhhGbGgggb..", "HhhgbDbggGbb.", "HhggGbGggGb..", ".hggggggGbb..", ".bhgggGG..b..", ".b..GG.b..b..", "b..b....b..b.", "D..D....D..D."], P)
+    return finish(c), {}
+
+
+def observation():
+    """A tower of mud in three steps, each with soft battlements, a balcony of wood on beams, a spire with the ringed pole; shields and a skull at the gate."""
+    m = Model()
+    m.face(m.ring(17, 14, .05, 38, 48), "desert")
+    block(m, 0, 0, 38, 32, 0, 25), block(m, 6, 6, 32, 28, 25, 56, 1.8, 5.4)
+    block(m, 11, 10, 27, 24, 56, 74, 1.0, 4.8, 3), spire(m, 19, 17, 74, 7.4, 18)
+    for k in (8, 16, 24):                            # the balcony
+        m.tube([(k + 2, 7, 34), (k + 2, -2, 40)], .9, "timber", 6, 1.8)
+    m.box(4, -3, 40, 34, 8, 41.6, "timber", "timber", "planks", 1.2)
+    m.box(4, -3, 41.6, 34, -2.2, 46.6, "canes", "canes", None, 1.3), m.box(4, -3, 41.6, 4.8, 8, 46.6, "canes", None, None, 1.3)
+    m.on_wall(False, 6, 15, 41.6, 6, 10, "black"), slots(m, True, 6, (16,), 42), slots(m, True, 6, (11,), 31), slots(m, False, 10, (17,), 63), slots(m, True, 11, (15,), 63)
+    m.on_wall(False, 0, 14, 0, 7.4, 14.4, "door"), slots(m, False, 0, (28,), 13), slots(m, True, 0, (9, 20), 13)
+    horn(m, 1, 1, 0, 35), horn(m, 37, 1, 0, 34), horn(m, 1, 31, 0, 34), horn(m, 7, 7, 25, 64, 2.2), horn(m, 31, 7, 25, 64, 2.2)
+    c = Canvas(m, 104, 136, (48, 118)).paint()
+    pins(c, True, .6, 4, 30, (21, 9), 6), pins(c, False, .6, 4, 36, (21,), 6), pins(c, True, 6.8, 9, 27, (52, 37, 29), 5.4), pins(c, False, 6.8, 9, 31, (54, 33), 5.4)
+    pins(c, True, 11.6, 12, 23, (72, 60), 4.8), pins(c, False, 10.6, 13, 26, (72, 60), 4.8)
+    mast(c, 19, 17, 86, 18)
+    c.stamp(*at(c, 16.6, -.6, 21), SKULL, P)
+    for x, y, z in ((10, -.8, 12), (-1, 25, 13)):
+        u, v = at(c, x, y, z)
+        c.stamp(u - 3, v - 4, SHIELD, P)
+    u, v = at(c, 31, -2)                             # spears
+    c.stamp(u - 1, v - 15, ["H..H..", "h..h..", ".b.b..", ".b.b..", ".b.b..", ".D.D..", ".b.b..", ".b.b..", "..bb..", "..bD..", "..bb..", "..bb..", "..DD..", "..bb.."], P)
+    for x, y in ((-9, 8), (42, -6)):
+        u, v = at(c, x, y)
+        c.stamp(u - 4, v - 8, CACTUS, P, "bush")
+    return finish(c), {}
+
+
+def sentry():
+    """A look-out for one in the top of a baobab without leaves: a platform between its branches with a rail and a hut under straw, a ladder; a small house of mud at the foot."""
+    m = Model()
+    m.face(m.ring(16, 12, .05, 30, 40), "desert")
+    block(m, 20, 6, 48, 28, 0, 20, 1.0, 5.6, 3), slots(m, True, 20, (13,), 10)
+    m.on_wall(False, 6, 26, 0, 7, 13, "door"), slots(m, False, 6, (40,), 9)
+    horn(m, 21, 7, 0, 26, 2.2), horn(m, 47, 7, 0, 27, 2.2)
+    a = (8, 14)
+    m.lathe(*a, [(17, 0), (12, 3), (9.6, 9), (8.4, 20), (8, 30), (10, 39)], "bark2", 32)
+    for dx, dy, dz in ((-14, 4, 12), (13, -6, 9), (-5, -12, 7), (4, 15, 22), (17, 6, 20), (-13, 15, 25)):     # bare branches, each with two twigs
+        mid, end = (a[0] + dx * .7, a[1] + dy * .7, 33 + dz * .5), (a[0] + dx * 1.25, a[1] + dy * 1.25, 33 + dz)
+        m.tube([(a[0], a[1], 31), mid], 2.6, "bark2", 8, 1.2), m.tube([mid, end], 1.5, "bark2", 6, 1.4)
+        m.tube([end, (end[0] + dx * .35, end[1] + dy * .1, end[2] + 6)], .7, "bark2", 5, 1.7), m.tube([end, (end[0] + dx * .1, end[1] + dy * .4, end[2] + 4)], .7, "bark2", 5, 1.7)
+    m.cylinder(*a, 43, 45, 17, "planks", "planks", None, 40, 1.2), ring_wall(m, a, 16.6, 45, 50, "canes")
+    m.cylinder(*a, 45, 58, 9.4, "canes", None, None, 28), on_round(m, a, 9.4, .72, 45, 6, 10, "black")
+    for i in range(7):
+        w = 2 * math.pi * (i + .3) / 7
+        m.tube([(a[0] + 15.8 * math.cos(w) / 1.291, a[1] + 15.8 * math.sin(w) / 1.581, 45), (a[0] + 15.8 * math.cos(w) / 1.291, a[1] + 15.8 * math.sin(w) / 1.581, 60)], 1.0, "timber", 6, 1.8)
+    cone(m, a, 58, 19.4, 77, "tan", seed=9)
+    m.frame_box(0, 6, 16, 22, 45, 24), m.beam((0, 6, 45), (0, 6, 60), (16, 6, 60), (16, 6, 45)), m.beam((0, 6, 60), (8, 14, 76), (16, 22, 60), (0, 22, 60), (0, 6, 60)), m.beam((16, 6, 60), (8, 14, 76))
+    c = Canvas(m, 106, 122, (48, 104)).paint()
+    pins(c, False, 6.6, 23, 46, (16,), 5), pins(c, True, 20.6, 8, 25, (15, 6), 5)
+    u, v = at(c, 1, 2)                               # the ladder
+    for i in range(47):
+        c.stamp(u + i // 6, v - i, ["b...D" if i % 4 else "baaaD"], P)
+    mast(c, *a, 76, 11)
+    u, v = at(c, 36, 5)
+    c.stamp(u - 1, v - 10, SHIELD, P)
+    u, v = at(c, 32, -6)
+    c.stamp(u - 4, v - 8, CACTUS, P, "bush")
+    return finish(c), {}
+
+
 LEAF = [(0, 47, 19), (0, 63, 23), (7, 87, 23), (15, 111, 19), (39, 135, 27), (75, 159, 43), (115, 183, 63), (143, 203, 79)]
 IVORY = [(135, 123, 107), (179, 167, 151), (219, 211, 199), (243, 235, 223), (255, 255, 255)]
 pixels.MATS.update(hatch=pixels.MATS["door"], carpet=carpet, lattice2=trellis, pool=pool, flame=flame, sooty=sooty,
                    band=lambda p: (BONE[5 - (p.shade > 0)], BLOOD[3], OCHRE[4], BLOOD[2])[(p.x // 2) % 4],
+                   burnt=burnt, glow=lambda p: [(159, 75, 0), (219, 127, 43), (255, 191, 51), (255, 255, 0)][min(3, int((p.y % 4 < 2) * .6 + dice(p.x, p.y) * 1.4 + min(p.left, p.right, 3) * .6))], molten=lambda p: [(255, 191, 51), (255, 255, 0), (255, 243, 211)][int(dice(p.x, p.y) * 2.6)],
+                   mash=lambda p: pick(BONE, 3.4 + p.tone * 1.4 + (soft(p.x, p.y, 2, 1, 3) - .5) * 4), brew=lambda p: pick([(55, 7, 0), (87, 51, 39), (111, 47, 31), (135, 71, 51), (159, 99, 71)], .8 + soft(p.x, p.y, 3, 1.2, 4) * 3 - (1 if p.up < 2 else 0)),
+                   jar=lambda p: pick([(55, 7, 0), (91, 27, 19), (111, 47, 31), (135, 71, 51), (159, 99, 71), (183, 131, 99)], -.4 + p.tone * 6 + (dice(p.x, p.y) - .5) * .8),
+                   bark2=lambda p: pick([(87, 51, 39), (103, 67, 55), (123, 87, 71), (143, 111, 91), (163, 135, 115), (179, 159, 139), (199, 191, 175)],
+                                        -.6 + p.tone * 6.4 + (soft(p.x, p.y, 1.6, 9, p.seed) - .5) * 4 + (dice(p.x, p.y, 4) - .5) * .8 - (1.2 if p.shade else 0)),
+                   ochre2=cloth(OCHRE, BLOOD), chips=chips, granite2=granite,
                    ivory=lambda p: pick(IVORY, .4 + p.tone * 4.6 + (dice(p.x, p.y) - .5) * .6),
                    crownblue=leaf([(0, 47, 19), (0, 63, 23), (7, 75, 51), (15, 95, 67), (39, 119, 83), (87, 151, 107)]),
                    crowngold=leaf([(47, 63, 11), (75, 87, 15), (103, 115, 23), (135, 143, 35), (171, 171, 55), (207, 203, 91)]))
@@ -1160,7 +1378,8 @@ HOUSES = dict(acharcoal=(charcoal, 13, (2, None)), agarden=(gardening, 13, None)
               atailor=(tailor, 13, None), arope=(ropeweaver, 13, None), afortress=(fortification, 13, None), amarket=(market, 13, None),
               ainitiation=(initiation, 13, None), acocoa=(cocoafarm, 13, None), ascout=(scout, 13, None), acassava=(cassava, 13, None),
               asmoke=(smokery, 13, (1, None)), aliana=(lianacutter, 13, None), araretrees=(rareplantation, 13, None), ararecut=(rarecutter, 13, None),
-              aferry=(ferryyard, 13, None), akeeper=(keeper, 13, None))
+              aferry=(ferryyard, 13, None), akeeper=(keeper, 13, None), acook=(cook, 13, (1, None)), achocolate=(chocolate, 13, (1, None)),
+              afurnace=(furnace, 13, (2, None)), astone=(stoneworkshop, 13, None), aobserve=(observation, 13, None), asentry=(sentry, 13, None))
 
 if __name__ == "__main__":
     os.makedirs(sys.argv[1], exist_ok=True)
