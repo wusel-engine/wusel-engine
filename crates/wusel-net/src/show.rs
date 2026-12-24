@@ -26,7 +26,7 @@ mod screen;
 pub use clock::{Clock, SPEEDS, Step, bound, follow};
 pub use film::{Film, Shelf};
 pub use guest::Guest;
-pub use host::Host;
+pub use host::{Host, To};
 pub use reel::Reel;
 pub use screen::{Moved, Screen};
 

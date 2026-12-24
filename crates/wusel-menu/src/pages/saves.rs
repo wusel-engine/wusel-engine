@@ -149,6 +149,10 @@ impl Menu {
             if !r.players.is_empty() {
                 lines.push(self.tw("played-by", &[("names", &r.players.join(", "))]));
             }
+            if let Some((when, at)) = &r.parent {
+                let key = if when.is_empty() { "replay-parent-lost" } else { "replay-parent" };
+                lines.push(self.tw(key, &[("when", when), ("time", &clock(*at))]));
+            }
             for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept")] {
                 if on {
                     lines.push(self.t(key));
@@ -161,15 +165,18 @@ impl Menu {
             p = p.with("story", Body::Story { title: r.name.as_str().into(), text: text.into(), pic });
         }
         if let Some(r) = self.chosen_row(&items, l).and_then(|n| self.replay_named(&n)) {
-            let act = vec![
-                match &r.needs {
-                    Some(n) => self.release_button("watch", n, "watch"),
-                    None => Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) },
-                },
+            let mut act = vec![match &r.needs {
+                Some(n) => self.release_button("watch", n, "watch"),
+                None => Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) },
+            }];
+            if r.needs.is_none() && self.door_names().len() > 1 {
+                act.push(self.small("together", "watch-together", Some(Sign::Person)));
+            }
+            act.extend([
                 self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),
                 self.small("rename", "rename", None),
                 self.small("delete", "delete", Some(Sign::Cross)),
-            ];
+            ]);
             p = p.with("act", Body::Items(Items::new("replay-act", act)));
         }
         p
@@ -193,6 +200,7 @@ impl Menu {
                     l.text = t.clone();
                 }
             }
+            (What::Press, "together") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("show-door".into(), e.seat)),
             (What::Press, _) => {
                 let items = if saves { self.save_items() } else { self.replay_items() };
                 let mut what = name;
@@ -240,6 +248,20 @@ impl Menu {
             "delete" => self.ask_delete(ui, &r.name, Then::Do(vec![Out::DeleteReplay(r.id)])),
             _ => {}
         }
+    }
+
+    /// Who may come to watch a replay together.
+    pub(crate) fn show_doors(&self) -> Items {
+        let all = self.door_names().into_iter().filter(|d| d.0 != Door::Here).enumerate();
+        let items = all.map(|(n, d)| Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{n}")), &d.1) }).collect();
+        Items::new("choice", items)
+    }
+
+    pub(crate) fn show_door_chosen(&mut self, ui: &mut Ui, choice: usize) {
+        let items = self.replay_items();
+        let Some(id) = self.chosen_row(&items, &self.at.replays).and_then(|n| self.replay_named(&n)).map(|r| r.id.clone()) else { return };
+        let Some((door, _)) = self.door_names().into_iter().filter(|d| d.0 != Door::Here).nth(choice) else { return };
+        self.out_alone(ui, Out::ShowReplay { id, door });
     }
 
     /// Ask for another name.

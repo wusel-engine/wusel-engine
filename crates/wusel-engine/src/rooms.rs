@@ -308,13 +308,14 @@ impl Room {
 }
 
 /// Open a room for a replay.
-fn show_room(path: &Path, vis: HostVis) -> Result<Room> {
+fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
     let recording = replay::store().open(path)?;
     let version = recording.header.version.as_str();
     anyhow::ensure!(recording.header.is_ours(), "{}", tr!("replay-other-release", version = version));
     let (setup, tick_ms, games) = recording.set_up(&crate::platform::get().player_name())?;
     let mut lobby = online::provider().host_show(setup, vis)?;
     lobby.show(recording.film, recording.shelf, tick_ms, games);
+    people.into_iter().for_each(|p| lobby.wish(p));
     Ok(Room::Host { lobby: Box::new(lobby), map: None, code: None })
 }
 
@@ -414,10 +415,10 @@ impl Rooms {
         })
     }
 
-    /// Watch a replay, and others can come and watch, too.
-    pub fn host_show(&mut self, replay: &Path, vis: HostVis) -> Result<()> {
+    /// Watch a replay with these people at this screen, and others can come and watch, too.
+    pub fn host_show(&mut self, replay: &Path, vis: HostVis, people: Vec<Wish>) -> Result<()> {
         let replay = replay.to_path_buf();
-        self.connect(move || Ok(Connected::Room(show_room(&replay, vis)?)))
+        self.connect(move || Ok(Connected::Room(show_room(&replay, vis, people)?)))
     }
 
     pub fn join(&mut self, target: Target) -> Result<()> {

@@ -119,6 +119,15 @@ fn files() -> Vec<PathBuf> {
     v
 }
 
+/// What a recording is called by those that were played on from it: made of the whole file, so it
+/// is only looked for when there is one, and kept.
+fn id_of(path: &Path) -> Option<String> {
+    // (by its length, too: one may still be written)
+    static KNOWN: Mutex<BTreeMap<(PathBuf, u64), Option<String>>> = Mutex::new(BTreeMap::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    known.entry((path.to_path_buf(), path.metadata().ok()?.len())).or_insert_with(|| ReplayReader::open(path).ok()?.id().ok()).clone()
+}
+
 /// The kit's files and spectator streams.
 pub struct KitStore;
 
@@ -176,8 +185,11 @@ impl Store for KitStore {
     }
 
     fn list(&self) -> Vec<Entry> {
-        files()
-            .into_iter()
+        let files = files();
+        let began = |id: &str| files.iter().find(|p| id_of(p).as_deref() == Some(id)).and_then(|p| parse_name(p)).map_or(0, |n| n.started);
+        files
+            .iter()
+            .cloned()
             .filter_map(|path| {
                 let Name { started, multiplayer, map, .. } = parse_name(&path)?;
                 let r = ReplayReader::open(&path).ok()?;
@@ -186,7 +198,8 @@ impl Store for KitStore {
                 let seconds = r.duration_ticks() * MS_PER_TICK as u64 / 1000;
                 let rules = crate::release::rules_of(&h.game_version, &h.build);
                 let needs = (!wusel_engine::replay::is_ours(&h.game_version, &rules)).then(|| h.game_version.clone());
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs })
+                let parent = h.parent.as_ref().map(|p| (began(&p.replay), p.tick * MS_PER_TICK as u64 / 1000));
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs, parent })
             })
             .collect()
     }

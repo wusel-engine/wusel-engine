@@ -575,6 +575,9 @@ page-room-friends = of a friend
 page-room-running = running
 page-room-full = This match is full.
 page-room-players = { $n } of { $most } players
+page-room-replay = replay
+page-room-replay-text = Everybody there watches a replay together. You can come at any time.
+page-room-watchers = { $n } of { $most } people are watching
 page-room-modded = with changed files
 page-rooms-none = No open matches
 page-rooms-none-text = Matches in your network appear here by themselves. Or open one yourself.
@@ -658,6 +661,10 @@ page-replay-keep = Keep
 page-replay-keep-help = It is not deleted to make room.
 page-replay-let-go = Do not keep
 page-watch-replay = Watch
+page-watch-together = Watch together
+page-watch-together-help = Others watch it with you, each at their own screen. Choose who may come.
+page-replay-parent = played on from { $time } in the match of { $when }
+page-replay-parent-lost = played on from { $time } in another match
 
 # Options
 

@@ -248,7 +248,8 @@ fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
     let v = replay::Viewer::open(path)?;
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None, trial: false })
+    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
+    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {

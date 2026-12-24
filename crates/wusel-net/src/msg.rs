@@ -453,7 +453,7 @@ mod forms {
     use wusel_match::ai::{Cheat, Computer};
     use wusel_match::setup::{Device, Map, Show, Tribe, WlGame};
     use wusel_match::signals::Signal;
-    use crate::show::{Ask, Did, Eye, Now, Other, Point, Who};
+    use crate::show::{Ask, Did, Eye, Now, Other as Watcher, Point, Who};
 
     fn one_of_each() -> Vec<(&'static str, Msg)> {
         let text = |s: &str| s.to_string();
@@ -510,7 +510,7 @@ mod forms {
             ("show-ask-go", Word::Ask { local: 0, ask: Ask::Go(5000) }),
             ("show-at", Word::At(Some(77))),
             ("show-eye", Word::Eye { local: 1, eye }),
-            ("show-others", Word::Others(vec![Other { who, eye: Some(eye), behind: None }])),
+            ("show-others", Word::Others(vec![Watcher { who, eye: Some(eye), behind: None }])),
             ("show-point", Word::Point(Point { who, signal: Signal::Look, at: [5, 6] })),
         ];
         all.extend(words.map(|(name, w)| (name, Msg::Show(w))));

@@ -575,6 +575,9 @@ page-room-friends = d’un ami
 page-room-running = en cours
 page-room-full = Cette partie est complète.
 page-room-players = { $n } joueurs sur { $most }
+page-room-replay = rediffusion
+page-room-replay-text = On y regarde ensemble une rediffusion. Tu peux venir à tout moment.
+page-room-watchers = { $n } personnes sur { $most } regardent
 page-room-modded = avec des fichiers modifiés
 page-rooms-none = Aucune partie ouverte
 page-rooms-none-text = Les parties de ton réseau apparaissent ici toutes seules. Ou bien crées-en une.
@@ -658,6 +661,10 @@ page-replay-keep = Garder
 page-replay-keep-help = Pas supprimée pour faire de la place.
 page-replay-let-go = Ne pas garder
 page-watch-replay = Regarder
+page-watch-together = Regarder ensemble
+page-watch-together-help = D’autres la regardent avec toi, chacun sur son écran. Choisis qui peut venir.
+page-replay-parent = reprise à { $time } de la partie du { $when }
+page-replay-parent-lost = reprise à { $time } d’une autre partie
 
 # Options
 

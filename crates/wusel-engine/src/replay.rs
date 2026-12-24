@@ -219,6 +219,9 @@ pub struct Entry {
     pub games: Vec<GameId>,
     /// The release that made it, if this one cannot play it.
     pub needs: Option<String>,
+    /// When the match began that this one was played on from (0: nobody knows), and the seconds
+    /// into it.
+    pub parent: Option<(i64, u64)>,
 }
 
 /// Writes a recording.
@@ -504,7 +507,11 @@ impl Store for FileStore {
                 let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
                 let seconds = r.end.saturating_sub(r.start) * MS_PER_TICK as u64 / 1000;
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs })
+                let parent = r.header.parent.as_ref().map(|p| {
+                    let began = parse_name(Path::new(&format!("{}.{EXTENSION}", p.id))).map_or(0, |n| n.0);
+                    (began, p.tick * MS_PER_TICK as u64 / 1000)
+                });
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs, parent })
             })
             .collect()
     }
