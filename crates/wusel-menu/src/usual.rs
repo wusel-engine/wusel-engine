@@ -16,6 +16,7 @@ use wusel_ui::{
     geom::Rect,
     node::*,
     page::*,
+    party,
     screen::Room,
     skin::{self, Backdrop, Go, Skin},
     theme::{Plate, Role, Theme},
@@ -358,6 +359,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
 /// The start page: a column of buttons over whatever is behind.
 fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let low = room.h < 820.0;
+    let width = 860.0f32.min(room.w - 40.0);
+    // (and the room a bar for scrolling may take)
+    let side = 24.0 + if theme.panels { 2.0 * theme.look(Plate::Panel).pad_x } else { 0.0 };
     let mut kids = vec![heading(page, Vec::new())];
     let mut foot: Vec<Node> = Vec::new();
     for p in &page.parts {
@@ -367,12 +371,12 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
             }
             Body::Items(l) => kids.push(grid(210.0, 3, l.items.iter().map(|i| button(i, true)).collect()).gap(10.0)),
             Body::Explain(n) => foot.push(explain(*n)),
+            Body::Party(p) => kids.push(party::arrange(p, width - side, if low { 84.0 } else { 148.0 }, &Default::default())),
             b => kids.push(skin::part(b, room)),
         }
     }
     let rim = if theme.panels { 2.0 * theme.look(Plate::Panel).pad_y } else { 0.0 };
     let list = scroll(page.id.at(1), column(kids).gap(12.0)).height(Len::Fit).most(0.0, room.h - 32.0 - rim);
-    let width = 860.0f32.min(room.w - 40.0);
     let list = column(vec![list]).width(Len::Units(width));
     let list = if theme.panels { list.plate(Plate::Panel) } else { list };
     foot.extend(skin::hints(page));

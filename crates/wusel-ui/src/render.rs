@@ -5,7 +5,7 @@
 //! have a texture of their own, with smaller versions of themselves.
 
 use crate::{
-    draw::{Cmd, Color, Flat, List, Pic, WHITE},
+    draw::{Cmd, Color, Flat, List, Made, Pic, WHITE},
     files::{Change, Large as Levels},
     geom::Rect,
     pixels::{self, encode},
@@ -45,6 +45,10 @@ struct GlyphKey {
     index: u16,
     size: u16,
     outline: u8,
+    /// Not a rim but a soft ground.
+    soft: bool,
+    /// Empty pixels around it.
+    pad: u8,
 }
 
 /// Where something is in the atlas, in pixels.
@@ -412,7 +416,7 @@ impl Renderer {
                 Cmd::Text { glyphs, color, outline } => {
                     let still = s.scale == 1.0;
                     for g in &list.glyphs[glyphs.start as usize..glyphs.end as usize] {
-                        let key = GlyphKey { face: g.face, index: g.index, size: g.size, outline: outline.clamp(0.0, 30.0) as u8 };
+                        let key = GlyphKey { face: g.face, index: g.index, size: g.size, outline: outline.clamp(0.0, 30.0) as u8, soft: false, pad: 0 };
                         let Some(spot) = self.glyph(device, queue, key, fonts, &mut fits) else { continue };
                         let (x, y) = (g.x + spot.dx, g.y + spot.dy);
                         let mut at = s.rect(Rect::new(x, y, spot.w as f32, spot.h as f32));
@@ -422,6 +426,10 @@ impl Renderer {
                         let q = Quad { uv: part(&spot, FULL), fill: *color, kind: 2, ..quad(at, clip, s) };
                         self.quad(With::Page(spot.page), clip, q, s.alpha);
                     }
+                }
+                Cmd::Letters { glyphs, top, high, made } => {
+                    let glyphs = &list.glyphs[glyphs.start as usize..glyphs.end as usize];
+                    self.letters(device, queue, fonts, glyphs, (*top, *high), made, clip, s, &mut fits);
                 }
                 Cmd::Picture { pic, at, part, radius, tint } => {
                     self.piece(device, queue, *pic, s, clip, (*at, *part), *radius, *tint, &mut fits);
@@ -444,22 +452,24 @@ impl Renderer {
                         q.kind |= if *light { LIGHT } else { 0 };
                     }
                 }
-                Cmd::Nine { pic, at, edge, scale, tint } => {
-                    let Some((w, h)) = self.size(*pic) else { return };
+                Cmd::Nine { pic, at, edge, scale, tint, tile } => {
+                    let Some((w, h)) = tile.size.or_else(|| self.size(*pic)) else { return };
                     // never wider than half of what it frames
                     let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
-                    let xs = [at.x, (at.x + edge.left * k).round(), (at.right() - edge.right * k).round(), at.right()];
-                    let ys = [at.y, (at.y + edge.top * k).round(), (at.bottom() - edge.bottom * k).round(), at.bottom()];
-                    let us = [0.0, edge.left / w, 1.0 - edge.right / w, 1.0];
-                    let vs = [0.0, edge.top / h, 1.0 - edge.bottom / h, 1.0];
-                    for j in 0..3 {
-                        for i in 0..3 {
-                            let r = Rect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
-                            let u = Rect::new(us[i], vs[j], us[i + 1] - us[i], vs[j + 1] - vs[j]);
+                    let across = spans((at.x, at.right()), (edge.left, edge.right), w, k, tile.x.then_some(tile.from.0));
+                    let down = spans((at.y, at.bottom()), (edge.top, edge.bottom), h, k, tile.y.then_some(tile.from.1));
+                    let from = self.quads.len();
+                    for y in &down {
+                        for x in &across {
+                            let r = Rect::new(x.at.0, y.at.0, x.at.1 - x.at.0, y.at.1 - y.at.0);
+                            let u = Rect::new(x.of.0, y.of.0, x.of.1 - x.of.0, y.of.1 - y.of.0);
                             if !r.is_empty() {
                                 self.piece(device, queue, *pic, s, clip, (r, u), 0.0, *tint, &mut fits);
                             }
                         }
+                    }
+                    if tile.light {
+                        self.quads[from..].iter_mut().for_each(|q| q.kind |= LIGHT);
                     }
                 }
                 Cmd::Push(_) | Cmd::Pop => {}
@@ -533,6 +543,74 @@ impl Renderer {
         }
     }
 
+    /// Letters with a ground, edges and a colour that changes from top to
+    /// bottom, one after the other for all of the line.
+    #[allow(clippy::too_many_arguments)]
+    fn letters(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        fonts: &Fonts,
+        glyphs: &[crate::text::Glyph],
+        (top, high): (f32, f32),
+        x: &Made,
+        clip: Rect,
+        s: &Flat,
+        fits: &mut bool,
+    ) {
+        let still = s.scale == 1.0;
+        let place = |g: &crate::text::Glyph, spot: &Spot| {
+            let mut at = s.rect(Rect::new(g.x + spot.dx, g.y + spot.dy, spot.w as f32, spot.h as f32));
+            if still {
+                (at.x, at.y) = (at.x.round(), at.y.round());
+            }
+            at
+        };
+        let key = |g: &crate::text::Glyph| GlyphKey { face: g.face, index: g.index, size: g.size, outline: 0, soft: false, pad: 0 };
+        if x.halo >= 1.0 && x.halo_color[3] > 0 {
+            for g in glyphs {
+                let key = GlyphKey { outline: x.halo.clamp(1.0, 40.0) as u8, soft: true, ..key(g) };
+                let Some(spot) = self.glyph(device, queue, key, fonts, fits) else { continue };
+                let q = Quad { uv: part(&spot, FULL), fill: x.halo_color, kind: 2, ..quad(place(g, &spot), clip, s) };
+                self.quad(With::Page(spot.page), clip, q, s.alpha);
+            }
+        }
+        // the edges look at what is beside them: that has to be empty where a letter ends
+        let wide = x.bevel.max(x.lip).max(0.0).min(20.0);
+        let near = wide.ceil() + 1.0;
+        let pad = if wide > 0.0 { (near * 2.0) as u8 } else { 0 };
+        // (step to the upper left, outside or inside, colour)
+        let edges = [(x.lip, 1.0, x.lip_color, true), (x.bevel, 0.0, x.upper, false), (-x.bevel, 0.0, x.lower, false)];
+        for pass in 0..4 {
+            let edge = match pass {
+                0 => Some(edges[0]),
+                1 => None,
+                n => Some(edges[n - 1]),
+            };
+            if edge.is_some_and(|e| e.0 == 0.0 || e.2[3] == 0) {
+                continue;
+            }
+            for g in glyphs {
+                let Some(spot) = self.glyph(device, queue, GlyphKey { pad, ..key(g) }, fonts, fits) else { continue };
+                let (w, h) = (spot.w as f32, spot.h as f32);
+                let inside = if pad > 0 { near } else { 0.0 };
+                let of = Rect::new(inside / w, inside / h, 1.0 - 2.0 * inside / w, 1.0 - 2.0 * inside / h);
+                let at = place(g, &spot);
+                let at = Rect::new(at.x + of.x * at.w, at.y + of.y * at.h, at.w * of.w, at.h * of.h);
+                let q = Quad { uv: part(&spot, of), ..quad(at, clip, s) };
+                let q = match edge {
+                    Some((d, out, fill, _)) => Quad { form: [d, out, 0.0, s.clip_radius], fill, kind: 5, ..q },
+                    None => {
+                        let line = s.rect(Rect::new(0.0, top, 1.0, high.max(1.0)));
+                        let more = [0.0, (at.y - line.y) / line.h, 0.0, at.h / line.h];
+                        Quad { form: [0.0, x.middle, 0.0, s.clip_radius], fill: x.ink[0], fill2: x.ink[1], rim: x.ink[2], more, kind: 2, ..q }
+                    }
+                };
+                self.quad(With::Page(spot.page), clip, q, s.alpha);
+            }
+        }
+    }
+
     fn glyph(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, k: GlyphKey, fonts: &Fonts, fits: &mut bool) -> Option<Spot> {
         if let Some(s) = self.glyphs.get(&k) {
             return *s;
@@ -544,10 +622,15 @@ impl Renderer {
             return None;
         }
         let o = k.outline as usize;
-        if o > 0 {
+        if k.soft {
+            cover = halo(&cover, w, h, o);
+        } else if o > 0 {
             cover = thicker(&cover, w, h, o);
-            (w, h) = (w + 2 * o, h + 2 * o);
+        } else if k.pad > 0 {
+            cover = padded(&cover, w, h, k.pad as usize);
         }
+        let o = o.max(k.pad as usize);
+        (w, h) = (w + 2 * o, h + 2 * o);
         // white, multiplied: every channel is what is covered
         let rgba: Vec<u8> = cover.iter().flat_map(|c| [encode(*c as f32 / 255.0), encode(*c as f32 / 255.0), encode(*c as f32 / 255.0), *c]).collect();
         let Some(mut s) = self.place(device, queue, w as u32, h as u32, &rgba) else {
@@ -662,4 +745,104 @@ fn thicker(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+/// A piece of a frame in one direction: from where to where, and which part of
+/// the picture, 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    at: (f32, f32),
+    of: (f32, f32),
+}
+
+/// A frame in one direction: its edges as large as they are, `k` pixels of the
+/// screen for one of the `size` of the picture, and what is between them stretched, or in its own
+/// size from a place on (0 to 1), as often as there is room.
+fn spans((from, to): (f32, f32), (first, last): (f32, f32), size: f32, k: f32, own: Option<f32>) -> Vec<Span> {
+    let (a, b) = ((from + first * k).round(), (to - last * k).round());
+    let (u, v) = (first / size, 1.0 - last / size);
+    let mut out = vec![Span { at: (from, a), of: (0.0, u) }];
+    let long = (size - first - last) * k;
+    match own {
+        Some(begin) if long >= 1.0 => {
+            let room = b - a;
+            // cut off without a joint if it is long enough
+            let mut at = if room <= long { begin * (long - room) } else { begin * long };
+            let mut x = a;
+            while x < b && out.len() < 200 {
+                let next = (x + long - at).round().max(x + 1.0).min(b);
+                let of = |x: f32| u + (v - u) * (x / long).clamp(0.0, 1.0);
+                out.push(Span { at: (x, next), of: (of(at), of(at + next - x)) });
+                (x, at) = (next, 0.0);
+            }
+        }
+        _ => out.push(Span { at: (a, b), of: (u, v) }),
+    }
+    out.push(Span { at: (b, to), of: (v, 1.0) });
+    out
+}
+
+/// The same letter with `p` empty pixels around it.
+fn padded(cover: &[u8], w: usize, h: usize, p: usize) -> Vec<u8> {
+    let nw = w + 2 * p;
+    let mut out = vec![0u8; nw * (h + 2 * p)];
+    for y in 0..h {
+        let to = (y + p) * nw + p;
+        out[to..to + w].copy_from_slice(&cover[y * w..(y + 1) * w]);
+    }
+    out
+}
+
+/// A soft ground that ends `o` pixels around the letter.
+fn halo(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
+    let thick = (o / 3).max(1);
+    let (tw, th) = (w + 2 * thick, h + 2 * thick);
+    let mut all = padded(&thicker(cover, w, h, thick), tw, th, o - thick.min(o));
+    let (nw, nh) = (w + 2 * o, h + 2 * o);
+    let r = ((o - thick.min(o)) / 2).max(1);
+    // twice the mean of the neighbours, across and down
+    for _ in 0..2 {
+        for (n, step, m, jump) in [(nw, 1, nh, nw), (nh, nw, nw, 1)] {
+            for line in 0..m {
+                let old: Vec<u32> = (0..n).map(|x| u32::from(all[line * jump + x * step])).collect();
+                let mut sum: u32 = old[..r.min(n)].iter().sum();
+                for x in 0..n {
+                    sum += if x + r < n { old[x + r] } else { 0 };
+                    sum -= if x > r { old[x - r - 1] } else { 0 };
+                    all[line * jump + x * step] = (sum / (2 * r as u32 + 1)).min(255) as u8;
+                }
+            }
+        }
+    }
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn planks_are_cut_or_repeated() {
+        // 20 at both ends, 100 between them, each pixel twice as large
+        let of = |to: f32, begin: f32| spans((0.0, to), (20.0, 20.0), 140.0, 2.0, Some(begin));
+        let near = |a: f32, b: f32| (a - b).abs() < 0.001;
+        let short = of(180.0, 0.5);
+        assert_eq!(short.iter().map(|s| s.at).collect::<Vec<_>>(), [(0.0, 40.0), (40.0, 140.0), (140.0, 180.0)]);
+        // half of the 200 between, from a quarter on
+        assert!(near(short[1].of.0, 20.0 / 140.0 + 0.25 * 100.0 / 140.0) && near(short[1].of.1 - short[1].of.0, 50.0 / 140.0));
+        let long = of(80.0 + 450.0, 0.5);
+        assert_eq!(long.iter().map(|s| s.at).collect::<Vec<_>>(), [(0.0, 40.0), (40.0, 140.0), (140.0, 340.0), (340.0, 490.0), (490.0, 530.0)]);
+        assert!(near(long[1].of.1, 120.0 / 140.0) && near(long[2].of.0, 20.0 / 140.0));
+        let plain = spans((0.0, 100.0), (20.0, 20.0), 140.0, 1.0, None);
+        assert_eq!(plain[1], Span { at: (20.0, 80.0), of: (20.0 / 140.0, 1.0 - 20.0 / 140.0) });
+    }
+
+    #[test]
+    fn a_ground_is_soft_and_ends() {
+        let g = halo(&[255; 100], 10, 10, 9);
+        assert_eq!(g.len(), 28 * 28);
+        assert!(g[14 * 28 + 14] > 240 && g[14 * 28] < 30 && g[0] == 0, "{} {}", g[14 * 28 + 14], g[14 * 28]);
+        let line: Vec<u8> = (0..14).map(|x| g[14 * 28 + x]).collect();
+        assert!(line.windows(2).all(|w| w[0] <= w[1]), "{line:?}");
+    }
 }

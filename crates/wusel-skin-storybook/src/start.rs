@@ -133,7 +133,6 @@ impl Maker<'_> {
             }
             if let Some(p) = party {
                 let w = if going.is_empty() { inside } else { (inside - 44.0) / 2.0 } - beside.len() as f32 * 150.0;
-                let w = w.min(960.0);
                 beside.push(crate::party::area(p, w, middle_h).width(Len::Units(w)));
             }
             if !beside.is_empty() {

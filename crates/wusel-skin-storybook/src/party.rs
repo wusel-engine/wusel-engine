@@ -95,7 +95,7 @@ pub fn area(p: &Party, w: f32, h: f32) -> Node {
     let house = |_: &party::House, h: f32| sails(h);
     // on the sea, beside the paper
     let sea = |n: Node| stack(vec![full("book.deep"), column(vec![n.wide()]).pad(12.0, 2.0).align(Align::Stretch, Align::Center).fill()]);
-    let kit = Kit { figure: &person, free: &free, house: &house, afar: &sea, afar_ink: Some(solid(CREAM)), rim: 9.0, under: 2.0 };
+    let kit = Kit { figure: &person, free: &free, house: &house, afar: &sea, afar_ink: Some(solid(CREAM)), rim: 9.0, under: 2.0, line: 34.0, shore: 12.0 };
     party::arrange(p, w, h, &kit)
 }
 

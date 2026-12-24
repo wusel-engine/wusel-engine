@@ -2,7 +2,7 @@
 
 use crate::{
     art::Art,
-    draw::{Cmd, Color, List, Pic, Shape, State, WHITE, faded, mixed},
+    draw::{Cmd, Color, List, Made, Pic, Shape, State, Tile, WHITE, faded, mixed},
     geom::{Rect, Sides},
     node::*,
     parts,
@@ -52,6 +52,29 @@ struct Ink {
     note: Color,
     /// Text that is too long moves here, since then.
     since: Option<f64>,
+    /// How the box wants its names made.
+    made: Option<usize>,
+    /// Of the button around it.
+    state: Stage,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Stage {
+    focus: f32,
+    chosen: bool,
+    off: bool,
+}
+
+/// What a box is besides its look.
+#[derive(Clone, Copy, Default)]
+struct Own {
+    /// Chooses among pictures of the same kind.
+    seed: u64,
+    paint: Option<Color>,
+}
+
+fn times(a: Color, b: Color) -> Color {
+    std::array::from_fn(|i| (a[i] as u16 * b[i] as u16 / 255) as u8)
 }
 
 pub struct Painter<'a> {
@@ -94,6 +117,10 @@ pub struct Painter<'a> {
     pub clip: Rect,
     /// What is painted now can be moved sideways.
     sideways: bool,
+    /// How the next names are made.
+    made: Option<usize>,
+    /// How far the evening has come.
+    pub dusk: f32,
     /// Every text painted: what, where, how large, whether all of it is seen.
     pub texts: Vec<Painted>,
 }
@@ -147,13 +174,15 @@ impl<'a> Painter<'a> {
             unexplained: false,
             clip: m.screen,
             sideways: false,
+            made: None,
+            dusk: 0.0,
             texts: Vec::new(),
         }
     }
 
     pub fn run(&mut self, t: &mut Tree) {
         let l = self.th.look(Plate::Page);
-        let ink = Ink { ink: l.ink, note: l.note, since: Some(self.now.min(0.0)) };
+        let ink = Ink { ink: l.ink, note: l.note, since: Some(self.now.min(0.0)), made: None, state: Stage::default() };
         if !t.items.is_empty() {
             self.item(t, 0, 0.0, 0.0, ink, None);
         }
@@ -172,9 +201,18 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// The colours of a plate in its state.
-    fn look(&self, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
-        let mut l = self.th.look(p).clone();
+    /// The colours of a box in its state.
+    fn look(&self, l: &Look, focus: f32, chosen: bool, down: bool) -> Look {
+        let mut l = l.clone();
+        if self.dusk > 0.0 {
+            l.ink = Self::tint(l.ink, l.ink_evening, self.dusk);
+            l.note = Self::tint(l.note, l.note_evening, self.dusk);
+        }
+        for (on, own) in [(chosen, &l.letters_chosen), (focus > 0.5, &l.letters_focus), (down, &l.letters_down)] {
+            if on && !own.is_empty() {
+                l.letters = own.clone();
+            }
+        }
         let mut apply = |x: &Tint, t: f32| {
             l.fill = Self::tint(l.fill, x.fill, t);
             l.fill2 = Self::tint(l.fill2, x.fill, t);
@@ -194,28 +232,86 @@ impl<'a> Painter<'a> {
         l
     }
 
-    /// A picture frame, if the skin has one that is there.
-    fn frame(&mut self, at: Rect, l: &Look, p: Plate, focus: f32, chosen: bool, down: bool) -> bool {
-        let states = [(down, &l.picture_down, &self.th.down), (focus > 0.5, &l.picture_focus, &self.th.focus), (chosen, &l.picture_chosen, &self.th.chosen)];
-        let (mut name, mut tint) = (&l.picture, WHITE);
-        if let Some((_, own, state)) = states.into_iter().find(|s| s.0) {
-            if own.is_empty() {
-                tint = state.fill.unwrap_or(WHITE);
-            } else {
-                name = own;
+    /// A picture of a frame, if it is there: how far it can be seen, and the
+    /// size of its file.
+    fn frame_picture(&mut self, name: &str, variants: f32, seed: u64) -> Option<(Pic, f32, Option<(f32, f32)>)> {
+        let own = (variants >= 1.0).then(|| id(&format!("{name}.{}", 1 + seed % variants as u64)));
+        for pic in own.into_iter().chain([id(name)]) {
+            if self.art.known.contains_key(&pic) {
+                return Some((pic, 1.0, None));
+            }
+            if self.art.files.has(pic) {
+                let seen = self.art.look(pic, self.now, 2.0 * self.th.quick)?;
+                self.again |= seen.moves();
+                // (its tiny version has no edges to speak of)
+                return seen.of.last().filter(|p| p.0 == pic).map(|p| (pic, p.1, Some(seen.size)));
             }
         }
-        if name.is_empty() {
+        self.art.want(id(name));
+        None
+    }
+
+    /// Picture frames, if the skin has some that are there.
+    fn frame(&mut self, at: Rect, l: &Look, p: Plate, own: Own, focus: f32, chosen: bool, down: bool) -> bool {
+        if l.picture.is_empty() && l.picture_focus.is_empty() && l.picture_chosen.is_empty() && l.picture_down.is_empty() {
             return false;
         }
-        let pic = id(name);
-        if !self.art.known.contains_key(&pic) {
-            self.art.want(pic);
-            return false;
+        let th = self.th;
+        // a state has its own picture or its colour
+        let of = |name: &String, t: &Tint| if name.is_empty() { (l.picture.clone(), t.fill.unwrap_or(WHITE)) } else { (name.clone(), WHITE) };
+        let rest = if chosen { of(&l.picture_chosen, &th.chosen) } else { (l.picture.clone(), WHITE) };
+        let mut all = vec![(rest, 1.0)];
+        if down {
+            all = vec![(of(&l.picture_down, &th.down), 1.0)];
+        } else if focus > 0.0 && !l.picture_focus.is_empty() {
+            // from one into the other
+            all.push(((l.picture_focus.clone(), WHITE), focus));
+            if focus >= 1.0 {
+                all.remove(0);
+            }
+        } else if focus > 0.5 {
+            all = vec![(of(&l.picture_focus, &th.focus), 1.0)];
         }
+        let dusk = l.evening.map_or(WHITE, |e| mixed(WHITE, e, self.dusk));
         let bleed = if p == Plate::Page { 0.0 } else { l.shadow * self.m.k };
         // the shadow is part of the picture and lies outside
-        self.out.cmds.push(Cmd::Nine { pic, at: at.grow(bleed), edge: Sides::all(l.edge), scale: l.edge_scale * self.m.k, tint });
+        let (at, edge, scale) = (at.grow(bleed), l.edges.unwrap_or(Sides::all(l.edge)), l.edge_scale * self.m.k);
+        let begins = Id(own.seed).at(1).0;
+        let part = |n: u64| (n & 0xffff) as f32 / 65535.0;
+        let tile = Tile {
+            x: matches!(&*l.repeat, "x" | "both"),
+            y: matches!(&*l.repeat, "y" | "both"),
+            from: (part(begins), part(begins >> 16)),
+            ..Tile::default()
+        };
+        let mut done = false;
+        for ((name, tint), t) in all {
+            if name.is_empty() {
+                continue;
+            }
+            let Some((pic, seen, size)) = self.frame_picture(&name, l.variants, own.seed) else { continue };
+            let tint = faded(times(tint, dusk), t * seen);
+            self.out.cmds.push(Cmd::Nine { pic, at, edge, scale, tint, tile: Tile { size, ..tile } });
+            done = true;
+        }
+        if !done {
+            return false;
+        }
+        for x in l.over.iter().filter(|x| !x.picture.is_empty()) {
+            let t = match &*x.when {
+                "focus" => focus,
+                "rest" => 1.0 - focus,
+                "chosen" => f32::from(chosen),
+                _ => 1.0,
+            };
+            if t <= 0.0 {
+                continue;
+            }
+            let Some((pic, seen, size)) = self.frame_picture(&x.picture, l.variants, own.seed) else { continue };
+            let tint = own.paint.filter(|_| x.paint).unwrap_or(x.tint);
+            let tint = if x.light { tint } else { times(tint, dusk) };
+            self.out.cmds.push(Cmd::Nine { pic, at, edge, scale, tint: faded(tint, t * seen), tile: Tile { size, light: x.light, ..tile } });
+        }
         true
     }
 
@@ -235,12 +331,16 @@ impl<'a> Painter<'a> {
     }
 
     pub fn plate(&mut self, at: Rect, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
-        let l = self.look(p, focus, chosen, down);
+        self.boxed(at, (p, self.th.look(p)), Own::default(), focus, chosen, down)
+    }
+
+    fn boxed(&mut self, at: Rect, (p, l): (Plate, &Look), own: Own, focus: f32, chosen: bool, down: bool) -> Look {
+        let l = self.look(l, focus, chosen, down);
         let m = self.m;
         if l.billow > 0.0 {
             self.mist(at, &l);
         }
-        if self.frame(at, &l, p, focus, chosen, down) || l.billow > 0.0 {
+        if self.frame(at, &l, p, own, focus, chosen, down) || l.billow > 0.0 {
             return l;
         }
         let depth = m.px(l.depth);
@@ -280,6 +380,13 @@ impl<'a> Painter<'a> {
         let edge = (line / 4.0).round().max(1.0);
         self.late.clip(self.clip.grow(line * 1.5 + m.px(self.th.ring_gap)));
         let mut out = m.px(self.th.ring_gap);
+        if self.ring_picture(at, who) {
+            self.late.pop();
+            if self.several {
+                self.tokens(at, who);
+            }
+            return;
+        }
         let ringed = if self.several && !self.th.token.rings { 0 } else { 3 };
         for h in who.iter().take(ringed) {
             let color = if self.several { self.th.seats[h.seat % 12] } else { self.th.ring_color };
@@ -305,6 +412,27 @@ impl<'a> Painter<'a> {
     }
 
     /// Width and height of a token: its number can be read.
+    /// The skin's frame around the focus. Whether there is one.
+    fn ring_picture(&mut self, at: Rect, who: &[Here]) -> bool {
+        let th = self.th;
+        if th.ring_picture.is_empty() {
+            return false;
+        }
+        let Some((pic, seen, size)) = self.frame_picture(&th.ring_picture, 0.0, 0) else { return false };
+        let seat = format!("{}.seat", th.ring_picture);
+        let seat = if self.several { self.frame_picture(&seat, 0.0, 0) } else { None };
+        let t = who.iter().map(|h| h.t).fold(0.0, f32::max) * seen;
+        let own = who.first().filter(|_| self.several).map(|h| th.seats[h.seat % 12]);
+        let (at, scale) = (at.grow(self.m.px(th.ring_gap)), th.ring_scale * self.m.k);
+        let edge = th.ring_edges.unwrap_or(Sides::all(0.0));
+        let tint = own.filter(|_| seat.is_none()).unwrap_or(WHITE);
+        self.late.cmds.push(Cmd::Nine { pic, at, edge, scale, tint: faded(tint, t), tile: Tile { size, ..Tile::default() } });
+        if let (Some((pic, seen, size)), Some(c)) = (seat, own) {
+            self.late.cmds.push(Cmd::Nine { pic, at, edge, scale, tint: faded(c, t * seen), tile: Tile { size, ..Tile::default() } });
+        }
+        true
+    }
+
     fn token_size(&self) -> (f32, f32) {
         let (t, m) = (&self.th.token, self.m);
         let h = m.px(t.h).max(m.styles[Role::Note as usize].min + m.px(8.0));
@@ -394,6 +522,33 @@ impl<'a> Painter<'a> {
         if from == to {
             return;
         }
+        if let Some(x) = self.made.and_then(|n| self.th.letters.get(n)).filter(|x| l.size >= x.least * self.m.k - 0.5) {
+            // the edges of smaller letters are finer, too
+            let k = self.m.k;
+            let ink = x.ink.map_or(color, |c| faded(c, color[3] as f32 / 255.0));
+            let made = Made {
+                ink: [x.top.map_or(ink, |c| faded(c, color[3] as f32 / 255.0)), ink, x.bottom.map_or(ink, |c| faded(c, color[3] as f32 / 255.0))],
+                middle: x.middle.clamp(0.01, 0.99),
+                bevel: x.bevel * k,
+                upper: x.upper,
+                lower: x.lower,
+                lip: x.lip * k,
+                lip_color: x.lip_color,
+                halo: x.halo * k,
+                halo_color: x.halo_color,
+            };
+            let mut at = from;
+            for line in &l.lines {
+                let to = at + (line.to - line.from) as u32;
+                // capitals reach from the line they stand on to three quarters of the size
+                let base = self.out.glyphs[at as usize..to as usize].iter().map(|g| g.y).fold(f32::NAN, f32::max);
+                if at < to {
+                    self.out.cmds.push(Cmd::Letters { glyphs: at..to, top: base - l.size * 0.74, high: l.size * 0.76, made });
+                }
+                at = to;
+            }
+            return;
+        }
         let t = &self.th.texts[role as usize];
         let k = self.m.k * l.size / (t.size * self.m.k).max(1.0);
         if t.drop > 0.0 && t.drop_color[3] > 0 {
@@ -450,6 +605,12 @@ impl<'a> Painter<'a> {
         self.show(s, &l, at, ax, color, role, None);
     }
 
+    /// How a text of this kind is made: as its box says, or as all of its kind.
+    fn made_of(&self, role: Role, made: Option<usize>) -> Option<usize> {
+        let name = matches!(role, Role::Title | Role::Head | Role::Label);
+        made.filter(|_| name).or_else(|| self.th.letters_named(&self.th.texts[role as usize].letters))
+    }
+
     fn tone(&self, t: Tone, ink: Ink) -> Color {
         match t {
             Tone::Ink => ink.ink,
@@ -473,26 +634,28 @@ impl<'a> Painter<'a> {
         self.out.picture(pic, at, 0.0, color);
     }
 
-    fn picture(&mut self, pic: Pic, at: Rect, fit: Fit, radius: f32, tint: Color) {
+    /// `of`: only this part of it.
+    fn picture(&mut self, pic: Pic, of: Option<Rect>, at: Rect, fit: Fit, radius: f32, tint: Color) {
         let Some(seen) = self.art.look(pic, self.now, 2.0 * self.th.quick) else {
             // its place is kept
             let c = faded(self.th.look(Plate::Groove).fill, 0.35);
             return self.out.fill(at, radius, c);
         };
         self.again |= seen.moves();
-        let (w, h) = seen.size;
+        let of = of.unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let (w, h) = (seen.size.0 * of.w, seen.size.1 * of.h);
         for (pic, t) in seen.of {
             let tint = faded(tint, t);
             let k = (at.w / w.max(1.0), at.h / h.max(1.0));
             if fit == Fit::Whole {
                 let k = k.0.min(k.1);
-                let r = at.anchor(w * k, h * k, 0.5, 0.5).snapped();
-                self.out.picture(pic, r, radius, tint);
+                let at = at.anchor(w * k, h * k, 0.5, 0.5).snapped();
+                self.out.cmds.push(Cmd::Picture { pic, at, part: of, radius, tint });
                 continue;
             }
             let k = k.0.max(k.1);
             let (pw, ph) = ((at.w / (w * k)).min(1.0), (at.h / (h * k)).min(1.0));
-            let part = Rect::new((1.0 - pw) / 2.0, (1.0 - ph) / 2.0, pw, ph);
+            let part = Rect::new(of.x + of.w * (1.0 - pw) / 2.0, of.y + of.h * (1.0 - ph) / 2.0, of.w * pw, of.h * ph);
             self.out.cmds.push(Cmd::Picture { pic, at, part, radius, tint });
         }
     }
@@ -530,7 +693,10 @@ impl<'a> Painter<'a> {
             self.seen *= self.th.off;
         }
         // up with the focus, down when pressed
-        let depth = it.node.plate.map_or(0.0, |p| self.th.look(p).depth);
+        let depth = self.th.box_of(&it.node).map_or(0.0, |l| l.depth);
+        if (mark != NONE || it.node.chosen) && !own {
+            ink.state = Stage { focus, chosen: it.node.chosen, off: it.off };
+        }
         if held.is_some() {
             dy += self.m.px(depth / 2.0);
         } else if focus > 0.0 && it.node.plate.is_some() {
@@ -541,8 +707,10 @@ impl<'a> Painter<'a> {
         if let Some(p) = it.node.plate {
             let at = if it.node.bleed { self.bled(rect) } else { rect };
             let chosen = it.node.chosen;
-            let l = self.plate(at, p, focus, chosen, held.is_some_and(|h| h.part <= 0.0));
-            (ink.ink, ink.note) = (l.ink, l.note);
+            let seed = row.map_or(if it.node.id.is_none() { i as u64 } else { it.node.id.0 }, |r| r.1 as u64);
+            let look = self.th.box_of(&it.node).unwrap_or(self.th.look(p));
+            let l = self.boxed(at, (p, look), Own { seed, paint: it.node.paint }, focus, chosen, held.is_some_and(|h| h.part <= 0.0));
+            (ink.ink, ink.note, ink.made) = (l.ink, l.note, self.th.letters_named(&l.letters));
             radius = (l.radius * self.m.k).min(rect.h / 2.0);
         }
         if let Some(h) = held
@@ -553,7 +721,9 @@ impl<'a> Painter<'a> {
             self.out.fill(part, 0.0, faded(self.th.accent, 0.55));
             self.out.pop();
         }
+        self.floats(t, i, dx, dy, ink, false);
         self.content(t, i, dx, dy, ink, focus);
+        self.floats(t, i, dx, dy, ink, true);
         if faint {
             self.out.pop();
             self.seen = seen;
@@ -581,6 +751,15 @@ impl<'a> Painter<'a> {
     fn kids(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
         for k in t.items[i].kids.clone() {
             self.item(t, k, dx, dy, ink, None);
+        }
+    }
+
+    /// Chains and other ornaments under or over the rest.
+    fn floats(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink, over: bool) {
+        for k in t.items[i].floats.clone() {
+            if t.items[k].node.float.is_some_and(|f| f.over == over) {
+                self.item(t, k, dx, dy, ink, None);
+            }
         }
     }
 
@@ -622,7 +801,9 @@ impl<'a> Painter<'a> {
                 if let Some(l) = it.laid.clone() {
                     let (text, align, role, brief) = (x.text.clone(), x.align, x.role, it.node.brief);
                     let known = self.texts.len();
+                    self.made = self.made_of(role, ink.made).filter(|_| x.tone == Tone::Ink);
                     self.show(&text, &l, inner, align, color, role, ink.since);
+                    self.made = None;
                     if let Some(p) = self.texts.get_mut(known) {
                         p.fits |= brief;
                     }
@@ -630,7 +811,17 @@ impl<'a> Painter<'a> {
             }
             Kind::Picture { pic, fit, tint, radius } => {
                 let (pic, fit, tint, r) = (*pic, *fit, self.tone(*tint, ink), m.px(*radius));
-                self.picture(pic, inner, fit, r, tint);
+                let (of, [focus, chosen, off]) = (it.node.part, it.node.stages);
+                let at = if it.node.bleed { self.bled(inner) } else { inner };
+                let s = ink.state;
+                let (seen, t) = if focus.is_none() { (false, 0.0) } else { (s.focus > 0.0, s.focus) };
+                if t < 1.0 {
+                    let pic = if s.off && !off.is_none() { off } else if s.chosen && !chosen.is_none() { chosen } else { pic };
+                    self.picture(pic, of, at, fit, r, tint);
+                }
+                if seen {
+                    self.picture(focus, of, at, fit, r, faded(tint, t));
+                }
             }
             Kind::Sign(s, tone) => {
                 let (s, c) = (*s, self.tone(*tone, ink));
@@ -658,8 +849,8 @@ impl<'a> Painter<'a> {
             }
             Kind::Switch(on) => {
                 let on = *on;
-                let at = parts::switch(it, m).shift(dx, dy);
-                self.switch(at, on);
+                let at = parts::switch(it, self.th, m).shift(dx, dy);
+                self.switch(at, on, it.node.id);
             }
             Kind::Slider { v, from, to, step, unit } => {
                 let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
@@ -668,9 +859,9 @@ impl<'a> Painter<'a> {
                 let text: Rc<str> = format!("{v:.digits$}{unit}").into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
-                let d = m.px(38.0);
+                let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
                 self.groove(track.grow(0.0), x);
-                self.plate(Rect::new(x - d / 2.0, track.center().1 - d / 2.0, d, d).snapped(), Plate::Knob, 0.0, false, false);
+                self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
                     let w = m.px(104.0);
                     self.words(&text, Role::Table, Rect::new(inner.right() - w, inner.y, w, inner.h), 1.0, ink.ink, 1);
@@ -747,7 +938,7 @@ impl<'a> Painter<'a> {
                     p.sideways = true;
                     let whole = Rect::new(view.x - offset.0, view.y - offset.1, size.0, size.1);
                     if let Some(pic) = pic {
-                        p.picture(pic, whole, Fit::Cover, 0.0, WHITE);
+                        p.picture(pic, None, whole, Fit::Cover, 0.0, WHITE);
                     }
                     // a thread to where it belongs, if it was pushed away
                     for (k, (u, v)) in kids.iter().zip(points) {
@@ -849,7 +1040,7 @@ impl<'a> Painter<'a> {
     fn plot(&mut self, p: &Plot, at: Rect, id: Id) {
         let m = self.m;
         match p.pic {
-            Some(pic) => self.picture(pic, at, Fit::Whole, 0.0, WHITE),
+            Some(pic) => self.picture(pic, None, at, Fit::Whole, 0.0, WHITE),
             None => self.out.fill(at, 0.0, faded(self.th.look(Plate::Groove).fill, 0.35)),
         }
         let place = |(x, y): (f32, f32)| (at.x + x * at.w, at.y + y * at.h);
@@ -924,7 +1115,21 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn switch(&mut self, at: Rect, on: bool) {
+    fn switch(&mut self, at: Rect, on: bool, id: Id) {
+        let own = &self.th.switch;
+        if !own.picture.is_empty()
+            && let Some((pic, seen, _)) = self.frame_picture(&own.picture, 0.0, 0)
+        {
+            // on its way through the pictures between
+            let (frames, to) = (own.frames.max(1.0), f32::from(on));
+            let pos = self.slides.entry(id).or_insert(to);
+            let way = to - *pos;
+            *pos = if self.calm || way.abs() < 0.02 { to } else { *pos + way * (1.0 - (-self.dt * 16.0).exp()) };
+            self.again |= *pos != to;
+            let n = (*pos * (frames - 1.0)).round();
+            let part = Rect::new(n / frames, 0.0, 1.0 / frames, 1.0);
+            return self.out.cmds.push(Cmd::Picture { pic, at, part, radius: 0.0, tint: faded(WHITE, seen) });
+        }
         self.plate(at, if on { Plate::Level } else { Plate::Groove }, 0.0, false, false);
         let rim = self.m.px(4.0);
         let d = at.h - 2.0 * rim;
@@ -958,9 +1163,12 @@ impl<'a> Painter<'a> {
         if !it.parts.is_empty() {
             for (n, name) in names.iter().enumerate() {
                 let r = parts::option(it, self.th, m, n).shift(dx, dy);
-                let l = self.plate(r, Plate::Tab, 0.0, n == *at, false);
+                let own = Own { seed: it.node.id.at(n).0, paint: None };
+                let l = self.boxed(r, (Plate::Tab, self.th.look(Plate::Tab)), own, 0.0, n == *at, false);
                 let pad = m.px(8.0);
+                self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
                 self.words(name, Role::Label, r.inset(Sides::of(pad, 0.0)), 0.5, l.ink, 1);
+                self.made = None;
             }
             return;
         }
@@ -971,7 +1179,9 @@ impl<'a> Painter<'a> {
         }
         if let Some(n) = names.get(*at) {
             let r = Rect::new(left.right(), body.y, right.x - left.right(), body.h);
+            self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
             self.words(n, Role::Label, Rect { x: r.x + dx, ..r }, 0.5, l.ink, 1);
+            self.made = None;
         }
     }
 
@@ -1177,7 +1387,7 @@ impl<'a> Painter<'a> {
                 let body = card.inset(Sides::of(m.px(l.pad_x), m.px(l.pad_y)));
                 let pic = Rect { h: (body.h - name_h - note_h).max(0.0), ..body };
                 if let Some(x) = stops[n].pic {
-                    p.picture(x, pic, Fit::Cover, 0.0, WHITE);
+                    p.picture(x, None, pic, Fit::Cover, 0.0, WHITE);
                 }
                 let texts = p.texts.len();
                 p.words(&stops[n].title, Role::Label, Rect { y: pic.bottom(), h: name_h, ..body }, 0.5, l.ink, 1);
