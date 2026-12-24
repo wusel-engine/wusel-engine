@@ -76,13 +76,36 @@ impl Game {
     /// by a passer-by this tick) finishes it before he starts working: true
     /// if he has to wait (he is rescheduled for the rest of the step).
     fn finish_step(&mut self, id: Id) -> bool {
-        let Some(s) = self.entities.settler(id) else { return false };
-        let end = s.step_start + s.step_ticks as u32;
-        if end > self.tick {
-            self.sched.register(id, end - self.tick);
-            return true;
+        let left = self.step_left(id);
+        if let Some(left) = left {
+            self.sched.register(id, left);
         }
-        false
+        left.is_some()
+    }
+
+    /// Ticks until a settler or a vehicle in the middle of a step has made it.
+    pub(crate) fn step_left(&self, id: Id) -> Option<u32> {
+        let e = self.entities.get(id)?;
+        let (from, end) = match &e.kind {
+            Kind::Settler(s) if s.vpos.is_none() => (s.from, s.step_start + s.step_ticks as u32),
+            Kind::Vehicle(v) => (v.from, v.step_start + v.step_ticks as u32),
+            _ => return None,
+        };
+        (from.dist(e.pos) == 1).then(|| end.saturating_sub(self.tick)).filter(|&left| left > 0)
+    }
+
+    /// `id` got an order. As in the original it looks at it with its next update: the step it is
+    /// in the middle of is made to its end, however many orders come meanwhile, and whoever only
+    /// stands about does not wait longer than a tick.
+    pub(crate) fn heed(&mut self, id: Id) {
+        let due = self.sched.due(id);
+        match self.step_left(id) {
+            // (after the updates of a tick the next one is counted from there)
+            Some(left) if due.is_some_and(|d| d == left || d + 1 == left) => {}
+            Some(left) => self.sched.register(id, left),
+            None if due.is_some_and(|d| d <= 1) => {}
+            None => self.sched.register(id, 1),
+        }
     }
 
     /// Where somebody may walk: workers on their own land only.
@@ -102,6 +125,9 @@ impl Game {
 
     /// One walking step toward the walker's target.
     pub(crate) fn walk_step(&mut self, id: Id) -> Walked {
+        if let Some(left) = self.step_left(id) {
+            return Walked::Stepped(left);
+        }
         let (pos, owner, carrier) = {
             let e = self.entities.get(id).unwrap();
             let Kind::Settler(s) = &e.kind else {
@@ -238,6 +264,9 @@ impl Game {
     /// (class 7) cells. Returns the step's ticks, or None if the settler
     /// stays.
     pub(crate) fn idle_walk(&mut self, id: Id, pos: Pos) -> Option<u32> {
+        if let Some(left) = self.step_left(id) {
+            return Some(left);
+        }
         let w = &self.world;
         let kind = self.walker_kind(id);
         let foreign = |c: Pos| matches!(kind, WalkerKind::Worker { owner } if w.owner_at(c) != owner);

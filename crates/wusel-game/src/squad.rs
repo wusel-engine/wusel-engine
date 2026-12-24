@@ -133,7 +133,7 @@ impl Game {
                 if u.mode == Mode::Idle {
                     u.mode = Mode::AttackMove;
                 }
-                self.sched.register(l, 1);
+                self.heed(l);
             }
         }
         let first = !self.squads.leaders[&l].formed;
@@ -179,7 +179,7 @@ impl Game {
                 s.walker.stop();
             }
             if !attacking {
-                self.sched.register(m, 1);
+                self.heed(m);
             }
         }
         if let Some(rec) = self.squads.leaders.get_mut(&l) {

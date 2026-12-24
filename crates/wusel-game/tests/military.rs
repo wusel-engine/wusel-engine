@@ -489,6 +489,85 @@ fn group_move_spreads_on_every_other_cell() {
     assert!(arrived >= 6, "units at their slots: {at:?} vs {slots:?}");
 }
 
+/// Where somebody is drawn at the end of a tick, in fields.
+fn drawn(g: &Game, id: Id) -> [f64; 2] {
+    let e = g.entities.get(id).unwrap();
+    let (from, start, ticks) = match &e.kind {
+        Kind::Settler(s) => (s.from, s.step_start, s.step_ticks),
+        Kind::Vehicle(v) => (v.from, v.step_start, v.step_ticks),
+        _ => panic!("neither a settler nor a vehicle"),
+    };
+    let t = ((g.tick as f64 - start as f64) / ticks.max(1) as f64).clamp(0.0, 1.0);
+    let part = |a: i32, b: i32| a as f64 + (b - a) as f64 * t;
+    [part(from.x, e.pos.x), part(from.y, e.pos.y)]
+}
+
+/// Sends `ids` once (`every` 0) or again every `every` ticks and gives how far each of them is
+/// from `to` after `ticks`. Nobody may be drawn further along than a step allows.
+fn sent_again(g: &Game, ids: &[Id], to: Pos, every: u32, ticks: u32, order: &dyn Fn(Pos) -> Command) -> Vec<i32> {
+    let mut g = g.clone();
+    let fastest = |g: &Game, id: Id| match &g.entities.get(id).unwrap().kind {
+        Kind::Settler(s) => g.numbers().step_ticks(s.stype, true) as f64,
+        Kind::Vehicle(v) => g.numbers().vehicle_step[v.vtype as usize] as f64,
+        _ => unreachable!(),
+    };
+    let mut at: Vec<[f64; 2]> = ids.iter().map(|&id| drawn(&g, id)).collect();
+    for t in 0..ticks {
+        // (now to the field itself, now to the one beside it)
+        let orders: Vec<(u8, Command)> = match t {
+            0 => vec![(1, order(to))],
+            t if every > 0 && t % every == 0 => vec![(1, order(to.offset((t / every % 2) as i32, 0)))],
+            _ => Vec::new(),
+        };
+        g.step(&orders);
+        for (at, &id) in at.iter_mut().zip(ids) {
+            let now = drawn(&g, id);
+            let way = (now[0] - at[0]).abs().max((now[1] - at[1]).abs());
+            assert!(way <= 1.0 / fastest(&g, id) + 1e-6, "{id} jumps {way} fields at tick {t} (order every {every})");
+            *at = now;
+        }
+    }
+    ids.iter().map(|&id| g.entities.get(id).unwrap().pos.dist(to)).collect()
+}
+
+#[test]
+fn orders_again_and_again_make_nobody_faster_or_slower() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let a = open_cell(&g, g.players[0].start);
+    let sector = g.tiling().sector(&g.world, a);
+    let far = [(32, 0), (-32, 0), (0, 32), (0, -32), (32, 32), (-32, -32)].map(|(x, y)| a.offset(x, y));
+    let to = far.into_iter().find(|&p| g.world.inside(p) && g.tiling().sector(&g.world, p) == sector);
+    let to = open_cell(&g, to.expect("a way of 32 fields"));
+    clear_units_near(&mut g, a, 40);
+    let soldiers: Vec<Id> = [29, 29, 31, 29, 30, 29, 31, 29].map(|t| spawn(&mut g, 1, t, a)).to_vec();
+    let one_of_each = [29, 32, 35, 44, 45].map(|t| vec![spawn(&mut g, 1, t, a)]);
+    let specialists = [47, 48, 49].map(|t| {
+        let p = g.free_cell_near(a).unwrap();
+        vec![g.spawn_settler(1, t, p).unwrap()]
+    });
+    let machine = g.add_vehicle(1, wusel_game::vehicle::vt::WARMACHINE, a.offset(6, 6), 0).expect("room");
+    run(&mut g, 60);
+    let groups = one_of_each.into_iter().chain([soldiers]);
+    let groups = groups.map(|ids| (ids, 0)).chain(specialists.into_iter().map(|ids| (ids, 1))).chain([(vec![machine], 2)]);
+    for (ids, kind) in groups {
+        let order = |to: Pos| match (ids.clone(), kind) {
+            (ids, 0) => Command::MoveUnits { player: 1, ids, to, flags: 0 },
+            (ids, 1) => Command::MoveSpecialists { player: 1, ids, to },
+            (ids, _) => Command::MoveVehicles { player: 1, ids, to },
+        };
+        let ticks = 150;
+        let once = sent_again(&g, &ids, to, 0, ticks, &order);
+        let mean = |d: &[i32]| d.iter().sum::<i32>() as f64 / d.len() as f64;
+        let way = g.entities.get(ids[0]).unwrap().pos.dist(to) as f64 - mean(&once);
+        assert!(way > 8.0, "they went {way} fields");
+        for every in [1, 2, 3, 5, 11] {
+            let again = sent_again(&g, &ids, to, every, ticks, &order);
+            println!("{ids:?} every {every}: {once:?} {again:?}");
+            assert!((mean(&again) - mean(&once)).abs() <= 1.5, "{ids:?} every {every}: {once:?} {again:?}");
+        }
+    }
+}
+
 #[test]
 fn defeat_and_victory() {
     let Some(mut g) = game(ISSOS) else { return };

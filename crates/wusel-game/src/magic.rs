@@ -114,7 +114,7 @@ impl Game {
         if let Some(s) = self.entities.settler_mut(priest) {
             s.walker.stop();
         }
-        self.sched.register(priest, 1);
+        self.heed(priest);
     }
 
     /// Priest: walk into range, cast, execute 12 ticks later.

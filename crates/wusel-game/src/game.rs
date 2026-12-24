@@ -904,7 +904,7 @@ impl Game {
                 } else if let Some(s) = self.entities.settler_mut(id) {
                     s.activity = Activity::GoTo { to, enter: false };
                     s.walker.go(to, crate::walk::wflag::CLOSE_ENOUGH);
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::Build { player, btype, at } => {

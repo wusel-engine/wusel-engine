@@ -188,7 +188,7 @@ impl Game {
                 s.walker.stop();
             }
             if !attacking {
-                self.sched.register(u, 1);
+                self.heed(u);
             }
         }
     }

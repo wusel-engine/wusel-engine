@@ -200,11 +200,14 @@ impl Game {
                     told: 0,
                 },
             );
+            let walks = self.step_left(id).is_some();
             let s = self.entities.settler_mut(id).unwrap();
             s.activity = Activity::Specialist;
             s.walker.stop();
-            s.anim = 0;
-            self.sched.register(id, 1);
+            if !walks {
+                s.anim = 0;
+            }
+            self.heed(id);
         }
     }
 

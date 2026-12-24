@@ -345,7 +345,7 @@ impl Game {
             s.walker.stop();
         }
         if self.unit(unit).is_some_and(|u| u.attack_until == 0) {
-            self.sched.register(unit, 1);
+            self.heed(unit);
         }
     }
 
@@ -356,7 +356,7 @@ impl Game {
             u.mode = Mode::Idle;
             u.dest = None;
         }
-        self.sched.register(unit, 1);
+        self.heed(unit);
     }
 
     /// Surplus soldiers leave when no enemy is near.
