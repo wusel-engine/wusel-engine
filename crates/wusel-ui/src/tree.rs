@@ -60,9 +60,6 @@ pub struct Tree {
     pub twice: Vec<Id>,
 }
 
-/// Room for the sign at a name that opens something, in units; there is as much on the other side.
-pub const OPENS: f32 = 30.0;
-
 pub fn is_control(k: &Kind) -> bool {
     match k {
         Kind::Switch(_) | Kind::Slider { .. } | Kind::Field { .. } | Kind::Choice { .. } | Kind::Keys { .. } | Kind::Plot(_) => true,
@@ -362,8 +359,7 @@ impl Lay<'_> {
             (_, true) => 1.0,
             _ => 0.0,
         };
-        let opens = if self.t.items[i].node.opens { 2.0 * self.m.px(OPENS) } else { 0.0 };
-        2.0 * self.m.px(self.th.look(Plate::Strip).pad_x) + hints * hint_room(self.m) + opens
+        2.0 * self.m.px(self.th.look(Plate::Strip).pad_x) + hints * hint_room(self.m)
     }
 
     /// Widths of a control: least and natural.

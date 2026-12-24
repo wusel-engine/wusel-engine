@@ -308,7 +308,7 @@ impl Menu {
         let l = &mut self.at.presets;
         let seen = l.shown.which != Which::Deleted && self.world.presets.iter().any(|p| p.id == id) && l.list.text.is_empty();
         if !seen || self.world.presets.iter().any(|p| p.id == id && !p.mark.groups.contains(&l.shown.group)) {
-            (l.shown, l.list.text) = (Shown { order: l.shown.order, filters: l.shown.filters, ..Shown::default() }, String::new());
+            (l.shown, l.list.text) = (Shown { order: l.shown.order, ..Shown::default() }, String::new());
         }
         l.list.chosen = format!("preset:{id}");
         l.list.seen.clear();
@@ -602,10 +602,6 @@ impl Menu {
         let names = |keys: &[&str]| keys.iter().map(|k| self.t(k).into()).collect::<Vec<_>>();
         let line = |id: &str, key: &str, names, at: usize| Entry { changed: at > 0, ..Entry::new(self.id(id), &self.t(key), "", Value::Choice { names, at }) };
         let mut all = Vec::from_iter(self.group_filter(s));
-        // (on a phone all this is behind a button, and nothing has to make room)
-        if !s.filters && !s.is_filtered() && !self.world.can.phone {
-            return all;
-        }
         if s.which != Which::Deleted {
             all.push(Entry { changed: false, ..line("filter:order", "presets-order", names(&["presets-by-name", "presets-by-use", "presets-by-age"]), s.order) });
         }
@@ -614,6 +610,37 @@ impl Menu {
         let games = tags.iter().map(|t| if t.is_empty() { self.t("presets-any-game") } else { badge(t).into() }.into()).collect();
         all.push(line("filter:game", "presets-game", games, tags.iter().position(|t| *t == s.game).unwrap_or(0)));
         all
+    }
+
+    /// What of these is not as usual; empty: nothing.
+    fn filtered(&self) -> String {
+        let chosen = |e: Entry| if let Value::Choice { names, at } = e.value { names.get(at).filter(|_| at > 0).map(|n| n.to_string()) } else { None };
+        let all: Vec<String> = self.preset_filters().into_iter().filter_map(chosen).collect();
+        match all.join(" · ") {
+            long if long.chars().count() > NAME => format!("{} (+{})", all[0], all.len() - 1),
+            line => line,
+        }
+    }
+
+    /// Order, filters and groups lie over the page: the list needs all the room there is.
+    pub(crate) fn filter_sheet(&self) -> Page {
+        let filters = self.preset_filters();
+        let first = filters.first().map_or(id(""), |e| e.id);
+        let mut more = Vec::new();
+        if !self.filtered().is_empty() {
+            more.push(self.small("unfilter", "presets-no-filters", None));
+        }
+        if !self.at.presets.shown.group.is_empty() {
+            more.push(self.small("group-share", "presets-share-group", None));
+            if self.world.can.folders {
+                more.push(self.small("group-file", "presets-file-group", None));
+            }
+            more.push(self.small("group-rename", "presets-rename-group", None));
+            more.push(self.small("group-end", "presets-end-group", None));
+        }
+        let page = Page::new("behind", "behind", &self.t("presets-filters")).with("filter", Body::Options(filters.into()));
+        let page = if more.is_empty() { page } else { page.with("more", self.small_items("preset-filters", more)) };
+        page.opening("filter:group").first(first)
     }
 
     fn preset_games(&self) -> (Pick, Vec<&'static str>) {
@@ -661,6 +688,9 @@ impl Menu {
         all.push(("compare", "preset-compare", None));
         if own {
             all.push(("delete", "delete", Some(Sign::Cross)));
+        }
+        if self.world.presets.iter().any(|p| !p.built_in) {
+            all.push(("several", "presets-several", None));
         }
         all
     }
@@ -718,10 +748,6 @@ impl Menu {
             page = page.with("tabs", Body::Pick(tabs));
         }
         page = page.with("search", self.search("search", &l.list.text, "search"));
-        let filters = self.preset_filters();
-        if !filters.is_empty() {
-            page = page.with("filter", Body::Options(filters.into())).opening("filter:group");
-        }
         let mut more = Vec::new();
         if !l.undo.ids.is_empty() {
             let n = l.undo.ids.len().to_string();
@@ -730,26 +756,15 @@ impl Menu {
         if !l.compare.is_empty() {
             more.push(self.small("compare-end", "preset-compare-end", None));
         }
-        if !self.world.can.phone {
-            more.push(self.small("filters", if l.shown.filters || l.shown.is_filtered() { "presets-no-filters" } else { "presets-filters" }, None));
-        }
+        let filters = self.small("filters", "presets-filters", Some(Sign::Gear));
+        more.push(match self.filtered() {
+            chosen if chosen.is_empty() => filters,
+            chosen => Item { name: chosen.into(), ..filters },
+        });
         if l.many.is_none() {
             more.push(self.small("paste", "preset-paste", None));
-            if l.shown.which != Which::Deleted && self.world.presets.iter().any(|p| !p.built_in) {
-                more.push(self.small("several", "presets-several", None));
-            }
-            if !l.shown.group.is_empty() {
-                more.push(self.small("group-share", "presets-share-group", None));
-                if self.world.can.folders {
-                    more.push(self.small("group-file", "presets-file-group", None));
-                }
-                more.push(self.small("group-rename", "presets-rename-group", None));
-                more.push(self.small("group-end", "presets-end-group", None));
-            }
         }
-        if !more.is_empty() {
-            page = page.with("more", self.small_items("preset-more", more));
-        }
+        page = page.with("more", self.small_items("preset-more", more));
         page.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
 
@@ -779,12 +794,8 @@ impl Menu {
                 return self.restore_presets(ui, undo);
             }
             "compare-end" => return self.at.presets.compare.clear(),
-            "filters" => {
-                let s = &mut self.at.presets.shown;
-                let on = !s.filters && !s.is_filtered();
-                *s = Shown { which: s.which, group: std::mem::take(&mut s.group), filters: on, ..Shown::default() };
-                return;
-            }
+            "filters" => return self.over(ui, None, Place::At(e.id), Over::Behind(name.into())),
+            "unfilter" => return self.at.presets.shown = Shown { which: self.at.presets.shown.which, ..Shown::default() },
             "other" => return self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose("preset-other".into(), e.seat)),
             "several" => return self.at.presets.many = Some(BTreeSet::new()),
             "group-share" | "group-file" => {

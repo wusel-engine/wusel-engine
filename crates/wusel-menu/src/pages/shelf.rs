@@ -132,15 +132,6 @@ pub struct Shown {
     pub base: usize,
     /// Only those that change something in this game; empty: all.
     pub game: String,
-    /// The lines for all this are on the page. (They take the room of the list.)
-    pub filters: bool,
-}
-
-impl Shown {
-    /// Something other than the usual is chosen in those lines.
-    pub(crate) fn is_filtered(&self) -> bool {
-        self.order > 0 || self.base > 0 || !self.game.is_empty()
-    }
 }
 
 #[derive(Default)]
@@ -282,7 +273,10 @@ impl Menu {
                 };
                 let in_use = if used { self.t("preset-in-use") } else { String::new() };
                 let why = self.why_found(p, &f, &words).unwrap_or_default();
-                let note: Rc<str> = if in_use.is_empty() && why.is_empty() { Rc::from(&*f.line) } else { Menu::line(&[&in_use, &why, &f.line]).into() };
+                // (a line has no room for all there is to say about them)
+                let short = p.built_in.then(|| self.t(&format!("preset-{}-short", p.id)));
+                let line = short.as_deref().unwrap_or(&f.line);
+                let note: Rc<str> = if in_use.is_empty() && why.is_empty() { line.into() } else { Menu::line(&[&in_use, &why, line]).into() };
                 Item { sign, note, name: Rc::from(&*f.name), ..Item::new(self.id(&format!("preset:{}", p.id)), "") }
             };
             all.map(row).collect()

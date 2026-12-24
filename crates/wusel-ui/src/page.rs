@@ -36,6 +36,9 @@ pub struct Page {
     pub opens: Vec<Id>,
 }
 
+/// About as wide as a small sign: spaces that stay with their word.
+pub(crate) const SIGN_ROOM: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
+
 /// The id of the button that leads back.
 pub const BACK: Id = crate::node::id("back");
 
@@ -209,6 +212,28 @@ impl Page {
 
     pub fn hint(mut self, a: Action, word: &str) -> Page {
         self.hints.push((a, word.into()));
+        self
+    }
+
+    /// The same page with room for a sign behind the names of the choices that open something: whoever
+    /// asks how wide a name is, a skin too, hears it with that.
+    pub(crate) fn with_room_for_signs(mut self) -> Page {
+        let wider = |names: &mut Vec<Rc<str>>| names.iter_mut().for_each(|n| *n = format!("{n}{SIGN_ROOM}").into());
+        for p in &mut self.parts {
+            match &mut p.body {
+                Body::Pick(k) if self.opens.contains(&k.id) => wider(&mut k.names),
+                Body::Options(all) if all.iter().any(|e| self.opens.contains(&e.id)) => {
+                    let mut new = all.to_vec();
+                    for e in new.iter_mut().filter(|e| self.opens.contains(&e.id)) {
+                        if let Value::Choice { names, .. } = &mut e.value {
+                            wider(names);
+                        }
+                    }
+                    *all = new.into();
+                }
+                _ => {}
+            }
+        }
         self
     }
 

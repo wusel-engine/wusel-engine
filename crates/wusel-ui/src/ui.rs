@@ -982,8 +982,12 @@ impl Ui {
         let mut node = match &layer.source {
             Source::Page(p) => {
                 // (on a phone without a controller their place would stay empty)
-                let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
-                let p = bare.as_ref().unwrap_or(p);
+                let bare = self.screen.touch && !self.buttons && !p.hints.is_empty();
+                let own = (bare || !p.opens.is_empty()).then(|| {
+                    let hints = if bare { Vec::new() } else { p.hints.clone() };
+                    Page { hints, ..p.clone() }.with_room_for_signs()
+                });
+                let p = own.as_ref().unwrap_or(p);
                 let mut node = self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th));
                 if !p.opens.is_empty() {
                     node.open_with(&p.opens);

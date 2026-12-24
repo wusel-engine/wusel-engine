@@ -153,7 +153,7 @@ impl Menu {
         if !["filter:group", "category"].contains(&cell) {
             return None;
         }
-        let page = self.shown();
+        let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
         let (title, names, at) = page.parts.iter().find_map(|p| match &p.body {
             Body::Pick(k) if k.id == id(cell) => Some((k.name.clone(), k.names.clone(), k.at)),
             Body::Options(all) => all.iter().find(|e| e.id == id(cell)).and_then(|e| match &e.value {

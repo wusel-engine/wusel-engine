@@ -479,6 +479,7 @@ impl Menu {
             Over::Seat(place) => self.place_sheet(*place)?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
+            Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
                 let centre = ["list", "main", "people", "tabs", "help"];
@@ -595,7 +596,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = slot == "search" || slot == "people" || slot == "list";
+                let stays = matches!(&*slot, "search" | "people" | "list") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);

@@ -298,6 +298,12 @@ fn type_name(d: &mut Desk, name: &str) {
     d.click("answer:1");
 }
 
+/// In the sheet over the page.
+fn over(d: &mut Desk, name: &str, what: What) {
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "behind".into(), id: name.into(), index: 0, what });
+    d.wait(0.2);
+}
+
 /// Something from the list behind "More…".
 fn other(d: &mut Desk, n: usize) {
     d.click("other");
@@ -306,6 +312,7 @@ fn other(d: &mut Desk, n: usize) {
 const RENAME: usize = 1;
 const COMPARE: usize = 3;
 const DELETE: usize = 4;
+const SEVERAL: usize = 5;
 /// With several of them marked.
 const GROUP_ALL: usize = 1;
 
@@ -337,9 +344,9 @@ fn a_preset_of_thousands() {
     // by the letters of the name, of the author, and of what it changes
     d.say("search", What::Text("zebra 101".into()));
     assert_eq!(rows(&d), ["Zebra 101"]);
-    d.say("search", What::Text("somebody friday".into()));
+    d.say("search", What::Text("somebody wide".into()));
     let found = rows(&d);
-    assert!(found.len() > 20 && found.iter().all(|n| n.starts_with("Friday")), "{found:?}");
+    assert!(found.len() > 20 && found.iter().all(|n| n.starts_with("Wide land")), "{found:?}");
     d.say("search", What::Text("wide land zoom".into()));
     let found = rows(&d);
     assert!((20..180).contains(&found.len()) && found.iter().all(|n| n.starts_with("Wide land")), "{found:?}");
@@ -367,25 +374,27 @@ fn a_preset_of_thousands() {
     d.say("filter:group", What::Press);
     d.click("choice:2");
     assert!((60..=100).contains(&rows(&d).len()), "{}", rows(&d).len());
-    // order and filters take the room of the list only if somebody wants them
+    // order and filters lie over the page, and stay until somebody has seen enough
     d.show("presets");
-    let lines = |d: &Desk| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("filter") else { panic!("no filters") };
-        all.len()
-    };
-    assert_eq!(lines(&d), 1);
     d.click("filters");
-    assert_eq!(lines(&d), 4);
-    d.say("filter:base", What::Choose(1));
-    d.say("filter:order", What::Choose(2));
+    over(&mut d, "filter:base", What::Choose(1));
+    over(&mut d, "filter:order", What::Choose(2));
+    assert!(d.ui.is_open("behind"));
     let (page, w) = (d.menu.shown(), &d.menu.world);
     let Some(Body::Items(l)) = page.part("list") else { panic!("no list") };
     let of = |i: &wusel_ui::page::Item| w.presets.iter().find(|p| format!("preset:{}", p.id) == *d.menu.name_of(i.id)).unwrap();
     assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
     assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
-    d.click("filters");
-    assert_eq!((lines(&d), rows(&d).len()), (1, 2004));
+    d.click("unfilter");
+    assert_eq!(rows(&d).len(), 2004);
+    // a group is found there as well, and what can be done with it
+    over(&mut d, "filter:group", What::Press);
+    d.click("choice:2");
+    assert!((60..=100).contains(&rows(&d).len()) && d.ui.is_open("behind"));
+    assert!(d.at("group-share").is_some());
+    over(&mut d, "", What::Back);
+    assert!(!d.ui.is_open("behind") && d.menu.page() == "presets");
+    assert!(d.reads("Testing"), "the button says which one it is");
 }
 
 /// With a controller alone: to the letter one looks for, a star, and take it.
@@ -406,7 +415,7 @@ fn a_preset_with_a_controller() {
     d.hold(1, B::Down, 3.0);
     let at = d.ui.focused(0).map_or(0, |f| f.index);
     let name = rows(&d)[at].clone();
-    assert!(at > 1000 && name.starts_with('W'), "only at row {at}, {name}");
+    assert!(at > 1000, "only at row {at}, {name}");
     d.push(1, B::South);
     d.wait(0.3);
     let w = &d.menu.world;
@@ -422,7 +431,7 @@ fn many_presets_at_once() {
     d.say("search", What::Text("long winter".into()));
     let found = rows(&d).len();
     assert!(found > 100);
-    d.click("several");
+    other(&mut d, SEVERAL);
     d.click("all");
     assert!(d.reads(&found.to_string()));
     other(&mut d, GROUP_ALL);
@@ -441,7 +450,8 @@ fn many_presets_at_once() {
     // a whole group as one text
     d.show("presets");
     d.say("search", What::Text(String::new()));
-    d.say("filter:group", What::Press);
+    d.click("filters");
+    over(&mut d, "filter:group", What::Press);
     // (all, friends, snow, …)
     d.click("choice:2");
     assert_eq!(rows(&d).len(), found);

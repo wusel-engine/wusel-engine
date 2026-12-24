@@ -227,7 +227,8 @@ fn names(d: &Desk, body: &Body) -> Vec<String> {
 #[test]
 fn the_table_says_all_slots_and_ids() {
     let docs = include_str!("../src/lib.rs");
-    let row = |kind: &str| docs.lines().find(|l| l.starts_with(&format!("//! | `{kind}` | "))).unwrap_or_else(|| panic!("no row for {kind}"));
+    // (a slot may have the same name; the pages come after them)
+    let row = |kind: &str| docs.lines().rfind(|l| l.starts_with(&format!("//! | `{kind}` | "))).unwrap_or_else(|| panic!("no row for {kind}"));
     let mut wrong = std::collections::BTreeSet::new();
     let mut seen = std::collections::BTreeSet::new();
     for (world, make) in WORLDS {
@@ -366,7 +367,8 @@ fn sheets() {
         let more: &[&str] = match kind {
             "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
             "saves" | "minds" => &["delete", "copy", "rename"],
-            "presets" => &["other", "filter:group"],
+            "presets" => &["other", "filters"],
+            "preset" => &["filter:group"],
             "options" => &["category"],
             _ => &[],
         };

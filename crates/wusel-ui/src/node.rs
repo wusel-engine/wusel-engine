@@ -456,7 +456,7 @@ pub struct Node {
     pub key: Option<Action>,
     /// Pressing it chooses an option of a choice that is not here as such.
     pub picks: Option<Picks>,
-    /// Of a choice: its name is a button of its own, see `Page::opens`.
+    /// Of a choice: its name is a button of its own, see `Page::opens`. There is a blank behind it for a sign.
     pub opens: bool,
     pub chosen: bool,
     /// Visible, but nobody can use it.
