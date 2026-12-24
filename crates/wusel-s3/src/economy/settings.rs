@@ -302,6 +302,25 @@ impl Professions {
 /// Buildings that take any good and are served without a share.
 pub const STORES: [BuildingKind; 3] = [BuildingKind::Stock, BuildingKind::Harbor, BuildingKind::MarketPlace];
 
+/// Building sites have a share of planks and stones like a kind of building.
+/// They stand in the list under a kind that never needs either once it is
+/// finished, so that saved games of all versions know it.
+pub const SITES: BuildingKind = BuildingKind::LookoutTower;
+
+/// The order of the original's page for the distribution of goods.
+const ON_PAGE: [BuildingKind; 20] = {
+    use BuildingKind::*;
+    [
+        SITES, IronMelt, GoldMelt, Weaponsmith, Toolsmith, Mill, Baker, PigFarm, DonkeyFarm, Brewery, MeadBrewery,
+        Dockyard, CharcoalBurner, CoalMine, IronMine, GoldMine, SulfurMine, GemsMine, Distillery, PowderMaker,
+    ]
+};
+
+/// Whether a good is asked for at building sites.
+pub(crate) fn is_for_sites(good: Good) -> bool {
+    matches!(good, Good::Plank | Good::Stone)
+}
+
 /// Everything that can be set for a partition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -321,13 +340,24 @@ impl Settings {
         let distributed = Good::droppable().iter().copied().filter(|g| g.has_distribution());
         Settings {
             priorities: priorities.to_vec(),
-            distribution: distributed
-                .map(|g| (g, Shares::new(data::users_of(people, g).map(|k| (k, numbers.share(g, k))))))
-                .collect(),
+            distribution: distributed.filter_map(|g| Some((g, Self::first_shares(people, g, numbers)?))).collect(),
             production: Production::new(people, numbers),
             stock: Good::droppable().iter().map(|&g| numbers.is_stored(g, people)).collect(),
             professions: Professions::new(numbers),
         }
+    }
+
+    /// `None` if there is only one kind of building for the good.
+    fn first_shares(people: People, good: Good, numbers: &Numbers) -> Option<Shares<BuildingKind>> {
+        let sites = is_for_sites(good).then_some(SITES);
+        let users = sites.into_iter().chain(data::users_of(people, good));
+        let mut shares: Vec<_> = users.map(|k| (k, numbers.share(people, good, k))).collect();
+        shares.sort_by_key(|s| ON_PAGE.iter().position(|&k| k == s.0).unwrap_or(ON_PAGE.len()));
+        // somebody with a full bar is at the top
+        if let Some(full) = shares.iter().position(|s| s.1 == 100) {
+            shares[..=full].rotate_right(1);
+        }
+        (shares.len() > 1).then_some(Shares(shares))
     }
 
     /// The shares of a good; `None` when it goes to whoever asks first.
@@ -426,6 +456,25 @@ mod tests {
         assert_eq!(p.too_many(MovableKind::Digger), 0);
         p.changed(MovableKind::Bearer, MovableKind::Digger);
         assert_eq!(p.too_many(MovableKind::Digger), 1);
+    }
+
+    /// As the original's page shows it, from top to bottom.
+    #[test]
+    fn shares_at_the_start() {
+        use BuildingKind::*;
+        use People::*;
+        let usual = Numbers::default();
+        let list = |people, good| Settings::first_shares(people, good, &usual).map_or(Vec::new(), |s| s.iter().collect::<Vec<_>>());
+        let coal = [(IronMelt, 100), (GoldMelt, 100), (Weaponsmith, 75), (Toolsmith, 38)];
+        assert_eq!(list(Roman, Good::Coal)[..4], coal);
+        assert_eq!(list(Asian, Good::Coal)[..5], [&coal[..], &[(Distillery, 50)]].concat());
+        assert_eq!(list(Egyptian, Good::Crop), [(Mill, 100), (PigFarm, 100), (DonkeyFarm, 50), (Brewery, 50)]);
+        assert_eq!(list(Amazon, Good::Water), [(Baker, 100), (PigFarm, 100), (DonkeyFarm, 50), (MeadBrewery, 50)]);
+        assert_eq!(list(Roman, Good::Bread), [(CoalMine, 100), (IronMine, 0), (GoldMine, 0)]);
+        assert_eq!(list(Egyptian, Good::Meat), [(IronMine, 100), (CoalMine, 0), (GoldMine, 0), (GemsMine, 0)]);
+        assert_eq!(list(Egyptian, Good::Fish), [(GoldMine, 100), (CoalMine, 0), (IronMine, 0), (GemsMine, 100)]);
+        assert_eq!(list(Roman, Good::Plank)[..3], [(SITES, 100), (Dockyard, 50), (CharcoalBurner, 25)]);
+        assert!(list(Roman, Good::Sword).is_empty());
     }
 
     #[test]

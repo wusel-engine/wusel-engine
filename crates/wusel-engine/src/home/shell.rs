@@ -44,6 +44,9 @@ const PLACES: usize = 5;
 const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 2 };
 /// How fast the view glides, in points of the land's picture per second.
 const GLIDE: f32 = 14.0;
+/// So many seconds after somebody has gone to where it is not to be seen it is
+/// given up: a match and the pictures of its game are two or three hundred MB.
+const REST: f32 = 30.0;
 /// Matches kept on the disk, and how many maps are tried before giving up.
 const KEPT: usize = 9;
 const TRIES: u32 = 3;
@@ -130,6 +133,8 @@ pub(super) struct Shell {
     only: Option<GameId>,
     failed: u32,
     dice: Dice,
+    /// Seconds since nobody has seen it.
+    unseen: f32,
 }
 
 struct Show {
@@ -148,16 +153,20 @@ impl Drop for Shell {
 
 impl Shell {
     pub fn new(gpu: Gpu, format: TextureFormat) -> Self {
-        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, dice: Dice(online::seed() | 1) }
+        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, unseen: 0.0, dice: Dice(online::seed() | 1) }
     }
 
     /// Time goes on. `maps`: what can be shown on a screen of `size`, once it
     /// is known.
     pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, size: (u32, u32)) {
+        self.unseen = 0.0;
         if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
             self.coming = None;
             match r {
-                Ok(r) => (self.next, self.failed) = (Some(r), 0),
+                Ok(r) => {
+                    (self.next, self.failed) = (Some(r), 0);
+                    crate::memory::give_back();
+                }
                 Err(e) => {
                     log::info!("no match behind the pages: {e:#}");
                     self.failed += 1;
@@ -184,6 +193,19 @@ impl Shell {
         let left = self.show.as_ref().map_or(0, |s| s.places.len());
         if left <= AHEAD && self.next.is_none() && self.coming.is_none() && done && self.failed < TRIES {
             self.prepare(maps, size);
+        }
+    }
+
+    /// The pages show something else. `now`: all memory is needed.
+    pub fn rest(&mut self, dt: f32, now: bool) {
+        self.unseen += dt;
+        let some = self.show.is_some() || self.next.is_some() || self.coming.is_some();
+        if some && (now || self.unseen > REST) {
+            // (the old one tells its thread to end)
+            let mut empty = Self::new(self.gpu.clone(), self.format);
+            (empty.last, empty.only) = (self.last, self.only);
+            *self = empty;
+            crate::memory::give_back();
         }
     }
 

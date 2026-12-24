@@ -970,7 +970,7 @@ impl<'a> Painter<'a> {
         };
         // on a small one the number is smaller, too
         let s = &self.m.styles[Role::Label as usize];
-        let size = s.size.min((at.h * if text.len() > 1 { 0.66 } else { 0.76 }).round());
+        let size = s.size.min((at.h * if text.len() > 1 { 0.68 } else { 0.76 }).round());
         let s = crate::text::Style { size, min: s.min.min((at.h * 0.4).round()), ..s.clone() };
         let l = self.fonts.lay(text, false, &s, at.w, 1);
         self.show(text, &l, at, 0.5, on, Role::Label, None);

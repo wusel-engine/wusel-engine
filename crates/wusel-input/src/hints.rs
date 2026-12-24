@@ -5,6 +5,7 @@
 
 use crate::{
     device::{DeviceId, Event, EventKind, PadAxis, TouchPhase},
+    key::Key,
     kind::PadKind,
 };
 
@@ -150,7 +151,8 @@ impl HintTracker {
                 (self.mouse, self.used) = (now, now);
                 self.using = Using::Mouse;
             }
-            EventKind::Key { key, down: true, .. } if !key.is_modifier() => {
+            // (a phone's gesture for "back" comes as a key, too)
+            EventKind::Key { key, down: true, .. } if !key.is_modifier() && key != Key::BrowserBack => {
                 self.used = now;
                 if self.using != Using::Mouse || now - self.mouse > WITH_MOUSE {
                     self.using = Using::Keys;

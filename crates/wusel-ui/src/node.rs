@@ -483,6 +483,9 @@ pub struct Node {
     /// Where a push in each direction leads from here, in the order of `DIRS`;
     /// `NONE`: to what is nearest there.
     pub ways: [Id; 4],
+    /// Whoever points at this or touches it means the one with this name: the
+    /// picture above a button, for example.
+    pub means: Id,
     pub help: Rc<str>,
     /// Its box or picture reaches the edge of the screen, over the safe area.
     pub bleed: bool,
@@ -546,6 +549,7 @@ impl Node {
             group: false,
             wraps: false,
             ways: [Id::NONE; 4],
+            means: Id::NONE,
             help: "".into(),
             bleed: false,
             part: None,
@@ -749,6 +753,11 @@ impl Node {
     /// there; `Scene::check` finds what is missing.
     pub fn way(mut self, dir: Dir, to: impl Into<Id>) -> Node {
         self.ways[DIRS.iter().position(|d| *d == dir).unwrap_or(0)] = to.into();
+        self
+    }
+
+    pub fn means(mut self, id: impl Into<Id>) -> Node {
+        self.means = id.into();
         self
     }
 

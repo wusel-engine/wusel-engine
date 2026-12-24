@@ -883,7 +883,7 @@ mine_work 3 SOUTH_WEST FISH MEAT BREAD
 
 building BEEKEEPING
 worker BEEKEEPER
-work_radius 10
+work_radius 20
 view_distance 5
 ground GRASS EARTH FLATTENED
 tiles -4,-4 -3,-4 -2,-4 -4,-3 -3,-3 -2,-3 -1,-3 -3,-2 -2,-2 -1,-2 0,-2 1,-2 -3,-1 -2,-1
