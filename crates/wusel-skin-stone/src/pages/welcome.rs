@@ -33,6 +33,7 @@ impl Build<'_> {
         let names_h = lines as f32 * LINE_H + 30.0;
         let high = (body_h - rules_h - asked_h - 60.0).min(names_h + 270.0);
         let d = (high - names_h - 24.0).min(one - 50.0);
+        let mut gap = 6.0;
         let mut answers: Vec<Node> = asked.iter().map(|t| head(t).lines(3)).collect();
         if word < one - 30.0 && lines <= 3 && d >= 70.0 {
             let plates = l.items.iter().enumerate().map(|(k, i)| {
@@ -47,10 +48,12 @@ impl Build<'_> {
             });
             answers.push(grid(100.0, n, plates.collect()).id(l.id).gap(8.0));
         } else {
-            // little room: one line each
-            answers.extend(l.items.iter().enumerate().map(|(k, i)| line(i, l.chosen == Some(k), true, false, false).wide()));
+            // little room: one line each, close together
+            answers.extend(l.items.iter().enumerate().map(|(k, i)| line(i, l.chosen == Some(k), true, false, false).wide().height(Len::Units(54.0f32.max(self.finger)))));
+            answers[..asked.len()].iter_mut().zip(&asked).filter(|(_, t)| self.lines_of(t, 41.0, w - 60.0) > 1).for_each(|(n, t)| *n = label(t).lines(3).tone(Tone::Note));
+            gap = 0.0;
         }
-        let mut left = vec![tray(vec![column(answers).gap(6.0).align(Align::Stretch, Align::Start)])];
+        let mut left = vec![tray(vec![column(answers).gap(gap).align(Align::Stretch, Align::Start)])];
         left.extend(rules.map(|(slot, o)| {
             let mut n = self.whole_entries(slot, o);
             n.kids.iter_mut().for_each(|k| k.h = Len::Fit);

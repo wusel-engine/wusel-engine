@@ -21,7 +21,11 @@ use real::Desk;
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
-use wusel_ui::{node::id, screen::Screen};
+use wusel_ui::{
+    node::{Id, id},
+    page::Body,
+    screen::Screen,
+};
 
 const WORLDS: [(&str, fn() -> World); 4] =
     [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
@@ -154,6 +158,29 @@ fn everybody_has_a_place() {
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// Nobody has to look for an answer or a switch on the first page they see.
+#[test]
+fn the_first_question_is_seen_whole() {
+    everywhere(&["full"], &LANGUAGES, |d, kind| {
+        if kind != "welcome" {
+            return Vec::new();
+        }
+        let page = d.menu.shown();
+        let mut all: Vec<Id> = ["manner-old", "manner-handy", "manner-modern", "ok"].map(id).to_vec();
+        for p in &page.parts {
+            if let Body::Options(o) = &p.body {
+                all.extend(o.iter().map(|e| e.id));
+            }
+        }
+        assert!(all.len() > 4, "there are switches");
+        // (one of the switches is locked here, so not by what can be pressed)
+        let (high, window) = (d.ui.screen().h, d.ui.rect(id("answers")).expect("answers"));
+        let end = window.bottom().min(high) + 2.0;
+        let whole = |i: &Id| d.ui.rect(*i).is_some_and(|r| r.y + 2.0 >= window.y && r.bottom() <= if *i == id("ok") { high } else { end });
+        all.into_iter().filter(|i| !whole(i)).map(|i| format!("{i:?} is not in sight")).collect()
+    });
 }
 
 /// The first push of a stick shows the gate, also where the games were only
