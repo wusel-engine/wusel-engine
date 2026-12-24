@@ -212,12 +212,26 @@ pub enum Pace {
     Original,
 }
 
+/// The same for the towns of the [first game](crate::first): growth, how people find their work, what miners and
+/// pigs eat, knights, carriers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FirstPace {
+    /// As in the first versions of this engine, where trees and corn grow about six times as fast. (The first one:
+    /// matches saved before there was a choice go on like this.)
+    Quick,
+    /// As in the original game.
+    #[default]
+    Original,
+}
+
 /// All optional rules. The comment names the add-on of Return to the Roots.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
     /// (not in Return to the Roots, which has only its own.) Players of the first game have
     /// the pace of the first game.
     pub pace: Pace,
+    /// (not in Return to the Roots, which has no first game.)
+    pub first_pace: FirstPace,
     // Economy
     /// `REFUND_MATERIALS`: share of the materials that comes back when a building is
     /// destroyed, in quarters (0 to 4).
@@ -335,6 +349,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             pace: Pace::Original,
+            first_pace: FirstPace::Original,
             refund_quarters: 0,
             refund_in_emergency: false,
             water: Water::Inexhaustible,

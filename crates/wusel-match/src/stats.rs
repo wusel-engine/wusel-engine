@@ -11,12 +11,12 @@ pub use wusel_stats::{Changes, Report, Stat, Subject, Unit};
 /// from its files, the others bring theirs along. Empty: the files are missing,
 /// or this version cannot play the game.
 ///
-/// Those of Settlers II are the ones at the pace of the original.
+/// Those of Settlers I and II are the ones at the pace of the original.
 ///
 /// [`Stat::tribe`] is the number of a [`crate::setup::Tribe`].
 pub fn stats(game: GameId, book: &Rulebook) -> Vec<Stat> {
     match game {
-        GameId::S1 => wusel_s2::numbers::first_stats(),
+        GameId::S1 => wusel_s2::numbers::first_stats(wusel_s2::settings::FirstPace::Original),
         GameId::Wl => Vec::new(),
         GameId::S2 => wusel_s2::numbers::stats(wusel_s2::settings::Pace::Original),
         GameId::S3 => wusel_s3::numbers::stats(),

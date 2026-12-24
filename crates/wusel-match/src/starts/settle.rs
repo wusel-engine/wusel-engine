@@ -153,28 +153,35 @@ impl Setup {
         let samples = spots.samples(SAMPLES);
         let wide = spots.elbow_room(self.players().len()).max(self.starts.apart.into());
         let teams = self.teams();
+        // from where somebody begins to every sample: with many players each one is asked for
+        // hundreds of times
+        let far = |at: Option<Node>| at.map_or_else(Vec::new, |at| samples.iter().map(|s| spots.distance(s.0, at)).collect::<Vec<u32>>());
+        let mut all: Vec<Vec<u32>> = (1..=self.places.len() as u8).map(|n| far(self.begins_at(spots, n))).collect();
         for round in 0..=ROUNDS {
             for &n in new {
                 let mut random = seed ^ u64::from(n) << 32;
                 let old = self.places[usize::from(n) - 1].at.take();
-                let allowed = self.allowed(spots, n);
+                let mut allowed = self.allowed(spots, n);
                 let team = |n: u8| teams[usize::from(n) - 1];
-                let score = |at: Node, worth: u32, chance: u32| {
-                    let (mut foe, mut friend) = (wide, None::<u32>);
-                    for &(other, there) in &allowed.others {
-                        let distance = spots.distance(at, there);
-                        if team(other) == team(n) {
-                            friend = Some(friend.map_or(distance, |f| f.min(distance)));
-                        } else {
-                            foe = foe.min(distance);
-                        }
-                    }
+                // to the nearest one of the others, for every sample
+                let (mut foes, mut friends) = (vec![u32::MAX; samples.len()], vec![u32::MAX; samples.len()]);
+                for &(other, _) in &allowed.others {
+                    let nearest = if team(other) == team(n) { &mut friends } else { &mut foes };
+                    nearest.iter_mut().zip(&all[usize::from(other) - 1]).for_each(|(n, d)| *n = (*n).min(*d));
+                }
+                let score = |i: usize, worth: u32, chance: u32| {
                     // away from others; friends beside each other, but with land of their own
-                    let friend = friend.map_or(100, |f| 100 * f.min(wide * 2 / 3) / wide - 60 * f.saturating_sub(wide).min(wide) / wide);
-                    2 * worth + 500 * foe / wide + friend + chance
+                    let friend = match friends[i] {
+                        u32::MAX => 100,
+                        f => 100 * f.min(wide * 2 / 3) / wide - 60 * f.saturating_sub(wide).min(wide) / wide,
+                    };
+                    2 * worth + 500 * foes[i].min(wide) / wide + friend + chance
                 };
-                let fits = samples.iter().map(|s| (s, (next(&mut random) % 40) as u32)).filter(|((at, _), _)| allowed.at(*at).is_ok());
-                let best = fits.map(|(&(at, worth), chance)| (score(at, worth, chance), at)).max_by_key(|&(s, at)| (s, std::cmp::Reverse(at)));
+                let others = std::mem::take(&mut allowed.others);
+                let fits = samples.iter().enumerate().map(|(i, s)| (i, s, (next(&mut random) % 40) as u32));
+                let fits = fits.filter(|&(i, s, _)| foes[i].min(friends[i]) >= allowed.apart && allowed.at(s.0).is_ok());
+                let best = fits.map(|(i, &(at, worth), chance)| (score(i, worth, chance), at)).max_by_key(|&(s, at)| (s, std::cmp::Reverse(at)));
+                allowed.others = others;
                 let at = best.map(|b| b.1).or(old).or_else(|| {
                     // hardly anything is left: anywhere then
                     let middle = (spots.width / 2, spots.height / 2);
@@ -182,6 +189,7 @@ impl Setup {
                 });
                 drop(allowed);
                 self.places[usize::from(n) - 1].at = at;
+                all[usize::from(n) - 1] = far(at);
                 if at.is_none() {
                     new.iter().for_each(|&n| self.places[usize::from(n) - 1].at = None);
                     return Err(n);
@@ -264,7 +272,57 @@ fn divide(spots: &Spots, n: usize) -> Vec<Rect> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{GAMES, setup, spots};
     use super::*;
+
+    /// What [`Setup::spread`] does, with every distance calculated anew.
+    fn spread_plainly(s: &mut Setup, spots: &Spots, new: &[u8], seed: u64) {
+        let samples = spots.samples(3000);
+        let wide = spots.elbow_room(s.players().len()).max(s.starts.apart.into());
+        let teams = s.teams();
+        for _ in 0..4 {
+            for &n in new {
+                let mut random = seed ^ u64::from(n) << 32;
+                let old = s.places[usize::from(n) - 1].at.take();
+                let allowed = s.allowed(spots, n);
+                let nearest = |at: Node, friends: bool| {
+                    let those = allowed.others.iter().filter(|(o, _)| (teams[usize::from(*o) - 1] == teams[usize::from(n) - 1]) == friends);
+                    those.map(|(_, there)| spots.distance(at, *there)).min()
+                };
+                let mut best = None;
+                for &(at, worth) in &samples {
+                    let chance = (next(&mut random) % 40) as u32;
+                    if allowed.at(at).is_err() {
+                        continue;
+                    }
+                    let foe = nearest(at, false).map_or(wide, |f| f.min(wide));
+                    let friend = nearest(at, true).map_or(100, |f| 100 * f.min(wide * 2 / 3) / wide - 60 * f.saturating_sub(wide).min(wide) / wide);
+                    best = best.max(Some((2 * worth + 500 * foe / wide + friend + chance, std::cmp::Reverse(at))));
+                }
+                drop(allowed);
+                s.places[usize::from(n) - 1].at = best.map(|b| b.1.0).or(old);
+            }
+        }
+    }
+
+    #[test]
+    fn many_players_as_if_every_distance_was_calculated() {
+        for (game, w, h) in GAMES {
+            let spots = spots(game, 2 * w, 2 * h);
+            let teams: Vec<u8> = (0..60).map(|n| if n < 40 { n / 8 + 1 } else { 0 }).collect();
+            let mut s = setup(game, 60, &teams);
+            s.starts.apart = home(game).apart;
+            let new: Vec<u8> = s.players().into_iter().filter(|n| *n > 3).collect();
+            let mut plain = s.clone();
+            // (the first three stand somewhere already)
+            for (n, at) in [(20, 20), (60, 20), (20, 60)].into_iter().enumerate() {
+                (s.places[n].at, plain.places[n].at) = (Some(at), Some(at));
+            }
+            assert_eq!(s.spread(&spots, &new, 9), Ok(()), "{game:?}");
+            spread_plainly(&mut plain, &spots, &new, 9);
+            assert_eq!(s.places.iter().map(|p| p.at).collect::<Vec<_>>(), plain.places.iter().map(|p| p.at).collect::<Vec<_>>(), "{game:?}");
+        }
+    }
 
     #[test]
     fn whole_roots() {

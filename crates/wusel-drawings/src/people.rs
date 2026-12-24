@@ -97,6 +97,15 @@ pub enum Job {
     /// The fighter only this tribe has, rank 1 to 3.
     Special(u8),
     Warship,
+    /// Explores where nobody has been. Only The Settlers II has him, as the following.
+    Scout,
+    /// A soldier of the fourth of five ranks.
+    Officer,
+    /// In his boat; what he carries lies before him, towards the bow.
+    Rower,
+    /// The machine of an emplacement, see [`crate::Kind::Catapult`]. It stands ([`Move::Walk`], one picture)
+    /// and throws.
+    Catapult,
 }
 
 /// What somebody carries.
@@ -146,6 +155,9 @@ pub enum Move {
     Turn,
     /// While it is made: one picture.
     Built,
+    /// Of a [`Job::Rower`], frame by frame like [`Move::Walk`]: only what is nearer to the viewer than a load
+    /// when he rows to the north, to be drawn over it.
+    Over,
 }
 
 /// One move, seen from all sides: the rows are six directions, east, south-east, south-west, west,
@@ -241,10 +253,12 @@ mod tests {
                         }
                         let (body, [x, y]) = (&f.body.pixels, f.body.origin);
                         assert!(body.width > 5 && body.height > 9, "{what}: {body:?}");
-                        // The point lies at the feet. (Who falls may do so towards the viewer.)
+                        // The point lies at the feet. (Who falls may do so towards the viewer. In a
+                        // boat it is the middle of the boat, which reaches further down.)
                         assert!(x > -20 && x < body.width as i32 + 20, "{what}: {x}");
                         let falls = a.what == Move::Die && frame > 0;
-                        assert!(y * 2 > body.height as i32 || falls && y > -20, "{what}: {y}");
+                        let part = if p.job == Job::Rower { 3 } else { 2 };
+                        assert!(y * part > body.height as i32 || falls && y > -20, "{what}: {y}");
                         assert!(y <= body.height as i32 + 12, "{what}: {y}");
                         assert!(f.shadow.pixels.rgba.chunks(4).all(|c| c[3] == 0 || c[3] == p.tribe.shadow()), "{what}");
                         assert!(f.player.pixels.rgba.chunks(4).all(|c| c[0] == c[1] && c[1] == c[2]), "{what}");

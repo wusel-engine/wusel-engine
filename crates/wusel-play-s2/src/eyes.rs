@@ -508,13 +508,18 @@ pub fn standing(
                     TreePhase::Young { size: t.size, growing: Some(now.timer(t.timer)) }
                 }
                 TreeState::Waiting => TreePhase::Young { size: t.size, growing: None },
+                TreeState::Sapling => TreePhase::Young { size: 0, growing: None },
                 TreeState::Grown | TreeState::AboutToFall => return nature(tree(t.kind, t.size)),
             },
         }),
         Kind::Granite(g) => nature(NatureInfo::Granite { kind: g.kind, size: g.size }),
         Kind::Field(f) => {
             let (kind, size, vines) = (f.kind, f.size, f.crop == Crop::Grapes);
-            let growing = (f.state == FieldState::Growing).then(|| now.timer(f.timer));
+            let growing = match f.state {
+                FieldState::Growing => Some(now.timer(f.timer)),
+                // (corn of the first game grows from one round to the next)
+                _ => f.is_between().then(|| Progress::new(3, 4)),
+            };
             nature(match (f.state == FieldState::Withering).then(|| now.timer(f.timer)) {
                 Some(progress) if vines => NatureInfo::VineWithering { kind, size, progress },
                 Some(progress) => NatureInfo::GrainWithering { kind, size, progress },

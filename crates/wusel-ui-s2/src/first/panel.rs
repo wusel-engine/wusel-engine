@@ -45,6 +45,7 @@ fn group(window: Window) -> Group {
     match window {
         Node(_) => Group::Place,
         Map => Group::Map,
+        First(Leaf::Seek) => Group::Map,
         First(
             Leaf::Statistics
             | Leaf::Settlers
@@ -76,7 +77,8 @@ impl Panel<'_> {
         }
         let node = self.mark.map(|at| (at, self.game.node(at)));
         if let Some(Window::Node(at)) = self.open {
-            let star = match self.game.node(at).site {
+            let node = self.game.node(at);
+            let star = match node.site.or(node.instead) {
                 Some(Size::Mine) => 1773,
                 Some(Size::Hut) => 1767,
                 Some(_) => 1768,
@@ -90,7 +92,7 @@ impl Panel<'_> {
             return if self.game.castle_fits(at) { (1755, place) } else { nothing };
         }
         let window = Act::Open(Window::Node(at));
-        match node.site {
+        match node.site.or(node.instead) {
             _ if node.flag.is_some() => (1758, Act::StartRoad { at, water: false }),
             Some(Size::Mine) => (1752, window),
             Some(Size::Hut) => (1753, window),

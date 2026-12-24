@@ -342,7 +342,11 @@ impl State {
         let kind = if boat { CarrierKind::Boat } else { CarrierKind::Normal };
         let (pos, player) = (self.pos(id), self.node(id).player);
         let figure = self.new_carrier(kind, pos, player, Some(road), flag);
-        self.road_mut(road).carriers[0] = Some(figure);
+        let road = self.road_mut(road);
+        match &mut road.carriers[0] {
+            Some(_) => road.extra.push(figure),
+            none => *none = Some(figure),
+        }
         if !self.harbor_uses_figure(id, figure, flag) {
             self.leave_building(id, figure);
         }
@@ -692,7 +696,7 @@ impl State {
                 continue;
             }
             wanted = true;
-            let fits = |s: &Self, w: ObjId| s.warehouse(w).goods(good) > 0 && !s.warehouse(w).good_orders(good).collect;
+            let fits = |s: &Self, w: ObjId| s.warehouse(w).goods(good) > s.put_aside(w, good) && !s.warehouse(w).good_orders(good).collect;
             if let Some((other, _)) = self.find_warehouse(player, id, fits, false, false, None)
                 && self.send_ware(other, good, id).is_some()
             {
@@ -964,6 +968,7 @@ impl State {
         let goods = Good::ALL.map(|good| (good, start.goods[good]));
         let people = Job::ALL.map(|job| (job, start.people[job]));
         self.add_to_stock(id, &goods, &people);
+        self.castle_keeps_some(id);
         id
     }
 }

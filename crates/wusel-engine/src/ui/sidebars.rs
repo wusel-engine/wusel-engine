@@ -5,8 +5,9 @@ use super::{Ui, UiEvent};
 use std::collections::HashMap;
 use wusel_drawings::small::Spell as Drawn;
 use wusel_formats::guidat::{Control, GuiDat};
-use wusel_game::folk::{self, Effect};
+use wusel_game::folk::{self, Effect, Folk};
 use wusel_game::game::Game;
+use wusel_game::ids::good;
 use wusel_game::magic::spell;
 
 /// The container with the spells.
@@ -32,6 +33,27 @@ fn drawn(effect: Effect) -> Option<Drawn> {
     })
 }
 
+/// What a tribe makes of what, of its goods or of the ground.
+fn makes(f: &Folk, spell: u8) -> Option<Drawn> {
+    match spell {
+        spell::CONVERT_GOODS => Some(match f.converts() {
+            (good::FISH, good::MEAT) => Drawn::FishToMeat,
+            (good::STONE, good::IRONBAR) => Drawn::StoneToIron,
+            (good::GOLDBAR, good::STONE) => Drawn::GoldToStone,
+            (good::IRONBAR, good::GOLDBAR) => Drawn::IronToGold,
+            _ => return None,
+        }),
+        spell::TERRAIN => Some(match f.terrain() {
+            (80, 16) => Drawn::Drain,
+            (128, 32) => Drawn::Thaw,
+            (16, 64) => Drawn::MakeDesert,
+            (64, 16) => Drawn::MakeMeadow,
+            _ => return None,
+        }),
+        _ => None,
+    }
+}
+
 /// The buttons of the spells that a tribe of our own does not have from its kin, by control.
 /// `pages`: the panels of one of the game's tribes, and their set of pictures.
 pub(super) fn buttons<'a>(tribe: u8, dat: &GuiDat, tname: impl Fn(u16) -> &'a str, pages: impl Fn(u8) -> Option<(u32, GuiDat)>) -> HashMap<u16, Button> {
@@ -45,8 +67,7 @@ pub(super) fn buttons<'a>(tribe: u8, dat: &GuiDat, tname: impl Fn(u16) -> &'a st
     for (n, id, ..) in find(dat) {
         let effect = folk::effect(tribe, n);
         let button = match effect {
-            // (what it makes of what is a matter of the tribe: no other one's picture fits better)
-            Effect::Of(_, spell::GIFT | spell::CONVERT_GOODS | spell::TERRAIN) => None,
+            Effect::Of(_, spell @ (spell::GIFT | spell::CONVERT_GOODS | spell::TERRAIN)) => makes(f, spell).map(Button::Drawn),
             Effect::Of(whose, there) if (whose, there) != (f.kin, n) => {
                 let page = others.entry(whose).or_insert_with(|| pages(whose).map(|(set, dat)| (set, find(&dat))));
                 let theirs = page.as_ref().and_then(|(set, list)| Some((*set, list.iter().find(|s| s.0 == there)?)));

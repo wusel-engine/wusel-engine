@@ -153,13 +153,22 @@ impl State {
                 }
             } else {
                 let second_end = self.road(road).ends[1] == flag;
-                for carrier in self.road(road).carriers.into_iter().flatten() {
+                for carrier in self.road(road).staff().collect::<Vec<_>>() {
                     if self.carrier_space_at_flag(carrier, second_end) {
                         break;
                     }
                 }
             }
         }
+    }
+
+    /// Is there a road without a carrier here, or no room for another good?
+    pub fn is_jammed(&self, flag: ObjId) -> bool {
+        let empty = |road: ObjId| {
+            let road = self.road(road);
+            road.len() > 1 && !road.staff().any(|c| self.carrier_state(c) != CarrierState::OnTheWay)
+        };
+        !self.flag_has_space(flag) || self.node(flag).routes.into_iter().flatten().any(empty)
     }
 
     pub fn wares_for_road(&self, flag: ObjId, dir: Dir) -> usize {

@@ -12,13 +12,15 @@
 //! sixth, the legs do not whirl, and a whole number keeps the gait unbroken
 //! from node to node.
 
+use super::figure::{Figure, Strip};
 use super::files::{Frames, set};
 use super::pictures::{Paint, Picture};
 use super::place::Place;
 use super::play::walk_frame;
 use super::{S4Look, number, on_node, put};
-use crate::equals::{Tribe, good_s4, job_s4};
+use crate::equals::{Equal, Tribe, good_s4, job_s4};
 use crate::look::*;
+use wusel_drawings::people::{self, Move};
 use wusel_formats::defines::{self, SETTLER_JOB_PARTS_ANIMATIONS as ANIMATIONS};
 use wusel_formats_s2::content::{Good, Job};
 
@@ -40,15 +42,10 @@ impl S4Look {
         [0, 1, 5, 2, 4, 3].iter().find_map(|turn| set.frames(job, (direction + turn) % 6))
     }
 
-    /// The beginning of a job's animations ("WC"), its tribe and paint. The
-    /// Dark Tribe borrows workers from the Romans.
-    fn actor(&self, job: Job, tribe: Tribe) -> Option<(&'static str, Tribe, Paint)> {
-        let paint = if job == Job::Officer { Paint::Silver } else { Paint::None };
-        let (walk, tribe) = match job_s4(job, tribe).thing() {
-            Some(walk) => (walk, tribe),
-            None => (job_s4(job, Tribe::Roman).thing()?, Tribe::Roman),
-        };
-        Some((walk.strip_suffix("_WALK")?, tribe, paint))
+    fn strip(&self, tribe: Tribe, name: &str, direction: u32) -> Option<Strip> {
+        let frames = self.animation(tribe, name, direction)?;
+        let first = Picture::new(set::SETTLERS + tribe as u8, frames.first);
+        Some(Strip { first, count: frames.count })
     }
 
     pub(super) fn draw_settler(
@@ -65,11 +62,20 @@ impl S4Look {
             Person::Donkey => return self.donkey(what, tribe, out),
             Person::Boat => return self.boat(what, tribe, at, out),
         };
-        let (name, tribe, paint) = self.actor(job, tribe)?;
+        // The Dark Tribe borrows workers from the Romans.
+        let (who, tribe) = match job_s4(job, tribe) {
+            Equal::None(_) => (job_s4(job, Tribe::Roman), Tribe::Roman),
+            theirs => (theirs, tribe),
+        };
+        if let Some(job) = who.figure() {
+            return own_figure(Figure::of(job, tribe)?, what, out);
+        }
+        // The beginning of the job's animations, like "WC".
+        let name = who.thing()?.strip_suffix("_WALK")?;
         let act = match what.pose {
             Pose::Stand | Pose::Walk { .. } => {
                 let cycle = if let Pose::Walk { cycle } = what.pose { Some(cycle) } else { None };
-                return self.walk(name, tribe, paint, what.carrying, direction, cycle, out);
+                return self.walk(name, tribe, what.carrying, direction, cycle, out);
             }
             Pose::Idle { number, progress } => {
                 // Reads, yawns, stretches; else stands.
@@ -80,21 +86,21 @@ impl S4Look {
             }
             Pose::Work(work, progress) => self.work(name, tribe, work, progress, direction)?,
             Pose::Fight { left, act, progress } => {
-                return self.fight(name, tribe, paint, left, act, progress, out);
+                let strip = |what| self.strip(tribe, &format!("{name}_{what}"), facing(left));
+                fight(strip("WALK")?, strip("FIGHT")?, left, act, progress, out);
+                return Some(());
             }
         };
         let place = Place { origin: act.at, ..on_node() };
         let frame = act.frames.first + act.frame.min(act.frames.count - 1);
-        put(out, &place, Picture::new(set::SETTLERS + tribe as u8, frame).paint(paint), [0.0; 2]);
+        put(out, &place, Picture::new(set::SETTLERS + tribe as u8, frame), [0.0; 2]);
         Some(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn walk(
         &self,
         name: &str,
         tribe: Tribe,
-        paint: Paint,
         carrying: Option<Good>,
         direction: u32,
         cycle: Option<f32>,
@@ -113,7 +119,7 @@ impl S4Look {
             self.files().set(set::SETTLERS + tribe as u8)?.frames(job, direction)
         });
         let bucket = carrying == Some(Good::WaterEmpty);
-        let paint = if loaded.is_some() && bucket { Paint::EmptyBucket } else { paint };
+        let paint = if loaded.is_some() && bucket { Paint::EmptyBucket } else { Paint::None };
         let frames = match loaded {
             Some(f) => f,
             None => self.animation(tribe, &format!("{name}_WALK"), direction)?,
@@ -234,50 +240,6 @@ impl S4Look {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn fight(
-        &self,
-        name: &str,
-        tribe: Tribe,
-        paint: Paint,
-        left: bool,
-        act: Fight,
-        progress: Progress,
-        out: &mut Parts,
-    ) -> Option<()> {
-        // Half the distance between the two.
-        const APART: f32 = 10.0;
-        let (side, direction) = if left { (-1.0, 0) } else { (1.0, 3) };
-        let part = progress.fraction();
-        let fight = self.animation(tribe, &format!("{name}_FIGHT"), direction)?;
-        let stand = self.animation(tribe, &format!("{name}_WALK"), direction)?;
-        let swing = |part: f32| fight.first + ((part * fight.count as f32) as u32).min(fight.count - 1);
-        let bump = 1.0 - (part * 2.0 - 1.0).abs();
-        let (picture, x, y, alpha) = match act {
-            Fight::StepApart => {
-                (stand.first + walk_frame(part, stand.count), APART * part, 0.0, 1.0)
-            }
-            Fight::Attack => (swing(part), APART - bump * 3.0, 0.0, 1.0),
-            // The sword goes up, back or down.
-            Fight::Parry(way) => {
-                (swing(0.15 + 0.1 * (way % 3) as f32 + bump * 0.15), APART + bump * 2.0, 0.0, 1.0)
-            }
-            Fight::Hit { .. } => (stand.first, APART + bump * 5.0, -bump * 2.0, 1.0),
-            // Sinks down and is gone: Settlers IV has no pictures of dying.
-            Fight::Die => (stand.first, APART + part * 4.0, part * 3.0, 1.0 - part * part),
-        };
-        let place = Place { origin: [side * x, y], ..on_node() };
-        let from = out.list.len();
-        put(out, &place, Picture::new(set::SETTLERS + tribe as u8, picture).paint(paint), [0.0; 2]);
-        for p in &mut out.list[from..] {
-            p.alpha(alpha);
-            if act == Fight::Die {
-                p.visible(1.0 - part * 0.5);
-            }
-        }
-        Some(())
-    }
-
     fn donkey(&self, what: &SettlerInfo, tribe: Tribe, out: &mut Parts) -> Option<()> {
         let tribe = if tribe == Tribe::Dark { Tribe::Roman } else { tribe };
         let full = what.carrying.is_some();
@@ -292,29 +254,33 @@ impl S4Look {
         Some(())
     }
 
-    /// Settlers IV has no small boats: its ferry, much smaller, and a carrier.
+    /// Settlers IV has no small boats: our own, with the one who rows.
     fn boat(&self, what: &SettlerInfo, tribe: Tribe, at: Moment, out: &mut Parts) -> Option<()> {
         let sea = seafaring(tribe);
         let direction = what.direction as u32;
-        let rock = (at.time as f32 / 420.0 + at.x as f32).sin() * 0.7;
-        let place = Place { scale: BOAT, origin: [0.0, rock] };
-        let ferry = self.vehicle(sea, "VEHICLE_FERRY_MOVE", direction, at)?;
-        put(out, &place, ferry, [0.0; 2]);
-        let walk = self.animation(sea, "C_WALK", direction)?;
-        // Leans forward and back while rowing.
-        let row = match what.pose {
-            Pose::Walk { cycle } => 1 + ((cycle.fract() * 2.0) as u32 * 3) % (walk.count - 1).max(1),
+        let rower = Figure::of(people::Job::Rower, sea)?;
+        let boat = rower.strip(Move::Walk, direction)?;
+        let frame = match what.pose {
+            Pose::Walk { cycle } => walk_frame(cycle, boat.count),
             _ => 0,
         };
-        out.scale = on_node().scale * 0.85;
-        let body = out.push(Picture::new(set::SETTLERS + sea as u8, walk.first + row).id());
-        body.at = [0.0, rock - 3.0];
-        if let Some(ware) = what.carrying.and_then(|good| self.ware(good, tribe)) {
-            let side = HANDS[direction as usize][0] * -0.9;
-            let held = Place { scale: 0.32, origin: [side, rock - 4.0] };
-            let from = out.list.len();
-            self.put_ware(ware, &held, [0.0; 2], out);
-            out.list.remove(from);
+        let rock = (at.time as f32 / 420.0 + at.x as f32).sin() * 0.7;
+        let place = Place { origin: [0.0, rock], ..on_node() };
+        put(out, &place, boat.frame(frame), [0.0; 2]);
+        let Some(ware) = what.carrying.and_then(|good| self.ware(good, tribe)) else {
+            return Some(());
+        };
+        let ([ahead, high], [right, down]) = (LOAD[sea as usize], AHEAD[direction as usize]);
+        let held =
+            Place { scale: place.scale * 0.72, origin: place.at(ahead * right, ahead * down - high) };
+        let from = out.list.len();
+        self.put_ware(ware, &held, [0.0; 2], out);
+        out.list.remove(from);
+        // Whoever rows away from the viewer sits before the load.
+        if matches!(direction, 4 | 5) {
+            let person = rower.strip(Move::Over, direction)?.frame(frame);
+            out.scale = place.scale;
+            out.push(person.id()).at = place.origin;
         }
         Some(())
     }
@@ -365,6 +331,55 @@ impl S4Look {
     }
 }
 
+/// Scouts and officers, whom Settlers IV does not have. They walk, stand and fight.
+fn own_figure(who: Figure, what: &SettlerInfo, out: &mut Parts) -> Option<()> {
+    let walk = who.strip(Move::Walk, what.direction as u32)?;
+    let frame = match what.pose {
+        Pose::Walk { cycle } => walk_frame(cycle * CYCLES, walk.count),
+        Pose::Fight { left, act, progress } => {
+            let strip = |what| who.strip(what, facing(left));
+            fight(strip(Move::Walk)?, strip(Move::Fight)?, left, act, progress, out);
+            return Some(());
+        }
+        _ => 0,
+    };
+    put(out, &on_node(), walk.frame(frame), [0.0; 2]);
+    Some(())
+}
+
+/// Where a fighter looks: the one on the left to the east.
+fn facing(left: bool) -> u32 {
+    if left { 0 } else { 3 }
+}
+
+fn fight(stand: Strip, strike: Strip, left: bool, act: Fight, progress: Progress, out: &mut Parts) {
+    // Half the distance between the two.
+    const APART: f32 = 10.0;
+    let side = if left { -1.0 } else { 1.0 };
+    let part = progress.fraction();
+    let bump = 1.0 - (part * 2.0 - 1.0).abs();
+    let (picture, x, y, alpha) = match act {
+        Fight::StepApart => (stand.frame(walk_frame(part, stand.count)), APART * part, 0.0, 1.0),
+        Fight::Attack => (strike.part(part), APART - bump * 3.0, 0.0, 1.0),
+        // The sword goes up, back or down.
+        Fight::Parry(way) => {
+            (strike.part(0.15 + 0.1 * (way % 3) as f32 + bump * 0.15), APART + bump * 2.0, 0.0, 1.0)
+        }
+        Fight::Hit { .. } => (stand.first, APART + bump * 5.0, -bump * 2.0, 1.0),
+        // Sinks down and is gone: Settlers IV has no pictures of dying.
+        Fight::Die => (stand.first, APART + part * 4.0, part * 3.0, 1.0 - part * part),
+    };
+    let place = Place { origin: [side * x, y], ..on_node() };
+    let from = out.list.len();
+    put(out, &place, picture, [0.0; 2]);
+    for p in &mut out.list[from..] {
+        p.alpha(alpha);
+        if act == Fight::Die {
+            p.visible(1.0 - part * 0.5);
+        }
+    }
+}
+
 /// The Dark Tribe has no ships.
 fn seafaring(tribe: Tribe) -> Tribe {
     if tribe == Tribe::Dark { Tribe::Roman } else { tribe }
@@ -373,6 +388,10 @@ fn seafaring(tribe: Tribe) -> Tribe {
 /// Where hands are, by direction, in picture pixels.
 const HANDS: [[f32; 2]; 6] =
     [[9.0, -13.0], [7.0, -10.0], [-7.0, -10.0], [-9.0, -13.0], [-6.0, -16.0], [6.0, -16.0]];
-/// Ships are drawn to their own scale; these fit waterways and harbours.
-const BOAT: f32 = 0.2;
+/// Where a load lies in a boat, by tribe: how far towards the bow and how high, in picture pixels.
+const LOAD: [[f32; 2]; 5] = [[18.7, 3.2], [18.7, 3.2], [11.5, 2.8], [0.0; 2], [7.2, 3.2]];
+/// One pixel towards the bow, by direction.
+const AHEAD: [[f32; 2]; 6] =
+    [[1.0, 0.0], [0.71, 0.47], [-0.71, 0.47], [-1.0, 0.0], [-0.71, -0.47], [0.71, -0.47]];
+/// Ships are drawn to their own scale; this one fits waterways and harbours.
 const SHIP: f32 = 0.42;
