@@ -479,6 +479,9 @@ impl Pages {
             mag_filter: filter,
             min_filter: filter,
             mipmap_filter: between,
+            // The ground lies flat: a step down the map has half the pixels of one to the side.
+            // Without this the size that is right for the one is far too soft for the other.
+            anisotropy_clamp: if levels > 1 { 2 } else { 1 },
             ..Default::default()
         });
         Self { view, sampler }
