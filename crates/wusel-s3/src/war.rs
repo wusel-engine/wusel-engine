@@ -196,7 +196,7 @@ impl World<'_> {
     // --- seeing ---
 
     fn enemy_at(&self, p: Pos, player: u8) -> Option<&Movable> {
-        self.movable_at(p).filter(|m| self.is_target(m) && !self.same_team(m.player, player))
+        self.movable_at(p).filter(|m| self.is_target(m) && self.at_war(m.player, player))
     }
 
     /// Somebody made a step or `appears`: enemies who can see each other
@@ -222,7 +222,7 @@ impl World<'_> {
         let (min, max) = ring(self.s.numbers.tower_sight);
         let in_view = |p: Pos| (min..=max).contains(&p.distance(at));
         let is_enemy_tower = |&(door, tower): &(Pos, BuildingId)| {
-            in_view(door) && self.s.buildings.get(tower).is_some_and(|b| !self.same_team(b.player, player))
+            in_view(door) && self.s.buildings.get(tower).is_some_and(|b| self.at_war(b.player, player))
         };
         if !kind.shoots() && self.s.war.towers.iter().any(is_enemy_tower) {
             soldier::alert(self, id);
@@ -230,7 +230,7 @@ impl World<'_> {
         let lookouts = if is_seen { self.s.war.lookouts.len() } else { 0 };
         for i in 0..lookouts {
             let (place, bowman) = self.s.war.lookouts[i];
-            if in_view(place) && self.s.movables.get(bowman).is_some_and(|b| !self.same_team(b.player, player)) {
+            if in_view(place) && self.s.movables.get(bowman).is_some_and(|b| self.at_war(b.player, player)) {
                 soldier::alert(self, bowman);
             }
         }
@@ -244,7 +244,7 @@ impl World<'_> {
             let b = self.s.buildings.get(id)?;
             let fits = distance > 0
                 && (min..=max).contains(&distance)
-                && !self.same_team(b.player, player)
+                && self.at_war(b.player, player)
                 && self.movable_at(door).is_none();
             fits.then_some((distance, id))
         };
@@ -266,11 +266,11 @@ impl World<'_> {
         match target {
             Target::Movable(id) => {
                 let m = self.s.movables.get(id)?;
-                (self.is_target(m) && !self.same_team(m.player, player)).then_some(m.pos)
+                (self.is_target(m) && self.at_war(m.player, player)).then_some(m.pos)
             }
             Target::Tower(id) => {
                 let b = self.s.buildings.get(id)?;
-                (tower::can_be_hit(b) && !self.same_team(b.player, player)).then(|| b.door())
+                (tower::can_be_hit(b) && self.at_war(b.player, player)).then(|| b.door())
             }
         }
     }
@@ -280,7 +280,7 @@ impl World<'_> {
     pub(crate) fn hit(&mut self, target: Target, hit: Hit) {
         match target {
             // there may be peace since the arm went up
-            Target::Movable(id) if self.s.movables.get(id).is_some_and(|m| self.same_team(m.player, hit.player)) => {}
+            Target::Movable(id) if self.s.movables.get(id).is_some_and(|m| !self.at_war(m.player, hit.player)) => {}
             Target::Movable(id) => self.hit_movable(id, hit),
             Target::Tower(id) => tower::hit(self, id, hit),
         }

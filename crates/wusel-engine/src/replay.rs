@@ -1363,16 +1363,6 @@ impl Viewer {
     }
 }
 
-/// `YYYY-MM-DD HH:MM` of a Unix time, where the player lives.
-pub fn date(t: i64) -> String {
-    date_in(t, jiff::tz::TimeZone::system())
-}
-
-fn date_in(t: i64, zone: jiff::tz::TimeZone) -> String {
-    let time = jiff::Timestamp::from_second(t).unwrap_or_default().to_zoned_datetime(zone);
-    time.strftime("%Y-%m-%d %H:%M").to_string()
-}
-
 /// `m:ss` or `h:mm:ss`.
 pub fn clock(s: u64) -> String {
     if s >= 3600 {
@@ -1400,7 +1390,6 @@ mod tests {
         for (games, time) in [(vec![], 171), (vec![GameId::S4], 171), (vec![GameId::Wl], 120), (vec![GameId::S1], 120), (vec![GameId::S3], 120), (vec![GameId::S4, GameId::S2], 120)] {
             assert_eq!(seconds(2415, &Rules::own().word(&games).unwrap_or_default()), time, "{games:?}");
         }
-        assert_eq!(date_in(1763550000, jiff::tz::TimeZone::UTC), "2025-11-19 11:00");
     }
 
     /// A damaged recording plays up to the damage; one that says it lasts for years does not.

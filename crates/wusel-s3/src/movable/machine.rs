@@ -146,7 +146,7 @@ fn release(kind: MovableKind) -> u32 {
 fn target_place(w: &World, id: MovableId) -> Option<Pos> {
     let m = me(w, id);
     let place = match machine(w, id).aim.filter(|_| can_shoot(w, id))? {
-        Aim::Building(b) => w.s.buildings.get(b).filter(|b| !w.same_team(b.player, m.player)).map(|b| b.pos),
+        Aim::Building(b) => w.s.buildings.get(b).filter(|b| w.at_war(b.player, m.player)).map(|b| b.pos),
         Aim::Person(p) => w.place_of(Target::Movable(p), m.player),
     }?;
     is_in_reach(w, m, place).then_some(place)
@@ -182,7 +182,7 @@ fn find_target(w: &World, id: MovableId) -> Option<Aim> {
     let goal = state(w, id).goes_to;
     let from = goal.unwrap_or(m.pos);
     let fits = |b: &&Building| {
-        !w.same_team(b.player, m.player)
+        w.at_war(b.player, m.player)
             && is_in_reach(w, m, b.pos)
             && goal.is_none_or(|p| p.distance(b.pos) <= BESIDE_GOAL)
             && w.view(m.player, b.pos) != View::Unknown

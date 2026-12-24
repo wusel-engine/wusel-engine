@@ -219,7 +219,7 @@ impl Game {
             if s.stype == DOOR_TYPE
                 || warrior_type(s.stype) == 0
                 || !t.alive
-                || !self.enemies(owner, t.owner)
+                || !self.at_war(owner, t.owner)
                 || !self.on_map(o)
                 || self.tiling().sector(&self.world, c) != sector
             {
@@ -228,7 +228,7 @@ impl Game {
             cands.push((o, t.uid, c, e.ring as i32));
         }
         for q in 1..=self.players.len() as u8 {
-            if !self.enemies(owner, q) {
+            if !self.at_war(owner, q) {
                 continue;
             }
             for v in self.vehicles_of(q) {

@@ -14,6 +14,7 @@
 //! | `guests <n>` | wait until so many machines are there |
 //! | `join <n>` | person `n` (from 1) sits down at this screen with a controller |
 //! | `as <n>` | what follows is done by this person |
+//! | `mouse <id>`, `finger <id>` | the pointer goes there; a finger presses it |
 //! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
@@ -53,7 +54,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
 use wusel_menu::world::Net;
-use wusel_input::device::{DeviceId, EventKind, PadButton};
+use wusel_input::device::{DeviceId, EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
 use wusel_input::seat::SeatEvent;
 use wusel_ui::node::{Id, id};
@@ -216,6 +217,20 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.input.devices.feed(pad, Raw::Event(EventKind::Pad { button, down }));
                 }
                 let end = Instant::now() + Duration::from_millis(100);
+                frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
+            }
+            "mouse" | "finger" => {
+                let r = h.ui.rect(id(rest)).with_context(|| format!("{rest} is not there"))?;
+                let (x, y) = (r.x + r.w * 0.2, r.center().1);
+                if what == "mouse" {
+                    h.input.devices.window(MOUSE, EventKind::Cursor { x, y, dx: 0.0, dy: 0.0 });
+                } else {
+                    for phase in [TouchPhase::Down, TouchPhase::Up] {
+                        h.input.devices.window(TOUCH, EventKind::Touch { finger: 1, phase, x, y });
+                        frames(&mut h, size, &mut begun, |_| true)?;
+                    }
+                }
+                let end = Instant::now() + Duration::from_millis(300);
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
             "choose" => event(first, What::Choose(second.parse()?)),
@@ -466,15 +481,17 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let asked = h.is_done() || h.below.is_none();
                 if what == "chains" && asked {
                     let all = super::chains::of_match(p.on.session().running(), 1);
-                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE });
+                    let goal = Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE };
+                    h.over_match(goal, super::over::first_game(p.on.session()));
                 } else if asked {
+                    h.menu.world.may_give_up = super::over::givers(p.on.session(), &[]);
                     crate::signals::set_people(match &p.on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),
                     });
                     h.menu.world.options = super::gather::options();
-                    h.over_match(Goal::Settings);
                     h.menu.world.to_replay = again::can_go_back(p.on.session(), p.behind.as_deref());
+                    h.over_match(Goal::Settings, super::over::first_game(p.on.session()));
                 }
                 frames(&mut h, (part[2], part[3]), &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);

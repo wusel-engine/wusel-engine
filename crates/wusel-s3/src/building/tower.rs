@@ -502,7 +502,7 @@ pub(crate) fn fortify(w: &mut World<'_>, id: BuildingId, percent: i32) {
 pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let Some((b, t)) = tower(w.s, id) else { return };
     let (player, door) = (b.player, b.door());
-    if w.same_team(player, hit.player) {
+    if !w.at_war(player, hit.player) {
         return; // the tower was conquered while the arm came down, or there is peace
     }
     let (is_closed, defender) = (t.door > 0, t.defender());
@@ -589,6 +589,27 @@ fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
         w.hand_over_tower(at, hit.player);
     } else {
         take_land(w, id);
+    }
+}
+
+/// The owner has given up: an ally has the tower with everybody inside, and the land around it.
+pub(crate) fn pass_on(w: &mut World<'_>, id: BuildingId, heir: u8) {
+    let Some((b, t)) = tower(w.s, id).filter(|(b, _)| b.is_finished()) else { return };
+    let (at, holds_land, inside) = (b.pos, t.holds_land, t.soldiers().collect::<Vec<_>>());
+    for soldier in inside {
+        if let Some(m) = w.s.movables.get_mut(soldier) {
+            m.player = heir;
+        }
+    }
+    if let Some(b) = w.s.buildings.get_mut(id) {
+        b.player = heir;
+    }
+    if let Some(t) = tower_mut(w, id) {
+        // nobody is on the way any more
+        t.places.iter_mut().filter(|p| !p.is_taken()).for_each(|p| *p = Place::Empty);
+    }
+    if holds_land {
+        w.hand_over_tower(at, heir);
     }
 }
 

@@ -684,7 +684,9 @@ impl ui::Game for Answers<'_> {
         let mut census = crate::census::Census::default();
         census.take(self.state, true);
         let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
-        let rows = rows.filter_map(|(i, _)| {
+        // (as the players agreed: those who are still playing keep theirs to themselves)
+        let shows = |i: usize| self.reader().zip(self.player).is_none_or(|(r, me)| r.shows_statistics(me, i as u8));
+        let rows = rows.filter(|(i, _)| shows(*i)).filter_map(|(i, _)| {
             let who = self.who.get(i)?;
             let values = self.score(i as u8, census.of(i as u8)?);
             Some(ui::Score { name: who.name.clone(), color: who.color, values })
