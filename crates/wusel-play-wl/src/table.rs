@@ -131,7 +131,7 @@ impl Table {
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
         }
         let view = View::new(gpu, format, files.clone(), state, &who.iter().map(|w| w.color).collect::<Vec<_>>())?;
-        let keys = Keys::default();
+        let keys = Keys::new(options.keys, Default::default());
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
         input.actions = keys.actions.clone();
         let mut closet = Closet::new(format, files.clone(), view.index(), others, state);
@@ -321,6 +321,10 @@ impl Table {
         let old = std::mem::replace(&mut self.options, options);
         if old == self.options {
             return;
+        }
+        self.keys.layout = self.options.keys;
+        for (i, place) in self.places.iter().enumerate() {
+            self.input.player_mut(i).bindings = self.keys.bindings(self.options.pad, self.options.quick_orders, place.alone);
         }
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         self.closet.change(gpu, state, &self.options, &mut all);
@@ -567,6 +571,7 @@ impl Table {
                 }
                 let eyes = &self.viewers[place.viewer].eyes;
                 let (width, height) = minimap::size(eyes);
+                let begun = std::time::Instant::now();
                 let dressed = self.viewers[place.viewer].dressed.as_ref().filter(|_| !self.closet.is_plain());
                 let other = dressed.and_then(Dressed::colors);
                 let colors = other.as_deref().unwrap_or(self.view.colors());
@@ -574,6 +579,7 @@ impl Table {
                 for m in marks {
                     m.draw(&mut rgba, (width, height), [f32::from(m.at.0) * 2.0 + f32::from(m.at.1 & 1), m.at.1.into()], true, 1.0);
                 }
+                log::debug!("the small map took {:?}", begun.elapsed());
                 self.art.put(w.id, 0, Picture { width, height, rgba });
             }
         }

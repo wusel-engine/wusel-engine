@@ -21,6 +21,7 @@ mod release;
 mod rest;
 mod saves;
 mod sheets;
+pub(crate) mod shelf;
 mod start;
 mod repeat;
 mod starts;
@@ -54,7 +55,8 @@ pub struct Pages {
     pub saves: List,
     pub replays: List,
     pub options: options::Options,
-    pub presets: List,
+    pub preset: shelf::Chooser,
+    pub presets: presets::Shelf,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub controls: options::Controls,
@@ -107,7 +109,8 @@ impl Pages {
             "online" => &mut self.online.rooms,
             "saves" => &mut self.saves,
             "replays" => &mut self.replays,
-            "presets" => &mut self.presets,
+            "preset" => &mut self.preset.list,
+            "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,

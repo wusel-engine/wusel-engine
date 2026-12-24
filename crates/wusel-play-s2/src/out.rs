@@ -18,6 +18,8 @@ pub enum Out {
     Pause(bool),
     /// Times the normal speed.
     Speed(f32),
+    /// The next minute passes at once.
+    SkipMinute,
     /// The name the player typed.
     Save(String),
     /// One of the names in [`crate::ClientInfo::saves`].

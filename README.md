@@ -112,9 +112,9 @@ These are plain links: nobody pays us for them.
   game together with the same group.
 - **Play anywhere**: mouse and keyboard, game controllers (also on the
   Steam Deck), touch screens, and several players on one screen.
-- **Your own keys** for every game, on the keyboard, the mouse and the controller,
-  with new ones: from one building to the next of its kind, stop a whole trade, or
-  place any building at once.
+- **The same keys in every game**, or those of each original, and all of them can be
+  changed: on the keyboard, the mouse and the controller. There are new ones, too: from
+  one building to the next of its kind, stop a whole trade, or place any building at once.
 - **Replays** of every game, with fast forward and the option to play on
   from any moment.
 - **Saves that keep working**: a game saved with an older version loads in

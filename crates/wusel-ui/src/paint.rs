@@ -1200,9 +1200,21 @@ impl<'a> Painter<'a> {
             self.sign(s, r.shift(dx, dy).anchor(d, d, 0.5, 0.5), l.ink);
         }
         if let Some(n) = names.get(*at) {
-            let r = Rect::new(left.right(), body.y, right.x - left.right(), body.h);
+            let mut r = Rect::new(left.right() + dx, body.y, right.x - left.right(), body.h);
+            let mut n = n.clone();
+            if it.node.opens {
+                // the sign stands in the blank behind the name, or at the end of the room for it
+                let d = m.px(22.0);
+                let laid = self.fonts.lay(&n, false, &m.styles[Role::Label as usize], r.w, 1);
+                let end = if laid.fits { r.x + (r.w + laid.w) / 2.0 } else { r.right() };
+                self.sign(Sign::Down, Rect::new(end - d, r.y, d, r.h), l.note);
+                if !laid.fits {
+                    n = n.trim_end_matches(crate::page::SIGN_ROOM).into();
+                    r.w -= d + m.px(6.0);
+                }
+            }
             self.made = self.made_of(Role::Label, self.th.letters_named(&l.letters));
-            self.words(n, Role::Label, Rect { x: r.x + dx, ..r }, 0.5, l.ink, 1);
+            self.words(&n, Role::Label, r, 0.5, l.ink, 1);
             self.made = None;
         }
     }

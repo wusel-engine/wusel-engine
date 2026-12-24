@@ -50,14 +50,17 @@ fn fs(i: VsOut) -> @location(0) vec4<f32> {
         if (c.a <= 0.0) { discard; }
         return c;
     }
-    let c = textureSampleGrad(colours, smooth_samp, i.uv, i.layer, dx, dy);
+    // Between two sizes rather the larger one: seldom are pictures drawn at exactly half their
+    // size, and the mean of both is soft.
+    let near = 0.6;
+    let c = textureSampleGrad(colours, smooth_samp, i.uv, i.layer, dx * near, dy * near);
     // "transparent" pixels of these files are not quite so
     if (c.a < 5.0 / 255.0) { discard; }
     // as shown on the screen, not in linear light
     var s = pow(c.rgb, vec3<f32>(1.0 / 2.2));
     // The figures are painted for a white player. Darker pixels lose the same
     // amount of every channel of the player's colour, as in the originals.
-    let m = textureSampleGrad(masks, smooth_samp, i.uv, i.layer, dx, dy).r * i.team.a;
+    let m = textureSampleGrad(masks, smooth_samp, i.uv, i.layer, dx * near, dy * near).r * i.team.a;
     s = mix(s, max(i.team.rgb - (1.0 - s.g), vec3<f32>(0.0)), m);
     // Shadows are half-transparent black, meant to be blended as shown.
     let dark = 1.0 - smoothstep(0.0, 0.1, max(s.r, max(s.g, s.b)));

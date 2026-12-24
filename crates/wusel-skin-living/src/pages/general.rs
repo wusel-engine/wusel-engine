@@ -124,7 +124,9 @@ pub fn general(page: &Page, room: &Room) -> Node {
     let names = heading(page, if wide { across } else { across - 260.0 });
     let (mut inside, mut below, mut right) = (Vec::new(), Vec::new(), Vec::new());
     let name = about(&page.title, 68.0).max(about(&page.note, 25.0).min(across * 0.6));
-    let mut free = across - name - if wide { 420.0 } else { 300.0 };
+    // (the button for the list says what is chosen in it)
+    let list = |p: &&Part| if let Body::Items(l) = &p.body { l.chosen.and_then(|c| l.items.get(c)).map_or(0.0, |i| about(&i.name, 28.0) + 80.0) } else { 0.0 };
+    let mut free = across - name - away.as_ref().map_or(0.0, list) - if wide { 420.0 } else { 300.0 };
     for p in &s.head {
         free -= length(&p.body);
         if free > 0.0 {

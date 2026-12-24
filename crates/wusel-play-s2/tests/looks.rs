@@ -14,7 +14,7 @@ use wusel_input::key::Key;
 use wusel_looks::equals::Tribe;
 use wusel_looks::guise::Guise;
 use wusel_play_s2::options::Options;
-use wusel_play_s2::{Files, Out, Style};
+use wusel_play_s2::{Files, Mode, Out, Style};
 use wusel_s2::State;
 use wusel_s2::commands::Command;
 use wusel_s2::data::BuildingType;
@@ -337,6 +337,18 @@ fn the_production_chains() {
     desk.table.set_options(&desk.gpu, with(false));
     desk.key_with(Key::ShiftLeft, Key::F1);
     assert_eq!(asked(&mut desk), []);
+}
+
+/// Whoever plays alone can skip a minute, with the key that does it in every game.
+#[test]
+fn a_minute_ahead() {
+    let Some(mut desk) = desk_of(&[Some(0)], options()) else { return };
+    for network in [true, false] {
+        desk.table.mode(Mode { network, ..Mode::default() });
+        desk.outs.clear();
+        desk.key(Key::F9);
+        assert_eq!(desk.outs.contains(&Out::SkipMinute), !network, "{:?}", desk.outs);
+    }
 }
 
 /// The way to the settings: a key and a button as the option says, for fingers the button.

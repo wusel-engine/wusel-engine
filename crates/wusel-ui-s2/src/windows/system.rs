@@ -213,7 +213,7 @@ fn even_lines(line: &str, room: usize) -> Vec<String> {
 }
 
 pub fn keyboard(cx: &Ctx) -> Layout {
-    long_text(cx, cx.t(182), &cx.texts().keys)
+    long_text(cx, cx.t(182), cx.key_help)
 }
 
 pub fn read_me(cx: &Ctx) -> Layout {

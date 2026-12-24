@@ -28,9 +28,28 @@ pub fn store() -> Store {
     Store { dir: crate::paths::user_dir().join("presets") }
 }
 
-/// The name of a preset, in the current language for built-in ones.
+/// The name of a preset, in the current language for built-in ones and for those that are only
+/// changed for now.
 pub fn title(p: &Preset) -> String {
-    if p.custom { p.name.clone() } else { tr!(&format!("preset-{}", p.id)) }
+    match wusel_options::working(&p.id) {
+        Some(base) => changed_title(base),
+        None if p.custom => p.name.clone(),
+        None => tr!(&format!("preset-{}", p.id)),
+    }
+}
+
+fn changed_title(base: usize) -> String {
+    tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
+}
+
+/// The few presets that arrows go through: the built-in ones, those with a star, and those used last.
+pub fn at_hand() -> Vec<Preset> {
+    let store = store();
+    let (all, mut marks, active) = (store.list(), store.marks(), active().id);
+    let marks: Vec<_> = all.iter().map(|p| marks.remove(&p.id).unwrap_or_default()).collect();
+    let marked: Vec<_> = all.iter().zip(&marks).map(|(p, m)| (p.name.as_str(), !p.custom, m)).collect();
+    let few = wusel_options::short_list(&marked, all.iter().position(|p| p.id == active).unwrap_or(RECOMMENDED));
+    few.into_iter().map(|n| all[n].clone()).collect()
 }
 
 pub fn description(p: &Preset) -> String {
@@ -371,6 +390,12 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// Which keys a match begins with: those of each original, or the same in every game.
+/// (They stay in a campaign, whose missions may have a preset of their own.)
+pub fn keys() -> wusel_input::alike::Layout {
+    wusel_input::alike::Layout { same: players_own("keys"), wasd: players_own("wasd_scroll") }
+}
+
 /// Whoever plays with fingers has buttons for what is a key elsewhere.
 pub fn has_touch_buttons() -> bool {
     players_own("touch_buttons")
@@ -409,9 +434,15 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     if !p.custom {
-        p = store().copy(&p, &tr!("preset-copy-name", name = title(&p).as_str()))?;
+        p = store().working_copy(&p, &changed_title(p.base))?;
     }
     p.set(o, v);
+    if wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        // all that was changed is as it was: nobody needs another preset for that
+        _ = store().forget(&p.id);
+        set_active(Preset::builtin(p.base));
+        return Ok(());
+    }
     store().save(&p)?;
     set_active(p);
     Ok(())

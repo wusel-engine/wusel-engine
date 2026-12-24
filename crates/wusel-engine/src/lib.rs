@@ -1097,7 +1097,7 @@ impl App {
             begun: Vec::new(),
             known: Default::default(),
             turned: 0.0,
-            cursors: cursor::Cursors::load(el),
+            cursors: Default::default(),
             notice,
             touch,
             scale,
@@ -1725,7 +1725,7 @@ impl ApplicationHandler for App {
         // a tap on a text field: the keyboard comes up right away
         if let Some(r) = self.run.as_mut() {
             sync_ime(r);
-            update_cursor(r);
+            update_cursor(r, el);
         }
         if self.run.as_ref().is_some_and(is_away) {
             sleep = std::time::Duration::from_secs(1);
@@ -2022,7 +2022,9 @@ impl ApplicationHandler for App {
                         r.scene.as_mut().unwrap().player
                     ));
                 }
-                r.scene.as_mut().unwrap().hints = r.mode.hints();
+                let sc = r.scene.as_mut().unwrap();
+                sc.hints = r.mode.hints();
+                sc.finger = r.mode.mode() == input::InputMode::Touch;
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;
@@ -2103,6 +2105,7 @@ fn next_frame(r: &mut Running) -> Option<wgpu::SurfaceTexture> {
 
 /// The picture of [`next_frame`] is done.
 fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
+    paint_pointer(r, &frame.texture.create_view(&Default::default()));
     r.gpu.queue.present(frame);
     r.unshown = false;
 }
@@ -2264,15 +2267,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Save(name) => save_as(r, &name),
         table::Out::Load(path) => return load_into(r, &path),
-        table::Out::Screenshot => {
-            let size = (r.config.width, r.config.height);
-            let path = paths::screenshot();
-            let views = &mut r.views;
-            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| split::render(&r.gpu, view, w, h, sc, views, Some(b))).map_or_else(
-                |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
-                |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
-            )
-        }
+        table::Out::Screenshot => screenshot(r),
         table::Out::Fullscreen => return toggle_fullscreen(r),
         table::Out::Pointer { x, y } => {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
@@ -2304,10 +2299,24 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
     }
 }
 
-/// Draw a picture again until all HD graphics in it are there.
+/// Keeps what the window shows of a match with a scene as a file, and says where.
+fn screenshot(r: &mut Running) -> String {
+    let Some(sc) = r.scene.as_mut() else { return String::new() };
+    let size = (r.config.width, r.config.height);
+    let path = paths::screenshot();
+    let (gpu, views, beside) = (&r.gpu, &mut r.views, &mut r.beside);
+    shot::render_to_png(gpu, r.format, size, &path, |view, w, h| split::render(gpu, view, w, h, sc, views, beside.as_mut())).map_or_else(
+        |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
+        |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
+    )
+}
+
+/// Draw a picture again until all HD graphics in it are there; after 20 seconds, or
+/// `WUSEL_DEBUG_PATIENCE` ones, it is taken as it is.
 fn until_loaded(mut draw: impl FnMut() -> bool) {
     let started = std::time::Instant::now();
-    while draw() && started.elapsed().as_secs() < 20 {
+    let patience = std::env::var("WUSEL_DEBUG_PATIENCE").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
+    while draw() && started.elapsed().as_secs() < patience {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     log::info!("drawn after {:?}", started.elapsed());
@@ -2629,6 +2638,8 @@ pub fn run() -> Result<()> {
             scene.ui.screen = args.size;
             scene.ui.fit_window();
             scene.ui_frame();
+            // (played with a finger)
+            scene.finger |= std::env::var_os("WUSEL_DEBUG_TOUCH").is_some();
             for item in list.split(';').filter(|s| !s.is_empty()) {
                 if let Some(at) = item.strip_prefix('r') {
                     // "rX,Y": a click with the right button
@@ -2671,6 +2682,7 @@ pub fn run() -> Result<()> {
             scene.select_building(scene.ui.selected_building, args.size);
             if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
                 let (x, y) = xy(&h);
+                scene.cursor = (x, y);
                 scene.ui.mouse_move(x, y);
                 scene.ui.label.at_once();
             }
@@ -2865,7 +2877,13 @@ pub fn run() -> Result<()> {
             until_loaded(|| {
                 scene.render(&gpu, view, w, h);
                 scene.loading()
-            })
+            });
+            if options::on("own_pointer") {
+                let id = Some(cursor::choose(&scene, Default::default()));
+                let mut pointer = cursor::Cursors::default();
+                pointer.choose(cursor::Look { id, percent: cursor::percent(), painted: true });
+                pointer.paint(&gpu, format, view, (w, h), scene.cursor);
+            }
         });
     }
     if let Some(secs) = args.headless {
@@ -3045,12 +3063,14 @@ fn debug_building(sc: &Scene, i: usize) -> u16 {
 }
 
 /// The in-game mouse cursor for the current mode and selection.
-fn update_cursor(r: &mut Running) {
+fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
-    let hidden = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let painted = !elsewhere && options::on("own_pointer");
+    let hidden = elsewhere || painted;
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
@@ -3070,7 +3090,21 @@ fn update_cursor(r: &mut Running) {
             },
         )
     });
-    r.cursors.show(&r.window, id);
+    if let Some(sc) = r.scene.as_mut() {
+        sc.scrolling = id == Some(cursor::res::SCROLL);
+    }
+    r.cursors.show(el, &r.window, cursor::Look { id, percent: cursor::percent(), painted });
+}
+
+/// The pointer over the finished picture, if it is ours to paint.
+fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
+    let own = r.scene.is_some() && !r.is_split() && !home::over::is_open(r);
+    // (a controller moves the one of the match, which the system need not follow)
+    let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale)) } else { r.mouse };
+    let here = r.pointer_in || own && r.mode.mode() == input::InputMode::Controller;
+    if r.pointer_hidden && here && r.video.is_none() && r.mode.mode() != input::InputMode::Touch {
+        r.cursors.paint(&r.gpu, r.format, frame, (r.config.width, r.config.height), (at.0 as f32, at.1 as f32));
+    }
 }
 
 /// The menu in the place of a match that another one follows at once: nothing

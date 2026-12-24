@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mind, Preset, Recipe};
+use crate::world::{Door, Mark, Mind, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_catalog::campaigns::Difficulty;
@@ -132,7 +132,17 @@ pub enum Out {
     Set { key: String, value: i32 },
     /// Write it. `World` has it already.
     SavePreset(Box<Preset>),
-    DeletePreset(String),
+    /// Take it away, but keep it for some weeks with this id (nearly always its own). `None`: for ever,
+    /// it goes on under another one.
+    DeletePreset { id: String, kept: Option<String> },
+    /// Bring back what was deleted, as `new`.
+    RestorePreset { id: String, new: String },
+    /// Stars, groups and when they were used, of all presets that have any: this is all there is.
+    KeepMarks(Vec<(String, Mark)>),
+    /// The page `options` begins like this from now on ([`VIEWS`](crate::world::VIEWS)).
+    KeepView(&'static str),
+    /// Write a text to share into a file of this name, where the player finds it.
+    SaveText { name: String, text: String },
     /// It counts from now on.
     UsePreset(String),
     CampaignPreset(usize),
@@ -144,6 +154,8 @@ pub enum Out {
     ResetKey(String),
     /// Of one group, or all.
     ResetKeys(Option<String>),
+    /// Those of the other program's file (`World::other_keys`).
+    TakeKeys,
     /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
     /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),

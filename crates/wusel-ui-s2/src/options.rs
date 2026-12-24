@@ -68,6 +68,8 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the windows of buildings, too.
     pub chains: bool,
+    /// How large the pointer is, in percent.
+    pub pointer_size: i32,
 }
 
 impl Options {
@@ -103,6 +105,7 @@ impl Options {
             settings: false,
             touch_settings: false,
             chains: false,
+            pointer_size: 100,
         }
     }
 

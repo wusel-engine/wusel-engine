@@ -129,15 +129,32 @@ pub fn encode(kind: Kind, engine: &str, data: &impl Serialize) -> String {
 /// quote marks inside do not matter.
 pub fn find(text: &str) -> Result<Shared, Error> {
     let mut problem = Error::None;
-    for (at, _) in text.match_indices(NAME) {
-        match read(&text[at + NAME.len()..]) {
-            Err(Error::None) => {}
+    for found in codes(text) {
+        match found {
             // perhaps a good one follows
             Err(e) => problem = e,
             found => return found,
         }
     }
     Err(problem)
+}
+
+/// All codes in a text, in their order: several of them make a collection, with whatever people
+/// wrote in between. With what is wrong with the others. Versions that only know [`find`] take the
+/// first.
+pub fn find_all(text: &str) -> (Vec<Shared>, Vec<Error>) {
+    let (mut good, mut bad) = (Vec::new(), Vec::new());
+    for found in codes(text) {
+        match found {
+            Ok(s) => good.push(s),
+            Err(e) => bad.push(e),
+        }
+    }
+    (good, bad)
+}
+
+fn codes(text: &str) -> impl Iterator<Item = Result<Shared, Error>> {
+    text.match_indices(NAME).map(|(at, _)| read(&text[at + NAME.len()..])).filter(|r| *r != Err(Error::None))
 }
 
 /// Whether a text holds a code, right or wrong: cheap enough for every look at
@@ -292,6 +309,21 @@ mod tests {
         assert!(seems_shared(&message));
         // the second is good
         assert_eq!(find(&format!("{} {text}", &text[..40])).map(|s| s.kind), Ok(Kind::Preset));
+    }
+
+    #[test]
+    fn several_in_one_text() {
+        let all: Vec<String> = (0..50).map(|n| encode(Kind::Preset, "1", &sample(n))).collect();
+        let text = all.iter().enumerate().map(|(n, c)| format!("Number {n}:\n{c}\n")).collect::<String>();
+        let (good, bad) = find_all(&text);
+        assert!(bad.is_empty() && good.iter().map(|s| &s.data).eq((0..50).map(sample).collect::<Vec<_>>().iter()));
+        // nothing in between, one cut, and one from the future
+        let text = format!("{}\n{}{}\n{}", all[1], &all[40][..all[40].len() - 9], all[2], all[3].replace("Preset3", "Preset9"));
+        let (good, bad) = find_all(&text);
+        assert_eq!(good.iter().map(|s| s.data.clone()).collect::<Vec<_>>(), [sample(1), sample(2)]);
+        assert!(bad.len() == 2 && bad[1] == Error::Newer, "{bad:?}");
+        assert_eq!(find(&text).unwrap().data, sample(1), "as older versions read it");
+        assert_eq!(find_all("Wusel"), (vec![], vec![]));
     }
 
     #[test]

@@ -5026,6 +5026,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-match",
+ "wusel-options",
  "wusel-share",
  "wusel-skin-living",
  "wusel-skin-oak",

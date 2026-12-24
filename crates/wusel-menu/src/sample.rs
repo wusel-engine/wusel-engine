@@ -239,6 +239,10 @@ fn options() -> Vec<Opt> {
     ]
 }
 
+fn everyday() -> Vec<String> {
+    ["hd", "zoom", "music", "effects", "repeat", "speed", "updates"].map(String::from).to_vec()
+}
+
 fn news() -> Vec<News> {
     let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "2026-12-24".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
@@ -450,6 +454,8 @@ pub fn full() -> World {
             changed: n % 8 == 1,
             only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
+            common: n % 14 > 9,
+            others: (n == 5).then(|| "IV".into()),
         }
     };
     let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), state };
@@ -502,10 +508,12 @@ pub fn full() -> World {
         saves: (0..120).map(save).collect(),
         replays: (0..45).map(replay).collect(),
         options: options(),
+        everyday: everyday(),
         presets,
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
         controls: (0..42).map(control).collect(),
+        other_keys: true,
         online: Online {
             rooms: (0..14).map(room).collect(),
             friends: vec![
@@ -559,6 +567,55 @@ pub fn full() -> World {
     }
 }
 
+/// Somebody who has been collecting for years: two thousand presets, and one that is only changed for now.
+pub fn many() -> World {
+    let mut w = full();
+    let names = ["Friday evening", "Long winter", "Bread first", "Quiet valley", "Many soldiers", "For the children", "Old days", "Wide land", "Slow and easy", "Zebra"];
+    let groups = ["Friends", "Tournament", "Testing", "Weekend"];
+    let day = 24 * 3600;
+    let preset = |n: usize| {
+        let received = n % 3 == 1;
+        let mut p = Preset {
+            id: format!("own-{n:08x}"),
+            name: if n < 10 { names[n].into() } else { format!("{} {}", names[n * 7 % 10], n / 10 + 1) },
+            author: if received { ["A. Player", "Somebody Else"][n % 2].into() } else { String::new() },
+            description: if n % 5 == 0 { "For long evenings.".into() } else { String::new() },
+            base: n % 3,
+            ..Preset::default()
+        };
+        let rest = |k: usize| n * (k + 3) / (k + 1);
+        for (k, o) in w.options.iter().enumerate().filter(|(k, o)| o.presets.is_some() && rest(*k) % 4 == 0) {
+            let value = match &o.kind {
+                OptKind::Switch => rest(k) as i32 / 4 % 2,
+                OptKind::Choice(all) => (rest(k) / 4 % all.len()) as i32,
+                OptKind::Amount { from, to, step, .. } => from + step * (rest(k) as i32 / 4 % ((to - from) / step + 1)),
+            };
+            p.set(o, value);
+        }
+        for (every, game, all) in [(4, "s4", 60), (9, "s2", 25)] {
+            if n % every == 0 {
+                let changes = (0..n % 7 + 1).map(|k| (format!("s{}.cost.boards", (n + k * 5) % all), (n + k) as i32 % 9 + 1));
+                p.numbers.insert(game.into(), Changes(changes.collect()));
+            }
+        }
+        p.mark = Mark {
+            star: n % 97 == 5,
+            groups: if n % 6 == 0 { vec![groups[n / 6 % 4].into()] } else { Vec::new() },
+            used: if n % 11 == 3 { 1_760_000_000 + (n as u64 * 7919 % 400) * day } else { 0 },
+            added: 1_700_000_000 + (n as u64 * 104_729 % 1000) * day,
+            received,
+        };
+        p
+    };
+    let all: Vec<Preset> = (0..2000).map(preset).collect();
+    let working = Preset { id: wusel_options::working_id(1), name: "Vanilla+".into(), base: 1, values: BTreeMap::from([("zoom".into(), 6), ("repeat".into(), 0)]), ..Preset::default() };
+    w.presets.truncate(3);
+    w.presets.push(working);
+    w.presets.extend(all);
+    w.options_view = "everything".into();
+    w
+}
+
 /// The first start: no game, no network, nothing played.
 pub fn empty() -> World {
     computers();
@@ -568,6 +625,7 @@ pub fn empty() -> World {
         campaigns: Vec::new(),
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
+        everyday: everyday(),
         presets: built_in(),
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
@@ -845,7 +903,7 @@ impl Client {
                 let r = self.shared.clone().ok_or_else(|| "This is no map.".to_string());
                 menu.recipe_read(ui, r.map(|r| (r, vec!["The size is smaller.".into()])));
             }
-            Out::Copy(text) => self.clipboard.clone_from(text),
+            Out::Copy(text) | Out::SaveText { text, .. } => self.clipboard.clone_from(text),
             Out::Paste => menu.pasted(ui, &self.clipboard.clone()),
             Out::ReadMind(v) => {
                 let found = menu.world.minds.iter().find(|m| m.recipe == *v).cloned();

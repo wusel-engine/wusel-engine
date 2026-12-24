@@ -60,6 +60,8 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// What a finger has put somewhere to look at it, and where.
+    pub(super) tried: Option<(u16, Pos)>,
 }
 
 /// What a number does with its group.
@@ -227,6 +229,20 @@ impl Scene {
         }
     }
 
+    /// The next control group that has somebody in it, or the one before.
+    fn next_group(&mut self, back: bool) -> bool {
+        let mut groups: Vec<(u8, Vec<Id>)> = (1..=9).chain([0]).map(|n| (n, self.group(n))).filter(|g| !g.1.is_empty()).collect();
+        if back {
+            groups.reverse();
+        }
+        let selected = &self.mil.selected;
+        let all = |ids: &[Id]| ids.len() == selected.len() && ids.iter().all(|id| selected.contains(id));
+        let next = groups.iter().position(|g| all(&g.1)).map_or(0, |at| (at + 1) % groups.len());
+        let Some((_, ids)) = groups.into_iter().nth(next) else { return false };
+        self.set_selection(ids);
+        true
+    }
+
     /// The members of control group `n` join the selected if they are like them.
     fn add_group(&mut self, n: u8) {
         let Some(sort) = self.selected_sort() else { return self.select_group(n) };
@@ -268,6 +284,13 @@ impl Scene {
         self.ui.leave_modes() | placing
     }
 
+    /// One step back: from what the next click would do, or from what is selected.
+    pub fn step_back(&mut self) {
+        if !self.leave_modes() {
+            self.set_selection(Vec::new());
+        }
+    }
+
     /// A click with the left button at a point of the map view; `building`: the type to
     /// be placed.
     pub fn click(&mut self, x: f32, y: f32, size: (u32, u32), held: Mods, building: Option<u16>) {
@@ -282,8 +305,10 @@ impl Scene {
             }
         } else if let Some(id) = self.ui.trade_pick {
             if let Some(target) = self.trade_target_at(id, at) {
-                self.ui.trade_pick = None;
+                self.ui.leave_modes();
                 self.player_command(Command::SetTradeTarget { id, target });
+            } else {
+                self.ui.trade_refused = self.building_at(at).and_then(|b| self.session.game().no_trade(id, b));
             }
         } else if self.ui.patrol_pending() {
             self.order_units(at, Mods { ctrl: true, ..Mods::default() });
@@ -293,7 +318,9 @@ impl Scene {
             self.cast(at);
             self.ui.leave_modes();
         } else if let Some(btype) = self.ui.selected_building.or(building) {
-            self.place(btype, at, held.shift);
+            if let Some(at) = self.tapped(btype, at) {
+                self.place(btype, at, held.shift);
+            }
         } else {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {
@@ -526,6 +553,9 @@ impl Scene {
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
             Action::RepeatBuilding => return event(self.place_again()),
+            Action::NextGroup => return done(self.next_group(false)),
+            Action::PreviousGroup => return done(self.next_group(true)),
+            Action::BuildMenu if !self.ui.script.tutorial_game => return event(self.ui.open_tab(0, 0)),
             other => match keys.own(other) {
                 Some(Own::Wounded) => self.ui.keep_wounded(true),
                 Some(Own::Healthy) => self.ui.keep_wounded(false),

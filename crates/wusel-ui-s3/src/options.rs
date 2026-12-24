@@ -40,6 +40,8 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
+    /// How large the pointer is, in percent.
+    pub pointer_size: i32,
 }
 
 impl Options {
@@ -62,6 +64,7 @@ impl Options {
             all_settings: false,
             touch_settings: false,
             chains: false,
+            pointer_size: 100,
         }
     }
 

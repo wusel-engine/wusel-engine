@@ -234,7 +234,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::EndGame => end(&mut s),
         Window::Letters => letters(&mut s, state),
         Window::Mission => page(&mut s, &cx.game.mission().map_or(String::new(), |m| m.whole())),
-        Window::Keyboard => page(&mut s, &cx.texts().keys),
+        Window::Keyboard => page(&mut s, cx.key_help),
         Window::ReadMe => page(&mut s, &cx.texts().read_me),
         Window::BuildOrder => build_order(&mut s, state),
         Window::Thoughts => {

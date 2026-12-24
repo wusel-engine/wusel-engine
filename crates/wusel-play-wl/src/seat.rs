@@ -1283,6 +1283,8 @@ impl Place {
                 Some(Own::Objectives) => Topic::Objectives,
                 Some(Own::Players) => Topic::Players,
                 Some(Own::Help) => Topic::Encyclopedia,
+                Some(Own::SkipMinute) if !a.mode.network => return self.out.push(Out::SkipMinute),
+                Some(Own::SkipMinute) => return,
                 Some(Own::Quit) => Topic::Sure(crate::act::Sure::Leave),
                 Some(Own::NewsPlace) => {
                     let all = self.seat.player.map(|p| &a.state.players[usize::from(p)].messages);
