@@ -431,18 +431,25 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     };
     let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
-    let (x, y) = match () {
+    let (x, y) = margin(page, room);
+    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+}
+
+/// Around a page.
+fn margin(page: &Page, room: &Room) -> (f32, f32) {
+    match () {
         _ if is_inside(page) => (0.0, 0.0),
         _ if room.h < 640.0 => (10.0, 6.0),
         _ => (24.0, 16.0),
-    };
-    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+    }
 }
 
 /// The games to choose from: tall pictures side by side, as large as there is room for.
 fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node> {
     let low = room.h < 640.0;
-    let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
+    // (on a phone and with large text the title is enough)
+    let short = (low && !is_inside(page)).then(|| Page { note: "".into(), ..page.clone() });
+    let mut out: Vec<Node> = heading(short.as_ref().unwrap_or(page), Vec::new()).into_iter().collect();
     let main = parts.take("main");
     let help = parts.take("help").filter(|_| !low);
     let act = parts.take("act");
@@ -458,7 +465,8 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
     if let Some(Body::Items(l)) = main.map(|p| &p.body) {
         const GAP: f32 = 14.0;
         let n = l.items.len().max(1) as f32;
-        let wide = room.w.min(theme.page_width) - 60.0;
+        let around = if theme.panels { 2.0 * theme.look(Plate::Panel).pad_x } else { 0.0 };
+        let wide = (room.w - 2.0 * margin(page, room).0).min(theme.page_width) - around.max(60.0);
         let each = (wide + GAP) / n - GAP;
         // upright there are fewer beside each other, and one can move them
         let turns = each < 170.0;
