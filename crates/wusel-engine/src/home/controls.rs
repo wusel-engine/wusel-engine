@@ -298,8 +298,8 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    const OPTIONS: [&str; 6] = ["fullscreen-key", "look-switch", "match-settings", "chains-button", "help-button", "building-places"];
-    key.strip_prefix("opt-").and_then(|k| k.strip_suffix("-desc")).is_some_and(|k| OPTIONS.contains(&k))
+    const OPTIONS: [&str; 6] = ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-help-button-", "opt-building-places-"];
+    OPTIONS.iter().any(|k| key.starts_with(k))
 }
 
 /// The keys of these actions as they are set now, once if all games have the same.
@@ -441,9 +441,11 @@ impl Home {
     pub(super) fn look_keys(&mut self) -> bool {
         if !["controls", "help"].contains(&self.menu.page()) {
             self.keys.old = true;
-            return false;
-        }
-        if !std::mem::take(&mut self.keys.old) {
+            // (on the way there for the first time: it opens with its keys, and the first has the focus)
+            if self.menu.page() != "options" || !self.menu.world.controls.is_empty() {
+                return false;
+            }
+        } else if !std::mem::take(&mut self.keys.old) {
             return false;
         }
         self.keys.gather();

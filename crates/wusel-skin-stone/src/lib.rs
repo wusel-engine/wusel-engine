@@ -39,7 +39,7 @@ use wusel_input::draw::Image;
 use wusel_ui::{
     draw::{List, Pic},
     files::Bytes,
-    node::{Id, Node},
+    node::{Id, Node, picture},
     page::Page,
     screen::Room,
     skin::{Go, Skin},
@@ -170,6 +170,11 @@ impl Skin for Stone {
             return None;
         }
         pages::arrange(self, page, room)
+    }
+
+    /// Elsewhere the help has a plate as wide as its words; here it is a strip.
+    fn ground(&self, _room: &Room, _high: f32) -> Option<Node> {
+        Some(picture(chisel::mark("told"), 2.0, 2.0))
     }
 
     fn go(&self, _from: &str, _to: &str) -> Go {

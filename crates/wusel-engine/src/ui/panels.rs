@@ -350,6 +350,7 @@ impl Ui {
         self.extras.clear();
         self.help_button();
         self.script.tick = g.tick;
+        self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
         let pi = player.saturating_sub(1) as usize;
@@ -467,6 +468,10 @@ impl Ui {
                     }
                     self.settings_button(34, 32.0);
                     self.chains_button(34, 62.0);
+                    // (below its question whether to leave)
+                    if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
+                        self.way_to_all(34, 216.0, tr!("ui-give-up"), Local::GiveUp);
+                    }
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -493,8 +498,13 @@ impl Ui {
         if !self.touch && !crate::options::may_open_settings() {
             return;
         }
+        self.way_to_all(c, y, tr!("ui-all-settings"), Local::Settings);
+    }
+
+    /// A button for one of the pages that lie over the match.
+    fn way_to_all(&mut self, c: usize, y: f32, text: String, what: Local) {
         if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-all-settings"), Local::Settings));
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], text, what));
         }
     }
 
@@ -1960,7 +1970,7 @@ impl Ui {
     }
 
     /// Display name of player `p` (1-based) for the statistics rows.
-    fn player_name(&self, g: &Game, p: u8) -> String {
+    pub(crate) fn player_name(&self, g: &Game, p: u8) -> String {
         let ai = g.ai.players.get(p as usize - 1).is_some_and(|a| a.level > 0);
         if ai {
             // as the map calls it, else from the game's list
@@ -2004,6 +2014,12 @@ impl Ui {
         }
     }
 
+    /// Whether the statistics tell him about player `at` (from 0): people may have agreed that
+    /// those of others stay hidden until the end.
+    fn may_see(&self, g: &Game, at: usize) -> bool {
+        self.watches || g.shows_statistics(self.player, at as u8 + 1)
+    }
+
     /// Statistics pages 28/75/76: the history chart.
     fn fill_statistics(&mut self, c: usize, g: &Game, _s: &Stats) {
         let Some((ids, rows)) = Self::stat_ids(c) else {
@@ -2037,7 +2053,7 @@ impl Ui {
         let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
             (first..n.min(first + 8))
                 .zip(&listed)
-                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p))
+                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p) && self.may_see(g, *p))
                 .map(|(p, color)| (p, tables::PLAYER_COLORS[*color]))
                 .collect()
         } else {
@@ -2061,8 +2077,11 @@ impl Ui {
                 if let Some(k) = self.ctl(c, toggle0 + i) {
                     k.image = Some(imgs[listed.get(usize::from(i)).copied().unwrap_or(0)]);
                 }
-                let shown = !self.sel.stat_hidden.contains(at);
-                self.set_pressed(c, toggle0 + i, shown);
+                let seen = self.may_see(g, at);
+                self.set_pressed(c, toggle0 + i, seen && !self.sel.stat_hidden.contains(at));
+                if !seen {
+                    self.set_text(c, value0 + i, "?".into());
+                }
             }
         }
         // labels
@@ -2213,7 +2232,8 @@ impl Ui {
                     for k in &cont.controls {
                         self.set_hidden(36, k.id, true);
                     }
-                    let mut top = y + 100.0;
+                    // (below the ways to other pages, which end with that to the chains)
+                    let mut top = y + if crate::options::may_open_chains() { 130.0 } else { 100.0 };
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
                         let v = crate::options::value(key);
