@@ -143,6 +143,7 @@ impl Viewer {
             Did::Nothing => return,
             Did::Play => tr!("show-play-by", name = name),
             Did::Pause => tr!("show-pause-by", name = name),
+            Did::Take => tr!("again-by", name = name),
             Did::Speed => {
                 let speed = SPEEDS[usize::from(now.speed).min(SPEEDS.len() - 1)].to_string();
                 tr!("show-speed-by", name = name, speed = speed.as_str())

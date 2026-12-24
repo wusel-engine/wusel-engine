@@ -275,18 +275,6 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    /// A game played on from a replay: `open` are the seats for players who
-    /// join with the room code; it starts paused and runs once they are all
-    /// in (or when the host resumes it).
-    pub fn from_replay(transport: T, game: impl Into<Match>, player: u8, open: Vec<u8>, texture_set: u8) -> Self {
-        let mut h = Host::new(transport, game, player, open.clone());
-        h.texture_set = texture_set;
-        h.open_seats = open.len();
-        h.paused = player;
-        h.waiting_for_seats = !open.is_empty();
-        h
-    }
-
     /// Carry on a game whose host went away: `g` becomes the host, with the
     /// seats from the last roster reserved for the other players. Commands
     /// already scheduled by the old host are kept.

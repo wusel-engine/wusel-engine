@@ -81,6 +81,8 @@ pub enum Out {
     WatchReplay(String),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
     ShowReplay { id: String, door: Door },
+    /// The match goes on from a replay: back to that (`World::to_replay`).
+    ToReplay,
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),

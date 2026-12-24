@@ -139,6 +139,7 @@ impl Online for Lan {
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
             g.poll();
+            online::fit_rules(&mut g);
             if let Some(other) = &g.other {
                 return Err(anyhow::Error::new(other.clone()));
             }
@@ -162,15 +163,6 @@ impl Online for Lan {
         host.name = name();
         log::info!("resuming {} as player {} (paused until everybody is back, or P)", path.display(), host.player);
         Ok((Session::Host(Box::new(host)), texture_set))
-    }
-
-    fn host_replay(&self, r: crate::replay::Resumed) -> Result<(Session, u32)> {
-        let t = bind(None)?;
-        let mut host = Host::from_replay(Box::new(t) as DynLink, r.game, r.me, r.open, r.texture_set as u8);
-        host.name = name();
-        host.identity = Some(identity());
-        log::info!("playing on from a replay as player {}: waiting for the others", r.me);
-        Ok((Session::Host(Box::new(host)), r.texture_set))
     }
 
     /// Games on the local network, refreshed every second.

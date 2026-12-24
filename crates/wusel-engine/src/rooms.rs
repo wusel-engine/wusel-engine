@@ -18,7 +18,7 @@ use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::{HOST, HostLobby};
-use wusel_net::lockstep::GuestSession;
+use wusel_net::lockstep::{GuestSession, VALUES_ALONE};
 use wusel_net::msg::Stand;
 use wusel_net::release::Other;
 use wusel_net::show::{self, Ask, Clock, Eye, Film, Now, Point, Shelf, Who};
@@ -308,6 +308,20 @@ impl Room {
     }
 }
 
+/// The match of this room begins, with everybody who has a place in it.
+pub(crate) fn begin(lobby: HostLobby<DynLink>, code: Option<String>, game: Match, texture_set: u8) -> Session {
+    let (name, identity) = (lobby.name(), lobby.transport.identity());
+    let mut host = lobby.start(game, texture_set);
+    let mut options = crate::options::session_rules(&host.game);
+    if host.game.s4().is_some_and(|g| !g.rules.multiplayer) {
+        options.push((VALUES_ALONE.into(), 1));
+    }
+    host.set_options(options);
+    (host.name, host.identity) = (name, identity);
+    host.set_room_code(code);
+    Session::Host(Box::new(host))
+}
+
 /// Open a room for a replay.
 fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
     let (recording, of) = replay::read(path)?;
@@ -444,15 +458,6 @@ impl Rooms {
         })
     }
 
-    /// Play on from a replay with players who join online: the game starts
-    /// paused until they are in.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) -> Result<()> {
-        self.connect(move || {
-            let (session, ts) = online::provider().host_replay(r)?;
-            Ok(Connected::Started(session, ts))
-        })
-    }
-
     /// Look for a ranked match.
     pub fn seek(&mut self) -> Result<()> {
         if self.connecting.is_some() {
@@ -562,14 +567,7 @@ impl Rooms {
         crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
         let game: Match = map.begin(s)?;
         let texture_set = map.texture_set();
-        let name = lobby.name();
-        let identity = lobby.transport.identity();
-        let mut host = lobby.start(game, texture_set);
-        host.set_options(crate::options::session_rules(&host.game));
-        host.name = name;
-        host.identity = identity;
-        host.set_room_code(code);
-        Ok((Session::Host(Box::new(host)), texture_set as u32))
+        Ok((begin(*lobby, code, game, texture_set), texture_set as u32))
     }
 
     /// The connection in the background, if it has come to an end.
@@ -618,16 +616,7 @@ impl Rooms {
             Room::Host { .. } => self.again(false),
             Room::Guest(g) => {
                 g.run_show(0.0, None);
-                // a campaign mission is played with the original rules
-                let campaign = g.lobby.as_ref().is_some_and(|l| l.campaign);
-                if campaign != g.single_player_rules
-                    && let Some(data) = wusel_formats::install::find()
-                {
-                    match wusel_game::rules::Rules::load(&data, !campaign) {
-                        Ok(r) => g.set_rules(Arc::new(r)),
-                        Err(e) => log::warn!("rules: {e:#}"),
-                    }
-                }
+                online::fit_rules(g);
                 if let Some(show) = &g.show {
                     if show.broken {
                         self.room = None;

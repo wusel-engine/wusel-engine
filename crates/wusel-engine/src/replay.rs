@@ -28,9 +28,10 @@ use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
 use std::time::Duration;
 use wusel_input::action::Action;
-use wusel_match::setup::{Map, Setup};
+use wusel_match::setup::{Keeper, Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
+use crate::again::Choice;
 use crate::along::Along;
 use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
 
@@ -46,6 +47,10 @@ static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 static TRIAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The replay the next recording plays on from (`Viewer::resumed`).
 static NEXT_PARENT: std::sync::Mutex<Option<Parent>> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_parent(parent: Option<Parent>) {
+    *NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()) = parent;
+}
 
 /// Record games from now on (off for test runs: `--shot`, `--headless`).
 pub fn set_recording(on: bool) {
@@ -276,16 +281,7 @@ impl Recording {
     /// `host`. Also how long a tick is, and the games in the match.
     pub(crate) fn set_up(&self, host: &str) -> Result<(Setup, u32, Vec<GameId>)> {
         let m = self.film.begin(&rulebook(&self.header)?).map_err(|e| anyhow::anyhow!("replay: {e}"))?;
-        let games = m.games();
-        let map = Map { game: games.first().copied().unwrap_or_default(), name: self.header.map.clone(), checksum: 0 };
-        let tribes = (1..=m.players()).map(|p| Some(m.tribe(p))).collect();
-        let mut setup = Setup::new(map, tribes, host, wusel_match::files::installed());
-        for (p, place) in (1..).zip(&mut setup.places) {
-            let first_ally = (1..p).find(|q| m.are_allies(p, *q));
-            (place.team, place.color) = (first_ally.unwrap_or(p), m.color(p));
-            (place.computer, place.closed) = (m.computer(p), !m.plays(p));
-        }
-        Ok((setup, m.tick_ms(), games))
+        Ok((room_for(&m, &self.header.map, host), m.tick_ms(), m.games()))
     }
 
     fn at_the_beginning(&self) -> Result<Screen> {
@@ -294,6 +290,19 @@ impl Recording {
         let book = rulebook(&self.header)?;
         Screen::new(self.film.clone(), self.shelf.clone(), book, ahead).map_err(|e| anyhow::anyhow!("replay: {e}"))
     }
+}
+
+/// The settlements of a match, nobody's yet, and the person `host`.
+pub(crate) fn room_for(m: &Match, title: &str, host: &str) -> Setup {
+    let map = Map { game: m.games().first().copied().unwrap_or_default(), name: title.into(), checksum: 0 };
+    let tribes = (1..=m.players()).map(|p| Some(m.tribe(p))).collect();
+    let mut setup = Setup::new(map, tribes, host, wusel_match::files::installed());
+    for (p, place) in (1..).zip(&mut setup.places) {
+        let first_ally = (1..p).find(|q| m.are_allies(p, *q));
+        (place.team, place.color) = (first_ally.unwrap_or(p), m.color(p));
+        (place.computer, place.closed) = (m.computer(p), !m.plays(p));
+    }
+    setup
 }
 
 /// The rules a recording was played with. (Matches of other games do without Settlers IV.)
@@ -703,30 +712,6 @@ fn part_of(path: &Path, (from, bytes): (u64, usize)) -> Result<Vec<u8>> {
 
 // --------------------------------------------------------------- viewer
 
-/// Who plays a seat when a game goes on from a replay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatChoice {
-    /// This machine's player.
-    Me,
-    /// A computer player.
-    Ai,
-    /// A player who joins over the network.
-    Open,
-    /// Nobody: the settlement goes on by itself.
-    Idle,
-}
-
-impl SeatChoice {
-    pub fn next(self) -> SeatChoice {
-        match self {
-            SeatChoice::Me => SeatChoice::Ai,
-            SeatChoice::Ai => SeatChoice::Open,
-            SeatChoice::Open => SeatChoice::Idle,
-            SeatChoice::Idle => SeatChoice::Me,
-        }
-    }
-}
-
 /// What somebody who watches can press.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Control {
@@ -737,13 +722,20 @@ pub enum Control {
     Forward,
     /// Whose view one of the people here has: the whole map or a player's.
     View(u8),
-    /// Play on from here (opens the seat choice).
+    /// Play on from here: everybody chooses a settlement ([`crate::again`]).
     PlayOn,
-    /// Seat choice: who plays this one next.
+    /// This one, or what there is to choose for it.
     Seat(u8),
-    /// Seat choice: start.
+    /// The first person here plays it, or does not.
+    Take(u8),
+    Keep(u8, Keeper),
+    /// The next team.
+    Team(u8),
+    /// All settlements again.
+    Seats,
+    /// Ready; whoever is alone begins.
     Start,
-    /// Seat choice: back to watching.
+    /// Back to watching.
     Cancel,
     /// Who else watches, and all that has to do with them: opens the list, and closes it.
     People,
@@ -757,18 +749,8 @@ pub enum Control {
     Code,
 }
 
-/// A game to play on from a replay.
-pub struct Resumed {
-    pub game: Match,
-    pub texture_set: u32,
-    /// This machine's player.
-    pub me: u8,
-    /// Seats for players who join over the network (none: a single-player game).
-    pub open: Vec<u8>,
-}
-
 /// Where the match on the screen comes from.
-enum Way {
+pub(crate) enum Way {
     /// A replay.
     Film { screen: Screen, clock: Clock },
     /// A match that others play right now.
@@ -777,7 +759,7 @@ enum Way {
 
 /// A replay being watched, or a live game as a spectator.
 pub struct Viewer {
-    way: Way,
+    pub(crate) way: Way,
     /// The people who watch the same replay at other machines.
     pub room: Option<Room>,
     pub along: Along,
@@ -787,12 +769,12 @@ pub struct Viewer {
     pub open: bool,
     pub texture_set: u32,
     pub map: String,
-    /// Seats being chosen to play on from here (`resumed`).
-    pub seats: Option<Vec<SeatChoice>>,
-    /// Humans of the recording (player numbers), for the default seats.
-    humans: Vec<u8>,
-    id: Option<String>,
-    jumped: bool,
+    /// The people at this screen.
+    pub(crate) names: Vec<String>,
+    pub(crate) choice: Choice,
+    pub(crate) header: Header,
+    pub(crate) id: Option<String>,
+    pub(crate) jumped: bool,
     /// So many milliseconds it has been on its way.
     waited: f32,
     /// The others are gone: why, and for how many more milliseconds that is said.
@@ -819,6 +801,10 @@ impl Viewer {
     pub fn together(mut room: Room) -> Result<Viewer> {
         let (film, shelf) = room.film().context("the room has no replay")?;
         let mut v = Self::of(Recording::received(film, shelf)?)?;
+        // (what goes on from here has the rules of then)
+        if let Room::Guest(g) = &mut room {
+            g.set_rules(rulebook(&v.header)?);
+        }
         room.set_tick_ms(v.game().tick_ms());
         let own = room.machine();
         let here = room.setup().map_or(1, |s| s.people.iter().filter(|p| p.machine == own).count());
@@ -844,8 +830,9 @@ impl Viewer {
             open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
-            seats: None,
-            humans: header.humans(),
+            names: Vec::new(),
+            choice: Choice::default(),
+            header: header.clone(),
             id,
             jumped: false,
             waited: 0.0,
@@ -855,6 +842,23 @@ impl Viewer {
 
     pub fn is_live(&self) -> bool {
         matches!(self.way, Way::Live { .. })
+    }
+
+    /// The people at this screen; each has a view.
+    pub fn sit(&mut self, names: Vec<String>) {
+        self.views.resize(names.len().max(1), 0);
+        self.names = names;
+    }
+
+    /// Why everybody watches now, for a moment.
+    pub(crate) fn say(&mut self, why: String) {
+        self.left = Some((why, 8000.0));
+    }
+
+    /// The replay itself, for others.
+    pub(crate) fn film(&self) -> Option<(Arc<Film>, Shelf)> {
+        let Way::Film { screen, .. } = &self.way else { return None };
+        Some((screen.film().clone(), screen.shelf().clone()))
     }
 
     /// The match as it is shown.
@@ -927,6 +931,7 @@ impl Viewer {
             None => {}
         }
         self.hear(ms);
+        self.tend_choice();
         self.left = self.left.take().map(|(why, left)| (why, left - ms)).filter(|l| l.1 > 0.0);
         match &mut self.way {
             Way::Live { src, sim, ended } => {
@@ -1005,6 +1010,9 @@ impl Viewer {
             // (most jumps are there before anybody could read it)
             return (percent < 100 && self.waited > 400.0).then(|| tr!("show-jumping", percent = u32::from(percent)));
         }
+        if let Some(waits) = self.choice_banner() {
+            return Some(waits);
+        }
         let behind = clock.tick().saturating_sub(screen.game.tick());
         let seconds = u64::from(behind) * u64::from(screen.game.tick_ms()) / 1000;
         if self.room.is_some() && seconds >= 20 {
@@ -1027,6 +1035,7 @@ impl Viewer {
             Ask::Pause(on) => clock.paused = on,
             Ask::Speed(speed) => clock.set_speed(speed),
             Ask::Go(tick) => clock.go(tick),
+            Ask::Take(_) => return false,
         }
         true
     }
@@ -1139,20 +1148,21 @@ impl Viewer {
     /// What can be pressed now, side by side.
     pub fn buttons(&self) -> Vec<Control> {
         use Control::*;
-        if self.seats.is_some() {
-            return vec![Start, Cancel];
+        if self.choice().is_some() {
+            return self.choice_buttons();
         }
-        let steer = if !self.is_live() && self.may_steer() { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
+        let may = !self.is_live() && self.may_steer();
+        let steer = if may { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
         let view = (self.views.len() == 1).then_some(View(0));
-        let last = if self.is_shared() { Some(People) } else { (!self.is_live()).then_some(PlayOn) };
-        steer.iter().copied().chain(view).chain(last).collect()
+        let last = [may.then_some(PlayOn), self.is_shared().then_some(People)];
+        steer.iter().copied().chain(view).chain(last.into_iter().flatten()).collect()
     }
 
     /// And below each other, while a list is open.
     pub fn list(&self) -> Vec<Control> {
         use Control::*;
-        if let Some(seats) = &self.seats {
-            return (1..=seats.len() as u8).map(Seat).collect();
+        if self.choice().is_some() {
+            return self.choice_list();
         }
         let Some(room) = self.room.as_ref().filter(|_| self.along.open) else { return Vec::new() };
         // (each of several people here has a view)
@@ -1166,7 +1176,7 @@ impl Viewer {
     /// What the list is for.
     pub fn title(&self) -> String {
         match () {
-            _ if self.seats.is_some() => tr!("resume-title"),
+            _ if self.choice().is_some() => self.choice_title(),
             _ if self.company().is_empty() => tr!("show-nobody"),
             _ => tr!("show-list"),
         }
@@ -1174,11 +1184,13 @@ impl Viewer {
 
     /// The one of the list that counts now.
     pub fn is_chosen(&self, control: Control) -> bool {
-        matches!(control, Control::With(who) if self.with(self.along.at) == Some(who))
+        match control {
+            Control::With(who) => self.with(self.along.at) == Some(who),
+            control => self.is_taken(control),
+        }
     }
 
-    /// Whether the match is to go on now with the chosen seats ([`Self::resumed`]).
-    pub fn press(&mut self, control: Control) -> bool {
+    pub fn press(&mut self, control: Control) {
         match control {
             Control::Back => self.jump(-30),
             Control::Forward => self.jump(30),
@@ -1187,10 +1199,8 @@ impl Viewer {
             Control::Pause if self.ended() => self.restart(),
             Control::Pause => self.set_paused(!self.paused()),
             Control::View(i) => self.next_view(i.into()),
-            Control::PlayOn => self.choose_seats(),
-            Control::Seat(p) => self.cycle_seat(p),
-            Control::Start => return true,
-            Control::Cancel => self.seats = None,
+            Control::PlayOn | Control::Seat(_) | Control::Take(_) | Control::Keep(..) => self.press_choice(control),
+            Control::Team(_) | Control::Seats | Control::Start | Control::Cancel => self.press_choice(control),
             Control::People => self.along.open ^= true,
             Control::With(who) => self.look_along(self.along.at, Some(who).filter(|w| self.with(self.along.at) != Some(*w))),
             Control::Own => self.look_along(self.along.at, None),
@@ -1205,7 +1215,6 @@ impl Viewer {
                 }
             }
         }
-        false
     }
 
     /// What a key or button stands for ([`wusel_input::action::Context::Replay`]) that somebody
@@ -1236,18 +1245,8 @@ impl Viewer {
             Control::View(i) if self.views.len() > 1 => format!("{} {}: {}", tr!("replay-view"), i + 1, self.view_name(i.into())),
             Control::View(_) => tr!("replay-view"),
             Control::PlayOn => tr!("replay-play-on"),
-            Control::Seat(p) => {
-                let who = match self.seats.as_ref().and_then(|s| s.get(p as usize - 1)) {
-                    Some(SeatChoice::Me) => tr!("resume-me"),
-                    Some(SeatChoice::Ai) => tr!("resume-ai"),
-                    Some(SeatChoice::Open) => tr!("resume-open"),
-                    _ => tr!("resume-idle"),
-                };
-                format!("{}: {who}", tr!("net-player", player = p as u32))
-            }
-            Control::Start if self.seats.as_ref().is_some_and(|s| s.contains(&SeatChoice::Open)) => tr!("resume-host"),
-            Control::Start => tr!("resume-start"),
-            Control::Cancel => tr!("resume-cancel"),
+            Control::Seat(_) | Control::Take(_) | Control::Keep(..) => self.choice_label(control),
+            Control::Team(_) | Control::Seats | Control::Start | Control::Cancel => self.choice_label(control),
             Control::People if self.along.open => tr!("show-people-done"),
             Control::People => tr!("show-people", n = self.along.names().max(1) as u32),
             Control::With(who) => self.name_of(who).to_owned(),
@@ -1260,7 +1259,7 @@ impl Viewer {
 
     /// What there is to say beside it.
     pub fn note(&self, control: Control) -> String {
-        if let Control::With(who) = control { self.about(who) } else { String::new() }
+        if let Control::With(who) = control { self.about(who) } else { self.choice_note(control) }
     }
 
     fn host_steers(&self) -> bool {
@@ -1303,78 +1302,6 @@ impl Viewer {
         );
         if self.views.len() > 1 { line } else { format!("{line} — {view}") }
     }
-
-    /// Open the seat choice to play on from here (pauses).
-    pub fn choose_seats(&mut self) {
-        if self.is_live() {
-            return;
-        }
-        self.set_paused(true);
-        let g = self.game();
-        let me = self.humans.first().copied().unwrap_or(1);
-        self.seats = Some(
-            (1..=self.players())
-                .map(|p| {
-                    if p == me {
-                        SeatChoice::Me
-                    } else if g.defeated(p) {
-                        SeatChoice::Idle
-                    } else {
-                        SeatChoice::Ai
-                    }
-                })
-                .collect(),
-        );
-    }
-
-    /// Next choice for player `p`. One seat is ours, always: it moves
-    /// when another one is taken.
-    pub fn cycle_seat(&mut self, p: u8) {
-        let Some(seats) = self.seats.as_mut() else { return };
-        let i = p as usize - 1;
-        let Some(c) = seats.get(i).copied() else { return };
-        if c == SeatChoice::Me {
-            return;
-        }
-        let next = c.next();
-        if next == SeatChoice::Me {
-            for s in seats.iter_mut().filter(|s| **s == SeatChoice::Me) {
-                *s = SeatChoice::Ai;
-            }
-        }
-        seats[i] = next;
-    }
-
-    /// The game to play on from here with the chosen seats. The next
-    /// recording names this replay as its parent.
-    pub fn resumed(&mut self) -> Result<Resumed> {
-        let seats = self.seats.clone().context("no seats chosen")?;
-        let Way::Film { screen, clock } = &mut self.way else { anyhow::bail!("a live game cannot be played on") };
-        // (a jump may be on its way)
-        screen.set(clock.tick()).map_err(|e| anyhow::anyhow!("replay: {e}"))?;
-        let mut game = screen.game.clone();
-        let me = seats.iter().position(|&s| s == SeatChoice::Me).context("no seat for you")? as u8 + 1;
-        let mut open = Vec::new();
-        for (i, &c) in seats.iter().enumerate() {
-            let p = i as u8 + 1;
-            let level = game.ai_level(p);
-            match c {
-                SeatChoice::Ai if level == 0 => {
-                    let computer = wusel_match::ai::stand_in(game.tribe(p));
-                    game.set_computer(p, computer);
-                }
-                SeatChoice::Ai => {}
-                _ if level > 0 => game.set_computer(p, None),
-                _ => {}
-            }
-            if c == SeatChoice::Open {
-                open.push(p);
-            }
-        }
-        let tick = u64::from(game.tick());
-        *NEXT_PARENT.lock().unwrap() = self.id.clone().map(|id| Parent { id, tick });
-        Ok(Resumed { game, texture_set: self.texture_set, me, open })
-    }
 }
 
 /// `YYYY-MM-DD HH:MM` of a Unix time, where the player lives.
@@ -1399,6 +1326,8 @@ pub fn clock(s: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::again::{Next, next};
+    use crate::table::Seat;
     use wusel_game::game::{Command, Game};
 
     #[test]
@@ -1514,16 +1443,25 @@ mod tests {
         }
         let (pos, len) = v.time();
         assert!(pos < len);
-        // play on from here: player 1 stays ours
-        v.choose_seats();
-        assert_eq!(v.seats.as_ref().unwrap()[0], SeatChoice::Me);
-        v.cycle_seat(1);
-        assert_eq!(v.seats.as_ref().unwrap()[0], SeatChoice::Me);
+        // play on from here: player 1 is ours at first
         let at = v.tick();
-        let r = v.resumed().unwrap();
-        assert_eq!((r.me, r.open.len()), (1, 0));
-        assert_eq!(r.game.tick(), at);
+        v.press(Control::PlayOn);
+        v.advance(1.0, &mut acc, |_, _| {});
+        assert_eq!(v.choice().map(|s| s.keeper(1)), Some(Keeper::People));
+        let (mut behind, begins) = (None, |v: Viewer| {
+            let session = crate::session::Session::Replay(Box::new(v));
+            assert!(crate::again::is_due(&session));
+            session
+        });
+        v.press(Control::Start);
+        let Next::Go(go) = next(begins(v), &mut behind).unwrap() else { panic!("it waits") };
+        let seat = Seat { player: None, name: "Tester".into(), device: String::new() };
+        assert_eq!(go.seats(&[seat])[0].player, Some(1));
+        assert!(!go.session.is_replay() && go.session.running().tick() == at);
         assert!(NEXT_PARENT.lock().unwrap().take().is_some_and(|p| p.tick == u64::from(at)));
+        // and back, to the same moment
+        let Next::Go(go) = next(go.session, &mut behind).unwrap() else { panic!("it waits") };
+        assert!(go.session.is_replay() && behind.is_none() && go.session.running().tick() == at);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -17,9 +17,10 @@ use wusel_input::input::{Input, Out};
 use wusel_input::key::Mods;
 use wusel_input::kind::PadKind;
 use wusel_input::mapper::{Act, Phase, key_inputs};
+use wusel_match::setup::Keeper;
 use wusel_ui::geom::Rect;
 use wusel_ui::node::{Id, Sign, id};
-use wusel_ui::page::{Body, Entry, Item, Items, Page, Value};
+use wusel_ui::page::{Body, Cell, Entry, Item, Items, Page, People, Person, Value};
 use wusel_ui::render::Renderer;
 use wusel_ui::ui::{Ui, What};
 
@@ -76,6 +77,8 @@ struct Row {
     name: String,
     note: String,
     chosen: bool,
+    /// Number and colour of a settlement.
+    plate: Option<(u8, [u8; 4])>,
 }
 
 fn id_of(c: Control) -> Id {
@@ -88,6 +91,12 @@ fn id_of(c: Control) -> Id {
         Control::View(i) => id("view").at(i.into()),
         Control::PlayOn => id("play-on"),
         Control::Seat(p) => id("seat").at(p.into()),
+        Control::Take(_) => id("take"),
+        Control::Keep(_, Keeper::Computer) => id("computer"),
+        Control::Keep(_, Keeper::Open) => id("open"),
+        Control::Keep(..) => id("nobody"),
+        Control::Team(_) => id("team"),
+        Control::Seats => id("all-seats"),
         Control::Start => id("start"),
         Control::Cancel => id("cancel"),
         Control::People => id("people"),
@@ -102,6 +111,7 @@ fn sign_of(c: Control) -> Option<Sign> {
     match c {
         Control::With(_) => Some(Sign::Person),
         Control::Steer => Some(Sign::Lock),
+        Control::Take(_) => Some(Sign::Person),
         _ => None,
     }
 }
@@ -146,13 +156,13 @@ impl Playback {
     }
 
     /// What the buttons of a controller mean before anything else, for one of the people here.
-    pub fn contexts(&self, seat: usize) -> &'static [Context] {
-        if self.focus == Some(seat) { &[Context::Menu] } else { &[Context::Replay] }
+    pub fn contexts(&self, v: &Viewer, seat: usize) -> &'static [Context] {
+        // (while everybody chooses, there is nothing else to do)
+        if self.focus == Some(seat) || v.choice().is_some() { &[Context::Menu] } else { &[Context::Replay] }
     }
 
-    /// Whether the event was for the bar alone. `typing`: letters go to somebody else now;
-    /// `start`: becomes true if the match is to go on with the seats that were chosen.
-    pub fn window_event(&mut self, v: &mut Viewer, event: &WindowEvent, typing: bool, start: &mut bool) -> bool {
+    /// Whether the event was for the bar alone. `typing`: letters go to somebody else now.
+    pub fn window_event(&mut self, v: &mut Viewer, event: &WindowEvent, typing: bool) -> bool {
         let ours = match event {
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = (position.x as f32, position.y as f32);
@@ -187,7 +197,7 @@ impl Playback {
                 }
                 true
             }
-            WindowEvent::KeyboardInput { .. } => return !typing && self.key(v, event, start),
+            WindowEvent::KeyboardInput { .. } => return !typing && self.key(v, event),
             _ => false,
         };
         self.input.devices.window_event(event);
@@ -195,7 +205,7 @@ impl Playback {
     }
 
     /// A key: whether it was for the bar.
-    fn key(&mut self, v: &mut Viewer, event: &WindowEvent, start: &mut bool) -> bool {
+    fn key(&mut self, v: &mut Viewer, event: &WindowEvent) -> bool {
         self.keys.window_event(event);
         let mut ours = false;
         for Event { kind, .. } in self.keys.poll() {
@@ -204,24 +214,19 @@ impl Playback {
             let of_replay = find(Context::Replay).first().map(|f| (Context::Replay, f.0));
             // (with the bar in hand the arrows and the like are for it; everything else goes on)
             let of_menu = find(Context::Menu).first().map(|f| (Context::Menu, f.0));
-            let of_menu = of_menu.filter(|(_, a)| match a {
-                Action::Back => self.focus.is_some() || v.seats.is_some() || v.along.open,
-                Action::Confirm => self.focus.is_some() || v.seats.is_some(),
-                _ => self.focus.is_some(),
-            });
+            let holds = self.focus.is_some() || v.choice().is_some();
+            let of_menu = of_menu.filter(|(_, a)| holds || *a == Action::Back && v.along.open);
             let Some((context, action)) = of_menu.or(of_replay) else { continue };
             ours = true;
-            if self.focus.is_none() && context == Context::Menu {
-                match action {
-                    _ if !down || repeat => {}
-                    Action::Back => self.close(v),
-                    _ => *start |= v.press(Control::Start),
+            if !holds && context == Context::Menu {
+                if down && !repeat {
+                    self.close(v);
                 }
                 continue;
             }
             if down && !(repeat && context == Context::Replay) {
                 let phase = if repeat { Phase::Repeat } else { Phase::Down };
-                *start |= self.act(v, 0, &Act { context, action, phase, amount: 1.0 }, Hints::Keys);
+                self.act(v, 0, &Act { context, action, phase, amount: 1.0 }, Hints::Keys);
             } else if !down && context == Context::Menu {
                 self.act(v, 0, &Act { context, action, phase: Phase::Up, amount: 0.0 }, Hints::Keys);
             }
@@ -229,61 +234,75 @@ impl Playback {
         ours
     }
 
-    /// What somebody does with a controller in the [`Self::contexts`]. The same answer as
-    /// [`Self::frame`].
-    pub fn pad(&mut self, v: &mut Viewer, seat: usize, act: &Act) -> bool {
-        self.act(v, seat, act, Hints::Pad(PadKind::default()))
+    /// What somebody does with a controller in the [`Self::contexts`].
+    pub fn pad(&mut self, v: &mut Viewer, seat: usize, act: &Act) {
+        self.act(v, seat, act, Hints::Pad(PadKind::default()));
     }
 
-    fn act(&mut self, v: &mut Viewer, seat: usize, act: &Act, hints: Hints) -> bool {
+    fn act(&mut self, v: &mut Viewer, seat: usize, act: &Act, hints: Hints) {
         self.used = self.clock;
         if act.context == Context::Menu {
+            // (several people here choose one after the other: whoever does something has the bar)
+            if self.focus != Some(seat) && act.phase == Phase::Down {
+                return self.hold(v, seat, hints);
+            }
             self.ui.take(0, &Out::Hints(hints));
             self.ui.take(0, &Out::Act(*act));
-            return false;
+            return;
         }
         if act.phase != Phase::Down {
-            return false;
+            return;
         }
-        if act.action == Action::ReplayBar && self.focus == Some(seat) {
-            self.close(v);
-            return false;
-        }
-        if act.action == Action::ReplayBar {
-            self.focus = Some(seat);
-            v.along.at = seat;
-            if v.is_shared() && !v.along.open {
-                v.press(Control::People);
+        match act.action {
+            Action::ReplayBar if self.focus == Some(seat) => self.close(v),
+            Action::ReplayBar => {
+                if v.is_shared() && !v.along.open {
+                    v.press(Control::People);
+                }
+                self.hold(v, seat, hints);
             }
-            self.ui.join(0);
-            self.ui.take(0, &Out::Hints(hints));
-            let first = v.list().first().or(v.buttons().first()).copied();
-            // (the page follows with the next frame)
-            self.show(v);
-            if let Some(c) = first {
-                self.ui.focus(0, id_of(c), 0);
+            action => {
+                if let Some(c) = v.of_action(seat, action) {
+                    v.press(c);
+                }
             }
-            return false;
         }
-        v.of_action(seat, act.action).is_some_and(|c| v.press(c))
     }
 
-    /// For scripts: press what has this name, shown or not. False: there is no such thing.
-    pub fn press(&mut self, v: &mut Viewer, name: &str) -> bool {
+    /// One of the people here has the bar in hand now.
+    fn hold(&mut self, v: &mut Viewer, seat: usize, hints: Hints) {
+        self.focus = Some(seat);
+        v.along.at = seat;
+        self.ui.join(0);
+        self.ui.take(0, &Out::Hints(hints));
+        let first = v.list().first().or(v.buttons().first()).copied();
+        // (the page follows with the next frame)
+        self.show(v);
+        if let Some(c) = first {
+            self.ui.focus(0, id_of(c), 0);
+        }
+    }
+
+    /// For scripts: press what has this name, shown or not. `n`: of several with the same one.
+    /// False: there is no such thing.
+    pub fn press(&mut self, v: &mut Viewer, name: &str, n: Option<usize>) -> bool {
         let all = v.list().into_iter().chain(v.buttons());
-        let Some(c) = all.into_iter().find(|c| id_of(*c) == id(name)) else { return false };
+        let wanted = n.map_or(id(name), |n| id(name).at(n));
+        let Some(c) = all.into_iter().find(|c| id_of(*c) == wanted) else { return false };
         v.press(c);
         self.used = self.clock;
         true
     }
 
-    /// Back to the land.
+    /// One step back: at last to the land.
     fn close(&mut self, v: &mut Viewer) {
-        (self.focus, v.along.at, v.along.open, v.seats) = (None, 0, false, None);
+        if !v.step_back() {
+            (self.focus, v.along.at, v.along.open) = (None, 0, false);
+        }
     }
 
-    /// Before the frame of the match. Whether it is to go on with the chosen seats.
-    pub fn frame(&mut self, v: &mut Viewer, dt: f32, size: (u32, u32)) -> bool {
+    /// Before the frame of the match.
+    pub fn frame(&mut self, v: &mut Viewer, dt: f32, size: (u32, u32)) {
         self.clock += f64::from(dt);
         if screen(size) != self.ui.screen() {
             self.ui.set_screen(screen(size));
@@ -292,13 +311,12 @@ impl Playback {
             self.look = Look::new(self.ui.screen().unit());
             self.ui.wear(self.look.skin.clone());
         }
-        let mut start = false;
         for e in self.ui.run(&mut self.input, self.clock) {
             match e.what {
                 What::Press => {
                     let all = v.list().into_iter().chain(v.buttons());
                     if let Some(c) = all.into_iter().find(|c| id_of(*c) == e.id) {
-                        start |= v.press(c);
+                        v.press(c);
                     }
                 }
                 What::Slide(to) if e.id == TIME => self.goal = Some((to, self.clock)),
@@ -314,7 +332,6 @@ impl Playback {
         self.show(v);
         self.ui.take_sounds();
         self.panels = self.ui.panels();
-        start
     }
 
     fn show(&mut self, v: &Viewer) {
@@ -326,7 +343,7 @@ impl Playback {
             self.used = self.clock;
         }
         let open = self.clock - self.used < LINGER;
-        let row = |c: Control| Row { control: c, name: v.label(c), note: v.note(c), chosen: v.is_chosen(c) };
+        let row = |c: Control| Row { control: c, name: v.label(c), note: v.note(c), chosen: v.is_chosen(c), plate: v.plate(c) };
         let now = Shown {
             status: v.status(),
             at,
@@ -351,12 +368,21 @@ impl Playback {
             help: now.steers.as_ref().err().map_or("", |why| why).into(),
             value,
             changed: false,
-            off: v.seats.is_some() || now.steers.is_err(),
+            off: v.choice().is_some() || now.steers.is_err(),
         };
         let mut page = Page::new(PAGE, "land", &now.title).with("time", Body::Options([time].into()));
         if !now.title.is_empty() {
+            let settlement = |r: &Row| {
+                let (number, color) = r.plate?;
+                let cells = vec![Cell::Place { number: number.into(), color }, Cell::Name(r.name.as_str().into()), Cell::Note(r.note.as_str().into())];
+                Some(Person { id: id_of(r.control), seat: r.chosen.then_some(0), who: Default::default(), cells })
+            };
+            let settlements: Option<Vec<Person>> = now.list.iter().map(settlement).collect();
             let chosen = now.list.iter().position(|r| r.chosen);
-            page = page.with("seats", Body::Items(Items { chosen, ..Items::new("seats", now.list.iter().map(item).collect()) }));
+            page = page.with("seats", match settlements {
+                Some(rows) => Body::People(People { id: id("seats"), columns: Vec::new(), rows }),
+                None => Body::Items(Items { chosen, ..Items::new("seats", now.list.iter().map(item).collect()) }),
+            });
         }
         if !now.buttons.is_empty() {
             page = page.with("play", Body::Items(Items::new("play", now.buttons.iter().map(item).collect())));

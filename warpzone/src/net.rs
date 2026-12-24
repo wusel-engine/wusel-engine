@@ -327,6 +327,7 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
             bail!("timed out waiting for the game state");
         }
         g.poll();
+        wusel_engine::online::fit_rules(&mut g);
         if let Some(other) = &g.other {
             return Err(anyhow::Error::new(other.clone()));
         }
@@ -373,34 +374,6 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
         host.player
     );
     Ok((Session::Host(Box::new(host)), texture_set))
-}
-
-/// Play on from a replay online: host `game` in a code room; `open` are
-/// the seats for the players who join with the code. It starts paused and
-/// runs once they are all in.
-pub fn host_replay(r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
-    let mut t = transport()?;
-    login(&mut t)?;
-    let (spectators, spectator_delay_s) = spectators_for(HostVis::Private);
-    t.spectator_delay_s = spectator_delay_s;
-    crate::release::play(&mut t.client, &r.game.games());
-    t.client.host(HostOptions {
-        max_players: room_for(r.open.len() + 1),
-        visibility: Visibility::Unlisted,
-        entry: Entry::Code,
-        metadata: about("", r.game.games()[0]),
-        spectators,
-        spectator_delay_s,
-        ..Default::default()
-    });
-    let me = t.client.account();
-    let mut host = Host::from_replay(Box::new(t) as DynLink, r.game, r.me, r.open, r.texture_set as u8);
-    if let Some(me) = me {
-        host.name = me.username;
-        host.identity = Some(me.id.to_string());
-    }
-    log::info!("playing on from a replay as player {}: waiting for the others", r.me);
-    Ok((Session::Host(Box::new(host)), r.texture_set))
 }
 
 /// Watch a running game as a spectator: join the room as one and wait for
@@ -735,6 +708,7 @@ pub fn ranked(
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game");
             anyhow::ensure!(g.kicked.is_none(), "the host closed the match");
             g.poll();
+            wusel_engine::online::fit_rules(&mut g);
             std::thread::sleep(Duration::from_millis(10));
         }
         let ts = g.texture_set as u32;
@@ -779,9 +753,6 @@ impl Online for WarpzoneOnline {
     }
     fn host_resume(&self, path: &std::path::Path, book: Rulebook) -> Result<(Session, u32)> {
         host_resume(path, book)
-    }
-    fn host_replay(&self, r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
-        host_replay(r)
     }
     fn spectate(&self, target: &Target) -> Result<(Session, u32)> {
         spectate(target)

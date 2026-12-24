@@ -547,8 +547,24 @@ impl Session {
         }
     }
 
+    /// It goes on from a replay, and that takes a moment.
+    fn begins(&self) -> Option<String> {
+        let (left, from) = match self {
+            Session::Host(h) if !h.waiting_for_seats => (h.begins_in(), h.room.as_ref().map(|r| r.from())),
+            Session::Guest(g) => (g.begins_in(), g.lobby.as_ref().and_then(|s| s.show.as_ref()?.from)),
+            _ => return None,
+        };
+        match left {
+            Some(left) => Some(tr!("again-begins", seconds = left.as_millis().div_ceil(1000) as u32)),
+            None => (self.paused_by() != 0 && from == Some(self.running().tick())).then(|| tr!("again-begins-soon")),
+        }
+    }
+
     /// Network trouble worth showing on screen.
     pub fn banner(&self) -> Option<String> {
+        if let Some(begins) = self.begins() {
+            return Some(begins);
+        }
         if let Session::Host(h) = self {
             if h.waiting_for_seats {
                 let (back, all) = h.seats_back();

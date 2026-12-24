@@ -82,6 +82,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
+    /// Out of the match, back to the replay from which it goes on.
+    ToReplay,
     /// Show the system's window for folders, for this game (empty: any).
     ChooseFolder(String),
     /// Put the system's pointer there.
@@ -592,10 +594,10 @@ impl Home {
         }
     }
 
-    /// Play on from a replay, with players who join.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) {
-        let begun = self.rooms.host_replay(r);
-        self.connecting(begun);
+    /// The host of a match has gone back to a replay that is not here yet.
+    pub fn wait_for(&mut self, room: Room) {
+        self.rooms.room = Some(room);
+        self.news(News::Opened);
     }
 
     pub fn audio_mut(&mut self) -> Option<&mut audio::Audio> {

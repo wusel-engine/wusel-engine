@@ -10,6 +10,7 @@ pub mod fps;
 pub mod releases;
 pub mod replay;
 mod among;
+pub mod again;
 mod along;
 mod worn;
 mod guise;
@@ -605,26 +606,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
         let mut v = replay::Viewer::open(p)?;
         if let Some(t) = args.resume_tick {
             v.seek(t as u32);
-            v.choose_seats();
-            // WUSEL_RESUME_SEATS=me,open,ai,idle: play on at once (tests)
-            if let Ok(list) = std::env::var("WUSEL_RESUME_SEATS") {
-                v.seats = Some(
-                    list.split(',')
-                        .map(|c| match c.trim() {
-                            "me" => replay::SeatChoice::Me,
-                            "open" => replay::SeatChoice::Open,
-                            "idle" => replay::SeatChoice::Idle,
-                            _ => replay::SeatChoice::Ai,
-                        })
-                        .collect(),
-                );
-                let r = v.resumed()?;
-                if !r.open.is_empty() {
-                    return online::provider().host_replay(r);
-                }
-                let ts = r.texture_set;
-                return Ok((session::Session::local(r.game, r.me), ts));
-            }
+            v.press(replay::Control::PlayOn);
         }
         let ts = v.texture_set;
         return Ok((session::Session::Replay(Box::new(v)), ts));
@@ -883,8 +865,10 @@ pub struct Running {
     pub beside: Option<split::Beside>,
     /// The bar of somebody who watches a replay in the scene.
     bar: Option<home::playback::Playback>,
-    /// They want to play on from here.
-    play_on: bool,
+    /// The people at this screen, as they were when the match began.
+    people: Vec<table::Seat>,
+    /// The replay from which the match goes on ([`again`]).
+    behind: Option<Box<replay::Viewer>>,
     pub menu: Option<menu::Menu>,
     /// The menu for all games, in place of the one of Settlers IV.
     pub home: Option<home::Home>,
@@ -1112,7 +1096,8 @@ impl App {
             views: Vec::new(),
             beside: None,
             bar: None,
-            play_on: false,
+            people: Vec::new(),
+            behind: None,
             drag: None,
             cursor: (0.0, 0.0),
             last_frame: std::time::Instant::now(),
@@ -2116,7 +2101,7 @@ fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
     let typing = sc.wants_text();
     let session::Session::Replay(v) = &mut sc.session else { return false };
-    bar.window_event(v, event, typing, &mut r.play_on)
+    bar.window_event(v, event, typing)
 }
 
 /// Somebody uses it with a controller.
@@ -2124,7 +2109,7 @@ fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
 fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
     if let session::Session::Replay(v) = &mut sc.session {
-        r.play_on |= bar.pad(v, seat, act);
+        bar.pad(v, seat, act);
     }
 }
 
@@ -2140,10 +2125,10 @@ fn watch_scene(r: &mut Running, dt: f32) {
         return;
     };
     let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
-    r.play_on |= bar.frame(v, dt, size);
+    bar.frame(v, dt, size);
     #[cfg(not(target_os = "android"))]
     {
-        r.pad.before = (0..rects.len()).map(|i| bar.contexts(i)).collect();
+        r.pad.before = (0..rects.len()).map(|i| bar.contexts(v, i)).collect();
     }
     let below = bar.bottom() / scale;
     if let Some(sc) = r.scene.as_mut() {
@@ -2279,6 +2264,9 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             for w in wishes {
                 table_wish(r, el, w);
             }
+            if again::follow(r, el) {
+                return;
+            }
             home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
             let view = frame.texture.create_view(&Default::default());
@@ -2333,14 +2321,6 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
         table::Out::Pointer { x, y } => {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
             return;
-        }
-        table::Out::PlayOn => {
-            let session::Session::Replay(v) = &mut t.session else { return };
-            let title = v.map.clone();
-            return match v.resumed() {
-                Ok(res) => go_on_from(r, el, res, &title, 1.0),
-                Err(e) => log::warn!("playing on: {e:#}"),
-            };
         }
         table::Out::Leave => {
             t.session.leave_ranked();
@@ -2423,7 +2403,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn | table::Out::Point(..) | table::Out::Bar(..) => return,
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -3398,53 +3378,8 @@ fn sync_ime(r: &mut Running) {
     }
 }
 
-/// The replay viewer's "Play on": the game from here with the chosen
-/// seats, on this machine or, with seats for players online, hosted in a
-/// code room (through the menu, which connects in the background).
-fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
-    let Some(sc) = r.scene.as_mut() else { return false };
-    if !std::mem::take(&mut r.play_on) {
-        return false;
-    }
-    let zoom = sc.camera.zoom;
-    let session::Session::Replay(v) = &mut sc.session else { return false };
-    let title = v.map.clone();
-    let res = v.resumed();
-    let res = match res {
-        Ok(res) => res,
-        Err(e) => {
-            log::warn!("playing on: {e:#}");
-            return false;
-        }
-    };
-    if let Some(sc) = r.scene.as_mut() {
-        sc.audio.stop_music();
-    }
-    go_on_from(r, el, res, &title, zoom);
-    true
-}
-
-/// A match that goes on from a replay.
-fn go_on_from(r: &mut Running, el: &ActiveEventLoop, res: replay::Resumed, title: &str, zoom: f32) {
-    if !res.open.is_empty() {
-        back_to_menu(r, el);
-        if let Some(m) = r.menu.as_mut() {
-            m.host_replay(res);
-        } else if let Some(h) = r.home.as_mut() {
-            h.host_replay(res);
-        }
-        return;
-    }
-    let session = session::Session::local(res.game, res.me);
-    (r.scene, r.table) = (None, None);
-    show_match(r, session, res.texture_set, title, Vec::new(), zoom);
-    if r.scene.is_none() && r.table.is_none() {
-        show_menu(r, el, None, None);
-    }
-}
-
 fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
-    if play_on(r, el) {
+    if again::follow(r, el) {
         return true;
     }
     let Some(sc) = r.scene.as_mut() else {

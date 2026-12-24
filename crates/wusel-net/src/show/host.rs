@@ -142,7 +142,7 @@ impl Host {
             Ask::Take(on) if on == self.held => return true,
             Ask::Take(on) => {
                 (self.takes, self.clock.paused) = (Some(on), true);
-                if on { Did::Take } else { Did::Pause }
+                if on { Did::Take } else { Did::Nothing }
             }
         };
         self.now = Now { serial: self.now.serial.wrapping_add(1), by: who, did, ..self.now };

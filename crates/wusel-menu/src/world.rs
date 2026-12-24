@@ -79,6 +79,9 @@ pub struct World {
     /// Somebody else decides (a launcher, a running network game): the preset
     /// cannot be changed. The text says why.
     pub preset_fixed: Option<String>,
+    /// The settings are open over a match that goes on from a replay, and the people here may go back
+    /// to that.
+    pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub controls: Vec<Control>,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
