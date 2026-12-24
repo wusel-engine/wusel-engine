@@ -272,7 +272,8 @@ impl Scene {
         let i = usize::from(player) - 1;
         let names = &self.game().script.setup.names;
         let own = names.get(i).filter(|n| !n.is_empty()).cloned();
-        own.or_else(|| self.ui.ai_name(i)).unwrap_or_else(|| tr!("sp-ai-player"))
+        // (the game has eight names: the others are told apart by their number)
+        own.or_else(|| self.ui.ai_name(i)).unwrap_or_else(|| format!("{} {player}", tr!("sp-ai-player")))
     }
 }
 
