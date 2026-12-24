@@ -281,6 +281,8 @@ fn same_answers(game: Game, tribe: &str) {
     let m = b.begin(e.doc(), &format!("answers-{}", tribe.replace(':', "-")));
     let (doc, state) = (e.doc(), e.state());
     let (mut yes, mut no, mut other) = (0, 0, Vec::new());
+    // (a new piece of the map means another small match: people should not feel it)
+    let mut times = Vec::new();
     for id in 0..200u16 {
         let name = names::thing(game, ThingKind::Building, id);
         let Some(plan) = b.rulers.plan(game, tribe, &name) else { continue };
@@ -291,7 +293,9 @@ fn same_answers(game: Game, tribe: &str) {
         // every few points, others for every building
         for i in (usize::from(id * 7)..grid.len()).step_by(37) {
             let (x, y) = grid.xy(i);
+            let begin = std::time::Instant::now();
             let look = b.rulers.look(doc, state, &Wish { name: &name, owner: 1, at: i, instead: None });
+            times.push(begin.elapsed().as_micros());
             let really = match (m.s4(), m.s3()) {
                 (Some(g), _) => g.check_build(1, id, wusel_game::grid::Pos::new(x.into(), y.into())).is_some(),
                 (_, Some(g)) => g.read().unwrap().can_build(0, s3_kind(id).unwrap(), wusel_s3::geo::at(x.into(), y.into())),
@@ -307,6 +311,9 @@ fn same_answers(game: Game, tribe: &str) {
         }
     }
     println!("{tribe}: {yes} places, {no} refused, {} others", other.len());
+    times.sort_unstable();
+    let share = |n: usize| times[(times.len() - 1) * n / 1000];
+    println!("{tribe}: an answer takes {} µs, one of a hundred {}, one of a thousand {}", share(500), share(990), share(999));
     assert!(yes > 200 && no > 200, "{yes} {no}");
     assert!(other.is_empty(), "{tribe}: {} differ, as {:?}", other.len(), &other[..other.len().min(12)]);
 }
