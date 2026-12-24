@@ -241,6 +241,14 @@ fn another_computer_player_and_its_tribes() {
     assert!(!who(&d, 2).is_empty());
     d.click("who:2");
     assert!(d.ui.is_open("seat"));
+    // first the usual one at each of its levels; everybody else is one click away
+    let usual = d.menu.world.setup.as_ref().unwrap().usual_computer(2).unwrap();
+    for level in 1..=3 {
+        d.click(&format!("ai:{}@{level}", usual.ai));
+        assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().map(|c| (&*c.ai, c.level)), Some((&*usual.ai, level)));
+    }
+    assert!(!d.reads("Gudrun the Quick"));
+    d.click("others");
     // who cheats is marked in the list
     assert!(d.reads("Gudrun the Quick") && d.reads("cheats"), "{:?}", d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>());
     d.click("ai:gudrun");
@@ -261,7 +269,7 @@ fn another_computer_player_and_its_tribes() {
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight, Cheat::Goods]);
     assert!(d.reads("gets goods for nothing"));
     // one that does not cheat, unless people let it
-    d.click("ai:bertha");
+    d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
     d.click("cheat:sight");
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
@@ -1036,7 +1044,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     let other = if own == 1 { 2 } else { 1 };
     d.click(&format!("who:{other}"));
     d.wait(0.4);
-    d.click("ai:s4");
+    d.click("ai:s4@2");
     let s = d.menu.world.setup.clone().unwrap();
     let amazons = s.guises(other).iter().position(|g| g.0 == s3(3)).expect("Amazons");
     d.click(&format!("its-tribe:{}", 1 + s.all_tribes(other).len() + amazons));

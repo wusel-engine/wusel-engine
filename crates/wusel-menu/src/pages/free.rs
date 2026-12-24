@@ -39,6 +39,8 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    /// The computer players that are not the game's usual one are in the list, too.
+    pub others: bool,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -426,7 +428,9 @@ impl Menu {
     /// Ready, or what is missing: of people on other machines only the files
     /// and whether they are ready matter.
     fn state_cell(&self, s: &Setup, n: u8) -> Cell {
-        let Some(p) = s.at(n).next() else { return Cell::Sign(Sign::Computer) };
+        let Some(p) = s.at(n).next() else {
+            return Cell::Sign(s.place(n).and_then(|p| p.computer.as_ref()).map_or(Sign::Computer, super::computers::strength));
+        };
         let missing: Vec<GameId> = s
             .problems()
             .into_iter()

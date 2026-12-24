@@ -1020,8 +1020,9 @@ impl Setup {
         let mut found = Vec::new();
         let all = ai::all();
         let mut all: Vec<_> = all.iter().map(|a| a.about()).filter(|a| a.tribes.iter().any(fits)).collect();
-        // whoever plays the match's own game comes first
-        all.sort_by_key(|a| !a.tribes.iter().any(|t| t.game == self.rules()));
+        // whoever plays the match's own game comes first, and before all others the one that is
+        // like the original's
+        all.sort_by_key(|a| (!a.tribes.iter().any(|t| t.game == self.rules()), !a.original));
         for ai in all {
             found.extend((1..=ai.levels.len() as u8).map(|level| Computer::new(&ai.id, level)));
         }

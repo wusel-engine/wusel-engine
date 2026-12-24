@@ -145,10 +145,29 @@ pub enum Sign {
     Wait,
     /// Nobody is there now.
     Moon,
+    /// How strong somebody is: one, two or three marks, in colours of their own.
+    Easy,
+    Fair,
+    Hard,
+}
+
+impl Sign {
+    /// The colour of a sign that is not painted like the letters around it.
+    pub fn color(self) -> Option<[u8; 3]> {
+        match self {
+            Sign::Easy => Some([246, 206, 52]),
+            Sign::Fair => Some([240, 138, 32]),
+            Sign::Hard => Some([214, 44, 36]),
+            _ => None,
+        }
+    }
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 44] = [
+pub const SIGNS: [(Sign, &str); 47] = [
+    (Sign::Easy, "easy"),
+    (Sign::Fair, "fair"),
+    (Sign::Hard, "hard"),
     (Sign::Wait, "wait"),
     (Sign::Moon, "moon"),
     (Sign::Left, "left"),

@@ -255,26 +255,9 @@ impl Menu {
             main.push(self.small("watch", "place-watch", None));
         }
         if host && own.is_none() {
-            let mut last = String::new();
-            for c in s.computers(n) {
-                if c.ai == last {
-                    continue;
-                }
-                last.clone_from(&c.ai);
-                let Some(ai) = ai::get(&c.ai) else { continue };
-                let about = ai.about();
-                if p.computer.as_ref().is_some_and(|x| x.ai == c.ai) {
-                    chosen = Some(main.len());
-                }
-                let name = self.ai_title(about);
-                let by = if about.author.is_empty() { String::new() } else { self.tw("by", &[("name", &about.author)]) };
-                // whoever cheats is marked in the list already
-                let cheats = self.cheat_lines(&c.cheats);
-                let by = Menu::line(&[&by, &if cheats.is_empty() { String::new() } else { self.t("cheats") }]);
-                let help = Menu::line(&[&self.ai_text(about), &cheats.join(", ")]);
-                let sign = Some(Sign::Computer);
-                main.push(Item { sign, note: by.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("ai:{}", c.ai)), &name) });
-            }
+            let (lines, there) = self.computer_lines("ai", &s.computers(n), p.computer.as_ref());
+            chosen = there.map(|c| main.len() + c);
+            main.extend(lines);
             if !people {
                 if p.computer.is_none() {
                     chosen = Some(main.len() + p.closed as usize);
@@ -306,8 +289,9 @@ impl Menu {
             if !entries.is_empty() {
                 page = page.with("cheats", Body::Options(entries.into()));
             }
+            // (the usual one has a line for each of its levels)
             let levels = &about.levels;
-            if levels.len() > 1 {
+            if levels.len() > 1 && s.computers(n).first().is_none_or(|usual| usual.ai != c.ai) {
                 let names = levels.iter().map(|l| self.level_name(l)).collect();
                 page = page.with("level", Body::Pick(self.pick("level", "level", names, usize::from(c.level).saturating_sub(1))));
             }
@@ -397,10 +381,13 @@ impl Menu {
             (What::Press, "nobody") => self.change(|s| _ = s.set_computer(n, None)),
             (What::Press, "closed") => self.change(|s| s.set_closed(n, true)),
             (What::Press, _) => {
-                if let Some(ai) = name.strip_prefix("ai:") {
+                if name == "others" {
+                    self.at.free.others ^= true;
+                } else if let Some(line) = name.strip_prefix("ai:") {
+                    let (ai, level) = super::computers::behind(line);
                     let levels = s.computers(n).iter().filter(|c| c.ai == ai).count();
                     let old = s.place(n).and_then(|p| p.computer.as_ref()).map(|c| c.level).filter(|l| usize::from(*l) <= levels);
-                    let level = old.unwrap_or(levels.div_ceil(2) as u8);
+                    let level = level.or(old).unwrap_or(levels.div_ceil(2) as u8);
                     let ai = ai.to_string();
                     self.change(|s| _ = s.set_computer(n, Some(Computer::new(&ai, level))));
                 } else if let Some(c) = name.strip_prefix("its-color:").and_then(|c| c.parse().ok()) {
