@@ -16,12 +16,12 @@ mod real;
 #[allow(dead_code)]
 mod words;
 
-use desk::screens;
+use desk::{screens, small_phones};
 use real::Desk;
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
-use wusel_ui::{node::id, screen::Screen};
+use wusel_ui::{node::id, page::Body, screen::Screen};
 
 const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
 const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
@@ -105,6 +105,65 @@ fn nothing_is_forgotten() {
         let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
     });
+}
+
+/// The landmark above the name of a campaign is a part of its button, and what a phone has
+/// behind a button says its whole name if there is room for it.
+#[test]
+fn a_landmark_opens_its_campaign() {
+    let phones: Vec<_> = screens().into_iter().chain(small_phones()).filter(|(n, _)| ["phone", "phone-low", "desktop"].contains(n)).collect();
+    assert_eq!(phones.len(), 3);
+    for (size, screen) in phones {
+        let mut d = Desk::new(None, "en", screen, sample::full());
+        d.show("campaigns");
+        d.wait(0.5);
+        for part in ["behind:story", "behind:preset"] {
+            let Some(at) = d.ui.rect(id(part)) else { continue };
+            let cut = d.ui.texts().iter().find(|t| at.contains(t.at.x, t.at.y) && t.text.ends_with('…'));
+            assert!(cut.is_none(), "{size}: {:?}", cut.map(|t| t.text.clone()));
+        }
+        let name = d.ui.rect(id("campaign:s4:dark")).expect("on the page");
+        d.click_at((name.center().0, name.y - 40.0 * screen.unit()));
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "campaign", "{size}");
+    }
+}
+
+/// A phone without a controller does not keep a place for the buttons of one, and says what the
+/// campaigns are called, however large its letters are.
+#[test]
+fn a_small_phone_names_the_campaigns() {
+    for (size, screen) in small_phones() {
+        let mut d = Desk::new(None, "en", screen, sample::full());
+        d.show("campaigns");
+        d.wait(0.5);
+        let page = d.menu.shown();
+        let Some(Body::Items(l)) = page.part("main") else { panic!("{size}: no campaigns") };
+        let places = d.ui.places();
+        let seen: Vec<_> = l.items.iter().filter_map(|i| Some((i, places.iter().find(|p| p.0 == i.id)?.1))).collect();
+        assert!(!seen.is_empty(), "{size}: the first campaign is not there");
+        for (n, (i, at)) in seen.into_iter().enumerate() {
+            let texts: Vec<_> = d.ui.texts().iter().filter(|t| at.contains(t.at.x + 1.0, t.at.y + 1.0)).map(|t| t.text.to_string()).collect();
+            let cut = texts.iter().find(|t| t.strip_suffix('…').is_some_and(|t| i.name.contains(t)));
+            assert!(cut.is_none(), "{size}: {cut:?} for {:?}", i.name);
+            // (the edge of the list may hide a line of the others)
+            assert!(n > 0 || i.name.split(' ').all(|w| texts.iter().any(|t| t.contains(w))), "{size}: {texts:?} for {:?}", i.name);
+        }
+    }
+}
+
+/// Missions with places on a map: their names do not lie on each other, however small it is.
+#[test]
+fn the_places_of_missions_can_be_read() {
+    for (size, screen) in screens().into_iter().chain(small_phones()) {
+        for language in LANGUAGES {
+            let mut d = Desk::new(None, language, screen, sample::full());
+            d.menu.open_campaign(&mut d.ui, "s2:world");
+            d.wait(0.5);
+            let wrong = whole(&mut d);
+            assert!(wrong.is_empty(), "{size} {language}: {wrong:?}");
+        }
+    }
 }
 
 /// Whatever is pressed, on pages and sheets.

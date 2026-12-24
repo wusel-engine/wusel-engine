@@ -13,7 +13,7 @@
 use super::settings::Settings;
 use super::{NOBODY, Partition};
 use crate::arena::{Key, PartitionId};
-use crate::geo::{Circle, Pos};
+use crate::geo::{Land, Pos};
 use crate::guests::Foreign;
 use crate::kinds::{Good, Passage};
 use crate::notify::Notice;
@@ -34,8 +34,8 @@ pub struct Tower {
 }
 
 impl Tower {
-    fn area(&self) -> Circle {
-        Circle::land(self.at, self.radius)
+    fn area(&self) -> Land {
+        Land::new(self.at, self.radius)
     }
 }
 
@@ -101,7 +101,7 @@ impl World<'_> {
     /// of others were waiting for it.
     pub(crate) fn remove_tower(&mut self, at: Pos) {
         let Some(tower) = self.take_down(at) else { return };
-        let tiles: Vec<Pos> = tower.area().places().filter(|&p| self.g.inside(p)).collect();
+        let tiles: Vec<Pos> = tower.area().around().filter(|&p| self.g.inside(p)).collect();
         self.count_guards(&tiles);
         self.give_to_other_towers(&tower, tiles);
     }
@@ -112,7 +112,7 @@ impl World<'_> {
         let Some(tower) = self.take_down(at) else { return };
         let ground: BTreeSet<Pos> = tower.ground.iter().copied().collect();
         let around = |p: &Pos| self.g.inside(*p) && !ground.contains(p);
-        let tiles: Vec<Pos> = tower.area().places().filter(around).collect();
+        let tiles: Vec<Pos> = tower.area().around().filter(around).collect();
         self.count_guards(&tiles);
         self.give_to_other_towers(&tower, tiles);
         self.add_tower(player, at, tower.radius, tower.ground);
@@ -128,7 +128,7 @@ impl World<'_> {
         let is_free = |w: &Self, p: Pos| w.tile(p).is_some_and(|t| !w.s.economy.is_guarded(t));
         tiles.retain(|&p| is_free(self, p));
         let others = self.s.economy.towers.iter().filter(|t| t.player != tower.player);
-        let mut others: Vec<(u8, Circle)> = others.map(|t| (t.player, t.area())).collect();
+        let mut others: Vec<(u8, Land)> = others.map(|t| (t.player, t.area())).collect();
         others.sort_by_key(|(_, area)| area.center.square(tower.at));
         let mut all_taken = Vec::new();
         for (player, area) in others {
@@ -216,7 +216,7 @@ impl World<'_> {
 
     /// Land that nobody holds goes to the towers that reach it, the oldest first.
     fn give_to_towers(&mut self, mut tiles: Vec<Pos>) {
-        let towers: Vec<(u8, Circle)> = self.s.economy.towers.iter().map(|t| (t.player, t.area())).collect();
+        let towers: Vec<(u8, Land)> = self.s.economy.towers.iter().map(|t| (t.player, t.area())).collect();
         for (player, area) in towers {
             let (reached, rest) = tiles.into_iter().partition(|&p| area.contains(p));
             tiles = rest;
