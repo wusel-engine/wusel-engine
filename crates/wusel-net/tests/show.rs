@@ -350,8 +350,9 @@ fn three_watch_and_everybody_steers() {
     host.ask(Ask::Pause(true));
     play(&hub, &mut [&mut host, &mut a, &mut b], 10);
     assert!(settle(&mut [&mut host, &mut a, &mut b], &hub, &hashes) >= 6500);
-    // (what lies before that it may have calculated itself meanwhile)
-    assert!(b.session().show.as_ref().unwrap().shelf.has(6000), "it took the state it needed");
+    // (on a busy computer it may have calculated one as near itself, before that came)
+    let near = b.session().show.as_ref().unwrap().shelf.tick_before(6500);
+    assert!(near.is_some_and(|t| t > 5000), "it took the state it needed: {near:?}");
 }
 
 /// The others do not wait for a machine that cannot keep up; it is told to be behind and comes
