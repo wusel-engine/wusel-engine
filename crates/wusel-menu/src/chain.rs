@@ -282,14 +282,13 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
             Bit::Work { from, to, note: n } => {
                 let mut sides = Vec::new();
                 if !from.is_empty() {
-                    sides.push(lines(from).wide());
+                    sides.push(lines(from));
                 }
                 if !to.is_empty() {
-                    // (the first to go where it is narrow)
-                    sides.push(sign(Sign::Right, 30.0).tone(Tone::Accent).spare());
-                    sides.push(lines(to).wide());
+                    sides.push(row(vec![sign(Sign::Right, 30.0).tone(Tone::Accent), lines(to).wide()]).gap(8.0));
                 }
-                let work = row(sides).gap(8.0);
+                // (below each other where it is narrow)
+                let work = grid(100.0, 2, sides).gap(8.0);
                 if n.is_empty() { work } else { column(vec![work, note(n).lines(3)]).gap(2.0) }
             }
         });
