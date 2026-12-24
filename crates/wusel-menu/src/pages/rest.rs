@@ -135,10 +135,10 @@ impl Menu {
         };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
-        let since = self.tw("news-since", &[("n", &new.to_string())]);
+        let new_ones = new.to_string();
         let l = &self.at.news;
         let items = self.kept("news-list", l, || {
-            let since = Item::new(self.id("news:new"), &since);
+            let several = Item::new(self.id("news:new"), &self.tw("news-several", &[("n", &new_ones)]));
             // (a word, not a sign: nobody has to guess what a star means, and the days stay below each other)
             let mark = |n: &News| match &w.update {
                 _ if n.version == w.version => Some("news-here"),
@@ -149,7 +149,7 @@ impl Menu {
                 let name = mark(n).map_or(n.version.clone(), |m| format!("{} · {}", n.version, self.t(m)));
                 Item { note: n.date.as_str().into(), ..Item::new(self.id(&format!("news:{}", n.version)), &name) }
             };
-            (new > 1).then_some(since).into_iter().chain(w.news.iter().map(one)).collect()
+            (new > 1).then_some(several).into_iter().chain(w.news.iter().map(one)).collect()
         });
         // (once is enough: the list says which one this is)
         let listed = items.items.len() > 1 && matches!(w.update, Update::None) && w.news.iter().any(|n| n.version == w.version);
@@ -161,7 +161,7 @@ impl Menu {
             (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
             (Some(_), None) => {
                 let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
-                (since, all.collect::<Vec<_>>().join("\n\n"))
+                (self.tw("news-since", &[("n", &new_ones)]), all.collect::<Vec<_>>().join("\n\n"))
             }
             (None, None) => (state, String::new()),
         };

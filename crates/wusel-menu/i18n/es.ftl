@@ -77,6 +77,7 @@ page-news-new = Nuevo en la versión { $version }
 page-news-loading = Se está descargando una versión nueva: { $part } %
 page-news-now = Esta es la versión { $version }
 page-news-all = Novedades
+page-news-several = { $n } versiones nuevas
 page-news-since = { $n } versiones desde la última vez
 page-news-since-one = { $n } versión desde la última vez
 page-news-fresh = nueva

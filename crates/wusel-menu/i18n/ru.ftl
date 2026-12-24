@@ -77,6 +77,7 @@ page-news-new = Новое в версии { $version }
 page-news-loading = Загружается новая версия: { $part } %
 page-news-now = Это версия { $version }
 page-news-all = Что нового
+page-news-several = Новых версий: { $n }
 page-news-since = { $n } версий с прошлого раза
 page-news-since-one = { $n } версия с прошлого раза
 page-news-since-few = { $n } версии с прошлого раза

@@ -77,6 +77,7 @@ page-news-new = 版本 { $version } 的新内容
 page-news-loading = 正在下载新版本：{ $part }%
 page-news-now = 当前版本：{ $version }
 page-news-all = 新内容
+page-news-several = { $n } 个新版本
 page-news-since = 上次以来的 { $n } 个版本
 page-news-fresh = 新
 page-news-here = 已安装

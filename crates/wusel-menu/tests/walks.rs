@@ -79,7 +79,7 @@ fn the_news_of_all_versions() {
     d.show("news");
     d.wait(0.5);
     // two versions since the last time: both at once
-    assert!(d.reads("2 versions since the last time") && d.reads("One menu for all games."));
+    assert!(d.reads("2 new versions") && d.reads("2 versions since the last time") && d.reads("One menu for all games."));
     // which are new is said in a word, not by a sign that pushes the day away
     assert!(d.reads("0.2.41 · new") && !d.reads("0.2.9 · new"));
     let shown = d.menu.shown();
