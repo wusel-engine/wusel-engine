@@ -72,6 +72,35 @@ pub struct Behind {
     pub near: f32,
 }
 
+/// How letters are made, see `theme::Letters`; in pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Made {
+    /// At the top of the line, at `middle` of its height, and at the bottom.
+    pub ink: [Color; 3],
+    pub middle: f32,
+    pub bevel: f32,
+    pub upper: Color,
+    pub lower: Color,
+    pub lip: f32,
+    pub lip_color: Color,
+    pub halo: f32,
+    pub halo_color: Color,
+}
+
+/// How the middle of a frame is filled.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tile {
+    /// It keeps its size: cut off or repeated instead of stretched.
+    pub x: bool,
+    pub y: bool,
+    /// Where it begins, 0 to 1.
+    pub from: (f32, f32),
+    /// It is added to what is there.
+    pub light: bool,
+    /// The size `edge` belongs to, if the picture is there in another one.
+    pub size: Option<(f32, f32)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Shape(Shape),
@@ -84,9 +113,12 @@ pub enum Cmd {
     /// The same for something that moves on a scene. `light`: it is added to
     /// what is there. `behind`: things that are nearer hide it.
     Sprite { pic: Pic, at: Rect, part: Rect, tint: Color, light: bool, behind: Option<Behind> },
+    /// The glyphs of one line that are more than flat: the line is between
+    /// `top` and `top + high`.
+    Letters { glyphs: Range<u32>, top: f32, high: f32, made: Made },
     /// Corners keep their size, edges and middle are stretched. `edge` in
     /// pixels of the picture, drawn `scale` times as large.
-    Nine { pic: Pic, at: Rect, edge: Sides, scale: f32, tint: Color },
+    Nine { pic: Pic, at: Rect, edge: Sides, scale: f32, tint: Color, tile: Tile },
     Push(State),
     Pop,
 }
@@ -206,6 +238,9 @@ impl List {
         self.cmds.extend(o.cmds.iter().map(|c| match c {
             Cmd::Text { glyphs, color, outline } => {
                 Cmd::Text { glyphs: glyphs.start + base..glyphs.end + base, color: *color, outline: *outline }
+            }
+            Cmd::Letters { glyphs, top, high, made } => {
+                Cmd::Letters { glyphs: glyphs.start + base..glyphs.end + base, top: *top, high: *high, made: *made }
             }
             c => c.clone(),
         }));

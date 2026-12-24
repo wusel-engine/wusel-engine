@@ -58,7 +58,7 @@ pub fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     // the name of the program, and who is there
     let mut corner = vec![head(&page.title).right()];
     // as large as it will ever be: the places on the map stay where they are
-    let (pw, ph) = if low { (440.0, 76.0) } else { (640.0, 146.0) };
+    let (pw, ph) = if low { (440.0, 76.0) } else { (if room.w < 1500.0 { 640.0 } else { 700.0 }, 146.0) };
     if let Some(p) = party {
         let area = party::area(p, pw, ph, theme).width(Len::Units(pw));
         if low {

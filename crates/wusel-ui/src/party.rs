@@ -159,13 +159,17 @@ pub enum Size {
     One,
 }
 
+/// From this width on the other machines have a place beside those who are
+/// here, else below.
+const BESIDE: f32 = 600.0;
+
 impl Size {
     /// For so many units.
     pub fn of(p: &Party, w: f32, h: f32) -> Size {
-        let need = if p.afar.is_empty() { 480.0 } else { 660.0 };
+        let roomy = if p.afar.is_empty() || w >= BESIDE { w >= 420.0 && h >= 96.0 } else { w >= 420.0 && h >= 176.0 };
         match () {
-            _ if w >= need && h >= 100.0 => Size::All,
-            _ if w >= 440.0 && h >= 84.0 && p.places > 1 && p.here.len() > 1 => Size::Some,
+            _ if roomy => Size::All,
+            _ if w >= 400.0 && h >= 84.0 && p.places > 1 && p.here.len() > 1 => Size::Some,
             _ => Size::One,
         }
     }
@@ -188,11 +192,15 @@ pub struct Kit<'a> {
     pub rim: f32,
     /// How thick its plate is (`Look::depth`).
     pub under: f32,
+    /// How high the line of another machine is: not less than one of notes.
+    pub line: f32,
+    /// Room that `afar` keeps empty at its left and at its right.
+    pub shore: f32,
 }
 
 impl Default for Kit<'static> {
     fn default() -> Self {
-        Kit { figure: &|g, h| token(g, h.min(46.0)), free: &empty, house: &|_, h| sign(Sign::Globe, h.min(26.0)).tone(Tone::Note), afar: &|n| n, afar_ink: None, rim: 10.0, under: 8.0 }
+        Kit { figure: &|g, h| token(g, h.min(46.0)), free: &empty, house: &|_, h| sign(Sign::Globe, h.min(26.0)).tone(Tone::Note), afar: &|n| n, afar_ink: None, rim: 10.0, under: 8.0, line: 32.0, shore: 0.0 }
     }
 }
 
@@ -232,7 +240,7 @@ fn named(name: &str, more: usize, role: Role) -> Node {
     if more > 0 {
         kids.push(label(&format!("+{more}")).role(role).lines(1));
     }
-    row(kids).gap(8.0).align(Align::Start, Align::Center)
+    row(kids).gap(8.0).align(Align::Center, Align::Start)
 }
 
 fn words(p: &Party) -> Node {
@@ -254,13 +262,31 @@ fn one(p: &Party, h: f32, kit: &Kit) -> Node {
 }
 
 fn some(p: &Party, h: f32, kit: &Kit) -> Node {
-    let (half, high) = (p.places.div_ceil(2).max(1), (h - 6.0) / 2.0);
-    let places = grid(high.min(46.0), half, places(p, |g| (kit.figure)(g, high), |s| (kit.free)(s, high)));
-    row(vec![places.gap(6.0).width(Len::Units(half as f32 * (high.min(46.0) + 6.0))), words(p)]).gap(18.0)
+    let (half, high) = (half(p), (h - 6.0) / 2.0);
+    let one = high.min(46.0);
+    let places = places(p, |g| (kit.figure)(g, one), |s| (kit.free)(s, one));
+    let places = equal(places, half, high, 6.0).width(Len::Units(half as f32 * (one + 6.0)));
+    row(vec![places, words(p)]).gap(18.0).align(Align::Center, Align::Start)
+}
+
+/// Fixed places stand in two rows.
+fn half(p: &Party) -> usize {
+    p.places.div_ceil(2).max(1)
 }
 
 fn places(p: &Party, has: impl Fn(&Guest) -> Node, free: impl Fn(usize) -> Node) -> Vec<Node> {
     (0..p.places).map(|s| p.at(s).map_or_else(|| free(s), &has)).collect()
+}
+
+/// Always so many in a row, all of the same size whatever is in them.
+fn equal(kids: Vec<Node>, cols: usize, high: f32, gap: f32) -> Node {
+    let mut rows = Vec::new();
+    let mut kids = kids.into_iter().peekable();
+    while kids.peek().is_some() {
+        let some = kids.by_ref().take(cols).map(|n| row(vec![n]).align(Align::Center, Align::Start).width(Len::Part(1.0 / cols as f32)).tall());
+        rows.push(row(some.collect()).gap(0.0).height(Len::Units(high)).align(Align::Stretch, Align::Start));
+    }
+    column(rows).gap(gap).align(Align::Stretch, Align::Center)
 }
 
 fn all(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
@@ -268,63 +294,68 @@ fn all(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
     if p.afar.is_empty() {
         return here(p, w, h, kit);
     }
+    if w + 2.0 * kit.rim + 8.0 < BESIDE {
+        let far = (h * 0.42).clamp(60.0, 4.0 * kit.line);
+        let below = (kit.afar)(afar(p, w, far, kit)).height(Len::Units(far));
+        return column(vec![here(p, w, h - far - 8.0, kit), below]).gap(8.0).align(Align::Stretch, Align::Start);
+    }
     let gap = 20.0;
-    let part = ((w - gap) * 0.36).clamp(210.0, 320.0);
-    let far = (kit.afar)(afar(p, part, h, kit)).width(Len::Units(part)).tall();
-    row(vec![here(p, w - gap - part, h, kit).wide(), far]).gap(gap).align(Align::Start, Align::Stretch)
+    let part = ((w - gap) * 0.36).clamp(200.0, 560.0);
+    let far = (kit.afar)(afar(p, part - 2.0 * kit.shore, h, kit)).width(Len::Units(part)).tall();
+    row(vec![here(p, w - gap - part, h, kit).width(Len::Units(w - gap - part)), far]).gap(gap).align(Align::Stretch, Align::Start)
 }
 
 /// Everybody with a whole name, then "Join".
 fn few(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
     let n = p.here.len();
-    let joins = n < p.places;
-    let cols = if w < 330.0 { 1 } else { 2 };
-    // with four there is no room for a line of its own
-    let cells = n + usize::from(joins && (n < 4 || h >= 150.0));
-    let rows = cells.div_ceil(cols).max(1);
-    let high = ((h - 6.0 * (rows - 1) as f32) / rows as f32).min(96.0);
+    let high = |rows: usize| ((h - 6.0 * (rows - 1) as f32) / rows as f32).min(96.0);
+    // as few rows as the names allow, and none too low
+    let split = |cells: usize| (1..=4).map(|rows| (rows, cells.div_ceil(rows))).find(|x| w / x.1 as f32 >= 210.0 || high(x.0 + 1) < 40.0);
+    let (rows, cols) = split(n.max(1)).unwrap_or((2, 2));
+    let with = split(n + 1).filter(|x| n < p.places && (n == 0 || high(x.0) >= 44.0) && w / x.1 as f32 >= 150.0);
+    let (rows, cols, joins) = with.map_or((rows, cols, false), |x| (x.0, x.1, true));
+    let (high, cell) = (high(rows), w / cols as f32);
+    let words = |n: Node| if cell >= 280.0 { n.lines(2).wide() } else { n.lines(1).brief().wide() };
     let person = |g: &Guest| {
-        let mut kids = vec![(kit.figure)(g, high), label(&g.name).lines(2).wide()];
-        if w / cols as f32 > 230.0 {
-            kids.push(sign(g.sign, 24.0).tone(Tone::Note));
-        }
-        row(kids).gap(10.0).height(Len::Units(high)).align(Align::Start, Align::Center)
+        let kids = vec![(kit.figure)(g, high.min(cell * 0.4)), sign(g.sign, 22.0).tone(Tone::Note), words(label(&g.name))];
+        row(kids).gap(8.0).align(Align::Center, Align::Start).wide()
     };
     let mut kids: Vec<Node> = p.here.iter().map(person).collect();
-    if cells > n {
-        let words = if h >= 100.0 { &p.press } else { &p.join };
-        kids.push(row(vec![sign(Sign::Plus, 26.0).tone(Tone::Note), note(words).lines(2).wide()]).gap(10.0).height(Len::Units(high)).align(Align::Start, Align::Center));
+    if joins {
+        let says = if cell >= 280.0 { &p.press } else { &p.join };
+        kids.push(row(vec![sign(Sign::Plus, 26.0).tone(Tone::Note), words(note(says))]).gap(10.0).align(Align::Center, Align::Start).wide());
     }
-    grid(w / cols as f32 - 20.0, cols, kids).gap(6.0).own(Align::Center)
+    equal(kids, cols, high, 6.0)
 }
 
 /// Fixed places in two rows; a name where all of it has room.
 fn many(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
-    let half = p.places.div_ceil(2).max(1);
-    let high = (h - 6.0) / 2.0;
-    let names = high >= 62.0;
-    let tall = if names { high - 26.0 } else { high };
+    let (half, high) = (half(p), (h - 6.0) / 2.0);
+    let cell = w / half as f32;
+    let named = high >= 66.0;
+    let signs = cell >= 58.0;
+    let tall = if named { high - 30.0 } else { high };
+    // (a figure may be a little wider than high)
+    let size = tall.min((cell - if signs { 28.0 } else { 4.0 }) * 0.92);
+    let place = |top: Vec<Node>, name: Option<Node>| {
+        let top = row(top).gap(4.0).align(Align::Center, Align::Center).height(Len::Units(tall));
+        column(std::iter::once(top).chain(name).collect()).gap(0.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(high))
+    };
     let person = |g: &Guest| {
-        let mut top = vec![(kit.figure)(g, tall)];
-        if w / half as f32 > tall.min(46.0) + 40.0 {
+        let mut top = vec![(kit.figure)(g, size)];
+        if signs {
             top.push(sign(g.sign, 20.0).tone(Tone::Note));
         }
-        let mut kids = vec![row(top).gap(4.0).align(Align::Center, Align::Center).height(Len::Units(tall))];
-        if names {
-            kids.push(note(&g.name).lines(1).centered().whole().wide().height(Len::Units(26.0)));
-        }
-        column(kids).gap(0.0).height(Len::Units(high))
+        place(top, named.then(|| note(&g.name).lines(1).centered().whole().height(Len::Units(30.0))))
     };
-    let free = |s: usize| column(vec![row(vec![(kit.free)(s, tall)]).align(Align::Center, Align::Center).height(Len::Units(tall))]).gap(0.0).height(Len::Units(high));
-    grid(w / half as f32 - 8.0, half, places(p, person, free)).gap(6.0).own(Align::Center)
+    equal(places(p, person, |s| place(vec![(kit.free)(s, size)], None)), half, high, 6.0)
 }
 
-/// A line for each machine, up to four, and how many more.
+/// Each machine with its name, up to four, and how many more.
 fn afar(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
-    let line = 30.0;
+    let line = kit.line;
+    let cols = if w >= 380.0 { 2 } else { 1 };
     let lines = ((h / line) as usize).clamp(1, 5);
-    let most = if p.afar.len() <= lines.min(SHOWN) { SHOWN } else { (lines - 1).min(SHOWN) };
-    let (houses, more) = p.afar_shown(most);
     let inked = |mut n: Node| {
         if let Some(t) = kit.afar_ink {
             n = n.tone(t);
@@ -332,19 +363,28 @@ fn afar(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
         }
         n
     };
+    // what the host does comes first; how many there are only if there is room
+    let needs = p.afar.len().min(SHOWN + 1).div_ceil(cols);
+    let says = !p.line().is_empty() && (lines > needs || !p.says.is_empty() && lines > 1);
+    let room = (lines - usize::from(says)) * cols;
+    let most = if p.afar.len() <= room.min(SHOWN) { SHOWN } else { (room - 1).min(SHOWN) };
+    let (houses, more) = p.afar_shown(most);
     let one = |x: &House| {
         let mut kids = vec![(kit.house)(x, line - 2.0), inked(named(&x.name, x.people.len().saturating_sub(1), Role::Note)).wide()];
-        kids.extend(x.stand.sign().filter(|_| w > 150.0).map(|s| sign(s, 20.0).tone(kit.afar_ink.unwrap_or(x.stand.tone()))));
-        row(kids).gap(8.0).height(Len::Units(line)).align(Align::Start, Align::Center)
+        kids.extend(x.stand.sign().map(|s| sign(s, 20.0).tone(kit.afar_ink.unwrap_or(x.stand.tone()))));
+        row(kids).gap(8.0).align(Align::Center, Align::Start).wide()
     };
+    let words = |s: &Rc<str>| inked(note(s).lines(1).brief()).wide();
     let mut kids: Vec<Node> = houses.iter().map(one).collect();
-    let words = |s: &Rc<str>| inked(note(s).lines(1).brief()).wide().height(Len::Units(line));
-    match more {
-        Some(m) => kids.push(words(&m)),
-        None if kids.len() < lines => kids.insert(0, words(p.line())),
-        None => {}
+    if let Some(m) = more {
+        kids.push(words(if houses.is_empty() { &p.count } else { &m }));
     }
-    column(kids).gap(0.0).align(Align::Stretch, Align::Center)
+    let all = equal(kids, cols, line, 0.0);
+    if !says {
+        return all;
+    }
+    let first = row(vec![words(p.line())]).align(Align::Center, Align::Start).height(Len::Units(line));
+    column(vec![first, all]).gap(0.0).align(Align::Stretch, Align::Center)
 }
 
 /// For [`skin::people_with`](crate::skin::people_with): a household's picture in the first column

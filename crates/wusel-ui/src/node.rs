@@ -15,7 +15,7 @@
 
 use crate::{
     draw::{Color, Pic},
-    geom::{DIRS, Dir, Sides},
+    geom::{DIRS, Dir, Rect, Sides},
     scene::Scene,
     theme::{Plate, Role},
 };
@@ -441,6 +441,11 @@ pub struct Node {
     /// In a `Stack`: 0 left or top to 1 right or bottom.
     pub anchor: (f32, f32),
     pub plate: Option<Plate>,
+    /// A box of the skin's own instead (`look.<name>` in its theme); the plate
+    /// if there is none of that name.
+    pub look: Option<Rc<str>>,
+    /// Its own colour, for the layers of a box that want one.
+    pub paint: Option<Color>,
     /// Can be focused and pressed. Controls are by themselves.
     pub press: bool,
     /// The control inside is focused, clicked and marked as a whole.
@@ -479,9 +484,29 @@ pub struct Node {
     /// `NONE`: to what is nearest there.
     pub ways: [Id; 4],
     pub help: Rc<str>,
-    /// Its box reaches the edge of the screen, over the safe area.
+    /// Its box or picture reaches the edge of the screen, over the safe area.
     pub bleed: bool,
+    /// Of a picture: only this rectangle, 0 to 1.
+    pub part: Option<Rect>,
+    /// Of a picture: others of the same size for the states of the button it
+    /// stands in: with the focus, chosen, and when it cannot be used.
+    pub stages: [Pic; 3],
+    /// It hangs on what contains it and needs no room there.
+    pub float: Option<Float>,
     pub kids: Vec<Node>,
+}
+
+/// An ornament: a chain, a rope, a beam. It has a size of its own (`Part`: of
+/// what contains it), may stick out, and lies under or over its neighbours.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Float {
+    /// This point of what contains it, 0 to 1 …
+    pub at: (f32, f32),
+    /// … is this point of the ornament …
+    pub pin: (f32, f32),
+    /// … after it was moved by so many units.
+    pub by: (f32, f32),
+    pub over: bool,
 }
 
 impl Node {
@@ -502,6 +527,8 @@ impl Node {
             own: None,
             anchor: (0.0, 0.0),
             plate: None,
+            look: None,
+            paint: None,
             press: false,
             holds: false,
             hold: 0.0,
@@ -521,6 +548,9 @@ impl Node {
             ways: [Id::NONE; 4],
             help: "".into(),
             bleed: false,
+            part: None,
+            stages: [Id::NONE; 3],
+            float: None,
             kids: Vec::new(),
         }
     }
@@ -599,6 +629,44 @@ impl Node {
 
     pub fn plate(mut self, p: Plate) -> Node {
         self.plate = Some(p);
+        self
+    }
+
+    /// A box of the skin's own: `look.<name>` in its theme.
+    pub fn look(mut self, name: &str) -> Node {
+        self.look = Some(name.into());
+        self.plate = self.plate.or(Some(Plate::Quiet));
+        self
+    }
+
+    pub fn paint(mut self, c: Color) -> Node {
+        self.paint = Some(c);
+        self
+    }
+
+    /// Of a picture: only this part, 0 to 1.
+    pub fn part(mut self, x: f32, y: f32, w: f32, h: f32) -> Node {
+        self.part = Some(Rect::new(x, y, w, h));
+        self
+    }
+
+    /// Of a picture: those with the focus, chosen, and when it cannot be used,
+    /// by their names; empty: the same.
+    pub fn stages(mut self, focus: &str, chosen: &str, off: &str) -> Node {
+        self.stages = [focus, chosen, off].map(|n| if n.is_empty() { Id::NONE } else { id(n) });
+        self
+    }
+
+    /// An ornament: `pin` of it hangs at `at` of what contains it, moved by so
+    /// many units, under everything else there.
+    pub fn hangs(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
+        self.float = Some(Float { at, pin, by, over: false });
+        self
+    }
+
+    /// The same over everything else there.
+    pub fn lies(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
+        self.float = Some(Float { at, pin, by, over: true });
         self
     }
 

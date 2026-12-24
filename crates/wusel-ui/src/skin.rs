@@ -355,8 +355,8 @@ pub fn part(b: &Body, room: &Room) -> Node {
         Body::Search { id, text, hint } => field(text, hint, 40).id(*id).key(Action::Search).least(300.0, 0.0),
         Body::People(p) => people(p),
         Body::Party(p) => {
-            let w = room.w.min(820.0);
-            crate::party::arrange(p, w, if room.h < 820.0 || w < 480.0 { 76.0 } else { 168.0 }, &Default::default())
+            let w = room.w.min(560.0);
+            crate::party::arrange(p, w, if room.h < 820.0 || w < 480.0 { 84.0 } else { 190.0 }, &Default::default())
         }
         Body::Story { title: t, text: x, pic } => {
             let mut kids = Vec::new();
