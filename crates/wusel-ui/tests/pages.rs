@@ -807,7 +807,8 @@ fn a_controller_points_at_a_picture() {
     d.pad(1, B::South, true);
     d.frame();
     d.axis(1, PadAxis::LeftX, 1.0);
-    let all = pointed(&d.wait(0.6));
+    // (picture by picture: how far it goes in how many steps is what counts here)
+    let all = pointed(&(0..36).flat_map(|_| d.frame()).collect::<Vec<_>>());
     assert!(all.len() > 5 && all.iter().all(|p| p.2 == Grip::Move) && all.last().unwrap().0 > 55, "{all:?}");
     d.axis(1, PadAxis::LeftX, 0.0);
     d.frame();
