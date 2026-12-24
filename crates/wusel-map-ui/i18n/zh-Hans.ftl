@@ -269,6 +269,26 @@ map-why-odd-width = 宽度必须是偶数。
 map-why-height-by-4 = 高度必须是 4 的倍数。
 map-why-odd-height = 高度必须是偶数。
 map-why-no-room = 这种大小的地图放不下。
+map-symmetry-repeat = 重复 { $n } 份
+map-symmetry-how = 选择后的效果
+map-symmetry-how-help = 绘制时保持：你做的一切会出现在每个部分。执行一次：现在把第一部分复制到其他部分。
+map-symmetry-how-keep = 绘制时保持
+map-symmetry-how-once = 对整张地图执行一次
+map-tiles = 相等的部分
+map-tiles-across = 横向份数
+map-tiles-across-help = 从左到右有多少份。
+map-tiles-down = 纵向份数
+map-tiles-down-help = 从上到下有多少份。
+map-tiles-fit = 把尺寸改为 { $size }
+map-tiles-fit-help = 这张地图无法分成这么多相等的部分。这是最接近的可行尺寸。
+map-tiles-never = 没有地图能这样划分
+map-enlarge-head = 扩大地图
+map-tiles-mirrored = 镜像
+map-tiles-mirrored-help = 每隔一份是镜像。
+map-enlarge = 重复 { $n } 份：{ $size }
+map-enlarge-help = 把整张地图反复铺在更大的土地上，每份都有自己的玩家。脚本和文字会被省略。可以撤销。
+map-enlarge-not = 地图不能这么大
+map-why-unequal = 地图无法分成这么多相等的部分。
 
 # Questions
 

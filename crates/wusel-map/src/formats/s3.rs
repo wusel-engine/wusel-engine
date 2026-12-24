@@ -36,11 +36,12 @@ fn pile_marks(b: [u8; 2]) -> u16 {
 
 pub fn read(data: Vec<u8>) -> Result<Document> {
     let map = MapFile::parse(data)?;
-    let size = map.size()?;
-    if size == 0 || size > MAX_SIDE as u32 {
-        return Err(Error::Invalid(format!("impossible map size {size}")));
+    let (size, high) = map.sides()?;
+    let possible = 1..=u32::from(MAX_SIDE);
+    if !possible.contains(&size) || !possible.contains(&high) {
+        return Err(Error::Invalid(format!("impossible map size {size}×{high}")));
     }
-    let mut doc = Document::blank(Game::S3, 0, size as u16, size as u16);
+    let mut doc = Document::blank(Game::S3, 0, size as u16, high as u16);
     let (w, h) = (doc.w, doc.h);
     let info = map.info()?;
     doc.info.mode = if info.single_player { Mode::Mission } else { Mode::Conflict };
@@ -53,7 +54,7 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
         return Err(Error::TooMany("players"));
     }
     for p in map.players()? {
-        let on_map = (p.start_x, p.start_y) != (0, 0) && p.start_x < size && p.start_y < size;
+        let on_map = (p.start_x, p.start_y) != (0, 0) && p.start_x < size && p.start_y < high;
         doc.info.players.push(Player {
             start: on_map.then_some((p.start_x as u16, p.start_y as u16)),
             tribe: p.people.map_or_else(String::new, |t| names::tribe(Game::S3, t as u32)),
@@ -159,7 +160,8 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
     Ok(doc)
 }
 
-/// `quick`: without the preview, for playing at once.
+/// `quick`: for playing at once, without the preview, and with any number of
+/// players.
 pub fn write(doc: &Document, quick: bool) -> Vec<u8> {
     let same_look = doc.looks_sum() == doc.original.looks_sum;
     let mut parts: Vec<(u16, u16, Vec<u8>)> = Vec::new();
@@ -207,7 +209,7 @@ fn people(tribe: &str) -> Option<People> {
 /// A part made from the document; `None` if the map does not need it.
 fn made(doc: &Document, kind: u16, number: u16, quick: bool) -> Option<Vec<u8>> {
     let info = &doc.info;
-    let players = &info.players[..info.players.len().min(MOST_PLAYERS)];
+    let players = &info.players[..info.players.len().min(if quick { MAX_PLAYERS } else { MOST_PLAYERS })];
     let was_there = doc.original.parts.iter().any(|p| p.kind == u32::from(kind));
     let all = |k: ThingKind| {
         doc.things.iter().filter(move |t| t.kind == k).filter_map(move |t| {
@@ -278,7 +280,7 @@ fn made(doc: &Document, kind: u16, number: u16, quick: bool) -> Option<Vec<u8>> 
                     resource_amount,
                 }
             };
-            Some(to::area(&s3::Area { size: doc.w.into(), tiles: (0..doc.cells()).map(tile).collect() }))
+            Some(to::area(&s3::Area { size: doc.w.into(), height: doc.h.into(), tiles: (0..doc.cells()).map(tile).collect() }))
         }
         part::SETTLERS => {
             let all: Vec<_> = owned(ThingKind::Settler).map(|(t, kind)| MapSettler { player: t.owner - 1, kind, x: t.x, y: t.y }).collect();

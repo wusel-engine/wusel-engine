@@ -33,7 +33,7 @@ join = ["--warpzone-join", "{room}"]
 host = ["--warpzone-host"]
 
 [rooms]
-max_players = 8
+max_players = 64
 display = [{ key = "map", label = "Map" }]
 
 [[ladder]]

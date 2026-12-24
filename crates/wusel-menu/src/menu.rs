@@ -64,8 +64,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 28] = [
-    "start", "campaigns", "campaign", "free", "starts", "maps", "library", "generator", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 30] = [
+    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
@@ -289,10 +289,10 @@ impl Menu {
     /// Before a page is made for the first time.
     fn arrive(&mut self, kind: &str) {
         match kind {
-            "free" | "starts" => self.first_map(),
+            "free" | "starts" | "repeat" => self.first_map(),
             "maps" => self.describe(),
             "files" => self.first_game(),
-            "generator" => self.start_generator(),
+            "generator" | "symmetry" => self.start_generator(),
             "online" => self.out(Out::Look(true)),
             "people" => {
                 self.first_map();
@@ -390,9 +390,11 @@ impl Menu {
             "campaign" => self.campaign(),
             "free" => self.free(),
             "starts" => self.starts(),
+            "repeat" => self.repeat(),
             "maps" => self.maps(),
             "library" => self.library(),
             "generator" => self.generator(),
+            "symmetry" => self.symmetry(),
             "online" => self.online(),
             "ranked" => self.ranked(),
             "saves" => self.saves(),
@@ -640,9 +642,11 @@ impl Menu {
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
+            "repeat" => self.on_repeat(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
+            "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
             "options" => self.on_options(ui, e, name),

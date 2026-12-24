@@ -94,6 +94,15 @@ fn spectators_for(vis: HostVis) -> (Spectators, u32) {
     (who, delay)
 }
 
+/// So many people go into a room of Warpzone (`max_players` of the descriptor says the same); on
+/// the local network and by address there is no such number.
+const ROOM: usize = 64;
+
+/// The size of a room for so many.
+fn room_for(people: usize) -> u32 {
+    people.clamp(2, ROOM) as u32
+}
+
 /// Open a lobby for `map`: a public room anybody can join from the room
 /// list, a friends-only room, or an unlisted room with a join code. A map from a mod carries the
 /// active mod set's lockfile.
@@ -101,17 +110,16 @@ pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net
     let map = HostMap::open(map_path)?;
     let mut t = transport()?;
     login(&mut t)?;
-    let metadata = about(&map);
+    let metadata = about(&map.title, map.game());
     let lockfile = mod_lockfile_for(map_path);
     if let Some(h) = &lockfile {
         log::info!("hosting a mod map: room runs mod set {h}");
     }
     let (spectators, spectator_delay_s) = spectators_for(vis);
     t.spectator_delay_s = spectator_delay_s;
-    // archon mode / co-op campaign: more players than seats (they share);
-    // the original's limit of 8 online players
+    // more people than places can come (they share, or the map is repeated)
     t.client.host(HostOptions {
-        max_players: 8,
+        max_players: room_for(ROOM),
         visibility: match vis {
             HostVis::Public => Visibility::Public,
             HostVis::Friends => Visibility::Friends,
@@ -134,9 +142,8 @@ pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net
 }
 
 /// What the room list shows of a match.
-fn about(map: &HostMap) -> std::collections::BTreeMap<String, String> {
-    let game = map.game() as u8;
-    [("map".to_string(), map.title.clone()), ("game".to_string(), game.to_string())].into()
+pub fn about(title: &str, game: GameId) -> std::collections::BTreeMap<String, String> {
+    [("map".to_string(), title.to_string()), ("game".to_string(), (game as u8).to_string())].into()
 }
 
 /// Whose map a room plays. (Rooms of older versions do not say it.)
@@ -224,10 +231,10 @@ pub fn host(map_path: &std::path::Path) -> Result<(Session, u32)> {
     let players = game.players().max(1);
     let mut t = transport()?;
     login(&mut t)?;
-    let metadata = about(&map);
+    let metadata = about(&map.title, map.game());
     t.spectator_delay_s = std::env::var("WUSEL_SPECTATOR_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(10);
     t.client.host(HostOptions {
-        max_players: players as u32,
+        max_players: room_for(players.into()),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
         metadata,
@@ -303,11 +310,11 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
     let texture_set = saved.texture_set;
     let mut t = transport()?;
     login(&mut t)?;
-    let seats = (roster.seats.len() + roster.free.len() + 1) as u32;
+    let seats = roster.seats.len() + roster.free.len() + 1;
     let (spectators, spectator_delay_s) = spectators_for(HostVis::Private);
     t.spectator_delay_s = spectator_delay_s;
     t.client.host(HostOptions {
-        max_players: seats.max(2),
+        max_players: room_for(seats),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
         spectators,
@@ -338,7 +345,7 @@ pub fn host_replay(r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
     let (spectators, spectator_delay_s) = spectators_for(HostVis::Private);
     t.spectator_delay_s = spectator_delay_s;
     t.client.host(HostOptions {
-        max_players: (r.open.len() as u32 + 1).max(2),
+        max_players: room_for(r.open.len() + 1),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
         spectators,
@@ -640,7 +647,7 @@ pub fn ranked(
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        wz_of(&mut lobby.transport).client.set_metadata(about(&map));
+        wz_of(&mut lobby.transport).client.set_metadata(about(&map.title, map.game()));
         wz_of(&mut lobby.transport).client.set_closed(true);
         let game = map.begin(&lobby.setup)?;
         let texture_set = map.texture_set();

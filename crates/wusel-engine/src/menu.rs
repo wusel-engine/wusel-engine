@@ -1818,10 +1818,10 @@ impl Menu {
                     let p = at(60.0, 45.0);
                     let address = crate::online::provider().caps().address;
                     let title = match (&code, host) {
-                        (Some(c), true) if address => tr!("lobby-title-address", map = st.map.name.as_str(), address = c.as_str()),
-                        (Some(c), true) => tr!("lobby-title-code", map = st.map.name.as_str(), code = c.as_str()),
-                        (None, true) => tr!("lobby-title-opening", map = st.map.name.as_str()),
-                        _ => st.map.name.clone(),
+                        (Some(c), true) if address => tr!("lobby-title-address", map = st.title().as_str(), address = c.as_str()),
+                        (Some(c), true) => tr!("lobby-title-code", map = st.title().as_str(), code = c.as_str()),
+                        (None, true) => tr!("lobby-title-opening", map = st.title().as_str()),
+                        _ => st.title(),
                     };
                     texts.push((
                         title,

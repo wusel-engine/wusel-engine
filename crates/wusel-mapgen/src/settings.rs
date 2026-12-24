@@ -171,16 +171,35 @@ pub const SYMMETRIES: [(&str, &str); 15] = [
 ];
 const SIXTH: (&str, &str) = ("sixth_turns", "Turned by sixths");
 
+/// How often the made land lies side by side and below each other. As many
+/// as there can be players: a copy without any would be of no use.
+fn tiles(game: Game) -> Vec<Setting> {
+    let most = wusel_map::doc::MAX_PLAYERS as i32;
+    let times = |id, text| Setting {
+        id, group: Group::Map, kind: Kind::Amount { min: 1, max: most, step: 1, usual: (1, 1) },
+        default: 1.into(), before: 1.into(), text, locked: true,
+    };
+    let mut out = vec![times("tiles_across", "Exact copies of the land side by side"), times("tiles_down", "Exact copies of the land below each other")];
+    if wusel_map::repeat::Repeat::can_mirror(game) {
+        out.push(Setting {
+            id: "tiles_mirrored", group: Group::Map, kind: Kind::Switch,
+            default: false.into(), before: false.into(), text: "Every other copy is a mirror image", locked: true,
+        });
+    }
+    out
+}
+
 /// All settings a game has, in the order to show them.
 #[rustfmt::skip]
 pub fn about(game: Game) -> Vec<Setting> {
     if game == Game::S1 {
         // Settlers I makes a world from a number, see [`crate::Recipe::world`].
         let size = Value::Number(3);
-        return vec![Setting {
+        let world = Setting {
             id: "world_size", group: Group::Map, kind: Kind::Amount { min: 1, max: 8, step: 1, usual: (3, 5) },
             default: size.clone(), before: size, text: "How large the world is", locked: false,
-        }];
+        };
+        return std::iter::once(world).chain(tiles(game)).collect();
     }
     let (s2, s3, s4) = (game == Game::S2, game == Game::S3, game == Game::S4);
     let rings = s3 || s4;
@@ -201,6 +220,14 @@ pub fn about(game: Game) -> Vec<Setting> {
     if s2 {
         add("height", Map, Kind::Amount { min: 0, max: 512, step: 8, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
     }
+    let mut all: Vec<(&'static str, &'static str)> = SYMMETRIES.to_vec();
+    all.push(SIXTH);
+    all.retain(|(id, _)| match *id {
+        "diagonal" | "antidiagonal" | "both_diagonals" => !s2,
+        "left_right" | "up_down" | "four_mirrors" | "repeat_across" | "repeat_down" | "repeat_both" | "eight" => s2,
+        _ => true,
+    });
+    add("symmetry", Map, choice(&all, &["none"]), "none".into(), "Exactly equal parts of the map");
     add("style", Map, choice(&[
         ("continent", "One continent in the sea"),
         ("islands", "An island for each player"),
@@ -238,14 +265,6 @@ pub fn about(game: Game) -> Vec<Setting> {
         "spread".into(), "Where players begin");
     add("distance", Players, amount(30, 100, (70, 100)), 90.into(), "Distance between the starts, in percent of the largest possible");
     add("start_area", Players, if s2 { amount(5, 24, (8, 14)) } else { amount(16, 80, (24, 45)) }, if s2 { 10 } else { 30 }.into(), "Steps of open land around every start");
-    let mut all: Vec<(&'static str, &'static str)> = SYMMETRIES.to_vec();
-    all.push(SIXTH);
-    all.retain(|(id, _)| match *id {
-        "diagonal" | "antidiagonal" | "both_diagonals" => !s2,
-        "left_right" | "up_down" | "four_mirrors" | "repeat_across" | "repeat_down" | "repeat_both" | "eight" => s2,
-        _ => true,
-    });
-    add("symmetry", Players, choice(&all, &["none"]), "none".into(), "Exactly equal parts of the map");
     add("start_goods", Players, choice(&[("default", "Usual"), ("few", "Few"), ("medium", "Medium"), ("many", "Many")], &["default"]),
         "default".into(), "Goods and settlers to begin with");
 
@@ -333,6 +352,9 @@ pub fn about(game: Game) -> Vec<Setting> {
     for s in &mut out {
         s.locked = matches!(s.id, "size" | "height" | "players" | "teams" | "symmetry" | "start_goods" | "start_kit" | "balance" | "fairness");
     }
+    // beside the symmetry
+    let at = out.iter().position(|s| s.id == "symmetry").map_or(0, |n| n + 1);
+    out.splice(at..at, tiles(game));
     out
 }
 

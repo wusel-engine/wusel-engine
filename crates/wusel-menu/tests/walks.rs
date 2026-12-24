@@ -561,6 +561,27 @@ fn a_random_map() {
     assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
 }
 
+/// The page with the small pictures: one press changes the map, and the list of numbers grows.
+#[test]
+fn symmetry_and_copies() {
+    let mut d = desk(sample::full());
+    d.show("generator");
+    d.click("symmetry");
+    assert_eq!(d.menu.page(), "symmetry");
+    let last = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::Generate(r) = o { Some(r.clone()) } else { None }).unwrap();
+    d.click("kind:half_turn");
+    assert_eq!(last(&d).values["symmetry"], Setting::Name("half_turn".into()));
+    d.say("dial:tiles_across", What::Choose(7));
+    d.say("dial:tiles_across", What::Choose(11));
+    d.say("dial:tiles_down", What::Choose(1));
+    d.say("dial:tiles_mirrored", What::Switch(true));
+    let r = last(&d);
+    assert_eq!((&r.values["tiles_across"], &r.values["tiles_down"]), (&Setting::Number(12), &Setting::Number(2)));
+    assert_eq!(r.values["tiles_mirrored"], Setting::On(true));
+    d.click("done");
+    assert_eq!(d.menu.page(), "generator");
+}
+
 #[test]
 fn saves() {
     let mut d = desk(sample::full());
@@ -802,6 +823,15 @@ fn all_places_at_once() {
     assert!((1..=100).all(|n| setup(&d).place(n).unwrap().team == 0));
     d.click("all-empty");
     assert_eq!(setup(&d).players().len(), people);
+    // a team for each copy of a repeated map
+    let mut w = sample::full();
+    assert!(w.setup.as_mut().expect("a match").set_repeat(2, 2, false));
+    let mut d = desk(w);
+    d.show("free");
+    d.click("everybody");
+    assert_eq!(setup(&d).copies_teamed(), Some(false));
+    d.say("all-teams", What::Choose(1));
+    assert_eq!(setup(&d).copies_teamed(), Some(true));
 }
 
 /// On a phone most buttons of a page are behind one.
@@ -1007,4 +1037,52 @@ fn guests_look_on() {
     drag(&mut d, (0.3, 0.3), (0.6, 0.6));
     assert_eq!(*setup(&d), before);
     assert!(d.at("suggest").is_none() && d.at("clear").is_none());
+}
+
+// ---- the map several times ----
+
+#[test]
+fn the_map_several_times() {
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.click("repeat");
+    assert_eq!(d.menu.page(), "repeat");
+    let of_map = setup(&d).places.len();
+    d.say("across", What::Choose(1));
+    d.say("down", What::Choose(2));
+    let r = &setup(&d).repeat;
+    assert_eq!((r.across, r.down, setup(&d).places.len()), (2, 3, of_map * 6));
+    assert!(d.reads(&format!("2 × 3: {} players", of_map * 6)), "it says how many have room");
+    let picture = d.menu.match_picture(setup(&d));
+    assert!(matches!(picture, Some(Picture::Repeated { across: 2, down: 3, .. })), "{picture:?}");
+    // everybody keeps the place on the first copy
+    assert_eq!(setup(&d).people[0].place, Some(1));
+    d.click("once");
+    assert!(setup(&d).repeat.is_once() && setup(&d).places.len() == of_map);
+
+    // the land grows with the computer players
+    d.say("as-needed", What::Switch(true));
+    for _ in 0..of_map * 2 {
+        d.click("one-more");
+        d.wait(0.1);
+    }
+    let s = setup(&d);
+    assert!(s.repeat.copies() >= 2 && s.players().len() > of_map, "{:?}", s.repeat);
+    assert!(s.players().iter().all(|n| usize::from(*n) <= s.places.len()));
+    d.click("done");
+    assert_eq!(d.menu.page(), "free");
+}
+
+#[test]
+fn guests_see_how_often() {
+    let mut d = desk(sample::room_world());
+    d.menu.world.setup.as_mut().unwrap().set_repeat(2, 2, false);
+    d.menu.world.machine = 1;
+    d.show("repeat");
+    let before = setup(&d).clone();
+    d.say("across", What::Choose(4));
+    d.say("as-needed", What::Switch(true));
+    assert_eq!(*setup(&d), before);
+    assert!(d.at("one-more").is_none() && d.at("once").is_none());
+    assert!(d.reads("2 × 2"));
 }

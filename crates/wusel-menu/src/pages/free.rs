@@ -15,7 +15,6 @@ use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEv
 use wusel_match::{
     GameId,
     ai::{self, Computer},
-    load,
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
 };
 use wusel_ui::{
@@ -104,6 +103,14 @@ impl Menu {
         if s.person(0, local).is_none_or(|p| p.place.is_some()) {
             return;
         }
+        if s.repeat.as_needed {
+            let mut there = false;
+            self.change(|s| there = s.seat(0, local));
+            if there {
+                return;
+            }
+        }
+        let Some(s) = self.world.setup.as_ref() else { return };
         let computer = |n: &u8| s.place(*n).is_some_and(|p| p.computer.is_some());
         if let Some(n) = (1..=s.places.len() as u8).rev().find(computer) {
             return self.change(|s| {
@@ -146,6 +153,7 @@ impl Menu {
         let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
         let before = s.clone();
         f(s);
+        self.mend_repeat(&before);
         self.mend_starts(&before);
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
@@ -177,7 +185,7 @@ impl Menu {
     /// A match without a map begins with the last one, or with one that fits.
     pub(crate) fn first_map(&mut self) {
         let f = &self.at.free;
-        if !["free", "people", "starts"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
+        if !["free", "people", "starts", "repeat"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
             return;
         }
         let people = self.world.people.len() as u8;
@@ -225,7 +233,8 @@ impl Menu {
                 let setup = match self.world.setup.take() {
                     Some(mut old) if !old.campaign && !new.campaign => {
                         let fixed = new.places.iter().map(|p| p.tribe.filter(|_| p.fixed)).collect();
-                        old.set_map(new.map, fixed);
+                        let before = old.repeat.clone();
+                        old.set_map(new.map.clone(), fixed);
                         old.goods = new.goods;
                         old.wl = new.wl.map(|map| old.wl.or(self.at.free.wl).map_or(map, |wishes| wishes.on(map)));
                         for (n, p) in new.places.iter().enumerate() {
@@ -234,6 +243,7 @@ impl Menu {
                                 old.set_closed(n as u8 + 1, true);
                             }
                         }
+                        old.repeat_as_before(&new, &before);
                         old
                     }
                     Some(old) => {
@@ -476,16 +486,6 @@ impl Menu {
         })
     }
 
-    /// Whether the match will be much for this device, in words: nothing that is in the way.
-    pub(crate) fn load_hint(&self, s: &Setup) -> Option<String> {
-        let words = match load::pace(s) {
-            p if p < 1.2 => "load-slow",
-            p if p < 3.0 => "load-busy",
-            _ => return None,
-        };
-        Some(self.tw(words, &[("n", &s.players().len().to_string())]))
-    }
-
     fn map_item(&self) -> Item {
         let f = &self.at.free;
         let help = if self.world.host() { "free-map-help" } else { "host-decides" };
@@ -497,15 +497,15 @@ impl Menu {
             return Item { note: f.failed.clone().unwrap_or_default().into(), ..super::named(item, &self.t("map-none")) };
         };
         // guests see a picture if they have the same map
-        let here = self.world.maps.iter().find(|m| m.path().is_some() && m.game == s.map.game && self.cat(&m.name) == s.map.name);
-        let shown = f.shown.clone().filter(|_| self.world.host());
-        let pic = shown.or_else(|| Some(Picture::Map(here?.path()?.into()))).and_then(|p| self.pic(p));
-        let size = here.map_or(String::new(), |m| self.size(m.width, m.height));
-        let players = self.tw("map-players", &[("n", &s.places.len().to_string())]);
+        let pic = self.match_picture(s).and_then(|p| self.pic(p));
+        let size = match s.repeat.sides() {
+            Some((w, h)) if w > 0 => self.size(w.into(), h.into()),
+            _ => self.map_here(s).map_or(String::new(), |m| self.size(m.width, m.height)),
+        };
         Item {
             pic,
             badge: badge(tag(s.map.game)).into(),
-            note: Menu::line(&[&players, &size]).into(),
+            note: Menu::line(&[&self.repeat_line(s), &size]).into(),
             ..super::named(item, &s.map.name)
         }
     }
@@ -572,7 +572,7 @@ impl Menu {
         p = p.with("map", Body::Items(Items::new("free-map", vec![self.map_item()])));
         // the button is always there and says what is in the way
         let way = self.in_the_way();
-        let hint = way.clone().or_else(|| self.load_hint(w.setup.as_ref()?)).unwrap_or_default();
+        let hint = way.clone().or_else(|| self.too_large(w.setup.as_ref()?)).unwrap_or_default();
         let begin = if w.host() {
             let item = self.main("begin", "begin", Some(Sign::Flag));
             // not by accident where several people wait
@@ -622,6 +622,12 @@ impl Menu {
         if self.starts_open() {
             more.push(self.small("starts", "starts", Some(Sign::Flag)));
         }
+        if w.setup.as_ref().is_some_and(|s| s.can_repeat() && (w.host() || !s.repeat.is_once())) {
+            more.push(self.small("repeat", "repeat", Some(Sign::Layers)));
+        }
+        if w.host() && w.setup.as_ref().is_some_and(|s| s.repeat.as_needed) {
+            more.push(self.small("one-more", "computer-more", Some(Sign::Computer)));
+        }
         if w.host() && w.can.generator {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
         }
@@ -666,6 +672,7 @@ impl Menu {
                     self.out(Out::Door(*door));
                 }
             }
+            (What::Press, "one-more") if host => self.one_more(ui),
             (What::Text(t), "say") => self.at.free.say = t.clone(),
             (What::Done, "say") => {
                 let line = std::mem::take(&mut self.at.free.say);

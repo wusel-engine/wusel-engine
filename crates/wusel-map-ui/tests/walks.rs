@@ -183,6 +183,50 @@ fn both_sides_at_once() {
 }
 
 #[test]
+fn equal_parts_and_larger_land() {
+    for game in [Game::S2, Game::S3, Game::S4] {
+        let side = 64;
+        let mut p = walk(&format!("parts-{}", game.prefix()), game, side);
+        let before = p.desk.doc().clone();
+        p.click(id("symmetry"));
+        // three do not fit into 64: the nearest size that can be divided is offered
+        for (what, times) in [("tiles-across", "3"), ("tiles-down", "2")] {
+            if !p.reads(&format!("{times} ×")) || what == "tiles-down" {
+                p.click(id(what));
+                p.click_word(times);
+            }
+        }
+        assert!(p.has("tiles-fit") && !p.has("symmetry:repeat"), "{game:?}: {:?}", p.texts());
+        p.click(id("tiles-fit"));
+        let (w, h) = p.desk.doc().size();
+        assert!(w % 3 == 0 && h % 2 == 0 && w.abs_diff(side) < 24, "{game:?}: {w} × {h}");
+        // and what is painted now appears in each part
+        p.key(Key::Escape);
+        p.key(Key::Digit2);
+        let clean = p.desk.doc().clone();
+        let at = p.land(0.02, 0.02);
+        p.press(MouseButton::Left, at);
+        let doc = p.desk.doc();
+        let raised = (0..doc.cells()).filter(|i| doc.get(Layer::Height, *i) != clean.get(Layer::Height, *i)).count();
+        assert!(raised > 0, "{game:?}: nothing was painted");
+        for _ in 0..8 {
+            p.ctrl(Key::KeyZ);
+        }
+        assert_eq!(p.desk.doc().size(), before.size(), "{game:?}");
+
+        // the whole map again and again, with players of their own; one step back
+        p.click(id("symmetry"));
+        p.click(id("enlarge"));
+        let doc = p.desk.doc();
+        assert_eq!(doc.size(), (side * 3, side * 2), "{game:?}");
+        let (one, all) = (before.info().players.len(), doc.info().players.len());
+        assert_eq!(all, one * 6, "{game:?}");
+        p.ctrl(Key::KeyZ);
+        assert_eq!((p.desk.doc().size(), p.desk.doc().info().players.len()), (before.size(), one), "{game:?}");
+    }
+}
+
+#[test]
 fn pick_copy_turn_and_paste() {
     let mut p = walk("paste", Game::S4, 96);
     let (snow, grass) = (terrain(Game::S4, "snow"), terrain(Game::S4, "grass"));

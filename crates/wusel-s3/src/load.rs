@@ -218,7 +218,7 @@ pub fn players(map: &MapFile, setup: &Setup) -> Result<Vec<Player>, wusel_format
 /// belongs to somebody.
 pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_formats_s3::Error> {
     let area = map.area()?;
-    let size = area.size as i32;
+    let (w, h) = (area.size as i32, area.height as i32);
     let numbers = Numbers::new(&mono::base(&setup.options), setup.numbers.clone());
     let tile = |p: Pos| {
         let Some(t) = area.tile(p.x as u32, p.y as u32) else { return Tile::default() };
@@ -232,7 +232,7 @@ pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_f
         let amount = if resource == Resource::Nothing { 0 } else { amount.min(255) as u8 };
         Tile { landscape, height: height.min(127) as u8, resource, amount }
     };
-    let mut ground = S3Ground::new(size, size, setup.seed ^ 0x5333, tile);
+    let mut ground = S3Ground::new(w, h, setup.seed ^ 0x5333, tile);
     ground.put_waves();
 
     // buildings come first, so nothing may grow where they will stand

@@ -269,6 +269,26 @@ map-why-odd-width = El ancho debe ser un número par.
 map-why-height-by-4 = La altura debe ser múltiplo de cuatro.
 map-why-odd-height = La altura debe ser un número par.
 map-why-no-room = No cabe en un mapa de este tamaño.
+map-symmetry-repeat = Lo mismo { $n } veces
+map-symmetry-how = Lo que elijas
+map-symmetry-how-help = Mantener al pintar: todo lo que hagas aparece en cada parte. Una vez: la primera parte se copia ahora en las demás.
+map-symmetry-how-keep = Mantener al pintar
+map-symmetry-how-once = Hacerlo una vez en todo el mapa
+map-tiles = Partes iguales
+map-tiles-across = Una junto a otra
+map-tiles-across-help = Cuántas partes de izquierda a derecha.
+map-tiles-down = Una debajo de otra
+map-tiles-down-help = Cuántas partes de arriba abajo.
+map-tiles-fit = Cambiar el tamaño a { $size }
+map-tiles-fit-help = Este mapa no se puede dividir en tantas partes iguales. Es el tamaño más cercano que sí se puede.
+map-tiles-never = Ningún mapa se puede dividir así
+map-enlarge-head = Agrandar el mapa
+map-tiles-mirrored = En espejo
+map-tiles-mirrored-help = Una de cada dos copias es una imagen reflejada.
+map-enlarge = Repetirlo { $n } veces: { $size }
+map-enlarge-help = Todo el mapa una y otra vez en un terreno mayor, cada copia con sus propios jugadores. El guion y los textos se omiten. Se puede deshacer.
+map-enlarge-not = Ningún mapa puede ser tan grande
+map-why-unequal = El mapa no se puede dividir en tantas partes iguales.
 
 # Questions
 

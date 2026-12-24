@@ -31,6 +31,10 @@ pub struct Workshop {
     pub for_editor: bool,
 }
 
+/// The settings of the page "symmetry": how parts of the land repeat, and how often all of it is
+/// there.
+const SYMMETRY: [&str; 4] = ["symmetry", "tiles_across", "tiles_down", "tiles_mirrored"];
+
 const SYLLABLES: [&str; 24] = [
     "al", "bo", "dan", "el", "fi", "gor", "hu", "il", "ka", "lo", "mir", "na", "ol", "pe", "ru", "sel", "ta", "ul", "ven", "wu", "yr",
     "zo", "tha", "bri",
@@ -138,6 +142,86 @@ impl Menu {
         Entry { changed: now != d.usual, ..Entry::new(self.id(&format!("dial:{}", d.id)), &name, &self.text(&d.help), value) }
     }
 
+    fn dial(&self, id: &str) -> Option<&Dial> {
+        self.world.generator.dials.iter().find(|d| d.id == id)
+    }
+
+    fn times(&self, id: &str) -> i32 {
+        self.dial(id).map_or(1, |d| if let Setting::Number(n) = self.setting(d) { n } else { 1 })
+    }
+
+    /// `Turned by half · 2 × 2`
+    fn symmetry_line(&self) -> Entry {
+        let mut now: Vec<String> = Vec::new();
+        if let Some(d) = self.dial("symmetry")
+            && let (DialKind::Choice(all), Setting::Name(n)) = (&d.kind, self.setting(d))
+        {
+            now.extend(all.iter().find(|c| c.id == n).map(|c| self.text(&c.text)));
+        }
+        let (across, down) = (self.times("tiles_across"), self.times("tiles_down"));
+        if across * down > 1 || now.is_empty() {
+            now.push(format!("{across} × {down}"));
+        }
+        let changed = SYMMETRY.iter().filter_map(|id| self.dial(id)).any(|d| self.setting(d) != d.usual);
+        let line = Entry::new(self.id("symmetry"), &self.t("symmetry"), &self.t("symmetry-help"), Value::Press(now.join(" · ").into()));
+        Entry { changed, ..line }
+    }
+
+    /// All kinds with a small picture of each, how often the land is repeated, and what comes out.
+    pub(crate) fn symmetry(&self) -> Page {
+        let (g, w) = (&self.at.generator, &self.world.generator);
+        let mut p = Page::new("symmetry", "symmetry", &self.t("symmetry"));
+        if let Some(d) = self.dial("symmetry")
+            && let DialKind::Choice(all) = &d.kind
+        {
+            let now = self.setting(d);
+            let item = |c: &Named| {
+                // (what chance decides has no picture)
+                let known = c.id != "auto";
+                let pic = known.then(|| self.pic(Picture::Symmetry(tag(g.recipe.game).into(), c.id.clone()))).flatten();
+                let i = Item::new(self.id(&format!("kind:{}", c.id)), &self.text(&c.text));
+                Item { pic, sign: (!known).then_some(Sign::Dice), first: now == Setting::Name(c.id.clone()), ..i }
+            };
+            let list: Vec<Item> = all.iter().map(item).collect();
+            let chosen = list.iter().position(|i| i.first);
+            p = p.with("main", Body::Items(Items { chosen, ..Items::new("symmetries", list) }));
+        }
+        let mut lines = Vec::new();
+        for d in SYMMETRY[1..].iter().filter_map(|id| self.dial(id)) {
+            let mut e = self.dial_entry(d);
+            if let (DialKind::Amount { to, .. }, Setting::Number(now)) = (&d.kind, self.setting(d)) {
+                // a little beyond what is chosen: the list grows with it
+                let names = (1..=(now + 4).max(8).min(*to)).map(|n| n.to_string().into()).collect();
+                e.value = Value::Choice { names, at: now.max(1) as usize - 1 };
+            }
+            lines.push(e);
+        }
+        let place = if p.parts.is_empty() { "main" } else { "rules" };
+        p = p.with(place, Body::Options(lines.into()));
+        let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
+        let (across, down) = (self.times("tiles_across"), self.times("tiles_down"));
+        let mut facts: Vec<String> = self.state(&w.state, "generating").into_iter().collect();
+        facts.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
+        let story = Body::Story { title: format!("{across} × {down}").into(), text: plain(&facts.join("\n")).into(), pic };
+        p = p.with("story", story);
+        p.with("act", Body::Items(Items::new("symmetry-act", vec![self.main("done", "starts-done", Some(Sign::Check))]))).with("help", Body::Explain(2))
+    }
+
+    pub(crate) fn on_symmetry(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        match (&e.what, name.split_once(':')) {
+            (What::Press, None) if name == "done" => self.back(ui),
+            (What::Press, Some(("kind", id))) => {
+                let id = id.to_string();
+                self.change_recipe(|r| _ = r.values.insert("symmetry".into(), Setting::Name(id)));
+            }
+            (What::Choose(n), Some(("dial", id))) => {
+                let (id, n) = (id.to_string(), *n as i32 + 1);
+                self.change_recipe(|r| _ = r.values.insert(id, Setting::Number(n)));
+            }
+            _ => self.on_generator(ui, e, name),
+        }
+    }
+
     pub(crate) fn generator(&self) -> Page {
         let (g, w) = (&self.at.generator, &self.world.generator);
         let mut p = Page::new("generator", "generator", &self.t("generator"));
@@ -156,7 +240,15 @@ impl Menu {
         }
         let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
         let mut entries = vec![Entry::new(self.id("seed"), &self.t("seed"), &self.t("seed-help"), seed)];
-        entries.extend(w.dials.iter().filter(|d| Some(&d.group.as_str()) == groups.get(at)).map(|d| self.dial_entry(d)));
+        let here = |d: &&Dial| Some(&d.group.as_str()) == groups.get(at);
+        for d in w.dials.iter().filter(here) {
+            match SYMMETRY.iter().position(|id| *id == d.id) {
+                None => entries.push(self.dial_entry(d)),
+                // (one line for all of them, where the first one would be)
+                Some(_) if entries.iter().any(|e| e.id == self.id("symmetry")) => {}
+                Some(_) => entries.push(self.symmetry_line()),
+            }
+        }
         p = p.with("main", Body::Options(entries.into()));
         let mut lines = Vec::new();
         if let Some(s) = self.state(&w.state, "generating") {
@@ -250,6 +342,7 @@ impl Menu {
                 let seed = self.new_seed();
                 self.change_recipe(|r| (r.seed, r.version) = (seed, 0));
             }
+            (What::Press, "symmetry") => self.open(ui, "symmetry"),
             (What::Press, "locks") => {
                 self.at.generator.locking = true;
                 self.over(ui, None, Place::Center, Over::Behind("locks".into()));

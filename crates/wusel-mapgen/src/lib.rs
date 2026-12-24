@@ -106,6 +106,19 @@ pub use recipe::{Recipe, words};
 pub use sketch::Sketch;
 pub use steps::{Generator, Map, apply, generate, preview, sum};
 
+/// A small picture of one of the choices of the setting `symmetry`; `None` if
+/// the game does not have it, or if chance decides.
+pub fn pattern(game: wusel_map::doc::Game, choice: &str, width: u32, height: u32) -> Option<wusel_map::pattern::Pattern> {
+    use wusel_map::grid::{Grid, Symmetry};
+    let symmetry = match choice {
+        "auto" => return None,
+        // every start has the same around it, wherever it is
+        "copies" => Symmetry::Repeat { across: 2, down: 2 },
+        _ => space::symmetry(&Grid::new(game, 48, 48), choice)?.symmetry,
+    };
+    wusel_map::pattern::draw(game, symmetry, width, height)
+}
+
 /// Version of the generator as a whole. It goes up with every new version of
 /// a step.
 pub const GENERATOR: u32 = 1;

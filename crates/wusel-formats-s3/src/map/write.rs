@@ -115,7 +115,7 @@ pub fn preview(side: u16, rgb: &[[u8; 3]]) -> Vec<u8> {
 }
 
 pub fn area(a: &Area) -> Vec<u8> {
-    let mut out = ints(&[a.size]);
+    let mut out = ints(&[if a.height == a.size { a.size } else { a.height << 16 | a.size }]);
     out.reserve(a.tiles.len() * 6);
     for t in &a.tiles {
         let resource = t.resource << 4 | t.resource_amount & 15;

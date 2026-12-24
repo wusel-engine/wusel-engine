@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The map several times side by side, for more players than it has places: a picture that shows it
+//! at once, and how many can play. The land itself is made in `wusel_match::repeat`.
+
+use crate::{menu::Menu, words::plain, world::*};
+use std::rc::Rc;
+use wusel_catalog::{Layout, MapEntry};
+use wusel_match::{repeat::Repeat, setup::Setup};
+use wusel_ui::{
+    draw::Color,
+    node::{Field, Plot, Sign, plot},
+    page::*,
+    ui::{Event, Ui, What},
+};
+
+/// More copies than this are seen without lines between them.
+const LINES: usize = 64;
+const LINE: Color = [255, 255, 255, 150];
+
+impl Menu {
+    /// The map of the match in the list here, if this machine has it.
+    pub(crate) fn map_here(&self, s: &Setup) -> Option<&MapEntry> {
+        self.world.maps.iter().find(|m| m.path().is_some() && m.game == s.map.game && self.cat(&m.name) == s.map.name)
+    }
+
+    /// What is seen of the map of the match.
+    pub fn match_picture(&self, s: &Setup) -> Option<Picture> {
+        let path = || Some(self.map_here(s)?.path()?.into());
+        if !s.repeat.is_once() {
+            let Repeat { across, down, mirrored, .. } = s.repeat;
+            let path = if self.world.host() { None } else { Some(path()?) };
+            return Some(Picture::Repeated { map: s.map.name.clone(), path, across, down, mirrored });
+        }
+        self.at.free.shown.clone().filter(|_| self.world.host()).or_else(|| path().map(Picture::Map))
+    }
+
+    /// `2 × 2: 16 players`
+    pub(crate) fn repeat_line(&self, s: &Setup) -> String {
+        let (r, open) = (&s.repeat, s.places.iter().filter(|p| !p.closed).count());
+        let players = self.tw("map-players", &[("n", &open.to_string())]);
+        if r.is_once() { players } else { format!("{} × {}: {players}", r.across, r.down) }
+    }
+
+    /// Whether the match is more than this device can bear, in words. Only a hint: nothing is
+    /// refused because of it.
+    pub(crate) fn too_large(&self, s: &Setup) -> Option<String> {
+        let (cost, device) = (s.cost(), &self.world.power);
+        // (the system and the pictures need some of it, too)
+        if device.memory > 0 && cost.memory * 10 > device.memory * 6 {
+            let gb = |mb: u32| format!("{}.{}", mb / 1024, mb % 1024 * 10 / 1024);
+            return Some(self.tw("repeat-memory", &[("need", &gb(cost.memory)), ("have", &gb(device.memory))]));
+        }
+        (cost.load * 100 > device.speed.max(1) * 60).then(|| self.t("repeat-slow"))
+    }
+
+    fn repeat_plot(&self, s: &Setup) -> Plot {
+        let r = &s.repeat;
+        let Some((w, h)) = r.sides() else { return Plot::default() };
+        let l = Layout::new(s.map.game, w, h);
+        let mut out = Plot { pic: self.match_picture(s).and_then(|p| self.pic(p)), ratio: l.aspect(), ..Plot::default() };
+        if r.copies() > 1 && r.copies() <= LINES {
+            for (x, y) in (0..r.down).flat_map(|y| (0..r.across).map(move |x| (x, y))) {
+                for corners in l.corners(x * r.size.0, y * r.size.1, r.size.0, r.size.1) {
+                    out.fields.push(Field { corners, color: LINE, hollow: true, ..Field::default() });
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn repeat(&self) -> Page {
+        let title = self.t("repeat");
+        let mut p = Page::new("repeat", "repeat", &title);
+        let Some(s) = self.world.setup.as_ref().filter(|s| s.can_repeat()) else {
+            return p.with("story", Body::Story { title: title.into(), text: plain(&self.t("map-reading")).into(), pic: None });
+        };
+        let (host, r) = (self.world.host(), &s.repeat);
+        let mut note = vec![self.repeat_line(s)];
+        if !r.is_once() {
+            note.extend(self.too_large(s));
+            note.extend(r.script.then(|| self.t("repeat-script")));
+        }
+        p = p.note(&note.join(". ").replace("..", "."));
+        let (id, picture) = (self.id("land"), self.repeat_plot(s));
+        p = p.with("main", Body::Own(Rc::new(move |_| plot(id, picture.clone()).fill())));
+        let entry = |name: &str, key: &str, value: Value| {
+            let help = self.t(&format!("{key}-help"));
+            let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
+            Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
+        };
+        // the list goes on as far as there are coordinates, a little beyond what is chosen
+        let times = |now: u16, fits: &dyn Fn(u16) -> Repeat| {
+            let names = (1..=(now + 4).max(8)).take_while(|n| *n <= now || fits(*n).sides().is_some());
+            Value::Choice { names: names.map(|n| n.to_string().into()).collect(), at: usize::from(now) - 1 }
+        };
+        let mut rules = vec![
+            Entry { off: !host || r.as_needed, ..entry("across", "repeat-across", times(r.across, &|n| Repeat { across: n, ..r.clone() })) },
+            Entry { off: !host || r.as_needed, ..entry("down", "repeat-down", times(r.down, &|n| Repeat { down: n, ..r.clone() })) },
+        ];
+        if Repeat::can_mirror(s.map.game) {
+            rules.push(entry("mirrored", "repeat-mirrored", Value::Switch(r.mirrored)));
+        }
+        rules.push(entry("as-needed", "repeat-as-needed", Value::Switch(r.as_needed)));
+        p = p.with("rules", Body::Options(rules.into()));
+        p = p.with("act", Body::Items(Items::new("repeat-act", vec![self.main("done", "starts-done", Some(Sign::Check))])));
+        if host {
+            let mut more = vec![self.small("one-more", "computer-more", Some(Sign::Computer))];
+            if !r.is_once() || r.as_needed {
+                more.push(self.small("once", "repeat-once", Some(Sign::Cross)));
+            }
+            p = p.with("more", self.small_items("repeat-more", more));
+        }
+        p.with("help", Body::Explain(2)).first("across")
+    }
+
+    pub(crate) fn on_repeat(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        let host = self.world.host();
+        let mut times = |f: &dyn Fn(&mut Repeat)| {
+            self.change(|s| {
+                let mut r = s.repeat.clone();
+                f(&mut r);
+                s.set_repeat(r.across, r.down, r.mirrored);
+            });
+        };
+        match (&e.what, name) {
+            (What::Press, "done") => self.back(ui),
+            (What::Choose(n), "across") if host => times(&|r| r.across = *n as u16 + 1),
+            (What::Choose(n), "down") if host => times(&|r| r.down = *n as u16 + 1),
+            (What::Switch(on), "mirrored") if host => times(&|r| r.mirrored = *on),
+            (What::Switch(on), "as-needed") if host => {
+                let on = *on;
+                self.change(|s| s.set_repeat_as_needed(on));
+            }
+            (What::Press, "once") if host => self.change(|s| {
+                s.set_repeat_as_needed(false);
+                s.set_repeat(1, 1, false);
+            }),
+            (What::Press, "one-more") if host => self.one_more(ui),
+            _ => _ = self.follow(ui, e, name),
+        }
+    }
+
+    /// Another computer player; the land grows if it is to.
+    pub(crate) fn one_more(&mut self, ui: &mut Ui) {
+        let mut done = false;
+        self.change(|s| done = s.add_computer(None));
+        if !done {
+            ui.notify(&self.t("computer-no-place"), 3.0);
+        }
+    }
+
+    /// After every change of the match: the places to begin are on other land now.
+    pub(crate) fn mend_repeat(&mut self, before: &Setup) {
+        let same = |a: &Repeat, b: &Repeat| (a.across, a.down, a.mirrored) == (b.across, b.down, b.mirrored);
+        if self.world.setup.as_ref().is_some_and(|s| !same(&s.repeat, &before.repeat)) {
+            self.forget_land();
+        }
+    }
+}

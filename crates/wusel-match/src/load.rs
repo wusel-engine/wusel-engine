@@ -1,55 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Whether a match will be too much for this device. There is no limit of players, so whoever
-//! puts a hundred of them on a map shall be told before what that means. Only a hint: nothing
-//! is refused because of it.
+//! How fast this device is, for [`Setup::cost`](crate::setup::Setup::cost): there is no limit of
+//! players, so whoever puts a hundred of them on a map shall be told before what that means.
 
-use crate::GameId;
-use crate::setup::Setup;
 use std::collections::BinaryHeap;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// What one player costs in a tick, in microseconds, and how many ticks a second has at the
-/// usual speed. Measured with `examples/crowd` (64 computer players after 20,000 ticks) on one
-/// core of a laptop of 2023, where [`device`] says 1.
-fn cost(game: GameId) -> (f32, f32) {
-    match game {
-        GameId::S1 => (25.0, 20.0),
-        GameId::S2 => (100.0, 20.0),
-        GameId::S3 => (300.0, 20.0),
-        GameId::S4 => (300.0, 14.0),
-        GameId::Wl => (150.0, 20.0),
-    }
-}
-
-/// How many times the usual speed a device that is `device` times as fast as the one of [`cost`]
-/// will reach with so many players, roughly.
-fn pace_with(game: GameId, players: usize, device: f32) -> f32 {
-    let (each, ticks) = cost(game);
-    device * 1e6 / (each * ticks * players.max(1) as f32)
-}
-
-/// How many times the usual speed this device will reach later in this match, roughly.
-pub fn pace(s: &Setup) -> f32 {
-    let players = s.players().len();
-    // (few players are no question on any device)
-    if players <= 8 { f32::INFINITY } else { pace_with(s.map.game, players, device()) }
-}
-
-/// How fast this device is; 1 is the one of [`cost`]. Takes some milliseconds the first time.
-pub fn device() -> f32 {
-    /// So long one round takes on that one, in seconds.
+/// One core compared with that of the laptop (of 2023) on which the costs of matches were
+/// measured, in per cent. Takes some milliseconds the first time.
+pub fn speed() -> u32 {
+    /// So long one round takes there, in seconds.
     const ROUND: f32 = 0.002;
-    static DEVICE: OnceLock<f32> = OnceLock::new();
-    *DEVICE.get_or_init(|| {
+    static SPEED: OnceLock<u32> = OnceLock::new();
+    *SPEED.get_or_init(|| {
         // (the best of some, because something else may be running)
         let rounds = (0..5).map(|n| {
             let clock = Instant::now();
             std::hint::black_box(round(n));
             clock.elapsed().as_secs_f32()
         });
-        ROUND / rounds.fold(f32::INFINITY, f32::min).max(1e-6)
+        (100.0 * ROUND / rounds.fold(f32::INFINITY, f32::min).max(1e-6)).clamp(1.0, 1000.0) as u32
     })
 }
 
@@ -71,18 +42,4 @@ fn round(seed: u64) -> u64 {
         }
     }
     sum
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn more_players_are_slower() {
-        for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4, GameId::Wl] {
-            assert!(pace_with(game, 8, 1.0) > 10.0, "{game:?}: a usual match is no trouble");
-            assert!(pace_with(game, 200, 0.1) < 1.5, "{game:?}: a crowd on an old phone is");
-        }
-        assert!(device() > 0.0);
-    }
 }

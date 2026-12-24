@@ -17,6 +17,17 @@ use wusel_ui::{
 /// How many teams there are to choose from, as far as each has two players.
 const TEAMS: [u8; 8] = [0, 2, 3, 4, 6, 8, 16, 32];
 
+/// The teams of all places.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Teams {
+    /// As somebody chose for each.
+    Own,
+    /// So many, about equally large; 0: none.
+    Even(u8),
+    /// One for each copy of a repeated map.
+    Copies,
+}
+
 impl Menu {
     /// Whether the host can change all places at once: a mission has its own.
     pub(crate) fn all_open(&self) -> bool {
@@ -51,12 +62,16 @@ impl Menu {
         all
     }
 
-    /// `None`: as somebody chose for each.
-    fn teams_of_all(s: &Setup) -> (Vec<Option<u8>>, usize) {
-        let mut all: Vec<Option<u8>> = TEAMS.into_iter().filter(|t| *t == 0 || usize::from(*t) * 2 <= s.places.len()).map(Some).collect();
-        let now = s.teams_shared();
+    /// What there is to choose from, and what they are now.
+    fn teams_of_all(s: &Setup) -> (Vec<Teams>, usize) {
+        let mut all: Vec<Teams> = TEAMS.into_iter().filter(|t| *t == 0 || usize::from(*t) * 2 <= s.places.len()).map(Teams::Even).collect();
+        let copies = s.copies_teamed();
+        if copies.is_some() {
+            all.insert(1, Teams::Copies);
+        }
+        let now = if copies == Some(true) { Teams::Copies } else { s.teams_shared().map_or(Teams::Own, Teams::Even) };
         let at = all.iter().position(|t| *t == now).unwrap_or_else(|| {
-            all.insert(0, None);
+            all.insert(0, Teams::Own);
             0
         });
         (all, at)
@@ -81,7 +96,7 @@ impl Menu {
         let count = [("places", s.places.len()), ("people", people), ("computers", computers), ("free", free)].map(|(k, n)| (k, n.to_string()));
         let count: Vec<(&str, &str)> = count.iter().map(|(k, n)| (*k, n.as_str())).collect();
         let count = self.tw("all-count", &count);
-        let count = self.load_hint(s).map_or(count.clone(), |hint| format!("{count}. {hint}"));
+        let count = self.too_large(s).map_or(count.clone(), |hint| format!("{count}. {hint}"));
         let mut page = Page::new("seat", "seat", &self.t("all-places")).note(&count);
         page = page.with("main", Body::Items(Items { chosen, ..Items::new("all-who", items) }));
         if let Some(c) = &now
@@ -92,10 +107,11 @@ impl Menu {
             page = page.with("level", Body::Pick(self.pick("all-level", "all-level", names, usize::from(c.level).saturating_sub(1))));
         }
         let (teams, at) = Menu::teams_of_all(s);
-        let name = |t: &Option<u8>| match t {
-            None => self.t("all-teams-own"),
-            Some(0) => self.t("team-none"),
-            Some(n) => self.tw("all-teams-n", &[("n", &n.to_string())]),
+        let name = |t: &Teams| match t {
+            Teams::Own => self.t("all-teams-own"),
+            Teams::Copies => self.t("all-teams-copies"),
+            Teams::Even(0) => self.t("team-none"),
+            Teams::Even(n) => self.tw("all-teams-n", &[("n", &n.to_string())]),
         };
         page = page.with("team", Body::Pick(self.pick("all-teams", "col-team", teams.iter().map(name).collect(), at)));
         let mut more = Vec::new();
@@ -139,9 +155,12 @@ impl Menu {
                 self.change(|s| s.set_strength(&new));
             }
             (What::Choose(t), "all-teams") => {
-                if let Some(Some(teams)) = Menu::teams_of_all(s).0.get(*t).copied() {
-                    self.change(|s| s.share_teams(teams));
-                }
+                let teams = Menu::teams_of_all(s).0.get(*t).copied();
+                self.change(|s| match teams {
+                    Some(Teams::Even(n)) => s.share_teams(n),
+                    Some(Teams::Copies) => s.team_copies(),
+                    Some(Teams::Own) | None => {}
+                });
             }
             _ => {}
         }

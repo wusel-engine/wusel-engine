@@ -335,3 +335,59 @@ fn presets_work() {
         make(&r);
     });
 }
+
+/// The land several times: every copy is what the map would be alone, with
+/// players of its own.
+#[test]
+fn land_several_times() {
+    for game in GAMES {
+        let mut r = Recipe::new(game, "again and again");
+        r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+        r.set("players", 3).unwrap();
+        r.set("teams", 2).unwrap();
+        let one = generate(&r).unwrap();
+        r.set("tiles_across", 3).unwrap();
+        r.set("tiles_down", 2).unwrap();
+        let many = generate(&r).unwrap();
+        assert_eq!(many.report.goods.len(), 18);
+        assert_eq!(many.report.difference, one.report.difference);
+        assert_eq!(many.doc.info().players.iter().filter(|p| p.start.is_some()).count(), 18);
+        let teams: std::collections::BTreeSet<u8> = many.teams.iter().copied().collect();
+        assert_eq!(teams.len(), 12, "{:?}", many.teams);
+        assert_eq!(many.teams.len(), 18);
+        let ((w, h), (part_w, part_h)) = (many.doc.size(), one.doc.size());
+        assert!(w <= part_w * 3 && w > part_w * 2 && h <= part_h * 2 && h > part_h, "{w} × {h}");
+        // everybody begins on what the map alone has there
+        for (n, p) in many.doc.info().players.iter().enumerate() {
+            let (big, small) = (many.doc.grid(), one.doc.grid());
+            let (at, own) = (p.start.unwrap(), one.doc.info().players[n % 3].start.unwrap());
+            let (at, own) = (big.index(at.0, at.1).unwrap(), small.index(own.0, own.1).unwrap());
+            for (i, j) in big.around(at, 6).into_iter().zip(small.around(own, 6)) {
+                assert_eq!(many.doc.get(Layer::Ground, i), one.doc.get(Layer::Ground, j), "{game:?}, player {n}");
+            }
+        }
+        // a code keeps it, and one without it means one copy
+        let (back, notes) = Recipe::from_text(&r.code("test")).unwrap();
+        assert!(back == r && notes.is_empty());
+        r.set("tiles_across", 1).unwrap();
+        r.set("tiles_down", 1).unwrap();
+        assert!(!r.to_text().contains("tiles"));
+        assert_eq!(Recipe::from_text(&r.to_text()).unwrap().0, r);
+        let p = {
+            r.set("tiles_across", 5).unwrap();
+            wusel_mapgen::preview(&r, 200, true, false).unwrap()
+        };
+        assert_eq!(p.starts.len(), 15);
+    }
+}
+
+#[test]
+fn every_symmetry_has_a_picture() {
+    for game in GAMES {
+        let words = about(game).into_iter().find(|s| s.id == "symmetry").unwrap().kind;
+        let Kind::Choice { options, .. } = words else { panic!() };
+        for (word, _) in options {
+            assert_eq!(wusel_mapgen::pattern(game, word, 84, 60).is_some(), word != "auto", "{game:?}: {word}");
+        }
+    }
+}

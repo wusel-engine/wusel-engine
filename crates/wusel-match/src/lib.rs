@@ -18,6 +18,7 @@ pub mod guise;
 pub mod load;
 pub mod mixed;
 pub mod options;
+pub mod repeat;
 pub mod save_layout;
 pub mod setup;
 pub mod starts;

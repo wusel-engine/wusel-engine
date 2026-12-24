@@ -39,7 +39,7 @@ fn main() {
     };
     let ticks: u32 = word(2, "3000").parse().expect("ticks");
     let size: u16 = word(3, if matches!(game, GameId::S3 | GameId::S4) { "1024" } else { "512" }).parse().expect("size");
-    println!("this device: {:.2}", wusel_match::load::device());
+    println!("this device: {} %", wusel_match::load::speed());
     for players in word(1, "8,32,64").split(',').map(|n| n.parse::<usize>().expect("players")) {
         let clock = Instant::now();
         let Some(crowd) = common::crowd(game, players, size) else { return };

@@ -159,6 +159,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--ticks" => ticks = it.next().context("--ticks N")?.parse()?,
             "--wander" => wander = true,
             "--host" => host = true,
+            "--repeat" => online::set_repeat(&it.next().context("--repeat 2x3")?)?,
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),
             "--replay" => replay = Some(PathBuf::from(it.next().context("--replay FILE")?)),

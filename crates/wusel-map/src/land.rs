@@ -4,17 +4,62 @@
 
 use crate::doc::{Document, Layer, blocked};
 use crate::grid::Grid;
-use crate::terrain::{Kind, kinds, layer_of};
+use crate::terrain::{Kind, kinds};
+
+/// Ground of triangles, as far as people on foot care.
+pub struct Floor<'a> {
+    pub grid: Grid,
+    /// The first and the second triangle of every point.
+    terrain: [&'a [u16]; 2],
+    /// By number of the terrain.
+    kinds: &'a [Option<Kind>],
+}
+
+impl<'a> Floor<'a> {
+    pub fn new(grid: Grid, terrain: [&'a [u16]; 2], kinds: &'a [Option<Kind>]) -> Self {
+        Floor { grid, terrain, kinds }
+    }
+
+    fn kind(&self, (i, second): (usize, bool)) -> Option<Kind> {
+        let terrain = self.terrain[usize::from(second)].get(i).copied().unwrap_or(0);
+        self.kinds.get(usize::from(terrain)).copied().flatten()
+    }
+
+    /// Good ground on one side is enough, unless there is lava or snow on
+    /// another.
+    pub fn is_walkable(&self, i: usize) -> bool {
+        let around = self.grid.triangles_around(i).map(|t| t.and_then(|t| self.kind(t)));
+        let bad = |k: &Option<Kind>| k.is_none_or(|k| k == Kind::Lava || k == Kind::Snow);
+        around.iter().any(|k| k.is_some_and(|k| !k.is_blocked())) && !around.iter().any(bad)
+    }
+
+    pub fn walkable(&self) -> Vec<bool> {
+        (0..self.grid.len()).map(|i| self.is_walkable(i)).collect()
+    }
+
+    /// Whether people can go from a point to the next: they need good ground
+    /// on one side of their way. (Two points can be good for other reasons.)
+    pub fn step(&self, i: usize, j: usize) -> bool {
+        let beside = self.grid.triangles_around(j);
+        let both = self.grid.triangles_around(i).into_iter().filter(|t| t.is_some() && beside.contains(t)).flatten();
+        both.into_iter().any(|t| self.kind(t).is_some_and(|k| !k.is_blocked()))
+    }
+
+    /// How hard it is to make a way over a point: easier through water than
+    /// through mountains.
+    pub fn toil(&self, i: usize) -> u32 {
+        let around = self.grid.triangles_around(i).map(|t| t.and_then(|t| self.kind(t)));
+        if around.iter().any(|k| matches!(k, None | Some(Kind::Lava | Kind::Snow))) { 6 } else { 4 }
+    }
+}
 
 /// Where people can walk, going by the ground alone.
 pub fn walkable(doc: &Document) -> Vec<bool> {
-    if doc.ground().has_triangles() {
-        let good = |k: Option<Kind>| k.is_some_and(|k| !k.is_blocked());
-        let bad = |k: Option<Kind>| k.is_none_or(|k| k == Kind::Lava || k == Kind::Snow);
-        let walk = |i: usize| doc.around_point(i).any(good) && !doc.around_point(i).any(bad);
-        return (0..doc.cells()).map(walk).collect();
-    }
     let ground = kinds(doc);
+    if doc.ground().has_triangles() {
+        let (first, second) = (doc.full_layer(Layer::Ground), doc.full_layer(Layer::Ground2));
+        return Floor::new(doc.grid(), [&first, &second], &ground).walkable();
+    }
     let walk = |&t: &u16| ground.get(t as usize).copied().flatten().is_some_and(|k| !k.is_blocked());
     doc.full_layer(Layer::Ground).iter().map(walk).collect()
 }
@@ -30,22 +75,15 @@ pub fn free(doc: &Document) -> Vec<bool> {
     out
 }
 
-/// Whether people can go from a point to the next. With triangles they need
-/// good ground on one side of their way; two points can be good for other
-/// reasons.
+/// Whether people can go from a point to the next (see [`Floor::step`]).
 pub fn step_rule(doc: &Document) -> impl Fn(usize, usize) -> bool {
     let grid = doc.grid();
     let triangles = doc.ground().has_triangles();
     let ground = kinds(doc);
-    move |i, j| {
-        if !triangles {
-            return true;
-        }
-        let beside = grid.triangles_around(j);
-        grid.triangles_around(i).into_iter().filter(|t| t.is_some() && beside.contains(t)).flatten().any(|(c, second)| {
-            let terrain = doc.get(layer_of(second), c) as usize;
-            ground.get(terrain).copied().flatten().is_some_and(|k| !k.is_blocked())
-        })
+    let terrain = triangles.then(|| (doc.full_layer(Layer::Ground), doc.full_layer(Layer::Ground2)));
+    move |i, j| match &terrain {
+        None => true,
+        Some((first, second)) => Floor::new(grid, [first, second], &ground).step(i, j),
     }
 }
 

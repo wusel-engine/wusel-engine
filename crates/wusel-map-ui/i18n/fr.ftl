@@ -269,6 +269,26 @@ map-why-odd-width = La largeur doit être un nombre pair.
 map-why-height-by-4 = La hauteur doit être un multiple de quatre.
 map-why-odd-height = La hauteur doit être un nombre pair.
 map-why-no-room = Cela ne tient pas dans une carte de cette taille.
+map-symmetry-repeat = { $n } fois la même chose
+map-symmetry-how = Votre choix
+map-symmetry-how-help = Gardé en peignant : tout ce que vous faites apparaît dans chaque partie. Une fois : la première partie est copiée maintenant sur les autres.
+map-symmetry-how-keep = Garder en peignant
+map-symmetry-how-once = Appliquer une fois à toute la carte
+map-tiles = Parties égales
+map-tiles-across = Côte à côte
+map-tiles-across-help = Nombre de parties de gauche à droite.
+map-tiles-down = L’une sous l’autre
+map-tiles-down-help = Nombre de parties de haut en bas.
+map-tiles-fit = Passer à la taille { $size }
+map-tiles-fit-help = Cette carte ne se divise pas en autant de parties égales. C’est la taille la plus proche qui le permet.
+map-tiles-never = Aucune carte ne se divise ainsi
+map-enlarge-head = Agrandir la carte
+map-tiles-mirrored = En miroir
+map-tiles-mirrored-help = Une copie sur deux est une image miroir.
+map-enlarge = La répéter { $n } fois : { $size }
+map-enlarge-help = Toute la carte, encore et encore, sur un terrain plus grand, chaque copie avec ses propres joueurs. Le script et les textes sont omis. Peut être annulé.
+map-enlarge-not = Aucune carte ne peut être aussi grande
+map-why-unequal = La carte ne se divise pas en autant de parties égales.
 
 # Questions
 
