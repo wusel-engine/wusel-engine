@@ -86,7 +86,9 @@ fn the_news_of_all_versions() {
     d.click("news:0.2.9");
     assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
     d.menu.world.update = Update::None;
-    d.click("later");
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.click("ok");
     assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
     // nothing is new any more, and all of it is still there
     d.show("start");
