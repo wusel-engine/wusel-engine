@@ -123,6 +123,8 @@ replay-again = Nochmal
 ## Im Spiel
 
 chat-say = Sagen: { $line }
+cheats-on = Cheats eingeschaltet!
+cheats-off = Cheats ausgeschaltet!
 game-paused = Pause — P zum Fortsetzen
 game-saved = Spiel gespeichert: { $name }
 game-save-failed = Speichern fehlgeschlagen: { $error }
@@ -410,6 +412,8 @@ opt-dark-tribe = Dunkles Volk spielen
 opt-dark-tribe-desc = Das Dunkle Volk steht im freien Spiel und online zur Wahl, für Menschen und Computerspieler. Es kennt keine Waren: Pilzfarmen auf dunklem Land bringen Mana, und mit Mana bezahlt es Gebäude und Soldaten. Der Zufall wählt es nie. Im Original ist es nur der Gegner der Kampagnen.
 opt-archers-retreat = Schützen halten Abstand
 opt-archers-retreat-desc = Bogenschützen und andere Fernkämpfer laufen vor einem Gegner weg, der zum Schießen zu nah ist. Im Original laufen sie immer nach links, auch direkt auf ihn zu.
+opt-cheats = Cheats
+opt-cheats-desc = In Netzwerkspielen funktionieren die Cheats der Originale für alle: die Zeilen mit ! in Die Siedler IV, das getippte Wort in Die Siedler II. Eine Partie, in der jemand sie benutzt, zählt für keinen Erfolg und keine Rangliste. Allein funktionieren sie immer.
 opt-game-speed = Spielgeschwindigkeit
 opt-game-speed-desc = Im Einzelspieler ändern + und − die Geschwindigkeit des Spiels (1× bis 4×).
 game-speed = Tempo { $speed }×

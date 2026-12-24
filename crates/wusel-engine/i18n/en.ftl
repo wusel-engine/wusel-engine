@@ -123,6 +123,8 @@ replay-again = Again
 ## In game
 
 chat-say = Say: { $line }
+cheats-on = Cheats activated!
+cheats-off = Cheats deactivated!
 game-paused = Paused — P to resume
 game-saved = Game saved: { $name }
 game-save-failed = Saving failed: { $error }
@@ -410,6 +412,8 @@ opt-dark-tribe = Play the Dark Tribe
 opt-dark-tribe-desc = The Dark Tribe can be chosen in free play and online, by people and for computer players. It has no goods: mushroom farms on dark land bring mana, and mana pays for its buildings and soldiers. Chance never draws it. In the original it is only the enemy of the campaigns.
 opt-archers-retreat = Archers keep their distance
 opt-archers-retreat-desc = Archers and other shooters run away from an enemy who came too close to shoot at. In the original they always run to the left, even straight into him.
+opt-cheats = Cheats
+opt-cheats-desc = In network games, the cheats of the originals work for everybody: the lines with ! in Settlers IV, the word that is typed in Settlers II. A match in which somebody uses them counts for no achievement and no ranking. Alone they always work.
 opt-game-speed = Game speed
 opt-game-speed-desc = In single player, + and − change the speed of the game (1× to 4×).
 game-speed = Speed { $speed }×

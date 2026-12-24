@@ -10,6 +10,8 @@ use wusel_ui_s2::game::Sound as SoundSettings;
 pub enum Out {
     /// `player` counts from 0, as in the state.
     Order { player: u8, command: Command },
+    /// Only where the match allows them. `player` counts from 0.
+    Cheat { player: u8, cheat: crate::cheats::Cheat },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, team: bool },
     Pause(bool),

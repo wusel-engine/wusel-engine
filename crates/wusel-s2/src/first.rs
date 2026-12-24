@@ -557,7 +557,7 @@ impl State {
         }
         let known =
             if self.is_first(player) { BUILDINGS.contains(&typ) } else { self.settings.options.has_building(typ) };
-        known && !self.player(player).forbidden.contains(&typ)
+        known && self.player(player).is_allowed(typ)
     }
 
     pub(crate) fn first_step(&mut self) {

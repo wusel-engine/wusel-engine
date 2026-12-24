@@ -93,8 +93,8 @@ macro_rules! around {
 }
 
 pub struct Table {
-    shared: Shared,
-    places: Vec<Place>,
+    pub(crate) shared: Shared,
+    pub(crate) places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
     banner: Option<String>,
@@ -112,7 +112,8 @@ pub struct Table {
     dice: u32,
     /// Seconds of the clock when the next bird sings.
     bird: f64,
-    out: Vec<Out>,
+    pub(crate) out: Vec<Out>,
+    pub(crate) typed: crate::cheats::Typed,
     /// The folder of Settlers II, for its pictures between chapters.
     folder: PathBuf,
     /// The look of Settlers II.
@@ -244,6 +245,7 @@ impl Table {
             dice: 1,
             bird: 0.0,
             out: Vec::new(),
+            typed: Default::default(),
             folder: files.s2.clone(),
             own_look,
             coming: None,
@@ -387,13 +389,14 @@ impl Table {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.shared.viewer(gpu, state, seat.player)?;
+            let sees = seat.player.filter(|_| !self.shared.cheats_of(seat.player).sight);
+            let viewer = self.shared.viewer(gpu, state, sees)?;
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.seat.player == seat.player);
             let mut place = match same {
                 Some(place) => place,
                 None => Place::new(&self.shared, state, seat.clone(), viewer, i),
             };
-            place.seat = seat;
+            (place.seat, place.viewer) = (seat, viewer);
             self.places.push(place);
         }
         let seats = &mut self.input.seats;
@@ -540,6 +543,11 @@ impl Table {
         };
         if let Some(outside) = outside {
             self.places.iter_mut().for_each(|p| p.outside = outside);
+        }
+        match event {
+            E::ModifiersChanged(m) => self.typed.mods = m.state(),
+            E::KeyboardInput { event, is_synthetic: false, .. } if self.cheat_key(event) => return,
+            _ => {}
         }
         self.input.devices.window_event(event);
     }
@@ -858,6 +866,11 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::Headquarters(at) => {
+                if let Some(player) = place.seat.player {
+                    self.out.push(Out::Cheat { player, cheat: crate::cheats::Cheat::Headquarters(at) });
+                }
+            }
             Action::EnterGate => {
                 self.closing = self.behind_the_gate();
                 if self.closing.is_none() {

@@ -124,6 +124,8 @@ replay-again = Rejouer
 ## In game
 
 chat-say = Dire : { $line }
+cheats-on = Codes de triche activés !
+cheats-off = Codes de triche désactivés !
 game-paused = Pause — P pour reprendre
 game-saved = Partie sauvegardée : { $name }
 game-save-failed = Échec de la sauvegarde : { $error }
@@ -411,6 +413,8 @@ opt-dark-tribe = Jouer le Peuple des Ténèbres
 opt-dark-tribe-desc = Le Peuple des Ténèbres peut être choisi en partie libre et en ligne, par les joueurs et pour l'ordinateur. Il ne connaît pas les marchandises : ses champignonnières en terre sombre donnent du mana, qui paie ses bâtiments et ses soldats. Le hasard ne le tire jamais. Dans l'original, il n'est que l'ennemi des campagnes.
 opt-archers-retreat = Les tireurs gardent leurs distances
 opt-archers-retreat-desc = Les archers et autres tireurs s'éloignent d'un ennemi trop proche pour être visé. Dans l'original, ils courent toujours vers la gauche, même droit sur lui.
+opt-cheats = Codes de triche
+opt-cheats-desc = Dans les parties en réseau, les codes de triche des originaux marchent pour tout le monde : les lignes avec ! dans The Settlers IV, le mot à taper dans The Settlers II. Une partie où quelqu'un s'en sert ne compte ni pour les succès ni pour le classement. En solo, ils marchent toujours.
 opt-game-speed = Vitesse du jeu
 opt-game-speed-desc = En solo, + et − changent la vitesse du jeu (de 1× à 4×).
 game-speed = Vitesse { $speed }×

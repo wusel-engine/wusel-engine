@@ -256,6 +256,8 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (network games: whoever plays alone can always use them, as in the originals)
+    rule("cheats", C::Gameplay, &[S2, S4], Kind::Switch, [0, 0, 0]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),

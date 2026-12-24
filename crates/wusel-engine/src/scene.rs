@@ -1402,10 +1402,10 @@ impl Scene {
     /// How many times as fast as normal the game runs: only a single-player
     /// game with the `game_speed` option runs faster.
     pub fn game_speed(&self) -> u8 {
-        if matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed") {
-            self.speed.clamp(1, MAX_SPEED)
-        } else {
-            1
+        match self.session {
+            Session::Local { .. } if self.cheats_on() => self.speed.max(1),
+            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(1, MAX_SPEED),
+            _ => 1,
         }
     }
 
@@ -1414,7 +1414,7 @@ impl Scene {
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
             return false;
         }
-        self.speed = if faster { (self.speed + 1).min(MAX_SPEED) } else { self.speed.saturating_sub(1).max(1) };
+        self.speed = if faster { (self.speed + 1).min(MAX_SPEED.max(self.speed)) } else { self.speed.saturating_sub(1).max(1) };
         true
     }
 

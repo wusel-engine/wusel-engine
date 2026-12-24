@@ -115,6 +115,7 @@
 pub mod aid;
 pub mod answers;
 pub mod camera;
+pub mod cheats;
 pub mod coming;
 pub mod doing;
 pub mod eyes;
@@ -136,6 +137,7 @@ mod wardrobe;
 pub mod words;
 
 pub use answers::ClientInfo;
+pub use cheats::{Cheat, Cheats};
 pub use options::{Options, Style};
 pub use out::{Heard, Out};
 pub use seat::Seat;

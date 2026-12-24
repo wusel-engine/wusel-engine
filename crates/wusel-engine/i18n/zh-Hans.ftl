@@ -123,6 +123,8 @@ replay-again = 重播
 ## 游戏中
 
 chat-say = 说：{ $line }
+cheats-on = 作弊已开启！
+cheats-off = 作弊已关闭！
 game-paused = 已暂停，按 P 继续
 game-saved = 游戏已保存：{ $name }
 game-save-failed = 保存失败：{ $error }
@@ -410,6 +412,8 @@ opt-dark-tribe = 使用黑暗部族
 opt-dark-tribe-desc = 在自由对局和联机对局中，玩家和电脑都可以选择黑暗部族。它没有货物：黑暗土地上的蘑菇农场产出魔力，建筑和士兵都用魔力支付。随机选择永远不会选到它。在原版中，它只是战役里的敌人。
 opt-archers-retreat = 射手保持距离
 opt-archers-retreat-desc = 敌人靠得太近无法射击时，弓箭手和其他远程士兵会跑开。在原版中，他们总是向左跑，哪怕正好撞向敌人。
+opt-cheats = 作弊码
+opt-cheats-desc = 在联网对战中，原版的作弊码对所有人有效：《工人物语4》中以 ! 开头的输入，以及《工人物语2》中直接键入的单词。只要有人用过，该局就不计入成就和排名。单人游戏中始终可用。
 opt-game-speed = 游戏速度
 opt-game-speed-desc = 在单人游戏中，用 + 和 − 改变游戏速度（1× 到 4×）。
 game-speed = 速度 { $speed }×

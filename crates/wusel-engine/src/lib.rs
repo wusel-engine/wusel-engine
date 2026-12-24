@@ -13,6 +13,7 @@ mod worn;
 mod guise;
 pub mod audio;
 pub mod campaign;
+pub mod cheats;
 pub mod computers;
 pub mod crash;
 pub mod critters;
@@ -1879,6 +1880,10 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 // the save page's name field has the keyboard
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if !sc.wants_text() && sc.cheat_key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
+                        r.window.request_redraw();
+                        return;
+                    }
                     if let Some(ev) = sc.ui.edit_key(code) {
                         ui_event(r, ev);
                         return;
@@ -3172,6 +3177,14 @@ fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
         sc.session.leave_ranked();
+    }
+    // (won with cheats: the mission is done, but its time counts for nothing)
+    if let (Some((mission, written @ false)), Some(sc), Some(res)) = (&mut r.mission, &r.scene, &result)
+        && res.won
+        && sc.session.running().cheats().used()
+    {
+        *written = true;
+        home::won(mission, None);
     }
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
     let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };

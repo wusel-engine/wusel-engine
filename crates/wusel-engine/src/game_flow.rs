@@ -41,6 +41,7 @@ pub struct Flow {
     out: bool,
     /// Tick of the next autosave.
     next_autosave: Option<u32>,
+    pub(crate) cheats: crate::cheats::Seen,
 }
 
 impl GameInfo {
@@ -137,7 +138,8 @@ impl Scene {
         }
         self.check_end();
         self.follow_view();
-        if !self.session.is_replay() && !self.hold && !self.frozen {
+        self.follow_cheats();
+        if self.counts() && !self.hold && !self.frozen {
             let new = crate::platform::get().progress(self);
             self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
         }
@@ -283,6 +285,7 @@ impl Scene {
             ScriptOutput::ResetFog => {
                 if self.mil.fog.is_some() {
                     self.mil.fog = Some(wusel_game::fog::Fog::new(self.session.game(), self.player));
+                    self.flow.cheats.sight = false;
                 }
             }
             ScriptOutput::Exit => self.flow.exit = true,
@@ -333,7 +336,7 @@ impl Scene {
         };
         self.ui.script.banner = Some(text);
         self.audio.gui_sound(4);
-        if won && !self.session.is_replay() {
+        if won && self.counts() {
             let g = self.session.game();
             let me = self.player;
             let foes: Vec<u8> = (1..=g.players.len() as u8).filter(|&p| g.alliance(p) != g.alliance(me)).collect();

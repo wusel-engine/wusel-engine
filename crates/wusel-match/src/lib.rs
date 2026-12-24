@@ -12,6 +12,7 @@
 
 pub mod adopted;
 pub mod ai;
+pub mod cheats;
 pub mod chronicle;
 pub mod files;
 pub mod folders;
@@ -28,6 +29,7 @@ pub mod stats;
 
 use ai::{Cheat, Computer};
 use chronicle::Chronicle;
+use cheats::{Cheats, Trick};
 use mixed::Mixed;
 use race::Race;
 use serde::{Deserialize, Serialize};
@@ -90,6 +92,8 @@ pub enum Order {
     /// people.
     Computer { player: u8, computer: Option<Computer> },
     Wl(WlOrder),
+    /// Only where the match allows it: see [`cheats`].
+    Cheat(Trick),
 }
 
 impl From<S4Command> for Order {
@@ -183,6 +187,7 @@ pub struct Match {
     diary: Arc<Diary>,
     /// Another goal than the usual one, and how far everybody is ([`race`]).
     race: Option<Race>,
+    cheats: Cheats,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
@@ -286,6 +291,8 @@ struct Extras {
     guises: Vec<Option<Tribe>>,
     /// Since format 4.
     race: Option<Race>,
+    /// Since format 5.
+    cheats: Cheats,
 }
 
 /// What [`Match::extras`] writes.
@@ -328,6 +335,7 @@ impl From<Part> for Match {
             chronicle: Arc::default(),
             diary: Arc::default(),
             race: None,
+            cheats: Cheats::default(),
             s2_news: News::new(),
             s3_news: News::new(),
             wl_news: News::new(),
@@ -635,6 +643,7 @@ impl Match {
         }
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
+        self.take_cheats(orders);
         self.give_gifts(tick);
         self.run_race();
         let minute = (self.seconds() / 60) as u32;
@@ -866,9 +875,13 @@ impl Match {
             Part::Wl(g) => g.hash(),
             Part::Mixed(m) => m.hash(),
         };
-        match &self.race {
+        let hash = match &self.race {
             Some(race) => fnv(hash, &bincode::serialize(race).unwrap_or_default()),
             None => hash,
+        };
+        match self.cheats.used() {
+            true => fnv(hash, &bincode::serialize(&self.cheats).unwrap_or_default()),
+            false => hash,
         }
     }
 
@@ -971,6 +984,7 @@ impl Match {
             scenario: self.scenario.clone(),
             guises: self.guises.clone(),
             race: self.race.clone(),
+            cheats: self.cheats.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -991,7 +1005,8 @@ impl Match {
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
-        self.race = extras.race;
+        (self.race, self.cheats) = (extras.race, extras.cheats);
+        self.tell_cheats();
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;

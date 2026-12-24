@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
 use wusel_formats::gfx::player_color;
+use wusel_match::cheats::Trick;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
@@ -22,7 +23,7 @@ use wusel_looks::guise::{self as looks, Guise};
 use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
 use wusel_play_s2::terrain::Terrain;
-use wusel_play_s2::{self as s2, Who, letters::Letters};
+use wusel_play_s2::{self as s2, Cheat, Cheats, Who, letters::Letters};
 use wusel_sound::speaker::{Settings as Levels, Speaker};
 use wusel_sound::{Game, music};
 use wusel_match::ai::Thought;
@@ -47,6 +48,8 @@ pub struct Screen {
     levels_in: f32,
     /// In a match with Settlers IV: the version of its land.
     land: Option<u64>,
+    /// Nobody plays here.
+    watched: bool,
 }
 
 /// Settlers I or II.
@@ -139,6 +142,7 @@ impl Screen {
             written: savegame::written(),
             levels_in: 0.0,
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
+            watched: false,
         };
         screen.list_saves();
         // (the original leaves it to its handbook)
@@ -186,10 +190,30 @@ impl Screen {
         self.table.client().track = speaker.piece();
     }
 
+    /// What of the original's cheats is on. (The first game has none.)
+    fn tell_cheats(&mut self, gpu: &Gpu, m: &Match) {
+        let Some(state) = m.s2().filter(|_| self.game == GameId::S2) else { return };
+        let (cheats, single) = (m.cheats(), m.mixed().is_none());
+        let of = |p: u8| Cheats {
+            allowed: cheats.allowed() && !self.watched,
+            on: cheats.on(p),
+            sight: cheats.sees_all(p),
+            headquarters: cheats.on(p) && single,
+        };
+        if let Err(e) = self.table.set_cheats(gpu, state, (1..=m.players()).map(of).collect()) {
+            log::warn!("the whole map: {e:#}");
+        }
+    }
+
     /// `None`: done here.
     fn translate(&mut self, out: s2::Out) -> Option<Out> {
         Some(match out {
             s2::Out::Order { player, command } => Out::Order(player + 1, Order::S2(command)),
+            s2::Out::Cheat { player, cheat } => Out::Order(player + 1, Order::Cheat(match cheat {
+                Cheat::Switch(on) => Trick::Switch(on),
+                Cheat::Sight(on) => Trick::Sight(on),
+                Cheat::Headquarters(at) => Trick::Headquarters { at: [at.x, at.y] },
+            })),
             s2::Out::Say { seat, text, team } => {
                 if team {
                     // everybody would read it
@@ -339,6 +363,7 @@ impl Table for Screen {
     }
 
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
+        self.tell_cheats(gpu, m);
         if let Some(state) = m.s2() {
             self.table.render(gpu, target, size, state);
         }
@@ -364,6 +389,7 @@ impl Table for Screen {
     }
 
     fn render_among(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match, others: &[&dyn Other]) {
+        self.tell_cheats(gpu, m);
         if let Some(state) = m.s2() {
             self.table.render_among(gpu, target, size, state, others);
         }
@@ -376,7 +402,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+        self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }
 

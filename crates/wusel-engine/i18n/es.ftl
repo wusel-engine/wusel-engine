@@ -124,6 +124,8 @@ replay-again = Otra vez
 ## En la partida
 
 chat-say = Decir: { $line }
+cheats-on = ¡Trucos activados!
+cheats-off = ¡Trucos desactivados!
 game-paused = Pausa — P para continuar
 game-saved = Partida guardada: { $name }
 game-save-failed = Error al guardar: { $error }
@@ -411,6 +413,8 @@ opt-dark-tribe = Jugar con el Pueblo Oscuro
 opt-dark-tribe-desc = El Pueblo Oscuro se puede elegir en el juego libre y en línea, para personas y para el ordenador. No conoce las mercancías: sus granjas de setas en tierra oscura dan maná, y con maná paga sus edificios y soldados. El azar nunca lo elige. En el original solo es el enemigo de las campañas.
 opt-archers-retreat = Los tiradores guardan distancia
 opt-archers-retreat-desc = Los arqueros y demás tiradores se alejan de un enemigo demasiado cercano para dispararle. En el original corren siempre hacia la izquierda, incluso directos hacia él.
+opt-cheats = Trucos
+opt-cheats-desc = En las partidas en red, los trucos de los originales funcionan para todos: las líneas con ! en The Settlers IV y la palabra que se teclea en The Settlers II. Una partida en la que alguien los usa no cuenta para logros ni clasificaciones. En solitario funcionan siempre.
 opt-game-speed = Velocidad del juego
 opt-game-speed-desc = En un jugador, + y − cambian la velocidad del juego (de 1× a 4×).
 game-speed = Velocidad { $speed }×
