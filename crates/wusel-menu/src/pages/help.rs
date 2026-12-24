@@ -237,7 +237,8 @@ impl Menu {
             return g.1.clone();
         }
         let of = |key: &str| self.world.options.iter().find(|o| o.key == key);
-        row.strip_prefix(RULE).and_then(of).map_or(String::new(), |o| self.option_help(o))
+        let value = |o: &Opt| l.rules.iter().find(|r| r.0 == o.key).map_or(0, |r| r.1);
+        row.strip_prefix(RULE).and_then(of).map_or(String::new(), |o| self.option_help(o, value(o)))
     }
 
     /// The same number of all tribes in one line: its name and what it is.
@@ -312,7 +313,7 @@ impl Menu {
         }
         if let Some((key, value)) = of(RULE).and_then(|k| l.rules.iter().find(|r| r.0 == k)) {
             let Some(o) = self.world.options.iter().find(|o| o.key == *key) else { return Tale::default() };
-            let mut t = words(&self.option_name(o), &self.option_help(o));
+            let mut t = words(&self.option_name(o), &self.option_help(o, *value));
             let usual = o.presets.map(|p| (self.t("original"), self.value_name(o, p[0])));
             t.bits.extend(pairs([(self.t("help-now"), self.value_name(o, *value))].into_iter().chain(usual).collect()));
             return t;
