@@ -239,6 +239,18 @@ impl Desk {
         }
     }
 
+    /// A letter while Shift, Ctrl or Alt is held.
+    pub fn key_with(&mut self, held: Key, key: Key) {
+        let mut send = |key: Key, ch, down| {
+            self.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch, down, repeat: false });
+            self.frame();
+        };
+        send(held, None, true);
+        send(key, key.us_char(), true);
+        send(key, key.us_char(), false);
+        send(held, None, false);
+    }
+
     // --- Fingers ---
 
     pub fn finger(&mut self, finger: u64, phase: TouchPhase, (x, y): (f32, f32)) {

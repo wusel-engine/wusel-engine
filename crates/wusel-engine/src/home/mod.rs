@@ -21,6 +21,7 @@ mod pictures;
 mod places;
 mod platform;
 pub mod playback;
+mod hit;
 mod monkey;
 pub mod script;
 pub mod minds;
@@ -223,7 +224,15 @@ pub struct Home {
 /// of `wusel-menu`, too.
 fn say() -> Say {
     Rc::new(|key, with| {
-        let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        if let Some(who) = key.strip_prefix("opt-signals-of-") {
+            let (n, text) = who.strip_suffix("-desc").map_or((who, "signals-of"), |n| (n, "signals-of-desc"));
+            let who = crate::signals::person(&format!("{}{n}", crate::signals::SWITCH))?;
+            return Some(crate::tr::format(text, &[("who", who.as_str().into())]));
+        }
+        // (some options speak of keys, which the player may have changed)
+        let keys = if controls::speaks_of_keys(key) { controls::labels() } else { Vec::new() };
+        let mut args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        args.extend(keys.iter().map(|(k, v)| (*k, crate::tr::Arg::from(v))));
         let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
         let key = form.as_deref().unwrap_or(key);
         crate::tr::has(key).then(|| crate::tr::format(key, &args))

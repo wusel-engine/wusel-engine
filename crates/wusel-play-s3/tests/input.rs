@@ -6,6 +6,7 @@
 mod common;
 
 use common::*;
+use wusel_input::controls::Controls;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_input::key::Key;
 use wusel_play_s3::{Mode as Time, Options, Out, trial};
@@ -149,6 +150,25 @@ fn by_mouse() {
         assert_eq!(desk.orders.len(), orders);
         assert!(desk.outs.iter().any(|o| matches!(o, wusel_play_s3::Out::Sound { .. })));
     }
+}
+
+/// A key that somebody has given to a building, and the working areas of all of them.
+#[test]
+fn by_key() {
+    let Some(mut desk) = desk(&[Some(0)], Options::recommended(), (1280, 900)) else { return };
+    let at = site(&desk, 0);
+    desk.mouse(desk.at_point(0, at));
+    desk.key_with(Key::ControlLeft, Key::KeyU);
+    assert_eq!(desk.table.place(0).ui.mode(), None);
+    desk.table.set_controls(Controls::parse("s3.keys.match.s3_place_lumberjack = Ctrl+'u'"));
+    desk.key_with(Key::ControlLeft, Key::KeyU);
+    assert_eq!(desk.table.place(0).ui.mode(), Some(Aim::Build(LUMBERJACK)));
+    desk.click(desk.at_point(0, at));
+    desk.click_with(MouseButton::Right, desk.at_point(0, at));
+    check_house(&mut desk, at);
+    desk.key_with(Key::ShiftLeft, Key::KeyK);
+    assert!(desk.table.place(0).areas);
+    desk.draw("areas");
 }
 
 /// A house by clicking on its picture, then its page and its work area.

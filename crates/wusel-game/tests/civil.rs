@@ -337,6 +337,11 @@ fn signs_fade_with_the_world_cursor() {
         }
     }
     assert_eq!(signs(&g), placed);
+    // with the rule for it they all stay
+    let mut stay = g.clone();
+    stay.tweaks.signs_stay = true;
+    run(&mut stay, 20_000);
+    assert_eq!(signs(&stay), placed);
     // 7 % per 2000-tick visit: about half are gone after 10 visits
     run(&mut g, 20_000);
     let left = signs(&g);

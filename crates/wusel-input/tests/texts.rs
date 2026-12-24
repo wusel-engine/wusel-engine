@@ -12,12 +12,23 @@ const S2: [&str; 11] =
      "read_me"];
 
 /// The same of The Settlers III, from `wusel-play-s3`.
-const S3: [&str; 27] = [
+const S3: [&str; 28] = [
     "select_kind", "select_near", "straight", "patrol", "wounded", "keep_group",
-    "last_place", "bar", "louder", "quieter", "skip_minute", "settings", "panel_small",
+    "last_place", "next_place", "bar", "louder", "quieter", "skip_minute", "settings", "panel_small",
     "panel_medium", "panel_large", "build_resources", "build_food", "build_military", "build_others",
     "stock", "tools", "shares", "transport", "population", "professions",
     "soldiers", "production",
+];
+const S4: [&str; 37] = [
+    "alike", "all_alike", "straight", "patrol", "wounded", "healthy", "group_0", "make_group_0", "add_group_0",
+    "add_group_1", "add_group_2", "add_group_3", "add_group_4", "add_group_5", "add_group_6", "add_group_7",
+    "add_group_8", "add_group_9", "last_place", "next_place", "clock", "players", "settings", "manual", "debug_build",
+    "build_basic", "build_metal", "build_food", "build_others", "build_military", "population", "professions",
+    "specialists", "find", "stock", "shares", "transport",
+];
+const WL: [&str; 13] = [
+    "last_place", "main_menu", "names", "status", "levels", "wares", "buildings", "soldiers", "objectives", "players",
+    "help", "news_place", "quit",
 ];
 
 /// Letters a name may have beside its keys. A Chinese one is as wide as two.
@@ -40,7 +51,7 @@ fn wanted() -> BTreeMap<String, String> {
         // two actions with one key would show the same text
         assert!(out.insert(i.text_key(), list.to_string()).is_none(), "{} stands for two things", i.text_key());
     }
-    for (game, ids) in [("s2", &S2[..]), ("s3", &S3[..])] {
+    for (game, ids) in [("s2", &S2[..]), ("s3", &S3[..]), ("s4", &S4[..]), ("wl", &WL[..])] {
         for id in ids {
             let key = format!("action-match-{game}-{}", id.replace('_', "-"));
             // each game has a list of its own
@@ -95,7 +106,7 @@ fn names_are_short() {
 fn no_two_actions_of_a_list_have_the_same_name() {
     let wanted = wanted();
     let mut twice = Vec::new();
-    for ((language, file), game) in TEXTS.iter().flat_map(|t| ["s2", "s3"].map(|g| (t, g))) {
+    for ((language, file), game) in TEXTS.iter().flat_map(|t| ["s2", "s3", "s4", "wl"].map(|g| (t, g))) {
         let mut names = BTreeMap::new();
         for (key, text) in lines(file) {
             let Some(list) = wanted.get(key) else { continue };

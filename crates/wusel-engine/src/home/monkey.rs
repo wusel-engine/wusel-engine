@@ -5,13 +5,13 @@
 
 use super::Home;
 use crate::gpu::Gpu;
+use crate::keys::{Keys, Rules};
 use crate::scene::hand::Mods;
 use crate::split::{self, Screen};
 use crate::table::Play;
 use crate::{debug_ui_event, shot, upscale};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
-use winit::keyboard::KeyCode;
 use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PAD_AXES, PAD_BUTTONS, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Devices, Found, Handle, Raw, Source, Unit};
 use wusel_input::key::{KEYS, Key};
@@ -19,22 +19,6 @@ use wusel_input::key::{KEYS, Key};
 const FRAME: f32 = 1.0 / 60.0;
 
 struct Dice(u64);
-
-/// Keys of the map view.
-const MAP_KEYS: [KeyCode; 12] = [
-    KeyCode::Digit0,
-    KeyCode::Digit3,
-    KeyCode::Space,
-    KeyCode::Backspace,
-    KeyCode::Home,
-    KeyCode::KeyG,
-    KeyCode::F7,
-    KeyCode::KeyQ,
-    KeyCode::KeyT,
-    KeyCode::KeyS,
-    KeyCode::KeyC,
-    KeyCode::PageUp,
-];
 
 fn mods(dice: &mut Dice) -> Mods {
     Mods::new(dice.of(3) == 0, dice.of(3) == 0, dice.of(4) == 0)
@@ -249,13 +233,21 @@ fn run(t: &mut dyn Toy, size: (u32, u32), seed: u64, steps: usize, file: &str) -
     Ok(())
 }
 
+/// How large the first view is for the game, which can be drawn larger on the screen.
+pub fn view_of(s: &Screen, size: (u32, u32)) -> (u32, u32) {
+    let [_, _, w, h] = split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
+    upscale::game_size((w, h), upscale::factor(h))
+}
+
 /// The first view of Settlers IV, and what is beside it.
 pub fn scene(s: &mut Screen, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), seed: u64, steps: usize, file: &str) -> Result<()> {
     let mut dice = Dice(seed);
-    let [_, _, w, h] = split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
-    let (w, h) = upscale::game_size((w, h), upscale::factor(h));
+    let (w, h) = view_of(s, size);
     let whole = (w as f32, h as f32);
     let mut at = (whole.0 / 2.0, whole.1 / 2.0);
+    // (whatever can have a key)
+    let keys = Keys::new(Rules::now(true), &Default::default());
+    let all = keys.all();
     let pictures = 4;
     for step in 1..=steps {
         let to = dice.place(at, whole);
@@ -288,7 +280,7 @@ pub fn scene(s: &mut Screen, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32,
             }
             _ => {
                 sc.ui.type_text(["a", "ß", "7", "Ж"][dice.of(4)]);
-                sc.key(MAP_KEYS[dice.of(MAP_KEYS.len())], mods(&mut dice), false);
+                sc.act(&keys, all[dice.of(all.len())]);
             }
         }
         for _ in 0..1 + dice.of(4) {

@@ -66,7 +66,8 @@ impl NetUi {
         false
     }
 
-    /// Keyboard in game; returns true if the key was used here.
+    /// Keyboard in game: the viewer of a replay, and a line that is typed. Returns true if
+    /// the key was used here.
     pub fn key(&mut self, session: &mut Session, key: PhysicalKey, text: Option<&str>) -> bool {
         if let Session::Replay(v) = session {
             let PhysicalKey::Code(key) = key else { return false };
@@ -97,20 +98,23 @@ impl NetUi {
             }
             return true;
         }
-        match key {
-            PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) if session.chat_allowed() => {
-                self.input = Some(String::new());
-                true
-            }
-            PhysicalKey::Code(KeyCode::KeyP | KeyCode::Pause) => {
-                if session.is_multiplayer() {
-                    session.toggle_pause();
-                } else {
-                    self.local_paused = !self.local_paused;
-                }
-                true
-            }
-            _ => false,
+        false
+    }
+
+    /// The next keys are a line for the others, if one may talk here.
+    pub fn open_chat(&mut self, session: &Session) {
+        if session.chat_allowed() && !matches!(session, Session::Replay(_)) {
+            self.input = Some(String::new());
+        }
+    }
+
+    /// (The viewer of a replay has keys of its own.)
+    pub fn toggle_pause(&mut self, session: &mut Session) {
+        if matches!(session, Session::Replay(_)) {
+        } else if session.is_multiplayer() {
+            session.toggle_pause();
+        } else {
+            self.local_paused = !self.local_paused;
         }
     }
 
