@@ -49,7 +49,7 @@ const BORED: u32 = 24_000;
 pub struct Tables {
     houses: Vec<Option<House>>,
     /// For the goods before a stand-in.
-    heaps: Vec<Option<WareId>>,
+    heaps: Vec<[Option<WareId>; 3]>,
     workers: Vec<Who>,
     goods: Vec<Option<Good>>,
     stones: Vec<bool>,
@@ -74,9 +74,10 @@ impl Tables {
             equals::building(tribe, name).thing()
         }).collect();
         let ware = |name: &str| data.wares.iter().position(|w| w.object.name == name).map(|n| WareId(n as u16));
-        let heaps = houses.iter().map(|h| match h.as_ref()?.heap {
-            Heap::Ware(name) => ware(name),
-            _ => None,
+        let heaps = houses.iter().map(|h| match h.as_ref().map(|h| h.heap) {
+            Some(Heap::Ware(name)) => [ware(name); 3],
+            Some(Heap::Dug(name)) => [ware(name), ware(name), ware("pick")],
+            _ => [None; 3],
         });
         let first_time = |program: &[ImmovableAction]| program.iter().find_map(|a| match a {
             ImmovableAction::Animate { duration, .. } => Some(*duration),
@@ -437,10 +438,11 @@ impl Stage {
         }
         let mut goods = Vec::new();
         if let Heap::Good(good) = house.heap {
-            info.heap = Some(good);
+            info.heap = [Some(good); 3];
         }
-        if let Some(ware) = self.tables.heaps[kind.index()] {
-            info.heap = self.tables.goods[ware.index()];
+        for (n, ware) in self.tables.heaps[kind.index()].into_iter().enumerate() {
+            let Some(ware) = ware else { continue };
+            info.heap[n] = self.tables.goods[ware.index()];
             let idle = wusel_wl::immovable::animation(&state.data.wares[ware.index()].object, "idle");
             goods.extend(self.own.part(&still(self.own.index().ware(ware, idle), 0, Pt::default()), self.zoom));
         }

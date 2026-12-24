@@ -19,7 +19,7 @@ fn main() -> Result<()> {
     let mut counts = [[0; 3]; 3];
     let mut count = |of: usize, how: usize| counts[of][how] += 1;
 
-    println!("### Buildings\n\n| Tribe | Building | Size | Looks like | With | Why |\n|---|---|---|---|---|---|");
+    println!("### Buildings\n\n| Tribe | Building | Size | Looks like | With | Our drawing | Why |\n|---|---|---|---|---|---|---|");
     for t in &data.tribes {
         for b in &data.buildings {
             let Some((tribe, name)) = split(&b.object.name).filter(|s| s.0 == t.name) else { continue };
@@ -27,7 +27,7 @@ fn main() -> Result<()> {
             let equal = equals::building(&tribe, &name);
             let Some(house) = equal.thing() else {
                 count(0, 2);
-                println!("| {tribe} | {name} | {size:?} | Widelands' own picture | | {} |", equal.why());
+                println!("| {tribe} | {name} | {size:?} | Widelands' own picture | | | {} |", equal.why());
                 continue;
             };
             if matches!(equal, Equal::Same(_)) {
@@ -38,9 +38,12 @@ fn main() -> Result<()> {
             let heap = match house.heap {
                 Heap::Nothing => String::new(),
                 Heap::Ware(name) => name.replace('_', " "),
+                Heap::Dug(name) => format!("{}, pick", name.replace('_', " ")),
                 Heap::Good(good) => format!("{good:?}"),
             };
-            println!("| {tribe} | {name} | {size:?} | {:?} | {heap} | {} |", house.like, equal.why());
+            // (taken as soon as there is one in the manner of the people)
+            let own = house.own.map(|own| format!("{own:?}")).unwrap_or_default();
+            println!("| {tribe} | {name} | {size:?} | {:?} | {heap} | {own} | {} |", house.like, equal.why());
         }
     }
 

@@ -467,6 +467,10 @@ fn our_own_buildings_are_drawn() {
                 assert_eq!(house.len(), 2, "a shadow and a house: {own:?}");
                 assert_ne!(house, shown(&plain), "{own:?}");
                 assert_eq!(shown(&BuildingInfo { door_open: true, ..info }).len(), 3, "{own:?}");
+                // Each soldier has his flag on the mast, see `mast` in `s2look/buildings.rs`.
+                let military = matches!(own, Own::Outpost | Own::Barrier | Own::Citadel);
+                let flags = if military { 3 } else { 0 };
+                assert_eq!(shown(&BuildingInfo { soldiers: 3, ..info }).len(), 2 + flags, "{own:?}");
                 let site = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 50 };
                 // the stone of the site with its shadow, two boards and a stone; frame and walls
                 assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 5 + 4, "{own:?}");
@@ -474,6 +478,7 @@ fn our_own_buildings_are_drawn() {
                 assert!((10.0..20.0).contains(&y), "{own:?}");
                 let others = BuildingInfo { nation: Nation::Japanese, ..info };
                 assert_eq!(shown(&others), shown(&BuildingInfo { own: None, ..others }));
+                assert_eq!([&info, &others, &plain].map(|i| look.has_own(i)), [true, false, false]);
             }
             // Nobody has drawn it for this game.
             let plain = BuildingInfo::new(Building::Woodcutter, Nation::Romans);

@@ -52,7 +52,7 @@ fn every_house_has_one_that_fits_its_ground() {
         if !fits {
             wrong.push(format!("{} is {size:?}, {:?} is {:?}", b.object.name, house.like, house.like.size()));
         }
-        if let Heap::Ware(ware) = house.heap
+        if let Heap::Ware(ware) | Heap::Dug(ware) = house.heap
             && !wares.contains(&ware)
         {
             wrong.push(format!("{}: there is no ware {ware}", b.object.name));
@@ -69,7 +69,8 @@ fn every_house_has_one_that_fits_its_ground() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Houses of a tribe that look alike are told apart by what lies before them.
+/// Houses of a tribe that look alike are told apart by what lies before them, also where our own
+/// drawings stand.
 #[test]
 fn no_two_houses_of_a_tribe_look_alike() {
     let Some(data) = data() else { return };
@@ -90,11 +91,17 @@ fn no_two_houses_of_a_tribe_look_alike() {
         for b in &data.buildings {
             let Some((tribe, name)) = split(data, &b.object.name).filter(|(tribe, _)| *tribe == t.name) else { continue };
             let Some(house) = equals::building(tribe, name).thing() else { continue };
-            let looks = format!("{:?} {:?} {} {}", house.like, house.heap, house.tent, house.own.is_some());
-            if let Some(other) = seen.insert(looks.clone(), &b.object.name)
-                && !known(other, &b.object.name)
-            {
-                wrong.push(format!("{other} and {}: {looks}", b.object.name));
+            let stands_in = format!("{:?} {:?} {}", house.like, house.heap, house.tent);
+            let drawn = house.own.map(|own| match own.is_of_many() {
+                true => format!("{own:?} {:?}", house.heap),
+                false => format!("{own:?}"),
+            });
+            for looks in [Some(stands_in), drawn].into_iter().flatten() {
+                if let Some(other) = seen.insert(looks.clone(), &b.object.name)
+                    && !known(other, &b.object.name)
+                {
+                    wrong.push(format!("{other} and {}: {looks}", b.object.name));
+                }
             }
         }
     }

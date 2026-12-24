@@ -313,8 +313,8 @@ pub struct BuildingInfo {
     /// Who built it.
     pub folk: Folk,
     /// Lies before the door: it tells a house that stands in for another one from what it is
-    /// itself.
-    pub heap: Option<Good>,
+    /// itself. Not before a drawing of ours that is only for this building.
+    pub heap: [Option<Good>; 3],
     pub stage: Stage,
     /// Somebody goes in or out.
     pub door_open: bool,
@@ -346,7 +346,7 @@ impl BuildingInfo {
             own: None,
             nation,
             folk: nation.into(),
-            heap: None,
+            heap: [None; 3],
             stage: Stage::Finished,
             door_open: false,
             stopped: false,
@@ -783,6 +783,11 @@ pub trait Look: Send + Sync {
     /// The same with more knowledge. Asked first.
     fn door_of(&self, what: &BuildingInfo) -> Door {
         self.door(what.kind, what.nation)
+    }
+
+    /// Whether [`Self::building`] shows [`BuildingInfo::own`], not the building that stands in.
+    fn has_own(&self, _what: &BuildingInfo) -> bool {
+        false
     }
 
     fn fire(&self, _what: &FireInfo, _at: Moment, _out: &mut Parts) -> bool {

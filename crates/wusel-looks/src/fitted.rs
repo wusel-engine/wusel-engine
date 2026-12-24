@@ -166,6 +166,10 @@ impl Look for Fitted {
         self.door_at(kind, self.look.door(kind, self.who(nation)))
     }
 
+    fn has_own(&self, what: &BuildingInfo) -> bool {
+        self.look.has_own(&self.building_info(what))
+    }
+
     fn door_of(&self, what: &BuildingInfo) -> Door {
         self.door_at(what.kind, self.look.door_of(&self.building_info(what)))
     }
@@ -262,6 +266,10 @@ mod tests {
         fn door(&self, _: Building, _: Nation) -> Door {
             Door::At([10.0, 20.0])
         }
+
+        fn has_own(&self, what: &BuildingInfo) -> bool {
+            what.nation == Nation::Romans
+        }
     }
 
     #[test]
@@ -276,6 +284,7 @@ mod tests {
         };
         let romans = Fitted::new(Arc::new(Plain), Some(Nation::Romans), None);
         assert_eq!((draw(&Plain).picture.0, draw(&romans).picture.0), (1, 0));
+        assert_eq!((Plain.has_own(&what), romans.has_own(&what)), (false, true));
         assert_eq!(draw(&romans).scale, 0.5);
         let small = Fitted::new(Arc::new(Plain), None, Some(sizes));
         let part = draw(&small);

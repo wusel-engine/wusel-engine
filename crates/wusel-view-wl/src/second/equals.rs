@@ -58,19 +58,58 @@ pub enum Heap {
     Nothing,
     /// By its name in Widelands' data.
     Ware(&'static str),
+    /// The same with a pick: from a mine that was dug deeper once more.
+    Dug(&'static str),
     Good(Good),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct House {
     pub like: Building,
-    /// A drawing of ours to be taken if there is one in the manner of the people.
+    /// A drawing of ours to be taken if there is one in the manner of the people; then nothing has
+    /// to lie before the door, see [`Self::heap`].
     pub own: Option<Own>,
     pub heap: Heap,
     /// What people and animals do at the house that is shown fits this one.
     pub busy: bool,
     /// Only a tent.
     pub tent: bool,
+}
+
+/// Which drawing of ours shows the building: for what Settlers II has not, or has only from an
+/// add-on that not all of its peoples have pictures of.
+fn drawing(tribe: &str, name: &str) -> Option<Own> {
+    Some(match name {
+        "charcoal_kiln" => Own::Charburner,
+        "reed_yard" | "reed_farm" => Own::ReedYard,
+        "lime_kiln" | "brick_kiln" => Own::LimeKiln,
+        "tavern" => Own::Tavern,
+        "inn" => Own::Inn,
+        "big_inn" | "drinking_hall" => Own::BigInn,
+        "barracks" | "initiation_site" => Own::Barracks,
+        "scouts_hut" | "scouts_house" => Own::ScoutHouse,
+        "battlearena" | "arena" | "training_camp" => Own::Arena,
+        "trainingcamp" | "training_arena" | "labyrinth" => Own::TrainingCamp,
+        "colosseum" => Own::Colosseum,
+        "helmsmithy" | "armorsmithy" | "armor_smithy_large" => Own::ArmorSmithy,
+        "warmill" => Own::WarMill,
+        "brewery" if tribe == "barbarians" => Own::SecondBrewery,
+        "mead_brewery" => Own::SecondBrewery,
+        "weaving_mill" => Own::WeavingMill,
+        "gamekeepers_hut" => Own::Gamekeeper,
+        "ferry_yard" => Own::FerryYard,
+        "market" => Own::Market,
+        "citadel" | "fortification" => Own::Citadel,
+        "castle" if tribe == "empire" => Own::Citadel,
+        "vineyard" => Own::Vineyard,
+        "winery" => Own::Winery,
+        "sheepfarm" => Own::SheepFarm,
+        "stonemasons_house" => Own::Stonemason,
+        "outpost" => Own::Outpost,
+        "barrier" if tribe == "empire" => Own::Barrier,
+        _ if name.contains("mine_deep") => Own::DeepMine,
+        _ => return None,
+    })
 }
 
 const fn house(like: Building) -> House {
@@ -111,6 +150,15 @@ const FERRY: &str = "a small shipyard";
 
 /// `name`: without the tribe before it.
 pub fn building(tribe: &str, name: &str) -> Equal<House> {
+    let own = drawing(tribe, name);
+    match without_drawings(tribe, name) {
+        Same(house) => Same(House { own, ..house }),
+        Near(house, why) => Near(House { own, ..house }, why),
+        none => none,
+    }
+}
+
+fn without_drawings(tribe: &str, name: &str) -> Equal<House> {
     use Building as B;
     let weapon = match tribe {
         "barbarians" => "ax",
@@ -131,7 +179,7 @@ pub fn building(tribe: &str, name: &str) -> Equal<House> {
         "shipyard" => same(B::Shipyard),
         "ferry_yard" => Near(House { heap: Heap::Good(Good::Boat), ..house(B::Shipyard) }, FERRY),
         "barracks" | "initiation_site" => near(B::Storehouse, weapon, BARRACKS),
-        "charcoal_kiln" => Same(House { own: Some(Own::Charburner), ..house(B::Charburner) }),
+        "charcoal_kiln" => same(B::Charburner),
         "scouts_hut" | "scouts_house" => near(B::LookoutTower, "", SCOUT),
 
         // --- soldiers, from small to large
@@ -180,11 +228,11 @@ pub fn building(tribe: &str, name: &str) -> Equal<House> {
         "goldmine" | "gold_digger_dwelling" => same(B::GoldMine),
         "granitemine" | "marblemine" | "crystalmine" | "rockmine" | "stonemine" => same(B::GraniteMine),
         "coalmine_deep" => near(B::CoalMine, "coal", DEEP),
-        "coalmine_deeper" => near(B::CoalMine, "pick", DEEP),
+        "coalmine_deeper" => Near(House { heap: Heap::Dug("coal"), ..house(B::CoalMine) }, DEEP),
         "ironmine_deep" => near(B::IronMine, "iron_ore", DEEP),
-        "ironmine_deeper" => near(B::IronMine, "pick", DEEP),
+        "ironmine_deeper" => Near(House { heap: Heap::Dug("iron_ore"), ..house(B::IronMine) }, DEEP),
         "goldmine_deep" => near(B::GoldMine, "gold_ore", DEEP),
-        "goldmine_deeper" => near(B::GoldMine, "pick", DEEP),
+        "goldmine_deeper" => Near(House { heap: Heap::Dug("gold_ore"), ..house(B::GoldMine) }, DEEP),
         "marblemine_deep" => near(B::GraniteMine, "marble", DEEP),
         "rockmine_deep" => near(B::GraniteMine, "granite", DEEP),
 

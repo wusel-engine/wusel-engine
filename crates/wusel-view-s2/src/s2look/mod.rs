@@ -283,6 +283,10 @@ impl Look for S2Look {
         }
     }
 
+    fn has_own(&self, what: &BuildingInfo) -> bool {
+        buildings::own(what).is_some()
+    }
+
     fn fire(&self, what: &FireInfo, _: Moment, out: &mut Parts) -> bool {
         // Burns for two thirds of the time, one frame per game step.
         if what.progress.fraction() < 2.0 / 3.0 {

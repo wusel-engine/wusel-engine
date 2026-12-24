@@ -46,6 +46,16 @@ const SOLDIERS: Points<5> = [
     [[-9, -49], [14, -59], [16, -63], [0, -44], [-19, -94]],
     [[24, -41], [19, -41], [31, -88], [35, -67], [-12, -102]],
 ];
+/// The same of our own drawings: at the top of the mast.
+fn mast(art: &Art) -> Option<(f32, f32)> {
+    Some(match (art.manner, art.kind) {
+        (Manner::S2Romans, Own::Outpost) => (5.0, -57.0),
+        (Manner::S2Romans, Own::Barrier) => (26.0, -57.0),
+        (Manner::S2Romans, Own::Citadel) => (-36.0, -70.0),
+        (Manner::S2Vikings, Own::Citadel) => (-17.0, -68.0),
+        _ => return None,
+    })
+}
 /// Sign of the distance to the border, without headquarters.
 const BORDER: Points<4> = [
     [[28, -19], [29, -18], [-27, -12], [-49, -62]],
@@ -119,6 +129,9 @@ fn drawn(look: &S2Look, art: &Art, what: &BuildingInfo, at: Moment, out: &mut Pa
     }
     if let Some((kind, [x, y])) = art.smoke.filter(|_| what.work.is_some()) {
         smoke(kind as usize, (x, y), at, out);
+    }
+    if let Some(mast) = mast(art) {
+        soldiers(what, mast, at, out);
     }
     if what.stopped {
         // On the wall to the right of the door.
@@ -333,6 +346,14 @@ fn expedition(nation: Nation, what: Expedition, at: Moment, out: &mut Parts) {
     }
 }
 
+/// A flag for each soldier, one below the other.
+fn soldiers(what: &BuildingInfo, (x, y): (f32, f32), at: Moment, out: &mut Parts) {
+    for i in 0..what.soldiers.min(4) as u32 {
+        let step = at.frame(8, 2 * LOOP, at.x as u32 * at.y as u32 * i);
+        out.push(map(3162 + step as usize)).at(x, y + 3.0 * i as f32);
+    }
+}
+
 /// Flags for soldiers and border.
 fn military(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
     let size = match what.kind {
@@ -354,10 +375,7 @@ fn military(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
         }
         return;
     }
-    for i in 0..soldiers {
-        let step = at.frame(8, 2 * LOOP, place * i);
-        out.push(map(3162 + step as usize)).at(x, y + 3.0 * i as f32);
-    }
+    self::soldiers(what, (x, y), at, out);
     if let Some(border) = what.border {
         let kind = match border {
             BorderDistance::Far => 0,

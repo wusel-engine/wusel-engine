@@ -863,7 +863,7 @@ impl View {
                 brush.folk = Some(info.folk);
                 let answer = self.ask(canvas, Group::Buildings, brush, own, |l, o| l.building(&info, at, o));
                 if let (Stage::Finished, Some(Answer { who, itself: false })) = (info.stage, answer) {
-                    self.heap(canvas, brush, &info, other.goods.get(..1).unwrap_or_default(), who);
+                    self.heap(canvas, brush, &info, &other.goods, who);
                 }
                 answer
             }
@@ -948,17 +948,22 @@ impl View {
         Some((brush, answer))
     }
 
-    /// See [`BuildingInfo::heap`].
+    /// See [`BuildingInfo::heap`]; `own`: the pictures of these goods in the game that is played.
     fn heap(&mut self, canvas: &Canvas, brush: Brush, info: &BuildingInfo, own: &[Part], who: usize) {
-        if info.heap.is_none() && own.is_empty() {
+        if info.heap == [None; 3] && own.is_empty() {
             return;
         }
-        let door = self.looks.get(who).door_of(info).place(info.flag);
+        let look = self.looks.get(who);
+        if look.has_own(info) && !info.own.is_some_and(Own::is_of_many) {
+            return;
+        }
+        let door = look.door_of(info).place(info.flag);
         let closer = canvas.scene.land.grid.width as f32 / Grid::SECOND.width as f32;
-        for place in HEAP {
+        for (n, place) in HEAP.into_iter().enumerate() {
+            let (good, own) = (info.heap[n], own.get(n..=n).unwrap_or_default());
             let brush = Brush { at: add(brush.at, add(door, place.map(|v| v * closer))), ..brush };
             self.ask(canvas, Group::Goods, brush, own, |l, o| {
-                info.heap.is_some_and(|good| l.good(good, GoodPlace::Ground, o))
+                good.is_some_and(|good| l.good(good, GoodPlace::Ground, o))
             });
         }
     }
