@@ -203,7 +203,7 @@ impl Game {
                     if self.rng.percent(self.numbers().fisher_miss as u32) {
                         return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
                     }
-                    if let Some(c) = self.fish_cell(t) {
+                    if let Some(c) = self.fish_cell(t).filter(|_| !self.tweaks.agreed.endless_fish) {
                         let i = self.world.idx(c);
                         self.world.resource[i] -= 1;
                     }
@@ -279,7 +279,16 @@ impl Game {
                 }
                 credits -= 1;
                 let mut ok = false;
-                for _ in 0..lvl.max(1) {
+                let (surely, endless) = (self.tweaks.agreed.mines & 1 != 0, self.tweaks.agreed.mines & 2 != 0);
+                if surely {
+                    if let Some(i) = self.ore_left(at, kind) {
+                        if !endless && (lvl == 0 || self.world.resource[i] & 15 > 1) {
+                            self.world.resource[i] -= 1;
+                        }
+                        ok = true;
+                    }
+                }
+                for _ in 0..if surely { 0 } else { lvl.max(1) } {
                     let e = Spiral::get().entries[self.rng.modulo(64) as usize];
                     let cell = at.offset(e.dx as i32, e.dy as i32);
                     if !self.world.inside(cell) {
@@ -296,7 +305,7 @@ impl Game {
                     }
                     if draw < (r & 15) {
                         // AI deposits never drop below 1
-                        if lvl == 0 || r & 15 > 1 {
+                        if !endless && (lvl == 0 || r & 15 > 1) {
                             self.world.resource[i] = r - 1;
                         }
                         ok = true;
@@ -316,6 +325,18 @@ impl Game {
             house::WORKSHOP => self.workshop_next(id, b, info), // workshop.rs
             _ => Next::Wait(31),
         }
+    }
+
+    /// A cell of the mine at `at` that still has some of its ore, from a random one on.
+    fn ore_left(&mut self, at: Pos, kind: u8) -> Option<usize> {
+        let from = self.rng.modulo(64) as usize;
+        let entries = &Spiral::get().entries[..64];
+        entries.iter().cycle().skip(from).take(64).find_map(|e| {
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            let i = self.world.inside(c).then(|| self.world.idx(c))?;
+            let r = self.world.resource[i];
+            (r >> 4 == kind && r & 15 > 0).then_some(i)
+        })
     }
 
     /// Weaponsmith product: explicit orders first, else automatic shares.

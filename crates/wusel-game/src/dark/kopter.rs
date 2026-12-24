@@ -65,7 +65,7 @@ impl Game {
             .iter()
             .filter_map(|(&id, k)| {
                 let e = self.entities.get(id)?;
-                (e.alive && e.uid == k.uid && self.enemies(owner, e.owner))
+                (e.alive && e.uid == k.uid && self.at_war(owner, e.owner))
                     .then(|| (e.pos.dist(pos), id))
             })
             .filter(|&(d, _)| d <= max)

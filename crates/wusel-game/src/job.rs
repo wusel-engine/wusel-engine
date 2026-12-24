@@ -182,7 +182,7 @@ impl Game {
                     .entities
                     .settler(id)
                     .is_some_and(|s| s.carrying != 0 || !s.is_idle());
-                if carrier && loaded {
+                if carrier && loaded && self.tweaks.agreed.ground < 2 {
                     self.world.increase_walk_count(to);
                 }
                 let tick = self.tick;

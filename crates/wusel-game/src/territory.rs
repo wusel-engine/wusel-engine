@@ -95,7 +95,10 @@ impl Game {
             }
             self.world.flags[i] |= flag::MILITARY;
             let old = self.world.owner[i];
-            if old != b && (old == 0 || inf[a * n + (old as usize).min(n - 1)] == 0) {
+            if old != b
+                && (old == 0 || inf[a * n + (old as usize).min(n - 1)] == 0)
+                && !(self.peace() && (self.enemies(old, b) || self.beyond_axis(b, c)))
+            {
                 if self.world.flags[i] & flag::BUILDING != 0 && old != 0 {
                     burn.push(c);
                 }

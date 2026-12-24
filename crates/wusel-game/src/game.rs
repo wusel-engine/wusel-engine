@@ -147,6 +147,8 @@ pub enum Command {
     /// It attacks at once with up to `squads` squads, whatever it thinks of
     /// it (`target` 0: any enemy); 0 squads: it breaks off (host only).
     AiAttack { player: u8, target: u8, squads: u8 },
+    /// A player has had enough (`agreed.rs`).
+    GiveUp { player: u8 },
 }
 
 /// Transport priority edits.
@@ -209,7 +211,8 @@ impl Command {
             | Command::BoardFerry { player, .. }
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
-            | Command::DarkBoard { player, .. } => Some(player),
+            | Command::DarkBoard { player, .. }
+            | Command::GiveUp { player } => Some(player),
             Command::WorkshopOrder { id, .. }
             | Command::SetVehicleAutoAmmo { id, .. }
             | Command::RequestAmmo { id }
@@ -384,6 +387,8 @@ pub struct Tweaks {
     /// Archers and other shooters run away from an enemy who came too close. (The original's
     /// always run to the left, wherever he stands.)
     pub archers_retreat: bool,
+    /// What the players have agreed on (`agreed.rs`).
+    pub agreed: crate::agreed::Agreed,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -844,7 +849,11 @@ impl Game {
         if cmd.place().is_some_and(|p| !self.world.inside(p) || !sane.contains(&p.x) || !sane.contains(&p.y)) {
             return;
         }
+        if issuer != 0 && (self.gave_up(issuer) || cmd.place().is_some_and(|p| self.beyond_axis(issuer, p))) {
+            return;
+        }
         match *cmd {
+            Command::GiveUp { player } => self.give_up(player),
             Command::Wander { player, on } => {
                 for id in self.entities.ids() {
                     let Some(e) = self.entities.get_mut(id) else {
@@ -1092,6 +1101,7 @@ impl Game {
         }
         mark(self, 0);
         self.military_tick();
+        self.peace_tick();
         mark(self, 1);
         self.squads_tick();
         self.spells_tick();
