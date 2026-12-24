@@ -112,7 +112,7 @@ action-match-stop-work-of-kind = Alle dieser Art an/aus
 action-match-demolish = Abreißen
 action-match-work-area = Arbeitsbereich setzen
 action-match-all-work-areas = Alle Arbeitsbereiche zeigen
-action-match-all-signs = Alle Schilder und Reichweiten zeigen
+action-match-all-signs = Schilder und Reichweiten
 action-match-building-sites = Bauplätze zeigen
 action-match-repeat-building = Dasselbe nochmal bauen
 
