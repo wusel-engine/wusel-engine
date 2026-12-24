@@ -329,11 +329,11 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::grid::DIRS;
 
-    fn world(w: i32, h: i32, edge: Edge) -> World {
+    pub(crate) fn world(w: i32, h: i32, edge: Edge) -> World {
         let n = (w * h) as usize;
         World {
             w,
