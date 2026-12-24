@@ -7,9 +7,9 @@ use wusel_input::TEXTS;
 use wusel_input::action::Actions;
 
 /// What only a match of The Settlers II can do: `wusel-play-s2` adds these.
-const S2: [&str; 11] =
+const S2: [&str; 12] =
     ["last_place", "main_menu", "names", "productivity", "speed", "keyboard", "music", "quit", "bar", "settings",
-     "read_me"];
+     "read_me", "skip_minute"];
 
 /// The same of The Settlers III, from `wusel-play-s3`.
 const S3: [&str; 28] = [
@@ -26,9 +26,9 @@ const S4: [&str; 37] = [
     "build_basic", "build_metal", "build_food", "build_others", "build_military", "population", "professions",
     "specialists", "find", "stock", "shares", "transport",
 ];
-const WL: [&str; 13] = [
+const WL: [&str; 14] = [
     "last_place", "main_menu", "names", "status", "levels", "wares", "buildings", "soldiers", "objectives", "players",
-    "help", "news_place", "quit",
+    "help", "news_place", "quit", "skip_minute",
 ];
 
 /// What is called differently in other languages, by the names of keys in the player's file.

@@ -373,10 +373,12 @@ mod tests {
     }
 
     #[test]
-    fn nobody_skips_a_minute_who_wants_to_load() {
+    fn f9_skips_a_minute() {
         use wusel_input::{chord::Input, key::{Key, Mods}};
-        let f9 = |layout| Keys::new(layout, Controls::default()).bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]).len();
-        assert_eq!([Layout::default(), Layout { same: true, wasd: false }].map(f9), [1, 0]);
+        for keys in all() {
+            let f9 = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]);
+            assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{:?}", keys.layout);
+        }
     }
 
     #[test]

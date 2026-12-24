@@ -819,7 +819,7 @@ fn the_editor_screen_has_all_it_needs() {
     };
     assert_eq!(find(&b, &actions, None, "").len(), actions.list().len());
     assert_eq!(find(&b, &actions, None, "anhalt"), ["match.pause"]);
-    assert_eq!(find(&b, &actions, Some(C::Match), "f9"), ["match.quick_load"]);
+    assert_eq!(find(&b, &actions, Some(C::Match), "f5"), ["match.quick_save"]);
     assert!(find(&b, &actions, Some(C::Editor), "undo ctrl+z").contains(&"editor.undo".to_string()));
     // an action that a game adds is listed and can be bound
     let bakery = actions.add(C::Match, "build", "build:s2:bakery", "Build: bakery", Use::Press);

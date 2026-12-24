@@ -28,9 +28,10 @@ pub enum Own {
     Quit,
     Bar,
     Settings,
+    SkipMinute,
 }
 
-const OWN: [(Own, &str, &str); 11] = [
+const OWN: [(Own, &str, &str); 12] = [
     (Own::LastPlace, "s2_last_place", "Back to the last place"),
     (Own::MainMenu, "s2_main_menu", "Main selection"),
     (Own::Names, "s2_names", "Names of buildings"),
@@ -42,6 +43,7 @@ const OWN: [(Own, &str, &str); 11] = [
     (Own::Quit, "s2_quit", "End the game"),
     (Own::Bar, "s2_bar", "To the buttons below"),
     (Own::Settings, "s2_settings", "Settings"),
+    (Own::SkipMinute, "s2_skip_minute", "One minute ahead"),
 ];
 
 /// What an entry of the table stands for.
@@ -112,6 +114,8 @@ const TABLE: &[Line] = {
         (O(Own::Quit), "Alt+'q'", "", None, "", ""),
         (O(Own::Bar), "", "", None, "PadMenu", ""),
         (O(Own::Settings), "", "Shift+F12", None, "", ""),
+        // (in the original its key opens a file)
+        (O(Own::SkipMinute), "", "", None, "", ""),
     ]
 };
 
@@ -222,7 +226,7 @@ impl Keys {
                 Own::Music => Key::Music,
                 Own::Quit => Key::Quit,
                 Own::Bar => Key::Bar,
-                Own::Settings => return None,
+                Own::Settings | Own::SkipMinute => return None,
             },
         })
     }
@@ -278,6 +282,18 @@ mod tests {
                         assert!(has(&now) || !has(&before), "{} {slot:?} {:?} {pad:?} {alone}", i.id, keys.layout);
                     }
                 }
+            }
+        }
+    }
+
+    /// With the keys that every game has F9 is a minute ahead, or nothing; never the file.
+    #[test]
+    fn f9_skips_a_minute() {
+        use wusel_input::chord::Input;
+        for keys in all().filter(|k| k.layout.same) {
+            for (extras, does) in [(true, vec![keys.action(Own::SkipMinute)]), (false, vec![])] {
+                let f9 = keys.bindings(PadStyle::Strategy, extras, false).find(Context::Match, &[Input::Key(key::Key::F9)], key::Mods::NONE, &[]);
+                assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), does, "{:?} {extras}", keys.layout);
             }
         }
     }

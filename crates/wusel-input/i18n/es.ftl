@@ -137,6 +137,7 @@ action-match-s2-productivity = Ver la productividad
 action-match-s2-speed = Velocidad rápida o normal
 action-match-s2-keyboard = Ayuda del teclado
 action-match-s2-read-me = Archivo «Léeme» del juego
+action-match-s2-skip-minute = Avanzar un minuto
 action-match-s2-music = Música
 action-match-s2-quit = Terminar la partida
 action-match-s2-bar = Ir a los botones de abajo
@@ -299,6 +300,7 @@ action-match-wl-players = Jugadores
 action-match-wl-help = Enciclopedia
 action-match-wl-news-place = Al lugar de un mensaje
 action-match-wl-quit = Terminar la partida
+action-match-wl-skip-minute = Avanzar un minuto
 
 # What keys and buttons are called.
 key-shift = Mayús

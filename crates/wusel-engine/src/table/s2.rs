@@ -207,6 +207,7 @@ impl Screen {
             }
             s2::Out::Pause(on) => Out::Pause(on),
             s2::Out::Speed(speed) => Out::Speed(speed),
+            s2::Out::SkipMinute => Out::Skip(60_000.0),
             s2::Out::Save(name) => Out::Save(name),
             s2::Out::Load(name) => {
                 let list = &self.table.client().saves;

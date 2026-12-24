@@ -115,6 +115,7 @@ impl Screen {
             }
             wl::Out::Pause(on) => Out::Pause(on),
             wl::Out::Speed(speed) => Out::Speed(speed),
+            wl::Out::SkipMinute => Out::Skip(60_000.0),
             wl::Out::Save => Out::Save(String::new()),
             wl::Out::Load => {
                 let newest = savegame::list_matches().into_iter().find(|(_, head, _)| head.has(GameId::Wl));

@@ -30,9 +30,10 @@ pub enum Own {
     Help,
     NewsPlace,
     Quit,
+    SkipMinute,
 }
 
-const OWN: [(Own, &str, &str); 13] = [
+const OWN: [(Own, &str, &str); 14] = [
     (Own::LastPlace, "wl_last_place", "Back to the last place"),
     (Own::MainMenu, "wl_main_menu", "Main menu"),
     (Own::Names, "wl_names", "Names of buildings"),
@@ -46,6 +47,7 @@ const OWN: [(Own, &str, &str); 13] = [
     (Own::Help, "wl_help", "Encyclopedia"),
     (Own::NewsPlace, "wl_news_place", "To the place of a message"),
     (Own::Quit, "wl_quit", "End the game"),
+    (Own::SkipMinute, "wl_skip_minute", "One minute ahead"),
 ];
 
 #[derive(Clone, Copy)]
@@ -116,6 +118,7 @@ const TABLE: &[Line] = {
         (O(Own::Help), "F1", "", None, "", ""),
         (O(Own::NewsPlace), "'g'", "", None, "", ""),
         (O(Own::Quit), "Ctrl+'q'", "", None, "", ""),
+        (O(Own::SkipMinute), "", "F9", None, "", ""),
     ]
 };
 

@@ -137,6 +137,7 @@ action-match-s2-productivity = Показать производительнос
 action-match-s2-speed = Быстро или обычно
 action-match-s2-keyboard = Справка по клавиатуре
 action-match-s2-read-me = Файл ReadMe игры
+action-match-s2-skip-minute = На минуту вперёд
 action-match-s2-music = Музыка
 action-match-s2-quit = Закончить игру
 action-match-s2-bar = К кнопкам внизу
@@ -299,6 +300,7 @@ action-match-wl-players = Игроки
 action-match-wl-help = Энциклопедия
 action-match-wl-news-place = К месту сообщения
 action-match-wl-quit = Закончить игру
+action-match-wl-skip-minute = На минуту вперёд
 
 # What keys and buttons are called.
 key-shift = Shift

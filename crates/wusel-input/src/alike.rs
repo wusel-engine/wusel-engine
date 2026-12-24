@@ -107,12 +107,14 @@ pub const TABLE: &[Function] = &[
     f("match.settings", "Shift+F12", "", "").named(&["match.s2_settings", "match.s3_settings", "match.s4_settings"]),
     f("match.help", "F1", "", "").named(&["match.s2_keyboard", "match.s4_manual", "match.wl_help"]),
     f("match.quick_save", "F5, Ctrl+'s'", "", ""),
-    f("match.quick_load", "F9, Ctrl+'l'", "", ""),
+    f("match.quick_load", "Ctrl+'l'", "", ""),
     f("match.quit", "Ctrl+'q'", "", "").named(&["match.s2_quit", "match.wl_quit"]),
     f("match.pause", "'p', Pause", "PadLeftTrigger+PadMenu", "PadNorth+PadMenu"),
     f("match.faster", "NumpadAdd, '+'", "PadLeftTrigger+PadUp", "PadNorth+PadRightBumper"),
     f("match.slower", "NumpadSubtract, '-'", "PadLeftTrigger+PadDown", "PadNorth+PadLeftBumper"),
     f("match.normal_speed", "NumpadMultiply", "", ""),
+    f("match.skip_minute", "F9", "PadRightTrigger+PadMenu", "PadNorth+PadRightTrigger")
+        .named(&["match.s2_skip_minute", "match.s3_skip_minute", "match.s4_skip_minute", "match.wl_skip_minute"]),
     f("global.fullscreen", "F11, Alt+Enter", "", "PadView"),
     f("global.screenshot", "PrintScreen, F12", "", ""),
     // together
@@ -148,10 +150,10 @@ pub const TABLE: &[Function] = &[
     f("match.build_food", "KeyE", "", "").alone("").named(&["match.s3_build_food", "match.s4_build_food"]),
     f("match.build_others", "KeyR", "", "").named(&["match.s3_build_others", "match.s4_build_others"]),
     f("match.build_military", "KeyT", "", "").named(&["match.s3_build_military", "match.s4_build_military"]),
-    f("match.population", "KeyA", "", "").alone("").named(&["match.s3_population", "match.s4_population"]),
-    f("match.professions", "KeyS", "", "").alone("").named(&["match.s3_professions", "match.s4_professions"]),
-    f("match.shares", "KeyX", "", "").named(&["match.s3_shares", "match.s4_shares"]),
-    f("match.transport", "KeyC", "", "").named(&["match.s3_transport", "match.s4_transport"]),
+    f("match.population", "KeyA", "", "").alone("KeyZ").named(&["match.s3_population", "match.s4_population"]),
+    f("match.professions", "KeyS", "", "").alone("KeyX").named(&["match.s3_professions", "match.s4_professions"]),
+    f("match.shares", "KeyX", "", "").alone("").named(&["match.s3_shares", "match.s4_shares"]),
+    f("match.transport", "KeyC", "", "").alone("").named(&["match.s3_transport", "match.s4_transport"]),
     // orders
     f("match.select", "MouseLeft", "PadSouth", "PadSouth, PadRightTrigger").alone("Space"),
     f("match.select_more", "Ctrl+MouseLeft", "PadLeftTrigger+PadSouth", "").alone("Ctrl+Space"),
@@ -200,9 +202,7 @@ pub const TABLE: &[Function] = &[
     f("match.s3_keep_group", "Ctrl+'g'", "PadRightTrigger+PadDown", ""),
     f("match.s3_louder", "Ctrl+NumpadAdd, Ctrl+'+'", "", ""),
     f("match.s3_quieter", "Ctrl+NumpadSubtract, Ctrl+'-'", "", ""),
-    // (nobody shall skip a minute who wants to load)
-    f("match.s3_skip_minute", "Ctrl+F9", "PadRightTrigger+PadMenu", ""),
-    f("match.s3_soldiers", "KeyD", "", "").alone(""),
+    f("match.s3_soldiers", "KeyD", "", "").alone("KeyC"),
     f("match.s3_tools", "KeyF", "", ""),
     f("match.s4_all_alike", "Alt+MouseLeft", "PadRightTrigger+PadNorth", ""),
     f("match.s4_healthy", "Shift+Backspace", "PadLeftTrigger+PadLeftBumper", ""),
@@ -275,7 +275,7 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
     let is_key = |c: &Chord| Slot::of(c) == Slot::KeysAndMouse;
     let here = || actions.list().iter().filter(|i| matches!(i.context, Context::Match | Context::Global));
     let keys_of = |i: (Context, Action)| original.chords(i.0, i.1).iter().copied().filter(is_key).collect::<Vec<_>>();
-    let (mut set, mut with_own) = (Vec::new(), Vec::new());
+    let mut set = Vec::new();
     for i in here() {
         let Some(f) = of(&i.id) else { continue };
         let place = (i.context, i.action);
@@ -286,10 +286,6 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
         }
         b.set(place.0, place.1, &chords);
         set.push(place);
-        // (what cannot be taken back is not done by a key that loads a game elsewhere)
-        if f.id != "match.s3_skip_minute" {
-            with_own.push(place);
-        }
     }
     // what only one game has gives way
     for i in here().filter(|i| !set.contains(&(i.context, i.action))) {
@@ -298,13 +294,15 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
         chords.retain(|c| !taken(c));
         b.set(i.context, i.action, &chords);
     }
-    // the original's keys, where they are free
-    for (context, action) in with_own {
+    // the original's keys, where they are free (a minute cannot be taken back: the key for it
+    // does nothing else, not even where nobody can skip one)
+    let minute = of("match.skip_minute").map_or_else(Vec::new, |f| read(f.keys));
+    for (context, action) in set {
         let mut chords = b.chords(context, action).to_vec();
         if chords.iter().any(is_key) {
             let written = |c: &Chord| c.label(&labels, PadKind::default());
             for c in keys_of((context, action)) {
-                if b.clashes(context, action, c, &labels).is_empty() && !chords.iter().any(|x| written(x) == written(&c)) {
+                if b.clashes(context, action, c, &labels).is_empty() && !minute.contains(&c) && !chords.iter().any(|x| written(x) == written(&c)) {
                     chords.push(c);
                 }
             }
