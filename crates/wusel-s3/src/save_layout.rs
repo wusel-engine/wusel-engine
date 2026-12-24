@@ -22,7 +22,7 @@ macro_rules! layout {
 pub static HISTORY: History = History {
     root: "State",
     current: SAVE_VERSION as u32,
-    layouts: &[layout!(3, "0.4.357 –", "3.json"), layout!(2, "0.4.0 – 0.4.356", "2.json")],
+    layouts: &[layout!(3, "0.4.358 –", "3.json"), layout!(2, "0.4.0 – 0.4.357", "2.json")],
     renames: &[],
 };
 
