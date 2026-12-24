@@ -13,10 +13,9 @@ use crate::{
     world::*,
 };
 use std::rc::Rc;
-use wusel_match::{GameId, setup::Tribe};
-use wusel_stats::{Changes, Stat, Subject, Unit};
+use wusel_match::setup::Tribe;
+use wusel_stats::{Changes, Stat, Subject};
 use wusel_ui::{
-    draw::Pic,
     node::{Sign, id},
     page::*,
     screen::Room,
@@ -495,6 +494,7 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_stats::Unit;
 
     #[test]
     fn beginnings() {

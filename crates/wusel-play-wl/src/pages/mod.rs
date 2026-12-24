@@ -20,7 +20,7 @@ use crate::ask::Ask;
 use crate::node::*;
 use wusel_wl::Order;
 
-pub use news::{Paper, key, paper};
+pub use news::{Paper, goals, key, paper};
 
 pub struct Page {
     pub title: String,
@@ -71,7 +71,6 @@ pub fn page(ask: &Ask) -> Option<Page> {
 
 pub use land::first_tab;
 pub use menus::toolbar;
-pub use news::{goals, paper};
 pub use rich::rich;
 
 /// What an entry of the encyclopedia says, for a player's tribe.
