@@ -277,6 +277,8 @@ struct Seat {
     pointer: (f32, f32),
     /// The mark is visible.
     shown: bool,
+    /// Went on by a direction last, not with a pointer.
+    steps: bool,
     since: f64,
     press: Option<Press>,
     edit: Option<Edit>,
@@ -370,6 +372,8 @@ pub struct Ui {
     pub pointers: bool,
     /// The same for whoever moves a pointer with a controller or with keys.
     pub pad_pointers: bool,
+    /// How large they are, times the usual.
+    pub pointer_size: f32,
     /// The system shows a keyboard for fingers.
     pub system_keyboard: bool,
     /// For the keyboard on the screen, as `de`; and the word on its last key.
@@ -437,6 +441,7 @@ impl Ui {
             hour: 12.0,
             pointers: false,
             pad_pointers: false,
+            pointer_size: 1.0,
             system_keyboard: false,
             language: "en".into(),
             done_word: "OK".into(),
@@ -721,6 +726,31 @@ impl Ui {
         }
     }
 
+    /// The page shows something else now (somebody searches): whatever nobody is in begins at its top.
+    pub fn to_top(&mut self) {
+        let Some(l) = self.layers.iter().rposition(|l| l.sheet.is_none()) else { return };
+        self.ready(l);
+        let on: Vec<bool> = (0..MAX_SEATS).map(|n| self.layer_of(n) == Some(l)).collect();
+        let layer = &mut self.layers[l];
+        let mut within = Vec::new();
+        for (here, on) in layer.memory.here.iter_mut().zip(on) {
+            let mut at = here.and_then(|s| layer.tree.find(s.id)).unwrap_or(NONE);
+            let mut some = Vec::new();
+            while at != NONE {
+                some.push(layer.tree.items[at].node.id);
+                at = layer.tree.items[at].window;
+            }
+            if on {
+                within.append(&mut some);
+            } else if some.iter().any(|id| layer.memory.scrolls.contains_key(id)) {
+                // whoever types on a sheet above it comes back to the beginning
+                *here = None;
+            }
+        }
+        layer.memory.scrolls.iter_mut().filter(|(id, _)| !within.contains(id)).for_each(|(_, s)| *s = Scroll::default());
+        self.stir();
+    }
+
     /// Take away the uppermost sheet, or else leave the page. Returns the
     /// page that is there now.
     pub fn back(&mut self) -> Option<Id> {
@@ -965,9 +995,17 @@ impl Ui {
         let mut node = match &layer.source {
             Source::Page(p) => {
                 // (on a phone without a controller their place would stay empty)
-                let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
-                let p = bare.as_ref().unwrap_or(p);
-                self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th))
+                let bare = self.screen.touch && !self.buttons && !p.hints.is_empty();
+                let own = (bare || !p.opens.is_empty()).then(|| {
+                    let hints = if bare { Vec::new() } else { p.hints.clone() };
+                    Page { hints, ..p.clone() }.with_room_for_signs()
+                });
+                let p = own.as_ref().unwrap_or(p);
+                let mut node = self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th));
+                if !p.opens.is_empty() {
+                    node.open_with(&p.opens);
+                }
+                node
             }
             Source::Made(f) => f(&room, &self.th),
         };
@@ -1324,7 +1362,12 @@ impl Ui {
         let rim = self.m.target * 0.75;
         if matches!(self.layers[l].tree.items[i].node.kind, Kind::Rows(_)) {
             r = self.row_rect(l, i, s.index);
-            self.scroll_to(l, i, r, rim);
+            // cards of which whole rows fill the window are not cut
+            let it = &self.layers[l].tree.items[i];
+            let gap = it.step.1 - r.h;
+            let rest = (it.view.h + gap) % it.step.1;
+            let whole = it.cols > 1 && it.view.h >= r.h && rest < 2.0 * gap + 1.0;
+            self.scroll_to(l, i, r, if whole { 0.0 } else { rim });
             r = self.layers[l].tree.items[i].rect;
         }
         while self.layers[l].tree.items[i].window != NONE {
@@ -1474,6 +1517,7 @@ impl Ui {
 
     /// A direction from stick, d-pad or arrow keys.
     fn step(&mut self, seat: usize, dir: Dir, repeated: bool) {
+        self.seats[seat].steps = true;
         let Some(l) = self.layer_of(seat) else { return };
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
@@ -1623,6 +1667,7 @@ impl Ui {
         let what = match (&it.node.kind, part) {
             (Kind::Switch(on), _) => What::Switch(!on),
             (Kind::Choice { .. }, Part::Option(n)) => What::Choose(n),
+            (Kind::Choice { .. }, Part::Whole) if it.node.opens => What::Press,
             (Kind::Choice { names, at, .. }, _) => {
                 let n = names.len().max(1);
                 What::Choose(if part == Part::Less { (at + n - 1) % n } else { (at + 1) % n })
@@ -1837,6 +1882,7 @@ impl Ui {
     fn pointed(&mut self, seat: usize, x: f32, y: f32) {
         let before = self.seats[seat].pointer;
         self.seats[seat].pointer = (x, y);
+        self.seats[seat].steps = false;
         if self.pointers || self.pad_pointers {
             self.fresh = true;
         }
@@ -2335,6 +2381,11 @@ impl Ui {
         if input.devices.pads().next().is_some() {
             self.has_buttons();
         }
+    }
+
+    /// This person goes from one thing to the next by stick, cross or keys, and does not point.
+    pub fn steps(&self, seat: usize) -> bool {
+        self.seats[seat].steps
     }
 
     /// Button pictures for this person; `None`: none.
@@ -3289,7 +3340,7 @@ impl Ui {
             y += used + self.m.gap;
         }
         if self.pointers || self.pad_pointers {
-            let d = self.m.px(44.0);
+            let d = self.m.px(44.0) * self.pointer_size;
             for seat in 0..MAX_SEATS {
                 let s = &self.seats[seat];
                 let own = match s.mode {

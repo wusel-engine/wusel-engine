@@ -11,6 +11,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
+use wusel_match::GameId;
 use std::rc::Rc;
 use wusel_ui::{
     node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, press, row, scroll},
@@ -26,8 +27,8 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
-/// How somebody wants to play, and the built-in preset for it.
-const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), ("manner-handy", "vanilla-plus"), ("manner-modern", "recommended")];
+/// Whose interface somebody wants, and the built-in preset for it.
+const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
 
 /// What stays for those who want the old games back: it belongs to the machine and to this menu. (The original menu
 /// starts Settlers IV only, and without the buttons nobody can play on a phone.)
@@ -69,11 +70,24 @@ impl Menu {
         p
     }
 
+    /// This release and its rules.
+    fn this_release(&self) -> Option<Credit> {
+        let w = &self.world;
+        if w.version.is_empty() {
+            return None;
+        }
+        let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
+        let numbers = w.rules.iter().map(|(g, n)| self.tw("rules-of", &[("game", &game(*g)), ("number", n)]));
+        let text = [self.tw("version", &[("version", &w.version)])].into_iter().chain(numbers).collect::<Vec<_>>().join("\n");
+        let text = if w.rules.is_empty() { text } else { format!("{text}\n\n{}", self.t("rules-same")) };
+        Some(Credit { name: "Wusel Engine".into(), text, page: Some("https://github.com/wusel-engine/wusel-engine".into()) })
+    }
+
     /// The projects this engine stands on, what the client adds, and the
     /// authors of everything that was loaded from the community.
     fn thanks(&self) -> Vec<(String, Credit)> {
         let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
-        let ours = ours.chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
+        let ours = self.this_release().into_iter().chain(ours).chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
         let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
             let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
             let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
@@ -108,26 +122,45 @@ impl Menu {
 
     pub(crate) fn news(&self) -> Page {
         let w = &self.world;
-        let mut text = Vec::new();
-        for (version, lines) in &w.news {
-            text.push(format!("*{}*", plain(version)));
-            text.extend(lines.iter().map(|l| format!("• {}", plain(l))));
-            text.push(String::new());
-        }
         let ready = matches!(w.update, Update::Ready(_));
-        let title = match &w.update {
+        let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
             Update::Loading(part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
-            Update::None if w.news.is_empty() => self.t("news-none"),
-            Update::None => self.tw("news-new", &[("version", &w.version)]),
+            Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
         let act = if ready {
             vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)]
         } else {
             vec![self.main("ok", "ok", Some(Sign::Check))]
         };
-        Page::new("news", "news", &self.t("news"))
-            .with("story", Body::Story { title: title.into(), text: text.join("\n").trim().into(), pic: None })
+        // all versions, and above them everything since the last time if that is more than one
+        let new = w.news.iter().filter(|n| n.new).count();
+        let l = &self.at.news;
+        let items = self.kept("news-list", l, || {
+            let since = Item { sign: Some(Sign::Star), ..Item::new(self.id("news:new"), &self.t("news-since")) };
+            let one = |n: &News| Item {
+                sign: n.new.then_some(Sign::Star),
+                note: n.date.as_str().into(),
+                ..Item::new(self.id(&format!("news:{}", n.version)), &n.version)
+            };
+            (new > 1).then_some(since).into_iter().chain(w.news.iter().map(one)).collect()
+        });
+        let mut p = Page::new("news", "news", &self.t("news")).note(&state);
+        let seen = self.seen_row(&items, l);
+        let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
+        let lines = |n: &News| n.lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n");
+        let (title, text) = match (seen, seen.and_then(|v| w.news.iter().find(|n| n.version == v))) {
+            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
+            (Some(_), None) => {
+                let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
+                (self.t("news-since"), all.collect::<Vec<_>>().join("\n\n"))
+            }
+            (None, None) => (state, String::new()),
+        };
+        if items.items.len() > 1 {
+            p = p.with("list", Body::Items(items));
+        }
+        p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
             .with("act", Body::Items(Items::new("news-act", act)))
             .first(if ready { "later" } else { "ok" })
     }
@@ -137,11 +170,11 @@ impl Menu {
         let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
         let (mut title, mut text) = (self.t("welcome-title"), self.t("welcome-text"));
         let mut p = Page::new("welcome", "welcome", &self.t("welcome"));
-        // all answers can be seen at once; what the chosen one means stands in the text
+        // all answers can be seen at once, and for whom they are; what the chosen one means stands in the text
         let manner = self.manner();
         if let Some(at) = manner {
             let help = |m: &str| self.t(&format!("{m}-desc"));
-            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
+            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), note: self.t(&format!("{}-note", m.0)).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
             let items = Items { chosen: Some(at), ..Items::new("manners", MANNERS.iter().enumerate().map(item).collect()) };
             p = p.with("main", Body::Items(items));
             // the question is the heading beside its answers
@@ -159,27 +192,32 @@ impl Menu {
     fn manner(&self) -> Option<usize> {
         let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
         let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
-        all.then(|| self.at.manner.unwrap_or(now.base).min(2))
+        all.then(|| self.at.manner.unwrap_or((now.base > 0).into()).min(1))
     }
 
     /// The first start is over: play like that, campaigns too.
     fn use_manner(&mut self) {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
+        let base = self.world.presets[n].base;
         let kept: Vec<(String, i32)> =
             self.world.options.iter().filter(|o| at == 0 && KEPT.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
         let n = if kept.is_empty() {
             n
         } else {
             let n = self.copy_preset(n, &self.t(MANNERS[at].0));
-            self.world.presets[n].values.extend(kept);
+            for (key, v) in kept {
+                if let Some(o) = self.world.options.iter().find(|o| o.key == key) {
+                    self.world.presets[n].set(o, v);
+                }
+            }
             // (nobody can use what is not saved yet)
             self.save_preset(n);
             n
         };
         self.use_preset(n);
-        self.world.campaign_preset = at;
-        self.out(Out::CampaignPreset(at));
+        self.world.campaign_preset = base;
+        self.out(Out::CampaignPreset(base));
     }
 
     pub(crate) fn loading(&self) -> Page {
@@ -335,9 +373,11 @@ impl Menu {
                 }
             }
             ("honours", _) => self.at.honours.chosen = name.into(),
+            ("news", _) if name.starts_with("news:") => self.at.news.chosen = name.into(),
             ("news", "restart") => self.out(Out::RestartNow),
             ("news", "ok" | "later") => {
-                self.world.news.clear();
+                self.world.news.iter_mut().for_each(|n| n.new = false);
+                (self.at.news.chosen, self.at.news.seen) = Default::default();
                 self.out(Out::NewsSeen);
                 self.back(ui);
             }

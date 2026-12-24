@@ -12,8 +12,10 @@ use crate::ground::GroundRenderer;
 use crate::look::*;
 use crate::scene::*;
 use crate::sprites::{Draw, Key, Ready, Sprites, ready};
+use std::cell::Cell;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use wusel_formats_s2::content::{Building, Nation};
+use wusel_drawings::wares::Ware;
+use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::palette::shades_of;
 use wusel_gpu::ahead::{Ahead, Patience, deadline};
 use wusel_gpu::{Camera, Gpu};
@@ -251,9 +253,21 @@ struct Brush {
     /// Of shadows on water, see [`GroundTexture::shadow`](crate::look::GroundTexture).
     shadow: Option<[u8; 3]>,
     owner: u32,
-    /// Of the player whose thing it is; it may have pictures of its own.
-    nation: Option<Nation>,
+    /// The people whose thing it is; it may have pictures of its own.
+    folk: Option<Folk>,
 }
+
+/// Who has drawn something.
+#[derive(Clone, Copy)]
+struct Answer {
+    who: usize,
+    /// It looks as in the match's own game, which is not Settlers II.
+    itself: bool,
+}
+
+/// Where the goods lie that tell a stand-in from the house it looks like, from its door: to the
+/// right of it, the farthest first.
+const HEAP: [[f32; 2]; 3] = [[16.0, -7.0], [22.0, -2.0], [12.0, -1.0]];
 
 /// Where the sign of a soldier in armour is.
 const OVER_HEAD: f32 = -22.0;
@@ -385,6 +399,11 @@ impl View {
         self.ground.ground()
     }
 
+    /// The number of the look that the ground is from.
+    pub fn ground_of(&self) -> usize {
+        self.ground_of
+    }
+
     /// Pictures in the last frame, and bytes for them on the graphics card.
     pub fn statistics(&self) -> (usize, u64) {
         (self.sprites.len(), self.sprites.memory())
@@ -440,6 +459,14 @@ impl View {
         self.prepare_next(&canvas);
     }
 
+    /// Instead of [`Self::prepare`] while another view shows this scene: only what
+    /// [`Self::rehearse`] asks for is made ready.
+    pub fn prepare_behind(&mut self, gpu: &Gpu, size: (u32, u32), scene: &Scene, camera: &Camera) {
+        self.sprites.clear();
+        self.by_node.fill(scene);
+        self.prepare_next(&Canvas { gpu, scene, lens: Lens::new(camera, size) });
+    }
+
     /// The same for the looks that are to come, as far as there is time.
     fn prepare_next(&mut self, canvas: &Canvas) {
         let Some(mut next) = self.rehearsal.take() else { return };
@@ -493,8 +520,9 @@ impl View {
                 if let Some(d) = mark.toward {
                     at = add(at, land.way(x, y, d).map(|v| (v / 2.0).trunc()));
                 }
-                let brush = Brush { at, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY, nation: None };
-                self.ask(canvas, Group::Marks, brush, |l, o| l.mark(mark.what, o));
+                let brush = Brush { at, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY, folk: None };
+                let own = mark.other.as_slice();
+                self.ask(canvas, Group::Marks, brush, own, |l, o| l.mark(mark.what, o));
             }
         }
         for shot in &scene.shots {
@@ -523,6 +551,11 @@ impl View {
         }
         other.things(pass, last, None);
         self.paint_top(pass);
+    }
+
+    /// Everything but the land: another view has painted that.
+    pub fn paint_things(&self, pass: &mut wgpu::RenderPass) {
+        self.sprites.draw(pass, 0..self.sprites.len() as u32);
     }
 
     // The same in parts, for a picture of more than two games.
@@ -574,6 +607,8 @@ impl View {
                 Some(direction)
             }
             What::Ship(info, Some(Way::ToNext(_))) => Some(info.direction),
+            // (who has not gone any part of it stands, and has his place among those at the node)
+            What::Other { way: Some((direction, Way::ToNext(gone))), .. } if gone > 0.0 => Some(direction),
             _ => None,
         };
         // Things and figures in the caller's order, those from below between.
@@ -581,9 +616,10 @@ impl View {
         for i in self.by_node.at(land, x, y) {
             let thing = self.by_node.things[i] as usize;
             match scene.things[thing].what {
-                What::Settler(..) | What::Ship(..) | What::Nature(NatureInfo::Animal { .. }, _) => {
-                    figures.push(thing)
-                }
+                What::Settler(..)
+                | What::Ship(..)
+                | What::Nature(NatureInfo::Animal { .. }, _)
+                | What::Other { way: Some(_), .. } => figures.push(thing),
                 _ => self.thing(canvas, thing, place),
             }
         }
@@ -648,7 +684,7 @@ impl View {
                 light: brightness(fog),
                 shadow: None,
                 owner: NOBODY,
-                nation: Some(player.nation),
+                folk: Some(player.folk),
             };
             let land = &canvas.scene.land;
             let (nx, ny) = land.wrap(x, y);
@@ -657,21 +693,31 @@ impl View {
                 let (nx, ny) = neighbour(x, y, d);
                 land.height_at(nx, ny) - land.height_at(x, y)
             });
-            self.ask(canvas, Group::Buildings, brush, |l, o| {
+            self.ask(canvas, Group::Buildings, brush, player.stone.as_slice(), |l, o| {
                 l.border_post(ground, climb, o) || l.border_stone(player.nation, o)
             });
         }
     }
 
-    /// Asks the looks for something and draws it. Returns who answered.
+    /// Asks the looks for something and draws it. `own`: how the match's own game shows it, for
+    /// the look that knows that ([`Foreign::whole`]).
     fn ask(
         &mut self,
         canvas: &Canvas,
         group: Group,
         brush: Brush,
+        own: &[Part],
         question: impl Fn(&dyn Look, &mut Parts) -> bool,
-    ) -> Option<usize> {
-        let who = self.looks.ask_for(brush.nation, group, &mut self.parts, question)?;
+    ) -> Option<Answer> {
+        let itself = Cell::new(false);
+        let who = self.looks.ask_for(brush.folk, group, &mut self.parts, |l, o| {
+            itself.set(false);
+            question(l, o) || {
+                o.clear();
+                itself.set(true);
+                l.other(own, o)
+            }
+        })?;
         let (look, kin, zoom) = (self.looks.get(who), self.looks.kin(who), canvas.lens.zoom);
         for part in &self.parts.list {
             let entry = self.sprites.entry(&canvas.gpu.device, &canvas.gpu.queue, (kin, part.picture), look);
@@ -689,28 +735,33 @@ impl View {
                 owner: brush.owner,
             });
         }
-        Some(who)
+        Some(Answer { who, itself: itself.get() })
     }
 
-    /// Where a building's door is, from its node.
-    fn door(&mut self, land: &Land, x: i32, y: i32, info: &BuildingInfo, at: Moment) -> [f32; 2] {
+    /// Where a building's door is, from its node. `own`: see [`Foreign::whole`].
+    fn door(&mut self, land: &Land, (x, y): (i32, i32), info: &BuildingInfo, own: &[Part]) -> [f32; 2] {
         let flag = land.way(x, y, Direction::SouthEast);
+        let at = Moment::default();
         let who = self
             .looks
-            .ask_for(Some(info.nation), Group::Buildings, &mut self.parts, |l, o| l.building(info, at, o))
+            .ask_for(Some(info.folk), Group::Buildings, &mut self.parts, |l, o| {
+                l.building(info, at, o) || l.other(own, o)
+            })
             .map(|who| self.looks.get(who).door_of(info));
         who.map_or([0.0; 2], |door| door.place(flag))
     }
 
     /// The door of the building at a node, if there is one.
     fn door_at(&mut self, scene: &Scene, (x, y): (i32, i32)) -> Option<[f32; 2]> {
-        let info = self.by_node.at(&scene.land, x, y).find_map(|i| {
-            match scene.things[self.by_node.things[i] as usize].what {
-                What::Building(info) => Some(info),
+        let (info, number) = self.by_node.at(&scene.land, x, y).find_map(|i| {
+            let number = self.by_node.things[i] as usize;
+            match scene.things[number].what {
+                What::Building(info) => Some((info, number)),
                 _ => None,
             }
         })?;
-        Some(self.door(&scene.land, x, y, &info, Moment::default()))
+        let own = scene.others.get(number).map_or(&[][..], |o| &o.whole);
+        Some(self.door(&scene.land, (x, y), &info, own))
     }
 
     /// Where somebody on the way is, and how many walking cycles he has done.
@@ -767,8 +818,36 @@ impl View {
     }
 
     fn thing(&mut self, canvas: &Canvas, number: usize, place: [f32; 2]) {
+        const NOTHING: &Foreign =
+            &Foreign { whole: Vec::new(), goods: Vec::new(), wares: Vec::new(), beside: Vec::new(), over: Vec::new(), shift: [0.0; 2] };
+        let other = canvas.scene.others.get(number).unwrap_or(NOTHING);
+        let drawn = self.thing_itself(canvas, number, add(place, other.shift), other);
+        let Some((brush, answer)) = drawn else { return };
+        // (what somebody carries, unless he was drawn with it)
+        let load = match canvas.scene.things[number].what {
+            What::Settler(info, _) => info.load,
+            _ => None,
+        };
+        let has_all = |a: Answer| a.itself || load.is_some_and(|w| self.looks.get(a.who).foreign_good(w, GoodPlace::Ground, &mut Parts::default()));
+        let beside = if answer.is_some_and(|a| !has_all(a)) { &other.beside[..] } else { &[] };
+        for more in [beside, &other.over] {
+            if !more.is_empty() {
+                self.ask(canvas, Group::Marks, brush, more, |_, _| false);
+            }
+        }
+    }
+
+    /// Returns where and how it was drawn; `None`: it is not to be seen.
+    fn thing_itself(
+        &mut self,
+        canvas: &Canvas,
+        number: usize,
+        place: [f32; 2],
+        other: &Foreign,
+    ) -> Option<(Brush, Option<Answer>)> {
         let scene = canvas.scene;
         let thing = &scene.things[number];
+        let own = &other.whole[..];
         let fog = scene.land.fog[scene.land.index(thing.x, thing.y)];
         let player = scene.players.get(thing.player as usize);
         let nation = player.map_or(Nation::Romans, |p| p.nation);
@@ -778,42 +857,47 @@ impl View {
             light: brightness(fog),
             shadow: self.shadow_on(&scene.land, (thing.x, thing.y)),
             owner: number as u32,
-            nation: player.map(|p| p.nation),
+            folk: player.map(|p| p.folk),
         };
         let clear = fog == Fog::Visible;
         // Nothing moves in the fog.
         let time = if clear { scene.time } else { 0 };
         let at = Moment { time, x: thing.x, y: thing.y };
-        match thing.what {
+        let answer = match thing.what {
             What::Building(info) => {
                 let mut info = if clear { info } else { remembered(&info) };
                 info.flag = scene.land.way(thing.x as i32, thing.y as i32, Direction::SouthEast);
                 // (whoever conquers a house has one in the manner of those who built it)
-                let brush = Brush { nation: Some(info.nation), ..brush };
-                self.ask(canvas, Group::Buildings, brush, |l, o| l.building(&info, at, o));
+                brush.folk = Some(info.folk);
+                let answer = self.ask(canvas, Group::Buildings, brush, own, |l, o| l.building(&info, at, o));
+                if let (Stage::Finished, Some(Answer { who, itself: false })) = (info.stage, answer) {
+                    self.heap(canvas, brush, &info, other, who);
+                }
+                answer
             }
             What::Fire(info) if clear => {
                 // (nobody knows any more whose house it was)
-                let brush = Brush { nation: None, ..brush };
-                self.ask(canvas, Group::Buildings, brush, |l, o| l.fire(&info, at, o));
+                let brush = Brush { folk: None, ..brush };
+                self.ask(canvas, Group::Buildings, brush, own, |l, o| l.fire(&info, at, o))
             }
             What::Flag { kind, goods } => {
-                let who = self.ask(canvas, Group::Buildings, brush, |l, o| {
-                    l.flag(kind, nation, at, o)
-                });
-                let Some(who) = who.filter(|_| clear) else { return };
+                let answer = self.ask(canvas, Group::Buildings, brush, own, |l, o| l.flag(kind, nation, at, o));
+                let who = answer.filter(|_| clear)?.who;
                 let places = self.looks.get(who).goods_at_flag();
-                for (good, place) in goods.into_iter().zip(places).rev() {
-                    let Some(good) = good else { continue };
+                for (i, (good, place)) in goods.into_iter().zip(places).enumerate().rev() {
+                    let own = other.goods.get(i).map_or(&[][..], std::slice::from_ref);
+                    if good.is_none() && own.is_empty() {
+                        continue;
+                    }
                     let brush = Brush { at: add(brush.at, place), ..brush };
-                    self.ask(canvas, Group::Goods, brush, |l, o| {
-                        l.good(good, GoodPlace::Ground, o)
-                    });
+                    let ware = other.wares.get(i).copied().flatten();
+                    self.ask(canvas, Group::Goods, brush, own, |l, o| on_ground(l, good, ware, o));
                 }
+                answer
             }
             What::Nature(NatureInfo::Animal { species, direction, mut pose, fading }, way) => {
                 if !clear {
-                    return;
+                    return None;
                 }
                 if let Some(way) = way {
                     let (at, done) = self.on_way(canvas, thing, place, direction, way);
@@ -823,13 +907,13 @@ impl View {
                     }
                 }
                 let animal = NatureInfo::Animal { species, direction, pose, fading };
-                self.ask(canvas, Group::Nature, brush, |l, o| l.nature(&animal, at, o));
+                self.ask(canvas, Group::Nature, brush, own, |l, o| l.nature(&animal, at, o))
             }
             What::Nature(info, _) => {
-                self.ask(canvas, Group::Nature, brush, |l, o| l.nature(&info, at, o));
+                self.ask(canvas, Group::Nature, brush, own, |l, o| l.nature(&info, at, o))
             }
             What::ShipSite(percent) => {
-                self.ask(canvas, Group::Settlers, brush, |l, o| l.ship_site(percent, o));
+                self.ask(canvas, Group::Settlers, brush, own, |l, o| l.ship_site(percent, o))
             }
             What::Settler(mut info, way) if clear => {
                 if let Some(way) = way {
@@ -839,7 +923,7 @@ impl View {
                         *cycle = done;
                     }
                 }
-                self.ask(canvas, Group::Settlers, brush, |l, o| l.settler(&info, at, o));
+                let answer = self.ask(canvas, Group::Settlers, brush, own, |l, o| l.settler(&info, at, o));
                 if info.armored {
                     let aside = match info.pose {
                         Pose::Fight { left: true, .. } => -12.0,
@@ -847,16 +931,46 @@ impl View {
                         _ => 0.0,
                     };
                     let brush = Brush { at: add(brush.at, [aside, OVER_HEAD]), color: shades_of([255; 3]), ..brush };
-                    self.ask(canvas, Group::Marks, brush, |l, o| l.mark(MarkInfo::Armor, o));
+                    self.ask(canvas, Group::Marks, brush, &[], |l, o| l.mark(MarkInfo::Armor, o));
                 }
+                answer
             }
             What::Ship(info, way) if clear => {
                 if let Some(way) = way {
                     brush.at = self.on_way(canvas, thing, place, info.direction, way).0;
                 }
-                self.ask(canvas, Group::Settlers, brush, |l, o| l.ship(&info, at, o));
+                self.ask(canvas, Group::Settlers, brush, own, |l, o| l.ship(&info, at, o))
             }
-            What::Fire(_) | What::Settler(..) | What::Ship(..) => {}
+            What::Other { group, way } => {
+                if let Some((direction, way)) = way {
+                    if !clear {
+                        return None;
+                    }
+                    brush.at = self.on_way(canvas, thing, place, direction, way).0;
+                }
+                self.ask(canvas, group, brush, own, |_, _| false)
+            }
+            What::Fire(_) | What::Settler(..) | What::Ship(..) => return None,
+        };
+        Some((brush, answer))
+    }
+
+    /// See [`BuildingInfo::heap`]; `other`: these goods in the game that is played.
+    fn heap(&mut self, canvas: &Canvas, brush: Brush, info: &BuildingInfo, other: &Foreign, who: usize) {
+        if info.heap == [None; 3] && other.goods.is_empty() {
+            return;
+        }
+        let look = self.looks.get(who);
+        if look.has_own(info) && !info.own.is_some_and(Own::is_of_many) {
+            return;
+        }
+        let door = look.door_of(info).place(info.flag);
+        let closer = canvas.scene.land.grid.width as f32 / Grid::SECOND.width as f32;
+        for (n, place) in HEAP.into_iter().enumerate() {
+            let (good, own) = (info.heap[n], other.goods.get(n..=n).unwrap_or_default());
+            let ware = other.wares.get(n).copied().flatten();
+            let brush = Brush { at: add(brush.at, add(door, place.map(|v| v * closer))), ..brush };
+            self.ask(canvas, Group::Goods, brush, own, |l, o| on_ground(l, good, ware, o));
         }
     }
 
@@ -871,20 +985,29 @@ impl View {
         let dy = short(shot.from.1, shot.to.1, land.height);
         for (x, y) in window.copies(land, shot.from.0, shot.from.1) {
             let (start, end) = (land.place(x, y), land.place(x + dx, y + dy));
-            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY, nation: None };
+            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY, folk: None };
             if let Some(p) = shot.bursting {
-                self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&ShotInfo::Bursting(p), o));
+                self.ask(canvas, Group::Buildings, brush, &[], |l, o| l.shot(&ShotInfo::Bursting(p), o));
                 continue;
             }
             let t = shot.flight.fraction();
             brush.at = between(start, end, t);
             let shadow = ShotInfo::Flying { shadow: true, flight: shot.flight };
-            self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&shadow, o));
+            self.ask(canvas, Group::Buildings, brush, &[], |l, o| l.shot(&shadow, o));
             // A parabola, 50 pixels high.
             brush.at[1] += ((t - 0.5).powi(2) - 0.25) * 200.0;
             let stone = ShotInfo::Flying { shadow: false, flight: shot.flight };
-            self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&stone, o));
+            self.ask(canvas, Group::Buildings, brush, &[], |l, o| l.shot(&stone, o));
         }
+    }
+}
+
+/// One of both, if any: a good, or a ware that The Settlers II does not know.
+fn on_ground(look: &dyn Look, good: Option<Good>, ware: Option<Ware>, out: &mut Parts) -> bool {
+    match (good, ware) {
+        (Some(good), _) => look.good(good, GoodPlace::Ground, out),
+        (None, Some(ware)) => look.foreign_good(ware, GoodPlace::Ground, out),
+        (None, None) => false,
     }
 }
 
@@ -898,15 +1021,14 @@ fn brightness(fog: Fog) -> u8 {
 
 /// What is left of a building in the memory of the player.
 fn remembered(info: &BuildingInfo) -> BuildingInfo {
-    let mut old = BuildingInfo::new(info.kind, info.nation);
-    old.stage = match info.stage {
+    let stage = match info.stage {
         Stage::Construction { frame, walls, .. } => {
             Stage::Construction { boards: 0, stones: 0, frame, walls }
         }
         stage => stage,
     };
-    debug_assert!(old.kind != Building::Mill || old.work.is_none());
-    old
+    let BuildingInfo { own, folk, heap, .. } = *info;
+    BuildingInfo { own, folk, heap, stage, ..BuildingInfo::new(info.kind, info.nation) }
 }
 
 #[cfg(test)]
@@ -946,6 +1068,17 @@ mod tests {
     }
 
     #[test]
+    fn fog_keeps_what_house_it_is() {
+        let mut house = BuildingInfo::new(wusel_formats_s2::content::Building::Woodcutter, Nation::Romans);
+        house.own = Some(Own::Charburner);
+        house.staffed = true;
+        house.stage = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 40 };
+        let old = remembered(&house);
+        assert_eq!((old.kind, old.own, old.staffed), (house.kind, house.own, false));
+        assert_eq!(old.stage, Stage::Construction { boards: 0, stones: 0, frame: 100, walls: 40 });
+    }
+
+    #[test]
     fn copies() {
         let land = Land::new(Landscape::Greenland, 10, 10, 8);
         let window = Window { x: -5, y: 3, columns: 20, rows: 4 };
@@ -973,14 +1106,8 @@ mod tests {
     fn things_by_node() {
         let land = Land::new(Landscape::Greenland, 4, 4, 8);
         let thing = |x, y, n| Thing { x, y, player: 0, what: What::ShipSite(n) };
-        let scene = Scene {
-            land,
-            players: Vec::new(),
-            things: vec![thing(3, 3, 0), thing(1, 0, 1), thing(9, 0, 2), thing(3, 3, 3)],
-            shots: Vec::new(),
-            marks: Vec::new(),
-            time: 0,
-        };
+        let things = vec![thing(3, 3, 0), thing(1, 0, 1), thing(9, 0, 2), thing(3, 3, 3)];
+        let scene = Scene { things, ..Scene::new(land, Vec::new()) };
         let mut by_node = ByNode::default();
         by_node.fill(&scene);
         let at = |x, y| by_node.things[by_node.at(&scene.land, x, y)].to_vec();

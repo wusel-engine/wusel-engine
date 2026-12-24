@@ -38,17 +38,19 @@ pub struct Eye {
     pub free: bool,
     /// Where the view was before jumps, the last one at the end.
     before: Vec<[f32; 2]>,
+    /// The places one has come back from, the next one at the end.
+    after: Vec<[f32; 2]>,
 }
 
 impl Eye {
     pub fn new(map: (u32, u32), rows: Rows, at: (u16, u16)) -> Self {
         let center = rows.to_land(at.0 as f32, at.1 as f32, 0.0);
-        Self { center, zoom: 1.0, scale: 1, size: (640, 480), covered: 0, map, rows, free: false, before: Vec::new() }
+        Self { center, zoom: 1.0, scale: 1, size: (640, 480), covered: 0, map, rows, free: false, before: Vec::new(), after: Vec::new() }
     }
 
     /// The land is seen from another angle: the same points stay in the middle.
     pub fn set_rows(&mut self, rows: Rows) {
-        for at in self.before.iter_mut().chain([&mut self.center]) {
+        for at in self.before.iter_mut().chain(&mut self.after).chain([&mut self.center]) {
             at[1] *= rows.0 / self.rows.0;
         }
         self.rows = rows;
@@ -113,6 +115,7 @@ impl Eye {
 
     /// Shows a point in the middle.
     pub fn jump(&mut self, at: (u16, u16)) {
+        self.after.clear();
         self.before.push(self.center);
         if self.before.len() > REMEMBERED {
             self.before.remove(0);
@@ -130,6 +133,15 @@ impl Eye {
     pub fn back(&mut self) {
         if let Some(place) = self.before.pop() {
             self.before.push(std::mem::replace(&mut self.center, place));
+            self.stay();
+        }
+    }
+
+    /// One place back, or forward again.
+    pub fn step(&mut self, back: bool) {
+        let (from, to) = if back { (&mut self.before, &mut self.after) } else { (&mut self.after, &mut self.before) };
+        if let Some(place) = from.pop() {
+            to.push(std::mem::replace(&mut self.center, place));
             self.stay();
         }
     }
@@ -212,6 +224,27 @@ mod tests {
         assert!((0..2).all(|i| (before[i] - after[i]).abs() < 0.01), "{before:?} {after:?}");
         let there = eye.to_view(eye.to_land([31.0, 77.0]));
         assert!((there[0] - 31.0).abs() < 0.01 && (there[1] - 77.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn places_back_and_forth() {
+        let mut eye = eye(0);
+        let mut seen = vec![eye.center];
+        for at in [(40, 40), (90, 60), (60, 90)] {
+            eye.jump(at);
+            seen.push(eye.center);
+        }
+        eye.step(false);
+        assert_eq!(eye.center, seen[3]);
+        for (back, n) in [(true, 2), (true, 1), (false, 2), (true, 1), (true, 0), (true, 0), (false, 1)] {
+            eye.step(back);
+            assert_eq!(eye.center, seen[n]);
+        }
+        // a jump begins anew
+        eye.jump((70, 70));
+        let here = eye.center;
+        eye.step(false);
+        assert_eq!(eye.center, here);
     }
 
     #[test]

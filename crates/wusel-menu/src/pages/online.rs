@@ -6,7 +6,7 @@
 use super::{List, named, ranked as rank};
 use crate::{
     menu::{Menu, Over, Question, Then},
-    out::Out,
+    out::{Errand, Out},
     words::plain,
     world::*,
 };
@@ -32,16 +32,19 @@ pub struct Online {
 impl Menu {
     fn room_note(&self, r: &Room) -> String {
         let players = format!("{}/{}", r.players, r.most);
-        let place = if r.lan { self.t("room-lan") } else if r.friends { self.t("room-friends") } else { String::new() };
+        // (which release it needs matters more than whose it is, and the line has no room for both)
+        let place = match r.needs {
+            Some(_) => String::new(),
+            None if r.lan => self.t("room-lan"),
+            None if r.friends => self.t("room-friends"),
+            None => String::new(),
+        };
         let running = if r.running { self.t("room-running") } else { String::new() };
-        Menu::line(&[&r.map, &players, &place, &running])
+        Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running])
     }
 
     /// Why nobody here can join it.
     fn room_problem(&self, r: &Room) -> Option<String> {
-        if r.version != self.world.version {
-            return Some(self.tw("room-version", &[("theirs", &r.version), ("ours", &self.world.version)]));
-        }
         let missing: Vec<_> = r.games.iter().copied().filter(|g| !self.world.installed(tag(*g))).collect();
         if !missing.is_empty() {
             return Some(self.tw("lacks", &[("games", &Menu::badges(&missing))]));
@@ -61,7 +64,7 @@ impl Menu {
                 };
                 match self.room_problem(r) {
                     Some(why) => Menu::lock(Item { help: why.into(), ..item }),
-                    None => item,
+                    None => self.needy(item, r.needs.as_ref(), false),
                 }
             };
             self.world.online.rooms.iter().filter(shown).map(make).collect()
@@ -104,7 +107,8 @@ impl Menu {
         if r.modded {
             lines.push(self.t("room-modded"));
         }
-        let problem = self.room_problem(r).map_or(String::new(), |p| format!("*{}*\n\n", plain(&p)));
+        let other = r.needs.as_ref().map(|n| self.needs_words(n, false));
+        let problem = self.room_problem(r).or(other).map_or(String::new(), |p| format!("*{}*\n\n", plain(&p)));
         Body::Story { title: r.name.as_str().into(), text: format!("{problem}{}", plain(&lines.join("\n"))).into(), pic: None }
     }
 
@@ -134,8 +138,11 @@ impl Menu {
             }
             if let Some(name) = &chosen {
                 if let Some(f) = of(name) {
-                    if let Presence::In(_) = f.state {
-                        act.push(Item { note: f.name.as_str().into(), ..self.main("join", "join", Some(Sign::Flag)) });
+                    if let Presence::In(r) = &f.state {
+                        act.push(match &r.needs {
+                            Some(n) => self.release_button("join", n, "join"),
+                            None => Item { note: f.name.as_str().into(), ..self.main("join", "join", Some(Sign::Flag)) },
+                        });
                     }
                     act.push(self.small("remove", "friend-remove", Some(Sign::Cross)));
                 } else if net.incoming.iter().any(|r| name.strip_prefix("request:") == Some(r.0.as_str())) {
@@ -164,9 +171,12 @@ impl Menu {
                 act.push(named(self.main("join-code", "join-code", Some(Sign::Flag)), &self.tw("join-this", &[("code", o.code.trim())])));
             }
             if let Some(r) = self.chosen_row(&items, &o.rooms).and_then(|n| of(&n)) {
-                let join = Item { note: r.name.as_str().into(), ..self.main("join", "join", Some(Sign::Flag)) };
+                let join = match &r.needs {
+                    Some(n) => self.release_button("join", n, "join"),
+                    None => Item { note: r.name.as_str().into(), ..self.main("join", "join", Some(Sign::Flag)) },
+                };
                 act.push(if act.is_empty() { join } else { Item { key: None, ..rank(join, Rank::Small) } });
-                if r.watchable && can.watch {
+                if r.watchable && can.watch && r.needs.is_none() {
                     act.push(self.small("watch", "watch-match", None));
                 }
             }
@@ -316,6 +326,9 @@ impl Menu {
                 let Some(r) = room.cloned() else { return };
                 if let Some(why) = self.room_problem(&r) {
                     return self.error(ui, &why);
+                }
+                if let Some(n) = &r.needs {
+                    return self.to_release(ui, n, Errand::Room(r.id));
                 }
                 ui.notify(&self.t("joining"), 4.0);
                 self.out_alone(ui, if what == "join" { Out::Join(r.id) } else { Out::Watch(r.id) });

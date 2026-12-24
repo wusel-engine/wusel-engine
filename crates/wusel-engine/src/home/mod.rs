@@ -21,6 +21,8 @@ mod pictures;
 mod places;
 mod platform;
 pub mod playback;
+mod hit;
+mod release;
 mod monkey;
 pub mod script;
 pub mod minds;
@@ -53,6 +55,7 @@ use wusel_menu::{Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
+use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -161,6 +164,8 @@ pub struct Home {
     /// The map being read, and descriptions of others.
     workshop: generator::Workshop,
     shelf: library::Shelf,
+    /// Texts of files somebody has dropped on the window.
+    dropped: String,
     shell: shell::Shell,
     /// The match in a frame on the page.
     framed: Option<Framed>,
@@ -200,6 +205,8 @@ pub struct Home {
     shown: Option<(Setup, usize)>,
     /// In a room of somebody else whose set-up has not come yet.
     arriving: bool,
+    /// Another release that comes, or starts.
+    release: release::Coming,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
     /// The games are searched for again.
@@ -222,7 +229,15 @@ pub struct Home {
 /// of `wusel-menu`, too.
 fn say() -> Say {
     Rc::new(|key, with| {
-        let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        if let Some(who) = key.strip_prefix("opt-signals-of-") {
+            let (n, text) = who.strip_suffix("-desc").map_or((who, "signals-of"), |n| (n, "signals-of-desc"));
+            let who = crate::signals::person(&format!("{}{n}", crate::signals::SWITCH))?;
+            return Some(crate::tr::format(text, &[("who", who.as_str().into())]));
+        }
+        // (some options speak of keys, which the player may have changed)
+        let keys = if controls::speaks_of_keys(key) { controls::labels() } else { Vec::new() };
+        let mut args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        args.extend(keys.iter().map(|(k, v)| (*k, crate::tr::Arg::from(v))));
         let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
         let key = form.as_deref().unwrap_or(key);
         crate::tr::has(key).then(|| crate::tr::format(key, &args))
@@ -243,7 +258,19 @@ fn fonts() -> Fonts {
 struct Look {
     chosen: i32,
     unit: f32,
+    /// Whose masons built it, for the look that follows the tribe.
+    folk: &'static str,
     skin: Rc<dyn Skin>,
+}
+
+/// The tribe somebody played last.
+fn played() -> String {
+    settings::get().last_tribe.clone().unwrap_or_default()
+}
+
+/// The people whose style the menu has: that of the tribe somebody played last.
+fn folk() -> &'static str {
+    wusel_skin_stone::folk_of(&played())
 }
 
 impl Look {
@@ -254,6 +281,7 @@ impl Look {
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
             4 => Rc::new(Village::new()),
             5 => Rc::new(Oak::new()),
+            6 => Rc::new(Stone::new(&played())),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -266,13 +294,13 @@ impl Look {
     }
 
     fn of(chosen: i32, unit: f32) -> Self {
-        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
+        Self { chosen, unit, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
         let chosen = options::value("menu");
-        (chosen != self.chosen && chosen != 0) || !(0.8..1.25).contains(&(unit / self.unit))
+        (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
 }
 
@@ -339,49 +367,52 @@ impl Home {
     /// What the pages with the options need. (The numbers of buildings and units belong to
     /// a match from its beginning.)
     fn settings() -> World {
-        let (presets, preset) = gather::presets();
-        World {
+        let mut world = World {
             version: online::VERSION.into(),
+            rules: gather::rules(),
             language: gather::language(),
             can: gather::can(),
             games: gather::games(),
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            presets,
-            preset,
+            everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
+            options_view: gather::options_view(),
             update: gather::update(),
             ..World::default()
-        }
+        };
+        gather::presets(&mut world);
+        world
     }
 
     fn world() -> World {
         let language = gather::language();
-        let mut world = World {
-            power: gather::power(),
-            first: !settings::first_launch_done(),
-            campaigns: gather::campaigns(language),
-            progress: progress(),
-            numbers: gather::numbers(language),
-            generator: generator::world(Default::default()),
-            last: None,
-            saves: gather::saves(&[]),
-            replays: gather::replays(),
-            minds: minds::all(),
-            recent: bench::recent(),
-            extra: crate::platform::get().main_button(),
-            setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
-            ..Self::settings()
-        };
+        // (somebody may have thousands of presets: nothing else waits for them)
+        let mut world = std::thread::scope(|s| {
+            let settings = s.spawn(Self::settings);
+            World {
+                power: gather::power(),
+                first: !settings::first_launch_done(),
+                campaigns: gather::campaigns(language),
+                progress: progress(),
+                numbers: gather::numbers(language),
+                generator: generator::world(Default::default()),
+                last: None,
+                saves: gather::saves(&[]),
+                replays: gather::replays(),
+                minds: minds::all(),
+                recent: bench::recent(),
+                extra: crate::platform::get().main_button(),
+                setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ..settings.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+            }
+        });
         world.last = gather::last(&world.saves);
         gather::previews(&mut world);
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
-        if settings::changelog_on() {
-            let seen = settings::last_seen_version();
-            world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
-        }
+        world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
         world.last_map = world.setup.as_ref().and(kept.last_map);
@@ -430,6 +461,7 @@ impl Home {
             mission: None,
             workshop: Default::default(),
             shelf: library::Shelf::open(),
+            dropped: String::new(),
             shell: shell::Shell::new(gpu.clone(), format),
             framed: None,
             minds: None,
@@ -457,6 +489,7 @@ impl Home {
             signing: None,
             shown: None,
             arriving: false,
+            release: Default::default(),
             asked: folders::left_open(),
             searching: None,
             awake: false,
@@ -480,6 +513,7 @@ impl Home {
         };
         home.menu.open(&mut home.ui, first);
         home.fit();
+        home.release_came_back();
         if window {
             home.wake();
         }
@@ -846,6 +880,8 @@ impl Home {
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
+        self.look_dropped();
+        self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();
@@ -885,6 +921,7 @@ impl Home {
         }
         let update = gather::update();
         if update != self.menu.world.update {
+            self.menu.world.news = gather::news(&update);
             self.menu.world.update = update;
             changed = true;
         }
@@ -915,6 +952,7 @@ impl Home {
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
@@ -930,6 +968,7 @@ impl Home {
     }
 
     fn news(&mut self, news: News) {
+        let machine = self.menu.world.machine;
         let lobby = &mut self.menu.world.lobby;
         match news {
             News::Opened => {
@@ -967,6 +1006,18 @@ impl Home {
                 self.shown = None;
                 self.menu.home(&mut self.ui);
                 self.error(&if why.contains("is full") { tr!("mp-full") } else { tr!("mp-kicked", reason = why.as_str()) });
+            }
+            News::Other(other) => {
+                self.arriving = false;
+                if machine > 0 {
+                    // (let in, and then the host chose something else)
+                    (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                    self.menu.home(&mut self.ui);
+                }
+                self.menu.world.lobby = Default::default();
+                self.shown = None;
+                self.loaded();
+                self.other_release(&other);
             }
         }
     }

@@ -19,9 +19,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wusel_game::game::MS_PER_TICK;
-use wusel_game::rules::Rules;
+use wusel_game::rules::Rules as Rules4;
 use winit::keyboard::KeyCode;
-use wusel_match::{Match, Order, Rulebook};
+use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_net::release::Rules;
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
@@ -109,7 +110,7 @@ pub struct Parent {
 }
 
 /// What a recording knows before its first keyframe.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Header {
     pub version: String,
     /// Unix seconds.
@@ -119,9 +120,22 @@ pub struct Header {
     pub map: String,
     pub seats: Vec<SeatInfo>,
     pub parent: Option<Parent>,
+    /// The games of the match, the map's first. Empty: an older release made it, which did not
+    /// say it.
+    #[serde(default)]
+    pub games: Vec<GameId>,
+    /// The rules it was played by (`wusel_net::release::Rules::word`); as `games`.
+    #[serde(default)]
+    pub rules: String,
 }
 
 impl Header {
+    /// Whether this release plays it the way it went: with the same rules; older recordings only
+    /// with the same release.
+    pub fn is_ours(&self) -> bool {
+        is_ours(&self.version, &self.rules)
+    }
+
     /// The humans' player numbers.
     pub fn humans(&self) -> Vec<u8> {
         self.seats.iter().filter(|s| !s.2 && s.0 > 0).map(|s| s.0).collect()
@@ -169,8 +183,13 @@ pub fn rename(replay: &Path, name: &str) -> Result<()> {
     keep(&new, kept)
 }
 
+/// The same for a recording of which only these are known; `rules` may be empty.
+pub fn is_ours(version: &str, rules: &str) -> bool {
+    if rules.is_empty() { version == env!("CARGO_PKG_VERSION") } else { Rules::own().has(rules) }
+}
+
 /// A replay on this machine, for the list.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub path: PathBuf,
     pub map: String,
@@ -179,6 +198,10 @@ pub struct Entry {
     /// Humans by name.
     pub players: Vec<String>,
     pub seconds: u64,
+    /// Empty if the recording does not say it.
+    pub games: Vec<GameId>,
+    /// The release that made it, if this one cannot play it.
+    pub needs: Option<String>,
 }
 
 /// Writes a recording.
@@ -230,7 +253,7 @@ pub trait Store: Send + Sync {
     /// Start a recording of `game` (at its current state). `stream`: the
     /// platform may also serve it to spectators.
     fn create(&self, header: Header, game: &Match, stream: bool) -> Result<Box<dyn Writer>>;
-    /// The replays this version can play, newest first.
+    /// All replays, newest first; those of other rules, too (`Entry::needs`).
     fn list(&self) -> Vec<Entry>;
     /// Any replay files at all (cheap: the main menu's button).
     fn any(&self) -> bool;
@@ -279,6 +302,8 @@ impl Recorder {
                 .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(32).collect()), *bot))
                 .collect(),
             parent: NEXT_PARENT.lock().unwrap().take(),
+            games: game.games(),
+            rules: Rules::own().word(&game.games()).unwrap_or_default(),
         };
         let writer = store.create(header, game, stream)?;
         let path = writer.path().to_path_buf();
@@ -412,8 +437,8 @@ impl Store for FileStore {
                 let r = FileReader::open(&path).ok()?;
                 let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
                 let seconds = r.end.saturating_sub(r.start) * MS_PER_TICK as u64 / 1000;
-                (r.header.version == env!("CARGO_PKG_VERSION") && seconds > 0)
-                    .then_some(Entry { path, map, multiplayer, started, players, seconds })
+                let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs })
             })
             .collect()
     }
@@ -704,7 +729,7 @@ pub struct Viewer {
 impl Viewer {
     pub fn open(path: &Path) -> Result<Viewer> {
         let (header, src) = store().open(path)?;
-        anyhow::ensure!(header.version == env!("CARGO_PKG_VERSION"), "this replay was made by another version ({})", header.version);
+        anyhow::ensure!(header.is_ours(), "{}", tr!("replay-other-release", version = header.version.as_str()));
         Self::with_source(src, &header)
     }
 
@@ -712,7 +737,7 @@ impl Viewer {
     pub fn with_source(mut src: Box<dyn Source>, header: &Header) -> Result<Viewer> {
         // matches of other games do without Settlers IV
         let book = match wusel_formats::install::find() {
-            Some(data) => Arc::new(Rules::load(&data, header.multiplayer)?).into(),
+            Some(data) => Arc::new(Rules4::load(&data, header.multiplayer)?).into(),
             None => Rulebook::default(),
         };
         let sim = src.first(book)?;
@@ -1092,7 +1117,7 @@ mod tests {
     /// A damaged recording plays up to the damage; one that says it lasts for years does not.
     #[test]
     fn damaged_records() {
-        let header = Header { version: "1".into(), started: 1, multiplayer: false, texture_set: 0, map: "m".into(), seats: vec![], parent: None };
+        let header = Header { version: "1".into(), started: 1, multiplayer: false, texture_set: 0, map: "m".into(), ..Header::default() };
         let head = serde_json::to_vec(&header).unwrap();
         let mut file = MAGIC.to_vec();
         file.extend((head.len() as u32).to_le_bytes());
@@ -1129,7 +1154,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("wusel-replay-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let store = FileStore { dir: tmp.clone() };
-        let rules = Arc::new(Rules::load(&data, false).unwrap());
+        let rules = Arc::new(Rules4::load(&data, false).unwrap());
         let map = wusel_formats::text::find_ci(&data.join("Map"), "Multiplayer")
             .and_then(|d| std::fs::read_dir(d).ok())
             // the smallest one: every tick is hashed several times
@@ -1196,7 +1221,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("wusel-replay-cut-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let p = tmp.join("1-sp2-x.replay");
-        let h = serde_json::to_vec(&Header { version: "x".into(), started: 1, multiplayer: false, texture_set: 2, map: "x".into(), seats: vec![], parent: None }).unwrap();
+        let h = serde_json::to_vec(&Header { version: "x".into(), started: 1, multiplayer: false, texture_set: 2, map: "x".into(), ..Header::default() }).unwrap();
         let mut d = MAGIC.to_vec();
         d.extend((h.len() as u32).to_le_bytes());
         d.extend(&h);

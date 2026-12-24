@@ -345,10 +345,15 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         make_way: v("make_way") != 0,
         sturdy_computers: v("sturdy_computers") != 0,
         archers_retreat: v("archers_retreat") != 0,
+        signs_stay: v("signs_stay") != 0,
         stock_targets: v("stock_targets") != 0,
         // (the goal of the match, `race`)
         towers_decide_later: false,
         stone_mine: v("stone_mine") != 0,
+        blow_counts: v("blow_counts") != 0,
+        trade_both_ways: v("trade_both_ways") != 0,
+        // (matches from before format 9 only)
+        beaten_command: false,
     }
 }
 
@@ -361,8 +366,11 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("make_way", t.make_way.into()),
         ("sturdy_computers", t.sturdy_computers.into()),
         ("archers_retreat", t.archers_retreat.into()),
+        ("signs_stay", t.signs_stay.into()),
         ("stock_targets", t.stock_targets.into()),
         ("stone_mine", t.stone_mine.into()),
+        ("blow_counts", t.blow_counts.into()),
+        ("trade_both_ways", t.trade_both_ways.into()),
     ])
 }
 

@@ -58,7 +58,7 @@ impl S3Look {
                 show(three::NatureInfo::Decoration(BONES), &place, out)
             }
             // A charburner's piles are drawn as in Settlers II.
-            NatureInfo::Animal { .. } | NatureInfo::Pile(_) | NatureInfo::Ashes => None,
+            NatureInfo::Animal { .. } | NatureInfo::Pile(_) | NatureInfo::Ashes | NatureInfo::Drawn(..) => None,
         }
     }
 

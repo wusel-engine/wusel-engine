@@ -5,7 +5,7 @@
 //! tests do nothing. The last one also needs a graphics card.
 
 use std::path::PathBuf;
-use wusel_drawings::{Art, Manner};
+use wusel_drawings::{Art, Manner, land};
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::{Layer, Map, Resource};
 use wusel_formats_s2::resolve;
@@ -166,7 +166,7 @@ fn ask_everything(q: &mut Questions) {
                 };
                 for &carrying in loads {
                     for &pose in &poses {
-                        let s = SettlerInfo { person: *person, nation, carrying, direction, pose, armored: false };
+                        let s = SettlerInfo { person: *person, nation, carrying, direction, pose, armored: false, clothes: None, load: None };
                         q.ask(&s, |l, o| l.settler(&s, at, o));
                     }
                 }
@@ -208,7 +208,7 @@ fn ask_everything(q: &mut Questions) {
             }
             for (person, pose) in poses {
                 let direction = Direction::SouthEast;
-                let s = SettlerInfo { person, nation, carrying: None, direction, pose, armored: false };
+                let s = SettlerInfo { person, nation, carrying: None, direction, pose, armored: false, clothes: None, load: None };
                 q.ask(&s, |l, o| l.settler(&s, at, o));
             }
         }
@@ -470,15 +470,21 @@ fn our_own_buildings_are_drawn() {
                 assert_eq!(house.len(), 2, "a shadow and a house: {own:?}");
                 assert_ne!(house, shown(&plain), "{own:?}");
                 assert_eq!(shown(&BuildingInfo { door_open: true, ..info }).len(), 3, "{own:?}");
+                // Each soldier has his flag on the mast, see `mast` in `s2look/buildings.rs`.
+                let military = matches!(own, Own::Outpost | Own::Barrier | Own::Citadel | Own::HighTower | Own::Sentry);
+                let flags = if military { 3 } else { 0 };
+                assert_eq!(shown(&BuildingInfo { soldiers: 3, ..info }).len(), 2 + flags, "{own:?}");
                 let site = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 50 };
                 // the stone of the site with its shadow, two boards and a stone; frame and walls
                 assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 5 + 4, "{own:?}");
                 let Door::OnWay { y } = look.door_of(&info) else { panic!("{own:?}") };
                 assert!((10.0..20.0).contains(&y), "{own:?}");
+                assert_eq!([&info, &plain].map(|i| look.has_own(i)), [true, false]);
                 let without = |&n: &Nation| !drawn.clone().any(|d| d == (own, n));
                 if let Some(nation) = Nation::ALL.into_iter().find(without) {
                     let others = BuildingInfo { nation, ..info };
                     assert_eq!(shown(&others), shown(&BuildingInfo { own: None, ..others }), "{own:?} {nation:?}");
+                    assert!(!look.has_own(&others));
                     stood_in += 1;
                 }
             }
@@ -489,4 +495,22 @@ fn our_own_buildings_are_drawn() {
             assert_eq!(shown(&hunter), shown(&plain));
         }
     }
+}
+
+/// What we have drawn for the land has a picture and a shadow in every size, each another one.
+#[test]
+fn our_own_plants_are_drawn() {
+    let Some(root) = roots().into_iter().next() else { return };
+    let look = S2Look::open(&root, Landscape::Greenland).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for (thing, stage) in land::Thing::ALL.into_iter().flat_map(|t| (0..t.stages()).map(move |stage| (t, stage))) {
+        let mut out = Parts::default();
+        assert!(look.nature(&NatureInfo::Drawn(thing, stage), Moment::default(), &mut out));
+        assert_eq!(out.list.iter().map(|p| p.shadow).collect::<Vec<_>>(), [true, false], "{thing:?} {stage}");
+        for part in &out.list {
+            assert!(look.image(part.picture).is_some_and(|i| i.width > 0), "{thing:?} {stage}");
+        }
+        assert!(seen.insert(look.image(out.list[1].picture).unwrap().rgba), "{thing:?} {stage}");
+    }
+    assert!(seen.len() > 50);
 }

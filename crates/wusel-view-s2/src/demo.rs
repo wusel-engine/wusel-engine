@@ -57,7 +57,7 @@ pub fn from_map(map: &Map, time: u32) -> wusel_formats_s2::Result<Scene> {
             things.push(place(What::Nature(animal, Some(walking))));
         }
     }
-    Ok(Scene { land, players: Vec::new(), things, shots: Vec::new(), marks: Vec::new(), time })
+    Ok(Scene { things, time, ..Scene::new(land, Vec::new()) })
 }
 
 struct Builder<'a> {
@@ -306,6 +306,8 @@ fn town(b: &mut Builder, player: u8, nation: Nation, kinds: &[(Building, Option<
             direction,
             pose: Pose::Walk { cycle: 0.0 },
             armored: false,
+            clothes: None,
+            load: None,
         };
         if i % 8 < 7 {
             for step in 0..4 {
@@ -351,6 +353,8 @@ fn people(b: &mut Builder, x0: i32, y0: i32) {
         direction: Direction::ALL[i % 6],
         pose: Pose::Walk { cycle: 0.0 },
         armored: false,
+        clothes: None,
+        load: None,
     };
     for (i, job) in Job::ALL.into_iter().enumerate() {
         for player in 0..4 {

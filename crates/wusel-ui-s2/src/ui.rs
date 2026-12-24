@@ -400,6 +400,13 @@ impl Ui {
         }
     }
 
+    /// Closes this one if it is open.
+    pub fn shut(&mut self, window: Window) {
+        if let Some(i) = self.windows.iter().position(|w| w.window == window) {
+            self.close(i);
+        }
+    }
+
     pub fn close_all(&mut self) {
         while !self.windows.is_empty() {
             self.close(self.windows.len() - 1);
@@ -1645,12 +1652,13 @@ impl Ui {
         if let Some((text, near)) = hint {
             frame::hint(&mut p, &text, near, view.inset(2));
         }
-        if let (true, false, Some((x, y))) = (self.show_pointer, self.keys, self.pointer) {
-            match self.is_first() {
+        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
+            let (pic, tip) = match self.is_first() {
                 // Its middle points.
-                true => p.pic(first::entry(wusel_formats_s1::content::CURSOR), x - 8, y - 8),
-                false => p.pic(Pic::Part(self.cursor()), x, y),
-            }
+                true => (first::entry(wusel_formats_s1::content::CURSOR), (8, 8)),
+                false => (Pic::Part(self.cursor()), (0, 0)),
+            };
+            p.pointer(pic, tip, at, self.options.pointer_size);
         }
         p.out
     }

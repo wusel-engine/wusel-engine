@@ -28,9 +28,28 @@ pub fn store() -> Store {
     Store { dir: crate::paths::user_dir().join("presets") }
 }
 
-/// The name of a preset, in the current language for built-in ones.
+/// The name of a preset, in the current language for built-in ones and for those that are only
+/// changed for now.
 pub fn title(p: &Preset) -> String {
-    if p.custom { p.name.clone() } else { tr!(&format!("preset-{}", p.id)) }
+    match wusel_options::working(&p.id) {
+        Some(base) => changed_title(base),
+        None if p.custom => p.name.clone(),
+        None => tr!(&format!("preset-{}", p.id)),
+    }
+}
+
+fn changed_title(base: usize) -> String {
+    tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
+}
+
+/// The few presets that arrows go through: the built-in ones, those with a star, and those used last.
+pub fn at_hand() -> Vec<Preset> {
+    let store = store();
+    let (all, mut marks, active) = (store.list(), store.marks(), active().id);
+    let marks: Vec<_> = all.iter().map(|p| marks.remove(&p.id).unwrap_or_default()).collect();
+    let marked: Vec<_> = all.iter().zip(&marks).map(|(p, m)| (p.name.as_str(), !p.custom, m)).collect();
+    let few = wusel_options::short_list(&marked, all.iter().position(|p| p.id == active).unwrap_or(RECOMMENDED));
+    few.into_iter().map(|n| all[n].clone()).collect()
 }
 
 pub fn description(p: &Preset) -> String {
@@ -221,7 +240,7 @@ pub fn set_active(p: Preset) {
 /// What one key changes, to other pictures and back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pictures {
-    /// The land and its people in Settlers I, II and III.
+    /// The land and its people in Settlers I, II and III and in Widelands.
     Lands,
     /// The HD graphics of Settlers IV,
     Fine,
@@ -235,7 +254,18 @@ const PICTURES: [Pictures; 3] = [Pictures::Lands, Pictures::Fine, Pictures::Trib
 const LANDS: [&str; 5] = ["look_buildings", "look_settlers", "look_goods", "look_nature", "look_ground"];
 
 /// Who shows a people, whatever its game shows otherwise.
-const PEOPLES: [&str; 5] = ["look_first", "look_romans", "look_vikings", "look_japanese", "look_nubians"];
+const PEOPLES: [&str; 10] = [
+    "look_first",
+    "look_romans",
+    "look_vikings",
+    "look_japanese",
+    "look_nubians",
+    "look_barbarians",
+    "look_empire",
+    "look_atlanteans",
+    "look_frisians",
+    "look_amazons",
+];
 
 impl Pictures {
     /// Its options.
@@ -393,9 +423,15 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     if !p.custom {
-        p = store().copy(&p, &tr!("preset-copy-name", name = title(&p).as_str()))?;
+        p = store().working_copy(&p, &changed_title(p.base))?;
     }
     p.set(o, v);
+    if wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        // all that was changed is as it was: nobody needs another preset for that
+        _ = store().forget(&p.id);
+        set_active(Preset::builtin(p.base));
+        return Ok(());
+    }
     store().save(&p)?;
     set_active(p);
     Ok(())
@@ -647,6 +683,23 @@ mod tests {
         assert_eq!(walk(&three, 4), [[0, 0, 0], [1, 1, 0], [2, 2, 0], [0, 0, 0]]);
         // what cannot be shown here is no step: Settlers II, or somebody of Settlers I
         assert_eq!(walk(&[("look_ground", 3), ("look_first", 1)], 3), [[1, 1, 0], [2, 2, 0], [0, 0, 0]]);
+    }
+
+    /// Widelands begins with Settlers II, which is most like it.
+    #[test]
+    fn widelands_goes_through_all_three() {
+        let stage = Stage { kind: Pictures::Lands, game: Game::Widelands, there: &[3, 2, 1] };
+        let mut preset = Preset::own("Mine", 2);
+        // (somebody of Settlers II plays no part here)
+        preset.set(find("look_nubians").unwrap(), 7);
+        let walk = |preset: &Preset| -> Vec<Shown> {
+            let mut a = Active { preset: preset.clone(), session: None, campaign: None, shown: Default::default() };
+            (0..5).map(|_| *a.shown[0].insert(stage.next(&a))).collect()
+        };
+        let [two, three, four] = [3, 2, 1].map(Shown::Game);
+        assert_eq!(walk(&preset), [two, three, four, Shown::Originals, two]);
+        preset.set(find("look_frisians").unwrap(), 11);
+        assert_eq!(walk(&preset), [Shown::Originals, two, three, four, Shown::Others]);
     }
 
     #[test]

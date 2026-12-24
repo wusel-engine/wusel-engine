@@ -253,6 +253,11 @@ impl Kind {
     pub fn is_ornament(self) -> bool {
         matches!(self, Self::Ornament(_))
     }
+
+    /// One drawing for several buildings of a tribe: something else has to tell which it is.
+    pub fn is_of_many(self) -> bool {
+        matches!(self, Self::DeepMine)
+    }
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.

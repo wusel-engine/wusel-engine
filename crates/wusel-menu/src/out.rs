@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mind, Preset, Recipe};
+use crate::world::{Door, Mark, Mind, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_catalog::campaigns::Difficulty;
@@ -10,6 +10,19 @@ use wusel_match::{
     GameId,
     setup::{Setup, Wish},
 };
+
+/// What another release is needed for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Errand {
+    /// Id of a room.
+    Room(String),
+    /// A code or an address.
+    Code(String),
+    /// The room this machine is in.
+    Lobby,
+    /// Id of a replay.
+    Replay(String),
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
@@ -44,6 +57,9 @@ pub enum Out {
     /// A code or an address.
     JoinCode(String),
     Watch(String),
+    /// Bring this release here if it is not yet, beside ours, and do it there (`Needs`). Show the
+    /// page `loading` meanwhile.
+    OtherRelease { version: String, errand: Errand },
     /// A rated match; `None`: stop looking.
     Seek(Option<GameId>),
     /// A name or friend code.
@@ -113,7 +129,17 @@ pub enum Out {
     Set { key: String, value: i32 },
     /// Write it. `World` has it already.
     SavePreset(Box<Preset>),
-    DeletePreset(String),
+    /// Take it away, but keep it for some weeks with this id (nearly always its own). `None`: for ever,
+    /// it goes on under another one.
+    DeletePreset { id: String, kept: Option<String> },
+    /// Bring back what was deleted, as `new`.
+    RestorePreset { id: String, new: String },
+    /// Stars, groups and when they were used, of all presets that have any: this is all there is.
+    KeepMarks(Vec<(String, Mark)>),
+    /// The page `options` begins like this from now on ([`VIEWS`](crate::world::VIEWS)).
+    KeepView(&'static str),
+    /// Write a text to share into a file of this name, where the player finds it.
+    SaveText { name: String, text: String },
     /// It counts from now on.
     UsePreset(String),
     CampaignPreset(usize),

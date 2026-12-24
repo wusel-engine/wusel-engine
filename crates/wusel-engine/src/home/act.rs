@@ -64,6 +64,7 @@ impl Home {
             Out::Join(id) => self.join(Target::Room { id, secret: None }),
             Out::JoinCode(code) => self.join(Target::Code(code)),
             Out::Watch(id) => self.watch_room(Target::Room { id, secret: None }),
+            Out::OtherRelease { version, errand } => self.to_release(version, errand),
             Out::Seek(Some(game)) => {
                 self.menu.world.online.seeking = Some((game, 0));
                 if let Err(e) = self.rooms.seek() {
@@ -156,11 +157,24 @@ impl Home {
                 }
                 self.preset_changed();
             }
-            Out::DeletePreset(id) => {
-                if let Err(e) = options::store().delete(&id) {
+            Out::DeletePreset { id, kept } => {
+                let store = options::store();
+                if let Err(e) = kept.map_or_else(|| store.forget(&id), |new| store.delete_as(&id, &new)) {
                     self.error(&e.to_string());
                 }
             }
+            Out::RestorePreset { id, new } => {
+                if let Err(e) = options::store().restore_as(&id, &new) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::KeepMarks(all) => {
+                if let Err(e) = options::store().save_marks(all.iter().map(|(id, m)| (id.as_str(), m))) {
+                    log::warn!("stars and groups of the presets are not saved: {e}");
+                }
+            }
+            Out::KeepView(view) => settings::update(|s| s.options_view = view.into()),
+            Out::SaveText { name, text } => self.save_text(&name, &text),
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
@@ -199,7 +213,7 @@ impl Home {
             }
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
-                self.menu.world.news.clear();
+                self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
                 settings::set_first_launch_done();
@@ -210,6 +224,7 @@ impl Home {
             Out::StopLoading => {
                 self.close_room();
                 (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
+                self.release = Default::default();
                 self.loaded();
             }
             Out::Next => self.next_mission(),
@@ -457,12 +472,14 @@ impl Home {
     }
 
     pub(super) fn watch_room(&mut self, target: Target) {
+        self.release.going(&target);
         let r = self.rooms.watch(target);
         self.connecting(r);
     }
 
     pub(crate) fn join(&mut self, target: Target) {
         self.close_room();
+        self.release.going(&target);
         let r = self.rooms.join(target);
         self.connecting(r);
     }
@@ -540,6 +557,9 @@ impl Home {
 
     /// A setting of this machine.
     fn set(&mut self, key: &str, value: i32) {
+        if let Some(who) = crate::signals::person(key) {
+            return crate::signals::mute(&who, value == 0);
+        }
         let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global) else { return };
         if let Err(e) = options::set(key, gather::meant(o, value)) {
             return self.error(&e.to_string());
@@ -553,6 +573,21 @@ impl Home {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Something to share, as a file of the player's.
+    fn save_text(&mut self, name: &str, text: &str) {
+        let folder = crate::paths::user_dir().join("shared");
+        let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
+        let clean = clean.trim_matches(['.', ' ']);
+        let path = folder.join(format!("{}.txt", if clean.is_empty() { "presets" } else { clean }));
+        match std::fs::create_dir_all(&folder).and_then(|_| crate::paths::replace(&path, text)) {
+            Ok(()) => {
+                self.ui.notify(&tr!("text-saved", file = path.display().to_string().as_str()), 6.0);
+                outside::folder(&folder);
+            }
+            Err(e) => self.error(&e.to_string()),
         }
     }
 

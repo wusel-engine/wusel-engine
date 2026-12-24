@@ -9,7 +9,17 @@ use wusel_formats::guidat::Control;
 use wusel_game::entity::Id;
 use wusel_game::game::{Command, Game};
 use wusel_game::ids::good as gd;
+use wusel_game::trade::NoTrade;
 use wusel_game::vehicle::vt;
+
+/// Why goods cannot go to a building the player chose.
+fn no_way(why: NoTrade) -> Option<String> {
+    match why {
+        NoTrade::Water => Some(tr!("ui-trade-no-ship")),
+        NoTrade::Land => Some(tr!("ui-trade-no-way")),
+        NoTrade::Building => None,
+    }
+}
 
 /// Goods of the trade bar's four categories (Basics, Food, Tools,
 /// Weapons); a tribe sees those with an icon in its GUI, at most 9.
@@ -273,7 +283,7 @@ impl Ui {
 
     // ---- trade context (17) ----
 
-    pub(super) fn update_trade(&mut self, id: Id) {
+    pub(super) fn update_trade(&mut self, g: &Game, id: Id) {
         let c = 17;
         let Some(cont) = self.container(c).cloned() else {
             return;
@@ -297,12 +307,20 @@ impl Ui {
             }
         }
         // the map shows the way to the destination (scene.rs)
-        if self.trade_pick == Some(id) {
-            let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
-            let mut line = Extra::label([x, y, 176.0, 17.0], tr!("ui-trade-click-dest"));
-            line.font = 9;
-            self.extras.push(line);
-        }
+        let picking = self.trade_pick == Some(id);
+        let why = match g.trade_target(id) {
+            _ if picking => self.trade_refused,
+            0 => None,
+            target => g.no_trade(id, target),
+        };
+        let text = match why.and_then(no_way) {
+            Some(why) => why,
+            None if picking => tr!("ui-trade-click-dest"),
+            None => return,
+        };
+        let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
+        // (two lines: in some languages the panel is not wide enough for one)
+        self.extras.push(Extra { wrap: true, ..Extra::label([x, y, 176.0, 30.0], text) });
     }
 
     pub(super) fn trade_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {
@@ -521,6 +539,24 @@ impl Ui {
             b.on = t == target;
             self.extras.push(b);
             y += 22.0;
+        }
+        // ports on another water, and why they are not among those above
+        let mut far: Vec<(i32, Id, u16)> = (g.entities.of(me.owner))
+            .filter(|e| e.alive && g.no_trade(id, e.id) == Some(NoTrade::Water))
+            .filter_map(|e| Some((e.pos.dist(me.pos), e.id, g.entities.building(e.id)?.btype)))
+            .collect();
+        far.sort();
+        if !far.is_empty() {
+            y += 6.0;
+            self.extras.push(Extra::label([x, y, w, 18.0], tr!("ui-trade-no-ship")));
+            y += 18.0;
+            // (as many as there is room for above the button)
+            let end = cont.y as f32 + cont.height as f32 - 46.0;
+            let room = ((end - y) / 18.0).max(1.0) as usize;
+            for (d, _, bt) in far.into_iter().take(room) {
+                self.extras.push(Extra::label([x + 8.0, y, w - 8.0, 18.0], format!("{} ({d})", self.building_name(bt))));
+                y += 18.0;
+            }
         }
         y += 6.0;
         let mut pick = Extra::local([x, y, w, 20.0], tr!("ui-trade-pick"), Local::TradePick(id));

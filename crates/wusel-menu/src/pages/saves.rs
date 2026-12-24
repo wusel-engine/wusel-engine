@@ -5,7 +5,7 @@
 use super::List;
 use crate::{
     menu::{Menu, Over, Question, Then},
-    out::Out,
+    out::{Errand, Out},
     words::plain,
     world::*,
 };
@@ -55,13 +55,14 @@ impl Menu {
             };
             let make = |r: &Replay| {
                 let map = if r.map == r.name { "" } else { r.map.as_str() };
-                Item {
+                let item = Item {
                     badge: Menu::badges(&r.games).into(),
-                    note: Menu::line(&[map, &r.when]).into(),
+                    note: Menu::line(&[&self.needs_note(r.needs.as_ref()), map, &r.when]).into(),
                     pic: r.picture.clone().and_then(|p| self.pic(p)),
                     sign: r.kept.then_some(Sign::Star),
                     ..Item::new(self.id(&format!("replay:{}", r.id)), &r.name)
-                }
+                };
+                self.needy(item, r.needs.as_ref(), true)
             };
             self.world.replays.iter().filter(shown).map(make).collect()
         })
@@ -153,12 +154,18 @@ impl Menu {
                     lines.push(self.t(key));
                 }
             }
+            lines.retain(|l| !l.is_empty());
             let pic = r.picture.clone().and_then(|p| self.pic(p));
-            p = p.with("story", Body::Story { title: r.name.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
+            let needs = r.needs.as_ref().map_or(String::new(), |n| format!("*{}*\n\n", plain(&self.needs_words(n, true))));
+            let text = format!("{needs}{}", plain(&lines.join("\n")));
+            p = p.with("story", Body::Story { title: r.name.as_str().into(), text: text.into(), pic });
         }
         if let Some(r) = self.chosen_row(&items, l).and_then(|n| self.replay_named(&n)) {
             let act = vec![
-                Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) },
+                match &r.needs {
+                    Some(n) => self.release_button("watch", n, "watch"),
+                    None => Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) },
+                },
                 self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),
                 self.small("rename", "rename", None),
                 self.small("delete", "delete", Some(Sign::Cross)),
@@ -219,7 +226,10 @@ impl Menu {
     fn with_replay(&mut self, ui: &mut Ui, items: &Items, what: &str) {
         let Some(r) = self.chosen_row(items, &self.at.replays).and_then(|n| self.replay_named(&n)).cloned() else { return };
         match what {
-            "" | "watch" => self.out_alone(ui, Out::WatchReplay(r.id)),
+            "" | "watch" => match &r.needs {
+                Some(n) => self.to_release(ui, n, Errand::Replay(r.id)),
+                None => self.out_alone(ui, Out::WatchReplay(r.id)),
+            },
             "keep" => {
                 if let Some(x) = self.world.replays.iter_mut().find(|x| x.id == r.id) {
                     x.kept = !r.kept;
@@ -234,7 +244,8 @@ impl Menu {
 
     /// Ask for another name.
     pub(crate) fn rename(&mut self, ui: &mut Ui, kind: &'static str, id: &str, now: &str) {
-        let q = Question { input: Some((now.into(), self.t("new-name"), 60)), ..self.question("rename", "", &["cancel", "rename"]) };
+        let most = if kind == "preset" { 32 } else { 60 };
+        let q = Question { input: Some((now.into(), self.t("new-name"), most)), ..self.question("rename", "", &["cancel", "rename"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
     }
 
