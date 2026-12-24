@@ -378,7 +378,7 @@ impl<'a> Maker<'a> {
             return (first.wide(), high);
         }
         if beside {
-            let mut kids = vec![first.width(Len::Units(first_w))];
+            let mut kids = vec![first.wide()];
             for i in rest {
                 let w = Self::need(i) * room / names;
                 kids.push(slip(i, w).width(Len::Units(w)).height(Len::Units(high)));

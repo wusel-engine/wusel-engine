@@ -107,6 +107,64 @@
 //! moves, where each direction leads and the roads a marker (`Theme::marker`,
 //! a settler or a lantern) walks. `Ui::hour` is the hour of the day: a scene
 //! with a second picture gets dark. `Scene::check` finds mistakes.
+//! `--example scene -- village.scene <pictures> <out>` draws it with all its
+//! places, areas and ways. `Skin::alive` draws what lives on it; `List::place`
+//! and `List::focus` tell where the entries are, `List::hour` how late it is.
+//!
+//! ## Boxes of pictures and letters of metal
+//!
+//! All of it is in the theme file; `examples/looks.rs` makes planks, stones,
+//! chains and a lever this way and draws them (`--example looks -- out.png`).
+//!
+//! ```text
+//! button.picture = plank          # plank.1, plank.2, plank.3: by the entry
+//! button.variants = 3
+//! button.edges = 40 14 40 14      # left top right bottom, not stretched
+//! button.repeat = x               # the middle is cut or repeated: x, y, both
+//! button.picture_focus = plank.lit
+//! button.over1 = rim              # up to two more pictures over it
+//! button.over1_paint = true       # in the colour of the entry (Node::paint)
+//! button.over1_when = focus       # or chosen, rest; empty: always
+//! button.over2 = glow
+//! button.over2_light = true       # added to what is below, also at night
+//! button.evening = 8a7fa8         # multiplied when it gets dark (Ui::hour)
+//! button.ink_evening = fff0d8
+//! button.letters = cut            # letters_focus, letters_chosen, letters_down
+//! focus.ink = none                # the box keeps its own ink with the focus
+//!
+//! look.stone = button             # a look of your own: Node::look("stone")
+//! look.stone.picture = stone
+//!
+//! letters.cut.bevel = 1.6         # its upper edge dark, a light lip below
+//! letters.cut.upper = 0d0602d0
+//! letters.cut.lip = 1.4
+//! letters.cut.lip_color = ffe6b8a0
+//! letters.gilded.top = fff4bd     # from top over ink to bottom
+//! letters.gilded.ink = e2a527
+//! letters.gilded.bottom = 8a5410
+//! letters.gilded.halo = 7         # a soft ground around them
+//! letters.gilded.halo_color = 1c0d02b0
+//! text.title.letters = gilded     # every title; notes and stories stay plain
+//!
+//! ring_picture = ring             # the focus as a picture instead of a line
+//! switch.picture = lever          # a strip of pictures from off to on
+//! switch.frames = 5
+//! ```
+//!
+//! For nodes there are [`Node::part`](node::Node::part) (a cell of a sheet),
+//! `stages` (a picture that follows the entry it is in), `hangs` and `lies`
+//! (chains, ropes and signs that need no room). [`theme::legible`] is the
+//! contrast of an ink on a picture: a skin's test asks for 4.5 where text is
+//! small.
+//!
+//! ## Everybody who plays together
+//!
+//! A page may have a [`page::Body::Party`]: up to twelve people at this screen
+//! and any number of other machines. [`party::arrange`] draws it as one button
+//! of a fixed size with the figures and tents of a [`party::Kit`]; it never
+//! grows. A scene takes its pieces ([`party::places`], [`party::afar`],
+//! [`party::one`]) through [`skin::scene_with`]. With several people everybody
+//! has a small token at what they are on (`token.…` in the theme).
 //!
 //! `Ui::wear` puts on another skin at any time; pages, focus, typed text and
 //! places in lists stay.

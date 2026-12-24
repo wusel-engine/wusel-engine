@@ -421,8 +421,15 @@ impl Menu {
             self.id(&format!("behind:{slot}"));
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, ..p };
+        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
+    }
+
+    /// The tribe of the first at this screen, chosen now or played last.
+    fn folk(&self) -> String {
+        let setup = self.world.setup.as_ref();
+        let own = setup.and_then(|s| s.place(s.person(self.world.machine, 0)?.place?)?.tribe);
+        own.map_or_else(|| self.world.last_tribe.clone(), crate::world::tribe_tag)
     }
 
     // ---- sheets ----

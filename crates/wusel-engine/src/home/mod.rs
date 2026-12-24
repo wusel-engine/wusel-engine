@@ -279,7 +279,14 @@ struct Drawn {
 
 /// The hour of the day the skins show.
 fn hour() -> f32 {
-    12.0
+    match options::value("menu_hour") {
+        1 => 12.0,
+        2 => 21.0,
+        _ => {
+            let now = jiff::ZonedDateTime::now();
+            f32::from(now.hour()) + f32::from(now.minute()) / 60.0
+        }
+    }
 }
 
 impl Home {
@@ -331,7 +338,9 @@ impl Home {
             world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
         }
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
-        world.last_map = world.setup.as_ref().and(settings::get().last_map.clone());
+        let kept = settings::get();
+        world.last_map = world.setup.as_ref().and(kept.last_map);
+        world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }
 
@@ -536,6 +545,7 @@ impl Home {
                 b.desk.wear(self.look.skin.clone());
             }
         }
+        self.ui.hour = hour();
         if self.at_bench() {
             self.look();
             self.work(dt);
@@ -790,6 +800,11 @@ impl Home {
             (None, Some(s)) => (s.map.name.clone(), None),
             _ => Default::default(),
         };
+        // (a tribe by chance leaves no trace)
+        let own = setup.as_ref().and_then(|s| s.place(s.person(machine, 0)?.place?)?.tribe);
+        if let Some(t) = own.map(wusel_menu::world::tribe_tag) {
+            settings::update(|s| s.last_tribe = Some(t));
+        }
         // those with a place first, in the order they sat down
         let people = setup.iter().flat_map(|s| &s.people).filter(|p| p.machine == machine);
         let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);

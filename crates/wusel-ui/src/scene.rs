@@ -80,6 +80,9 @@ pub struct Layout {
     /// How near each pixel is, for what moves behind things.
     pub near: String,
     pub size: (f32, f32),
+    /// The layout has only a part of its pictures, that begins at this pixel; all
+    /// numbers count from there.
+    pub from: Option<(f32, f32)>,
     pub keep: Rect,
     pub anchor: (f32, f32),
     /// Units the window must have at least.
@@ -263,6 +266,13 @@ impl Layout {
             x: along(screen.x, w, screen.w, self.anchor.0, (keep.x, keep.right())),
             y: along(screen.y, h, screen.h, self.anchor.1, (keep.y, keep.bottom())),
         }
+    }
+
+    /// Which part of its pictures, 0 to 1, a rectangle of the layout is. `file`: how large
+    /// `picture` is in its file.
+    pub fn part_of(&self, r: Rect, file: Option<(f32, f32)>) -> Rect {
+        let (from, (w, h)) = self.from.map_or(((0.0, 0.0), self.size), |f| (f, file.unwrap_or(self.size)));
+        Rect::new((from.0 + r.x) / w, (from.1 + r.y) / h, r.w / w, r.h / h)
     }
 
     /// The part of itself that is seen, 0 to 1; `None` if it does not suit
@@ -567,6 +577,11 @@ impl Scene {
                 l.size = pair(value).ok_or_else(bad)?;
                 l.keep = Rect::new(0.0, 0.0, l.size.0, l.size.1);
             }
+            ("layout", "part") => {
+                let r = rect(value).ok_or_else(bad)?;
+                (l.from, l.size) = (Some((r.x, r.y)), (r.w, r.h));
+                l.keep = Rect::new(0.0, 0.0, r.w, r.h);
+            }
             ("layout", "keep") => l.keep = rect(value).ok_or_else(bad)?,
             ("layout", "anchor") => l.anchor = pair(value).ok_or_else(bad)?,
             ("layout", "least") => l.least = pair(value).ok_or_else(bad)?,
@@ -788,6 +803,16 @@ mod tests {
         [place one]
         at = 400 300
     ";
+
+    #[test]
+    fn a_layout_may_have_a_part_of_its_picture() {
+        let s = Scene::read("x", "[layout a]\npicture = p\npart = 320 100 1920 1080\n[layout b]\npicture = p\nsize = 1920 1080").unwrap();
+        let (r, file) = (Rect::new(0.0, 0.0, 960.0, 540.0), Some((2560.0, 1440.0)));
+        assert_eq!(s.layouts[0].part_of(r, file), Rect::new(0.125, 100.0 / 1440.0, 0.375, 0.375));
+        assert_eq!(s.layouts[0].keep, Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        // without a part the picture may be larger or smaller in its file
+        assert_eq!(s.layouts[1].part_of(r, file), Rect::new(0.0, 0.0, 0.5, 0.5));
+    }
 
     #[test]
     fn the_layout_that_shows_the_most() {
