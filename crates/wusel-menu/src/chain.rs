@@ -237,16 +237,23 @@ fn line(l: &Line) -> Node {
 pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     let high = if room.h < 820.0 { 110.0 } else { 190.0 };
     let mut kids: Vec<Node> = Vec::new();
-    match (t.pic, t.sign) {
-        (Some(p), _) => kids.push(whole(p, high * 1.5).height(Len::Units(high)).wide()),
-        (None, Some(s)) => kids.push(sign(s, high * 0.6).own(Align::Center)),
-        _ => {}
-    }
     let mut names = vec![head(&t.name).lines(2)];
     if !t.note.is_empty() {
         names.push(note(&t.note).lines(2));
     }
-    kids.push(column(names).gap(0.0));
+    let names = column(names).gap(0.0);
+    if room.h < 700.0 {
+        // every line counts: the picture beside the name, not above it
+        let look = t.pic.map(|p| whole(p, 120.0).width(Len::Units(120.0)).height(Len::Units(80.0))).or(t.sign.map(|s| sign(s, 56.0)));
+        kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
+    } else {
+        match (t.pic, t.sign) {
+            (Some(p), _) => kids.push(whole(p, high * 1.5).height(Len::Units(high)).wide()),
+            (None, Some(s)) => kids.push(sign(s, high * 0.6).own(Align::Center)),
+            _ => {}
+        }
+        kids.push(names);
+    }
     let lines = |all: &[Line]| column(all.iter().map(line).collect()).gap(4.0);
     let beside = |all: &[Line]| grid(230.0, 3, all.iter().map(line).collect()).gap(6.0);
     for b in &t.bits {

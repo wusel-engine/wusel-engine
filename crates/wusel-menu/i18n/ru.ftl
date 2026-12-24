@@ -703,7 +703,7 @@ page-ask-reset-all = Вернуть все значения этой игры, �
 
 # Chains of goods
 
-page-chains = Производственные цепочки
+page-chains = Производство
 page-chains-help = Что делает каждое здание, что ему для этого нужно и где его место.
 page-chains-tribe-help = У каждого народа свои здания и свои цепочки.
 page-chains-coming = Минутку …

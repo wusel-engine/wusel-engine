@@ -1201,13 +1201,15 @@ fn chains_with_a_controller() {
     d.push(1, B::Up);
     d.ui.focus(0, "house:FORESTER", 0);
     d.wait(0.3);
-    assert!(d.reads("Works up to 18 fields away."));
+    // (Settlers III: the forester has no tool, the lumberjack an axe)
+    let tool = |d: &Desk| d.ui.texts().iter().any(|t| &*t.text == "Tool");
+    assert!(d.reads("Who works here") && !tool(&d), "{:?}", d.texts());
     // over the tree between them
     d.push(1, B::Right);
     d.push(1, B::Right);
     d.wait(0.3);
     assert_eq!(d.ui.focused(0).unwrap().id, "house:LUMBERJACK".into());
-    assert!(d.reads("Works up to 30 fields away."));
+    assert!(tool(&d), "{:?}", d.texts());
 }
 
 /// Where there is no room for the details, a house opens them.
@@ -1217,7 +1219,7 @@ fn chains_on_a_small_screen() {
     d.show("chains");
     d.click("house:FORESTER");
     let beside = !d.ui.is_open("behind");
-    assert!(beside || d.reads("Forester"));
+    assert!(beside || d.reads("Forester"), "{:?}", d.texts());
     d.click("go:thing:good:PLANK");
     assert!(d.reads("Made by"));
     if !beside {
@@ -1234,6 +1236,10 @@ fn chains_on_a_small_screen() {
 fn from_a_house_in_a_match() {
     let mut d = desk(sample::full());
     let tribe = wusel_match::setup::Tribe { game: wusel_match::GameId::S3, number: 0 };
+    // the client tells the menu what the match knows before it opens the page
+    let economy = wusel_chains::usual(&wusel_match::Rulebook::default(), tribe);
+    let known = wusel_menu::world::Known { tribe, economy: economy.map(Into::into), names: Default::default() };
+    d.menu.world.chains.learn(known);
     d.menu.open_chains(&mut d.ui, Some(tribe), Some("GOLDMELT"));
     d.wait(1.0);
     let at = d.at("house:GOLDMELT").expect("it is there");

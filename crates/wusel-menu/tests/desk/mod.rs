@@ -285,4 +285,9 @@ impl Desk {
     pub fn reads(&self, text: &str) -> bool {
         self.ui.texts().iter().any(|t| t.text.contains(text))
     }
+
+    /// All that can be read, for messages.
+    pub fn texts(&self) -> Vec<String> {
+        self.ui.texts().iter().map(|t| t.text.to_string()).collect()
+    }
 }
