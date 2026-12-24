@@ -25,6 +25,7 @@ use wusel_game::ai::mil::weight;
 use wusel_game::entity::{Activity, Kind};
 use wusel_game::folk;
 use wusel_game::game::Game;
+use wusel_game::grid::{Pos, Spiral};
 use wusel_game::ids::{good, settler};
 use wusel_game::military::{PRIEST, level, warrior_type, wt};
 use wusel_game::randmap::{Params, map_for_path, name_of};
@@ -192,8 +193,19 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                     let no: Vec<String> = eco.no_place.iter().map(|n| n.0.to_string()).collect();
                     format!("planned [{}] no place [{}] alarm {} wanted {:?}", planned.join(" "), no.join(" "), eco.alert, eco.wanted.map(|w| w.0))
                 });
+                // for each kind of mine: places in its own land, those people get to, and the most of
+                // it that lies around one of them
+                let could: Vec<String> = [(14u16, 5u8), (15, 2), (16, 3), (17, 1)].iter().map(|&(btype, kind)| {
+                    let w = &g.world;
+                    let around = |c: Pos| -> u32 { Spiral::get().entries.iter().take(64).map(|e| c.offset(e.dx.into(), e.dy.into())).filter(|c| w.inside(*c)).map(|c| w.resource[w.idx(c)]).filter(|r| r >> 4 == kind).map(|r| u32::from(r & 15)).sum() };
+                    let own = (0..w.owner.len()).filter(|&i| w.owner[i] == p).map(|i| w.pos(i));
+                    let places: Vec<Pos> = own.filter(|&c| w.ground[w.idx(c)] >> 4 == 2 && g.check_build(p, btype, c).is_some()).collect();
+                    let flag = g.building_info(g.tribe_of(p), btype).map_or((0, 0), |i| i.flag);
+                    let near: Vec<u32> = places.iter().filter(|c| g.eco_of(c.offset(flag.0, flag.1)) == g.eco_of(home)).map(|c| around(*c)).collect();
+                    format!("{btype}:{}/{}/{}", places.len(), near.len(), near.iter().max().unwrap_or(&0))
+                }).collect();
                 let strike = g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if s.strike)).count();
-                let folk = format!("{} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
+                let folk = format!("could [{}] {} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", could.join(" "), people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));
             }
         }
