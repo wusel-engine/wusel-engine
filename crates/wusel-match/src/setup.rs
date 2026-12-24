@@ -557,7 +557,7 @@ impl Setup {
                 });
                 if !can {
                     let tribe = p.tribe.or_else(|| ai::tribes_of(&[self.map.game]).into_iter().next());
-                    p.computer = tribe.and_then(ai::stand_in).map(|new| as_strong(old, &new));
+                    p.computer = tribe.and_then(ai::stand_in).map(|new| Computer::like(&new.ai, old));
                 }
             }
             self.places.push(p);
@@ -874,6 +874,62 @@ impl Setup {
         (levels > 0).then(|| all.swap_remove(levels.div_ceil(2) - 1))
     }
 
+    /// Host: this computer player on every free place, as many as there are; where it cannot play,
+    /// one that can, about as strong. Says how many came.
+    pub fn fill(&mut self, computer: &Computer) -> usize {
+        let free = |s: &Setup, n: u8| s.place(n).is_some_and(|p| !p.closed) && !s.taken(n);
+        let places: Vec<u8> = (1..=self.places.len() as u8).filter(|n| free(self, *n)).collect();
+        places.into_iter().filter(|n| self.set_like(*n, computer)).count()
+    }
+
+    /// Host: this one for all computer players that are there.
+    pub fn set_computers(&mut self, computer: &Computer) {
+        for n in self.computer_places() {
+            self.set_like(n, computer);
+        }
+    }
+
+    /// Host: every computer player stays who it is and becomes as strong as this one.
+    pub fn set_strength(&mut self, like: &Computer) {
+        for n in self.computer_places() {
+            let Some(old) = self.place(n).and_then(|p| p.computer.clone()) else { continue };
+            self.set_computer(n, Some(if old.ai == like.ai { like.clone() } else { Computer::like(&old.ai, like) }));
+        }
+    }
+
+    /// Places with a computer player.
+    pub fn computer_places(&self) -> Vec<u8> {
+        (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(|p| p.computer.is_some())).collect()
+    }
+
+    fn set_like(&mut self, player: u8, computer: &Computer) -> bool {
+        let fixed = self.place(player).filter(|p| p.fixed).and_then(|p| p.tribe);
+        let plays = ai::find(computer).is_some_and(|a| fixed.is_none_or(|t| a.about().plays(t)));
+        let other = || self.usual_computer(player).map(|c| Computer::like(&c.ai, computer));
+        let Some(c) = (if plays { Some(computer.clone()) } else { other() }) else { return false };
+        self.set_computer(player, Some(c))
+    }
+
+    /// Host: this many teams, all about as large; 0: nobody is in one. The players take turns,
+    /// after them the empty places, so that whoever comes later goes where somebody is missing.
+    pub fn share_teams(&mut self, teams: u8) {
+        for (place, team) in self.shared_teams(teams) {
+            self.places[place].team = team;
+        }
+    }
+
+    /// The number of teams if they are as [`Setup::share_teams`] makes them.
+    pub fn teams_shared(&self) -> Option<u8> {
+        let most = self.places.iter().map(|p| p.team).max()?;
+        self.shared_teams(most).into_iter().all(|(place, team)| self.places[place].team == team).then_some(most)
+    }
+
+    fn shared_teams(&self, teams: u8) -> Vec<(usize, u8)> {
+        let mut order: Vec<usize> = (0..self.places.len()).collect();
+        order.sort_by_key(|i| !self.taken(*i as u8 + 1));
+        order.into_iter().enumerate().map(|(turn, place)| (place, if teams == 0 { 0 } else { (turn % usize::from(teams)) as u8 + 1 })).collect()
+    }
+
     /// The games whose tribes can take part on this map.
     pub(crate) fn playable(&self) -> &'static [GameId] {
         let all = self.map.game.guests();
@@ -927,7 +983,7 @@ impl Setup {
         }
         let Some(p) = self.place(player).filter(|_| self.all_tribes(player).iter().any(|t| Some(*t) == tribe)) else { return false };
         let (Some(old), Some(new)) = (&p.computer, tribe.and_then(ai::stand_in)) else { return false };
-        let new = as_strong(old, &new);
+        let new = Computer::like(&new.ai, old);
         self.set_computer(player, Some(new)) && self.set_tribe(player, tribe)
     }
 
@@ -1450,13 +1506,6 @@ fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
         (GameId::S4, 2 | 3) => Africans,
         _ => Romans,
     }
-}
-
-/// `new` at the level that is about as strong as `old`.
-fn as_strong(old: &Computer, new: &Computer) -> Computer {
-    let levels = |c: &Computer| ai::find(c).map_or(1, |a| a.about().levels.len()).max(1);
-    let level = (usize::from(old.level) * levels(new)).div_ceil(levels(old));
-    Computer::new(&new.ai, level as u8)
 }
 
 /// The tribe of Settlers IV that is most like another game's.

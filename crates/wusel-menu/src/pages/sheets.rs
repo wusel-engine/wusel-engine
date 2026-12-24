@@ -56,7 +56,9 @@ impl Menu {
     }
 
     fn team_choices(s: &Setup) -> Vec<u8> {
-        (0..=(s.places.len() as u8).min(8)).collect()
+        // as many as there are places, but nobody wants to look through a hundred: the numbers in use and some more
+        let most = s.places.iter().map(|p| p.team).max().unwrap_or(0).saturating_add(2).max(8);
+        (0..=(s.places.len() as u8).min(most)).collect()
     }
 
     fn tribe_items(&self, s: &Setup, n: u8, name: &str) -> Items {
@@ -260,7 +262,7 @@ impl Menu {
         Some(page.with("help", Body::Explain(2)).first(first))
     }
 
-    fn ai_text(&self, a: &ai::About) -> String {
+    pub(crate) fn ai_text(&self, a: &ai::About) -> String {
         self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
     }
 

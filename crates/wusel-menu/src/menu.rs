@@ -126,6 +126,8 @@ pub(crate) enum Over {
     /// A short list next to a cell: its name (`tribe:3`), and who opened it.
     Choose(Rc<str>, usize),
     Seat(u8),
+    /// All places at once.
+    Everybody,
     Behind(String),
     Ask(Question, Then),
 }
@@ -427,6 +429,7 @@ impl Menu {
         let name = match &over {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
             Over::Seat(_) => id("seat"),
+            Over::Everybody => id("everybody"),
             Over::Behind(_) => id("behind"),
             Over::Ask(..) => id("message"),
         };
@@ -446,6 +449,7 @@ impl Menu {
         let mut p = match &s.over {
             Over::Choose(cell, seat) => self.choose(cell, *seat)?,
             Over::Seat(place) => self.place_sheet(*place)?,
+            Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
@@ -551,6 +555,10 @@ impl Menu {
                 if matches!(e.what, What::Press | What::Choose(_) | What::Switch(_)) && self.on_place(place, e, name) {
                     self.close(ui, sheet);
                 }
+                self.refresh(ui);
+            }
+            Over::Everybody => {
+                self.on_all(e, name);
                 self.refresh(ui);
             }
             Over::Behind(slot) => {

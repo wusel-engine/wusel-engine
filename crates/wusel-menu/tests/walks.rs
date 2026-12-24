@@ -772,6 +772,38 @@ fn teams_from_the_sheet_of_a_place() {
     assert!(!d.ui.is_open("seat"));
 }
 
+/// With a hundred places nobody does it one by one: computer players, strength and teams for all.
+#[test]
+fn all_places_at_once() {
+    let mut w = sample::full();
+    w.setup.as_mut().expect("a match").set_places(100);
+    let mut d = desk(w);
+    d.show("free");
+    d.click("everybody");
+    assert!(d.ui.is_open("seat"));
+    if !setup(&d).computer_places().is_empty() {
+        d.click("all-empty");
+    }
+    let people = setup(&d).players().len();
+    assert!(setup(&d).computer_places().is_empty());
+    d.click("all-fill");
+    let there = setup(&d).computer_places();
+    assert_eq!(there.len() + people, 100);
+    let level = |d: &Desk| there.iter().map(|n| setup(d).place(*n).unwrap().computer.clone().unwrap().level).collect::<Vec<_>>();
+    d.say("all-level", What::Choose(0));
+    assert!(level(&d).iter().all(|l| *l == 1), "{:?}", level(&d));
+    d.say("all-teams", What::Choose(3));
+    let s = setup(&d);
+    assert_eq!(s.teams_shared(), Some(4));
+    for team in 1..=4 {
+        assert_eq!((1..=100).filter(|n| s.place(*n).unwrap().team == team).count(), 25);
+    }
+    d.say("all-teams", What::Choose(0));
+    assert!((1..=100).all(|n| setup(&d).place(n).unwrap().team == 0));
+    d.click("all-empty");
+    assert_eq!(setup(&d).players().len(), people);
+}
+
 /// On a phone most buttons of a page are behind one.
 #[test]
 fn a_save_is_deleted_on_a_phone() {

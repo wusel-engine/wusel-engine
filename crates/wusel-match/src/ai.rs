@@ -191,6 +191,13 @@ impl Computer {
         computer
     }
 
+    /// `ai` at the level that is about as strong as `other` among its own.
+    pub fn like(ai: &str, other: &Computer) -> Computer {
+        let levels = |ai: &str| get(ai).map_or(1, |a| a.about().levels.len()).max(1);
+        let level = (usize::from(other.level) * levels(ai)).div_ceil(levels(&other.ai));
+        Computer::new(ai, level as u8)
+    }
+
     /// One of which no more is known.
     fn bare(ai: &str, level: u8) -> Computer {
         Computer { ai: ai.into(), level, name: ai.into(), cheats: Vec::new(), recipe: String::new(), gifts: Vec::new() }

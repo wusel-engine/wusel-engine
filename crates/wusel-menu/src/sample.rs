@@ -645,6 +645,36 @@ pub fn room_world() -> World {
     w
 }
 
+/// A match of a hundred, in teams of all sizes, and what the page after it says.
+pub fn crowd_world() -> World {
+    let mut w = room_world();
+    if let Some(s) = &mut w.setup {
+        s.set_places(100);
+        s.fill(&Computer::new("bertha", 2));
+        s.share_teams(8);
+        s.set_computer(77, None);
+        s.set_closed(78, true);
+        s.set_computer(100, Some(Computer::new("gudrun", 3)));
+    }
+    if let Some(r) = &mut w.result {
+        r.text.clear();
+        let name = |n: u8| if n == 1 { "Anna".to_string() } else { format!("Bertha {n}") };
+        for t in &mut r.tables {
+            let values = t.rows[0].3.clone();
+            t.rows = (1..=100).map(|n| (n, name(n), n - 1, values.clone())).collect();
+        }
+        for c in &mut r.courses {
+            let old = std::mem::take(&mut c.lines);
+            let line = |n: u8| {
+                let points = old[usize::from(n) % old.len()].points.iter().map(|p| (p.0, p.1 * u32::from(n % 13 + 3) / 9)).collect();
+                Line { who: (n, name(n), n - 1), points }
+            };
+            c.lines = (1..=100).map(line).collect();
+        }
+    }
+    w
+}
+
 // ---- a client ----
 
 /// Answers what [`Menu`] asks for, at once and with made-up data.

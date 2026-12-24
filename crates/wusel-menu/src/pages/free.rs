@@ -37,6 +37,8 @@ pub struct Free {
     pub auto: bool,
     /// What was chosen for a map of Widelands.
     pub wl: Option<WlGame>,
+    /// The computer player that somebody chose for all places.
+    pub all: Option<Computer>,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -600,6 +602,9 @@ impl Menu {
             p = p.note(&s);
         }
         let mut more = Vec::new();
+        if self.all_open() {
+            more.push(self.small("everybody", "all-places", Some(Sign::Computer)));
+        }
         if self.starts_open() {
             more.push(self.small("starts", "starts", Some(Sign::Flag)));
         }
@@ -655,6 +660,7 @@ impl Menu {
                 }
             }
             (What::Undone, "say") => self.at.free.say.clear(),
+            (What::Press, "everybody") if host => self.over(ui, None, Place::Center, Over::Everybody),
             (What::Press, _) if name.starts_with("who:") => {
                 if let Ok(n) = name[4..].parse() {
                     self.over(ui, None, Place::At(e.id), Over::Seat(n));
