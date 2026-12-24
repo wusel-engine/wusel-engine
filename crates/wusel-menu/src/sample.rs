@@ -26,7 +26,7 @@ use wusel_ui::ui::Ui;
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
 /// Texts of a client for the options below: key, English, German.
-const TEXTS: [(&str, &str, &str); 61] = [
+const TEXTS: [(&str, &str, &str); 63] = [
     ("optcat-picture", "Picture", "Bild"),
     ("optcat-sound", "Sound", "Ton"),
     ("optcat-play", "While playing", "Beim Spielen"),
@@ -38,6 +38,8 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("opt-shadows-desc", "Softer shadows under buildings and people.", "Weichere Schatten unter Gebäuden und Menschen."),
     ("opt-zoom", "Largest zoom", "Größter Zoom"),
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
+    ("opt-guests", "Guests from the other games", "Gäste aus den anderen Spielen"),
+    ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),
     ("opt-music-desc", "How loud the music is.", "Wie laut die Musik ist."),
     ("opt-effects", "Sounds", "Geräusche"),

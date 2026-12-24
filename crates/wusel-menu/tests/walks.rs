@@ -1065,7 +1065,9 @@ fn every_text_is_there() {
                 d.say(name, What::Press);
             }
         }
-        for world in [sample::full, sample::empty, sample::room_world] {
+        let of_iv: fn() -> World = || sample::original(GameId::S4);
+        let of_ii: fn() -> World = || sample::original(GameId::S2);
+        for world in [sample::full, sample::empty, sample::room_world, of_iv, of_ii] {
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {
                 let mut d = Desk::new("night", language, screens()[2].1, world());
                 d.menu = Menu::new(world(), say.clone());

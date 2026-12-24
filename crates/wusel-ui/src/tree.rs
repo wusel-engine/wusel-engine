@@ -536,7 +536,11 @@ impl Lay<'_> {
                 Len::Part(p) => (0.0, Some(p * w)),
                 _ => (0.0, None),
             };
-            let (least, natural) = (self.least(*k), self.natural(*k));
+            let (mut least, natural) = (self.least(*k), self.natural(*k));
+            // what stands beside a control keeps its line: the control gets narrower first
+            if matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !is_control(&self.t.items[*k].node.kind) {
+                least = natural;
+            }
             of.push(match part {
                 Some(p) => (p, p, 0.0, most),
                 None => (least, natural.max(least), grow, most),

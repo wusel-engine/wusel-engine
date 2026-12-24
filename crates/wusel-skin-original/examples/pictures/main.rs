@@ -3,7 +3,7 @@
 //! copies (`WUSEL_DATA`, `WUSEL_DATA_S1` …): `cargo run --release --example pictures -- <folder>
 //! [filter …]`. Only pictures whose name contains all filters are written (`a+b`: one of them).
 //! `s4-menu-…` are the pages with a made-up world, `s4-empty-…` with nearly nothing in it,
-//! `s4-room-…` a match with guests, `s4-first-…` the first day, `s4-sheet-…` what lies over a page.
+//! `s4-guests-…` with the other games in it, `s4-room-…` a match with other people, `s4-first-…` the first day, `s4-sheet-…` what lies over a page.
 //! `THEME=<file>` takes another theme without building anything, `CUTS=1` writes the pieces cut out
 //! of the game's files, too.
 
@@ -86,6 +86,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             for language in LANGUAGES {
                 for input in ["mouse", "pad"] {
                     let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]);
+                    let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
@@ -117,6 +118,7 @@ fn world_of(name: &str, game: GameId) -> wusel_menu::world::World {
         "empty" => sample::empty(),
         "first" => sample::first("found"),
         "room" => sample::room_world(),
+        "guests" => desk::with_guests(game),
         _ => sample::original(game),
     };
     wusel_menu::world::World { only: Some(game), ..world }

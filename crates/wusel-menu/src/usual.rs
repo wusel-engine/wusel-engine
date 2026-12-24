@@ -423,7 +423,10 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
     // what is not picture: names, the lines below, the title
     let look = theme.look(Plate::Card);
     let words = if low { 40.0 } else { 104.0 } + 2.0 * look.pad_y;
-    let others = foot.len() as f32 * 76.0 + if low { 10.0 } else { 90.0 } + if out.is_empty() { 0.0 } else { 90.0 };
+    // (on a phone the pictures are worth more than a line about the buttons)
+    let hints = skin::hints(page).filter(|_| room.h >= 820.0);
+    let line = room.finger.max(56.0) + 24.0;
+    let others = foot.len() as f32 * line + help.map_or(0.0, |_| 76.0) + hints.as_ref().map_or(0.0, |_| 56.0) + if out.is_empty() { 20.0 } else { 90.0 };
     if let Some(Body::Items(l)) = main.map(|p| &p.body) {
         const GAP: f32 = 14.0;
         let n = l.items.len().max(1) as f32;
@@ -438,7 +441,7 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
             let mut over = vec![match i.pic {
                 Some(p) => picture(p, pw, ph),
                 // it is not here: only its number, in the shade
-                None => column(vec![title(&i.badge).centered()]).align(Align::Stretch, Align::Center).plate(Plate::Groove).width(Len::Units(pw)).height(Len::Units(ph)),
+                None => column(vec![title(&i.badge).centered()]).align(Align::Stretch, Align::Center).plate(Plate::Field).width(Len::Units(pw)).height(Len::Units(ph)),
             }];
             if let Some(s) = mark(i) {
                 over.push(row(vec![sign(s, 40.0)]).plate(Plate::Bubble).anchor(1.0, 0.0));
@@ -451,16 +454,13 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
             held(i, press(i.id, column(kids).gap(6.0))).plate(Plate::Card).chosen(l.chosen == Some(n)).help(help).width(Len::Units(w))
         };
         let all: Vec<Node> = l.items.iter().enumerate().map(of).collect();
-        let all = if turns { scroll(l.id, turning(all).gap(GAP)) } else { row(all).gap(GAP).align(Align::Start, Align::Stretch).id(l.id) };
+        let all = if turns { scroll(l.id, turning(all).gap(GAP)) } else { row(all).gap(GAP).align(Align::Stretch, Align::Start).id(l.id) };
         out.push(column(vec![all]).align(Align::Center, Align::Center).fill());
     }
     if let Some(p) = help {
         foot.push(skin::part(&p.body, room));
     }
-    if !low && !foot.is_empty() {
-        let hints = skin::hints(page);
-        foot.extend(hints);
-    }
+    foot.extend(hints);
     let foot = column(foot).gap(8.0);
     out.push(match act {
         Some(p) => row(vec![foot.wide(), skin::part(&p.body, room)]).gap(20.0),

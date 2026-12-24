@@ -108,7 +108,7 @@ impl Menu {
             all.iter().map(make).collect()
         });
         let of = |row: Option<std::rc::Rc<str>>| all.iter().find(|c| Some(c.0.as_str()) == row.as_deref()).map(|c| &c.1);
-        let name = if self.world.only.is_some() { "page-original-credits" } else { "credits" };
+        let name = if self.world.only.is_some() { "original-credits" } else { "credits" };
         let mut p = Page::new("credits", "credits", &self.t(name)).note(&self.t("credits-text")).with("list", Body::Items(items.clone()));
         if let Some(c) = of(self.seen_row(&items, l)) {
             let page = c.page.as_ref().map_or(String::new(), |p| format!("\n\n{}", plain(p)));

@@ -18,9 +18,9 @@ use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
     usual::Usual,
-    world::World,
+    world::{Picture, World, tag},
 };
-use wusel_skin_original::{Original, theme_of};
+use wusel_skin_original::{Original, poster, theme_of};
 use wusel_ui::{
     geom::Sides,
     node::{Id, id},
@@ -55,6 +55,14 @@ pub fn folder(game: GameId) -> Option<PathBuf> {
     let all = std::env::var_os(variable)?;
     // (the folder itself may have a colon in it on Windows)
     std::env::split_paths(&all).find(|f| Original::new(game, f, "en").is_some())
+}
+
+/// The menu of a game that has all others as guests.
+pub fn with_guests(game: GameId) -> World {
+    let mut w = sample::original(game);
+    w.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
+    w.games.iter_mut().filter(|g| g.folder.is_none()).for_each(|g| g.folder = Some("/games/settlers".into()));
+    w
 }
 
 /// The look; `THEME=<file>` tries another theme.
@@ -253,6 +261,11 @@ impl Desk {
 /// What the client would draw for a picture of the menu: hills in some colour.
 pub fn picture(d: &Desk, pic: wusel_ui::draw::Pic) -> Option<Image> {
     let p = d.menu.picture(pic)?;
+    if let Picture::Game(t) = &p {
+        // the real one, if this game is here
+        let g = GameId::ALL.into_iter().find(|g| tag(*g) == &**t)?;
+        return poster(g, &folder(g)?, "en");
+    }
     let n = id(&format!("{p:?}")).0 as u32 % 97;
     let (w, h) = (480u32, 300u32);
     let mut rgba = Vec::new();

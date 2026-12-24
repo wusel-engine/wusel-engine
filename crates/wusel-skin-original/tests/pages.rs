@@ -168,18 +168,12 @@ fn there_is_only_this_game() {
 /// With guests the same pages list all games, and still nothing is cut or out of reach.
 #[test]
 fn guests_have_room() {
-    let with_guests = |game| {
-        let mut w = world("full", game);
-        w.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
-        assert!(w.has_guests());
-        w
-    };
     for game in GAMES {
         let Some(folder) = desk::folder(game) else { continue };
         let wrong = every_size(|size, screen| {
             let mut out = Vec::new();
             for language in ["de", "zh-Hans"] {
-                let mut d = Desk::new(game, &folder, language, screen, with_guests(game));
+                let mut d = Desk::new(game, &folder, language, screen, desk::with_guests(game));
                 d.plug_pad(1);
                 for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "generator"] {
                     d.show(kind);

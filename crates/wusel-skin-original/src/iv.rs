@@ -305,7 +305,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let act = board::main_act(page);
     let mut corner = None;
     if page.back.is_some() || act.is_some() {
-        let words = act.map_or(0.0, |i| board::wide(&i.name, Role::Label, theme) / z + 24.0);
+        // (a page without anything to go on to says "back" on the plate)
+        let word = act.map(|i| &i.name).or(page.back.as_ref());
+        let words = word.map_or(0.0, |w| board::wide(w, Role::Label, theme) / z + 24.0);
         let more = (words.clamp(76.0, (b.w * 0.34).max(120.0)) - 76.0).max(0.0);
         let left = b.w - PLATE.0 - more;
         b.in_three("iv.plate", PLATE_ENDS, left, PLATE.1, PLATE.2 + more, PLATE.3, 1.0);
@@ -313,9 +315,13 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         // (a finger needs more than the stone)
         let reach = (room.finger / z).max(47.0);
         if let Some(word) = &page.back {
-            let stone = picture(id("iv.back"), 43.0 * z, 65.0 * z).stages("iv.back-lit", "", "").anchor(0.5, 0.5);
-            let n = press(BACK, stack(vec![stone]).fill()).look("stone").key(Action::Back).hint_over().help(word);
-            b.put(n, left + 40.0 - reach / 2.0, 514.0, reach, 69.0);
+            let stone = picture(id("iv.back"), 43.0 * z, 65.0 * z).stages("iv.back-lit", "", "");
+            let (what, wide) = match act {
+                Some(_) => (stack(vec![stone.anchor(0.5, 0.5)]).fill(), reach),
+                None => (row(vec![space().width(Len::Units((reach - 43.0) / 2.0 * z)), stone, label(word).lines(1).centered().wide()]).gap(0.0), reach / 2.0 + 150.0 + more),
+            };
+            let n = press(BACK, what).look("stone").key(Action::Back).hint_over().help(word);
+            b.put(n, left + 40.0 - reach / 2.0, 514.0, wide, 69.0);
         }
         if let Some(i) = act {
             let stone = picture(id("iv.go"), 43.0 * z, 65.0 * z).stages("iv.go-lit", "", "iv.go-off");
