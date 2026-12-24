@@ -126,7 +126,10 @@ impl Game {
             }
         }
         // hauling to storage
-        if (role == PileRole::Production && avail >= 2)
+        let waits_too = self.tweaks.transport_order != 0 && crate::haul::ideas().store;
+        if waits_too {
+            // (`haul.rs`)
+        } else if (role == PileRole::Production && avail >= 2)
             || (role == PileRole::Anywhere && avail >= 1)
         {
             self.request_space(id);
@@ -140,7 +143,7 @@ impl Game {
     }
 
     /// Input pile of building `b` for `good` (deliver pile or site material pile).
-    fn input_pile(&self, b: Id, good: u8) -> Option<Id> {
+    pub(crate) fn input_pile(&self, b: Id, good: u8) -> Option<Id> {
         let bld = self.entities.building(b)?;
         if let Some(site) = &bld.site {
             let k = [good::BOARD, good::STONE, good::GOLDBAR]
@@ -271,6 +274,10 @@ impl Game {
 
     /// Every 16 ticks: transports and recruitment for every eco-sector.
     pub fn economy_pass(&mut self) {
+        if self.tweaks.transport_order != 0 {
+            self.balanced_pass();
+            return self.recruit_specialists();
+        }
         // eco-sectors that have requests, with their owner
         let mut ecos: Vec<(u32, u8)> = Vec::new();
         for g in 0..good::COUNT {
@@ -365,6 +372,35 @@ impl Game {
             && let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(usize::from(t)))
         {
             *d = d.wrapping_add(1);
+        }
+    }
+
+    /// The same for kinds that are known to wait (`haul.rs`).
+    pub(crate) fn share_of(&self, owner: u8, g: u8, kinds: &[u16]) -> wusel_haul::Share {
+        use wusel_haul::Share;
+        let Some(p) = self.players.get(owner.saturating_sub(1) as usize) else { return Share::Anyone };
+        let (mut any, mut best) = (true, None);
+        for (&(t, _), &w) in p.supply.iter().filter(|(k, w)| k.1 == g && **w > 0) {
+            any = false;
+            if kinds.contains(&t) {
+                let d = p.delivered.get(usize::from(t)).copied().unwrap_or(0) as u32;
+                let score = (d * 256 + 128) / u32::from(w);
+                if best.is_none_or(|b: (u32, u16)| score < b.0) {
+                    best = Some((score, t));
+                }
+            }
+        }
+        match best {
+            _ if any => Share::Anyone,
+            Some((_, t)) => Share::Kind(t),
+            None => Share::Nobody,
+        }
+    }
+
+    pub(crate) fn count_share(&mut self, owner: u8, kind: u16, g: u8) {
+        let shared = self.players.get(usize::from(owner) - 1).is_some_and(|p| p.supply.iter().any(|(k, w)| k.1 == g && *w > 0));
+        if shared && kind != wusel_haul::NO_KIND {
+            self.count_delivery(owner, Consumer::Type(kind));
         }
     }
 

@@ -351,6 +351,10 @@ pub struct Game {
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
+    #[serde(skip)]
+    pub(crate) waits: std::collections::BTreeMap<(Id, u8), (u32, u32)>,
+    #[serde(skip)]
+    pub(crate) turns: std::collections::BTreeMap<u8, Box<[u64; 256]>>,
     /// Vehicles, ships, workshops and trade (vehicle.rs).
     #[serde(default)]
     pub veh: crate::vehicle::VehicleState,
@@ -406,6 +410,9 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Which goods are carried first when there are not enough carriers: 0 as in the original,
+    /// 1 balanced (`haul.rs`).
+    pub transport_order: u8,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
 }
@@ -556,6 +563,8 @@ impl Game {
             spells: Default::default(),
             work_offset: (0, 0),
             notices: Vec::new(),
+            waits: Default::default(),
+            turns: Default::default(),
             prof: None,
             veh: Default::default(),
             dark: Default::default(),

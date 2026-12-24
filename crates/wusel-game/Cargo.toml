@@ -9,6 +9,7 @@ anyhow.workspace = true
 bincode = "1"
 log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
+wusel-haul = { path = "../wusel-haul" }
 wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
 wusel-script = { path = "../wusel-script" }
