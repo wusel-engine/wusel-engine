@@ -32,7 +32,7 @@
 //! | Big temple | after the first small one, which our rules make more of |
 //! | Mines | three for coal and two for iron at once, for miners bring a meal along |
 //! | Food | fishers, bread and meat with the first mines, and every mine gets the food its miners like best |
-| Shares of goods | its own ones for everything, whatever a match begins with |
+//! | Shares of goods | its own ones for everything, whatever a match begins with |
 //! | Building material | lumberjacks and stonecutters before all others, and more as soon as there is too little |
 //! | Garrisons | towers far from any enemy are full only while there are soldiers to spare |
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
@@ -42,9 +42,9 @@
 //! | Attacks | as soon as there is a barrack, with most of the army, on towers close to the own land first, and on somebody at home only when the whole army is stronger |
 //! | Strength | the root of health times damage, for that is what adds up in a fight of many |
 //! | Raids | only on enemies who have no more soldiers than itself, as far as it knows, and without the cheat not on their own land |
-| Weapons | mostly swords or what the pikemen carry, whichever is worth more by the numbers of the match, and bows |
-| Spells | soldiers become better without paying for it, so mana is for spells from the beginning; the peoples of The Settlers IV have spells of their own |
-| Peoples | those of The Settlers IV build like the native one that needs as much wood and stone, and have the character that fits them |
+//! | Weapons | mostly swords or what the pikemen carry, whichever is worth more by the numbers of the match, and bows |
+//! | Spells | soldiers become better without paying for it, so mana is for spells from the beginning; the peoples of The Settlers IV have spells of their own |
+//! | Peoples | those of The Settlers IV build like the native one that needs as much wood and stone, and have the character that fits them |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
 //! What it cannot do: ships, donkeys, trade and machines of war. The original does none of these
