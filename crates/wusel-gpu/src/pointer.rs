@@ -305,7 +305,7 @@ mod tests {
         .unwrap();
         let read = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).read_info();
         let mut read = read.unwrap();
-        let mut rgba = vec![0; read.output_buffer_size().unwrap()];
+        let mut rgba = vec![0; read.output_buffer_size()];
         let info = read.next_frame(&mut rgba).unwrap();
         std::fs::remove_file(&path).unwrap();
         let channels = info.color_type.samples();

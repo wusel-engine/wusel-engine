@@ -93,7 +93,6 @@ const OTHERS: u32 = 8;
 /// Something on a pixel that covers the land.
 #[derive(Clone, Copy)]
 struct Mark {
-    color: [u8; 3],
     /// The part it was last seen in.
     seen: u32,
     /// Somebody or a house: not covered by borders.
@@ -329,7 +328,7 @@ impl Minimap {
         if !object && mark.is_some_and(|m| m.object && self.parts.wrapping_sub(m.seen) < PARTS) {
             return false;
         }
-        *mark = Some(Mark { color, seen: self.parts, object });
+        *mark = Some(Mark { seen: self.parts, object });
         self.put(i, j, color)
     }
 

@@ -2285,10 +2285,12 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
     }
 }
 
-/// Draw a picture again until all HD graphics in it are there.
+/// Draw a picture again until all HD graphics in it are there; after 20 seconds, or
+/// `WUSEL_DEBUG_PATIENCE` ones, it is taken as it is.
 fn until_loaded(mut draw: impl FnMut() -> bool) {
     let started = std::time::Instant::now();
-    while draw() && started.elapsed().as_secs() < 20 {
+    let patience = std::env::var("WUSEL_DEBUG_PATIENCE").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
+    while draw() && started.elapsed().as_secs() < patience {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     log::info!("drawn after {:?}", started.elapsed());
