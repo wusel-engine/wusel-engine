@@ -121,9 +121,10 @@ jobs:
             # (the test files of a crate may be one program: each one is a module of it)
             case $exe in all-*) mapfile -t only < <("$top/programs/$exe" --list --format terse | sed -n "s/^\($n::.*\): test\$/\1/p")
               [ ${#only[@]} -gt 0 ] || { echo "FAILED 0s $(basename "$dir")/$n: has no tests"; return; }; only+=(--exact) ;; esac
-            if (cd "$dir" && RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR=$top/$dir timeout ${DEEP:+7}200 \
-              "$top/programs/$exe" --test-threads 2 -Z unstable-options --report-time "${only[@]}") > "$log" 2>&1; then r=ok; else r=FAILED; fi
-            echo "$r $((SECONDS-t))s $(basename "$dir")/$n: $(grep '^test result' "$log" | sed 's/test result: //;s/; [0-9]* measured.*//')"
+            TIMEFORMAT='%U %S'
+            if { time (cd "$dir" && RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR=$top/$dir timeout ${DEEP:+7}200 \
+              "$top/programs/$exe" --test-threads 2 -Z unstable-options --report-time "${only[@]}" > "$log" 2>&1); } 2> "programs/$$.time"; then r=ok; else r=FAILED; fi
+            echo "$r $((SECONDS-t))s $(basename "$dir")/$n: $(grep '^test result' "$log" | sed 's/test result: //;s/; [0-9]* measured.*//'), $(tail -1 "programs/$$.time" | awk '{printf "%.0f", $1+$2}') s of work"
           }
           export -f one
           xargs -a mine -d '\n' -P 3 -I{} bash -c 'one "$1"' _ {} | tee "tests/summary-$PART"
