@@ -191,7 +191,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                     On::Table(Box::new(t))
                 } else {
-                    let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?;
+                    let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
                     let mut hashes = Hashes::default();
                     for _ in 0..(seconds / FRAME) as u32 {
                         screen.advance(FRAME * 1000.0);

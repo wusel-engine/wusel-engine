@@ -784,7 +784,8 @@ impl Home {
         // (a guest may still have a map of their own from before)
         let own = self.map.take().filter(|_| machine == 0);
         let (title, map) = match (own, &setup) {
-            (Some(m), Some(s)) if !s.repeat.is_once() => (s.title(), Some(m.path)),
+            // (what the map says of itself is about the one map)
+            (Some(_), Some(s)) if !s.repeat.is_once() => (s.title(), None),
             (Some(m), _) => (m.title, Some(m.path)),
             (None, Some(s)) => (s.title(), None),
             _ => Default::default(),

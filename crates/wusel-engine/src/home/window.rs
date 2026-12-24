@@ -178,7 +178,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         r.over = None;
     } else {
         let split::Screen { mut scene, views, mut beside } =
-            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?;
+            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
         }
