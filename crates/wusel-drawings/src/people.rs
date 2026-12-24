@@ -256,6 +256,24 @@ mod tests {
         }
     }
 
+    /// Fighters of ours fall: at the end they lie lower than they stood. (Who falls away from the
+    /// viewer reaches nearly as far up in the picture as before.)
+    #[test]
+    fn every_fighter_can_die() {
+        let of_ours = |p: &&Person| matches!(p.job, Job::Special(_) | Job::Leader | Job::Pikeman(_));
+        let fighters: Vec<_> = all().iter().filter(of_ours).collect();
+        assert_eq!(fighters.len(), 4 * 3 + 4 + 4 * 3);
+        for p in fighters {
+            let who = format!("{:?} {:?}", p.job, p.tribe);
+            let die = p.act(Move::Die).unwrap_or_else(|| panic!("{who} cannot die"));
+            assert!(die.rows() == 6 && die.frames() >= 8, "{who}");
+            let tops = |frame| [0, 1, 2, 3, 4, 5].map(|row| die.frame(row, frame).body.origin[1]);
+            let (stood, lies) = (tops(0), tops(die.frames() - 1));
+            assert!(stood.iter().zip(lies).all(|(a, b)| b <= *a), "{who}: {stood:?}, then {lies:?}");
+            assert!(lies.iter().sum::<i32>() * 4 < stood.iter().sum::<i32>() * 3, "{who}: {stood:?}, then {lies:?}");
+        }
+    }
+
     #[test]
     fn dye_is_full_at_the_lightest() {
         for t in Tribe::ALL {

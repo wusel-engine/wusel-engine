@@ -166,6 +166,16 @@ mod tests {
         assert_eq!(good("GOOD_MEAT"), Some(Good::Meat));
     }
 
+    /// Special fighters and squad leaders of all levels fall with every people.
+    #[test]
+    fn fighters_of_ours_fall() {
+        for &people in People::ALL {
+            let falls = |t: &&(i32, &str)| dying(t.0 as u16, 2, people, 1.0).is_some_and(|s| s.frame + 1 == s.act.frames());
+            let names: Vec<_> = SETTLER_TYPES.iter().filter(falls).map(|t| t.1).collect();
+            assert_eq!(names.len(), 4 * 3 + 1, "{people:?}: {names:?}");
+        }
+    }
+
     #[test]
     fn every_drawn_figure_is_used_with_every_animation() {
         let at = Moment { moving: false, steps: 0.0, done: 0.99, works: true, down: false };
