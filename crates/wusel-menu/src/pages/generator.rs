@@ -188,7 +188,13 @@ impl Menu {
         }
         let mut lines = Vec::new();
         for d in SYMMETRY[1..].iter().filter_map(|id| self.dial(id)) {
-            let mut e = self.dial_entry(d);
+            // (short words, and no marks: the picture needs the room)
+            let key = match &*d.id {
+                "tiles_across" => "repeat-across",
+                "tiles_down" => "repeat-down",
+                _ => "repeat-mirrored",
+            };
+            let mut e = Entry { name: self.t(key).into(), changed: false, ..self.dial_entry(d) };
             if let (DialKind::Amount { to, .. }, Setting::Number(now)) = (&d.kind, self.setting(d)) {
                 // a little beyond what is chosen: the list grows with it
                 let names = (1..=(now + 4).max(8).min(*to)).map(|n| n.to_string().into()).collect();
