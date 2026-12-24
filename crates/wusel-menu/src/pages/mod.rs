@@ -61,6 +61,7 @@ pub struct Pages {
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
+    pub news: List,
     /// Table of the statistics after a match.
     pub table: usize,
     /// The players whose curves somebody picked out of a crowd.
@@ -81,9 +82,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 16] = [
+const ROWS: [&str; 17] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -109,6 +110,7 @@ impl Pages {
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
+            "news" => &mut self.news,
             _ => return None,
         })
     }
