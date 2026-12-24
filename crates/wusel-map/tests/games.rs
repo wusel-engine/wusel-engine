@@ -207,7 +207,13 @@ fn same_land(a: &wusel_formats_wl::map::Map, b: &wusel_formats_wl::map::Map) -> 
         ("slopes", a.max_height_difference == b.max_height_difference),
         ("waterways", a.waterway_max_length == b.waterway_max_length),
     ];
-    let (one, two) = (format!("{:#?}", a.info), format!("{:#?}", b.info));
+    // which version of the game can read it depends on how it is written
+    let info = |m: &Map| {
+        let mut i = m.info.clone();
+        i.origin.needs_game = None;
+        format!("{i:#?}")
+    };
+    let (one, two) = (info(a), info(b));
     if one != two {
         let other: Vec<_> = one.lines().zip(two.lines()).filter(|(a, b)| a != b).take(4).collect();
         return Err(format!("other info: {other:?}"));

@@ -252,9 +252,12 @@ fn map(doc: &Document, old: &MapFiles) -> Map {
     // what the editor does not show stays as it was in the file
     let mut files = Files::new();
     let before = files.mount_memory(FOLDER, old.clone()).and_then(|()| map::Info::read(&files, FOLDER)).ok();
+    let is_new = before.is_none();
     let mut out = Map { info: before.unwrap_or_default(), ..Map::default() };
     let theme = wl::THEMES[usize::from(doc.landscape).min(3)];
-    if out.info.theme.is_empty() || wl::THEMES.contains(&out.info.theme.as_str()) {
+    // (old maps do not say it, some have one of an add-on)
+    let says = |t: &str| wl::THEMES.iter().position(|o| *o == t).unwrap_or(0);
+    if is_new || says(&out.info.theme) != usize::from(doc.landscape) {
         out.info.theme = theme.into();
     }
     out.info.name = info.title.clone();
@@ -275,7 +278,7 @@ fn map(doc: &Document, old: &MapFiles) -> Map {
     if as_before != info.setups {
         out.info.teams = info.setups.iter().map(teams).filter(|t| !t.is_empty()).collect();
     }
-    if out.info.origin.creator.is_empty() {
+    if is_new {
         out.info.origin.creator = "Wusel Engine".into();
     }
     out.starting_positions = info.players[..most].iter().map(|p| p.start).collect();
