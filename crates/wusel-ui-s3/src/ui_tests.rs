@@ -864,7 +864,8 @@ fn ready_numbers_and_their_order() {
     for view in VIEWS {
         let (mut demo, mut ui) = counting(view);
         let what = format!("{view:?}");
-        press(&mut demo, &mut ui, Word::WhatToCount.get(ui.look.language));
+        let choose = Word::WhatToCount.get(ui.look.language);
+        press(&mut demo, &mut ui, choose);
         let (sets, keep) = demo.counter_sets();
         let done = press(&mut demo, &mut ui, &sets[1].name);
         assert_eq!(done, [Action::CountAll(sets[1].all.clone())], "{what}");
@@ -910,7 +911,8 @@ fn what_shall_lie_in_stock() {
             check(&what, &demo, &ui, false);
             let line = items.iter().find(|i| i.act == Act::Targets).unwrap_or_else(|| panic!("{what}: no line"));
             assert!(!line.tip.is_empty());
-            click(&mut demo, &mut ui, middle(&ui, line.at), Button::Left);
+            let at = middle(&ui, line.at);
+            click(&mut demo, &mut ui, at, Button::Left);
             assert!(ui.shown(&demo).items.len() > without + 2, "{what}: nothing to change it with");
             check(&what, &demo, &ui, false);
         }

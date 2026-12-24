@@ -6,10 +6,10 @@
 
 use super::Ui;
 use crate::{
-    game::{Action, Counted, Counter, Game, Settler},
+    game::{Action, Counted, Counter, Game, Good, Settler},
     geom::{Rect, rect},
     item::{Act, Button, Item, Kind, title},
-    look::Font,
+    look::{Font, Pic},
     pages::{Ctx, Page},
     paint::{Painter, WHITE},
     words::Word,
