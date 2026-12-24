@@ -129,6 +129,20 @@ fn a_landmark_opens_its_campaign() {
     }
 }
 
+/// Missions with places on a map: their names do not lie on each other, however small it is.
+#[test]
+fn the_places_of_missions_can_be_read() {
+    for (size, screen) in screens() {
+        for language in LANGUAGES {
+            let mut d = Desk::new(None, language, screen, sample::full());
+            d.menu.open_campaign(&mut d.ui, "s2:world");
+            d.wait(0.5);
+            let wrong = whole(&mut d);
+            assert!(wrong.is_empty(), "{size} {language}: {wrong:?}");
+        }
+    }
+}
+
 /// Whatever is pressed, on pages and sheets.
 #[test]
 fn a_walk_by_chance() {

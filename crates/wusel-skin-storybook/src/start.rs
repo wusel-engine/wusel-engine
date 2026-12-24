@@ -399,8 +399,9 @@ impl Maker<'_> {
         if shut { stack(vec![space().plate(Plate::Bubble).chosen(true), n]) } else { stack(vec![n]) }
     }
 
-    /// Missions on the picture of the campaign, if they have places there.
-    pub fn on_picture(&self) -> Option<(Node, Id)> {
+    /// Missions on the picture of the campaign, if they have places there, and how much room
+    /// it must have for their names, in square units.
+    pub fn on_picture(&self) -> Option<(Node, f32)> {
         let (Some(Body::Items(l)), Some(Body::Story { pic: Some(pic), .. })) = (self.page.part("main"), self.page.part("story")) else { return None };
         if self.stand.inner_leaf() < 640.0 || self.stand.h < 560.0 || !l.items.iter().all(|i| i.place.is_some()) {
             return None;
@@ -417,6 +418,7 @@ impl Maker<'_> {
             (n.first, n.off) = (i.first, i.locked);
             n
         });
-        Some((n, l.id))
+        let name = |i: &Item| wide(&i.name, 28.0) + if i.sign.is_some() { 78.0 } else { 44.0 };
+        Some((n, l.items.iter().map(|i| (name(i) + 8.0) * (self.stand.t + 8.0)).sum::<f32>() * 2.0))
     }
 }
