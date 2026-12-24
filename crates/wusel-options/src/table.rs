@@ -221,6 +221,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)
     local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),

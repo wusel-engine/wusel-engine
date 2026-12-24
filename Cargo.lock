@@ -5375,6 +5375,7 @@ dependencies = [
  "wgpu",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]

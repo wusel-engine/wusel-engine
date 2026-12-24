@@ -24,7 +24,7 @@ use wusel_players::marks::Mark;
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
-use wusel_ui_s3::game::{Hearers, Save};
+use wusel_ui_s3::game::{Counted, Hearers, Save};
 
 /// This match, for the speaker.
 pub(crate) const HERE: u32 = 1;
@@ -77,12 +77,20 @@ pub(crate) fn open(
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
+    table.client().counters = counters();
     Ok(table)
 }
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut s3::Table, state: &wusel_s3::state::State) {
     table.set_options(state, options(state.options.treaties));
+    table.client().counters = counters();
+}
+
+/// What the bar over the land counts, if there is to be one.
+fn counters() -> Option<Vec<Counted>> {
+    let chosen = || crate::glance::chosen("s3").iter().filter_map(|id| Counted::from_id(id)).collect();
+    crate::glance::on().then(chosen)
 }
 
 impl Land for s3::Table {
@@ -181,6 +189,11 @@ impl Screen {
             s3::Out::Load(name) => {
                 let list = &self.table.client().saves;
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
+            }
+            s3::Out::Counters(all) => {
+                let ids: Vec<String> = all.into_iter().map(Counted::id).collect();
+                crate::glance::choose("s3", &ids);
+                return None;
             }
             s3::Out::Settings => Out::Settings,
             s3::Out::SwitchLook => Out::SwitchLook,

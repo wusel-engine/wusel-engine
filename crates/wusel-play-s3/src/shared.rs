@@ -258,7 +258,7 @@ impl Shared {
     /// Looks at everybody once for all seats, after the state has changed.
     pub fn count(&mut self, state: &State) {
         self.crowd.gather(state);
-        self.census.take(state);
+        self.census.take(state, self.client.counters.is_some());
         for (desk, player) in self.desks.iter_mut().zip(&state.players) {
             desk.tally.update(state.now, &player.statistics.produced);
         }

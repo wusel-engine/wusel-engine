@@ -63,6 +63,12 @@ words! {
     NobodyHurt = "Niemand ist verletzt|Nobody is hurt|Nessun ferito|Aucun blessé|Nikt nie jest ranny|Nadie está herido|다친 사람 없음|けが人なし",
     /// How the last pieces of work went; `{a}` and `{b}` are numbers.
     LastRuns = "Zuletzt: {a}-mal etwas, {b}-mal nichts gefunden|Last runs: {a} made, {b} nothing found|Ultimi turni: {a} riusciti, {b} a vuoto|Derniers essais : {a} réussis, {b} sans rien|Ostatnio: {a} udane, {b} bez skutku|Últimos intentos: {a} con éxito, {b} sin nada|최근: 성공 {a}, 허탕 {b}|直近：成功{a}、空振り{b}",
+    /// What the bar over the land can count.
+    IdleCarriers = "Träger ohne Arbeit|Idle carriers|Portatori inattivi|Porteurs inoccupés|Tragarze bez pracy|Porteadores sin trabajo|쉬는 운반꾼|手の空いた運搬人",
+    IdleDiggers = "Planierer ohne Arbeit|Idle diggers|Sterratori inattivi|Terrassiers inoccupés|Kopacze bez pracy|Niveladores sin trabajo|쉬는 땅파기꾼|手の空いた整地人",
+    IdleBuilders = "Baumeister ohne Arbeit|Idle builders|Costruttori inattivi|Bâtisseurs inoccupés|Budowniczowie bez pracy|Constructores sin trabajo|쉬는 건축가|手の空いた大工",
+    IdleWorkers = "Andere Berufe ohne Arbeitsplatz|Other trades without a workplace|Altri mestieri senza posto|Autres métiers sans atelier|Inne zawody bez miejsca pracy|Otros oficios sin puesto|일터 없는 다른 직업|職場のないその他の職業",
+    WhatToCount = "Was hier gezählt wird|What is counted here|Che cosa si conta qui|Ce qui est compté ici|Co jest tu liczone|Qué se cuenta aquí|여기서 셀 것|ここで数えるもの",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 

@@ -5,7 +5,7 @@ use crate::{
     guest::Guest,
     input::Mods,
     kinds::Arm,
-    words::Language,
+    words::{Language, Word, good_name},
 };
 use std::collections::HashSet;
 
@@ -815,4 +815,67 @@ fn the_end() {
         ui.tick(&demo, 500);
         assert_ne!(ui.page(), Some(Page::End));
     }
+}
+
+/// A demo with a bar that counts two things.
+fn counting(view: (u32, u32, Seat)) -> (Demo, Ui) {
+    let mut demo = Demo::new(People::Roman, 12);
+    demo.counted = Some(vec![Counted::Carriers, Counted::Good(Good::Plank)]);
+    let mut ui = Ui::new(Arc::new(Look::plain()), Options::all(), view.0, view.1, view.2);
+    ui.tick(&demo, 1);
+    (demo, ui)
+}
+
+fn counted(demo: &Demo, ui: &Ui) -> Vec<u32> {
+    let items = ui.shown(demo).items;
+    items.iter().filter_map(|i| if let Kind::Count { n, on: None, .. } = i.kind { Some(n) } else { None }).collect()
+}
+
+/// The bar opens a list, there things are chosen, and a click beside it closes it.
+#[test]
+fn choosing_what_is_counted() {
+    for view in VIEWS {
+        let (mut demo, mut ui) = counting(view);
+        let what = format!("{view:?}");
+        assert_eq!(counted(&demo, &ui).len(), 2, "{what}");
+        check(&what, &demo, &ui, false);
+        press(&mut demo, &mut ui, Word::WhatToCount.get(ui.look.language));
+        check(&what, &demo, &ui, false);
+        let coal = good_name(Good::Coal, ui.look.language);
+        let done = press(&mut demo, &mut ui, coal);
+        assert_eq!(done, [Action::Count { what: Counted::Good(Good::Coal), shown: true }], "{what}");
+        assert_eq!(counted(&demo, &ui).len(), 3, "{what}");
+        assert!(ui.counting, "it stays open");
+        // beside it, on the land: nothing is selected
+        let at = (if ui.small { 12 } else { view.0 as i32 / 2 }, view.1 as i32 * 4 / 5);
+        assert_eq!(click(&mut demo, &mut ui, at, Button::Left), [], "{what}");
+        assert!(!ui.counting);
+        assert_eq!(click(&mut demo, &mut ui, at, Button::Left).len(), 1, "{what}: now it is");
+        press(&mut demo, &mut ui, Word::WhatToCount.get(ui.look.language));
+        send(&mut demo, &mut ui, Event::Key(Key::Back));
+        assert!(!ui.counting && ui.page() != Some(Page::Quit), "{what}");
+    }
+}
+
+/// Every good has a name in files that stays the same.
+#[test]
+fn counted_by_name() {
+    let ids: HashSet<String> = Counted::all().map(Counted::id).collect();
+    assert_eq!(ids.len(), Counted::all().count());
+    assert!(Counted::all().all(|c| Counted::from_id(&c.id()) == Some(c)));
+    for id in ["carriers", "plank", "stone", "coal", "iron"] {
+        assert!(Counted::from_id(id).is_some(), "{id}");
+    }
+    assert_eq!(Counted::from_id("nothing"), None);
+}
+
+/// No bar while a window or the table at the end has the view, or without the option.
+#[test]
+fn no_bar() {
+    let (mut demo, mut ui) = counting((480, 270, Seat::Couch));
+    ui.show(Page::Stock);
+    assert_eq!(counted(&demo, &ui), []);
+    let (_, ui) = counting((800, 600, Seat::Desk));
+    demo.counted = None;
+    assert_eq!(counted(&demo, &ui), []);
 }

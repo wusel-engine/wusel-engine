@@ -170,6 +170,8 @@ fn press(r: &mut Running) -> bool {
     } else if sc.ui.covers(cx, cy) {
         let ev = sc.ui.click(cx, cy);
         return ui_event(r, ev);
+    } else if sc.ui.close_counters() {
+        // (nothing else: it was in front of the land)
     } else {
         // on the map: act on release (click or selection box)
         r.press = Some(r.cursor);

@@ -26,7 +26,7 @@ use wusel_s3::read::Reader;
 use wusel_s3::state::State;
 use wusel_ui_s3::game as ui;
 use wusel_ui_s3::guest::Guest;
-use wusel_ui_s3::kinds::{Arm, House, Miracle};
+use wusel_ui_s3::kinds::{Arm, House, Miracle, is_made_by};
 use wusel_ui_s3::look::Thing;
 use wusel_view_s3::look::Lent;
 use wusel_view_s3::minimap::{self, Territory};
@@ -134,11 +134,13 @@ pub struct ClientInfo {
     /// The lines about the goal of the match, by player; first those for
     /// somebody who only watches.
     pub goal: Vec<Vec<String>>,
+    /// What a bar over the land counts for the people here; `None`: there is none.
+    pub counters: Option<Vec<ui::Counted>>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new() }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None }
     }
 }
 
@@ -499,6 +501,24 @@ impl ui::Game for Answers<'_> {
         self.counts.zip(kind).map_or((0, 0), |(c, kind)| c.buildings(kind))
     }
 
+    fn counters(&self) -> Option<Vec<ui::Counter>> {
+        use ui::Counted as C;
+        let (chosen, _) = self.client.counters.as_ref().zip(self.player)?;
+        let counts = self.counts?;
+        let count = |what: ui::Counted| {
+            let n = match what {
+                C::Good(good) if !is_made_by(good, ui::Game::people(self), ui::Game::guest(self)) => return None,
+                C::Good(good) => counts.goods(self.ware(good)?),
+                C::Carriers => counts.idle[0],
+                C::Diggers => counts.idle[1],
+                C::Builders => counts.idle[2],
+                C::Workers => counts.idle[3],
+            };
+            Some(ui::Counter { what, n, shown: chosen.contains(&what) })
+        };
+        Some(C::all().filter_map(count).collect())
+    }
+
     fn stock(&self, good: Good) -> u32 {
         self.ware(good).map_or(0, |g| self.stock_of(g))
     }
@@ -641,7 +661,7 @@ impl ui::Game for Answers<'_> {
             _ => return None,
         };
         let mut census = crate::census::Census::default();
-        census.take(self.state);
+        census.take(self.state, true);
         let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.takes_part());
         let rows = rows.filter_map(|(i, _)| {
             let who = self.who.get(i)?;

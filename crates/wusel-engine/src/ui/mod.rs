@@ -7,6 +7,7 @@
 //! game symbols.
 
 mod dark;
+pub mod glance;
 pub mod guise;
 mod history;
 pub mod keys;
@@ -333,6 +334,8 @@ pub struct Ui {
     pointer: (f32, f32),
     /// Script messages, tutorial window, clock, banner, briefing.
     pub script: script::ScriptUi,
+    /// What is counted in the corner.
+    glance: glance::Glance,
     /// Load/save page.
     saves: saves::SavePage,
     /// Name of the map or mission, for a new save.
@@ -538,6 +541,7 @@ impl Ui {
             white: None,
             pointer: (0.0, 0.0),
             script: Default::default(),
+            glance: Default::default(),
             saves: Default::default(),
             spell: None,
             history: Default::default(),
@@ -899,7 +903,7 @@ impl Ui {
 
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
-        self.overlay_hit(x, y) || self.hit(x, y).is_some()
+        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.hit(x, y).is_some()
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -914,6 +918,10 @@ impl Ui {
             if let Some(k) = self.ctl(c, id) {
                 k.value = Some(v);
             }
+        }
+        if let Some((n, name)) = self.glance_tip(x, y) {
+            (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(name))));
+            return self.label.moved(Some(n), (x, y));
         }
         let hit = self.control_at(x, y);
         self.hover = hit
@@ -958,6 +966,9 @@ impl Ui {
         self.label.clicked();
         if let Some(ev) = self.overlay_click(x, y) {
             return Some(ev);
+        }
+        if self.glance.click(x, y) {
+            return Some(UiEvent::Clicked);
         }
         if let Some(r) = self.autosave_rect() {
             if x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] {
@@ -1528,6 +1539,7 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.above_window = batch.len();
+        self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
         self.draw_tooltip(device, queue, cache, batch, &white);
     }

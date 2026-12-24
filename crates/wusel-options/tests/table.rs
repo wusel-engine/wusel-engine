@@ -168,6 +168,7 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         // allies could tell each other in the chat
+        "counters",
         "signals",
         "own_pointer",
         "pointer_size",

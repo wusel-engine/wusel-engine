@@ -37,6 +37,8 @@ pub(super) struct Stats {
     /// The local player's idle carriers in each of their economy sectors.
     idle_here: HashMap<u32, u32>,
     strike: Vec<u32>,
+    /// The local player's settlers without work, see [`super::glance::idle`].
+    pub(super) waiting: [u32; 4],
     /// Per player index: goods in piles by good id.
     pub(super) goods: Vec<Vec<u32>>,
     /// Per player index: building material in finished buildings and sites.
@@ -286,6 +288,11 @@ impl Ui {
                     if sector != 0 && e.owner == self.player && eco_at(e.pos) == sector {
                         *s.local.entry(st.stype).or_default() += 1;
                     }
+                    if e.owner == self.player
+                        && let Some(who) = super::glance::idle(st)
+                    {
+                        s.waiting[who] += 1;
+                    }
                     if st.stype == settler::CARRIER {
                         if st.strike {
                             s.strike[pi] += 1;
@@ -372,6 +379,7 @@ impl Ui {
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         let full = open.iter().any(|c| matches!(c, 28 | 75 | 76));
         let stats = self.stats(g, full);
+        self.fill_glance(&stats);
         // count labels
         let binds: Vec<(usize, u16, String)> = self
             .bindings
