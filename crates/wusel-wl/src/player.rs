@@ -469,7 +469,7 @@ impl State {
         self.note(Note::Land { at, radius: radius + 2 });
     }
 
-    fn land_changed(&mut self, by: u8, at: Pt, radius: u32) {
+    pub(crate) fn land_changed(&mut self, by: u8, at: Pt, radius: u32) {
         let radius = radius + 2;
         self.ground.recalc(at, radius);
         self.note(Note::Land { at, radius });

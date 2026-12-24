@@ -548,7 +548,7 @@ fn settler_at(g: &Game, c: Pos) -> Option<Id> {
     }
 }
 
-fn kill_settler(g: &mut Game, id: Id, visible: bool) {
+pub(crate) fn kill_settler(g: &mut Game, id: Id, visible: bool) {
     let Some(e) = g.entities.get(id) else { return };
     let pos = e.pos;
     if g.unit(id).is_some() {
@@ -1068,34 +1068,7 @@ fn add_settlers(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     {
         return none();
     }
-    let mut left = cnt;
-    for e in Spiral::get().entries.iter().take(20000) {
-        if left == 0 {
-            break;
-        }
-        let c = Pos::new(x + e.dx as i32, y + e.dy as i32);
-        if !g.world.inside(c) {
-            continue;
-        }
-        let i = g.world.idx(c);
-        if g.world.map_obj[i] != 0
-            || g.world.flags[i] & (flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK) != 0
-        {
-            continue;
-        }
-        let Some(id) = g.spawn_settler(p as u8, t as u16, c) else {
-            break; // entity limit
-        };
-        if crate::military::is_unit(t as u16) {
-            g.make_unit(id);
-            // announced to a computer player as a "new unit" (AI.NewSquad)
-            let w = crate::military::warrior_type(t as u16);
-            if w != 0 && w != crate::military::wt::DOOR && g.script.is_computer(p) {
-                g.script_new_unit(p as u8, id);
-            }
-        }
-        left -= 1;
-    }
+    g.script_add_settlers(p as u8, t as u16, Pos::new(x, y), cnt as u32);
     none()
 }
 
@@ -1198,44 +1171,7 @@ fn add_pile_ex(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if !valid_xy(g, x, y) || !(1..=42).contains(&good) || !(1..=8).contains(&cnt) {
         return none();
     }
-    let mut left = cnt as u8;
-    let limit = g.numbers().pile as u8;
-    for e in Spiral::get().entries.iter() {
-        if left == 0 {
-            break;
-        }
-        let c = Pos::new(x + e.dx as i32, y + e.dy as i32);
-        if !g.world.inside(c) {
-            continue;
-        }
-        let i = g.world.idx(c);
-        let owner = g.world.owner[i];
-        let gd = convert_good(if owner == 0 { 255 } else { g.tribe_of(owner) }, good as u8);
-        let pid = g.world.pile[i];
-        if pid != 0 {
-            if let Some(pl) = g.entities.pile_mut(pid) {
-                if pl.role == PileRole::Anywhere && pl.good == gd && pl.has_space(limit) {
-                    let k = left.min(limit - pl.amount - pl.coming);
-                    pl.amount += k;
-                    left -= k;
-                }
-            }
-            continue;
-        }
-        if g.world.deco[i] != 0
-            || g.world.map_obj[i] != 0
-            || ground::is_water(g.world.ground[i])
-            || g.world.flags[i]
-                & (flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::REPELLING)
-                != 0
-        {
-            continue;
-        }
-        let k = left.min(limit);
-        if g.create_pile(c, gd, k, PileRole::Anywhere, 0).is_some() {
-            left -= k;
-        }
-    }
+    g.script_add_pile(good as u8, Pos::new(x, y), cnt as u8);
     none()
 }
 

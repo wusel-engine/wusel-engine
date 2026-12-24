@@ -22,6 +22,7 @@ mod paths;
 mod quality;
 mod queries;
 mod roads;
+mod sandbox;
 mod sea;
 mod sea_war;
 mod settlers;

@@ -169,6 +169,7 @@ pub mod player;
 pub mod queries;
 pub mod rng;
 pub mod roads;
+pub mod sandbox;
 pub mod save_layout;
 pub mod seas;
 pub mod settings;

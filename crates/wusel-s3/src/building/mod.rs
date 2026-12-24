@@ -273,12 +273,17 @@ impl<'a> Reader<'a> {
         if self.partition(home)?.player != Some(player) {
             return None;
         }
+        self.effort_on(data, pos, |p| self.partition_at(p) == home)
+    }
+
+    /// The same on land that is right as `is_ours` says.
+    pub(crate) fn effort_on(self, data: &BuildingData, pos: Pos, is_ours: impl Fn(Pos) -> bool) -> Option<u8> {
         let fits = |&o: &(i32, i32)| {
             let p = pos.plus(o);
             self.g.inside(p)
                 && !self.g.is_protected(p)
                 && !self.g.is_blocked(p)
-                && self.partition_at(p) == home
+                && is_ours(p)
                 // goods lie in the way until somebody needs them
                 && self.stacks_at(p).next().is_none()
                 && data.allowed_ground(o).contains(&self.g.landscape(p))

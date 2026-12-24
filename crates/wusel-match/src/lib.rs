@@ -23,6 +23,7 @@ pub mod options;
 pub mod plans;
 pub mod race;
 pub mod repeat;
+pub mod sandbox;
 pub mod save_layout;
 pub mod setup;
 pub mod signals;

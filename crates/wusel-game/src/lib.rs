@@ -34,6 +34,7 @@ pub mod production;
 pub mod rng;
 pub mod randmap;
 pub mod rules;
+pub mod sandbox;
 pub mod sched;
 pub mod save_layout;
 pub mod script;
