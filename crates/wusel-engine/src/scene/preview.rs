@@ -13,9 +13,9 @@ use crate::options;
 /// Taps closer than this (cells) mean the same place.
 const SAME_PLACE: i32 = 2;
 /// How much of the building is seen while the land shines through.
-const CLEAR: u8 = 165;
+const CLEAR: u8 = 215;
 /// The colour of one that cannot stand there.
-const WRONG: [u8; 4] = [255, 70, 60, 150];
+const WRONG: [u8; 4] = [255, 70, 60, 215];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Preview {
