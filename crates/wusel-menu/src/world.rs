@@ -86,8 +86,8 @@ pub struct World {
     pub honours: Vec<Honour>,
     pub credits: Vec<Credit>,
     pub update: Update,
-    /// What is new since the player was last here: version, lines.
-    pub news: Vec<(String, Vec<String>)>,
+    /// What every version brought, newest first.
+    pub news: Vec<News>,
     /// Keys of the options that the page `welcome` asks about: what the program
     /// may do by itself.
     pub welcome: Vec<String>,
@@ -878,4 +878,16 @@ impl World {
     pub fn together(&self) -> bool {
         self.machine != 0 || self.lobby.door != Door::Here
     }
+}
+
+/// What a version of the program brought.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct News {
+    pub version: String,
+    /// `2026-12-24`; empty: not known.
+    pub date: String,
+    /// As they are to be read, with the dots before the points of a list.
+    pub lines: Vec<String>,
+    /// The player has not seen it yet.
+    pub new: bool,
 }

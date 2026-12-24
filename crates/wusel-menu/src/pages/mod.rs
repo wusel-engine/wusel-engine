@@ -63,6 +63,7 @@ pub struct Pages {
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
+    pub news: List,
     /// Table of the statistics after a match.
     pub table: usize,
     /// The players whose curves somebody picked out of a crowd.
@@ -83,9 +84,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 18] = [
+const ROWS: [&str; 19] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "house:", "thing:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -112,6 +113,7 @@ impl Pages {
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
+            "news" => &mut self.news,
             _ => return None,
         })
     }
@@ -127,6 +129,17 @@ impl Menu {
         }
         l.seen = row.into();
         true
+    }
+
+    /// Choose a row by going there. True if another one was chosen before.
+    pub(crate) fn pick_row(&mut self, kind: &str, name: &str) -> bool {
+        if !self.at.is_row(name) {
+            return false;
+        }
+        let Some(l) = self.at.list(kind) else { return false };
+        let new = l.chosen != name;
+        l.chosen = name.into();
+        new
     }
 
     /// Choose a row. True if it was chosen already: do what the page is for.

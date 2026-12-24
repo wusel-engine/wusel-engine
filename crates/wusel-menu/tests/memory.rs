@@ -12,6 +12,7 @@ use std::time::Instant;
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample};
 use wusel_skin_living::Living;
+use wusel_skin_oak::Oak;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -66,8 +67,13 @@ fn what_a_look_draws_itself() {
     let mut wrong = Vec::new();
     for (size, screen) in sizes() {
         let unit = screen.unit();
-        let looks: [(&str, Box<dyn Skin>); 4] =
-            [("village", Box::new(Village::new())), ("living", Box::new(Living::new())), ("storybook", Box::new(Storybook::new(unit))), ("toybox", Box::new(Toybox::new("Wusel Engine", unit)))];
+        let looks: [(&str, Box<dyn Skin>); 5] = [
+            ("living", Box::new(Living::new())),
+            ("storybook", Box::new(Storybook::new(unit))),
+            ("toybox", Box::new(Toybox::new("Wusel Engine", unit))),
+            ("village", Box::new(Village::new())),
+            ("oak", Box::new(Oak::new())),
+        ];
         for (look, skin) in looks {
             let begin = Instant::now();
             let pictures = skin.pictures();

@@ -14,6 +14,7 @@
 //! | `guests <n>` | wait until so many machines are there |
 //! | `join <n>` | person `n` (from 1) sits down at this screen with a controller |
 //! | `as <n>` | what follows is done by this person |
+//! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
@@ -41,7 +42,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
 use wusel_menu::world::Net;
-use wusel_input::device::DeviceId;
+use wusel_input::device::{DeviceId, EventKind, PadButton};
+use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
 use wusel_input::seat::SeatEvent;
 use wusel_ui::node::{Id, id};
 use wusel_ui::ui::{Event, What};
@@ -64,7 +66,14 @@ impl On {
     }
 }
 
+fn pad_button(name: &str) -> Option<PadButton> {
+    use PadButton::*;
+    let all = [("up", Up), ("down", Down), ("left", Left), ("right", Right), ("a", South), ("b", East), ("x", West), ("y", North), ("lb", LeftBumper), ("rb", RightBumper)];
+    all.into_iter().find(|b| b.0 == name).map(|b| b.1)
+}
+
 pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
+    let mut plugged = false;
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let steps = || script.split(';').map(str::trim).filter(|s| !s.is_empty());
@@ -99,6 +108,19 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let who = rest.parse::<usize>()?.saturating_sub(1);
                 let what = What::Seat(SeatEvent::Joined(DeviceId(100 + who as u32)));
                 h.menu.event(&mut h.ui, &Event { seat: who, page: Id::NONE, id: Id::NONE, index: 0, what });
+            }
+            "pad" => {
+                let button = pad_button(rest).with_context(|| format!("no button {rest}"))?;
+                let pad = Handle(Source::Fed, 1);
+                if !std::mem::replace(&mut plugged, true) {
+                    let found = Found { name: "pad".into(), vendor: 0x045e, product: 0x0b13, unit: Unit::Port("pad".into()), ..Found::default() };
+                    h.input.devices.feed(pad, Raw::Plugged(found));
+                }
+                for down in [true, false] {
+                    h.input.devices.feed(pad, Raw::Event(EventKind::Pad { button, down }));
+                    let end = Instant::now() + Duration::from_millis(50);
+                    frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
+                }
             }
             "choose" => event(first, What::Choose(second.parse()?)),
             "type" => {

@@ -638,8 +638,11 @@ impl Menu {
     fn on_page(&mut self, ui: &mut Ui, e: &Event, name: &str, seat: usize) {
         let kind = self.page();
         if e.what == What::Focus {
+            // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
+            // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor") && self.pick_row(kind, name);
             let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
-            if changed {
+            if changed || chosen {
                 self.show(ui);
             }
             return;

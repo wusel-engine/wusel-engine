@@ -200,7 +200,7 @@ impl Home {
             }
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
-                self.menu.world.news.clear();
+                self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
                 settings::set_first_launch_done();
