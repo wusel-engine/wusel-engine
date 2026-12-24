@@ -129,6 +129,14 @@ pub fn choose(game: GameId, folder: PathBuf) {
     SEARCH.lock().unwrap().chosen.insert(game, folder);
 }
 
+/// Folders the player has told of are not looked at any more. (Those that the
+/// search finds by itself stay.)
+pub fn drop_folders(folders: &[PathBuf]) {
+    let mut s = SEARCH.lock().unwrap();
+    s.given.retain(|f| !folders.contains(f));
+    s.found = None;
+}
+
 /// Use the first copy found again.
 pub fn unchoose(game: GameId) {
     if game == GameId::S4 {
@@ -166,7 +174,9 @@ pub fn forget() {
 
 fn add(found: &mut Found, game: GameId, folder: PathBuf) {
     let list = found.entry(game).or_default();
-    if !list.contains(&folder) {
+    // (one folder can be found on two ways)
+    let real = |f: &PathBuf| f.canonicalize().unwrap_or_else(|_| f.clone());
+    if !list.contains(&folder) && !list.iter().any(|f| real(f) == real(&folder)) {
         list.push(folder);
     }
 }
@@ -198,6 +208,9 @@ fn search(given: &[PathBuf]) -> Found {
     if !found.contains_key(&GameId::S4)
         && let Some(p) = install::find()
     {
+        add(&mut found, GameId::S4, p);
+    }
+    for p in install::copies().into_iter().filter(|p| GameId::S4.is_in(p)) {
         add(&mut found, GameId::S4, p);
     }
     // the others often lie next to it
@@ -237,11 +250,8 @@ fn look_in(folder: &Path, found: &mut Found) {
     folders.sort();
     folders.insert(0, folder.to_path_buf());
     for p in &folders {
-        // Settlers IV has its own search (its Gold Edition has to be unpacked)
-        for game in GameId::ALL {
-            if (game != GameId::S4 || !found.contains_key(&game)) && game.is_in(p) {
-                add(found, game, p.clone());
-            }
+        for game in GameId::ALL.into_iter().filter(|g| g.is_in(p)) {
+            add(found, game, p.clone());
         }
     }
 }

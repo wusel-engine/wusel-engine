@@ -23,6 +23,11 @@ pub fn find() -> Option<PathBuf> {
     Some(root)
 }
 
+/// All copies in the usual places, without unpacking anything.
+pub fn copies() -> Vec<PathBuf> {
+    ubisoft_folder(UBISOFT_ID).into_iter().chain(candidates()).filter(|p| looks_like_install(p)).collect()
+}
+
 fn find_root() -> Option<PathBuf> {
     let chosen = CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(p) = chosen.filter(|p| looks_like_install(p)) {
