@@ -15,7 +15,7 @@ use wusel_match::Rulebook;
 use wusel_match::setup::Setup;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
-use wusel_net::transport::{DynLink, Transport};
+use wusel_net::transport::{DynLink, Link};
 use wusel_net::udp::{Advert, ConnectError, DEFAULT_PORT, UdpGuest, UdpHost, UdpTransport};
 
 /// How long joining waits for the host's answer.

@@ -672,7 +672,7 @@ impl Play {
 
     /// The host has sent the match anew, or a replay is somewhere else in time.
     fn look_up(&mut self) {
-        let jumped = matches!(&mut self.session, Session::Replay(v) if v.take_jumped());
+        let jumped = if let Session::Replay(v) = &mut self.session { v.take_jumped() } else { false };
         if jumped || self.session.resyncs() != self.resyncs {
             self.resyncs = self.session.resyncs();
             self.table.reset(self.session.running());

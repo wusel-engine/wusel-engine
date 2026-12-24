@@ -2264,6 +2264,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
         },
         table::Out::Settings => return home::over::open(r),
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
+        table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     match result {
         Ok(text) => t.message(&text),
@@ -2333,7 +2334,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn | table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);

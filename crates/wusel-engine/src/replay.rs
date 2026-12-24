@@ -506,7 +506,7 @@ impl Store for FileStore {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
                 let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
-                let seconds = r.end.saturating_sub(r.start) * MS_PER_TICK as u64 / 1000;
+                let seconds = u64::from(r.end.saturating_sub(r.start)) * MS_PER_TICK as u64 / 1000;
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
                 let parent = r.header.parent.as_ref().map(|p| {
                     let began = parse_name(Path::new(&format!("{}.{EXTENSION}", p.id))).map_or(0, |n| n.0);
@@ -784,7 +784,7 @@ impl Viewer {
         let screen = recording.at_the_beginning()?;
         let film = screen.film();
         let clock = Clock::new(film.start, film.end, screen.game.tick_ms());
-        Ok(Self::with(Way::Film { screen, clock }, &recording.header, recording.id))
+        Ok(Self::make(Way::Film { screen, clock }, &recording.header, recording.id))
     }
 
     /// Watch with the others in the room, whose replay is here.
@@ -804,10 +804,10 @@ impl Viewer {
     /// Watch `src`, a match that is being played, described by `header`.
     pub fn live(mut src: Box<dyn Source>, header: &Header) -> Result<Viewer> {
         let sim = src.first(rulebook(header)?)?;
-        Ok(Self::with(Way::Live { src, sim, ended: false }, header, None))
+        Ok(Self::make(Way::Live { src, sim, ended: false }, header, None))
     }
 
-    fn with(way: Way, header: &Header, id: Option<String>) -> Viewer {
+    fn make(way: Way, header: &Header, id: Option<String>) -> Viewer {
         Viewer {
             way,
             room: None,
@@ -979,7 +979,7 @@ impl Viewer {
         let behind = clock.tick().saturating_sub(screen.game.tick());
         let seconds = u64::from(behind) * u64::from(screen.game.tick_ms()) / 1000;
         if self.room.is_some() && seconds >= 20 {
-            return Some(tr!("show-behind", time = self::clock(seconds)));
+            return Some(tr!("show-behind", time = self::clock(seconds).as_str()));
         }
         (clock.waits && self.waited > 400.0).then(|| tr!("show-waits"))
     }

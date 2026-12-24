@@ -17,7 +17,7 @@ use wusel_net::release::{Release, Why};
 use wusel_net::show::{Ask, Did, Eye, Film, Point, Screen, Shelf, Who};
 use wusel_net::transport::{Link, Transport};
 use wusel_net::transport::loopback::{Endpoint, Hub};
-use wusel_net::udp::UdpTransport;
+use wusel_net::udp::{UdpGuest, UdpHost, UdpTransport};
 
 /// A match of three on a green map in which somebody does something now and then.
 fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {

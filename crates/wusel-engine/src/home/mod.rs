@@ -32,7 +32,7 @@ pub mod window;
 
 use crate::gpu::Gpu;
 use crate::online::{self, Browser, HostMap};
-use crate::rooms::{News, Rooms};
+use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
 use crate::{audio, options, settings, table, whatsnew};

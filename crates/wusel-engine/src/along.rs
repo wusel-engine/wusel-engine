@@ -8,7 +8,7 @@ use crate::rooms::Room;
 use std::collections::BTreeMap;
 use wusel_gpu::Camera;
 use wusel_match::signals::Signal;
-use wusel_net::HOST;
+use wusel_net::lobby::HOST;
 use wusel_net::show::{Did, Eye, Other, Point, SPEEDS, Who};
 
 /// Milliseconds a line about the others is to be read.
@@ -143,7 +143,10 @@ impl Viewer {
             Did::Nothing => return,
             Did::Play => tr!("show-play-by", name = name),
             Did::Pause => tr!("show-pause-by", name = name),
-            Did::Speed => tr!("show-speed-by", name = name, speed = SPEEDS[usize::from(now.speed).min(SPEEDS.len() - 1)]),
+            Did::Speed => {
+                let speed = SPEEDS[usize::from(now.speed).min(SPEEDS.len() - 1)].to_string();
+                tr!("show-speed-by", name = name, speed = speed.as_str())
+            }
             Did::Jump => {
                 let begin = room.clock().map_or(0, |c| c.start());
                 let seconds = u64::from(now.tick.saturating_sub(begin)) * u64::from(self.game().tick_ms()) / 1000;
