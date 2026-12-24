@@ -310,7 +310,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         s.scene.net.open_chat(&s.scene.session);
                         s.scene.net.input = s.scene.net.input.take().map(|_| rest.into());
                     }
-                    On::Scene(s) => s.scene.session.say(rest),
+                    On::Scene(s) => {
+                        s.scene.net.input = None;
+                        s.scene.session.say(rest);
+                    }
                     On::Table(_) => bail!("only in Settlers IV"),
                 }
                 on.go(0.1, size);
