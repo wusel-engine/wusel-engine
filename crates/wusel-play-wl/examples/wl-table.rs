@@ -36,6 +36,7 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
                     kind who is outside, a ferry, a ship, or anything else on the land
     attack          all soldiers near an enemy's house go there: the house with the most of them
     script FILE     runs a Lua file as a map's script does, to set up what is to be looked at
+    save FILE       keeps the state as it is now
     around N        tells what stands so many steps around there
     look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
                     =s2 =s3 =s4 or without for Widelands' own; TRIBE=NUMBER for a tribe
@@ -256,6 +257,7 @@ fn main() -> Result<()> {
                 let trouble = state.script.as_ref().map(|s| s.trouble.join("; ")).unwrap_or_default();
                 anyhow::ensure!(trouble.is_empty(), "{trouble}");
             }
+            "save" => std::fs::write(value, state.save())?,
             "around" => {
                 for (p, far) in state.ground.size.rings(at, value.parse()?) {
                     let Some(i) = state.ground[p].standing.and_then(|s| state.as_immovable(s.id)) else { continue };
