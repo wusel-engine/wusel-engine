@@ -260,7 +260,8 @@ fn a_new_map_stays_in_sight() {
     let mut wrong = Vec::new();
     for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
         for language in ["en", "de"] {
-            let mut d = sit("generator", language, Screen::new(w, h), Look::default());
+            // (before the page asks for a map: a new world has none yet)
+            let mut d = sit("start", language, Screen::new(w, h), Look::default());
             d.menu.world.generator = sample::maps_world().generator;
             for page in sample::MAP_PAGES {
                 sample::open_maps(&mut d.menu, &mut d.ui, page);
