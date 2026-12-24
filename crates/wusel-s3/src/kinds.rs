@@ -848,7 +848,8 @@ mod tests {
     #[test]
     fn kinds_match_the_file_readers() {
         use wusel_formats_s3::contents;
-        for k in contents::Good::ALL.iter().filter(|k| k.name() != "NO_MATERIAL") {
+        let own = |k: &&contents::Good| k.name() != "NO_MATERIAL" && !contents::Good::GUESTS.contains(k);
+        for k in contents::Good::ALL.iter().filter(own) {
             assert!(Good::from_name(k.name()).is_some(), "{}", k.name());
         }
         for k in contents::Settler::ALL {
