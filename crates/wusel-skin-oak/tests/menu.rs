@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! All pages of the menu in this skin, with a lot of data, with nearly none,
+//! and in a room with guests, on every screen: nothing is cut or forgotten,
+//! everything can be reached.
+
+#[path = "../../wusel-ui/examples/pages/app.rs"]
+#[allow(dead_code)]
+mod app;
+#[path = "../examples/pictures/desk.rs"]
+#[allow(dead_code)]
+mod desk;
+#[path = "../examples/pictures/real.rs"]
+#[allow(dead_code)]
+mod real;
+#[path = "../../wusel-ui/examples/pages/words.rs"]
+#[allow(dead_code)]
+mod words;
+
+use desk::every_size;
+use real::Desk;
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
+use wusel_input::device::PadButton as B;
+use wusel_menu::{KINDS, sample, usual, world::World};
+use wusel_skin_oak::pieces;
+use wusel_ui::{
+    draw::{Cmd, Pic},
+    node::id,
+    screen::Screen,
+    ui::What,
+};
+
+const WORLDS: [(&str, fn() -> World); 4] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("first", first)];
+
+/// Somebody comes for the first time, and there are two games.
+fn first() -> World {
+    sample::first("found")
+}
+const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
+
+fn kinds(world: &str) -> Vec<&'static str> {
+    let of = |k: &&str| match world {
+        "room" => ["free", "people"].contains(k),
+        "first" => ["files", "welcome"].contains(k),
+        _ => *k != "mind",
+    };
+    KINDS.into_iter().filter(of).collect()
+}
+
+/// Every size, one page after the other.
+fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
+    let wrong = every_size(|size, screen| {
+        let mut out = Vec::new();
+        for (world, make) in WORLDS.iter().filter(|w| worlds.contains(&w.0)) {
+            for language in languages {
+                let mut d = Desk::new(None, language, screen, make());
+                d.plug_pad(1);
+                for kind in kinds(world) {
+                    d.show(kind);
+                    out.extend(check(&mut d, kind).into_iter().map(|p| format!("{kind} {world} {size} {language}: {p}")));
+                }
+            }
+        }
+        out
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 }).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+fn whole(d: &mut Desk) -> Vec<String> {
+    let mut out = d.ui.problems();
+    if d.ui.rect(id("all of it")).is_some() {
+        out.push("higher than the screen".into());
+    }
+    d.push(1, B::Down);
+    d.wait(0.5);
+    out.extend(d.ui.problems());
+    let screen = d.ui.screen();
+    let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+    out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least).map(|t| format!("small text: {:?} {}", t.text, t.size)));
+    out.dedup();
+    out
+}
+
+#[test]
+fn nothing_is_cut_where_there_is_much() {
+    everywhere(&["full"], &LANGUAGES, |d, _| whole(d));
+}
+
+#[test]
+fn nothing_is_cut_where_there_is_nothing() {
+    everywhere(&["empty"], &LANGUAGES, |d, _| whole(d));
+}
+
+#[test]
+fn nothing_is_cut_on_the_first_day() {
+    everywhere(&["first"], &LANGUAGES, |d, kind| {
+        let mut out = whole(d);
+        // (whatever somebody answers, it is explained)
+        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
+            d.say(name, What::Press);
+            out.extend(whole(d));
+        }
+        out
+    });
+}
+
+#[test]
+fn nothing_is_cut_in_a_room() {
+    everywhere(&["room"], &LANGUAGES, |d, _| whole(d));
+}
+
+#[test]
+fn everything_can_be_reached_with_a_stick() {
+    everywhere(&["full", "empty", "room", "first"], &["de", "zh-Hans"], |d, _| {
+        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
+    });
+}
+
+/// Every part of every page is there or behind a button.
+#[test]
+fn nothing_is_forgotten() {
+    everywhere(&["full", "empty", "room", "first"], &["de"], |d, kind| {
+        if kind == "files" {
+            // (the same in all looks, see `wusel_menu::first`)
+            return Vec::new();
+        }
+        let all = d.menu.shown();
+        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
+        usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
+    });
+}
+
+/// Only what the toolkit has painted comes to the card: nothing may be seen that
+/// only `alive` names.
+#[test]
+fn what_moves_is_on_the_page() {
+    everywhere(&["full"], &["en"], |d, _| {
+        let now = d.now;
+        let page = d.ui.paint(now).list.clone();
+        let there: HashSet<Pic> = page.pictures().collect();
+        let mut out = Vec::new();
+        for hour in [12.0, 22.0] {
+            let mut l = page.clone();
+            l.hour = hour;
+            d.skin.alive(&mut l, now, false);
+            out.extend(l.pictures().filter(|p| !there.contains(p)).map(|p| format!("{p:?} is not on the card at {hour}")));
+        }
+        out.dedup();
+        out
+    });
+}
+
+/// The middle of a board is never pressed to less than half its size in one
+/// direction: it would be drawn from a smaller picture, blurred and beside its
+/// ends.
+#[test]
+fn no_board_is_squeezed() {
+    everywhere(&["full"], &["en"], |d, _| {
+        let now = d.now;
+        let mut out = Vec::new();
+        for c in &d.ui.paint(now).list.cmds {
+            let Cmd::Nine { pic, at, edge, scale, tile, .. } = c else { continue };
+            let Some(p) = pieces::all().iter().find(|p| id(&pieces::picture(p.name)) == *pic) else {
+                out.push(format!("{pic:?} is none of ours"));
+                continue;
+            };
+            let (w, h) = (p.outer().0 * p.scale, p.outer().1 * p.scale);
+            let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
+            let (x, y) = ((at.w - (edge.left + edge.right) * k) / (w - edge.left - edge.right), (at.h - (edge.top + edge.bottom) * k) / (h - edge.top - edge.bottom));
+            if ["groove", "brass", "field"].contains(&p.name) {
+                continue; // the same all along
+            }
+            // (along the grain the wood is cut, not pressed)
+            for (part, cut, way) in [(x, tile.x, "across"), (y, tile.y, "down")] {
+                if !cut && part < 0.4 * k {
+                    out.push(format!("{} at {at:?} is pressed to {:.2} {way}", p.name, part / k));
+                }
+            }
+        }
+        out
+    });
+}
+
+/// Whatever is pressed, on pages and sheets.
+#[test]
+fn a_walk_by_chance() {
+    everywhere(&["full", "room"], &["de"], |d, kind| {
+        let mut n = kind.len() as u64 * 7919;
+        let mut out: Vec<String> = Vec::new();
+        for step in 0..60 {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let b = [B::Down, B::Right, B::Up, B::Left, B::South, B::South, B::Down, B::North, B::RightBumper, B::East][(n >> 33) as usize % 10];
+            d.push(1, b);
+            if step % 12 == 11 {
+                d.wait(0.5);
+                let wrong = d.ui.problems();
+                if !wrong.is_empty() && std::env::var_os("ALL").is_some() {
+                    let texts: Vec<String> = d.ui.texts().iter().map(|t| format!("{:?} {}", t.text, t.at.y)).collect();
+                    out.push(format!("on {}: {}", d.menu.page(), texts.join(", ")));
+                }
+                out.extend(wrong.into_iter().map(|p| format!("then on {}: {p}", d.menu.page())));
+            }
+        }
+        out.dedup();
+        out
+    });
+}
+
+/// Laid out and painted again, as after every change.
+#[test]
+fn a_page_takes_less_than_a_millisecond() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let mut slow = Vec::new();
+    for kind in kinds("full") {
+        let mut d = Desk::new(None, "en", Screen::new(1920.0, 1080.0), sample::full());
+        d.show(kind);
+        let page = d.menu.shown();
+        let mut best = Duration::MAX;
+        for _ in 0..30 {
+            d.ui.set(kind, page.clone());
+            d.now += 1.0;
+            let t = Instant::now();
+            d.ui.tick(d.now);
+            d.ui.paint(d.now);
+            best = best.min(t.elapsed());
+        }
+        println!("{kind}: {best:.0?}");
+        if best >= Duration::from_millis(1) {
+            slow.push(format!("{kind}: {best:.0?}"));
+        }
+    }
+    assert!(slow.is_empty(), "{slow:?}");
+}

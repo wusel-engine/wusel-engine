@@ -239,6 +239,17 @@ fn options() -> Vec<Opt> {
     ]
 }
 
+fn news() -> Vec<News> {
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "2026-12-24".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
+    let mut all = vec![
+        of("0.3.0", true, &["One menu for all games.", "Campaigns of all games next to each other."]),
+        of("0.2.41", true, &[long, "Matches with many players begin sooner.", long, "The attack window says how many are near.", long]),
+    ];
+    all.extend((1..12).rev().map(|n| of(&format!("0.2.{n}"), false, &["Small fixes and improvements."])));
+    all
+}
+
 /// The three that are always there.
 fn built_in() -> Vec<Preset> {
     let ids = ["vanilla", "vanilla-plus", "recommended"];
@@ -426,6 +437,7 @@ pub fn full() -> World {
             keys: vec![vec![Icon::Key(key, label.into())]],
             buttons: Vec::new(),
             changed: n % 8 == 1,
+            only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
         }
     };
@@ -517,7 +529,7 @@ pub fn full() -> World {
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
         update: Update::Ready("0.3.1".into()),
-        news: vec![("0.3.0".into(), vec!["One menu for all games.".into(), "Campaigns of all games next to each other.".into()])],
+        news: news(),
         welcome: vec!["updates".into(), "crashes".into()],
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },

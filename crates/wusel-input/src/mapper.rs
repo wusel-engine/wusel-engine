@@ -111,6 +111,19 @@ pub fn swap_confirm(context: Context, input: Input) -> Input {
     }
 }
 
+/// A key by its place, and by the character it types.
+pub fn key_inputs(key: Key, ch: Option<char>) -> Vec<Input> {
+    let mut inputs = vec![Input::Key(key)];
+    if let Some(c) = ch.and_then(|c| c.to_lowercase().next()) {
+        inputs.push(Input::Char(c));
+        // Ctrl+Z works on a Greek keyboard too
+        if let (false, Some(us @ 'a'..='z')) = (c.is_ascii(), key.us_char()) {
+            inputs.push(Input::Char(us));
+        }
+    }
+    inputs
+}
+
 impl Mapper {
     pub fn mods(&self) -> Mods {
         self.keys.iter().fold(Mods::NONE, |m, k| m.with(Mods::of(k.1)))
@@ -124,6 +137,12 @@ impl Mapper {
     /// How strongly an action is held, 0 to 1.
     pub fn amount(&self, c: Context, a: Action) -> f32 {
         self.active.iter().filter(|x| (x.hit.0, x.hit.1) == (c, a)).map(|x| x.amount).fold(0.0, f32::max)
+    }
+
+    /// What keeps an action going, and how strongly: a stick's direction, a
+    /// button or a key.
+    pub fn sources(&self, c: Context, a: Action) -> impl Iterator<Item = (Input, f32)> {
+        self.active.iter().filter(move |x| (x.hit.0, x.hit.1) == (c, a)).map(|x| (x.origin, x.amount))
     }
 
     /// Four actions as one direction, x right and y down.
@@ -175,31 +194,9 @@ impl Mapper {
     }
 
     fn find_in(&self, b: &Bindings, c: Context, device: DeviceId, inputs: &[Input], hold: &[PadButton]) -> Vec<(Hit, Chord)> {
-        let mods = self.mods();
         let swap = self.pads.iter().any(|p| p.device == device && p.feel.confirm_right);
-        let real = |i: Input| if swap { swap_confirm(c, i) } else { i };
-        let mut best: Vec<(Hit, Chord)> = Vec::new();
-        for (action, usage, chord) in b.in_context(c) {
-            let fits = inputs.iter().any(|i| real(*i) == chord.input)
-                && mods.has(chord.mods)
-                // the system's own shortcuts are not ours
-                && (!mods.has(Mods::SUPER) || chord.mods.has(Mods::SUPER) || chord.input.is_pad())
-                && chord.holds().all(|h| hold.contains(&h));
-            if !fits {
-                continue;
-            }
-            let weight = best.first().map_or(0, |b| b.1.weight());
-            if !best.is_empty() && chord.weight() < weight {
-                continue;
-            }
-            if chord.weight() > weight {
-                best.clear();
-            }
-            if !best.iter().any(|x| x.0.1 == action) {
-                best.push(((c, action, usage), chord));
-            }
-        }
-        best
+        let real: Vec<Input> = inputs.iter().map(|i| if swap { swap_confirm(c, *i) } else { *i }).collect();
+        b.find(c, &real, self.mods(), hold).into_iter().map(|(action, usage, chord)| ((c, action, usage), chord)).collect()
     }
 
     fn start(&mut self, device: DeviceId, origin: Input, hits: &[Hit], amount: f32, now: f64, out: &mut Vec<Act>) {
@@ -245,15 +242,7 @@ impl Mapper {
         match e.kind {
             EventKind::Key { key, ch, down: true, repeat: false } => {
                 self.keys.push((device, key));
-                let mut inputs = vec![Input::Key(key)];
-                if let Some(c) = ch.and_then(|c| c.to_lowercase().next()) {
-                    inputs.push(Input::Char(c));
-                    // Ctrl+Z works on a Greek keyboard too
-                    if let (false, Some(us @ 'a'..='z')) = (c.is_ascii(), key.us_char()) {
-                        inputs.push(Input::Char(us));
-                    }
-                }
-                let hits = self.find(b, device, &inputs, &[]);
+                let hits = self.find(b, device, &key_inputs(key, ch), &[]);
                 self.start(device, Input::Key(key), &hits, 1.0, now, out);
             }
             EventKind::Key { key, down: false, .. } => {

@@ -90,6 +90,16 @@ const TABLE: &[Line] = {
         (A(QuickSave), "Ctrl+'s'", "", None, "", ""),
         (A(Chat), "Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "", "Shift+Enter", None, "", ""),
+        (A(SwitchLook), "", "F7", None, "PadLeftTrigger+PadRight", ""),
+        (A(NextOfKind), "", "'k'", None, "", ""),
+        (A(PreviousOfKind), "", "Shift+'k'", None, "", ""),
+        (A(StopWork), "", "'r'", None, "", ""),
+        (A(StopWorkOfKind), "", "Shift+'r'", None, "", ""),
+        (A(RepeatBuilding), "", "'u'", None, "", ""),
+        // (they do nothing without their option)
+        (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
+        (A(PingAttack), "", "Ctrl+'j'", None, "PadLeftTrigger+PadLeftStick", ""),
+        (A(PingDefend), "", "Shift+'j'", None, "PadLeftTrigger+PadRightStick", ""),
         (O(Own::LastPlace), "", "Backspace", None, "PadLeft", ""),
         (O(Own::MainMenu), "", "", None, "PadNorth", ""),
         (O(Own::Names), "'c'", "", None, "PadLeftBumper", ""),
@@ -183,6 +193,14 @@ impl Keys {
 
     pub fn own(&self, action: Action) -> Option<Own> {
         self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
+    }
+
+    /// It does something in this game.
+    pub fn has(&self, action: Action) -> bool {
+        TABLE.iter().any(|line| match line.0 {
+            Row::A(a) => a == action,
+            Row::O(own) => self.action(own) == action,
+        })
     }
 
     /// `extras`: also keys the original does not have. `alone`: for somebody

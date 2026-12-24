@@ -267,6 +267,9 @@ impl Menu {
         }
         more.push(self.small("controls", "controls", Some(Sign::Keyboard)));
         more.push(self.small("files", "files", None));
+        if !self.world.news.is_empty() {
+            more.push(self.small("news", "news-all", None));
+        }
         if self.world.presets.get(self.world.preset).is_some_and(|p| !p.built_in) && self.world.preset_fixed.is_none() {
             more.push(self.small("reset", "reset-options", None));
         }
@@ -340,7 +343,7 @@ impl Menu {
         for (n, g) in groups.iter().enumerate().filter(|(n, _)| finding || *n == at) {
             let title = self.theirs(g);
             let of: Vec<Entry> =
-                w.controls.iter().filter(|x| x.group == **g && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
+                w.controls.iter().filter(|x| x.group == **g && (c.pad || !x.only_pad) && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
             if finding && !of.is_empty() {
                 entries.push(Entry::new(self.id(&format!("head:{n}")), &title, "", Value::Head));
             }

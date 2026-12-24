@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_formats_s3::contents::{Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
+use wusel_players::marks::Mark;
 use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
 use wusel_s3::data;
@@ -34,6 +35,8 @@ use wusel_view_s3::minimap::{self, Territory};
 #[derive(Default)]
 pub struct Minis {
     list: RefCell<Vec<Mini>>,
+    /// What allies show.
+    pub marks: Vec<Mark>,
 }
 
 struct Mini {
@@ -98,6 +101,20 @@ impl Minis {
         let drawn = if is_new { now.saturating_sub(early) } else { now };
         list.push(Mini { show, size, drawn, used: now, image: image.clone() });
         image
+    }
+
+    /// The same with what allies show now.
+    fn marked(&self, image: Arc<Picture>, land: &wusel_view_s3::scene::Land) -> Arc<Picture> {
+        if self.marks.is_empty() {
+            return image;
+        }
+        let mut image = Picture::clone(&image);
+        let size = (image.width, image.height);
+        for m in &self.marks {
+            let at = minimap::place(land, m.at.0.into(), m.at.1.into(), size.0, size.1);
+            m.draw(&mut image.rgba, size, at, false, (size.1 as f32 / 160.0).clamp(1.0, 3.0));
+        }
+        Arc::new(image)
     }
 }
 
@@ -460,6 +477,7 @@ impl ui::Game for Answers<'_> {
             return None;
         }
         let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
+        let image = self.minis.marked(image, &self.eyes.scene.land);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);
         let part = |v: f32, all: u32| (v / all as f32).clamp(0.0, 1.0);
         let view = [part(x, width), part(y, height), part(x + w, width), part(y + h, height)];

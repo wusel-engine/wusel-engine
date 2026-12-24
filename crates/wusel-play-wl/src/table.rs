@@ -2,11 +2,14 @@
 
 //! The table: everybody at this screen, playing one match of Widelands.
 
+mod signals;
+
 use crate::act::{Act, Topic};
 use crate::art::Art;
 use crate::ask::{Mode, Who};
 use crate::client::Client;
 use crate::desk::{self, Cut};
+use crate::dress::{Closet, Dressed};
 use crate::guide;
 use crate::keys::Keys;
 use crate::node::Kind;
@@ -31,6 +34,8 @@ use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::key::Mods;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
+use wusel_looks::wardrobe::Folders;
+use wusel_players::marks::Mark;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_wl::pictures::{Index, Sign};
 use wusel_view_wl::scene::{Scene, road};
@@ -42,6 +47,10 @@ use wusel_wl::{Note, STEP_MS, State};
 struct Viewer {
     player: Option<u8>,
     eyes: Eyes,
+    /// What allies show.
+    marks: Vec<Mark>,
+    /// With the pictures of other games, once somebody has wanted them.
+    dressed: Option<Dressed>,
 }
 
 /// What the table needs besides the state.
@@ -53,6 +62,8 @@ pub struct Beside {
     pub folder: String,
     /// All players of the match, the first one being number 1.
     pub who: Vec<Who>,
+    /// Of the games whose pictures can be seen instead.
+    pub others: Folders,
 }
 
 /// What a seat's functions need. A macro because the borrow must not take the whole table.
@@ -86,6 +97,7 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     view: View,
+    closet: Closet,
     art: Art,
     batch: Batch,
     cuts: Vec<Cut>,
@@ -97,12 +109,14 @@ pub struct Table {
     part: f32,
     /// Milliseconds of the state that was looked at last.
     seen: u32,
+    /// Since the last picture.
+    land_changed: bool,
     muted: bool,
     /// Only the land, without an interface.
     bare: bool,
     clock: f64,
     /// When the small maps were made, by window.
-    maps: HashMap<u32, (u32, minimap::Layers)>,
+    maps: HashMap<u32, (u32, minimap::Layers, u32)>,
     out: Vec<Out>,
     /// The pictures drawn now may make noises, and when they did so last.
     listen: bool,
@@ -111,7 +125,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
-        let Beside { files, texts, folder, mut who } = beside;
+        let Beside { files, texts, folder, mut who, others } = beside;
         for n in who.len()..state.players.len().saturating_sub(1) {
             let color = wusel_view_wl::scene::color(n);
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
@@ -120,6 +134,8 @@ impl Table {
         let keys = Keys::default();
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
         input.actions = keys.actions.clone();
+        let mut closet = Closet::new(format, files.clone(), view.index(), others, state);
+        closet.open(state, &options);
         let mut table = Self {
             texts,
             folder,
@@ -134,6 +150,7 @@ impl Table {
             input,
             art: Art::new(gpu, format, files, state.data.clone()),
             view,
+            closet,
             batch: Batch::default(),
             cuts: Vec::new(),
             banner: None,
@@ -141,6 +158,7 @@ impl Table {
             area: None,
             part: 0.0,
             seen: state.time,
+            land_changed: false,
             muted: false,
             bare: false,
             clock: 0.0,
@@ -183,7 +201,7 @@ impl Table {
         if let Some(n) = self.viewers.iter().position(|v| v.player == player) {
             return n;
         }
-        self.viewers.push(Viewer { player, eyes: Eyes::new(state, self.index.clone(), player) });
+        self.viewers.push(Viewer { player, eyes: Eyes::new(state, self.index.clone(), player), marks: Vec::new(), dressed: None });
         self.viewers.len() - 1
     }
 
@@ -206,6 +224,10 @@ impl Table {
         // the eyes that nobody uses any more
         let used: Vec<bool> = (0..self.viewers.len()).map(|n| self.places.iter().any(|p| p.viewer == n)).collect();
         let place_of: Vec<usize> = used.iter().scan(0, |n, u| Some(std::mem::replace(n, *n + usize::from(*u)))).collect();
+        for (viewer, _) in self.viewers.iter_mut().zip(&used).filter(|(_, used)| !**used) {
+            // (whoever comes next gets its pictures)
+            viewer.dressed.take().into_iter().for_each(|d| self.closet.put_back(d));
+        }
         let mut each = used.iter();
         self.viewers.retain(|_| *each.next().unwrap_or(&true));
         self.places.iter_mut().for_each(|p| p.viewer = place_of[p.viewer]);
@@ -261,10 +283,13 @@ impl Table {
 
     /// The state was replaced: a savegame, or a match that was put right again.
     pub fn reset(&mut self, state: &State) {
-        self.seen = state.time;
+        (self.seen, self.land_changed) = (state.time, true);
         self.client.reset();
         for v in &mut self.viewers {
             v.eyes = Eyes::new(state, self.index.clone(), v.player);
+            if let Some(dressed) = &mut v.dressed {
+                self.closet.reset(dressed, state, &v.eyes);
+            }
         }
         for place in &mut self.places {
             place.road = None;
@@ -285,8 +310,56 @@ impl Table {
         &mut self.client
     }
 
-    pub fn options(&mut self) -> &mut Options {
-        &mut self.options
+    pub fn options(&self) -> &Options {
+        &self.options
+    }
+
+    /// Other options while the match goes on. The pictures of other games are opened in a thread
+    /// the first time they are wanted. The others stay until those for the next picture are ready
+    /// (or [`Self::finish_looks`]). The keys follow with [`Self::set_controls`].
+    pub fn set_options(&mut self, gpu: &Gpu, state: &State, options: Options) {
+        let old = std::mem::replace(&mut self.options, options);
+        if old == self.options {
+            return;
+        }
+        let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+        self.closet.change(gpu, state, &self.options, &mut all);
+    }
+
+    /// The pictures of [`Self::set_options`] are not to be seen yet.
+    pub fn is_changing_looks(&self) -> bool {
+        self.closet.is_changing()
+    }
+
+    /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
+    pub fn finish_looks(&mut self, gpu: &Gpu, state: &State) {
+        let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+        self.closet.finish(gpu, state, &self.options, &mut all);
+        self.maps.clear();
+    }
+
+    /// Whoever has no other pictures yet gets them when they are needed.
+    fn dress(&mut self, gpu: &Gpu, state: &State) {
+        if !self.closet.is_needed() {
+            return;
+        }
+        for v in self.viewers.iter_mut().filter(|v| v.dressed.is_none()) {
+            match self.closet.dress(gpu, state, &v.eyes) {
+                Ok(mut dressed) => {
+                    self.closet.join(gpu, state, &self.options, &mut dressed);
+                    v.dressed = Some(dressed);
+                }
+                Err(error) => log::warn!("other pictures: {error:#}"),
+            }
+        }
+    }
+
+    /// After every picture, until the next pictures can be shown.
+    fn go_on_dressing(&mut self, gpu: &Gpu, state: &State) {
+        let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+        if self.closet.go_on(gpu, state, &self.options, &mut all, !self.view.is_waiting()) {
+            self.maps.clear();
+        }
     }
 
     /// Something to read for everybody here, such as chat.
@@ -485,13 +558,22 @@ impl Table {
         for place in &self.places {
             for w in place.windows.iter().filter(|w| w.topic == Topic::SmallMap && !w.minimal) {
                 open.push(w.id);
-                let now = (state.time / pace, place.shown.layers);
+                let marks = &self.viewers[place.viewer].marks;
+                // (rings grow: ten times a second)
+                let beat = if marks.is_empty() { 0 } else { 1 + (self.clock * 10.0) as u32 };
+                let now = (state.time / pace, place.shown.layers, beat);
                 if self.maps.insert(w.id, now) == Some(now) {
                     continue;
                 }
                 let eyes = &self.viewers[place.viewer].eyes;
                 let (width, height) = minimap::size(eyes);
-                let rgba = minimap::draw(eyes, state, self.view.colors(), minimap::Layers { numbers, ..place.shown.layers });
+                let dressed = self.viewers[place.viewer].dressed.as_ref().filter(|_| !self.closet.is_plain());
+                let other = dressed.and_then(Dressed::colors);
+                let colors = other.as_deref().unwrap_or(self.view.colors());
+                let mut rgba = minimap::draw(eyes, state, colors, minimap::Layers { numbers, ..place.shown.layers });
+                for m in marks {
+                    m.draw(&mut rgba, (width, height), [f32::from(m.at.0) * 2.0 + f32::from(m.at.1 & 1), m.at.1.into()], true, 1.0);
+                }
                 self.art.put(w.id, 0, Picture { width, height, rgba });
             }
         }
@@ -616,7 +698,7 @@ impl Table {
                 let best = all.max_by(|a, b| a.volume.total_cmp(&b.volume));
                 self.out.extend(best.map(Out::Sound));
             }
-            Note::Land { .. } => {}
+            Note::Land { .. } => self.land_changed = true,
             Note::Wish(wish) => {
                 let one = matches!(wish, wusel_wl::script::screen::Wish::Speed(_) | wusel_wl::script::screen::Wish::Keep { .. });
                 for i in 0..self.places.len() {
@@ -671,10 +753,20 @@ impl Table {
                 self.desks(state);
             }
         }
+        if std::mem::take(&mut self.land_changed)
+            && let Err(e) = self.view.land_changed(gpu, state)
+        {
+            log::warn!("{e:#}");
+        }
         let mut load = match self.area {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
+        {
+            let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
+            self.closet.take(gpu, state, &self.options, &mut all, false);
+        }
+        self.dress(gpu, state);
         // (the original draws at most so often)
         self.listen = !self.bare && !self.mode.paused && self.clock - self.listened >= 0.03;
         if self.listen {
@@ -687,7 +779,7 @@ impl Table {
             load = wgpu::LoadOp::Load;
         }
         if self.bare {
-            return;
+            return self.go_on_dressing(gpu, state);
         }
         self.art.begin(gpu);
         self.batch.clear();
@@ -717,6 +809,7 @@ impl Table {
         }
         self.interface(gpu, target, from..self.batch.len());
         self.cuts = cuts;
+        self.go_on_dressing(gpu, state);
     }
 
     fn interface(&self, gpu: &Gpu, target: &wgpu::TextureView, which: std::ops::Range<usize>) {
@@ -739,31 +832,69 @@ impl Table {
         let place = &self.places[i];
         let plan = if self.bare { HashMap::new() } else { plan(state, place, &self.viewers[place.viewer].eyes, &self.options) };
         let signs = if self.bare { Vec::new() } else { signs(state, place, &self.options) };
-        let eyes = &mut self.viewers[place.viewer].eyes;
+        let Viewer { eyes, dressed, .. } = &mut self.viewers[place.viewer];
         eyes.show.places = place.shown.places && !self.bare;
         eyes.show.soldiers = place.shown.soldiers && !self.bare;
         eyes.signs = signs;
         if eyes.plan != plan {
             eyes.plan = plan;
             eyes.look(state);
+            if let Some(dressed) = dressed {
+                dressed.look(state, eyes);
+            }
         }
         let ahead = (self.part.clamp(0.0, 1.0) * STEP_MS as f32) as u32;
-        let scene = eyes.scene(state, view::window(&camera, (w, h)), ahead);
-        self.view.prepare(gpu, (w, h), &eyes.land, &scene, &camera, state.time + ahead);
-        if self.listen {
-            self.noises(i, &scene);
+        let size = (w, h);
+        // The own view shows everything, or only the land; or it gets ready to do so.
+        let is_plain = self.closet.is_plain();
+        let mut behind = None;
+        let mut shown = None;
+        if let Some(dressed) = dressed {
+            match is_plain {
+                false => {
+                    dressed.prepare(gpu, size, state, eyes, &camera, ahead);
+                    shown = Some(&*dressed);
+                }
+                true if self.closet.is_needed() => behind = Some(dressed),
+                true => {}
+            }
+        }
+        let whole = shown.is_none() || self.closet.becomes_plain();
+        let scene = if whole || self.listen { eyes.scene(state, view::window(&camera, size), ahead) } else { Scene::default() };
+        if whole || shown.is_some_and(|d| !d.has_ground()) {
+            let nothing = Scene::default();
+            self.view.prepare(gpu, size, &eyes.land, if whole { &scene } else { &nothing }, &camera, state.time + ahead);
+        }
+        if let Some(dressed) = behind {
+            dressed.prepare_behind(gpu, size, state, eyes, &camera, ahead);
         }
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = pass(&mut encoder, target, load);
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, right - x, bottom - y);
-            self.view.paint(&mut pass);
+            match shown {
+                None => self.view.paint(&mut pass),
+                Some(dressed) => {
+                    if !dressed.has_ground() {
+                        self.view.paint_ground(&mut pass);
+                    }
+                    dressed.paint(&mut pass);
+                }
+            }
         }
         gpu.queue.submit([encoder.finish()]);
+        if self.listen {
+            self.noises(i, &scene);
+        }
     }
 
     // --- For tools and tests ---
+
+    /// All pictures of Widelands.
+    pub fn index(&self) -> Arc<Index> {
+        self.index.clone()
+    }
 
     pub fn place(&self, seat: usize) -> &Place {
         &self.places[seat]

@@ -72,6 +72,107 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// What is new is told after an update; what older versions brought can be read at any time.
+#[test]
+fn the_news_of_all_versions() {
+    let mut d = desk(sample::full());
+    d.show("news");
+    d.wait(0.5);
+    // two versions since the last time: both at once
+    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
+    assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
+    assert!(dots(&d).is_some());
+    d.click("news:0.2.9");
+    assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    d.menu.world.update = Update::None;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.click("ok");
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
+    // nothing is new any more, and all of it is still there
+    d.show("start");
+    d.wait(0.5);
+    assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
+    d.show("options");
+    d.wait(0.5);
+    d.click("news");
+    assert_eq!(d.menu.page(), "news");
+    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+}
+
+/// With a controller the button beside a list takes what is shown there; a mouse on its way to
+/// the button changes nothing.
+#[test]
+fn what_is_shown_is_taken() {
+    use wusel_ui::page::Body;
+    let named = |d: &Desk| {
+        let page = d.menu.shown();
+        let text = |slot: &str| {
+            page.parts.iter().find(|p| p.slot == slot).map_or(String::new(), |p| match &p.body {
+                Body::Story { title, .. } => title.to_string(),
+                Body::Items(l) => l.items[0].note.to_string(),
+                _ => String::new(),
+            })
+        };
+        (text("story"), text("act"))
+    };
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let first = named(&d).1;
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    let (shown, taken) = named(&d);
+    assert_eq!(shown, taken);
+    assert_ne!(first, taken, "another map");
+    d.push(1, B::West);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert!(d.reads(&taken), "{taken}");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let before = d.asked(|o| matches!(o, Out::Describe(_)));
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    assert!(d.asked(|o| matches!(o, Out::Describe(_))) > before, "the text about the map one is at");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let ids = d.menu.shown().parts.iter().find_map(|p| if let (Body::Items(l), "list") = (&p.body, p.slot) { Some(l.items[1].id) } else { None });
+    let first = named(&d).1;
+    let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(named(&d).1, first);
+    assert_ne!(named(&d).0, first, "it is only looked at");
+}
+
+/// How a match is won stands on its page, unless it is won the usual way.
+#[test]
+fn another_goal_can_be_seen() {
+    let mut world = sample::full();
+    let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
+    let goals = [Named::is("usual", "As usual"), Named::is("collectors", "Most goods")].to_vec();
+    world.options.push(Opt { key: "goal".into(), games: vec![GameId::S4], kind: OptKind::Choice(goals), presets: Some([0; 3]), value: 0, ..rule });
+    world.setup = Some(sample::setup(world.maps.iter().find(|m| m.game == GameId::S4 && !m.single_player).unwrap()));
+    let mut d = desk(world);
+    d.show("free");
+    d.wait(0.5);
+    let note = |d: &Desk| d.menu.shown().note.to_string();
+    assert_eq!(note(&d), "");
+    d.menu.world.setup.as_mut().unwrap().options.push(("goal".into(), 1));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.5);
+    assert!(note(&d).ends_with(": Most goods"), "{}", note(&d));
+    assert!(d.reads("Most goods"));
+}
+
 /// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
 /// as long as the option allows it.
 #[test]
@@ -598,7 +699,7 @@ fn the_first_start_on_a_phone() {
 
 /// Whoever wants the old games back gets them, but keeps this menu and the buttons for fingers.
 #[test]
-fn the_first_start_asks_how_to_play() {
+fn the_first_start_asks_whose_interface() {
     let started = || {
         let mut d = first_start("found");
         d.menu.world.preset = 2;
@@ -609,7 +710,7 @@ fn the_first_start_asks_how_to_play() {
         assert_eq!(d.menu.page(), "welcome");
         d
     };
-    for (n, manner, preset) in [(0, "manner-old", "own-"), (1, "manner-handy", "vanilla-plus"), (2, "manner-modern", "recommended")] {
+    for (n, manner, preset) in [(0, "manner-old", "own-"), (2, "manner-new", "recommended")] {
         let mut d = started();
         d.click(manner);
         assert_eq!(d.menu.page(), "welcome");
@@ -620,7 +721,7 @@ fn the_first_start_asks_how_to_play() {
         assert!(p.id.starts_with(preset), "{}", p.id);
         assert_eq!((p.base, w.campaign_preset), (n, n));
         let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
-        assert_eq!((value("touch_buttons"), value("repeat")), (i32::from(n != 1), i32::from(n != 0)));
+        assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)));
         assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 1);
         assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
     }
@@ -913,7 +1014,7 @@ fn texts_of_rare_cases() {
         .filter(|k| {
             let whole = |k: &str| source.contains(&format!("\"{k}\""));
             let made = k.match_indices('-').any(|(n, _)| source.contains(&format!("\"{}-{{", &k[..n])));
-            let ending = ["-help", "-pick-help", "-text", "-desc", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
+            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
             !whole(k) && !made && !ending
         })
         .collect();

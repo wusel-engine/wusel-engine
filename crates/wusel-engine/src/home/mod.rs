@@ -21,6 +21,7 @@ mod pictures;
 mod places;
 mod platform;
 pub mod playback;
+mod hit;
 mod monkey;
 pub mod script;
 pub mod minds;
@@ -52,6 +53,7 @@ use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
 use wusel_menu::{Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
+use wusel_skin_oak::Oak;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -221,7 +223,15 @@ pub struct Home {
 /// of `wusel-menu`, too.
 fn say() -> Say {
     Rc::new(|key, with| {
-        let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        if let Some(who) = key.strip_prefix("opt-signals-of-") {
+            let (n, text) = who.strip_suffix("-desc").map_or((who, "signals-of"), |n| (n, "signals-of-desc"));
+            let who = crate::signals::person(&format!("{}{n}", crate::signals::SWITCH))?;
+            return Some(crate::tr::format(text, &[("who", who.as_str().into())]));
+        }
+        // (some options speak of keys, which the player may have changed)
+        let keys = if controls::speaks_of_keys(key) { controls::labels() } else { Vec::new() };
+        let mut args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        args.extend(keys.iter().map(|(k, v)| (*k, crate::tr::Arg::from(v))));
         let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
         let key = form.as_deref().unwrap_or(key);
         crate::tr::has(key).then(|| crate::tr::format(key, &args))
@@ -252,6 +262,7 @@ impl Look {
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
             4 => Rc::new(Village::new()),
+            5 => Rc::new(Oak::new()),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -376,10 +387,7 @@ impl Home {
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
-        if settings::changelog_on() {
-            let seen = settings::last_seen_version();
-            world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
-        }
+        world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
         world.last_map = world.setup.as_ref().and(kept.last_map);
@@ -649,6 +657,7 @@ impl Home {
         self.fit();
         match self.shows_match() {
             Some(view) => {
+                self.shell.window = self.look.skin.window();
                 let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
                 self.shell.go_on(dt, &self.menu.world.maps, ready, view);
             }
@@ -882,6 +891,7 @@ impl Home {
         }
         let update = gather::update();
         if update != self.menu.world.update {
+            self.menu.world.news = gather::news(&update);
             self.menu.world.update = update;
             changed = true;
         }
@@ -1052,6 +1062,7 @@ impl Home {
             self.untidy = self.clock + 2.0;
         }
         let calm = self.ui.calm;
+        self.look.skin.behind(if own { self.shell.light() } else { behind as u8 as f32 });
         self.lively = self.clock + self.look.skin.alive(&mut page, self.clock, calm);
         if !calm && page.is_windy() {
             self.lively = self.clock;

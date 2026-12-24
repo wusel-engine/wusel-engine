@@ -5,8 +5,9 @@
 
 use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
+use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{replay, savegame, settings, spmenu, updater};
+use crate::{replay, savegame, settings, spmenu, updater, whatsnew};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -169,7 +170,17 @@ pub fn options() -> Vec<Opt> {
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
         peoples: peoples(o),
     };
-    options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect()
+    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect();
+    // over a match: whose signals are to be seen
+    if let Some(n) = all.iter().position(|o| o.key == "signals") {
+        let of = |(i, name): (usize, String)| {
+            let key = format!("{}{i}", signals::SWITCH);
+            Opt { key, games: Vec::new(), presets: None, value: (!signals::is_muted(&name)).into(), ..all[n].clone() }
+        };
+        let more: Vec<Opt> = signals::people().into_iter().enumerate().map(of).collect();
+        all.splice(n + 1..n + 1, more);
+    }
+    all
 }
 
 pub fn preset(p: &options::Preset) -> Preset {
@@ -418,6 +429,14 @@ pub fn update() -> Update {
         updater::Status::Ready(v) => Update::Ready(v),
         _ => Update::None,
     }
+}
+
+/// What every version brought, also the one that is ready to be installed.
+pub fn news(update: &Update) -> Vec<News> {
+    let next = if let Update::Ready(v) = update { Some(v.as_str()) } else { None };
+    let tell = settings::changelog_on();
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: r.date };
+    whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 
 /// Who is signed in at the platform's service.
