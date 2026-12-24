@@ -50,7 +50,7 @@ fn form(language: &str, n: i64) -> &'static str {
 }
 
 /// The best one for a reader: the same language, English, the first.
-fn pick<'a, T>(all: &'a [(String, T)], language: &str) -> Option<&'a (String, T)> {
+pub(super) fn pick<'a, T>(all: &'a [(String, T)], language: &str) -> Option<&'a (String, T)> {
     let short = |l: &str| l.split(['-', '_']).next().unwrap_or("").to_lowercase();
     let find = |wanted: &str| all.iter().find(|x| x.0.eq_ignore_ascii_case(wanted)).or_else(|| all.iter().find(|x| short(&x.0) == short(wanted)));
     find(language).or_else(|| find(LANGUAGES[0])).or(all.first())

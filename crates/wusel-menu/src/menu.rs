@@ -67,8 +67,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 32] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 33] = [
+    "start", "campaigns", "campaign", "free", "starts", "repeat", "modes", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
@@ -303,6 +303,7 @@ impl Menu {
     fn arrive(&mut self, kind: &str) {
         match kind {
             "free" | "starts" | "repeat" => self.first_map(),
+            "modes" => self.out(Out::Modes),
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
@@ -410,6 +411,7 @@ impl Menu {
             "free" => self.free(),
             "starts" => self.starts(),
             "repeat" => self.repeat(),
+            "modes" => self.modes(),
             "maps" => self.maps(),
             "library" => self.library(),
             "generator" => self.generator(),
@@ -688,6 +690,7 @@ impl Menu {
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
             "repeat" => self.on_repeat(ui, e, name),
+            "modes" => self.on_modes(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
             "generator" => self.on_generator(ui, e, name),

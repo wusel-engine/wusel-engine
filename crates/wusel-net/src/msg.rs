@@ -22,7 +22,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -448,6 +448,8 @@ mod forms {
     use super::*;
     use wusel_match::GameId;
     use wusel_match::ai::{Cheat, Computer};
+    use wusel_match::modes::Mode;
+    use wusel_match::script::state::{Kind, Setting};
     use wusel_match::setup::{Device, Map, Tribe, WlGame};
 
     fn one_of_each() -> Vec<(&'static str, Msg)> {
@@ -511,6 +513,18 @@ mod forms {
         s.mission = Some(("c".into(), "1".into()));
         s.wl = Some(WlGame::default());
         s.rules = Some(GameId::Wl);
+        let script = Mode::read(Kind::Map, "Map", "map{ name = \"M\" }").unwrap();
+        s.set_script(Some(script));
+        let mode = r#"mode{
+            name = { en = "M", de = "N" }, about = "A", author = "B", games = { "s4" }, areas = { hill = 8 },
+            settings = {
+                a = { text = "a", usual = 2, from = 1, to = 3 },
+                b = { text = "b", usual = true },
+                c = { text = "c", usual = "x", choices = { x = "X", y = "Y" } },
+            },
+        }"#;
+        assert!(s.add_mode(Mode::read(Kind::Mode, "mode", mode).unwrap()));
+        assert!(s.choose(Some("mode"), "a", Setting::Number(3)));
         s
     }
 

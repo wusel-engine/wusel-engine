@@ -544,6 +544,8 @@ pub fn full() -> World {
             ..Generator::default()
         },
         minds: (0..5).map(mind).collect(),
+        modes: wusel_match::modes::all(None),
+        modes_folder: Some("/own/modes".into()),
         recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n), is_copy: n == 3 }).collect(),
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
@@ -720,6 +722,9 @@ pub fn room_world() -> World {
     let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
     s.starts.areas = vec![area(2, 10), area(1, 70)];
     s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0)];
+    if let Some(Ok(mode)) = w.modes.iter().find(|f| f.id == "king-of-the-hill").map(|f| f.mode.clone()) {
+        s.add_mode(mode);
+    }
     w.land = Some(land(GameId::S4));
     w.lobby = Lobby {
         door: Door::Public,

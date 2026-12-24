@@ -114,6 +114,8 @@ pub enum Out {
     NewMap { game: GameId, width: u32, height: u32, players: u8, ground: String },
     /// The editor with an empty sheet, for a map of this kind.
     NewSketch { game: GameId, width: u32, height: u32, players: u8 },
+    /// Look again which modes there are (`World::modes`), and refresh.
+    Modes,
     // ---- computer players made here ----
     /// Open the editor for a new one, or for this one: answer with
     /// `Menu::insert`.

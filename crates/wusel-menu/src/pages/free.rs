@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
 use wusel_match::{
+    modes::Unfit,
     GameId,
     ai::{self, Computer},
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
@@ -502,6 +503,14 @@ impl Menu {
                 let name = s.person(*machine, *local).map_or("?", |p| p.name.as_str());
                 self.tw("problem-waiting", &[("name", name)])
             }
+            Problem::Mode { id, why } => {
+                let name = s.scripts().find(|m| m.id == *id).map_or_else(|| id.clone(), |m| self.name_of_mode(m));
+                match why {
+                    Unfit::Game(g) => self.tw("problem-mode-game", &[("name", &name), ("game", &game(*g))]),
+                    Unfit::Seat => self.tw("problem-mode-seat", &[("name", &name)]),
+                    Unfit::Missing => self.tw("problem-mode-missing", &[("name", &name)]),
+                }
+            }
             Problem::Memory { .. } => self.memory_words(s, "repeat-memory", problem)?,
         })
     }
@@ -543,7 +552,12 @@ impl Menu {
             let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
-                Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
+                let mut e = self.option_entry(o, value);
+                e.off = !host || o.off.is_some();
+                if let Some(why) = self.fixed_by(s, &o.key) {
+                    (e.off, e.help) = (true, format!("{} {why}", e.help).into());
+                }
+                e
             };
             all.map(one).collect()
         };
@@ -561,6 +575,10 @@ impl Menu {
                 // (a page of its own, which guests may look at, too)
                 let times = format!("{} × {}", s.repeat.across, s.repeat.down);
                 out.push(Entry { off: false, ..entry("repeat", "repeat", Value::Press(times.into())) });
+            }
+            if self.has_modes(s) {
+                // (guests may read what they are about)
+                out.push(Entry { off: false, ..entry("modes", "modes", Value::Press(self.modes_line(s).into())) });
             }
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
                 let few = self.preset_pick();
@@ -668,7 +686,8 @@ impl Menu {
             }
         }
         let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
-        if let Some(s) = state.or_else(|| self.host_chooses()).or_else(|| self.other_goal(w.setup.as_ref()?)) {
+        let modes = || w.setup.as_ref().filter(|s| s.scripted()).map(|s| format!("{}: {}", self.t("modes"), self.modes_line(s)));
+        if let Some(s) = state.or_else(|| self.host_chooses()).or_else(modes).or_else(|| self.other_goal(w.setup.as_ref()?)) {
             p = p.note(&s);
         }
         let mut more = Vec::new();

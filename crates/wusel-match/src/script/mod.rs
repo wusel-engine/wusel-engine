@@ -17,13 +17,14 @@ pub mod api;
 pub mod check;
 mod desk;
 pub mod events;
+pub mod head;
 pub mod lines;
 mod objects;
 pub mod state;
 pub mod texts;
 pub mod words;
 
-use crate::{GameId, Match, Part, add_news, later};
+use crate::{GameId, Match, Order, Part, add_news, later};
 use desk::PRELUDE;
 use objects::class;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -61,21 +62,34 @@ pub struct Start {
 /// Bytes of a script with all its languages.
 pub const LONGEST: usize = 1 << 20;
 
+/// The games in which scripts run.
+pub fn knows(game: GameId) -> bool {
+    matches!(game, GameId::S4 | GameId::S3)
+}
+
 /// The script that belongs to a map: `<map>.lua` in the same folder. (Beside maps of the other
 /// games those of other programs lie there.)
 pub fn beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf> {
     let file = map.with_extension("lua");
-    (matches!(game, GameId::S4 | GameId::S3) && file.is_file()).then_some(file)
+    (knows(game) && file.is_file()).then_some(file)
+}
+
+/// A script as text, unless it is too long.
+pub fn text_of(file: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let wrong = |e: std::io::Error| format!("{}: {e}", file.display());
+    let mut text = Vec::new();
+    std::fs::File::open(file).map_err(wrong)?.take(LONGEST as u64 + 1).read_to_end(&mut text).map_err(wrong)?;
+    if text.len() > LONGEST {
+        return Err(format!("{}: a script cannot be longer than {} KB", file.display(), LONGEST >> 10));
+    }
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// What a match begins with that has only this script of its map.
 pub fn of_map(file: &std::path::Path) -> Result<Start, String> {
-    let text = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    if text.len() > LONGEST {
-        return Err(format!("{}: a script cannot be longer than {} KB", file.display(), LONGEST >> 10));
-    }
     let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let map = Source { kind: Kind::Map, name, text: String::from_utf8_lossy(&text).into_owned(), settings: Default::default() };
+    let map = Source { kind: Kind::Map, name, text: text_of(file)?, settings: Default::default() };
     Ok(Start { scripts: vec![map], ..Start::default() })
 }
 
@@ -91,7 +105,7 @@ impl Match {
         if start.scripts.len() > MOST {
             return Err(format!("a match cannot have more than {MOST} scripts"));
         }
-        if let Some(g) = self.games().into_iter().find(|g| !matches!(g, GameId::S4 | GameId::S3)) {
+        if let Some(g) = self.games().into_iter().find(|g| !knows(*g)) {
             return Err(format!("scripts do not know {} yet", g.title()));
         }
         let mut teams: Vec<Vec<u8>> = Vec::new();
@@ -130,6 +144,16 @@ impl Match {
     /// Milliseconds of the match, as its scripts count them.
     pub fn script_time(&self) -> u64 {
         u64::from(self.tick()) * u64::from(self.tick_ms())
+    }
+
+    /// What people have answered.
+    pub(crate) fn take_answers(&mut self, orders: &[(u8, Order)]) {
+        let Some(scripts) = &mut self.scripts else { return };
+        for (player, order) in orders {
+            if let Order::Answer { script, question, choice } = order {
+                Arc::make_mut(scripts).answer(*player, *script, *question, *choice);
+            }
+        }
     }
 
     /// After every tick.
@@ -184,6 +208,7 @@ impl One {
             clocks: BTreeMap::new(),
             goals: BTreeMap::new(),
             scores: BTreeMap::new(),
+            questions: BTreeMap::new(),
             queue: Default::default(),
             later: Vec::new(),
             log: Default::default(),

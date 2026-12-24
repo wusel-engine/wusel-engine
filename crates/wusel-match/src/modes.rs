@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The scripts of a match while it is being arranged: that of the map and the modes the host has
+//! chosen ([`crate::script`]). Everybody in the lobby sees what they say about themselves; the
+//! scripts lie at the host, the others get them with the match.
+
+use crate::ai::{self, Computer};
+use crate::script::head::{self, Head};
+use crate::script::state::{Kind, Setting};
+use crate::script::{self, LONGEST, MOST, Source, Start};
+use crate::setup::{Problem, Setup};
+use crate::GameId;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// A script that takes part. Releases that differ send this to each other, too.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mode {
+    /// The name of its file, without the ending. No two are the same.
+    pub id: String,
+    pub head: Head,
+    /// What was chosen for its settings; the others have their usual values.
+    pub chosen: Vec<(String, Setting)>,
+    /// Only at the host.
+    #[serde(skip)]
+    pub text: Arc<str>,
+}
+
+/// Why a match cannot begin with a mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unfit {
+    /// It is not made for this game that somebody plays.
+    Game(GameId),
+    /// There is no place left for its own player.
+    Seat,
+    /// This machine is the host now, but does not have it.
+    Missing,
+}
+
+impl Mode {
+    /// A script with its head, or what is wrong with it.
+    pub fn read(kind: Kind, id: &str, text: &str) -> Result<Mode, String> {
+        if text.len() > LONGEST {
+            return Err(format!("a script cannot be longer than {} KB", LONGEST >> 10));
+        }
+        let head = head::read(kind, text)?;
+        let areas = head.as_ref().map(|h| h.areas.clone()).unwrap_or_default();
+        if let Some(f) = script::check::check(text, &areas).into_iter().find(|f| f.is_error) {
+            return Err(format!("line {}: {}", f.line, f.text));
+        }
+        Ok(Mode { id: id.into(), head: head.unwrap_or_default(), chosen: Vec::new(), text: text.into() })
+    }
+
+    /// The script that lies beside a map.
+    pub fn of_map(file: &std::path::Path) -> Result<Mode, String> {
+        let id = file.file_stem().unwrap_or_default().to_string_lossy();
+        Mode::read(Kind::Map, &id, &script::text_of(file)?).map_err(|e| format!("{}, {e}", file.display()))
+    }
+
+    /// What counts for one of its settings.
+    pub fn value(&self, key: &str) -> Option<Setting> {
+        let choice = self.head.settings.iter().find(|c| c.key == key)?;
+        let chosen = self.chosen.iter().find(|c| c.0 == key);
+        Some(chosen.map_or(choice.usual.clone(), |c| choice.fit(&c.1)))
+    }
+
+    /// Chooses something, as near to it as possible. `false`: there is no such setting.
+    pub fn set(&mut self, key: &str, value: Setting) -> bool {
+        let Some(choice) = self.head.settings.iter().find(|c| c.key == key) else { return false };
+        let value = choice.fit(&value);
+        self.chosen.retain(|c| c.0 != key);
+        if value != choice.usual {
+            self.chosen.push((key.into(), value));
+        }
+        true
+    }
+
+    /// Whether it can be played in this game.
+    pub fn plays(&self, game: GameId) -> bool {
+        script::knows(game) && (self.head.games.is_empty() || self.head.games.contains(&game))
+    }
+
+    fn source(&self, kind: Kind) -> Source {
+        let settings = self.head.settings.iter().filter_map(|c| Some((c.key.clone(), self.value(&c.key)?))).collect();
+        Source { kind, name: self.id.clone(), text: self.text.to_string(), settings }
+    }
+}
+
+impl Setup {
+    /// Those that take part, the map's first.
+    pub fn scripts(&self) -> impl Iterator<Item = &Mode> {
+        self.script.iter().chain(&self.modes).filter(|_| !self.campaign)
+    }
+
+    /// Everybody needs the same rules for scripts, too.
+    pub fn scripted(&self) -> bool {
+        self.scripts().next().is_some()
+    }
+
+    /// Host: the script that belongs to the map.
+    pub fn set_script(&mut self, script: Option<Mode>) {
+        self.script = script;
+        self.scripts_changed();
+    }
+
+    /// Host: one more mode; another one with the same name goes. `false`: there are enough.
+    pub fn add_mode(&mut self, mode: Mode) -> bool {
+        let there = self.modes.iter_mut().find(|m| m.id == mode.id);
+        match there {
+            Some(old) => *old = mode,
+            None if self.modes.len() + 1 >= MOST => return false,
+            None => self.modes.push(mode),
+        }
+        self.scripts_changed();
+        true
+    }
+
+    /// Host: without this one. (The options it had fixed are for the host to set again.)
+    pub fn remove_mode(&mut self, id: &str) {
+        self.modes.retain(|m| m.id != id);
+        self.scripts_changed();
+    }
+
+    /// Host: one of the settings of a mode, or of the map's script if none is named.
+    pub fn choose(&mut self, mode: Option<&str>, key: &str, value: Setting) -> bool {
+        let one = match mode {
+            Some(id) => self.modes.iter_mut().find(|m| m.id == id),
+            None => self.script.as_mut(),
+        };
+        one.is_some_and(|m| m.set(key, value))
+    }
+
+    /// Options that scripts have fixed.
+    pub fn fixed_options(&self) -> Vec<(String, i32)> {
+        let mut all: Vec<(String, i32)> = Vec::new();
+        for (key, v) in self.scripts().flat_map(|m| &m.head.options) {
+            // (the first that says something about it is right)
+            if !all.iter().any(|a| a.0 == *key) {
+                all.push((key.clone(), *v));
+            }
+        }
+        all
+    }
+
+    pub(crate) fn fix_options(&mut self) {
+        for (key, v) in self.fixed_options() {
+            self.options.retain(|o| o.0 != key);
+            self.options.push((key, v));
+        }
+    }
+
+    fn scripts_changed(&mut self) {
+        self.set_options(self.options.clone());
+        self.keep_seats();
+        self.people.iter_mut().for_each(|p| p.ready = false);
+    }
+
+    /// The seats that scripts want, each once.
+    fn wanted_seats(&self) -> Vec<Computer> {
+        let mut all: Vec<Computer> = Vec::new();
+        for h in self.scripts().map(|m| &m.head).filter(|h| !h.seat.is_empty()) {
+            if !all.iter().any(|c| c.recipe == h.seat) {
+                let name = head::said(&h.seat_name, "en");
+                all.push(Computer { ai: ai::SCRIPT.into(), level: 1, name, cheats: Vec::new(), recipe: h.seat.clone(), gifts: Vec::new() });
+            }
+        }
+        all
+    }
+
+    /// Every script with a player of its own has a place for it: a free one, else that of the last
+    /// computer player. Those of others are free again.
+    pub(crate) fn keep_seats(&mut self) {
+        let wanted = self.wanted_seats();
+        let is_seat = |p: &crate::setup::Place| p.computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT);
+        let mut there: Vec<String> = Vec::new();
+        for p in self.places.iter_mut().filter(|p| is_seat(p)) {
+            let seat = p.computer.as_ref().map(|c| c.recipe.clone()).unwrap_or_default();
+            if !wanted.iter().any(|c| c.recipe == seat) || there.contains(&seat) {
+                p.computer = None;
+            } else {
+                there.push(seat);
+            }
+        }
+        for seat in wanted.into_iter().filter(|c| !there.contains(&c.recipe)) {
+            let n = self.places.len() as u8;
+            let is_free = |n: &u8| self.place(*n).is_some_and(|p| !p.closed && !self.taken(*n));
+            let has_computer = |n: &u8| self.place(*n).is_some_and(|p| !p.closed && p.computer.is_some() && !is_seat(p));
+            let Some(at) = (1..=n).rev().find(is_free).or_else(|| (1..=n).rev().find(has_computer)) else { continue };
+            if let Some(p) = self.place_mut(at) {
+                p.computer = Some(seat);
+            }
+        }
+    }
+
+    pub(crate) fn mode_problems(&self) -> Vec<Problem> {
+        let mut all = Vec::new();
+        let mut say = |m: &Mode, why| all.push(Problem::Mode { id: m.id.clone(), why });
+        let games = self.games();
+        for m in self.scripts() {
+            if let Some(g) = games.iter().find(|g| !m.plays(**g)) {
+                say(m, Unfit::Game(*g));
+            }
+            let sits = |p: &crate::setup::Place| p.computer.as_ref().is_some_and(|c| c.ai == ai::SCRIPT && c.recipe == m.head.seat);
+            if !m.head.seat.is_empty() && !self.places.iter().any(sits) {
+                say(m, Unfit::Seat);
+            }
+        }
+        all
+    }
+
+    /// What the scripts begin with, if there are any.
+    pub(crate) fn start_of_scripts(&self, seed: u64) -> Result<Option<Start>, String> {
+        if !self.scripted() {
+            return Ok(None);
+        }
+        if let Some(m) = self.scripts().find(|m| m.text.is_empty()) {
+            return Err(format!("the script \"{}\" is not here", m.id));
+        }
+        let scripts = self.script.iter().map(|m| m.source(Kind::Map)).chain(self.modes.iter().map(|m| m.source(Kind::Mode))).collect();
+        let computer = |n: u8| self.place(n).and_then(|p| p.computer.as_ref());
+        let players = self.players();
+        let seats = players.iter().filter_map(|&n| computer(n).filter(|c| c.ai == ai::SCRIPT).map(|c| (c.recipe.clone(), n))).collect();
+        let people = players.into_iter().filter(|&n| computer(n).is_none()).collect();
+        Ok(Some(Start { scripts, seats, people, difficulty: self.difficulty, seed, ..Start::default() }))
+    }
+}
+
+/// The modes that come along with the engine: name and script.
+pub const OWN: [(&str, &str); 5] = [
+    ("king-of-the-hill", include_str!("../modes/king-of-the-hill.lua")),
+    ("waves", include_str!("../modes/waves.lua")),
+    ("capital", include_str!("../modes/capital.lua")),
+    ("only-bows", include_str!("../modes/only-bows.lua")),
+    ("helping-hand", include_str!("../modes/helping-hand.lua")),
+];
+
+/// A mode that can be chosen, or what is wrong with it.
+#[derive(Debug, Clone)]
+pub struct Found {
+    pub id: String,
+    /// It comes along with the engine.
+    pub is_own: bool,
+    pub mode: Result<Mode, String>,
+}
+
+/// All modes: ours, then those in a folder (`*.lua`) by name. One of the same name in the folder
+/// counts instead of ours.
+pub fn all(folder: Option<&std::path::Path>) -> Vec<Found> {
+    let mut all: Vec<Found> = OWN.iter().map(|(id, text)| Found { id: (*id).into(), is_own: true, mode: Mode::read(Kind::Mode, id, text) }).collect();
+    let mut files: Vec<_> = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    files.retain(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("lua")));
+    files.sort();
+    for file in files {
+        let id = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let mode = script::text_of(&file).and_then(|t| Mode::read(Kind::Mode, &id, &t));
+        let found = Found { id, is_own: false, mode };
+        match all.iter_mut().find(|f| f.id == found.id) {
+            Some(old) => *old = found,
+            None => all.push(found),
+        }
+    }
+    all
+}

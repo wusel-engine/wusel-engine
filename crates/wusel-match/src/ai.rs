@@ -75,6 +75,10 @@ use wusel_s2::geometry::Pt as S2Place;
 /// machine runs it, and old savegames contain it.
 pub const S4_OWN: &str = "s4";
 
+/// Nobody plays there but a script: a mode has a player of its own ([`crate::modes`]). It is not in
+/// the lists. The recipe is the name of the seat.
+pub const SCRIPT: &str = "script";
+
 /// What a computer player may that people may not.
 /// (Messages and savegames have the position: add new ones at the end.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -433,6 +437,10 @@ pub fn all() -> Vec<Arc<dyn Ai>> {
 }
 
 pub fn get(id: &str) -> Option<Arc<dyn Ai>> {
+    if id == SCRIPT {
+        static OWN: OnceLock<Arc<ForScripts>> = OnceLock::new();
+        return Some(OWN.get_or_init(|| Arc::new(ForScripts::new())).clone());
+    }
     all().into_iter().find(|a| a.about().id == id)
 }
 
@@ -448,7 +456,7 @@ pub fn set_maker(maker: Maker) {
 /// The computer player of a seat. A recipe counts more than what this machine
 /// knows under the same name.
 pub fn find(computer: &Computer) -> Option<Arc<dyn Ai>> {
-    if computer.recipe.is_empty() {
+    if computer.recipe.is_empty() || computer.ai == SCRIPT {
         return get(&computer.ai);
     }
     (computer.recipe.len() <= MOST_RECIPE).then_some(())?;
@@ -576,6 +584,35 @@ struct Asleep;
 impl Brain for Asleep {
     fn think(&mut self, _m: &Match) -> Vec<Order> {
         Vec::new()
+    }
+}
+
+/// Gives no orders: what happens to the player is up to a script.
+struct ForScripts(About);
+
+impl ForScripts {
+    fn new() -> ForScripts {
+        ForScripts(About {
+            id: SCRIPT.into(),
+            name: "Script".into(),
+            author: "Wusel Engine".into(),
+            text: "Belongs to a mode of the match.".into(),
+            tribes: tribes_of(&GameId::ALL),
+            levels: vec!["normal".into()],
+            cheats: vec![],
+            choices: vec![],
+            original: false,
+        })
+    }
+}
+
+impl Ai for ForScripts {
+    fn about(&self) -> &About {
+        &self.0
+    }
+
+    fn begin(&self, _seat: Seat, _m: &Match, _memory: Option<&[u8]>) -> Box<dyn Brain> {
+        Box::new(Asleep)
     }
 }
 

@@ -5,6 +5,7 @@
 
 use super::api::{self, Gives, Of, Run, handle};
 use super::events::{Event, EventKind, Filter};
+use super::head;
 use super::objects::{HouseInfo, Unit, UnitInfo, Why, class};
 use super::state::{Area, At, GoalState, Handle, Line, Note, Own, Purpose, Setting, Shared, Wait};
 use super::texts::{Gap, Say};
@@ -234,7 +235,7 @@ impl Desk<'_> {
             match handle(v) {
                 Some((class::PLAYER, p)) if !players.contains(&(p as u8)) => players.push(p as u8),
                 Some((class::PLAYER, _)) => {}
-                _ => return Err(Error::new(format!("a player, a team or a list of them is wanted, not {}", self.shown(v)))),
+                _ => return Err(Error::new(format!("a player, a team or a list of them is wanted, not {}", shown(v)))),
             }
         }
         Ok(players)
@@ -252,15 +253,6 @@ impl Desk<'_> {
         if v.is_nil() { Ok(self.everybody()) } else { self.players_of(lua, v) }
     }
 
-    fn shown(&self, v: &Value) -> String {
-        match v {
-            Value::Object(o) => format!("a {}", Of::class(o.class).map_or("thing", Of::word)),
-            Value::Text(t) => format!("\"{t}\""),
-            Value::Nil => "nil".into(),
-            v => format!("a {}", v.kind()),
-        }
-    }
-
     pub fn texts(&self, lua: &Lua, v: &Value) -> Result<Vec<String>> {
         match v {
             Value::Table(t) => lua.table(*t).list().iter().map(api::a_text).collect(),
@@ -271,7 +263,7 @@ impl Desk<'_> {
     /// One word for things, or a list of them.
     pub fn words(&self, lua: &Lua, v: &Value) -> Result<Vec<&'static Word>> {
         if !matches!(v, Value::Text(_) | Value::Table(_)) {
-            return Err(Error::new(format!("a word like \"board\" is wanted, not {}", self.shown(v))));
+            return Err(Error::new(format!("a word like \"board\" is wanted, not {}", shown(v))));
         }
         let all = self.texts(lua, v)?;
         all.iter().map(|w| words::find(w).ok_or_else(|| Error::new(words::unknown(w)))).collect()
@@ -300,27 +292,9 @@ impl Desk<'_> {
         }
     }
 
-    /// Fields of a table that may have only these.
-    pub fn fields(&self, lua: &Lua, v: &Value, known: &[&str]) -> Result<Vec<(String, Value)>> {
-        let t = match v {
-            Value::Nil => return Ok(Vec::new()),
-            Value::Table(t) => *t,
-            v => return Err(Error::new(format!("braces with {} are wanted, not {}", known.join(", "), self.shown(v)))),
-        };
-        let mut all = Vec::new();
-        for (key, v) in lua.table(t).iter() {
-            let key = key.text().map(|t| t.to_string()).unwrap_or_else(|| wusel_lua::written(&key));
-            if !known.contains(&key.as_str()) {
-                return Err(Error::new(format!("there is no `{key}` here{}", words::did_you_mean(&key, known.iter().copied()))));
-            }
-            all.push((key, v.clone()));
-        }
-        Ok(all)
-    }
-
     /// Of soldiers.
     pub fn level(&self, lua: &Lua, v: &Value) -> Result<u8> {
-        let more = self.fields(lua, v, &["level"])?;
+        let more = fields(lua, v, &["level"])?;
         let Some((_, level)) = more.first() else { return Ok(1) };
         let level = level.integer().ok_or_else(|| Error::new("`level` is a whole number"))?;
         Ok(level.clamp(1, 3) as u8)
@@ -331,14 +305,14 @@ impl Desk<'_> {
         if v.is_nil() {
             return Ok(None);
         }
-        let Some(h) = handle(v) else { return Err(Error::new(format!("a place is wanted, not {}", self.shown(v)))) };
+        let Some(h) = handle(v) else { return Err(Error::new(format!("a place is wanted, not {}", shown(v)))) };
         Ok(match Of::class(h.0) {
             Some(Of::Place) => Some(place_at(h.1)),
             Some(Of::Area) => Some(area_at(h.1).at),
             Some(Of::Building) => self.shared.house_of(self.m, h).and_then(|b| self.m.door(b)),
             Some(Of::Unit) => self.unit(h).map(|u| u.at),
             Some(Of::Player) => self.m.home(h.1 as u8),
-            _ => return Err(Error::new(format!("a place is wanted, not {}", self.shown(v)))),
+            _ => return Err(Error::new(format!("a place is wanted, not {}", shown(v)))),
         })
     }
 
@@ -469,7 +443,7 @@ impl Desk<'_> {
 
     /// A text with everything that belongs into its gaps.
     pub fn say_of(&self, lua: &Lua, v: &Value) -> Result<Say> {
-        let wrong = || Err(Error::new(format!("a text is wanted, not {}", self.shown(v))));
+        let wrong = || Err(Error::new(format!("a text is wanted, not {}", shown(v))));
         let t = match v {
             Value::Table(t) => *t,
             Value::Text(t) => return Ok(Say::plain(&fits(t.to_string())?)),
@@ -478,7 +452,7 @@ impl Desk<'_> {
         };
         if lua.table(t).meta == Some(self.own.metas.filled) {
             let (Value::Table(of), Value::Table(gaps)) = (lua.table(t).field("of"), lua.table(t).field("gaps")) else { return wrong() };
-            let mut say = Say { text: self.forms(lua, of)?, gaps: Vec::new() };
+            let mut say = Say { text: forms(lua, of)?, gaps: Vec::new() };
             for (key, v) in lua.table(gaps).iter() {
                 let key = key.text().map(|t| t.to_string()).unwrap_or_else(|| wusel_lua::written(&key));
                 say.gaps.push((key, self.gap(lua, v)?));
@@ -488,25 +462,7 @@ impl Desk<'_> {
         if lua.table(t).meta == Some(self.own.metas.list) {
             return wrong();
         }
-        Ok(Say { text: self.forms(lua, t)?, gaps: Vec::new() })
-    }
-
-    /// The languages of a text, each with its forms.
-    fn forms(&self, lua: &Lua, t: Ref) -> Result<Vec<(String, Vec<(String, String)>)>> {
-        let mut all = Vec::new();
-        for (language, v) in lua.table(t).iter() {
-            let Value::Text(language) = &language else { return Err(Error::new("a text is written like this: text{ en = \"Hello!\", de = \"Hallo!\" }")) };
-            let forms = match v {
-                Value::Text(t) => vec![(String::new(), fits(t.to_string())?)],
-                Value::Table(forms) => {
-                    let one = |(k, v): (Value, &Value)| Ok((api::a_text(&k)?, fits(api::a_text(v)?)?));
-                    lua.table(*forms).iter().map(one).collect::<Result<_>>()?
-                }
-                v => return Err(Error::new(format!("the text for \"{language}\" is a {}", v.kind()))),
-            };
-            all.push((language.to_string(), forms));
-        }
-        if all.is_empty() { Err(Error::new("this text has no language")) } else { Ok(all) }
+        Ok(Say { text: forms(lua, t)?, gaps: Vec::new() })
     }
 
     fn gap(&self, lua: &Lua, v: &Value) -> Result<Gap> {
@@ -522,7 +478,7 @@ impl Desk<'_> {
                 None => Gap::Text(vec![(String::new(), fits(t.to_string())?)]),
             },
             Value::Table(t) if lua.table(*t).meta == Some(self.own.metas.text) => {
-                let forms = self.forms(lua, *t)?;
+                let forms = forms(lua, *t)?;
                 Gap::Text(forms.into_iter().filter_map(|(l, forms)| Some((l, forms.into_iter().next_back()?.1))).collect())
             }
             Value::Object(o) if o.class == class::PLAYER => Gap::Player(o.id as u8),
@@ -558,7 +514,7 @@ impl Desk<'_> {
             known.push("seconds");
         }
         let (mut filter, mut until) = (Filter::default(), None);
-        for (key, v) in self.fields(lua, v, &known)? {
+        for (key, v) in fields(lua, v, &known)? {
             match key.as_str() {
                 "player" => filter.player = Some(self.players_of(lua, &v)?),
                 "team" => filter.team = Some(self.one_team(&v)?),
@@ -567,7 +523,7 @@ impl Desk<'_> {
                 "what" => filter.what = Some(self.words(lua, &v)?.into_iter().map(|w| w.name.clone()).collect()),
                 "area" | "place" => filter.area = Some(self.around(lua, &v, 0)?),
                 "seconds" => until = Some(time(&v)?),
-                _ => filter.thing = Some(handle(&v).ok_or_else(|| Error::new(format!("`{key}` is not {}", self.shown(&v))))?),
+                _ => filter.thing = Some(handle(&v).ok_or_else(|| Error::new(format!("`{key}` is not {}", shown(&v))))?),
             }
         }
         if kind.is_about_areas() && filter.area.is_none() {
@@ -580,7 +536,7 @@ impl Desk<'_> {
         match handle(v) {
             Some((class::TEAM, t)) => Ok(t as u32),
             Some((class::PLAYER, p)) => self.shared.teams.iter().position(|t| t.contains(&(p as u8))).map(|t| t as u32).ok_or_else(|| Error::new("this player has no team")),
-            _ => Err(Error::new(format!("a team is wanted, not {}", self.shown(v)))),
+            _ => Err(Error::new(format!("a team is wanted, not {}", shown(v)))),
         }
     }
 
@@ -629,34 +585,29 @@ impl Desk<'_> {
 
     /// The settings of a mode with what was chosen for them.
     pub fn settings(&self, lua: &Lua, v: &Value) -> Result<BTreeMap<String, Setting>> {
-        const HOW: &str = "settings are written like this: { minutes = { default = 20, from = 5, to = 60, text = … } }";
-        let Value::Table(t) = v else { return Err(Error::new(HOW)) };
-        let mut all = BTreeMap::new();
-        for (name, v) in lua.table(*t).iter() {
-            let name = api::a_text(&name)?;
-            let (mut value, mut from, mut to, mut choices) = (None, i64::MIN, i64::MAX, Vec::new());
-            for (key, v) in self.fields(lua, v, &["default", "text", "about", "from", "to", "choices"])? {
-                match key.as_str() {
-                    "default" => value = Some(v),
-                    "from" => from = v.integer().ok_or_else(|| Error::new(HOW))?,
-                    "to" => to = v.integer().ok_or_else(|| Error::new(HOW))?,
-                    "choices" => choices = self.texts(lua, &v)?,
-                    _ => _ = self.say_of(lua, &v)?,
-                }
+        let Value::Table(t) = v else { return Err(Error::new("settings are written like this: { minutes = { default = 20, from = 5, to = 60, text = … } }")) };
+        // (only the lobby reads their texts)
+        let texts = |v: &Value| self.say_of(lua, v).map(|_| Vec::new());
+        let one = |(key, v): (Value, &Value)| {
+            let choice = head::setting(lua, api::a_text(&key)?, v, &texts)?;
+            let value = self.own.settings.get(&choice.key).map_or(choice.usual.clone(), |s| choice.fit(s));
+            Ok((choice.key, value))
+        };
+        lua.table(*t).iter().map(one).collect()
+    }
+
+    /// Areas a mode needs; where the map has none, some are a circle in its middle.
+    pub fn need_areas(&mut self, lua: &Lua, v: &Value) -> Result<()> {
+        for (name, radius) in head::needed(lua, v)? {
+            if self.shared.areas.contains_key(&name) {
+                continue;
             }
-            let chosen = self.own.settings.get(&name).cloned();
-            let setting = match (value, chosen) {
-                (Some(Value::Bool(_)), Some(Setting::Switch(b))) => Setting::Switch(b),
-                (Some(Value::Bool(b)), _) => Setting::Switch(b),
-                (Some(Value::Int(_)), Some(Setting::Number(n))) => Setting::Number(n.max(from).min(to)),
-                (Some(Value::Int(n)), _) => Setting::Number(n),
-                (Some(Value::Text(_)), Some(Setting::Text(t))) if choices.is_empty() || choices.contains(&t) => Setting::Text(t),
-                (Some(Value::Text(t)), _) => Setting::Text(t.to_string()),
-                _ => return Err(Error::new(format!("the setting \"{name}\" needs a `default`: a whole number, a text, true or false"))),
-            };
-            all.insert(name, setting);
+            match radius.and_then(|radius| Some(Area { at: self.m.middle()?, radius })) {
+                Some(area) => _ = self.shared.areas.insert(name, area),
+                None => self.refuse(format!("the map has no area \"{name}\", and this script needs it")),
+            }
         }
-        Ok(all)
+        Ok(())
     }
 
     // ------------------------------------------------------------ calls
@@ -677,7 +628,7 @@ impl Desk<'_> {
             _ if !matches!(me, Value::Table(_)) && handle(&me).is_none_or(|h| h.0 != class::TEAM) => {
                 let of = native.rows[0].of.word();
                 return Err(Error::new(match &me {
-                    Value::Object(_) => format!("{} has no {name}", self.shown(&me)),
+                    Value::Object(_) => format!("{} has no {name}", shown(&me)),
                     _ => format!("write it with a colon: {of}:{name}(…)"),
                 }));
             }
@@ -685,7 +636,7 @@ impl Desk<'_> {
                 let mut all = Vec::new();
                 self.spread(lua, &me, &mut all)?;
                 if let Some(v) = all.iter().find(|v| row_of(v).is_none()) {
-                    return Err(Error::new(format!("{} in this list has no {name}", self.shown(v))));
+                    return Err(Error::new(format!("{} in this list has no {name}", shown(v))));
                 }
                 self.each(lua, native, &all, &args, row_of)?
             }
@@ -701,6 +652,9 @@ impl Desk<'_> {
             Run::Do(f) => f,
             _ => return Ok(vec![]),
         };
+        if matches!(row.gives, Gives::Other) {
+            return Err(Error::new(format!("ask one of them for {}, not the whole list", row.name)));
+        }
         let (mut sum, mut list, mut truth) = (0i64, Vec::new(), false);
         for v in all {
             lua.charge(5);
@@ -721,14 +675,59 @@ impl Desk<'_> {
             Gives::Number => vec![sum.into()],
             Gives::List => vec![self.list(lua, list)],
             Gives::Truth => vec![truth.into()],
-            Gives::Nothing => vec![],
-            Gives::Other => return Err(Error::new(format!("ask one of them for {}, not the whole list", row.name))),
+            Gives::Nothing | Gives::Other => vec![],
         })
     }
 
     fn native(&self, n: usize) -> Value {
         self.natives.get(n).cloned().unwrap_or_default()
     }
+}
+
+/// As in "a place is wanted, not …".
+pub(super) fn shown(v: &Value) -> String {
+    match v {
+        Value::Object(o) => format!("a {}", Of::class(o.class).map_or("thing", Of::word)),
+        Value::Text(t) => format!("\"{t}\""),
+        Value::Nil => "nil".into(),
+        v => format!("a {}", v.kind()),
+    }
+}
+
+/// Fields of a table that may have only these.
+pub(super) fn fields(lua: &Lua, v: &Value, known: &[&str]) -> Result<Vec<(String, Value)>> {
+    let t = match v {
+        Value::Nil => return Ok(Vec::new()),
+        Value::Table(t) => *t,
+        v => return Err(Error::new(format!("braces with {} are wanted, not {}", known.join(", "), shown(v)))),
+    };
+    let mut all = Vec::new();
+    for (key, v) in lua.table(t).iter() {
+        let key = key.text().map(|t| t.to_string()).unwrap_or_else(|| wusel_lua::written(&key));
+        if !known.contains(&key.as_str()) {
+            return Err(Error::new(format!("there is no `{key}` here{}", words::did_you_mean(&key, known.iter().copied()))));
+        }
+        all.push((key, v.clone()));
+    }
+    Ok(all)
+}
+
+/// The languages of a text, each with its forms.
+pub(super) fn forms(lua: &Lua, t: Ref) -> Result<Vec<(String, Vec<(String, String)>)>> {
+    let mut all = Vec::new();
+    for (language, v) in lua.table(t).iter() {
+        let Value::Text(language) = &language else { return Err(Error::new("a text is written like this: text{ en = \"Hello!\", de = \"Hallo!\" }")) };
+        let forms = match v {
+            Value::Text(t) => vec![(String::new(), fits(t.to_string())?)],
+            Value::Table(forms) => {
+                let one = |(k, v): (Value, &Value)| Ok((api::a_text(&k)?, fits(api::a_text(v)?)?));
+                lua.table(*forms).iter().map(one).collect::<Result<_>>()?
+            }
+            v => return Err(Error::new(format!("the text for \"{language}\" is a {}", v.kind()))),
+        };
+        all.push((language.to_string(), forms));
+    }
+    if all.is_empty() { Err(Error::new("this text has no language")) } else { Ok(all) }
 }
 
 /// A text that is not too long.
@@ -754,9 +753,24 @@ pub(super) fn start(lua: &mut Lua, own: &mut Own, function: Value, is_for: Purpo
 pub(super) fn end(lua: &mut Lua, own: &mut Own, n: u32) {
     if let Some(line) = own.lines.remove(&n) {
         lua.let_go(line.kept);
-        if let Wait::Ready(Some(value)) = line.wait {
-            lua.let_go(value);
+        match line.wait {
+            Wait::Ready(Some(value)) => lua.let_go(value),
+            Wait::Question(q) => _ = own.questions.remove(&q),
+            _ => {}
         }
+    }
+}
+
+/// A question is over; `None`: nobody has answered. Who asked goes on.
+pub(super) fn answered(lua: &mut Lua, own: &mut Own, question: u32, choice: Option<usize>) {
+    let Some(q) = own.questions.remove(&question) else { return };
+    let word = match choice {
+        Some(n) => q.answers.get(n).map(|a| a.0.as_str()),
+        None => q.otherwise.as_deref(),
+    };
+    let value: Value = word.map_or(Value::Nil, Into::into);
+    for line in own.lines.values_mut().filter(|l| l.wait == Wait::Question(question)) {
+        line.wait = Wait::Ready(Some(lua.keep(value.clone())));
     }
 }
 

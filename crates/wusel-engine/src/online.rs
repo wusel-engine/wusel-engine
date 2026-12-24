@@ -376,6 +376,12 @@ impl HostMap {
         }
     }
 
+    /// The script beside the map.
+    fn script(&self) -> Result<Option<wusel_match::modes::Mode>> {
+        let file = wusel_match::script::beside(self.game(), &self.path);
+        file.map(|f| wusel_match::modes::Mode::of_map(&f)).transpose().map_err(anyhow::Error::msg)
+    }
+
     /// The set-up a lobby begins with; `host` is this player's name. A
     /// campaign mission is played together by everybody.
     pub fn setup(&self, host: &str) -> Result<Setup> {
@@ -395,7 +401,7 @@ impl HostMap {
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(self.game().rules()));
             setup.repeat_as_optioned();
-            setup.scripted = setup.repeat.is_once() && wusel_match::script::beside(self.game(), &self.path).is_some();
+            setup.set_script(self.script()?);
         }
         Ok(setup)
     }

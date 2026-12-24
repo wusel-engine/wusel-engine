@@ -40,6 +40,9 @@ impl Scripts {
         shared.match_towers(m);
         let notices: Vec<_> = m.s3_news(m.tick().saturating_sub(1)).copied().collect();
         news.extend(shared.collect(m, &notices, now));
+        // (who has left cannot answer any more, and a computer player never could)
+        let is_silent = |p: u8| m.computer(p).is_some() || m.defeated(p);
+        let silent: Vec<u8> = shared.people.iter().copied().filter(|&p| is_silent(p)).collect();
         let second = now / 1000;
         let new_second = second > shared.second;
         if new_second {
@@ -52,7 +55,7 @@ impl Scripts {
         }
         for one in all.iter_mut() {
             one.hear(&news, now);
-            one.wake(now);
+            one.wake(now, &silent);
             if new_second {
                 one.every_second(shared);
             }
@@ -107,6 +110,17 @@ impl Scripts {
     }
 }
 
+impl Scripts {
+    /// Somebody chose an answer. It counts if the question is theirs and still open.
+    pub(super) fn answer(&mut self, player: u8, script: u8, question: u32, choice: u8) {
+        let Some(one) = self.all.get_mut(usize::from(script)) else { return };
+        let choice = usize::from(choice);
+        if one.own.questions.get(&question).is_some_and(|q| q.player == player && choice < q.answers.len()) {
+            desk::answered(&mut one.lua, &mut one.own, question, Some(choice));
+        }
+    }
+}
+
 impl One {
     fn hear(&mut self, news: &[Event], now: u64) {
         let own = &mut self.own;
@@ -125,9 +139,11 @@ impl One {
         }
     }
 
-    /// Whoever waited for a time, a clock or goals.
-    fn wake(&mut self, now: u64) {
+    /// Whoever waited for a time, a clock, goals or an answer that will not come.
+    fn wake(&mut self, now: u64, silent: &[u8]) {
         let own = &mut self.own;
+        let late: Vec<u32> = own.questions.iter().filter(|(_, q)| q.ends.is_some_and(|e| e <= now) || silent.contains(&q.player)).map(|(n, _)| *n).collect();
+        late.into_iter().for_each(|n| desk::answered(&mut self.lua, own, n, None));
         let over: Vec<u32> = own.clocks.iter().filter(|(_, c)| c.ends.is_some_and(|e| e <= now)).map(|(n, _)| *n).collect();
         for n in over {
             own.clocks.remove(&n);
@@ -136,7 +152,7 @@ impl One {
         let (clocks, goals) = (&own.clocks, &own.goals);
         for line in own.lines.values_mut() {
             let ready = match &line.wait {
-                Wait::Ready(_) => false,
+                Wait::Ready(_) | Wait::Question(_) => false,
                 Wait::Until(t) | Wait::Event { until: Some(t), .. } => *t <= now,
                 Wait::Event { until: None, .. } => false,
                 Wait::Clock(n) => !clocks.contains_key(n),

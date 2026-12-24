@@ -463,7 +463,6 @@ impl Match {
         }
     }
 
-    /// Whether anybody could walk from one place to the other.
     /// Whether a player's people could walk there.
     pub(super) fn can_go(&self, walker: u8, from: At, to: At) -> bool {
         match self.s3().filter(|_| self.game_of(walker) == GameId::S3) {
@@ -472,6 +471,7 @@ impl Match {
         }
     }
 
+    /// Whether anybody could walk from one place to the other.
     pub(super) fn can_walk(&self, from: At, to: At) -> bool {
         match (self.s4(), self.s3()) {
             (Some(g), _) => g.connects(pos4(from), pos4(to)),
@@ -512,6 +512,22 @@ impl Match {
             all.min_by_key(|&u| (self.unit(u).map_or(u32::MAX, |i| distance(i.at, at)), u))
         };
         house.map(Ok).or_else(|| unit().map(Err))
+    }
+
+    /// The place whose farthest player has the shortest way to it, as the crow flies. All can walk
+    /// there, unless they live on islands.
+    pub(super) fn middle(&self) -> Option<At> {
+        const ACROSS: u16 = 64;
+        let starts: Vec<At> = (1..=self.players()).filter(|&p| self.plays(p)).filter_map(|p| self.ground_near(self.start_of(p)?)).collect();
+        let [w, h] = self.extent();
+        let (dx, dy) = ((w / ACROSS).max(1), (h / ACROSS).max(1));
+        let all = (dy..h).step_by(dy.into()).flat_map(|y| (dx..w).step_by(dx.into()).map(move |x| [x, y]));
+        let far = |p: At| starts.iter().map(|&s| distance(s, p)).max().unwrap_or(0);
+        let sum = |p: At| starts.iter().map(|&s| i64::from(distance(s, p))).sum::<i64>();
+        let mut places: Vec<At> = all.filter(|&p| self.can_walk(p, p)).collect();
+        places.sort_by_cached_key(|&p| (far(p), sum(p), p));
+        let for_all = |p: &At| starts.iter().all(|&s| self.can_walk(s, *p));
+        places.iter().find(|p| for_all(p)).or(places.first()).copied()
     }
 
     /// The nearest point at the edge of the map from which one can walk there.

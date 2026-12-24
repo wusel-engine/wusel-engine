@@ -41,12 +41,18 @@ pub enum Kind {
 }
 
 /// What a script can be set to before a match.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "ScriptSetting")]
 pub enum Setting {
     Switch(bool),
     Number(i64),
     Text(String),
+}
+
+impl Default for Setting {
+    fn default() -> Setting {
+        Setting::Switch(false)
+    }
 }
 
 /// One script with everything it has made.
@@ -93,6 +99,8 @@ pub struct Own {
     pub(super) clocks: BTreeMap<u32, Clock>,
     pub(super) goals: BTreeMap<u32, Goal>,
     pub(super) scores: BTreeMap<u32, Score>,
+    /// Nobody has answered them yet.
+    pub(super) questions: BTreeMap<u32, Question>,
     /// What it has not heard of yet.
     pub(super) queue: VecDeque<Event>,
     /// What only it hears of, in the next tick.
@@ -150,6 +158,7 @@ pub(super) enum Wait {
     Event { kind: EventKind, filter: Filter, until: Option<u64> },
     Clock(u32),
     Goals(Vec<u32>),
+    Question(u32),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -225,6 +234,22 @@ pub struct Score {
     pub hidden: bool,
     pub(super) count: Ref,
     pub(super) failed: u32,
+}
+
+/// Somebody is asked, and a line waits for what they say.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "ScriptQuestion")]
+pub struct Question {
+    pub player: u8,
+    /// Who asks.
+    pub who: Option<Say>,
+    pub text: Say,
+    /// The word the script gets, and what somebody chooses. One without a text means "go on".
+    pub answers: Vec<(String, Option<Say>)>,
+    /// Milliseconds of the match: nobody waits longer.
+    pub ends: Option<u64>,
+    /// What counts then.
+    pub(super) otherwise: Option<String>,
 }
 
 /// A tower of a match with Settlers III and IV stands in both.
@@ -361,6 +386,11 @@ impl Own {
 
     pub fn scores(&self) -> impl Iterator<Item = (u32, &Score)> {
         self.scores.iter().map(|(n, s)| (*n, s))
+    }
+
+    /// The oldest first.
+    pub fn questions(&self) -> impl Iterator<Item = (u32, &Question)> {
+        self.questions.iter().map(|(n, q)| (*n, q))
     }
 
     pub(super) fn number(&mut self) -> u32 {

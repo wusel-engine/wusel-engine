@@ -94,6 +94,9 @@ pub struct World {
     pub library_state: Net,
     /// Computer players people here have made or taken from others.
     pub minds: Vec<Mind>,
+    /// Modes for matches (`wusel_match::modes::all`), and the folder with those of the player.
+    pub modes: Vec<wusel_match::modes::Found>,
+    pub modes_folder: Option<PathBuf>,
     pub generator: Generator,
     pub recent: Vec<Recent>,
     pub honours: Vec<Honour>,

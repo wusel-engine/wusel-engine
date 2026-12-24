@@ -407,6 +407,8 @@ impl Home {
                 saves: gather::saves(&[]),
                 replays: gather::replays(),
                 minds: minds::all(),
+                modes: gather::modes(),
+                modes_folder: Some(gather::modes_folder()),
                 recent: bench::recent(),
                 extra: crate::platform::get().main_button(),
                 setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),

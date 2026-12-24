@@ -9,7 +9,7 @@ use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
 use wusel_match::setup::{Device, Tribe, Wish};
-use wusel_match::{GameId, Match, ai, files};
+use wusel_match::{GameId, Match, Order, ai, files};
 
 /// Whose rules the two players play by.
 const MATCHES: [(GameId, GameId); 3] = [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3)];
@@ -159,12 +159,51 @@ fn only_bows() {
     });
 }
 
+/// Somebody is asked, answers, and the script goes on with it; nobody can answer for others.
+#[test]
+fn people_are_asked() {
+    const TEXT: &str = r#"
+local a, b = player(1), player(2)
+print("computer", b:ask{ text = "?", answers = { yes = "Yes", no = "No" }, otherwise = "no" })
+start(function()
+  print("late", a:ask{ text = "Quick!", answers = { yes = "Yes" }, seconds = 5, otherwise = "yes" })
+end)
+print("said", a:ask{ who = "The elder", text = text{ en = "Help!", de = "Hilfe!" }, answers = { yes = "Of course.", no = "Never!" } })
+print("read", a:ask{ text = "Well then." })
+"#;
+    let open = |m: &Match| -> Vec<(u32, String)> {
+        let all = m.scripts().unwrap().all().flat_map(|s| s.questions());
+        all.map(|(n, q)| (n, q.text.read("de", &|_| String::new()))).collect()
+    };
+    let named = |m: &Match, text: &str| open(m).iter().find(|q| q.1 == text).map(|q| q.0).unwrap();
+    in_all(|games, c| {
+        let mut m = c.begin(3);
+        m.begin_scripts(start(vec![mode("questions", TEXT)])).unwrap();
+        run(&mut m, 1);
+        assert_eq!(open(&m).len(), 2, "{games:?}: {:?}", log(&m));
+        let help = named(&m, "Hilfe!");
+        let mut m = Match::from_bytes(&m.to_bytes(), &c.book).unwrap();
+        for (player, choice) in [(2, 1), (1, 2), (0, 1)] {
+            m.step(&[(player, Order::Answer { script: 0, question: help, choice })]);
+            assert_eq!(open(&m).len(), 2, "{games:?}: player {player} chose {choice}");
+        }
+        m.step(&[(1, Order::Answer { script: 0, question: help, choice: 1 })]);
+        let read = named(&m, "Well then.");
+        // (the first one has been answered, and there is one script only)
+        m.step(&[(1, Order::Answer { script: 0, question: help, choice: 0 }), (1, Order::Answer { script: 1, question: read, choice: 0 })]);
+        assert_eq!(open(&m).len(), 2, "{games:?}: {:?}", log(&m));
+        run(&mut m, 6);
+        m.step(&[(1, Order::Answer { script: 0, question: read, choice: 0 })]);
+        let said: Vec<String> = log(&m).iter().filter_map(|l| Some(l.split_once(": ")?.1.to_owned())).collect();
+        assert_eq!(said, ["computer\tno", "said\tno", "late\tyes", "read\tok"], "{games:?}");
+    });
+}
+
 /// What is forbidden can neither be ordered nor comes by itself; the rest does as always.
 #[test]
 fn only_what_is_allowed_is_built_and_trained() {
     use wusel_game::game::Command;
     use wusel_game::military::bt;
-    use wusel_match::Order;
     use wusel_s3::geo::Pos as Pos3;
     use wusel_s3::kinds::BuildingKind;
     const TEXT: &str = r#"

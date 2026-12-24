@@ -12,6 +12,7 @@ mod generator;
 mod library;
 pub(crate) mod maps;
 mod minds;
+mod modes;
 mod numbers;
 mod online;
 mod options;
@@ -63,6 +64,7 @@ pub struct Pages {
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
+    pub modes: List,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -87,9 +89,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 19] = [
+const ROWS: [&str; 20] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "house:", "thing:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -112,6 +114,7 @@ impl Pages {
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
+            "modes" => &mut self.modes,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "editor" => &mut self.editor.recent,

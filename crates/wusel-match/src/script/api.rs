@@ -4,9 +4,10 @@
 //! check before a match and the help. Names are for ever: a script in a savegame knows its
 //! functions by them.
 
-use super::desk::{Answer, Desk, object, player};
+use super::desk::{Answer, Desk, fields, object, player};
+use super::head;
 use super::objects::{Unit, class};
-use super::state::{Area, Clock, Goal, GoalState, Handle, Handler, Purpose, Raid, Score, Setting, Target, Timer, Wait};
+use super::state::{Area, Clock, Goal, GoalState, Handle, Handler, Kind, Purpose, Question, Raid, Score, Setting, Target, Timer, Wait};
 use super::words;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -213,19 +214,8 @@ rows! {
         "goal" ("{ text = …, count = …, of = … }") Other "A goal on the screen. With `count` it is reached by itself; `players`: who has it." "goal{ text = \"Build a tower\", count = function() return player(1):count(\"towers\") end, of = 1 }" Do(new_goal);
         "clock" ("{ text = …, seconds = … }") Other "A clock on the screen that runs down. `paused = true`: it waits; `players`: who sees it." "clock{ text = \"Peace\", seconds = 15 * minute }:wait()" Do(new_clock);
         "score" ("{ text = …, count = … }") Other "A table on the screen with a number for every team." "score{ text = \"Points\", count = function(team) return team:count(\"land\") end }" Do(new_score);
-        "map" ("{ about = …, options = … }") Other "The head of a map's script. `areas = { hill = { x, y, radius } }` and `names = { [\"old castle\"] = { x, y } }` name parts of the map." "map{ about = \"For four players\" }" Do(|d, lua, _, a| {
-            let all = d.fields(lua, a.get(0), &["name", "about", "options", "areas", "names", "seat"])?;
-            for (key, v) in all {
-                match key.as_str() {
-                    "name" | "about" => _ = d.say_of(lua, &v)?,
-                    "areas" => d.name_areas(lua, &v)?,
-                    "names" => d.name_things(lua, &v)?,
-                    _ => {}
-                }
-            }
-            Ok(vec![])
-        });
-        "mode" ("{ name = …, about = …, games = …, settings = … }") Other "The head of a mode, which works on many maps." "mode{ name = \"Only bows\", games = { \"s3\", \"s4\" } }" Do(mode);
+        "map" ("{ about = …, options = … }") Other "The head of a map's script. `areas = { hill = { x, y, radius } }` and `names = { [\"old castle\"] = { x, y } }` name parts of the map; `options` are those of the match that nobody can change." "map{ about = \"For four players\", options = { cheats = false } }" Do(|d, lua, _, a| head_of(d, lua, a, Kind::Map));
+        "mode" ("{ name = …, about = …, games = …, settings = … }") Other "The head of a mode, which works on many maps. `areas = { hill = 8 }`: where the map has no such area, it is a circle in the middle; `options` are those of the match that nobody can change." "mode{ name = \"Only bows\", games = { \"s3\", \"s4\" } }" Do(|d, lua, _, a| head_of(d, lua, a, Kind::Mode));
     }
     Match {
         "time" ("") Number "Seconds since the beginning, at normal speed." "print(match.time)" Read(|d, _, _| Ok(((d.now / 1000) as i64).into()));
@@ -249,6 +239,10 @@ rows! {
                 there |= d.has(p, a)?;
             }
             Ok(vec![there.into()])
+        });
+        "middle" ("") Other "The place that is about as far for everybody, and that everybody can walk to." "player(1):look(match.middle)" Read(|d, lua, _| {
+            lua.charge(20_000);
+            Ok(d.m.middle().map_or(Value::Nil, super::desk::place))
         });
         "win" ("who") Nothing "A player, a team or a list of them has won, all together." "match.win(player(1))" Do(|d, lua, _, a| {
             let who = d.players_of(lua, a.get(0))?;
@@ -315,7 +309,7 @@ rows! {
                 return Err(Error::new("only buildings can be built"));
             }
             let Some(at) = d.at(lua, a.get(1))? else { return Err(Error::new("build wants to know where")) };
-            let more = d.fields(lua, a.get(2), &["site"])?;
+            let more = fields(lua, a.get(2), &["site"])?;
             let finished = !more.iter().any(|(_, v)| v.truthy());
             lua.charge(10_000);
             let house = d.m.create_house(p, &what, at, 20, finished);
@@ -356,6 +350,7 @@ rows! {
             }
             Ok(vec![])
         });
+        "ask" ("{ text = …, who = …, answers = { … } }") Other "Asks the player and waits for the answer: the word of what was chosen. Without `answers` one can only go on. After `seconds`, or if nobody sits there, it answers `otherwise`, or nil without it." "local a = player(1):ask{ who = \"The elder\", text = \"Will you help us?\", answers = { yes = \"Of course.\", no = \"Never!\" }, seconds = 60, otherwise = \"no\" }" Do(ask);
         "win" ("") Nothing "The player has won. A list or a team wins together." "player(1):win()" Together(|d, lua, me, _| {
             let mut all = Vec::new();
             for v in me {
@@ -688,7 +683,7 @@ pub(super) fn handle(v: &Value) -> Option<Handle> {
     if let Value::Object(o) = v { Some((o.class, o.id)) } else { None }
 }
 
-fn game_word(game: crate::GameId) -> &'static str {
+pub(super) fn game_word(game: crate::GameId) -> &'static str {
     use crate::GameId;
     match game {
         GameId::S1 => "s1",
@@ -806,7 +801,7 @@ fn send(d: &mut Desk, lua: &mut Lua, me: &[Value], target: Target) -> Answer {
 fn new_goal(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     let mut goal = Goal { text: Default::default(), state: GoalState::Open, now: 0, of: 0, players: d.shared.people.clone(), hidden: false, count: None, failed: 0 };
     let (mut has_text, mut has_of) = (false, false);
-    for (key, v) in d.fields(lua, a.get(0), &["text", "count", "of", "players", "hidden"])? {
+    for (key, v) in fields(lua, a.get(0), &["text", "count", "of", "players", "hidden"])? {
         match key.as_str() {
             "text" => (goal.text, has_text) = (d.say_of(lua, &v)?, true),
             "count" => goal.count = Some(d.keep_function(lua, &v, "count")?),
@@ -834,7 +829,7 @@ fn new_goal(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
 fn new_clock(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     let mut clock = Clock { text: Default::default(), ends: None, left: 0, players: d.everybody() };
     let (mut paused, mut seconds) = (false, None);
-    for (key, v) in d.fields(lua, a.get(0), &["text", "seconds", "paused", "players"])? {
+    for (key, v) in fields(lua, a.get(0), &["text", "seconds", "paused", "players"])? {
         match key.as_str() {
             "text" => clock.text = d.say_of(lua, &v)?,
             "seconds" => seconds = Some(super::desk::time(&v)?),
@@ -850,9 +845,44 @@ fn new_clock(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     Ok(vec![object((class::CLOCK, n.into()))])
 }
 
+fn ask(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
+    const MOST: usize = 6;
+    let mut q = Question { player: one(me), who: None, text: Default::default(), answers: Vec::new(), ends: None, otherwise: None };
+    for (key, v) in fields(lua, a.get(0), &["who", "text", "answers", "seconds", "otherwise"])? {
+        match key.as_str() {
+            "who" => q.who = Some(d.say_of(lua, &v)?),
+            "text" => q.text = d.say_of(lua, &v)?,
+            "seconds" => q.ends = Some(d.now + super::desk::time(&v)?),
+            "otherwise" => q.otherwise = Some(a_text(&v)?),
+            _ => {
+                let Value::Table(t) = v else { return Err(Error::new("answers are written like this: { yes = \"Of course.\", no = \"Never!\" }")) };
+                for (word, text) in lua.table(t).iter() {
+                    q.answers.push((a_text(&word)?, Some(d.say_of(lua, text)?)));
+                }
+            }
+        }
+    }
+    if q.answers.is_empty() {
+        q.answers.push(("ok".into(), None));
+    }
+    if q.answers.len() > MOST {
+        return Err(Error::new(format!("a question cannot have more than {MOST} answers")));
+    }
+    if let Some(word) = q.otherwise.as_ref().filter(|w| !q.answers.iter().any(|a| a.0 == **w)) {
+        return Err(Error::new(format!("`otherwise` is none of the answers: \"{word}\"{}", words::did_you_mean(word, q.answers.iter().map(|a| a.0.as_str())))));
+    }
+    if !d.shared.people.contains(&q.player) || d.m.computer(q.player).is_some() {
+        return Ok(vec![q.otherwise.map_or(Value::Nil, |w| w.as_str().into())]);
+    }
+    d.room(d.own.questions.len(), 50, "open questions")?;
+    let n = d.own.number();
+    d.own.questions.insert(n, q);
+    d.wait(lua, Wait::Question(n))
+}
+
 fn new_score(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     let (mut text, mut count, mut hidden) = (Default::default(), None, false);
-    for (key, v) in d.fields(lua, a.get(0), &["text", "count", "hidden"])? {
+    for (key, v) in fields(lua, a.get(0), &["text", "count", "hidden"])? {
         match key.as_str() {
             "text" => text = d.say_of(lua, &v)?,
             "count" => count = Some(d.keep_function(lua, &v, "count")?),
@@ -867,30 +897,32 @@ fn new_score(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
     Ok(vec![object((class::SCORE, n.into()))])
 }
 
-fn mode(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
-    for (key, v) in d.fields(lua, a.get(0), &["name", "about", "author", "games", "areas", "settings", "seat"])? {
+/// The lobby has read it before the match: see [`super::head`]. Here it is what counts.
+fn head_of(d: &mut Desk, lua: &mut Lua, a: &Args, kind: Kind) -> Answer {
+    if d.own.kind != kind {
+        return Err(Error::new(if kind == Kind::Mode { "the script of a map begins with map{ … }, `mode` is for modes" } else { "a mode begins with mode{ … }, `map` is for maps" }));
+    }
+    for (key, v) in fields(lua, a.get(0), head::known(kind))? {
         match key.as_str() {
             "name" | "about" => _ = d.say_of(lua, &v)?,
+            "author" => _ = a_text(&v)?,
+            "options" => _ = head::options(lua, &v)?,
             "games" => {
-                let games: Vec<String> = d.texts(lua, &v)?;
-                let missing = d.m.games().into_iter().map(game_word).find(|g| !games.iter().any(|x| x == g));
-                if let Some(g) = missing {
-                    d.refuse(format!("this script is not made for {}", title(g)));
+                let games = head::games(lua, &v)?;
+                if let Some(g) = d.m.games().into_iter().find(|g| !games.contains(g)) {
+                    d.refuse(format!("this script is not made for {}", g.title()));
                 }
             }
-            "areas" => {
-                let areas = d.texts(lua, &v)?;
-                if let Some(a) = areas.iter().find(|a| !d.shared.areas.contains_key(*a)) {
-                    d.refuse(format!("the map has no area \"{a}\", and this script needs it"));
-                }
-            }
+            "areas" if kind == Kind::Map => d.name_areas(lua, &v)?,
+            "areas" => d.need_areas(lua, &v)?,
+            "names" => d.name_things(lua, &v)?,
             "seat" => {
-                let name = a_text(&v)?;
+                let (name, _) = head::seat(lua, &v)?;
                 if !d.shared.seats.contains_key(&name) {
-                    d.refuse(format!("the seat \"{name}\" needs a computer player"));
+                    d.refuse(format!("nobody has the seat \"{name}\""));
                 }
             }
-            "settings" => {
+            _ => {
                 let all = d.settings(lua, &v)?;
                 let mut table = wusel_lua::Table::from(Vec::new());
                 for (name, s) in &all {
@@ -905,20 +937,9 @@ fn mode(d: &mut Desk, lua: &mut Lua, _: &[Value], a: &Args) -> Answer {
                 let table = lua.add_table(table);
                 lua.set_global("setting", table);
             }
-            _ => {}
         }
     }
     Ok(vec![])
-}
-
-fn title(game: &str) -> &'static str {
-    match game {
-        "s1" => crate::GameId::S1.title(),
-        "s2" => crate::GameId::S2.title(),
-        "s3" => crate::GameId::S3.title(),
-        "wl" => crate::GameId::Wl.title(),
-        _ => crate::GameId::S4.title(),
-    }
 }
 
 pub(super) fn a_text(v: &Value) -> Result<String> {

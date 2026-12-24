@@ -22,7 +22,7 @@ const WORLDS: [(&str, fn() -> World); 5] =
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
-        "room" => &["free", "people", "starts", "repeat"],
+        "room" => &["free", "people", "starts", "repeat", "modes"],
         "crowd" => &["free", "starts", "repeat", "result"],
         "many" => &["options", "preset", "presets", "numbers"],
         _ => &KINDS,

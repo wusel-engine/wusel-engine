@@ -24,7 +24,7 @@ const ARMS: (&str, f32, f32) = ("oak.toy-arms", 308.0, 288.0);
 pub fn trade(kind: &str) -> Trade {
     let (emblem, toy) = match kind {
         "campaigns" | "campaign" => ("campaigns", SHIP),
-        "free" | "starts" | "choosing" => ("free", HOUSE),
+        "free" | "starts" | "modes" | "choosing" => ("free", HOUSE),
         "people" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
         "library" | "chains" => ("library", HOUSE),

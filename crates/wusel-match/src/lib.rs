@@ -19,6 +19,7 @@ pub mod folders;
 pub mod guise;
 pub mod load;
 pub mod mixed;
+pub mod modes;
 pub mod options;
 pub mod plans;
 pub mod race;
@@ -106,6 +107,8 @@ pub enum Order {
     Signal { signal: Signal, at: [u16; 2] },
     /// Only where the match allows it: see [`cheats`].
     Cheat(Trick),
+    /// The answer to a question of a script, all by number: see [`script::state::Question`].
+    Answer { script: u8, question: u32, choice: u8 },
 }
 
 impl From<S4Command> for Order {
@@ -693,6 +696,7 @@ impl Match {
         self.take_signals(orders);
         self.take_cheats(orders);
         self.give_gifts(tick);
+        self.take_answers(orders);
         self.run_scripts();
         self.run_race();
         let minute = (self.seconds() / 60) as u32;

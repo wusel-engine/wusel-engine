@@ -34,7 +34,7 @@ const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
-        "room" => &["free", "people", "starts", "repeat"],
+        "room" => &["free", "people", "starts", "repeat", "modes"],
         "crowd" => &["free", "starts", "repeat", "result"],
         _ => &KINDS,
     };

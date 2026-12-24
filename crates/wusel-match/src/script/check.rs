@@ -146,7 +146,11 @@ pub fn check(source: &str, areas: &[String]) -> Vec<Found> {
             has_head |= l.name(i) == Some("mode");
             for (key, at) in l.keys(braces) {
                 match key.as_str() {
-                    "areas" => named.extend(l.keys(at + 2).into_iter().map(|k| k.0)),
+                    "areas" => {
+                        named.extend(l.keys(at + 2).into_iter().map(|k| k.0));
+                        let texts = (at + 3..all.len()).step_by(2).map_while(|i| l.text(i));
+                        named.extend(texts.map(str::to_owned));
+                    }
                     "settings" => settings = l.keys(at + 2).into_iter().map(|k| k.0).collect(),
                     _ => {}
                 }

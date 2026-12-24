@@ -141,6 +141,11 @@ impl Home {
             Out::Remove(id) => self.remove(&id),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
+            Out::Modes => {
+                self.menu.world.modes = gather::modes();
+                self.menu.refresh();
+            }
+
             // ---- computer players ----
             Out::NewMind => self.new_mind(),
             Out::EditMind(id) => self.edit_mind(&id),
