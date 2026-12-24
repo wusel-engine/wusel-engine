@@ -123,6 +123,10 @@ These are plain links: nobody pays us for them.
 - **Turn back a match** that you play alone, in every game: by a step, a second, a minute
   or to any place on the bar, and give your next order there. The other way is kept until
   you leave, so you can go and see which one was better. (No achievements after that.)
+- **Try things out**: go on with a match as a simulation, or begin one as such. Place houses,
+  people, goods and land by hand, let computer players take over or stop, run on until
+  something happens, and compare two ways with curves. **Who wins?** lets two armies of your
+  choice fight up to a thousand times and tells you how often each of them wins.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
