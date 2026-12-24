@@ -370,6 +370,8 @@ mod tests {
             let menus: Vec<BuildingKind> = (0..4).flat_map(shown).collect();
             for &kind in BuildingKind::ALL {
                 let has = wusel_s3::data::building(p, kind).is_some();
+                // (some matches add it, `Ctx`'s page asks)
+                let has = has && kind != BuildingKind::StoneMine;
                 assert_eq!(menus.contains(&kind), has, "{p:?} {kind:?}: in the building menus");
             }
             for arm in ARMS {

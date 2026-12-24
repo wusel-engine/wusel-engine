@@ -4,7 +4,7 @@
 //! own rules on one map, or Settlers III with players who look like Settlers IV.
 //!
 //! ```text
-//! mixed_pictures make <map> <seat,seat…> <minutes> <savegame>
+//! mixed_pictures make <map> <seat,seat…> <minutes> <savegame> [option=value …]
 //! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
 //! ```
 //!
@@ -48,7 +48,7 @@ fn book() -> Result<Rulebook> {
     Ok(Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true)?)), wl: None })
 }
 
-fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
+fn make(map: &str, seats: &str, minutes: u32, to: &Path, options: &[&str]) -> Result<()> {
     let path = Path::new(map);
     let data = MapData::open(GameId::S4, path).or_else(|e| MapData::open(GameId::S3, path).map_err(|_| e)).map_err(anyhow::Error::msg)?;
     let seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?;
@@ -56,6 +56,11 @@ fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
     let mut setup = Setup::for_map(&data, map, "pictures", games).map_err(anyhow::Error::msg)?;
     // (one of the seats may be the Dark Tribe, s4:3)
     setup.options.push(("dark_tribe".to_string(), 1));
+    for option in options {
+        let (key, value) = option.split_once('=').context("an option is stone_mine=1")?;
+        setup.options.retain(|o| o.0 != key);
+        setup.options.push((key.to_string(), value.parse()?));
+    }
     let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         place.team = n;
@@ -98,8 +103,8 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
         _ => (x as u16, y as u16),
     });
     if let Some(state) = saved.game.s3() {
-        let places: Vec<_> = state.buildings.iter().map(|b| (b.player, b.pos.x, b.pos.y)).collect();
-        println!("buildings (player, x, y) {places:?}");
+        let places: Vec<_> = state.buildings.iter().map(|b| (b.player, b.kind, b.pos.x, b.pos.y)).collect();
+        println!("buildings (player, kind, x, y) {places:?}");
     }
     let session = Session::loaded(saved, player);
     let gpu = Gpu::new(None, Gpu::instance(None))?;
@@ -125,7 +130,7 @@ fn main() -> Result<()> {
     wusel_ai_s3::register();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["make", map, seats, minutes, to] => make(map, seats, minutes.parse()?, Path::new(to)),
+        ["make", map, seats, minutes, to, options @ ..] => make(map, seats, minutes.parse()?, Path::new(to), options),
         ["shot", from, player, to, ..] => picture(Path::new(from), player.parse()?, Path::new(to), &args[4..]),
         _ => bail!("mixed_pictures make … or shot …"),
     }

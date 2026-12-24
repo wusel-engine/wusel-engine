@@ -127,7 +127,9 @@ impl Scene {
         if self.signs.all.is_empty() && !self.has_signal_button() {
             return;
         }
-        let (viewer, open) = (self.viewer(), self.open_land((w, h)));
+        let (viewer, mut open) = (self.viewer(), self.open_land((w, h)));
+        // (the arrows at the edge stay above the messages)
+        open[3] = self.ui.messages_top().map_or(open[3], |y| y.clamp(open[3] / 2.0, open[3]));
         let pictures = self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
         let m = self.session.running();
         let world = &self.session.game().world;

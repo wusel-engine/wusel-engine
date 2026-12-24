@@ -8,6 +8,7 @@
 
 use crate::{
     GameId, Match,
+    race::{Goal, MINUTES, Race},
     starts::{self, Starts},
 };
 use wusel_game::game::Tweaks;
@@ -72,7 +73,31 @@ pub fn of(m: &Match) -> Values {
     });
     let s3 = m.s3().map(|g| of_s3(&g.options));
     let s4 = m.s4().map(|g| of_s4(&g.tweaks));
-    [s2, s3, s4].into_iter().flatten().flatten().collect()
+    let mut all: Values = [s2, s3, s4].into_iter().flatten().flatten().collect();
+    if m.s3().is_some() || m.s4().is_some() {
+        if m.race().is_some_and(|r| r.goal == Goal::LastSoldier) {
+            // (this goal decides itself who has lost)
+            all.iter_mut().filter(|(key, _)| key == "no_defeat").for_each(|(_, v)| *v = 0);
+        }
+        all.extend(of_race(m.race()));
+    }
+    all
+}
+
+/// The goal of a match on a map of Settlers III or IV; `None`: the usual one.
+pub fn race(values: &[(String, i32)]) -> Option<Race> {
+    let v = |key: &str| usize::try_from(value_in(values, key)).unwrap_or(0);
+    let goal = Goal::ALL.get(v("goal")).copied().unwrap_or_default();
+    Race::new(goal, MINUTES.get(v("goal_time")).copied().unwrap_or(MINUTES[0]))
+}
+
+pub fn of_race(race: Option<&Race>) -> Values {
+    let at = |r: &Race| {
+        let goal = Goal::ALL.iter().position(|g| *g == r.goal).unwrap_or(0);
+        (goal as i32, MINUTES.iter().position(|m| *m == r.minutes).unwrap_or(0) as i32)
+    };
+    let (goal, time) = race.map_or((0, 0), at);
+    values([("goal", goal), ("goal_time", time)])
 }
 
 // The values of a choice, in the order of the table. The original comes first.
@@ -293,6 +318,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.mono_military = value_in(values, "mono_military") != 0;
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
+    options.stock_targets = value_in(values, "stock_targets") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -305,6 +331,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_economy", o.mono_economy.into()),
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
+        ("stock_targets", o.stock_targets.into()),
     ])
 }
 
@@ -319,6 +346,10 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         sturdy_computers: v("sturdy_computers") != 0,
         archers_retreat: v("archers_retreat") != 0,
         signs_stay: v("signs_stay") != 0,
+        stock_targets: v("stock_targets") != 0,
+        // (the goal of the match, `race`)
+        towers_decide_later: false,
+        stone_mine: v("stone_mine") != 0,
     }
 }
 
@@ -332,6 +363,8 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("sturdy_computers", t.sturdy_computers.into()),
         ("archers_retreat", t.archers_retreat.into()),
         ("signs_stay", t.signs_stay.into()),
+        ("stock_targets", t.stock_targets.into()),
+        ("stone_mine", t.stone_mine.into()),
     ])
 }
 
@@ -362,7 +395,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "goal", "goal_time"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace"].contains(&key);
@@ -389,6 +422,25 @@ mod tests {
                 }
                 expected[at].1 = 0;
             }
+        }
+    }
+
+    #[test]
+    fn goals_there_and_back() {
+        let turn = |goal: i32, time: i32| of_race(race(&[("goal".into(), goal), ("goal_time".into(), time)]).as_ref());
+        let option = |key: &str| OPTIONS.iter().find(|o| o.key == key).unwrap();
+        for (key, n) in [("goal", Goal::ALL.len()), ("goal_time", MINUTES.len())] {
+            assert!(matches!(option(key).kind, wusel_options::Kind::Choice(all) if all.len() == n), "{key}");
+        }
+        assert!(race(&[]).is_none() && race(&[("goal_time".into(), 3)]).is_none());
+        for goal in 1..Goal::ALL.len() as i32 {
+            for time in 0..MINUTES.len() as i32 {
+                assert_eq!(turn(goal, time), [("goal".to_owned(), goal), ("goal_time".to_owned(), time)]);
+            }
+        }
+        // the table says the same minutes
+        if let wusel_options::Kind::Choice(all) = option("goal_time").kind {
+            assert_eq!(all.iter().map(|c| c.0.parse().unwrap()).collect::<Vec<u16>>(), MINUTES);
         }
     }
 

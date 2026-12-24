@@ -19,6 +19,10 @@ const fn pic(file: u8, index: u16) -> PictureRef {
 }
 
 impl House {
+    /// A mine for stones, which the game did not have: on maps of The Settlers IV, where a match
+    /// allows it. Its name is not among the texts, see `Ctx::house_name`.
+    pub const STONE_MINE: House = House(Building::Stonemine);
+
     /// Whether the people has it.
     pub fn is_of(self, people: People) -> bool {
         contents::building(people, self.0).is_some()
@@ -28,7 +32,7 @@ impl House {
     pub fn whose(self, people: People, guest: Option<Guest>) -> Option<People> {
         match guest {
             Some(guest) => guest.whose(self.0),
-            None => self.is_of(people).then_some(people),
+            None => (self.is_of(people) || self == Self::STONE_MINE).then_some(people),
         }
     }
 
@@ -98,6 +102,8 @@ impl House {
             Laboratory => 353,
             MachineHall => by_people([31, 47, 48, 350]),
             PowderMaker => 40,
+            // (the one that digs for the same)
+            Stonemine => 37,
         }
     }
 

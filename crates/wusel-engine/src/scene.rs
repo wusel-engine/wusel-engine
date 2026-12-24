@@ -1242,6 +1242,11 @@ impl Scene {
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.mil.critters.center = self.ui.view_center;
+        let m = self.session.running();
+        if m.race().is_some() {
+            let names = crate::table::names(&self.session, &crate::table::people(&self.session));
+            self.ui.script.goal = crate::goal::lines(m, (player > 0).then_some(player), &names);
+        }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
         for snd in std::mem::take(&mut self.ui.script.sounds) {

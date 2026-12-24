@@ -5,10 +5,10 @@
 //! alike. They appear beside the player's first building; what finds no room
 //! is lost.
 
-use crate::arena::MovableId;
+use crate::arena::{BuildingId, MovableId};
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
-use crate::kinds::{Good, MovableKind, Passage};
+use crate::kinds::{BuildingKind, Good, MovableKind, Passage};
 use crate::state::{State, World};
 
 /// What comes in turn: mostly what buildings are made of.
@@ -51,6 +51,17 @@ impl State {
     /// For tests: so many of a kind around a place.
     pub fn spawn_for_test(&mut self, player: u8, kind: MovableKind, amount: usize, at: Pos) -> Vec<MovableId> {
         self.with(|w| appear(w, player, std::iter::repeat_n(kind, amount), at)).unwrap_or_default()
+    }
+
+    /// For tests: a finished house on the first place in the player's land.
+    pub fn build_for_test(&mut self, player: u8, kind: BuildingKind) -> Option<BuildingId> {
+        self.with(|w| {
+            let (width, height) = w.g.size();
+            let all = (0..height).flat_map(|y| (0..width).map(move |x| crate::geo::at(x, y)));
+            let r = w.read();
+            let place = all.into_iter().find(|&p| r.can_build(player, kind, p))?;
+            w.add_building(player, kind, place, true)
+        })?
     }
 
     pub fn gift_settlers(&mut self, player: u8, amount: u16) {

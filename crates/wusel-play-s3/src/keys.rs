@@ -195,7 +195,7 @@ impl Default for Keys {
             let label = format!("Build: {}", name.replace('_', " "));
             (house, actions.add(Context::Match, "s3-place", &format!("s3_place_{name}"), &label, Use::Press))
         };
-        let houses = House::all().map(place).collect();
+        let houses = House::all().chain([House::STONE_MINE]).map(place).collect();
         Self { actions, changes: Controls::default(), own, houses }
     }
 }
@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn each_building_can_have_a_key() {
         let mut keys = Keys::default();
-        let mut all: Vec<_> = House::all().map(name_of).collect();
+        let mut all: Vec<_> = keys.houses.iter().map(|h| name_of(h.0)).collect();
         let count = all.len();
         all.sort();
         all.dedup();

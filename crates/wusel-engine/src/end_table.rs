@@ -222,7 +222,7 @@ impl Scene {
         let me = g.alliance(self.player);
         let lost = |p: u8| g.mil.players.get(usize::from(p) - 1).is_some_and(|m| m.lost);
         let all = 1..=g.players.len() as u8;
-        let winners = won.map(|won| if won { me } else { all.clone().find(|p| !lost(*p) && g.alliance(*p) != me).map_or(0, |p| g.alliance(p)) });
+        let winners = won.map(|won| if won { me } else if let Some(team) = g.winner().filter(|t| *t != 0) { team } else { all.clone().find(|p| !lost(*p) && g.alliance(*p) != me).map_or(0, |p| g.alliance(p)) });
         let contest = (g.script.setup.mode == 3).then_some(g.script.setup.economy_goods);
         let stock = |p: u8| {
             let all = g.stock(p);

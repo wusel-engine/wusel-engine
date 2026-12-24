@@ -240,6 +240,7 @@ fn for_others(kind: Building) -> Option<Own> {
         Building::Laboratory => Own::Laboratory,
         Building::PowderMaker => Own::AmmoMaker,
         Building::Sulfurmine => Own::SulfurMine,
+        Building::Stonemine => Own::Stonemine,
         _ => return None,
     })
 }
@@ -978,7 +979,7 @@ mod tests {
     fn what_a_people_lacks_is_drawn_in_its_manner() {
         use Building as B;
         for &people in People::ALL {
-            for kind in [B::CharcoalBurner, B::Gemsmine, B::Laboratory, B::PowderMaker, B::Sulfurmine] {
+            for kind in [B::CharcoalBurner, B::Gemsmine, B::Laboratory, B::PowderMaker, B::Sulfurmine, B::Stonemine] {
                 let ours = own(&BuildingInfo::new(kind, people));
                 assert_ne!(ours.is_some(), contents::building(people, kind).is_some(), "{people:?} {kind:?}");
                 assert!(ours.is_none_or(|a| a.manner == manner(people) && a.yard.is_some()));

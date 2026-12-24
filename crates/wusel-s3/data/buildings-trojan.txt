@@ -983,3 +983,30 @@ bricklayer 4,6 NORTH_WEST
 bricklayer 5,3 NORTH_WEST
 bricklayer 4,4 NORTH_EAST
 build_marks -2,-1 0,-1 3,1 3,3 3,4 1,4 -2,2
+
+# Only with the option `stone_mine`, on the plan of the coal mine.
+building STONEMINE
+worker MINER
+view_distance 5
+mine
+ground MOUNTAIN MOUNTAINBORDER MOUNTAINBORDEROUTER GRASS EARTH FLATTENED
+scale 95
+tiles -3,-1 -2,-1 -1,-1 0,-1 -2,0 -1,0 0,0 1,0 2,0 3,0 0,1 1,1 2,1 3,1
+tiles 1,2 2,2 3,2 1,3 2,3 3,3 2,4 3,4 -4,-3~ -3,-3~ -2,-3~ -1,-3~ 0,-3~ -4,-2~
+tiles -3,-2~ -2,-2~ -1,-2~ 0,-2~ -4,-1~ 1,-1~ 2,-1~ 3,-1~ -4,0~ -3,0~ 4,0~ -2,1~ -1,1~ 4,1~
+tiles -2,2~ -1,2~ 0,2~ 4,2~ -2,3~ -1,3~ 0,3~ 4,3~ 0,4~ 1,4~ 4,4~ 1,5~ 2,5~ 3,5~
+tiles 4,5~ 4,6~
+door 0,3
+flag 2,5
+build 1,5 PLANK 3
+build 3,5 STONE 3
+wants 4,6 BREAD
+wants 4,4 MEAT
+wants 4,1 FISH
+gives -4,0 STONE
+bricklayer -1,3 NORTH_EAST
+bricklayer 4,5 NORTH_WEST
+bricklayer 4,1 NORTH_WEST
+bricklayer -3,0 NORTH_EAST
+build_marks -3,-1 -1,-1 1,0 3,1 3,3 1,2 0,1
+mine_work 3 SOUTH_WEST BREAD MEAT FISH

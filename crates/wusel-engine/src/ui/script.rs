@@ -42,6 +42,8 @@ pub struct ScriptUi {
     pub clock: Option<i32>,
     /// Not now, although the settings want one all the time.
     pub clock_off: bool,
+    /// The goal of the match and how far everybody is.
+    pub goal: Vec<String>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -218,6 +220,11 @@ impl Ui {
     /// The open message window container, if any.
     pub(super) fn message_window(&self) -> Option<usize> {
         self.open.iter().map(|d| d.container).find(|c| (60..=71).contains(c))
+    }
+
+    /// Where the open message window begins.
+    pub fn messages_top(&self) -> Option<f32> {
+        self.container(self.message_window()?).map(|c| f32::from(c.y))
     }
 
     /// Message window container for the screen width and the extended
@@ -401,6 +408,16 @@ impl Ui {
         [209.0, self.screen.1 as f32 - 98.0, w, 98.0]
     }
 
+    /// As much of a line as there is room for.
+    fn shortened(&mut self, line: &str, font: u8, room: f32) -> String {
+        let mut text = line.to_owned();
+        let mut cut = text.clone();
+        while self.text.line_width(&text, font) > room && cut.pop().is_some() {
+            text = format!("{}…", cut.trim_end());
+        }
+        text
+    }
+
     fn tutorial_shown(&self) -> bool {
         self.script.tutorial.iter().any(|t| !t.is_empty())
     }
@@ -567,7 +584,8 @@ impl Ui {
     ) {
         // clock
         let always = !self.script.clock_off && crate::options::on("clock");
-        if let Some(target) = self.script.clock.or(always.then_some(0)) {
+        let clock = self.script.clock.or(always.then_some(0));
+        if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
             let (text, font) = if target == 0 {
@@ -593,6 +611,17 @@ impl Ui {
                 true,
                 false,
             );
+        }
+        // the goal of a match, in the same corner
+        let mut y = if clock.is_some() { self.clock_rect()[3] } else { 0.0 };
+        for (n, line) in self.script.goal.clone().into_iter().enumerate() {
+            let font = if n == 0 { 6 } else { 9 };
+            let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));
+            let w = self.text.line_width(&text, font) + 12.0;
+            let r = [self.screen.0 as f32 - w, y, w, 18.0];
+            y += r[3];
+            batch.push_rect(white, r, [0, 0, 0, 128]);
+            self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {

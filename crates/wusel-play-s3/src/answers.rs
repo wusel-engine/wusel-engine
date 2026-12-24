@@ -15,10 +15,11 @@ use std::sync::Arc;
 use wusel_formats_s3::contents::{Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
 use wusel_players::marks::Mark;
+use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
 use wusel_s3::data;
 use wusel_s3::geo::{Pos, rings};
-use wusel_s3::kinds::{Good as Ware, MovableKind, Passage, SoldierClass};
+use wusel_s3::kinds::{BuildingKind, Good as Ware, MovableKind, Passage, SoldierClass};
 use wusel_s3::magic::Spell;
 use wusel_s3::movable::Movable;
 use wusel_s3::read::Reader;
@@ -128,11 +129,14 @@ pub struct ClientInfo {
     pub can_save: bool,
     /// Seconds until the match ends, if it has a limit.
     pub left: Option<u32>,
+    /// The lines about the goal of the match, by player; first those for
+    /// somebody who only watches.
+    pub goal: Vec<Vec<String>>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new() }
     }
 }
 
@@ -218,8 +222,44 @@ impl<'a> Answers<'a> {
             can_stop: b.priorities().contains(&wusel_s3::kinds::Priority::Stopped),
             has_area: b.is_finished() && self.state.numbers().house_of(b.people, b.kind).radius > 0 && !b.kind.is_military(),
             goods: self.goods_of(b),
+            makes: self.makes(b),
+            why: self.why_idle(b),
+            runs: Some(b.last_runs()).filter(|runs| b.is_finished() && !runs.is_empty()).map(|runs| {
+                let made = runs.iter().filter(|&&made| made).count();
+                [made as u8, (runs.len() - made) as u8]
+            }),
             inside: self.inside(b),
         }
+    }
+
+    fn why_idle(&self, b: &Building) -> Option<ui::Why> {
+        let reader = self.reader()?;
+        let goods = |goods: Vec<Ware>| goods.into_iter().map(names::good).collect();
+        Some(match reader.why_idle(b.id)? {
+            Idle::Stopped => ui::Why::Stopped,
+            Idle::NoWorker { tool: Some(tool), .. } => ui::Why::NoTool(names::good(tool)),
+            Idle::NoWorker { .. } => {
+                let home = reader.partition(reader.partition_at(b.door()));
+                if home.is_some_and(|p| p.idle_bearers() > 0) { ui::Why::NoWorker } else { ui::Why::NoCarrier }
+            }
+            Idle::NoGoods(missing) => ui::Why::NoGoods(goods(missing)),
+            Idle::Hungry(_) => ui::Why::Hungry,
+            Idle::NoRoom(_) => ui::Why::NoRoom,
+            Idle::Enough(_) => ui::Why::Enough,
+            Idle::NothingFound if b.kind.is_mine() => ui::Why::Empty,
+            Idle::NothingFound => ui::Why::NothingFound,
+            Idle::NoOrders => ui::Why::NoOrders,
+            Idle::Growing => ui::Why::Growing,
+            Idle::NoPatients => ui::Why::NoPatients,
+        })
+    }
+
+    /// The good a workshop is for, if it makes only one.
+    fn makes(&self, b: &Building) -> Option<(Good, u32)> {
+        let reader = self.reader().filter(|_| b.is_finished() && Some(b.player) == self.player)?;
+        let [only] = b.data().gives[..] else { return None };
+        let good = only.good.filter(|_| b.data().worker.is_some())?;
+        Some((names::good(good), reader.goods_offered(reader.partition_at(b.door()), good)))
     }
 
     /// What lies in front of a building or is still to be brought to a site.
@@ -419,6 +459,11 @@ impl ui::Game for Answers<'_> {
         }
     }
 
+    fn goal(&self) -> Vec<String> {
+        let at = self.player.map_or(0, |p| usize::from(p) + 1);
+        self.client.goal.get(at).cloned().unwrap_or_default()
+    }
+
     fn map_size(&self) -> (u16, u16) {
         let (w, h) = self.state.size();
         (w.max(0) as u16, h.max(0) as u16)
@@ -439,7 +484,10 @@ impl ui::Game for Answers<'_> {
     fn can_build(&self, house: House) -> bool {
         let people = self.own_player().map(|p| p.people);
         match (people, names::own_house(house, self.own_people())) {
-            (Some(people), Some(kind)) => self.player.is_some() && data::building(people, kind).is_some(),
+            (Some(people), Some(kind)) => {
+                let is_allowed = kind != BuildingKind::StoneMine || self.state.options.stone_mine;
+                self.player.is_some() && is_allowed && data::building(people, kind).is_some()
+            }
             _ => false,
         }
     }
@@ -475,6 +523,13 @@ impl ui::Game for Answers<'_> {
         let p = &settings.production;
         let share = p.weapon_shares.get(good) + p.tool_shares.get(good);
         (p.ordered(good).min(99) as u8, share.min(100) as u8)
+    }
+
+    fn target(&self, building: Option<ui::Id>, good: Good) -> Option<u16> {
+        let good = self.ware(good).filter(|_| self.state.options.stock_targets)?;
+        let house = building.map(|id| self.state.buildings.get(orders::building_id(id)));
+        let at = house.map_or(Some(self.home), |b| Some(b?.door()))?;
+        Some(self.reader()?.target(at, good).into())
     }
 
     fn produced(&self, good: Good) -> Vec<u32> {

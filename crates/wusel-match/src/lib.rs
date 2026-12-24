@@ -19,6 +19,7 @@ pub mod guise;
 pub mod load;
 pub mod mixed;
 pub mod options;
+pub mod race;
 pub mod repeat;
 pub mod save_layout;
 pub mod setup;
@@ -29,6 +30,7 @@ pub mod stats;
 use ai::{Cheat, Computer};
 use chronicle::Chronicle;
 use mixed::Mixed;
+use race::Race;
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe, WL_TRIBES};
 use signals::{Shown, Signal};
@@ -184,6 +186,8 @@ pub struct Match {
     chronicle: Arc<Chronicle>,
     /// Every half minute of a match of Widelands, for its own statistics.
     diary: Arc<Diary>,
+    /// Another goal than the usual one, and how far everybody is ([`race`]).
+    race: Option<Race>,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
@@ -286,6 +290,8 @@ struct Extras {
     scenario: String,
     /// Since format 3.
     guises: Vec<Option<Tribe>>,
+    /// Since format 4.
+    race: Option<Race>,
 }
 
 /// What [`Match::extras`] writes.
@@ -327,6 +333,7 @@ impl From<Part> for Match {
             scenario: String::new(),
             chronicle: Arc::default(),
             diary: Arc::default(),
+            race: None,
             s2_news: News::new(),
             s3_news: News::new(),
             wl_news: News::new(),
@@ -637,6 +644,7 @@ impl Match {
         add_news(&mut self.refused, tick, refused);
         self.take_signals(orders);
         self.give_gifts(tick);
+        self.run_race();
         let minute = (self.seconds() / 60) as u32;
         if self.chronicle.wants(minute) {
             let all = self.samples();
@@ -859,12 +867,16 @@ impl Match {
 
     /// Hash of the whole state: equal on every machine.
     pub fn state_hash(&self) -> u64 {
-        match &self.part {
+        let hash = match &self.part {
             Part::S4(g) => g.state_hash(),
             Part::S2(g) => g.hash(),
             Part::S3(g) => g.hash(),
             Part::Wl(g) => g.hash(),
             Part::Mixed(m) => m.hash(),
+        };
+        match &self.race {
+            Some(race) => fnv(hash, &bincode::serialize(race).unwrap_or_default()),
+            None => hash,
         }
     }
 
@@ -966,6 +978,7 @@ impl Match {
             scenery: self.scenery.clone(),
             scenario: self.scenario.clone(),
             guises: self.guises.clone(),
+            race: self.race.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -986,6 +999,7 @@ impl Match {
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
+        self.race = extras.race;
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;
