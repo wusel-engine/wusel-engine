@@ -49,6 +49,9 @@ fn main() -> anyhow::Result<()> {
                 }
                 None => Game::from_map_path(&MapFile::open(&path)?, &path, rules)?,
             };
+            if let Some(seed) = std::env::var("SEED").ok().and_then(|s| s.parse::<u32>().ok()).filter(|&s| s > 1) {
+                (0..seed).for_each(|_| _ = g.rng.next());
+            }
             set_order(&mut g, order)?;
             let n = g.players.len() as u8;
             (1..=n).for_each(|p| g.set_ai(p, 2));

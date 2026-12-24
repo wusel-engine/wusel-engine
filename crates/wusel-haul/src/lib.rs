@@ -110,7 +110,7 @@ pub struct Numbers {
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { first: 4, patience: 300, hands: 8, half: 8, least: 4, little: 128, dig: 4, no_way: false, age: 3 }
+        Numbers { first: 4, patience: 600, hands: 8, half: 8, least: 4, little: 128, dig: 4, no_way: false, age: 3 }
     }
 }
 

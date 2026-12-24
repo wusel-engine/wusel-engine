@@ -4,18 +4,23 @@
 //! sites ask for, and what lies in the way where it was made and could go to a storage.
 
 use crate::entity::{Id, Kind, PileRole};
-use crate::game::Game;
+use crate::game::{Game, TICKS_PER_SECOND};
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
+use crate::entity::JobRun;
 use std::collections::BTreeMap;
 use wusel_haul::ideas::{Ideas, ideas};
 use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip};
 
-/// Since when a building waits for a good and when it asked last; in ticks.
-type Waits = BTreeMap<(Id, u8), (u32, u32)>;
+/// Since when a building waits for a good and when it asked last; in ticks. A site waits for all it
+/// lacks together, as good 0. Since a tick to come: nobody got there with the good (or, for a pile,
+/// nobody reached it), until then it is left alone.
+pub(crate) type Waits = BTreeMap<(Id, u8), (u32, u32)>;
 
 /// Whoever has not asked for so long does not wait any more (a pile asks every 31 ticks).
 const FORGOTTEN: u32 = 48;
+/// So long nobody is sent where there was no way.
+const PAUSE: u32 = 30 * TICKS_PER_SECOND;
 
 /// What one part of the land has to give and who is free there.
 #[derive(Default)]
@@ -48,7 +53,7 @@ impl Town for Pass<'_> {
         let (source, carrier) = (self.region.piles[trip.source].1, self.region.carriers[trip.carrier].1);
         let to = if b == 0 {
             let from = self.g.entities.get(source).map(|e| e.pos);
-            from.and_then(|p| self.g.slot_among(&self.region.storages, job.good, p))
+            from.and_then(|p| self.g.slot_among(&self.region.storages, job.good, p, self.waits))
         } else {
             self.g.input_pile(b, job.good)
         };
@@ -66,6 +71,10 @@ impl Town for Pass<'_> {
         self.g.start_transport(carrier, source, to, job.good);
         true
     }
+}
+
+fn left_alone(waits: &Waits, whom: Id, good: u8, tick: u32) -> bool {
+    waits.get(&(whom, good)).is_some_and(|w| w.0 > tick)
 }
 
 impl Game {
@@ -86,7 +95,7 @@ impl Game {
         }
         let mut waits = std::mem::take(&mut self.waits);
         for owner in 1..=self.players.len() as u8 {
-            let mut regions = self.regions(owner, ideas.store);
+            let mut regions = self.regions(owner, ideas.store, &waits);
             for (eco, region) in &mut regions {
                 // whoever became free last is taken first
                 region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
@@ -95,8 +104,20 @@ impl Game {
             }
         }
         let tick = self.tick;
-        waits.retain(|_, w| tick - w.1 <= FORGOTTEN);
+        let is_site = |b: Id| self.entities.building(b).is_some_and(|b| b.site.is_some());
+        waits.retain(|k, w| w.0 > tick || tick - w.1 <= FORGOTTEN || k.1 == 0 && is_site(k.0));
         self.waits = waits;
+    }
+
+    /// A carrier found no way to a pile that is there: nobody else is sent for now.
+    pub(crate) fn no_way_for_goods(&mut self, run: &JobRun, carrying: u8) {
+        if self.tweaks.transport_order == 0 {
+            return;
+        }
+        let pile = if carrying == 0 { run.source } else { run.dest };
+        let Some(p) = self.entities.pile(pile) else { return };
+        let whom = if carrying == 0 || p.building == 0 { pile } else { p.building };
+        self.waits.insert((whom, run.good), (self.tick + PAUSE, self.tick));
     }
 
     fn balanced_region(&mut self, ideas: &Ideas, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
@@ -120,9 +141,12 @@ impl Game {
             if trades && !x.working {
                 continue;
             }
-            let wait = waits.entry((b, g)).or_insert((self.tick, self.tick));
+            if left_alone(waits, b, g, self.tick) {
+                continue;
+            }
+            let wait = waits.entry((b, if x.site.is_some() { 0 } else { g })).or_insert((self.tick, self.tick));
             wait.1 = self.tick;
-            let waited = (self.tick - wait.0) / crate::game::TICKS_PER_SECOND;
+            let waited = (self.tick - wait.0) / TICKS_PER_SECOND;
             jobs.push(Job { good: g, count, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited });
             whose.push(b);
         }
@@ -143,7 +167,7 @@ impl Game {
     }
 
     /// Goods and free carriers of a player, by parts of the land.
-    fn regions(&self, owner: u8, store: bool) -> BTreeMap<u32, Region> {
+    fn regions(&self, owner: u8, store: bool, waits: &Waits) -> BTreeMap<u32, Region> {
         let mut regions: BTreeMap<u32, Region> = BTreeMap::new();
         for e in self.entities.of(owner).filter(|e| e.alive) {
             match &e.kind {
@@ -156,7 +180,7 @@ impl Game {
                     }
                 }
                 Kind::Pile(p) => {
-                    if !self.pile_offered(e.id) {
+                    if !self.pile_offered(e.id) || left_alone(waits, e.id, p.good, self.tick) {
                         continue;
                     }
                     let eco = self.eco_of(e.pos);
@@ -223,8 +247,8 @@ impl Game {
     }
 
     /// The slot for one more `good` in the nearest of these storages that takes it.
-    fn slot_among(&self, storages: &[Id], good: u8, from: Pos) -> Option<Id> {
-        let slots = storages.iter().filter_map(|&s| self.slot_in(s, good));
+    fn slot_among(&self, storages: &[Id], good: u8, from: Pos, waits: &Waits) -> Option<Id> {
+        let slots = storages.iter().filter(|&&s| !left_alone(waits, s, good, self.tick)).filter_map(|&s| self.slot_in(s, good));
         slots.min_by_key(|&p| self.entities.get(p).map_or(i32::MAX, |e| e.pos.dist(from)))
     }
 }

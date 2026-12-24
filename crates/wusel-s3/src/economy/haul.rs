@@ -51,7 +51,8 @@ impl Town for Pass<'_, '_> {
         let Some(request) = request.filter(|&r| self.w.s.economy.requests.get(r).is_some_and(|r| self.w.takes_more(r))) else { return false };
         let Some(id) = self.bearers[trip.carrier].take() else { return false };
         let now = self.w.s.now;
-        if let Some(r) = self.w.s.economy.requests.get_mut(request) {
+        // (a site waits until it has got everything)
+        if let Some(r) = self.w.s.economy.requests.get_mut(request).filter(|r| r.missing.is_none()) {
             r.since = now;
         }
         bearer::carry(self.w, id, offer, request);
@@ -96,7 +97,9 @@ impl World<'_> {
                 }
                 let count = (self.room(r) - i32::from(r.coming)).min(self.still_needed(r));
                 if count <= 0 {
-                    full.push(key);
+                    if r.missing.is_none() {
+                        full.push(key);
+                    }
                     continue;
                 }
                 waiting.push(key);
