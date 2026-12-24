@@ -553,7 +553,11 @@ impl Ui {
                 let right = buttons.map_or(w, |b| b[0] - 4.0);
                 let people = shown.iter().take_while(|c| !c.what.is_good()).count();
                 let room = Room { right: right as i32, top: 0, width: (right - left) as i32, height: h };
-                let bar = places::bar(room, sizes, &numbers, people, time);
+                let mut bar = places::bar(room, sizes, &numbers, people, time);
+                // (below the sign of the peace, where the two would lie on each other)
+                if let Some((.., sign)) = self.peace_sign().filter(|(.., r)| r[0] + r[2] > bar.area[0] as f32) {
+                    bar = places::bar(Room { top: sign[3] as i32, ..room }, sizes, &numbers, people, time);
+                }
                 self.draw_ground(gpu, cache, sets, batch, rect(bar.area));
                 (bar.area, bar.cells, bar.time, bar.sign, sizes.pic, NUMBER)
             }
