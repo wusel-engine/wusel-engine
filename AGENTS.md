@@ -41,6 +41,7 @@ game from the player's own installation.
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
+| `crates/wusel-players` | Any number of players: a set of them that grows, a colour and a number for everybody |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
@@ -169,6 +170,24 @@ generator only, a fixed order of everything (no iteration over hash maps),
 no clocks, no threads. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
+
+## Any number of players
+
+No game has a limit of players of ours: what a computer and a line can take is
+the limit, and the menus say so before (`Setup::cost`) without refusing
+anything. So:
+
+- no array and no bit mask per player: `Vec`s, and `wusel_players::Players` for
+  a set of them. `wusel_players::MOST` (250) is only what the byte with a
+  player's number can hold, and the readers of original maps have the limits of
+  their format.
+- where a rule of an original goes by the number of players and ends at 8 or 20,
+  the last value holds for more.
+- colours and numbers come from a rule for any number (`wusel_players::color`,
+  `Numbers`), lists turn pages or scroll.
+- nothing in a tick goes over all things once for each player. `examples/crowd.rs`
+  in `wusel-match` tells how fast a match with so many is, and the tests `crowd`
+  (there and in `wusel-net`) play with a hundred.
 
 ## Savegames load in every later version
 
