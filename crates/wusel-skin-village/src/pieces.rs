@@ -347,8 +347,8 @@ fn column_w(w: Len) -> Len {
 }
 
 /// Least widths of the columns that always stay, and what the longest names
-/// may have of a table `w` wide.
-fn table(p: &People, w: f32) -> (Vec<f32>, f32) {
+/// may have of a table `w` wide: a width and how many lines.
+fn table(p: &People, w: f32) -> (Vec<f32>, f32, u16) {
     // names can end early, everything else cannot
     let name = |c: &Cell| match c {
         Cell::Name(s) => wide(s, 28.0),
@@ -368,11 +368,17 @@ fn table(p: &People, w: f32) -> (Vec<f32>, f32) {
     let longest = kept.iter().map(|c| c.1).fold(0.0, f32::max);
     let others: f32 = kept.iter().map(|c| if c.1 == longest { 0.0 } else { c.0.max(c.1) }).sum();
     let most = (w - 70.0 - others).max(w * 0.35);
-    // rather a shorter name than nothing about the teams
+    // rather a name on two lines than nothing about the teams
     let next = p.columns.iter().enumerate().filter(|(_, c)| c.drop > 0).max_by_key(|(_, c)| std::cmp::Reverse(c.drop));
-    let less = most - next.map_or(0.0, |n| { let (a, b) = one(n); a.max(b) });
-    let most = if less > 290.0 { less } else { most };
-    (kept.iter().map(|c| c.0.max(c.1.min(most))).collect(), most - 50.0)
+    let less = next.map_or(0.0, |n| {
+        let (a, b) = one(n);
+        most - a.max(b)
+    });
+    let two = less > 200.0 && longest > less;
+    let most = if two { less } else { most };
+    let kept = kept.iter().map(|c| c.0.max(c.1.min(most))).collect();
+    // (on two lines the name's column gets all that is left, see `people`)
+    if two { (kept, most + 30.0, 2) } else { (kept, most - 50.0, 1) }
 }
 
 /// The least width of a table where there is room for `w`.
@@ -380,12 +386,24 @@ pub fn table_w(p: &People, w: f32) -> f32 {
     table(p, w).0.iter().sum::<f32>() + 70.0
 }
 
+/// How high a table `w` wide is, with rows at least `line` high.
+pub fn table_h(p: &People, w: f32, line: f32) -> f32 {
+    let (_, most, lines) = table(p, w);
+    let long = |r: &&Person| r.cells.iter().any(|c| matches!(c, Cell::Name(s) | Cell::Press { name: s, .. } if wide(s, 28.0) > most));
+    let more = if lines > 1 { p.rows.iter().filter(long).count() as f32 * (92.0 - line).max(0.0) } else { 0.0 };
+    p.rows.len() as f32 * line + more + 46.0
+}
+
 /// Everything about one of many people.
 /// `w`: how wide the table will be.
 pub fn people(p: &People, w: f32) -> Node {
-    let most = table(p, w).1;
-    let columns = p.columns.iter().map(|c| {
-        let w = column_w(c.w);
+    let (_, most, lines) = table(p, w);
+    let names = |n: usize| p.rows.iter().take(40).filter_map(|r| r.cells.get(n)).any(|c| matches!(c, Cell::Name(s) | Cell::Press { name: s, .. } if wide(s, 28.0) > most));
+    let columns = p.columns.iter().enumerate().map(|(n, c)| {
+        let w = match column_w(c.w) {
+            Len::Fill(_) if lines > 1 && !names(n) => Len::Fill(0.05),
+            w => w,
+        };
         Column { title: c.title.clone(), w, least: if let Len::Units(w) = w { w } else { c.least }, ..*c }
     });
     // a very long name must not push the other columns out
@@ -393,19 +411,34 @@ pub fn people(p: &People, w: f32) -> Node {
         let mut r = r.clone();
         for c in &mut r.cells {
             match c {
-                Cell::Name(s) => *s = short(s, 28.0, most, 1).into(),
+                Cell::Name(s) => *s = short(s, 28.0, most, lines).into(),
                 Cell::Press { name, help, .. } if wide(name, 28.0) > most => {
-                    if help.is_empty() {
+                    let less = short(name, 28.0, most, lines);
+                    if help.is_empty() && less != **name {
                         *help = name.clone();
                     }
-                    *name = short(name, 28.0, most, 1).into();
+                    *name = less.into();
                 }
                 _ => {}
             }
         }
         r
     });
-    skin::people(&People { id: p.id, columns: columns.collect(), rows: rows.collect() })
+    let mut n = skin::people(&People { id: p.id, columns: columns.collect(), rows: rows.collect() });
+    if lines > 1 {
+        n.kids.iter_mut().skip(1).flat_map(|r| &mut r.kids).for_each(|c| wrapped(c, most, lines));
+    }
+    n
+}
+
+/// Words too long for `w` get more lines.
+fn wrapped(n: &mut Node, w: f32, lines: u16) {
+    if let Kind::Text(t) = &mut n.kind
+        && wide(&t.text, 28.0) > w
+    {
+        t.lines = lines;
+    }
+    n.kids.iter_mut().for_each(|k| wrapped(k, w, lines));
 }
 
 /// The button that opens a part that has no room: `behind:<slot>`. Its name

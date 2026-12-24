@@ -599,7 +599,7 @@ impl<'a> Maker<'a> {
                     to.push(piece(explain(*n).pad(WORDS, 0.0), *n as f32 * 37.0, 0.0, 8));
                 }
                 Body::People(x) => {
-                    let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
+                    let all = table_h(x, iw, s.t + 6.0);
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
                     right.push(piece(people(x, iw), least, 5.0, 0).most(all + 20.0));
                 }
