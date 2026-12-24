@@ -404,18 +404,18 @@ impl Build<'_> {
         let x = (w - wide) / 2.0;
         // from below: the foot, the stones, the plates, the reliefs, the roof
         let hall_x = x + 568.0 * gate + 14.0;
-        let mut stones = Vec::new();
-        for (n, i) in p.big.iter().enumerate() {
-            if n < 3 {
-                stones.push(Stone::of(i, LARGE));
-            }
-        }
-        let others = p.big.len().saturating_sub(3) + p.few.len();
-        if others > 0 {
-            stones.push(Stone { item: None, more: p.more, need: 150.0, two: 150.0 });
-        }
         let row_w = 1262.0 * s;
-        let course = self.course(&stones, row_w, 0)?;
+        // three stones with large letters; if their names are too long smaller ones, then fewer
+        let row_of = |many: usize, size: f32| {
+            let mut stones: Vec<Stone> = p.big.iter().take(many).map(|i| Stone::of(i, size)).collect();
+            if p.big.len() > many || !p.few.is_empty() {
+                stones.push(Stone { item: None, more: Some(p.more?), need: 150.0, two: 150.0 });
+            }
+            self.course(&stones, row_w, 0)
+        };
+        let tries = [(3, LARGE), (3, SMALL), (2, LARGE), (2, SMALL), (1, SMALL)];
+        let (course, size) = tries.into_iter().find_map(|(n, size)| Some((row_of(n, size)?, size)))?;
+        let role = if size == LARGE { Role::Head } else { Role::Label };
         let two = course.iter().any(|(s, w)| s.need > *w);
         let high = if two { floor.max(96.0) } else { floor };
         let spare = (h - foot - plate - high - above - 10.0 - 424.0 * s).max(0.0);
@@ -427,7 +427,7 @@ impl Build<'_> {
         let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "room"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
         kids.extend(self.building(p, g, hall, all, Some(plate)));
-        let blocks = course.iter().map(|(s, w)| self.block(s, Role::Head).width(Len::Units(*w)).height(Len::Units(high))).collect();
+        let blocks = course.iter().map(|(s, w)| self.block(s, role).width(Len::Units(*w)).height(Len::Units(high))).collect();
         kids.push(at(row(blocks).gap(JOINT), (hall_x, stones_y, row_w, high), all));
         // on the roof
         let roof = hall.y + ROOF * s;
