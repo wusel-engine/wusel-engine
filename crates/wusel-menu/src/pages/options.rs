@@ -293,7 +293,11 @@ impl Menu {
         if tags.len() > 2 && view == "everything" {
             p = p.with("game", Body::Pick(game));
         }
-        let mut more = vec![self.small("presets", "presets", None)];
+        let mut more = Vec::new();
+        if self.world.to_replay {
+            more.push(self.small("to-replay", "to-replay", Some(Sign::Undo)));
+        }
+        more.push(self.small("presets", "presets", None));
         if !self.world.numbers.is_empty() {
             more.push(self.small("numbers", "numbers", None));
         }
@@ -338,6 +342,10 @@ impl Menu {
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
+            (What::Press, "to-replay") => {
+                let q = self.question("to-replay", "ask-to-replay", &["no", "to-replay"]);
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ToReplay])));
+            }
             (What::Press, "reset") if self.changes_built_in() => self.reset_to_built_in(ui),
             (What::Press, "reset") => {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);

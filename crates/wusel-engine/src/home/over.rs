@@ -145,6 +145,8 @@ pub(crate) fn look(r: &mut Running) {
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
             home.over_match(goal);
+            let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+            home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             if let Some(o) = r.over.as_mut() {
                 o.home = Some(Box::new(home));
             }
@@ -288,6 +290,9 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     if let Some(t) = r.table.as_mut().filter(|t| t.session.is_shared()) {
         t.advance(dt * 1000.0);
     }
+    if r.table.is_some() && crate::again::follow(r, el) {
+        return Vec::new();
+    }
     if r.scene.as_ref().is_some_and(|sc| sc.session.is_shared()) {
         crate::advance_scene(r, dt * 1000.0);
         if crate::game_housekeeping(r, el) {
@@ -304,6 +309,11 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let menu = r.home.replace(*home);
     for a in acts {
         match a {
+            Act::ToReplay => {
+                r.home = menu;
+                crate::again::back(r, el);
+                return Vec::new();
+            }
             Act::Display | Act::Fullscreen | Act::ChooseFolder(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             // (into another match only from the menu)
             _ => {}

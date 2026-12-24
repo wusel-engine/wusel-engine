@@ -31,6 +31,10 @@ pub struct Host {
     now: Now,
     /// Only this machine may steer.
     pub alone: bool,
+    /// It stands still, because everybody chooses a settlement to play on with.
+    held: bool,
+    /// Somebody wants to do that from here ([`Ask::Take`]), or not any more.
+    pub takes: Option<bool>,
     /// Milliseconds since it began, as [`Host::run`] is told.
     time: f64,
     /// When somebody jumped last, and how far it waits for the others.
@@ -75,6 +79,8 @@ impl Host {
             now: Now { speed: clock.speed, ..Now::default() },
             clock,
             alone: false,
+            held: false,
+            takes: None,
             time: 0.0,
             jumped: None,
             waits_until: 0.0,
@@ -104,7 +110,7 @@ impl Host {
 
     /// Whether somebody may do that now. (A window asks it to explain why nothing happens.)
     pub fn may(&self, who: Who, ask: Ask) -> bool {
-        if self.alone && who.machine != HERE {
+        if self.alone && who.machine != HERE || self.held && !matches!(ask, Ask::Take(_)) {
             return false;
         }
         let rests = self.now.did == Did::Jump && self.now.by != who && self.jumped.is_some_and(|t| self.time - t < f64::from(REST_MS));
@@ -132,6 +138,11 @@ impl Host {
                 self.jumped = Some(self.time);
                 self.wait();
                 Did::Jump
+            }
+            Ask::Take(on) if on == self.held => return true,
+            Ask::Take(on) => {
+                (self.takes, self.clock.paused) = (Some(on), true);
+                if on { Did::Take } else { Did::Nothing }
             }
         };
         self.now = Now { serial: self.now.serial.wrapping_add(1), by: who, did, ..self.now };
@@ -166,12 +177,18 @@ impl Host {
         self.eyes.retain(|who, _| who.machine != machine);
     }
 
+    pub(crate) fn hold(&mut self, on: bool) {
+        (self.held, self.clock.paused) = (on, true);
+        self.tell();
+    }
+
     /// Everybody begins anew, as after a match played on from here. It stands still.
     pub fn back_to(&mut self, tick: u32, machines: &BTreeSet<u32>) {
         self.at = machines.iter().map(|m| (*m, None)).collect();
         self.clock.go(tick);
-        self.clock.paused = true;
-        self.now.did = Did::Nothing;
+        (self.clock.paused, self.held, self.takes) = (true, false, None);
+        // (it counts as a jump: everybody was somewhere else)
+        self.now = Now { serial: self.now.serial.wrapping_add(1), did: Did::Jump, by: Who::default(), ..self.now };
         self.tell();
     }
 

@@ -158,6 +158,11 @@ pub enum Msg {
     Release(Release),
     /// Either way: a replay that everybody watches together (since 20).
     Show(Word),
+    /// Host → guests: a match that goes on from a replay begins after so many milliseconds
+    /// (since 20).
+    Begins {
+        ms: u16,
+    },
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -483,6 +488,7 @@ mod forms {
             ("stand", Msg::Stand(Stand::Away)),
             ("stands", Msg::Stands { chooses: true, stands: vec![(0, Stand::There), (1, Stand::Lost)] }),
             ("release", Msg::Release(release)),
+            ("begins", Msg::Begins { ms: 3000 }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),
@@ -508,6 +514,8 @@ mod forms {
             ("show-ask-pause", Word::Ask { local: 1, ask: Ask::Pause(true) }),
             ("show-ask-speed", Word::Ask { local: 0, ask: Ask::Speed(4) }),
             ("show-ask-go", Word::Ask { local: 0, ask: Ask::Go(5000) }),
+            ("show-ask-take", Word::Ask { local: 0, ask: Ask::Take(true) }),
+            ("show-now-take", Word::Now(Now { did: Did::Take, ..now })),
             ("show-at", Word::At(Some(77))),
             ("show-eye", Word::Eye { local: 1, eye }),
             ("show-others", Word::Others(vec![Watcher { who, eye: Some(eye), behind: None }])),

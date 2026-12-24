@@ -119,10 +119,14 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     if let Some(Body::Options(o)) = page.part("time") {
         top.extend(o.iter().map(|e| line(e).wide()));
     }
-    if let Some(Body::Items(l)) = page.part("seats") {
+    let list = match page.part("seats") {
+        Some(Body::Items(l)) => Some((l.id, l.items.iter().enumerate().map(|(n, i)| named(i, l.chosen == Some(n))).collect())),
+        Some(Body::People(p)) => Some((p.id, p.rows.iter().map(settlement).collect())),
+        _ => None,
+    };
+    if let Some((id, all)) = list {
         top.push(label(&page.title).own(Align::Center));
-        let all = l.items.iter().enumerate().map(|(n, i)| named(i, l.chosen == Some(n))).collect();
-        let all = Node { id: l.id, ..column(all) }.gap(4.0);
+        let all = Node { id, ..column(all) }.gap(4.0);
         // (the list moves, what is above and below it stays)
         top.push(scroll(page.id.at(3), all).height(Len::Fit));
     }
@@ -357,6 +361,21 @@ fn named(i: &Item, chosen: bool) -> Node {
     let mut n = press(i.id, row(kids).gap(8.0)).plate(Plate::Row).chosen(chosen);
     (n.off, n.hold) = (i.locked, i.hold);
     n.help(&i.help)
+}
+
+/// Its number in its colour, who has it, and below that how it is doing.
+fn settlement(r: &Person) -> Node {
+    let (mut plate, mut words) = (Vec::new(), Vec::new());
+    for c in &r.cells {
+        match c {
+            Cell::Place { number, color } => plate.push(disc(*color, *number)),
+            Cell::Name(n) => words.push(label(n).lines(2)),
+            Cell::Note(n) => words.push(note(n).lines(2)),
+            _ => {}
+        }
+    }
+    plate.push(column(words).gap(0.0).wide());
+    press(r.id, row(plate).gap(12.0).align(Align::Center, Align::Start)).plate(Plate::Row).chosen(r.seat.is_some())
 }
 
 /// A setting in little width: the name above what it is set with.

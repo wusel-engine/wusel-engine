@@ -330,6 +330,9 @@ impl Screen {
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
         let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        if let Session::Replay(v) = &mut scene.session {
+            v.sit(seats.iter().take(views.len() + 1).map(|s| s.name.clone()).collect());
+        }
         Ok(Screen { scene, views, beside, bar })
     }
 
