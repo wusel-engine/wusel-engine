@@ -858,6 +858,36 @@ fn choosing_what_is_counted() {
     }
 }
 
+/// The strength is a button to the soldiers by arm and rank, which have their place in all
+/// languages and views.
+#[test]
+fn soldiers_by_rank() {
+    for look in &looks() {
+        for view in VIEWS {
+            let (mut demo, mut ui) = open(look, People::Roman, "army", view, Options::all());
+            let recruits = ui.shown(&demo).items.len();
+            press(&mut demo, &mut ui, Word::Ranks.get(look.language));
+            let folds = ui.shown(&demo).folds;
+            assert!(folds == 1 || ui.small);
+            let mut texts = Vec::new();
+            for fold in 0..folds {
+                ui.fold = fold;
+                check(&format!("{view:?} {} fold {fold}", look.language as u8), &demo, &ui, false);
+                let items = ui.shown(&demo).items;
+                texts.extend(items.into_iter().filter_map(|i| if let Kind::Text { text, .. } = i.kind { Some(text) } else { None }));
+            }
+            for there in ["128", "12/140", "III"] {
+                assert!(texts.iter().any(|t| t == there), "{view:?}: no {there} in {texts:?}");
+            }
+            ui.fold = 0;
+            press(&mut demo, &mut ui, Word::Ranks.get(look.language));
+            assert_eq!(ui.shown(&demo).items.len(), recruits);
+        }
+    }
+    let (demo, ui) = open(&Arc::new(Look::plain()), People::Roman, "army", VIEWS[1], Options::vanilla());
+    assert!(!ui.shown(&demo).items.iter().any(|i| i.tip == Word::Ranks.get(ui.look.language)));
+}
+
 /// Every good has a name in files that stays the same.
 #[test]
 fn counted_by_name() {

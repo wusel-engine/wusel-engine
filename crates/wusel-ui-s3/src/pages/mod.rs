@@ -100,6 +100,8 @@ pub struct State {
     /// In a list: the chosen row and the first that is shown.
     pub row: usize,
     pub first: usize,
+    /// The page about soldiers shows those there are.
+    pub ranks: bool,
     /// Message on the page.
     pub message: Option<u32>,
     /// What is being written, and to whom.

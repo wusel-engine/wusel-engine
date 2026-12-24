@@ -284,6 +284,17 @@ pub struct Army {
     pub automatic: bool,
     /// Settlers who could become soldiers.
     pub free: u32,
+    /// Those there are, by arm and level.
+    pub troops: [[Troop; 3]; 3],
+}
+
+/// The soldiers of an arm and a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Troop {
+    pub count: u32,
+    /// What one of them takes with a hit in foreign land, and what he can bear.
+    pub hit: u16,
+    pub health: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

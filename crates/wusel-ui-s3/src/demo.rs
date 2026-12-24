@@ -142,6 +142,13 @@ impl Demo {
                 ordered: [1, 0, 4],
                 automatic: true,
                 free: 25,
+                troops: [[12, 3, 0], [128, 0, 0], [0, 7, 1]].map(|counts| {
+                    let mut level = 0;
+                    counts.map(|count| {
+                        level += 1;
+                        Troop { count, hit: 6 * level, health: 100 + 20 * level }
+                    })
+                }),
             },
             selection: Selection::Nothing,
             selection_number: 0,

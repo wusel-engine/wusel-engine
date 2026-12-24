@@ -6,14 +6,18 @@
 
 use super::Ctx;
 use crate::{
-    game::{Action, Good, People, Reach, Setting, Settler},
+    game::{Action, Army, Good, People, Reach, Setting, Settler},
     geom::rect,
     item::{Act, Item, Kind, button, text, title, words},
     kinds::Arm,
     layout::Sheet,
+    look::Font,
     words::Word,
 };
 use wusel_formats_s3::contents::ui;
+
+/// For soldiers that do not exist.
+const DIM: crate::game::Color = [140, 140, 140];
 
 pub fn population(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(251));
@@ -115,7 +119,11 @@ pub fn army(cx: &Ctx) -> Sheet {
     let a = cx.game.army();
     let women = cx.game.people() == People::Amazon && cx.game.guest().is_none();
     let g = s.group(0, 27, 157, 52);
-    g.add(title(rect(0, 0, 157, 20), cx.filled(271, a.offensive as u32)));
+    let offensive = cx.filled(271, a.offensive as u32);
+    g.add(match cx.options.ranks {
+        true => words(rect(4, 0, 149, 24), &offensive, Act::Ranks).tip(cx.word(Word::Ranks)),
+        false => title(rect(0, 0, 157, 20), offensive),
+    });
     let wide = if a.promoting.is_some() { 117 } else { 148 };
     g.add(text(rect(6, 28, wide, 24), cx.filled(272, a.promotion as u32)).left());
     if a.promoting.is_some() {
@@ -132,6 +140,10 @@ pub fn army(cx: &Ctx) -> Sheet {
         let tip = cx.arm_tip(arm, [169, 170, 171][i] + if women { 217 } else { 0 });
         let act = if can { Act::Game(Action::Promote(arm)) } else { Act::Nothing };
         g.add(button(rect(48 * i as i32, 0, 48, 32), pic, tip, act));
+    }
+    if cx.options.ranks && cx.state.ranks {
+        ranks(cx, &a, &mut s);
+        return s;
     }
     s.group(0, 127, 157, 20).column().add(title(rect(0, 0, 157, 20), cx.t(247)));
     for (i, arm) in Arm::ALL.into_iter().enumerate() {
@@ -159,6 +171,27 @@ pub fn army(cx: &Ctx) -> Sheet {
     let act = Act::Game(Action::RecruitAutomatically(!a.automatic));
     g.add(words(rect(58, 13, 95, 24), cx.t(if a.automatic { 243 } else { 244 }), act).plain());
     s
+}
+
+/// How many soldiers of each arm and level there are, and how strong they are.
+fn ranks(cx: &Ctx, a: &Army, s: &mut Sheet) {
+    s.group(0, 127, 157, 20).column().add(title(rect(0, 0, 157, 20), cx.word(Word::Ranks)));
+    let at = |level: usize| 31 + 41 * level as i32;
+    let g = s.group(0, 150, 157, 14);
+    for (level, name) in ["I", "II", "III"].into_iter().enumerate() {
+        g.add(text(rect(at(level), 0, 41, 14), name));
+    }
+    for (i, arm) in Arm::ALL.into_iter().enumerate() {
+        let g = s.group(0, 166 + 32 * i as i32, 157, 30);
+        g.add(Item::new(rect(6, 2, 24, 24), Kind::Pic { pic: cx.good_pic(arm.weapon()) }).tip(cx.good_tip(arm.weapon())));
+        for (level, troop) in a.troops[i].iter().enumerate() {
+            let dim = |item: Item| if troop.count == 0 { item.color(DIM) } else { item };
+            g.add(dim(text(rect(at(level), 0, 41, 14), troop.count.to_string())));
+            let strength = format!("{}/{}", troop.hit, troop.health);
+            g.add(dim(text(rect(at(level), 15, 41, 13), strength).font(Font::Small)));
+        }
+    }
+    s.group(6, 262, 146, 26).add(text(rect(0, 0, 146, 26), cx.word(Word::RanksHelp)).font(Font::Small).wrap());
 }
 
 /// The miracles a priest can do, and how far the manna goes for each.

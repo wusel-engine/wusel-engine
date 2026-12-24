@@ -53,9 +53,10 @@ impl Fallen {
     }
 }
 
-/// Ticks in which somebody falls, in which he is gone, and from the first to the last.
 /// So many ticks a fight is known, then it is news again.
 const FIGHT: u32 = wusel_players::marks::ATTACK_LASTS as u32 * 14;
+
+/// Ticks in which somebody falls, in which he is gone, and from the first to the last.
 const FALL_TICKS: f32 = 13.0;
 const FADE_TICKS: f32 = 12.0;
 const FALLEN_TICKS: u32 = 40;

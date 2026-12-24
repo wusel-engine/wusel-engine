@@ -971,6 +971,7 @@ impl Ui {
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,
             Act::Counting => self.counting = !self.counting,
+            Act::Ranks => (self.state.ranks, self.fold) = (!self.state.ranks, 0),
             Act::Write => self.write(game.settings().hears),
             Act::Letter(c) => self.typed(c),
             Act::Erase => {

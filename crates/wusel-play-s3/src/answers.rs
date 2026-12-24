@@ -19,7 +19,7 @@ use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
 use wusel_s3::data;
 use wusel_s3::geo::{Pos, rings};
-use wusel_s3::kinds::{BuildingKind, Good as Ware, MovableKind, Passage, SoldierClass};
+use wusel_s3::kinds::{BuildingKind, Good as Ware, HEALTH_UNIT, MovableKind, Passage, SoldierClass};
 use wusel_s3::magic::Spell;
 use wusel_s3::movable::Movable;
 use wusel_s3::read::Reader;
@@ -597,6 +597,19 @@ impl ui::Game for Answers<'_> {
             ordered: names::ARMS.map(|a| player.recruits.ordered[a as usize]),
             automatic: player.recruits.automatic,
             free: free as u32,
+            troops: Arm::ALL.map(|arm| [0, 1, 2].map(|level| self.troop(arm, level))),
+        }
+    }
+
+    fn troop(&self, arm: Arm, level: u8) -> ui::Troop {
+        let (people, numbers) = (self.own_people(), self.state.numbers());
+        let kind = people.soldier(names::arm(arm), level);
+        // (their gold counts, or the lack of it)
+        let abroad = self.reader().zip(self.player).map_or(0, |(r, p)| r.combat_strength(p, false));
+        ui::Troop {
+            count: self.settlers(arm.soldier(level.into())),
+            hit: ((numbers.person(kind).damage * abroad + 500) / 1000).clamp(0, 9999) as u16,
+            health: (numbers.health(people, kind) / HEALTH_UNIT).clamp(0, 9999) as u16,
         }
     }
 

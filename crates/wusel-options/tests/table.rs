@@ -188,6 +188,8 @@ fn shared_or_personal() {
         "placement_preview",
         "more_keys",
         "workshop_reasons",
+        // everybody could count and multiply
+        "army_ranks",
         "explain_refusals",
         "edge_scroll",
         "drag_land",
