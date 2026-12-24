@@ -249,6 +249,10 @@ impl Canvas for Wl {
         self.land = land;
     }
 
+    fn is_waiting(&self) -> bool {
+        self.view.as_ref().is_some_and(View::is_waiting)
+    }
+
     fn picture(&mut self, name: &str) -> Option<Image> {
         if let Some(t) = self.data.terrain(name.strip_prefix("wl:")?) {
             let texture = self.data.terrains[t.index()].textures.first()?;

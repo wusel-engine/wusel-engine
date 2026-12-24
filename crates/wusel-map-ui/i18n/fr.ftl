@@ -244,7 +244,7 @@ map-show-slopes-help = Plus c’est rouge, plus c’est raide.
 map-show-lands = Terres reliées
 map-show-lands-help = Les terres d’une même couleur se rejoignent à pied.
 map-show-reach = Zone de chaque joueur
-map-show-reach-help = Qui arrive le premier à pied.
+map-show-reach-help = Qui arrive le premier à pied. Rayé : seulement par l’eau ou pas du tout.
 map-show-owners = Propriétaires
 map-show-owners-help = À qui est la terre au début.
 

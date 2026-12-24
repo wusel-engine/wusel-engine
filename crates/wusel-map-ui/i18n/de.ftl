@@ -244,7 +244,7 @@ map-show-slopes-help = Je röter, desto steiler.
 map-show-lands = Verbundenes Land
 map-show-lands-help = Land einer Farbe ist zu Fuß erreichbar.
 map-show-reach = Gebiet jedes Spielers
-map-show-reach-help = Wer die Stelle zu Fuß zuerst erreicht.
+map-show-reach-help = Wer die Stelle zu Fuß zuerst erreicht. Gestreift: nur über Wasser oder gar nicht.
 map-show-owners = Besitzer
 map-show-owners-help = Wem das Land zu Beginn gehört.
 

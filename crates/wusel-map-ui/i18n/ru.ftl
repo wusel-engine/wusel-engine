@@ -244,7 +244,7 @@ map-show-slopes-help = Чем краснее, тем круче.
 map-show-lands = Связанная земля
 map-show-lands-help = По земле одного цвета можно пройти пешком.
 map-show-reach = Область каждого игрока
-map-show-reach-help = Кто первым дойдёт до места пешком.
+map-show-reach-help = Кто первым дойдёт до места пешком. Полосы: только по воде или никак.
 map-show-owners = Владельцы
 map-show-owners-help = Чья это земля в начале игры.
 

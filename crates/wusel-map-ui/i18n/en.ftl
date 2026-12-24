@@ -244,7 +244,7 @@ map-show-slopes-help = The redder, the steeper.
 map-show-lands = Joined land
 map-show-lands-help = Land of one colour can be reached on foot.
 map-show-reach = Area of each player
-map-show-reach-help = Who reaches the place first on foot.
+map-show-reach-help = Who reaches the place first on foot. Striped: only by water or not at all.
 map-show-owners = Owners
 map-show-owners-help = Whose land it is when the game begins.
 

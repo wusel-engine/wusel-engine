@@ -22,10 +22,15 @@ const SIZE: (u32, u32) = (320, 240);
 
 fn picture(gpu: &Gpu, canvas: &mut dyn Canvas, now: &Moment, name: &str) -> Vec<[u8; 3]> {
     let path = std::env::temp_dir().join(format!("wusel-map-ui-{}-{name}.png", std::process::id()));
-    // the first time the view gets its pictures ready
-    for _ in 0..2 {
+    // the first time the view gets its pictures ready, some of them beside this
+    let begun = std::time::Instant::now();
+    let mut drawn = 0;
+    while drawn < 2 || canvas.is_waiting() {
+        assert!(begun.elapsed().as_secs() < 120, "{name}: the pictures do not come");
         render_to_png(gpu, FORMAT, SIZE, &path, |view, _, _| canvas.draw(gpu, view, now)).unwrap();
+        drawn += 1;
     }
+    render_to_png(gpu, FORMAT, SIZE, &path, |view, _, _| canvas.draw(gpu, view, now)).unwrap();
     let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
     let mut reader = png::Decoder::new(file).read_info().unwrap();
     let mut data = vec![0; reader.output_buffer_size()];

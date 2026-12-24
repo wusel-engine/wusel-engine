@@ -1577,7 +1577,7 @@ impl Desk {
     /// The sheet and everything on it.
     fn paper_marks(&self, paper: &Paper) -> Vec<Dot> {
         let thin = (self.ui.measures().k * 1.4).max(1.0);
-        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let mut p = Pencil { sight: self.sight(), thin, cloth: Vec::new(), out: Vec::new() };
         let eye = p.sight.eye;
         // cells the sea at the edge takes in any case
         let edge = self.recipe.as_ref().and_then(|r| match (r.get("edge"), r.get("size")) {
@@ -1624,7 +1624,7 @@ impl Desk {
 
     fn marks(&self) -> Pencil<'_> {
         let thin = (self.ui.measures().k * 1.4).max(1.0);
-        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let mut p = Pencil { sight: self.sight(), thin, cloth: Vec::new(), out: Vec::new() };
         for s in &self.shows {
             p.layer(*s, &self.study);
         }
@@ -1682,7 +1682,7 @@ impl Desk {
             self.canvas.show(self.ed.doc(), &changed);
         }
         let eye = self.sight().eye;
-        let marks = match self.open_paper() {
+        let (cloth, marks) = match self.open_paper() {
             Some(p) => {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 // the table the sheet lies on
@@ -1690,14 +1690,17 @@ impl Desk {
                 let [r, g, b] = table;
                 drop(pass_on(&mut encoder, target, Some(wgpu::Color { r, g, b, a: 1.0 })));
                 gpu.queue.submit([encoder.finish()]);
-                self.paper_marks(p)
+                (Vec::new(), self.paper_marks(p))
             }
             None => {
                 self.canvas.draw(gpu, target, &Moment { doc: self.ed.doc(), eye, time: self.now });
-                self.marks().out
+                let p = self.marks();
+                (p.cloth, p.out)
             }
         };
+        let every = self.ui.measures().k * 16.0;
         let dots = self.dots.get_or_insert_with(|| Dots::new(gpu, self.format));
+        dots.cover(gpu, &cloth, every, eye.to_screen((0.0, 0.0)));
         dots.prepare(gpu, self.size, &marks);
 
         self.pictures();

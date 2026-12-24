@@ -19,6 +19,7 @@
 //!   map without an edge is repeated as far as one can see.
 //! * [`Canvas::picture`], if it is easy: small pictures for the lists.
 
+pub mod cloth;
 pub mod dots;
 pub mod plain;
 pub mod s2;
@@ -54,6 +55,12 @@ pub trait Canvas {
     fn show(&mut self, doc: &Document, changed: &Changed);
 
     fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, now: &Moment);
+
+    /// Whether pictures the last [`Canvas::draw`] wanted are still being read: they are there in
+    /// one of the next.
+    fn is_waiting(&self) -> bool {
+        false
+    }
 
     /// Whether [`Canvas::picture`] knows buildings, settlers and goods.
     fn has_pictures(&self) -> bool {

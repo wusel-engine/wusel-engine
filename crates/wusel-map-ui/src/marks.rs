@@ -4,7 +4,10 @@
 //! selected, places with a problem.
 
 use crate::{
-    canvas::dots::{Dot, Form},
+    canvas::{
+        cloth::{self, Patch, Tint, Weave},
+        dots::{Dot, Form},
+    },
     eye::Sight,
     hand::Hand,
     keep::Study,
@@ -98,6 +101,8 @@ pub struct Pencil<'a> {
     pub sight: Sight<'a>,
     /// Pixels of the screen for a thin line.
     pub thin: f32,
+    /// Below `out`.
+    pub cloth: Vec<Patch>,
     pub out: Vec<Dot>,
 }
 
@@ -108,16 +113,13 @@ impl Pencil<'_> {
     }
 
     /// Tints the ground: a colour with its strength for every point that has one.
-    pub fn tint(&mut self, color: impl Fn(usize) -> Option<[u8; 4]>) {
-        let (w, h) = self.cell();
-        let step = (5.0 / w).ceil().max(1.0);
-        let half = (w * step / 2.0, h * step * 0.667);
-        let sight = self.sight;
-        sight.each(step as i32, |_, i, at| {
-            if let Some(c) = color(i) {
-                self.out.push(Dot::new(Form::Tile, at, half, c));
-            }
-        });
+    pub fn tint(&mut self, tint: impl Fn(usize) -> Option<Tint>) {
+        let Sight { doc, grid, measure, eye, highest } = self.sight;
+        let heights = doc.layer(Layer::Height);
+        self.cloth.append(&mut cloth::lay(&eye, &measure, highest, self.thin * 1.6, |p| {
+            let i = grid.at(p)?;
+            Some((f32::from(heights.get(i).copied().unwrap_or(0)), tint(i)))
+        }));
     }
 
     pub fn layer(&mut self, show: Show, study: &Study) {
@@ -144,14 +146,16 @@ impl Pencil<'_> {
             Show::Blocked => {
                 let layer = doc.layer(Layer::Blocked);
                 let rules = Rules::of(doc, &grid);
+                // lines: a red sheet over blue water would look like somebody's land
+                let lines = |color| Some(Tint { color, weave: Weave::Falling, of: 0 });
                 self.tint(|i| {
                     if let Some(r) = &rules {
-                        return (r.site(i) == site::NOTHING).then_some([220, 40, 40, 90]);
+                        return lines([220, 40, 40, 170]).filter(|_| r.site(i) == site::NOTHING);
                     }
                     match layer.get(i).copied().unwrap_or(0) {
-                        v if v & blocked::WALK != 0 => Some([220, 40, 40, 110]),
-                        v if v & (blocked::BUILDING | blocked::NEAR_OBJECT) != 0 => Some([240, 160, 40, 90]),
-                        v if v & blocked::SLOW != 0 => Some([240, 230, 90, 70]),
+                        v if v & blocked::WALK != 0 => lines([220, 40, 40, 170]),
+                        v if v & (blocked::BUILDING | blocked::NEAR_OBJECT) != 0 => lines([240, 160, 40, 150]),
+                        v if v & blocked::SLOW != 0 => lines([240, 230, 90, 130]),
                         _ => None,
                     }
                 });
@@ -181,10 +185,12 @@ impl Pencil<'_> {
                 self.tint(|i| {
                     let land = terrain.get(i).and_then(|t| ground.get(*t as usize).copied().flatten()).is_some_and(|k| k.is_building_land());
                     let free = layer.get(i).copied().unwrap_or(0) & (blocked::WALK | blocked::BUILDING | blocked::NEAR_OBJECT) == 0;
-                    (land && free).then(|| match slope(doc, &grid, i) {
-                        0..=2 => [70, 220, 80, 100],
-                        3..=6 => [240, 220, 60, 100],
-                        _ => [240, 120, 40, 100],
+                    (land && free).then(|| {
+                        Tint::plain(match slope(doc, &grid, i) {
+                            0..=2 => [70, 220, 80, 80],
+                            3..=6 => [240, 220, 60, 80],
+                            _ => [240, 120, 40, 80],
+                        })
                     })
                 });
             }
@@ -193,25 +199,29 @@ impl Pencil<'_> {
                 self.tint(|i| {
                     let s = slope(doc, &grid, i);
                     let part = (s as f32 / most as f32).min(1.0);
-                    (s > 0).then(|| [(80.0 + 175.0 * part) as u8, (200.0 * (1.0 - part)) as u8, 60, (30.0 + 140.0 * part) as u8])
+                    let color = [(80.0 + 175.0 * part) as u8, (200.0 * (1.0 - part)) as u8, 60, (30.0 + 140.0 * part) as u8];
+                    (s > 0).then_some(Tint::plain(color))
                 });
             }
             Show::Lands => self.tint(|i| {
                 let n = *study.lands.get(i)? as usize;
                 let [r, g, b] = LANDS[n.checked_sub(1)? % LANDS.len()];
-                Some([r, g, b, 110])
+                Some(Tint::plain([r, g, b, 80]))
             }),
             Show::Reach => self.tint(|i| {
-                let [r, g, b] = owner_color(*study.near.get(i).filter(|n| **n > 0)?);
-                Some([r, g, b, 100])
+                let of = *study.areas.nearest.get(i).filter(|n| **n > 0)?;
+                // lines where nobody can walk to: water, and islands without a start
+                let on_foot = study.areas.on_foot.get(i).is_some_and(|w| *w);
+                let ([r, g, b], (strong, weave)) = (owner_color(of), if on_foot { (60, Weave::Full) } else { (110, Weave::Rising) });
+                Some(Tint { color: [r, g, b, strong], weave, of })
             }),
             Show::Owners => {
                 let (layer, dark) = (doc.layer(Layer::Owner), doc.layer(Layer::Dark));
                 self.tint(|i| match (dark.get(i), layer.get(i)) {
-                    (Some(d), _) if *d != 0 => Some([90, 20, 110, 130]),
+                    (Some(d), _) if *d != 0 => Some(Tint { color: [90, 20, 110, 110], weave: Weave::Full, of: u8::MAX }),
                     (_, Some(o)) if *o != 0 => {
                         let [r, g, b] = owner_color(*o as u8);
-                        Some([r, g, b, 100])
+                        Some(Tint { color: [r, g, b, 60], weave: Weave::Full, of: *o as u8 })
                     }
                     _ => None,
                 });
@@ -284,7 +294,7 @@ impl Pencil<'_> {
     pub fn cells(&mut self, cells: &[usize], color: [u8; 4]) {
         let mut inside = vec![false; self.sight.grid.len()];
         cells.iter().for_each(|i| inside[*i] = true);
-        self.tint(|i| inside[i].then_some(color));
+        self.tint(|i| inside[i].then_some(Tint::plain(color)));
     }
 
     /// The start of a player: a flag with their number.

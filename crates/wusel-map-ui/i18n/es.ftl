@@ -244,7 +244,7 @@ map-show-slopes-help = Cuanto más rojo, más empinado.
 map-show-lands = Tierra unida
 map-show-lands-help = La tierra de un color se alcanza a pie.
 map-show-reach = Zona de cada jugador
-map-show-reach-help = Quién llega primero a pie a ese punto.
+map-show-reach-help = Quién llega primero a pie a ese punto. Rayado: solo por agua o nunca.
 map-show-owners = Dueños
 map-show-owners-help = De quién es la tierra al empezar.
 

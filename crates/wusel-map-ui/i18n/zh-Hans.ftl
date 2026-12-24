@@ -244,7 +244,7 @@ map-show-slopes-help = 越红越陡。
 map-show-lands = 相连的陆地
 map-show-lands-help = 同一颜色的陆地可以步行到达。
 map-show-reach = 各玩家的范围
-map-show-reach-help = 谁能最先步行到达该处。
+map-show-reach-help = 谁能最先步行到达该处。条纹：只能走水路或无法到达。
 map-show-owners = 归属
 map-show-owners-help = 游戏开始时土地属于谁。
 

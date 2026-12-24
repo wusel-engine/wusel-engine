@@ -34,8 +34,7 @@ pub struct Study {
     /// By point: the number of the connected land, 1 is the largest.
     pub lands: Vec<u32>,
     pub sizes: Vec<usize>,
-    /// By point: whose start is nearest on foot, from 1; 0 nobody's.
-    pub near: Vec<u8>,
+    pub areas: land::Areas,
     pub steep: Vec<usize>,
     /// What the game's own file would lose.
     pub losses: Vec<Loss>,
@@ -193,18 +192,9 @@ fn export(doc: &Document, path: &Path) -> wusel_map::Result<()> {
 pub fn study_of(doc: &Document, state: u64) -> Study {
     let grid = doc.grid();
     let lands = land::Lands::of(doc);
-    let free = land::free(doc);
-    let mut best = vec![land::FAR; grid.len()];
-    let mut near = vec![0u8; grid.len()];
-    for (n, p) in doc.info().players.iter().enumerate() {
-        let Some(at) = p.start.and_then(|(x, y)| grid.index(x, y)) else { continue };
-        let way = land::steps(&grid, &free, at, fair::REACH);
-        for (i, d) in way.into_iter().enumerate() {
-            if d < best[i] {
-                (best[i], near[i]) = (d, n as u8 + 1);
-            }
-        }
-    }
+    let players = doc.info().players.iter().zip(1..=u8::MAX);
+    let starts: Vec<(u8, usize)> = players.filter_map(|(p, n)| p.start.and_then(|(x, y)| Some((n, grid.index(x, y)?)))).collect();
+    let areas = land::Areas::new(doc, &starts, &lands);
     let losses = formats::Format::for_game(doc.ground()).map_or(Vec::new(), |f| formats::losses(doc, f));
     Study {
         state,
@@ -212,7 +202,7 @@ pub fn study_of(doc: &Document, state: u64) -> Study {
         fair: fair::fairness(doc),
         lands: lands.number,
         sizes: lands.sizes,
-        near,
+        areas,
         steep: heights::too_steep(doc),
         losses,
     }
