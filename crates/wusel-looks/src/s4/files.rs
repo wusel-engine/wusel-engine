@@ -22,6 +22,11 @@ pub mod set {
     pub const BUILDINGS: u8 = 10;
     pub const SETTLERS: u8 = 20;
     pub const VEHICLES: u8 = 30;
+
+    /// All that the land and the people of a tribe need.
+    pub fn of(tribe: u8) -> [u8; 8] {
+        [GOODS, EFFECTS_SMOOTH, OBJECTS, EFFECTS, ANIMALS, BUILDINGS + tribe, SETTLERS + tribe, VEHICLES + tribe]
+    }
 }
 const SETS: usize = 40;
 

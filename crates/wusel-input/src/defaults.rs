@@ -246,6 +246,8 @@ const KEYS_EXTRA: Table = &[
     ("match.ping_attack", "Ctrl+KeyG"),
     ("match.ping_defend", "Shift+KeyG"),
     ("match.zoom_reset", "NumpadDivide"),
+    // (F7 alone is the clock of Settlers IV)
+    ("match.switch_look", "Shift+F7"),
 ];
 
 /// Instead of the keys above, for a player who has only the keyboard.

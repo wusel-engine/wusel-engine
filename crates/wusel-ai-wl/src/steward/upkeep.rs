@@ -13,8 +13,11 @@ use wusel_wl::state::What;
 
 /// What the signs of geologists say. They fade after a while.
 pub fn signs(look: Look<'_>) -> impl Iterator<Item = ((u16, u16), Option<(u16, u32)>)> + '_ {
-    look.s.things().filter_map(move |(_, t)| {
-        let What::Immovable(i) = &t.what else { return None };
+    // they put them around the flags where they were sent
+    let (g, now) = (&look.s.ground, look.s.time / 1000);
+    let near = look.memory.sent.iter().filter(move |(_, t)| *t + 900 > now).flat_map(|(p, _)| g.region(Pt::new(p.0, p.1), 8));
+    near.filter_map(move |p| {
+        let What::Immovable(i) = &look.s.thing(g[p].standing?.id)?.what else { return None };
         let found = look.book.signs.get(&i.kind).filter(|_| look.known(i.at))?;
         Some(((i.at.x, i.at.y), found.map(|(r, n)| (r.0, n))))
     })

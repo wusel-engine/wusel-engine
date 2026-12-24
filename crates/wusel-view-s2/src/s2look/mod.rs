@@ -18,6 +18,7 @@ mod people;
 use crate::look::*;
 use crate::scene::Player;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wusel_formats_s2::archive::Archive;
 use wusel_formats_s2::bob::Bob;
 use wusel_formats_s2::content::{self, AnimalPictures, Building, Good, MapPicture, Nation, Sprite};
@@ -126,8 +127,7 @@ pub struct S2Look {
     textures: Textures,
     /// Some copies of the game come without it.
     shades: Option<ShadeTable>,
-    /// Every nation's catapults have wood of their own color. (The game has one picture for all.)
-    pub national_catapults: bool,
+    national_catapults: AtomicBool,
 }
 
 impl S2Look {
@@ -168,8 +168,13 @@ impl S2Look {
             carriers: bob(content::CARRIER_BOB)?,
             textures: Textures::open(root, landscape)?,
             shades,
-            national_catapults: false,
+            national_catapults: AtomicBool::new(false),
         })
+    }
+
+    /// Every nation's catapults have wood of their own color. (The game has one picture for all.)
+    pub fn national_catapults(&self, on: bool) {
+        self.national_catapults.store(on, Ordering::Relaxed);
     }
 
     /// A player with one of the game's own colours: blue, yellow, red, violet,

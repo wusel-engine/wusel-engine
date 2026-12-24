@@ -490,6 +490,8 @@ impl Scene {
                 }
             }
             KeyCode::KeyG => self.stop_vehicles(),
+            // (F7 alone is the original's key for the clock)
+            KeyCode::F7 if held.shift && crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
             KeyCode::F7 => {
                 // (a countdown stays)
                 let clock = &mut self.ui.script.clock;

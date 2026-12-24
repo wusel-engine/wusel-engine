@@ -314,6 +314,11 @@ impl GroundRenderer {
         &self.ground
     }
 
+    /// All of the land is sent again with the next picture.
+    pub fn forget(&mut self) {
+        self.nodes = None;
+    }
+
     /// Sends what changed since the last call, if `rows` are given only in
     /// these. Returns the number of rows sent.
     pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, land: &Land, rows: Option<&[u16]>) -> usize {

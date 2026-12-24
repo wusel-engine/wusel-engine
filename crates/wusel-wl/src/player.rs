@@ -12,7 +12,7 @@ use crate::building::Former;
 use crate::ground::{Dir, Kind, Pt, caps};
 use crate::pieces::Pieces;
 use crate::ship::Goal;
-use crate::state::{Class, Note, State, What};
+use crate::state::{Class, Note, State, Thing, What};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{BuildingId, BuildingSize, ImmovableId, ResourceId, WareId, WorkerId};
 
@@ -342,7 +342,9 @@ impl State {
     /// Itself and its team.
     fn friends(&self, player: u8) -> impl Iterator<Item = &Player> {
         let me = &self.players[usize::from(player)];
-        let team = self.players.iter().filter(move |p| p.plays && me.team != 0 && p.team == me.team && !std::ptr::eq(*p, me));
+        // (this is asked for every node: whoever has no team does not look at all the others)
+        let others = if me.team == 0 { &[][..] } else { &self.players[..] };
+        let team = others.iter().filter(move |p| p.plays && p.team == me.team && !std::ptr::eq(*p, me));
         std::iter::once(me).filter(|p| p.plays).chain(team)
     }
 
@@ -366,6 +368,29 @@ impl State {
 
     pub fn influence_of(&self, player: u8, p: Pt) -> u32 {
         self.players[usize::from(player)].influence.get(self.ground.size.index(p))
+    }
+
+    /// The player's own nodes where a house of soldiers is or was near, in order. Only land that
+    /// somebody got without one (at the start, from a script) can be missing.
+    pub fn land_of(&self, player: u8) -> impl Iterator<Item = Pt> + '_ {
+        let all = self.players[usize::from(player)].influence.places().map(|i| self.ground.size.point(i));
+        all.filter(move |p| self.ground[*p].owner == player)
+    }
+
+    /// All flags and buildings of the player, in the order of [`State::things`], without a look
+    /// at what belongs to others: every flag is in an economy, and every building is at a flag.
+    pub fn flags_and_buildings(&self, player: u8) -> Vec<(Id, &Thing)> {
+        let mut all = Vec::new();
+        for (_, e) in self.economies(player).filter(|(_, e)| e.class == Class::Wares) {
+            for &id in &e.flags {
+                let Some(flag) = self.as_flag(id) else { continue };
+                all.push(id);
+                let house = self.ground[self.ground.next(flag.at, Dir::NW)].standing;
+                all.extend(house.filter(|s| s.kind == Kind::Building && self.as_building(s.id).is_some_and(|b| self.ground.next(b.at, Dir::SE) == flag.at)).map(|s| s.id));
+            }
+        }
+        all.sort_unstable_by_key(|id| id.slot());
+        all.into_iter().filter_map(|id| Some((id, self.thing(id)?))).filter(|(_, t)| t.owner == player).collect()
     }
 
     /// New land for the owner of a house: what belongs to nobody, or to

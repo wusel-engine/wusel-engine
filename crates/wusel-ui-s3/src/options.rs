@@ -29,6 +29,8 @@ pub struct Options {
     pub clock: bool,
     /// Alliances can be made and ended during the game.
     pub diplomacy: bool,
+    /// A button in the game menu for the pictures of another game, and back.
+    pub look_switch: bool,
 }
 
 impl Options {
@@ -46,6 +48,7 @@ impl Options {
             double_click: false,
             clock: false,
             diplomacy: false,
+            look_switch: false,
         }
     }
 
@@ -69,6 +72,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, ..Self::plus() }
     }
 }

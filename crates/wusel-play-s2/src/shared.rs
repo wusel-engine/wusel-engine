@@ -8,7 +8,7 @@ use crate::eyes::{Among, Eyes};
 use crate::keys::Keys;
 use crate::letters::Letters;
 use crate::mission::{Book, Texts};
-use crate::options::Options;
+use crate::options::{Options, Style};
 use crate::orders::Wishes;
 use crate::terrain::Terrain;
 use std::cell::RefCell;
@@ -134,6 +134,16 @@ impl Look for Lent {
     }
 }
 
+fn lent(look: &Arc<dyn Look>) -> Box<dyn Look> {
+    Box::new(Lent(look.clone()))
+}
+
+fn prefer(looks: &mut Looks, styles: [Style; Group::ALL.len()]) {
+    for (group, style) in Group::ALL.into_iter().zip(styles) {
+        looks.prefer(group, style as usize);
+    }
+}
+
 /// Whose question it is, and what part of the map is in view.
 #[derive(Clone, Copy, Debug)]
 pub struct Viewpoint {
@@ -221,13 +231,10 @@ impl Shared {
         if let Some(i) = self.viewers.iter().position(|v| v.player == player) {
             return Ok(i);
         }
-        let lent = |look: &Arc<dyn Look>| Box::new(Lent(look.clone())) as Box<dyn Look>;
         let mut looks = Looks::new(self.looks.iter().map(lent).collect());
         // (on the land of Settlers I its own look comes first)
         if !state.world.land.steep() {
-            for (group, style) in Group::ALL.into_iter().zip(self.options.styles) {
-                looks.prefer(group, style as usize);
-            }
+            prefer(&mut looks, self.options.styles);
         }
         let mut view = View::new(gpu, self.format, looks)?;
         view.smooth = self.options.smooth;
@@ -243,6 +250,31 @@ impl Shared {
     /// Whether everybody's number is to be seen beside their colour.
     pub fn numbers(&self) -> bool {
         self.options.numbers.now(self.who.iter().map(|w| w.color))
+    }
+
+    pub fn landscape(&self) -> wusel_formats_s2::terrain::Landscape {
+        self.terrain.landscape
+    }
+
+    /// One more look for everybody, asked last.
+    pub fn add_look(&mut self, look: Arc<dyn Look>) {
+        self.looks.push(look);
+    }
+
+    /// The pictures that the options say, in all views that there are. (Not in a match of
+    /// Settlers I: it has its own.)
+    pub fn dress(&mut self, gpu: &Gpu) -> anyhow::Result<()> {
+        for viewer in &mut self.viewers {
+            viewer.view.change_looks(gpu, |looks| {
+                for look in &self.looks[looks.len()..] {
+                    looks.add(lent(look));
+                }
+                prefer(looks, self.options.styles);
+            })?;
+            viewer.view.soft_fog = self.options.soft_fog;
+            viewer.minis.forget();
+        }
+        Ok(())
     }
 
     pub fn answers<'a>(&'a self, state: &'a State, at: Viewpoint) -> Answers<'a> {

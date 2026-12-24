@@ -155,6 +155,10 @@ impl Table for Screen {
         Some(&mut self.table.input.devices)
     }
 
+    fn patient(&mut self) {
+        self.table.patient(true);
+    }
+
     fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
     }
@@ -234,6 +238,14 @@ impl Table for Screen {
         if let Some(state) = m.wl() {
             self.table.render(gpu, target, size, state);
         }
+    }
+
+    fn refresh(&mut self, _gpu: &Gpu, _m: &Match) {
+        *self.table.options() = options();
+        // (this binds the keys anew as well; tests have the original ones)
+        let changes = if self.speaker.is_some() { crate::home::controls::read() } else { Default::default() };
+        self.table.set_controls(changes);
+        self.levels_in = 0.0;
     }
 
     fn reset(&mut self, m: &Match) {

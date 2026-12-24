@@ -836,6 +836,10 @@ fn teams_from_the_sheet_of_a_place() {
 /// With a hundred places nobody does it one by one: computer players, strength and teams for all.
 #[test]
 fn all_places_at_once() {
+    let choose = |d: &mut Desk, name: &str, n: usize| {
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: wusel_ui::node::id("everybody"), id: name.into(), index: 0, what: What::Choose(n) });
+        d.wait(0.1);
+    };
     let mut d = desk(sample::full());
     d.show("free");
     d.menu.world.setup.as_mut().expect("a match").set_places(100);
@@ -851,15 +855,18 @@ fn all_places_at_once() {
     let there = setup(&d).computer_places();
     assert_eq!(there.len() + people, 100);
     let level = |d: &Desk| there.iter().map(|n| setup(d).place(*n).unwrap().computer.clone().unwrap().level).collect::<Vec<_>>();
-    d.say("all-level", What::Choose(0));
+    choose(&mut d, "all-level", 0);
     assert!(level(&d).iter().all(|l| *l == 1), "{:?}", level(&d));
-    d.say("all-teams", What::Choose(3));
+    // (none, 2, 3, 4 …, and before them "as chosen for each" while it is so)
+    let own = |d: &Desk| usize::from(setup(d).teams_shared().is_none());
+    let four = own(&d) + 3;
+    choose(&mut d, "all-teams", four);
     let s = setup(&d);
     assert_eq!(s.teams_shared(), Some(4));
     for team in 1..=4 {
         assert_eq!((1..=100).filter(|n| s.place(*n).unwrap().team == team).count(), 25);
     }
-    d.say("all-teams", What::Choose(0));
+    choose(&mut d, "all-teams", 0);
     assert!((1..=100).all(|n| setup(&d).place(n).unwrap().team == 0));
     d.click("all-empty");
     assert_eq!(setup(&d).players().len(), people);
@@ -870,7 +877,9 @@ fn all_places_at_once() {
     d.wait(0.1);
     d.click("everybody");
     assert_eq!(setup(&d).copies_teamed(), Some(false));
-    d.say("all-teams", What::Choose(1));
+    // (after "none")
+    let copies = own(&d) + 1;
+    choose(&mut d, "all-teams", copies);
     assert_eq!(setup(&d).copies_teamed(), Some(true));
 }
 
