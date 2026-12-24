@@ -107,6 +107,28 @@ fn nothing_is_forgotten() {
     });
 }
 
+/// The landmark above the name of a campaign is a part of its button, and what a phone has
+/// behind a button says its whole name if there is room for it.
+#[test]
+fn a_landmark_opens_its_campaign() {
+    let phones: Vec<_> = screens().into_iter().filter(|(n, _)| ["phone", "phone-low", "desktop"].contains(n)).collect();
+    assert_eq!(phones.len(), 3);
+    for (size, screen) in phones {
+        let mut d = Desk::new(None, "en", screen, sample::full());
+        d.show("campaigns");
+        d.wait(0.5);
+        for part in ["behind:story", "behind:preset"] {
+            let Some(at) = d.ui.rect(id(part)) else { continue };
+            let cut = d.ui.texts().iter().find(|t| at.contains(t.at.x, t.at.y) && t.text.ends_with('…'));
+            assert!(cut.is_none(), "{size}: {:?}", cut.map(|t| t.text.clone()));
+        }
+        let name = d.ui.rect(id("campaign:s4:dark")).expect("on the page");
+        d.click_at((name.center().0, name.y - 40.0 * screen.unit()));
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "campaign", "{size}");
+    }
+}
+
 /// Whatever is pressed, on pages and sheets.
 #[test]
 fn a_walk_by_chance() {

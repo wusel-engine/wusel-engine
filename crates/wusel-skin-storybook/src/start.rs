@@ -220,7 +220,7 @@ impl Maker<'_> {
         }
         // the lower end: what the campaign is about, and the rules
         let mut foot: Vec<Node> = Vec::new();
-        let (mut told, mut doors) = (0.0f32, Vec::new());
+        let (mut told, mut behind) = (0.0f32, Vec::new());
         let wide_enough = leaves == 2 && s.h > 700.0;
         for p in &page.parts {
             match (&p.body, p.slot) {
@@ -239,20 +239,27 @@ impl Maker<'_> {
                     told = told.max((h + 24.0).max(143.0));
                 }
                 (Body::Explain(_), _) => {}
-                (b, slot) => doors.push(door(slot, b, 300.0)),
+                (b, slot) => behind.push((slot, b)),
             }
         }
-        let has_doors = !doors.is_empty();
-        if has_doors {
+        if !behind.is_empty() {
+            // they share the width of the book
+            let w = (s.w - 68.0 + 12.0) / behind.len() as f32 - 12.0;
+            let doors = behind.into_iter().map(|(slot, b)| door(slot, b, w)).collect();
             foot.push(row(doors).gap(12.0).align(Align::Center, Align::Center).wide());
             told = told.max(s.t);
         }
         let foot_h = if told > 0.0 { told + 46.0 } else { 30.0 };
-        // three places across a leaf, or two if there are long words
+        // three places across a leaf, or two if there are long words or names that would be cut
         let longest = l.items.iter().map(|i| word(&i.name, 28.0)).fold(0.0, f32::max);
-        let across = if longest + 40.0 < lw / 3.0 { 3 } else { 2 };
+        let slip = |across: usize| (lw / across as f32 - 16.0).min(300.0);
+        let cut = |across: usize| {
+            let w = slip(across) - 34.0;
+            l.items.iter().filter(|i| lines_of(Self::mark_named(i, w), 28.0, w) > 2).count()
+        };
+        let across = if longest + 40.0 < lw / 3.0 && cut(3) <= cut(2) { 3 } else { 2 };
         let per = across * leaves;
-        let slip_w = (lw / across as f32 - 16.0).min(300.0);
+        let slip_w = slip(across);
         // on the slip there is a shield if the words leave room for it
         let hangs = longest + 96.0 > slip_w || l.items.iter().any(|i| lines_of(&i.name, 28.0, slip_w - 90.0) > 2);
         let words_w = slip_w - if hangs { 34.0 } else { 90.0 };
@@ -299,7 +306,7 @@ impl Maker<'_> {
             let pic = format!("book.mark.{mark}{}", if shut { ".pale" } else { "" });
             let (mw, mh) = world::MARK;
             let at = foot - (mh - 40.0) - 4.0;
-            layers.push(put(whole(&*pic, mw, mh), x - mw / 2.0, at.max(0.0), mw, mh, all));
+            layers.push(put(whole(&*pic, mw, mh).means(i.id), x - mw / 2.0, at.max(0.0), mw, mh, all));
             if i.progress.is_some_and(|p| p >= 1.0) || i.sign == Some(Sign::Check) {
                 layers.push(put(whole("book.flag", 56.0, 76.0), x + 56.0, foot - 72.0, 56.0, 76.0, all));
             }
@@ -342,7 +349,6 @@ impl Maker<'_> {
         shown.then(|| standing(&s, pages, index))
     }
 
-    /// How high the line below the name of a landmark is, if it has one.
     /// The name on a slip. Of one that is too long, what is behind the colon: what several have in
     /// common ("Mission CD: …") tells nobody which is which.
     fn mark_named(i: &Item, room: f32) -> &str {
@@ -352,6 +358,7 @@ impl Maker<'_> {
         }
     }
 
+    /// How high the line below the name of a landmark is, if it has one.
     fn mark_more(i: &Item, room: f32) -> Option<f32> {
         let shut = i.locked || i.sign == Some(Sign::Lock);
         let noted = !i.note.is_empty();

@@ -1502,6 +1502,11 @@ impl Ui {
                 }
             }
         }
+        if near.is_none_or(|n| n.0 > 0.0)
+            && let Some(i) = self.meant(l, seat, x, y)
+        {
+            return Some((Spot { id: t.items[i].node.id, index: 0 }, Part::Whole));
+        }
         let (_, i) = near?;
         let it = &t.items[i];
         let id = it.node.id;
@@ -1518,6 +1523,17 @@ impl Ui {
             return (index < r.count && self.spot_rect(l, spot)?.contains(x, y)).then_some((spot, Part::Whole));
         }
         Some((Spot { id, index: 0 }, parts::under(it, &self.th, &self.m, x - dx, y - dy)))
+    }
+
+    /// What the thing under a pointer belongs to (`Node::means`).
+    fn meant(&self, l: usize, seat: usize, x: f32, y: f32) -> Option<usize> {
+        let t = &self.layers[l].tree;
+        let here = |i: &usize| {
+            let (it, (dx, dy)) = (&t.items[*i], self.shift(l, *i));
+            !it.node.means.is_none() && !it.gone && it.rect.shift(dx, dy).contains(x, y) && self.seen_in(l, *i).contains(x, y)
+        };
+        let i = t.find(t.items[(0..t.items.len()).rev().find(here)?].node.means)?;
+        self.allowed(l, i, seat).then_some(i)
     }
 
     /// The innermost window here that can be moved.
