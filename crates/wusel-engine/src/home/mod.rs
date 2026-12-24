@@ -498,6 +498,11 @@ impl Home {
         self.audio.as_mut()
     }
 
+    /// Others may be waiting for this device.
+    pub fn in_room(&self) -> bool {
+        self.rooms.room.is_some() || self.rooms.busy()
+    }
+
     pub fn mute(&mut self, on: bool) {
         if let Some(a) = &mut self.audio {
             a.mute(on);
@@ -531,6 +536,9 @@ impl Home {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Act> {
         self.clock += f64::from(dt);
         self.size = size;
+        if let Some(a) = &mut self.audio {
+            a.keep_up();
+        }
         self.fit();
         self.change_look(screen(size).unit());
         if self.at_bench() {

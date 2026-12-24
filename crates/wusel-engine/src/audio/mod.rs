@@ -14,7 +14,7 @@ pub mod mixer;
 pub mod music;
 
 use crate::landscape::{TILE_H, TILE_W, point_pos};
-use mixer::{Cmd, Event, Output, Sample};
+use mixer::{Cmd, Event, Mixer, Sample};
 use music::{Music, Style};
 use wusel_formats::cfg::Config;
 use wusel_formats::gamedata::Names;
@@ -26,6 +26,7 @@ use wusel_game::fog::Fog;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
+use wusel_sound::device::Device;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -232,7 +233,7 @@ pub struct Audio {
     pub settings: Settings,
     sink: Sink,
     events: Option<Receiver<Event>>,
-    output: Option<Output>,
+    output: Option<Device>,
     bank: Option<SoundBank>,
     cache: HashMap<usize, Option<Arc<Sample>>>,
     /// Per-sound volume 0..100 by sound id (SoundFX.cfg).
@@ -378,10 +379,10 @@ impl Audio {
         }
         let (ctx, crx) = channel();
         let (etx, erx) = channel();
-        match mixer::open(crx, etx) {
+        match Device::open(|rate| Box::new(Mixer::new(rate, crx, etx))) {
             Ok(out) => {
                 self.sink.tx = Some(ctx);
-                self.sink.rate = Some(out.rate);
+                self.sink.rate = Some(out.rate());
                 self.events = Some(erx);
                 self.output = Some(out);
                 self.sink
@@ -606,7 +607,12 @@ impl Audio {
 
     // ---- per frame ----
 
-    fn drain_events(&mut self) {
+    /// Once per frame where there is no game: the music goes on with its next piece, and the
+    /// device is opened again if the system took it away.
+    pub fn keep_up(&mut self) {
+        if let Some(d) = &self.output {
+            d.look_after();
+        }
         let Some(rx) = &self.events else { return };
         let events: Vec<Event> = rx.try_iter().collect();
         for e in events {
@@ -628,7 +634,7 @@ impl Audio {
     /// Called once per rendered frame with the interpolated game tick. Nobody
     /// hears what `fog` hides.
     pub fn update(&mut self, game: &Game, view: &View, tick_f: f32, fog: Option<&Fog>) {
-        self.drain_events();
+        self.keep_up();
         if !self.music_started && !self.no_music && self.sink.active() {
             self.start_game_music();
         }

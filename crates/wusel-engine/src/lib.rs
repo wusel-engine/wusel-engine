@@ -1409,6 +1409,20 @@ impl App {
     }
 }
 
+/// People on other devices are in a match or a room with this one: it has to go on when nobody
+/// looks.
+fn others_wait(r: &Running) -> bool {
+    r.table.as_ref().is_some_and(|t| t.session.is_multiplayer())
+        || r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer())
+        || r.home.as_ref().is_some_and(|h| h.in_room())
+        || r.menu.as_ref().is_some_and(|m| m.in_lobby())
+}
+
+/// A phone shows another app, and there is next to nothing to do here.
+fn is_away(r: &Running) -> bool {
+    r.surface.is_none() && !others_wait(r)
+}
+
 /// A downloaded update: ask once in the menu whether to restart now.
 fn update_question(m: &mut menu::Menu) {
     static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1477,6 +1491,7 @@ impl ApplicationHandler for App {
                         r.surface = Some(s);
                         r.unshown = false;
                         r.window.request_redraw();
+                        wusel_sound::device::rest(false);
                         if r.notice.is_some() {
                             // back from the settings or the file manager
                             retry_data(r);
@@ -1547,6 +1562,10 @@ impl ApplicationHandler for App {
                 b.play.mute(true);
             }
         }
+        // (last: it is quiet, and then there is no sound at all)
+        if !others_wait(r) {
+            wusel_sound::device::rest(true);
+        }
     }
 
     /// Keep the simulation and the network going when no frames are drawn
@@ -1585,7 +1604,8 @@ impl ApplicationHandler for App {
             }
             game_housekeeping(r, el);
         } else if r.home.is_some() {
-            if now - r.last_frame > std::time::Duration::from_millis(100) {
+            // (out of sight and with nobody waiting the pages stand still)
+            if now - r.last_frame > std::time::Duration::from_millis(100) && !is_away(r) {
                 home::window::advance(r, &self.args, el);
             }
         } else if let Some(menu) = r.menu.as_mut() {
@@ -1607,9 +1627,8 @@ impl ApplicationHandler for App {
             sync_ime(r);
             update_cursor(r);
         }
-        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
-            now + std::time::Duration::from_millis(50),
-        ));
+        let pause = if self.run.as_ref().is_some_and(is_away) { 1000 } else { 50 };
+        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + std::time::Duration::from_millis(pause)));
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
