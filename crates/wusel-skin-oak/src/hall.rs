@@ -642,7 +642,9 @@ impl<'a> Maker<'a> {
         let single = !s.spread || alone || broad;
         let list_left = (told && story_right) || set || table;
         // many kinds of settings hang on two ropes at the side
-        let said = parts.iter().find_map(|p| if let Body::Story { text, .. } = &p.body { Some(&**text) } else { None }).unwrap_or("");
+        // a question with a few answers, and its story: all that can be changed
+        // stands on one board, all that is told on the other
+        let asks = told && !set && !own && has(&|p| p.slot == "main" && matches!(&p.body, Body::Items(l) if l.items.len() < 5 && l.chosen.is_some() && !has_pictures(l)));
         let ladder = set && !single && !s.side && self.tabs().is_some_and(|t| t.1.names.len() > 3);
         let fold: f32 = if single {
             1.0
@@ -776,19 +778,32 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room, said);
+                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
                     most_told = told;
                     let high = all.iter().map(|p| p.1 + 2.0).sum();
                     right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), low(4.0), 5.0, 0) });
                 }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
-                    let to_right = table || (p.slot == "rules" && !single);
+                    let to_right = table || (p.slot == "rules" && !single && !asks);
                     let w = s.inner(if single { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
-                    let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    let mut n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    let mut high = h;
+                    if asks && !single && !s.side && s.h > 700.0 {
+                        let (all, told) = settings(o, w, true, self.room.finger);
+                        if all.iter().all(|p| p.1 < f32::MAX) {
+                            most_told = told;
+                            high = all.iter().map(|p| p.1 + 2.0).sum::<f32>() + 2.0;
+                            // (some of it is left: every size is rounded)
+                            n = planks(all, high - 3.0);
+                        }
+                        // (they are another question)
+                        n = column(vec![batten(), n]).gap(4.0);
+                        high += 30.0;
+                    }
                     let to = if to_right { &mut right } else { &mut left };
-                    to.push(piece(n, h, 0.0, 6));
+                    to.push(piece(n, high, 0.0, if asks { 1 } else { 6 }));
                 }
                 Body::Story { title, text, pic } => {
                     let main = p.slot == "story";
@@ -802,9 +817,12 @@ impl<'a> Maker<'a> {
                     }
                     // a short text without a picture gets one of ours
                     let emblem = (right_here && !quiet && text.chars().count() < 260).then(|| id(self.trade.toy.0).into());
+                    let emblem = emblem.or_else(|| (right_here && asks && !quiet).then(|| id(self.trade.toy.0).into()));
                     let own = pic.is_none();
                     let pic = pic.or(emblem).map(|x| mounted(x, cut && !own));
-                    let need = text_h(text, w - 2.0 * INSET);
+                    // (what answers a question has to be seen without moving it)
+                    let seen = right_here && asks && !quiet;
+                    let need = if seen { read_h(text, w - 2.0 * INSET) } else { text_h(text, w - 2.0 * INSET) };
                     let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else { 130.0 }) + 12.0;
                     // on the left the toy of the board stands below it
                     // (also below a longer text, if there is room for both)
@@ -816,11 +834,13 @@ impl<'a> Maker<'a> {
                     // words, and buttons go first. It may still be in the making:
                     // nothing moves when it comes
                     let (least, rank) = match () {
+                        _ if seen => (whole, 0),
                         _ if right_here => (least, 0),
                         _ if ladder => (beside_h(title, text, w - 2.0 * INSET).max(title_h(title, w - 2.0 * INSET) + 4.0 * 37.0), PICTURED),
                         _ => (least, 5),
                     };
-                    let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
+                    // (one of ours takes no room from the words)
+                    let make = Box::new(move |h| story(p.slot, title, text, pic.filter(|_| !own || h >= whole + 150.0), own, (w, h)));
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank, most: f32::MAX };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
@@ -871,7 +891,7 @@ impl<'a> Maker<'a> {
         };
         // as many beside each other as there is room for
         let mut hints: Vec<Vec<Node>> = Vec::new();
-        let mut free = 0.0;
+        let (mut free, mut taken) = (0.0, 0.0);
         for (a, word) in self.page.hints.iter().filter(|h| !known(h.0)) {
             let w = wide(word, 27.0) * 1.05 + 124.0;
             if hints.is_empty() || w > free {
@@ -879,10 +899,12 @@ impl<'a> Maker<'a> {
                 free = s.inner(if single { s.w } else if ladder { wr } else { wl }) - 2.0 * INSET;
             }
             free -= w;
+            taken += w;
             hints.last_mut().into_iter().for_each(|l| l.push(hint(*a, word)));
         }
         if let Some(n) = foot_of_all {
-            let beside = if hints.len() == 1 { hints.pop() } else { None };
+            // (what is told needs a line of some length)
+            let beside = if hints.len() == 1 && s.inner(wr) - 2.0 * INSET - taken > 460.0 { hints.pop() } else { None };
             let mut kids = vec![explain(n).wide()];
             kids.extend(beside.map(|b| row(b).gap(24.0).height(Len::Units(44.0))));
             let all = row(kids).gap(24.0).align(Align::Center, Align::Start).pad(INSET, 0.0);
@@ -1046,7 +1068,7 @@ impl<'a> Maker<'a> {
         let (last, last_h) = act.map(|l| self.acts(l, iw)).map_or((None, 0.0), |(n, h)| (Some(n), h + 14.0));
         let way = row(vec![progress(part).wide(), number(&format!("{:.0} %", part * 100.0)).right().width(Len::Units(110.0))]).gap(16.0).pad(INSET, 0.0).height(Len::Units(46.0)).id(bar.id);
         let room = bh - 2.0 * (s.rim - 2.0) - 60.0 - last_h;
-        kids.push(story("story", title, text, pic.map(|p| mounted(p, true)), (iw, room)).height(Len::Units(room)));
+        kids.push(story("story", title, text, pic.map(|p| mounted(p, true)), false, (iw, room)).height(Len::Units(room)));
         kids.push(way);
         kids.extend(last);
         let mut front = Canvas::new(w, h);

@@ -456,7 +456,8 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
 /// How high a setting is in this width: its control goes below its name if
 /// there is no room beside it.
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
-    let t = room.finger.max(64.0);
+    // (what is locked has no focus, and then its control is as high as a finger)
+    let t = room.finger.max(64.0) + if e.off { 16.0 } else { 0.0 };
     let control = match &e.value {
         Value::Head => return 52.0,
         Value::Press(_) => return t,
@@ -484,30 +485,16 @@ const CONTROL: f32 = 400.0;
 
 /// The settings as planks, each with what it does below its name where there
 /// is room (`w`: of the board), and how high each of them is, if that is known.
-/// Also how many lines are left to tell, at most. `said`: what stands on the
-/// board beside them.
-pub fn settings(all: &[Entry], w: f32, roomy: bool, room: &Room, said: &str) -> (Vec<(Node, f32)>, u16) {
-    let finger = room.finger;
-    // a question whose answers are explained there: all of them side by side
-    let asked = |e: &Entry| match &e.value {
-        Value::Choice { names, at } if !e.help.is_empty() && said.contains(&*e.help) => {
-            let k = Pick { id: e.id, name: e.name.clone(), names: names.clone(), at: *at, help: "".into(), tabs: false, key: None };
-            (beside_w(&k, room) <= w).then_some(k)
-        }
-        _ => None,
-    };
-    let control = all.iter().filter(|e| asked(e).is_none()).map(|e| control_w(e, finger)).fold(CONTROL, f32::max).min(w * 0.5);
+/// Also how many lines are left to tell, at most.
+pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
+    let least = if all.iter().all(|e| matches!(e.value, Value::Switch(_))) { 110.0 } else { CONTROL };
+    let control = all.iter().map(|e| control_w(e, finger)).fold(least, f32::max).min(w * 0.5);
     let words = w - 52.0 - control - 24.0 - 46.0;
     let roomy = roomy && words > 420.0;
     let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
     let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
     let mut left = 0;
     let mut plank = |e: &Entry| {
-        if let Some(k) = asked(e) {
-            return (pick(&k, true).off(e.off), finger.max(64.0) + 62.0);
-        }
-        let plain = Entry { help: if said.contains(&*e.help) { "".into() } else { e.help.clone() }, ..e.clone() };
-        let e = &plain;
         if !roomy || matches!(e.value, Value::Head) {
             left = left.max(if e.help.is_empty() { 0 } else { Hand::Told.lines_of(&e.help, 28.0, w * 0.7) });
             return (skin::entry(e), f32::MAX);
@@ -580,6 +567,12 @@ pub fn text_h(text: &str, w: f32) -> f32 {
     text.split('\n').map(|l| Hand::Told.lines_of(l, 26.0, w).max(1)).sum::<u16>() as f32 * 37.0
 }
 
+/// The same for a text that is to be read without moving it: beside it there
+/// is always a place for the bar.
+pub fn read_h(text: &str, w: f32) -> f32 {
+    text_h(text, w - 30.0)
+}
+
 /// How high a title is.
 pub fn title_h(title: &str, w: f32) -> f32 {
     if title.is_empty() { 0.0 } else { lines_of(title, 40.0, w).min(2) as f32 * 48.0 + 8.0 }
@@ -599,15 +592,16 @@ pub fn beside_h(title: &str, text: &str, w: f32) -> f32 {
 }
 
 /// Title and text in this size; the text can be longer than its place. The
-/// picture takes what they leave, or goes if that is not enough for one.
-pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, (w, h): (f32, f32)) -> Node {
+/// picture takes what they leave, or goes if that is not enough for one. `all`:
+/// they leave only what they do not need.
+pub fn story(slot: &str, title: &str, text: &str, pic: Option<Node>, all: bool, (w, h): (f32, f32)) -> Node {
     let w = w - 2.0 * INSET;
     let text = text.trim();
     let mut kids = Vec::new();
     let mut left = h - title_h(title, w) - 3.0;
-    let need = text_h(text, w) + 8.0;
+    let need = if all { read_h(text, w) } else { text_h(text, w) } + 8.0;
     // of a long text at least some lines
-    let room = left - need.min((left * 0.42).max(120.0)) - 8.0;
+    let room = left - if all { need } else { need.min((left * 0.42).max(120.0)) } - 8.0;
     if room <= 130.0
         && beside_h(title, text, w) <= h + 1.0
         && let Some(n) = pic
