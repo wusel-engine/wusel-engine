@@ -623,9 +623,20 @@ impl Match {
     }
 
     pub(super) fn remove_house(&mut self, house: House) {
+        // (a tower that stands in both games goes in both at once)
+        let is_it = |p: &&crate::mixed::TowerPair| match house {
+            House::S4(id, _) => p.s4 == id,
+            House::S3(id) => p.s3 == id,
+        };
+        let both = self.mixed().and_then(|m| m.s3_pairs().iter().find(is_it)).map(|p| (p.s4, p.s3));
         match house {
             House::S4(id, _) => self.s4_mut().into_iter().for_each(|g| g.script_remove_building(id)),
             House::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_remove_building(id)),
+        }
+        match (house, both) {
+            (House::S4(..), Some((_, there))) => self.s3_mut().into_iter().for_each(|g| g.remove_guest_tower(there)),
+            (House::S3(_), Some((there, _))) => self.s4_mut().into_iter().for_each(|g| g.remove_guest_tower(there)),
+            _ => {}
         }
     }
 

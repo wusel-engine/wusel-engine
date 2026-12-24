@@ -36,5 +36,6 @@ for n = 1, setting.waves do
   wait(minute)
 end
 
-wait_until(function() return raiders:count("soldiers") == 0 end)
+-- all beaten, or twenty minutes held out: bowmen alone never take a tower
+wait_until(function() return raiders:count("soldiers") == 0 end, 20 * minute)
 match.win(defenders)

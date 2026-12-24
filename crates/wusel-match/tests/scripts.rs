@@ -180,13 +180,14 @@ wait_until(function() return a:count("bowman") >= bows + 4 end, 400)
 wait(20)
 print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
 players:allow({ "castle", "soldiers" })
+print("allowed", a:allowed("castle"))
 wait_until(function() return a:count("swordsman") >= swords + 4 end, 400)
 print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
 "#;
     // where the first player could put a castle now
     let castles = |m: &Match| {
         let (x, y) = common::first_house(m, 1).unwrap();
-        let around = (0..41 * 41).map(|n| (n % 41 - 20, n / 41 - 20));
+        let around = (0..91 * 91).map(|n| (n % 91 - 45, n / 91 - 45));
         match (m.s4(), m.s3().and_then(|s| s.read())) {
             (Some(g), _) => around.filter(|d| g.check_build(1, bt::CASTLE, wusel_game::grid::Pos::new(i32::from(x) + d.0, i32::from(y) + d.1)).is_some()).count(),
             (_, Some(r)) => around.filter(|d| r.can_build(0, BuildingKind::Castle, Pos3::new(i32::from(x) + d.0, i32::from(y) + d.1))).count(),
@@ -204,13 +205,13 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
             let orders: Vec<(u8, Order)> = halls.flat_map(|id| (0..6).map(move |slot| (1, Command::RecruitOrder { id, slot, delta: 1 }.into()))).collect();
             m.step(&orders);
             run(&mut m, 1);
-            if log(&m).len() == 2 {
+            if log(&m).len() == 3 {
                 break;
             }
         }
         let log = log(&m);
-        assert_eq!(log.len(), 2, "{games:?}: {log:?}");
-        assert!(log[0].ends_with("trained\t4\t0") && log[1].ends_with("trained\t4\t4"), "{games:?}: {log:?}");
+        assert_eq!(log.len(), 3, "{games:?}: {log:?}");
+        assert!(log[0].ends_with("trained\t4\t0") && log[1].ends_with("allowed\ttrue") && log[2].ends_with("trained\t4\t4"), "{games:?}: {log:?}");
         assert!(castles(&m) > 0, "{games:?}: castles are allowed again");
     });
 }
@@ -244,7 +245,7 @@ fn waves() {
         };
         let mut m = twice(&c, begin, 240);
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
-        assert!(until(&mut m, 2400, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: nobody won: {:?}", counts(&m, "soldiers"));
+        assert!(until(&mut m, 2400, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: nobody won: {:?}, bowmen {:?}", counts(&m, "soldiers"), counts(&m, "bowman"));
         println!("{games:?}: after {} s, defenders {}", m.seconds(), has_won(&m, 1));
     });
 }
