@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The bar of somebody who watches a replay or a running match on the screens of Settlers II
-//! and III: at the upper edge, in the look of the menu. (The scene of Settlers IV has its own,
-//! `netui`.)
+//! The bar of somebody who watches a replay or a running match, in all games: at the upper edge,
+//! in the look of the menu. Mouse and fingers use it where it is; keys and controllers have their
+//! own for the most of it ([`Context::Replay`]) and one to go there ([`Playback::has_focus`]).
 
 use super::{Look, fonts, screen};
 use crate::gpu::Gpu;
 use crate::replay::{Control, Viewer};
 use wgpu::TextureView;
 use winit::event::{ElementState, TouchPhase, WindowEvent};
-use winit::keyboard::PhysicalKey;
+use wusel_input::action::{Action, Context};
+use wusel_input::device::{Event, EventKind};
 use wusel_input::devices::Devices;
-use wusel_input::input::Input;
+use wusel_input::hints::Hints;
+use wusel_input::input::{Input, Out};
+use wusel_input::key::Mods;
+use wusel_input::kind::PadKind;
+use wusel_input::mapper::{Act, Phase, key_inputs};
 use wusel_ui::geom::Rect;
-use wusel_ui::node::{Id, id};
+use wusel_ui::node::{Id, Sign, id};
 use wusel_ui::page::{Body, Entry, Item, Items, Page, Value};
 use wusel_ui::render::Renderer;
 use wusel_ui::ui::{Ui, What};
@@ -29,6 +34,8 @@ pub struct Playback {
     ui: Ui,
     look: Look,
     input: Input,
+    /// Tells which key it is; the pages' own would press things with it.
+    keys: Devices,
     paint: Renderer,
     clock: f64,
     /// Where the bar is.
@@ -38,13 +45,37 @@ pub struct Playback {
     pressed: bool,
     /// Fingers that began there.
     fingers: Vec<u64>,
+    /// One of the people here steers it with keys or a controller.
+    focus: Option<usize>,
     /// When somebody was there last: the buttons are only shown then, so that more of the land
     /// is seen.
     used: f64,
     /// Where the slider was pulled to, and when.
     goal: Option<(f32, f64)>,
     /// The page as it was made last.
-    shown: Option<(Vec<(Control, String)>, String, u64, u64)>,
+    shown: Option<Shown>,
+}
+
+#[derive(PartialEq)]
+struct Shown {
+    status: String,
+    at: u64,
+    length: u64,
+    /// The time can be changed; if not: why.
+    steers: Result<(), String>,
+    buttons: Vec<Row>,
+    title: String,
+    list: Vec<Row>,
+    /// What somebody else has just done.
+    news: String,
+}
+
+#[derive(PartialEq)]
+struct Row {
+    control: Control,
+    name: String,
+    note: String,
+    chosen: bool,
 }
 
 fn id_of(c: Control) -> Id {
@@ -54,11 +85,24 @@ fn id_of(c: Control) -> Id {
         Control::Pause => id("pause"),
         Control::Faster => id("faster"),
         Control::Forward => id("forward-30"),
-        Control::View => id("view"),
+        Control::View(i) => id("view").at(i.into()),
         Control::PlayOn => id("play-on"),
         Control::Seat(p) => id("seat").at(p.into()),
         Control::Start => id("start"),
         Control::Cancel => id("cancel"),
+        Control::People => id("people"),
+        Control::With(who) => id("with").at(who.machine as usize * 16 + usize::from(who.local)),
+        Control::Own => id("own"),
+        Control::Steer => id("steer"),
+        Control::Code => id("code"),
+    }
+}
+
+fn sign_of(c: Control) -> Option<Sign> {
+    match c {
+        Control::With(_) => Some(Sign::Person),
+        Control::Steer => Some(Sign::Lock),
+        _ => None,
     }
 }
 
@@ -73,12 +117,14 @@ impl Playback {
             ui,
             look,
             input: Input::new(Devices::simulated(), bindings, crate::touch::is_phone()),
+            keys: Devices::simulated(),
             paint: Renderer::new(&gpu.device, format),
             clock: 0.0,
             panels: Vec::new(),
             pointer: (-1.0, -1.0),
             pressed: false,
             fingers: Vec::new(),
+            focus: None,
             used: LINGER,
             goal: None,
             shown: None,
@@ -94,9 +140,19 @@ impl Playback {
         self.pressed || self.is_over(self.pointer)
     }
 
-    /// Whether the event was for the bar alone. `start`: becomes true if the match is to go on
-    /// with the seats that were chosen.
-    pub fn window_event(&mut self, v: &mut Viewer, event: &WindowEvent, start: &mut bool) -> bool {
+    /// So far down it reaches, in pixels of the window.
+    pub fn bottom(&self) -> f32 {
+        self.panels.iter().map(Rect::bottom).fold(0.0, f32::max)
+    }
+
+    /// What the buttons of a controller mean before anything else, for one of the people here.
+    pub fn contexts(&self, seat: usize) -> &'static [Context] {
+        if self.focus == Some(seat) { &[Context::Menu] } else { &[Context::Replay] }
+    }
+
+    /// Whether the event was for the bar alone. `typing`: letters go to somebody else now;
+    /// `start`: becomes true if the match is to go on with the seats that were chosen.
+    pub fn window_event(&mut self, v: &mut Viewer, event: &WindowEvent, typing: bool, start: &mut bool) -> bool {
         let ours = match event {
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = (position.x as f32, position.y as f32);
@@ -108,10 +164,13 @@ impl Playback {
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, .. } => {
                 self.pressed = self.is_over(self.pointer);
+                self.focus = None;
+                v.along.at = 0;
                 self.pressed
             }
             WindowEvent::MouseInput { .. } => std::mem::take(&mut self.pressed),
-            WindowEvent::MouseWheel { .. } => return self.is_over(self.pointer),
+            WindowEvent::MouseWheel { .. } if !self.is_over(self.pointer) => return false,
+            WindowEvent::MouseWheel { .. } => true,
             WindowEvent::Touch(t) => {
                 let at = (t.location.x as f32, t.location.y as f32);
                 if t.phase == TouchPhase::Started && self.is_over(at) {
@@ -121,25 +180,106 @@ impl Playback {
                 if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
                     self.fingers.retain(|f| *f != t.id);
                 }
+                self.focus = None;
+                v.along.at = 0;
                 if !ours {
                     return false;
                 }
                 true
             }
-            // (it only has keys of its own: arrows and the like belong to the land)
-            WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(key) = event.physical_key else { return false };
-                let Some(control) = v.key(key) else { return false };
-                if event.state == ElementState::Pressed && !event.repeat {
-                    self.used = self.clock;
-                    *start |= v.press(control);
-                }
-                return true;
-            }
+            WindowEvent::KeyboardInput { .. } => return !typing && self.key(v, event, start),
             _ => false,
         };
         self.input.devices.window_event(event);
         ours
+    }
+
+    /// A key: whether it was for the bar.
+    fn key(&mut self, v: &mut Viewer, event: &WindowEvent, start: &mut bool) -> bool {
+        self.keys.window_event(event);
+        let mut ours = false;
+        for Event { kind, .. } in self.keys.poll() {
+            let EventKind::Key { key, ch, down, repeat } = kind else { continue };
+            let find = |c: Context| self.input.player(0).bindings.find(c, &key_inputs(key, ch), Mods::NONE, &[]);
+            let of_replay = find(Context::Replay).first().map(|f| (Context::Replay, f.0));
+            // (with the bar in hand the arrows and the like are for it; everything else goes on)
+            let of_menu = find(Context::Menu).first().map(|f| (Context::Menu, f.0));
+            let of_menu = of_menu.filter(|(_, a)| match a {
+                Action::Back => self.focus.is_some() || v.seats.is_some() || v.along.open,
+                Action::Confirm => self.focus.is_some() || v.seats.is_some(),
+                _ => self.focus.is_some(),
+            });
+            let Some((context, action)) = of_menu.or(of_replay) else { continue };
+            ours = true;
+            if self.focus.is_none() && context == Context::Menu {
+                match action {
+                    _ if !down || repeat => {}
+                    Action::Back => self.close(v),
+                    _ => *start |= v.press(Control::Start),
+                }
+                continue;
+            }
+            if down && !(repeat && context == Context::Replay) {
+                let phase = if repeat { Phase::Repeat } else { Phase::Down };
+                *start |= self.act(v, 0, &Act { context, action, phase, amount: 1.0 }, Hints::Keys);
+            } else if !down && context == Context::Menu {
+                self.act(v, 0, &Act { context, action, phase: Phase::Up, amount: 0.0 }, Hints::Keys);
+            }
+        }
+        ours
+    }
+
+    /// What somebody does with a controller in the [`Self::contexts`]. The same answer as
+    /// [`Self::frame`].
+    pub fn pad(&mut self, v: &mut Viewer, seat: usize, act: &Act) -> bool {
+        self.act(v, seat, act, Hints::Pad(PadKind::default()))
+    }
+
+    fn act(&mut self, v: &mut Viewer, seat: usize, act: &Act, hints: Hints) -> bool {
+        self.used = self.clock;
+        if act.context == Context::Menu {
+            self.ui.take(0, &Out::Hints(hints));
+            self.ui.take(0, &Out::Act(*act));
+            return false;
+        }
+        if act.phase != Phase::Down {
+            return false;
+        }
+        if act.action == Action::ReplayBar && self.focus == Some(seat) {
+            self.close(v);
+            return false;
+        }
+        if act.action == Action::ReplayBar {
+            self.focus = Some(seat);
+            v.along.at = seat;
+            if v.is_shared() && !v.along.open {
+                v.press(Control::People);
+            }
+            self.ui.join(0);
+            self.ui.take(0, &Out::Hints(hints));
+            let first = v.list().first().or(v.buttons().first()).copied();
+            // (the page follows with the next frame)
+            self.show(v);
+            if let Some(c) = first {
+                self.ui.focus(0, id_of(c), 0);
+            }
+            return false;
+        }
+        v.of_action(seat, act.action).is_some_and(|c| v.press(c))
+    }
+
+    /// For scripts: press what has this name, shown or not. False: there is no such thing.
+    pub fn press(&mut self, v: &mut Viewer, name: &str) -> bool {
+        let all = v.list().into_iter().chain(v.buttons());
+        let Some(c) = all.into_iter().find(|c| id_of(*c) == id(name)) else { return false };
+        v.press(c);
+        self.used = self.clock;
+        true
+    }
+
+    /// Back to the land.
+    fn close(&mut self, v: &mut Viewer) {
+        (self.focus, v.along.at, v.along.open, v.seats) = (None, 0, false, None);
     }
 
     /// Before the frame of the match. Whether it is to go on with the chosen seats.
@@ -156,11 +296,13 @@ impl Playback {
         for e in self.ui.run(&mut self.input, self.clock) {
             match e.what {
                 What::Press => {
-                    if let Some(c) = v.controls().into_iter().find(|c| id_of(*c) == e.id) {
+                    let all = v.list().into_iter().chain(v.buttons());
+                    if let Some(c) = all.into_iter().find(|c| id_of(*c) == e.id) {
                         start |= v.press(c);
                     }
                 }
                 What::Slide(to) if e.id == TIME => self.goal = Some((to, self.clock)),
+                What::Back => self.close(v),
                 _ => {}
             }
         }
@@ -178,32 +320,51 @@ impl Playback {
     fn show(&mut self, v: &Viewer) {
         let (at, length) = v.time();
         let at = self.goal.map_or(at, |(to, _)| to as u64);
-        if self.has_pointer() || v.paused || v.ended || v.seats.is_some() || self.ui.screen().touch {
+        let list = v.list();
+        let stays = v.paused() || v.ended() || !list.is_empty() || self.focus.is_some() || self.ui.screen().touch;
+        if self.has_pointer() || stays {
             self.used = self.clock;
         }
         let open = self.clock - self.used < LINGER;
-        let controls = v.controls().into_iter().filter(|_| open).map(|c| (c, v.label(c))).collect();
-        let now = Some((controls, v.status(), at, length));
-        if now == self.shown {
+        let row = |c: Control| Row { control: c, name: v.label(c), note: v.note(c), chosen: v.is_chosen(c) };
+        let now = Shown {
+            status: v.status(),
+            at,
+            length,
+            steers: v.may_steer().then_some(()).ok_or_else(|| tr!("show-only-host", name = v.host())),
+            buttons: v.buttons().into_iter().filter(|_| open).map(row).collect(),
+            title: if list.is_empty() { String::new() } else { v.title() },
+            list: list.into_iter().map(row).collect(),
+            news: v.along.line().unwrap_or_default().to_owned(),
+        };
+        if self.shown.as_ref() == Some(&now) {
             return;
         }
-        self.shown = now;
-        let Some((controls, status, at, length)) = &self.shown else { return };
-        let item = |(c, name): &(Control, String)| Item::new(id_of(*c), name);
-        let (seats, buttons): (Vec<_>, Vec<_>) = controls.iter().partition(|(c, _)| matches!(c, Control::Seat(_)));
-        let mut page = Page::new(PAGE, "land", &tr!("resume-title"));
+        let item = |r: &Row| Item { sign: sign_of(r.control), note: r.note.as_str().into(), ..Item::new(id_of(r.control), &r.name) };
         let value = match v.is_live() {
             true => Value::Head,
-            false => Value::Slider { v: *at as f32, from: 0.0, to: (*length).max(1) as f32, step: 1.0, unit: "".into() },
+            false => Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() },
         };
-        let time = Entry { id: TIME, name: status.as_str().into(), help: "".into(), value, changed: false, off: v.seats.is_some() };
-        page = page.with("time", Body::Options([time].into()));
-        if !seats.is_empty() {
-            page = page.with("seats", Body::Items(Items::new("seats", seats.into_iter().map(item).collect())));
+        let time = Entry {
+            id: TIME,
+            name: now.status.as_str().into(),
+            help: now.steers.as_ref().err().map_or("", |why| why).into(),
+            value,
+            changed: false,
+            off: v.seats.is_some() || now.steers.is_err(),
+        };
+        let mut page = Page::new(PAGE, "land", &now.title).with("time", Body::Options([time].into()));
+        if !now.title.is_empty() {
+            let chosen = now.list.iter().position(|r| r.chosen);
+            page = page.with("seats", Body::Items(Items { chosen, ..Items::new("seats", now.list.iter().map(item).collect()) }));
         }
-        if !buttons.is_empty() {
-            page = page.with("play", Body::Items(Items::new("play", buttons.into_iter().map(item).collect())));
+        if !now.buttons.is_empty() {
+            page = page.with("play", Body::Items(Items::new("play", now.buttons.iter().map(item).collect())));
         }
+        if !now.news.is_empty() {
+            page = page.with("news", Body::Story { title: "".into(), text: now.news.as_str().into(), pic: None });
+        }
+        self.shown = Some(now);
         if self.ui.page().is_none() { self.ui.open(page) } else { self.ui.set(PAGE, page) }
     }
 

@@ -9,9 +9,9 @@ use wusel_wl::Order;
 pub enum Out {
     /// `player` counts from 1, as in the state.
     Order { player: u8, order: Order },
-    /// The player shows the allies a node; `what`: [`wusel_input::action::Action::Ping`] and the
+    /// Somebody shows the others a node; `what`: [`wusel_input::action::Action::Ping`] and the
     /// like. Nothing for the rules.
-    Signal { player: u8, what: wusel_input::action::Action, at: (u16, u16) },
+    Signal { seat: usize, what: wusel_input::action::Action, at: (u16, u16) },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, team: bool },
     Pause(bool),
@@ -40,6 +40,8 @@ pub enum Out {
     Sound(Heard),
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
+    /// What somebody did in one of the contexts of [`crate::Table::set_before`].
+    Before { seat: usize, act: wusel_input::mapper::Act },
     /// Somebody joined or left, or a controller is gone or back.
     Seat { seat: usize, event: SeatEvent },
 }

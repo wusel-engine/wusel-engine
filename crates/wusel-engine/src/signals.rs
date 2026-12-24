@@ -184,9 +184,15 @@ impl Signals {
         new
     }
 
+    /// One of somebody who watches a replay together with others: for everybody who does, whatever
+    /// they see. (It has no player.)
+    pub fn show(&mut self, signal: Signal, at: [u16; 2], color: [u8; 3]) {
+        self.seen.push(Seen { shown: Shown { player: 0, signal, at, tick: 0 }, color, age: 0.0 });
+    }
+
     /// Those that a player is to see; `None`: everybody's. (Whoever watches sees them all.)
     pub fn of<'a>(&'a self, m: &'a Match, viewer: Option<u8>) -> impl Iterator<Item = &'a Seen> {
-        self.seen.iter().filter(move |s| viewer.is_none_or(|v| m.is_shown(s.shown.player, v)))
+        self.seen.iter().filter(move |s| s.shown.player == 0 || viewer.is_none_or(|v| m.is_shown(s.shown.player, v)))
     }
 
     pub fn is_empty(&self) -> bool {

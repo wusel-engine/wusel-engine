@@ -194,6 +194,31 @@ pub struct Setup {
     pub repeat: Repeat,
     /// Whose rules and tribes the match has, if not those of the map's game: see [`Setup::rules`].
     pub rules: Option<GameId>,
+    /// No new match: the people here watch a replay together.
+    pub show: Option<Show>,
+}
+
+/// A replay that the people of a room watch together. As long as they only do that, nobody has a
+/// place; to play on, everybody takes one of the settlements as they are at [`Show::from`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Show {
+    /// All games in the match, whatever its map is from.
+    pub games: Vec<GameId>,
+    /// In seconds.
+    pub length: u32,
+    /// What everybody gets from the host: how many bytes, and their checksum.
+    pub size: u32,
+    pub checksum: u64,
+    /// Pausing, the speed and jumps are the host's alone.
+    pub host_steers: bool,
+    /// Now everybody chooses with which settlement to play on, from this tick on.
+    pub from: Option<u32>,
+    /// By this number the room is found again when its host has gone away.
+    pub token: u64,
+    /// The match that was recorded may still be going on, and this is its number: whoever plays it
+    /// must not see this. 0: it is over.
+    pub of: u64,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -793,6 +818,11 @@ impl Setup {
         if !self.machines.iter().any(|m| m.number == machine) {
             return false;
         }
+        // (the settlements of a replay are as they are; the host may change the teams)
+        let of_place = matches!(wish, Wish::Tribe { .. } | Wish::Guise { .. } | Wish::Team { .. } | Wish::Color { .. } | Wish::Start { .. });
+        if of_place && self.show.is_some() {
+            return false;
+        }
         let before = self.clone();
         let chooses = match wish {
             Wish::Tribe { local, .. } | Wish::Guise { local, .. } => self.person(machine, local).and_then(|p| p.place),
@@ -804,15 +834,20 @@ impl Setup {
                     if self.free_place().is_none() {
                         self.fit_repeat(1);
                     }
-                    let place = self.place_for_new().or_else(|| self.computer_makes_room());
+                    let place = match self.show {
+                        Some(_) => None,
+                        None => self.place_for_new().or_else(|| self.computer_makes_room()),
+                    };
                     self.people.push(Person { machine, local, name: name(&n), device, place, ready: false });
                     self.people.sort_by_key(|p| (p.machine, p.local));
                 }
             }
             Wish::Leave { local } => self.people.retain(|p| (p.machine, p.local) != (machine, local)),
             Wish::Sit { local, place } => {
+                // (whoever plays on from a replay takes a settlement over, from a computer player, too)
+                let takes_over = self.show.is_some();
                 let open = |n: u8| {
-                    self.place(n).is_some_and(|p| !p.closed && p.computer.is_none()) && (self.shared || self.at(n).next().is_none())
+                    self.place(n).is_some_and(|p| !p.closed && (takes_over || p.computer.is_none())) && (self.shared || self.at(n).next().is_none())
                 };
                 let choosing = self.starts.now.is_some();
                 if !self.campaign
@@ -1151,6 +1186,7 @@ impl Setup {
     /// all tribes in play (every machine computes the whole match).
     pub fn games(&self) -> Vec<GameId> {
         let mut g = vec![self.rules()];
+        g.extend(self.show.iter().flat_map(|s| s.games.iter().copied()));
         g.extend(self.players().iter().filter_map(|&n| self.place(n)?.tribe).map(|t| t.game));
         g.sort();
         g.dedup();

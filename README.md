@@ -119,7 +119,8 @@ These are plain links: nobody pays us for them.
   changed: on the keyboard, the mouse and the controller. There are new ones, too: from
   one building to the next of its kind, stop a whole trade, or place any building at once.
 - **Replays** of every game, with fast forward and the option to play on
-  from any moment.
+  from any moment. Watch them alone or together, on one screen or many:
+  everybody looks where they like, and points at what the others should see.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.

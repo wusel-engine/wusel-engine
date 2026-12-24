@@ -79,6 +79,8 @@ pub enum Out {
     RenameSave { id: String, name: String },
     DeleteSave(String),
     WatchReplay(String),
+    /// Open a room in which everybody watches it together: show the page `loading` until it begins.
+    ShowReplay { id: String, door: Door },
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),
