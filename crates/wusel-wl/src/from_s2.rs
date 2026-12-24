@@ -14,7 +14,8 @@
 //! - II's trees on the map are all grown up. The original takes the place in their animation for
 //!   an age.
 //! - Of the trees that look like one of II's, the one that likes the ground best is taken.
-//! - Fish and water are where the map has them, see [`Lies`].
+//! - Fish and water are where the map has them, 20 at each node. The original does not look at
+//!   them and fills the ground of the whole map as on its own ones.
 
 use crate::ground::{Dir, Ground, Node, Pt, Size, caps};
 use wusel_formats_s2::map::{Layer, Map as S2Map, Object, Resource};
@@ -29,19 +30,9 @@ const HIGHEST: u8 = 60;
 /// How far a place for somebody to begin or for a port is moved if nothing fits there.
 const MOVE: u32 = 3;
 
-/// How much lies in the ground where II's map has fish or water, which never end there. `None`:
-/// what Widelands gives to such a ground on all maps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Lies {
-    pub fish: Option<u8>,
-    pub water: Option<u8>,
-}
-
-impl Default for Lies {
-    fn default() -> Self {
-        Lies { fish: Some(20), water: Some(20) }
-    }
-}
+/// How much lies in the ground where II's map has fish or water, which never end there. It is
+/// enough: in an hour five computer players take less than one of a hundred.
+const LIES: u8 = 20;
 
 /// Widelands' ground for a number in II's map.
 pub fn terrain(landscape: Landscape, id: u8) -> &'static str {
@@ -204,15 +195,6 @@ impl Names {
 /// `stone_for`: the mountains get stone if they have too little for so many players
 /// ([`crate::stone`]); 0: they stay as they are.
 pub fn convert(from: &S2Map, data: &Data, stone_for: u32) -> Result<Map, String> {
-    let mut lies = Lies::default();
-    if let Ok(v) = std::env::var("WUSEL_LIES") {
-        let mut n = v.split(',').map(|n| n.parse::<u8>().ok());
-        lies = Lies { fish: n.next().flatten(), water: n.next().flatten() };
-    }
-    convert_with(from, data, stone_for, lies)
-}
-
-pub fn convert_with(from: &S2Map, data: &Data, stone_for: u32, lies: Lies) -> Result<Map, String> {
     let header = &from.header;
     let landscape = from.landscape().map_err(|e| e.to_string())?;
     let size = Size::new(header.width, header.height);
@@ -274,9 +256,9 @@ pub fn convert_with(from: &S2Map, data: &Data, stone_for: u32, lies: Lies) -> Re
     (out.immovable_names, out.critter_names) = (things.0, critters.0);
 
     // ------------------------------------------------------------ what lies in the ground
-    // (some maps say nothing about one of them)
-    let water = lies.water.filter(|_| size.points().any(|p| from.has_water(p.x, p.y)));
-    let fish = lies.fish.filter(|_| size.points().any(|p| matches!(from.resource(p.x, p.y), Some((Resource::Fish, _)))));
+    // (if a map says nothing about one of them, it is Widelands that fills the ground with it)
+    let water = size.points().any(|p| from.has_water(p.x, p.y));
+    let fish = size.points().any(|p| matches!(from.resource(p.x, p.y), Some((Resource::Fish, _))));
     let mut resources = Names::default();
     for p in size.points() {
         let found = match from.resource(p.x, p.y) {
@@ -285,12 +267,12 @@ pub fn convert_with(from: &S2Map, data: &Data, stone_for: u32, lies: Lies) -> Re
             Some((Resource::Iron, n)) => Some(("resource_iron", ore(n))),
             Some((Resource::Gold, n)) => Some(("resource_gold", ore(n))),
             Some((Resource::Granite, n)) => Some(("resource_stones", ore(n))),
-            Some((Resource::Fish, _)) => fish.map(|n| ("resource_fish", n)),
-            Some((Resource::Water, _)) => water.map(|n| ("resource_water", if from.has_water(p.x, p.y) { n } else { 0 })),
+            Some((Resource::Fish, _)) => Some(("resource_fish", LIES)),
+            Some((Resource::Water, _)) => water.then(|| ("resource_water", if from.has_water(p.x, p.y) { LIES } else { 0 })),
             None => {
                 // (no fish is there, or Widelands would put some)
                 let sea = ground[p].max_caps & caps::SWIM != 0;
-                fish.filter(|_| sea).map(|_| ("resource_fish", 0))
+                (fish && sea).then_some(("resource_fish", 0))
             }
         };
         out.resources.push(found.map(|(name, n)| Deposit { resource: resources.number(name), amount: u32::from(n), at_first: u32::from(n) }));
