@@ -697,7 +697,7 @@ fn the_first_start_on_a_phone() {
 
 /// Whoever wants the old games back gets them, but keeps this menu and the buttons for fingers.
 #[test]
-fn the_first_start_asks_how_to_play() {
+fn the_first_start_asks_whose_interface() {
     let started = || {
         let mut d = first_start("found");
         d.menu.world.preset = 2;
@@ -708,7 +708,7 @@ fn the_first_start_asks_how_to_play() {
         assert_eq!(d.menu.page(), "welcome");
         d
     };
-    for (n, manner, preset) in [(0, "manner-old", "own-"), (1, "manner-handy", "vanilla-plus"), (2, "manner-modern", "recommended")] {
+    for (n, manner, preset) in [(0, "manner-old", "own-"), (2, "manner-new", "recommended")] {
         let mut d = started();
         d.click(manner);
         assert_eq!(d.menu.page(), "welcome");
@@ -719,7 +719,7 @@ fn the_first_start_asks_how_to_play() {
         assert!(p.id.starts_with(preset), "{}", p.id);
         assert_eq!((p.base, w.campaign_preset), (n, n));
         let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
-        assert_eq!((value("touch_buttons"), value("repeat")), (i32::from(n != 1), i32::from(n != 0)));
+        assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)));
         assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 1);
         assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
     }
