@@ -50,7 +50,9 @@ fn halls_build_what_is_ordered() {
         assert_eq!(s.buildings.get(hall).unwrap().requests().count(), 0, "nothing is ordered, nothing is wanted");
         s.with(|w| {
             for (i, stack) in building(people, BuildingKind::MachineHall).unwrap().wants.iter().enumerate() {
+                // (enough for the machine and one time ammunition)
                 goods(w, at(50 + 2 * i as i32, 62), stack.good.unwrap(), 8);
+                goods(w, at(50 + 2 * i as i32, 60), stack.good.unwrap(), 8);
             }
         });
         s.apply(0, &order(true, false)).unwrap();
@@ -71,7 +73,8 @@ fn halls_build_what_is_ordered() {
         let id = machines(&s)[0];
         println!("{people:?}: a {} after {second} s", kind.name());
         assert!(s.notices.iter().any(|n| matches!(n, Notice::MachineFinished { player: 0, movable, .. } if *movable == id)));
-        assert_eq!(s.movables.get(id).unwrap().ammo(), (!kind.takes_mana()).then_some(0));
+        // the first load is part of the price
+        assert_eq!(s.movables.get(id).unwrap().ammo(), (!kind.takes_mana()).then_some(numbers.load));
         // only one for each order
         run(&mut s, 100);
         assert_eq!((machines(&s).len(), why(&mut s)), (1, Some(Idle::NoOrders)));
@@ -81,15 +84,17 @@ fn halls_build_what_is_ordered() {
         };
         let used = |c: &(Good, u8)| c.1 as u32;
         for c in numbers.cost.iter().filter(|c| c.1 > 0) {
-            assert_eq!(all(&mut s, c.0), 8 - used(c), "{people:?} {:?}", c.0);
+            assert_eq!(all(&mut s, c.0), 16 - used(c), "{people:?} {:?}", c.0);
         }
-        if numbers.ammo_cost.iter().all(|c| c.1 == 0) {
-            // it strikes with the strength of its god
-            assert!(numbers.mana > 0, "{people:?}");
+        assert_eq!(numbers.needs_ammo(), numbers.ammo_cost.iter().any(|c| c.1 > 0), "{people:?}");
+        if !numbers.needs_ammo() {
+            // it strikes with the strength of its god, or a gong
+            assert!(numbers.mana > 0 || kind == Gong, "{people:?}");
             check(&mut s);
             continue;
         }
         // a machine that stands at the hall gets all of it
+        s.with(|w| machine::empty(w, id));
         s.apply(0, &order(false, true)).unwrap();
         assert!(run_until(&mut s, 200, |s| ammo(s, id) > 0), "{people:?}: {:?}", s.buildings.get(hall));
         assert_eq!(ammo(&s, id), numbers.ammo_output);
@@ -164,7 +169,8 @@ fn machines_break_towers() {
             let tower = tower_at(&mut s, 1, at(100, 60));
             let load = ammo(&s, id);
             go(&mut s, id, at(100, 60));
-            let is_over = |s: &State| s.buildings.get(tower).is_none() || (ammo(s, id) == 0 && s.war.shots.is_empty());
+            let out_of = |s: &State| load > 0 && ammo(s, id) == 0 && s.war.shots.is_empty();
+            let is_over = |s: &State| s.buildings.get(tower).is_none() || out_of(s);
             assert!(run_until(&mut s, 200, is_over), "{kind:?}: {:?}", s.movables.get(id));
             used += (load - ammo(&s, id)) as u32;
             if s.buildings.get(tower).is_none() {
@@ -183,7 +189,8 @@ fn machines_break_towers() {
     let [catapult, ballista, cannon, gong] = shots[..] else { unreachable!() };
     assert!((1..12).contains(&catapult.0), "{catapult:?}");
     assert!(ballista.0 >= 10 && ballista.1 > cannon.1, "{ballista:?}");
-    assert_eq!((cannon, gong), ((12, 24), (12, 12)));
+    // (a gong needs no ammunition)
+    assert_eq!((cannon, gong), ((12, 24), (12, 0)));
 }
 
 #[test]
@@ -258,7 +265,7 @@ fn machines_need_room() {
     let tower = tower_at(&mut s, 1, at(100, 60));
     s.apply(0, &Command::MoveAs { movables: vec![id], to: at(95, 140), mode: Mode::Walk }).unwrap();
     assert!(run_until(&mut s, 120, |s| place(s) == at(95, 140)));
-    assert_eq!(ammo(&s, id), 8);
+    assert_eq!(ammo(&s, id), 6);
     assert!(s.buildings.get(tower).is_some());
 }
 

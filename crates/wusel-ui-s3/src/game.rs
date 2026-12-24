@@ -240,7 +240,8 @@ pub enum Selection {
     House(Box<HouseInfo>),
     Settlers(Vec<Picked>),
     /// Catapults, ballistas, cannons or gongs.
-    Machines { count: u32, ammo: u32 },
+    /// The shots they have together; `None`: they need no ammunition.
+    Machines { count: u32, ammo: Option<u32> },
     Ship(Box<ShipInfo>),
 }
 
@@ -325,7 +326,8 @@ pub enum Inside {
     /// A marketplace or landing dock.
     Trade(Trade),
     Shipyard(Shipyard),
-    Machines { machine: bool, ammo: bool },
+    /// Whether a machine and ammunition are ordered; `None`: the machine needs none.
+    Machines { machine: bool, ammo: Option<bool> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

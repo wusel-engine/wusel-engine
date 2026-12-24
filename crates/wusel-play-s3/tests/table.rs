@@ -238,7 +238,7 @@ fn machines() {
         desk.table.place_mut(0).show(Page::Selected);
         desk.frame();
         let selection = desk.table.place(0).me.answers(desk.table.shared(), &desk.state).selection();
-        assert_eq!(matches!(selection, Selection::Machines { count: 2, ammo: 0 }), is_own, "{selection:?}");
+        assert_eq!(matches!(selection, Selection::Machines { count: 2, ammo: Some(0) }), is_own, "{selection:?}");
         assert_eq!(matches!(&selection, Selection::Settlers(s) if s[0].count == 1), !is_own, "{selection:?}");
         desk.draw(&format!("machines-{n}"));
     }

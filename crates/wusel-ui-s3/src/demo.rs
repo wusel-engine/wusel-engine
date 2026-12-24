@@ -232,7 +232,7 @@ impl Demo {
             }
             "hall" => {
                 let goods = [(Good::Plank, 2), (Good::Iron, 1), (Good::Coal, 1)];
-                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: false }, &goods)
+                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: Some(false) }, &goods)
             }
             "soldiers" => picked(&[
                 (S::SwordsmanL1, 12, 2),
@@ -248,7 +248,7 @@ impl Demo {
             "specialists" => picked(&[(S::Pioneer, 20, 0), (S::Geologist, 5, 0), (S::Thief, 2, 0)]),
             "mixed" => picked(&[(S::SwordsmanL1, 12, 2), (S::BowmanL1, 7, 0), (S::Mage, 1, 0), (S::Pioneer, 4, 0)]),
             "priests" => picked(&[(S::Mage, 3, 0)]),
-            "machines" => Selection::Machines { count: 3, ammo: 11 },
+            "machines" => Selection::Machines { count: 3, ammo: Some(11) },
             "ferry" | "trader" => {
                 let trade = what == "trader";
                 let people = if trade { vec![] } else { vec![(S::SwordsmanL1, 20), (S::Pioneer, 10), (S::BowmanL2, 6)] };
@@ -301,7 +301,7 @@ impl Demo {
             Action::Make { product, on, .. } => match self.info().map(|h| &mut h.inside) {
                 Some(Inside::Shipyard(y)) => y.making = on.then_some(*product),
                 Some(Inside::Machines { machine, .. }) if *product == Product::Machine => *machine = *on,
-                Some(Inside::Machines { ammo, .. }) => *ammo = *on,
+                Some(Inside::Machines { ammo, .. }) => *ammo = Some(*on),
                 _ => {}
             },
             Action::Promote(arm) => self.army.promoting = Some(*arm),

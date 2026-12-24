@@ -37,7 +37,6 @@ struct Data {
     /// Who fights in the place of the spearmen.
     fighters: Name,
     machine: Name,
-    ammunition: bool,
     /// The cheapest first.
     miracles: [&'static str; 8],
 }
@@ -54,7 +53,6 @@ static VIKING: Data = Data {
     goods: &[(Good::Spear, "Streitaxt|Battle axe|Ascia da guerra|Hache de guerre|Topór bojowy|Hacha de guerra|전투 도끼|戦斧")],
     fighters: "Axtkrieger|Axe warriors|Guerrieri con l'ascia|Guerriers à la hache|Topornicy|Guerreros con hacha|도끼 전사|斧戦士",
     machine: "Thors Hammer|Thor's hammer|Martello di Thor|Marteau de Thor|Młot Thora|Martillo de Thor|토르의 망치|トールの鎚",
-    ammunition: false,
     miracles: ["MELT_SNOW", "SUMMON_FISH", "GIFTS", "FREEZE_FOES", "BLOODLUST", "FEAR", "MELT_STONE", "WRATH_OF_THOR"],
 };
 
@@ -74,7 +72,6 @@ static MAYAN: Data = Data {
     ],
     fighters: "Blasrohrkrieger|Blowgunners|Guerrieri con cerbottana|Guerriers à la sarbacane|Wojownicy z dmuchawkami|Guerreros con cerbatana|바람총 전사|吹き矢の戦士",
     machine: "Pulverwerfer|Powder thrower|Lanciapolvere|Lance-poudre|Miotacz prochu|Lanzapólvora|화약 투척기|火薬投擲機",
-    ammunition: true,
     miracles: ["GREEN_THUMB", "GIFTS", "SUMMON_STONE", "GILDING", "DESERTIFICATION", "SEND_FOES", "PUNISH_BOWMEN", "RAISE_RANK"],
 };
 
@@ -94,7 +91,6 @@ static TROJAN: Data = Data {
     ],
     fighters: "Rucksackkatapult-Krieger|Backpack catapultists|Catapultieri|Porteurs de catapulte|Wojownicy z katapultami|Guerreros con catapulta|배낭 투석병|背負い投石兵",
     machine: "Pfeilschleuder|Arrow thrower|Lanciafrecce|Lance-flèches|Miotacz strzał|Lanzaflechas|화살 발사기|矢投げ機",
-    ammunition: true,
     miracles: ["ROMAN_EYE", "CONVERT_FOOD", "GIFTS", "DRAIN_MOOR", "RESTOCK_MINES", "FORTIFY_DOORS", "INVISIBILITY", "PACIFY"],
 };
 
@@ -107,7 +103,6 @@ static ROMAN: Data = Data {
     goods: &[(Good::Spear, "Sanitätstasche|Medic's bag|Borsa da medico|Trousse de médecin|Torba medyka|Botiquín|구급 가방|救急かばん")],
     fighters: "Sanitäter|Medics|Medici militari|Médecins militaires|Medycy|Médicos militares|위생병|衛生兵",
     machine: "Steinschleuder|Stone thrower|Lanciapietre|Lance-pierres|Miotacz kamieni|Lanzapiedras|투석기|投石機",
-    ammunition: true,
     miracles: ["IRRIGATE", "SUMMON_FISH", "GIFTS", "GILDING", "SHIELD", "MORE_RESOURCES", "LIGHTNING", "DEFECT"],
 };
 
@@ -183,11 +178,6 @@ impl Guest {
 
     pub fn machine(self, language: Language) -> &'static str {
         nth(self.data().machine, language)
-    }
-
-    /// Whether its machine needs any.
-    pub fn has_ammunition(self) -> bool {
-        self.data().ammunition
     }
 
     /// Of the goods that not every people has.
