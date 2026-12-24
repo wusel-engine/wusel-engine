@@ -364,6 +364,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
     // (only where somebody lives by the rules of Settlers III)
     rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
+    // (only on maps of Settlers II)
+    rule("mountain_stone", C::Economy, &[Widelands], Kind::Switch, [0, 1, 1]),
     rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
