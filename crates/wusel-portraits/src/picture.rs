@@ -94,11 +94,15 @@ impl Portrait {
     }
 
     /// In the middle of an empty picture of exactly this size, with a little air around it.
-    /// Large things become smaller, small ones never larger than twice their size. Wide ones
-    /// leave room at the sides, so that nothing is lost where only the middle is shown.
+    /// Large things become smaller. Small ones grow to about half of the height, by a whole
+    /// factor, so that all pixels of an old picture stay the same size, and by one of a few, so
+    /// that people who are not equally tall do not grow differently. Wide ones leave room at the
+    /// sides, so that nothing is lost where only the middle is shown.
     pub fn framed(&self, width: u32, height: u32) -> Self {
         let room = [(width as f32 * 0.94).min(height as f32 * 1.12), height as f32 * 0.94];
-        let scale = (room[0] / self.width as f32).min(room[1] / self.height as f32).min(2.0);
+        let most = (room[0] / self.width as f32).min(room[1] / self.height as f32);
+        let grown = [8.0, 6.0, 4.0, 3.0].into_iter().find(|s| *s <= most * 0.66).unwrap_or(2.0);
+        let scale = most.min(grown);
         let of = |v: u32| ((v as f32 * scale).round() as u32).max(1);
         let small = self.resized(of(self.width).min(width), of(self.height).min(height));
         let mut out = Self { width, height, rgba: vec![0; (width * height * 4) as usize] };
@@ -212,7 +216,8 @@ mod tests {
             let f = p.framed(240, 160);
             assert_eq!((f.width, f.height, f.rgba.len()), (240, 160, 240 * 160 * 4));
             assert!(f.rgba.chunks_exact(4).all(|p| p[3] == 0 || p[..3] == [80, 90, 100]), "{w}x{h}");
-            assert!(f.filled() > 0 && f.cropped().is_some());
+            let seen = f.cropped().unwrap();
+            assert!(seen.width.max(seen.height) >= 8, "{w}x{h}");
         }
     }
 }
