@@ -6,7 +6,7 @@
 use super::PlayerAi;
 use super::eco::{EXPAND_CODES, EcoAi, b, sq_amount};
 use super::steer::{SCARCE, begins, dial};
-use crate::entity::{Entity, Id, Kind};
+use crate::entity::{Entity, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
 use crate::ids::{good, settler};
@@ -26,8 +26,6 @@ const BREAD_EACH: i32 = 14;
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
-/// With less of the food it likes best a mine will soon stand still.
-const FOOD_AT_MINE: u32 = 2;
 /// Fish in the count of what the buildings can make, for every mine whose people eat.
 const FISH_EACH: i32 = 42;
 const MOST_FISH: i32 = 160;
@@ -118,33 +116,24 @@ impl EcoAi {
         }
     }
 
-    /// People in a mine work five times as long for the food they like best: they get that, and
-    /// something else only if there is too little of it.
-    pub(super) fn feed(g: &mut Game, player: u8, pa: &PlayerAi, mine: u16) {
-        let Some((_, foods)) = mine_kind(mine) else { return };
-        let best = foods[0];
-        let mines = || pa.census.buildings.iter().filter(|x| x.built && x.btype == mine);
-        let holds = |id: Id| -> u32 {
-            let piles = g.entities.building(id).into_iter().flat_map(|b| &b.piles).filter_map(|p| g.entities.pile(*p));
-            piles.filter(|p| p.good == best).map(|p| u32::from(p.amount + p.coming)).sum()
-        };
-        let hungry = mines().map(|x| holds(x.id)).sum::<u32>() < FOOD_AT_MINE * mines().count() as u32;
-        // (fish is what most of them like least)
-        let liked = |food: u8| match food {
-            good::BREAD => Self::working(pa, b::COALMINE) + Self::working(pa, b::STONEMINE) > 0,
-            good::MEAT => Self::working(pa, b::IRONMINE) > 0,
-            _ => false,
-        };
-        for food in foods {
-            let weight = match food == best {
-                true => 100,
-                false if !hungry => 0,
-                false if liked(food) && pa.census.stock(food) < SPARE_FOOD => 0,
-                false => 50,
-            };
-            let now = g.players.get(usize::from(player) - 1).and_then(|p| p.supply.get(&(mine, food))).copied();
-            if now != Some(weight) {
-                g.ai_cmd(player, Command::SetSupplyWeight { player, btype: mine, good: food, weight });
+    /// People in a mine work five times as long for the food they like best: they get that. What
+    /// others like best they get only when there is plenty of it, and fish when they have
+    /// nothing else. This is settled before the first mine stands, or whoever carries takes the
+    /// few provisions of the start wherever somebody asks for them.
+    pub(super) fn feed_mines(g: &mut Game, player: u8, pa: &PlayerAi) {
+        for mine in [b::COALMINE, b::IRONMINE, b::STONEMINE, b::GOLDMINE, b::SULFURMINE] {
+            let Some((_, foods)) = mine_kind(mine) else { continue };
+            let hungry = pa.census.stock(foods[0]) == 0;
+            for (i, food) in foods.into_iter().enumerate() {
+                let weight = match pa.census.stock(food) {
+                    _ if i == 0 => 100,
+                    n if hungry && (food == good::FISH || n >= SPARE_FOOD) => 50,
+                    _ => 0,
+                };
+                let now = g.players.get(usize::from(player) - 1).and_then(|p| p.supply.get(&(mine, food))).copied();
+                if now != Some(weight) {
+                    g.ai_cmd(player, Command::SetSupplyWeight { player, btype: mine, good: food, weight });
+                }
             }
         }
     }

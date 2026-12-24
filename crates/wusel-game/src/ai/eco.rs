@@ -1685,6 +1685,7 @@ impl EcoAi {
         }
         let _ = tribe;
         if pa.sturdy(g) {
+            Self::feed_mines(g, player, pa);
             self.want_buildings(g, player, pa);
         }
     }
@@ -2195,7 +2196,7 @@ impl EcoAi {
             piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
         };
         if is_mine(c.btype) && pa.sturdy(g) {
-            return Self::feed(g, player, pa, c.btype);
+            return; // (`feed_mines`)
         }
         let mut raise: Vec<u8> = Vec::new();
         let inputs = prod(c.btype).map_or([0; 2], |p| p.inputs);
