@@ -92,6 +92,14 @@ pub(crate) struct News {
 
 /// Runs of Settlers III in a tick of 50 milliseconds.
 const S3_STEPS: u32 = crate::S2_MS / wusel_s3::timer::SLICE;
+/// Trials, in percent: the pace of Settlers IV, and how much the blows of its soldiers count
+/// against those of Settlers III.
+#[doc(hidden)]
+pub static TRIAL: [std::sync::atomic::AtomicU32; 2] = [std::sync::atomic::AtomicU32::new(100), std::sync::atomic::AtomicU32::new(100)];
+
+fn trial(which: usize) -> u32 {
+    TRIAL[which].load(std::sync::atomic::Ordering::Relaxed)
+}
 
 impl Mixed {
     /// Begins a match on the map that `s4` stands on, where the players of the other games are
@@ -193,7 +201,7 @@ impl Mixed {
                 s3.step();
             }
         }
-        self.rest.behind += crate::S2_MS;
+        self.rest.behind += crate::S2_MS * trial(0) / 100;
         while self.rest.behind >= MS_PER_TICK {
             self.rest.behind -= MS_PER_TICK;
             let orders = std::mem::take(&mut self.rest.orders);
