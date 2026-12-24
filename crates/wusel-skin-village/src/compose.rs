@@ -575,11 +575,12 @@ impl<'a> Maker<'a> {
             Body::Items(l) => l.items.is_empty() || p.slot == "bar" || self.act().is_some_and(|a| a.0 == p.slot),
             _ => false,
         });
+        let below = if one_board || table { None } else { self.below(s.inner(wl)) };
         // on paper, which has no frame, they need no distance from it
         let words = Rc::new(std::cell::Cell::new(WORDS));
         if s.side || !self.page.note.is_empty() {
             let mut names = Vec::new();
-            if s.side && !self.page.title.is_empty() {
+            if s.side && !self.page.title.is_empty() && below.is_none_or(|b| b.1) {
                 names.push(head(&self.page.title).wide());
             }
             let mut high = 46.0;
@@ -660,18 +661,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
-                    let high = |w: f32| o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
-                    // below a few answers that leave room for them (with the page's name and the
-                    // signs of the buttons), else on the right
-                    let answers = parts.iter().find_map(|q| match &q.body {
-                        Body::Items(l) if q.slot == "main" && !buttons(l) && !has_pictures(l) => Some(lines_h(l, s.inner(wl), self.room.finger)),
-                        _ => None,
-                    });
-                    let below = answers.is_some_and(|a| a + high(s.inner(wl)) + 130.0 < s.h - EDGE);
-                    let to_right = table || (p.slot == "rules" && !one_board && !below);
+                    let gap = below.map_or(6.0, |b| b.0);
+                    let to_right = table || (p.slot == "rules" && !one_board && below.is_none());
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
-                    let h = high(w);
-                    let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    let h = o.iter().map(|e| entry_h(e, w, self.room) + gap).sum::<f32>() - gap;
+                    let n = column(o.iter().map(skin::entry).collect()).gap(gap);
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
                 }
@@ -707,6 +701,10 @@ impl<'a> Maker<'a> {
                 }
                 Body::Items(l) if l.items.len() == 1 && !matches!(p.slot, "main" | "list") && l.items[0].pic.is_some() && l.items[0].progress.is_none() => {
                     left.push(piece(self.portrait(&l.items[0], s.inner(if one_board { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2).most(wl * 0.84));
+                }
+                Body::Items(l) if p.slot == "main" && !buttons(l) && below.is_some() => {
+                    let (n, h) = answers(l, s.inner(wl), self.room.finger, below.map_or(6.0, |b| b.0));
+                    left.push(piece(n, h, 1.0, 0).most(h));
                 }
                 Body::Items(l) if !buttons(l) => {
                     let w = if list_left { s.inner(wl) } else { iw };
@@ -829,6 +827,29 @@ impl<'a> Maker<'a> {
             boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr, h));
         }
         standing(&s, row(boards).gap(GAP).align(Align::Start, Align::Start), beam)
+    }
+
+    /// A few answers and a few switches that go with them, all of them on a board `w` wide: the
+    /// space between their lines, and whether the name of the page has room above them. A page
+    /// nobody goes back from, which greets with a title of its own, does without it.
+    fn below(&self, w: f32) -> Option<(f32, bool)> {
+        let parts = &self.page.parts;
+        let l = parts.iter().find_map(|p| match &p.body {
+            Body::Items(l) if p.slot == "main" && l.items.iter().any(|i| i.rank == Rank::Normal) && !has_pictures(l) => Some(l),
+            _ => None,
+        })?;
+        let o = parts.iter().find_map(|p| if let (Body::Options(o), "rules") = (&p.body, p.slot) { Some(o) } else { None })?;
+        let titled = parts.iter().any(|p| p.slot == "story" && matches!(&p.body, Body::Story { title, .. } if !title.is_empty()));
+        // (`fill` keeps 14 between two pieces, and 4 for sizes that are rounded)
+        let all = answers_h(l, w, self.room.finger, 0.0) + 14.0 + o.iter().map(|e| entry_h(e, w, self.room)).sum::<f32>() + 4.0;
+        let hints = if self.page.hints.is_empty() { 0.0 } else { 58.0 };
+        let name = if self.stand.side && !self.page.title.is_empty() || !self.page.note.is_empty() { 60.0 } else { 0.0 };
+        let free = self.stand.h - EDGE - all - hints;
+        let named = free >= name;
+        let left = if named { free - name } else { free };
+        let bare = titled && self.page.back.is_none() && self.page.note.is_empty();
+        let gaps = (l.items.len() + o.len()).saturating_sub(2).max(1) as f32;
+        (left >= 0.0 && (named || bare)).then(|| ((left / gaps).min(6.0), named))
     }
 
     /// The first button of a page on a single board, and how wide and high it
