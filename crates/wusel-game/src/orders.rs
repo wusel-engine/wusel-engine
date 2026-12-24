@@ -271,11 +271,11 @@ impl Game {
             }
             p.groups[g].push(id);
             added += 1;
-            if is_leader {
+            if is_leader || self.tweaks.agreed.leader_for_all && self.leader_in(player, g) {
                 // members already in the group get the bonus (later ones don't)
-                let members = p.groups[g].clone();
+                let members = self.mil.players[player as usize - 1].groups[g].clone();
                 for m in members {
-                    if m != id {
+                    if m != id || !is_leader {
                         if let Some(u) = self.unit_mut(m) {
                             u.squad = true;
                         }
@@ -283,6 +283,11 @@ impl Game {
                 }
             }
         }
+    }
+
+    fn leader_in(&self, player: u8, g: usize) -> bool {
+        let of = |&x: &Id| self.entities.settler(x).is_some_and(|s| s.stype == SQUAD_LEADER);
+        self.mil.players[player as usize - 1].groups[g].iter().any(of)
     }
 
     fn remove_from_group(&mut self, player: u8, g: usize, id: Id) {

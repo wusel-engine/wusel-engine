@@ -183,6 +183,9 @@ pub trait Table {
     fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
+    /// A small sign at the top as long as there is something to say, `true`: as a warning.
+    fn sign(&mut self, _text: Option<(String, bool)>) {}
+
     /// Without the world: only the interface is drawn.
     fn blind(&mut self, on: bool);
     fn mute(&mut self, on: bool);
@@ -787,6 +790,8 @@ impl Play {
             self.table.banner(banner.as_deref());
             self.banner = banner;
         }
+        let peace = self.session.running().peace();
+        self.table.sign(peace.map(|p| (crate::ui::peace::text(p), p.warns())));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = Some((now.as_secs() / 60, savegame::written()));
         if self.named != now {

@@ -270,15 +270,6 @@ fn kept_preset(p: &Preset) -> options::Preset {
     own
 }
 
-/// How the page with the options begins.
-pub fn options_view() -> String {
-    let s = settings::get();
-    match s.options_view.as_str() {
-        "" if s.first_launch_done => "everything".into(),
-        view => view.into(),
-    }
-}
-
 /// All campaigns, but those of a game that cannot be played as it is.
 pub fn campaigns(language: Language) -> Vec<Campaign> {
     let mut all = wusel_catalog::campaigns::all(language);

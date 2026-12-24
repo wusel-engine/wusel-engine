@@ -175,7 +175,6 @@ impl Home {
                     log::warn!("stars and groups of the presets are not saved: {e}");
                 }
             }
-            Out::KeepView(view) => settings::update(|s| s.options_view = view.into()),
             Out::SaveText { name, text } => self.save_text(&name, &text),
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
@@ -231,6 +230,7 @@ impl Home {
             }
             Out::Next => self.next_mission(),
             Out::Again => self.again(),
+            Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }

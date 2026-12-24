@@ -186,8 +186,16 @@ fn a_single_step_leaves_no_marks() {
     let id = g.world.map_obj[g.world.idx(at)];
     assert!(site(&g, id).unwrap().dig.is_empty());
     g.step(&[(1, Command::Demolish { id })]);
-    assert_eq!(g.world.flags[g.world.idx(cell)] & flag::DIG, 0);
+    let i = g.world.idx(cell);
+    assert_eq!(g.world.flags[i] & flag::DIG, 0);
     assert!(g.check_build(1, t, at).is_some());
+    // those an older release left behind go when its match is loaded, those of a site stay
+    let (other, _) = site_where(&mut g, "SAWMILL", |_, p, cost| cost > 1 && p.dist(at) > 15);
+    let marks: Vec<usize> = site(&g, other).unwrap().dig.iter().map(|d| g.world.idx(d.0)).collect();
+    g.world.flags[i] |= flag::DIG;
+    wusel_game::save_layout::upgrade(&mut g, 10);
+    assert_eq!(g.world.flags[i] & flag::DIG, 0);
+    assert!(!marks.is_empty() && marks.iter().all(|&m| g.world.flags[m] & flag::DIG != 0));
 }
 
 /// What remains of a house does not lie where it stood.
@@ -378,7 +386,7 @@ fn lookout_towers_are_manned_and_warn() {
             g.sched.unregister(id);
             run_until(&mut g, 200, |_| false);
             assert_eq!(g.entities.building(id).unwrap().worker, 0);
-            wusel_game::save_layout::upgrade(&mut g, 9);
+            wusel_game::save_layout::upgrade(&mut g, 10);
         }
         run_until(&mut g, 3000, |g| g.entities.building(id).unwrap().worker_inside).expect("somebody on the tower");
         run_until(&mut g, 200, |_| false);

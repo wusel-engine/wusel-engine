@@ -1187,7 +1187,7 @@ fn random_map_start_areas() {
 /// settlers enter in map order as they are created: the last carriers the
 /// map placed are the first to fetch shovel and hammer, not the first ones
 /// (dark01: a group at the south-east edge of the settlement walks off to
-/// the tool piles).
+/// the tool piles). Whoever a lookout tower has called before is not among them.
 #[test]
 fn startup_diggers_and_builders_are_the_last_placed_carriers() {
     use wusel_game::entity::Activity;
@@ -1222,7 +1222,16 @@ fn startup_diggers_and_builders_are_the_last_placed_carriers() {
             _ => None,
         })
         .collect();
-    let last: Vec<Id> = carriers.iter().rev().take(converting.len()).map(|c| c.1).collect();
+    let posted: Vec<Id> = g
+        .entities
+        .iter()
+        .filter(|e| e.alive && e.owner == 1)
+        .filter_map(|e| match &e.kind {
+            Kind::Building(b) if b.btype == wusel_game::military::bt::LOOKOUT => Some(b.worker),
+            _ => None,
+        })
+        .collect();
+    let last: Vec<Id> = carriers.iter().rev().map(|c| c.1).filter(|c| !posted.contains(c)).take(converting.len()).collect();
     assert!(converting.len() >= 2, "{converting:?}");
     for c in &converting {
         assert!(last.contains(c), "converted {converting:?}, last placed carriers {last:?}");

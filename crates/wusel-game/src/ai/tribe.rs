@@ -681,7 +681,7 @@ impl TribeAi {
     }
 
     fn begin_raid(&mut self, g: &Game, player: u8, against: Players, strength: u32) {
-        if self.raid != Raid::Idle {
+        if self.raid != Raid::Idle || g.peace() {
             return;
         }
         (self.against, self.strength) = (against, strength);
@@ -784,6 +784,7 @@ impl TribeAi {
                 if pa.var(var::ATTACK_MODE) > 0
                     && g.tick > self.next_raid
                     && g.tick > pa.var(var::ATTACK_DELAY).max(0) as u32 * MINUTE
+                    && !g.peace()
                     && self.ready()
                 {
                     self.begin_raid(g, player, Players::one(0u8), 1);

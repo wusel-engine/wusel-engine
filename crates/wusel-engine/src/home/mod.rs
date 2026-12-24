@@ -87,6 +87,8 @@ pub enum Act {
     ChooseFolder(String),
     /// Put the system's pointer there.
     Pointer(f32, f32),
+    /// This player has had enough of the match below.
+    GiveUp(u8),
     Quit,
 }
 
@@ -380,8 +382,7 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
-            options_view: gather::options_view(),
+            short: short(folders::phone()),
             update: gather::update(),
             ..World::default()
         };
@@ -540,9 +541,10 @@ impl Home {
         }
     }
 
-    /// Pages over a match that runs. (It has the music, so no [`Home::wake`].)
-    pub fn over_match(&mut self, what: over::Goal) {
+    /// Pages over a match of this game that runs. (It has the music, so no [`Home::wake`].)
+    pub fn over_match(&mut self, what: over::Goal, game: Option<GameId>) {
         self.input.devices.set_pads(settings::get().controller);
+        self.menu.world.over = game;
         self.below = Some(self.menu.page());
         match what {
             over::Goal::Settings => {
@@ -556,6 +558,10 @@ impl Home {
                 self.menu.open_chains(&mut self.ui, tribe, house.as_deref());
             }
         }
+    }
+
+    pub fn ask_give_up(&mut self, player: u8) {
+        self.menu.ask_give_up(&mut self.ui, player);
     }
 
     /// Whoever came for them has left them.
@@ -1160,6 +1166,14 @@ impl Home {
             p.tell(&self.menu, &self.ui);
         }
     }
+}
+
+/// The options of the first page that mean something on this machine: a phone has no edge to push the
+/// mouse against, and a desk nothing to press with a finger.
+fn short(phone: bool) -> Vec<(String, Vec<String>)> {
+    let here = |k: &&&str| if phone { !["fullscreen", "wasd_scroll", "edge_scroll"].contains(*k) } else { **k != "touch_buttons" };
+    let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
+    wusel_options::SHORT.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.
